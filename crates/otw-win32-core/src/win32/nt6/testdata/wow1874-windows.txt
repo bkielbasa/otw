@@ -1,0 +1,1439 @@
+pointer=32 wow64=1
+dir A size=0 buf=0 -> ret=20 err=57005 text="" next=--
+dir A size=1 buf=0 -> ret=20 err=57005 text="" next=--
+dir A size=18 buf=0 -> ret=20 err=57005 text="" next=--
+dir A size=19 buf=0 -> ret=20 err=57005 text="" next=--
+dir A size=20 buf=0 -> fault
+dir A size=64 buf=0 -> fault
+dir A size=0 buf=1 -> ret=20 err=57005 text="" next=41
+dir A size=1 buf=1 -> ret=20 err=57005 text="<A>" next=41
+dir A size=18 buf=1 -> ret=20 err=57005 text="<A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A>" next=41
+dir A size=19 buf=1 -> ret=20 err=57005 text="<A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A>" next=41
+dir A size=20 buf=1 -> ret=19 err=57005 text="C:\Windows\SysWOW64" next=00
+dir A size=64 buf=1 -> ret=19 err=57005 text="C:\Windows\SysWOW64" next=00
+dir W size=0 buf=0 -> ret=20 err=57005 text="" next=--
+dir W size=1 buf=0 -> ret=20 err=57005 text="" next=--
+dir W size=18 buf=0 -> ret=20 err=57005 text="" next=--
+dir W size=19 buf=0 -> ret=20 err=57005 text="" next=--
+dir W size=20 buf=0 -> fault
+dir W size=64 buf=0 -> fault
+dir W size=0 buf=1 -> ret=20 err=57005 text="" next=41
+dir W size=1 buf=1 -> ret=20 err=57005 text="<A>" next=41
+dir W size=18 buf=1 -> ret=20 err=57005 text="<A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A>" next=41
+dir W size=19 buf=1 -> ret=20 err=57005 text="<A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A><A>" next=41
+dir W size=20 buf=1 -> ret=19 err=57005 text="C:\Windows\SysWOW64" next=00
+dir W size=64 buf=1 -> ret=19 err=57005 text="C:\Windows\SysWOW64" next=00
+proc kernel32.dll!GetSystemWow64DirectoryA present
+proc kernel32.dll!GetSystemWow64DirectoryW present
+proc advapi32.dll!RegDeleteKeyExA present
+proc advapi32.dll!RegDeleteKeyExW present
+proc shlwapi.dll!StrToIntExA present
+proc shlwapi.dll!StrToIntExW present
+proc shlwapi.dll!StrToInt64ExA present
+proc shlwapi.dll!StrToInt64ExW present
+int StrToIntExW flags=0 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=0 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=0 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=0 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=1 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=1 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=1 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=1 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=2 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=2 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=2 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=2 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=3 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=3 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=3 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=3 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=4 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=4 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=4 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=4 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=80000000 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=80000000 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=80000000 in="123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=80000000 in="123" -> ret=1 value=000000000000007B err=57005
+int StrToIntW in="123" -> 0000007B
+int StrToIntA in="123" -> 0000007B
+int StrToIntExW flags=0 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExW flags=0 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExA flags=0 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExA flags=0 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExW flags=1 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExW flags=1 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExA flags=1 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExA flags=1 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExW flags=2 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExW flags=2 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExA flags=2 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExA flags=2 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExW flags=3 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExW flags=3 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExA flags=3 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExA flags=3 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExW flags=4 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExW flags=4 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExA flags=4 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExA flags=4 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExW flags=80000000 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExW flags=80000000 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntExA flags=80000000 in="-123" -> ret=1 value=FFFFFF85 err=57005
+int StrToInt64ExA flags=80000000 in="-123" -> ret=1 value=FFFFFFFFFFFFFF85 err=57005
+int StrToIntW in="-123" -> FFFFFF85
+int StrToIntA in="-123" -> FFFFFF85
+int StrToIntExW flags=0 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=0 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=0 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=0 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=1 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=1 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=1 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=1 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=2 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=2 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=2 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=2 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=3 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=3 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=3 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=3 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=4 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=4 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=4 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=4 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=80000000 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=80000000 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=80000000 in="+123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=80000000 in="+123" -> ret=1 value=000000000000007B err=57005
+int StrToIntW in="+123" -> 00000000
+int StrToIntA in="+123" -> 00000000
+int StrToIntExW flags=0 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=0 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=0 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=0 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=1 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=1 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=1 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=1 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=2 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=2 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=2 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=2 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=3 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=3 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=3 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=3 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=4 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=4 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=4 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=4 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=80000000 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=80000000 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=80000000 in=" 123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=80000000 in=" 123" -> ret=1 value=000000000000007B err=57005
+int StrToIntW in=" 123" -> 00000000
+int StrToIntA in=" 123" -> 00000000
+int StrToIntExW flags=0 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=0 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=0 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=0 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=1 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=1 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=1 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=1 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=2 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=2 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=2 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=2 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=3 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=3 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=3 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=3 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=4 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=4 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=4 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=4 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=80000000 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=80000000 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=80000000 in="\u0009123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=80000000 in="\u0009123" -> ret=1 value=000000000000007B err=57005
+int StrToIntW in="\u0009123" -> 00000000
+int StrToIntA in="\u0009123" -> 00000000
+int StrToIntExW flags=0 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=0 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=0 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=0 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=1 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=1 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=1 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=1 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=2 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=2 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=2 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=2 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=3 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=3 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=3 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=3 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=4 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=4 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=4 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=4 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=80000000 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=80000000 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=80000000 in="\u000A123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=80000000 in="\u000A123" -> ret=1 value=000000000000007B err=57005
+int StrToIntW in="\u000A123" -> 00000000
+int StrToIntA in="\u000A123" -> 00000000
+int StrToIntExW flags=0 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="\u000D123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="\u000D123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="\u000D123" -> 00000000
+int StrToIntA in="\u000D123" -> 00000000
+int StrToIntExW flags=0 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="\u000B123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="\u000B123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="\u000B123" -> 00000000
+int StrToIntA in="\u000B123" -> 00000000
+int StrToIntExW flags=0 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="\u000C123" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="\u000C123" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="\u000C123" -> 00000000
+int StrToIntA in="\u000C123" -> 00000000
+int StrToIntExW flags=0 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExW flags=0 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExA flags=0 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExA flags=0 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExW flags=1 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExW flags=1 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExA flags=1 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExA flags=1 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExW flags=2 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExW flags=2 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExA flags=2 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExA flags=2 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExW flags=3 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExW flags=3 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExA flags=3 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExA flags=3 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExW flags=4 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExW flags=4 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExA flags=4 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExA flags=4 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExW flags=80000000 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExW flags=80000000 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntExA flags=80000000 in="  -12" -> ret=1 value=FFFFFFF4 err=57005
+int StrToInt64ExA flags=80000000 in="  -12" -> ret=1 value=FFFFFFFFFFFFFFF4 err=57005
+int StrToIntW in="  -12" -> 00000000
+int StrToIntA in="  -12" -> 00000000
+int StrToIntExW flags=0 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="- 12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="- 12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="- 12" -> 00000000
+int StrToIntA in="- 12" -> 00000000
+int StrToIntExW flags=0 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="+-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="+-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="+-1" -> 00000000
+int StrToIntA in="+-1" -> 00000000
+int StrToIntExW flags=0 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="--1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="--1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="--1" -> 00000000
+int StrToIntA in="--1" -> 00000000
+int StrToIntExW flags=0 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=0 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=0 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=0 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=1 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=1 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=1 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=1 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=2 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=2 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=2 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=2 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=3 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=3 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=3 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=3 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=4 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=4 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=4 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=4 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExW flags=80000000 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExW flags=80000000 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntExA flags=80000000 in="0123" -> ret=1 value=0000007B err=57005
+int StrToInt64ExA flags=80000000 in="0123" -> ret=1 value=000000000000007B err=57005
+int StrToIntW in="0123" -> 0000007B
+int StrToIntA in="0123" -> 0000007B
+int StrToIntExW flags=0 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExW flags=0 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExA flags=0 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExA flags=0 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExW flags=1 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExW flags=1 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExA flags=1 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExA flags=1 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExW flags=2 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExW flags=2 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExA flags=2 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExA flags=2 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExW flags=3 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExW flags=3 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExA flags=3 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExA flags=3 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExW flags=4 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExW flags=4 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExA flags=4 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExA flags=4 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExW flags=80000000 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExW flags=80000000 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntExA flags=80000000 in="12abc" -> ret=1 value=0000000C err=57005
+int StrToInt64ExA flags=80000000 in="12abc" -> ret=1 value=000000000000000C err=57005
+int StrToIntW in="12abc" -> 0000000C
+int StrToIntA in="12abc" -> 0000000C
+int StrToIntExW flags=0 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=0 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=0 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=0 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=1 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=1 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=1 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=1 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=2 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=2 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=2 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=2 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=3 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=3 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=3 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=3 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=4 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=4 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=4 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=4 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=80000000 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=80000000 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=80000000 in="1 2" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=80000000 in="1 2" -> ret=1 value=0000000000000001 err=57005
+int StrToIntW in="1 2" -> 00000001
+int StrToIntA in="1 2" -> 00000001
+int StrToIntExW flags=0 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="" -> 00000000
+int StrToIntA in="" -> 00000000
+int StrToIntExW flags=0 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in=" " -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in=" " -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in=" " -> 00000000
+int StrToIntA in=" " -> 00000000
+int StrToIntExW flags=0 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="abc" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="abc" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="abc" -> 00000000
+int StrToIntA in="abc" -> 00000000
+int StrToIntExW flags=0 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="-" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="-" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="-" -> 00000000
+int StrToIntA in="-" -> 00000000
+int StrToIntExW flags=0 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=1 in="0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=1 in="0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=1 in="0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=2 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=3 in="0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=3 in="0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=3 in="0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=4 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x1A" -> 00000000
+int StrToIntA in="0x1A" -> 00000000
+int StrToIntExW flags=0 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0X1a" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=1 in="0X1a" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=1 in="0X1a" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=1 in="0X1a" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=2 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0X1a" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=3 in="0X1a" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=3 in="0X1a" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=3 in="0X1a" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=4 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0X1a" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0X1a" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0X1a" -> 00000000
+int StrToIntA in="0X1a" -> 00000000
+int StrToIntExW flags=0 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="-0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=1 in="-0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=1 in="-0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=1 in="-0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=2 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="-0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=3 in="-0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=3 in="-0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=3 in="-0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=4 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="-0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="-0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="-0x1A" -> 00000000
+int StrToIntA in="-0x1A" -> 00000000
+int StrToIntExW flags=0 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="+0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=1 in="+0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=1 in="+0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=1 in="+0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=2 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="+0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExW flags=3 in="+0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExA flags=3 in="+0x1A" -> ret=1 value=0000001A err=57005
+int StrToInt64ExA flags=3 in="+0x1A" -> ret=1 value=000000000000001A err=57005
+int StrToIntExW flags=4 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="+0x1A" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="+0x1A" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="+0x1A" -> 00000000
+int StrToIntA in="+0x1A" -> 00000000
+int StrToIntExW flags=0 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in=" 0x10" -> ret=1 value=00000010 err=57005
+int StrToInt64ExW flags=1 in=" 0x10" -> ret=1 value=0000000000000010 err=57005
+int StrToIntExA flags=1 in=" 0x10" -> ret=1 value=00000010 err=57005
+int StrToInt64ExA flags=1 in=" 0x10" -> ret=1 value=0000000000000010 err=57005
+int StrToIntExW flags=2 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in=" 0x10" -> ret=1 value=00000010 err=57005
+int StrToInt64ExW flags=3 in=" 0x10" -> ret=1 value=0000000000000010 err=57005
+int StrToIntExA flags=3 in=" 0x10" -> ret=1 value=00000010 err=57005
+int StrToInt64ExA flags=3 in=" 0x10" -> ret=1 value=0000000000000010 err=57005
+int StrToIntExW flags=4 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in=" 0x10" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in=" 0x10" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in=" 0x10" -> 00000000
+int StrToIntA in=" 0x10" -> 00000000
+int StrToIntExW flags=0 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="0x" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="0x" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="0x" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="0x" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="0x" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="0x" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x" -> 00000000
+int StrToIntA in="0x" -> 00000000
+int StrToIntExW flags=0 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0xG" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="0xG" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="0xG" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="0xG" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0xG" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="0xG" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="0xG" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="0xG" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0xG" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0xG" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0xG" -> 00000000
+int StrToIntA in="0xG" -> 00000000
+int StrToIntExW flags=0 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="x1A" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="x1A" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="x1A" -> 00000000
+int StrToIntA in="x1A" -> 00000000
+int StrToIntExW flags=0 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x 1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="0x 1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="0x 1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="0x 1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x 1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="0x 1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="0x 1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="0x 1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x 1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x 1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x 1" -> 00000000
+int StrToIntA in="0x 1" -> 00000000
+int StrToIntExW flags=0 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="00x1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="00x1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="00x1" -> 00000000
+int StrToIntA in="00x1" -> 00000000
+int StrToIntExW flags=0 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=0 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=0 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=0 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=1 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=1 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=1 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=1 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=2 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=2 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=2 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=2 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=3 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=3 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=3 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=3 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=4 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=4 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=4 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=4 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExW flags=80000000 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExW flags=80000000 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntExA flags=80000000 in="1A" -> ret=1 value=00000001 err=57005
+int StrToInt64ExA flags=80000000 in="1A" -> ret=1 value=0000000000000001 err=57005
+int StrToIntW in="1A" -> 00000001
+int StrToIntA in="1A" -> 00000001
+int StrToIntExW flags=0 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="0x-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="0x-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="0x-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="0x-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="0x-1" -> ret=0 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="0x-1" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x-1" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x-1" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x-1" -> 00000000
+int StrToIntA in="0x-1" -> 00000000
+int StrToIntExW flags=0 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=0 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=0 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=0 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExW flags=1 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=1 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=1 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=1 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExW flags=2 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=2 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=2 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=2 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExW flags=3 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=3 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=3 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=3 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExW flags=4 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=4 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=4 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=4 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExW flags=80000000 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=80000000 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=80000000 in="2147483647" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=80000000 in="2147483647" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntW in="2147483647" -> 7FFFFFFF
+int StrToIntA in="2147483647" -> 7FFFFFFF
+int StrToIntExW flags=0 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=0 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=0 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=0 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExW flags=1 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=1 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=1 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=1 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExW flags=2 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=2 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=2 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=2 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExW flags=3 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=3 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=3 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=3 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExW flags=4 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=4 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=4 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=4 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExW flags=80000000 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=80000000 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=80000000 in="2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=80000000 in="2147483648" -> ret=1 value=0000000080000000 err=57005
+int StrToIntW in="2147483648" -> 80000000
+int StrToIntA in="2147483648" -> 80000000
+int StrToIntExW flags=0 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=0 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=0 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=0 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=1 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=1 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=2 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=2 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=2 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=2 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=3 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=3 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=4 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=4 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=4 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=4 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=80000000 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=80000000 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=80000000 in="4294967295" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=80000000 in="4294967295" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntW in="4294967295" -> FFFFFFFF
+int StrToIntA in="4294967295" -> FFFFFFFF
+int StrToIntExW flags=0 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=0 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExW flags=1 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=1 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExW flags=2 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=2 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExW flags=3 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=3 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExW flags=4 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=4 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExW flags=80000000 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=80000000 in="4294967296" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="4294967296" -> ret=1 value=0000000100000000 err=57005
+int StrToIntW in="4294967296" -> 00000000
+int StrToIntA in="4294967296" -> 00000000
+int StrToIntExW flags=0 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=0 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExA flags=0 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=0 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExW flags=1 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=1 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExA flags=1 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=1 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExW flags=2 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=2 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExA flags=2 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=2 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExW flags=3 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=3 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExA flags=3 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=3 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExW flags=4 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=4 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExA flags=4 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=4 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExW flags=80000000 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=80000000 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntExA flags=80000000 in="-2147483648" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=80000000 in="-2147483648" -> ret=1 value=FFFFFFFF80000000 err=57005
+int StrToIntW in="-2147483648" -> 80000000
+int StrToIntA in="-2147483648" -> 80000000
+int StrToIntExW flags=0 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=0 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExA flags=0 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=0 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExW flags=1 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=1 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExA flags=1 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=1 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExW flags=2 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=2 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExA flags=2 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=2 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExW flags=3 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=3 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExA flags=3 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=3 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExW flags=4 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=4 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExA flags=4 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=4 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExW flags=80000000 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=80000000 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntExA flags=80000000 in="-2147483649" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=80000000 in="-2147483649" -> ret=1 value=FFFFFFFF7FFFFFFF err=57005
+int StrToIntW in="-2147483649" -> 7FFFFFFF
+int StrToIntA in="-2147483649" -> 7FFFFFFF
+int StrToIntExW flags=0 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x7FFFFFFF" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=1 in="0x7FFFFFFF" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=1 in="0x7FFFFFFF" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=1 in="0x7FFFFFFF" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExW flags=2 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x7FFFFFFF" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExW flags=3 in="0x7FFFFFFF" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExA flags=3 in="0x7FFFFFFF" -> ret=1 value=7FFFFFFF err=57005
+int StrToInt64ExA flags=3 in="0x7FFFFFFF" -> ret=1 value=000000007FFFFFFF err=57005
+int StrToIntExW flags=4 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x7FFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x7FFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x7FFFFFFF" -> 00000000
+int StrToIntA in="0x7FFFFFFF" -> 00000000
+int StrToIntExW flags=0 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x80000000" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=1 in="0x80000000" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=1 in="0x80000000" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=1 in="0x80000000" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExW flags=2 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x80000000" -> ret=1 value=80000000 err=57005
+int StrToInt64ExW flags=3 in="0x80000000" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExA flags=3 in="0x80000000" -> ret=1 value=80000000 err=57005
+int StrToInt64ExA flags=3 in="0x80000000" -> ret=1 value=0000000080000000 err=57005
+int StrToIntExW flags=4 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x80000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x80000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x80000000" -> 00000000
+int StrToIntA in="0x80000000" -> 00000000
+int StrToIntExW flags=0 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=1 in="0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=2 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=3 in="0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=4 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0xFFFFFFFF" -> 00000000
+int StrToIntA in="0xFFFFFFFF" -> 00000000
+int StrToIntExW flags=0 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="0x100000000" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=1 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="0x100000000" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExW flags=2 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="0x100000000" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExA flags=3 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="0x100000000" -> ret=1 value=0000000100000000 err=57005
+int StrToIntExW flags=4 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x100000000" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x100000000" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x100000000" -> 00000000
+int StrToIntA in="0x100000000" -> 00000000
+int StrToIntExW flags=0 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="-0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="-0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=1 in="-0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="-0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=2 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="-0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="-0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExA flags=3 in="-0xFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="-0xFFFFFFFF" -> ret=1 value=00000000FFFFFFFF err=57005
+int StrToIntExW flags=4 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="-0xFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="-0xFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="-0xFFFFFFFF" -> 00000000
+int StrToIntA in="-0xFFFFFFFF" -> 00000000
+int StrToIntExW flags=0 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=0 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=0 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=0 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=1 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=1 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=2 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=2 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=2 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=2 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=3 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=3 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=4 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=4 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=4 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=4 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=80000000 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=80000000 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=80000000 in="9223372036854775807" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=80000000 in="9223372036854775807" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntW in="9223372036854775807" -> FFFFFFFF
+int StrToIntA in="9223372036854775807" -> FFFFFFFF
+int StrToIntExW flags=0 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=0 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=1 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=1 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=2 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=2 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=3 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=3 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=4 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=4 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=80000000 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=80000000 in="9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntW in="9223372036854775808" -> 00000000
+int StrToIntA in="9223372036854775808" -> 00000000
+int StrToIntExW flags=0 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=0 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=1 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=1 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=2 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=2 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=3 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=3 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=4 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=4 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExW flags=80000000 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntExA flags=80000000 in="-9223372036854775808" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="-9223372036854775808" -> ret=1 value=8000000000000000 err=57005
+int StrToIntW in="-9223372036854775808" -> 00000000
+int StrToIntA in="-9223372036854775808" -> 00000000
+int StrToIntExW flags=0 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=0 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=0 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=0 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=1 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=1 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=2 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=2 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=2 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=2 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=3 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=3 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=4 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=4 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=4 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=4 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=80000000 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=80000000 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=80000000 in="18446744073709551615" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=80000000 in="18446744073709551615" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntW in="18446744073709551615" -> FFFFFFFF
+int StrToIntA in="18446744073709551615" -> FFFFFFFF
+int StrToIntExW flags=0 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=1 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=1 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=3 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=3 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="18446744073709551616" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="18446744073709551616" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="18446744073709551616" -> 00000000
+int StrToIntA in="18446744073709551616" -> 00000000
+int StrToIntExW flags=0 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExW flags=0 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExA flags=0 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExA flags=0 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExW flags=1 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExW flags=1 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExA flags=1 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExA flags=1 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExW flags=2 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExW flags=2 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExA flags=2 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExA flags=2 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExW flags=3 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExW flags=3 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExA flags=3 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExA flags=3 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExW flags=4 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExW flags=4 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExA flags=4 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExA flags=4 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExW flags=80000000 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExW flags=80000000 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntExA flags=80000000 in="99999999999999999999" -> ret=1 value=630FFFFF err=57005
+int StrToInt64ExA flags=80000000 in="99999999999999999999" -> ret=1 value=6BC75E2D630FFFFF err=57005
+int StrToIntW in="99999999999999999999" -> 630FFFFF
+int StrToIntA in="99999999999999999999" -> 630FFFFF
+int StrToIntExW flags=0 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=1 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=2 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=3 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=7FFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=4 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x7FFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x7FFFFFFFFFFFFFFF" -> 00000000
+int StrToIntA in="0x7FFFFFFFFFFFFFFF" -> 00000000
+int StrToIntExW flags=0 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=1 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=2 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=3 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=4 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0xFFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0xFFFFFFFFFFFFFFFF" -> 00000000
+int StrToIntA in="0xFFFFFFFFFFFFFFFF" -> 00000000
+int StrToIntExW flags=0 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=0 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=0 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=1 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=1 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=1 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=2 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=2 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=2 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExW flags=3 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExA flags=3 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFF err=57005
+int StrToInt64ExA flags=3 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=FFFFFFFFFFFFFFFF err=57005
+int StrToIntExW flags=4 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=4 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=4 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntExA flags=80000000 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=00000000 err=57005
+int StrToInt64ExA flags=80000000 in="0x1FFFFFFFFFFFFFFFF" -> ret=1 value=0000000000000000 err=57005
+int StrToIntW in="0x1FFFFFFFFFFFFFFFF" -> 00000000
+int StrToIntA in="0x1FFFFFFFFFFFFFFFF" -> 00000000
+int StrToIntExW flags=0 in="\u0663\u0664" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="\u0663\u0664" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="\u0663\u0664" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="\u0663\u0664" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="\u0663\u0664" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="\u0663\u0664" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="\u0663\u0664" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="\u0663\u0664" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="\u0663\u0664" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="\u0663\u0664" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="\u0663\u0664" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="\u0663\u0664" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="\u0663\u0664" -> 00000000
+int StrToIntExW flags=0 in="\uFF11\uFF12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="\uFF11\uFF12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="\uFF11\uFF12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="\uFF11\uFF12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="\uFF11\uFF12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="\uFF11\uFF12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="\uFF11\uFF12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="\uFF11\uFF12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="\uFF11\uFF12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="\uFF11\uFF12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="\uFF11\uFF12" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="\uFF11\uFF12" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="\uFF11\uFF12" -> 00000000
+int StrToIntExW flags=0 in="\u00A05" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="\u00A05" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="\u00A05" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="\u00A05" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="\u00A05" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="\u00A05" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="\u00A05" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="\u00A05" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="\u00A05" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="\u00A05" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="\u00A05" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="\u00A05" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="\u00A05" -> 00000000
+int StrToIntExW flags=0 in="\u30005" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=0 in="\u30005" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=1 in="\u30005" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=1 in="\u30005" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=2 in="\u30005" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=2 in="\u30005" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=3 in="\u30005" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=3 in="\u30005" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=4 in="\u30005" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=4 in="\u30005" -> ret=0 value=0000000000000000 err=57005
+int StrToIntExW flags=80000000 in="\u30005" -> ret=0 value=00000000 err=57005
+int StrToInt64ExW flags=80000000 in="\u30005" -> ret=0 value=0000000000000000 err=57005
+int StrToIntW in="\u30005" -> 00000000
+int StrToIntExW NULL -> ret=0 value=00000000 err=57005
+int StrToIntExA NULL -> ret=0 value=00000000 err=57005

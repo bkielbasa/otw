@@ -56,7 +56,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         // Vista-era functions 32-bit installers import (WiX's Burn).
         "RtlGetVersion" | "CloseEventLog" | "Wow64DisableWow64FsRedirection" | "Wow64RevertWow64FsRedirection"
         | "Wow64EnableWow64FsRedirection" => 1,
-        "ProcessIdToSessionId" | "GetComputerNameW" | "GetSystemWow64DirectoryW" | "SHAutoComplete" | "OpenEventLogW"
+        "ProcessIdToSessionId" | "GetComputerNameW" | "GetSystemWow64DirectoryW" | "GetSystemWow64DirectoryA" | "SHAutoComplete" | "OpenEventLogW"
         | "DecryptFileW" => 2,
         "SystemFunction040" | "SystemFunction041" => 3,
         // (condition mask as two stack slots, type mask, condition)
@@ -455,13 +455,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_u32(args[1], name.len() as u32);
             ok(1)
         }
-        // 64-bit Windows' system folder for 32-bit programs (#37).
-        "GetSystemWow64DirectoryW" => {
-            let path: Vec<u16> = crate::win32::crt::SYSWOW64.encode_utf16().collect();
+        // 64-bit Windows' system folder for 32-bit programs (#37), in
+        // either form: Inno Setup 5 takes Windows for 32-bit without the
+        // A one (#1874). Too small a buffer: the size needed, nothing
+        // written, no last error (run 51528968809, wow1874.c).
+        "GetSystemWow64DirectoryW" | "GetSystemWow64DirectoryA" => {
+            let path = crate::win32::crt::SYSWOW64;
             if (args[1] as usize) <= path.len() {
                 return ok(path.len() as u32 + 1);
             }
-            write_wide(memory, args[0], &path);
+            if name.ends_with('W') {
+                write_wide(memory, args[0], &path.encode_utf16().collect::<Vec<_>>());
+            } else {
+                let mut bytes = path.as_bytes().to_vec();
+                bytes.push(0);
+                let _ = memory.write_bytes(args[0], &bytes);
+            }
             ok(path.len() as u32)
         }
         "VerSetConditionMask" => {
@@ -1631,6 +1640,57 @@ mod tests {
         assert_eq!(call32(&old, &mut m, "KERNEL32.dll", "GetSystemDirectoryA", &[0x300, 64]), 17);
         assert_eq!(crate::win32::read_cstr(&mut m, 0x300), b"C:\\WINDOWS\\SYSTEM");
         assert_eq!(crate::win32::crt::Paths::of(&old).absolute(b"C:\\WINDOWS\\System32\\x.dll"), b"C:\\WINDOWS\\System32\\x.dll");
+    }
+
+    /// #1874: GetSystemWow64DirectoryA and W as Windows answers them for
+    /// 32-bit and 64-bit programs (wow1874.c's `dir` lines, run
+    /// 51528968809): the length without the zero, or with too small a
+    /// buffer (NULL too) the size needed and nothing written. Inno Setup 5
+    /// takes Windows for 32-bit when the A one is missing.
+    #[test]
+    fn system_wow64_directory_in_both_forms_is_as_on_windows() {
+        use crate::kernel::pe::ImportName;
+        use crate::win32::nt6::testing::{call32, x64, x86, Sparse};
+        let windows = include_str!("nt6/testdata/wow1874-windows.txt");
+        let api = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u32]| -> u32 {
+            if m.1 == 8 {
+                let args = crate::kernel::syscall::Args::new(args.iter().map(|&a| u64::from(a)).collect(), true);
+                crate::win32::x64::call(ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
+            } else {
+                call32(ctx, m, "KERNEL32.dll", name, args) as u32
+            }
+        };
+        for (ctx, mut m) in [x86(), x64()] {
+            let mut lines = 0;
+            for line in windows.lines().filter_map(|line| line.strip_prefix("dir ")) {
+                let (call, answer) = line.split_once(" -> ").unwrap();
+                if answer == "fault" {
+                    continue; // a NULL buffer said to be big enough
+                }
+                let wide = call.starts_with('W');
+                let size: u32 = call.split("size=").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+                let buffer = if call.ends_with("buf=1") { 0x3000 } else { 0 };
+                let _ = m.write_bytes(0x3000, &[0x41; 160]);
+                let name = if wide { "GetSystemWow64DirectoryW" } else { "GetSystemWow64DirectoryA" };
+                let ret = api(&ctx, &mut m, name, &[buffer, size]);
+                let expected: u32 = answer.split("ret=").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+                assert_eq!(ret, expected, "{line}");
+                let text = answer.split("text=\"").nth(1).unwrap().split('"').next().unwrap();
+                if text.starts_with("C:") {
+                    let got = if wide { String::from_utf16_lossy(&unicode::read_wstr(&mut m, 0x3000)) } else { String::from_utf8_lossy(&crate::win32::read_cstr(&mut m, 0x3000)).into_owned() };
+                    assert!(got.eq_ignore_ascii_case(text), "{line}: {got}");
+                } else {
+                    assert_eq!(m.read_bytes(0x3000, 2), Some(vec![0x41, 0x41]), "{line}: nothing written");
+                }
+                lines += 1;
+            }
+            assert_eq!(lines, 20);
+        }
+        // What Inno Setup 5 looks up next: it has to be there too.
+        for name in ["GetSystemWow64DirectoryA", "GetSystemWow64DirectoryW", "RegDeleteKeyExA", "RegDeleteKeyExW"] {
+            let dll = if name.starts_with("Reg") { "ADVAPI32.dll" } else { "KERNEL32.dll" };
+            assert!(crate::win32::arg_count(dll, &ImportName::ByName(name.into())).is_some(), "{name}");
+        }
     }
 
     #[test]
