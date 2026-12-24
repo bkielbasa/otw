@@ -25,7 +25,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::query::{handle_arg, kind_of, Kind, STATUS_ACCESS_DENIED, STATUS_INFO_LENGTH_MISMATCH, STATUS_INVALID_HANDLE, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// No room on the drive for it.
 pub const STATUS_DISK_FULL: u32 = 0xC000_007F;
@@ -58,7 +58,9 @@ pub fn fixed_length(class: u32, ptr: u32) -> Option<usize> {
 /// NtSetInformationFile(file, &io status, information, length, class).
 pub(crate) fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
-    let (status_at, info, length, class) = (p(1), p(2), p(3) as usize, p(4));
+    // (The status block and the information whole, #1960.)
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let (status_at, info, length, class) = (arg(1), arg(2), p(3) as usize, p(4));
     let ptr = memory.ptr_size();
     let Some(fixed) = fixed_length(class, ptr) else {
         return STATUS_INVALID_INFO_CLASS;
@@ -79,7 +81,7 @@ pub(crate) fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
         Err(status) => (status, status == STATUS_OBJECT_NAME_COLLISION || link && matches!(status, STATUS_ACCESS_DENIED | super::link::STATUS_FILE_IS_A_DIRECTORY)),
     };
     if written && status_at != 0 {
-        super::query::write_io_status(memory, status_at, status, 0);
+        super::query::write_io_status_at(memory, status_at, status, 0);
     }
     status
 }
@@ -101,12 +103,12 @@ fn denies(ctx: &ApiContext, handle: u32, rights: u32) -> bool {
     crate::win32::sync::access::file_denies(ctx, handle, rights)
 }
 
-fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, info: u32, length: usize, class: u32) -> Result<(), u32> {
-    let ptr = memory.ptr_size();
+fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, info: u64, length: usize, class: u32) -> Result<(), u32> {
+    let ptr = u64::from(memory.ptr_size());
     let disk = kind.on_disk();
     match class {
         4 if disk => {
-            let attributes = memory.read_u32(info + 32).unwrap_or(0);
+            let attributes = memory.read_u32_at(info + 32).unwrap_or(0);
             if kind == Kind::File && attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
                 return Err(STATUS_INVALID_PARAMETER);
             }
@@ -122,23 +124,23 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
         // A folder has no links.
         11 | 72 if kind == Kind::Directory => Err(super::link::STATUS_FILE_IS_A_DIRECTORY),
         10 | 11 | 65 | 72 if disk => {
-            let replace = if matches!(class, 65 | 72) { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
-            let name_length = memory.read_u32(info + 2 * ptr).unwrap_or(0) as usize;
+            let replace = if matches!(class, 65 | 72) { memory.read_u32_at(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes_at(info, 1).is_some_and(|b| b[0] != 0) };
+            let name_length = memory.read_u32_at(info + 2 * ptr).unwrap_or(0) as usize;
             if 2 * ptr as usize + 4 + name_length > length {
                 return Err(STATUS_INVALID_PARAMETER);
             }
-            let units: Vec<u16> = memory.read_bytes(info + 2 * ptr + 4, name_length.min(0x8000)).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = memory.read_bytes_at(info + 2 * ptr + 4, name_length.min(0x8000)).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let native = String::from_utf16_lossy(&units);
             let to = super::win32_path(&native).ok_or(STATUS_INVALID_PARAMETER)?;
             if matches!(class, 11 | 72) {
                 return super::link::link(ctx, &path_of(ctx, handle)?, to.as_bytes(), replace);
             }
             let ntfs = super::rename::on_ntfs(ctx, &path_of(ctx, handle)?);
-            let how = if class == 65 { super::rename::How::of_flags(memory.read_u32(info).unwrap_or(0), ntfs) } else { super::rename::How { replace, ntfs, ..Default::default() } };
+            let how = if class == 65 { super::rename::How::of_flags(memory.read_u32_at(info).unwrap_or(0), ntfs) } else { super::rename::How { replace, ntfs, ..Default::default() } };
             rename(ctx, memory, handle, &to, how)
         }
         13 | 64 if disk => {
-            let delete = if class == 64 { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
+            let delete = if class == 64 { memory.read_u32_at(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes_at(info, 1).is_some_and(|b| b[0] != 0) };
             let pid = ctx.shared.borrow().pid;
             match crate::win32::shares::with(|s| s.set_disposition((pid, handle), delete)) {
                 Some(Err(_)) => Err(STATUS_ACCESS_DENIED),
@@ -146,14 +148,14 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
             }
         }
         14 => {
-            let offset = memory.read_u64(info).unwrap_or(0);
+            let offset = memory.read_u64_at(info).unwrap_or(0);
             if (offset as i64) < 0 {
                 return Err(STATUS_INVALID_PARAMETER);
             }
             super::query::set_position(ctx, handle, kind, offset);
             Ok(())
         }
-        16 => match super::query::set_mode(ctx, handle, kind, memory.read_u32(info).unwrap_or(0)) {
+        16 => match super::query::set_mode(ctx, handle, kind, memory.read_u32_at(info).unwrap_or(0)) {
             0 => Ok(()),
             status => Err(status),
         },
@@ -163,7 +165,7 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
             if denies(ctx, handle, FILE_WRITE_DATA) {
                 return Err(STATUS_ACCESS_DENIED);
             }
-            let size = memory.read_u64(info).unwrap_or(0);
+            let size = memory.read_u64_at(info).unwrap_or(0);
             // A size its drive has no room for: STATUS_DISK_FULL at the
             // call, as Windows takes the clusters then (#1828).
             if class == 19 {
@@ -181,8 +183,8 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
         // (ReadMode, CompletionMode): SetNamedPipeHandleState's
         // PIPE_READMODE_MESSAGE and PIPE_NOWAIT.
         23 if matches!(kind, Kind::Pipe { .. }) => {
-            let read = memory.read_u32(info).unwrap_or(0);
-            let completion = memory.read_u32(info + 4).unwrap_or(0);
+            let read = memory.read_u32_at(info).unwrap_or(0);
+            let completion = memory.read_u32_at(info + 4).unwrap_or(0);
             if read > 1 || completion > 1 {
                 return Err(STATUS_INVALID_PARAMETER);
             }
@@ -195,12 +197,18 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
         // (Port, Key): CreateIoCompletionPort; no port, or one bound
         // already, STATUS_INVALID_PARAMETER.
         30 => {
-            let port = memory.read_ptr(info).unwrap_or(0) as u32;
-            let key = memory.read_ptr(info + ptr).unwrap_or(0) as u32;
+            let port = memory.read_ptr_at(info).unwrap_or(0) as u32;
+            // The key whole: a 64-bit program's is often a pointer (#1961).
+            let key = memory.read_ptr_at(info + ptr).unwrap_or(0);
             if port == 0 {
                 return Err(STATUS_INVALID_PARAMETER);
             }
-            if kernel(ctx, memory, "CreateIoCompletionPort", &[handle, port, key, 0]) != 0 {
+            let whole = [u64::from(handle), u64::from(port), key, 0];
+            let bound = match crate::win32::ipc::call(ctx, memory, "CreateIoCompletionPort", &whole) {
+                Some(outcome) => outcome.value,
+                None => crate::win32::x64::with_whole(ctx, &whole, || super::win32(ctx, memory, "CreateIoCompletionPort", &[handle, port, key as u32, 0])),
+            };
+            if bound != 0 {
                 return Ok(());
             }
             Err(if ctx.shared.borrow().last_error == 6 { STATUS_INVALID_HANDLE } else { STATUS_INVALID_PARAMETER })
@@ -209,7 +217,7 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
         // SetFileCompletionNotificationModes' (a handle without
         // overlapped I/O refused).
         41 => {
-            let modes = memory.read_u32(info).unwrap_or(0) & 0x3;
+            let modes = memory.read_u32_at(info).unwrap_or(0) & 0x3;
             if kernel(ctx, memory, "SetFileCompletionNotificationModes", &[handle, modes]) != 0 { Ok(()) } else { Err(STATUS_INVALID_PARAMETER) }
         }
         // SE_MANAGE_VOLUME_NAME is no program's.

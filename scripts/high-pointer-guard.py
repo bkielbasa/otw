@@ -46,6 +46,12 @@ GUARDED = {
     "NtCreateEvent", "NtOpenEvent", "NtOpenProcess", "NtOpenThread",
     "NtOpenKey", "NtOpenKeyEx", "NtCreateKey", "NtOpenSection",
     "NtAllocateVirtualMemory", "NtFreeVirtualMemory", "NtProtectVirtualMemory",
+    # ntdll: the native file calls (#1960).
+    "NtCreateFile", "NtOpenFile", "NtReadFile", "NtWriteFile",
+    "NtQueryInformationFile", "NtSetInformationFile", "NtQueryDirectoryFile",
+    "NtQueryVolumeInformationFile", "NtQueryAttributesFile", "NtQueryFullAttributesFile",
+    "NtFsControlFile", "NtFlushBuffersFile", "NtMapViewOfSection", "NtDuplicateObject",
+    "NtSignalAndWaitForSingleObject",
     # ADVAPI32: the token, SIDs, accounts.
     "OpenProcessToken", "OpenThreadToken", "GetTokenInformation",
     "AdjustTokenPrivileges", "LookupPrivilegeValueW", "LookupPrivilegeValueA",

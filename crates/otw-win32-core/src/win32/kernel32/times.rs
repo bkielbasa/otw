@@ -114,14 +114,14 @@ pub fn set_file_times(file: &std::fs::File, created: Option<u64>, accessed: Opti
 /// FILE_BASIC_INFORMATION (FILE_BASIC_INFO) at `info` applied to the
 /// file open as `handle` (`set_handle_times`): its creation, access and
 /// write times; its change time and attributes are not kept.
-pub fn set_basic_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info: u32) -> Result<(), u32> {
-    let created = read_filetime(memory, info);
-    let accessed = read_filetime(memory, info + 8);
-    let written = read_filetime(memory, info + 16);
+pub fn set_basic_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info: u64) -> Result<(), u32> {
+    // (`info` whole: a 64-bit program's may be above 4 GiB, #1960.)
+    let mut time = |at: u64| memory.read_u64_at(at).unwrap_or(0);
+    let (created, accessed, written) = (time(info), time(info + 8), time(info + 16));
     set_handle_times(ctx, handle, created, accessed, written)?;
     // FileAttributes (0: leave them), as SetFileAttributes sets them
     // (#773), on the file the handle was opened by.
-    let attributes = memory.read_u32(info + 32).unwrap_or(0);
+    let attributes = memory.read_u32_at(info + 32).unwrap_or(0);
     if attributes != 0 {
         let path = ctx.shared.borrow().file_paths.get(&handle).cloned();
         if let Some(host) = path.and_then(|guest| crt::host_path(&guest)) {

@@ -533,15 +533,16 @@ pub fn device_io_control(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
 pub fn fs_control(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<u32> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let handle = super::query::handle_arg(ctx, arg(0))?;
-    let (input_at, output_at) = (arg(6) as u32, arg(8) as u32);
-    let input = if input_at == 0 { Vec::new() } else { memory.read_bytes(input_at, arg(7) as usize).unwrap_or_default() };
-    let (error, out) = control(ctx, handle, arg(5) as u32, &input, if output_at == 0 { 0 } else { arg(9) as usize })?;
+    // (The buffers and the status block whole, #1960.)
+    let (input_at, output_at) = (arg(6), arg(8));
+    let input = if input_at == 0 { Vec::new() } else { memory.read_bytes_at(input_at, arg(7) as u32 as usize).unwrap_or_default() };
+    let (error, out) = control(ctx, handle, arg(5) as u32, &input, if output_at == 0 { 0 } else { arg(9) as u32 as usize })?;
     if !out.is_empty() {
-        let _ = memory.write_bytes(output_at, &out);
+        let _ = memory.write_bytes_at(output_at, &out);
     }
     let status = reparse::status_of(error);
     if matches!(error, 0 | reparse::ERROR_MORE_DATA) && arg(4) != 0 {
-        super::query::write_io_status(memory, arg(4) as u32, status, out.len() as u64);
+        super::query::write_io_status_at(memory, arg(4), status, out.len() as u64);
     }
     Some(status)
 }

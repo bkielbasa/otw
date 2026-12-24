@@ -21,7 +21,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::kernel::pe::ImportName;
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub mod link;
 pub mod query;
@@ -30,6 +30,8 @@ pub mod reparse;
 pub mod symlink;
 pub mod set;
 pub mod volume;
+#[cfg(test)]
+mod high_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]
@@ -132,13 +134,15 @@ pub fn win32_path(native: &str) -> Option<String> {
 }
 
 /// OBJECT_ATTRIBUTES' name, as a native path (a relative name with a root
-/// directory handle is not supported).
-fn object_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> {
-    let ptr = memory.ptr_size();
+/// directory handle is not supported). The attributes, their name and its
+/// buffer are at whole addresses: the 64-bit MSYS2 runtime's are above
+/// 4 GiB (#1960).
+fn object_name(memory: &mut dyn GuestMemory, attributes: u64) -> Option<String> {
+    let ptr = u64::from(memory.ptr_size());
     if attributes == 0 {
         return None;
     }
-    let root = memory.read_ptr(attributes + ptr).unwrap_or(0);
+    let root = memory.read_ptr_at(attributes + ptr).unwrap_or(0);
     if root != 0 {
         return None;
     }
@@ -147,18 +151,18 @@ fn object_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> 
 
 /// OBJECT_ATTRIBUTES' ObjectName as it is (relative to its RootDirectory,
 /// if it has one; empty when it has none).
-fn relative_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> {
-    let ptr = memory.ptr_size();
-    let name = memory.read_ptr(attributes + 2 * ptr).unwrap_or(0) as u32;
+fn relative_name(memory: &mut dyn GuestMemory, attributes: u64) -> Option<String> {
+    let ptr = u64::from(memory.ptr_size());
+    let name = memory.read_ptr_at(attributes + 2 * ptr).unwrap_or(0);
     if name == 0 {
         return None;
     }
-    let length = memory.read_bytes(name, 2).map(|b| u16::from_le_bytes([b[0], b[1]]))?;
+    let length = memory.read_u16_at(name)?;
     if length == 0 {
         return Some(String::new());
     }
-    let buffer = memory.read_ptr(name + ptr)? as u32;
-    let bytes = memory.read_bytes(buffer, length as usize)?;
+    let buffer = memory.read_ptr_at(name + ptr)?;
+    let bytes = memory.read_bytes_at(buffer, length as usize)?;
     let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     Some(String::from_utf16_lossy(&units))
 }
@@ -169,12 +173,12 @@ fn relative_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String
 /// std::fs::remove_dir_all opens each entry so, and a folder to delete
 /// itself (#1819). None for a root that is no folder of the process's,
 /// or a relative name that starts with a backslash.
-fn object_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> {
+fn object_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -> Option<String> {
     if attributes == 0 {
         return None;
     }
-    let ptr = memory.ptr_size();
-    let root = memory.read_ptr(attributes + ptr).unwrap_or(0) as u32;
+    let ptr = u64::from(memory.ptr_size());
+    let root = memory.read_ptr_at(attributes + ptr).unwrap_or(0) as u32;
     if root == 0 {
         return object_name(memory, attributes);
     }
@@ -224,11 +228,10 @@ fn free(ctx: &ApiContext, at: u32) {
     ctx.shared.borrow_mut().heap.free(at);
 }
 
-fn write_io_status(memory: &mut dyn GuestMemory, at: u32, status: u32, information: u64) {
+/// The IO_STATUS_BLOCK at a whole address (#1960).
+fn write_io_status(memory: &mut dyn GuestMemory, at: u64, status: u32, information: u64) {
     if at != 0 {
-        let ptr = memory.ptr_size();
-        let _ = memory.write_ptr(at, u64::from(status));
-        let _ = memory.write_ptr(at + ptr, information);
+        query::write_io_status_at(memory, at, status, information);
     }
 }
 
@@ -396,8 +399,10 @@ fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &s
 /// ILSpy looks for its plugins with it, #58).
 pub(crate) fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
-    let (handle, status_at, buffer, length, class) = (p(0), p(4), p(5), p(6) as usize, p(7));
-    let (single, file_name, restart) = (p(8) & 0xFF != 0, p(9), p(10) & 0xFF != 0);
+    // The status block, the buffer and the name whole (#1960).
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let (handle, status_at, buffer, length, class) = (p(0), arg(4), arg(5), p(6) as usize, p(7));
+    let (single, file_name, restart) = (p(8) & 0xFF != 0, arg(9), p(10) & 0xFF != 0);
     let Some(layout) = directory_class(class) else {
         return STATUS_INVALID_INFO_CLASS;
     };
@@ -409,10 +414,10 @@ pub(crate) fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
         let pattern = if file_name == 0 {
             b"*".to_vec()
         } else {
-            let ptr = memory.ptr_size();
-            let count = memory.read_bytes(file_name, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
-            let at = memory.read_ptr(file_name + ptr).unwrap_or(0) as u32;
-            let bytes = memory.read_bytes(at, count).unwrap_or_default();
+            let ptr = u64::from(memory.ptr_size());
+            let count = memory.read_u16_at(file_name).map_or(0, usize::from);
+            let at = memory.read_ptr_at(file_name + ptr).unwrap_or(0);
+            let bytes = memory.read_bytes_at(at, count).unwrap_or_default();
             let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let text = String::from_utf16_lossy(&units);
             if text.is_empty() { b"*".to_vec() } else { text.into_bytes() }
@@ -481,7 +486,7 @@ pub(crate) fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
         write_io_status(memory, status_at, status, 0);
         return status;
     }
-    let _ = memory.write_bytes(buffer, &out);
+    let _ = memory.write_bytes_at(buffer, &out);
     write_io_status(memory, status_at, 0, out.len() as u64);
     0
 }
@@ -503,7 +508,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtCreateFile" | "NtOpenFile" => {
             let (file_attributes, share, disposition, options) =
                 if name == "NtCreateFile" { (p(5), p(6), p(7), p(8)) } else { (0x80, p(4), 1, p(5)) };
-            let Some(native) = object_path(ctx, memory, p(2)) else {
+            // The handle out, the attributes and the status block whole
+            // (#1960).
+            let Some(native) = object_path(ctx, memory, arg(2)) else {
                 return done(STATUS_OBJECT_NAME_INVALID);
             };
             let Some(path) = win32_path(&native) else {
@@ -539,7 +546,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // folder is made with, as CreateFile's SECURITY_ATTRIBUTES
             // give it (#452).
             let ptr = memory.ptr_size();
-            let descriptor = memory.read_ptr(p(2) + 4 * ptr).unwrap_or(0);
+            let descriptor = memory.read_ptr_at(arg(2) + 4 * u64::from(ptr)).unwrap_or(0);
             let security = if descriptor == 0 { None } else { ctx.shared.borrow_mut().heap.alloc(3 * ptr) };
             if let Some(at) = security {
                 let _ = memory.write_u32(at, 3 * ptr);
@@ -548,7 +555,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let args = [text, p(1), share, security.unwrap_or(0), creation, flags, 0];
             // A pipe is `ipc`'s (its client end, #1251), as CreateFileW's is.
-            let handle = if pipe { kernel(ctx, memory, "CreateFileW", &args) } else { win32(ctx, memory, "CreateFileW", &args) };
+            // (OTW's own arguments, all low: none of the program's whole
+            // ones may reach CreateFileW, `as_call`.)
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            let handle = crate::win32::x64::as_call(ctx, &wide, || if pipe { kernel(ctx, memory, "CreateFileW", &args) } else { win32(ctx, memory, "CreateFileW", &args) });
             free(ctx, text);
             if let Some(at) = security {
                 free(ctx, at);
@@ -559,10 +569,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             if handle == u32::MAX {
                 let status = status_of(ctx.shared.borrow().last_error);
-                write_io_status(memory, p(3), status, 0);
+                write_io_status(memory, arg(3), status, 0);
                 return done(status);
             }
-            let _ = memory.write_ptr(p(0), u64::from(handle));
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             // Its options as FileModeInformation gives them back (a file's
             // or NUL's: `query`, #1599).
             if ctx.shared.borrow().files.contains_key(&handle) || crate::win32::crt::is_null_handle(ctx, handle) {
@@ -571,7 +581,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // OBJ_INHERIT (2) in OBJECT_ATTRIBUTES.Attributes: inheritable
             // (#298).
             let attributes_at = if memory.ptr_size() == 8 { 0x18 } else { 0xC };
-            if memory.read_u32(p(2) + attributes_at).unwrap_or(0) & 2 != 0 {
+            if memory.read_u32_at(arg(2) + attributes_at).unwrap_or(0) & 2 != 0 {
                 if crate::win32::spawn::is_own(ctx, handle) {
                     crate::win32::spawn::set_own_inheritable(ctx, handle, true);
                 } else {
@@ -588,13 +598,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (5, _) | (2, true) => 3,
                 _ => 1,
             };
-            write_io_status(memory, p(3), 0, information);
+            write_io_status(memory, arg(3), 0, information);
             done(0)
         }
         // (attributes, FILE_BASIC_INFORMATION or FILE_NETWORK_OPEN_INFORMATION):
         // GetFileAttributesEx.
         "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => {
-            let Some(native) = object_name(memory, p(0)) else {
+            // (The attributes and the out whole, #1960.)
+            let Some(native) = object_name(memory, arg(0)) else {
                 return done(STATUS_OBJECT_NAME_INVALID);
             };
             let Some(path) = win32_path(&native) else {
@@ -627,7 +638,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             out.extend_from_slice(attributes);
             out.extend_from_slice(&[0; 4]);
-            let _ = memory.write_bytes(p(1), &out);
+            let _ = memory.write_bytes_at(arg(1), &out);
             done(0)
         }
         // (section, process, &base, zero bits, commit size, &offset, &view
@@ -645,19 +656,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if let Err(status) = crate::win32::sync::access::check_view(ctx, p(0), p(9)) {
                 return done(status);
             }
-            let offset = if p(5) != 0 { memory.read_u64(p(5)).unwrap_or(0) } else { 0 };
-            let size = if p(6) != 0 { memory.read_ptr(p(6)).unwrap_or(0) } else { 0 };
-            let wanted = memory.read_ptr(p(2)).unwrap_or(0);
+            // (The base, offset and size outs whole, #1960.)
+            let offset = if arg(5) != 0 { memory.read_u64_at(arg(5)).unwrap_or(0) } else { 0 };
+            let size = if arg(6) != 0 { memory.read_ptr_at(arg(6)).unwrap_or(0) } else { 0 };
+            let wanted = memory.read_ptr_at(arg(2)).unwrap_or(0);
             let mapped = match target {
                 None => map_here(ctx, memory, p(0), p(9), offset, size, wanted),
                 Some(pid) => crate::win32::remote::map_view(ctx, memory, p(0), pid, p(9), offset, size, wanted),
             };
             match mapped {
                 Ok((view, length)) => {
-                    let _ = memory.write_ptr(p(2), view);
-                    if p(6) != 0 {
+                    let _ = memory.write_ptr_at(arg(2), view);
+                    if arg(6) != 0 {
                         // The view's size, in whole pages (the rest of the section for 0).
-                        let _ = memory.write_ptr(p(6), length);
+                        let _ = memory.write_ptr_at(arg(6), length);
                     }
                     done(0)
                 }
@@ -717,19 +729,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (source process, handle, target process, &new, access,
         // attributes, options): DuplicateHandle.
         "NtDuplicateObject" => {
-            let target = if p(3) != 0 { p(3) } else { ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0) };
+            // The new handle's out goes through a slot of OTW's and then to
+            // the program's whole address (#1960).
+            let target = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
+            let _ = memory.write_u64(target, 0);
             let inherit = u32::from(p(5) & 2 != 0);
             let duplicated = kernel(ctx, memory, "DuplicateHandle", &[p(0), p(1), p(2), target, p(4), inherit, p(6)]) != 0;
-            if p(3) == 0 {
-                free(ctx, target);
+            if duplicated && arg(3) != 0 {
+                let handle = memory.read_ptr(target).unwrap_or(0);
+                let _ = memory.write_ptr_at(arg(3), handle);
             }
+            free(ctx, target);
             done(if duplicated { 0 } else { 0xC000_0008 }) // STATUS_INVALID_HANDLE
         }
         // (to signal, to wait for, alertable, &timeout in 100 ns, negative
         // for relative): SignalObjectAndWait.
         "NtSignalAndWaitForSingleObject" => {
             // (A positive timeout is a system time, #1412.)
-            let milliseconds = crate::win32::ntnative::timeout_milliseconds(memory, p(3));
+            let milliseconds = crate::win32::ntnative::timeout_milliseconds(memory, arg(3));
             // Alertable, it is a native wait (#1419): STATUS_USER_APC for
             // calls queued, STATUS_ALERTED for an alert, as NtWaitFor*.
             done(match signal_and_wait(ctx, memory, p(0), p(1), milliseconds, p(2) & 0xFF != 0, true) {
@@ -1820,13 +1837,13 @@ pub mod testing {
             let index = (func as u32).checked_sub(NTDLL_HANDLE + 0x8000)? / 32;
             let name = *SERVICES.get(index as usize)?;
             let named = match name {
-                "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => object_name(self, args[0] as u32),
+                "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => object_name(self, args[0]),
                 "NtSetInformationFile" => {
                     let length = self.read_u32(args[2] as u32 + 16).unwrap_or(0) as usize;
                     let units: Vec<u16> = self.read_bytes(args[2] as u32 + 20, length)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                     Some(String::from_utf16_lossy(&units))
                 }
-                _ => object_name(self, args[2] as u32),
+                _ => object_name(self, args[2]),
             }
             .unwrap_or_default();
             self.calls.push((name.to_string(), named.clone()));

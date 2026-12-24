@@ -703,7 +703,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     set_error(ctx, 24); // ERROR_BAD_LENGTH
                     return ok(0);
                 }
-                let size = memory.read_u64(p(2)).unwrap_or(0);
+                let size = memory.read_u64_at(arg(2)).unwrap_or(0);
                 return match crate::win32::crt::set_size(ctx, p(0), size, p(1) == 5) {
                     Ok(()) => ok(1),
                     Err(code) => {
@@ -730,7 +730,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 24); // ERROR_BAD_LENGTH
                 return ok(0);
             }
-            match crate::win32::kernel32::set_basic_information(ctx, memory, p(0), p(2)) {
+            match crate::win32::kernel32::set_basic_information(ctx, memory, p(0), arg(2)) {
                 Ok(()) => ok(1),
                 Err(code) => {
                     set_error(ctx, code);
@@ -1974,7 +1974,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // programs write their standard output and errors this way).
         "NtReadFile" | "NtWriteFile" => {
             let write = name == "NtWriteFile";
-            let offset = if p(7) != 0 { memory.read_u64(p(7)).map(|o| o as i64).unwrap_or(-2) } else { -2 };
+            // The buffer, the status block and the offset whole: the
+            // MSYS2 runtime's are on its heap and stacks above 4 GiB
+            // (#1960).
+            let offset = if arg(7) != 0 { memory.read_u64_at(arg(7)).map(|o| o as i64).unwrap_or(-2) } else { -2 };
             // Where a read at an offset found the position (a handle that
             // has moved bytes goes back there from the end of the file).
             let before = if !write && offset >= 0 { crate::win32::crt::seek_file(ctx, p(0), 0, 1) } else { None };
@@ -1996,7 +1999,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let done = alloc(ctx, 4);
             let _ = memory.write_u32(done, 0);
-            let succeeded = win32(ctx, memory, "KERNEL32.dll", if write { "WriteFile" } else { "ReadFile" }, &[p(0), p(5), p(6), done, 0]) != 0;
+            let function = if write { "WriteFile" } else { "ReadFile" };
+            let whole = [arg(0), arg(5), u64::from(p(6)), u64::from(done), 0];
+            let succeeded = crate::win32::x64::with_whole(ctx, &whole, || win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(5), p(6), done, 0])) != 0;
             let count = memory.read_u32(done).unwrap_or(0);
             ctx.shared.borrow_mut().heap.free(done);
             let status = match (succeeded, write) {
@@ -2016,10 +2021,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 crate::win32::crt::seek_file(ctx, p(0), before as i64, 0);
             }
             // IO_STATUS_BLOCK: the status (pointer-sized), the bytes moved.
-            if p(4) != 0 {
-                let size = memory.ptr_size();
-                let _ = memory.write_ptr(p(4), u64::from(status));
-                let _ = memory.write_ptr(p(4) + size, u64::from(count));
+            if arg(4) != 0 {
+                crate::win32::ntfile::query::write_io_status_at(memory, arg(4), status as u32, u64::from(count));
             }
             ok(status)
         }

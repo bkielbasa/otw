@@ -34,7 +34,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
 pub const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
@@ -628,21 +628,28 @@ pub(crate) fn answer(class: u32, kind: Kind, facts: &Facts, ptr: u32) -> Result<
 /// Write `answer` in `length` bytes at `buffer`: STATUS_SUCCESS and the
 /// bytes written, or STATUS_BUFFER_OVERFLOW and what fitted (a whole
 /// entry's nothing). None when the buffer cannot be written.
-pub(crate) fn deliver(memory: &mut dyn GuestMemory, buffer: u32, length: usize, answer: &Answer) -> Option<(u32, u64)> {
+/// `buffer` is whole: a 64-bit program's may be above 4 GiB (#1960).
+pub(crate) fn deliver(memory: &mut dyn GuestMemory, buffer: u64, length: usize, answer: &Answer) -> Option<(u32, u64)> {
     let (status, count) = match answer.bytes.len() <= length {
         true => (0, answer.bytes.len()),
         false if answer.whole => (STATUS_BUFFER_OVERFLOW, 0),
         false => (STATUS_BUFFER_OVERFLOW, length),
     };
     if count != 0 {
-        memory.write_bytes(buffer, &answer.bytes[..count])?;
+        memory.write_bytes_at(buffer, &answer.bytes[..count])?;
     }
     Some((status, count as u64))
 }
 
 pub fn write_io_status(memory: &mut dyn GuestMemory, at: u32, status: u32, information: u64) -> bool {
-    let ptr = memory.ptr_size();
-    memory.write_ptr(at, u64::from(status)).is_some() && memory.write_ptr(at + ptr, information).is_some()
+    write_io_status_at(memory, u64::from(at), status, information)
+}
+
+/// The IO_STATUS_BLOCK at a whole address (#1960): the MSYS2 runtime's
+/// are on its stacks at 0x6_0000_0000.
+pub fn write_io_status_at(memory: &mut dyn GuestMemory, at: u64, status: u32, information: u64) -> bool {
+    let ptr = u64::from(memory.ptr_size());
+    memory.write_ptr_at(at, u64::from(status)).is_some() && memory.write_ptr_at(at + ptr, information).is_some()
 }
 
 /// The handle a call names, as OTW numbers it (None: no handle of 32 bits).
@@ -653,21 +660,28 @@ pub(crate) fn handle_arg(ctx: &ApiContext, value: u64) -> Option<u32> {
 /// Whether the buffer can be written (a page of it there): a buffer
 /// that cannot is STATUS_ACCESS_VIOLATION before anything is looked at.
 pub fn writable(memory: &mut dyn GuestMemory, at: u32, length: usize) -> bool {
+    writable_at(memory, u64::from(at), length)
+}
+
+/// [`writable`] at a whole address (#1960).
+pub fn writable_at(memory: &mut dyn GuestMemory, at: u64, length: usize) -> bool {
     if length == 0 {
         return true;
     }
-    let first = memory.read_bytes(at, 1);
-    let last = memory.read_bytes(at + length as u32 - 1, 1);
+    let end = at + length as u64 - 1;
+    let first = memory.read_bytes_at(at, 1);
+    let last = memory.read_bytes_at(end, 1);
     match (first, last) {
-        (Some(a), Some(b)) => memory.write_bytes(at, &a).is_some() && memory.write_bytes(at + length as u32 - 1, &b).is_some(),
+        (Some(a), Some(b)) => memory.write_bytes_at(at, &a).is_some() && memory.write_bytes_at(end, &b).is_some(),
         _ => false,
     }
 }
 
 /// NtQueryInformationFile(handle, &io status, buffer, length, class).
+/// The status block and the buffer are whole (#1960).
 pub(crate) fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0);
-    let (status_at, buffer, length, class) = (p(1) as u32, p(2) as u32, p(3) as u32 as usize, p(4) as u32);
+    let (status_at, buffer, length, class) = (p(1), p(2), p(3) as u32 as usize, p(4) as u32);
     let ptr = memory.ptr_size();
     let Some(fixed) = fixed_length(class, ptr) else {
         return if ptr == 4 { STATUS_NOT_IMPLEMENTED } else { STATUS_INVALID_INFO_CLASS };
@@ -680,7 +694,7 @@ pub(crate) fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     if ptr == 8 && class != 51 && buffer % 4 != 0 {
         return STATUS_DATATYPE_MISALIGNMENT;
     }
-    if !writable(memory, buffer, length) || !writable(memory, status_at, 2 * ptr as usize) {
+    if !writable_at(memory, buffer, length) || !writable_at(memory, status_at, 2 * ptr as usize) {
         return STATUS_ACCESS_VIOLATION;
     }
     let Some(handle) = handle_arg(ctx, p(0)) else {
@@ -694,14 +708,14 @@ pub(crate) fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     match answer(class, kind, &facts, ptr) {
         Ok(answer) => match deliver(memory, buffer, length, &answer) {
             Some((status, information)) => {
-                write_io_status(memory, status_at, status, information);
+                write_io_status_at(memory, status_at, status, information);
                 status
             }
             None => STATUS_ACCESS_VIOLATION,
         },
         Err((status, written)) => {
             if written {
-                write_io_status(memory, status_at, status, 0);
+                write_io_status_at(memory, status_at, status, 0);
             }
             status
         }
@@ -731,7 +745,7 @@ pub(crate) fn flush(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -
             if flushed { 0 } else { super::status_of(ctx.shared.borrow().last_error) }
         }
     };
-    if !write_io_status(memory, p(1) as u32, status, 0) {
+    if !write_io_status_at(memory, p(1), status, 0) {
         return STATUS_ACCESS_VIOLATION;
     }
     status

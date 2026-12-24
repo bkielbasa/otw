@@ -777,7 +777,7 @@ fn disk_volume_classes_lay_out_as_windows() {
             let mut line = format!("v file {class} {length}: ");
             match super::volume::answer(class, super::query::Kind::File, &volume, super::query::FILE_ALL_ACCESS) {
                 Ok(answer) => {
-                    let (status, info) = super::volume::deliver_class(&mut me.m, BUFFER, length as usize, class, &answer).unwrap();
+                    let (status, info) = super::volume::deliver_class(&mut me.m, u64::from(BUFFER), length as usize, class, &answer).unwrap();
                     line += &format!("status {} io {} info {}", hex(status.into()), hex(status.into()), hex(info));
                     line += &me.decode(1000 + class, info as u32);
                 }

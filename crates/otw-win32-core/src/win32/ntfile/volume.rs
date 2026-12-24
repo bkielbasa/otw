@@ -21,10 +21,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::query::{
-    deliver, handle_arg, kind_of, units_bytes, writable, write_io_status, Answer, Kind, STATUS_ACCESS_DENIED, STATUS_ACCESS_VIOLATION, STATUS_INFO_LENGTH_MISMATCH,
+    deliver, handle_arg, kind_of, units_bytes, writable_at, write_io_status_at, Answer, Kind, STATUS_ACCESS_DENIED, STATUS_ACCESS_VIOLATION, STATUS_INFO_LENGTH_MISMATCH,
     STATUS_INVALID_DEVICE_REQUEST, STATUS_INVALID_HANDLE, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER,
 };
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
 
@@ -72,10 +72,10 @@ fn volume_of(ctx: &ApiContext, handle: u32) -> Volume {
 
 /// `answer` into the caller's buffer (`query::deliver`); a file system's
 /// name cut short says how much of it is there.
-pub(crate) fn deliver_class(memory: &mut dyn GuestMemory, buffer: u32, length: usize, class: u32, answer: &Answer) -> Option<(u32, u64)> {
+pub(crate) fn deliver_class(memory: &mut dyn GuestMemory, buffer: u64, length: usize, class: u32, answer: &Answer) -> Option<(u32, u64)> {
     let (status, information) = deliver(memory, buffer, length, answer)?;
     if class == 5 && status != 0 {
-        memory.write_u32(buffer + 8, information as u32 - 12)?;
+        memory.write_u32_at(buffer + 8, information as u32 - 12)?;
     }
     Some((status, information))
 }
@@ -189,7 +189,8 @@ pub(crate) fn answer(class: u32, kind: Kind, volume: &Volume, access: u32) -> Re
 /// NtQueryVolumeInformationFile(handle, &io status, buffer, length, class).
 pub(crate) fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0);
-    let (status_at, buffer, length, class) = (p(1) as u32, p(2) as u32, p(3) as u32 as usize, p(4) as u32);
+    // (The status block and the buffer whole, #1960.)
+    let (status_at, buffer, length, class) = (p(1), p(2), p(3) as u32 as usize, p(4) as u32);
     let Some(fixed) = fixed_length(class) else {
         return STATUS_INVALID_INFO_CLASS;
     };
@@ -197,7 +198,7 @@ pub(crate) fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -
         return STATUS_INFO_LENGTH_MISMATCH;
     }
     let ptr = memory.ptr_size();
-    if !writable(memory, buffer, length) || !writable(memory, status_at, 2 * ptr as usize) {
+    if !writable_at(memory, buffer, length) || !writable_at(memory, status_at, 2 * ptr as usize) {
         return STATUS_ACCESS_VIOLATION;
     }
     let Some(handle) = handle_arg(ctx, p(0)) else {
@@ -215,7 +216,7 @@ pub(crate) fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -
     };
     match deliver_class(memory, buffer, length, class, &answer) {
         Some((status, information)) => {
-            write_io_status(memory, status_at, status, information);
+            write_io_status_at(memory, status_at, status, information);
             status
         }
         None => STATUS_ACCESS_VIOLATION,
