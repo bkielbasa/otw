@@ -584,6 +584,7 @@ mod tests {
         ];
         // The community catalogue is off by default (#1804): on here.
         let mut repos = crate::repos::Repositories::new();
+        repos.list[0] = crate::repos::Repository::otw_at(None, None, true);
         repos.community().enabled = true;
         let ups = find_updates(&src, &repos, &apps, &State::default()).unwrap();
         let ids: Vec<&str> = ups.iter().map(|u| u.id.as_str()).collect();

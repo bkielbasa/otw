@@ -26,7 +26,11 @@ fn status(id: &str, state: RepoState, programs: usize) -> RepoStatus {
 fn loaded(packages: Vec<Package>, statuses: Vec<RepoStatus>) -> App {
     let (mut app, _) = App::new(PathBuf::from("d"), Preferences::default());
     app.on_event(Event::Repositories {
-        list: Repositories::new(),
+        list: {
+            let mut list = Repositories::new();
+            list.list[0] = crate::repos::Repository::otw_at(None, None, true);
+            list
+        },
         damaged: None,
         statuses,
     });

@@ -8,6 +8,7 @@ const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccdde
 
 fn page() -> Repos {
     let mut list = Repositories::new();
+    list.list[0] = Repository::otw_at(None, None, true);
     list.list.push(Repository {
         name: "Dev PC".into(),
         base: LAN.into(),

@@ -162,14 +162,17 @@ git push origin master
 curl -sf https://bkielbasa.github.io/otw/apps/index.json | sha256sum; sha256sum blog/apps/index.json
 ```
 
-The first time, before the release is built, set the two constants in
-`apps/app-center/src/repos.rs` (`PUBLISHED_URL`, `PUBLISHED_KEY`, behind
-`OTW_CATALOGUE_URL` and `OTW_CATALOGUE_KEY`):
+The two constants in `apps/app-center/src/repos.rs` (`PUBLISHED_URL`,
+`PUBLISHED_KEY`, behind `OTW_CATALOGUE_URL` and `OTW_CATALOGUE_KEY`) were
+set when the catalogue was first published (#1804):
 
 ```rust
 const PUBLISHED_URL: Option<&str> = Some("https://bkielbasa.github.io/otw/apps");
-const PUBLISHED_KEY: Option<&str> = Some("<the public key sign printed>");
+const PUBLISHED_KEY: Option<&str> = Some("22628bcb927fe3076bf0023e600390a34db71d0c655625c305c8997a06bae843");
 ```
+
+A unit test checks that the committed `blog/apps/` files are accepted with
+that key. A build given an empty pair would show "Not published yet".
 
 The key does not change after that: an App Center checks every later index
 with it. The serial is the later of the lock's refresh time and the last

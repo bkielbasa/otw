@@ -220,8 +220,10 @@ programs say which OTW they were checked on, #1804; built from
 winget's community catalogue (off by default; `repo enable community`,
 `--community` or `--source URL`) and added ones in OTW's signed format. The
 format, the trust model and publishing one:
-[docs/app-center.md](../../docs/app-center.md). A development build reads a
-test catalogue when built with `OTW_CATALOGUE_URL` and `OTW_CATALOGUE_KEY`.
+[docs/app-center.md](../../docs/app-center.md). OTW's catalogue is published at
+`https://bkielbasa.github.io/otw/apps` (its address and key are
+`PUBLISHED_URL` and `PUBLISHED_KEY` in `src/repos.rs`). A development build
+reads a test catalogue when built with `OTW_CATALOGUE_URL` and `OTW_CATALOGUE_KEY`.
 
 ```
 app-center repo list

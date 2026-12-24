@@ -180,3 +180,21 @@ fn a_build_given_a_test_catalogue_reads_it_else_the_published_one() {
     let built = Repository::otw(true);
     assert_eq!(built.published(), OTW_CATALOGUE_URL.is_some() && OTW_CATALOGUE_KEY.is_some_and(|k| parse_key(k).is_ok()));
 }
+
+#[test]
+fn the_committed_catalogue_is_what_the_app_center_accepts() {
+    // The three files the owner signed and published (#1804): the
+    // index is read by the App Center's own reader, and its signature
+    // is checked with the key this build trusts.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blog/apps");
+    let index = std::fs::read(dir.join("index.json")).unwrap();
+    let sig = std::fs::read(dir.join("index.sig")).unwrap();
+    let key = parse_key(PUBLISHED_KEY.unwrap()).unwrap();
+    crate::otw_repo::verify(&key, &index, &sig).unwrap();
+    let parsed = crate::otw_repo::parse_index(&index, "https://bkielbasa.github.io/otw/apps").unwrap();
+    assert_eq!((parsed.serial, parsed.programs.len()), (1_798_075_604, 5));
+    // Changed by a byte, it is refused.
+    let mut bad = index.clone();
+    bad[0] ^= 1;
+    assert!(crate::otw_repo::verify(&key, &bad, &sig).is_err());
+}

@@ -6,13 +6,21 @@ use crate::source::tests::{fake_source, temp_dir};
 const A: &str = "http://192.168.1.3:8766";
 const B: &str = "https://apps.example.test/b";
 
+/// The built-in list as a build with no catalogue address starts it: OTW's
+/// catalogue not published (the published default would be fetched).
+fn unpublished() -> Repositories {
+    let mut repos = Repositories::new();
+    repos.list[0] = Repository::otw_at(None, None, true);
+    repos
+}
+
 /// The community catalogue switched on, and two added repositories: A
 /// has Hello and 7zip.7zip (the community's id too), B has Hello.
 fn three(cache: &std::path::Path) -> (Source<crate::source::tests::FakeFetch>, Repositories) {
     let mut src = fake_source(cache);
     publish(&mut src.fetch, A, 1, &index_json(1, &[program_json("OtwTestApp", "1.0", b"a"), program_json("7zip.7zip", "99", b"z")]));
     publish(&mut src.fetch, B, 2, &index_json(1, &[program_json("OtwTestApp", "2.0", b"b")]));
-    let mut repos = Repositories::new();
+    let mut repos = unpublished();
     repos.apply(&Change::Switch(COMMUNITY.into(), true)).unwrap();
     repos.list.push(repo("Dev PC", A, 1));
     repos.list.push(repo("Mac", B, 2));
@@ -87,10 +95,10 @@ fn a_repository_switched_off_is_not_asked() {
 }
 
 #[test]
-fn by_default_only_otw_s_catalogue_is_on_and_it_is_not_published_yet() {
+fn without_an_address_only_otw_s_catalogue_is_on_and_it_is_not_published_yet() {
     let cache = temp_dir("catalog-default");
     let src = fake_source(&cache);
-    let c = load(&src, &Repositories::new(), false, 10, &mut |_| {}).unwrap();
+    let c = load(&src, &unpublished(), false, 10, &mut |_| {}).unwrap();
     assert!(c.index.packages.is_empty());
     assert!(src.fetch.requests.borrow().is_empty(), "nothing is fetched");
     assert_eq!(c.statuses.len(), 2);
@@ -103,12 +111,12 @@ fn by_default_only_otw_s_catalogue_is_on_and_it_is_not_published_yet() {
     assert_eq!(title, "No apps to show yet");
     assert!(text.contains("not published yet") && text.contains("switch on the Community catalogue") && text.contains("add a repository"), "{text}");
     // Switched off too: it says so.
-    let mut off = Repositories::new();
+    let mut off = unpublished();
     off.apply(&Change::Switch(OTW.into(), false)).unwrap();
     let c = load(&src, &off, false, 10, &mut |_| {}).unwrap();
     assert!(empty_text(&c.statuses).unwrap().1.contains("switched off"));
     // Published (a later release): fetched and verified like any other.
-    let mut published = Repositories::new();
+    let mut published = unpublished();
     published.list[0] = Repository {
         key: crate::otw_repo::tests::public(5),
         ..Repository::otw_at(Some(A), Some(&crate::repos::key_hex(&crate::otw_repo::tests::public(5))), true)
