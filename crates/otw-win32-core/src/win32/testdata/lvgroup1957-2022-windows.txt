@@ -1,0 +1,24 @@
+theme=1
+part=6 state=1 hr=0 defined=0 corner=ffffff in1=ffffff top=ffffff top2=ffffff left=ffffff left2=ffffff center=ffffff right=ffffff bottom=ffffff corner-br=ffffff in1-br=ffffff
+part=6 state=2 hr=0 defined=1 corner=e5f3ff in1=e5f3ff top=e5f3ff top2=e5f3ff left=e5f3ff left2=e5f3ff center=e5f3ff right=e5f3ff bottom=e5f3ff corner-br=e5f3ff in1-br=e5f3ff
+part=6 state=3 hr=0 defined=0 corner=ffffff in1=ffffff top=ffffff top2=ffffff left=ffffff left2=ffffff center=ffffff right=ffffff bottom=ffffff corner-br=ffffff in1-br=ffffff
+part=6 state=4 hr=0 defined=1 corner=e5f3ff in1=e5f3ff top=e5f3ff top2=e5f3ff left=e5f3ff left2=e5f3ff center=e5f3ff right=e5f3ff bottom=e5f3ff corner-br=e5f3ff in1-br=e5f3ff
+part=6 state=5 hr=0 defined=0 corner=ffffff in1=ffffff top=ffffff top2=ffffff left=ffffff left2=ffffff center=ffffff right=ffffff bottom=ffffff corner-br=ffffff in1-br=ffffff
+part=6 state=6 hr=0 defined=1 corner=e5f3ff in1=e5f3ff top=e5f3ff top2=e5f3ff left=e5f3ff left2=e5f3ff center=e5f3ff right=e5f3ff bottom=e5f3ff corner-br=e5f3ff in1-br=e5f3ff
+part=6 state=7 hr=0 defined=0 corner=ffffff in1=ffffff top=ffffff top2=ffffff left=ffffff left2=ffffff center=ffffff right=ffffff bottom=ffffff corner-br=ffffff in1-br=ffffff
+part=6 state=8 hr=0 defined=1 corner=e5f3ff in1=e5f3ff top=e5f3ff top2=e5f3ff left=e5f3ff left2=e5f3ff center=e5f3ff right=e5f3ff bottom=e5f3ff corner-br=e5f3ff in1-br=e5f3ff
+part=6 state=9 hr=0 defined=0 corner=ffffff in1=ffffff top=ffffff top2=ffffff left=ffffff left2=ffffff center=ffffff right=ffffff bottom=ffffff corner-br=ffffff in1-br=ffffff
+part=6 state=10 hr=0 defined=1 corner=e5f3ff in1=e5f3ff top=e5f3ff top2=e5f3ff left=e5f3ff left2=e5f3ff center=e5f3ff right=e5f3ff bottom=e5f3ff corner-br=e5f3ff in1-br=e5f3ff
+part=6 state=11 hr=0 defined=1 corner=cde8ff in1=cde8ff top=cde8ff top2=cde8ff left=cde8ff left2=cde8ff center=cde8ff right=cde8ff bottom=cde8ff corner-br=cde8ff in1-br=cde8ff
+part=6 state=12 hr=0 defined=1 corner=99d1ff in1=cce8ff top=99d1ff top2=cce8ff left=99d1ff left2=cce8ff center=cce8ff right=99d1ff bottom=99d1ff corner-br=99d1ff in1-br=cce8ff
+part=6 state=13 hr=0 defined=1 corner=d9d9d9 in1=d9d9d9 top=d9d9d9 top2=d9d9d9 left=d9d9d9 left2=d9d9d9 center=d9d9d9 right=d9d9d9 bottom=d9d9d9 corner-br=d9d9d9 in1-br=d9d9d9
+part=6 state=14 hr=0 defined=1 corner=99d1ff in1=cce8ff top=99d1ff top2=cce8ff left=99d1ff left2=cce8ff center=cce8ff right=99d1ff bottom=99d1ff corner-br=99d1ff in1-br=cce8ff
+part=6 state=15 hr=0 defined=1 corner=cce8ff in1=cce8ff top=cce8ff top2=cce8ff left=cce8ff left2=cce8ff center=cce8ff right=cce8ff bottom=cce8ff corner-br=cce8ff in1-br=cce8ff
+part=6 state=16 hr=0 defined=1 corner=cde8ff in1=cde8ff top=cde8ff top2=cde8ff left=cde8ff left2=cde8ff center=cde8ff right=cde8ff bottom=cde8ff corner-br=cde8ff in1-br=cde8ff
+part=1 state=1 hr=0 defined=0 corner=828790 in1=ffffff top=828790 top2=ffffff left=828790 left2=ffffff center=ffffff right=828790 bottom=828790 corner-br=828790 in1-br=ffffff
+part=1 state=2 hr=0 defined=0 corner=828790 in1=ffffff top=828790 top2=ffffff left=828790 left2=ffffff center=ffffff right=828790 bottom=828790 corner-br=828790 in1-br=ffffff
+part=1 state=3 hr=0 defined=0 corner=828790 in1=ffffff top=828790 top2=ffffff left=828790 left2=ffffff center=ffffff right=828790 bottom=828790 corner-br=828790 in1-br=ffffff
+part=1 state=4 hr=0 defined=0 corner=828790 in1=ffffff top=828790 top2=ffffff left=828790 left2=ffffff center=ffffff right=828790 bottom=828790 corner-br=828790 in1-br=ffffff
+part=1 state=5 hr=0 defined=0 corner=828790 in1=ffffff top=828790 top2=ffffff left=828790 left2=ffffff center=ffffff right=828790 bottom=828790 corner-br=828790 in1-br=ffffff
+part=1 state=6 hr=0 defined=0 corner=828790 in1=ffffff top=828790 top2=ffffff left=828790 left2=ffffff center=ffffff right=828790 bottom=828790 corner-br=828790 in1-br=ffffff
+done

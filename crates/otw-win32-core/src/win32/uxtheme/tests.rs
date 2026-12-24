@@ -462,6 +462,37 @@ fn draw_theme_background_paints_the_part_into_a_dc_within_its_clip() {
     assert_eq!(ux(&ctx, &mut memory, "DrawThemeBackground", &[button, dc, 40, 1, 0x300, 0]), E_PROP_ID_UNSUPPORTED);
 }
 
+/// #1957: the list view's group header (LVP_GROUPHEADER) in each state
+/// as Windows Server 2022 draws it on white (`lvgroup1957.c`, run
+/// 51646767007): its corner, the pixel one in from it and its centre.
+/// Total Commander draws its file panels' cursor as state 12 ("corner=
+/// 99d1ff in1=cce8ff center=cce8ff"); OTW drew nothing for any state, and
+/// the cursor did not show.
+#[test]
+fn the_list_views_group_header_draws_as_windows_server_2022() {
+    const WINDOWS: &str = include_str!("../testdata/lvgroup1957-2022-windows.txt");
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let (dc, bits) = dib_dc(&ctx, &mut memory);
+    gdi::write_rect(&mut memory, 0x300, Rect::new(0, 0, 40, 17));
+    let list_view = handle(Class::ListView);
+    let mut states = 0;
+    for line in WINDOWS.lines().filter(|l| l.starts_with("part=6 ")) {
+        let value = |name: &str| line.split_whitespace().find_map(|f| f.strip_prefix(&format!("{name}="))).unwrap().to_string();
+        let state: u32 = value("state").parse().unwrap();
+        for y in 0..30 {
+            for x in 0..40 {
+                memory.write_u32(bits + (y * 40 + x) * 4, 0xFF_FFFF).unwrap();
+            }
+        }
+        ux(&ctx, &mut memory, "DrawThemeBackground", &[list_view, dc, 6, state, 0x300, 0]);
+        let seen = [pixel(&mut memory, bits, 0, 0), pixel(&mut memory, bits, 1, 1), pixel(&mut memory, bits, 20, 8)].map(|p| format!("{p:06x}"));
+        assert_eq!(seen, [value("corner"), value("in1"), value("center")], "state {state}");
+        states += 1;
+    }
+    assert_eq!(states, 16);
+}
+
 #[test]
 fn theme_text_goes_through_gdi_in_the_parts_colour() {
     let ctx = themed_ctx();

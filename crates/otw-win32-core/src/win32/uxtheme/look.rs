@@ -360,6 +360,24 @@ fn item(state: i32) -> Look {
     }
 }
 
+/// LVP_GROUPHEADER's background in each state, as Windows Server 2022
+/// draws it (#1957, `scripts/windows-oracle/lvgroup1957.c`, run
+/// 51646767007): nothing in the odd states up to 9 (open, closed and not
+/// hot), a pale blue in the hot ones, deeper ones selected, a blue frame
+/// round the selected-hot ones (12, 14), grey selected and not focused
+/// (13). Total Commander draws its file panels' cursor as state 12.
+fn group_header(state: i32) -> Look {
+    let look = Look::new().text(theme::accent_strong());
+    match state {
+        2 | 4 | 6 | 8 | 10 => look.fill(0xE5F3FF),
+        11 | 16 => look.fill(0xCDE8FF),
+        12 | 14 => look.fill(0xCCE8FF).border(0x99D1FF),
+        13 => look.fill(0xD9D9D9),
+        15 => look.fill(0xCCE8FF),
+        _ => look,
+    }
+}
+
 /// A flat toolbar-like button: nothing until hovered, pressed or checked.
 fn flat_button(state: i32) -> Look {
     match state {
@@ -601,7 +619,7 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // LVP_EMPTYTEXT.
         (Class::ListView, 5) => Look::new().text(INK_DISABLED),
         // LVP_GROUPHEADER: its text in the accent.
-        (Class::ListView, 6) => Look::new().text(theme::accent_strong()),
+        (Class::ListView, 6) => group_header(state),
         // LVP_GROUPHEADERLINE.
         (Class::ListView, 7) => Look::new().glyph(Glyph::Separator(false), LINE),
         // LVP_EXPANDBUTTON, LVP_COLLAPSEBUTTON: normal, hover, pushed.
