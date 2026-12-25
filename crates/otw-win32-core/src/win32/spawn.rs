@@ -626,7 +626,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         .map(|&handle| (handle, handle))
         .chain(wanted.into_iter().zip(std_handles).filter(|_| duplicated))
         .filter(|&(handle, _)| handle != 0 && crate::win32::crt::is_null_handle(parent, handle))
-        .filter_map(|(handle, theirs)| Some((handle, theirs, parent.shared.borrow().file_paths.get(&handle)?.clone())))
+        .filter_map(|(handle, theirs)| Some((handle, theirs, crate::win32::crt::null_device_record(parent, handle)?)))
         .collect();
     // Its parent's DLL directory (a service's is the service control
     // manager's: none).
@@ -775,7 +775,7 @@ impl Child {
             }
             state.file_access.extend(self.file_access.drain(..));
             for (handle, path) in self.null_devices.drain(..) {
-                state.file_paths.insert(handle, path);
+                crate::win32::crt::inherit_null_device(&mut state, handle, path);
             }
             state.kernel_handles.reserve_through(self.kernel_frontier);
             state.started_by_nt = self.started_by_nt;

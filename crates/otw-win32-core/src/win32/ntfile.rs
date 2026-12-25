@@ -136,6 +136,10 @@ pub fn win32_path(native: &str) -> Option<String> {
     if native.len() > 18 && native[..18].eq_ignore_ascii_case("\\Device\\NamedPipe\\") {
         return Some(format!("\\\\.\\pipe\\{}", &native[18..]));
     }
+    // The null device, which the MSYS2 runtime opens for /dev/null (#1894).
+    if native.eq_ignore_ascii_case("\\Device\\Null") {
+        return Some("\\\\.\\NUL".to_string());
+    }
     if native.starts_with('\\') {
         return None;
     }
@@ -527,6 +531,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(native) = object_path(ctx, memory, arg(2)) else {
                 return done(STATUS_OBJECT_NAME_INVALID);
             };
+            if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                eprintln!("[file] {name} {native:?} access {:#x} options {options:#x}", p(1));
+            }
             // The named pipe file system itself, where Rust's std makes its
             // pipes (`fib2152.c ntpipe open-fs`: FILE_OPENED, #2152).
             if crate::win32::ipc::ntpipe::is_pipe_fs(&native) {
@@ -1455,6 +1462,9 @@ mod tests {
         assert_eq!(win32_path("\\Device\\NamedPipe\\a").as_deref(), Some("\\\\.\\pipe\\a"));
         assert_eq!(win32_path("\\??\\UNC\\server\\share").as_deref(), Some("\\\\server\\share"));
         assert_eq!(win32_path("\\Device\\KsecDD"), None);
+        // The MSYS2 runtime's /dev/null (#1894).
+        assert_eq!(win32_path("\\Device\\Null").as_deref(), Some("\\\\.\\NUL"));
+        assert_eq!(win32_path("\\device\\null").as_deref(), Some("\\\\.\\NUL"));
         // A volume and the disk are devices, not a drive's folder (#1990).
         assert_eq!(win32_path("\\??\\C:").as_deref(), Some("\\\\.\\C:"));
         assert_eq!(win32_path("\\??\\PhysicalDrive0").as_deref(), Some("\\\\.\\PhysicalDrive0"));

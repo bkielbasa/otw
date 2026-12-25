@@ -1,0 +1,96 @@
+== link (64-bit)
+link \Device\Null access 1: status 0xc0000024 handle NULL
+link \Device\Null access 0: status 0xc0000024 handle NULL
+link \device\null access 1: status 0xc0000024 handle NULL
+link \device\null access 0: status 0xc0000024 handle NULL
+link \Device\NamedPipe access 1: status 0xc0000024 handle NULL
+link \Device\NamedPipe access 0: status 0xc0000024 handle NULL
+link \Device\ConDrv access 1: status 0xc0000024 handle NULL
+link \Device\ConDrv access 0: status 0xc0000024 handle NULL
+link \Device\Beep access 1: status 0xc0000034 handle NULL
+link \Device\Beep access 0: status 0xc0000034 handle NULL
+link \Device\Serial0 access 1: status 0xc0000024 handle NULL
+link \Device\Serial0 access 0: status 0xc0000024 handle NULL
+link \Device\NoSuchDevice1894 access 1: status 0xc0000034 handle NULL
+link \Device\NoSuchDevice1894 access 0: status 0xc0000034 handle NULL
+link \Device access 1: status 0xc0000024 handle NULL
+link \Device access 0: status 0xc0000024 handle NULL
+link \Device\Null\x access 1: status 0xc0000024 handle NULL
+link \Device\Null\x access 0: status 0xc0000024 handle NULL
+link \Device\NoSuchDevice1894\x access 1: status 0xc000003a handle NULL
+link \Device\NoSuchDevice1894\x access 0: status 0xc000003a handle NULL
+link \GLOBAL??\NUL access 1: status 0x00000000 handle set query 0x00000000 target \Device\Null length 24 returned 26
+link \GLOBAL??\NUL access 0: status 0xc0000022 handle NULL
+link \??\NUL access 1: status 0x00000000 handle set query 0x00000000 target \Device\Null length 24 returned 26
+link \??\NUL access 0: status 0xc0000022 handle NULL
+link \GLOBAL??\C: access 1: status 0x00000000 handle set query 0x00000000 target \Device\HarddiskVolume...
+link \GLOBAL??\C: access 0: status 0xc0000022 handle NULL
+link \GLOBAL??\NoSuchLink1894 access 1: status 0xc0000034 handle NULL
+link \GLOBAL??\NoSuchLink1894 access 0: status 0xc0000034 handle NULL
+link \NoSuchDirectory1894\x access 1: status 0xc000003a handle NULL
+link \NoSuchDirectory1894\x access 0: status 0xc000003a handle NULL
+link \SystemRoot access 1: status 0x00000000 handle set query 0x00000000 target \Device\BootDevice\Windows length 52 returned 54
+link \SystemRoot access 0: status 0xc0000022 handle NULL
+exit link=0
+== timer (64-bit)
+sizeof TIMER_BASIC_INFORMATION 16
+create type 0: status 0x00000000 handle set
+query before set: status 0x00000000 returned 16 state 0 remaining negative, beyond the due time
+cancel unset: status 0x00000000 previous 0
+set relative: status 0x00000000 previous 0
+query while running: status 0x00000000 returned 16 state 0 remaining positive, within the due time
+wait at once: 0x00000102
+wait: 0x00000000
+query after it fired and was waited on: status 0x00000000 returned 16 state 1 remaining negative, beyond the due time
+set again: status 0x00000000 previous 1
+query set again: status 0x00000000 returned 16 state 0 remaining positive, within the due time
+cancel running: status 0x00000000 previous 0
+query after cancel: status 0x00000000 returned 16 state 0 remaining negative, beyond the due time
+wait after cancel (50 ms): 0x00000102
+query fired, not waited on: status 0x00000000 returned 16 state 1 remaining negative, beyond the due time
+cancel fired: status 0x00000000 previous 1
+query fired then cancelled: status 0x00000000 returned 16 state 1 remaining negative, beyond the due time
+wait fired then cancelled: 0x00000000
+cancel with no out: status 0x00000000
+set absolute past: status 0x00000000
+wait absolute past: 0x00000000
+set periodic: status 0x00000000
+periodic wait 1: 0x00000000
+periodic wait 2: 0x00000000
+query short: status 0xc0000004 returned 65535
+query long: status 0xc0000004 returned 65535
+query class 1: status 0xc0000003 returned 65535
+query no length out: status 0x00000000
+create type 1: status 0x00000000 handle set
+query before set: status 0x00000000 returned 16 state 0 remaining negative, beyond the due time
+cancel unset: status 0x00000000 previous 0
+set relative: status 0x00000000 previous 0
+query while running: status 0x00000000 returned 16 state 0 remaining positive, within the due time
+wait at once: 0x00000102
+wait: 0x00000000
+query after it fired and was waited on: status 0x00000000 returned 16 state 0 remaining negative, beyond the due time
+set again: status 0x00000000 previous 0
+query set again: status 0x00000000 returned 16 state 0 remaining positive, within the due time
+cancel running: status 0x00000000 previous 0
+query after cancel: status 0x00000000 returned 16 state 0 remaining negative, beyond the due time
+wait after cancel (50 ms): 0x00000102
+query fired, not waited on: status 0x00000000 returned 16 state 1 remaining negative, beyond the due time
+cancel fired: status 0x00000000 previous 1
+query fired then cancelled: status 0x00000000 returned 16 state 1 remaining negative, beyond the due time
+wait fired then cancelled: 0x00000000
+cancel with no out: status 0x00000000
+set absolute past: status 0x00000000
+wait absolute past: 0x00000000
+set periodic: status 0x00000000
+periodic wait 1: 0x00000000
+periodic wait 2: 0x00000000
+query short: status 0xc0000004 returned 65535
+query long: status 0xc0000004 returned 65535
+query class 1: status 0xc0000003 returned 65535
+query no length out: status 0x00000000
+create type 2: status 0xc00000f2 handle NULL
+set on an event: 0xc0000024
+cancel on an event: 0xc0000024
+query on an event: 0xc0000024
+set on a bad handle: 0xc0000008
+exit timer=0

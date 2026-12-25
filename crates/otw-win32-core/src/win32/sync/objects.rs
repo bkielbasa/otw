@@ -661,20 +661,49 @@ pub fn set_timer(ctx: &ApiContext, handle: u32, delay: u64, period: u64) -> bool
     }
 }
 
-/// CancelWaitableTimer.
+/// CancelWaitableTimer (NtCancelTimer): a timer that has not fired yet
+/// stops; one that fired stays signalled, as it was, and fires no more
+/// (`msys1894.c timer`: "fired then cancelled: state 1", its wait ends at
+/// once; #1894).
 pub fn cancel_timer(ctx: &ApiContext, handle: u32) -> bool {
     adopt(ctx, handle);
     let mut shared = ctx.shared.borrow_mut();
+    let now = shared.ticks();
+    let kept = |due: Option<u64>| due.filter(|&due| due <= now);
     if let Some(&pid) = shared.sync.shared.get(&handle) {
-        return crate::win32::kobj::with(|k| k.set_timer(pid, handle, None, 0));
+        return crate::win32::kobj::with(|k| {
+            let due = kept(k.timer_due(pid, handle));
+            k.set_timer(pid, handle, due, 0)
+        });
     }
     match shared.sync.objects.get_mut(&handle) {
-        Some(Object::Timer { due, .. }) => {
-            *due = None;
+        Some(Object::Timer { due, period, .. }) => {
+            *due = kept(*due);
+            *period = 0;
             true
         }
         _ => false,
     }
+}
+
+/// NtQueryTimer of timer `handle`: whether it is signalled, and while it
+/// runs (set, not yet fired) how many ms are left. None: no timer.
+pub fn timer_state(ctx: &ApiContext, handle: u32) -> Option<(bool, Option<u64>)> {
+    timer_key(ctx, handle)?;
+    let shared = ctx.shared.borrow();
+    let now = shared.ticks();
+    let due = match shared.sync.shared.get(&handle) {
+        Some(&pid) => crate::win32::kobj::with(|k| k.timer_due(pid, handle)),
+        None => match shared.sync.objects.get(&handle) {
+            Some(Object::Timer { due, .. }) => *due,
+            _ => None,
+        },
+    };
+    Some(match due {
+        Some(due) if due > now => (false, Some(due - now)),
+        Some(_) => (true, None),
+        None => (false, None),
+    })
 }
 
 /// The index of the handle that ends the wait (any; or 0 when all are

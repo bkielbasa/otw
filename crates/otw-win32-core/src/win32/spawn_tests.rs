@@ -882,8 +882,10 @@ fn duplicate_handle_in_its_own_process_gives_a_handle_of_its_own_for_every_kind(
     assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[timer, 0]), WAIT_TIMEOUT, "not set");
     assert_eq!(set_timer_now(&ctx, &mut memory, copy), 1);
     assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[timer, 0]), 0, "set through the copy");
+    // (A timer that fired stays signalled when it is cancelled, as on
+    // Windows: `msys1894.c timer`, "fired then cancelled: state 1", #1894.)
     assert_eq!(call(&ctx, &mut memory, "CancelWaitableTimer", &[timer]), 1);
-    assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]), WAIT_TIMEOUT, "cancelled through the source");
+    assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]), 0, "cancelled through the source, fired already");
     assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
     assert_eq!(set_timer_now(&ctx, &mut memory, timer), 1);
     assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[timer, INFINITE]), 0, "the source fires with its copy closed");

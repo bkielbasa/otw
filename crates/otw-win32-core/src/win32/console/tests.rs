@@ -1385,3 +1385,47 @@ fn console_input_cut_short() {
     let differ: Vec<String> = ours.iter().zip(&measured).filter(|(a, b)| a != b).map(|(a, b)| format!("OTW:     {a}\nWindows: {b}")).collect();
     assert!(differ.is_empty() && ours.len() == measured.len(), "{} lines of {} differ ({} made):\n{}", differ.len(), measured.len(), ours.len(), differ.join("\n"));
 }
+
+/// A window program started with CREATE_NEW_CONSOLE (git-bash.exe starting
+/// mintty.exe) gets no console and so no console window, from a window
+/// parent or a console one, shown or hidden: each line of msys1894b says
+/// "console window no" (and NULL for each standard handle, which a window
+/// child of a parent with none inherits). A console program so started
+/// gets its own.
+#[test]
+fn a_window_program_gets_no_console_from_create_new_console() {
+    let (ctx, _, console) = process();
+    let parent = super::pid(&ctx);
+    let windows = include_str!("testdata/msys1894b-windows.txt");
+    assert!(windows.lines().count() >= 18);
+    for line in windows.lines() {
+        let (case, said) = line.split_once(": ").expect("case: result");
+        let child = case.split_once(", child ").expect("a child").1;
+        let flags = match child.split(',').next().unwrap() {
+            "no flags" => 0,
+            "CREATE_NEW_CONSOLE" => CREATE_NEW_CONSOLE,
+            "CREATE_NO_WINDOW" => CREATE_NO_WINDOW,
+            "DETACHED_PROCESS" => DETACHED_PROCESS,
+            other => panic!("unknown case {other}"),
+        };
+        assert!(said.starts_with("console window no;"), "{line}");
+        for hidden in [false, true] {
+            let gui = ApiContext::default();
+            let pid = crate::win32::kobj::with(|k| k.new_pid(parent, false));
+            gui.shared.borrow_mut().pid = pid;
+            child_created(parent, pid, flags, hidden, None);
+            process_starting(&gui, false, "mintty.exe");
+            assert_eq!(console_of(pid), None, "{line} (hidden {hidden})");
+            process_ended(pid);
+        }
+    }
+    let program = ApiContext::default();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(parent, false));
+    program.shared.borrow_mut().pid = pid;
+    child_created(parent, pid, CREATE_NEW_CONSOLE, true, None);
+    process_starting(&program, true, "bash.exe");
+    let own = console_of(pid).expect("a console of its own");
+    assert_ne!(own, console);
+    process_ended(pid);
+    process_ended(parent);
+}

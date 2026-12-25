@@ -49,6 +49,7 @@ pub mod ntnative;
 pub mod delayload;
 pub mod ntkey;
 pub mod ntobject;
+pub mod nttimer;
 pub mod own_code;
 pub mod keyed;
 pub mod ktm;

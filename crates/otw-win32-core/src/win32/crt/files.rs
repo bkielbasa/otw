@@ -164,6 +164,76 @@ pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> Result<u32, u32> 
     Ok(handle)
 }
 
+/// Copies (DuplicateHandle) of a standard value that stands for OTW's
+/// own output (no console, nothing redirected: the headless runner), by
+/// handle: which standard handle (1 output, 2 error) each is a copy of.
+#[derive(Default)]
+struct OwnOutput(std::collections::BTreeMap<u32, usize>);
+
+/// Which standard handle `handle` is a copy of OTW's own output of.
+pub(crate) fn own_output_of(ctx: &ApiContext, handle: u32) -> Option<usize> {
+    ctx.shared.borrow().ext.get::<OwnOutput>().0.get(&handle).copied()
+}
+
+/// A copy of the standard handle `index` (1 output, 2 error) where it is
+/// OTW's own output: a handle of its own that writes there, a character
+/// device as NUL is (its other calls NUL's), which outlives CloseHandle
+/// and SetStdHandle of the value, as a copy does on Windows. The MSYS2
+/// runtime's bash keeps its output so while a redirection holds
+/// (`echo >/dev/null`: the output copied to descriptor 10, CloseHandle
+/// of the value, /dev/null in its place, then the copy back); the value
+/// itself handed back was closed with the first CloseHandle (#1894).
+pub fn own_output_copy(ctx: &ApiContext, index: usize) -> Result<u32, u32> {
+    let handle = register_null_device(ctx)?;
+    ctx.shared.borrow_mut().ext.get_mut::<OwnOutput>().0.insert(handle, index);
+    Ok(handle)
+}
+
+/// DuplicateHandle of a NUL device handle (or of an own-output copy): a
+/// handle of its own to the same, which closing one leaves the other.
+/// None when `handle` is none of these.
+pub fn duplicate_null(ctx: &ApiContext, handle: u32) -> Option<Result<u32, u32>> {
+    if !is_null_handle(ctx, handle) {
+        return None;
+    }
+    Some(match own_output_of(ctx, handle) {
+        Some(index) => own_output_copy(ctx, index),
+        None => register_null_device(ctx),
+    })
+}
+
+/// What a child that gets the NUL device `handle` of its parent's by
+/// number (inherited, or a standard handle duplicated for it) is to
+/// make of it: its path, marked when it is a copy of OTW's own output,
+/// which the child's writes go to as well (the MSYS2 runtime's children
+/// inherit their parent's descriptors so, #1894).
+pub fn null_device_record(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
+    let mut record = ctx.shared.borrow().file_paths.get(&handle)?.clone();
+    if let Some(index) = own_output_of(ctx, handle) {
+        record.extend_from_slice(&[0, b'0' + index as u8]);
+    }
+    Some(record)
+}
+
+/// The child's side of [`null_device_record`]: NUL device `handle`.
+pub fn inherit_null_device(state: &mut crate::win32::SharedState, handle: u32, mut record: Vec<u8>) {
+    if let [.., 0, digit] = record[..] {
+        record.truncate(record.len() - 2);
+        state.ext.get_mut::<OwnOutput>().0.insert(handle, usize::from(digit - b'0'));
+    }
+    state.file_paths.insert(handle, record);
+}
+
+/// What a write to OTW's own output (a standard handle with no console
+/// and nothing redirected) does: it goes to OTW's output, as WriteFile
+/// of the standard value's does.
+fn write_own_output(_index: usize, bytes: &[u8]) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(bytes);
+    let _ = out.flush();
+}
+
 /// A new guest handle for the NUL device (Err as [`register_file`]'s).
 pub fn register_null_device(ctx: &ApiContext) -> Result<u32, u32> {
     let mut shared = ctx.shared.borrow_mut();
@@ -314,6 +384,9 @@ pub fn write_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32,
 
 fn write_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8], at: Option<u64>) -> Option<Result<usize, u32>> {
     if is_null_handle(ctx, handle) {
+        if let Some(index) = own_output_of(ctx, handle) {
+            write_own_output(index, bytes);
+        }
         return Some(Ok(bytes.len()));
     }
     if !ctx.shared.borrow().files.contains_key(&handle) {
@@ -553,7 +626,9 @@ pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
 
 fn close_file_object(ctx: &ApiContext, handle: u32) -> bool {
     if is_null_handle(ctx, handle) {
-        return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
+        let mut shared = ctx.shared.borrow_mut();
+        shared.ext.get_mut::<OwnOutput>().0.remove(&handle);
+        return shared.file_paths.remove(&handle).is_some();
     }
     // (A file or a file's mapping closed: no longer another process's to
     // duplicate out of this one, #1429.)

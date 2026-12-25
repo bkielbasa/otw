@@ -358,32 +358,46 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
 }
 
+/// [`call`] with the arguments whole in a 64-bit process (NTDLL's own
+/// VirtualAlloc and kin, which take addresses above 4 GiB), cut to 32
+/// bits in a 32-bit one.
+fn call_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u64 {
+    if memory.ptr_size() == 8 {
+        return crate::win32::nt::call(ctx, memory, name, args).map_or(0, |o| o.wide.unwrap_or(u64::from(o.value)));
+    }
+    let cut: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+    u64::from(call(ctx, memory, name, &cut))
+}
+
 /// Do one request, here.
 pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request) -> Reply {
     const PARTIAL_COPY: u32 = 299;
     match request {
-        Request::Read { address, size } => match memory.read_bytes(address as u32, size as usize) {
-            Some(bytes) if address >> 32 == 0 => Reply::Bytes(bytes),
+        // (A 64-bit process's addresses whole: the MSYS2 runtime's fork
+        // writes its stack at 0x6_0000_0000 and its heap at 0x8_0000_0000
+        // into the child, #1894.)
+        Request::Read { address, size } => match memory.read_bytes_at(address, size as usize) {
+            Some(bytes) if memory.ptr_size() == 8 || address >> 32 == 0 => Reply::Bytes(bytes),
             _ => Reply::Failed(PARTIAL_COPY),
         },
         Request::Write { address, bytes } => {
-            if address >> 32 == 0 && memory.write_bytes(address as u32, &bytes).is_some() {
+            if (memory.ptr_size() == 8 || address >> 32 == 0) && memory.write_bytes_at(address, &bytes).is_some() {
                 Reply::Value(bytes.len() as u64)
             } else {
                 Reply::Failed(PARTIAL_COPY)
             }
         }
         Request::Alloc { address, size, kind, protect } => {
-            let at = call(ctx, memory, "VirtualAlloc", &[address as u32, size as u32, kind, protect]);
+            let at = call_whole(ctx, memory, "VirtualAlloc", &[address, size, kind.into(), protect.into()]);
             if at == 0 {
                 Reply::Failed(ctx.shared.borrow().last_error)
             } else {
-                Reply::Value(u64::from(at))
+                Reply::Value(at)
             }
         }
         Request::Protect { address, size, protect } => {
             let scratch = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
-            let done = call(ctx, memory, "VirtualProtect", &[address as u32, size as u32, protect, scratch]);
+            let done = call_whole(ctx, memory, "VirtualProtect", &[address, size, protect.into(), scratch.into()]);
             let old = memory.read_u32(scratch).unwrap_or(0);
             ctx.shared.borrow_mut().heap.free(scratch);
             if done == 0 {
@@ -393,7 +407,7 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             }
         }
         Request::Free { address, size, kind } => {
-            if call(ctx, memory, "VirtualFree", &[address as u32, size as u32, kind]) == 0 {
+            if call_whole(ctx, memory, "VirtualFree", &[address, size, kind.into()]) == 0 {
                 Reply::Failed(ctx.shared.borrow().last_error)
             } else {
                 Reply::Value(1)
@@ -402,7 +416,7 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
         Request::Query { address } => {
             let size = 6 * memory.ptr_size() + 12;
             let scratch = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
-            let written = call(ctx, memory, "VirtualQuery", &[address as u32, scratch, size]);
+            let written = call_whole(ctx, memory, "VirtualQuery", &[address, scratch.into(), size.into()]) as u32;
             // The structure, not the room it was given.
             let bytes = memory.read_bytes(scratch, written.min(size) as usize).unwrap_or_default();
             ctx.shared.borrow_mut().heap.free(scratch);
@@ -512,3 +526,7 @@ pub fn can_ask(pid: u32) -> bool {
 #[cfg(all(test, feature = "std"))]
 #[path = "remote_tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "remote_high_tests.rs"]
+mod high_tests;

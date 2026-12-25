@@ -1298,6 +1298,18 @@ fn dispatch_call(
                 // A file's mapping: a handle of its own, with the access
                 // asked for (#1368).
                 mapping
+            } else if let Some(copy) = crt::duplicate_null(ctx, args[1]) {
+                // The NUL device (or a copy of OTW's own output): a handle
+                // of its own, which closing one leaves the other (#1894).
+                let Ok(copy) = copy else {
+                    set_error(ctx, 4); // ERROR_TOO_MANY_OPEN_FILES
+                    return ok(0);
+                };
+                // (The same open device: synchronous or not, and bound to
+                // its port, as the source, `eof1191.c share1258`.)
+                set_synchronous_nul(ctx, copy, is_synchronous_nul(ctx, args[1]));
+                set_bound_nul(ctx, copy, is_bound_nul(ctx, args[1]));
+                copy
             } else if ctx.shared.borrow().finds.contains_key(&args[1]) {
                 // A FindFirstFile search is no kernel object on Windows
                 // (its handle points at the search's own data): it cannot

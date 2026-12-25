@@ -25,6 +25,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+#[allow(unused_imports)]
+use crate::win32::GuestMemoryAt;
 use crate::win32::{kobj, ApiContext};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -240,6 +242,23 @@ pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, na
         let mut wide = args.all_wide().to_vec();
         wide[at] = u64::from(redirected);
         return Some(Standard::Args(crate::kernel::syscall::Args::from_wide(&wide, args.x64())));
+    }
+    // OTW's own output (no console: the headless runner), copied into this
+    // process: a handle of its own (`crt::own_output_copy`, #1894).
+    if name == "DuplicateHandle" && index > 0 && narrow(args.wide(2)) == Some(u32::MAX) && !crate::win32::console::is_console(ctx, handle) {
+        let Ok(copy) = crate::win32::crt::own_output_copy(ctx, index) else {
+            ctx.shared.borrow_mut().last_error = 4; // ERROR_TOO_MANY_OPEN_FILES
+            return Some(Standard::Done(0, 7));
+        };
+        crate::win32::spawn::set_own_inheritable(ctx, copy, args.wide(5) != 0);
+        if args.wide(3) != 0 {
+            let _ = memory.write_ptr_at(args.wide(3), u64::from(copy));
+        }
+        // DUPLICATE_CLOSE_SOURCE: the value is closed, as CloseHandle does.
+        if args.wide(6) & 1 != 0 {
+            ctx.shared.borrow_mut().std_none[index] = true;
+        }
+        return Some(Standard::Done(1, 7));
     }
     // The console's own.
     if name == "CloseHandle" {

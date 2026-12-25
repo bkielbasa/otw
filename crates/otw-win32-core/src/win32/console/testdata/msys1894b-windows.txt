@@ -1,0 +1,18 @@
+GUI parent (console window no), child no flags: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NEW_CONSOLE: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NEW_CONSOLE, inherit: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NO_WINDOW: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child DETACHED_PROCESS: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NEW_CONSOLE, STARTF_USESTDHANDLES NULL: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+console parent (console window no), child no flags: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+console parent (console window no), child CREATE_NEW_CONSOLE: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+console parent (console window no), child CREATE_NEW_CONSOLE, inherit: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+console parent (console window no), child CREATE_NO_WINDOW: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+console parent (console window no), child DETACHED_PROCESS: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+console parent (console window no), child CREATE_NEW_CONSOLE, STARTF_USESTDHANDLES NULL: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child no flags: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NEW_CONSOLE: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NEW_CONSOLE, inherit: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NO_WINDOW: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child DETACHED_PROCESS: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes
+GUI parent (console window no), child CREATE_NEW_CONSOLE, STARTF_USESTDHANDLES NULL: console window no; std0 NULL type 0; std1 NULL type 0; std2 NULL type 0; out==err yes

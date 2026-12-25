@@ -1,0 +1,40 @@
+# NtOpenSymbolicLinkObject on device objects and the native timer calls,
+# which the MSYS2 runtime (Git for Windows' bash) makes (#1894).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: msys1894
+on:
+  push:
+    branches: [ci-1894]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, amd64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT msys1894.c
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'link','timer') {
+            cmd /c "msys1894.exe $s >> out\msys1894.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\msys1894.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msys1894-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

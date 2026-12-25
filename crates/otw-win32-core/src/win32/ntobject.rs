@@ -174,7 +174,7 @@ fn last_error(ctx: &ApiContext) -> u32 {
 /// collision). `name_last`: the name is the last argument (CreateEvent,
 /// CreateMutex, CreateSemaphore, CreateFileMapping), else the third
 /// (Open*: access, inherit, name).
-fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &str, out: u64, attributes: u64, args: &[u32], creates: bool) -> u32 {
+pub(crate) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &str, out: u64, attributes: u64, args: &[u32], creates: bool) -> u32 {
     let key = match object_key(ctx, memory, attributes) {
         Ok(key) => key,
         Err(status) => return status,
@@ -227,6 +227,35 @@ static LINKS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Ve
 
 fn link_target(key: &str) -> Option<String> {
     LINKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(name, _)| name == key).map(|(_, target)| target.clone())
+}
+
+/// The devices of OTW's `\Device` directory (those its files and pipes
+/// are opened through).
+const DEVICES: &[&str] = &["null", "namedpipe", "condrv", "mailslot", "mup"];
+
+/// NtOpenSymbolicLinkObject's status for a name in `\Device`, None for
+/// any other name (`msys1894.c link`, Server 2025 and 2022, 64- and
+/// 32-bit alike, whatever access was asked): `\Device` itself, a device
+/// and a name under a device (`\Device\Null\x`) are no link,
+/// STATUS_OBJECT_TYPE_MISMATCH; a device there is not
+/// STATUS_OBJECT_NAME_NOT_FOUND, and a name under one
+/// STATUS_OBJECT_PATH_NOT_FOUND.
+fn device_object_status(path: &str) -> Option<u32> {
+    let lower = path.to_ascii_lowercase();
+    if lower == "\\device" {
+        return Some(STATUS_OBJECT_TYPE_MISMATCH);
+    }
+    let rest = lower.strip_prefix("\\device\\")?;
+    let (device, below) = match rest.split_once('\\') {
+        Some((device, below)) => (device, Some(below)),
+        None => (rest, None),
+    };
+    let volume = device.strip_prefix("harddiskvolume").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    Some(match (DEVICES.contains(&device) || volume, below) {
+        (true, _) => STATUS_OBJECT_TYPE_MISMATCH,
+        (false, None) => STATUS_OBJECT_NAME_NOT_FOUND,
+        (false, Some(_)) => STATUS_OBJECT_PATH_NOT_FOUND,
+    })
 }
 
 /// A link's name from OBJECT_ATTRIBUTES, in lower case (object names
@@ -447,7 +476,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "NtOpenSymbolicLinkObject" => {
             let (root, path) = object(memory, arg(2));
-            let system_root = root == 0 && path.is_some_and(|path| path.eq_ignore_ascii_case("\\SystemRoot"));
+            let system_root = root == 0 && path.as_deref().is_some_and(|path| path.eq_ignore_ascii_case("\\SystemRoot"));
+            // A device object is no link (the MSYS2 runtime learns so that
+            // a device such as /dev/null's `\Device\Null` exists, #1894).
+            if let (0, Some(status)) = (root, path.as_deref().and_then(device_object_status)) {
+                return done(status);
+            }
             done(if !system_root {
                 STATUS_OBJECT_NAME_NOT_FOUND
             } else if p(1) == 0 {
@@ -479,3 +513,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 #[path = "ntobject_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ntobject_device_tests.rs"]
+mod device_tests;

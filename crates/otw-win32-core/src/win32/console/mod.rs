@@ -764,7 +764,10 @@ fn process_starting_console(ctx: &ApiContext, console_program: bool, title: &str
     }
     let (new, hidden) = match start {
         Some(Starting { flags, .. }) if flags & DETACHED_PROCESS != 0 => return,
-        Some(Starting { flags, hidden, .. }) if flags & CREATE_NEW_CONSOLE != 0 => (true, hidden),
+        // A window program gets no console from CREATE_NEW_CONSOLE: no
+        // console window, all three standard handles NULL (msys1894b:
+        // git-bash.exe starts mintty.exe so).
+        Some(Starting { flags, hidden, .. }) if console_program && flags & CREATE_NEW_CONSOLE != 0 => (true, hidden),
         Some(Starting { parent_console: Some(console), .. }) if console_program => {
             with(|s| s.attach(me, console));
             return;

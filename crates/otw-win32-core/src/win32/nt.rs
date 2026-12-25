@@ -255,6 +255,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| crate::win32::perfinfo::arg_count(name))
         .or_else(|| crate::win32::discard::arg_count(name))
         .or_else(|| crate::win32::powernotify::arg_count(name))
+        .or_else(|| crate::win32::nttimer::arg_count(name))
     {
         return Some(count);
     }
@@ -538,6 +539,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if crate::win32::perfinfo::arg_count(name).is_some() { return crate::win32::perfinfo::call(ctx, memory, name, a); }
     if crate::win32::discard::arg_count(name).is_some() { return crate::win32::discard::call(ctx, memory, name, a); }
     if crate::win32::powernotify::arg_count(name).is_some() { return crate::win32::powernotify::call(ctx, memory, name, a); }
+    if crate::win32::nttimer::arg_count(name).is_some() { return crate::win32::nttimer::call(ctx, memory, name, a); }
     if let Some(win32) = context_service(name) {
         return context_status(ctx, memory, win32, a);
     }
