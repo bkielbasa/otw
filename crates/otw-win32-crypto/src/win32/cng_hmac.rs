@@ -17,11 +17,11 @@ use crate::platform::prelude::*;
 use crate::win32::cng_cipher::{self, Block, Cmac};
 use crate::win32::cng_kdf::{Digest, HashAlg, Hmac};
 use crate::win32::cng_keys::{
-    bytes, new_handle, provider, Alg, CngState, HashObject, MacAlg, Provider, REUSABLE_FLAG, STATUS_INVALID_BUFFER_SIZE,
+    bytes, bytes_at, new_handle, provider, Alg, CngState, HashObject, MacAlg, Provider, REUSABLE_FLAG, STATUS_INVALID_BUFFER_SIZE,
     STATUS_INVALID_PARAMETER, STATUS_NOT_SUPPORTED, STATUS_SUCCESS,
 };
 use crate::win32::cryptkey::{CALG_MD5, CALG_SHA1, CALG_SHA_256, CALG_SHA_384, CALG_SHA_512};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// What Windows answers for a GMAC hash object used without its IV (one
 /// set before the data; BCryptHash, which cannot set it, always).
@@ -118,13 +118,13 @@ fn put_object(ctx: &ApiContext, handle: u32, hash: HashObject) {
     ctx.shared.borrow_mut().ext.get_mut::<CngState>().hashes.insert(handle, hash);
 }
 
-fn store(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, hash: HashObject) -> u32 {
+fn store(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, hash: HashObject) -> u32 {
     if out == 0 {
         return STATUS_INVALID_PARAMETER;
     }
     let handle = new_handle(ctx);
     put_object(ctx, handle, hash);
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     STATUS_SUCCESS
 }
 
@@ -172,17 +172,20 @@ pub fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32,
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
+    // A 64-bit program's buffers and outs whole: they may be above 4 GiB
+    // (#2065).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     Some(match name {
         // (algorithm, &hash, object, object size, secret, secret size, flags)
         "BCryptCreateHash" => {
             let hash = if let Some(alg) = hmac_of(ctx, args[0]) {
-                HashObject { alg, hmac: Some(Hmac::new(alg, &bytes(memory, args[4], args[5]))), plain: None, mac: None }
+                HashObject { alg, hmac: Some(Hmac::new(alg, &bytes_at(memory, arg(4), args[5]))), plain: None, mac: None }
             } else if let Some(alg) = mac_of(ctx, args[0]) {
                 // Flags other than BCRYPT_HASH_REUSABLE_FLAG refused.
                 if args[6] & !REUSABLE_FLAG != 0 {
                     return Some(STATUS_INVALID_PARAMETER);
                 }
-                match MacState::new(alg, &bytes(memory, args[4], args[5])) {
+                match MacState::new(alg, &bytes_at(memory, arg(4), args[5])) {
                     Ok(mac) => HashObject { alg: HashAlg::Md5, hmac: None, plain: None, mac: Some(mac) },
                     Err(status) => return Some(status),
                 }
@@ -190,25 +193,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 let alg = plain_of(ctx, args[0]).filter(|_| args[6] & REUSABLE_FLAG != 0 && args[5] == 0)?;
                 HashObject { alg, hmac: None, plain: Some(Digest::new(alg)), mac: None }
             };
-            store(ctx, memory, args[1], hash)
+            store(ctx, memory, arg(1), hash)
         }
         // (algorithm, secret, secret size, input, input size, out, out size)
         "BCryptHash" => {
             if let Some(alg) = mac_of(ctx, args[0]) {
-                return Some(one_shot_mac(memory, alg, args));
+                let whole: Vec<u64> = (0..7).map(arg).collect();
+                return Some(one_shot_mac(memory, alg, &whole));
             }
             let alg = hmac_of(ctx, args[0])?;
             if args[6] as usize != alg.size() {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let value = Hmac::mac(alg, &bytes(memory, args[1], args[2]), &[&bytes(memory, args[3], args[4])]);
-            let _ = memory.write_bytes(args[5], &value);
+            let value = Hmac::mac(alg, &bytes_at(memory, arg(1), args[2]), &[&bytes_at(memory, arg(3), args[4])]);
+            let _ = memory.write_bytes_at(arg(5), &value);
             STATUS_SUCCESS
         }
         // (hash, data, size, flags)
         "BCryptHashData" => {
             let mut hash = object(ctx, args[0])?;
-            let status = hash.update(&bytes(memory, args[1], args[2]));
+            let status = hash.update(&bytes_at(memory, arg(1), args[2]));
             put_object(ctx, args[0], hash);
             status
         }
@@ -224,13 +228,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 Err(status) => return Some(status),
             };
             put_object(ctx, args[0], hash);
-            let _ = memory.write_bytes(args[1], &value);
+            let _ = memory.write_bytes_at(arg(1), &value);
             STATUS_SUCCESS
         }
         // (hash, &copy, object, object size, flags)
         "BCryptDuplicateHash" => {
             let hash = object(ctx, args[0])?;
-            store(ctx, memory, args[1], hash)
+            store(ctx, memory, arg(1), hash)
         }
         "BCryptDestroyHash" => {
             ctx.shared.borrow_mut().ext.get_mut::<CngState>().hashes.remove(&args[0])?;
@@ -241,22 +245,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 }
 
 /// BCryptHash on AES-CMAC (16 bytes out, an AES key) or AES-GMAC (no IV
-/// can be given: always STATUS_GMAC_NO_IV).
-fn one_shot_mac(memory: &mut dyn GuestMemory, alg: MacAlg, args: &[u32]) -> u32 {
+/// can be given: always STATUS_GMAC_NO_IV). `args` whole.
+fn one_shot_mac(memory: &mut dyn GuestMemory, alg: MacAlg, args: &[u64]) -> u32 {
     if alg == MacAlg::Gmac {
         return STATUS_GMAC_NO_IV;
     }
-    if args[6] != 16 {
+    if args[6] as u32 != 16 {
         return STATUS_INVALID_PARAMETER;
     }
-    let mut mac = match MacState::new(alg, &bytes(memory, args[1], args[2])) {
+    let mut mac = match MacState::new(alg, &bytes_at(memory, args[1], args[2] as u32)) {
         Ok(mac) => mac,
         Err(status) => return status,
     };
-    mac.update(&bytes(memory, args[3], args[4]));
+    mac.update(&bytes_at(memory, args[3], args[4] as u32));
     match mac.finish() {
         Ok(tag) => {
-            let _ = memory.write_bytes(args[5], &tag);
+            let _ = memory.write_bytes_at(args[5], &tag);
             STATUS_SUCCESS
         }
         Err(status) => status,

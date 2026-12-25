@@ -492,6 +492,14 @@ pub fn bytes(memory: &mut dyn GuestMemory, va: u32, len: u32) -> Vec<u8> {
     memory.read_bytes(va, len as usize).unwrap_or_default()
 }
 
+/// [`bytes`] at a whole address (a 64-bit program's, #2065).
+pub fn bytes_at(memory: &mut dyn GuestMemory, va: u64, len: u32) -> Vec<u8> {
+    if va == 0 || len == 0 {
+        return Vec::new();
+    }
+    memory.read_bytes_at(va, len as usize).unwrap_or_default()
+}
+
 pub(crate) fn wide_z(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         return String::new();

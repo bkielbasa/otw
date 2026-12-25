@@ -21,7 +21,7 @@ use crate::win32::{
     cryptkey::{self, Key, CALG_MD5, CALG_SHA1, CALG_SHA_256, CALG_SHA_384, CALG_SHA_512},
     hash::{base64, Md5},
     security::sha256::Sha256,
-    ApiContext, ApiOutcome, GuestMemory,
+    ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
 
 const HP_ALGID: u32 = 1;
@@ -227,11 +227,11 @@ pub(crate) fn provider_algorithm(ctx: &ApiContext, handle: u32) -> Option<u32> {
     }
 }
 
-fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> String {
+fn wide_text(memory: &mut dyn GuestMemory, va: u64) -> String {
     if va == 0 {
         return String::new();
     }
-    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
 }
 
 /// BCRYPT's hashing. Every function returns an NTSTATUS.
@@ -242,26 +242,29 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
     if let Some(status) = crate::win32::cng_keys::call(ctx, memory, name, args) {
         return status;
     }
+    // A 64-bit program's buffers and outs whole: they may be above 4 GiB
+    // (#2065).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         // (&enabled): FIPS mode is off, as on a Windows with no
         // FipsAlgorithmPolicy set. The .NET Framework asks before its
         // first use of cryptography (CryptoConfig.AllowOnlyFipsAlgorithms).
         "BCryptGetFipsAlgorithmMode" => {
-            if args[0] == 0 {
+            if arg(0) == 0 {
                 return STATUS_INVALID_PARAMETER;
             }
-            let _ = memory.write_bytes(args[0], &[0]);
+            let _ = memory.write_bytes_at(arg(0), &[0]);
             STATUS_SUCCESS
         }
         // (&algorithm, id, implementation, flags): the hashes; HMAC and
         // the ciphers are `cng_keys`'.
         "BCryptOpenAlgorithmProvider" => {
-            let Some(algorithm) = cng_algorithm(&wide_text(memory, args[1])) else {
+            let Some(algorithm) = cng_algorithm(&wide_text(memory, arg(1))) else {
                 return STATUS_NOT_FOUND;
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().algorithms.insert(handle, algorithm);
-            let _ = memory.write_ptr(args[0], u64::from(handle));
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             STATUS_SUCCESS
         }
         "BCryptCloseAlgorithmProvider" => match ctx.shared.borrow_mut().ext.get_mut::<CryptState>().algorithms.remove(&args[0]) {
@@ -275,22 +278,22 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let Some(algorithm) = algorithm else {
                 return STATUS_INVALID_HANDLE;
             };
-            let value: u32 = match wide_text(memory, args[1]).as_str() {
+            let value: u32 = match wide_text(memory, arg(1)).as_str() {
                 "HashDigestLength" => Hash::new(algorithm).map_or(0, |h| h.size()),
                 // The caller's buffer for the hash object (not used).
                 "ObjectLength" | "BlockLength" | "HashBlockLength" => 64,
                 _ => return STATUS_NOT_SUPPORTED,
             };
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], 4);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), 4);
             }
-            if args[2] == 0 {
+            if arg(2) == 0 {
                 return STATUS_SUCCESS;
             }
             if args[3] < 4 {
                 return STATUS_BUFFER_TOO_SMALL;
             }
-            let _ = memory.write_u32(args[2], value);
+            let _ = memory.write_u32_at(arg(2), value);
             STATUS_SUCCESS
         }
         // (algorithm, &hash, object, object size, secret, secret size,
@@ -308,7 +311,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
-            let _ = memory.write_ptr(args[1], u64::from(handle));
+            let _ = memory.write_ptr_at(arg(1), u64::from(handle));
             STATUS_SUCCESS
         }
         // (algorithm, secret, secret size, input, input size, out, out
@@ -319,15 +322,15 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let Some(mut hash) = provider_algorithm(ctx, args[0]).and_then(Hash::new) else {
                 return STATUS_INVALID_HANDLE;
             };
-            if args[2] != 0 {
+            if arg(2) != 0 {
                 return STATUS_INVALID_PARAMETER;
             }
             if args[6] != hash.size() {
                 return STATUS_INVALID_PARAMETER;
             }
-            let data = if args[4] == 0 { Vec::new() } else { memory.read_bytes(args[3], args[4] as usize).unwrap_or_default() };
+            let data = if args[4] == 0 { Vec::new() } else { memory.read_bytes_at(arg(3), args[4] as usize).unwrap_or_default() };
             hash.update(&data);
-            let _ = memory.write_bytes(args[5], &hash.value());
+            let _ = memory.write_bytes_at(arg(5), &hash.value());
             STATUS_SUCCESS
         }
         // (hash, &copy, object, object size, flags)
@@ -337,12 +340,12 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
-            let _ = memory.write_ptr(args[1], u64::from(handle));
+            let _ = memory.write_ptr_at(arg(1), u64::from(handle));
             STATUS_SUCCESS
         }
         // (hash, data, size, flags)
         "BCryptHashData" => {
-            let data = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
+            let data = memory.read_bytes_at(arg(1), args[2] as usize).unwrap_or_default();
             match ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.get_mut(&args[0]).map(|hash| hash.update(&data)) {
                 Some(true) => STATUS_SUCCESS,
                 Some(false) => STATUS_INVALID_PARAMETER,
@@ -359,7 +362,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             }
             let value = hash.value();
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
-            let _ = memory.write_bytes(args[1], &value);
+            let _ = memory.write_bytes_at(arg(1), &value);
             STATUS_SUCCESS
         }
         "BCryptDestroyHash" => match ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.remove(&args[0]) {
@@ -419,29 +422,32 @@ fn binary_to_string_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bo
         ctx.shared.borrow_mut().last_error = code;
         0
     };
-    if args[4] == 0 {
+    // A 64-bit program's buffers whole (#2065).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let (out, length) = (arg(3), arg(4));
+    if length == 0 {
         return fail(87); // ERROR_INVALID_PARAMETER
     }
-    let bytes = memory.read_bytes(args[0], args[1] as usize).unwrap_or_default();
+    let bytes = memory.read_bytes_at(arg(0), args[1] as usize).unwrap_or_default();
     let Some(text) = binary_to_string(&bytes, args[2]) else {
         return fail(87);
     };
     let needed = text.len() as u32 + 1;
-    if args[3] == 0 {
-        let _ = memory.write_u32(args[4], needed);
+    if out == 0 {
+        let _ = memory.write_u32_at(length, needed);
         return 1;
     }
-    if memory.read_u32(args[4]).unwrap_or(0) < needed {
-        let _ = memory.write_u32(args[4], needed);
+    if memory.read_u32_at(length).unwrap_or(0) < needed {
+        let _ = memory.write_u32_at(length, needed);
         return fail(234); // ERROR_MORE_DATA
     }
     if wide {
         let units: Vec<u16> = text.encode_utf16().collect();
-        crate::win32::unicode::write_wide(memory, args[3], &units, true);
+        crate::win32::unicode::write_wide_at(memory, out, &units, true);
     } else {
-        let _ = memory.write_bytes(args[3], &[text.as_bytes(), b"\0"].concat());
+        let _ = memory.write_bytes_at(out, &[text.as_bytes(), b"\0"].concat());
     }
-    let _ = memory.write_u32(args[4], needed - 1);
+    let _ = memory.write_u32_at(length, needed - 1);
     1
 }
 
@@ -451,8 +457,10 @@ fn binary_to_string_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bo
 /// identifier, then the key's bits), as a certificate's CERT_INFO holds
 /// it. RSA keys only.
 fn import_public_key_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], ex: bool) -> u32 {
-    let (provider, encoding, info) = (args[0], args[1], args[2]);
-    let (algorithm, out) = if ex { (args[3], args[6]) } else { (0, args[3]) };
+    // A 64-bit program's CERT_PUBLIC_KEY_INFO and out whole (#2065).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let (provider, encoding, info) = (args[0], args[1], arg(2));
+    let (algorithm, out) = if ex { (args[3], arg(6)) } else { (0, arg(3)) };
     let fail = |code: u32| {
         ctx.shared.borrow_mut().last_error = code;
         0
@@ -469,32 +477,31 @@ fn import_public_key_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: 
     }
     // { LPSTR pszObjId; CRYPT_OBJID_BLOB Parameters { cbData, pbData } }
     // Algorithm, then CRYPT_BIT_STRING PublicKey { cbData, pbData,
-    // cUnusedBits }; pointers of the process's size (their low halves:
-    // its addresses fit in 32 bits).
-    let p = memory.ptr_size();
-    let oid_at = memory.read_u32(info).unwrap_or(0);
+    // cUnusedBits }; pointers of the process's size, whole.
+    let p = u64::from(memory.ptr_size());
+    let oid_at = memory.read_ptr_at(info).unwrap_or(0);
     let oid = read_ansi(memory, oid_at);
-    let size = memory.read_u32(info + 3 * p).unwrap_or(0);
-    let bits_at = memory.read_u32(info + 4 * p).unwrap_or(0);
+    let size = memory.read_u32_at(info + 3 * p).unwrap_or(0);
+    let bits_at = memory.read_ptr_at(info + 4 * p).unwrap_or(0);
     if bits_at == 0 || size > 0x1_0000 {
         return fail(cryptkey::CRYPT_E_ASN1_BADTAG);
     }
-    let bits = memory.read_bytes(bits_at, size as usize).unwrap_or_default();
+    let bits = memory.read_bytes_at(bits_at, size as usize).unwrap_or_default();
     let key = match cryptkey::import_public_key_info(&oid, &bits, algorithm) {
         Ok(key) => key,
         Err(code) => return fail(code),
     };
     let handle = new_handle(ctx);
     ctx.shared.borrow_mut().ext.get_mut::<CryptState>().keys.insert(handle, key);
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     1
 }
 
 /// A terminated ANSI string (an OID's dotted text).
-fn read_ansi(memory: &mut dyn GuestMemory, at: u32) -> String {
+fn read_ansi(memory: &mut dyn GuestMemory, at: u64) -> String {
     let mut text = Vec::new();
     while at != 0 && text.len() < 256 {
-        match memory.read_bytes(at + text.len() as u32, 1).and_then(|b| b.first().copied()) {
+        match memory.read_bytes_at(at + text.len() as u64, 1).and_then(|b| b.first().copied()) {
             Some(0) | None => break,
             Some(byte) => text.push(byte),
         }
@@ -577,6 +584,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         ctx.shared.borrow_mut().last_error = code;
         Some(ApiOutcome::new(0, count))
     };
+    // A 64-bit program's buffers and outs whole: they may be above 4 GiB
+    // (#2065).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         // (&provider, container, provider name, type, flags): any type of
         // provider hashes; CRYPT_DELETEKEYSET (0x10) deletes nothing.
@@ -586,7 +596,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().providers.insert(handle, ());
-            let _ = memory.write_ptr(args[0], u64::from(handle));
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             ok(1)
         }
         // (type, reserved, flags, name, &size in bytes): the default
@@ -601,15 +611,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 provider.bytes().chain([0]).collect()
             };
-            let room = memory.read_u32(args[4]).unwrap_or(0);
-            let _ = memory.write_u32(args[4], bytes.len() as u32);
-            if args[3] == 0 {
+            let room = memory.read_u32_at(arg(4)).unwrap_or(0);
+            let _ = memory.write_u32_at(arg(4), bytes.len() as u32);
+            if arg(3) == 0 {
                 return ok(1);
             }
             if (room as usize) < bytes.len() {
                 return fail(234); // ERROR_MORE_DATA
             }
-            let _ = memory.write_bytes(args[3], &bytes);
+            let _ = memory.write_bytes_at(arg(3), &bytes);
             ok(1)
         }
         "CryptReleaseContext" => {
@@ -624,7 +634,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if !ctx.shared.borrow().ext.get::<CryptState>().providers.contains_key(&args[0]) {
                 return fail(ERROR_INVALID_HANDLE);
             }
-            if crate::win32::nt::write_random(memory, u64::from(args[2]), u64::from(args[1])).is_none() {
+            if crate::win32::nt::write_random(memory, arg(2), u64::from(args[1])).is_none() {
                 return fail(87); // ERROR_INVALID_PARAMETER
             }
             ok(1)
@@ -639,7 +649,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
-            let _ = memory.write_ptr(args[4], u64::from(handle));
+            let _ = memory.write_ptr_at(arg(4), u64::from(handle));
             ok(1)
         }
         // (hash, reserved, flags, &copy)
@@ -649,12 +659,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
-            let _ = memory.write_ptr(args[3], u64::from(handle));
+            let _ = memory.write_ptr_at(arg(3), u64::from(handle));
             ok(1)
         }
         // (hash, data, length, flags)
         "CryptHashData" => {
-            let data = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
+            let data = memory.read_bytes_at(arg(1), args[2] as usize).unwrap_or_default();
             let mut shared = ctx.shared.borrow_mut();
             let Some(hash) = shared.ext.get_mut::<CryptState>().hashes.get_mut(&args[0]) else {
                 drop(shared);
@@ -678,15 +688,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => return fail(NTE_BAD_TYPE),
             };
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
-            let room = memory.read_u32(args[3]).unwrap_or(0) as usize;
-            let _ = memory.write_u32(args[3], bytes.len() as u32);
-            if args[2] == 0 {
+            let room = memory.read_u32_at(arg(3)).unwrap_or(0) as usize;
+            let _ = memory.write_u32_at(arg(3), bytes.len() as u32);
+            if arg(2) == 0 {
                 return ok(1);
             }
             if room < bytes.len() {
                 return fail(ERROR_MORE_DATA);
             }
-            let _ = memory.write_bytes(args[2], &bytes);
+            let _ = memory.write_bytes_at(arg(2), &bytes);
             ok(1)
         }
         // (hash, signature, length, key, description, flags): the
@@ -699,10 +709,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(key) = ctx.shared.borrow().ext.get::<CryptState>().keys.get(&args[3]).cloned() else {
                 return fail(ERROR_INVALID_HANDLE);
             };
-            if args[1] == 0 || args[2] > 0x1_0000 {
+            if arg(1) == 0 || args[2] > 0x1_0000 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            let signature = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
+            let signature = memory.read_bytes_at(arg(1), args[2] as usize).unwrap_or_default();
             let digest = hash.value();
             let algorithm = hash.algorithm;
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
@@ -717,15 +727,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if !ctx.shared.borrow().ext.get::<CryptState>().providers.contains_key(&args[0]) {
                 return fail(ERROR_INVALID_HANDLE);
             }
-            if args[1] == 0 || args[2] > 0x1_0000 || args[5] == 0 {
+            if arg(1) == 0 || args[2] > 0x1_0000 || arg(5) == 0 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            let blob = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
+            let blob = memory.read_bytes_at(arg(1), args[2] as usize).unwrap_or_default();
             match cryptkey::import_key_blob(&blob) {
                 Ok(key) => {
                     let handle = new_handle(ctx);
                     ctx.shared.borrow_mut().ext.get_mut::<CryptState>().keys.insert(handle, key);
-                    let _ = memory.write_ptr(args[5], u64::from(handle));
+                    let _ = memory.write_ptr_at(arg(5), u64::from(handle));
                     ok(1)
                 }
                 Err(code) => fail(code),
@@ -741,15 +751,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return fail(cryptkey::NTE_BAD_TYPE);
             }
             let blob = cryptkey::public_key_blob(&key);
-            let room = memory.read_u32(args[5]).unwrap_or(0) as usize;
-            let _ = memory.write_u32(args[5], blob.len() as u32);
-            if args[4] == 0 {
+            let room = memory.read_u32_at(arg(5)).unwrap_or(0) as usize;
+            let _ = memory.write_u32_at(arg(5), blob.len() as u32);
+            if arg(4) == 0 {
                 return ok(1);
             }
             if room < blob.len() {
                 return fail(ERROR_MORE_DATA);
             }
-            let _ = memory.write_bytes(args[4], &blob);
+            let _ = memory.write_bytes_at(arg(4), &blob);
             ok(1)
         }
         // (key, parameter, data, &length, flags)
@@ -762,15 +772,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 KP_KEYLEN | KP_BLOCKLEN => key.bits(),
                 _ => return fail(NTE_BAD_TYPE),
             };
-            let room = memory.read_u32(args[3]).unwrap_or(0);
-            let _ = memory.write_u32(args[3], 4);
-            if args[2] == 0 {
+            let room = memory.read_u32_at(arg(3)).unwrap_or(0);
+            let _ = memory.write_u32_at(arg(3), 4);
+            if arg(2) == 0 {
                 return ok(1);
             }
             if room < 4 {
                 return fail(ERROR_MORE_DATA);
             }
-            let _ = memory.write_u32(args[2], value);
+            let _ = memory.write_u32_at(arg(2), value);
             ok(1)
         }
         "CryptDestroyKey" => {
@@ -839,6 +849,10 @@ impl crate::win32::dlls::Dll for Crypto {
         crate::win32::trust::publisher(file)
     }
 }
+
+#[cfg(test)]
+#[path = "cryptapi_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

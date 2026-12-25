@@ -347,6 +347,15 @@ GUARDED = {
     "EnumDynamicTimeZoneInformation", "SystemTimeToTzSpecificLocalTime",
     "SystemTimeToTzSpecificLocalTimeEx", "TzSpecificLocalTimeToSystemTime",
     "TzSpecificLocalTimeToSystemTimeEx", "FileTimeToLocalFileTime", "LocalFileTimeToFileTime",
+    # ADVAPI32's CryptoAPI, BCRYPT's hashes, CRYPT32's base64 and public
+    # keys: handles' outs, data, values and lengths (#2065).
+    "CryptAcquireContextA", "CryptAcquireContextW", "CryptGetDefaultProviderA",
+    "CryptGetDefaultProviderW", "CryptGenRandom", "CryptCreateHash", "CryptDuplicateHash",
+    "CryptHashData", "CryptGetHashParam", "CryptVerifySignatureA", "CryptVerifySignatureW",
+    "CryptImportKey", "CryptExportKey", "CryptGetKeyParam", "CryptBinaryToStringA",
+    "CryptBinaryToStringW", "CryptImportPublicKeyInfo", "CryptImportPublicKeyInfoEx",
+    "BCryptGetFipsAlgorithmMode", "BCryptOpenAlgorithmProvider", "BCryptGetProperty",
+    "BCryptCreateHash", "BCryptHash", "BCryptDuplicateHash", "BCryptHashData", "BCryptFinishHash",
     # ADVAPI32's LSA policy calls (#2028).
     "LsaOpenPolicy", "LsaQueryInformationPolicy", "LsaAddAccountRights",
     "LsaRemoveAccountRights", "LsaEnumerateAccountRights",
