@@ -41,6 +41,7 @@ mod hda;
 #[path = "arch/x86_64/index_source.rs"]
 mod index_source;
 mod heap;
+mod install;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/io.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/io.rs")]
 mod io;
@@ -664,6 +665,11 @@ fn find_disks(boot_partition: Option<[u8; 16]>, boot_usb: Option<bool>, usb_cont
         sched::sleep_us(10_000);
     };
     let choice = boot_disk::choose(boot_usb, &seen);
+    // For installing OTW onto another disk (#15): each disk, and
+    // whether the running system is on it.
+    for (index, disk) in found.iter().enumerate() {
+        install::found(&disk.disk, disk.usb, choice.boot_partition == Some(index) || choice.drive_c == Some(index));
+    }
     if let Some(index) = choice.boot_partition {
         if let Some((fs, first_lba)) = found[index].boot_partition.take() {
             log!("OTW kernel: the boot partition is on {}", found[index].disk.name());
@@ -675,6 +681,9 @@ fn find_disks(boot_partition: Option<[u8; 16]>, boot_usb: Option<bool>, usb_cont
         log!("OTW kernel: drive C: is on {}", found[i].disk.name());
         found[i].drive_c.take()
     });
+    if let Some(drive_c) = &drive_c {
+        install::set_drive_c(drive_c);
+    }
     (names, drive_c)
 }
 

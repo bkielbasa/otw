@@ -448,6 +448,7 @@ pub fn run(system: &System) -> ! {
     shell.set_switcher_pictured(true);
     // Updates of OTW's parts.
     shell.set_update_host(Box::new(UpdateHost));
+    shell.set_install_host(Box::new(crate::install::Host));
     // Is there internet? Checked after each change of network (#497).
     shell.enable_network_check();
     // Scheduled tasks run in the desktop's session (#73).

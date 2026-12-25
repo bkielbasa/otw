@@ -311,6 +311,7 @@ mod alt_tab;
 mod apps_and_associations;
 mod desktop;
 mod drag_and_drop;
+mod install_otw;
 mod logon_startup;
 mod menu_grid;
 mod notice_banners;

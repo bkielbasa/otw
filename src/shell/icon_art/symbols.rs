@@ -143,6 +143,7 @@ pub(super) enum Mark {
     Apps,
     Wall,
     About,
+    Install,
 }
 
 pub(super) fn mark(mark: Mark) -> Vec<Layer> {
@@ -198,6 +199,13 @@ pub(super) fn mark(mark: Mark) -> Vec<Layer> {
             out
         }
         Mark::About => vec![ink(circle(16.0, 7.5, 2.75)), ink(Shape::Line { x0: 16.0, y0: 14.0, x1: 16.0, y1: 26.0, w: SYMBOL + 1.0 })],
+        // An arrow down into a disk.
+        Mark::Install => {
+            let mut out = outline(4.5, 20.0, 27.5, 28.5, 3.0);
+            out.push(ink(stroke(16.0, 3.5, 16.0, 11.0)));
+            out.push(ink(Shape::Poly(vec![(10.5, 10.0), (21.5, 10.0), (16.0, 16.5)])));
+            out
+        }
     }
 }
 

@@ -74,6 +74,8 @@ pub enum Section {
     Firewall,
     /// New versions of OTW's parts.
     Updates,
+    /// Put this OTW on one of the computer's disks (#15).
+    Install,
     /// OTW's version and the computer's parts.
     About,
 }
@@ -107,7 +109,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::Launcher, Section::DateTime, Section::Keyboard, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::Launcher, Section::DateTime, Section::Keyboard, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::Install, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
@@ -128,6 +130,7 @@ impl Section {
             Self::Apps => "Apps",
             Self::Firewall => "Firewall",
             Self::Updates => "Updates",
+            Self::Install => "Install OTW",
             Self::About => "About",
         }
     }
@@ -151,6 +154,7 @@ impl Section {
             Self::Apps => "Uninstall programs, and choose which program opens each kind of file.",
             Self::Firewall => "Which programs other computers can reach.",
             Self::Updates => "New versions of OTW and the App Center.",
+            Self::Install => "Put this OTW on one of the computer's disks.",
             Self::About => "OTW's version and this computer's parts.",
         }
     }
@@ -175,6 +179,7 @@ impl Section {
             Self::Apps => Page::Apps,
             Self::Firewall => Page::Firewall,
             Self::Updates => Page::Updates,
+            Self::Install => Page::Install,
             Self::About => Page::About,
         })
     }
@@ -240,6 +245,8 @@ pub struct Window {
     pub launcher: Option<super::launcher::page::Page>,
     /// The Keyboard page, made when shown.
     pub keyboard: Option<super::keyboard_page::Page>,
+    /// The Install OTW page, made when shown.
+    pub install: Option<super::install_page::Page>,
     /// The scale it is drawn at (#1802): `rect` is on the screen, the rest
     /// (the caption, the list, the pages) is laid out at 100 % in
     /// [`Self::area`] and drawn through [`Self::zoom`].
@@ -252,7 +259,7 @@ impl Window {
         let (w, h) = (s.px(WIDTH).min(screen.0), s.px(HEIGHT).min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
-        let mut window = Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None, scale: s };
+        let mut window = Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None, install: None, scale: s };
         window.layout();
         window
     }
@@ -368,6 +375,7 @@ impl Window {
             Section::Apps => self.apps.as_ref()?.text_box(),
             Section::Launcher => self.launcher.as_ref()?.text_box(),
             Section::Updates => self.updates.as_ref()?.text_box(),
+            Section::Install => self.install.as_ref()?.text_box(),
             _ => None,
         }
     }
@@ -385,6 +393,7 @@ impl Window {
             Section::Apps => self.apps.as_mut()?.text_box_mut(),
             Section::Launcher => self.launcher.as_mut()?.text_box_mut(),
             Section::Updates => self.updates.as_mut()?.text_box_mut(),
+            Section::Install => self.install.as_mut()?.text_box_mut(),
             _ => None,
         }
     }
@@ -393,7 +402,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => false,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::Install | Section::About | Section::Taskbar => false,
         }
     }
 
@@ -451,6 +460,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.keyboard {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.install {
             page.rect = content;
         }
     }
@@ -547,6 +559,7 @@ impl Window {
             Section::Clipboard if self.clipboard.is_some() => self.clipboard.as_ref().expect("made").paint(p),
             Section::Launcher if self.launcher.is_some() => self.launcher.as_ref().expect("made").paint(p),
             Section::Keyboard if self.keyboard.is_some() => self.keyboard.as_ref().expect("made").paint(p),
+            Section::Install if self.install.is_some() => self.install.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -655,6 +668,9 @@ impl Shell {
         if section == Section::Launcher {
             return self.show_launcher_page();
         }
+        if section == Section::Install {
+            return self.show_install();
+        }
         if section == Section::Keyboard {
             return self.show_keyboard_page();
         }
@@ -670,7 +686,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => return,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::Install | Section::About | Section::Taskbar => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -802,6 +818,7 @@ impl Shell {
                         self.keyboard_page_outcome(outcome);
                     }
                 }
+                Section::Install => self.install_click(x, y),
                 Section::About => {
                     // Its scroll bar (#1843).
                     if let Some(page) = window.about.as_mut() {
@@ -868,6 +885,20 @@ impl Shell {
                         _ => {}
                     },
                     Some(outcome) => self.updates_outcome(outcome),
+                }
+            }
+            // The page first; Escape and the arrows it leaves are the
+            // window's.
+            Section::Install => {
+                if !self.install_key(key, mods) {
+                    match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = self.settings.as_ref().expect("open").step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    }
                 }
             }
             // The page scrolls first (#1843): Up and Down go on to the
@@ -1235,7 +1266,7 @@ impl Shell {
     /// Time passed: the Display page's question counts down. Returns
     /// whether the window needs painting again.
     pub(super) fn tick_settings(&mut self) -> bool {
-        let clock = self.tick_datetime() | self.tick_network() | self.tick_bluetooth() | self.tick_apps();
+        let clock = self.tick_datetime() | self.tick_network() | self.tick_bluetooth() | self.tick_apps() | self.tick_install();
         let Some(outcome) = self.display_page().map(|page| page.tick(crate::shell::now())) else {
             return clock;
         };
@@ -1288,15 +1319,18 @@ mod tests {
     fn every_section_is_in_the_list_at_the_smallest_size() {
         // #598: at MIN_SIZE the last row (About) ran past the bottom
         // border and a click on it missed. Rows get shorter instead, at
-        // the smallest size and on a 640x480 screen; at full size they
-        // keep their height.
+        // the smallest size and on a 640x480 screen; a window tall enough
+        // for all of them keeps their height (18 sections since #15 are
+        // a little more than the window's first size holds).
         let full = Window::new(SECTIONS.to_vec(), Section::About, (1024, 768));
-        let row = full.nav_row(Section::About).unwrap();
+        let mut tall = Window::new(SECTIONS.to_vec(), Section::About, (1024, 768));
+        tall.set_rect(Rect::sized(40, 20, WIDTH, 700));
+        let row = tall.nav_row(Section::About).unwrap();
         assert_eq!(row.height(), NAV_ROW - 2);
         let mut smallest = Window::new(SECTIONS.to_vec(), Section::About, (1024, 768));
         smallest.set_rect(Rect::sized(100, 100, MIN_SIZE.0, MIN_SIZE.1));
         let small_screen = Window::new(SECTIONS.to_vec(), Section::About, (640, 480));
-        for window in [&full, &smallest, &small_screen] {
+        for window in [&full, &tall, &smallest, &small_screen] {
             let nav = window.nav_rect();
             let mut last_bottom = nav.top;
             for &section in SECTIONS {

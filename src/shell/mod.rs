@@ -45,6 +45,7 @@ mod geometry;
 pub mod glyphs;
 pub mod icon_art;
 pub mod icons;
+pub mod install_page;
 mod keys;
 pub mod launch;
 pub mod keyboard_page;
@@ -704,6 +705,11 @@ pub struct Shell {
     updates: updates::Updates,
     /// What updates need from the system (none: no updates).
     update_host: Option<Box<dyn updates::Host>>,
+    /// What installing OTW onto a disk needs from the system (none: OTW
+    /// runs as a program on another system), and whether the desktop
+    /// looked at offering it (#15).
+    install_host: Option<Box<dyn install_page::Host>>,
+    install_offer_looked: bool,
     /// Wi-Fi's remembered networks and joins, and the internet check.
     net: wlan::Service,
     /// Set when the user confirms Restart: the host restarts the machine.
@@ -1092,6 +1098,8 @@ impl Shell {
             facts: None,
             updates: updates::Updates::new(),
             update_host: None,
+            install_host: None,
+            install_offer_looked: false,
             net: wlan::Service::default(),
             restart: false,
             sleep: false,

@@ -169,11 +169,12 @@ pub enum Page {
     Apps,
     Firewall,
     Updates,
+    Install,
     About,
 }
 
 /// Every page of Settings.
-pub const PAGES: [Page; 17] = [
+pub const PAGES: [Page; 18] = [
     Page::Account,
     Page::Personalise,
     Page::Taskbar,
@@ -190,6 +191,7 @@ pub const PAGES: [Page; 17] = [
     Page::Apps,
     Page::Firewall,
     Page::Updates,
+    Page::Install,
     Page::About,
 ];
 

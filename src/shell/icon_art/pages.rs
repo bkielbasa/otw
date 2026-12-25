@@ -37,6 +37,7 @@ fn of(page: Page) -> (Rgb, Vec<Layer>) {
         Page::Apps => (0x2E9F4D, symbols::mark(Mark::Apps)),
         Page::Firewall => (0xD9532C, symbols::mark(Mark::Wall)),
         Page::Updates => (0x2F6AD0, symbol(Art::Update)),
+        Page::Install => (0x2B8A6E, symbols::mark(Mark::Install)),
         Page::About => (0x6B7A90, symbols::mark(Mark::About)),
     }
 }

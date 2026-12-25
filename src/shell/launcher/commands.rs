@@ -267,6 +267,7 @@ const PAGES: &[Page] = &[
     Page { title: "Default apps", section: Section::Apps, keywords: &["open with", "file associations", "default browser", "default programs"] },
     Page { title: "Firewall", section: Section::Firewall, keywords: &["security", "ports", "allow an app", "blocked"] },
     Page { title: "Updates", section: Section::Updates, keywords: &["check for updates", "update", "upgrade", "windows update", "new version"] },
+    Page { title: "Install OTW", section: Section::Install, keywords: &["install otw", "install to disk", "installer", "setup", "internal disk", "partition"] },
     Page { title: "About this computer", section: Section::About, keywords: &["version", "system information", "processor", "memory", "ram", "specs", "computer name"] },
 ];
 
