@@ -25,15 +25,17 @@ pub(super) fn misc_flags(kind: Kind, desc: &[u8]) -> u32 {
 /// lock is always free: AcquireSync gets it whatever key it is given.
 pub(super) fn keyed_mutex(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (a 64-bit program's may be above 4 GiB, #2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     match method {
         // (iid, &object): the device, as IDXGIDevice or ID3D11Device.
         "GetDevice" | "GetParent" => {
             let resource = match object(ctx, p(0)) { Some(Object::KeyedMutex { resource }) => resource, _ => 0 };
             let device = owner(ctx, resource);
             match device {
-                Some(device) => query(ctx, memory, device, p(1), p(2)),
+                Some(device) => query_at(ctx, memory, device, w(1), w(2)),
                 None => {
-                    put_ptr(memory, p(2), 0);
+                    put_ptr_at(memory, w(2), 0);
                     E_NOINTERFACE
                 }
             }
@@ -63,16 +65,17 @@ pub(super) fn multithread(ctx: &ApiContext, method: &str, this: u32, a: &[u64]) 
 
 /// IDXGIResource's methods, on a buffer's or texture's DXGI side.
 pub(super) fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
-    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (#2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let Some(Object::DxgiResource { resource }) = object(ctx, this) else { return E_INVALIDARG };
     match method {
         // (iid, &object): the device, as IDXGIDevice or ID3D11Device.
         "GetDevice" | "GetParent" => {
             let device = owner(ctx, resource);
             match device {
-                Some(device) => query(ctx, memory, device, p(1), p(2)),
+                Some(device) => query_at(ctx, memory, device, w(1), w(2)),
                 None => {
-                    put_ptr(memory, p(2), 0);
+                    put_ptr_at(memory, w(2), 0);
                     E_NOINTERFACE
                 }
             }
@@ -80,23 +83,23 @@ pub(super) fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, meth
         // There is one process and one device, so the handle that opens
         // the resource elsewhere is the resource's own object.
         "GetSharedHandle" => {
-            put_ptr(memory, p(1), resource);
+            put_ptr_at(memory, w(1), resource);
             S_OK
         }
         // DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT
         "GetUsage" => {
-            let _ = memory.write_u32(p(1), 0x30);
+            let _ = memory.write_u32_at(w(1), 0x30);
             S_OK
         }
         "SetEvictionPriority" => S_OK,
         "GetEvictionPriority" => {
-            let _ = memory.write_u32(p(1), 0x5000_0000);
+            let _ = memory.write_u32_at(w(1), 0x5000_0000);
             S_OK
         }
         // (security attributes, access, name, &handle): an NT handle the
         // program closes with CloseHandle; OpenSharedResource1 takes it.
         "CreateSharedHandle" => {
-            if p(4) == 0 {
+            if w(4) == 0 {
                 return E_INVALIDARG;
             }
             let pid = ctx.shared.borrow().pid;
@@ -105,7 +108,7 @@ pub(super) fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, meth
                 return E_OUTOFMEMORY;
             };
             ctx.shared.borrow_mut().ext.get_mut::<State>().nt_shared.insert(handle, resource);
-            put_ptr(memory, p(4), handle);
+            put_ptr_at(memory, w(4), handle);
             S_OK
         }
         _ => E_NOTIMPL,
@@ -115,12 +118,14 @@ pub(super) fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, meth
 /// Methods of device children: resources, views, states, shaders.
 pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (#2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let Some(object) = object(ctx, this) else { return E_INVALIDARG };
     match method {
         "GetDevice" => {
             // The device that made it.
             let device = owner(ctx, this);
-            give(ctx, memory, p(1), device.unwrap_or(0));
+            give_at(ctx, memory, w(1), device.unwrap_or(0));
             0
         }
         "GetType" => {
@@ -130,14 +135,14 @@ pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str
                 Kind::Texture2D => 3,
                 _ => 4,
             };
-            let _ = memory.write_u32(p(1), dimension);
+            let _ = memory.write_u32_at(w(1), dimension);
             0
         }
         "SetEvictionPriority" => 0,
         "GetEvictionPriority" => 0,
         "GetResource" => {
             if let Object::View { resource, .. } = object {
-                give(ctx, memory, p(1), resource);
+                give_at(ctx, memory, w(1), resource);
             }
             0
         }
@@ -145,12 +150,12 @@ pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str
         // constant buffer, offset, texture, sampler, created.
         "GetDesc" if matches!(object, Object::ClassInstance(_)) => {
             let Object::ClassInstance(i) = &object else { return 0 };
-            if p(1) == 0 {
+            if w(1) == 0 {
                 return 0;
             }
             let fields = [0, i.index, 0, i.data[0], i.data[1], i.data[2], i.data[3], u32::from(i.created)];
             for (k, value) in fields.iter().enumerate() {
-                let _ = memory.write_u32(p(1) + 4 * k as u32, *value);
+                let _ = memory.write_u32_at(w(1) + 4 * k as u64, *value);
             }
             0
         }
@@ -165,8 +170,8 @@ pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str
                 | Object::Query(desc) => desc.clone(),
                 _ => Vec::new(),
             };
-            if p(1) != 0 {
-                let _ = memory.write_bytes(p(1), &desc);
+            if w(1) != 0 {
+                let _ = memory.write_bytes_at(w(1), &desc);
             }
             0
         }
@@ -184,9 +189,9 @@ pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str
         // (name, index), or a new one of a class type with its data where
         // the program says.
         "GetClassInstance" | "CreateClassInstance" => {
-            let out = p(if method == "GetClassInstance" { 3 } else { 6 });
+            let out = w(if method == "GetClassInstance" { 3 } else { 6 });
             let Object::ClassLinkage(shaders) = &object else { return E_INVALIDARG };
-            let name = cstr(memory, p(1));
+            let name = cstr_at(memory, w(1));
             let instance = if method == "CreateClassInstance" {
                 Some(ClassInstance { linkage: this, name: String::new(), index: 0, type_name: name, data: [p(2), p(3), p(4), p(5)], created: true })
             } else {
@@ -200,18 +205,18 @@ pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str
             match instance {
                 Some(instance) => {
                     let va = new_object(ctx, memory, Object::ClassInstance(instance));
-                    put_ptr(memory, out, va);
+                    put_ptr_at(memory, out, va);
                     S_OK
                 }
                 None => {
-                    put_ptr(memory, out, 0);
+                    put_ptr_at(memory, out, 0);
                     E_INVALIDARG
                 }
             }
         }
         "GetClassLinkage" => {
             if let Object::ClassInstance(instance) = &object {
-                give(ctx, memory, p(1), instance.linkage);
+                give_at(ctx, memory, w(1), instance.linkage);
             }
             0
         }
@@ -219,22 +224,22 @@ pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str
         // length needed).
         "GetInstanceName" | "GetTypeName" => {
             let Object::ClassInstance(instance) = &object else { return 0 };
-            if p(2) == 0 {
+            if w(2) == 0 {
                 return 0;
             }
             let name = if method == "GetTypeName" { &instance.type_name } else { &instance.name };
             let mut bytes = name.as_bytes().to_vec();
             bytes.push(0);
-            if p(1) != 0 {
-                let room = get_ptr(memory, p(2)) as usize;
+            if w(1) != 0 {
+                let room = memory.read_ptr_at(w(2)).unwrap_or(0).min(1 << 20) as usize;
                 if room > 0 {
                     let n = bytes.len().min(room);
                     let mut shown = bytes[..n].to_vec();
                     shown[n - 1] = 0;
-                    let _ = memory.write_bytes(p(1), &shown);
+                    let _ = memory.write_bytes_at(w(1), &shown);
                 }
             }
-            put_ptr(memory, p(2), bytes.len() as u32);
+            put_ptr_at(memory, w(2), bytes.len() as u32);
             0
         }
         _ => {
@@ -245,3 +250,6 @@ pub(super) fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str
         }
     }
 }
+
+#[cfg(test)]
+mod high_tests;

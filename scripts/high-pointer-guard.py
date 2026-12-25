@@ -630,6 +630,12 @@ GUARDED = {
     "GetFullscreenState", "GetHwnd", "GetContainingOutput", "GetRestrictToOutput",
     "GetLastPresentCount", "GetFullscreenDesc", "GetSourceSize", "CheckColorSpaceSupport",
     "CreateSwapChainForCompositionSurfaceHandle", "CreateDecodeSwapChainForCompositionSurfaceHandle",
+    # Direct3D 11's device children, their DXGI side and keyed mutex
+    # (d3d11/api/resource.rs), and the GetDevice, GetParent and GetDesc of
+    # DXGI and the context (#2028).
+    "GetDevice", "GetParent", "GetDesc", "GetSharedHandle", "GetUsage", "GetEvictionPriority",
+    "CreateSharedHandle", "GetType", "GetResource", "GetClassInstance", "CreateClassInstance",
+    "GetClassLinkage", "GetInstanceName", "GetTypeName",
     # Windows Error Reporting (nt6/wer.rs, #2028).
     "WerGetFlags", "WerReportCreate", "WerReportSubmit", "WerRegisterFile",
     "WerUnregisterFile", "WerRegisterCustomMetadata", "WerUnregisterCustomMetadata",

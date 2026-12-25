@@ -491,12 +491,8 @@ fn get_ptr(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     memory.read_ptr(at).unwrap_or(0) as u32
 }
 
-/// Hand out an object (with a reference) through `out`.
-fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, va: u32) {
-    give_at(ctx, memory, u64::from(out), va);
-}
-
-/// [`give`] through an out at a whole address (#2084).
+/// Hand out an object (with a reference) through `out`, an out at a whole
+/// address (#2084).
 fn give_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, va: u32) {
     if va != 0 && out != 0 {
         add_ref(ctx, va);
