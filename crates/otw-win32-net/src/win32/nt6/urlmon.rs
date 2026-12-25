@@ -19,7 +19,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
@@ -178,17 +178,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (bind context, URL, buffer, size, proposed type, flags, &type,
         // reserved): the type in a CoTaskMemAlloc'd string. WPF asks for
         // a resource's type by its pack URI when it opens one (ILSpy's
-        // images, #58).
+        // images, #58). The URL, the buffer, the proposed type and the out
+        // whole: a 64-bit .NET program's are in its GC heap above 4 GiB,
+        // whose low half may be 0 (#2047).
         "FindMimeFromData" => {
-            let text = |memory: &mut dyn GuestMemory, at: u32| (at != 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at)));
-            let url = text(memory, p(1));
-            let proposed = text(memory, p(4));
-            let data = if p(2) != 0 && p(3) != 0 { memory.read_bytes(p(2), p(3).min(256) as usize).unwrap_or_default() } else { Vec::new() };
-            if p(6) == 0 {
+            let w = |i: usize| a[i];
+            let text = |memory: &mut dyn GuestMemory, at: u64| (at != 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, at)));
+            let url = text(memory, w(1));
+            let proposed = text(memory, w(4));
+            let data = if w(2) != 0 && p(3) != 0 { memory.read_bytes_at(w(2), p(3).min(256) as usize).unwrap_or_default() } else { Vec::new() };
+            if w(6) == 0 {
                 return Some(E_INVALIDARG);
             }
             let Some(mime) = find_mime(url.as_deref(), &data, proposed.as_deref()) else {
-                let _ = memory.write_ptr(p(6), 0);
+                let _ = memory.write_ptr_at(w(6), 0);
                 return Some(E_FAIL);
             };
             let units: Vec<u16> = mime.encode_utf16().collect();
@@ -197,12 +200,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(E_OUTOFMEMORY);
             }
             crate::win32::unicode::write_wide(memory, at, &units, true);
-            let _ = memory.write_ptr(p(6), u64::from(at));
+            let _ = memory.write_ptr_at(w(6), u64::from(at));
             S_OK
         }
         _ => return None,
     })
 }
+
+#[cfg(test)]
+#[path = "urlmon_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

@@ -766,6 +766,9 @@ GUARDED = {
     "VerInstallFileA", "GetUserDefaultGeoName", "GetGeoInfoA", "GetGeoInfoW",
     "SetInformationJobObject", "QueryInformationJobObject", "GetWindowsDirectoryA",
     "GetSystemDirectoryA", "EnumResourceNamesW",
+    # #2047: what a 64-bit .NET program (WinForms, ILSpy's WPF) passes
+    # from its GC heap above 4 GiB, by OTW_TRACE_HIGH runs of both.
+    "FindMimeFromData",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
