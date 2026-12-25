@@ -293,3 +293,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "certusage_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "certusage_high_tests.rs"]
+mod high_tests;
