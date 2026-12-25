@@ -18,7 +18,7 @@ pub(super) struct Nested {
     pub(super) bytes: std::collections::BTreeMap<u32, u8>,
     pub(super) regs: FullRegisters,
     pub(super) resumed: Option<FullRegisters>,
-    pub(super) levels: Vec<u32>,
+    pub(super) levels: Vec<u64>,
     /// What ran: a filter (with the code it saw), a termination handler.
     pub(super) ran: Vec<(u64, u32)>,
     /// Each language handler call: (frame, record flags, scope index).
@@ -81,7 +81,7 @@ impl GuestMemory for Nested {
     fn resume_pending(&self) -> bool {
         self.resumed.is_some()
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.levels.clone()
     }
     fn stopping(&self) -> bool {
@@ -90,7 +90,7 @@ impl GuestMemory for Nested {
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         let saved = self.regs.clone();
         let level = self.regs.gpr[4] as u32;
-        self.levels.push(level);
+        self.levels.push(u64::from(level));
         let entry = (level - 0x200) & !0xF;
         self.write_u64(entry, SENTINEL_BASE as u64).unwrap();
         self.regs.gpr[4] = entry as u64;
@@ -378,7 +378,7 @@ fn a_walk_from_a_termination_handler_goes_on_at_the_frame_being_unwound() {
     frame.rip = BASE + 0x3015;
     frame.gpr[4] = inner;
     ctx_write(&mut memory, context, &frame, false);
-    ctx.shared.borrow_mut().seh.collided.push((call_sp, Collided { context: context.into(), unwound: false, levels: vec![0x0090_0000], dc: dc.into() }));
+    ctx.shared.borrow_mut().seh.collided.push((u64::from(call_sp), Collided { context: context.into(), unwound: false, levels: vec![0x0090_0000], dc: dc.into() }));
     // The handler changes the record before the walk reaches it (CoreCLR
     // puts the resume frame's nonvolatile registers in before it calls
     // a catch): the walk goes on with the record as it is then.
@@ -387,7 +387,7 @@ fn a_walk_from_a_termination_handler_goes_on_at_the_frame_being_unwound() {
     memory.write_u64(call_sp - 0x200, SENTINEL_BASE as u64).unwrap();
     let mut regs = FullRegisters::default();
     regs.rip = SENTINEL_BASE as u64;
-    let (mut unwound, mut levels, mut collided) = (true, vec![0x0090_0000, call_sp, call_sp - 0x200], None);
+    let (mut unwound, mut levels, mut collided) = (true, vec![0x0090_0000, u64::from(call_sp), u64::from(call_sp - 0x200)], None);
     assert!(settle(&ctx, &mut memory, &mut regs, &mut unwound, &mut levels, &mut collided));
     assert_eq!((regs.rip, regs.gpr[4], unwound), (frame.rip, inner, false), "the frame being unwound");
     assert_eq!(regs.gpr[5], 0x0012_3450, "the unwind's context record as the handler left it");

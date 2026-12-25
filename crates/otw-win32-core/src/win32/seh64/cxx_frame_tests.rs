@@ -45,7 +45,7 @@ struct Program {
     bytes: std::collections::BTreeMap<u32, u8>,
     regs: FullRegisters,
     resumed: Option<FullRegisters>,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
     acts: std::collections::BTreeMap<u64, Act>,
     log: Vec<String>,
     /// Each catch funclet's own frame.
@@ -81,7 +81,7 @@ impl GuestMemory for Program {
     fn resume_pending(&self) -> bool {
         self.resumed.is_some()
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.levels.clone()
     }
     fn stopping(&self) -> bool {
@@ -90,7 +90,7 @@ impl GuestMemory for Program {
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         let saved = self.regs.clone();
         let level = self.regs.gpr[4] as u32;
-        self.levels.push(level);
+        self.levels.push(u64::from(level));
         let entry = (level - 0x200) & !0xF;
         self.write_u64(entry, SENTINEL_BASE as u64).unwrap();
         self.regs.gpr[4] = entry as u64;

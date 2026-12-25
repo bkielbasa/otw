@@ -279,7 +279,7 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     let (boundary, teb) = {
         let s = state.borrow();
         let Some(&boundary) = s.levels.last() else { return false };
-        if s.resume.is_some() || sp < u64::from(boundary) {
+        if s.resume.is_some() || sp < boundary {
             return false;
         }
         (boundary, current_tib(&s))
@@ -292,7 +292,7 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     let (Some(base), Some(limit)) = (read(teb + 8), read(teb + 0x10)) else {
         return false;
     };
-    if !super::levels::left_level(Some(u64::from(boundary)), sp, limit, base) {
+    if !super::levels::left_level(Some(boundary), sp, limit, base) {
         return false;
     }
     let mut full = read_full(uc);
@@ -312,9 +312,16 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
 
 pub(super) fn resume_belongs_here(state: &RunState<'_>, resume: &memory::Resume) -> bool {
     match state.levels.last() {
-        Some(boundary) => resume.esp < *boundary,
+        Some(boundary) => resume_sp(state, resume) < *boundary,
         None => true,
     }
+}
+
+/// A pending resume's stack pointer, whole: from the registers it puts
+/// back (`Resume::esp` is SP's low half; the stack may be above 4 GiB,
+/// #2059).
+pub(super) fn resume_sp(state: &RunState<'_>, resume: &memory::Resume) -> u64 {
+    state.resume_full.as_ref().map_or(u64::from(resume.esp), |full| full.arm64_sp)
 }
 
 pub(super) fn parallel_threads() -> bool {

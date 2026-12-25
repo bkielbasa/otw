@@ -15,7 +15,7 @@ struct Terminating {
     memory: Flat,
     waiting: Vec<u32>,
     ended: Option<u32>,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
 }
 impl GuestMemory for Terminating {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -48,7 +48,7 @@ impl GuestMemory for Terminating {
         self.waiting.remove(index);
         true
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.levels.clone()
     }
 }

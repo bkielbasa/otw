@@ -18,8 +18,9 @@ use super::*;
 /// come off the CPU at its top level (#459), and each level it leaves so
 /// would stay on its host stack and in the engine's count of nested runs
 /// for as long as the thread lives (CoreCLR leaves one per exception it
-/// catches). True when the level ends.
-pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, thunk: u64, sp: u32) -> bool {
+/// catches). True when the level ends. `sp` is whole: a 64-bit program's
+/// stack may be above 4 GiB (#2059).
+pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, thunk: u64, sp: u64) -> bool {
     let (boundary, tib, x64) = {
         let s = state.borrow();
         let Some(&boundary) = s.levels.last() else { return false };
@@ -37,7 +38,7 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     let (Some(base), Some(limit)) = (if x64 { (read(tib + 8, true), read(tib + 0x10, true)) } else { (read(tib + 4, false), read(tib + 8, false)) }) else {
         return false;
     };
-    if !super::levels::left_level(Some(u64::from(boundary)), u64::from(sp), limit, base) {
+    if !super::levels::left_level(Some(boundary), sp, limit, base) {
         return false;
     }
     let resume = if x64 {
@@ -50,7 +51,7 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
         let reg = |register: Reg| uc.reg_read(register).unwrap_or(0) as u32;
         memory::Resume {
             eip: thunk as u32,
-            esp: sp,
+            esp: sp as u32,
             ebp: reg(Reg::EBP),
             regs: Some([reg(Reg::EAX), reg(Reg::EBX), reg(Reg::ECX), reg(Reg::EDX), reg(Reg::ESI), reg(Reg::EDI)]),
             eflags: None,
@@ -73,16 +74,26 @@ pub(super) fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
 /// running level (the main program when no callback is active).
 pub(super) fn resume_belongs_here(state: &RunState<'_>, resume: &memory::Resume) -> bool {
     match state.levels.last() {
-        Some(boundary) => resume.esp < *boundary,
+        Some(boundary) => resume_sp(state, resume) < *boundary,
         None => true,
     }
 }
 
+/// A pending resume's stack pointer: a 64-bit one's whole, from the
+/// registers it puts back (`Resume::esp` is its low half; the stack may be
+/// above 4 GiB, #2059), a 32-bit one's ESP.
+pub(super) fn resume_sp(state: &RunState<'_>, resume: &memory::Resume) -> u64 {
+    match &state.resume_full {
+        Some(full) if state.x64 => full.gpr[4],
+        _ => u64::from(resume.esp),
+    }
+}
+
 /// As [`left_callback`] for a 64-bit callback: every register, the
-/// sentinel as the instruction pointer.
-pub(super) fn left_callback64(uc: &Unicorn<'_, ()>, rsp: u32) -> Option<(memory::Resume, Option<memory::FullRegisters>)> {
+/// sentinel as the instruction pointer. `rsp` is whole (#2059).
+pub(super) fn left_callback64(uc: &Unicorn<'_, ()>, rsp: u64) -> Option<(memory::Resume, Option<memory::FullRegisters>)> {
     let full = read_full(uc);
-    (full.gpr[4] > rsp as u64).then(|| {
+    (full.gpr[4] > rsp).then(|| {
         let resume = memory::Resume { eip: SENTINEL_BASE, esp: full.gpr[4] as u32, ebp: full.gpr[5] as u32, regs: None, eflags: None };
         (resume, Some(full))
     })
@@ -143,6 +154,15 @@ pub(super) fn left_callback(uc: &Unicorn<'_, ()>, esp: u32) -> Option<memory::Re
         regs: Some([reg(Reg::EAX), reg(Reg::EBX), reg(Reg::ECX), reg(Reg::EDX), reg(Reg::ESI), reg(Reg::EDI)]),
         eflags: None,
     })
+}
+
+/// Where a 64-bit callback's frame goes below the stack pointer `rsp` it
+/// is called at (whole: above 4 GiB too, #2059): a gap, the return address
+/// and the home area with the stack arguments, RSP 8 off 16-byte alignment
+/// at entry as the x64 convention has it.
+pub(super) fn call_frame64(rsp: u64, args: usize) -> u64 {
+    let slots = args.max(4) as u64;
+    (rsp.wrapping_sub(0x80 + 8 * (slots + 1)) & !0xF).wrapping_sub(8)
 }
 
 /// Deepest Rust-to-guest callback nesting. Unicorn itself allows 64 levels.
@@ -222,19 +242,22 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
         for (slot, register) in registers.iter().enumerate() {
             saved[slot] = self.uc.reg_read(*register).ok()?;
         }
-        let esp = saved[7] as u32;
+        // RSP whole in a 64-bit process: its stack may be above 4 GiB
+        // (#2059); ESP in a 32-bit one.
+        let sp = if x64 { saved[7] } else { saved[7] & 0xFFFF_FFFF };
+        let esp = sp as u32;
         if x64 {
             // The x64 convention: RCX, RDX, R8, R9, then the stack above a
             // 32-byte home area; RSP is 8 off 16-byte alignment at entry.
-            let slots = args.len().max(4) as u32;
-            let frame = ((esp.wrapping_sub(0x80 + 8 * (slots + 1))) & !0xF).wrapping_sub(8);
-            let mut bytes = vec![0u8; 8 * (slots as usize + 1)];
+            let frame = call_frame64(sp, args.len());
+            let slots = args.len().max(4);
+            let mut bytes = vec![0u8; 8 * (slots + 1)];
             bytes[..8].copy_from_slice(&(SENTINEL_BASE as u64).to_le_bytes());
             for (index, arg) in args.iter().enumerate().skip(4) {
                 bytes[8 + index * 8..16 + index * 8].copy_from_slice(&arg.to_le_bytes());
             }
-            self.uc.mem_write(frame as u64, &bytes).ok()?;
-            self.uc.reg_write(Reg::RSP, frame as u64).ok()?;
+            self.uc.mem_write(frame, &bytes).ok()?;
+            self.uc.reg_write(Reg::RSP, frame).ok()?;
             for (register, arg) in [Reg::RCX, Reg::RDX, Reg::R8, Reg::R9].iter().zip(args) {
                 self.uc.reg_write(*register, *arg).ok()?;
             }
@@ -258,7 +281,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
         {
             let mut state = run.borrow_mut();
             state.callback_depth += 1;
-            state.levels.push(esp);
+            state.levels.push(sp);
         }
         let result = emulate(self.uc, run, func, SENTINEL_BASE, 0, 0);
         {
@@ -272,7 +295,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
         let left = if result.is_err() || run.borrow().resume.is_some() {
             None
         } else if x64 {
-            left_callback64(self.uc, esp)
+            left_callback64(self.uc, sp)
         } else {
             left_callback(self.uc, esp).map(|resume| (resume, None))
         };

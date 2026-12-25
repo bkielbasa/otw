@@ -13,7 +13,7 @@ struct Arm64Recorded {
     regs: FullRegisters,
     resumed: Option<FullRegisters>,
     calls: Vec<(u32, Vec<u64>)>,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
     handler_fn: u32,
     filter_fn: u32,
 }
@@ -49,7 +49,7 @@ impl GuestMemory for Arm64Recorded {
     fn resume_pending(&self) -> bool {
         self.resumed.is_some()
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.levels.clone()
     }
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
@@ -58,9 +58,9 @@ impl GuestMemory for Arm64Recorded {
             // Route guest language-handler call into __C_specific_handler,
             // simulating a callback frame with LR = SENTINEL_BASE!
             let saved_regs = self.regs.clone();
-            let sp_at_call = self.regs.arm64_sp as u32;
+            let sp_at_call = self.regs.arm64_sp;
             self.levels.push(sp_at_call);
-            self.regs.arm64_sp = (sp_at_call - 0x80) as u64;
+            self.regs.arm64_sp = sp_at_call - 0x80;
             self.regs.arm64_x[30] = SENTINEL_BASE as u64;
             let ctx = SHARED_TEST_CTX.with(|c| c.borrow().clone().unwrap());
             let res = c_specific_handler(&ctx, self, args[0], args[1], args[2], args[3]);
@@ -316,7 +316,7 @@ fn arm64_called_back(mem: &mut Arm64Recorded, record: bool) -> ApiContext {
     mem.write_u64(ARM64_MAIN_SP as u32 + 16, 0x0070_F900).unwrap();
     mem.write_u64(ARM64_MAIN_SP as u32 + 24, BASE + 0x0900).unwrap();
     mem.write_u32((ARM64_MAIN_FP - 4) as u32, 17).unwrap();
-    mem.levels = vec![ARM64_MAIN_SP as u32];
+    mem.levels = vec![ARM64_MAIN_SP];
     if record {
         let mut caller = FullRegisters::default();
         caller.arm64_x[29] = ARM64_MAIN_FP;

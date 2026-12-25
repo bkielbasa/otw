@@ -15,7 +15,7 @@ struct GuestRun {
     bytes: std::collections::BTreeMap<u32, u8>,
     regs: FullRegisters,
     resumed: Option<FullRegisters>,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
 }
 
 impl GuestMemory for GuestRun {
@@ -60,7 +60,7 @@ impl GuestMemory for GuestRun {
     fn threads_beneath(&self) -> Vec<u32> {
         vec![4100, 4144]
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.levels.clone()
     }
     fn suspend_thread(&mut self) -> bool {
@@ -485,7 +485,7 @@ struct NestedRun<'a> {
     ctx: &'a ApiContext,
     bytes: std::collections::BTreeMap<u32, u8>,
     regs: FullRegisters,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
     calls: Vec<(u64, Vec<u64>)>,
     resumed: Option<FullRegisters>,
     unwinds: bool,
@@ -519,7 +519,7 @@ impl GuestMemory for NestedRun<'_> {
     fn resume_pending(&self) -> bool {
         self.resumed.is_some()
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.levels.clone()
     }
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
@@ -532,7 +532,7 @@ impl GuestMemory for NestedRun<'_> {
         // handler calls RtlUnwindEx from BASE+0x1804.
         let saved = self.regs.clone();
         let level = saved.gpr[4];
-        self.levels.push(level as u32);
+        self.levels.push(level);
         let entry = (level - 0x100) & !0xF;
         self.write_u64(entry as u32, SENTINEL_BASE as u64).unwrap();
         self.write_u64(entry as u32 - 8, BASE + 0x1804).unwrap();
@@ -562,7 +562,7 @@ fn a_fault_at_0_inside_a_callback_reaches_and_unwinds_to_the_frame_above_it_nest
             ctx: &ctx,
             bytes: Default::default(),
             regs: FullRegisters::default(),
-            levels: vec![API_CALL as u32],
+            levels: vec![API_CALL],
             calls: Vec::new(),
             resumed: None,
             unwinds,
@@ -593,7 +593,7 @@ fn a_fault_at_0_inside_a_callback_reaches_and_unwinds_to_the_frame_above_it_in_g
     let mut ctx = guest_ctx();
     ctx.image_base = BASE as u32;
     let mut memory = raising();
-    memory.levels = vec![API_CALL as u32];
+    memory.levels = vec![API_CALL];
     called_through_0(&mut memory, CONTEXT);
     let outcome = call(&ctx, &mut memory, "OTW_DispatchException64", &[RECORD as u64, CONTEXT as u64]).unwrap();
     assert_eq!(outcome.exit_code, None);

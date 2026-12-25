@@ -41,7 +41,7 @@ impl GuestMemory for Nested {
     fn suspend_thread(&mut self) -> bool {
         false
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         vec![0x1003_ff54]
     }
     fn stopping(&self) -> bool {

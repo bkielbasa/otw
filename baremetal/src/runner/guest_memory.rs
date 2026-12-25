@@ -373,8 +373,8 @@ impl GuestMemory for NativeMemory<'_> {
         Some(Arch::to_full_registers(self.regs()))
     }
 
-    fn callback_levels(&self) -> Vec<u32> {
-        self.runner.levels.borrow().iter().map(|&l| l as u32).collect()
+    fn callback_levels(&self) -> Vec<u64> {
+        self.runner.levels.borrow().clone()
     }
 
     fn resume_pending(&self) -> bool {

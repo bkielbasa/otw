@@ -1502,8 +1502,9 @@ pub trait GuestMemory {
     }
 
     /// The stack pointers at which the subsystem called into guest code
-    /// (outermost first): where each callback's caller continues.
-    fn callback_levels(&self) -> Vec<u32> {
+    /// (outermost first): where each callback's caller continues. Whole:
+    /// a 64-bit program's stack may be above 4 GiB (#2059).
+    fn callback_levels(&self) -> Vec<u64> {
         Vec::new()
     }
 
@@ -1764,7 +1765,7 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     fn full_registers(&mut self) -> Option<FullRegisters> {
         self.0.full_registers()
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.0.callback_levels()
     }
     fn resume_pending(&self) -> bool {

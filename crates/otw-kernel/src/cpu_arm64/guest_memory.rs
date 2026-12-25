@@ -458,7 +458,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         Some(read_full(self.uc))
     }
 
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.run.map(|run| run.borrow().levels.clone()).unwrap_or_default()
     }
 

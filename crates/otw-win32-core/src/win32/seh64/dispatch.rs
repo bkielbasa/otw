@@ -204,7 +204,7 @@ struct Dispatch {
     /// callback levels it has not passed yet, a collided unwind it met.
     regs: FullRegisters,
     unwound: bool,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
     collided: Option<Collided>,
     /// The context and dispatcher context handed to frame handlers.
     work: u64,
@@ -217,9 +217,9 @@ struct Dispatch {
     /// inside one of its handlers goes on past the handler's call.
     beyond: (FullRegisters, bool),
     /// Run nested: the stack pointer of the callback level its frame
-    /// handlers run in (a `boundaries` entry while they do; its low half,
-    /// as `GuestMemory::callback_levels` gives them).
-    boundary: Option<u32>,
+    /// handlers run in (a `boundaries` entry while they do; whole, as
+    /// `GuestMemory::callback_levels` gives them, #2059).
+    boundary: Option<u64>,
     /// The top-level filter took the crash (EXCEPTION_EXECUTE_HANDLER):
     /// its own report, no "has stopped working" (#28).
     filter_took: bool,
@@ -560,7 +560,7 @@ fn reraise(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &mut Dispat
     }
     let mut again = Dispatch::new(ctx, memory, record, context);
     again.floor = Some(floor);
-    again.boundary = nested.then_some(next_below as u32);
+    again.boundary = nested.then_some(next_below);
     *dispatch = again;
     (dispatch.advance(ctx, memory, None), next_below)
 }
@@ -620,7 +620,7 @@ fn handler_return_thunk(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Optio
 /// Each handler a nested call, the dispatch's steps in one go.
 fn run_nested(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut dispatch: Dispatch, count: usize) -> ApiOutcome {
     let mut below = memory.full_registers().map(|r| reg_sp(memory.is_arm64(), &r)).unwrap_or(0);
-    dispatch.boundary = Some(below as u32);
+    dispatch.boundary = Some(below);
     let taken_over = |memory: &mut dyn GuestMemory| memory.resume_pending() || memory.stopping();
     let mut next = dispatch.advance(ctx, memory, None);
     loop {

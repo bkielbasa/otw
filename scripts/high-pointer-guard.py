@@ -906,7 +906,111 @@ def survey_tree(root):
     return found
 
 
+# The runners' functions that take a 64-bit program's stack pointer whole
+# (#2059): the 64-bit MSYS2 runtime moves its first thread to a stack at
+# 0x6_0000_0000 and up, where RSP's low half is another address (or none).
+# Each is (file, function); a line of one marked `guard: 32-bit` is a
+# 32-bit program's only (the Win95 VxD gates).
+STACK_GUARDED = [
+    ("crates/otw-kernel/src/cpu.rs", "api_stack_pointer"),
+    ("crates/otw-kernel/src/cpu.rs", "stack_arg_address"),
+    ("crates/otw-kernel/src/cpu.rs", "read_stack_word"),
+    ("crates/otw-kernel/src/cpu/hooks.rs", "install_hooks"),
+    ("crates/otw-kernel/src/cpu/guest_calls.rs", "leave_left_levels"),
+    ("crates/otw-kernel/src/cpu/guest_calls.rs", "resume_belongs_here"),
+    ("crates/otw-kernel/src/cpu/guest_calls.rs", "resume_sp"),
+    ("crates/otw-kernel/src/cpu/guest_calls.rs", "left_callback64"),
+    ("crates/otw-kernel/src/cpu/guest_calls.rs", "call_frame64"),
+    ("crates/otw-kernel/src/cpu/guest_calls.rs", "call_guest_full"),
+    ("crates/otw-kernel/src/cpu/guest_memory.rs", "callback_levels"),
+    ("crates/otw-kernel/src/cpu/fault.rs", "fault_frame64"),
+    ("crates/otw-kernel/src/cpu_arm64/guest_calls.rs", "arm64_call_frame"),
+    ("crates/otw-kernel/src/cpu_arm64/guest_calls.rs", "call_guest_vector"),
+    ("crates/otw-kernel/src/cpu_arm64/guest_memory.rs", "callback_levels"),
+    ("crates/otw-kernel/src/cpu_arm64/emulate.rs", "leave_left_levels"),
+    ("crates/otw-kernel/src/cpu_arm64/emulate.rs", "resume_belongs_here"),
+    ("crates/otw-kernel/src/cpu_arm64/emulate.rs", "resume_sp"),
+    ("crates/otw-kernel/src/cpu_arm64/fault.rs", "fault_frame_arm64"),
+    ("crates/otw-kernel/src/cpu_arm64/fault.rs", "deliver_fault"),
+    ("baremetal/src/runner/guest_memory.rs", "callback_levels"),
+]
+# A stack pointer cut: its register read as a u32, a register set's SP
+# cast (but as a resume's `esp:`, which is its low half by design), a
+# parameter or a callback level of 32 bits, a dword read at it.
+STACK_CUTS = [
+    re.compile(r"reg_read\(\s*(?:Reg::)?(?:ESP|RSP|SP)\s*\)[^;]*\bas\s+u32\b"),
+    re.compile(r"(?<!esp: )(?<![\w.])(?:[a-z_]\w*\.)*(?:arm64_sp|gpr\[4\]|saved\[7\]|rsp)\s+as\s+u32\b"),
+    re.compile(r"\b(?:sp|rsp|esp)\s*:\s*u32\b(?!::)"),
+    re.compile(r"\blevels\.push\([^;]*\bas\s+u32\b"),
+    re.compile(r"\bcallback_levels\(&self\)\s*->\s*Vec<u32>"),
+    re.compile(r"\bread_guest_u32\(\s*uc\s*,\s*(?:sp|esp|rsp)\b"),
+]
+STACK_EXEMPT = "guard: 32-bit"
+
+
+def check_stack_text(path, text, names):
+    """The cut stack pointers in the functions `names` of one file."""
+    lines = text.splitlines()
+    problems = []
+    for name in names:
+        bodies = function_bodies(lines, name)
+        if not bodies:
+            problems.append(f"{path}: fn {name} is gone: update STACK_GUARDED")
+        for body in bodies:
+            first = lines.index(body[0]) + 1
+            for offset, line in enumerate(body):
+                code = line.split("//", 1)[0]
+                if STACK_EXEMPT in line or not any(cut.search(code) for cut in STACK_CUTS):
+                    continue
+                problems.append(f"{path}:{first + offset}: {name}: the stack pointer cut to 32 bits: {line.strip()}")
+    return problems
+
+
+def check_stack_tree(root):
+    by_file = {}
+    for path, name in STACK_GUARDED:
+        by_file.setdefault(path, []).append(name)
+    problems = []
+    for path, names in by_file.items():
+        full = os.path.join(root, path)
+        if not os.path.isfile(full):
+            problems.append(f"{path} is gone: update STACK_GUARDED")
+            continue
+        with open(full, encoding="utf-8") as f:
+            problems += check_stack_text(path, f.read(), names)
+    return problems
+
+
+def self_test_stack():
+    """The runners' stack pointers (#2059)."""
+    bad = '''
+fn hook(uc: &mut Unicorn<'_, ()>) {
+    let esp = uc.reg_read(Reg::RSP).unwrap_or(0) as u32;
+    let ret = read_guest_u32(uc, esp);
+    state.levels.push(saved[7] as u32);
+    let sp = full.arm64_sp as u32;
+}
+fn left(uc: &Unicorn<'_, ()>, rsp: u32) -> bool {
+    true
+}
+'''
+    found = check_stack_text("x.rs", bad, ["hook", "left"])
+    assert [p.split(":")[1] for p in found] == ["3", "4", "5", "6", "8"], found
+    good = '''
+fn hook(uc: &mut Unicorn<'_, ()>) {
+    let sp = api_stack_pointer(uc.reg_read(Reg::RSP).unwrap_or(0), x64);
+    let resume = memory::Resume { eip: 0, esp: full.gpr[4] as u32, ebp: 0, regs: None, eflags: None };
+    let restored_esp = (sp as u32).wrapping_add(4);
+    let esp = uc.reg_read(Reg::ESP).unwrap_or(0) as u32; // guard: 32-bit
+    // let esp = uc.reg_read(Reg::RSP).unwrap() as u32 was the bug.
+}
+'''
+    assert check_stack_text("x.rs", good, ["hook"]) == [], check_stack_text("x.rs", good, ["hook"])
+    assert check_stack_text("x.rs", good, ["gone"]) == ["x.rs: fn gone is gone: update STACK_GUARDED"]
+
+
 def self_test():
+    self_test_stack()
     bad = '''
         "ReadFile" => {
             let _ = memory.write_u32(args[3], 1);
@@ -1201,7 +1305,7 @@ def main():
         print(f"high-pointer-guard --all: {len(reached)} cut pointer(s) in arms a 64-bit program reaches; "
               f"{len(x86)} more only a 32-bit program reaches (--x86 lists them)")
         return 0
-    problems = check_tree(options.root)
+    problems = check_tree(options.root) + check_stack_tree(options.root)
     for problem in problems:
         print(problem)
     if problems:

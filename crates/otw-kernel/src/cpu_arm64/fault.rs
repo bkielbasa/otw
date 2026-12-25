@@ -33,6 +33,16 @@ impl Fault {
     }
 }
 
+/// Where a fault's frame goes below the faulting SP (whole: the stack may
+/// be above 4 GiB, #2059): its base, the EXCEPTION_RECORD and the CONTEXT.
+pub(super) fn fault_frame_arm64(sp: u64) -> (u64, u64, u64) {
+    let size = u64::from(0x200 + context_arm64::RECORD_SIZE + context_arm64::CONTEXT_SIZE);
+    let base = sp.wrapping_sub(size) & !0xF;
+    let record = base + 0x30;
+    let context = (record + u64::from(context_arm64::RECORD_SIZE) + 15) & !15;
+    (base, record, context)
+}
+
 pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) -> bool {
     let (fault, dispatcher) = {
         let mut run = state.borrow_mut();
@@ -59,17 +69,14 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
     }
     let mut full = read_full(uc);
     full.arm64_pc = fault.pc;
-    let sp = full.arm64_sp as u32;
-    let base = sp.wrapping_sub(0x200 + context_arm64::RECORD_SIZE + context_arm64::CONTEXT_SIZE) & !0xF;
-    let record = base + 0x30;
-    let context = (record + context_arm64::RECORD_SIZE + 15) & !15;
+    let (base, record, context) = fault_frame_arm64(full.arm64_sp);
     let params: Vec<u64> = fault.params.iter().take(fault.param_count as usize).copied().collect();
     let delivered = uc
-        .mem_write(record as u64, &context_arm64::record(fault.code, 0, fault.pc, &params))
-        .and_then(|()| uc.mem_write(context as u64, &context_arm64::encode(&full)))
-        .and_then(|()| uc.reg_write(Reg::SP, base as u64))
-        .and_then(|()| uc.reg_write(Reg::X0, record as u64))
-        .and_then(|()| uc.reg_write(Reg::X1, context as u64))
+        .mem_write(record, &context_arm64::record(fault.code, 0, fault.pc, &params))
+        .and_then(|()| uc.mem_write(context, &context_arm64::encode(&full)))
+        .and_then(|()| uc.reg_write(Reg::SP, base))
+        .and_then(|()| uc.reg_write(Reg::X0, record))
+        .and_then(|()| uc.reg_write(Reg::X1, context))
         .and_then(|()| uc.reg_write(Reg::X30, fault.pc))
         .and_then(|()| uc.reg_write(Reg::PC, dispatcher as u64));
     if dispatcher == 0 || delivered.is_err() {

@@ -70,6 +70,8 @@ mod nested_tests;
 mod slice_tests;
 #[cfg(test)]
 mod interpret_tests;
+#[cfg(test)]
+mod high_stack_tests;
 pub use self::{process::*};
 pub(crate) use self::{guest_calls::*, host_stack::*, state::*};
 use self::{build::*, diagnostics::*, emulate::*, fault::*, hooks::*, registers::*, thread_setup::*, win95::*, workers::*};
@@ -168,6 +170,41 @@ fn read_guest_u32(uc: &Unicorn<'_, ()>, va: u32) -> Result<u32, uc_error> {
     let mut bytes = [0u8; 4];
     uc.mem_read(va as u64, &mut bytes)?;
     Ok(u32::from_le_bytes(bytes))
+}
+
+/// The stack pointer an API call is made at: RSP whole in a 64-bit
+/// program, whose stack may be above 4 GiB (the MSYS2 runtime's, #2059),
+/// ESP in a 32-bit one.
+fn api_stack_pointer(register: u64, x64: bool) -> u64 {
+    if x64 {
+        register
+    } else {
+        register & 0xFFFF_FFFF
+    }
+}
+
+/// Where stack argument `index` of an API call made at `sp` is: in a
+/// 64-bit program above the return address and the 32-byte home area,
+/// whole (#2059); in a 32-bit one above the return address, in the low
+/// 4 GiB.
+fn stack_arg_address(sp: u64, x64: bool, index: usize) -> u64 {
+    if x64 {
+        sp.wrapping_add(8 + index as u64 * 8)
+    } else {
+        u64::from((sp as u32).wrapping_add(4 + index as u32 * 4))
+    }
+}
+
+/// A stack slot at `va`: a qword in a 64-bit program, a dword in a
+/// 32-bit one.
+fn read_stack_word(uc: &Unicorn<'_, ()>, va: u64, x64: bool) -> Result<u64, uc_error> {
+    if x64 {
+        let mut bytes = [0u8; 8];
+        uc.mem_read(va, &mut bytes)?;
+        Ok(u64::from_le_bytes(bytes))
+    } else {
+        read_guest_u32(uc, va as u32).map(u64::from)
+    }
 }
 
 fn abort(state: &Rc<RefCell<RunState<'_>>>, uc: &mut Unicorn<'_, ()>, message: String) {

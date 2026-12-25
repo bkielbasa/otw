@@ -7,6 +7,14 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+/// Where an ARM64 callback's frame goes below the stack pointer `sp` it is
+/// called at (whole: above 4 GiB too, #2059): a gap and the arguments past
+/// the eighth, 16-byte aligned.
+pub(super) fn arm64_call_frame(sp: u64, args: usize) -> u64 {
+    let stack_bytes = (args.saturating_sub(8) as u64 * 8 + 15) & !15;
+    sp.wrapping_sub(0x80 + stack_bytes) & !0xF
+}
+
 pub(super) struct HookEntry<'a> {
     pub(super) run: Rc<RefCell<RunState<'a>>>,
     pub(super) _hold: super::lock::Hold,
@@ -109,24 +117,24 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
             }
         }
         let saved = read_full(self.uc);
-        let sp = saved.arm64_sp as u32;
-        let stack_slots = args.len().saturating_sub(8) as u32;
-        let stack_bytes = (stack_slots * 8 + 15) & !15;
-        let frame = sp.wrapping_sub(0x80 + stack_bytes) & !0xF;
+        // SP whole: the stack may be above 4 GiB (#2059).
+        let sp = saved.arm64_sp;
+        let stack_slots = args.len().saturating_sub(8);
+        let frame = arm64_call_frame(sp, args.len());
         if stack_slots > 0 {
-            let mut bytes = vec![0u8; stack_slots as usize * 8];
+            let mut bytes = vec![0u8; stack_slots * 8];
             for (index, arg) in args.iter().skip(8).enumerate() {
                 bytes[index * 8..index * 8 + 8].copy_from_slice(&arg.to_le_bytes());
             }
-            self.uc.mem_write(frame as u64, &bytes).ok()?;
+            self.uc.mem_write(frame, &bytes).ok()?;
         }
         // The caller's frame record under the level's boundary: an
         // exception walk out of the callback goes on at the caller's
         // return address from there (#560). (The callback starts with the
         // caller's other registers, X19-X29 among them, as they are.)
-        let record = super::levels::arm64_level_record(u64::from(sp));
+        let record = super::levels::arm64_level_record(sp);
         self.uc.mem_write(record, &super::levels::arm64_level_record_bytes(&saved)).ok()?;
-        self.uc.reg_write(Reg::SP, frame as u64).ok()?;
+        self.uc.reg_write(Reg::SP, frame).ok()?;
         for (index, arg) in args.iter().take(8).enumerate() {
             self.uc.reg_write(X_REGS[index], *arg).ok()?;
         }
@@ -152,7 +160,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
         // The program jumped out of this callback (CoreCLR resuming after a
         // catch with its own context restore, #437) and then returned from
         // an outer one: that one returns, with these registers.
-        let left = (result.is_ok() && run.borrow().resume.is_none()).then(|| read_full(self.uc)).filter(|now| now.arm64_sp > sp as u64);
+        let left = (result.is_ok() && run.borrow().resume.is_none()).then(|| read_full(self.uc)).filter(|now| now.arm64_sp > sp);
         let teb = current_tib(&run.borrow());
         let _ = write_full(self.uc, &saved, teb);
         if let Some(mut full) = left {

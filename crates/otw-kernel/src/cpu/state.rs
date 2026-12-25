@@ -140,8 +140,9 @@ pub(super) struct RunState<'a> {
     /// Depth of synchronous Rust-to-guest callbacks currently running.
     pub(super) callback_depth: usize,
     /// ESP of the code that started each nested callback level, innermost
-    /// last. Code running at a level has its stack below that value.
-    pub(super) levels: Vec<u32>,
+    /// last. Code running at a level has its stack below that value. RSP
+    /// whole in a 64-bit process, whose stack may be above 4 GiB (#2059).
+    pub(super) levels: Vec<u64>,
     /// A pending exception-handling transfer of control.
     pub(super) resume: Option<memory::Resume>,
     /// All registers to set with `resume` (64-bit exception handling).
@@ -361,7 +362,7 @@ pub(super) struct ThreadSlot {
     pub(super) id: u32,
     pub(super) context: unicorn_engine::Context,
     /// Its callback levels (empty: it stopped at its own top level).
-    pub(super) levels: Vec<u32>,
+    pub(super) levels: Vec<u64>,
     pub(super) callback_depth: usize,
     /// The API thunk to call again when it next runs.
     pub(super) retry_eip: Option<u32>,

@@ -99,7 +99,7 @@ impl ProcessShared {
 pub(super) struct ThreadSlot {
     pub(super) id: u32,
     pub(super) context: unicorn_engine::Context,
-    pub(super) levels: Vec<u32>,
+    pub(super) levels: Vec<u64>,
     pub(super) callback_depth: usize,
     pub(super) retry_pc: Option<u32>,
     /// Its host stack (#489), once it has run: its calls in progress are
@@ -139,7 +139,8 @@ pub(super) struct RunState<'a> {
     pub(super) error: Option<String>,
     pub(super) pump: Option<Box<dyn FnMut(bool) + 'a>>,
     pub(super) callback_depth: usize,
-    pub(super) levels: Vec<u32>,
+    /// SP whole at each callback level: the stack may be above 4 GiB (#2059).
+    pub(super) levels: Vec<u64>,
     pub(super) resume: Option<memory::Resume>,
     pub(super) resume_full: Option<memory::FullRegisters>,
     pub(super) fault: Option<Fault>,

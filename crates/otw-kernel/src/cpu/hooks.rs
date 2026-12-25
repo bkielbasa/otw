@@ -182,20 +182,25 @@ pub(super) fn install_hooks<'a>(
                     thunk_state.borrow_mut().pump = Some(pump);
                 }
             }
-            let esp = match uc.reg_read(Reg::ESP) {
-                Ok(value) => value as u32,
+            // The stack pointer and the return address whole in a 64-bit
+            // program: its stack may be above 4 GiB (the MSYS2 runtime
+            // moves its first thread to one at 0x6_0000_0000 and up), and
+            // its code too (#2059). ESP and a dword in a 32-bit one.
+            let x64 = thunk_state.borrow().x64;
+            let sp = match uc.reg_read(if x64 { Reg::RSP } else { Reg::ESP }) {
+                Ok(value) => api_stack_pointer(value, x64),
                 Err(error) => {
-                    abort(&thunk_state, uc, format!("could not read ESP: {error:?}"));
+                    abort(&thunk_state, uc, format!("could not read the stack pointer: {error:?}"));
                     return;
                 }
             };
-            let return_address = match read_guest_u32(uc, esp) {
+            let return_address = match read_stack_word(uc, sp, x64) {
                 Ok(value) => value,
                 Err(error) => {
                     abort(
                         &thunk_state,
                         uc,
-                        format!("could not read return address at {esp:#010x}: {error:?}"),
+                        format!("could not read return address at {sp:#010x}: {error:?}"),
                     );
                     return;
                 }
@@ -204,7 +209,7 @@ pub(super) fn install_hooks<'a>(
             // A thread that has left a callback without returning from it
             // (#459): the levels it left end first, and the call is made
             // again where the thread is.
-            if leave_left_levels(uc, &thunk_state, address, esp) {
+            if leave_left_levels(uc, &thunk_state, address, sp) {
                 return;
             }
             let kernel_entry = entry.dll == KERNEL_DLL;
@@ -226,7 +231,6 @@ pub(super) fn install_hooks<'a>(
                 }
                 return;
             }
-            let x64 = thunk_state.borrow().x64;
             let arg_count = if kernel_entry {
                 Some(2)
             } else if x64 {
@@ -245,11 +249,9 @@ pub(super) fn install_hooks<'a>(
                     None
                 };
                 if let Some(value) = stubbed {
-                    let mut bytes = [0u8; 8];
-                    let _ = uc.mem_read(esp as u64, &mut bytes);
                     let _ = uc.reg_write(Reg::RAX, value);
-                    let _ = uc.reg_write(Reg::RSP, esp as u64 + 8);
-                    let _ = uc.reg_write(Reg::RIP, u64::from_le_bytes(bytes));
+                    let _ = uc.reg_write(Reg::RSP, sp.wrapping_add(8));
+                    let _ = uc.reg_write(Reg::RIP, return_address);
                     return;
                 }
                 abort(
@@ -270,14 +272,10 @@ pub(super) fn install_hooks<'a>(
             for index in 0..arg_count {
                 let value = if x64 && index < 4 {
                     let register = [Reg::RCX, Reg::RDX, Reg::R8, Reg::R9][index];
-                    uc.reg_read(register).map_err(|error| (esp, error))
-                } else if x64 {
-                    let arg_va = esp.wrapping_add(8 + index as u32 * 8);
-                    let mut bytes = [0u8; 8];
-                    uc.mem_read(arg_va as u64, &mut bytes).map(|()| u64::from_le_bytes(bytes)).map_err(|error| (arg_va, error))
+                    uc.reg_read(register).map_err(|error| (sp, error))
                 } else {
-                    let arg_va = esp.wrapping_add(4 + index as u32 * 4);
-                    read_guest_u32(uc, arg_va).map(u64::from).map_err(|error| (arg_va, error))
+                    let arg_va = stack_arg_address(sp, x64, index);
+                    read_stack_word(uc, arg_va, x64).map_err(|error| (arg_va, error))
                 };
                 match value {
                     Ok(value) => wide_args.push(value),
@@ -305,9 +303,9 @@ pub(super) fn install_hooks<'a>(
             if traced {
                 let thread = { let s = thunk_state.borrow(); s.running.last().copied().unwrap_or_else(|| s.process.first_thread()) };
                 eprintln!(
-                    "api {} esp={esp:#010x} ret={return_address:#010x} args={:08x?} t={thread}",
+                    "api {} esp={sp:#010x} ret={return_address:#010x} args={:08x?} t={thread}",
                     thunk_calls.describe(&entry.dll, &entry.name),
-                    args
+                    wide_args
                 );
             }
 
@@ -346,6 +344,9 @@ pub(super) fn install_hooks<'a>(
                 let _state = thunk_state.borrow_mut();
                 super::contain::panic_on_purpose();
             }
+            // The subsystem's `caller` is the return address's low half, as
+            // the bare-metal runner gives it; the call returns to it whole.
+            let caller = return_address as u32;
             let outcome = {
                 let mut memory = UnicornGuestMemory {
                     uc,
@@ -356,7 +357,7 @@ pub(super) fn install_hooks<'a>(
                     // (it unwinds through the modules' function tables).
                     let call_args = super::syscall::Args::new(wide_args.clone(), true);
                     let name = super::pe::ImportName::ByName("OTW_DispatchException64".into());
-                    thunk_calls.call(&mut memory, "KERNEL32.dll", &name, &call_args, return_address)
+                    thunk_calls.call(&mut memory, "KERNEL32.dll", &name, &call_args, caller)
                 } else if kernel_entry {
                     // The exception dispatcher: (record, context) on the stack.
                     let (record, context) = (args[0], args[1]);
@@ -365,7 +366,7 @@ pub(super) fn install_hooks<'a>(
                     }))
                 } else {
                     let call_args = super::syscall::Args::new(wide_args.clone(), x64);
-                    thunk_calls.call(&mut memory, &entry.dll, &entry.name, &call_args, return_address)
+                    thunk_calls.call(&mut memory, &entry.dll, &entry.name, &call_args, caller)
                 }
             };
             if let Some(started) = stats_started {
@@ -437,7 +438,7 @@ pub(super) fn install_hooks<'a>(
                     if std::env::var_os("OTW_TRACE_EH").is_some() {
                         eprintln!(
                             "[eh] cpu: resume esp={:#x} at {} levels={:x?} -> {}",
-                            resume.esp,
+                            resume_sp(&state, &resume),
                             entry.name.display(),
                             state.levels,
                             if resume_belongs_here(&state, &resume) {
@@ -506,21 +507,18 @@ pub(super) fn install_hooks<'a>(
             // stdcall pops the arguments; in x64 the caller does.
             let register_writes = if x64 {
                 let value = outcome.wide.unwrap_or_else(|| super::syscall::widen(outcome.value));
-                let return_address = {
-                    let mut bytes = [0u8; 8];
-                    let _ = uc.mem_read(esp as u64, &mut bytes);
-                    u64::from_le_bytes(bytes)
-                };
+                // (Read again: the call may have changed it.)
+                let return_address = read_stack_word(uc, sp, true).unwrap_or(0);
                 uc.reg_write(Reg::RAX, value)
-                    .and_then(|()| uc.reg_write(Reg::RSP, esp as u64 + 8))
+                    .and_then(|()| uc.reg_write(Reg::RSP, sp.wrapping_add(8)))
                     .and_then(|()| uc.reg_write(Reg::RIP, return_address))
             } else {
-                let restored_esp = esp.wrapping_add(4 + outcome.arg_count as u32 * 4);
+                let restored_esp = (sp as u32).wrapping_add(4 + outcome.arg_count as u32 * 4);
                 // A 64-bit result comes back in EDX:EAX.
                 let high = outcome.wide.map_or(Ok(()), |wide| uc.reg_write(Reg::EDX, wide >> 32));
                 high.and_then(|()| uc.reg_write(Reg::EAX, outcome.value as u64))
                     .and_then(|()| uc.reg_write(Reg::ESP, restored_esp as u64))
-                    .and_then(|()| uc.reg_write(Reg::EIP, return_address as u64))
+                    .and_then(|()| uc.reg_write(Reg::EIP, return_address))
             };
             if let Err(error) = register_writes {
                 abort(
@@ -550,7 +548,8 @@ pub(super) fn install_hooks<'a>(
     for &gate in &VXD_GATES {
         uc.add_code_hook(gate as u64, gate as u64, move |uc, address, size| {
             let service = uc.reg_read(Reg::EAX).unwrap_or(0) as u32;
-            let esp = uc.reg_read(Reg::ESP).unwrap_or(0) as u32;
+            // (Win95's KERNEL32: a 32-bit program's only.)
+            let esp = uc.reg_read(Reg::ESP).unwrap_or(0) as u32; // guard: 32-bit
             let mut result = 0u32;
 
             if gate == 0xbff7_13db {
@@ -561,14 +560,14 @@ pub(super) fn install_hooks<'a>(
                 if service == 0x0001_0011 {
                     // VMM registry open: bff82d64 passes the output handle
                     // pointer as the third argument after the shuffle.
-                    if let Ok(handle_ptr) = read_guest_u32(uc, esp.wrapping_add(12)) {
+                    if let Ok(handle_ptr) = read_guest_u32(uc, esp.wrapping_add(12)) { // guard: 32-bit
                         let _ = uc.mem_write(handle_ptr as u64, &1u32.to_le_bytes());
                     }
                 } else if service == 0x0001_001a {
                     // VMM registry query: report "value not present".
                     result = 1;
                 }
-                if let Ok(return_address) = read_guest_u32(uc, esp) {
+                if let Ok(return_address) = read_guest_u32(uc, esp) { // guard: 32-bit
                     let _ = uc.reg_write(Reg::EAX, result as u64);
                     let _ = uc.reg_write(Reg::ESP, esp.wrapping_add(4) as u64);
                     let _ = uc.reg_write(Reg::EIP, return_address as u64);

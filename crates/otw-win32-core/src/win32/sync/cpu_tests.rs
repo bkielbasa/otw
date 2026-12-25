@@ -112,7 +112,7 @@ fn a_thread_on_a_cpu_of_its_own_waiting_for_messages_plays_the_script() {
 /// the CPU.
 struct InCallback<'a> {
     threads: Threads<'a>,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
 }
 impl GuestMemory for InCallback<'_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -139,7 +139,7 @@ impl GuestMemory for InCallback<'_> {
     fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
         self.threads.run_thread(id)
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.levels.clone()
     }
 }
@@ -320,7 +320,7 @@ impl GuestMemory for Parks<'_> {
     fn suspend_thread(&mut self) -> bool {
         false
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         vec![0x5440_f9d8]
     }
     fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
@@ -624,7 +624,7 @@ impl<M: GuestMemory> GuestMemory for SlowLook<M> {
     fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
         self.0.run_thread(id)
     }
-    fn callback_levels(&self) -> Vec<u32> {
+    fn callback_levels(&self) -> Vec<u64> {
         self.0.callback_levels()
     }
     fn stopping(&self) -> bool {

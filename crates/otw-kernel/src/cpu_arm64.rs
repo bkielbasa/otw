@@ -56,6 +56,8 @@ mod thread_setup;
 mod workers;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod high_stack_tests;
 pub use self::process::*;
 use self::{build::*, emulate::*, fault::*, guest_calls::*, hooks::*, registers::*, state::*, thread_setup::*, workers::*};
 

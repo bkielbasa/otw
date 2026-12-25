@@ -28,11 +28,11 @@ fn a_callback_ending_above_where_it_started_is_an_outer_ones_return() {
     // Returned from its own frame: at most back where it started.
     for rsp in [started - 0x88 + 8, started] {
         uc.reg_write(Reg::RSP, u64::from(rsp)).unwrap();
-        assert!(left_callback64(&uc, started).is_none(), "rsp {rsp:#x}");
+        assert!(left_callback64(&uc, u64::from(started)).is_none(), "rsp {rsp:#x}");
     }
     // In an outer frame: that callback returns, with these registers.
     uc.reg_write(Reg::RSP, u64::from(started) + 0x230).unwrap();
-    let (resume, full) = left_callback64(&uc, started).expect("left");
+    let (resume, full) = left_callback64(&uc, u64::from(started)).expect("left");
     assert_eq!(resume, memory::Resume { eip: SENTINEL_BASE, esp: started + 0x230, ebp: 0x0080_0400, regs: None, eflags: None });
     let full = full.expect("a 64-bit thread's every register");
     assert_eq!((full.gpr[3], full.gpr[4], full.gpr[5], full.gpr[12], full.gpr[15], full.gpr[0]), (0x1111_2222_3333_4444, u64::from(started) + 0x230, 0x0080_0400, 0xCCCC, 0xFFFF_0000_0000_000F, 7));

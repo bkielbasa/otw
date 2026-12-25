@@ -33,7 +33,7 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
             entry.xmm[6..].copy_from_slice(&regs.xmm[6..]);
         }
         memory.set_full_registers(&entry);
-        let at = reg_sp(arm64, &saved) as u32;
+        let at = reg_sp(arm64, &saved);
         ctx.shared.borrow_mut().seh.boundaries.push((at, (regs.clone(), unwound)));
         if trace() {
             eprintln!("[eh64] consolidate: callback {callback:#x}");
@@ -189,7 +189,7 @@ pub(super) fn walk_unwinding(
             }
             // A walk that reaches this call (an exception raised in a
             // termination handler) collides with this unwind.
-            let at = memory.full_registers().map(|r| reg_sp(arm64, &r) as u32).unwrap_or(0);
+            let at = memory.full_registers().map(|r| reg_sp(arm64, &r)).unwrap_or(0);
             let unwinding = Collided { context: work, unwound, levels: levels_here, dc };
             ctx.shared.borrow_mut().seh.collided.push((at, unwinding));
             let answer = memory.call_guest_at(step.handler, &[record, step.frame, work, dc]);

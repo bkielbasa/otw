@@ -109,11 +109,11 @@ pub struct State {
     /// and the `(context, unwound_to_call)` beyond it — the exception's for
     /// handlers called while dispatching, the target frame's for a
     /// consolidation callback running a catch block (as a machine frame would).
-    boundaries: Vec<(u32, (FullRegisters, bool))>,
+    boundaries: Vec<(u64, (FullRegisters, bool))>,
     /// The unwinds whose language handler is running, by the stack
     /// pointer at its call: where an exception raised in a termination
     /// handler collides with the unwind (#437).
-    collided: Vec<(u32, Collided)>,
+    collided: Vec<(u64, Collided)>,
     /// `OTW_HandlerReturn64`'s thunk, once a handler has run in guest code.
     handler_return: Option<u32>,
     /// The dispatches whose handler runs in guest code (`run_in_guest`),
@@ -167,7 +167,7 @@ struct Collided {
     /// levels the unwind's walk had left there.
     context: u64,
     unwound: bool,
-    levels: Vec<u32>,
+    levels: Vec<u64>,
     /// The unwind's dispatcher context: its ScopeIndex is read when the
     /// walk collides (the language handler moves it on before each
     /// termination handler it calls).

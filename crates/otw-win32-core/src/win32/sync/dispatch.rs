@@ -362,7 +362,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 } else if memory.ptr_size() == 8 {
                     let mut full = memory.full_registers()?;
                     full.rip = thunk as u64;
-                    full.gpr[4] = registers.esp as u64; // rsp: the return address
+                    // rsp: at the return address, as it is (whole: not
+                    // `registers().esp`, its low half, #2059)
                     full.gpr[5] = 0; // rbp
                     full.gpr[1] = 0; // rcx: not the initial thread
                     full.gpr[2] = start as u64; // rdx
@@ -391,8 +392,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     full.arm64_x[0] = parameter;
                     full.arm64_x[29] = 0;
                 } else {
+                    // (RSP as it is, whole, #2059.)
                     full.rip = u64::from(start);
-                    full.gpr[4] = u64::from(registers.esp);
                     full.gpr[5] = 0;
                     full.gpr[1] = parameter;
                 }

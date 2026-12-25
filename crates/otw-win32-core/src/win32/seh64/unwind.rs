@@ -301,7 +301,7 @@ pub(super) fn step(
     kind: u32,
     regs: &FullRegisters,
     unwound_to_call: bool,
-    levels: &mut Vec<u32>,
+    levels: &mut Vec<u64>,
 ) -> Option<Step> {
     let arm64 = memory.is_arm64();
     let mut regs = regs.clone();
@@ -436,7 +436,7 @@ pub(super) fn settle(
     memory: &mut dyn GuestMemory,
     regs: &mut FullRegisters,
     unwound_to_call: &mut bool,
-    levels: &mut Vec<u32>,
+    levels: &mut Vec<u64>,
     collided: &mut Option<Collided>,
 ) -> bool {
     let arm64 = memory.is_arm64();
@@ -482,13 +482,13 @@ pub(super) fn settle(
                     // which started with the caller's, gave them back
                     // (#560). It used to end the walk here: no frame above
                     // a callback was asked.
-                    let record = crate::kernel::levels::arm64_level_record(level as u64);
+                    let record = crate::kernel::levels::arm64_level_record(level);
                     regs.arm64_pc = rd64(memory, record + 8);
                     regs.arm64_x[30] = regs.arm64_pc;
-                    regs.arm64_sp = level as u64;
+                    regs.arm64_sp = level;
                 } else {
-                    regs.rip = rd64(memory, level as u64);
-                    regs.gpr[4] = level as u64 + 8;
+                    regs.rip = rd64(memory, level);
+                    regs.gpr[4] = level + 8;
                 }
             }
         }
