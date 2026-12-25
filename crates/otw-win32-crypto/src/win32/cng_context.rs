@@ -25,7 +25,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -102,17 +102,18 @@ pub fn list_size(names: &[&str]) -> u32 {
     (16 + 8 * names.len() + strings) as u32
 }
 
-/// The list laid out at `at` for a process with `ptr`-byte pointers.
-fn list_bytes(names: &[&str], at: u32, ptr: u32) -> Vec<u8> {
-    let header = 2 * ptr;
+/// The list laid out at `at` (a 64-bit program's buffer whole, #2157) for
+/// a process with `ptr`-byte pointers.
+fn list_bytes(names: &[&str], at: u64, ptr: u32) -> Vec<u8> {
+    let header = 2 * u64::from(ptr);
     let pointers = at + header;
-    let mut text_at = pointers + ptr * names.len() as u32;
+    let mut text_at = pointers + u64::from(ptr) * names.len() as u64;
     let mut bytes = Vec::new();
-    let push_ptr = |bytes: &mut Vec<u8>, value: u32| {
+    let push_ptr = |bytes: &mut Vec<u8>, value: u64| {
         if ptr == 8 {
-            bytes.extend_from_slice(&u64::from(value).to_le_bytes());
-        } else {
             bytes.extend_from_slice(&value.to_le_bytes());
+        } else {
+            bytes.extend_from_slice(&(value as u32).to_le_bytes());
         }
     };
     bytes.extend_from_slice(&(names.len() as u32).to_le_bytes());
@@ -124,7 +125,7 @@ fn list_bytes(names: &[&str], at: u32, ptr: u32) -> Vec<u8> {
     for name in names {
         push_ptr(&mut bytes, text_at);
         let units: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-        text_at += units.len() as u32;
+        text_at += units.len() as u64;
         texts.extend(units);
     }
     bytes.extend(texts);
@@ -132,48 +133,55 @@ fn list_bytes(names: &[&str], at: u32, ptr: u32) -> Vec<u8> {
 }
 
 /// A function of this module's: its NTSTATUS (BCryptFreeBuffer's none).
+/// A 64-bit program's context name, size, buffer pointer and buffer are
+/// whole (#2157).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
     arg_count(name)?;
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     Some(match name {
         // (table, context, interface, &size, &buffer)
         "BCryptEnumContextFunctions" => {
-            let context = (args[1] != 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[1])));
+            let (context_at, size_at, buffer_at) = (w(1), w(3), w(4));
+            let context = (context_at != 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, context_at)));
             let names = match functions(args[0], context.as_deref(), args[2]) {
                 Ok(names) => names,
                 Err(status) => {
                     // (STATUS_NOT_FOUND says a size of 384, whatever was
                     // asked: `bcef nope`, `domain`, `ssl-cipher`.)
-                    if status == STATUS_NOT_FOUND && args[3] != 0 {
-                        let _ = memory.write_u32(args[3], 384);
+                    if status == STATUS_NOT_FOUND && size_at != 0 {
+                        let _ = memory.write_u32_at(size_at, 384);
                     }
                     return Some(status);
                 }
             };
-            if args[3] == 0 {
+            if size_at == 0 {
                 return Some(STATUS_INVALID_PARAMETER);
             }
             let size = list_size(names);
-            let given = memory.read_u32(args[3]).unwrap_or(0);
-            let _ = memory.write_u32(args[3], size);
-            if args[4] == 0 {
+            let given = memory.read_u32_at(size_at).unwrap_or(0);
+            let _ = memory.write_u32_at(size_at, size);
+            if buffer_at == 0 {
                 return Some(STATUS_SUCCESS);
             }
             let ptr = memory.ptr_size();
-            let mut at = memory.read_ptr(args[4]).unwrap_or(0) as u32;
+            let mut at = memory.read_ptr_at(buffer_at).unwrap_or(0);
             if at == 0 {
                 let Some(block) = ctx.shared.borrow_mut().heap.alloc(size) else { return Some(0xC000_0017) }; // STATUS_NO_MEMORY
-                at = block;
-                let _ = memory.write_ptr(args[4], u64::from(at));
+                at = u64::from(block);
+                let _ = memory.write_ptr_at(buffer_at, at);
             } else if given < size {
                 return Some(STATUS_BUFFER_TOO_SMALL);
             }
-            let _ = memory.write_bytes(at, &list_bytes(names, at, ptr));
+            let _ = memory.write_bytes_at(at, &list_bytes(names, at, ptr));
             STATUS_SUCCESS
         }
-        // (buffer): what BCRYPT allocated, freed.
+        // (buffer): what BCRYPT allocated (below 4 GiB), freed; a block
+        // above is none of its.
         "BCryptFreeBuffer" => {
-            if args[0] != 0 {
-                ctx.shared.borrow_mut().heap.free(args[0]);
+            if let Ok(block) = u32::try_from(w(0)) {
+                if block != 0 {
+                    ctx.shared.borrow_mut().heap.free(block);
+                }
             }
             STATUS_SUCCESS
         }
@@ -184,3 +192,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "cng_context_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cng_context_high_tests.rs"]
+mod high_tests;
