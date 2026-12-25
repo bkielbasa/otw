@@ -1,0 +1,51 @@
+# What a 64-bit, a 32-bit and a large-address-aware 32-bit process are told of their address space (#1983: V8 sizes its code range from ullTotalVirtual / 8).
+name: mem1983
+on:
+  push:
+    branches: [ci-1983]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT mem1983.c /Febin/mem1983-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\mem1983-x86.exe > out\mem1983-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mem1983-x86.txt
+          cl /nologo /W3 /MT mem1983.c /Febin/mem1983-x86laa.exe /link /LARGEADDRESSAWARE
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\mem1983-x86laa.exe > out\mem1983-x86laa.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mem1983-x86laa.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT mem1983.c /Febin/mem1983-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\mem1983-x64.exe > out\mem1983-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mem1983-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mem1983-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -6,24 +6,28 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 /// What `CreateProcess` asks for besides the program: the environment,
 /// the handles to inherit (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST` in an
 /// extended STARTUPINFO), whether to start suspended.
 pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
     let flags = args[5];
-    let environment = (args[6] != 0).then(|| {
+    // (The environment block and STARTUPINFO whole: Chromium's are in its
+    // heap above 4 GiB, #1983.)
+    let (block, info) = (crate::win32::x64::whole_arg(ctx, args, 6), crate::win32::x64::whole_arg(ctx, args, 8));
+    let environment = (block != 0).then(|| {
         let unicode = flags & 0x400 != 0;
         let mut strings = Vec::new();
-        let mut at = args[6];
+        let mut at = block;
         loop {
             let text = if unicode {
-                let units = crate::win32::unicode::read_wstr(memory, at);
-                at += 2 * (units.len() as u32 + 1);
+                let units = crate::win32::unicode::read_wstr_at(memory, at);
+                at += 2 * (units.len() as u64 + 1);
                 String::from_utf16_lossy(&units)
             } else {
-                let bytes = crate::win32::read_cstr(memory, at);
-                at += bytes.len() as u32 + 1;
+                let bytes = crate::win32::read_cstr_at(memory, at);
+                at += bytes.len() as u64 + 1;
                 // (In the code page for the program's call, #726.)
                 String::from_utf8_lossy(&crate::win32::crt::path_in(ctx, memory, bytes)).into_owned()
             };
@@ -36,35 +40,36 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
     });
     let mut handles = None;
     let mut sandbox = crate::win32::sandbox::Launch::default();
-    if flags & 0x8_0000 != 0 && args[8] != 0 {
+    if flags & 0x8_0000 != 0 && info != 0 {
         // STARTUPINFOEX: the attribute list follows STARTUPINFO.
         let x64 = memory.ptr_size() == 8;
-        let list = memory.read_ptr(args[8] + if x64 { 104 } else { 68 }).unwrap_or(0) as u32;
-        if list != 0 && memory.read_u32(list) == Some(0x4C57_544F) {
-            let entries = memory.read_u32(list + 4).unwrap_or(0).min(16);
+        let list = memory.read_ptr_at(info + if x64 { 104 } else { 68 }).unwrap_or(0);
+        if list != 0 && memory.read_u32_at(list) == Some(0x4C57_544F) {
+            let entries = memory.read_u32_at(list + 4).unwrap_or(0).min(16);
             for index in 0..entries {
-                let entry = list + 8 + index * 24;
-                let attribute = memory.read_u64(entry).unwrap_or(0);
-                let value = memory.read_u64(entry + 8).unwrap_or(0) as u32;
-                let size = memory.read_u64(entry + 16).unwrap_or(0) as u32;
+                let entry = list + 8 + u64::from(index) * 24;
+                let attribute = memory.read_u64_at(entry).unwrap_or(0);
+                let value = memory.read_u64_at(entry + 8).unwrap_or(0);
+                let size = memory.read_u64_at(entry + 16).unwrap_or(0) as u32;
                 if attribute == 0x2_0002 {
                     let width = memory.ptr_size();
-                    let list: Vec<u32> = (0..size / width).filter_map(|i| memory.read_ptr(value + i * width).map(|h| h as u32)).collect();
+                    let list: Vec<u32> = (0..size / width).filter_map(|i| memory.read_ptr_at(value + u64::from(i * width)).map(|h| h as u32)).collect();
                     handles = Some(list);
                 }
-                // Jobs, mitigations, child process policy.
-                crate::win32::sandbox::attribute(memory, attribute, value, size, &mut sandbox);
+                // Jobs, mitigations, child process policy. (Still at the
+                // value's low half: `sandbox::attribute` reads it so.)
+                crate::win32::sandbox::attribute(memory, attribute, value as u32, size, &mut sandbox);
             }
         }
     }
     // STARTUPINFO's lpDesktop: the desktop it is to be on.
-    if args[8] != 0 {
-        let at = memory.read_ptr(args[8] + memory.ptr_size() * 2).unwrap_or(0) as u32;
+    if info != 0 {
+        let at = memory.read_ptr_at(info + u64::from(memory.ptr_size()) * 2).unwrap_or(0);
         if at != 0 {
             let name = if wide {
-                String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+                String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, at))
             } else {
-                String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+                String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, at)).into_owned()
             };
             sandbox.desktop = (!name.is_empty()).then_some(name);
         }
@@ -72,7 +77,7 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
     // Without one of its own, a child gets the parent's environment as it
     // now is.
     let environment = environment.or_else(|| Some(crate::win32::env::block(ctx)));
-    let std_handles = (args[8] != 0).then(|| startup_std_handles(memory, args[8])).flatten();
+    let std_handles = (info != 0).then(|| startup_std_handles(memory, info)).flatten();
     crate::win32::LaunchOptions {
         environment,
         handles,
@@ -82,11 +87,11 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         standalone: false,
         std_handles,
         creation_flags: flags,
-        hidden: startup_show(memory, args[8]) == Some(0),
-        show: startup_show(memory, args[8]),
+        hidden: startup_show(memory, info) == Some(0),
+        show: startup_show(memory, info),
         // (A shortcut's path as the title, handed on, #1845.)
-        link: if startup_flags(memory, args[8]) & STARTF_TITLEISLINKNAME != 0 { startup_title(memory, args[8], wide) } else { None },
-        title: if args[8] != 0 { startup_title(memory, args[8], wide) } else { None },
+        link: if startup_flags(memory, info) & STARTF_TITLEISLINKNAME != 0 { startup_title(memory, info, wide) } else { None },
+        title: if info != 0 { startup_title(memory, info, wide) } else { None },
         sandbox,
         image64: None,
         service: false,
@@ -95,37 +100,37 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
 
 /// STARTUPINFO's lpTitle: the title of the console window a program in a
 /// console of its own gets (`start "title" program`).
-pub(super) fn startup_title(memory: &mut dyn GuestMemory, info: u32, wide: bool) -> Option<String> {
-    let at = memory.read_ptr(info + memory.ptr_size() * 3).unwrap_or(0) as u32;
+pub(super) fn startup_title(memory: &mut dyn GuestMemory, info: u64, wide: bool) -> Option<String> {
+    let at = memory.read_ptr_at(info + u64::from(memory.ptr_size()) * 3).unwrap_or(0);
     if at == 0 {
         return None;
     }
     let text = if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, at))
     } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+        String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, at)).into_owned()
     };
     (!text.is_empty()).then_some(text)
 }
 
 /// The show command a STARTUPINFO at `info` gives the program
 /// (`STARTF_USESHOWWINDOW`'s `wShowWindow`; `SW_HIDE` hides it).
-pub(super) fn startup_show(memory: &mut dyn GuestMemory, info: u32) -> Option<u16> {
+pub(super) fn startup_show(memory: &mut dyn GuestMemory, info: u64) -> Option<u16> {
     if info == 0 {
         return None;
     }
     let x64 = memory.ptr_size() == 8;
     let flags = startup_flags(memory, info);
-    let show = memory.read_bytes(info + if x64 { 64 } else { 48 }, 2).map_or(1, |b| u16::from_le_bytes([b[0], b[1]]));
+    let show = memory.read_bytes_at(info + if x64 { 64 } else { 48 }, 2).map_or(1, |b| u16::from_le_bytes([b[0], b[1]]));
     (flags & STARTF_USESHOWWINDOW != 0).then_some(show)
 }
 
 /// A STARTUPINFO's dwFlags (0: none given).
-fn startup_flags(memory: &mut dyn GuestMemory, info: u32) -> u32 {
+fn startup_flags(memory: &mut dyn GuestMemory, info: u64) -> u32 {
     if info == 0 {
         return 0;
     }
-    memory.read_u32(info + if memory.ptr_size() == 8 { 60 } else { 44 }).unwrap_or(0)
+    memory.read_u32_at(info + if memory.ptr_size() == 8 { 60 } else { 44 }).unwrap_or(0)
 }
 
 /// STARTUPINFO's dwFlags: `wShowWindow` counts.
@@ -179,17 +184,17 @@ fn link_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> Opt
 
 /// The standard handles a STARTUPINFO at `info` gives the program
 /// (`STARTF_USESTDHANDLES`): input, output, error.
-pub(super) fn startup_std_handles(memory: &mut dyn GuestMemory, info: u32) -> Option<[u32; 3]> {
+pub(super) fn startup_std_handles(memory: &mut dyn GuestMemory, info: u64) -> Option<[u32; 3]> {
     const STARTF_USESTDHANDLES: u32 = 0x100;
     let x64 = memory.ptr_size() == 8;
-    let flags = memory.read_u32(info + if x64 { 60 } else { 44 })?;
+    let flags = memory.read_u32_at(info + if x64 { 60 } else { 44 })?;
     if flags & STARTF_USESTDHANDLES == 0 {
         return None;
     }
     let (first, width) = if x64 { (80, 8) } else { (56, 4) };
     let mut handles = [0; 3];
     for (index, handle) in handles.iter_mut().enumerate() {
-        *handle = memory.read_ptr(info + first + width * index as u32)? as u32;
+        *handle = memory.read_ptr_at(info + first + width * index as u64)? as u32;
     }
     Some(handles)
 }

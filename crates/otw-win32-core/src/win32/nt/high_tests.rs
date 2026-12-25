@@ -658,3 +658,64 @@ fn copy_file2_copy_file_ex_and_replace_file_take_paths_and_parameters_above_4_gi
     assert!(!drive.join("New.txt").exists());
     low_half_untouched(&m);
 }
+
+#[test]
+fn global_memory_status_ex_writes_a_64_bit_process_s_address_space_at_the_whole_address() {
+    // VS Code (#1983): V8 sizes its code range from ullTotalVirtual.
+    let (ctx, mut m) = x64();
+    m.write_u32_at(HEAP + 0xA00, 64).unwrap();
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "GlobalMemoryStatusEx", &[HEAP + 0xA00]), 1);
+    assert_eq!(m.read_u32_at(HEAP + 0xA00), Some(64));
+    assert_eq!(m.read_u64_at(HEAP + 0xA00 + 40), Some(0x7FFF_FFFE_0000), "ullTotalVirtual");
+    low_half_untouched(&m);
+}
+
+#[test]
+fn acl_functions_reach_an_acl_above_4_gib() {
+    // VS Code's network sandbox (#1995) walks the ACL of a folder's
+    // descriptor, in Chromium's heap, with GetAce; cut, it failed and the
+    // program went on with no ACE.
+    let (ctx, mut m) = x64();
+    let acl = HEAP + 0xB00;
+    // ACL revision 2, 28 bytes, one ACE: ACCESS_ALLOWED, 20 bytes,
+    // GENERIC_ALL, S-1-1-0.
+    let mut bytes = vec![2, 0, 28, 0, 1, 0, 0, 0, 0, 0, 20, 0];
+    bytes.extend_from_slice(&0x1000_0000u32.to_le_bytes());
+    bytes.extend_from_slice(&[1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+    m.write_bytes_at(acl, &bytes).unwrap();
+    assert_eq!(call(&ctx, &mut m, "ADVAPI32.dll", "GetAce", &[acl, 0, HEAP + 0xC00]), 1);
+    assert_eq!(m.read_u64_at(HEAP + 0xC00), Some(acl + 8), "the ACE");
+    assert_eq!(call(&ctx, &mut m, "ADVAPI32.dll", "GetAclInformation", &[acl, HEAP + 0xC10, 12, 2]), 1);
+    assert_eq!((m.read_u32_at(HEAP + 0xC10), m.read_u32_at(HEAP + 0xC14)), (Some(1), Some(28)), "AclSizeInformation");
+    assert_eq!(call(&ctx, &mut m, "ADVAPI32.dll", "DeleteAce", &[acl, 0]), 1);
+    assert_eq!(m.read_bytes_at(acl + 4, 2), Some(vec![0, 0]), "no ACE left");
+    low_half_untouched(&m);
+}
+
+#[test]
+fn locale_string_functions_reach_strings_in_a_dotnet_gc_heap_above_4_gib() {
+    // A .NET program's strings are in its GC heap, above 4 GiB (#1995).
+    // WPF's XAML reader compares type names with CompareStringEx and
+    // looks for prefixes with FindNLSStringEx; cut, ILSpy's own
+    // "viewModel:DebugStepsPaneModel" was not found and it stopped.
+    let (ctx, mut m) = x64();
+    let (a, b, c) = (put_wide(&mut m, HEAP + 0x100, "viewModel"), put_wide(&mut m, HEAP + 0x200, "VIEWMODEL"), put_wide(&mut m, HEAP + 0x300, "Model"));
+    let k32 = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| call(ctx, m, "KERNEL32.dll", name, args);
+    let ignore_case = 1; // NORM_IGNORECASE
+    assert_eq!(k32(&ctx, &mut m, "CompareStringEx", &[0, ignore_case, a, u64::from(u32::MAX), b, u64::from(u32::MAX), 0, 0, 0]), 2, "CSTR_EQUAL");
+    assert_eq!(k32(&ctx, &mut m, "CompareStringEx", &[0, 0, a, 9, c, 5, 0, 0, 0]), 3, "CSTR_GREATER_THAN");
+    // LCMAP_UPPERCASE into a buffer in the heap.
+    assert_eq!(k32(&ctx, &mut m, "LCMapStringEx", &[0, 0x200, a, 9, HEAP + 0x400, 9, 0, 0, 0]), 9);
+    assert_eq!(String::from_utf16_lossy(&unicode::read_wide_n_at(&mut m, HEAP + 0x400, 9)), "VIEWMODEL");
+    // FIND_FROMSTART: "Model" at 4, its length out in the heap.
+    assert_eq!(k32(&ctx, &mut m, "FindNLSStringEx", &[0, 0x40_0000, a, u64::from(u32::MAX), c, u64::from(u32::MAX), HEAP + 0x500, 0, 0, 0]), 4);
+    assert_eq!(m.read_u32_at(HEAP + 0x500), Some(5), "the found length");
+    // GetLocaleInfoEx reads the locale's name in the heap (LOCALE_SNAME).
+    let name = put_wide(&mut m, HEAP + 0x600, "de-DE");
+    assert_eq!(k32(&ctx, &mut m, "GetLocaleInfoEx", &[name, 0x5C, 0x3_0000, 16]), 6);
+    assert_eq!(wide(&mut m, 0x3_0000), "de-DE");
+    // wcscpy_s copies from and to the heap.
+    assert_eq!(call(&ctx, &mut m, "ucrtbase.dll", "wcscpy_s", &[HEAP + 0x700, 16, a]), 0);
+    assert_eq!(wide(&mut m, HEAP + 0x700), "viewModel");
+    low_half_untouched(&m);
+}

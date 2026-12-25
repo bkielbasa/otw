@@ -303,9 +303,12 @@ pub fn dispatch(
         }
         "DebugBreak" | "ReinitializeCriticalSection" => 0,
         "GlobalMemoryStatus" => {
-            // MEMORYSTATUS: 64 MiB of memory, half free.
+            // MEMORYSTATUS: 64 MiB of memory, half free; the address space
+            // 2 GiB, or 4 GiB for a large-address-aware program
+            // (GlobalMemoryStatus.dwTotalVirtual, testdata/mem1983-windows.txt).
+            let total_virtual = if ctx.shared.borrow().large_address_aware { 0xFFFE_0000 } else { 0x7FFE_0000 };
             let mut status = Vec::new();
-            for value in [32u32, 50, 64 << 20, 32 << 20, 128 << 20, 96 << 20, 0x7FFE_0000, 0x7000_0000] {
+            for value in [32u32, 50, 64 << 20, 32 << 20, 128 << 20, 96 << 20, total_virtual, 0x7000_0000] {
                 status.extend_from_slice(&value.to_le_bytes());
             }
             let _ = memory.write_bytes_at(arg(0), &status);
@@ -711,10 +714,16 @@ pub fn dispatch(
             let processors = crate::win32::processor_count(ctx, memory.ptr_size() == 8);
             let mask = crate::win32::processor_mask(processors);
             let values = [architecture, 0, 0x1000, 0x1_0000, top, mask as u32, processors, kind, 0x1_0000, level, revision];
-            crate::win32::x64::write_struct_at(memory, &crate::win32::x64::SYSTEM_INFO, arg(0), &values);
-            if memory.ptr_size() == 8 && arg(0) != 0 {
+            // (At its whole address: a 64-bit program's may be above 4 GiB.)
+            let info = crate::win32::x64::whole_arg(ctx, args, 0);
+            crate::win32::x64::write_struct_at(memory, &crate::win32::x64::SYSTEM_INFO, info, &values);
+            if memory.ptr_size() == 8 && info != 0 {
+                // lpMaximumApplicationAddress of a 64-bit process: 128 TiB
+                // less 64 KiB, as Windows gives (testdata/arch1339-windows.txt;
+                // it was a 32-bit process's 0x7FFEFFFF, #1983).
+                let _ = memory.write_bytes_at(info + 16, &0x7FFF_FFFE_FFFFu64.to_le_bytes());
                 // dwActiveProcessorMask is a DWORD_PTR: all 64 bits.
-                let _ = memory.write_bytes_at(arg(0) + 24, &mask.to_le_bytes());
+                let _ = memory.write_bytes_at(info + 24, &mask.to_le_bytes());
             }
             0
         }

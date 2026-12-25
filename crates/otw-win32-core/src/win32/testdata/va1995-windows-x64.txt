@@ -1,0 +1,93 @@
+exports VirtualAlloc2=1 MapViewOfFile3=1 UnmapViewOfFile2=1
+null 64k: ok=1 error=0 above4g=1 below47=1
+topdown 64k: ok=1 error=0 above4g=1 below47=1
+null 1m: ok=1 error=0 above4g=1 below47=1
+topdown 1m: ok=1 error=0 above4g=1 below47=1
+null 128m: ok=1 error=0 above4g=1 below47=1
+topdown 128m: ok=1 error=0 above4g=1 below47=1
+null 512m: ok=1 error=0 above4g=1 below47=1
+topdown 512m: ok=1 error=0 above4g=1 below47=1
+null 4g: ok=1 error=0 above4g=1 below47=1
+topdown 4g: ok=1 error=0 above4g=1 below47=1
+null 4g below topdown 4g=1
+null 8g: ok=1 error=0 above4g=1 below47=1
+topdown 8g: ok=1 error=0 above4g=1 below47=1
+null 64g: ok=1 error=0 above4g=1 below47=1
+topdown 64g: ok=1 error=0 above4g=1 below47=1
+null 1t: ok=1 error=0 above4g=1 below47=1
+topdown 1t: ok=1 error=0 above4g=1 below47=1
+null 64k commit readwrite: ok=1 error=0 above4g=1 below47=1
+null 128t: ok=0 error=87 above4g=0 below47=1
+null 0: ok=0 error=87 above4g=0 below47=1
+free run near the cage base found=1
+fixed 8g: same=1 error=0
+query inside fixed 8g: n=48 base-at=-1110 allocbase=set allocprot=1 size=1ffedd000 state=2000 prot=0 type=20000
+query at fixed 8g end: n=48 base-at=0 allocbase=null allocprot=0 size=* state=10000 prot=1 type=0
+taken: null=1 error=487
+overlapping the end: null=1 error=487
+commit inside: same=1 error=0
+query committed page: n=48 base-at=0 allocbase=set allocprot=1 size=10000 state=1000 prot=4 type=20000
+query after committed page: n=48 base-at=0 allocbase=set allocprot=1 size=1fffe0000 state=2000 prot=0 type=20000
+reserve over committed: null=1 error=487
+free release with size: 0 error=87
+free release not at base: 0 error=487
+free decommit reserved-only: 1 error=0
+free decommit written: 1 error=0
+query decommitted page: n=48 base-at=0 allocbase=set allocprot=1 size=2000 state=2000 prot=0 type=20000
+recommit: same=1 first=00 last=00 before=ab after=ab
+free release: 1 error=0
+free release again: 0 error=487
+query released fixed 8g: n=48 base-at=-1110 allocbase=null allocprot=0 size=* state=10000 prot=1 type=0
+unaligned reserve: rounded-down=1 offset=0 error=0
+query unaligned reserve's region: n=48 base-at=0 allocbase=set allocprot=1 size=12000 state=2000 prot=0 type=20000
+reserve across 64k: same-as-base=1 error=0
+query reserve across 64k's region: n=48 base-at=0 allocbase=set allocprot=1 size=11000 state=2000 prot=0 type=20000
+unaligned reserve+commit: same=1 error=0
+commit of free: null=1 error=487
+past the top: null=1 error=87
+at 2^47: null=1 error=87
+below 64k: null=1 error=87
+query free high: n=48 base-at=0 allocbase=null allocprot=0 size=* state=10000 prot=1 type=0
+query top page: n=48 base-at=0 allocbase=null allocprot=0 size=10000 state=10000 prot=1 type=0
+query past the top: 0 error=87
+query 2^47: 0 error=87
+query zero: n=48 base-at=0 allocbase=null allocprot=0 size=7ffe0000 state=10000 prot=1 type=0
+align 4g size 4g: ok=1 error=0 above4g=1 below47=1
+align 256k size 512m: ok=1 error=0 above4g=1 below47=1
+lowest 4g: ok=1 error=0 above4g=1 below47=1
+lowest 4g at 4g=0
+highest 2g: ok=1 error=0 above4g=0 below47=1
+null process: ok=1 error=0 above4g=1 below47=1
+alloc2 fixed 8g: same=1 error=0
+placeholder 1m: ok=1 error=0 above4g=1 below47=1
+query placeholder: n=48 base-at=0 allocbase=set allocprot=1 size=c0000 state=2000 prot=0 type=20000
+placeholder readwrite: null=1 error=87
+placeholder committed: null=1 error=87
+commit in placeholder: null=1 error=487
+free split middle: 1 error=0
+query split first: n=48 base-at=0 allocbase=set allocprot=1 size=40000 state=2000 prot=0 type=20000
+query split middle: n=48 base-at=0 allocbase=set allocprot=1 size=40000 state=2000 prot=0 type=20000
+query split last: n=48 base-at=0 allocbase=set allocprot=1 size=80000 state=2000 prot=0 type=20000
+free split whole: 0 error=487
+free split unaligned: 1 error=0
+replace part: null=1 error=487
+replace whole: same=1 error=0
+query replaced: n=48 base-at=0 allocbase=set allocprot=4 size=40000 state=2000 prot=0 type=20000
+commit in replaced: same=1 error=0
+replace with commit: same=1 error=0
+query replaced committed: n=48 base-at=0 allocbase=set allocprot=4 size=80000 state=1000 prot=4 type=20000
+free coalesce across a replaced: 0 error=487
+free back to placeholder: 1 error=0
+query back: n=48 base-at=0 allocbase=set allocprot=1 size=40000 state=2000 prot=0 type=20000
+free back size 0: 0 error=87
+free back to placeholder 2: 1 error=0
+free coalesce part: 1 error=0
+query coalesced part: n=48 base-at=0 allocbase=set allocprot=1 size=80000 state=2000 prot=0 type=20000
+free coalesce: 1 error=0
+query coalesced: n=48 base-at=0 allocbase=set allocprot=1 size=c0000 state=2000 prot=0 type=20000
+free coalesce size 0: 0 error=87
+free release placeholder: 1 error=0
+query released placeholder: n=48 base-at=0 allocbase=null allocprot=0 size=* state=10000 prot=1 type=0
+free split a normal reservation: 0 error=487
+free release normal with preserve size 0: 0 error=87
+free release normal: 1 error=0

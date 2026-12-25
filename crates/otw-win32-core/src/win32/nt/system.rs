@@ -151,12 +151,24 @@ pub fn processor_information(relationship: u32, wide: bool, processors: u32) -> 
 /// Firefox's stub installer installs 64-bit Firefox only on a machine of
 /// more than 2 GiB (`RAM_NEEDED_FOR_64BIT`); told exactly 2 GiB, it
 /// installed the 32-bit one (#146).
-pub(super) fn memory_status_ex(total: u64, free: u64) -> Vec<u8> {
+///
+/// The virtual memory is the process's address space, from the lowest to
+/// the highest address GetSystemInfo gives (0x10000 to 0x7FFEFFFF in a
+/// 32-bit process, to 0x7FFFFFFEFFFF in a 64-bit one, `x64`). Told a
+/// 64-bit process had 2 GiB, V8 in Chromium (VS Code) made its code range
+/// an eighth of it, 0xFFFC000, no multiple of the allocation granularity,
+/// and stopped at its CHECK that it is one (#1983). A large-address-aware
+/// 32-bit one's goes to 0xFFFEFFFF: 0xFFFE0000 (`top`, the highest
+/// address, measured: testdata/mem1983-windows.txt).
+pub(super) fn memory_status_ex(total: u64, free: u64, top: u64) -> Vec<u8> {
     let free = free.min(total);
     let load = if total == 0 { 0 } else { ((total - free) * 100 / total) as u32 };
+    let virtual_total = top + 1 - 0x1_0000;
+    // Most of it free (Windows: more than half).
+    let virtual_free = virtual_total - virtual_total / 4;
     let mut bytes = 64u32.to_le_bytes().to_vec();
     bytes.extend_from_slice(&load.to_le_bytes());
-    for value in [total, free, total + (2 << 30), free + (2 << 30), 0x7FFE_0000, 0x6000_0000, 0] {
+    for value in [total, free, total + (2 << 30), free + (2 << 30), virtual_total, virtual_free, 0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes

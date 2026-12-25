@@ -97,7 +97,7 @@ fn fills_and_random_bytes_of_gigabytes_make_no_buffer_that_big() {
 #[test]
 fn global_memory_status_ex_tells_of_the_machine_s_memory() {
     // A 3 GiB machine (the test VM), half of it in use.
-    let status = super::memory_status_ex(3 << 30, 3 << 29);
+    let status = super::memory_status_ex(3 << 30, 3 << 29, 0x7FFE_FFFF);
     let field = |at: usize| u64::from_le_bytes(status[at..at + 8].try_into().unwrap());
     assert_eq!(status.len(), 64);
     assert_eq!(u32::from_le_bytes(status[4..8].try_into().unwrap()), 50);
@@ -105,5 +105,27 @@ fn global_memory_status_ex_tells_of_the_machine_s_memory() {
     assert_eq!((field(8), field(16)), (3 << 30, 3 << 29));
     assert!(field(8) > 0x8000_0000);
     assert_eq!((field(24), field(32)), (5 << 30, (3 << 29) + (2 << 30)));
-    assert_eq!(super::memory_status_ex(0, 0)[4..8], [0, 0, 0, 0]);
+    assert_eq!(super::memory_status_ex(0, 0, 0x7FFE_FFFF)[4..8], [0, 0, 0, 0]);
+    // A process's address space: a 32-bit one's 0x10000-0x7FFEFFFF, a
+    // 64-bit one's 0x10000-0x7FFFFFFEFFFF. V8 makes its code range an
+    // eighth of it, at most 128 MiB: told 2 GiB, a 64-bit one's was
+    // 0xFFFC000, no multiple of 64 KiB (#1983).
+    assert_eq!(field(40), 0x7FFE_0000);
+    assert!(field(48) <= field(40) && field(48) > field(40) / 2);
+    let status = super::memory_status_ex(3 << 30, 3 << 29, 0x7FFF_FFFE_FFFF);
+    let field = |at: usize| u64::from_le_bytes(status[at..at + 8].try_into().unwrap());
+    assert_eq!(field(40), 0x7FFF_FFFE_0000);
+    assert!(field(40) / 8 >= 128 << 20);
+    assert!(field(48) <= field(40) && field(48) > field(40) / 2);
+    // A large-address-aware 32-bit one's (measured:
+    // GlobalMemoryStatusEx.ullTotalVirtual=00000000FFFE0000,
+    // testdata/mem1983-windows.txt).
+    let status = super::memory_status_ex(3 << 30, 3 << 29, 0xFFFE_FFFF);
+    let field = |at: usize| u64::from_le_bytes(status[at..at + 8].try_into().unwrap());
+    assert_eq!(field(40), 0xFFFE_0000);
+    let windows = include_str!("../testdata/mem1983-windows.txt");
+    for (program, value) in [("x64", 0x7FFF_FFFE_0000u64), ("x86", 0x7FFE_0000), ("x86laa", 0xFFFE_0000)] {
+        let line = format!("{program} GlobalMemoryStatusEx.ullTotalVirtual={value:016X}");
+        assert!(windows.lines().any(|l| l == line), "{line}");
+    }
 }

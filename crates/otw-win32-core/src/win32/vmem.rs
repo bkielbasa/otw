@@ -38,6 +38,9 @@ struct Region {
 pub struct State {
     regions: BTreeMap<u32, Region>,
     high: BTreeMap<u64, HighRegion>,
+    /// Bytes of high reservations mirrored at their low halves past their
+    /// windows (`commit_high`, at most EXTRA_ALIAS_LIMIT).
+    extra_alias: u64,
     /// The next free 4 GiB slot above the low space, for high reservations.
     next_slot: u64,
     /// Pages of loaded images whose protection was changed (a writable one
@@ -150,7 +153,17 @@ struct HighRegion {
     alias: Option<u32>,
     /// Committed pieces: start to length.
     chunks: BTreeMap<u64, u64>,
+    /// The protection it was reserved with (VirtualQuery's
+    /// AllocationProtect).
+    protect: u32,
+    /// Bytes of its pieces past the window also mirrored at their own low
+    /// halves (`commit_high`).
+    extra_alias: u64,
 }
+
+/// The most the pieces of high reservations past their windows are
+/// mirrored at their low halves, all together.
+const EXTRA_ALIAS_LIMIT: u64 = 0x4000_0000;
 
 const ALIAS_SIZE: u32 = 0x400_0000;
 /// Reservations at least this large go above 4 GiB.
@@ -624,22 +637,33 @@ fn find_high(state: &State, address: u64) -> Option<u64> {
 }
 
 /// Reserve (and maybe commit) `size` bytes above 4 GiB, at `address` when
-/// one is asked for.
-pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64, kind: u32) -> Result<u64, u32> {
-    let size = (size + PAGE as u64 - 1) & !(PAGE as u64 - 1);
+/// one is asked for (rounded down to 64 KiB, the region then covering the
+/// pages asked for, as on Windows: `va1995-windows-x64.txt`).
+pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64, kind: u32, protect: u32) -> Result<u64, u32> {
+    let offset = address & (GRANULARITY as u64 - 1);
+    let size = (offset + size + PAGE as u64 - 1) & !(PAGE as u64 - 1);
     let (base, alias) = if address != 0 {
-        let base = address & !(GRANULARITY as u64 - 1);
+        let base = address - offset;
         let taken = {
             let shared = ctx.shared.borrow();
             shared.vmem.high.range(..base + size).next_back().is_some_and(|(&b, r)| b + r.size > base)
         };
-        if base < HIGH_THRESHOLD || taken {
+        // (Or something else OTW mapped there: a high image view.)
+        if base < HIGH_THRESHOLD || taken || memory.mapped().iter().any(|&(begin, last)| begin < base + size && last >= base) {
             return Err(487);
         }
         let low = base as u32;
         (base, (low != 0 && memory.map_exact(low, ALIAS_SIZE)).then_some(low))
     } else {
-        let alias = memory.map_region(crate::kernel::memory::SEPARATE_BASE, ALIAS_SIZE);
+        // The window on 64 KiB, so the reservation is (as every one is).
+        let alias = memory.map_region(crate::kernel::memory::SEPARATE_BASE, ALIAS_SIZE).and_then(|at| {
+            if at % GRANULARITY == 0 {
+                return Some(at);
+            }
+            memory.unmap(at, ALIAS_SIZE);
+            let aligned = at.checked_add(GRANULARITY - 1)? & !(GRANULARITY - 1);
+            memory.map_exact(aligned, ALIAS_SIZE).then_some(aligned)
+        });
         let mut shared = ctx.shared.borrow_mut();
         let slot = shared.vmem.next_slot.max(1);
         shared.vmem.next_slot = slot + (size >> 32) + 2;
@@ -653,7 +677,7 @@ pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
         let mut shared = ctx.shared.borrow_mut();
         shared.vmem.next_slot = shared.vmem.next_slot.max(((base + size) >> 32) + 1);
     }
-    ctx.shared.borrow_mut().vmem.high.insert(base, HighRegion { size, alias, chunks: BTreeMap::new() });
+    ctx.shared.borrow_mut().vmem.high.insert(base, HighRegion { size, alias, chunks: BTreeMap::new(), protect, extra_alias: 0 });
     if kind & MEM_COMMIT != 0 {
         commit_high(ctx, memory, base, size)?;
     }
@@ -700,19 +724,70 @@ pub fn commit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64,
         }
         pieces.push((from, to));
         for (from, to) in pieces {
-            let low = alias.filter(|_| to <= alias_end).map(|low| low + (from - base) as u32);
+            let mut low = alias.filter(|_| to <= alias_end).map(|low| low + (from - base) as u32);
+            let mut extra = 0;
+            if low.is_none() {
+                // Past the window: mirrored at its own low half too where
+                // that is free, so a pointer to it cut to 32 bits still
+                // finds it (CoreCLR's GC heap is 256 GiB above 4 GiB; the
+                // strings ILSpy hands to MessageBoxW or CompareStringEx are
+                // anywhere in it, #1995). Up to EXTRA_ALIAS_LIMIT bytes, so
+                // the low space keeps room for the rest.
+                let length = to - from;
+                let at = from as u32;
+                let room = ctx.shared.borrow().vmem.extra_alias + length <= EXTRA_ALIAS_LIMIT;
+                if room && at >= 0x1_0000 && u64::from(at) + length <= 1 << 32 && memory.map_exact(at, length as u32) {
+                    low = Some(at);
+                    extra = length;
+                }
+            }
             if !memory.map_shared(from, to - from, low) {
+                if extra != 0 {
+                    memory.unmap(from as u32, extra as u32);
+                }
                 return Err(8);
             }
-            ctx.shared.borrow_mut().vmem.high.get_mut(&base).expect("region").chunks.insert(from, to - from);
+            let mut shared = ctx.shared.borrow_mut();
+            shared.vmem.extra_alias += extra;
+            let region = shared.vmem.high.get_mut(&base).expect("region");
+            region.chunks.insert(from, to - from);
+            region.extra_alias += extra;
         }
     }
     Ok(start)
 }
 
+/// Decommit pages of a high reservation (`size` 0: to its end): they stay
+/// mapped, but what was written there is gone, as on Windows, where pages
+/// committed again read as zeros (`va1995-windows-x64.txt`: "recommit";
+/// CoreCLR's GC and PartitionAlloc count on it). Only the committed pieces
+/// are touched.
+pub fn decommit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) {
+    let page = PAGE as u64;
+    let pieces: Vec<(u64, u64)> = {
+        let shared = ctx.shared.borrow();
+        let Some(base) = find_high(&shared.vmem, address) else { return };
+        let region = &shared.vmem.high[&base];
+        let start = address & !(page - 1);
+        let end = if size == 0 { base + region.size } else { (address + size + page - 1) & !(page - 1) }.min(base + region.size);
+        region.chunks.iter().map(|(&c, &l)| (c.max(start), (c + l).min(end))).filter(|&(from, to)| from < to).collect()
+    };
+    for (from, to) in pieces {
+        // A few MiB at a time.
+        let mut at = from;
+        while at < to {
+            let n = (to - at).min(0x40_0000);
+            let _ = memory.fill_bytes_at(at, 0, n as usize);
+            at += n;
+        }
+    }
+}
+
 /// Release a high reservation.
 pub fn release_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Result<(), u32> {
     let region = ctx.shared.borrow_mut().vmem.high.remove(&address).ok_or(487u32)?;
+    // (The low halves mirrored past the window go with the pieces.)
+    ctx.shared.borrow_mut().vmem.extra_alias -= region.extra_alias;
     for (&chunk, &length) in &region.chunks {
         memory.unmap_shared(chunk);
         if let Some(low) = region.alias.filter(|_| chunk + length <= address + ALIAS_SIZE as u64) {
@@ -749,7 +824,36 @@ pub fn query_high(ctx: &ApiContext, address: u64) -> Option<[u64; 7]> {
             (next - page, MEM_RESERVE, 0)
         }
     };
-    Some([page, base, 4, size, state as u64, protect, MEM_PRIVATE as u64])
+    Some([page, base, u64::from(region.protect), size, state as u64, protect, MEM_PRIVATE as u64])
+}
+
+/// The end of a 64-bit process's user space (exclusive): VirtualQuery and
+/// VirtualAlloc at or past it fail with ERROR_INVALID_PARAMETER, and the
+/// last free run ends there (`va1995-windows-x64.txt`, #1995).
+pub const USER_END64: u64 = 0x7FFF_FFFF_0000;
+
+/// MEMORY_BASIC_INFORMATION values for a free address above 4 GiB that
+/// is in no reservation or image: MEM_FREE, PAGE_NOACCESS, no allocation
+/// base, up to the next thing there (a high reservation, a mapping) or the
+/// end of user space, as Windows answers (#1995). None at or below 4 GiB
+/// or past the end.
+pub fn free_query_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<[u64; 7]> {
+    if address <= u64::from(u32::MAX) || address >= USER_END64 {
+        return None;
+    }
+    let page = address & !(PAGE as u64 - 1);
+    if find_high(&ctx.shared.borrow().vmem, page).is_some() {
+        return None;
+    }
+    let reserved = ctx.shared.borrow().vmem.high.range(page..).next().map(|(&base, _)| base);
+    let ranges = memory.mapped();
+    // Something OTW mapped there that is not described here: not free.
+    if ranges.iter().any(|&(begin, last)| (begin..=last).contains(&page)) {
+        return None;
+    }
+    let mapped = ranges.into_iter().map(|(begin, _)| begin).filter(|&begin| begin > page).min();
+    let next = [reserved, mapped].into_iter().flatten().fold(USER_END64, u64::min);
+    Some([page, 0, 0, next - page, MEM_FREE as u64, 1, 0])
 }
 
 /// A page of the process's working set: its address, its protection
@@ -1330,7 +1434,7 @@ mod tests {
         let mut chunks = BTreeMap::new();
         chunks.insert(0x1_0000_0000u64, 0x3000u64);
         chunks.insert(0x1_0001_0000u64, 0x1800u64);
-        state.high.insert(0x1_0000_0000, HighRegion { size: 0x10_0000, alias: Some(0x0800_0000), chunks });
+        state.high.insert(0x1_0000_0000, HighRegion { size: 0x10_0000, alias: Some(0x0800_0000), chunks, protect: 4, extra_alias: 0 });
         // An image overlapping the reservation's last pages, heap blocks
         // (two in one page, one across pages) and mapped memory over all
         // of it.

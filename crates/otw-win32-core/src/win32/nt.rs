@@ -52,6 +52,8 @@ mod debug_string_tests;
 mod create_file2_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod va_tests;
 
 pub use self::{system::*, debug_string::*, hstring::*, exports::*, security::*};
 use self::{rtl::*, remote::*};
@@ -2349,6 +2351,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
+        // No size, an address below 64 KiB, or a range that does not end
+        // in user space (#1995, `va1995-windows-x64.txt`).
+        "VirtualAlloc" if arg(1) == 0 || (arg(0) != 0 && arg(0) < 0x1_0000) || arg(0).checked_add(arg(1)).is_none_or(|end| end > vmem::USER_END64) => {
+            set_error(ctx, 87);
+            ok(0)
+        }
         // A 64-bit request: reservations of 4 GiB or more go above 4 GiB,
         // and so do those asked for at an address there (SpiderMonkey's
         // 2 GiB of JIT code, which in the low 4 GiB left too little room
@@ -2356,10 +2364,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "VirtualAlloc" => {
             let trace = std::env::var_os("OTW_TRACE_VMEM").is_some();
             let committing = vmem::owns_high(ctx, arg(0));
-            let high = if committing {
+            let reserving = p(2) & 0x2000 != 0;
+            let high = if committing && reserving {
+                // Reserving what is reserved: ERROR_INVALID_ADDRESS.
+                Some(Err(487))
+            } else if committing {
                 Some(vmem::commit_high(ctx, memory, arg(0), arg(1)))
-            } else if (arg(1) >= vmem::HIGH_THRESHOLD || arg(0) >= vmem::HIGH_THRESHOLD) && p(2) & 0x2000 != 0 {
-                Some(vmem::reserve_high(ctx, memory, arg(0), arg(1), p(2)))
+            } else if arg(0) > u64::from(u32::MAX) && !reserving {
+                // Committing free memory above 4 GiB (#1995).
+                Some(Err(487))
+            } else if (arg(1) >= vmem::HIGH_THRESHOLD || arg(0) >= vmem::HIGH_THRESHOLD) && reserving {
+                Some(vmem::reserve_high(ctx, memory, arg(0), arg(1), p(2), p(3)))
             } else {
                 None
             };
@@ -2387,13 +2402,43 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 8);
                 return ok(0);
             }
-            ok(win32(ctx, memory, "KERNEL32.dll", "VirtualAlloc", &[p(0), p(1), p(2), p(3)]) as u64)
+            let result = win32(ctx, memory, "KERNEL32.dll", "VirtualAlloc", &[p(0), p(1), p(2), p(3)]);
+            if trace {
+                eprintln!("[vmem] alloc {:#x} size {:#x} type {:#x} -> {result:#x} (error {})", arg(0), arg(1), p(2), ctx.shared.borrow().last_error);
+            }
+            // No room left low for a reservation at no address: above 4 GiB,
+            // where Windows puts every one of a 64-bit process's (#1995:
+            // V8's 512 MiB tables, after its cages' windows took the low
+            // space apart).
+            if result == 0 && arg(0) == 0 && reserving && ctx.shared.borrow().last_error == 8 {
+                let high = vmem::reserve_high(ctx, memory, 0, arg(1), p(2), p(3));
+                if trace {
+                    eprintln!("[vmem] no room low: high alloc size {:#x} -> {high:x?}", arg(1));
+                }
+                return match high {
+                    Ok(address) => ok(address),
+                    Err(code) => {
+                        set_error(ctx, code);
+                        ok(0)
+                    }
+                };
+            }
+            ok(result as u64)
         }
         "VirtualFree" if vmem::owns_high(ctx, arg(0)) => {
             // Decommitting leaves the pages mapped (no code may run there
             // any more); releasing unmaps them.
+            // MEM_RELEASE takes the whole reservation, with no size (#1995).
+            if p(2) & 0x8000 != 0 && arg(1) != 0 {
+                set_error(ctx, 87);
+                return ok(0);
+            }
             if p(2) & 0x4000 != 0 {
+                vmem::decommit_high(ctx, memory, arg(0), arg(1));
                 high_protection_changed(memory, arg(0), arg(1));
+            }
+            if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+                eprintln!("[vmem] high free {:#x} size {:#x} type {:#x}", arg(0), arg(1), p(2));
             }
             if p(2) & 0x8000 != 0 {
                 if let Err(code) = vmem::release_high(ctx, memory, arg(0)) {
@@ -2403,7 +2448,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
-        "VirtualFree" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualFree", &[p(0), p(1), p(2)]) as u64),
+        // Above 4 GiB and in no reservation: ERROR_INVALID_ADDRESS (not the
+        // low half's, #1995).
+        "VirtualFree" if arg(0) > u64::from(u32::MAX) => {
+            set_error(ctx, 487);
+            ok(0)
+        }
+        "VirtualFree" => {
+            let result = win32(ctx, memory, "KERNEL32.dll", "VirtualFree", &[p(0), p(1), p(2)]);
+            if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+                eprintln!("[vmem] free {:#x} size {:#x} type {:#x} -> {result}", arg(0), arg(1), p(2));
+            }
+            ok(result as u64)
+        }
         // Memory above 4 GiB keeps no protection of its own, but the
         // change still reaches the CPUs (#522): SpiderMonkey's JIT code
         // lives there, made writable, rewritten (by any thread, for any
@@ -2420,7 +2477,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // base above 4 GiB as well as low (#129, #1449). (VirtualProtect
         // there reaches the image through the low view, which gives the
         // rights at both.)
-        "VirtualQuery" => match vmem::query_high(ctx, arg(0)).or_else(|| vmem::image_query_high(ctx, memory, arg(0))) {
+        // Past the end of user space: ERROR_INVALID_PARAMETER (#1995).
+        "VirtualQuery" if arg(0) >= vmem::USER_END64 => {
+            set_error(ctx, 87);
+            ok(0)
+        }
+        // A free address above 4 GiB: MEM_FREE up to what is next (#1995).
+        "VirtualQuery" => match vmem::query_high(ctx, arg(0)).or_else(|| vmem::image_query_high(ctx, memory, arg(0))).or_else(|| vmem::free_query_high(ctx, memory, arg(0))) {
             Some(values) => {
                 if arg(2) < 48 {
                     set_error(ctx, 24);
@@ -2439,7 +2502,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         "GlobalMemoryStatusEx" => {
             let (total, free) = crate::platform::load::memory().unwrap_or((2 << 30, 1 << 30));
-            let _ = memory.write_bytes(p(0), &memory_status_ex(total, free));
+            // (At its whole address: a 64-bit program's may be above 4 GiB.)
+            let top = if size == 8 { 0x7FFF_FFFE_FFFF } else if ctx.shared.borrow().large_address_aware { 0xFFFE_FFFF } else { 0x7FFE_FFFF };
+            let _ = memory.write_bytes_at(arg(0), &memory_status_ex(total, free, top));
             ok(1)
         }
         "IsValidSecurityDescriptor" => ok(1),

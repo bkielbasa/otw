@@ -132,3 +132,28 @@ fn user_and_gdi_calls_above_4_gib_are_whole() {
     assert_eq!(m.read_u32_at(charset + 4), Some(1252));
     low_half_untouched(&m);
 }
+
+/// GetSystemInfo of a 64-bit program: its SYSTEM_INFO at the whole
+/// address, with the highest address of a 64-bit process (#1983).
+#[test]
+fn system_info_of_a_64_bit_program_is_whole_and_at_its_whole_address() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let info = 0x1984_000d_8000u64;
+    for name in ["GetSystemInfo", "GetNativeSystemInfo"] {
+        let _ = m.write_bytes_at(info, &[0xAA; 0x40]);
+        SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &ImportName::ByName(name.into()), &Args::new(vec![info], true), 0).expect(name);
+        // As Windows gives a 64-bit program (testdata/arch1339-windows.txt):
+        // dwPageSize 4096, lpMinimumApplicationAddress 0x10000,
+        // lpMaximumApplicationAddress 0x7FFFFFFEFFFF, dwAllocationGranularity
+        // 65536; SYSTEM_INFO is 48 bytes.
+        assert_eq!(m.read_u32_at(info + 4), Some(0x1000), "{name}");
+        assert_eq!(m.read_u64_at(info + 8), Some(0x1_0000), "{name}");
+        assert_eq!(m.read_u64_at(info + 16), Some(0x7FFF_FFFE_FFFF), "{name}");
+        assert_eq!(m.read_u32_at(info + 40), Some(0x1_0000), "{name}");
+        assert_eq!(m.read_bytes_at(info + 48, 1), Some(vec![0xAA]), "{name}: nothing past it");
+    }
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}

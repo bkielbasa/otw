@@ -361,13 +361,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let va = crate::win32::x64::whole_arg(ctx, args, 0);
             let sort = if va == 0 { lcid } else { crate::win32::collate::tailor::lcid_of_name(&String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))) };
             let function = if name == "CompareStringEx" { "CompareStringW" } else { "LCMapStringW" };
-            ok(call(ctx, memory, "KERNEL32.dll", function, &[sort, args[1], args[2], args[3], args[4], args[5]]))
+            // The strings at their whole addresses for the W function: a
+            // .NET program's are in its GC heap above 4 GiB, and cut, two
+            // type names in WPF's XAML reader compared equal (#1995).
+            let wide: Vec<u64> = (0..6).map(|i| if i == 0 { u64::from(sort) } else { crate::win32::x64::whole_arg(ctx, args, i) }).collect();
+            let narrow = [sort, args[1], args[2], args[3], args[4], args[5]];
+            ok(crate::win32::x64::as_call(ctx, &wide, || call(ctx, memory, "KERNEL32.dll", function, &narrow)))
         }
         "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[0], args[1], args[2], args[3], true)),
         // (name, type, buffer, capacity): NULL and the system default are
         // the user's locale.
         "GetLocaleInfoEx" => {
-            let asked = (args[0] != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr(memory, args[0])));
+            // The name whole: a .NET program's is in its GC heap (#1995).
+            let name = crate::win32::x64::whole_arg(ctx, args, 0);
+            let asked = (name != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr_at(memory, name)));
             match asked.as_deref().and_then(|name| other_locale_value(name, args[1] & 0x0FFF_FFFF)) {
                 Some(text) => ok(give_locale_text(ctx, memory, text, args[1], args[2], args[3], true)),
                 None => ok(get_locale_info(ctx, memory, LOCALE_USER_DEFAULT, args[1], args[2], args[3], true)),

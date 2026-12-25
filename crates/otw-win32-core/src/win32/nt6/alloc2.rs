@@ -138,21 +138,19 @@ pub fn search(wanted: Requirements, size: u64, space: &mut dyn Space) -> Result<
         if end > highest {
             break;
         }
-        if candidate > LOW_TOP {
-            // Above the low 4 GiB: the range's first aligned address, if
-            // nothing is there.
-            return space.reserve(candidate).map_err(|_| ERROR_NOT_ENOUGH_MEMORY);
-        }
         // A used run is stepped over; at a free address the reservation
         // is tried (it fails where the free run is too short: `query`
-        // may not know how far a free run goes).
+        // may not know how far a free run goes). Above the low 4 GiB it
+        // does: a run too short is stepped over whole (#1995: the 4 GiB
+        // aligned there may be taken by a reservation of V8's).
         let (start, length, free) = space.query(candidate).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-        if free {
+        let short = candidate > LOW_TOP && start.saturating_add(length) < end.saturating_add(1);
+        if free && !short {
             if let Ok(address) = space.reserve(candidate) {
                 return Ok(address);
             }
         }
-        let next = if free { candidate + align } else { start.saturating_add(length).max(candidate + PAGE) };
+        let next = if free && !short { candidate + align } else { start.saturating_add(length).max(candidate + PAGE) };
         candidate = up(next);
     }
     Err(ERROR_NOT_ENOUGH_MEMORY)
@@ -169,6 +167,12 @@ struct Local<'a> {
 
 impl Space for Local<'_> {
     fn query(&mut self, address: u64) -> Option<(u64, u64, bool)> {
+        if address > LOW_TOP {
+            // A high reservation (to its next run), a free run, or
+            // something else of OTW's: a page used.
+            let values = vmem::query_high(self.ctx, address).or_else(|| vmem::free_query_high(self.ctx, self.memory, address));
+            return Some(values.map_or((address & !(PAGE - 1), PAGE, false), |v| (v[0], v[3], v[4] == u64::from(MEM_FREE))));
+        }
         let values = vmem::query(self.ctx, self.memory, address as u32);
         Some((values[0] as u64, values[3] as u64, values[4] == MEM_FREE))
     }
@@ -260,6 +264,9 @@ pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
         Err(code) => return fail(ctx, code),
     };
     if kind & (MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER) != 0 {
+        if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+            eprintln!("[vmem] VirtualAlloc2 {address:#x} size {size:#x} type {kind:#x}: placeholders refused");
+        }
         return fail(ctx, ERROR_NOT_SUPPORTED);
     }
     // An address of one's own goes with no requirements.
@@ -326,7 +333,7 @@ mod tests {
                 return Some((start, end - start, false));
             }
             let page = address & !0xFFF;
-            let next = self.used.iter().map(|&(s, _)| s).filter(|&s| s > address).min().unwrap_or(0x1_0000_0000);
+            let next = self.used.iter().map(|&(s, _)| s).filter(|&s| s > address).min().unwrap_or(if address > LOW_TOP { 0x7FFF_FFFF_0000 } else { 0x1_0000_0000 });
             Some((page, next - page, true))
         }
         fn reserve(&mut self, address: u64) -> Result<u64, u32> {
@@ -372,6 +379,20 @@ mod tests {
     fn a_range_above_4_gib_starts_where_it_says() {
         let mut space = Fake { used: vec![], size: 0x1_0000, tried: vec![] };
         assert_eq!(search(wanted(0x2_0000_0000, 0, 0), 0x1_0000, &mut space), Ok(0x2_0000_0000));
+    }
+
+    #[test]
+    fn above_4_gib_a_taken_range_is_stepped_over() {
+        // #1995: 4 GiB on 4 GiB (Windows: "align 4g size 4g: ok=1",
+        // va1995-windows-x64.txt) where a reservation lies across the
+        // first two such addresses.
+        const GIB4: u64 = 0x1_0000_0000;
+        let mut space = Fake { used: vec![(GIB4 + 0x1000_0000, 2 * GIB4 + 0x1_0000)], size: GIB4, tried: vec![] };
+        assert_eq!(search(wanted(0, 0, GIB4), GIB4, &mut space), Ok(3 * GIB4));
+        assert_eq!(space.tried, [3 * GIB4]);
+        // A smaller alignment: right after it.
+        let mut space = Fake { used: vec![(GIB4, GIB4 + 0x2_0000)], size: 0x10_0000, tried: vec![] };
+        assert_eq!(search(wanted(GIB4, 0, 0x4_0000), 0x10_0000, &mut space), Ok(GIB4 + 0x4_0000));
     }
 
     /// MEM_EXTENDED_PARAMETER entries at 0x2000, requirements at 0x3000.

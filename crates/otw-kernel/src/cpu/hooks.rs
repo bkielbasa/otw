@@ -677,6 +677,16 @@ pub(super) fn install_hooks<'a>(
                 // return addresses into mapped code.
                 let returns = stack_returns(uc);
                 eprintln!("[eh] int {intno} at {pc:#x} ({}), stack: {}", std::thread::current().name().unwrap_or("main"), returns);
+                // The registers (a failed CHECK's values are in them, #1983).
+                if intr_state.borrow().x64 {
+                    let all = [
+                        ("rax", Reg::RAX), ("rbx", Reg::RBX), ("rcx", Reg::RCX), ("rdx", Reg::RDX), ("rsi", Reg::RSI), ("rdi", Reg::RDI),
+                        ("rbp", Reg::RBP), ("rsp", Reg::RSP), ("r8", Reg::R8), ("r9", Reg::R9), ("r10", Reg::R10), ("r11", Reg::R11),
+                        ("r12", Reg::R12), ("r13", Reg::R13), ("r14", Reg::R14), ("r15", Reg::R15),
+                    ];
+                    let text: Vec<String> = all.iter().map(|(name, reg)| format!("{name}={:#x}", uc.reg_read(*reg).unwrap_or(0))).collect();
+                    eprintln!("[eh]   {}", text.join(" "));
+                }
                 // A crash reason a register may point at (text).
                 let registers = if intr_state.borrow().x64 { [Reg::R8, Reg::RAX, Reg::RCX, Reg::RDX] } else { [Reg::EAX, Reg::ECX, Reg::EDX, Reg::ESI] };
                 for reg in registers {

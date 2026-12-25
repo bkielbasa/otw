@@ -214,6 +214,52 @@ fn slim_locks_and_address_waits_above_4_gib_use_their_whole_addresses() {
 }
 
 #[test]
+fn create_process_reads_a_startupinfoex_and_environment_above_4_gib_whole() {
+    // Chromium (VS Code, #1983) starts its GPU and utility processes with
+    // the command line, the environment block, a STARTUPINFOEX and its
+    // attribute list (the handles to inherit) in its heap above 4 GiB.
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let base = 0x1984_000d_9000u64;
+    let (environment, info, list, handles, title) = (base, base + 0x200, base + 0x300, base + 0x400, base + 0x500);
+    let block: Vec<u8> = "A=1\0B=2\0\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    m.write_bytes_at(environment, &block).unwrap();
+    let units: Vec<u16> = "Chromium".encode_utf16().collect();
+    crate::win32::unicode::write_wide_at(&mut m, title, &units, true);
+    // STARTUPINFOEX (112 bytes): cb, lpTitle (the 3rd pointer), dwFlags
+    // at 60 (STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES), wShowWindow at
+    // 64, the standard handles from 80, the attribute list at 104.
+    m.write_u32_at(info, 112).unwrap();
+    m.write_u64_at(info + 24, title).unwrap();
+    m.write_u32_at(info + 60, 0x101).unwrap();
+    m.write_bytes_at(info + 64, &[3, 0]).unwrap();
+    for (index, handle) in [0x11u64, 0x22, 0x33].into_iter().enumerate() {
+        m.write_u64_at(info + 80 + 8 * index as u64, handle).unwrap();
+    }
+    m.write_u64_at(info + 104, list).unwrap();
+    // The attribute list as InitializeProcThreadAttributeList makes it:
+    // its mark, one entry, PROC_THREAD_ATTRIBUTE_HANDLE_LIST of two.
+    m.write_u32_at(list, 0x4C57_544F).unwrap();
+    m.write_u32_at(list + 4, 1).unwrap();
+    m.write_u64_at(list + 8, 0x2_0002).unwrap();
+    m.write_u64_at(list + 16, handles).unwrap();
+    m.write_u64_at(list + 24, 16).unwrap();
+    m.write_u64_at(handles, 0x44).unwrap();
+    m.write_u64_at(handles + 8, 0x48).unwrap();
+    let wide = [0, 0, 0, 0, 1, 0x8_0400, environment, 0, info, 0];
+    let narrow: Vec<u32> = wide.iter().map(|&a| a as u32).collect();
+    let options = crate::win32::x64::as_call(&ctx, &wide, || super::launch_options(&ctx, &mut m, &narrow, true));
+    assert_eq!(options.environment, Some(vec!["A=1".to_string(), "B=2".to_string()]));
+    assert_eq!(options.handles, Some(vec![0x44, 0x48]));
+    assert_eq!(options.std_handles, Some([0x11, 0x22, 0x33]));
+    assert_eq!(options.show, Some(3));
+    assert_eq!(options.title.as_deref(), Some("Chromium"));
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}
+
+#[test]
 fn create_thread_writes_its_id_at_the_whole_address() {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;

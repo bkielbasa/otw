@@ -47,6 +47,8 @@ GUARDED = {
     "RtlPrefixUnicodeString", "RtlCreateUnicodeStringFromAsciiz",
     "RtlLengthSid", "RtlCopySid", "RtlEqualSid", "RtlConvertSidToUnicodeString",
     "RtlGetAce", "RtlFirstFreeAce", "RtlGetControlSecurityDescriptor",
+    # Strings in a .NET program's GC heap above 4 GiB (#1995).
+    "CompareStringEx", "LCMapStringEx", "MessageBoxW",
     "LdrLoadDll", "NtAllocateLocallyUniqueId", "NtQuerySystemTime",
     "RtlGetNtVersionNumbers", "NtCreateDirectoryObject", "NtCreateSection",
     "NtCreateEvent", "NtOpenEvent", "NtOpenProcess", "NtOpenThread",
@@ -78,6 +80,8 @@ GUARDED = {
     "RtlSleepConditionVariableSRW", "RtlInitializeSRWLock",
     "RtlInitializeConditionVariable", "RtlRunOnceInitialize",
     "WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll", "CreateThread",
+    "GetSystemInfo", "GetNativeSystemInfo", "GlobalMemoryStatusEx",
+    "CreateProcessW", "CreateProcessA",
     # ADVAPI32: the registry (#1962).
     "RegCreateKeyExW", "RegOpenKeyExW", "RegSetValueExW", "RegQueryValueExW",
     "RegEnumValueW", "RegEnumKeyExW", "RegQueryInfoKeyW", "RegGetValueW",

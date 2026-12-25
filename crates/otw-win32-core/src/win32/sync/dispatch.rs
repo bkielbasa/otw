@@ -529,18 +529,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // The program, its command line and folder as OTW keeps them
             // (UTF-8): a W call's whole, an A call's from the code page
             // (#706, #726). The child gets its command line whole.
-            let read = |memory: &mut dyn GuestMemory, va: u32| {
+            // (Each pointer whole: Chromium's command lines for its child
+            // processes are in its heap above 4 GiB, #1983.)
+            let whole = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+            let read = |memory: &mut dyn GuestMemory, va: u64| {
                 if va == 0 {
                     Vec::new()
                 } else if wide {
-                    crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, va))
+                    crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, va))
                 } else {
-                    crate::win32::crt::read_path(ctx, memory, va)
+                    let bytes = crate::win32::read_cstr_at(memory, va);
+                    crate::win32::crt::path_in(ctx, memory, bytes)
                 }
             };
-            let mut application = read(memory, args[0]);
-            let mut command_line = read(memory, args[1]);
-            let directory = read(memory, args[7]);
+            let mut application = read(memory, whole(0));
+            let mut command_line = read(memory, whole(1));
+            let directory = read(memory, whole(7));
             let explorer = through_explorer(&application, &command_line);
             if let Some(program) = &explorer {
                 application.clear();
@@ -570,9 +574,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 crate::win32::tid::process_ended(pid);
                 let process = create(ctx, None, Object::Process { pid, exit: Some(code), thread: None });
                 let main_thread = create(ctx, None, Object::Process { pid, exit: Some(code), thread: Some(thread) });
-                if args[9] != 0 {
-                    crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, thread]);
-                }
+                crate::win32::x64::write_struct_at(memory, &crate::win32::x64::PROCESS_INFORMATION, whole(9), &[process, main_thread, pid, thread]);
                 return ok(1);
             }
             let Some(launcher) = launcher else {
@@ -657,12 +659,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     let main_thread = create(ctx, None, Object::Process { pid, exit, thread: Some(thread) });
                     // Inheritable as lpProcessAttributes and
                     // lpThreadAttributes say (#299).
-                    crate::win32::spawn::set_own_inheritable(ctx, process, inherits(memory, args[2]));
-                    crate::win32::spawn::set_own_inheritable(ctx, main_thread, inherits(memory, args[3]));
+                    crate::win32::spawn::set_own_inheritable(ctx, process, inherits(memory, whole(2)));
+                    crate::win32::spawn::set_own_inheritable(ctx, main_thread, inherits(memory, whole(3)));
                     refresh_processes(ctx);
-                    if args[9] != 0 {
-                        crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, thread]);
-                    }
+                    // (write_struct_at writes nothing at a null pointer.)
+                    crate::win32::x64::write_struct_at(memory, &crate::win32::x64::PROCESS_INFORMATION, whole(9), &[process, main_thread, pid, thread]);
                     ok(1)
                 }
                 Err(error) => {
