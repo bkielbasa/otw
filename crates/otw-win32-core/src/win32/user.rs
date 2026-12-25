@@ -120,6 +120,10 @@ mod setparent_tests;
 mod cursor_tests;
 #[cfg(test)]
 mod icon_indirect_tests;
+/// Program-made icons' AND and XOR planes, and drawing them (#2081).
+pub mod icon_planes;
+#[cfg(test)]
+mod icon_planes_tests;
 #[cfg(test)]
 mod thread_tests;
 #[cfg(test)]

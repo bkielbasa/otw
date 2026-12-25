@@ -268,15 +268,19 @@ pub struct PointerImage {
     /// The point of it that is at the pointer: a cursor's hot spot, the
     /// place in a drag image where it was picked up.
     pub hot: (i32, i32),
-    /// Its pixels, rows top-down, 0xAARRGGBB with straight alpha.
+    /// Its pixels, rows top-down, 0xAARRGGBB with straight alpha; alpha 0
+    /// draws the screen XOR the colour (0: see-through; a mask-1 pixel of
+    /// a colour, or white to invert the screen, #2081).
     pub pixels: Vec<u32>,
 }
 
-/// `over` (0xAARRGGBB, straight alpha) over `under` (0x00RRGGBB).
+/// `over` (0xAARRGGBB, straight alpha) over `under` (0x00RRGGBB). Alpha
+/// 0 is a mask-1 pixel: `under` XOR its colour (a colour of 0 leaves it,
+/// white inverts it, as Windows draws a cursor's or icon's, #2081).
 pub fn blend(over: u32, under: u32) -> u32 {
     let alpha = over >> 24;
     match alpha {
-        0 => under,
+        0 => under ^ (over & 0xFF_FFFF),
         255 => over & 0xFF_FFFF,
         _ => {
             let channel = |shift: u32| {
@@ -300,7 +304,7 @@ impl PointerImage {
     pub fn draw(&self, at: (i32, i32), below: impl Fn(i32, i32) -> u32, mut put: impl FnMut(i32, i32, u32)) {
         let (x0, y0, _, _) = self.bounds(at);
         for (index, &pixel) in self.pixels.iter().enumerate() {
-            if pixel >> 24 == 0 || self.width <= 0 {
+            if pixel == 0 || self.width <= 0 {
                 continue;
             }
             let (x, y) = (x0 + index as i32 % self.width, y0 + index as i32 / self.width);
@@ -320,11 +324,11 @@ impl PointerImage {
     /// A cursor or icon made of a mask and a colour bitmap (ICONINFO), as
     /// Windows draws one: a colour bitmap with alpha (32 bits, any pixel's
     /// alpha set) by its alpha, premultiplied as Windows keeps it; else
-    /// opaque where the AND mask is 0. Without a colour bitmap the mask is
-    /// twice as tall, AND above XOR: 0/0 black, 0/1 white, 1/0
-    /// see-through, 1/1 (the screen inverted) shown black. Pixels
-    /// 0x00RRGGBB (0xAARRGGBB for a colour bitmap with alpha); a mask's
-    /// set bits are white.
+    /// opaque where the AND mask is 0, the screen XOR the colour where it
+    /// is 1. Without a colour bitmap the mask is twice as tall, AND above
+    /// XOR: 0/0 black, 0/1 white, 1/0 see-through, 1/1 the screen
+    /// inverted (#2081). Pixels 0x00RRGGBB (0xAARRGGBB for a colour bitmap
+    /// with alpha); a mask's set bits are white.
     pub fn from_icon(mask: (i32, i32, &[u32]), colour: Option<(i32, i32, &[u32], bool)>, hot: (i32, i32)) -> Option<PointerImage> {
         let (mw, mh, mask) = mask;
         let set = |x: i32, y: i32| mask.get((y * mw + x) as usize).is_some_and(|&p| p & 0xFF_FFFF != 0);
@@ -344,15 +348,16 @@ impl PointerImage {
                         if alpha {
                             unpremultiply(c)
                         } else if x < mw && y < mh && set(x, y) {
-                            0
+                            c & 0xFF_FFFF
                         } else {
                             0xFF00_0000 | c & 0xFF_FFFF
                         }
                     }
                     None => match (set(x, y), set(x, y + height)) {
                         (true, false) => 0,
+                        (true, true) => 0x00FF_FFFF,
                         (false, true) => 0xFFFF_FFFF,
-                        _ => 0xFF00_0000,
+                        (false, false) => 0xFF00_0000,
                     },
                 };
                 pixels.push(pixel);
@@ -387,9 +392,9 @@ impl PointerImage {
     /// pointer, as Windows draws it (#709): a PNG, or a DIB twice as tall
     /// as the cursor, its XOR colours above its AND mask. A 32-bit one
     /// with alpha by its alpha (straight, as resources keep it); else
-    /// opaque where the mask is 0, see-through where it is 1 and the
-    /// colour 0, and the pixels that invert the screen (mask 1, a colour)
-    /// shown black, as [`PointerImage::from_icon`] does.
+    /// opaque where the mask is 0, and where it is 1 the screen XOR the
+    /// colour (see-through for black; white inverts it, #2081), as
+    /// [`PointerImage::from_icon`] does.
     pub fn from_cursor_dib(dib: &[u8], hot: (i32, i32)) -> Option<PointerImage> {
         if crate::win32::png::is_png(dib) {
             let image = crate::win32::png::decode(dib)?;
@@ -455,8 +460,7 @@ impl PointerImage {
                     (true, _, _) if c >> 24 == 0 => 0,
                     (true, _, _) => c,
                     (false, false, rgb) => 0xFF00_0000 | rgb,
-                    (false, true, 0) => 0,
-                    (false, true, _) => 0xFF00_0000,
+                    (false, true, rgb) => rgb,
                 });
             }
         }
@@ -465,8 +469,8 @@ impl PointerImage {
 
     /// CreateCursor's image: monochrome AND and XOR planes, each row
     /// padded to a WORD (#709), as [`PointerImage::from_icon`] reads a
-    /// mask: AND 0 / XOR 0 black, 0/1 white, 1/0 see-through, 1/1 (the
-    /// screen inverted) black.
+    /// mask: AND 0 / XOR 0 black, 0/1 white, 1/0 see-through, 1/1 the
+    /// screen inverted.
     pub fn from_planes(width: i32, height: i32, and: &[u8], xor: &[u8], hot: (i32, i32)) -> Option<PointerImage> {
         if !(1..=256).contains(&width) || !(1..=256).contains(&height) {
             return None;
@@ -478,8 +482,9 @@ impl PointerImage {
             for x in 0..width {
                 pixels.push(match (bit(and, x, y), bit(xor, x, y)) {
                     (true, false) => 0,
+                    (true, true) => 0x00FF_FFFF,
                     (false, true) => 0xFFFF_FFFF,
-                    _ => 0xFF00_0000,
+                    (false, false) => 0xFF00_0000,
                 });
             }
         }
@@ -1326,7 +1331,8 @@ mod tests {
 
     #[test]
     fn a_pointer_image_is_blended_over_the_screen_by_its_alpha() {
-        assert_eq!(blend(0x0012_3456, 0x00AB_CDEF), 0x00AB_CDEF, "see-through");
+        assert_eq!(blend(0x0000_0000, 0x00AB_CDEF), 0x00AB_CDEF, "see-through");
+        assert_eq!(blend(0x0012_3456, 0x00AB_CDEF), 0x00B9_F9B9, "alpha 0 and a colour: XORed (#2081)");
         assert_eq!(blend(0xFF12_3456, 0x00AB_CDEF), 0x0012_3456, "opaque");
         assert_eq!(blend(0x80FF_0000, 0x0000_00FF), 0x0080_007F, "half");
         // Premultiplied as Windows keeps it: straight once read.
@@ -1338,16 +1344,21 @@ mod tests {
     fn a_cursor_made_from_a_mask_and_colours_is_drawn_as_windows_draws_it() {
         const W: u32 = 0x00FF_FFFF;
         // 2 x 1, colour bitmap without alpha: the AND mask's set pixel is
-        // see-through.
+        // the screen XOR its colour (alpha 0, #2081).
         let image = PointerImage::from_icon((2, 1, &[0, W]), Some((2, 1, &[0x0011_2233, 0x0044_5566], false)), (1, 0)).unwrap();
-        assert_eq!(image.pixels, [0xFF11_2233, 0]);
+        assert_eq!(image.pixels, [0xFF11_2233, 0x0044_5566]);
+        assert_eq!(blend(image.pixels[1], 0x0000_FF00), 0x0044_AA66);
         assert_eq!(image.bounds((10, 10)), (9, 10, 11, 11), "its hot spot at the pointer");
         // With alpha (32 bits): by it, the mask not looked at.
         let image = PointerImage::from_icon((2, 1, &[W, W]), Some((2, 1, &[0xFF11_2233, 0x8040_2000], true)), (0, 0)).unwrap();
         assert_eq!(image.pixels, [0xFF11_2233, 0x807F_3F00]);
         // Monochrome: AND over XOR, twice as tall.
         let image = PointerImage::from_icon((4, 2, &[0, 0, W, W, 0, W, 0, W]), None, (0, 0)).unwrap();
-        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0xFF00_0000], "black, white, see-through, inverted (black)");
+        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0x00FF_FFFF], "black, white, see-through, inverted");
+        // Measured (icon2081.c): the inverted pixel turns 0x00FF00 into
+        // 0xFF00FF; the see-through one leaves it.
+        assert_eq!(blend(image.pixels[3], 0x0000_FF00), 0x00FF_00FF);
+        assert_eq!(blend(image.pixels[2], 0x0000_FF00), 0x0000_FF00);
         assert!(PointerImage::from_icon((0, 0, &[]), None, (0, 0)).is_none());
     }
 
@@ -1415,11 +1426,11 @@ mod tests {
 
     #[test]
     fn a_monochrome_cursor_resource_shows_black_white_and_see_through() {
-        // #709: a cursor resource's DIB, as Windows draws it (the pixels
-        // that invert the screen shown black, as from_icon does).
+        // #709: a cursor resource's DIB, as Windows draws it (the pixel
+        // that inverts the screen does, as from_icon's, #2081).
         let image = PointerImage::from_cursor_dib(&mono_dib(), (1, 1)).unwrap();
         assert_eq!((image.width, image.height, image.hot), (2, 2, (1, 1)));
-        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0xFF00_0000]);
+        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0x00FF_FFFF]);
         // Cut short or not a DIB: none.
         assert!(PointerImage::from_cursor_dib(&mono_dib()[..48], (0, 0)).is_none());
         assert!(PointerImage::from_cursor_dib(&[0; 8], (0, 0)).is_none());
@@ -1437,7 +1448,7 @@ mod tests {
         cur.extend_from_slice(&dib);
         let image = PointerImage::from_cursor_file(&cur).unwrap();
         assert_eq!((image.width, image.hot), (2, (1, 0)));
-        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0xFF00_0000]);
+        assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0, 0x00FF_FFFF]);
         let chunk = |id: &[u8], body: &[u8]| {
             let mut c = id.to_vec();
             c.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -1484,6 +1495,12 @@ mod tests {
         // 3 x 1: AND 0b001, XOR 0b010 -> black, white, see-through.
         let image = PointerImage::from_planes(3, 1, &[0x20, 0], &[0x40, 0], (2, 0)).unwrap();
         assert_eq!(image.pixels, [0xFF00_0000, 0xFFFF_FFFF, 0]);
+        // AND 1 / XOR 1: the screen inverted (#2081).
+        let image = PointerImage::from_planes(1, 1, &[0x80, 0], &[0x80, 0], (0, 0)).unwrap();
+        assert_eq!(image.pixels, [0x00FF_FFFF]);
+        let mut drawn = Vec::new();
+        image.draw((0, 0), |_, _| 0x0012_3456, |x, y, c| drawn.push((x, y, c)));
+        assert_eq!(drawn, [(0, 0, 0x00ED_CBA9)]);
         assert!(PointerImage::from_planes(0, 1, &[], &[], (0, 0)).is_none());
     }
 }

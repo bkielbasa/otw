@@ -1964,6 +1964,7 @@ pub(super) fn dispatch_call(
         "LoadBitmapA" => ok(load_bitmap(ctx, memory, args[0], args[1])),
         "DestroyCursor" | "DestroyIcon" => {
             ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.remove(&args[0]);
+            super::icon_planes::forget_icon_planes(ctx, args[0]);
             ok(1)
         }
         "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, args[0])),
@@ -1979,18 +1980,41 @@ pub(super) fn dispatch_call(
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                 return ok(0);
             }
-            ok(new_cursor(ctx, image))
+            let handle = new_cursor(ctx, image);
+            if let Some(planes) = super::icon_planes::IconPlanes::of_bits(width, height, &and, &xor) {
+                super::icon_planes::remember_icon_planes(ctx, handle, planes);
+            }
+            ok(handle)
         }
         "CreateIcon" | "CreateIconIndirect" => {
             let handle = ctx.shared.borrow_mut().alloc_user_handle();
+            let mut made = None;
             if name == "CreateIconIndirect" {
-                if let Some(image) = icon_indirect_image(ctx, memory, args[0]) {
-                    // An icon to draw, too (#875): Qt makes a window's
-                    // icons so and gives them with WM_SETICON.
-                    let mut shared = ctx.shared.borrow_mut();
-                    shared.gui.icons.insert(handle, crate::win32::icon::Icon::of_pointer(&image));
-                    shared.ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
+                if let Some((image, planes)) = icon_indirect_image(ctx, memory, args[0]) {
+                    made = Some(image);
+                    if let Some(planes) = planes {
+                        super::icon_planes::remember_icon_planes(ctx, handle, planes);
+                    }
                 }
+            } else if args[3] == 1 && args[4] == 1 {
+                // CreateIcon(instance, width, height, 1 plane, 1 bit, AND
+                // bits, XOR bits): monochrome planes, rows padded to a
+                // WORD, as CreateCursor's (#2081).
+                let (width, height) = (a(1), a(2));
+                let plane = (width.clamp(0, 256) as usize).div_ceil(16) * 2 * height.clamp(0, 256) as usize;
+                let and = memory.read_bytes_at(arg(5), plane).unwrap_or_default();
+                let xor = memory.read_bytes_at(arg(6), plane).unwrap_or_default();
+                made = crate::win32::cursor::PointerImage::from_planes(width, height, &and, &xor, (width / 2, height / 2));
+                if let Some(planes) = super::icon_planes::IconPlanes::of_bits(width, height, &and, &xor) {
+                    super::icon_planes::remember_icon_planes(ctx, handle, planes);
+                }
+            }
+            if let Some(image) = made {
+                // An icon to draw, too (#875): Qt makes a window's
+                // icons so and gives them with WM_SETICON.
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.icons.insert(handle, crate::win32::icon::Icon::of_pointer(&image));
+                shared.ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
             }
             ok(handle)
         }

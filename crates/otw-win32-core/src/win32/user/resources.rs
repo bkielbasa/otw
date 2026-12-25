@@ -451,8 +451,9 @@ pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, p
 
 /// The image an ICONINFO at `info` makes (CreateIconIndirect): its
 /// colour bitmap (with alpha, or the mask's see-through pixels) or, for a
-/// monochrome one, its mask; a cursor's hot spot, an icon's centre.
-pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32) -> Option<crate::win32::cursor::PointerImage> {
+/// monochrome one, its mask; a cursor's hot spot, an icon's centre. With
+/// it the bitmaps' planes DrawIconEx draws (#2081).
+pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32) -> Option<(crate::win32::cursor::PointerImage, Option<super::icon_planes::IconPlanes>)> {
     // ICONINFO { BOOL fIcon; DWORD xHotspot, yHotspot; HBITMAP hbmMask, hbmColor }.
     let x64 = memory.ptr_size() == 8;
     let icon = memory.read_u32(info)? != 0;
@@ -474,7 +475,7 @@ pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory
     if icon {
         image.hot = (image.width / 2, image.height / 2);
     }
-    Some(image)
+    Some((image, super::icon_planes::IconPlanes::of_bitmaps(&mask, colour.as_ref())))
 }
 
 /// For tests: a module at `base` (a PE image's headers) whose resources

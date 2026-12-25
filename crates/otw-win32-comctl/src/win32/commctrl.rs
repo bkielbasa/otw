@@ -323,7 +323,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "ImageList_Draw" | "ImageList_DrawEx" => ok(draw_listed(ctx, memory, name, args, 255)),
         "DrawIcon" => {
-            if let Some(image) = icon_image(ctx, args[3], 32) {
+            // A program's own icon or cursor: its AND and XOR planes, at
+            // the system's icon size (#2081).
+            if let Some(planes) = user::icon_planes::icon_planes(ctx, args[3]) {
+                user::icon_planes::draw_icon_planes(ctx, memory, args[0], args[1] as i32, args[2] as i32, &planes, (32, 32), user::icon_planes::DI_NORMAL);
+            } else if let Some(image) = icon_image(ctx, args[3], 32) {
                 draw_image(ctx, memory, args[0], args[1] as i32, args[2] as i32, &image, None, false);
             }
             ok(1)
@@ -336,13 +340,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             const DI_DEFAULTSIZE: u32 = 0x0008;
             let (cx, cy) = (args[4] as i32, args[5] as i32);
             let default = args[8] & DI_DEFAULTSIZE != 0;
+            let side = |given: i32, own: i32| if given > 0 { given } else if default { 32 } else { own };
+            // A program's own icon or cursor: its AND and XOR planes by
+            // DI_MASK and DI_IMAGE (#2081).
+            if let Some(planes) = user::icon_planes::icon_planes(ctx, args[3]) {
+                let size = (side(cx, planes.width), side(cy, planes.height));
+                user::icon_planes::draw_icon_planes(ctx, memory, args[0], args[1] as i32, args[2] as i32, &planes, size, args[8]);
+                return ok(1);
+            }
             let image = match (cx > 0, default) {
                 (true, _) => icon_image(ctx, args[3], cx),
                 (false, true) => icon_image(ctx, args[3], 32),
                 (false, false) => ctx.shared.borrow().gui.icons.get(&args[3]).map(|icon| icon.large.clone()),
             };
             if let Some(image) = image {
-                let side = |given: i32, own: i32| if given > 0 { given } else if default { 32 } else { own };
                 let size = (side(cx, image.width), side(cy, image.height));
                 draw_image(ctx, memory, args[0], args[1] as i32, args[2] as i32, &image, Some(size), false);
             }

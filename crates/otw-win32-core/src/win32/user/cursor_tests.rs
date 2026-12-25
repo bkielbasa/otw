@@ -130,14 +130,15 @@ fn a_program_s_own_cursors_show_their_image() {
     assert_eq!(call(&mut memory, "LoadCursorA", &[0, crate::win32::cursor::IDC_ARROW]), Shape::Arrow.handle());
     // CreateCursor: 16 x 2, monochrome planes of a WORD a row. Row 0:
     // pixel 0 black (AND 0, XOR 0), 1 white (0/1), the rest
-    // see-through (1/0); row 1: pixel 0 inverted (1/1), shown black.
+    // see-through (1/0); row 1: pixel 0 inverts the screen (1/1: alpha
+    // 0, white, #2081).
     memory.write_bytes(0x700, &[0x3F, 0xFF, 0xFF, 0xFF]);
     memory.write_bytes(0x710, &[0x40, 0x00, 0x80, 0x00]);
     let created = call(&mut memory, "CreateCursor", &[MODULE, 3, 1, 16, 2, 0x700, 0x710]);
     let image = cursor_image(&ctx, created).expect("CreateCursor's image");
     assert_eq!((image.width, image.height, image.hot), (16, 2, (3, 1)));
     assert_eq!(&image.pixels[..3], [0xFF00_0000, 0xFFFF_FFFF, 0]);
-    assert_eq!(&image.pixels[16..18], [0xFF00_0000, 0]);
+    assert_eq!(&image.pixels[16..18], [0x00FF_FFFF, 0]);
     assert_eq!(call(&mut memory, "CreateCursor", &[MODULE, 0, 0, 0, 2, 0x700, 0x710]), 0, "no size");
     // A window class's cursor shows its image over the client area.
     {
