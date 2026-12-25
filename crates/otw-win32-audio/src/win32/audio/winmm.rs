@@ -237,9 +237,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "midiOutGetDevCapsA" | "midiOutGetDevCapsW" | "auxGetDevCapsA" | "auxGetDevCapsW" | "waveInPrepareHeader"
         | "waveInUnprepareHeader" | "waveInAddBuffer" | "waveInGetPosition" | "waveInGetErrorTextA"
         | "waveInGetErrorTextW" => 3,
-        "waveOutMessage" | "waveOutGetPitch" | "waveOutSetPitch" | "waveOutGetPlaybackRate"
-        | "waveOutSetPlaybackRate" | "waveInMessage" => 4,
-        "waveOutOpen" | "waveInOpen" | "midiOutOpen" => 6,
+        // waveOutGetPitch(hwo, &pitch) and its three siblings.
+        "waveOutGetPitch" | "waveOutSetPitch" | "waveOutGetPlaybackRate" | "waveOutSetPlaybackRate" => 2,
+        "waveOutMessage" | "waveInMessage" => 4,
+        // midiOutOpen(&handle, device, callback, instance, flags)
+        "midiOutOpen" => 5,
+        "waveOutOpen" | "waveInOpen" => 6,
         _ => return None,
     })
 }
@@ -1502,3 +1505,6 @@ mod tests {
 #[cfg(test)]
 #[path = "winmm_high_tests.rs"]
 mod high_tests;
+#[cfg(test)]
+#[path = "winmm_arg_count_tests.rs"]
+mod arg_count_tests;

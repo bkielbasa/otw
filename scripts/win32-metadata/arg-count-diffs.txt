@@ -30,12 +30,6 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE
 x64 dhcpcsvc.dll DhcpRequestParams 11 9 allowed
-x86 msi.dll MsiDetermineApplicablePatchesW 6 3 #2207
-x64 msi.dll MsiDetermineApplicablePatchesW 6 3 #2207
-x86 msi.dll MsiGetLanguage 0 1 #2207
-x64 msi.dll MsiGetLanguage 0 1 #2207
-x86 msi.dll MsiGetPatchInfoExW 6 7 #2207
-x64 msi.dll MsiGetPatchInfoExW 6 7 #2207
 x64 windowscodecs.dll WICConvertBitmapSource 10 3 allowed
 x64 windowscodecs.dll WICCreateBitmapFromSection 10 7 allowed
 x64 windowscodecs.dll WICCreateBitmapFromSectionEx 10 8 allowed
@@ -45,13 +39,3 @@ x64 windowscodecs.dll WICMapSchemaToName 10 5 allowed
 x64 windowscodecs.dll WICMapShortNameToGuid 10 2 allowed
 x64 windowscodecs.dll WICMatchMetadataContent 10 4 allowed
 x64 windowscodecs.dll WICSerializeMetadataContent 10 4 allowed
-x86 winmm.dll midiOutOpen 6 5 #2206
-x64 winmm.dll midiOutOpen 6 5 #2206
-x86 winmm.dll waveOutGetPitch 4 2 #2206
-x64 winmm.dll waveOutGetPitch 4 2 #2206
-x86 winmm.dll waveOutGetPlaybackRate 4 2 #2206
-x64 winmm.dll waveOutGetPlaybackRate 4 2 #2206
-x86 winmm.dll waveOutSetPitch 4 2 #2206
-x64 winmm.dll waveOutSetPitch 4 2 #2206
-x86 winmm.dll waveOutSetPlaybackRate 4 2 #2206
-x64 winmm.dll waveOutSetPlaybackRate 4 2 #2206

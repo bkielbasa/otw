@@ -155,8 +155,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "MsiCloseAllHandles" | "MsiGetLanguage" => 0,
-        "MsiCloseHandle" | "MsiGetActiveDatabase" | "MsiViewClose" | "MsiCreateRecord" | "MsiRecordGetFieldCount" | "MsiRecordClearData" | "MsiQueryProductStateW"
+        "MsiCloseAllHandles" => 0,
+        "MsiCloseHandle" | "MsiGetLanguage" | "MsiGetActiveDatabase" | "MsiViewClose" | "MsiCreateRecord" | "MsiRecordGetFieldCount" | "MsiRecordClearData" | "MsiQueryProductStateW"
         | "MsiQueryProductStateA" => 1,
         "MsiRecordGetInteger" | "MsiRecordIsNull" | "MsiSetInternalUI" | "MsiEnumProductsW" | "MsiEnumProductsA"
         | "MsiGetMode" | "MsiInstallProductW" | "MsiInstallProductA" | "MsiQueryFeatureStateW" | "MsiEvaluateConditionW"
@@ -172,7 +172,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "MsiGetTargetPathW" | "MsiGetSourcePathW" | "MsiGetFeatureStateA" | "MsiGetFeatureStateW"
         | "MsiGetComponentStateA" | "MsiGetComponentStateW" => 4,
         "MsiDeterminePatchSequenceW" => 5,
-        "MsiGetProductInfoExW" | "MsiGetPatchInfoExW" | "MsiDetermineApplicablePatchesW" => 6,
+        // MsiDetermineApplicablePatchesW(szProductPackagePath, cPatchInfo, pPatchInfo)
+        "MsiDetermineApplicablePatchesW" => 3,
+        "MsiGetProductInfoExW" => 6,
+        // MsiGetPatchInfoExW(patch, product, sid, context, property, buffer, &length)
+        "MsiGetPatchInfoExW" => 7,
         "MsiSourceListAddSourceExW" => 6,
         "MsiEnumProductsExW" => 8,
         _ => return None,
@@ -2315,6 +2319,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod arg_count_tests;
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]

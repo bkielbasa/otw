@@ -17,20 +17,3 @@ x64 windowscodecs.dll WICMapSchemaToName 10 as WICConvertBitmapSource
 x64 windowscodecs.dll WICMapShortNameToGuid 10 as WICConvertBitmapSource
 x64 windowscodecs.dll WICMatchMetadataContent 10 as WICConvertBitmapSource
 x64 windowscodecs.dll WICSerializeMetadataContent 10 as WICConvertBitmapSource
-# Wrong in OTW, in code another round was editing: to fix.
-x86 winmm.dll midiOutOpen 6 #2206
-x64 winmm.dll midiOutOpen 6 #2206
-x86 winmm.dll waveOutGetPitch 4 #2206
-x64 winmm.dll waveOutGetPitch 4 #2206
-x86 winmm.dll waveOutGetPlaybackRate 4 #2206
-x64 winmm.dll waveOutGetPlaybackRate 4 #2206
-x86 winmm.dll waveOutSetPitch 4 #2206
-x64 winmm.dll waveOutSetPitch 4 #2206
-x86 winmm.dll waveOutSetPlaybackRate 4 #2206
-x64 winmm.dll waveOutSetPlaybackRate 4 #2206
-x86 msi.dll MsiDetermineApplicablePatchesW 6 #2207
-x64 msi.dll MsiDetermineApplicablePatchesW 6 #2207
-x86 msi.dll MsiGetLanguage 0 #2207
-x64 msi.dll MsiGetLanguage 0 #2207
-x86 msi.dll MsiGetPatchInfoExW 6 #2207
-x64 msi.dll MsiGetPatchInfoExW 6 #2207
