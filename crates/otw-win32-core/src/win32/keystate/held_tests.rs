@@ -133,6 +133,40 @@ fn the_scripts_keys_are_the_keyboards_as_they_are_delivered() {
     assert_eq!((held.keys[0x11], held.keys[0x4B]), (0x01, 0));
 }
 
+/// Two scripted runs one after another in the same host process (#2104,
+/// Notepad++'s test): the first ends its program with Alt+F4, the
+/// script's Alt-up never fed (the program had ended), F4's release not
+/// delivered either (the dbg run: Alt 0x81, F4 0x81 as the second run's
+/// window took the foreground). The second run's program, taking the
+/// keyboard's keys as its window takes the foreground before it reads
+/// its script, has no Alt held: its Ctrl+O is Ctrl+O.
+#[test]
+fn a_runs_script_starts_on_a_keyboard_the_run_before_left_nothing_held_on() {
+    let _keyboard = keyboard();
+    let key = |vk, down| RawInput::Key { vk, down, ch: None, origin: None, given: None };
+    fed_by_script();
+    for (vk, down) in [(0x12, true), (0x73, true)] {
+        delivered(&key(vk, down));
+    }
+    assert_eq!(now().unwrap().keys[0x12] & 0x80, 0x80, "Alt still down as the first run ends");
+    // The next run starts; its program's window takes the foreground (a
+    // new process: generation 1), then it reads its script; Ctrl and O come.
+    run_starts();
+    let mut gui = GuiState::default();
+    foreground_taken(&mut gui, 1);
+    assert_eq!((gui.keys[0x12], gui.keys[0xA4], gui.keys[0x73]), (0, 0, 0), "nothing held from the run before");
+    fed_by_script();
+    delivered(&key(0x11, true));
+    delivered(&key(0x4F, true));
+    let held = now().unwrap();
+    assert_eq!((held.keys[0x12], held.keys[0x11] & 0x80, held.alt_with_key), (0, 0x80, false));
+    // With the desktop telling of the keyboard, its keys are the real
+    // ones: a new run does not forget them.
+    pressed(0xA4, true);
+    run_starts();
+    assert_eq!(now().unwrap().keys[0x12] & 0x80, 0x80);
+}
+
 /// A process that is not the foreground reads the keyboard's keys, but
 /// not while key input waits for it (keys2088.c: B, with a K-down in its
 /// queue as A took the foreground, read its own state until it took it).

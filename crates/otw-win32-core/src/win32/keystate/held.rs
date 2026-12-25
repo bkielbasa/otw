@@ -205,6 +205,23 @@ pub fn fed_by_script() {
     with(|k| k.script = true);
 }
 
+/// The headless runner starts a run (`spawn::new_run`): the keys its
+/// script types are known from here, none before. A run before it in the
+/// same host process (a test's runs one after another) may have left keys
+/// down whose release was never delivered: the Alt and F4 of an Alt+F4
+/// that ended its program before the script's Alt-up was fed. The next
+/// run's program, taking the keyboard's keys as its window took the
+/// foreground (before it read its script), had Alt held: its Ctrl+O was
+/// Ctrl+Alt+O and its Open dialog never came (#2104). With the desktop
+/// telling of the keyboard, its keys are the real ones and stay.
+pub fn run_starts() {
+    with(|k| {
+        if !k.desktop {
+            k.held = None;
+        }
+    });
+}
+
 /// `event` left a program's input (`user::take_input`): with a script
 /// typing and no desktop, the keyboard's keys follow it now.
 pub fn delivered(event: &RawInput) {

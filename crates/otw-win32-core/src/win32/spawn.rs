@@ -86,6 +86,8 @@ fn new_run_in(k: &mut kobj::Kernel) {
         }
     }
     k.set_foreground(0, 0);
+    // (Nothing held on the keyboard from the last run's script, #2104.)
+    crate::win32::keystate::held::run_starts();
 }
 
 /// What a run of the headless runner does, once its first program

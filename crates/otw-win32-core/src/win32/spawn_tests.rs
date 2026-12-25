@@ -1149,6 +1149,24 @@ fn a_new_run_drops_what_the_last_runs_programs_gave_back_to_process_1() {
     assert!(k.scripts.contains_key(&0x100c), "a running program's is its own");
 }
 
+/// #2104: notepadpp_unicode's first run ended Notepad++ with Alt+F4
+/// before the script's Alt-up was fed; the next run's Notepad++ took Alt
+/// (and F4) held from the keyboard as its window took the foreground,
+/// and its Ctrl+O was Ctrl+Alt+O. A new run's keyboard has nothing held.
+#[test]
+fn a_new_run_starts_with_nothing_held_on_the_scripts_keyboard() {
+    use crate::win32::keystate::held;
+    held::forget();
+    held::fed_by_script();
+    for (vk, down) in [(0x12, true), (0x73, true)] {
+        held::delivered(&crate::win32::RawInput::Key { vk, down, ch: None, origin: None, given: None });
+    }
+    assert_eq!(held::now().map(|h| h.keys[0x12] & 0x80), Some(0x80));
+    new_run_in(&mut kobj::Kernel::default());
+    assert_eq!(held::now(), None);
+    held::forget();
+}
+
 #[test]
 fn a_new_runs_first_program_is_not_the_parent_of_what_the_last_one_left_running() {
     // #761: notepadpp_unicode's installer (process 1) started Notepad++
