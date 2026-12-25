@@ -56,6 +56,8 @@ mod tests;
 #[cfg(test)]
 mod time32_tests;
 #[cfg(test)]
+mod iswalnum_tests;
+#[cfg(test)]
 mod invalid_parameter_tests;
 #[cfg(test)]
 mod wcstod_tests;
@@ -240,7 +242,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_atoi64" | "atof" | "_wtoi" | "tolower" | "toupper" | "towlower" | "towupper" | "isalnum" | "isalpha"
         | "isdigit" | "islower" | "isupper" | "isprint" | "isspace" | "isxdigit" | "iswdigit" | "iswspace"
         | "iscntrl" | "isgraph" | "ispunct"
-        | "iswalpha" | "srand" | "rand_s" | "abs" | "llabs" | "_time64" | "_time32" | "_gmtime64" | "_localtime64" | "_mktime64"
+        | "iswalpha" | "iswalnum" | "srand" | "rand_s" | "abs" | "llabs" | "_time64" | "_time32" | "_gmtime64" | "_localtime64" | "_mktime64"
         | "_mkgmtime64" | "_get_timezone" | "_get_daylight" | "_get_dstbias"
         | "asctime" | "_ftime64" | "getenv" | "_wgetenv" | "_putenv" | "_wputenv" | "_free_locale" | "_close" | "_isatty"
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"

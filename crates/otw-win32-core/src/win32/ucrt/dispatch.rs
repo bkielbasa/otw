@@ -631,6 +631,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "iswdigit" => ok(u64::from((b'0' as u32..=b'9' as u32).contains(&(p(0) & 0xFFFF)))),
         "iswspace" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_whitespace))),
         "iswalpha" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_alphabetic))),
+        // iswalnum: iswalpha or iswdigit (Audacity's Qt/wx text code, #2003).
+        "iswalnum" => {
+            let c = p(0) & 0xFFFF;
+            ok(u64::from((u32::from(b'0')..=u32::from(b'9')).contains(&c) || char::from_u32(c).is_some_and(char::is_alphabetic)))
+        }
         "__pctype_func" => {
             let key = "pctype";
             if let Some(va) = state(ctx, |s| s.statics.get(key).copied()) {
