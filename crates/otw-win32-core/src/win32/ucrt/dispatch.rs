@@ -669,8 +669,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let text = units_at(memory, arg(0), wide);
             let base = if name.contains("ato") || name == "_wtoi" { 10 } else { p(2) };
             let (value, negative, used, overflow) = parse_integer(&text, base);
+            // (`*endptr` where the program has it: above 4 GiB it was
+            // written at its low half, #2247.)
             if !name.contains("ato") && name != "_wtoi" && arg(1) != 0 {
-                let _ = memory.write_ptr(p(1), if used == 0 { arg(0) } else { arg(0) + used as u64 * if wide { 2 } else { 1 } });
+                let _ = memory.write_ptr_at(arg(1), if used == 0 { arg(0) } else { arg(0) + used as u64 * if wide { 2 } else { 1 } });
             }
             let bits = match name {
                 "strtoll" | "strtoull" | "_strtoui64" | "wcstoll" | "wcstoull" | "_wcstoui64" | "_atoi64" => 64,
@@ -721,7 +723,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "_i64toa" | "_ui64toa" => {
             let negative = name == "_i64toa" && (arg(0) as i64) < 0 && p(2) == 10;
             let magnitude = if negative { (arg(0) as i64).unsigned_abs() } else { arg(0) };
-            write_units(memory, p(1), &to_radix(magnitude, p(2), negative), false, true);
+            write_units(memory, arg(1), &to_radix(magnitude, p(2), negative), false, true);
             ok(arg(1))
         }
         "_ltoa_s" | "_i64tow_s" | "_ltow_s" | "_itow_s" | "_itoa_s" | "_ultow_s" | "_ui64tow_s" => {
@@ -733,7 +735,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let negative = !unsigned && value < 0 && p(3) == 10;
             let magnitude = if negative { value.unsigned_abs() } else if full { value as u64 } else { value as u32 as u64 };
             let text = to_radix(magnitude, p(3), negative);
-            ok(secure_copy(memory, p(1), arg(2), &text, wide, false) as u64)
+            ok(secure_copy(memory, arg(1), arg(2), &text, wide, false) as u64)
         }
         "abs" => signed((p(0) as i32).unsigned_abs() as i64),
         "llabs" => signed((arg(0) as i64).unsigned_abs() as i64),
@@ -826,25 +828,26 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "frexp" => {
-            let out = p(usize::from(!memory.is_arm64()));
+            // (The exponent's, and modf's whole part's, place whole: #2247.)
+            let out = arg(usize::from(!memory.is_arm64()));
             let (mantissa, exponent) = super::frexp::frexp(f64_arg(memory, 0));
-            let _ = memory.write_u32(out, exponent as u32);
+            let _ = memory.write_u32_at(out, exponent as u32);
             memory.set_xmm0(mantissa.to_bits());
             ok(0)
         }
         "modf" => {
-            let out = p(usize::from(!memory.is_arm64()));
+            let out = arg(usize::from(!memory.is_arm64()));
             let v = f64_arg(memory, 0);
             let whole = v.trunc();
-            let _ = memory.write_u64(out, whole.to_bits());
+            let _ = memory.write_u64_at(out, whole.to_bits());
             memory.set_xmm0(if v.is_infinite() { 0.0f64.copysign(v) } else { v - whole }.to_bits());
             ok(0)
         }
         "modff" => {
-            let out = p(usize::from(!memory.is_arm64()));
+            let out = arg(usize::from(!memory.is_arm64()));
             let v = f32_arg(memory, 0);
             let whole = v.trunc();
-            let _ = memory.write_u32(out, whole.to_bits());
+            let _ = memory.write_u32_at(out, whole.to_bits());
             memory.set_xmm0((v - whole).to_bits() as u64);
             ok(0)
         }
@@ -866,7 +869,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // ── Locale: "C" until the program sets another (`locale`, #782) ──
         "setlocale" | "_wsetlocale" => {
             let wide = name == "_wsetlocale";
-            let asked = (p(1) != 0).then(|| if wide { String::from_utf16_lossy(&wstr(memory, arg(1))) } else { String::from_utf8_lossy(&cstr(memory, arg(1))).into_owned() });
+            let asked = (arg(1) != 0).then(|| if wide { String::from_utf16_lossy(&wstr(memory, arg(1))) } else { String::from_utf8_lossy(&cstr(memory, arg(1))).into_owned() });
             match state(ctx, |s| s.locales.set(p(0), asked.as_deref())) {
                 Some(text) if wide => ok(static_wstr(ctx, memory, &ascii(&text)) as u64),
                 Some(text) => ok(static_cstr(ctx, memory, text.as_bytes()) as u64),
@@ -879,7 +882,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "_create_locale" | "_wcreate_locale" | "_get_current_locale" => {
             let ctype = match name {
                 "_get_current_locale" => Some(crt_ctype(ctx)),
-                _ if p(1) == 0 => None,
+                _ if arg(1) == 0 => None,
                 "_wcreate_locale" => locale::create(p(0), &String::from_utf16_lossy(&wstr(memory, arg(1)))),
                 _ => locale::create(p(0), &String::from_utf8_lossy(&cstr(memory, arg(1)))),
             };
@@ -890,9 +893,12 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(block as u64)
         }
         "_free_locale" => {
-            // (NULL: nothing.)
-            state(ctx, |s| s.created.remove(&p(0)));
-            release(ctx, p(0));
+            // (NULL: nothing. A locale is a block of OTW's heap: a pointer
+            // above 4 GiB is none, and frees none at its low half, #2247.)
+            if let Some(block) = heap_block(arg(0)) {
+                state(ctx, |s| s.created.remove(&block));
+                release(ctx, block);
+            }
             ok(0)
         }
         "___mb_cur_max_l_func" => ok(u64::from(ctype_of(ctx, arg(0)).max_bytes())),
@@ -1138,10 +1144,12 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // #2001.)
         "_open" | "_wopen" | "_sopen" | "_wsopen" | "_sopen_s" | "_wsopen_s" | "_wsopen_dispatch"
         | "_sopen_dispatch" => {
+            // (The `_s` forms' `int *pfh` whole: above 4 GiB the
+            // descriptor was written at its low half, #2247.)
             let (path, flags, out) = match name {
                 "_open" | "_wopen" | "_sopen" | "_wsopen" => (arg(0), p(1), 0),
-                "_wsopen_dispatch" | "_sopen_dispatch" => (arg(0), p(1), p(4)),
-                _ => (arg(1), p(2), p(0)),
+                "_wsopen_dispatch" | "_sopen_dispatch" => (arg(0), p(1), arg(4)),
+                _ => (arg(1), p(2), arg(0)),
             };
             let path = path_arg(ctx, memory, path, name.contains('w'));
             // _O_TEXT, _O_BINARY or a Unicode mode; else `_fmode`'s (#942).
@@ -1150,7 +1158,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             match (result, out) {
                 (Ok(fd), 0) => ok(fd as u64),
                 (Ok(fd), out) => {
-                    let _ = memory.write_u32(out, fd as u32);
+                    let _ = memory.write_u32_at(out, fd as u32);
                     ok(0)
                 }
                 (Err(error), 0) => {
@@ -1158,7 +1166,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                     signed(-1)
                 }
                 (Err(error), out) => {
-                    let _ = memory.write_u32(out, u32::MAX);
+                    let _ = memory.write_u32_at(out, u32::MAX);
                     ok(set_dos_error(ctx, memory, error) as u64)
                 }
             }
@@ -1337,7 +1345,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "_chdir" | "_wchdir" => {
             // (The program's own path, passed on as it takes it, #706.)
             let function = if name == "_chdir" { "SetCurrentDirectoryA" } else { "SetCurrentDirectoryW" };
-            let done = crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(function.into()), &[p(0)], 0).map_or(0, |o| o.value);
+            // (Whole in the call's own scope: a path above 4 GiB was read
+            // at its low half, #2247.)
+            let done = crate::win32::x64::as_call(ctx, &[arg(0)], || {
+                crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(function.into()), &[arg(0) as u32], 0).map_or(0, |o| o.value) // guard: values (whole in the scope)
+            });
             if done != 0 {
                 // The drive's `=X:` variable is the new current directory
                 // (#1586).
@@ -1350,7 +1362,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
         }
         "_wgetcwd" | "_wgetdcwd" => {
-            let (buffer, capacity) = if name == "_wgetcwd" { (p(0), p(1)) } else { (p(1), p(2)) };
+            // (The buffer whole, #2247; one of OTW's own for NULL.)
+            let (buffer, capacity) = if name == "_wgetcwd" { (arg(0), p(1)) } else { (arg(1), p(2)) };
             // _wgetdcwd(drive, ...): 0 the current drive, 1 A:, 3 C:; a
             // drive that is not there EACCES (Windows' invalid parameter
             // handler is called first); another drive its own current
@@ -1375,13 +1388,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 }
                 crt::path_wide(&folder)
             };
-            let target = if buffer == 0 { alloc(ctx, (text.len() as u64 + 1).max(capacity as u64) * 2) } else { buffer };
+            let target = if buffer == 0 { u64::from(alloc(ctx, (text.len() as u64 + 1).max(capacity as u64) * 2)) } else { buffer };
             if buffer != 0 && text.len() as u32 >= capacity {
                 set_errno(ctx, memory, ERANGE);
                 return ok(0);
             }
             put_w(memory, target, &text);
-            ok(target as u64)
+            ok(target)
         }
         "_fullpath" | "_wfullpath" => {
             let wide = name == "_wfullpath";
@@ -1390,12 +1403,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // drive-relative path in its drive's folder, #1586.)
             let absolute = crt::full_path_name_for(ctx, &relative);
             let text: Vec<u16> = if wide { crt::path_wide(&absolute) } else { crt::path_out(ctx, memory, &absolute).into_iter().map(u16::from).collect() };
-            let target = if p(0) == 0 { alloc(ctx, (text.len() as u64 + 1) * 2) } else { p(0) };
-            if p(0) != 0 && text.len() as u64 >= arg(2) {
+            // (The buffer whole, #2247; one of OTW's own for NULL.)
+            let target = if arg(0) == 0 { u64::from(alloc(ctx, (text.len() as u64 + 1) * 2)) } else { arg(0) };
+            if arg(0) != 0 && text.len() as u64 >= arg(2) {
                 return ok(0);
             }
             write_units(memory, target, &text, wide, true);
-            ok(target as u64)
+            ok(target)
         }
         "_splitpath_s" | "_wsplitpath_s" => {
             // (path, drive, size, dir, size, name, size, ext, size)
@@ -1408,7 +1422,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 .into_iter()
                 .enumerate()
             {
-                let (target, capacity) = (p(1 + index * 2), arg(2 + index * 2));
+                let (target, capacity) = (arg(1 + index * 2), arg(2 + index * 2));
                 if target != 0 {
                     secure_copy(memory, target, capacity, part, wide, false);
                 }
@@ -1434,7 +1448,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                     }
                 }
             }
-            write_units(memory, p(0), &text, wide, true);
+            write_units(memory, arg(0), &text, wide, true);
             ok(0)
         }
         // ── Streams ──
@@ -1488,17 +1502,20 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "fclose" => {
             // (What waits is written first, #999.)
-            let written = state(ctx, |s| s.streams.contains_key(&p(0))) && flush_stream(ctx, memory, arg(0));
+            // (A FILE above 4 GiB is none of OTW's streams: the one at
+            // its low half stays open, #2247.)
+            let Some(file) = heap_block(arg(0)) else { return signed(-1) };
+            let written = state(ctx, |s| s.streams.contains_key(&file)) && flush_stream(ctx, memory, arg(0));
             match state(ctx, |s| {
-                s.buffers.remove(&p(0));
-                s.streams.remove(&p(0))
+                s.buffers.remove(&file);
+                s.streams.remove(&file)
             }) {
                 Some(stream) => {
                     forget_log_stream(ctx);
                     if stream.fd > 2 {
                         close_fd_handle(ctx, memory, stream.fd);
                     }
-                    release(ctx, p(0));
+                    release(ctx, file);
                     if written {
                         ok(0)
                     } else {
@@ -1633,7 +1650,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             if line.is_empty() {
                 return ok(0);
             }
-            put_c(memory, p(0), &line);
+            put_c(memory, arg(0), &line);
             ok(arg(0))
         }
         "ungetc" | "ungetwc" => {
@@ -1760,10 +1777,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         },
         "_get_stream_buffer_pointers" => {
             // Pointers to the stream's (always empty) buffer fields.
-            let file = p(0);
+            // (The stream and the three outs whole, #2247.)
+            let file = arg(0);
             for (index, offset) in [(1usize, size), (2, 0), (3, 2 * size)] {
-                if p(index) != 0 {
-                    let _ = memory.write_ptr(p(index), (file + offset) as u64);
+                if arg(index) != 0 {
+                    let _ = memory.write_ptr_at(arg(index), file + u64::from(offset));
                 }
             }
             ok(0)
@@ -1778,7 +1796,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let wide = name.contains("vsw") || name.contains("vsnw");
             let positional = name.ends_with("_p");
             let options = arg(0);
-            let (buffer, capacity) = (p(1), arg(2));
+            // (The buffer and the `va_list` whole, #2247.)
+            let (buffer, capacity) = (arg(1), arg(2));
             let snprintf_s = name.contains("vsn");
             let (max_count, fmt_at, va_at) = if snprintf_s { (arg(3), 4, 6) } else { (TRUNCATE, 3, 5) };
             let fmt = read_format(memory, arg(fmt_at), wide);
@@ -1787,7 +1806,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // (In the locale given, the current one for NULL: #796.)
             let ctype = ctype_of(ctx, arg(fmt_at + 1));
             let mut lost = false;
-            let (text, failed) = match format_from(memory, &fmt, p(va_at), wide, options & 4 != 0, ctype, &mut lost, positional) {
+            let (text, failed) = match format_from(memory, &fmt, arg(va_at), wide, options & 4 != 0, ctype, &mut lost, positional) {
                 Ok(text) => (output_for(&text, wide), false),
                 Err(before) => (output_for(&before, wide), true),
             };
@@ -1869,7 +1888,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let msvcrt = arg(0) & MSVCRT_STREAM != 0;
             let ctype = ctype_of(ctx, arg(3));
             let mut lost = false;
-            let (text, failed) = match format_noting(memory, &fmt, p(4), wide, arg(0) & 4 != 0, ctype, &mut lost) {
+            let (text, failed) = match format_noting(memory, &fmt, arg(4), wide, arg(0) & 4 != 0, ctype, &mut lost) {
                 Ok(text) => (text, false),
                 Err(before) => (before, true),
             };
@@ -1913,7 +1932,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 input.truncate(arg(2) as usize);
             }
             let fmt = read_format(memory, arg(3), wide);
-            let (assigned, _) = scan(memory, &input, &fmt, p(5), wide);
+            let (assigned, _) = scan(memory, &input, &fmt, arg(5), wide);
             signed(assigned as i64)
         }
         "__stdio_common_vfscanf" | "__stdio_common_vfwscanf" => {
@@ -1923,7 +1942,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let rest = stream_read(ctx, memory, arg(1), 1 << 20);
             let input: Vec<u16> = rest.iter().map(|&b| b as u16).collect();
             let fmt = read_format(memory, arg(2), wide);
-            let (assigned, used) = scan(memory, &input, &fmt, p(4), wide);
+            let (assigned, used) = scan(memory, &input, &fmt, arg(4), wide);
             let unused = (rest.len() - used.min(rest.len())) as i64;
             if let Some(Fd::File(handle)) = fd_of(ctx, stream_state.fd) {
                 crt::seek_file(ctx, handle, -unused, 1);
@@ -1952,8 +1971,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "__std_exception_destroy" => {
             let owned = memory.read_bytes_at(arg(0) + u64::from(size), 1).and_then(|b| b.first().copied()).unwrap_or(0);
-            if owned != 0 {
-                release(ctx, memory.read_ptr_at(arg(0)).unwrap_or(0) as u32);
+            // (A text above 4 GiB is none of the heap's blocks, #2247.)
+            if let Some(block) = heap_block(memory.read_ptr_at(arg(0)).unwrap_or(0)).filter(|_| owned != 0) {
+                release(ctx, block);
             }
             let _ = memory.write_ptr_at(arg(0), 0);
             let _ = memory.write_bytes_at(arg(0) + u64::from(size), &[0]);

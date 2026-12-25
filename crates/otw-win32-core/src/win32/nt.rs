@@ -56,6 +56,8 @@ mod high_tests;
 mod va_tests;
 #[cfg(test)]
 mod alloc_high_tests;
+#[cfg(test)]
+mod vectored_high_tests;
 
 pub use self::{system::*, debug_string::*, hstring::*, exports::*, security::*};
 use self::{rtl::*, remote::*};
@@ -1746,12 +1748,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "RemoveVectoredExceptionHandler" | "RemoveVectoredContinueHandler" | "RtlRemoveVectoredExceptionHandler"
         | "RtlRemoveVectoredContinueHandler" => {
-            // Each from its own list; nonzero if it was there.
+            // Each from its own list; nonzero if it was there. (The handle
+            // whole: OTW's are small numbers, and one above 4 GiB removed
+            // the handler at its low half, #2247.)
             let mut shared = ctx.shared.borrow_mut();
             let nt = &mut shared.nt;
             let list = if name.ends_with("RemoveVectoredExceptionHandler") { &mut nt.vectored } else { &mut nt.continue_handlers };
             let before = list.len();
-            list.retain(|(h, _)| *h != p(0));
+            list.retain(|(h, _)| u64::from(*h) != arg(0));
             let removed = list.len() != before;
             nt.vectored_count.set(nt.vectored.len());
             ok(removed as u64)

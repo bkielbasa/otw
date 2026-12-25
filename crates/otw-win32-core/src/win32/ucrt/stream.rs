@@ -52,13 +52,18 @@ pub(super) fn standard_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, in
     file
 }
 
+/// The stream at `file`. A FILE is a block of OTW's heap, all of which
+/// is below 4 GiB: a 64-bit program's pointer above is none of them,
+/// though its low half may be one (#2247).
 pub(super) fn stream(ctx: &ApiContext, file: u64) -> Option<Stream> {
-    state(ctx, |s| s.streams.get(&(file as u32)).cloned())
+    let file = heap_block(file)?;
+    state(ctx, |s| s.streams.get(&file).cloned())
 }
 
 pub(super) fn update_stream(ctx: &ApiContext, file: u64, f: impl FnOnce(&mut Stream)) {
+    let Some(file) = heap_block(file) else { return };
     state(ctx, |s| {
-        if let Some(stream) = s.streams.get_mut(&(file as u32)) {
+        if let Some(stream) = s.streams.get_mut(&file) {
             f(stream);
         }
     });
@@ -126,9 +131,14 @@ pub(super) fn isatty(ctx: &ApiContext, fd: i32) -> u64 {
     if device { 64 } else { 0 }
 }
 
-/// Stream `file`'s buffer, changed by `f`.
+/// Stream `file`'s buffer, changed by `f`. (A pointer above 4 GiB is no
+/// stream of OTW's: `f` gets an empty buffer that is not kept, and the
+/// stream at its low half keeps its own, #2247.)
 pub(super) fn with_buffer<R>(ctx: &ApiContext, file: u64, f: impl FnOnce(&mut streambuf::StreamBuffer) -> R) -> R {
-    state(ctx, |s| f(s.buffers.entry(file as u32).or_default()))
+    match heap_block(file) {
+        Some(file) => state(ctx, |s| f(s.buffers.entry(file).or_default())),
+        None => f(&mut streambuf::StreamBuffer::default()),
+    }
 }
 
 /// Write what waits in stream `file`'s buffer to its descriptor, in the

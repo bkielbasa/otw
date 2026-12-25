@@ -100,7 +100,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         }
         "fgetws" => {
             // fgetws(buffer, units, stream): a line, its newline kept.
-            let (buffer, capacity, file) = (p(0), arg(1), arg(2));
+            // (The buffer whole: above 4 GiB the line went to its low
+            // half, #2247.)
+            let (buffer, capacity, file) = (arg(0), arg(1), arg(2));
             // A stream in another mode than text: its units (#942).
             let mode = stream_mode(ctx, file);
             if mode != textmode::Mode::Text {
@@ -116,7 +118,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     return ok(0);
                 }
                 put_w(memory, buffer, &units);
-                return ok(buffer as u64);
+                return ok(buffer);
             }
             let line = read_line(ctx, memory, file, capacity.saturating_sub(1) as usize);
             if line.is_empty() || capacity == 0 {
@@ -129,7 +131,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return ok(0);
             };
             put_w(memory, buffer, &units);
-            ok(buffer as u64)
+            ok(buffer)
         }
         "clearerr" => {
             update_stream(ctx, arg(0), |s| {
@@ -362,7 +364,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 set_errno(ctx, memory, EINVAL);
                 return ok(0);
             };
-            write_units(memory, p(0), &name, wide, true);
+            write_units(memory, arg(0), &name, wide, true);
             ok(arg(0))
         }
         // ── The limit of streams (#1885, tbird1885.c) ──

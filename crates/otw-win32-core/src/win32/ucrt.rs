@@ -66,6 +66,8 @@ mod invalid_parameter_tests;
 mod wcstod_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod high_round21_tests;
 mod time;
 // GIMP 3's calls (#2146).
 mod cwd;
@@ -419,9 +421,10 @@ pub(crate) fn crt_ctype(ctx: &ApiContext) -> locale::Ctype {
 }
 
 /// How a `_locale_t` given to an `_l` function converts (#796): NULL is
-/// the current locale.
+/// the current locale. (A locale is a block of OTW's heap: a pointer
+/// above 4 GiB is none of them, whatever is at its low half, #2247.)
 pub(crate) fn ctype_of(ctx: &ApiContext, locale: u64) -> locale::Ctype {
-    state(ctx, |s| s.created.get(&(locale as u32)).copied().unwrap_or_else(|| s.locales.ctype()))
+    state(ctx, |s| heap_block(locale).and_then(|block| s.created.get(&block).copied()).unwrap_or_else(|| s.locales.ctype()))
 }
 
 pub(crate) fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {
@@ -558,7 +561,7 @@ fn units_until_nul(memory: &mut dyn GuestMemory, va: u64, unit: usize) -> Vec<u8
     bytes
 }
 
-fn cstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+pub(crate) fn cstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
     units_until_nul(memory, va, 1)
 }
 

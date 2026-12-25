@@ -750,7 +750,8 @@ pub(crate) fn msvcrt_length(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         return Some(length);
     }
     if arg(0) != 0 {
-        let _ = memory.write_ptr(arg(0) as u32, length + 1);
+        // (The count's place whole, #2247.)
+        let _ = memory.write_ptr_at(arg(0), length + 1);
     }
     Some(0)
 }

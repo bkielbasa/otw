@@ -100,8 +100,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(unit as u64)
         }
         "_cputs" | "_cputws" => {
-            let va = a.first().copied().unwrap_or(0) as u32;
-            let units = if wide { crate::win32::unicode::read_wstr(memory, va) } else { crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va)) };
+            // (The text whole: above 4 GiB it was read at its low half,
+            // #2247.)
+            let va = a.first().copied().unwrap_or(0);
+            let units = if wide { crate::win32::unicode::read_wstr_at(memory, va) } else { crate::win32::unicode::ansi_to_wide(&crate::win32::ucrt::cstr(memory, va)) };
             if !write_units(ctx, memory, &units) {
                 use std::io::Write;
                 let _ = std::io::stdout().write_all(String::from_utf16_lossy(&units).as_bytes());

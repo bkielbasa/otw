@@ -117,7 +117,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let signed = |value: i64| Some(ApiOutcome::wide(value as u64, count));
     if name == "_findclose" {
-        return ok(find(ctx, memory, None, p(0), 0));
+        return ok(find(ctx, memory, None, arg(0), 0));
     }
     let (kind, widths) = kind(name)?;
     match kind {
@@ -125,7 +125,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let path = path_arg(ctx, memory, arg(0), wide);
             match crt::host_path_in(ctx, &path).and_then(|host| std::fs::metadata(host).ok()) {
                 Some(metadata) => {
-                    write_stat(memory, p(1), &metadata, crate::win32::kernel32::metadata_times(&metadata), widths);
+                    // (The structure whole, here and below: #2247.)
+                    write_stat(memory, arg(1), &metadata, crate::win32::kernel32::metadata_times(&metadata), widths);
                     ok(0)
                 }
                 None => {
@@ -141,15 +142,15 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     Some(metadata) => {
                         // (The handle's times: those a -1 keeps, #752.)
                         let times = crate::win32::kernel32::handle_times(ctx, handle, &metadata);
-                        write_stat(memory, p(1), &metadata, times, widths);
+                        write_stat(memory, arg(1), &metadata, times, widths);
                     }
                     // A pipe: a FIFO.
-                    None => character_device(memory, p(1), 0x1000, widths),
+                    None => character_device(memory, arg(1), 0x1000, widths),
                 }
                 ok(0)
             }
             Some(Fd::Std(_)) => {
-                character_device(memory, p(1), 0x2000, widths);
+                character_device(memory, arg(1), 0x2000, widths);
                 ok(0)
             }
             None => {
@@ -158,7 +159,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
         },
         Kind::Find { wide, first } => {
-            let value = find(ctx, memory, Some((wide, first, widths)), p(0), p(1));
+            let value = find(ctx, memory, Some((wide, first, widths)), arg(0), arg(1));
             // A handle of a 32-bit process, or -1, as an intptr_t.
             ok(if value == u64::MAX && memory.ptr_size() == 4 { u64::from(u32::MAX) } else { value })
         }
@@ -168,7 +169,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let path = path_arg(ctx, memory, arg(0), wide);
             match open_path(ctx, &path, 0x8002, super::textmode::Mode::Binary) {
                 Ok(fd) => {
-                    let result = futime(ctx, memory, fd, p(1), widths);
+                    let result = futime(ctx, memory, fd, arg(1), widths);
                     close_fd(ctx, fd);
                     signed(result)
                 }
@@ -178,13 +179,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 }
             }
         }
-        Kind::Futime => signed(futime(ctx, memory, p(0) as i32, p(1), widths)),
+        Kind::Futime => signed(futime(ctx, memory, p(0) as i32, arg(1), widths)),
     }
 }
 
 /// `_futime(fd, times)`: the access and write times of `times` (a
 /// `__utimbuf32` or `__utimbuf64`: actime, modtime), or now for NULL.
-fn futime(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, times: u32, widths: Widths) -> i64 {
+fn futime(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, times: u64, widths: Widths) -> i64 {
     let Some(Fd::File(handle)) = fd_of(ctx, fd) else {
         set_errno(ctx, memory, EBADF);
         return -1;
@@ -193,11 +194,11 @@ fn futime(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, times: u32, w
         let now = crate::win32::clock::now_filetime();
         (Some(now), Some(now))
     } else {
-        let read = |memory: &mut dyn GuestMemory, at: u32| {
+        let read = |memory: &mut dyn GuestMemory, at: u64| {
             if widths.time64 {
-                memory.read_u64(at).map(|t| t as i64)
+                memory.read_u64_at(at).map(|t| t as i64)
             } else {
-                memory.read_u32(at).map(|t| t as i32 as i64)
+                memory.read_u32_at(at).map(|t| t as i32 as i64)
             }
         };
         let step = if widths.time64 { 8 } else { 4 };
@@ -247,7 +248,7 @@ fn stat_bytes(mode: u16, size: u64, times: [i64; 3], widths: Widths) -> Vec<u8> 
 
 /// Fill a `struct _stat` of `widths` for a file: `times` its FILETIMEs
 /// (created, accessed, written).
-pub(super) fn write_stat(memory: &mut dyn GuestMemory, va: u32, metadata: &std::fs::Metadata, times: (u64, u64, u64), widths: Widths) {
+pub(super) fn write_stat(memory: &mut dyn GuestMemory, va: impl Into<u64>, metadata: &std::fs::Metadata, times: (u64, u64, u64), widths: Widths) {
     let directory = metadata.is_dir();
     let mut mode: u16 = if directory { 0x4000 | 0x49 } else { 0x8000 };
     mode |= 0x124; // readable
@@ -261,12 +262,12 @@ pub(super) fn write_stat(memory: &mut dyn GuestMemory, va: u32, metadata: &std::
     let mut bytes = stat_bytes(mode, size, times, widths);
     bytes[0..4].copy_from_slice(&2u32.to_le_bytes()); // st_dev: drive C:
     bytes[16..20].copy_from_slice(&2u32.to_le_bytes()); // st_rdev
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va.into(), &bytes);
 }
 
 /// A device's `struct _stat` (`mode` its type), readable and writable.
-pub(super) fn character_device(memory: &mut dyn GuestMemory, va: u32, mode: u16, widths: Widths) {
-    let _ = memory.write_bytes(va, &stat_bytes(mode | 0x1B6, 0, [0; 3], widths));
+pub(super) fn character_device(memory: &mut dyn GuestMemory, va: impl Into<u64>, mode: u16, widths: Widths) {
+    let _ = memory.write_bytes_at(va.into(), &stat_bytes(mode | 0x1B6, 0, [0; 3], widths));
 }
 
 /// `_findfirst`, `_findnext` (`how`: wide, first, widths) and
@@ -275,13 +276,19 @@ pub(super) fn character_device(memory: &mut dyn GuestMemory, va: u32, mode: u16,
 /// KERNEL32's FindFirstFile does the search; the entry is copied into a
 /// `_finddata_t` of the widths (`finddata`). Failure: -1, errno from the
 /// search's Win32 error (ENOENT for a name not found).
-fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, how: Option<(bool, bool, Widths)>, a0: u32, a1: u32) -> u64 {
+fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, how: Option<(bool, bool, Widths)>, a0: u64, a1: u64) -> u64 {
     const FAILED: u64 = u64::MAX;
+    const ERROR_INVALID_HANDLE: u32 = 6;
     // (Passed on with the program's own pattern: an A search's paths are
-    // in the code page, as the program's call takes them, #706.)
-    let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
+    // in the code page, as the program's call takes them, #706; whole, in
+    // the call's own scope: a pattern above 4 GiB was read at its low
+    // half, #2247.)
+    let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u64]| {
         let import = crate::kernel::pe::ImportName::ByName(function.into());
-        crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &import, args, 0).map_or(0, |o| o.value)
+        let narrow: Vec<u32> = args.iter().map(|&value| value as u32).collect(); // guard: values (whole in the scope)
+        crate::win32::x64::as_call(ctx, args, || {
+            crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &import, &narrow, 0).map_or(0, |o| o.value)
+        })
     };
     let fail = |memory: &mut dyn GuestMemory| {
         // FindFirstFile's error (no such file or folder: ENOENT).
@@ -292,6 +299,13 @@ fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, how: Option<(bool, bool,
         set_dos_error(ctx, memory, error);
         FAILED
     };
+    // A search's handle is a small number of OTW's: a value that does
+    // not fit 32 bits is no search (ERROR_INVALID_HANDLE, as FindClose
+    // says of one), and the search at its low half goes on (#2247).
+    if (how.is_none() || how.is_some_and(|(_, first, _)| !first)) && a0 > u64::from(u32::MAX) {
+        ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
+        return fail(memory);
+    }
     let Some((wide, first, widths)) = how else {
         return if kernel32(memory, "FindClose", &[a0]) != 0 { 0 } else { fail(memory) };
     };
@@ -302,15 +316,15 @@ fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, how: Option<(bool, bool,
     };
     let suffix = if wide { "W" } else { "A" };
     let found = if first {
-        kernel32(memory, &format!("FindFirstFile{suffix}"), &[a0, data])
+        kernel32(memory, &format!("FindFirstFile{suffix}"), &[a0, u64::from(data)])
     } else {
-        kernel32(memory, &format!("FindNextFile{suffix}"), &[a0, data])
+        kernel32(memory, &format!("FindNextFile{suffix}"), &[a0, u64::from(data)])
     };
     let result = if (first && found == u32::MAX) || (!first && found == 0) {
         fail(memory)
     } else {
         let entry = memory.read_bytes(data, size as usize).unwrap_or_default();
-        let _ = memory.write_bytes(a1, &finddata(&entry, wide, widths));
+        let _ = memory.write_bytes_at(a1, &finddata(&entry, wide, widths));
         if first { u64::from(found) } else { 0 }
     };
     ctx.shared.borrow_mut().heap.free(data);

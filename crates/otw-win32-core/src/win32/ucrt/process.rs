@@ -135,14 +135,16 @@ fn read_string(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
 }
 
 /// An array of strings ended by a NULL pointer.
-fn read_array(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<Vec<u16>> {
+pub(super) fn read_array(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<Vec<u16>> {
     let size = memory.ptr_size() as u64;
     let mut items = Vec::new();
     if va == 0 {
         return items;
     }
     while items.len() < 1 << 16 {
-        match memory.read_ptr((va + items.len() as u64 * size) as u32) {
+        // (The array where the program has it: above 4 GiB it was read
+        // at its low half, #2247.)
+        match memory.read_ptr_at(va + items.len() as u64 * size) {
             Some(string) if string != 0 => items.push(read_string(memory, string, wide)),
             _ => break,
         }
@@ -495,7 +497,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "_popen" | "_wpopen" => popen(ctx, memory, name == "_wpopen", a, count),
         "_pipe" => ok(pipe(ctx, memory, arg(0), p(2))),
         "_pclose" => {
-            let file = p(0);
+            // (A FILE above 4 GiB is none of OTW's streams: the one at
+            // its low half and its child are left alone, #2247.)
+            let Some(file) = heap_block(arg(0)) else {
+                return ok(fail(ctx, memory, ECHILD));
+            };
             let key = key_of(a);
             let process = match sync::made_again(ctx, memory.current_thread(), "_pclose", &key) {
                 Some(process) => process,

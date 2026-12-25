@@ -301,9 +301,11 @@ fn parse_float_text(text: &[u16]) -> (f64, usize) {
 
 /// Scan `input` by `fmt`, storing through pointers from `va`. Returns
 /// (fields assigned, units consumed), or None at end of input before any.
-pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: u32, wide: bool) -> (i32, usize) {
+pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool) -> (i32, usize) {
+    // (The list and each place it points at whole: a 64-bit program's
+    // may be above 4 GiB, #2247.)
     let slot = memory.ptr_size();
-    let mut args = VaList { at: va, slot };
+    let mut args = VaList { at: va.into(), slot };
     let (mut i, mut k, mut assigned) = (0usize, 0usize, 0i32);
     let at = |k: usize| fmt.get(k).copied().unwrap_or(0);
     let mut any_input = false;
@@ -394,10 +396,10 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
                 any_input = true;
                 if !suppress {
                     let value = if negative { value.wrapping_neg() } else { value };
-                    let target = args.next(memory, slot) as u32;
+                    let target = args.next(memory, slot);
                     let size = if conversion == b'p' { slot } else { size };
                     let bytes = value.to_le_bytes();
-                    let _ = memory.write_bytes(target, &bytes[..size as usize]);
+                    let _ = memory.write_bytes_at(target, &bytes[..size as usize]);
                     assigned += 1;
                 }
             }
@@ -409,11 +411,11 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
                 k += used;
                 any_input = true;
                 if !suppress {
-                    let target = args.next(memory, slot) as u32;
+                    let target = args.next(memory, slot);
                     if long || size == 8 {
-                        let _ = memory.write_u64(target, value.to_bits());
+                        let _ = memory.write_u64_at(target, value.to_bits());
                     } else {
-                        let _ = memory.write_u32(target, (value as f32).to_bits());
+                        let _ = memory.write_u32_at(target, (value as f32).to_bits());
                     }
                     assigned += 1;
                 }
@@ -455,7 +457,7 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
                 k += count;
                 any_input = true;
                 if !suppress {
-                    let target = args.next(memory, slot) as u32;
+                    let target = args.next(memory, slot);
                     // The secure forms pass a buffer size after each buffer.
                     let is_wide = long || (wide && !matches!(size, 1 | 2));
                     write_units(memory, target, &output_for(taken, is_wide), is_wide, conversion != b'c');
@@ -464,8 +466,8 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
             }
             b'n' => {
                 if !suppress {
-                    let target = args.next(memory, slot) as u32;
-                    let _ = memory.write_u32(target, k as u32);
+                    let target = args.next(memory, slot);
+                    let _ = memory.write_u32_at(target, k as u32);
                 }
             }
             _ => break,

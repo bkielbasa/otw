@@ -10,20 +10,21 @@ use super::*;
 
 // ── Formatted output ─────────────────────────────────────────────────────
 
-/// Pointer-sized slots of a `va_list`.
+/// Pointer-sized slots of a `va_list`, which is read where the program
+/// has it: a 64-bit program's may be above 4 GiB (#2247).
 pub(super) struct VaList {
-    pub(super) at: u32,
+    pub(super) at: u64,
     pub(super) slot: u32,
 }
 
 impl VaList {
     pub(super) fn next(&mut self, memory: &mut dyn GuestMemory, size: u32) -> u64 {
         let value = if size == 8 || self.slot == 8 {
-            memory.read_u64(self.at).unwrap_or(0)
+            memory.read_u64_at(self.at).unwrap_or(0)
         } else {
-            memory.read_u32(self.at).unwrap_or(0) as u64
+            memory.read_u32_at(self.at).unwrap_or(0) as u64
         };
-        self.at += size.max(self.slot);
+        self.at += u64::from(size.max(self.slot));
         value
     }
 }
@@ -167,7 +168,7 @@ pub(super) const FLOAT_PRECISION_LARGEST: usize = u16::MAX as usize;
 /// narrow output's units are its bytes as `unicode::ansi_to_wide` gives
 /// them.
 #[cfg(test)]
-pub(super) fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy_wide: bool, ctype: locale::Ctype) -> Result<Vec<u16>, Vec<u16>> {
+pub(super) fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u64, wide: bool, legacy_wide: bool, ctype: locale::Ctype) -> Result<Vec<u16>, Vec<u16>> {
     format_noting(memory, fmt, va, wide, legacy_wide, ctype, &mut false)
 }
 
@@ -178,7 +179,7 @@ pub(super) fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: b
 pub(super) fn format_noting(
     memory: &mut dyn GuestMemory,
     fmt: &[u16],
-    va: u32,
+    va: impl Into<u64>,
     wide: bool,
     legacy_wide: bool,
     ctype: locale::Ctype,
@@ -283,17 +284,19 @@ fn positions(fmt: &[u16], slot: u32) -> Option<Vec<u32>> {
 pub(super) fn format_from(
     memory: &mut dyn GuestMemory,
     fmt: &[u16],
-    va: u32,
+    va: impl Into<u64>,
     wide: bool,
     legacy_wide: bool,
     ctype: locale::Ctype,
     lost: &mut bool,
     positional: bool,
 ) -> Result<Vec<u16>, Vec<u16>> {
+    // (The list whole, and what `%n` and `%s` point at: #2247.)
+    let va: u64 = va.into();
     let slot = memory.ptr_size();
     let offsets = if positional { positions(fmt, slot) } else { None };
     // The parameter numbered `n`'s place.
-    let place = |n: usize| va + offsets.as_ref().and_then(|o| o.get(n.wrapping_sub(1)).copied()).unwrap_or(0);
+    let place = |n: usize| va + u64::from(offsets.as_ref().and_then(|o| o.get(n.wrapping_sub(1)).copied()).unwrap_or(0));
     let mut args = VaList { at: va, slot };
     let mut out: Vec<u16> = Vec::new();
     let mut i = 0;
@@ -577,7 +580,7 @@ pub(super) fn format_from(
             b'n' => {
                 let pointer = args.next(memory, slot);
                 if pointer != 0 {
-                    let _ = memory.write_u32(pointer as u32, out.len() as u32);
+                    let _ = memory.write_u32_at(pointer, out.len() as u32);
                 }
             }
             0 => break,
