@@ -1,0 +1,58 @@
+# Functions of NTDLL and KERNEL32 a conformance run found OTW lacking
+# (#2255, #2260): counted strings, integer and GUID text, code page
+# conversions, CRC, random numbers, bitmaps, time fields, environments,
+# DOS paths, loader queries, timer resolution, completion ports, suspend
+# counts, the worker pool's Rtl names; _hread, date and time format
+# enumeration, FoldString, idle cycle times, DefineDosDevice, comm
+# configuration, resource updates, ReplaceFile. Built x64 and x86, run on
+# Server 2025 and 2022.
+name: conf2255
+on:
+  push:
+    branches: [ci-2255]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT conf2255.c /Febin/conf2255-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'str','bits','time','nt','env','path','k32') {
+            cmd /c "bin\conf2255-x86.exe $s >> out\conf2255-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\conf2255-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT conf2255.c /Febin/conf2255-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'str','bits','time','nt','env','path','k32') {
+            cmd /c "bin\conf2255-x64.exe $s >> out\conf2255-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\conf2255-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conf2255-${{ matrix.os }}
+          path: scripts/windows-oracle/out

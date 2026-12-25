@@ -1,0 +1,574 @@
+# What Windows Server 2025 answered scripts/windows-oracle/conf2255.c (x86 build), GitHub Actions run
+# 51845108959 (2026-12-25); Server 2022 the same but for the DOS device names inside a path (notes/conf2255.md).
+# OTW's own measurement; each line is `section name case: values`.
+str RtlInitString hello: 5 6 same=1
+str RtlInitString null: 0 0 null=1
+str RtlInitString empty: 0 1
+str RtlInitUnicodeStringEx abc: 00000000 6 8
+str RtlInitUnicodeStringEx null: 00000000 0 0 null=1
+str RtlCompareString 0: -1 -1
+str RtlCompareString 1: 32 0
+str RtlCompareString 2: -1 -1
+str RtlCompareString 3: 1 1
+str RtlCompareString 4: -1 -1
+str RtlCompareString 5: 0 0
+str RtlCompareString 6: 32 32
+str RtlCompareString 7: -7 25
+str RtlUpperChar: 41 5A 41 31 7B E9 FF DF B5 9A
+str RtlUpperString short: 3 3 HEL#####
+str RtlUpperString room: 6 10 HELLO\xE9##
+str RtlCopyString short: 3 hel#####
+str RtlCopyString room: 6 hello\xE9##
+str RtlCopyString null: 0
+str RtlAppendAsciizToString 0: 00000000 4 abcd##
+str RtlAppendStringToString 0: 00000000 4 abcd##
+str RtlAppendAsciizToString 1: C0000023 2 ab####
+str RtlAppendStringToString 1: C0000023 2 ab####
+str RtlAppendAsciizToString 2: 00000000 2 ab####
+str RtlAppendStringToString 2: 00000000 2 ab####
+str RtlAppendAsciizToString 3: 00000000 2 ab####
+str RtlCreateUnicodeString abc: 1 6 8 text=abc\u0000
+str RtlFreeUnicodeString: 0 0 null=1
+str RtlCreateUnicodeString empty: 1 0 2
+str RtlCharToInteger 0 0: 00000000 123
+str RtlCharToInteger 1 0: 00000000 4294967254
+str RtlCharToInteger 2 0: 00000000 31
+str RtlCharToInteger 3 0: 00000000 15
+str RtlCharToInteger 4 0: 00000000 5
+str RtlCharToInteger 5 0: 00000000 7
+str RtlCharToInteger 6 0: 00000000 12
+str RtlCharToInteger 7 16: 00000000 255
+str RtlCharToInteger 8 0: 00000000 0
+str RtlCharToInteger 9 0: 00000000 0
+str RtlCharToInteger 10 0: 00000000 77
+str RtlCharToInteger 11 8: 00000000 63
+str RtlCharToInteger 12 7: C000000D 57005
+str RtlCharToInteger 13 0: 00000000 0
+str RtlCharToInteger 14 0: 00000000 0
+str RtlCharToInteger 15 0: 00000000 0
+str RtlCharToInteger 16 0: 00000000 9
+str RtlCharToInteger 17 0: 00000000 1
+str RtlCharToInteger 18 0: 00000000 0
+str RtlCharToInteger 19 8: 00000000 1
+str RtlCharToInteger 20 16: 00000000 0
+str RtlCharToInteger 21 0: 00000000 4294967280
+str RtlCharToInteger 22 10: 00000000 2147483648
+str RtlCharToInteger 23 2: 00000000 5
+str RtlCharToInteger 24 16: 00000000 0
+str RtlCharToInteger novalue: C0000005
+str RtlIntegerToChar 123 10 10: 00000000 123\x00########
+str RtlIntegerToChar 255 16 10: 00000000 FF\x00#########
+str RtlIntegerToChar 5 2 10: 00000000 101\x00########
+str RtlIntegerToChar 0 10 10: 00000000 0\x00##########
+str RtlIntegerToChar 123 10 3: 00000000 123#########
+str RtlIntegerToChar 123 10 2: 80000005 ############
+str RtlIntegerToChar 123 0 10: 00000000 123\x00########
+str RtlIntegerToChar 123 7 10: C000000D ############
+str RtlIntegerToChar 4294967295 10 20: 00000000 4294967295\x00#
+str RtlIntegerToChar 4294967295 16 8: 00000000 FFFFFFFF####
+str RtlIntegerToChar 64 8 10: 00000000 100\x00########
+str RtlIntegerToChar 123 10 0: 80000005 ############
+str RtlIntegerToChar 35 36 10: C000000D ############
+str RtlIntegerToChar nobuffer: C0000005
+str RtlIntegerToUnicodeString 123 10 room 16: 00000000 6 123\u0000\u2323
+str RtlIntegerToUnicodeString 123 10 room 6: 80000005 0 \u2323\u2323\u2323\u2323\u2323
+str RtlIntegerToUnicodeString 123 10 room 4: 80000005 0 \u2323\u2323\u2323\u2323\u2323
+str RtlIntegerToUnicodeString 255 16 room 16: 00000000 4 FF\u0000\u2323\u2323
+str RtlIntegerToUnicodeString 7 2 room 16: 00000000 6 111\u0000\u2323
+str RtlIntegerToUnicodeString 9 3 room 16: C000000D 0 \u2323\u2323\u2323\u2323\u2323
+str RtlIntegerToUnicodeString 0 0 room 16: 00000000 2 0\u0000\u2323\u2323\u2323
+str RtlIntegerToUnicodeString 123 10 room 8: 00000000 6 123\u0000\u2323
+str RtlInt64ToUnicodeString big: 00000000 30 123456789ABCDEF\u0000
+str RtlInt64ToUnicodeString max: 00000000 40 18446744073709551615\u0000
+str RtlUnicodeStringToInteger 0 0: 00000000 123
+str RtlUnicodeStringToInteger 1 0: 00000000 4294967265
+str RtlUnicodeStringToInteger 2 0: 00000000 3
+str RtlUnicodeStringToInteger 3 0: 00000000 12
+str RtlUnicodeStringToInteger 4 0: C000000D 0
+str RtlUnicodeStringToInteger 5 16: 00000000 255
+str RtlUnicodeStringToInteger 6 0: 00000000 15
+str RtlUnicodeStringToInteger 7 7: C000000D 0
+str RtlUnicodeStringToInteger 8 10: 00000000 5
+str RtlUnicodeStringToInteger 9 0: 00000000 0
+str RtlMultiByteToUnicodeN room 20: 00000000 6 ab\u20AC\u2323
+str RtlMultiByteToUnicodeN room 6: 00000000 6 ab\u20AC\u2323
+str RtlMultiByteToUnicodeN room 4: 00000000 4 ab\u2323\u2323
+str RtlMultiByteToUnicodeN room 3: 00000000 2 a\u2323\u2323\u2323
+str RtlMultiByteToUnicodeN room 0: 00000000 0 \u2323\u2323\u2323\u2323
+str RtlMultiByteToUnicodeN nosize: 00000000 xy\u2323
+str RtlUnicodeToMultiByteN room 10: 00000000 3 a\x80?#
+str RtlUnicodeToMultiByteN room 3: 00000000 3 a\x80?#
+str RtlUnicodeToMultiByteN room 2: 00000000 2 a\x80##
+str RtlUnicodeToMultiByteN room 1: 00000000 1 a###
+str RtlUnicodeToMultiByteN room 0: 00000000 0 ####
+str RtlUnicodeToMultiByteN odd: 00000000 2 ab##
+str RtlAnsiCharToUnicodeChar: 0041 00E9 moved=2
+str RtlGUIDFromString 0: 00000000 gE#\x01\xAB\x89\xEF\xCD\x01#Eg\x89\xAB\xCD\xEF
+str RtlGUIDFromString 1: 00000000 gE#\x01\xAB\x89\xEF\xCD\x01#Eg\x89\xAB\xCD\xEF
+str RtlGUIDFromString 2: C000000D \x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11
+str RtlGUIDFromString 3: C000000D gE#\x01\xAB\x89\xEF\xCD\x11\x11\x11\x11\x11\x11\x11\x11
+str RtlGUIDFromString 4: C000000D \x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11
+str RtlGUIDFromString 5: C000000D gE#\x01\xAB\x89\xEF\xCD\x11\x11\x11\x11\x11\x11\x11\x11
+str RtlGUIDFromString 6: C000000D gE#\x01\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11
+str RtlGUIDFromString 7: C000000D \x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11\x11
+str RtlStringFromGUID: 00000000 76 78 {01234567-89ab-cdef-0123-456789abcdef}
+str RtlCompareMemoryUlong 16: 12
+str RtlCompareMemoryUlong 12: 12
+str RtlCompareMemoryUlong 8: 8
+str RtlCompareMemoryUlong 7: 4
+str RtlCompareMemoryUlong 5: 4
+str RtlCompareMemoryUlong 4: 4
+str RtlCompareMemoryUlong 3: 0
+str RtlCompareMemoryUlong 0: 0
+str RtlCompareMemoryUlong 20: 12
+str RtlCompareMemoryUlong other: 0
+str RtlComputeCrc32 empty: 00000000
+str RtlComputeCrc32 a: E8B7BE43
+str RtlComputeCrc32 abc: 352441C2
+str RtlComputeCrc32 digits: CBF43926
+str RtlComputeCrc32 chained: 4B8E39EF whole: 4B8E39EF
+str RtlComputeCrc32 seeded: 359A672F
+str RtlUniform 00000000: 7FFFFFC3 seed 7FFFFFC3
+str RtlUniform 00000001: 7FFFFFB1 seed 7FFFFFB1
+str RtlUniform 00000002: 7FFFFF9F seed 7FFFFF9F
+str RtlUniform 00000003: 7FFFFF8D seed 7FFFFF8D
+str RtlUniform 7FFFFFFF: 7FFFFFC3 seed 7FFFFFC3
+str RtlUniform 80000000: 7FFFFFB1 seed 7FFFFFB1
+str RtlUniform FFFFFFFF: 7FFFFFB1 seed 7FFFFFB1
+str RtlUniform 00003039: 7FFC9BC1 seed 7FFC9BC1
+str RtlUniform 7FFFFFFE: 7FFFFFD5 seed 7FFFFFD5
+str RtlUniform 12345678: 3851EB51 seed 3851EB51
+str RtlUniform 7FFFFFFD: 7FFFFFE7 seed 7FFFFFE7
+str RtlUniform 40000000: 7FFFFFBA seed 7FFFFFBA
+str RtlRandom: below=1 changed=1
+str RtlAreAllAccessesGranted: 1 0 1 1
+str RtlAreAnyAccessesGranted: 0 1 0 0
+str RtlNtStatusToDosErrorNoTeb: 2 0 5 234
+str RtlGetNtGlobalFlags: 0
+exit str=0
+bits RtlNumberOfClearBits: 28
+bits RtlNumberOfSetBits: 32
+bits significant 0000000000000000: most -1 least -1
+bits significant 0000000000000001: most 0 least 0
+bits significant 8000000000000000: most 63 least 63
+bits significant 0000000000010000: most 16 least 16
+bits significant FFFFFFFFFFFFFFFF: most 63 least 0
+bits significant 0000000100000000: most 32 least 32
+bits significant 0000000000000006: most 2 least 1
+bits RtlFindLongestRunClear: 20 at 12
+bits RtlFindNextForwardRunClear 0: 6 at 4
+bits RtlFindNextForwardRunClear 4: 6 at 4
+bits RtlFindNextForwardRunClear 5: 5 at 5
+bits RtlFindNextForwardRunClear 10: 20 at 12
+bits RtlFindNextForwardRunClear 30: 2 at 30
+bits RtlFindNextForwardRunClear 40: 2 at 40
+bits RtlFindNextForwardRunClear 42: 0 at 60
+bits RtlFindNextForwardRunClear 59: 0 at 60
+bits RtlFindNextForwardRunClear 60: 0 at 60
+bits RtlFindNextForwardRunClear 100: 0 at 100
+bits RtlFindClearRuns 2 longest=0: 2 4+6 12+20
+bits RtlFindClearRuns 4 longest=0: 3 4+6 12+20 40+2
+bits RtlFindClearRuns 2 longest=1: 2 12+20 4+6
+bits RtlFindClearRuns 4 longest=1: 3 12+20 4+6 40+2
+bits RtlFindSetBitsAndClear 2 hint 0: 0 map 00000C0C 0FFFFCFF
+bits RtlFindSetBitsAndClear 8 hint 0: 32 map 00000C0F 0FFFFC00
+bits RtlFindSetBitsAndClear 4 hint 34: 34 map 00000C0F 0FFFFCC3
+bits RtlFindSetBitsAndClear 3 hint 50: 50 map 00000C0F 0FE3FCFF
+bits RtlFindSetBitsAndClear 19 hint 0: -1 map 00000C0F 0FFFFCFF
+bits RtlFindSetBitsAndClear 0 hint 0: 0 map 00000C0F 0FFFFCFF
+bits RtlFindSetBitsAndClear 1 hint 59: 59 map 00000C0F 07FFFCFF
+bits RtlFindSetBitsAndClear 1 hint 200: 0 map 00000C0E 0FFFFCFF
+exit bits=0
+time RtlTimeToTimeFields 0000000000000000: 1601-1-1 0:0:0.0 weekday 1
+time RtlTimeToTimeFields 000000C92A69C000: 1601-1-2 0:0:0.0 weekday 2
+time RtlTimeToTimeFields 01D5C03669050000: 2020-1-1 0:0:0.0 weekday 3
+time RtlTimeToTimeFields 01D5C08D17D4EE50: 2020-1-1 10:20:30.5 weekday 3
+time RtlTimeToTimeFields 7FFFFFFFFFFFFFFF: 30828-9-14 2:48:5.477 weekday 4
+time RtlTimeToTimeFields 01BF53EB256D4000: 2000-1-1 0:0:0.0 weekday 6
+time RtlTimeToTimeFields 01C4177C46894000: 2004-4-1 0:0:0.0 weekday 4
+time RtlTimeToTimeFields 000000000000270F: 1601-1-1 0:0:0.0 weekday 1
+time RtlTimeFieldsToTime 2020-1-1 0:0:0.0: 1 01D5C03669050000
+time RtlTimeFieldsToTime 2000-2-29 23:59:59.999: 1 01BF8311163618F0
+time RtlTimeFieldsToTime 1900-2-29 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 1601-1-1 0:0:0.0: 1 0000000000000000
+time RtlTimeFieldsToTime 1600-12-31 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-13-1 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-0-1 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-4-31 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-1-0 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-1-1 24:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-1-1 0:60:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-1-1 0:0:60.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-1-1 0:0:0.1000: 0 1111111111111111
+time RtlTimeFieldsToTime 30827-12-31 23:59:59.999: 1 7FFF35F4F06C58F0
+time RtlTimeFieldsToTime 30828-1-1 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2020-1-1 -1:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2100-2-29 0:0:0.0: 0 1111111111111111
+time RtlTimeFieldsToTime 2400-2-29 0:0:0.0: 1 037FF5CDB46A4000
+time NtQueryTimerResolution: 00000000 coarse 156250 fine 5000 current within=1
+time NtSetTimerResolution unset: C0000245 wrote=1
+time NtSetTimerResolution set 2ms: 00000000 within=1
+time NtSetTimerResolution release: 00000000
+time NtSetTimerResolution set 0: 00000000 fine=1
+time NtSetTimerResolution set max: 00000000 coarse=1
+time NtQueryPerformanceCounter: 00000000 counter=1 frequency same=1
+time NtQueryPerformanceCounter nofrequency: 00000000
+time NtQueryPerformanceCounter nocounter: C0000005
+time NtGetTickCount: near=1
+time RtlQueryPerformanceFrequency: 1 same=1
+time RtlQueryUnbiasedInterruptTime: 1 set=1
+exit time=0
+nt NtSuspendThread: 00000000 previous 1
+nt NtResumeThread: 00000000 previous 2
+nt NtResumeThread again: 00000000 previous 1
+nt NtResumeThread running: 00000000 previous 0
+nt NtSuspendThread nocount: 00000000
+nt NtResumeThread nocount: 00000000
+nt NtSuspendThread null: C0000008 wrote=0
+nt NtResumeThread bad: C0000008 wrote=0
+nt NtTerminateThread: 00000000 exit code 77
+nt NtTerminateThread ended: 00000000
+nt NtTerminateThread closed: C0000008
+nt NtDeleteFile absent: C0000034
+nt NtUnlockFile unlocked: C000007E
+nt NtUnlockFile locked: 00000000 iosb 00000000
+nt NtUnlockFile twice: C000007E
+nt NtUnlockFile bad: C0000008
+nt NtDeleteFile present: 00000000 gone=1
+nt NtDeleteFile noname: C000003B
+nt NtCreateIoCompletion: 00000000 handle=1
+nt NtSetIoCompletion: 00000000
+nt NtRemoveIoCompletion: 00000000 key 1234 value 5678 status 00000103 information 42
+nt NtRemoveIoCompletion empty: 00000102 key DEAD
+nt NtRemoveIoCompletion bad: C0000008
+nt NtSetIoCompletion bad: C0000008
+nt NtCreateIoCompletion nohandle: C0000005
+nt NtFlushProcessWriteBuffers: 00000000
+nt NtGetCurrentProcessorNumber: same=1
+nt LdrLockLoaderLock: 00000000 state 1 cookie=1
+nt LdrUnlockLoaderLock: 00000000
+nt LdrLockLoaderLock try: 00000000 state 1 cookie=1
+nt LdrLockLoaderLock nostate: 00000000 cookie=1
+nt LdrLockLoaderLock nocookie: C00000F1
+nt LdrLockLoaderLock badflags: C00000EF
+nt LdrUnlockLoaderLock zero: 00000000
+nt LdrUnlockLoaderLock badflags: C00000EF
+nt LdrAddRefDll: 00000000
+nt LdrAddRefDll pin: 00000000
+nt LdrAddRefDll nomodule: C0000135
+nt LdrAddRefDll badflags: C000000D
+nt LdrFindEntryForAddress inside: 00000000 base same=1
+nt LdrFindEntryForAddress outside: C0000135 entry kept=1
+nt LdrGetDllHandle kernel32.dll: 00000000 same=1
+nt LdrGetDllHandle KERNEL32: 00000000 same=1
+nt LdrGetDllHandle absent: C0000135 module DEAD
+nt RtlQueueWorkItem: 00000000 ran=1 with 7
+nt RtlRegisterWait: 00000000 handle=1
+nt RtlRegisterWait signalled: ran=1 with 8 timeout 0
+nt RtlDeregisterWaitEx blocking: 00000000
+nt RtlRegisterWait timeout: 00000000 ran=1 with 9 timeout 1
+nt RtlDeregisterWait: 00000000
+nt RtlAllocateAndInitializeSid: 00000000 \x01\x02\x00\x00\x00\x00\x00\x05 \x00\x00\x00 \x02\x00\x00
+nt RtlValidSecurityDescriptor absolute: 1
+nt RtlMakeSelfRelativeSD nosize: C0000023 needs 36
+nt RtlAbsoluteToSelfRelativeSD small: C0000023 needs 36
+nt RtlAbsoluteToSelfRelativeSD: 00000000 size 128 \x01\x00\x00\x80\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x00\x00\x00\x00\x00\x05 \x00\x00\x00 \x02\x00\x00
+nt RtlValidSecurityDescriptor relative: 1
+nt RtlAbsoluteToSelfRelativeSD of relative: C00000E7
+nt RtlMakeSelfRelativeSD of relative: 00000000 size 128 same=1
+nt RtlValidSecurityDescriptor revision 2: 0
+nt RtlFreeSid: null=1
+nt RtlGetCurrentPeb: same=1
+nt RtlGetThreadErrorMode: 0
+nt RtlSetThreadErrorMode 30: 00000000 old 0 now 30 win32 3
+nt RtlSetThreadErrorMode 10: 00000000 now 10 win32 1
+nt RtlSetThreadErrorMode 100: C00000EF old DEAD now 10
+nt RtlWow64EnableFsRedirection off: 00000000
+nt RtlWow64EnableFsRedirection on: 00000000
+nt RtlWow64EnableFsRedirectionEx 1: 00000000 old 0
+nt RtlWow64EnableFsRedirectionEx 0: 00000000 old 1
+nt RtlLcidToLocaleName 409: 00000000 10 en-US
+nt RtlLcidToLocaleName 415: 00000000 10 pl-PL
+nt RtlLcidToLocaleName bad: C00000EF
+nt RtlLcidToLocaleName small: C0000023
+nt RtlLocaleNameToLcid en-US: 00000000 409
+nt RtlLocaleNameToLcid pl-PL: 00000000 415
+nt RtlLocaleNameToLcid bad: C00000EF DEAD
+nt RtlLocaleNameToLcid neutral: C00000EF DEAD
+nt RtlLocaleNameToLcid neutral allowed: 00000000 7
+nt memory: #xxx##\x00\x00###xxx##
+exit nt=0
+env RtlQueryEnvironmentVariable_U 0 room 60: 00000000 18 value one\u0000\u2323
+env RtlQueryEnvironmentVariable_U 1 room 60: 00000000 18 value one\u0000\u2323
+env RtlQueryEnvironmentVariable_U 2 room 18: C0000023 18 \u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlQueryEnvironmentVariable_U 3 room 20: 00000000 18 value one\u0000\u2323
+env RtlQueryEnvironmentVariable_U 4 room 4: C0000023 18 \u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlQueryEnvironmentVariable_U 5 room 0: C0000023 18 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlQueryEnvironmentVariable_U 6 room 60: C0000100 0 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlQueryEnvironmentVariable_U 7 room 60: 00000000 0 \u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlQueryEnvironmentVariable_U 8 room 60: C0000100 0 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlQueryEnvironmentVariable_U 9 room 60: C0000100 0 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlCreateEnvironment empty: 00000000 first 0000 0000
+env query in empty: C0000100
+env RtlSetEnvironmentVariable Beta: 00000000
+env RtlSetEnvironmentVariable alpha: 00000000
+env RtlSetEnvironmentVariable Gamma empty: 00000000
+env RtlSetEnvironmentVariable BETA again: 00000000
+env RtlSetEnvironmentVariable a=b: C000000D
+env RtlSetEnvironmentVariable =C:: 00000000
+env RtlSetEnvironmentVariable noname: C000000D
+env block: [=C:=C:\u005Cx] [alpha=one] [Beta=second] [Gamma=]
+env RtlSetEnvironmentVariable delete: 00000000
+env RtlSetEnvironmentVariable delete absent: 00000000
+env block after: [=C:=C:\u005Cx] [Beta=second] [Gamma=]
+env RtlExpandEnvironmentStrings_U 0 room 60: 00000000 16 needs 18 asecondz\u0000\u2323
+env RtlExpandEnvironmentStrings_U 1 room 60: 00000000 12 needs 14 %nope%\u0000\u2323\u2323\u2323
+env RtlExpandEnvironmentStrings_U 2 room 60: 00000000 10 needs 12 %Beta\u0000\u2323\u2323\u2323\u2323
+env RtlExpandEnvironmentStrings_U 3 room 60: 00000000 4 needs 6 %%\u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlExpandEnvironmentStrings_U 4 room 8: C0000023 119 needs 18 a\u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlExpandEnvironmentStrings_U 5 room 0: C0000023 119 needs 18 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlExpandEnvironmentStrings_U 6 room 60: 00000000 0 needs 2 \u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+env RtlExpandEnvironmentStrings_U 7 room 60: 00000000 14 needs 16 second!\u0000\u2323\u2323
+env RtlDestroyEnvironment: 00000000
+env RtlCreateEnvironment copy: 00000000 has OTWX: 00000000
+exit env=0
+path nt 0 [C:\u005Ca\u005Cb.txt]: 1 \u005C??\u005CC:\u005Ca\u005Cb.txt max+2 part 9 status 00000000
+path full 0: 20 C:\u005Ca\u005Cb.txt part 5 type 2 device 00000000
+path nt 1 [C:\u005C]: 1 \u005C??\u005CC:\u005C max+2 part -1 status 00000000
+path full 1: 6 C:\u005C part -1 type 2 device 00000000
+path nt 2 [C:\u005Ca\u005C]: 1 \u005C??\u005CC:\u005Ca\u005C max+2 part -1 status 00000000
+path full 2: 10 C:\u005Ca\u005C part -1 type 2 device 00000000
+path nt 3 [\u005C\u005Cserver\u005Cshare\u005Cx]: 1 \u005C??\u005CUNC\u005Cserver\u005Cshare\u005Cx max+2 part 21 status 00000000
+path full 3: 32 \u005C\u005Cserver\u005Cshare\u005Cx part 15 type 1 device 00000000
+path nt 4 [\u005C\u005C.\u005Cpipe\u005Cx]: 1 \u005C??\u005Cpipe\u005Cx max+2 part 9 status 00000000
+path full 4: 20 \u005C\u005C.\u005Cpipe\u005Cx part 9 type 6 device 00000000
+path nt 5 [\u005C\u005C?\u005CC:\u005Ca\u005C..\u005Cb]: 1 \u005C??\u005CC:\u005Ca\u005C..\u005Cb max+2 part 12 status 00000000
+path full 5: 16 \u005C\u005C?\u005CC:\u005Cb part 7 type 6 device 00000000
+path nt 6 [C:\u005Ca\u005C..\u005Cb\u005C.\u005Cc]: 1 \u005C??\u005CC:\u005Cb\u005Cc max+2 part 9 status 00000000
+path full 6: 12 C:\u005Cb\u005Cc part 5 type 2 device 00000000
+path nt 7 [nul]: 1 \u005C??\u005Cnul max+2 part -1 status 00000000
+path full 7: 14 \u005C\u005C.\u005Cnul part -1 type 5 device 00000006
+path nt 8 [C:/a/b]: 1 \u005C??\u005CC:\u005Ca\u005Cb max+2 part 9 status 00000000
+path full 8: 12 C:\u005Ca\u005Cb part 5 type 2 device 00000000
+path nt 9 []: 0  status C0000033
+path full 9: 0  part -1 type 5 device 00000000
+path nt 10 [rel\u005Cx]: 1 \u005C??\u005CC:\u005CWindows\u005Crel\u005Cx max+2 part 19 status 00000000
+path full 10: 32 C:\u005CWindows\u005Crel\u005Cx part 15 type 5 device 00000000
+path nt 11 [C:\u005Ca. \u005Cb. ]: 1 \u005C??\u005CC:\u005Ca. \u005Cb max+2 part 11 status 00000000
+path full 11: 16 C:\u005Ca. \u005Cb part 7 type 2 device 00000000
+path nt 12 [COM1]: 1 \u005C??\u005CCOM1 max+2 part -1 status 00000000
+path full 12: 16 \u005C\u005C.\u005CCOM1 part -1 type 5 device 00000008
+path nt 13 [C:\u005Cdir\u005Ccon]: 1 \u005C??\u005CC:\u005Cdir\u005Ccon max+2 part 11 status 00000000
+path full 13: 20 C:\u005Cdir\u005Ccon part 7 type 2 device 00000000
+path nt 14 [\u005Ctop]: 1 \u005C??\u005CC:\u005Ctop max+2 part 7 status 00000000
+path full 14: 12 C:\u005Ctop part 3 type 4 device 00000000
+path nt 15 [C:rel]: 1 \u005C??\u005CC:\u005CWindows\u005Crel max+2 part 15 status 00000000
+path full 15: 28 C:\u005CWindows\u005Crel part 11 type 3 device 00000000
+path nt 16 [..\u005Cup]: 1 \u005C??\u005CC:\u005Cup max+2 part 7 status 00000000
+path full 16: 10 C:\u005Cup part 3 type 5 device 00000000
+path nt 17 [.]: 1 \u005C??\u005CC:\u005CWindows max+2 part 7 status 00000000
+path full 17: 20 C:\u005CWindows part 3 type 5 device 00000000
+path nt 18 [C:\u005Ca\u005C..\u005C..\u005C..\u005Cb]: 1 \u005C??\u005CC:\u005Cb max+2 part 7 status 00000000
+path full 18: 8 C:\u005Cb part 3 type 2 device 00000000
+path nt 19 [\u005C\u005Cserver]: 1 \u005C??\u005CUNC\u005Cserver max+2 part -1 status 00000000
+path full 19: 16 \u005C\u005Cserver part -1 type 1 device 00000000
+path nt 20 [\u005C\u005Cserver\u005Cshare]: 1 \u005C??\u005CUNC\u005Cserver\u005Cshare max+2 part -1 status 00000000
+path full 20: 28 \u005C\u005Cserver\u005Cshare part -1 type 1 device 00000000
+path nt 21 [C:\u005Ca\u005C\u005Cb]: 1 \u005C??\u005CC:\u005Ca\u005Cb max+2 part 9 status 00000000
+path full 21: 12 C:\u005Ca\u005Cb part 5 type 2 device 00000000
+path nt 22 [\u005C??\u005CC:\u005Ca]: 1 \u005C??\u005CC:\u005Ca max+2 part 7 status 00000000
+path full 22: 20 C:\u005C??\u005CC:\u005Ca part 9 type 4 device 00000000
+path nt 23 [\u005C\u005C.\u005CC:]: 1 \u005C??\u005CC: max+2 part 4 status 00000000
+path full 23: 12 \u005C\u005C.\u005CC: part 4 type 6 device 00000000
+path nt 24 [C:\u005Ca\u005Cb\u005C]: 1 \u005C??\u005CC:\u005Ca\u005Cb\u005C max+2 part -1 status 00000000
+path full 24: 14 C:\u005Ca\u005Cb\u005C part -1 type 2 device 00000000
+path nt 25 [C:]: 1 \u005C??\u005CC:\u005CWindows max+2 part 7 status 00000000
+path full 25: 20 C:\u005CWindows part 3 type 3 device 00000000
+path nt 26 [D:\u005Cx]: 1 \u005C??\u005CD:\u005Cx max+2 part 7 status 00000000
+path full 26: 8 D:\u005Cx part 3 type 2 device 00000000
+path nt 27 [lpt1:]: 1 \u005C??\u005Clpt1 max+2 part -1 status 00000000
+path full 27: 16 \u005C\u005C.\u005Clpt1 part -1 type 5 device 00000008
+path nt 28 [C:\u005Cnul.txt]: 1 \u005C??\u005CC:\u005Cnul.txt max+2 part 7 status 00000000
+path full 28: 20 C:\u005Cnul.txt part 3 type 2 device 00000000
+path nt 29 [x ]: 1 \u005C??\u005CC:\u005CWindows\u005Cx max+2 part 15 status 00000000
+path full 29: 24 C:\u005CWindows\u005Cx part 11 type 5 device 00000000
+path nt 30 [\u005C\u005C?\u005C]: 1 \u005C??\u005C max+2 part -1 status 00000000
+path full 30: 8 \u005C\u005C?\u005C part -1 type 6 device 00000000
+path nt 31 [\u005C\u005C.\u005C]: 1 \u005C??\u005C max+2 part -1 status 00000000
+path full 31: 8 \u005C\u005C.\u005C part -1 type 6 device 00000000
+path nt 32 [C:\u005Ca\u005C...\u005Cb]: 1 \u005C??\u005CC:\u005Ca\u005C...\u005Cb max+2 part 13 status 00000000
+path full 32: 20 C:\u005Ca\u005C...\u005Cb part 9 type 2 device 00000000
+path nt 33 [C:\u005Ca\u005Cb..]: 1 \u005C??\u005CC:\u005Ca\u005Cb max+2 part 9 status 00000000
+path full 33: 12 C:\u005Ca\u005Cb part 5 type 2 device 00000000
+path full small: 22 \u0000\u0000\u0000\u0000\u2323\u2323
+path full exact: 14
+path full fits: 12
+path full null: 0
+path device [nul]: 00000006
+path device [NUL]: 00000006
+path device [C:\u005Cx\u005Ccon]: 00000000
+path device [con.txt]: 00000000
+path device [lpt1:]: 00000008
+path device [aux  ]: 00000006
+path device [C:\u005Cnul\u005Cx]: 00000000
+path device [prn]: 00000006
+path device [com9]: 00000008
+path device [com0]: 00000000
+path device [lpt10]: 00000000
+path device [conin$]: 0000000C
+path device [CONOUT$]: 0000000E
+path device [\u005C\u005C.\u005Cnul]: 00000000
+path device [nul:]: 00000006
+path device [nul.]: 00000006
+path device [C:nul]: 00040006
+path device [x\u005Caux.a.b]: 00000000
+path device [com\u00B9]: 00000008
+path device [clock$]: 00000000
+exit path=0
+k32 _hread 4: 4 0123##
+k32 _hread 20: 6
+k32 _hread end: 0
+k32 _hread bad: -1 error 6
+k32 EnumTimeFormatsA 0: [h:mm:ss tt] [hh:mm:ss tt] [H:mm:ss] [HH:mm:ss] = 1 error 48879
+k32 EnumTimeFormatsW 0: [h:mm:ss tt] [hh:mm:ss tt] [H:mm:ss] [HH:mm:ss] = 1 error 48879
+k32 EnumTimeFormatsA 2: = 0 error 1004
+k32 EnumTimeFormatsW 2: [h:mm tt] [hh:mm tt] [H:mm] [HH:mm] = 1 error 48879
+k32 EnumTimeFormatsA 1: = 0 error 1004
+k32 EnumTimeFormatsW 1: = 0 error 1004
+k32 EnumTimeFormatsA 80000000: = 0 error 1004
+k32 EnumTimeFormatsW 80000000: = 0 error 1004
+k32 EnumTimeFormatsA 4: = 0 error 1004
+k32 EnumTimeFormatsW 4: = 0 error 1004
+k32 EnumTimeFormatsA stop: [h:mm:ss tt] = 1 error 48879
+k32 EnumTimeFormatsA nocallback: 0 error 87
+k32 EnumTimeFormatsA pl: [HH:mm:ss] = 1 error 48879
+k32 EnumTimeFormatsA badlocale: 0 error 87
+k32 EnumDateFormatsA 0: [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] [yy/MM/dd] [yyyy-MM-dd] [dd-MMM-yy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] = 1 error 48879
+k32 EnumDateFormatsA 1: [M/d/yyyy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] [yy/MM/dd] [yyyy-MM-dd] [dd-MMM-yy] [M/d/yy] [MM/dd/yy] [MM/dd/yyyy] = 1 error 48879
+k32 EnumDateFormatsA 2: [dddd, MMMM d, yyyy] [MMMM d, yyyy] [dddd, d MMMM, yyyy] [d MMMM, yyyy] [dddd, MMMM dd, yyyy] [MMMM dd, yyyy] = 1 error 48879
+k32 EnumDateFormatsA 8: [MMMM yyyy] [MMMM, yyyy] = 1 error 48879
+k32 EnumDateFormatsA 3: = 0 error 1004
+k32 EnumDateFormatsA 4: = 0 error 1004
+k32 EnumDateFormatsA 10: = 0 error 1004
+k32 EnumDateFormatsA 20: = 0 error 1004
+k32 EnumDateFormatsA pl short: [d.MM.yyyy] [d MMM yyyy] = 1 error 48879
+k32 EnumDateFormatsA pl long: [dddd, d MMMM yyyy] [d MMMM yyyy] = 1 error 48879
+k32 EnumDateFormatsExEx short: [M/d/yyyy]1/77 [M/d/yy]1/77 [MM/dd/yy]1/77 [MM/dd/yyyy]1/77 [yy/MM/dd]1/77 [yyyy-MM-dd]1/77 [dd-MMM-yy]1/77 [M/d/yyyy]2/77 [M/d/yy]2/77 [MM/dd/yy]2/77 [MM/dd/yyyy]2/77 = 1 error 48879
+k32 EnumDateFormatsExEx yearmonth: [MMMM yyyy]1/78 [MMMM, yyyy]2/78 = 1 error 48879
+ [MM/dd/yyyy]1/0 [yyyy-MM-dd]1/0k32 EnumDateFormatsExEx badlocale: 1 error 48879
+k32 FoldStringW 80 0 room 16: 6 error 48879 1212x\u0000\u2323\u2323\u2323
+k32 FoldStringW 10 1 room 16: 6 error 48879 Afi1\u03BC\u0000\u2323\u2323\u2323
+k32 FoldStringW 20 2 room 16: 4 error 48879 \u00E9\u00F6z\u0000\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 40 3 room 16: 6 error 48879 e\u0301A\u030Az\u0000\u2323\u2323\u2323
+k32 FoldStringW 2000 4 room 16: 10 error 48879 AEfioessz
+k32 FoldStringW 0 5 room 16: 0 error 1004 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 60 6 room 16: 0 error 1004 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 80 7 room 0: 4 error 48879 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 80 8 room 2: 0 error 122 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 90 9 room 16: 3 error 48879 1A\u0000\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 2010 10 room 16: 3 error 48879 fi\u0000\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 1 11 room 16: 0 error 1004 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 80 12 room 16: 1 error 48879 \u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 40 13 room 0: 3 error 48879 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 2000 14 room 1: 0 error 122 \u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 30 15 room 16: 2 error 48879 A\u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW 50 16 room 16: 2 error 48879 A\u0000\u2323\u2323\u2323\u2323\u2323\u2323\u2323
+k32 FoldStringW counted: 2 error 48879 1x\u2323\u2323
+k32 FoldStringW inplace: 0 error 87
+k32 FoldStringW nosource: 0 error 87
+k32 FoldStringW zerocount: 0 error 87
+k32 FoldStringA digits: 5 error 48879 a21z\x00#
+k32 FoldStringA composite: 4 error 48879 e\xB4z\x00##
+k32 FoldStringA size: 4 error 48879
+k32 FoldStringA noflags: 0 error 1004
+k32 QueryIdleProcessorCycleTime size: 1 error 48879 per processor 8
+k32 QueryIdleProcessorCycleTime small: 0 error 122 per processor 8
+k32 QueryIdleProcessorCycleTime: 1 error 48879 per processor 8 counted=1
+k32 QueryIdleProcessorCycleTimeEx 0: 1 error 48879 per processor 8
+k32 QueryIdleProcessorCycleTimeEx 9: 0 error 87 length 2048
+k32 GetThreadSelectorEntry 23: 1 error 48879 limit FFFF base 0000 type 1B dpl 3 pres 1
+k32 GetThreadSelectorEntry fff8: 0 error 31
+k32 GetThreadSelectorEntry nothread: 1 error 48879
+k32 DefineDosDeviceA: 1 error 48879
+k32 QueryDosDeviceA defined: 16 error 48879 \x5C??\x5CC:\x5CWindows
+k32 defined drive: attributes dir=0
+k32 DefineDosDeviceA remove: 1 error 48879
+k32 QueryDosDeviceA removed: 0 error 2
+k32 DefineDosDeviceA remove absent: 1 error 48879
+k32 DefineDosDeviceW noname: 1 error 48879
+k32 DefineDosDeviceW badflags: 0 error 87
+k32 GetDefaultCommConfigA COM1: 0 error 87
+k32 GetDefaultCommConfigA none: 0 error 87
+k32 GetDefaultCommConfigA small: 0 error 87 size 4
+k32 BuildCommDCBA 0: 1 error 48879 baud 9600 size 8 parity 0 stop 0 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 1: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 2: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 3: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 4: 1 error 48879 baud 9600 size 7 parity 1 stop 1 flags 00001010 xon 0 xoff 0
+k32 BuildCommDCBA 5: 1 error 48879 baud 115200 size 1 parity 9 stop 0 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 6: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 7: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 8: 1 error 48879 baud 9600 size 8 parity 0 stop 0 flags 00001310 xon 0 xoff 0
+k32 BuildCommDCBA 9: 1 error 48879 baud 9600 size 8 parity 0 stop 0 flags 0000202C xon 0 xoff 0
+k32 BuildCommDCBA 10: 1 error 48879 baud 19200 size 1 parity 3 stop 1 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBA 11: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 xon 0 xoff 0
+k32 BuildCommDCBAndTimeoutsA 0: 1 error 48879 baud 1200 timeouts 0 0 0 0 EA60
+k32 BuildCommDCBAndTimeoutsA 1: 1 error 48879 baud 1200 timeouts 0 0 0 0 0
+k32 BuildCommDCBAndTimeoutsA 2: 1 error 48879 baud 1200 timeouts 11111111 11111111 11111111 11111111 11111111
+k32 BuildCommDCBW: 1 error 48879 baud 2400 size 5 parity 1 stop 0 length 0
+k32 WaitCommEvent invalid: 0 error 6
+k32 WaitCommEvent file: 0 error 87
+k32 ReadFileScatter buffered: 0 error 87
+k32 ReadFileScatter invalid: 0 error 6
+k32 WriteFileGather buffered: 0 error 87
+k32 WriteFileGather invalid: 0 error 6
+k32 BeginUpdateResourceA absent: 0 error 2
+k32 BeginUpdateResourceA notimage: 0 error 193
+k32 BeginUpdateResourceA: 1 error 0
+k32 UpdateResourceA add: 1 error 0
+k32 EndUpdateResourceA discard: 1 error 0
+k32 discarded: found=0
+k32 EndUpdateResourceA write: 1 error 0
+k32 written: found=1 size 7
+k32 EndUpdateResourceA null: 0 error 87
+k32 UpdateResourceA null: 0 error 87
+k32 ReplaceFileA absent: 0 error 2
+k32 ReplaceFileA noreplacement: 0 error 2
+k32 ReplaceFileA: 1 error 0 replaced there=1 replacement gone=1
+k32 SetLocaleInfoA nodata: 0 error 87
+k32 SetLocaleInfoA badtype: 0 error 1004
+k32 SetLocaleInfoW readonly: 0 error 1004
+k32 SetUserGeoID bad: 0 error 87
+k32 FindActCtxSectionGuid: 0 error 14007
+k32 FindActCtxSectionGuid noguid: 0 error 87
+k32 ZombifyActCtx null: 0 error 87
+k32 ZombifyActCtx invalid: 0 error 87
+k32 GetFileMUIInfo size: 1 error 0 size=1
+k32 GetFileMUIInfo absent: 0 error 2
+k32 GetFileMUIInfo nopath: 0 error 87
+k32 console exports: close=1 duplicate=1 wait=1
+k32 CloseConsoleHandle bad: 0 error 6
+k32 DuplicateConsoleHandle bad: 0 error 6
+k32 SetVolumeMountPointA absent: 0 error 87
+k32 DeleteVolumeMountPointA absent: 0 error 2
+k32 DeleteVolumeMountPointA folder: 0 error 4390
+k32 CheckNameLegalDOS8Dot3A 0: 1 error 48879 spaces 0 legal 1
+k32 CheckNameLegalDOS8Dot3A 1: 1 error 48879 spaces 9 legal 0
+k32 CheckNameLegalDOS8Dot3A 2: 1 error 48879 spaces 1 legal 1
+k32 CheckNameLegalDOS8Dot3A 3: 1 error 48879 spaces 9 legal 0
+k32 CheckNameLegalDOS8Dot3A 4: 1 error 48879 spaces 9 legal 0
+k32 CheckNameLegalDOS8Dot3A 5: 1 error 48879 spaces 9 legal 0
+k32 CheckNameLegalDOS8Dot3A 6: 1 error 48879 spaces 0 legal 1
+k32 CheckNameLegalDOS8Dot3A 7: 1 error 48879 spaces 9 legal 0
+k32 CheckNameLegalDOS8Dot3A 8: 1 error 48879 spaces 0 legal 1
+k32 CheckNameLegalDOS8Dot3A 9: 1 error 48879 spaces 9 legal 0
+k32 CheckNameLegalDOS8Dot3A 10: 1 error 48879 spaces 0 legal 1
+k32 CheckNameLegalDOS8Dot3A 11: 1 error 48879 spaces 9 legal 0
+k32 ImpersonateNamedPipeClient invalid: 0 error 6
+k32 ImpersonateNamedPipeClient file: 0 error 1
+k32 _statusfp clear: 0
+k32 _statusfp inexact: 1
+k32 _statusfp zerodivide: 9
+k32 _clearfp: 0 then 9
+k32 wcstok: [a]@1 [b]@4 [c;]@6
+exit k32=0

@@ -40,6 +40,8 @@ pub mod seh64;
 pub mod env;
 pub mod vmem;
 pub mod nt;
+mod ntdll_crt;
+mod ntdll_more;
 pub mod ucrt;
 pub mod theme;
 pub mod access;
@@ -620,6 +622,10 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if msvcrt::is_msvcrt(dll) {
         return msvcrt::arg_count(name.as_str()?);
     }
+    // The C runtime functions NTDLL exports: MSVCRT's (#2255).
+    if let Some(text) = name.as_str().filter(|text| ntdll_crt::serves32(dll, text)) {
+        return msvcrt::arg_count(text);
+    }
     // MSCOREE's `_CorExeMain`, which a 32-bit .NET program's entry stub
     // jumps to (#444).
     if mscoree::is_mscoree(dll) {
@@ -809,6 +815,7 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 || x64::aliased(text).is_some_and(|served| has_implementation(dll, &ImportName::named(served)))
                 || (mscoree::is_mscoree(dll) && mscoree::arg_count(name).is_some())
                 || (msvcrt::is_msvcrt(dll) && (msvcrt64::arg_count(text).is_some() || msvcrt::data_import(text).is_some()))
+                || (ntdll_crt::serves64(dll, text) && msvcrt64::arg_count(text).is_some())
         })
 }
 

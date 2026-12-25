@@ -957,6 +957,10 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if crate::win32::msvcrt::is_msvcrt(dll) {
         return crate::win32::msvcrt64::arg_count(by_name(name)?);
     }
+    // The C runtime functions NTDLL exports: MSVCRT's (#2255).
+    if let Some(text) = by_name(name).filter(|text| crate::win32::ntdll_crt::serves64(dll, text)) {
+        return crate::win32::ntdll_crt::arg_count64(text);
+    }
     if crate::win32::mscoree::is_mscoree(dll) {
         return crate::win32::mscoree::arg_count(name);
     }
@@ -1106,6 +1110,9 @@ fn dispatch(
     }
     if crate::win32::msvcrt::is_msvcrt(dll) {
         return crate::win32::msvcrt64::call(ctx, memory, by_name(name)?, args);
+    }
+    if let Some(text) = by_name(name).filter(|text| crate::win32::ntdll_crt::serves64(dll, text)) {
+        return crate::win32::ntdll_crt::call64(ctx, memory, text, args);
     }
     if crate::win32::mscoree::is_mscoree(dll) {
         return crate::win32::mscoree::call(ctx, memory, name, args);

@@ -524,6 +524,10 @@ impl ApiContext {
         if msvcrt::is_msvcrt(&dll) {
             return msvcrt::call(self, memory, &name, args);
         }
+        // The C runtime functions NTDLL exports: MSVCRT's (#2255).
+        if name.as_str().is_some_and(|text| crate::win32::ntdll_crt::serves32(&dll, text)) {
+            return msvcrt::call(self, memory, &name, args);
+        }
         // The Universal C Runtime (ucrtbase, the api-ms-win-crt-* sets):
         // the 64-bit code, through the 32-bit convention (#153).
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {

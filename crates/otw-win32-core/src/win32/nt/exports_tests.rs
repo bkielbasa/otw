@@ -458,7 +458,7 @@ fn a_32_bit_systems_other_exports_jump_to_their_thunks() {
     use crate::kernel::memory::{KERNEL32_HANDLE32, NTDLL_HANDLE};
     use crate::win32::GuestMemory;
     let (ctx, mut memory) = process32_with_exports();
-    for (base, dll, name) in [(NTDLL_HANDLE, "ntdll.dll", "RtlAllocateHeap"), (NTDLL_HANDLE, "msvcrt.dll", "wcslen"), (KERNEL32_HANDLE32, "KERNEL32.dll", "VirtualProtect")] {
+    for (base, dll, name) in [(NTDLL_HANDLE, "ntdll.dll", "RtlAllocateHeap"), (NTDLL_HANDLE, "ntdll.dll", "wcslen"), (KERNEL32_HANDLE32, "KERNEL32.dll", "VirtualProtect")] {
         let at = base + export_rva(&mut memory, base, name).unwrap();
         let stub = memory.read_bytes(at, 5).unwrap();
         assert_eq!(stub[0], 0xE9, "{name}: jmp rel32");

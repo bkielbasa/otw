@@ -50,7 +50,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtQueueApcThread" => 5,
         "RtlCreateHeap" => 6,
         "RtlDestroyHeap" => 1,
-        _ => return None,
+        // What a run of the conformance tests found missing (#2255).
+        _ => return crate::win32::ntdll_more::arg_count(name),
     })
 }
 
@@ -208,6 +209,9 @@ fn registry_status(error: u32) -> u32 {
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    if let Some(outcome) = crate::win32::ntdll_more::call(ctx, memory, name, a) {
+        return Some(outcome);
+    }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
