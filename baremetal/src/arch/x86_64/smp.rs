@@ -146,6 +146,8 @@ extern "sysv64" fn cpu_main(start: &Start) -> ! {
     apic::register_this_cpu();
     arch::register_tss(tss);
     crate::sched::init_this_cpu(true);
+    // Its highest speed asked for (#2271), before it counts as started.
+    crate::cpu_speed::start_this_cpu();
     apic::start_timer(1000);
     start.started.fetch_add(1, Ordering::SeqCst);
     // Run tasks as they come.

@@ -5,7 +5,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -636,25 +636,19 @@ fn start_boot_program() {
 /// The processor, memory, disks and network, as Settings' About page
 /// shows them.
 fn facts(disks: &[String]) -> Vec<(String, String)> {
-    let mut brand = Vec::new();
-    for leaf in 0x8000_0002u32..=0x8000_0004 {
-        for word in crate::arch::cpuid(leaf, 0) {
-            brand.extend_from_slice(&word.to_le_bytes());
-        }
-    }
-    let brand = String::from_utf8_lossy(&brand).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string();
-    let cpus = apic::cpu_count();
-    let processor = if brand.is_empty() { format!("{cpus} processors") } else { format!("{brand} ({cpus} processors)") };
     let (total, free) = crate::memory();
     let size = |b: usize| otw_vm::shell::about::size_text(b as u64);
     let mut rows = vec![
-        (String::from("Processor"), processor),
+        (String::from("Processor"), crate::cpu_speed::processor()),
         (String::from("Memory"), format!("{} ({} free)", size(total), size(free))),
         (String::from("Disks"), if disks.is_empty() { String::from("none") } else { disks.join("\n") }),
         (String::from("Network"), crate::net::summary().unwrap_or_else(|| String::from("no network card this kernel drives"))),
         (String::from("Display"), display_summary()),
         (String::from("Disk activity"), crate::disk_stats::describe(&crate::disk_stats::all())),
     ];
+    // How fast the CPUs run and how that was asked for (#2271), under the
+    // processor's name.
+    rows.splice(1..1, crate::cpu_speed::about());
     rows.push((String::from("Kernel"), String::from("OTW's own, on bare metal (UEFI)")));
     rows.extend(crate::bridge::about().map(|line| (String::from("Test bridge"), line)));
     rows

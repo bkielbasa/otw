@@ -29,6 +29,7 @@ mod card_snapshot;
 mod console;
 mod crash;
 mod cpu_acks;
+mod cpu_speed;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod desktop;
 mod dhcp_hold;
@@ -450,6 +451,9 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
         unsafe { core::arch::asm!("mov {}, cr4", out(reg) cr4) };
         let xcr0 = if cr4 & (1 << 18) != 0 { unsafe { core::arch::x86_64::_xgetbv(0) } } else { 0 };
         log!("OTW kernel: CR4 {cr4:#x}, XCR0 {xcr0:#x}");
+        // The first CPU's highest speed asked for (#2271); the others
+        // ask as they start.
+        cpu_speed::start_this_cpu();
     }
     #[cfg(target_arch = "aarch64")]
     log!("OTW kernel: GIC + Generic Timer, clock {} MHz", apic::tsc_mhz());
@@ -470,6 +474,8 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
         enabled
     };
     log!("OTW kernel: {} of {} CPUs running ({} ms)", apic::cpu_count(), total_cpus, ms_since_start());
+    #[cfg(target_arch = "x86_64")]
+    cpu_speed::log_all();
     // The keyboard and mouse interrupt (rather than being asked 100 times
     // a second).
     let ps2 = io::ps2_init();

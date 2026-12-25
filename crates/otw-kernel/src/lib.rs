@@ -56,6 +56,9 @@ pub mod memory;
 pub mod page_rights;
 pub mod pe;
 pub mod processor;
+pub mod cpu_speed;
+#[cfg(test)]
+mod cpu_speed_tests;
 pub mod clrimage;
 pub mod recent;
 pub mod resources;

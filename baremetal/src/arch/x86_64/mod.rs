@@ -7,6 +7,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::log;
 
+pub mod msr;
 mod switch;
 // The kernel's own target (SSE on) only: #1698.
 #[cfg(target_feature = "sse2")]
@@ -482,6 +483,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
         crate::profile::sample(frame.cs & 3 == 3, frame.rip);
         let (idle, pid) = crate::sched::charged();
         crate::load::tick(crate::apic::cpu_index(), idle, frame.cs & 3 == 3, pid);
+        crate::cpu_speed::tick(crate::apic::cpu_index());
     }
     if frame.cs & 3 == 3 {
         // From a program: a system call, a callback's return, or a fault
@@ -507,6 +509,11 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
             crate::apic::end_of_interrupt();
             crate::user::leave(frame, fx);
         }
+    }
+    // A register the CPU refused, asked where that may be (#2271): the
+    // asking function answers "faulted".
+    if frame.vector == 13 && msr::recover(frame) {
+        return;
     }
     match frame.vector {
         v if v == TIMER_VECTOR as u64 => {
