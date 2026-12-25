@@ -72,6 +72,45 @@ mod time;
 // GIMP 3's calls (#2146).
 mod cwd;
 mod makepath;
+// What the conformance tests of MSVCRT and the UCRT stopped at (#2256,
+// #2257).
+mod begin;
+mod chars;
+mod fcvt;
+mod mbcs;
+mod tempname;
+mod time32;
+#[cfg(test)]
+mod conf2256_tests;
+pub(crate) use chars::wcstok_static;
+pub(crate) use mbcs::mbctype;
+
+/// [`arg_count`] of the functions #2256 and #2257 added.
+fn conformance_arg_count(name: &str) -> Option<usize> {
+    time32::arg_count(name)
+        .or_else(|| chars::arg_count(name))
+        .or_else(|| mbcs::arg_count(name))
+        .or_else(|| tempname::arg_count(name))
+        .or_else(|| fcvt::arg_count(name))
+        .or_else(|| begin::arg_count(name))
+}
+
+/// [`call`] of the functions #2256 and #2257 added.
+fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    time32::call(ctx, memory, name, a)
+        .or_else(|| chars::call(ctx, memory, name, a))
+        .or_else(|| mbcs::call(ctx, memory, name, a))
+        .or_else(|| tempname::call(ctx, memory, name, a))
+        .or_else(|| fcvt::call(ctx, memory, name, a))
+        .or_else(|| begin::call(ctx, memory, name, a))
+}
+
+/// Whether `name` is one of the multibyte character functions that follow
+/// `_setmbcp`'s code page (`mbcs`): 32-bit MSVCRT takes them from here,
+/// not from the older C library.
+pub(crate) fn is_mbcs(name: &str) -> bool {
+    mbcs::arg_count(name).is_some() || name == "_getmbcp"
+}
 pub(crate) mod jump;
 // #2165.
 mod jump32;
@@ -209,6 +248,12 @@ pub struct State {
     /// The descriptors the process's parent handed it (STARTUPINFO's
     /// lpReserved2) are in the table (`inherit::adopt`, #2145).
     adopted: bool,
+    /// The multibyte code page `_setmbcp` set: 0 for none (`mbcs`, #2256).
+    mbcp: u32,
+    /// The floating-point control word `_controlfp` set, once it has been
+    /// (`fpctl`, #2256), and how many names `tmpnam` and `_tempnam` gave.
+    fp_control: Option<u32>,
+    temp_names: u32,
 }
 
 /// The maths functions and how many arguments each takes: their
@@ -327,7 +372,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
             .or_else(|| stat::arg_count(name)).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name))
             .or_else(|| wctype::arg_count(name)).or_else(|| mbstate::arg_count(name)).or_else(|| cwd::arg_count(name))
             .or_else(|| secure::arg_count(name)).or_else(|| jump::arg_count(name))
-            .or_else(|| makepath::arg_count(name)),
+            .or_else(|| makepath::arg_count(name)).or_else(|| conformance_arg_count(name)),
     })
 }
 

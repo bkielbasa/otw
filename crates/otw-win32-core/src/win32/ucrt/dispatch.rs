@@ -1988,6 +1988,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             .or_else(|| cwd::call(ctx, memory, name, a)).or_else(|| secure::call(ctx, memory, name, a))
             .or_else(|| jump::call(ctx, memory, name, a))
             // What a run of the conformance tests found missing (#2229).
-            .or_else(|| makepath::call(ctx, memory, name, a)),
+            .or_else(|| makepath::call(ctx, memory, name, a)).or_else(|| conformance_call(ctx, memory, name, a)),
     }
 }

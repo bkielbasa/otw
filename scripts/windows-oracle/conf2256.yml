@@ -1,0 +1,60 @@
+# The C runtimes' functions a conformance run found OTW lacking (#2256,
+# #2257): the multibyte character functions, _tolower, isblank, _isctype,
+# wcstok, the counted collations, _ecvt, _fcvt, _strdate, _strtime, the
+# 32-bit time functions, _tempnam, tmpnam, _searchenv, the floating-point
+# control word, MSVCRT's variables and _beginthread, in msvcrt.dll and
+# ucrtbase.dll. Built x64 and x86, run on Server 2025 and 2022.
+name: conf2256
+on:
+  push:
+    branches: [ci-2256]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT conf2256.c /Febin/conf2256-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll') {
+            foreach ($s in 'mbcs','chars','cvt','times','temps','fp','data','threads') {
+              cmd /c "bin\conf2256-x86.exe $s $d >> out\conf2256-x86.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\conf2256-x86.txt
+            }
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT conf2256.c /Febin/conf2256-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll') {
+            foreach ($s in 'mbcs','chars','cvt','times','temps','fp','data','threads') {
+              cmd /c "bin\conf2256-x64.exe $s $d >> out\conf2256-x64.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\conf2256-x64.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conf2256-${{ matrix.os }}
+          path: scripts/windows-oracle/out

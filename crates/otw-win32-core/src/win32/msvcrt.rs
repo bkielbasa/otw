@@ -30,6 +30,13 @@ use crate::{
     win32::{ucrt, ApiContext},
 };
 
+// The maths and scanf functions of 32-bit MSVCRT (#2256).
+mod x86_more;
+pub use x86_more::x87_native;
+// More of its variables (#2256).
+mod vars;
+pub(crate) use vars::get_environ;
+
 /// Whether `dll` is MSVCRT.DLL.
 pub fn is_msvcrt(dll: &str) -> bool {
     dll.eq_ignore_ascii_case("msvcrt.dll") || dll.eq_ignore_ascii_case("msvcrt")
@@ -83,7 +90,9 @@ fn listed(name: &str) -> Option<(bool, bool)> {
 fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__p__wcmdln" | "__p___initenv" | "__p___winitenv" | "_crt_debugger_hook" | "__lconv_init"
-        | "??1type_info@@UAE@XZ" | "_endthread" | "__iob_func" => 0,
+        | "??1type_info@@UAE@XZ" | "_endthread" | "__iob_func" | "__p__timezone" | "__p__daylight" | "__p__dstbias" => 0,
+        "_get_environ" | "_get_wenviron" => 1,
+        "wcstok" => 2,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_wcsupr" | "_wtol" => 1,
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" => 2,
         "_itow" | "_beginthread" => 3,
@@ -135,6 +144,8 @@ fn alias(name: &str) -> Option<&'static str> {
         "_utime" => "_utime32",
         "_wutime" => "_wutime32",
         "_futime" => "_futime32",
+        // (#2256.)
+        "ctime" => "_ctime32",
         _ => return None,
     })
 }
@@ -152,7 +163,7 @@ fn ucrt_stream(name: &str) -> bool {
             | "fwrite" | "fgets" | "fgetc" | "fputs" | "fputc" | "_fileno" | "_fdopen" | "_open_osfhandle"
             | "_get_osfhandle" | "_isatty" | "_close" | "_read" | "_write" | "_lseek" | "__p__fmode" | "setvbuf"
             | "setbuf" | "_flushall" | "_fcloseall"
-    )
+    ) || ucrt::is_mbcs(name)
 }
 
 /// How many stack slots an MSVCRT function reads; `None` if OTW lacks it.
@@ -171,6 +182,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     }
     own_arg_count(name)
         .or_else(|| super::msvcrt20::arg_count(name))
+        .or_else(|| x86_more::arg_count(name))
         .or_else(|| (!floating_point(name)).then(|| ucrt::x86::arg_count(name)).flatten())
 }
 
@@ -192,6 +204,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
         own(ctx, memory, text, args)
     } else if super::msvcrt20::arg_count(text).is_some() {
         super::msvcrt20::dispatch(ctx, memory, name, args)
+    } else if x86_more::arg_count(text).is_some() {
+        // The maths and scanf functions (#2256).
+        x86_more::call(ctx, memory, text, args)
     } else if !floating_point(text) && ucrt::arg_count(text).is_some() {
         // Through the 32-bit convention (a 64-bit integer in two slots).
         ucrt::x86::call(ctx, memory, text, args)
@@ -265,6 +280,13 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         // The `_iob` array of the three standard streams, 32 bytes each
         // (as 64-bit MSVCRT's, `msvcrt64`).
         "__iob_func" => ok(ucrt::msvcrt_iob(ctx, memory)),
+        // The zone variables' addresses, MSVCRT's own wide-token context
+        // and what `_environ` holds (#2256).
+        "__p__timezone" | "__p__daylight" | "__p__dstbias" => {
+            ok(ucrt::call(ctx, memory, &name[3..], &[])?.wide.unwrap_or(0) as u32)
+        }
+        "wcstok" => ok(ucrt::wcstok_static(ctx, memory, args[0].into(), args[1].into()) as u32),
+        "_get_environ" | "_get_wenviron" => ok(get_environ(ctx, memory, name, args[0].into()) as u32),
         "__p__wcmdln" => ok(wide_globals(ctx, memory).command_line),
         "__p___initenv" | "__p___winitenv" => ok(wide_globals(ctx, memory).environment),
         "__wgetmainargs" => {
@@ -563,6 +585,9 @@ pub fn native_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str,
 /// 7-Zip self-extractor of Firefox's installer) resolves its imports so.
 /// Made once per process; `None` for a name that is not a variable.
 pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
+    if let Some(at) = vars::variable(ctx, memory, name) {
+        return Some(at);
+    }
     let data = data_import(name)?;
     if memory.ptr_size() == 8 && matches!(data, DataImport::WideCommandLine | DataImport::WideArguments | DataImport::EmptyList) {
         // Their lists are the 32-bit runtime's (`wide_globals`).
@@ -655,6 +680,10 @@ pub fn data_import(name: &str) -> Option<DataImport> {
 #[cfg(test)]
 #[path = "msvcrt_iob_tests.rs"]
 mod iob_tests;
+
+#[cfg(test)]
+#[path = "msvcrt/conf2256_tests.rs"]
+mod conf2256_tests;
 
 #[cfg(test)]
 mod tests {
@@ -808,9 +837,11 @@ mod tests {
     #[test]
     fn floating_point_functions_are_not_offered() {
         // The UCRT's take and give doubles in XMM registers.
-        assert_eq!(arg_count("sqrt"), None);
+        // (`sqrt` and the other `double` maths go through the x87 code,
+        // `x86_more`, #2256.)
+        assert_eq!(arg_count("sqrtf"), None);
         assert_eq!(arg_count("wcstod"), None);
-        assert_eq!(arg_count("_hypot"), None);
+        assert_eq!(arg_count("_hypotf"), None);
         // The older C library's give theirs on the x87 stack.
         assert!(arg_count("atof").is_some());
         assert!(arg_count("wcslen").is_some());

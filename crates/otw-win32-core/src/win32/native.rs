@@ -500,6 +500,10 @@ pub fn address(
             let native = crate::win32::ucrt::x86::native(name)?;
             return place(ctx, memory, name, native, thunk);
         }
+        // 32-bit MSVCRT's maths functions, the same way (#2256).
+        if let Some(native) = crate::win32::msvcrt::x87_native(dll, name) {
+            return place(ctx, memory, name, native, thunk);
+        }
         // A leaf's own code: DirectWrite's FLOAT getters put the result
         // on the x87 stack (#207).
         if let Some(native) = crate::win32::dlls::registry::native32(dll, name) {

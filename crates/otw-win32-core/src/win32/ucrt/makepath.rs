@@ -98,7 +98,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 memicmp(&x, &y, memory.ptr_size() == 4) as i64 as u64
             }
         }
-        "_getmbcp" => 0,
+        // (The page `_setmbcp` set, `mbcs`, #2256: none at first.)
+        "_getmbcp" => u64::from(mbcs::current(ctx)),
         "_get_heap_handle" => {
             let import = crate::kernel::pe::ImportName::ByName("GetProcessHeap".into());
             crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &import, &[], 0).map_or(0, |o| u64::from(o.value))

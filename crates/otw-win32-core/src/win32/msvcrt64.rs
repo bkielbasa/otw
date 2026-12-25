@@ -122,6 +122,12 @@ fn alias(name: &str) -> Option<&'static str> {
         "_utime" => "_utime64",
         "_wutime" => "_wutime64",
         "_futime" => "_futime64",
+        // (#2256: `gmtime` of a 64-bit MSVCRT reads a 64-bit time.)
+        "gmtime" => "_gmtime64",
+        "localtime" => "_localtime64",
+        "mktime" => "_mktime64",
+        "ctime" => "_ctime64",
+        "time" => "_time64",
         // std::terminate().
         "?terminate@@YAXXZ" => "terminate",
         _ => return None,
@@ -133,7 +139,9 @@ fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__iob_func" | "__p___initenv" | "__p___winitenv" | "__p__acmdln" | "__p__wcmdln" | "__lconv_init"
         | "_crt_debugger_hook" => 0,
-        "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" => 1,
+        "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" | "_get_environ"
+        | "_get_wenviron" => 1,
+        "wcstok" => 2,
         "wcscat" | "wcsspn" | "wcscspn" | "iswctype" | "_setjmp" | "setjmp" | "longjmp" | "_setjmpex" | "_XcptFilter" => 2,
         "wcsncat" | "_assert" | "__dllonexit" => 3,
         "_filbuf" => 1,
@@ -248,6 +256,10 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             ucrt::call(ctx, memory, name, a)
         }
         "__iob_func" => ok(ucrt::msvcrt_iob(ctx, memory) as u64),
+        // MSVCRT's `wcstok` keeps its own context, and what `_environ`
+        // holds (#2256).
+        "wcstok" => ok(ucrt::wcstok_static(ctx, memory, arg(0), arg(1))),
+        "_get_environ" | "_get_wenviron" => ok(crate::win32::msvcrt::get_environ(ctx, memory, name, arg(0))),
         // MSVCRT's `_fmode` starts as 0 (the UCRT's as _O_TEXT), and its
         // `_setmode` calls UTF-8 _O_WTEXT too (#942, crtlocale.c's
         // streams).
@@ -278,6 +290,10 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             let _ = memory.write_u32_at(arg(0), argc);
             let _ = memory.write_ptr_at(arg(1), argv);
             let _ = memory.write_ptr_at(arg(2), environment);
+            // The `_environ` (or `_wenviron`) the program imports (#2256).
+            if let Some(&variable) = ctx.builtin.get(if wide { "__variable__wenviron" } else { "__variable__environ" }) {
+                let _ = memory.write_ptr(variable, environment);
+            }
             ok(0)
         }
         "__p___initenv" | "__p___winitenv" => {

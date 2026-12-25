@@ -102,6 +102,8 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         "nanf" => ("i", Float),
         "_difftime64" => ("qq", Double),
         "_fseeki64" | "_lseeki64" => ("iqi", Int),
+        // (value, digits, &decimal, &sign), #2256.
+        "_ecvt" | "_fcvt" => ("diii", Int),
         "_chsize_s" => ("iq", Int),
         "_i64toa" | "_ui64toa" => ("qii", Int),
         "_i64tow_s" | "_ui64tow_s" => ("qiii", Int),

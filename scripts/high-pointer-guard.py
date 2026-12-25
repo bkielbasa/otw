@@ -1056,6 +1056,13 @@ GUARDED = {
     "GetThreadSelectorEntry",
     # NTDLL: the poll of \Device\Afd and its cancelling (#2289).
     "NtDeviceIoControlFile", "NtCancelIoFileEx",
+    # The C runtime functions the conformance tests of msvcrt and ucrtbase
+    # found missing (#2256, #2257).
+    "_mbslen", "_mbsnextc", "_mbsninc", "_mbsbtype", "_ismbslead", "_ismbstrail", "_mbsrev", "_mbsspn",
+    "_mbsspnp", "_mbccpy", "_mbclen", "_memicmp_l", "_strnicmp_l", "_strncoll", "_strnicoll", "_wcsncoll",
+    "_wcsnicoll", "wcstok", "_ecvt", "_fcvt", "_atodbl", "__control87_2", "_strdate", "_strtime",
+    "_wstrdate", "_wstrtime", "_gmtime32", "_localtime32", "_mkgmtime32", "_mktime32", "_ctime32",
+    "_tempnam", "tmpnam", "_searchenv", "_splitpath", "_wsplitpath", "_creat", "_getw", "_beginthread",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

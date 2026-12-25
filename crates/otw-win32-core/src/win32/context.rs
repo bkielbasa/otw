@@ -170,7 +170,7 @@ impl ApiContext {
         // MSVCRT's program path variables, for its start-up to fill in
         // once the path is known (`msvcrt64`).
         for entry in image.iat.entries.iter().filter(|e| e.slot_va != 0 && msvcrt::is_msvcrt(&e.dll)) {
-            if let Some(name @ ("_pgmptr" | "_wpgmptr")) = entry.name.as_str() {
+            if let Some(name @ ("_pgmptr" | "_wpgmptr" | "_environ" | "_wenviron")) = entry.name.as_str() {
                 if let Some(variable) = image.read_u32(entry.slot_va) {
                     builtin.insert(format!("__variable_{name}"), variable);
                 }
@@ -837,6 +837,9 @@ impl SystemCalls for ApiContext {
         let (dll, name) = (resolved.dll(), resolved.name());
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::x86::native(name.as_str()?);
+        }
+        if let Some(native) = name.as_str().and_then(|text| msvcrt::x87_native(dll, text)) {
+            return Some(native);
         }
         match &*name {
             // An ordinal as GetProcAddress names it (`#17`).
