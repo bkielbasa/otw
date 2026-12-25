@@ -1,0 +1,36 @@
+name: combo2187
+on:
+  push:
+    branches: [ci-2187]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: an owner-drawn combo box's field (#2187)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 combo2187.c user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "combo2187.exe > out\combo2187.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\combo2187.txt | Select-Object -Last 10
+          Write-Host "combo2187.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combo2187-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

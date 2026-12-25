@@ -1,0 +1,149 @@
+# scripts/windows-oracle/combo2187.c on Windows Server 2025 (x86), run 51801262458: an owner-drawn combo box's field (#2187)
+sizeof(void*)=4
+CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS, field 18:
+  create:
+    WM_MEASUREITEM type 3 id 42 item -1 -> 18
+    WM_MEASUREITEM type 3 id 42 item 1957662464 -> 16
+  made: window 150 x 24, client 150 x 24, CB_GETITEMHEIGHT -1 18, 0 16
+  paint:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 21 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  setcursel1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1000 combo 1 rc 3 3 130 21 data 9abcdef0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  focus:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1011 combo 1 rc 3 3 130 21 data 9abcdef0 text ffffff bk d47800 mode 2 clip 2 3 3 130 21
+    WM_COMMAND code 3
+    focus is the combo box 1
+  keydown:
+    WM_COMMAND code 9
+    WM_COMMAND code 1
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1011 combo 1 rc 3 3 130 21 data 0 text ffffff bk d47800 mode 2 clip 2 3 3 130 21
+    CB_GETCURSEL 2
+  blur:
+    WM_COMMAND code 10
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+    WM_COMMAND code 4
+  disabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1004 combo 1 rc 3 3 130 21 data 0 text 000000 bk f0f0f0 mode 2 clip 2 3 3 130 21
+  enabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  setcursel-1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 21 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  invalidate:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS, field 30:
+  create:
+    WM_MEASUREITEM type 3 id 42 item -1 -> 30
+    WM_MEASUREITEM type 3 id 42 item 1957662464 -> 16
+  made: window 150 x 36, client 150 x 36, CB_GETITEMHEIGHT -1 30, 0 16
+  paint:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 33 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 33
+  setcursel1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1000 combo 1 rc 3 3 130 33 data 9abcdef0 text 000000 bk ffffff mode 2 clip 2 3 3 130 33
+  focus:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1011 combo 1 rc 3 3 130 33 data 9abcdef0 text ffffff bk d47800 mode 2 clip 2 3 3 130 33
+    WM_COMMAND code 3
+    focus is the combo box 1
+  keydown:
+    WM_COMMAND code 9
+    WM_COMMAND code 1
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1011 combo 1 rc 3 3 130 33 data 0 text ffffff bk d47800 mode 2 clip 2 3 3 130 33
+    CB_GETCURSEL 2
+  blur:
+    WM_COMMAND code 10
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 33 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 33
+    WM_COMMAND code 4
+  disabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1004 combo 1 rc 3 3 130 33 data 0 text 000000 bk f0f0f0 mode 2 clip 2 3 3 130 33
+  enabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 33 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 33
+  setcursel-1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 33 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 33
+  invalidate:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 33 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 33
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 33 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 33
+CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS, field 18:
+  create:
+    WM_MEASUREITEM type 3 id 42 item -1 -> 18
+    WM_MEASUREITEM type 3 id 42 item 0 -> 16
+    WM_MEASUREITEM type 3 id 42 item 1 -> 16
+    WM_MEASUREITEM type 3 id 42 item 2 -> 16
+  made: window 150 x 24, client 150 x 24, CB_GETITEMHEIGHT -1 18, 0 16
+  paint:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 21 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  setcursel1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1000 combo 1 rc 3 3 130 21 data 9abcdef0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  focus:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1011 combo 1 rc 3 3 130 21 data 9abcdef0 text ffffff bk d47800 mode 2 clip 2 3 3 130 21
+    WM_COMMAND code 3
+    focus is the combo box 1
+  keydown:
+    WM_COMMAND code 9
+    WM_COMMAND code 1
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1011 combo 1 rc 3 3 130 21 data 0 text ffffff bk d47800 mode 2 clip 2 3 3 130 21
+    CB_GETCURSEL 2
+  blur:
+    WM_COMMAND code 10
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+    WM_COMMAND code 4
+  disabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1004 combo 1 rc 3 3 130 21 data 0 text 000000 bk f0f0f0 mode 2 clip 2 3 3 130 21
+  enabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  setcursel-1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 21 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  invalidate:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 21 data 0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED, field 18:
+  create:
+    WM_MEASUREITEM type 3 id 42 item -1 -> 18
+    WM_MEASUREITEM type 3 id 42 item 1957662464 -> 16
+  made: window 150 x 24, client 150 x 24, CB_GETITEMHEIGHT -1 18, 0 16
+  paint:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 21 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  setcursel1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1000 combo 1 rc 3 3 130 21 data 9abcdef0 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  focus:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 1 action 1 state 1011 combo 1 rc 3 3 130 21 data 9abcdef0 text ffffff bk d47800 mode 2 clip 2 3 3 130 21
+    WM_COMMAND code 3
+    focus is the combo box 1
+  keydown:
+    WM_COMMAND code 9
+    WM_COMMAND code 1
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1011 combo 1 rc 3 3 130 21 data 1112 text ffffff bk d47800 mode 2 clip 2 3 3 130 21
+    CB_GETCURSEL 2
+  blur:
+    WM_COMMAND code 10
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 21 data 1112 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+    WM_COMMAND code 4
+  disabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1004 combo 1 rc 3 3 130 21 data 1112 text 000000 bk f0f0f0 mode 2 clip 2 3 3 130 21
+  enabled:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 2 action 1 state 1000 combo 1 rc 3 3 130 21 data 1112 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  setcursel-1:
+    WM_DRAWITEM wParam 42 type 3 id 42 item -1 action 1 state 1000 combo 1 rc 3 3 130 21 data ffffffff text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+  invalidate:
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 21 data 1110 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+    WM_DRAWITEM wParam 42 type 3 id 42 item 0 action 1 state 1000 combo 1 rc 3 3 130 21 data 1110 text 000000 bk ffffff mode 2 clip 2 3 3 130 21
+CBS_DROPDOWN | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS, field 18:
+  create:
+    WM_MEASUREITEM type 3 id 42 item -1 -> 18
+    WM_MEASUREITEM type 3 id 42 item 1957662464 -> 16
+  made: window 150 x 24, client 150 x 24, CB_GETITEMHEIGHT -1 18, 0 16
+  paint:
+  setcursel1:
+  focus:
+    WM_COMMAND code 3
+    focus is the combo box 0
+  keydown:
+    WM_COMMAND code 9
+    WM_COMMAND code 1
+    CB_GETCURSEL 2
+  blur:
+    WM_COMMAND code 10
+    WM_COMMAND code 4
+  disabled:
+  enabled:
+  setcursel-1:
+  invalidate:

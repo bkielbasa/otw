@@ -679,3 +679,8 @@ fn send_draw_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32
     send(ctx, memory, parent, 0x002B, fields[1], dis);
     user::free_scratch(ctx, dis);
 }
+
+// An owner-drawn combo box's field, its parent's to draw (#2187).
+mod combo_field;
+#[cfg(test)]
+mod combo_field_tests;

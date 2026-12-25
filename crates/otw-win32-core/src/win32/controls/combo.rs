@@ -581,7 +581,9 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
     // (Its UTF-16 text for the TrueType font, #677.)
     let units = edit_units(&window);
     let truetype = control_truetype(ctx, hwnd);
-    let highlighted = kind == 3 && focused;
+    // (An owner-drawn drop-down list's field is its parent's, #2187.)
+    let owner_field = super::combo_field::owner_draws_field(&window);
+    let highlighted = kind == 3 && focused && !owner_field;
     // (A combo with an edit draws its frame and button only, #861.)
     let has_edit = window.control.combo_edit != 0;
     // In a themed program the frame is the theme's (CP_BORDER; a drop-down
@@ -632,7 +634,7 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
         if highlighted {
             p.fill(inner, sys_color(13));
         }
-        if truetype || has_edit {
+        if truetype || has_edit || owner_field {
             return;
         }
         if highlighted {
@@ -651,7 +653,9 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
             );
         }
     });
-    if truetype && !has_edit {
+    if owner_field {
+        super::combo_field::draw_owner_field(ctx, memory, hwnd, hdc, height);
+    } else if truetype && !has_edit {
         // In the control's TrueType font, left of the button.
         select_font(ctx, hwnd, hdc);
         let color = if highlighted {
