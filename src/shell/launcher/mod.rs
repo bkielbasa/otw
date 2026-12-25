@@ -180,6 +180,17 @@ fn now_secs() -> i64 {
 }
 
 impl Shell {
+    /// A shortcut of the shell's (`open`: Ctrl+Shift+Esc, Ctrl+Alt+Del,
+    /// Win+R), whoever has the keyboard; `programs`: some run. What `open`
+    /// answered, and the keys to type the program that had the keyboard
+    /// (`keys_after_shortcut`; none when the shell had it already).
+    pub fn take_for_shortcut(&mut self, programs: bool, mods: Mods, open: impl FnOnce(&mut Shell) -> bool) -> (bool, Vec<(u32, bool)>) {
+        let program_had_it = programs && !self.wants_keyboard();
+        let handled = open(self);
+        let keys = if program_had_it { keys_after_shortcut(mods, self.wants_keyboard(), self.has_focus()) } else { Vec::new() };
+        (handled, keys)
+    }
+
     // ── The user's choices ───────────────────────────────────────────────
 
     fn launcher_key(&self) -> String {

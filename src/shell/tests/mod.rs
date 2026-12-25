@@ -320,6 +320,7 @@ mod run_dialog;
 mod scaling;
 mod scaling_windows;
 mod screenshots_markup;
+mod secure_screens;
 mod settings_window;
 mod task_manager;
 mod taskbar_buttons;

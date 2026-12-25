@@ -1755,12 +1755,9 @@ impl Desktop {
     /// keyboard's when it is activated again, #2077), else a key between
     /// and the modifiers up if the shell keeps the keyboard.
     fn shell_takes(&mut self, mods: Mods, open: impl FnOnce(&mut Shell) -> bool) -> bool {
-        let program_had_it = self.has_programs() && !self.shell.wants_keyboard();
-        let handled = open(&mut self.shell);
-        if program_had_it {
-            for (vk, down) in otw_vm::shell::launcher::keys_after_shortcut(mods, self.shell.wants_keyboard(), self.shell.has_focus()) {
-                self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
-            }
+        let (handled, keys) = self.shell.take_for_shortcut(self.has_programs(), mods, open);
+        for (vk, down) in keys {
+            self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
         }
         handled
     }

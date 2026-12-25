@@ -1383,7 +1383,19 @@ impl Shell {
     /// process started and ended without a window there changes nothing,
     /// measured: sendmsg.c `after`, notes/sendmsg-1812.md).
     pub fn has_focus(&self) -> bool {
-        self.login.is_some() || self.power.is_some() || self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
+        self.screen_over_session() || self.in_use_under_screens()
+    }
+
+    /// The security screen (Ctrl+Alt+Del), a session-ending one or the
+    /// locked (log-on) screen is over everything.
+    fn screen_over_session(&self) -> bool {
+        self.login.is_some() || self.power.is_some()
+    }
+
+    /// Whether something of the shell's is in use under those screens
+    /// (`has_focus` without them).
+    fn in_use_under_screens(&self) -> bool {
+        self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
     }
 
     /// Whether the shell has the keyboard only for a dialog over the
@@ -1391,10 +1403,19 @@ impl Shell {
     /// again (#654, `activation`). The same for the shell's window (the
     /// folder window, Settings) in use over the program whose window it
     /// took the keyboard from (#1812): when it closes or is minimized.
+    ///
+    /// The same for the security screen, a session-ending screen and the
+    /// locked screen over the program in use (or over such a dialog):
+    /// they take the keyboard and the foreground from it, and when they
+    /// go (Esc, Cancel, the user unlocking, the session going on) the
+    /// program's window is activated again, its keys the keyboard's
+    /// (#2093). Else it stayed inactive with no window of its own taking
+    /// the keys, and Ctrl+T or Alt+F4 reached nothing.
     pub fn dialog_over_program(&self) -> bool {
-        let plain = !self.secure_shown() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused();
+        let plain = self.elevation.is_none() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused();
         let window_over = self.over_program && matches!(self.focus, Focus::Explorer | Focus::Settings);
-        plain && ((self.dialog.is_some() && self.focus == Focus::Program) || window_over)
+        let over = plain && ((self.dialog.is_some() && self.focus == Focus::Program) || window_over);
+        over || (self.screen_over_session() && !self.in_use_under_screens())
     }
 
     pub fn foreground_explorer(&self) -> bool {
