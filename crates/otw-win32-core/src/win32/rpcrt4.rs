@@ -8,7 +8,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const S_OK: u32 = 0;
 const S_FALSE: u32 = 1;
@@ -180,6 +180,9 @@ pub fn dispatch(
     args: &[u32],
 ) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // A pointer argument whole: a 64-bit program's may be above 4 GiB
+    // (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let value = match name {
         // (module, &ProxyFileInfo list, &CLSID): what DllRegisterServer of
         // a MIDL proxy/stub DLL does (`regsvr32`): its interfaces and the
@@ -219,21 +222,23 @@ pub fn dispatch(
         }
         "NdrDllCanUnloadNow" => S_FALSE,
         "NdrOleAllocate" => ctx.shared.borrow_mut().heap.alloc(args[0].max(1)).unwrap_or(0),
+        // A pointer above 4 GiB is no block of OTW's heap (its low half
+        // may be one, #2028).
         "NdrOleFree" => {
-            if args[0] != 0 {
+            if args[0] != 0 && arg(0) <= u64::from(u32::MAX) {
                 ctx.shared.borrow_mut().heap.free(args[0]);
             }
             0
         }
         // (No proxies or stubs are made, so none of these is reached.)
         "CStdStubBuffer_QueryInterface" | "IUnknown_QueryInterface_Proxy" => {
-            let _ = memory.write_ptr(args[2], 0);
+            let _ = memory.write_ptr_at(arg(2), 0);
             0x8000_4002 // E_NOINTERFACE
         }
         "CStdStubBuffer_AddRef" | "CStdStubBuffer_CountRefs" | "IUnknown_AddRef_Proxy" | "IUnknown_Release_Proxy" | "NdrCStdStubBuffer_Release" => 1,
         "CStdStubBuffer_IsIIDSupported" | "CStdStubBuffer_DebugServerRelease" | "CStdStubBuffer_Disconnect" => 0,
         "CStdStubBuffer_DebugServerQueryInterface" => {
-            let _ = memory.write_ptr(args[1], 0);
+            let _ = memory.write_ptr_at(arg(1), 0);
             0x8000_4005 // E_FAIL
         }
         "CStdStubBuffer_Connect" | "CStdStubBuffer_Invoke" => 0x8000_4001, // E_NOTIMPL
@@ -253,7 +258,7 @@ pub fn dispatch(
             }
             bytes[7] = (bytes[7] & 0x0F) | 0x40;
             bytes[8] = (bytes[8] & 0x3F) | 0x80;
-            let _ = memory.write_bytes(args[0], &bytes);
+            let _ = memory.write_bytes_at(arg(0), &bytes);
             S_OK
         }
         // (&uuid): a version 1 UUID, from the time. OTW names no network
@@ -262,11 +267,11 @@ pub fn dispatch(
         // multicast bit set (CPython's `uuid.getnode`, pip, #1913).
         "UuidCreateSequential" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64 / 100);
-            let _ = memory.write_bytes(args[0], &sequential_uuid(now + UUID_EPOCH_OFFSET));
+            let _ = memory.write_bytes_at(arg(0), &sequential_uuid(now + UUID_EPOCH_OFFSET));
             RPC_S_UUID_LOCAL_ONLY
         }
         "UuidToStringA" | "UuidToStringW" => {
-            let bytes = memory.read_bytes(args[0], 16).unwrap_or_else(|| vec![0; 16]);
+            let bytes = memory.read_bytes_at(arg(0), 16).unwrap_or_else(|| vec![0; 16]);
             let text = uuid_text(&bytes);
             let mut data: Vec<u8> = if name.ends_with('W') {
                 text.bytes().flat_map(|b| [b, 0]).chain([0, 0]).collect()
@@ -276,7 +281,9 @@ pub fn dispatch(
             data.truncate(data.len());
             let block = ctx.shared.borrow_mut().bump_alloc(data.len() as u32);
             let _ = memory.write_bytes(block, &data);
-            let _ = memory.write_u32(args[1], block);
+            // The string's pointer is a pointer's size: in a 64-bit
+            // program its upper half was left as it was.
+            let _ = memory.write_ptr_at(arg(1), u64::from(block));
             S_OK
         }
         "UuidFromStringA" | "UuidFromStringW" => 1705, // RPC_S_INVALID_STRING_UUID
@@ -421,3 +428,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+#[path = "rpcrt4_high_tests.rs"]
+mod high_tests;
