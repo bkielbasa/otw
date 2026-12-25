@@ -539,6 +539,9 @@ GUARDED = {
     "GetLocalTime",
     # MSI.DLL's external UI handler: its context whole (#2100).
     "MsiSetExternalUIW", "MsiSetExternalUIA",
+    # BCRYPT's symmetric keys (cng_keys.rs, its `args` slice helpers, #2028, #2099).
+    "BCryptGetProperty", "BCryptSetProperty", "BCryptGenerateSymmetricKey", "BCryptImportKey",
+    "BCryptExportKey", "BCryptDuplicateKey", "BCryptKeyDerivation",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

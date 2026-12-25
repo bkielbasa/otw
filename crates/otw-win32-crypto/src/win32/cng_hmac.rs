@@ -17,7 +17,7 @@ use crate::platform::prelude::*;
 use crate::win32::cng_cipher::{self, Block, Cmac};
 use crate::win32::cng_kdf::{Digest, HashAlg, Hmac};
 use crate::win32::cng_keys::{
-    bytes, bytes_at, new_handle, provider, Alg, CngState, HashObject, MacAlg, Provider, REUSABLE_FLAG, STATUS_INVALID_BUFFER_SIZE,
+    bytes_at, new_handle, provider, Alg, CngState, HashObject, MacAlg, Provider, REUSABLE_FLAG, STATUS_INVALID_BUFFER_SIZE,
     STATUS_INVALID_PARAMETER, STATUS_NOT_SUPPORTED, STATUS_SUCCESS,
 };
 use crate::win32::cryptkey::{CALG_MD5, CALG_SHA1, CALG_SHA_256, CALG_SHA_384, CALG_SHA_512};
@@ -152,7 +152,7 @@ impl HashObject {
 
 /// BCryptSetProperty on a hash object made here: a GMAC's IV (12 bytes,
 /// before any data). Other properties and objects: None (`cng_keys`'s).
-pub fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, name: &str, va: u32, len: u32) -> Option<u32> {
+pub fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, name: &str, va: u64, len: u32) -> Option<u32> {
     let mut hash = object(ctx, handle)?;
     let Some(MacState::Gmac { iv, data, .. }) = hash.mac.as_mut() else {
         return None;
@@ -166,7 +166,7 @@ pub fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32,
     if !data.is_empty() {
         return Some(STATUS_GMAC_NO_IV);
     }
-    *iv = Some(bytes(memory, va, len));
+    *iv = Some(bytes_at(memory, va, len));
     put_object(ctx, handle, hash);
     Some(STATUS_SUCCESS)
 }

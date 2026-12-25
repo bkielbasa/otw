@@ -232,8 +232,8 @@ pub fn property(ctx: &ApiContext, handle: u32, name: &str) -> Option<Result<Vec<
 
 /// ECCCurveName's value: UTF-16 with its NUL (none, or an empty name:
 /// STATUS_INVALID_PARAMETER); the curve and the name as given.
-fn curve_value(memory: &mut dyn GuestMemory, va: u32, len: u32) -> Result<(Curve, String), u32> {
-    let raw = bytes(memory, va, len);
+fn curve_value(memory: &mut dyn GuestMemory, va: u64, len: u32) -> Result<(Curve, String), u32> {
+    let raw = crate::win32::cng_keys::bytes_at(memory, va, len);
     let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     let Some(end) = units.iter().position(|&u| u == 0) else {
         return Err(STATUS_INVALID_PARAMETER);
@@ -252,7 +252,7 @@ fn curve_value(memory: &mut dyn GuestMemory, va: u32, len: u32) -> Result<(Curve
 /// check): ECCCurveName of the generic provider or of its key before it
 /// has one (a named provider's or key's, a finalized one's, another
 /// name: STATUS_NOT_SUPPORTED; a pseudo-handle STATUS_ACCESS_DENIED).
-pub fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, name: &str, va: u32, len: u32) -> Option<u32> {
+pub fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, name: &str, va: u64, len: u32) -> Option<u32> {
     if state(ctx, |s| s.secrets.contains_key(&handle)) {
         return Some(STATUS_INVALID_HANDLE);
     }
@@ -623,7 +623,7 @@ fn derive(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
         return STATUS_INVALID_PARAMETER;
     }
     let kdf = wide_z(memory, args[1]);
-    let params = parameters(memory, args[2]);
+    let params = parameters(memory, crate::win32::x64::whole_arg(ctx, args, 2));
     let cap = if args[3] == 0 { 0 } else { args[4] as usize };
     let (out, uses_up) = match derived(&s, &kdf, &params, cap, args[6]) {
         Ok(done) => done,

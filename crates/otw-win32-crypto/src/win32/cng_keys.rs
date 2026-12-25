@@ -507,9 +507,24 @@ pub(crate) fn wide_z(memory: &mut dyn GuestMemory, va: u32) -> String {
     String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
 }
 
+/// [`wide_z`] at a whole address (a 64-bit program's may be above 4 GiB
+/// with a low half of 0, no NULL, #2028).
+pub(crate) fn wide_z_at(memory: &mut dyn GuestMemory, va: u64) -> String {
+    if va == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
+}
+
+/// Argument `index` whole (`x64::whole_arg`): the helpers here take the
+/// call's narrow list, and its pointers are a 64-bit program's (#2028).
+fn whole(ctx: &ApiContext, args: &[u32], index: usize) -> u64 {
+    crate::win32::x64::whole_arg(ctx, args, index)
+}
+
 /// UTF-16 of `len` bytes, up to a NUL.
-fn wide_n(memory: &mut dyn GuestMemory, va: u32, len: u32) -> String {
-    let raw = bytes(memory, va, len);
+fn wide_n(memory: &mut dyn GuestMemory, va: u64, len: u32) -> String {
+    let raw = bytes_at(memory, va, len);
     let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
     String::from_utf16_lossy(&units)
 }
@@ -670,23 +685,25 @@ fn property(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32, name: &str)
 /// (object, property, out, out size, &size, flags): the size is written
 /// for a NULL buffer (and success), a short one STATUS_BUFFER_TOO_SMALL.
 fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
-    let name = wide_z(memory, args[1]);
+    // (The name, the buffer and &size whole.)
+    let (out, size_at) = (whole(ctx, args, 2), whole(ctx, args, 4));
+    let name = wide_z_at(memory, whole(ctx, args, 1));
     let value = match property(ctx, memory, args[0], &name)? {
         _ if args[5] != 0 => return Some(STATUS_INVALID_PARAMETER),
         Ok(value) => value,
         Err(status) => return Some(status),
     };
-    if args[4] == 0 {
+    if size_at == 0 {
         return Some(STATUS_INVALID_PARAMETER);
     }
-    let _ = memory.write_u32(args[4], value.len() as u32);
-    if args[2] == 0 {
+    let _ = memory.write_u32_at(size_at, value.len() as u32);
+    if out == 0 {
         return Some(STATUS_SUCCESS);
     }
     if (args[3] as usize) < value.len() {
         return Some(STATUS_BUFFER_TOO_SMALL);
     }
-    let _ = memory.write_bytes(args[2], &value);
+    let _ = memory.write_bytes_at(out, &value);
     Some(STATUS_SUCCESS)
 }
 
@@ -695,12 +712,12 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
     if args[4] != 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    let name = wide_z(memory, args[1]);
-    let (va, len) = (args[2], args[3]);
+    let name = wide_z_at(memory, whole(ctx, args, 1));
+    let (va, len) = (whole(ctx, args, 2), args[3]);
     if let Some(status) = crate::win32::cng_agree::set_property(ctx, memory, args[0], &name, va, len) {
         return status;
     }
-    let dword = |memory: &mut dyn GuestMemory| if len == 4 { memory.read_u32(va) } else { None };
+    let dword = |memory: &mut dyn GuestMemory| if len == 4 { memory.read_u32_at(va) } else { None };
     if let Some(mut k) = key(ctx, args[0]) {
         let status = match name.as_str() {
             "ChainingMode" if k.cipher.is_block() => match Mode::from_name(&wide_n(memory, va, len)) {
@@ -743,7 +760,7 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
                 if len != k.cipher.block_length() {
                     STATUS_INVALID_PARAMETER
                 } else {
-                    k.iv = bytes(memory, va, len);
+                    k.iv = bytes_at(memory, va, len);
                     STATUS_SUCCESS
                 }
             }
@@ -751,7 +768,7 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
                 if k.hkdf.prk.is_some() {
                     STATUS_INVALID_PARAMETER
                 } else {
-                    match hash_named(&bytes(memory, va, len)) {
+                    match hash_named(&bytes_at(memory, va, len)) {
                         Some(h) => {
                             k.hkdf.hash = Some(h);
                             STATUS_SUCCESS
@@ -766,7 +783,7 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
                     let prk = if name == "HkdfPrkAndFinalize" {
                         k.secret.clone()
                     } else {
-                        cng_kdf::hkdf_extract(h, &bytes(memory, va, len), &k.secret)
+                        cng_kdf::hkdf_extract(h, &bytes_at(memory, va, len), &k.secret)
                     };
                     k.hkdf.prk = Some(prk);
                     STATUS_SUCCESS
@@ -823,10 +840,12 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
     status
 }
 
-fn store_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, key: Key) -> u32 {
+/// The key's handle into `out` (whole), a BCRYPT_KEY_HANDLE: 8 bytes in a
+/// 64-bit program.
+fn store_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, key: Key) -> u32 {
     let handle = new_handle(ctx);
     ctx.shared.borrow_mut().ext.get_mut::<CngState>().keys.insert(handle, key);
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     STATUS_SUCCESS
 }
 
@@ -839,7 +858,7 @@ fn cipher_of(ctx: &ApiContext, handle: u32) -> Option<(Cipher, Mode, u32, bool)>
 }
 
 /// The key object buffer the caller gave: none, or one of ObjectLength.
-fn object_fits(memory: &dyn GuestMemory, c: Cipher, m: Mode, object: u32, size: u32) -> bool {
+fn object_fits(memory: &dyn GuestMemory, c: Cipher, m: Mode, object: u64, size: u32) -> bool {
     object == 0 || size >= c.object_length(m, x64(memory))
 }
 
@@ -852,15 +871,18 @@ fn generate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32
         }
         return STATUS_INVALID_HANDLE;
     };
-    if args[6] != 0 || args[1] == 0 {
+    // (&key, the object and the secret whole: a 64-bit program's may be
+    // above 4 GiB with a low half of 0, no NULL.)
+    let out = whole(ctx, args, 1);
+    if args[6] != 0 || out == 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    if !object_fits(memory, c, m, args[2], args[3]) {
+    if !object_fits(memory, c, m, whole(ctx, args, 2), args[3]) {
         return STATUS_BUFFER_TOO_SMALL;
     }
-    let secret = bytes(memory, args[4], args[5]);
+    let secret = bytes_at(memory, whole(ctx, args, 4), args[5]);
     match Key::new(c, m, &secret, effective) {
-        Some(key) => store_key(ctx, memory, args[1], key),
+        Some(key) => store_key(ctx, memory, out, key),
         None => STATUS_INVALID_PARAMETER,
     }
 }
@@ -960,14 +982,16 @@ fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some((c, m, effective, _)) = cipher_of(ctx, args[0]) else {
         return STATUS_INVALID_HANDLE;
     };
-    let kind = wide_z(memory, args[2]);
-    if args[3] == 0 {
+    // (The blob's type, &key, the object and the blob whole.)
+    let kind = wide_z_at(memory, whole(ctx, args, 2));
+    let out = whole(ctx, args, 3);
+    if out == 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    if !object_fits(memory, c, m, args[4], args[5]) {
+    if !object_fits(memory, c, m, whole(ctx, args, 4), args[5]) {
         return STATUS_BUFFER_TOO_SMALL;
     }
-    let blob = bytes(memory, args[6], args[7]);
+    let blob = bytes_at(memory, whole(ctx, args, 6), args[7]);
     let dword = |at: usize| blob.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let key = match kind.as_str() {
         "KeyDataBlob" => {
@@ -1006,7 +1030,7 @@ fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
         _ => return STATUS_NOT_SUPPORTED,
     };
     match key {
-        Some(key) => store_key(ctx, memory, args[3], key),
+        Some(key) => store_key(ctx, memory, out, key),
         None => STATUS_INVALID_PARAMETER,
     }
 }
@@ -1016,9 +1040,11 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some(key) = key(ctx, args[0]) else {
         return STATUS_INVALID_HANDLE;
     };
-    let kind = wide_z(memory, args[2]);
+    // (The blob's type, the buffer and &size whole.)
+    let kind = wide_z_at(memory, whole(ctx, args, 2));
+    let (out, size_at) = (whole(ctx, args, 3), whole(ctx, args, 5));
     if kind == "Rfc3565KeyWrapBlob" {
-        return export_wrapped(ctx, memory, &key, args);
+        return export_wrapped(ctx, memory, &key, args, out, size_at);
     }
     // The other blobs take no export key (one given is not used).
     let blob = match kind.as_str() {
@@ -1029,30 +1055,34 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
         }
         "OpaqueKeyBlob" => opaque_blob(&key),
         _ => {
-            let _ = memory.write_u32(args[5], 0);
+            if size_at != 0 {
+                let _ = memory.write_u32_at(size_at, 0);
+            }
             return STATUS_NOT_SUPPORTED;
         }
     };
-    if args[5] == 0 {
+    if size_at == 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    let _ = memory.write_u32(args[5], blob.len() as u32);
-    if args[3] == 0 {
+    let _ = memory.write_u32_at(size_at, blob.len() as u32);
+    if out == 0 {
         return STATUS_SUCCESS;
     }
     if (args[4] as usize) < blob.len() {
         return STATUS_BUFFER_TOO_SMALL;
     }
-    let _ = memory.write_bytes(args[3], &blob);
+    let _ = memory.write_bytes_at(out, &blob);
     STATUS_SUCCESS
 }
 
 /// BCRYPT_AES_WRAP_KEY_BLOB: the key wrapped by the export key (RFC 3394
 /// through the KEK's mode), its size written first; the KEK left the IV
 /// its last step gave.
-fn export_wrapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &Key, args: &[u32]) -> u32 {
+fn export_wrapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &Key, args: &[u32], out: u64, size_at: u64) -> u32 {
     let fail = |memory: &mut dyn GuestMemory, status: u32| {
-        let _ = memory.write_u32(args[5], 0);
+        if size_at != 0 {
+            let _ = memory.write_u32_at(size_at, 0);
+        }
         status
     };
     let Some(kek) = kek(ctx, args[1]) else {
@@ -1066,12 +1096,12 @@ fn export_wrapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &Key, arg
     if key.secret.len() % 8 != 0 {
         return fail(memory, STATUS_INVALID_HANDLE);
     }
-    if args[5] == 0 {
+    if size_at == 0 {
         return STATUS_INVALID_PARAMETER;
     }
     let size = key.secret.len() as u32 + 8;
-    let _ = memory.write_u32(args[5], size);
-    if args[3] == 0 {
+    let _ = memory.write_u32_at(size_at, size);
+    if out == 0 {
         return STATUS_SUCCESS;
     }
     if args[4] < size {
@@ -1084,7 +1114,7 @@ fn export_wrapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &Key, arg
         return STATUS_INVALID_PARAMETER;
     };
     with_key(ctx, args[1], |k| k.iv = done.last.to_vec());
-    let _ = memory.write_bytes(args[3], &done.data);
+    let _ = memory.write_bytes_at(out, &done.data);
     STATUS_SUCCESS
 }
 
@@ -1093,13 +1123,14 @@ fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u3
     let Some(key) = key(ctx, args[0]) else {
         return STATUS_INVALID_HANDLE;
     };
-    if !object_fits(memory, key.cipher, key.mode, args[2], args[3]) {
+    if !object_fits(memory, key.cipher, key.mode, whole(ctx, args, 2), args[3]) {
         return STATUS_BUFFER_TOO_SMALL;
     }
-    if args[1] == 0 {
+    let out = whole(ctx, args, 1);
+    if out == 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    store_key(ctx, memory, args[1], key)
+    store_key(ctx, memory, out, key)
 }
 
 /// KDF_* parameter types.
@@ -1117,22 +1148,26 @@ const KDF_SALT: u32 = 15;
 const KDF_ITERATION_COUNT: u32 = 16;
 const KDF_HKDF_INFO: u32 = 20;
 
-/// A BCryptBufferDesc's buffers: (type, bytes).
-pub(crate) fn parameters(memory: &mut dyn GuestMemory, desc: u32) -> Vec<(u32, Vec<u8>)> {
+/// A BCryptBufferDesc's buffers: (type, bytes). The descriptor, its list
+/// and each buffer whole: a 64-bit program's may be above 4 GiB (#2028).
+/// The SDK's x64 layouts: BCryptBufferDesc { ulVersion 0, cBuffers 4,
+/// pBuffers 8 }; BCryptBuffer { cbBuffer 0, BufferType 4, pvBuffer 8 },
+/// 16 bytes (12 in a 32-bit program, pvBuffer at 8 there too).
+pub(crate) fn parameters(memory: &mut dyn GuestMemory, desc: u64) -> Vec<(u32, Vec<u8>)> {
     if desc == 0 {
         return Vec::new();
     }
-    let ptr = memory.ptr_size();
-    let count = memory.read_u32(desc + 4).unwrap_or(0).min(64);
-    let list = memory.read_ptr(desc + 8).unwrap_or(0) as u32;
+    let ptr = u64::from(memory.ptr_size());
+    let count = memory.read_u32_at(desc + 4).unwrap_or(0).min(64);
+    let list = memory.read_ptr_at(desc + 8).unwrap_or(0);
     let size = 8 + ptr;
-    (0..count)
+    (0..u64::from(count))
         .map(|i| {
             let at = list + i * size;
-            let len = memory.read_u32(at).unwrap_or(0);
-            let kind = memory.read_u32(at + 4).unwrap_or(0);
-            let va = memory.read_ptr(at + 8).unwrap_or(0) as u32;
-            (kind, bytes(memory, va, len))
+            let len = memory.read_u32_at(at).unwrap_or(0);
+            let kind = memory.read_u32_at(at + 4).unwrap_or(0);
+            let va = memory.read_ptr_at(at + 8).unwrap_or(0);
+            (kind, bytes_at(memory, va, len))
         })
         .collect()
 }
@@ -1153,19 +1188,21 @@ fn key_derivation(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) 
     if !key.cipher.is_kdf() {
         return STATUS_NOT_SUPPORTED;
     }
-    if args[2] == 0 || args[3] == 0 {
+    // (The parameters, the buffer and &size whole.)
+    let (desc, buffer, size_at) = (whole(ctx, args, 1), whole(ctx, args, 2), whole(ctx, args, 4));
+    if buffer == 0 || args[3] == 0 {
         return STATUS_INVALID_PARAMETER;
     }
     let length = args[3] as usize;
-    let params = parameters(memory, args[1]);
+    let params = parameters(memory, desc);
     let find = |kind: u32| params.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.clone());
     let fail = |memory: &mut dyn GuestMemory, status: u32| {
-        let _ = memory.write_u32(args[4], 0);
+        let _ = memory.write_u32_at(size_at, 0);
         status
     };
     let out = match key.cipher {
         Cipher::Pbkdf2 => {
-            if args[1] == 0 {
+            if desc == 0 {
                 return STATUS_INVALID_PARAMETER;
             }
             let Some(name) = find(KDF_HASH_ALGORITHM) else {
@@ -1248,8 +1285,8 @@ fn key_derivation(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) 
             cng_kdf::sp800_108(hash, &key.secret, &find(KDF_LABEL).unwrap_or_default(), &find(KDF_CONTEXT).unwrap_or_default(), length)
         }
     };
-    let _ = memory.write_bytes(args[2], &out);
-    let _ = memory.write_u32(args[4], out.len() as u32);
+    let _ = memory.write_bytes_at(buffer, &out);
+    let _ = memory.write_u32_at(size_at, out.len() as u32);
     STATUS_SUCCESS
 }
 
@@ -1278,3 +1315,6 @@ fn derive_pbkdf2(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -
 #[cfg(test)]
 #[path = "cng_keys_tests.rs"]
 pub(crate) mod tests;
+#[cfg(test)]
+#[path = "cng_keys/high_tests.rs"]
+mod high_tests;
