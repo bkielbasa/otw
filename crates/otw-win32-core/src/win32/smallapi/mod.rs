@@ -30,6 +30,9 @@ mod shlwapi_path;
 mod shlwapi_str;
 mod user32;
 mod userenv;
+#[cfg(test)]
+#[path = "shlwapi_high_tests.rs"]
+mod shlwapi_high_tests;
 
 pub use kernel32_state::{set_dll_directory, set_thread_error_mode};
 
@@ -108,23 +111,34 @@ fn set_error(ctx: &ApiContext, code: u32) {
 /// A program's text at `va`: UTF-16 for a W function, else the code
 /// page's bytes, a unit each (OTW's code page has one byte a character).
 fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+    read_text_at(memory, va.into(), wide)
+}
+
+/// [`read_text`] at a whole address (a 64-bit program's may be above
+/// 4 GiB, #2080).
+fn read_text_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide {
-        return unicode::read_wstr(memory, va);
+        return unicode::read_wstr_at(memory, va);
     }
-    crate::win32::read_cstr(memory, va).iter().map(|&b| unicode::cp_unit(unicode::ACP, b)).collect()
+    crate::win32::read_cstr_at(memory, va).iter().map(|&b| unicode::cp_unit(unicode::ACP, b)).collect()
 }
 
 /// `units` written at `va` as a W (or A) function writes text, with its
 /// terminator when `nul`.
 fn write_text(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool, nul: bool) {
+    write_text_at(memory, va.into(), units, wide, nul);
+}
+
+/// [`write_text`] at a whole address (#2080).
+fn write_text_at(memory: &mut dyn GuestMemory, va: u64, units: &[u16], wide: bool, nul: bool) {
     if wide {
-        unicode::write_wide(memory, va, units, nul);
+        unicode::write_wide_at(memory, va, units, nul);
     } else {
         let mut bytes = unicode::wide_to_cp(unicode::ACP, units);
         if nul {
             bytes.push(0);
         }
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
     }
 }
 

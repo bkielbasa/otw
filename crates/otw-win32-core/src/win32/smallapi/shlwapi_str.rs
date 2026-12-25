@@ -28,7 +28,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{unicode, ApiContext, GuestMemory};
 
-use super::{api, is_wide, read_text, release, scratch_wide, set_error, unit, write_text};
+use super::{api, is_wide, read_text_at, release, scratch_wide, set_error, unit, write_text, write_text_at};
 
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
@@ -80,11 +80,11 @@ fn fold(unit: u16) -> u16 {
 
 /// The text a comparison compares: UTF-16 units, or an A function's bytes
 /// as they are.
-fn units_of(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+fn units_of(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide {
-        unicode::read_wstr(memory, va)
+        unicode::read_wstr_at(memory, va)
     } else {
-        crate::win32::read_cstr(memory, va).iter().map(|&b| u16::from(b)).collect()
+        crate::win32::read_cstr_at(memory, va).iter().map(|&b| u16::from(b)).collect()
     }
 }
 
@@ -125,42 +125,50 @@ fn swap_wide_specs(format: &[u8]) -> Vec<u8> {
     swapped
 }
 
-/// What a bounded printf formats: `format`'s text with `values`.
-fn format(memory: &mut dyn GuestMemory, format: u32, values: &[u32], wide: bool) -> Vec<u16> {
+/// What a bounded printf formats: `format`'s text with the arguments in
+/// `slots` (the stack's) or from `va_list`, as the process's calling
+/// convention passes them: a 64-bit program's 8 bytes each, its strings
+/// whole (#2080).
+fn format(memory: &mut dyn GuestMemory, format: u64, slots: &[u64], va_list: Option<u64>, wide: bool) -> Vec<u16> {
+    let x64 = memory.ptr_size() == 8;
     if wide {
-        let text: Vec<u8> = String::from_utf16_lossy(&unicode::read_wstr(memory, format)).into_bytes();
-        let out = crate::win32::controls::format_printf_text(memory, &swap_wide_specs(&text), values, None, true);
+        let text: Vec<u8> = String::from_utf16_lossy(&unicode::read_wstr_at(memory, format)).into_bytes();
+        let out = crate::win32::controls::format_printf_slots(memory, &swap_wide_specs(&text), slots, va_list, true, x64);
         String::from_utf8_lossy(&out).encode_utf16().collect()
     } else {
-        let text = crate::win32::read_cstr(memory, format);
-        let out = crate::win32::controls::format_printf(memory, &text, values, None);
+        let text = crate::win32::read_cstr_at(memory, format);
+        let out = crate::win32::controls::format_printf_slots(memory, &text, slots, va_list, false, x64);
         out.iter().map(|&b| unicode::cp_unit(unicode::ACP, b)).collect()
     }
 }
 
 /// `text` given in a buffer of `size` characters: the length, or what
 /// fits and -1.
-fn bounded(memory: &mut dyn GuestMemory, buffer: u32, size: u32, text: &[u16], wide: bool) -> u32 {
+fn bounded(memory: &mut dyn GuestMemory, buffer: u64, size: u32, text: &[u16], wide: bool) -> u32 {
     if size == 0 {
         return u32::MAX;
     }
     if text.len() < size as usize {
-        write_text(memory, buffer, text, wide, true);
+        write_text_at(memory, buffer, text, wide, true);
         return text.len() as u32;
     }
-    write_text(memory, buffer, &text[..size as usize - 1], wide, true);
+    write_text_at(memory, buffer, &text[..size as usize - 1], wide, true);
     u32::MAX
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
     let wide = is_wide(name);
+    // A 64-bit program's strings and buffers whole (they may be above
+    // 4 GiB), and the destination a function gives back whole (#2080).
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let give_back = |value: u64| crate::win32::x64::give_back(ctx, value);
     Some(match name {
         // A copy in LocalAlloc's memory (NULL: NULL).
         "StrDupA" | "StrDupW" => {
-            if args[0] == 0 {
+            if whole(0) == 0 {
                 return Some(0);
             }
-            let text = read_text(memory, args[0], wide);
+            let text = read_text_at(memory, whole(0), wide);
             let size = (text.len() as u32 + 1) * unit(wide);
             let copy = api(ctx, memory,"KERNEL32.dll", "LocalAlloc", &[0, size]);
             if copy != 0 {
@@ -169,40 +177,40 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             copy
         }
         "StrCpyW" => {
-            let text = read_text(memory, args[1], true);
-            write_text(memory, args[0], &text, true, true);
-            args[0]
+            let text = read_text_at(memory, whole(1), true);
+            write_text_at(memory, whole(0), &text, true, true);
+            give_back(whole(0))
         }
         "StrCatW" => {
-            let mut text = read_text(memory, args[0], true);
-            text.extend(read_text(memory, args[1], true));
-            write_text(memory, args[0], &text, true, true);
-            args[0]
+            let mut text = read_text_at(memory, whole(0), true);
+            text.extend(read_text_at(memory, whole(1), true));
+            write_text_at(memory, whole(0), &text, true, true);
+            give_back(whole(0))
         }
         // (destination, source, count with the NUL)
         "StrCpyNW" => {
             if args[2] as i32 > 0 {
-                let text = read_text(memory, args[1], true);
+                let text = read_text_at(memory, whole(1), true);
                 let kept = text.len().min(args[2] as usize - 1);
-                write_text(memory, args[0], &text[..kept], true, true);
+                write_text_at(memory, whole(0), &text[..kept], true, true);
             }
-            args[0]
+            give_back(whole(0))
         }
         // (front, back, count of the back's characters with a NUL)
         "StrNCatA" | "StrNCatW" | "StrCatBuffA" | "StrCatBuffW" => {
-            let mut text = read_text(memory, args[0], wide);
-            let more = read_text(memory, args[1], wide);
+            let mut text = read_text_at(memory, whole(0), wide);
+            let more = read_text_at(memory, whole(1), wide);
             let limit = args[2] as i32 as i64;
             let room = if name.starts_with("StrNCat") { limit - 1 } else { limit - 1 - text.len() as i64 };
             if room > 0 {
                 text.extend(more.iter().take(room as usize));
-                write_text(memory, args[0], &text, wide, true);
+                write_text_at(memory, whole(0), &text, wide, true);
             }
-            args[0]
+            give_back(whole(0))
         }
         // The locale's comparisons, of the W functions.
         "StrCmpNA" | "StrCmpNIA" => {
-            let (a, b) = (read_text(memory, args[0], false), read_text(memory, args[1], false));
+            let (a, b) = (read_text_at(memory, whole(0), false), read_text_at(memory, whole(1), false));
             let (wa, wb) = (scratch_wide(ctx, memory, &a, 0), scratch_wide(ctx, memory, &b, 0));
             let w = if name == "StrCmpNA" { "StrCmpNW" } else { "StrCmpNIW" };
             let value = api(ctx, memory,"SHLWAPI.dll", w, &[wa, wb, args[2]]);
@@ -211,7 +219,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             value
         }
         "StrCmpCA" | "StrCmpCW" | "StrCmpICA" | "StrCmpICW" | "StrCmpNCA" | "StrCmpNCW" | "StrCmpNICA" | "StrCmpNICW" => {
-            let (a, b) = (units_of(memory, args[0], wide), units_of(memory, args[1], wide));
+            let (a, b) = (units_of(memory, whole(0), wide), units_of(memory, whole(1), wide));
             let limit = if name.starts_with("StrCmpN") { (args[2] as i32).max(0) as usize } else { usize::MAX };
             let folding: fn(u16) -> u16 = if name.contains("IC") { ascii_lower } else { |u| u };
             compare(&a, &b, limit, folding) as u32
@@ -230,51 +238,50 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "StrSpnA" | "StrSpnW" | "StrCSpnA" | "StrCSpnW" | "StrCSpnIA" | "StrCSpnIW" => {
             let insensitive = name.starts_with("StrCSpnI");
             let key = |u: u16| if insensitive { fold(u) } else { u };
-            let text = read_text(memory, args[0], wide);
-            let set: Vec<u16> = read_text(memory, args[1], wide).into_iter().map(key).collect();
+            let text = read_text_at(memory, whole(0), wide);
+            let set: Vec<u16> = read_text_at(memory, whole(1), wide).into_iter().map(key).collect();
             let wanted = name.starts_with("StrSpn");
             text.iter().take_while(|&&u| set.contains(&key(u)) == wanted).count() as u32
         }
         // (text, characters to trim)
         "StrTrimA" | "StrTrimW" => {
-            let text = read_text(memory, args[0], wide);
-            let set = read_text(memory, args[1], wide);
+            let text = read_text_at(memory, whole(0), wide);
+            let set = read_text_at(memory, whole(1), wide);
             let start = text.iter().take_while(|u| set.contains(u)).count();
             let end = text.len() - text[start..].iter().rev().take_while(|u| set.contains(u)).count();
             if start == 0 && end == text.len() {
                 return Some(0);
             }
-            let size = unit(wide);
-            write_text(memory, args[0] + end as u32 * size, &[], wide, true);
-            write_text(memory, args[0], &text[start..end], wide, true);
+            let size = u64::from(unit(wide));
+            write_text_at(memory, whole(0) + end as u64 * size, &[], wide, true);
+            write_text_at(memory, whole(0), &text[start..end], wide, true);
             1
         }
         // (buffer, size in characters, format, va_list)
         "wvnsprintfA" | "wvnsprintfW" => {
-            let step = memory.ptr_size();
-            let values: Vec<u32> = (0..VARIADIC as u32).map(|i| memory.read_u32(args[3] + i * step).unwrap_or(0)).collect();
-            let text = format(memory, args[2], &values, wide);
-            bounded(memory, args[0], args[1], &text, wide)
+            let text = format(memory, whole(2), &[], Some(whole(3)), wide);
+            bounded(memory, whole(0), args[1], &text, wide)
         }
         // (buffer, size in characters, format, ...)
         "wnsprintfA" | "wnsprintfW" => {
-            let text = format(memory, args[2], &args[3..], wide);
-            bounded(memory, args[0], args[1], &text, wide)
+            let slots: Vec<u64> = (3..args.len()).map(whole).collect();
+            let text = format(memory, whole(2), &slots, None, wide);
+            bounded(memory, whole(0), args[1], &text, wide)
         }
         // (source, destination, size of the destination in characters)
         "SHAnsiToUnicode" | "SHUnicodeToAnsi" | "SHAnsiToAnsi" | "SHUnicodeToUnicode" => {
             let wide_in = name.starts_with("SHUnicode");
             let wide_out = name.ends_with("Unicode");
-            let text = read_text(memory, args[0], wide_in);
+            let text = read_text_at(memory, whole(0), wide_in);
             let size = args[2] as i32;
             if size <= 0 {
                 return Some(0);
             }
             if text.len() < size as usize {
-                write_text(memory, args[1], &text, wide_out, true);
+                write_text_at(memory, whole(1), &text, wide_out, true);
                 return Some(text.len() as u32 + 1);
             }
-            write_text(memory, args[1], &text[..size as usize - 1], wide_out, true);
+            write_text_at(memory, whole(1), &text[..size as usize - 1], wide_out, true);
             if wide_in == wide_out {
                 0
             } else {

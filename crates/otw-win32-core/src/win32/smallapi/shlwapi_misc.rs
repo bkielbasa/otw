@@ -62,8 +62,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // (bytes, count): NULL bytes, an empty stream.
         "SHCreateMemStream" => {
             const K32: &str = "KERNEL32.dll";
-            let size = if args[0] == 0 { 0 } else { args[1] };
-            let bytes = memory.read_bytes(args[0], size as usize).unwrap_or_default();
+            // (A 64-bit program's bytes whole, #2080.)
+            let source = crate::win32::x64::whole_arg(ctx, args, 0);
+            let size = if source == 0 { 0 } else { args[1] };
+            let bytes = memory.read_bytes_at(source, size as usize).unwrap_or_default();
             let global = api(ctx, memory, K32, "GlobalAlloc", &[GMEM_MOVEABLE, size]);
             if global == 0 {
                 return Some(0);

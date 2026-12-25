@@ -18,7 +18,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 }
 
 pub(super) fn dispatch(
-    _ctx: &ApiContext,
+    ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     name: &ImportName,
     args: &[u32],
@@ -29,6 +29,10 @@ pub(super) fn dispatch(
         return None;
     }
 
+    // A 64-bit program's strings whole, and the place found in them given
+    // back whole (#2080).
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let give_back = |at: u64| crate::win32::x64::give_back(ctx, at);
     let outcome = match name {
         "SHRegGetBoolUSValueA" => {
             // IE only reads optional UI flags here. The caller supplies the
@@ -36,10 +40,10 @@ pub(super) fn dispatch(
             ApiOutcome::new(args[3], count)
         }
         "StrStrIA" => {
-            let haystack = read_cstr(memory, args[0]);
-            let needle = read_cstr(memory, args[1]);
+            let haystack = crate::win32::read_cstr_at(memory, whole(0));
+            let needle = crate::win32::read_cstr_at(memory, whole(1));
             if needle.is_empty() {
-                return Some(ApiOutcome::new(args[0], count));
+                return Some(ApiOutcome::new(give_back(whole(0)), count));
             }
             let found = haystack.windows(needle.len()).position(|window| {
                 window
@@ -48,20 +52,20 @@ pub(super) fn dispatch(
                     .all(|(left, right)| left.eq_ignore_ascii_case(right))
             });
             match found {
-                Some(index) => ApiOutcome::new(args[0].wrapping_add(index as u32), count),
+                Some(index) => ApiOutcome::new(give_back(whole(0) + index as u64), count),
                 None => ApiOutcome::new(0, count),
             }
         }
         // (string, search): where the search first is, or NULL (also for
         // an empty search); StrStrIW ignoring case.
         "StrStrW" | "StrStrIW" => {
-            if args[0] == 0 || args[1] == 0 {
+            if whole(0) == 0 || whole(1) == 0 {
                 return Some(ApiOutcome::new(0, count));
             }
-            let haystack = crate::win32::unicode::read_wstr(memory, args[0]);
-            let needle = crate::win32::unicode::read_wstr(memory, args[1]);
+            let haystack = crate::win32::unicode::read_wstr_at(memory, whole(0));
+            let needle = crate::win32::unicode::read_wstr_at(memory, whole(1));
             match find_wide(&haystack, &needle, name == "StrStrIW") {
-                Some(index) => ApiOutcome::new(args[0].wrapping_add(2 * index as u32), count),
+                Some(index) => ApiOutcome::new(give_back(whole(0) + 2 * index as u64), count),
                 None => ApiOutcome::new(0, count),
             }
         }

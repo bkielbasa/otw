@@ -33,7 +33,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{unicode, ApiContext, GuestMemory};
 
-use super::{api, is_wide, read_text, release, scratch, scratch_wide, unit, write_text};
+use super::{api, is_wide, read_text_at, release, scratch, scratch_wide, unit, write_text_at};
 
 const MAX_PATH: usize = 260;
 const BACKSLASH: u16 = b'\\' as u16;
@@ -97,31 +97,37 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// An A function done by its W function on UTF-16 copies.
+/// An A function done by its W function on UTF-16 copies: a 64-bit
+/// program's paths read and written at their whole addresses, and a
+/// position in its path given back whole (#2080).
 fn call_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory, w: &str, kinds: &[Arg], position: bool, args: &[u32]) -> u32 {
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let mut wide_args = args[..kinds.len()].to_vec();
+    let mut own: Vec<u64> = (0..kinds.len()).map(whole).collect();
     let mut copies = Vec::new();
     for (index, &kind) in kinds.iter().enumerate() {
-        if kind == Arg::Value || args[index] == 0 {
+        if kind == Arg::Value || whole(index) == 0 {
             continue;
         }
-        let text = if kind == Arg::Out { Vec::new() } else { read_text(memory, args[index], false) };
+        let text = if kind == Arg::Out { Vec::new() } else { read_text_at(memory, whole(index), false) };
         let copy = scratch_wide(ctx, memory, &text, MAX_PATH * 4);
         wide_args[index] = copy;
+        own[index] = u64::from(copy);
         copies.push((index, copy, text.len()));
     }
-    let value = api(ctx, memory,"SHLWAPI.dll", w, &wide_args);
+    // (The W function's call OTW's own, its copies its arguments.)
+    let value = crate::win32::x64::as_call(ctx, &own, || api(ctx, memory, "SHLWAPI.dll", w, &wide_args));
     let mut result = value;
     for &(index, copy, length) in &copies {
         let kind = kinds[index];
         if kind == Arg::InOut || kind == Arg::Out {
             let text = unicode::read_wstr(memory, copy);
-            write_text(memory, args[index], &text, false, true);
+            write_text_at(memory, whole(index), &text, false, true);
         }
         if position && index == 0 {
             let room = (length.max(MAX_PATH * 4) as u32 + 1) * 2;
             if (copy..copy + room).contains(&value) {
-                result = args[0] + (value - copy) / 2;
+                result = crate::win32::x64::give_back(ctx, whole(0) + u64::from((value - copy) / 2));
             }
         }
     }
@@ -259,14 +265,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         return Some(call_wide(ctx, memory, w, kinds, position, args));
     }
     let wide = is_wide(name);
-    let size = unit(wide);
+    let size = u64::from(unit(wide));
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W'))?;
-    let path = if base == "PathBuildRoot" { Vec::new() } else { read_text(memory, args[0], wide) };
+    // A 64-bit program's paths and buffers whole (they may be above
+    // 4 GiB), and a pointer into its path given back whole (#2080).
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let give_back = |value: u64| crate::win32::x64::give_back(ctx, value);
+    let path = if base == "PathBuildRoot" { Vec::new() } else { read_text_at(memory, whole(0), wide) };
     let at = |i: usize| path.get(i).copied().unwrap_or(0);
     Some(match base {
-        "PathSkipRoot" => skip_root(&path).map_or(0, |i| args[0] + i as u32 * size),
+        "PathSkipRoot" => skip_root(&path).map_or(0, |i| give_back(whole(0) + i as u64 * size)),
         "PathFindNextComponent" => {
-            if args[0] == 0 || path.is_empty() {
+            if whole(0) == 0 || path.is_empty() {
                 return Some(0);
             }
             let next = match path.iter().position(|&u| u == BACKSLASH) {
@@ -274,7 +284,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 Some(i) => i + 1,
                 None => path.len(),
             };
-            args[0] + next as u32 * size
+            give_back(whole(0) + next as u64 * size)
         }
         "PathIsFileSpec" => u32::from(!path.iter().any(|&u| u == BACKSLASH || u == u16::from(b':'))),
         "PathIsUNCServer" | "PathIsUNCServerShare" => {
@@ -282,7 +292,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let more = path.iter().skip(2).filter(|&&u| u == BACKSLASH).count();
             u32::from(unc && more == usize::from(base == "PathIsUNCServerShare"))
         }
-        "PathGetArgs" => args[0] + args_start(&path) as u32 * size,
+        "PathGetArgs" => give_back(whole(0) + args_start(&path) as u64 * size),
         "PathRemoveArgs" => {
             let start = args_start(&path);
             if start > 0 && path[start - 1] == SPACE {
@@ -290,7 +300,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 // "a\0\0b " after).
                 let end = path[..start].iter().rposition(|&u| u != SPACE).map_or(0, |i| i + 1);
                 for at in end..start {
-                    write_text(memory, args[0] + at as u32 * size, &[], wide, true);
+                    write_text_at(memory, whole(0) + at as u64 * size, &[], wide, true);
                 }
             }
             0
@@ -299,22 +309,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let lead = path.iter().take_while(|&&u| u == SPACE).count();
             let rest = &path[lead..];
             if lead > 0 {
-                write_text(memory, args[0], rest, wide, true);
+                write_text_at(memory, whole(0), rest, wide, true);
             }
             let end = rest.iter().rposition(|&u| u != SPACE).map_or(0, |i| i + 1);
             if end < rest.len() {
-                write_text(memory, args[0] + end as u32 * size, &[], wide, true);
+                write_text_at(memory, whole(0) + end as u64 * size, &[], wide, true);
             }
             0
         }
         // (buffer, drive number)
         "PathBuildRoot" => {
             if args[1] < 26 {
-                write_text(memory, args[0], &[u16::from(b'A') + args[1] as u16, u16::from(b':'), BACKSLASH], wide, true);
+                write_text_at(memory, whole(0), &[u16::from(b'A') + args[1] as u16, u16::from(b':'), BACKSLASH], wide, true);
             } else {
-                write_text(memory, args[0], &[], wide, true);
+                write_text_at(memory, whole(0), &[], wide, true);
             }
-            args[0]
+            give_back(whole(0))
         }
         // (path, extension)
         "PathRenameExtension" | "PathAddExtension" => {
@@ -323,13 +333,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if adding && dot < path.len() {
                 return Some(0);
             }
-            let given = if args[1] == 0 { ".exe".encode_utf16().collect() } else { read_text(memory, args[1], wide) };
+            let given = if whole(1) == 0 { ".exe".encode_utf16().collect() } else { read_text_at(memory, whole(1), wide) };
             let mut changed = path[..dot].to_vec();
             changed.extend(given);
             if changed.len() >= MAX_PATH {
                 return Some(0);
             }
-            write_text(memory, args[0], &changed, wide, true);
+            write_text_at(memory, whole(0), &changed, wide, true);
             1
         }
         "PathIsDirectory" => {
@@ -345,20 +355,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "PathIsDirectoryEmpty" => u32::from(is_empty_directory(ctx, memory, &path)),
         // (first, second, buffer of MAX_PATH or NULL)
         "PathCommonPrefix" => {
-            let other = read_text(memory, args[1], wide);
+            let other = read_text_at(memory, whole(1), wide);
             let length = common_prefix(&path, &other);
-            if args[2] != 0 {
-                write_text(memory, args[2], &path[..length.min(path.len())], wide, true);
+            if whole(2) != 0 {
+                write_text_at(memory, whole(2), &path[..length.min(path.len())], wide, true);
             }
             length as u32
         }
         // (prefix, path)
         "PathIsPrefix" => {
-            let other = read_text(memory, args[1], wide);
+            let other = read_text_at(memory, whole(1), wide);
             u32::from(common_prefix(&path, &other) == path.len())
         }
         "PathIsSameRoot" => {
-            let other = read_text(memory, args[1], wide);
+            let other = read_text_at(memory, whole(1), wide);
             u32::from(matches!((root(&path), root(&other)), (Some(a), Some(b)) if a == b))
         }
         _ => return None,

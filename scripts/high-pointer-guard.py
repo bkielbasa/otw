@@ -416,6 +416,18 @@ GUARDED = {
     "ShellExecuteExA", "SHFileOperationW", "SHFileOperationA", "SHGetStockIconInfo",
     "UiaHostProviderFromHwnd", "UiaGetReservedMixedAttributeValue",
     "UiaGetReservedNotSupportedValue", "UiaReserved_QueryInterface", "IsTextUnicode",
+    # SHLWAPI's string and path functions (smallapi, #2080).
+    "StrDupA", "StrDupW", "StrCpyW", "StrCatW", "StrCpyNW", "StrNCatA", "StrNCatW", "StrCatBuffA",
+    "StrCatBuffW", "StrCmpNA", "StrCmpNIA", "StrCmpCA", "StrCmpCW", "StrCmpICA", "StrCmpICW",
+    "StrCmpNCA", "StrCmpNCW", "StrCmpNICA", "StrCmpNICW", "StrSpnA", "StrSpnW", "StrCSpnA",
+    "StrCSpnW", "StrCSpnIA", "StrCSpnIW", "StrTrimA", "StrTrimW", "wvnsprintfA", "wvnsprintfW",
+    "wnsprintfA", "wnsprintfW", "SHAnsiToUnicode", "SHUnicodeToAnsi", "SHAnsiToAnsi",
+    "SHUnicodeToUnicode", "PathSkipRootA", "PathSkipRootW", "PathFindNextComponentA",
+    "PathFindNextComponentW", "PathGetArgsA", "PathGetArgsW", "PathRemoveArgsA", "PathRemoveArgsW",
+    "PathRemoveBlanksA", "PathRemoveBlanksW", "PathBuildRootA", "PathBuildRootW",
+    "PathRenameExtensionA", "PathRenameExtensionW", "PathAddExtensionA", "PathAddExtensionW",
+    "PathCommonPrefixA", "PathCommonPrefixW", "PathIsPrefixA", "PathIsPrefixW", "PathIsSameRootA",
+    "PathIsSameRootW", "StrStrIA", "StrStrW", "StrStrIW", "SHCreateMemStream",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
