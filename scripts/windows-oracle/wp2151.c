@@ -27,13 +27,99 @@
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define MAIN_RGB RGB(0x10, 0x20, 0x30)
 #define SIB_RGB RGB(0x00, 0xC0, 0x00)
 #define GRAND_RGB RGB(0xC0, 0x00, 0xC0)
 
+#define C_BRUSH_RGB RGB(0x40, 0x40, 0x40)
+
 static HWND g_main;
 static HWND g_c, g_s, g_g;
+static HBRUSH g_main_brush;
+
+/* (#2166) What the windows were sent during the call, in order, with the
+ * clip of WM_ERASEBKGND's DC in the window's client coordinates:
+ *
+ *   sent: WINDOW MESSAGE [clip L T R B; ...]; ...
+ */
+static int g_logging;
+static char g_log[8192];
+static size_t g_log_len;
+
+static void log_text(const char *text) {
+    size_t n = strlen(text);
+    if (g_log_len + n + 1 < sizeof g_log) {
+        memcpy(g_log + g_log_len, text, n + 1);
+        g_log_len += n;
+    }
+}
+
+static const char *window_name(HWND hwnd) {
+    if (hwnd == g_main)
+        return "main";
+    if (hwnd == g_c)
+        return "C";
+    if (hwnd == g_s)
+        return "S";
+    if (hwnd == g_g)
+        return "G";
+    return "?";
+}
+
+static void log_msg(HWND hwnd, UINT msg, WPARAM wparam) {
+    if (!g_logging)
+        return;
+    const char *name;
+    switch (msg) {
+    case WM_WINDOWPOSCHANGING: name = "WINDOWPOSCHANGING"; break;
+    case WM_WINDOWPOSCHANGED: name = "WINDOWPOSCHANGED"; break;
+    case WM_NCCALCSIZE: name = "NCCALCSIZE"; break;
+    case WM_NCPAINT: name = "NCPAINT"; break;
+    case WM_ERASEBKGND: name = "ERASEBKGND"; break;
+    case WM_PAINT: name = "PAINT"; break;
+    case WM_SIZE: name = "SIZE"; break;
+    case WM_MOVE: name = "MOVE"; break;
+    default: return;
+    }
+    char buf[256];
+    snprintf(buf, sizeof buf, " %s %s", window_name(hwnd), name);
+    log_text(buf);
+    if (msg == WM_ERASEBKGND) {
+        HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+        if (GetRandomRgn((HDC)wparam, rgn, SYSRGN) == 1) {
+            POINT p = {0, 0};
+            ClientToScreen(hwnd, &p);
+            OffsetRgn(rgn, -p.x, -p.y);
+            DWORD size = GetRegionData(rgn, 0, NULL);
+            RGNDATA *data = (RGNDATA *)HeapAlloc(GetProcessHeap(), 0, size);
+            GetRegionData(rgn, size, data);
+            RECT *r = (RECT *)data->Buffer;
+            log_text(" clip");
+            for (DWORD i = 0; i < data->rdh.nCount; i++) {
+                snprintf(buf, sizeof buf, " %ld %ld %ld %ld,", r[i].left, r[i].top, r[i].right, r[i].bottom);
+                log_text(buf);
+            }
+            HeapFree(GetProcessHeap(), 0, data);
+        } else {
+            log_text(" clip none");
+        }
+        DeleteObject(rgn);
+    }
+    log_text(";");
+}
+
+static LRESULT CALLBACK log_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    log_msg(hwnd, msg, wparam);
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+static void start_log(void) {
+    g_log_len = 0;
+    g_log[0] = 0;
+    g_logging = 1;
+}
 
 static void pump(void) {
     MSG msg;
@@ -47,7 +133,9 @@ static void pump(void) {
 }
 
 static LRESULT CALLBACK pattern_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-    if (msg == WM_ERASEBKGND)
+    log_msg(hwnd, msg, wparam);
+    /* (A class with a brush, wphe: erased by DefWindowProc, #2166.) */
+    if (msg == WM_ERASEBKGND && !GetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND))
         return 1;
     if (msg == WM_PAINT) {
         PAINTSTRUCT ps;
@@ -111,27 +199,35 @@ static void print_pixel(HDC dc, int x, int y) {
         printf(" S;");
     else if (c == GRAND_RGB)
         printf(" G;");
+    else if (c == C_BRUSH_RGB)
+        printf(" Cbrush;");
     else
         printf(" %02x%02x%02x;", GetRValue(c), GetGValue(c), GetBValue(c));
 }
 
-static void print_pixels(void) {
-    if (!IsWindowVisible(g_c))
+static void print_pixels_of(const char *name, HWND hwnd) {
+    if (!IsWindowVisible(hwnd))
         return;
     RECT r;
-    GetClientRect(g_c, &r);
-    HDC dc = GetDC(g_c);
-    printf("  pixels C:");
+    GetClientRect(hwnd, &r);
+    HDC dc = GetDC(hwnd);
+    printf("  pixels %s:", name);
     print_pixel(dc, 1, 1);
     print_pixel(dc, r.right - 2, 1);
     print_pixel(dc, r.right / 2, r.bottom / 2);
     print_pixel(dc, 1, r.bottom - 2);
     print_pixel(dc, r.right - 2, r.bottom - 2);
     printf("\n");
-    ReleaseDC(g_c, dc);
+    ReleaseDC(hwnd, dc);
+}
+
+static void print_pixels(void) {
+    print_pixels_of("C", g_c);
 }
 
 static void report(void) {
+    g_logging = 0;
+    printf("  sent:%s\n", g_log_len ? g_log : " none");
     print_update("C", g_c);
     print_update("main", g_main);
     print_update("S", g_s);
@@ -159,6 +255,7 @@ static void clear(void) {
         DestroyWindow(g_s);
     g_c = g_s = g_g = NULL;
     SetWindowLongW(g_main, GWL_STYLE, GetWindowLongW(g_main, GWL_STYLE) & ~WS_CLIPCHILDREN);
+    SetClassLongPtrW(g_main, GCLP_HBRBACKGROUND, (LONG_PTR)g_main_brush);
     settle();
 }
 
@@ -177,6 +274,8 @@ typedef struct {
     HWND after;
     int x, y, cx, cy;
     UINT flags;
+    int main_nobrush;     /* (#2166) main's class brush NULL for the case */
+    int pending_erase;    /* (#2166) pending_main invalidated with bErase TRUE */
 } Case;
 
 #define NOZ (SWP_NOZORDER | SWP_NOACTIVATE)
@@ -244,12 +343,28 @@ static const Case cases[] = {
     {"G, grow", L"wp0", WS_VISIBLE, 0, 0, 0, 1, NONE, NONE, NULL, 0, 0, 240, 150, NOZ | SWP_NOMOVE},
     {"G, H wider", L"wph", WS_VISIBLE, 0, 0, 0, 1, NONE, NONE, NULL, 0, 0, 240, 100, NOZ | SWP_NOMOVE},
     {"G, nocopybits move", L"wp0", WS_VISIBLE, 0, 0, 0, 1, NONE, NONE, NULL, 60, 50, 0, 0, NOZ | SWP_NOSIZE | SWP_NOCOPYBITS},
+    /* (#2166: who is erased at once, with which clip.) */
+    {"H wider, deferase", L"wph", WS_VISIBLE, 0, 0, 0, 0, NONE, NONE, NULL, 0, 0, 240, 100, NOZ | SWP_NOMOVE | SWP_DEFERERASE},
+    {"nocopybits move, deferase", L"wp0", WS_VISIBLE, 0, 0, 0, 0, NONE, NONE, NULL, 60, 50, 0, 0, NOZ | SWP_NOSIZE | SWP_NOCOPYBITS | SWP_DEFERERASE},
+    {"H wider, C erases", L"wphe", WS_VISIBLE, 0, 0, 0, 0, NONE, NONE, NULL, 0, 0, 240, 100, NOZ | SWP_NOMOVE},
+    {"clip H wider, C erases", L"wphe", WS_VISIBLE, 1, 0, 0, 0, NONE, NONE, NULL, 0, 0, 240, 100, NOZ | SWP_NOMOVE},
+    {"grow, C erases", L"wpe", WS_VISIBLE, 0, 0, 0, 0, NONE, NONE, NULL, 0, 0, 240, 150, NOZ | SWP_NOMOVE},
+    {"H wider, main no brush", L"wph", WS_VISIBLE, 0, 0, 0, 0, NONE, NONE, NULL, 0, 0, 240, 100, NOZ | SWP_NOMOVE, 1},
+    {"clip H wider", L"wph", WS_VISIBLE, 1, 0, 0, 0, NONE, NONE, NULL, 0, 0, 240, 100, NOZ | SWP_NOMOVE},
+    {"over S, nocopybits move", L"wp0", WS_VISIBLE, 0, SIB_UNDER, 0, 0, NONE, NONE, NULL, 60, 50, 0, 0, NOZ | SWP_NOSIZE | SWP_NOCOPYBITS},
+    {"under S, nocopybits move", L"wp0", WS_VISIBLE, 0, SIB_OVER, 0, 0, NONE, NONE, NULL, 60, 50, 0, 0, NOZ | SWP_NOSIZE | SWP_NOCOPYBITS},
+    {"pending main erase elsewhere, move", L"wp0", WS_VISIBLE, 0, 0, 0, 0, NONE, {500, 20, 560, 60}, NULL, 60, 50, 0, 0, NOZ | SWP_NOSIZE, 0, 1},
+    {"pending main erase elsewhere, noredraw move", L"wp0", WS_VISIBLE, 0, 0, 0, 0, NONE, {500, 20, 560, 60}, NULL, 60, 50, 0, 0, NOZ | SWP_NOSIZE | SWP_NOREDRAW, 0, 1},
+    {"pending main erase elsewhere, same place", L"wp0", WS_VISIBLE, 0, 0, 0, 0, NONE, {500, 20, 560, 60}, NULL, 20, 20, 200, 100, NOZ, 0, 1},
+    {"noredraw H wider", L"wph", WS_VISIBLE, 0, 0, 0, 0, NONE, NONE, NULL, 0, 0, 240, 100, NOZ | SWP_NOMOVE | SWP_NOREDRAW},
 };
 
 static void make(const Case *c) {
     HINSTANCE inst = GetModuleHandleW(NULL);
     if (c->clip)
         SetWindowLongW(g_main, GWL_STYLE, GetWindowLongW(g_main, GWL_STYLE) | WS_CLIPCHILDREN);
+    if (c->main_nobrush)
+        SetClassLongPtrW(g_main, GCLP_HBRBACKGROUND, 0);
     if (c->sibling)
         g_s = CreateWindowExW(0, L"wps", NULL, WS_CHILD | WS_VISIBLE | c->s_style, 0, 0, 300, 200, g_main, NULL, inst, NULL);
     g_c = CreateWindowExW(0, c->cls, NULL, WS_CHILD | c->c_style, 20, 20, 200, 100, g_main, NULL, inst, NULL);
@@ -263,7 +378,7 @@ static void make(const Case *c) {
     if (!IsRectEmpty(&c->pending_c))
         InvalidateRect(g_c, &c->pending_c, FALSE);
     if (!IsRectEmpty(&c->pending_main))
-        InvalidateRect(g_main, &c->pending_main, FALSE);
+        InvalidateRect(g_main, &c->pending_main, c->pending_erase);
 }
 
 static void defer_cases(void) {
@@ -273,6 +388,7 @@ static void defer_cases(void) {
         g_c = CreateWindowExW(0, L"wp0", NULL, WS_CHILD | WS_VISIBLE, 20, 20, 200, 100, g_main, NULL, inst, NULL);
         g_s = CreateWindowExW(0, L"wp0", NULL, WS_CHILD | WS_VISIBLE, 300, 20, 200, 100, g_main, NULL, inst, NULL);
         settle();
+        start_log();
         if (deferred) {
             HDWP d = BeginDeferWindowPos(2);
             d = DeferWindowPos(d, g_c, NULL, 300, 20, 0, 0, NOZ | SWP_NOSIZE);
@@ -288,9 +404,39 @@ static void defer_cases(void) {
     printf("case move, MoveWindow FALSE:\n");
     g_c = CreateWindowExW(0, L"wp0", NULL, WS_CHILD | WS_VISIBLE, 20, 20, 200, 100, g_main, NULL, inst, NULL);
     settle();
+    start_log();
     MoveWindow(g_c, 60, 50, 240, 150, FALSE);
     report();
     clear();
+    /* (#2167) More batches: C and S side by side (20, 20 and 300, 20,
+     * 200 x 100), placed together. */
+    static const struct {
+        const char *name;
+        int cx, cy, cw, ch, sx, sy, sw, sh;
+        UINT cflags, sflags;
+    } batches[] = {
+        {"apart, DeferWindowPos", 20, 250, 200, 100, 300, 250, 200, 100, NOZ | SWP_NOSIZE, NOZ | SWP_NOSIZE},
+        {"C onto S, S away, DeferWindowPos", 300, 20, 200, 100, 300, 250, 200, 100, NOZ | SWP_NOSIZE, NOZ | SWP_NOSIZE},
+        {"S onto C, C away, DeferWindowPos", 20, 250, 200, 100, 20, 20, 200, 100, NOZ | SWP_NOSIZE, NOZ | SWP_NOSIZE},
+        {"C grows, S moves, DeferWindowPos", 20, 20, 260, 150, 320, 20, 200, 100, NOZ | SWP_NOMOVE, NOZ | SWP_NOSIZE},
+        {"swap, S nocopybits, DeferWindowPos", 300, 20, 200, 100, 20, 20, 200, 100, NOZ | SWP_NOSIZE, NOZ | SWP_NOSIZE | SWP_NOCOPYBITS},
+        {"swap H, DeferWindowPos", 300, 20, 200, 100, 20, 20, 200, 100, NOZ | SWP_NOSIZE, NOZ | SWP_NOSIZE},
+    };
+    for (size_t i = 0; i < sizeof batches / sizeof batches[0]; i++) {
+        const wchar_t *cls = i == 5 ? L"wph" : L"wp0";
+        printf("case %s:\n", batches[i].name);
+        g_c = CreateWindowExW(0, cls, NULL, WS_CHILD | WS_VISIBLE, 20, 20, 200, 100, g_main, NULL, inst, NULL);
+        g_s = CreateWindowExW(0, cls, NULL, WS_CHILD | WS_VISIBLE, 300, 20, 200, 100, g_main, NULL, inst, NULL);
+        settle();
+        start_log();
+        HDWP d = BeginDeferWindowPos(2);
+        d = DeferWindowPos(d, g_c, NULL, batches[i].cx, batches[i].cy, batches[i].cw, batches[i].ch, batches[i].cflags);
+        d = DeferWindowPos(d, g_s, NULL, batches[i].sx, batches[i].sy, batches[i].sw, batches[i].sh, batches[i].sflags);
+        EndDeferWindowPos(d);
+        report();
+        print_pixels_of("S", g_s);
+        clear();
+    }
 }
 
 int main(void) {
@@ -298,9 +444,10 @@ int main(void) {
     WNDCLASSW wc = {0};
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
-    wc.lpfnWndProc = DefWindowProcW;
+    wc.lpfnWndProc = log_proc;
     wc.lpszClassName = L"wpmain";
-    wc.hbrBackground = CreateSolidBrush(MAIN_RGB);
+    g_main_brush = CreateSolidBrush(MAIN_RGB);
+    wc.hbrBackground = g_main_brush;
     RegisterClassW(&wc);
     wc.lpszClassName = L"wps";
     wc.hbrBackground = CreateSolidBrush(SIB_RGB);
@@ -321,6 +468,14 @@ int main(void) {
     wc.lpszClassName = L"wphv";
     wc.style = CS_HREDRAW | CS_VREDRAW;
     RegisterClassW(&wc);
+    /* (#2166: C classes that erase with a brush.) */
+    wc.hbrBackground = CreateSolidBrush(C_BRUSH_RGB);
+    wc.lpszClassName = L"wphe";
+    wc.style = CS_HREDRAW;
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"wpe";
+    wc.style = 0;
+    RegisterClassW(&wc);
     RECT want = {0, 0, 600, 400};
     AdjustWindowRect(&want, WS_OVERLAPPEDWINDOW, FALSE);
     g_main = CreateWindowExW(0, L"wpmain", L"wp2151", WS_OVERLAPPEDWINDOW, 20, 20, want.right - want.left, want.bottom - want.top, NULL, NULL, inst, NULL);
@@ -331,6 +486,7 @@ int main(void) {
         const Case *c = &cases[i];
         printf("case %s:\n", c->name);
         make(c);
+        start_log();
         SetWindowPos(g_c, c->after, c->x, c->y, c->cx, c->cy, c->flags);
         report();
         clear();

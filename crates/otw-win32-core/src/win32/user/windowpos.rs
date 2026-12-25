@@ -249,22 +249,98 @@ pub fn set_window_pos_framed(
     memory: &mut dyn GuestMemory,
     hwnd: u32,
     after: u32,
-    (x, y, cx, cy): (i32, i32, i32, i32),
+    rect: (i32, i32, i32, i32),
     flags: u32,
     insets_before: Option<(i32, i32, i32, i32)>,
 ) -> bool {
-    const SWP_NOSIZE: u32 = 0x1;
-    const SWP_NOMOVE: u32 = 0x2;
-    const SWP_NOZORDER: u32 = 0x4;
-    const SWP_NOREDRAW: u32 = 0x8;
-    const SWP_NOACTIVATE: u32 = 0x10;
-    const SWP_FRAMECHANGED: u32 = 0x20;
-    const SWP_SHOWWINDOW: u32 = 0x40;
-    const SWP_HIDEWINDOW: u32 = 0x80;
-    let visible_chain_before = is_visible_chain(&ctx.shared.borrow().gui, hwnd);
-    // (SWP_FRAMECHANGED alone: the client area is repainted only if the
-    // new frame moved or resized it, below.)
-    let mut frame_only = false;
+    let prior = prior(ctx, hwnd);
+    let Some(placement) = begin_placing(ctx, memory, hwnd, after, rect, flags, insets_before, prior) else {
+        return false;
+    };
+    let mut placements = [placement];
+    redraw(ctx, &mut placements);
+    finish_placing(ctx, memory, &mut placements[0]);
+    erase_parents(ctx, memory, &placements);
+    end_placing(ctx, memory, &placements[0]);
+    true
+}
+
+const SWP_NOSIZE: u32 = 0x1;
+const SWP_NOMOVE: u32 = 0x2;
+const SWP_NOZORDER: u32 = 0x4;
+const SWP_NOREDRAW: u32 = 0x8;
+const SWP_NOACTIVATE: u32 = 0x10;
+const SWP_FRAMECHANGED: u32 = 0x20;
+const SWP_SHOWWINDOW: u32 = 0x40;
+const SWP_HIDEWINDOW: u32 = 0x80;
+const SWP_DEFERERASE: u32 = 0x2000;
+
+/// A window as it was before a placement: seen, and what of it was seen
+/// (a child's, keptbits); taken for all of a batch before any moves.
+struct Prior {
+    visible_chain: bool,
+    before: Option<super::keptbits::Before>,
+    /// One of OTW's controls: keeps none of its bits when its size changes.
+    whole: bool,
+}
+
+fn prior(ctx: &ApiContext, hwnd: u32) -> Prior {
+    let shared = ctx.shared.borrow();
+    let visible_chain = is_visible_chain(&shared.gui, hwnd);
+    let shown_child = shared.gui.window(hwnd).is_some_and(|w| w.style & WS_CHILD != 0 && w.visible);
+    // A child seen before: what it keeps of its bits and what is painted
+    // again as on Windows (#2151, keptbits); OTW's own controls keep none
+    // when made larger or smaller.
+    let before = if shown_child && visible_chain { super::keptbits::before(&shared.gui, hwnd) } else { None };
+    Prior { visible_chain, before, whole: super::keptbits::otw_control(ctx, &shared.gui, hwnd) }
+}
+
+/// One window being placed, from its WM_WINDOWPOSCHANGING to its
+/// WM_WINDOWPOSCHANGED.
+struct Placement {
+    hwnd: u32,
+    after: u32,
+    flags: u32,
+    old: Rect,
+    new: Rect,
+    style: u32,
+    parent: u32,
+    visible: bool,
+    moved: bool,
+    sized: bool,
+    /// The WINDOWPOS the messages point to.
+    wp: u32,
+    prior: Prior,
+    insets_before: Option<(i32, i32, i32, i32)>,
+    /// SWP_FRAMECHANGED alone: the client area is repainted only if the
+    /// new frame moved or resized it (`finish_placing`).
+    frame_only: bool,
+    /// Its parent is erased before WM_WINDOWPOSCHANGED (#2166).
+    erase_parent: bool,
+    /// SWP_SHOWWINDOW or SWP_HIDEWINDOW showed or hid it.
+    shown: bool,
+}
+
+fn write_wp(memory: &mut dyn GuestMemory, wp: u32, hwnd: u32, after: u32, rect: (i32, i32, i32, i32), flags: u32) {
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+    for (index, value) in [hwnd, after, rect.0 as u32, rect.1 as u32, rect.2 as u32, rect.3 as u32, flags].iter().enumerate() {
+        view.set(memory, index, *value);
+    }
+}
+
+/// WM_WINDOWPOSCHANGING, and the window put where it goes and in its Z
+/// order.
+#[allow(clippy::too_many_arguments)]
+fn begin_placing(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    after: u32,
+    (x, y, cx, cy): (i32, i32, i32, i32),
+    flags: u32,
+    insets_before: Option<(i32, i32, i32, i32)>,
+    prior: Prior,
+) -> Option<Placement> {
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -276,9 +352,7 @@ pub fn set_window_pos_framed(
             )
         })
     };
-    let Some((old, style, parent, visible)) = info else {
-        return false;
-    };
+    let (old, style, parent, visible) = info?;
     let child = style & WS_CHILD != 0;
     // WM_WINDOWPOSCHANGING lets the window adjust the new placement: it
     // always comes, and says what the caller gave, the x, y and size
@@ -289,12 +363,7 @@ pub fn set_window_pos_framed(
     // SWP_NOSIZE is. WINDOWPOS in the process's layout.
     let wp = scratch(ctx, 48);
     let wp_view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
-    let write_wp = |memory: &mut dyn GuestMemory, rect: (i32, i32, i32, i32), flags: u32| {
-        for (index, value) in [hwnd, after, rect.0 as u32, rect.1 as u32, rect.2 as u32, rect.3 as u32, flags].iter().enumerate() {
-            wp_view.set(memory, index, *value);
-        }
-    };
-    write_wp(memory, (x, y, cx, cy), flags);
+    write_wp(memory, wp, hwnd, after, (x, y, cx, cy), flags);
     send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
     let v = |memory: &mut dyn GuestMemory, index: usize| wp_view.get32(memory, index) as i32;
     let (x, y, cx, cy) = (v(memory, 2), v(memory, 3), v(memory, 4), v(memory, 5));
@@ -338,14 +407,6 @@ pub fn set_window_pos_framed(
     if std::env::var_os("OTW_DEBUG_POS").is_some() {
         eprintln!("[pos] {hwnd:#x} {old:?} -> {new:?} flags={flags:#x}");
     }
-    // A child seen before: what it keeps of its bits and what is painted
-    // again as on Windows (#2151, keptbits); OTW's own controls keep none
-    // when made larger or smaller.
-    let (before, whole) = {
-        let shared = ctx.shared.borrow();
-        let before = if child && visible && visible_chain_before { super::keptbits::before(&shared.gui, hwnd) } else { None };
-        (before, super::keptbits::otw_control(ctx, &shared.gui, hwnd))
-    };
     {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(window) = shared.gui.window_mut(hwnd) {
@@ -441,32 +502,94 @@ pub fn set_window_pos_framed(
         if !child {
             ensure_surface(&mut shared, hwnd);
         }
-        if flags & SWP_NOREDRAW == 0
-            && (sized || moved || flags & (SWP_FRAMECHANGED | SWP_NOZORDER) != SWP_NOZORDER)
-        {
+    }
+    Some(Placement {
+        hwnd,
+        after,
+        flags,
+        old,
+        new,
+        style,
+        parent,
+        visible,
+        moved,
+        sized,
+        wp,
+        prior,
+        insets_before,
+        frame_only: false,
+        erase_parent: false,
+        shown: false,
+    })
+}
+
+/// The placed windows invalidated where they and their parents are to be
+/// painted again; the children's kept bits worked out together
+/// (`keptbits::placed_together`, #2167).
+fn redraw(ctx: &ApiContext, placements: &mut [Placement]) {
+    let mut shared = ctx.shared.borrow_mut();
+    let mut together = Vec::new();
+    for (index, p) in placements.iter_mut().enumerate() {
+        let (hwnd, flags, sized, moved, visible) = (p.hwnd, p.flags, p.sized, p.moved, p.visible);
+        let child = p.style & WS_CHILD != 0;
+        let kept = p.prior.before.is_some();
+        if flags & SWP_NOREDRAW == 0 && (sized || moved || flags & (SWP_FRAMECHANGED | SWP_NOZORDER) != SWP_NOZORDER) {
+            p.erase_parent = child && visible && flags & SWP_DEFERERASE == 0;
             if child && visible && (sized || moved) {
-                match &before {
-                    Some(before) => super::keptbits::placed(&mut shared, hwnd, before, flags, whole && (sized || flags & SWP_FRAMECHANGED != 0)),
-                    None => {
-                        invalidate_parent_area(&mut shared.gui, parent, old);
-                        invalidate_all(&mut shared.gui, hwnd);
-                    }
+                if kept {
+                    together.push((index, p.prior.whole && (sized || flags & SWP_FRAMECHANGED != 0)));
+                } else {
+                    invalidate_parent_area(&mut shared.gui, p.parent, p.old);
+                    invalidate_all(&mut shared.gui, hwnd);
                 }
             } else if !child && sized {
                 invalidate_all(&mut shared.gui, hwnd);
             } else if flags & SWP_FRAMECHANGED != 0 {
-                frame_only = true;
+                p.frame_only = true;
             } else if child && visible && flags & SWP_NOZORDER == 0 {
-                match &before {
-                    Some(before) => super::keptbits::placed(&mut shared, hwnd, before, flags, false),
-                    None => invalidate_all(&mut shared.gui, hwnd),
+                if kept {
+                    together.push((index, false));
+                } else {
+                    invalidate_all(&mut shared.gui, hwnd);
                 }
             }
         } else if sized && !child {
             invalidate_all(&mut shared.gui, hwnd);
         }
-        shared.gui.mark_dirty();
     }
+    let windows: Vec<super::keptbits::Placing> = together
+        .iter()
+        .filter_map(|&(index, whole)| {
+            let p = &placements[index];
+            p.prior.before.as_ref().map(|before| super::keptbits::Placing { hwnd: p.hwnd, before, flags: p.flags, whole })
+        })
+        .collect();
+    if !windows.is_empty() {
+        super::keptbits::placed_together(&mut shared, &windows);
+    }
+    shared.gui.mark_dirty();
+}
+
+/// Each placed window's parent erased where it was invalidated, once
+/// (#2166, `keptbits::erase_now`).
+fn erase_parents(ctx: &ApiContext, memory: &mut dyn GuestMemory, placements: &[Placement]) {
+    let mut parents: Vec<u32> = Vec::new();
+    for p in placements {
+        if p.erase_parent && p.parent != 0 && !parents.contains(&p.parent) {
+            parents.push(p.parent);
+        }
+    }
+    for parent in parents {
+        if is_visible_chain(&ctx.shared.borrow().gui, parent) {
+            super::keptbits::erase_now(ctx, memory, parent);
+        }
+    }
+}
+
+/// Shown or hidden, WM_NCCALCSIZE, and a frame changed alone.
+fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placement) {
+    let Placement { hwnd, after, flags, new, visible, moved, sized, wp, insets_before, frame_only, .. } = *p;
+    let visible_chain_before = p.prior.visible_chain;
     // (Shown or hidden here: the one WM_WINDOWPOSCHANGED below says it.)
     let mut shown = false;
     if flags & SWP_SHOWWINDOW != 0 && !visible {
@@ -501,7 +624,8 @@ pub fn set_window_pos_framed(
             told &= !0x1000;
         }
     }
-    write_wp(memory, (device.left, device.top, device.width(), device.height()), told);
+    write_wp(memory, wp, hwnd, after, (device.left, device.top, device.width(), device.height()), told);
+    p.shown = shown;
     if sized || flags & SWP_FRAMECHANGED != 0 {
         calc_nc_size(ctx, memory, hwnd);
     }
@@ -514,7 +638,7 @@ pub fn set_window_pos_framed(
         let (now, placed) = shared.gui.window(hwnd).map_or((None, None), |w| (Some(nc_insets(w)), w.frame_placed));
         if frame_only && (placed.is_none() || now != placed) {
             invalidate_all(&mut shared.gui, hwnd);
-        } else if let (true, Some(before)) = (frame_only, &before) {
+        } else if let (true, Some(before)) = (frame_only, &p.prior.before) {
             // (A child's frame is painted again over its parent: Windows
             // invalidates the parent there, wp2151's "framechanged
             // border", #2151.)
@@ -525,6 +649,12 @@ pub fn set_window_pos_framed(
         }
         shared.gui.mark_dirty();
     }
+}
+
+/// WM_WINDOWPOSCHANGED, and the activation a placement makes.
+fn end_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &Placement) {
+    let Placement { hwnd, flags, moved, sized, shown, wp, .. } = *p;
+    let child = p.style & WS_CHILD != 0;
     // (An MDI child placed without SWP_NOACTIVATE is activated, #1057.)
     if flags & SWP_NOACTIVATE == 0 && child {
         mdi::placed(ctx, memory, hwnd);
@@ -545,5 +675,4 @@ pub fn set_window_pos_framed(
             activate_told(ctx, memory, hwnd, 1, PosTold::Changing);
         }
     }
-    true
 }
