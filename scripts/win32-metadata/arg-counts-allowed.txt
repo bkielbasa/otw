@@ -1,0 +1,36 @@
+# The argument counts of OTW's that are not the Win32 metadata's and stay
+# (#2127): ARCH DLL FUNCTION OTW'S-COUNT REASON. `x86` is a 32-bit
+# stdcall function's stack dwords (what it pops), `x64` a 64-bit call's
+# arguments. A reason starting with `#N` is a count OTW has wrong that
+# issue N is to fix; any other reason says why OTW's count is right.
+# Checked by scripts/arg-counts.py --check and src/leaves/arg_counts_tests.rs.
+#
+# A 64-bit caller clears its own stack: reading slots past its arguments
+# moves nothing, and these handlers read only the call's own.
+x64 dhcpcsvc.dll DhcpRequestParams 11 the 32-bit count; the 64-bit handler takes SendParams and RecdParams by reference (args 4, 5) and reads nothing past its nine
+x64 windowscodecs.dll WICConvertBitmapSource 10 WIC's exports all read ten slots on x64 (wic::arg_count); each handler takes only its own
+x64 windowscodecs.dll WICCreateBitmapFromSection 10 as WICConvertBitmapSource
+x64 windowscodecs.dll WICCreateBitmapFromSectionEx 10 as WICConvertBitmapSource
+x64 windowscodecs.dll WICGetMetadataContentSize 10 as WICConvertBitmapSource
+x64 windowscodecs.dll WICMapGuidToShortName 10 as WICConvertBitmapSource
+x64 windowscodecs.dll WICMapSchemaToName 10 as WICConvertBitmapSource
+x64 windowscodecs.dll WICMapShortNameToGuid 10 as WICConvertBitmapSource
+x64 windowscodecs.dll WICMatchMetadataContent 10 as WICConvertBitmapSource
+x64 windowscodecs.dll WICSerializeMetadataContent 10 as WICConvertBitmapSource
+# Wrong in OTW, in code another round was editing: to fix.
+x86 winmm.dll midiOutOpen 6 #2206
+x64 winmm.dll midiOutOpen 6 #2206
+x86 winmm.dll waveOutGetPitch 4 #2206
+x64 winmm.dll waveOutGetPitch 4 #2206
+x86 winmm.dll waveOutGetPlaybackRate 4 #2206
+x64 winmm.dll waveOutGetPlaybackRate 4 #2206
+x86 winmm.dll waveOutSetPitch 4 #2206
+x64 winmm.dll waveOutSetPitch 4 #2206
+x86 winmm.dll waveOutSetPlaybackRate 4 #2206
+x64 winmm.dll waveOutSetPlaybackRate 4 #2206
+x86 msi.dll MsiDetermineApplicablePatchesW 6 #2207
+x64 msi.dll MsiDetermineApplicablePatchesW 6 #2207
+x86 msi.dll MsiGetLanguage 0 #2207
+x64 msi.dll MsiGetLanguage 0 #2207
+x86 msi.dll MsiGetPatchInfoExW 6 #2207
+x64 msi.dll MsiGetPatchInfoExW 6 #2207

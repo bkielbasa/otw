@@ -43,8 +43,9 @@ pub fn machine_type_attributes(native: u16, machine: u16) -> u32 {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "IsNLSDefinedString" | "IsNormalizedString" => 5,
-        "NormalizeString" | "FindStringOrdinal" => 6,
+        "IsNLSDefinedString" | "NormalizeString" => 5,
+        "FindStringOrdinal" => 6,
+        "IsNormalizedString" => 3,
         "ResolveLocaleName" | "GetNLSVersionEx" => 3,
         "FindNLSStringEx" => 10,
         "FindNLSString" => 7,

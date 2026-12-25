@@ -1506,3 +1506,6 @@ mod api_set_hosts_tests;
 
 #[cfg(test)]
 mod machine_tests;
+
+#[cfg(test)]
+mod arg_counts_tests;

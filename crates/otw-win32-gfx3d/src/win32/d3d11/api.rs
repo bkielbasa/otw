@@ -333,8 +333,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "D3D11CreateDevice" => 10,
         "D3D11CreateDeviceAndSwapChain" => 12,
-        "CreateDXGIFactory" | "CreateDXGIFactory1" | "DXGIGetDebugInterface1" => 3,
-        "CreateDXGIFactory2" => 3,
+        "CreateDXGIFactory" | "CreateDXGIFactory1" => 2,
+        "CreateDXGIFactory2" | "DXGIGetDebugInterface1" => 3,
         "DCompositionCreateDevice" | "DCompositionCreateDevice2" | "DCompositionCreateDevice3" | "DCompositionCreateSurfaceHandle" => 3,
         "D3DCompile" => 11,
         "D3DCompile2" => 14,

@@ -68,7 +68,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "ImportSecurityContext" | "SetContextAttributes" | "SetCredentialsAttributes" | "QueryContextAttributesEx"
         | "QueryCredentialsAttributesEx" => 4,
         "ChangeAccountPassword" => 8,
-        "AcquireCredentialsHandle" | "AddCredentials" => 9,
+        "AcquireCredentialsHandle" => 9,
+        "AddCredentials" => 8,
         "AcceptSecurityContext" => 9,
         "InitializeSecurityContext" => 12,
         _ => return None,

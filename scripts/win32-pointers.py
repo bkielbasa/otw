@@ -29,6 +29,10 @@ KINDS has one letter per argument, RET the return value's (`-` void):
 Only names, positions and kinds are kept: no documentation text. The
 winmd is not kept in the repository.
 
+Without --out it writes one table more (docs/win32-metadata.md):
+x86-args.txt, the x86 calls that are not one stdcall dword per argument
+(#2127, `x86_functions`).
+
 Source and licence: generated from Windows.Win32.winmd of Microsoft's
 Win32 metadata (https://github.com/microsoft/win32metadata), whose
 README says the metadata assemblies are under the MIT License; its
@@ -70,6 +74,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE"""
 
 OUT = "scripts/win32-metadata/x64-args.txt"
+# The x86 calls that are not one stdcall dword per argument (#2127).
+OUT_X86 = "scripts/win32-metadata/x86-args.txt"
 
 # ECMA-335 II.24.2.6: the coded indices (their tables, in tag order;
 # None an unused tag) and the tables' columns. A column is "2"/"4"/"1"
@@ -328,20 +334,36 @@ def method_sig(data, at=0):
 class Types:
     """The TypeDefs by name, the kinds and x64 sizes of types."""
 
-    def __init__(self, md):
+    def __init__(self, md, arch=2):
+        """`arch`: the architecture (SupportedArchitectureAttribute's flag,
+        x64 2, x86 1) whose structure a name means when the metadata has
+        one per architecture (CONTEXT)."""
         self.md = md
         typedefs = md.rows_of("TypeDef")
         enclosing = {row[0]: row[1] for row in md.rows_of("NestedClass")[1:]}
         self.key_of = {}
         for i in range(1, len(typedefs)):
             self.key_of[i] = self._key(i, enclosing)
-        self.by_key = {k: i for i, k in self.key_of.items()}
         self.layout = {row[2]: (row[0], row[1]) for row in md.rows_of("ClassLayout")[1:]}
         self.offset = {row[1]: row[0] for row in md.rows_of("FieldLayout")[1:]}
         self.attrs = {}
-        for parent, ctor, _ in md.rows_of("CustomAttribute")[1:]:
+        self.arch_of = {}
+        for parent, ctor, value in md.rows_of("CustomAttribute")[1:]:
             if parent[0] == 0x02:
-                self.attrs.setdefault(parent[1], set()).add(self.attribute_name(ctor))
+                name = self.attribute_name(ctor)
+                self.attrs.setdefault(parent[1], set()).add(name)
+                if name == "SupportedArchitectureAttribute":
+                    self.arch_of[parent[1]] = struct.unpack_from("<i", md.blob(value), 2)[0]
+        # A nested type (an anonymous union) is its outermost type's
+        # architecture's.
+        def outermost(i):
+            while i in enclosing:
+                i = enclosing[i]
+            return i
+        self.by_key = {}
+        for i, k in self.key_of.items():
+            if k not in self.by_key or self.arch_of.get(outermost(i), arch) & arch:
+                self.by_key[k] = i
         self._sizes = {}
 
     def _key(self, i, enclosing):
@@ -368,7 +390,9 @@ class Types:
         """A token's (key, TypeDef row or None)."""
         table, row = token
         if table == 0x02:
-            return self.key_of[row], row
+            # (A structure one per architecture, TBBUTTON, named in one
+            # that is not: the architecture's own.)
+            return self.key_of[row], self.by_key.get(self.key_of[row], row)
         if table == 0x01:
             key = self.ref_key(row)
             return key, self.by_key.get(key)
@@ -390,15 +414,19 @@ class Types:
             return None
         return self.resolve(base)[0]
 
-    def size_align(self, t):
+    def size_align(self, t, pointer=8):
+        """A type's (size, alignment); `pointer` is the pointer size (8 on
+        x64, 4 on x86)."""
         element, inner = t
         if element in PRIMITIVE:
             size = PRIMITIVE[element][1]
+            if element in (0x18, 0x19):
+                size = pointer
             return size, size
         if element in POINTERS and element != 0x14:
-            return 8, 8
+            return pointer, pointer
         if element == 0x14:
-            size, align = self.size_align(inner[0])
+            size, align = self.size_align(inner[0], pointer)
             count = 1
             for d in inner[1]:
                 count *= d
@@ -408,31 +436,39 @@ class Types:
             if key == ("System", "Guid"):
                 return 16, 4
             if row is None:
-                return 8, 8
-            return self.struct_size(row)
-        return 8, 8
+                return pointer, pointer
+            return self.struct_size(row, pointer)
+        return pointer, pointer
 
-    def struct_size(self, row):
-        if row in self._sizes:
-            return self._sizes[row]
-        self._sizes[row] = (8, 8)
+    def struct_size(self, row, pointer=8):
+        return self.struct_layout(row, pointer)[:2]
+
+    def struct_layout(self, row, pointer=8):
+        """A structure's (size, alignment, [(field, offset, field's type)])
+        for the pointer size."""
+        key = (row, pointer)
+        if key in self._sizes:
+            return self._sizes[key]
+        self._sizes[key] = (pointer, pointer, [])
         if self.extends(row) == ("System", "Enum"):
-            sizes = [self.size_align(t) for _, name, t in self.fields(row)]
-            result = sizes[0] if sizes else (4, 4)
+            sizes = [self.size_align(t, pointer) for _, name, t in self.fields(row)]
+            result = (sizes[0] if sizes else (4, 4)) + ([],)
         else:
             packing, class_size = self.layout.get(row, (0, 0))
             explicit = self.md.rows_of("TypeDef")[row][0] & 0x18 == 0x10
             end, align = 0, 1
-            for f, _, t in self.fields(row):
-                size, a = self.size_align(t)
+            placed = []
+            for f, name, t in self.fields(row):
+                size, a = self.size_align(t, pointer)
                 if packing:
                     a = min(a, packing)
                 at = self.offset.get(f, 0) if explicit else (end + a - 1) // a * a
                 end = max(end, at + size) if explicit else at + size
                 align = max(align, a)
+                placed.append((name, at, t))
             size = max(class_size, (end + align - 1) // align * align)
-            result = (size, align)
-        self._sizes[row] = result
+            result = (size, align, placed)
+        self._sizes[key] = result
         return result
 
     def kind(self, t):
@@ -517,12 +553,101 @@ def functions(md):
     return sorted((dll, name, kinds, ret) for (dll, name), (ret, kinds) in found.items())
 
 
-def load_inventory(root):
-    path = os.path.join(root, "scripts", "api-inventory.py")
-    spec = importlib.util.spec_from_file_location("api_inventory", path)
+# ImplMap's calling convention (ECMA-335 II.23.1.8): WINAPI (stdcall on
+# x86) and cdecl; a VARARG signature (II.23.2.1) is cdecl too.
+CALL_CONV_MASK, CALL_CONV_CDECL = 0x700, 0x200
+SIG_VARARG = 0x5
+X86 = 1
+
+
+def x86_functions(md):
+    """(dll, name, dwords, convention) of each imported function the
+    metadata describes for x86: the stack dwords its arguments take (a
+    double, a 64-bit integer or an 8-byte structure by value two, a larger
+    structure by value all of its own) and `s` (stdcall: the callee pops
+    them), `c` (cdecl: the caller does) or `v` (varargs, cdecl)."""
+    types = Types(md, X86)
+    arch = architectures(md, types)
+    methods = md.rows_of("MethodDef")
+    modules = md.rows_of("ModuleRef")
+    found = {}
+    for flags, member, name, module in md.rows_of("ImplMap")[1:]:
+        if member[0] != 0x06:
+            continue
+        row = member[1]
+        if arch.get(row, X86) & X86 == 0:
+            continue
+        blob = md.blob(methods[row][4])
+        (_, args), _ = method_sig(blob)
+        dwords = sum(max(1, (types.size_align(t, 4)[0] + 3) // 4) for t in args)
+        if blob[0] & 0xF == SIG_VARARG:
+            convention = "v"
+        elif flags & CALL_CONV_MASK == CALL_CONV_CDECL:
+            convention = "c"
+        else:
+            convention = "s"
+        dll = md.string(modules[module][0])
+        if not dll.lower().endswith((".dll", ".drv", ".exe", ".sys", ".cpl", ".ocx")):
+            dll += ".dll"
+        found[(dll.lower(), md.string(name))] = (dwords, convention)
+    return sorted((dll, name, dwords, conv) for (dll, name), (dwords, conv) in found.items())
+
+
+def x86_table_lines(rows86, rows64, dlls, host, version):
+    """The x86 table's lines: only the functions whose x86 call is not one
+    stdcall dword per argument of x64-args.txt (`DLL NAME DWORDS CONV`),
+    and `DLL NAME - -` for those x86 does not have."""
+    header = [
+        "# How many stack dwords each Win32 function's arguments take on x86 and",
+        "# who pops them (#2127), for the functions whose call is not one stdcall",
+        "# dword per argument of x64-args.txt: DLL, function, the dwords, `s`",
+        "# stdcall (the function pops them), `c` cdecl or `v` varargs (the caller",
+        "# does); `- -` a function x86 does not have. Only the DLLs OTW serves.",
+        "# Generated by scripts/win32-pointers.py from Windows.Win32.winmd of",
+        f"# Microsoft's Win32 metadata {version}",
+        "# (https://github.com/microsoft/win32metadata), under the MIT License;",
+        "# names and numbers only. Do not edit.",
+        "#",
+    ] + ["# " + line if line else "#" for line in MIT_NOTICE.splitlines()]
+    x64 = {(dll, name): kinds for dll, name, kinds, _ in rows64}
+    x86 = {(dll, name): (dwords, conv) for dll, name, dwords, conv in rows86}
+    out = []
+    for (dll, name) in set(x64) | set(x86):
+        served_as = (host(dll) or dll).lower()
+        if served_as not in dlls:
+            continue
+        if (dll, name) not in x86:
+            out.append(f"{served_as} {name} - -")
+            continue
+        dwords, conv = x86[(dll, name)]
+        if conv != "s" or (dll, name) not in x64 or dwords != len(x64[(dll, name)]):
+            out.append(f"{served_as} {name} {dwords} {conv}")
+    return header + sorted(set(out))
+
+
+def read_x86_table(path):
+    """{(dll, name): (dwords, convention)} of a generated x86 table; None
+    for a function x86 does not have."""
+    found = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#") or not line.strip():
+                continue
+            dll, name, dwords, conv = line.split()
+            found[(dll, name)] = None if dwords == "-" else (int(dwords), conv)
+    return found
+
+
+def load_script(root, name):
+    path = os.path.join(root, "scripts", name)
+    spec = importlib.util.spec_from_file_location(name[:-3].replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_inventory(root):
+    return load_script(root, "api-inventory.py")
 
 
 def served(root):
@@ -666,6 +791,14 @@ def self_test():
     lines = table_lines(got, {"test.dll"}, lambda dll: None, "0")
     assert lines[-2:] == ["test.dll DrawIt hpoviqs h", "test.dll NewIt z -"], lines[-2:]
     assert "MIT License" in "\n".join(lines)
+    # x86: the POINT by value two dwords, the u8 two, the RECT four;
+    # OldIt only x86's. The table keeps what is not one stdcall dword per
+    # x64 argument, and says x86 lacks nothing here.
+    rows86 = x86_functions(md)
+    assert rows86 == [("test.dll", "DrawIt", 12, "s"), ("test.dll", "NewIt", 1, "s"), ("test.dll", "OldIt", 1, "s")], rows86
+    lines86 = x86_table_lines(rows86, got, {"test.dll"}, lambda dll: None, "0")
+    assert lines86[-2:] == ["test.dll DrawIt 12 s", "test.dll OldIt 1 s"], lines86[-2:]
+    assert x86_table_lines(rows86[:1], got, {"test.dll"}, lambda dll: None, "0")[-1] == "test.dll NewIt - -"
     print("win32-pointers self-test: ok")
 
 
@@ -685,12 +818,20 @@ def main():
     with open(options.winmd, "rb") as f:
         md = Metadata(f.read())
     dlls, inventory = served(options.root)
-    lines = table_lines(functions(md), dlls, inventory.api_set_host, options.version)
+    rows64 = functions(md)
+    lines = table_lines(rows64, dlls, inventory.api_set_host, options.version)
     out = options.out or os.path.join(options.root, OUT)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print(f"win32-pointers: {sum(1 for l in lines if not l.startswith('#'))} functions -> {out}")
+    if options.out:
+        return 0
+    x86 = x86_table_lines(x86_functions(md), rows64, dlls, inventory.api_set_host, options.version)
+    for path, lines, what in ((OUT_X86, x86, "x86 calls"),):
+        with open(os.path.join(options.root, path), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        print(f"win32-pointers: {sum(1 for l in lines if not l.startswith('#'))} {what} -> {path}")
     return 0
 
 

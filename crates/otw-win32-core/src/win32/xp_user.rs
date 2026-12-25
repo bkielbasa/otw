@@ -53,7 +53,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "UiaReserved_AddRef" | "UiaReserved_Release" => 1,
         "UiaReserved_QueryInterface" => 3,
         "UiaHostProviderFromHwnd" | "UiaRaiseAutomationEvent" => 2,
-        "UiaRaiseStructureChangedEvent" | "UiaRaiseAutomationPropertyChangedEvent" | "UiaReturnRawElementProvider" => 4,
+        "UiaRaiseStructureChangedEvent" | "UiaReturnRawElementProvider" => 4,
+        // (provider, property, the old and the new VARIANT by value: four
+        // 32-bit slots each; a 64-bit call passes their addresses,
+        // `x64::x64_only`, #2127.)
+        "UiaRaiseAutomationPropertyChangedEvent" => 10,
         "SHDefExtractIconW" | "SHDefExtractIconA" => 6,
         "ExtractIconExW" | "ExtractIconExA" => 5,
         "PrivateExtractIconsW" | "PrivateExtractIconsA" => 8,

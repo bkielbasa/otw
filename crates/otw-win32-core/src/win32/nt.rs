@@ -259,8 +259,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         return Some(count);
     }
     Some(match name {
-        "FlushProcessWriteBuffers" | "GetCurrentProcessorNumber" | "SwitchToThread" | "RtlGetLastWin32Error"
-        | "GetCurrentProcessorNumberEx" => 0,
+        "FlushProcessWriteBuffers" | "GetCurrentProcessorNumber" | "SwitchToThread" | "RtlGetLastWin32Error" => 0,
+        "GetCurrentProcessorNumberEx" | "RemoveVectoredContinueHandler" | "RoInitialize" => 1,
         "GetThreadId" | "GetProcessIdOfThread" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
         | "RemoveVectoredExceptionHandler" | "RtlRemoveVectoredExceptionHandler" | "RtlRemoveVectoredContinueHandler"
@@ -270,7 +270,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "RtlWakeAllConditionVariable" | "RtlWakeConditionVariable" | "RtlRunOnceInitialize" | "AttachConsole"
         | "WindowsDeleteString" | "SetDefaultDllDirectories"
         | "WakeByAddressAll" | "WakeByAddressSingle" | "RtlInitializeConditionVariable" => 1,
-        "AddVectoredExceptionHandler" | "RemoveVectoredContinueHandler" | "AddVectoredContinueHandler"
+        "AddVectoredExceptionHandler" | "AddVectoredContinueHandler"
         | "RtlAddVectoredExceptionHandler" | "RtlAddVectoredContinueHandler"
         | "InterlockedPushEntrySList" | "RtlInitUnicodeString" | "RtlInitAnsiString" | "GetProcessHandleCount"
         | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask" | "GetCurrentApplicationUserModelId"
@@ -278,21 +278,21 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "Wow64GetThreadContext" | "Wow64SetThreadContext"
         | "NtGetContextThread" | "NtSetContextThread"
         | "GetFileInformationByHandle"
-        | "WindowsGetStringRawBuffer" | "RoInitialize" | "WerRegisterRuntimeExceptionModule"
+        | "WindowsGetStringRawBuffer" | "WerRegisterRuntimeExceptionModule"
         | "WerUnregisterRuntimeExceptionModule" | "GetProcessId" | "GetThreadIOPendingFlag" => 2,
         "FlushInstructionCache" | "NtFlushInstructionCache" | "ZwFlushInstructionCache"
         | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
         | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateHardLinkA" | "CreateSymbolicLinkW" | "CreateSymbolicLinkA"
         | "SetHandleInformation" | "CopyFile2" | "GetLogicalProcessorInformationEx"
-        | "RtlAddFunctionTable" | "RoGetActivationFactory" => 3,
+        | "RtlAddFunctionTable" | "RoGetActivationFactory" | "WindowsCreateString" => 3,
         "RtlCaptureStackBackTrace" | "RtlRunOnceBeginInitialize" | "RtlRunOnceExecuteOnce" | "RtlReAllocateHeap"
         | "HeapSetInformation" | "EnumSystemLocalesEx" | "WaitOnAddress"
         | "SetThreadInformation" | "CreateEventExW" | "CreateEventExA" | "CreateMutexExW" | "CreateMutexExA" | "CreateWaitableTimerExW"
         | "CreateWaitableTimerExA" | "RtlSleepConditionVariableSRW" | "CreateIoCompletionPort"
         | "InitializeProcThreadAttributeList" | "SetFileInformationByHandle"
         | "PostQueuedCompletionStatus" | "VirtualFreeEx"
-        | "WindowsCreateStringReference" | "WindowsCreateString" => 4,
+        | "WindowsCreateStringReference" => 4,
         "GetProcessTimes" | "VirtualAllocEx" | "VirtualProtectEx" | "WriteProcessMemory" | "ReadProcessMemory"
         | "GetQueuedCompletionStatus" | "CreateFile2" | "NtQueryObject"
         | "NtReadVirtualMemory" | "NtQueryInformationProcess" | "NtWriteVirtualMemory" => 5,

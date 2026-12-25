@@ -274,6 +274,8 @@ fn split_args(name: &str) -> &'static [usize] {
         "PtInRect" | "ChildWindowFromPoint" | "ChildWindowFromPointEx" | "RealChildWindowFromPoint"
         | "DragDetect" => &[1],
         "MenuItemFromPoint" => &[2],
+        "DAD_DragMove" => &[0],
+        "DAD_DragEnterEx" => &[1],
         "HitTestThemeBackground" => &[7],
         "VerifyVersionInfoW" | "VerifyVersionInfoA" | "RtlVerifyVersionInfo" => &[2],
         "LockFileEx" | "UnlockFileEx" => &[],
@@ -858,14 +860,29 @@ pub(crate) fn aliased(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Functions only 64-bit programs call, with their argument counts.
+/// Functions only 64-bit programs call, and those whose 64-bit call has a
+/// count of its own, with their argument counts.
 pub(crate) fn x64_only(name: &str) -> Option<usize> {
     Some(match name {
         "InitializeCriticalSectionEx" => 3,
         "VerSetConditionMask" => 3,
         "RtlPcToFileHeader" => 2,
+        // Two VARIANTs by value: their addresses (#2127).
+        "UiaRaiseAutomationPropertyChangedEvent" => 4,
         _ => return None,
     })
+}
+
+/// The functions of `nt` and `nt6`, whose one count is a 32-bit caller's
+/// stack slots, with a 64-bit value by value: two of those slots, one
+/// argument of a 64-bit caller (#2127). Their handlers read none of it.
+fn wide_values(name: &str) -> usize {
+    match name {
+        // A TRACEHANDLE; a ULARGE_INTEGER cookie; a DWORD64 mask.
+        "GetTraceEnableFlags" | "GetTraceEnableLevel" | "UnregisterTraceGuids" | "TraceEvent" | "CloseTrace"
+        | "CoRevokeInitializeSpy" | "SetXStateFeaturesMask" => 1,
+        _ => 0,
+    }
 }
 
 /// A call's 32-bit arguments: on the stack up to `NarrowArgs::INLINE`.
@@ -954,13 +971,10 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(count) = by_name(name).and_then(crate::win32::seh64::arg_count) {
         return Some(count);
     }
-    if let Some(count) = by_name(name).and_then(crate::win32::nt::arg_count) {
-        return Some(count);
-    }
-    if let Some(count) = by_name(name).and_then(crate::win32::nt6::arg_count) {
-        return Some(count);
-    }
     if let Some(text) = by_name(name) {
+        if let Some(count) = crate::win32::nt::arg_count(text).or_else(|| crate::win32::nt6::arg_count(text)) {
+            return Some(count - wide_values(text));
+        }
         if let Some(count) = x64_only(text) {
             return Some(count);
         }

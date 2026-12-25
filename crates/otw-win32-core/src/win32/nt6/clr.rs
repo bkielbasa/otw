@@ -28,9 +28,12 @@ const RPC_S_CALLPENDING: u64 = 0x8001_0115;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetEnabledXStateFeatures" | "RoUninitialize" => 0,
-        "CoRevokeInitializeSpy" => 1,
+        // (A ULARGE_INTEGER cookie, a DWORD64 mask: two 32-bit slots each,
+        // one 64-bit one, `x64::wide_values`, #2127.)
+        "CoRevokeInitializeSpy" => 2,
+        "SetXStateFeaturesMask" => 3,
         "GetThreadGroupAffinity" | "GetThreadIdealProcessorEx" | "GetNumaProcessorNodeEx" | "SetThreadErrorMode"
-        | "SetXStateFeaturesMask" | "CoRegisterInitializeSpy"
+        | "CoRegisterInitializeSpy"
         | "QueryThreadCycleTime" | "QueryProcessCycleTime" | "VirtualUnlock" => 2,
         "GetProcessGroupAffinity" | "SetThreadGroupAffinity" | "SetThreadIdealProcessorEx" | "LocateXStateFeature"
         | "CopyContext" | "RaiseFailFastException" => 3,

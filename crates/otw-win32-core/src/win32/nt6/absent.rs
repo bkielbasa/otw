@@ -81,8 +81,9 @@ pub struct Handles {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "OpenTraceW" | "CloseTrace" | "PssWalkMarkerFree" => 1,
-        "PssFreeSnapshot" | "PssWalkMarkerCreate" => 2,
+        "OpenTraceW" | "PssWalkMarkerFree" => 1,
+        // (CloseTrace: a TRACEHANDLE, two 32-bit slots, #2127.)
+        "PssFreeSnapshot" | "PssWalkMarkerCreate" | "CloseTrace" => 2,
         "D3D12CreateDevice" | "ProcessTrace" | "PssCaptureSnapshot" => 4,
         "TdhGetEventInformation" | "PssWalkSnapshot" => 5,
         _ => return None,

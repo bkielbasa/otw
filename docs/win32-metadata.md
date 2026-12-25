@@ -50,7 +50,36 @@ Download the `.nupkg` of a release from
 
     scripts/win32-pointers.py PATH/Windows.Win32.winmd --version VERSION
 
-It writes only the DLLs `scripts/api-inventory.py builtin-dlls` lists.
+It writes only the DLLs `scripts/api-inventory.py builtin-dlls` lists,
+and with the table one more, from the same winmd:
+
+- `x86-args.txt` (#2127): how many stack dwords each function's
+  arguments take on x86 and who pops them (`s` stdcall, `c` cdecl, `v`
+  varargs), only where that is not one stdcall dword per argument of
+  `x64-args.txt` (a double, a 64-bit integer or an 8-byte structure by
+  value takes two, a larger structure by value all of its own; `- -` a
+  function x86 does not have).
+
+## Argument counts (#2127)
+
+`src/leaves/arg_counts_tests.rs` asks OTW's real chains
+(`SystemCalls::arg_count` and `arg_count64`, all DLL families
+registered) the count of every function of the two tables and fails on
+one that is not the metadata's: a 32-bit stdcall function's stack
+dwords (what it pops: a wrong count moves the program's stack pointer),
+a 64-bit call's arguments. cdecl and varargs functions pop nothing and
+are not compared on x86. With `OTW_ARG_COUNTS_OUT=FILE` it writes the
+counts, and
+
+    scripts/arg-counts.py --counts FILE     # writes arg-count-diffs.txt
+    scripts/arg-counts.py --check           # every difference allowed or an issue's
+
+`arg-counts-allowed.txt` has the differences that stay, each with its
+reason (a 64-bit catch-all that reads more slots than a call has) or the
+issue that is to fix it.
+
+`tests/win32_metadata.rs` runs the scripts' self-tests and the
+`--check` with the workspace's tests.
 
 ## Using it
 

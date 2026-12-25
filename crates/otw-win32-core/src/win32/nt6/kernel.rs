@@ -12,9 +12,9 @@ use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "GetLargePageMinimum" | "GetErrorMode" => 0,
+        "GetLargePageMinimum" | "GetErrorMode" | "GetActiveProcessorGroupCount" => 0,
         "GetNumaHighestNodeNumber" | "GetActiveProcessorCount" | "GetMaximumProcessorCount"
-        | "GetActiveProcessorGroupCount" | "RemoveDllDirectory" | "AddDllDirectory" | "NeedCurrentDirectoryForExePathW"
+        | "RemoveDllDirectory" | "AddDllDirectory" | "NeedCurrentDirectoryForExePathW"
         | "NeedCurrentDirectoryForExePathA" => 1,
         "GetNumaNodeProcessorMask" | "GetNumaProcessorNode" => 2,
         "IsProcessInJob" | "GetSystemTimeAdjustment" => 3,
