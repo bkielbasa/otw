@@ -745,3 +745,80 @@ fn a_mirrored_windows_common_controls_start_at_its_right() {
         assert!(right > left && left < 40 && right < width - 8, "left to right, {what} start at its left: dark columns {left}..={right} of {width}");
     }
 }
+
+/// psh2135.c's cases as Windows Server 2022 printed them (run 51765366020,
+/// comctl32 6; version 5 and Server 2025 the same but for the work area
+/// and the default cascade place): (case, work area, owner or None, the
+/// sheet once shown), each a rectangle (left, top, right, bottom).
+#[allow(clippy::type_complexity)]
+fn psh2135_cases() -> Vec<(String, crate::win32::gfx::Rect, Option<crate::win32::gfx::Rect>, crate::win32::gfx::Rect)> {
+    use crate::win32::gfx::Rect;
+    const ORACLE: &str = include_str!("../../testdata/psh2135-windows.txt");
+    let rect = |line: &str| {
+        let n: Vec<i32> = line.split_whitespace().take(4).map(|n| n.parse().unwrap()).collect();
+        Rect::new(n[0], n[1], n[2], n[3])
+    };
+    let mut cases = Vec::new();
+    let (mut name, mut work, mut owner) = (String::new(), Rect::default(), None);
+    for line in ORACLE.lines() {
+        if let Some(rest) = line.strip_prefix("case ") {
+            name = rest.to_string();
+            owner = None;
+        } else if let Some(rest) = line.strip_prefix("  work area ") {
+            work = rect(rest);
+        } else if let Some(rest) = line.strip_prefix("  owner ").filter(|r| *r != "none") {
+            owner = Some(rect(rest));
+        } else if let Some(rest) = line.strip_prefix("  shown ") {
+            cases.push((name.clone(), work, owner, rect(rest)));
+        }
+    }
+    cases
+}
+
+/// #2135 (7-Zip File Manager's Options sheet opened at the top of the
+/// screen): Windows does not centre a sheet on its owner. Its top left is
+/// 16 right of and below the owner's, kept inside the work area (4 above
+/// its bottom), whatever the sheet's size, modal or modeless, pages given
+/// as PSH_PROPSHEETPAGE or handles, PSCB_PRECREATE moving it or not; with
+/// no owner it is at a default cascade place 26 apart.
+#[test]
+fn a_sheet_goes_16_below_and_right_of_its_owner_kept_in_the_work_area() {
+    let cases = psh2135_cases();
+    assert_eq!(cases.len(), 20, "ten cases, modal and modeless");
+    for (name, work, owner, shown) in cases {
+        let size = (shown.width(), shown.height());
+        let cascade = shown.left / 26;
+        assert_eq!(sheet_place(owner, size, work, cascade), (shown.left, shown.top), "{name}: owner {owner:?}");
+        if owner.is_none() {
+            assert_eq!((shown.left % 26, shown.left), (0, shown.top), "{name}: a cascade place");
+        }
+    }
+}
+
+/// `place_sheet` moves the laid-out sheet there: over a normal owner, a
+/// minimized one (at the work area's corner, as Windows' owner at -32000)
+/// and none.
+#[test]
+fn a_laid_out_sheet_is_moved_to_its_owners_corner() {
+    const OWNER: u32 = 0x300;
+    const SHEET: u32 = 0x500;
+    for (minimized, owner) in [(false, OWNER), (true, OWNER), (false, 0)] {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: OWNER, style: 0x00CF_0000, x: 200, y: 150, width: 600, height: 400, visible: true, minimized, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: SHEET, parent: owner, class: "#32770".into(), style: 0x80C8_0084, x: 323, y: 200, width: 354, height: 303, visible: true, ..Default::default() });
+        }
+        place_sheet(&ctx, &mut memory, SHEET, owner);
+        let shared = ctx.shared.borrow();
+        let work = user::work_area(&shared.gui);
+        let sheet = shared.gui.window(SHEET).unwrap();
+        let want = match (owner, minimized) {
+            (0, _) => (work.left + 26 * 2, work.top + 26 * 2),
+            (_, true) => (work.left, work.top),
+            _ => (216, 166),
+        };
+        assert_eq!((sheet.x, sheet.y, sheet.width, sheet.height), (want.0, want.1, 354, 303), "minimized {minimized}, owner {owner:#x}");
+    }
+}

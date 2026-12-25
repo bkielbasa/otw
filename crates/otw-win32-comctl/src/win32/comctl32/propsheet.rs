@@ -364,6 +364,45 @@ pub(super) fn sheet_ex_style(flags: u32) -> u32 {
     0x0001_0000 | if flags & PSH_RTLREADING != 0 { 0x2000 } else { 0 }
 }
 
+/// Where the sheet's template puts it (dialog units from its owner's
+/// client area): Windows' template is at 20, 20 (#2135).
+const SHEET_TEMPLATE_AT: i32 = 20;
+
+/// Where a property sheet goes once it is laid out (#2135; psh2135.c,
+/// run 51765366020, Windows Server 2022 and 2025, comctl32 5 and 6, modal
+/// and modeless, PSH_PROPSHEETPAGE or HPROPSHEETPAGEs alike): its top left
+/// 16 right of and below its owner's window's, whatever the owner's or the
+/// sheet's size; with no owner a default cascade place, 26 apart from the
+/// work area's corner (26, 78, 104, 130, 156 on runs one after another).
+/// Not centred: its template has no DS_CENTER, and where PSCB_PRECREATE
+/// moved it or DS_CENTER taken off changes nothing. Then kept in the work
+/// area `work`: no further right than its right edge, no lower than 4
+/// above its bottom, at least its top left (an owner partly off the
+/// screen, a minimized one at -32000). 7-Zip File Manager's Options sheet
+/// opened at the top of the screen, centred over an owner smaller than it.
+pub(super) fn sheet_place(owner: Option<crate::win32::gfx::Rect>, (width, height): (i32, i32), work: crate::win32::gfx::Rect, cascade: i32) -> (i32, i32) {
+    let (x, y) = match owner {
+        Some(owner) => (owner.left + 16, owner.top + 16),
+        None => (work.left + 26 * cascade, work.top + 26 * cascade),
+    };
+    (x.min(work.right - width).max(work.left), y.min(work.bottom - 4 - height).max(work.top))
+}
+
+/// Move a laid-out sheet where Windows puts it (`sheet_place`).
+pub(super) fn place_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet: u32, owner: u32) {
+    let (owner_rect, size, work, cascade) = {
+        let shared = ctx.shared.borrow();
+        let Some(size) = shared.gui.window(sheet).map(|w| (w.width, w.height)) else { return };
+        let owner_rect = shared.gui.window(owner).map(|w| if w.minimized { crate::win32::gfx::Rect::sized(-32000, -32000, 160, 28) } else { user::window_screen_rect(&shared.gui, owner) });
+        // (The next default place, as CreateWindow's CW_USEDEFAULT counts.)
+        let cascade = 1 + shared.gui.windows.iter().filter(|w| w.parent == 0 && w.style & user::WS_CAPTION != 0 && w.hwnd != sheet).count() as i32 % 6;
+        (owner_rect, size, user::work_area(&shared.gui), cascade)
+    };
+    let (x, y) = sheet_place(owner_rect, size, work, cascade);
+    // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE.
+    user::set_window_pos(ctx, memory, sheet, 0, x, y, 0, 0, 0x1 | 0x4 | 0x10);
+}
+
 pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, wide: bool) -> u32 {
     let flags = rd(memory, header + psh_field(ctx, 1));
     let parent = rd(memory, header + psh_field(ctx, 2));
@@ -491,13 +530,14 @@ pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hea
     }
     let (font_style, font) = frame_font(controls::parse_template(memory, pages[0].template).as_ref());
     let mut frame = DialogTemplate {
-        // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK | DS_CENTER, DS_SETFONT
-        // (and the page's DS_FIXEDSYS).
-        style: 0x80C8_0000 | 0x80 | 0x4 | 0x800 | font_style,
+        // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK, DS_SETFONT
+        // (and the page's DS_FIXEDSYS); no DS_CENTER, at 20, 20, as
+        // Windows' template is (#2135, `sheet_place`).
+        style: 0x80C8_0000 | 0x80 | 0x4 | font_style,
         // WS_EX_CONTROLPARENT, and WS_EX_RTLREADING with PSH_RTLREADING.
         ex_style: sheet_ex_style(flags),
-        x: 0,
-        y: 0,
+        x: SHEET_TEMPLATE_AT,
+        y: SHEET_TEMPLATE_AT,
         cx: width,
         cy: height,
         class: None,
@@ -514,6 +554,8 @@ pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hea
         if let Some(adjusted) = controls::parse_template(memory, template) {
             frame.style = adjusted.style;
             frame.ex_style = adjusted.ex_style;
+            // (Where it is made: its place once laid out is its owner's.)
+            (frame.x, frame.y) = (adjusted.x, adjusted.y);
         }
         ctx.shared.borrow_mut().heap.free(template);
     }
@@ -537,6 +579,7 @@ pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hea
         // PSCB_INITIALIZED
         memory.call_guest(callback, &[hwnd, 1, 0]);
     }
+    place_sheet(ctx, memory, hwnd, parent);
     activate(ctx, memory, hwnd, start, true);
     user::show_window(ctx, memory, hwnd, 5);
     if modeless {

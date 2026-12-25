@@ -1,0 +1,141 @@
+screen 1024 x 768
+case middle: modal, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 214 584 481 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
+case middle big: modal, PSH_PROPSHEETPAGE, pages 260 x 230
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 214 584 481 (346 x 267)
+  shown 216 166 642 648 (426 x 482)
+  style 94c820c4
+case small near top: modal, PSH_PROPSHEETPAGE, pages 260 x 230
+  work area 0 0 1024 728 (1024 x 728)
+  owner 100 20 400 140 (300 x 120)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 138 84 484 351 (346 x 267)
+  shown 116 36 542 518 (426 x 482)
+  style 94c820c4
+case past bottom right: modal, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner 700 550 1200 950 (500 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 678 457 1024 724 (346 x 267)
+  shown 670 421 1024 724 (354 x 303)
+  style 94c820c4
+case past top left: modal, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner -200 -100 200 200 (400 x 300)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 0 0 346 267 (346 x 267)
+  shown 0 0 354 303 (354 x 303)
+  style 94c820c4
+case no owner: modal, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner none
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 30 33 376 300 (346 x 267)
+  shown 130 130 484 433 (354 x 303)
+  style 94c820c4
+case minimized: modal, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner -32000 -32000 -31840 -31972 (160 x 28)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 0 0 346 267 (346 x 267)
+  shown 0 0 354 303 (354 x 303)
+  style 94c820c4
+case handles: modal, HPROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 214 584 481 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
+case precreate no center: modal, PSH_PROPSHEETPAGE, pages 200 x 120, PSCB_PRECREATE at 20 30 without DS_CENTER
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 230 584 497 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
+case precreate: modal, PSH_PROPSHEETPAGE, pages 200 x 120, PSCB_PRECREATE at 20 30
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 230 584 497 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
+case middle: modeless, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 214 584 481 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
+case middle big: modeless, PSH_PROPSHEETPAGE, pages 260 x 230
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 214 584 481 (346 x 267)
+  shown 216 166 642 648 (426 x 482)
+  style 94c820c4
+case small near top: modeless, PSH_PROPSHEETPAGE, pages 260 x 230
+  work area 0 0 1024 728 (1024 x 728)
+  owner 100 20 400 140 (300 x 120)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 138 84 484 351 (346 x 267)
+  shown 116 36 542 518 (426 x 482)
+  style 94c820c4
+case past bottom right: modeless, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner 700 550 1200 950 (500 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 678 457 1024 724 (346 x 267)
+  shown 670 421 1024 724 (354 x 303)
+  style 94c820c4
+case past top left: modeless, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner -200 -100 200 200 (400 x 300)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 0 0 346 267 (346 x 267)
+  shown 0 0 354 303 (354 x 303)
+  style 94c820c4
+case no owner: modeless, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner none
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 30 33 376 300 (346 x 267)
+  shown 156 156 510 459 (354 x 303)
+  style 94c820c4
+case minimized: modeless, PSH_PROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner -32000 -32000 -31840 -31972 (160 x 28)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 0 0 346 267 (346 x 267)
+  shown 0 0 354 303 (354 x 303)
+  style 94c820c4
+case handles: modeless, HPROPSHEETPAGE, pages 200 x 120
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 214 584 481 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
+case precreate no center: modeless, PSH_PROPSHEETPAGE, pages 200 x 120, PSCB_PRECREATE at 20 30 without DS_CENTER
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 230 584 497 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
+case precreate: modeless, PSH_PROPSHEETPAGE, pages 200 x 120, PSCB_PRECREATE at 20 30
+  work area 0 0 1024 728 (1024 x 728)
+  owner 200 150 800 550 (600 x 400)
+  template style 90c820c4 at 20 20 size 220 x 140
+  initialized 238 230 584 497 (346 x 267)
+  shown 216 166 570 469 (354 x 303)
+  style 94c820c4
