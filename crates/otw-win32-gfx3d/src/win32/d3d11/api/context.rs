@@ -52,10 +52,35 @@ fn recalled(ctx: &ApiContext, context: u32, slot: &'static str, index: u32) -> u
     ctx.shared.borrow().ext.get::<State>().bound.get(&context).and_then(|b| b.objects.get(&(slot, index)).copied()).unwrap_or(0)
 }
 
-/// Pointers in an array (ppViews...).
-pub(super) fn pointers(memory: &mut dyn GuestMemory, at: u32, count: u32) -> Vec<u32> {
-    let size = ptr(memory);
-    (0..count.min(128)).map(|i| if at == 0 { 0 } else { get_ptr(memory, at + i * size) }).collect()
+// The arrays, structures and outs of the context's methods are at whole
+// addresses: a 64-bit program's may be above 4 GiB, their low halves 0
+// (#2109). The objects in them are OTW's own, below 4 GiB.
+
+/// Pointers in an array (ppViews...), each pointer-sized (8 bytes for a
+/// 64-bit program).
+pub(super) fn pointers(memory: &mut dyn GuestMemory, at: u64, count: u32) -> Vec<u32> {
+    let size = u64::from(ptr(memory));
+    (0..u64::from(count.min(128))).map(|i| if at == 0 { 0 } else { memory.read_ptr_at(at + i * size).unwrap_or(0) as u32 }).collect()
+}
+
+/// A UINT at a whole address.
+fn word(memory: &mut dyn GuestMemory, at: u64) -> u32 {
+    memory.read_u32_at(at).unwrap_or(0)
+}
+
+/// `N` UINTs, 4 bytes apart, from a whole address.
+fn words<const N: usize>(memory: &mut dyn GuestMemory, at: u64) -> [u32; N] {
+    std::array::from_fn(|i| word(memory, at + 4 * i as u64))
+}
+
+/// `N` FLOATs (a colour, a viewport) from a whole address.
+fn floats<const N: usize>(memory: &mut dyn GuestMemory, at: u64) -> [f32; N] {
+    words::<N>(memory, at).map(f32::from_bits)
+}
+
+/// A UINT written at a whole address.
+fn put_word(memory: &mut dyn GuestMemory, at: u64, value: u32) {
+    let _ = memory.write_u32_at(at, value);
 }
 
 fn view_of(ctx: &ApiContext, va: u32) -> Option<View> {
@@ -65,12 +90,17 @@ fn view_of(ctx: &ApiContext, va: u32) -> Option<View> {
     }
 }
 
-/// The Get* methods: what was set, with references.
-fn get_bound(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: &'static str, start: u32, count: u32, out: u32) {
-    let size = ptr(memory);
+/// The Get* methods: what was set, with references, into an array of
+/// pointer-sized outs. No array (OMGetRenderTargets(n, NULL, &dsv)):
+/// nothing written, not the outs after the first at 8, 16, ...
+fn get_bound(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: &'static str, start: u32, count: u32, out: u64) {
+    if out == 0 {
+        return;
+    }
+    let size = u64::from(ptr(memory));
     for i in 0..count.min(128) {
         let va = recalled(ctx, context, slot, start + i);
-        give(ctx, memory, out + i * size, va);
+        give_at(ctx, memory, out + u64::from(i) * size, va);
     }
 }
 
@@ -80,7 +110,7 @@ fn set_stage(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, metho
     let what = &method[5..];
     // The vertex, geometry and pixel stages draw; the others are
     // remembered.
-    let (start, count, at) = (p(1), p(2), p(3));
+    let (start, count, at) = (p(1), p(2), a.get(3).copied().unwrap_or(0));
     // Past a stage's 128 slots the call is ignored, as D3D11 does: the
     // slots were made up to the program's StartSlot (#351).
     if start.checked_add(count).is_none_or(|end| end > SLOTS) {
@@ -160,7 +190,7 @@ fn stage_mut<'a>(pipeline: &'a mut Pipeline, stage: &str) -> &'a mut pipeline::S
 /// of OMSetRenderTargetsAndUnorderedAccessViews), their counters set
 /// from `counts` (-1: kept) for append and counter UAVs.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn set_uavs(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: &'static str, start: u32, count: u32, at: u32, counts: u32) -> Vec<(usize, Option<View>)> {
+pub(super) fn set_uavs(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: &'static str, start: u32, count: u32, at: u64, counts: u64) -> Vec<(usize, Option<View>)> {
     if start.checked_add(count.min(UAV_SLOTS)).is_none_or(|end| end > UAV_SLOTS) {
         return Vec::new();
     }
@@ -171,7 +201,7 @@ pub(super) fn set_uavs(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: 
         remember(ctx, context, slot, index, va);
         let view = view_of(ctx, va);
         if let Some(view) = view {
-            let initial = if counts != 0 { u32_at(memory, counts + 4 * i as u32) } else { u32::MAX };
+            let initial = if counts != 0 { word(memory, counts + 4 * i as u64) } else { u32::MAX };
             if initial != u32::MAX && view.flags & 6 != 0 {
                 if let Some(resource) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&view.resource) {
                     resource.counter = initial;
@@ -335,7 +365,7 @@ fn trace_draw(resources: &HashMap<u32, Resource>, pipeline: &Pipeline, call: Dra
 }
 
 /// Map: the subresource's contents in the program's memory.
-pub(super) fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subresource: u32, out: u32) -> u64 {
+pub(super) fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subresource: u32, out: u64) -> u64 {
     let Some(id) = resource_id(ctx, resource_va) else { return E_INVALIDARG };
     let (contents, row, depth) = {
         let shared = ctx.shared.borrow();
@@ -365,11 +395,12 @@ pub(super) fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u
     };
     let _ = memory.write_bytes(va, &contents);
     if out != 0 {
-        // D3D11_MAPPED_SUBRESOURCE: pData, RowPitch, DepthPitch.
-        let p = ptr(memory);
-        let _ = memory.write_ptr(out, u64::from(va));
-        let _ = memory.write_u32(out + p, row);
-        let _ = memory.write_u32(out + p + 4, depth);
+        // D3D11_MAPPED_SUBRESOURCE: pData, RowPitch, DepthPitch (on x64
+        // pData is 8 bytes, the pitches at 8 and 12).
+        let p = u64::from(ptr(memory));
+        let _ = memory.write_ptr_at(out, u64::from(va));
+        put_word(memory, out + p, row);
+        put_word(memory, out + p + 4, depth);
     }
     S_OK
 }
@@ -401,16 +432,17 @@ fn unmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subre
 /// UpdateSubresource: (dst, subresource, box, data, row pitch, depth pitch).
 fn update_subresource(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let Some(id) = resource_id(ctx, p(1)) else { return };
-    let (subresource, region, from, pitch, depth_pitch) = (p(2), p(3), p(4), p(5), p(6));
-    let region = (region != 0).then(|| [0, 4, 8, 12, 16, 20].map(|o| u32_at(memory, region + o)));
+    let (subresource, region, from, pitch, depth_pitch) = (p(2), w(3), w(4), p(5), p(6));
+    let region = (region != 0).then(|| words::<6>(memory, region));
     let mut shared = ctx.shared.borrow_mut();
     let Some(resource) = shared.ext.get_mut::<State>().resources.get_mut(&id) else { return };
     match &mut resource.data {
         Data::Buffer(buffer) => {
             let (left, right) = region.map_or((0, buffer.len() as u32), |b| (b[0], b[3]));
             let len = right.saturating_sub(left) as usize;
-            if let Some(src) = memory.read_bytes(from, len) {
+            if let Some(src) = memory.read_bytes_at(from, len) {
                 if let Some(dst) = buffer.get_mut(left as usize..left as usize + len) {
                     dst.copy_from_slice(&src);
                 }
@@ -429,8 +461,8 @@ fn update_subresource(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
             let pitch = if pitch == 0 { row as u32 } else { pitch };
             for z in front..back.min(d) {
                 for y in top..bottom.min(h) {
-                    let src_at = from + (z - front) * depth_pitch + (y - top) * pitch;
-                    let Some(src) = memory.read_bytes(src_at, row) else { continue };
+                    let src_at = from + u64::from(z - front) * u64::from(depth_pitch) + u64::from(y - top) * u64::from(pitch);
+                    let Some(src) = memory.read_bytes_at(src_at, row) else { continue };
                     let at = texture.offset(mip, left, y, z);
                     if let Some(dst) = texture.data.get_mut(subresource as usize).and_then(|data| data.get_mut(at..at + row)) {
                         dst.copy_from_slice(&src);
@@ -483,11 +515,13 @@ fn generate_mips(ctx: &ApiContext, view: &View) {
 
 pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (#2109).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let c = this;
     match method {
         "GetDevice" => {
             let device = device_of(ctx, this).unwrap_or(0);
-            give(ctx, memory, p(1), device);
+            give_at(ctx, memory, w(1), device);
             0
         }
         "VSSetConstantBuffers" | "PSSetConstantBuffers" | "GSSetConstantBuffers" | "HSSetConstantBuffers" | "DSSetConstantBuffers"
@@ -515,8 +549,8 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             // The class instances, one per interface slot: the function
             // table each one's class has there (u32::MAX: none, so its
             // calls do nothing) and its data.
-            let size = ptr(memory);
-            let instances: Vec<u32> = (0..p(3).min(256)).map(|slot| if p(2) == 0 { 0 } else { get_ptr(memory, p(2) + slot * size) }).collect();
+            let size = u64::from(ptr(memory));
+            let instances: Vec<u32> = (0..u64::from(p(3).min(256))).map(|slot| if w(2) == 0 { 0 } else { memory.read_ptr_at(w(2) + slot * size).unwrap_or(0) as u32 }).collect();
             let interfaces: Vec<(u32, [u32; 4])> = instances
                 .iter()
                 .enumerate()
@@ -601,14 +635,14 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
         }
         "CSSetUnorderedAccessViews" => {
             // (start, count, views, initial counts)
-            let views = set_uavs(ctx, memory, c, "CSUnorderedAccessViews", p(1), p(2), p(3), p(4));
+            let views = set_uavs(ctx, memory, c, "CSUnorderedAccessViews", p(1), p(2), w(3), w(4));
             with_pipeline(ctx, c, |pl| bind_uavs(&mut pl.cs_uavs, views));
             0
         }
         "SOSetTargets" => {
             // (count, buffers, offsets): an offset of -1 appends after
             // what the buffer holds.
-            let (count, at, offsets) = (p(1).min(4), p(2), p(3));
+            let (count, at, offsets) = (p(1).min(4), w(2), w(3));
             let buffers = pointers(memory, at, count);
             let mut targets = [None; 4];
             for i in 0..4u32 {
@@ -616,7 +650,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
                 remember(ctx, c, "SOTargets", i, va);
                 let id = resource_id(ctx, va);
                 if let Some(id) = id {
-                    let offset = if offsets != 0 { u32_at(memory, offsets + 4 * i) } else { 0 };
+                    let offset = if offsets != 0 { word(memory, offsets + 4 * u64::from(i)) } else { 0 };
                     if offset != u32::MAX {
                         if let Some(resource) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&id) {
                             resource.filled = offset;
@@ -629,16 +663,12 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             0
         }
         "SOGetTargets" => {
-            let size = ptr(memory);
-            for i in 0..p(1).min(4) {
-                let va = recalled(ctx, c, "SOTargets", i);
-                give(ctx, memory, p(2) + i * size, va);
-            }
+            get_bound(ctx, memory, c, "SOTargets", 0, p(1).min(4), w(2));
             0
         }
         "ClearUnorderedAccessViewUint" | "ClearUnorderedAccessViewFloat" => {
             let Some(view) = view_of(ctx, p(1)) else { return 0 };
-            let values = [0, 4, 8, 12].map(|o| u32_at(memory, p(2) + o));
+            let values = words::<4>(memory, w(2));
             let mut shared = ctx.shared.borrow_mut();
             pipeline::clear_uav(&mut shared.ext.get_mut::<State>().resources, &view, values, method.ends_with("Float"));
             0
@@ -655,7 +685,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             }
             0
         }
-        "Map" => map(ctx, memory, p(1), p(2), p(5)),
+        "Map" => map(ctx, memory, p(1), p(2), w(5)),
         "Unmap" => {
             unmap(ctx, memory, p(1), p(2));
             0
@@ -671,9 +701,9 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
         }
         "IASetVertexBuffers" => {
             let (start, count) = (p(1), p(2).min(16));
-            let buffers = pointers(memory, p(3), count);
-            let strides: Vec<u32> = (0..count).map(|i| u32_at(memory, p(4) + i * 4)).collect();
-            let offsets: Vec<u32> = (0..count).map(|i| u32_at(memory, p(5) + i * 4)).collect();
+            let buffers = pointers(memory, w(3), count);
+            let strides: Vec<u32> = (0..count).map(|i| word(memory, w(4) + u64::from(i) * 4)).collect();
+            let offsets: Vec<u32> = (0..count).map(|i| word(memory, w(5) + u64::from(i) * 4)).collect();
             let mut bound = Vec::new();
             for (i, &va) in buffers.iter().enumerate() {
                 remember(ctx, c, "VertexBuffers", start + i as u32, va);
@@ -702,7 +732,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
         "GetData" => {
             // Every query is done at once: events signalled, nothing
             // counted (an occlusion query: all samples passed).
-            let (data, size) = (p(2), p(3));
+            let (data, size) = (w(2), p(3));
             if data != 0 && size > 0 {
                 let mut out = vec![0u8; size.min(256) as usize];
                 if let Some(Object::Query(desc)) = object(ctx, p(1)) {
@@ -715,7 +745,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
                         _ => {}
                     }
                 }
-                let _ = memory.write_bytes(data, &out);
+                let _ = memory.write_bytes_at(data, &out);
             }
             S_OK
         }
@@ -724,14 +754,14 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             // (count, views, depth, UAV start, UAV count, UAVs, initial
             // counts): the pixel shader's u# are the slots from start.
             if method == "OMSetRenderTargetsAndUnorderedAccessViews" && p(5) != u32::MAX {
-                let views = set_uavs(ctx, memory, c, "PSUnorderedAccessViews", p(4), p(5), p(6), p(7));
+                let views = set_uavs(ctx, memory, c, "PSUnorderedAccessViews", p(4), p(5), w(6), w(7));
                 with_pipeline(ctx, c, |pl| {
                     pl.ps_uavs.clear();
                     bind_uavs(&mut pl.ps_uavs, views);
                 });
             }
             if count != u32::MAX {
-                let views = pointers(memory, p(2), count.min(8));
+                let views = pointers(memory, w(2), count.min(8));
                 let dsv = p(3);
                 let mut targets: [Option<View>; 8] = [None; 8];
                 for i in 0..8u32 {
@@ -754,7 +784,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
                 Some(Object::Blend(s, _)) => s,
                 _ => BlendState::default(),
             };
-            let factor = if p(2) != 0 { [0, 4, 8, 12].map(|o| f32_at(memory, p(2) + o)) } else { [1.0; 4] };
+            let factor = if w(2) != 0 { floats::<4>(memory, w(2)) } else { [1.0; 4] };
             with_pipeline(ctx, c, |pl| {
                 pl.blend = state;
                 pl.blend_factor = factor;
@@ -784,18 +814,18 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             0
         }
         "RSSetViewports" => {
-            let viewports: Vec<[f32; 6]> = (0..p(1).min(16)).map(|i| [0, 4, 8, 12, 16, 20].map(|o| f32_at(memory, p(2) + i * 24 + o))).collect();
+            let viewports: Vec<[f32; 6]> = (0..u64::from(p(1).min(16))).map(|i| floats::<6>(memory, w(2) + i * 24)).collect();
             with_pipeline(ctx, c, |pl| pl.viewports = viewports);
             0
         }
         "RSSetScissorRects" => {
-            let rects: Vec<[i32; 4]> = (0..p(1).min(16)).map(|i| [0, 4, 8, 12].map(|o| u32_at(memory, p(2) + i * 16 + o) as i32)).collect();
+            let rects: Vec<[i32; 4]> = (0..u64::from(p(1).min(16))).map(|i| words::<4>(memory, w(2) + i * 16).map(|v| v as i32)).collect();
             with_pipeline(ctx, c, |pl| pl.scissors = rects);
             0
         }
         "CopySubresourceRegion" => {
             // (dst, dst sub, x, y, z, src, src sub, box)
-            let region = (p(8) != 0).then(|| [0, 4, 8, 12, 16, 20].map(|o| u32_at(memory, p(8) + o)));
+            let region = (w(8) != 0).then(|| words::<6>(memory, w(8)));
             copy_region(ctx, p(1), p(2), [p(3), p(4), p(5)], p(6), p(7), region);
             0
         }
@@ -826,7 +856,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             0
         }
         "CopySubresourceRegion1" => {
-            let region = (p(8) != 0).then(|| [0, 4, 8, 12, 16, 20].map(|o| u32_at(memory, p(8) + o)));
+            let region = (w(8) != 0).then(|| words::<6>(memory, w(8)));
             copy_region(ctx, p(1), p(2), [p(3), p(4), p(5)], p(6), p(7), region);
             0
         }
@@ -840,9 +870,9 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             // first constant (16 bytes each) on. The counts only bound
             // what the shader may read, which its own declarations do.
             set_stage(ctx, memory, c, &method[..method.len() - 1], a);
-            let (start, count, firsts) = (p(1), p(2), p(4));
+            let (start, count, firsts) = (p(1), p(2), w(4));
             if firsts != 0 && start.checked_add(count).is_some_and(|end| end <= SLOTS) {
-                let values: Vec<u32> = (0..count.min(128)).map(|i| u32_at(memory, firsts + i * 4)).collect();
+                let values: Vec<u32> = (0..u64::from(count.min(128))).map(|i| word(memory, firsts + i * 4)).collect();
                 with_pipeline(ctx, c, |pl| {
                     let stage = stage_mut(pl, &method[..2]);
                     for (i, first) in values.into_iter().enumerate() {
@@ -860,20 +890,18 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             // each array optional: a buffer bound by *SetConstantBuffers
             // starts at 0 and has 4096 constants.
             let (start, count) = (p(1), p(2).min(128));
-            if p(3) != 0 {
-                get_bound(ctx, memory, c, bound_slot(&method[..method.len() - 1]), start, count, p(3));
-            }
+            get_bound(ctx, memory, c, bound_slot(&method[..method.len() - 1]), start, count, w(3));
             let firsts: Vec<Option<u32>> = with_pipeline(ctx, c, |pl| {
                 let stage = stage_mut(pl, &method[..2]);
                 (start..start.saturating_add(count)).map(|i| stage.constants.get(i as usize).copied().flatten().map(|cb| cb.first)).collect()
             })
             .unwrap_or_default();
             for (i, first) in firsts.into_iter().enumerate() {
-                if p(4) != 0 {
-                    let _ = memory.write_u32(p(4) + i as u32 * 4, first.unwrap_or(0));
+                if w(4) != 0 {
+                    put_word(memory, w(4) + i as u64 * 4, first.unwrap_or(0));
                 }
-                if p(5) != 0 {
-                    let _ = memory.write_u32(p(5) + i as u32 * 4, if first.is_some() { 4096 } else { 0 });
+                if w(5) != 0 {
+                    put_word(memory, w(5) + i as u64 * 4, if first.is_some() { 4096 } else { 0 });
                 }
             }
             0
@@ -886,7 +914,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
             // ignoring that; those are not cleared.
             if p(4) == 0 {
                 if let Some(view) = view_of(ctx, p(1)) {
-                    let color = [0, 4, 8, 12].map(|o| f32_at(memory, p(2) + o));
+                    let color = floats::<4>(memory, w(2));
                     let mut shared = ctx.shared.borrow_mut();
                     pipeline::clear_render_target(&mut shared.ext.get_mut::<State>().resources, &view, color);
                 }
@@ -898,14 +926,12 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
         "SwapDeviceContextState" => {
             // (state, &previous): no device context states are made
             // (CreateDeviceContextState fails).
-            if p(2) != 0 {
-                put_ptr(memory, p(2), 0);
-            }
+            put_ptr_at(memory, w(2), 0);
             0
         }
         "ClearRenderTargetView" => {
             let Some(view) = view_of(ctx, p(1)) else { return 0 };
-            let color = [0, 4, 8, 12].map(|o| f32_at(memory, p(2) + o));
+            let color = floats::<4>(memory, w(2));
             let mut shared = ctx.shared.borrow_mut();
             pipeline::clear_render_target(&mut shared.ext.get_mut::<State>().resources, &view, color);
             0
@@ -942,20 +968,20 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
                 _ => "CSShader",
             };
             let va = recalled(ctx, c, slot, 0);
-            give(ctx, memory, p(1), va);
+            give_at(ctx, memory, w(1), va);
             // The class instances: *pNumClassInstances in is how many
             // ppClassInstances has room for, out how many were set (all
             // of them when there is no array to fill).
             let instances = with_pipeline(ctx, c, |pl| stage_mut(pl, &method[..2]).instances.clone()).unwrap_or_default();
-            if p(3) != 0 {
-                if p(2) != 0 {
-                    let room = memory.read_u32(p(3)).unwrap_or(0);
-                    let size = ptr(memory);
+            if w(3) != 0 {
+                if w(2) != 0 {
+                    let room = word(memory, w(3));
+                    let size = u64::from(ptr(memory));
                     for (i, &va) in instances.iter().take(room as usize).enumerate() {
-                        give(ctx, memory, p(2) + i as u32 * size, va);
+                        give_at(ctx, memory, w(2) + i as u64 * size, va);
                     }
                 }
-                let _ = memory.write_u32(p(3), instances.len() as u32);
+                put_word(memory, w(3), instances.len() as u32);
             }
             0
         }
@@ -963,89 +989,85 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
         | "GSGetShaderResources" | "VSGetSamplers" | "PSGetSamplers" | "GSGetSamplers" | "HSGetConstantBuffers"
         | "DSGetConstantBuffers" | "CSGetConstantBuffers" | "HSGetShaderResources" | "DSGetShaderResources"
         | "CSGetShaderResources" | "HSGetSamplers" | "DSGetSamplers" | "CSGetSamplers" => {
-            get_bound(ctx, memory, c, bound_slot(method), p(1), p(2), p(3));
+            get_bound(ctx, memory, c, bound_slot(method), p(1), p(2), w(3));
             0
         }
         "CSGetUnorderedAccessViews" => {
-            get_bound(ctx, memory, c, "CSUnorderedAccessViews", p(1), p(2), p(3));
+            get_bound(ctx, memory, c, "CSUnorderedAccessViews", p(1), p(2), w(3));
             0
         }
         "IAGetInputLayout" => {
             let va = recalled(ctx, c, "InputLayout", 0);
-            give(ctx, memory, p(1), va);
+            give_at(ctx, memory, w(1), va);
             0
         }
         "IAGetVertexBuffers" => {
             let (start, count) = (p(1), p(2).min(16));
             let bound = with_pipeline(ctx, c, |pl| pl.vertex_buffers).unwrap_or_default();
+            get_bound(ctx, memory, c, "VertexBuffers", start, count, w(3));
             for i in 0..count {
-                let va = recalled(ctx, c, "VertexBuffers", start + i);
-                let size = ptr(memory);
-                give(ctx, memory, p(3) + i * size, va);
                 let vb = bound.get((start + i) as usize).copied().flatten().unwrap_or_default();
-                if p(4) != 0 {
-                    let _ = memory.write_u32(p(4) + i * 4, vb.stride);
+                if w(4) != 0 {
+                    put_word(memory, w(4) + u64::from(i) * 4, vb.stride);
                 }
-                if p(5) != 0 {
-                    let _ = memory.write_u32(p(5) + i * 4, vb.offset);
+                if w(5) != 0 {
+                    put_word(memory, w(5) + u64::from(i) * 4, vb.offset);
                 }
             }
             0
         }
         "IAGetIndexBuffer" => {
             let va = recalled(ctx, c, "IndexBuffer", 0);
-            give(ctx, memory, p(1), va);
+            give_at(ctx, memory, w(1), va);
             let (format, offset) = with_pipeline(ctx, c, |pl| pl.index_buffer.map_or((0, 0), |b| (b.1, b.2))).unwrap_or((0, 0));
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), format);
+            if w(2) != 0 {
+                put_word(memory, w(2), format);
             }
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), offset);
+            if w(3) != 0 {
+                put_word(memory, w(3), offset);
             }
             0
         }
         "IAGetPrimitiveTopology" => {
             let topology = with_pipeline(ctx, c, |pl| pl.topology).unwrap_or(0);
-            let _ = memory.write_u32(p(1), topology);
+            if w(1) != 0 {
+                put_word(memory, w(1), topology);
+            }
             0
         }
         "OMGetRenderTargets" | "OMGetRenderTargetsAndUnorderedAccessViews" => {
-            let size = ptr(memory);
-            for i in 0..p(1).min(8) {
-                let va = recalled(ctx, c, "RenderTargets", i);
-                give(ctx, memory, p(2) + i * size, va);
-            }
+            get_bound(ctx, memory, c, "RenderTargets", 0, p(1).min(8), w(2));
             let dsv = recalled(ctx, c, "DepthStencil", 0);
-            give(ctx, memory, p(3), dsv);
+            give_at(ctx, memory, w(3), dsv);
             0
         }
         "OMGetBlendState" => {
-            give(ctx, memory, p(1), recalled(ctx, c, "Blend", 0));
+            give_at(ctx, memory, w(1), recalled(ctx, c, "Blend", 0));
             let (factor, _) = with_pipeline(ctx, c, |pl| (pl.blend_factor, 0)).unwrap_or(([1.0; 4], 0));
-            if p(2) != 0 {
+            if w(2) != 0 {
                 for (i, v) in factor.iter().enumerate() {
-                    let _ = memory.write_u32(p(2) + i as u32 * 4, v.to_bits());
+                    put_word(memory, w(2) + i as u64 * 4, v.to_bits());
                 }
             }
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), u32::MAX);
+            if w(3) != 0 {
+                put_word(memory, w(3), u32::MAX);
             }
             0
         }
         "OMGetDepthStencilState" => {
-            give(ctx, memory, p(1), recalled(ctx, c, "DepthStencilState", 0));
+            give_at(ctx, memory, w(1), recalled(ctx, c, "DepthStencilState", 0));
             let reference = with_pipeline(ctx, c, |pl| pl.stencil_ref).unwrap_or(0);
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), reference);
+            if w(2) != 0 {
+                put_word(memory, w(2), reference);
             }
             0
         }
         "RSGetState" => {
-            give(ctx, memory, p(1), recalled(ctx, c, "Rasterizer", 0));
+            give_at(ctx, memory, w(1), recalled(ctx, c, "Rasterizer", 0));
             0
         }
         "RSGetViewports" | "RSGetScissorRects" => {
-            let (count_at, out) = (p(1), p(2));
+            let (count_at, out) = (w(1), w(2));
             let items: Vec<Vec<u8>> = with_pipeline(ctx, c, |pl| {
                 if method == "RSGetViewports" {
                     pl.viewports.iter().map(|v| v.iter().flat_map(|f| f.to_le_bytes()).collect()).collect()
@@ -1054,19 +1076,23 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
                 }
             })
             .unwrap_or_default();
-            let capacity = u32_at(memory, count_at);
+            if count_at == 0 {
+                return 0;
+            }
+            let capacity = word(memory, count_at);
             if out != 0 {
                 let size = if method == "RSGetViewports" { 24 } else { 16 };
                 for (i, item) in items.iter().take(capacity as usize).enumerate() {
-                    let _ = memory.write_bytes(out + i as u32 * size, item);
+                    let _ = memory.write_bytes_at(out + i as u64 * size, item);
                 }
             } else {
-                let _ = memory.write_u32(count_at, items.len() as u32);
+                put_word(memory, count_at, items.len() as u32);
             }
             0
         }
         "GetPredication" => {
-            put_ptr(memory, p(1), 0);
+            // (&predicate, &value): none set.
+            put_ptr_at(memory, w(1), 0);
             0
         }
         "ClearState" => {
@@ -1076,7 +1102,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
         }
         "GetType" | "GetContextFlags" => 0,
         "FinishCommandList" => {
-            put_ptr(memory, p(2), 0);
+            put_ptr_at(memory, w(2), 0);
             DXGI_ERROR_INVALID_CALL
         }
         _ => {
@@ -1087,3 +1113,7 @@ pub(super) fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &s
         }
     }
 }
+
+#[cfg(test)]
+#[path = "context/high_tests.rs"]
+mod high_tests;

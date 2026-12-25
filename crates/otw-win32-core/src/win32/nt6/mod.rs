@@ -530,6 +530,11 @@ pub mod testing {
         fn ptr_size(&self) -> u32 {
             8
         }
+        /// OTW's own regions (a mapped subresource) below 4 GiB, as
+        /// [`Calls`] makes them.
+        fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
+            self.low.map_region(preferred, size)
+        }
         fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
             match u32::try_from(va) {
                 Ok(low) => self.low.read_bytes(low, len),

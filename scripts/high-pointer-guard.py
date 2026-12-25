@@ -595,6 +595,29 @@ GUARDED = {
     "CreateDeviceContextState", "OpenSharedResourceByName", "CreateCounter",
     "CreateDeferredContext", "CheckFormatSupport", "CheckMultisampleQualityLevels",
     "CheckCounterInfo", "CheckFeatureSupport", "GetImmediateContext",
+    # Direct3D 11's device context (d3d11/api/context.rs, #2109).
+    "VSSetConstantBuffers", "PSSetConstantBuffers", "GSSetConstantBuffers", "HSSetConstantBuffers",
+    "DSSetConstantBuffers", "CSSetConstantBuffers", "VSSetShaderResources", "PSSetShaderResources",
+    "GSSetShaderResources", "HSSetShaderResources", "DSSetShaderResources", "CSSetShaderResources",
+    "VSSetSamplers", "PSSetSamplers", "GSSetSamplers", "HSSetSamplers", "DSSetSamplers", "CSSetSamplers",
+    "VSGetConstantBuffers", "PSGetConstantBuffers", "GSGetConstantBuffers", "HSGetConstantBuffers",
+    "DSGetConstantBuffers", "CSGetConstantBuffers", "VSGetShaderResources", "PSGetShaderResources",
+    "GSGetShaderResources", "HSGetShaderResources", "DSGetShaderResources", "CSGetShaderResources",
+    "VSGetSamplers", "PSGetSamplers", "GSGetSamplers", "HSGetSamplers", "DSGetSamplers", "CSGetSamplers",
+    "VSSetConstantBuffers1", "PSSetConstantBuffers1", "GSSetConstantBuffers1", "HSSetConstantBuffers1",
+    "DSSetConstantBuffers1", "CSSetConstantBuffers1", "VSGetConstantBuffers1", "PSGetConstantBuffers1",
+    "GSGetConstantBuffers1", "HSGetConstantBuffers1", "DSGetConstantBuffers1", "CSGetConstantBuffers1",
+    "VSSetShader", "PSSetShader", "GSSetShader", "HSSetShader", "DSSetShader", "CSSetShader",
+    "VSGetShader", "PSGetShader", "GSGetShader", "HSGetShader", "DSGetShader", "CSGetShader",
+    "CSSetUnorderedAccessViews", "CSGetUnorderedAccessViews", "SOSetTargets", "SOGetTargets",
+    "ClearUnorderedAccessViewUint", "ClearUnorderedAccessViewFloat", "Map", "IASetVertexBuffers",
+    "IAGetVertexBuffers", "IAGetIndexBuffer", "IAGetPrimitiveTopology", "IAGetInputLayout", "GetData",
+    "OMSetRenderTargets", "OMSetRenderTargetsAndUnorderedAccessViews", "OMGetRenderTargets",
+    "OMGetRenderTargetsAndUnorderedAccessViews", "OMSetBlendState", "OMGetBlendState",
+    "OMGetDepthStencilState", "RSSetViewports", "RSSetScissorRects", "RSGetViewports",
+    "RSGetScissorRects", "RSGetState", "GetPredication", "CopySubresourceRegion",
+    "CopySubresourceRegion1", "UpdateSubresource", "UpdateSubresource1", "ClearView",
+    "SwapDeviceContextState", "ClearRenderTargetView", "FinishCommandList",
     # Windows Error Reporting (nt6/wer.rs, #2028).
     "WerGetFlags", "WerReportCreate", "WerReportSubmit", "WerRegisterFile",
     "WerUnregisterFile", "WerRegisterCustomMetadata", "WerUnregisterCustomMetadata",
@@ -682,7 +705,11 @@ TEMPLATES = [
                r"(?:{cut}|reg_sp\([^)]*\)\s+as\s+u32)\s*[,)]"),
 ]
 
-ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+")\s*(?:if\b.*)?=>')
+# A method's arm, also on (the object's kind, the name): `(_, "GetDesc")`,
+# `(Kind::Adapter | Kind::Output, "GetParent")` (DXGI's, #2109).
+ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+"'
+                 r'|\((?:_|[A-Z][\w:]*(?:\s*\|\s*[A-Z][\w:]*)*)\s*,\s*(?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+"\s*\))'
+                 r'\s*(?:if\b.*)?=>')
 NAME = re.compile(r'"([A-Za-z0-9_]+)"')
 
 
@@ -956,8 +983,10 @@ def passed_on(code):
 FN = re.compile(r"\bfn\s+([a-z_]\w*)\s*(?:<[^>{;]*>)?\s*\(")
 CALL = re.compile(r"(?<![\w.])((?:[a-z_]\w*::)*)([a-z_]\w*)\s*\(")
 # In a helper's body, its parameter widened for an `_at` function is an
-# address too (`write_struct_at(memory, &L, u64::from(at), ..)`).
-WIDENED = [r"\b\w+_at\(\s*memory\s*,[^;]*?\bu64::from\(\s*{cut}\s*\)", r"\b\w+_at\(\s*memory\s*,[^;]*?\b{cut}\s+as\s+u64\b",
+# address too (`write_struct_at(memory, &L, u64::from(at), ..)`), also
+# after the context (`give_at(ctx, memory, u64::from(out), va)`, #2109).
+WIDENED = [r"\b\w+_at\(\s*(?:ctx\s*,\s*)?memory\s*,[^;]*?\bu64::from\(\s*{cut}\s*\)",
+           r"\b\w+_at\(\s*(?:ctx\s*,\s*)?memory\s*,[^;]*?\b{cut}\s+as\s+u64\b",
            r"\bmemory\.\w+_at\(\s*(?:u64::from\(\s*{cut}\s*\)|{cut}\s+as\s+u64\b)"]
 # What a helper's body is read with: the templates but the dispatch's
 # (whose `restore(ctx, ..)` is another function's name in a helper).
@@ -1709,6 +1738,9 @@ fn widened(memory: &mut dyn GuestMemory, at: u32) {
 fn whole(memory: &mut dyn GuestMemory, at: u64) {
     let _ = memory.write_u32_at(at, 1);
 }
+fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, va: u32) {
+    give_at(ctx, memory, u64::from(out), va);
+}
 fn object(ctx: &ApiContext, at: u32) -> u32 {
     0
 }
@@ -1717,7 +1749,7 @@ fn object(memory: &mut dyn GuestMemory, at: u32) -> u32 {
 }
 '''])
     assert helpers == {("send_input", 5, 1): {3}, ("get_info", 4, 1): {3}, ("put", 4, 1): {2},
-                       ("widened", 2, 0): {1}, ("object", 2, 0): {1}}, helpers
+                       ("widened", 2, 0): {1}, ("give", 4, 1): {2}, ("object", 2, 0): {1}}, helpers
     arms = '''
         "SendInput" => ok(crate::win32::inputhook::send_input(ctx, memory, args[0], args[1], args[2])),
         "GetScrollBarInfo" => {
@@ -1729,9 +1761,12 @@ fn object(memory: &mut dyn GuestMemory, at: u32) -> u32 {
         "Object" => object(ctx, args[0]),
         "Values" => ok(send_input(ctx, memory, args[0], w(1), args[2])),
         "Method" => ok(memory.object(memory, args[0])),
+        "Give" => give(ctx, memory, p(1), 5),
+        (Kind::Adapter | Kind::Output, "Tuple") => put(ctx, memory, args[1], 0),
+        (_, "Whole") => put(ctx, memory, 0, 0),
 '''
     found = check_text("x.rs", arms, True, helpers)
-    assert [f.split(":")[1] for f in found] == ["2", "5", "7"], found
+    assert [f.split(":")[1] for f in found] == ["2", "5", "7", "12", "13"], found
     assert "hands a cut argument to send_input, which uses it as an address" in found[0], found
 
 
