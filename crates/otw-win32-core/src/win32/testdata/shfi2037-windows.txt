@@ -1,0 +1,109 @@
+icons2037:
+exetype console.exe attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype console.exe by name attrs=0080 flags=2010 return=00000001 ret=1 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+exetype console.dat attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype console.txt attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype gui.exe attrs=0000 flags=2000 return=0a004550 ret=167789904 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype k.dll attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype dosonly.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype dosnohdr.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype dos.com attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype ne_win.exe attrs=0000 flags=2000 return=030a454e ret=51004750 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype ne_os2.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype le.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.txt attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.bat attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.dat attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype folder attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype missing attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype noicon.exe attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype console.exe+icon attrs=0000 flags=2100 return=00000001 ret=1 iIcon=50 dwAttributes=40000145 hIcon=icon display="" type=""
+exetype console.exe+type attrs=0000 flags=2400 return=00000001 ret=1 iIcon=-858993460 dwAttributes=00000000 hIcon=null display="" type="Application"
+exetype ne_win0.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype ne_os2v.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype ne_dos4.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype ne_w386.exe attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype ne_win4.exe attrs=0000 flags=2000 return=0400454e ret=67126606 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype pe_gui.exe attrs=0000 flags=2000 return=05064550 ret=84297040 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype pe_gui2.exe attrs=0000 flags=2000 return=04004550 ret=67126608 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype pe_cui.exe attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype pe_native.exe attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype pe_none.exe attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype pe_cui10.exe attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype pe_gui10.exe attrs=0000 flags=2000 return=0a004550 ret=167789904 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.exe attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.com attrs=0000 flags=2000 return=00005a4d ret=23117 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.cmd attrs=0000 flags=2000 return=00004550 ret=17744 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.pif attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.scr attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.msi attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.vbs attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+exetype x.lnk attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched
+iconlocation x.exe attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.com attrs=0000 flags=1000 return=00000001 ret=1 iIcon=2 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.dll attrs=0000 flags=1000 return=00000001 ret=1 iIcon=51 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.dll by name attrs=0080 flags=1010 return=00000001 ret=1 iIcon=51 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.sys attrs=0000 flags=1000 return=00000001 ret=1 iIcon=51 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.log attrs=0000 flags=1000 return=00000001 ret=1 iIcon=52 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.cmd attrs=0000 flags=1000 return=00000001 ret=1 iIcon=53 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.ini attrs=0000 flags=1000 return=00000001 ret=1 iIcon=54 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.inf attrs=0000 flags=1000 return=00000001 ret=1 iIcon=54 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.lnk attrs=0000 flags=1000 return=00000001 ret=1 iIcon=-858993460 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.chm attrs=0000 flags=1000 return=00000001 ret=1 iIcon=55 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.hlp attrs=0000 flags=1000 return=00000001 ret=1 iIcon=23 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.zzq attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.pif attrs=0000 flags=1000 return=00000001 ret=1 iIcon=-858993460 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.msi attrs=0000 flags=1000 return=00000001 ret=1 iIcon=56 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.scr attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.png attrs=0000 flags=1000 return=00000001 ret=1 iIcon=57 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.ico attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.cpl attrs=0000 flags=1000 return=00000001 ret=1 iIcon=51 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.ocx attrs=0000 flags=1000 return=00000001 ret=1 iIcon=51 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation txt again attrs=0000 flags=1000 return=00000001 ret=1 iIcon=52 dwAttributes=00000000 hIcon=null display="" type=""
+index x.txt attrs=0000 flags=4000 return=1c976a87ab0 ret=large-list iIcon=52 dwAttributes=00000000 hIcon=null display="" type=""
+index x.bat attrs=0000 flags=4000 return=1c976a87ab0 ret=large-list iIcon=53 dwAttributes=00000000 hIcon=null display="" type=""
+index x.dll attrs=0000 flags=4000 return=1c976a87ab0 ret=large-list iIcon=51 dwAttributes=00000000 hIcon=null display="" type=""
+index x.ini attrs=0000 flags=4000 return=1c976a87ab0 ret=large-list iIcon=54 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation console.exe attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation console.exe by name attrs=0080 flags=1010 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation noicon.exe attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.txt attrs=0000 flags=1000 return=00000001 ret=1 iIcon=52 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.txt by name attrs=0080 flags=1010 return=00000001 ret=1 iIcon=52 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.bat attrs=0000 flags=1000 return=00000001 ret=1 iIcon=53 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation k.dll attrs=0000 flags=1000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+iconlocation d.zz1 attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation d.zz2 attrs=0000 flags=1000 return=00000001 ret=1 iIcon=3 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation d.zz2 by name attrs=0080 flags=1010 return=00000001 ret=1 iIcon=3 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation x.dat attrs=0000 flags=1000 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation folder attrs=0000 flags=1000 return=00000001 ret=1 iIcon=-3 dwAttributes=00000000 hIcon=null display="C:\Windows\system32\imageres.dll" type=""
+iconlocation folder by name attrs=0010 flags=1010 return=00000001 ret=1 iIcon=-3 dwAttributes=00000000 hIcon=null display="C:\Windows\system32\imageres.dll" type=""
+iconlocation missing attrs=0000 flags=1000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+iconlocation missing by name attrs=0080 flags=1010 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation console.exe+icon attrs=0000 flags=1100 return=00000001 ret=1 iIcon=50 dwAttributes=40000145 hIcon=icon display="" type=""
+iconlocation console.exe+index attrs=0000 flags=5000 return=1c976a87ab0 ret=large-list iIcon=50 dwAttributes=00000000 hIcon=null display="" type=""
+iconlocation console.exe+display attrs=0000 flags=1200 return=00000001 ret=1 iIcon=0 dwAttributes=00000000 hIcon=null display="console" type=""
+missing attributes attrs=0000 flags=0800 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+missing display attrs=0000 flags=0200 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+missing icon+attributes attrs=0000 flags=0900 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+missing icon+type attrs=0000 flags=0500 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+missing icon+index attrs=0000 flags=4100 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+missing index by name attrs=0080 flags=4010 return=1c976a87ab0 ret=large-list iIcon=2 dwAttributes=00000000 hIcon=null display="" type=""
+missing icon by name attrs=0080 flags=0110 return=00000001 ret=1 iIcon=2 dwAttributes=40000145 hIcon=icon display="" type=""
+missing dir icon attrs=0000 flags=0100 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+missing folder name icon attrs=0000 flags=0100 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=null display="" type=""
+empty icon attrs=0000 flags=0100 return=00000001 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="" type=""
+empty icon+small attrs=0000 flags=0101 return=00000001 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="" type=""
+empty index attrs=0000 flags=4000 return=1c976a87ab0 ret=large-list iIcon=3 dwAttributes=00000000 hIcon=null display="" type=""
+empty index+small attrs=0000 flags=4001 return=1c976a78dc0 ret=small-list iIcon=3 dwAttributes=00000000 hIcon=null display="" type=""
+empty type attrs=0000 flags=0400 return=00000001 ret=1 iIcon=-858993460 dwAttributes=00000000 hIcon=null display="" type="File folder"
+empty display attrs=0000 flags=0200 return=00000001 ret=1 iIcon=-858993460 dwAttributes=00000000 hIcon=null display="p2037" type=""
+empty attributes attrs=0000 flags=0800 return=00000001 ret=1 iIcon=-858993460 dwAttributes=f080017f hIcon=null display="" type=""
+empty icon+index attrs=0000 flags=4100 return=1c976a87ab0 ret=large-list iIcon=3 dwAttributes=7080014d hIcon=icon display="" type=""
+empty icon+type attrs=0000 flags=0500 return=00000001 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="" type="File folder"
+empty icon+display attrs=0000 flags=0300 return=00000001 ret=1 iIcon=3 dwAttributes=7080014d hIcon=icon display="p2037" type=""
+empty icon+attributes attrs=0000 flags=0900 return=00000001 ret=1 iIcon=3 dwAttributes=f080017f hIcon=icon display="" type=""
+empty icon by name attrs=0080 flags=0110 return=00000001 ret=1 iIcon=58 dwAttributes=00000000 hIcon=icon display="" type=""
+empty index by name attrs=0080 flags=4010 return=1c976a87ab0 ret=large-list iIcon=58 dwAttributes=00000000 hIcon=null display="" type=""
+empty iconlocation attrs=0000 flags=1000 return=00000001 ret=1 iIcon=-3 dwAttributes=00000000 hIcon=null display="C:\Windows\system32\imageres.dll" type=""
+empty exetype attrs=0000 flags=2000 return=00000000 ret=0 iIcon=-858993460 dwAttributes=cccccccc hIcon=untouched display=untouched type=untouched

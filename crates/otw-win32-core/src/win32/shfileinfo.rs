@@ -24,6 +24,16 @@
 //!   path names a file that is there (round `icons2016`, run 51679705243:
 //!   `own_icon_key`); a bare or relative name, a file that is not there or
 //!   has no icons gets 2.
+//!   The kinds Windows registers with an icon of their own (`.dll`, `.txt`,
+//!   `.bat`, `.ini`, `.chm`, ...: [`OWN_IMAGE_KINDS`]) get an image of the
+//!   lists, added when first met, shared by the kinds that share an icon
+//!   (round `icons2037`, run 51695739334; #2037).
+//! - A file that is not there, asked from the disk, is no answer (0, the
+//!   icon and the names cleared, iIcon and dwAttributes left); an empty
+//!   path (not none) is the current folder; SHGFI_EXETYPE alone answers
+//!   the program's type word ([`exe_type_of`]); SHGFI_ICONLOCATION the
+//!   icon's place in its file, or its image's index ([`Location`]) (round
+//!   `icons2037`, #2037).
 //! - SHGFI_ICON without SHGFI_ATTRIBUTES (or with SHGFI_LINKOVERLAY: none)
 //!   fills dwAttributes with 0x40000145 for a file, 0x7080014D for a folder.
 //! - SHGFI_USEFILEATTRIBUTES takes the kind from the name and the
@@ -57,6 +67,8 @@ pub const SHGFI_DISPLAYNAME: u32 = 0x200;
 pub const SHGFI_TYPENAME: u32 = 0x400;
 pub const SHGFI_ATTRIBUTES: u32 = 0x800;
 pub const SHGFI_SYSICONINDEX: u32 = 0x4000;
+pub const SHGFI_ICONLOCATION: u32 = 0x1000;
+pub const SHGFI_EXETYPE: u32 = 0x2000;
 const SHGFI_LINKOVERLAY: u32 = 0x8000;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 
@@ -220,7 +232,16 @@ fn own_icon_key(ctx: &ApiContext, path: &[u8], by_name: bool) -> Option<String> 
 fn file_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8], text: &str, by_name: bool, hkcu: &str, system_list: &dyn Fn(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> Option<u32> {
     let ext = crate::win32::assoc::extension(text)?;
     let program = ext == ".exe";
-    let place = if program { IconPlace::TheFile } else { icon_place(&crate::win32::assoc::default_icon(&ext, hkcu)?)? };
+    let place = if program {
+        IconPlace::TheFile
+    } else {
+        match crate::win32::assoc::default_icon(&ext, hkcu) {
+            Some(text) => icon_place(&text)?,
+            // No class of the user's brings an icon: the kinds Windows
+            // registers each have an image of their own.
+            None => return own_kind_image(ctx, memory, &ext, system_list),
+        }
+    };
     let fallback = if program { APPLICATION } else { DOCUMENT };
     match place {
         IconPlace::TheFile => {
@@ -234,6 +255,38 @@ fn file_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8], text:
             image_from(ctx, memory, key, made, system_list)
         }
     }
+}
+
+/// The kinds Windows registers whose icon is an image of the system lists
+/// of its own, added when first met (as the images files bring are), and
+/// which kinds share it: `.dll`, `.sys`, `.cpl` and `.ocx` one, `.txt` and
+/// `.log`, `.bat` and `.cmd`, `.ini` and `.inf` one each (`shfi1920.c`
+/// round 1920, `a.dll` 50, `a.txt` 51, `x.bat` 53, `x.ini` 54, `x.chm` 55;
+/// round `icons2037`, run 51695739334, which met `x.dll` 51, `x.log` 52,
+/// `x.cmd` 53, `x.cpl` and `x.ocx` as `x.dll`, `x.msi` 56, `x.png` 57; round
+/// `icons2016`: the .txt as 59, after the images before it). OTW draws
+/// them all as the known document's icon.
+const OWN_IMAGE_KINDS: &[(&str, &str)] = &[
+    (".dll", "dll"),
+    (".sys", "dll"),
+    (".cpl", "dll"),
+    (".ocx", "dll"),
+    (".txt", "txt"),
+    (".log", "txt"),
+    (".bat", "bat"),
+    (".cmd", "bat"),
+    (".ini", "ini"),
+    (".inf", "ini"),
+    (".chm", "chm"),
+    (".msi", "msi"),
+    (".png", "png"),
+];
+
+/// The image of a kind Windows gives one of its own ([`OWN_IMAGE_KINDS`]):
+/// made when first asked for. None: not such a kind.
+fn own_kind_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, ext: &str, system_list: &dyn Fn(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> Option<u32> {
+    let (_, family) = OWN_IMAGE_KINDS.iter().find(|(known, _)| *known == ext)?;
+    image_from(ctx, memory, format!("kind:{family}"), |ctx, memory| Some(icon_handle(ctx, memory, SystemImage::Shell(ShellIcon::KnownDocument))), system_list)
 }
 
 /// A new icon handle of system image `index`: the shell's, or one a file
@@ -349,12 +402,40 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     } else {
         crt::read_path(ctx, memory, args[0])
     };
+    let by_name = flags & SHGFI_USEFILEATTRIBUTES != 0;
+    // An empty path (a path, not none) is the current folder, as on
+    // Windows (`icons2037`, run 51695739334: its name, its folder icon);
+    // asked by name alone it names nothing.
+    let path = if path.is_empty() && args[0] != 0 && flags & SHGFI_PIDL == 0 && !by_name { ctx.shared.borrow().current_dir.clone() } else { path };
     if info == 0 || path.is_empty() {
         return answer(memory);
     }
     let text = String::from_utf8_lossy(&path).into_owned();
-    let is_dir = if flags & SHGFI_USEFILEATTRIBUTES != 0 { attributes & FILE_ATTRIBUTE_DIRECTORY != 0 } else { crt::host_path_in(ctx, &path).is_some_and(|p| p.is_dir()) };
+    let host = crt::host_path_in(ctx, &crt::full_path_name_for(ctx, &path));
+    // SHGFI_EXETYPE alone answers the program's type word and writes
+    // nothing; by name alone it is no ask at all (1, what it would
+    // write cleared but iIcon and dwAttributes); with any other flag it is
+    // ignored (`icons2037`).
+    if flags & !SHGFI_USEFILEATTRIBUTES == SHGFI_EXETYPE {
+        if by_name {
+            let _ = memory.write_ptr(info, 0);
+            write_names(ctx, memory, info, wide, Vec::new(), Vec::new());
+            return 1;
+        }
+        return host.filter(|p| p.is_file()).map_or(0, |p| exe_type(&p, &text));
+    }
+    let is_dir = if by_name { attributes & FILE_ATTRIBUTE_DIRECTORY != 0 } else { host.as_ref().is_some_and(|p| p.is_dir()) };
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    // A file that is not there (asked from the disk) is no answer: 0, the
+    // icon and names cleared, iIcon and dwAttributes left (`icons2016`,
+    // `icons2037`: whatever is asked).
+    let missing = !by_name && flags & SHGFI_PIDL == 0 && host.as_ref().is_some_and(|p| !p.exists());
+    let location = (flags & SHGFI_ICONLOCATION != 0 && flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) == 0).then(|| icon_location(ctx, memory, &text, is_dir, &hkcu, host.as_deref(), by_name, &system_list));
+    if missing || location == Some(Location::Fails) {
+        let _ = memory.write_ptr(info, 0);
+        write_names(ctx, memory, info, wide, Vec::new(), Vec::new());
+        return 0;
+    }
     let mut kind = kind_of(&text, is_dir, &hkcu);
     // (A program's own icon, a class's DefaultIcon, #1991.)
     if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 && !is_dir && !is_drive_root(&text) {
@@ -365,19 +446,32 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     // SHFILEINFO: hIcon (pointer-sized), iIcon, dwAttributes, then
     // szDisplayName[260] and szTypeName[80].
     let ptr = memory.ptr_size();
-    let char_size = if wide { 2 } else { 1 };
-    let names_at = info + ptr + 8;
-    let type_at = names_at + 260 * char_size;
     let icon = if flags & SHGFI_ICON != 0 { image_icon(ctx, memory, kind.image) } else { 0 };
     let _ = memory.write_ptr(info, u64::from(icon));
     if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 {
         let _ = memory.write_u32(info + ptr, kind.image);
+    }
+    // SHGFI_ICONLOCATION: where the icon is (iIcon; a folder's file in
+    // the display name), when no image is asked for.
+    let mut location_file = Vec::new();
+    match location {
+        Some(Location::Index(index)) => {
+            let _ = memory.write_u32(info + ptr, index as u32);
+        }
+        Some(Location::Folder) => {
+            let _ = memory.write_u32(info + ptr, -3i32 as u32);
+            location_file = crt::path_out(ctx, memory, FOLDER_ICON_FILE.as_bytes());
+        }
+        _ => {}
     }
     // (SHGFI_ATTRIBUTES: the SFGAO_ flags Windows gave a folder and a
     // file of the probe's.)
     // (SHGFI_ICON alone gave a part of them, a folder's 0x7080014D and a
     // file's 0x40000145, and none with SHGFI_LINKOVERLAY, #2016.)
     let sfgao = match (flags & SHGFI_ATTRIBUTES != 0, flags & SHGFI_ICON != 0 && flags & SHGFI_LINKOVERLAY == 0, is_dir) {
+        // (A folder with a folder in it has one more flag, SFGAO_HASSUBFOLDER:
+        // the probe's folder with `sub` in it 0xF080017F, `sub` 0x7080017F.)
+        (true, _, true) if !by_name && host.as_ref().is_some_and(|p| std::fs::read_dir(p).is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(|e| e.path().is_dir())))) => 0xF080_017F,
         (true, _, true) => 0x7080_017F,
         (true, _, false) => 0x4040_0177,
         (false, true, true) => 0x7080_014D,
@@ -385,10 +479,18 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
         (false, false, _) => 0,
     };
     let _ = memory.write_u32(info + ptr + 4, sfgao);
-    let display = if flags & SHGFI_DISPLAYNAME != 0 { crate::win32::shellfolder::display_name(&text).into_bytes() } else { Vec::new() };
+    let display = if flags & SHGFI_DISPLAYNAME != 0 { crate::win32::shellfolder::display_name(&text).into_bytes() } else { location_file };
     let type_name = if flags & SHGFI_TYPENAME != 0 { kind.name.into_bytes() } else { Vec::new() };
+    write_names(ctx, memory, info, wide, display, type_name);
+    answer(memory)
+}
+
+/// szDisplayName and szTypeName of the SHFILEINFO at `info`: the name
+/// whole to a W caller, in the code page to an A one (the type's ASCII).
+fn write_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32, wide: bool, display: Vec<u8>, type_name: Vec<u8>) {
+    let names_at = info + memory.ptr_size() + 8;
+    let type_at = names_at + 260 * if wide { 2 } else { 1 };
     for (index, (va, text, room)) in [(names_at, display, 260usize), (type_at, type_name, 80)].into_iter().enumerate() {
-        // (The name whole to a W caller, in the code page to an A one.)
         if wide {
             let units = crt::path_wide(&text);
             unicode::write_wide(memory, va, &units[..units.len().min(room - 1)], true);
@@ -397,9 +499,110 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
             let _ = memory.write_bytes(va, &[&text[..text.len().min(room - 1)], b"\0"].concat());
         }
     }
-    answer(memory)
+}
+
+/// The file a folder's icon is in (SHGFI_ICONLOCATION of a folder gives
+/// it with index -3, `icons2037`).
+const FOLDER_ICON_FILE: &str = "C:\\Windows\\system32\\imageres.dll";
+
+/// What SHGFI_ICONLOCATION says (`shfi1920.c icons2037`, run
+/// 51695739334, x86 and x64 the same).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Location {
+    /// iIcon: the icon's place in its file (a program's own, a class's
+    /// `%1`: 0; its `FILE,N`: N), or the image's index in the system lists
+    /// of a kind Windows keeps its icon in the shell's; the display name
+    /// stays empty.
+    Index(i32),
+    /// A folder: -3 and imageres.dll in the display name.
+    Folder,
+    /// 1, iIcon left as it was (`.lnk`, `.pif`).
+    Untouched,
+    /// 0 (a DLL that is a program image).
+    Fails,
+}
+
+/// See [`Location`]: the answer for `text` (a folder when `is_dir`).
+fn icon_location(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, is_dir: bool, hkcu: &str, host: Option<&std::path::Path>, by_name: bool, system_list: &dyn Fn(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> Location {
+    if is_drive_root(text) {
+        return Location::Index(DRIVE as i32);
+    }
+    if is_dir {
+        return Location::Folder;
+    }
+    let Some(ext) = crate::win32::assoc::extension(text) else { return Location::Index(0) };
+    match ext.as_str() {
+        ".exe" => return Location::Index(0),
+        ".lnk" | ".pif" => return Location::Untouched,
+        // (The shell's own help icon, a place below the images files add.)
+        ".hlp" => return Location::Index(23),
+        ".com" => return Location::Index(APPLICATION as i32),
+        // A DLL that is a program image has no icon place (a file of
+        // other contents has its kind's).
+        ".dll" if !by_name && host.is_some_and(|p| std::fs::read(p).is_ok_and(|bytes| bytes.starts_with(b"MZ"))) => return Location::Fails,
+        _ => {}
+    }
+    match crate::win32::assoc::default_icon(&ext, hkcu) {
+        Some(class) => match icon_place(&class) {
+            Some(IconPlace::At(_, index)) => Location::Index(index),
+            _ => Location::Index(0),
+        },
+        None => Location::Index(own_kind_image(ctx, memory, &ext, system_list).unwrap_or(0) as i32),
+    }
+}
+
+const MZ: u32 = 0x5A4D;
+const PE: u32 = 0x4550;
+const NE: u32 = 0x454E;
+
+/// SHGFI_EXETYPE of a file named `text` whose first bytes are `head`
+/// (`icons2037`: x86 and x64 the same): `.com` always MZ, `.bat` and `.cmd`
+/// a console PE, `.exe` by its header (a file with no `MZ`: 0; a PE the
+/// 'PE' with the subsystem version in the high word when it is a Windows
+/// program (subsystem 2) and 0 for the rest; an NE for Windows (target 2)
+/// with its expected version, if it names one, 'NE' and that; any other
+/// MZ); the rest of the files 0.
+pub fn exe_type_of(ext: &str, head: &[u8]) -> u32 {
+    let word = |at: usize| head.get(at..at + 2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])));
+    match ext {
+        ".com" => MZ,
+        ".bat" | ".cmd" => PE,
+        ".exe" if head.starts_with(b"MZ") => {
+            let at = head.get(0x3C..0x40).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+            match head.get(at..at + 2) {
+                Some(b"PE") if head.get(at + 2..at + 4) == Some(&[0, 0]) => {
+                    let optional = at + 24;
+                    match (word(optional + 68), word(optional + 48), word(optional + 50)) {
+                        (Some(2), Some(major), Some(minor)) => PE | (major << 8 | minor) << 16,
+                        _ => PE,
+                    }
+                }
+                Some(b"NE") => match (head.get(at + 0x36), word(at + 0x3E)) {
+                    (Some(2), Some(version)) if version != 0 => NE | version << 16,
+                    _ => MZ,
+                },
+                _ => MZ,
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// [`exe_type_of`] of the file at `host` named `text`.
+fn exe_type(host: &std::path::Path, text: &str) -> u32 {
+    let ext = crate::win32::assoc::extension(text).unwrap_or_default();
+    // (The header is in the first 64 KiB of any program that has one.)
+    let head = std::fs::File::open(host).ok().and_then(|file| {
+        use std::io::Read;
+        let mut head = Vec::new();
+        file.take(0x1_0000).read_to_end(&mut head).ok().map(|_| head)
+    });
+    exe_type_of(&ext, &head.unwrap_or_default())
 }
 
 #[cfg(test)]
 #[path = "shfileinfo_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "shfileinfo_2037_tests.rs"]
+mod location_tests;

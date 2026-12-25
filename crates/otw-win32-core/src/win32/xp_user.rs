@@ -1439,6 +1439,11 @@ mod tests {
     fn shgetfileinfo_names_an_id_list_and_a_drive_as_the_shell_does() {
         const SHGFI_DISPLAYNAME_PIDL: u32 = 0x200 | 0x8;
         const SHGFI_DISPLAYNAME: u32 = 0x200;
+        // (A file that is not there is no answer from the disk, #2037: the
+        // drive of this test has the one it names.)
+        let drive = crate::win32::crt::TestDir::drive("xp1879");
+        std::fs::create_dir_all(drive.join("Temp")).unwrap();
+        std::fs::write(drive.join("Temp").join("notes.txt"), b"x").unwrap();
         for ptr in [4u32, 8] {
             let ctx = ApiContext::default();
             let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);

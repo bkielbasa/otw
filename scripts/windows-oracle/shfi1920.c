@@ -23,6 +23,8 @@
 #define SMALL_LIST (SHGFI_SYSICONINDEX | SHGFI_SMALLICON)
 
 static DWORD_PTR small_list, large_list;
+/* Round 2037 prints the return value in hex too (a program type word). */
+static int show_return;
 
 static void text(const char *label, const WCHAR *s) {
     printf(" %s=\"", label);
@@ -40,7 +42,10 @@ static void ask(const char *what, const WCHAR *path, DWORD attributes, UINT flag
     memset(&info, 0xCC, sizeof info);
     info.hIcon = (HICON)(INT_PTR)-1;
     DWORD_PTR ret = SHGetFileInfoW(path, attributes, &info, sizeof info, flags);
-    printf("%s attrs=%04lx flags=%04x ret=", what, attributes, flags);
+    if (show_return)
+        printf("%s attrs=%04lx flags=%04x return=%08Ix ret=", what, attributes, flags, ret);
+    else
+        printf("%s attrs=%04lx flags=%04x ret=", what, attributes, flags);
     if (ret == small_list)
         printf("small-list");
     else if (ret == large_list)
@@ -329,12 +334,268 @@ static void icons2016(void) {
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
 }
 
+/* Round 2037 (`shfi1920.exe icons2037`): the answers round 2016 left
+ * open. SHGFI_EXETYPE (the return value's type word of a GUI program, a
+ * console program, a DLL, a DOS program, 16-bit programs, a file that is
+ * not a program, a folder, a name that is not there, an empty path), and
+ * SHGFI_ICONLOCATION (iIcon and the icon file's name in szDisplayName)
+ * of a program with icons and one without, a text file, a class whose
+ * DefaultIcon is `%1` and one whose is `FILE,3`, a folder, a name that is
+ * not there, an empty path, by the disk and by name; and the empty path
+ * and a missing name with other flags. */
+static void put(const WCHAR *dir, const WCHAR *name, const BYTE *bytes, DWORD size) {
+    WCHAR path[MAX_PATH];
+    wsprintfW(path, L"%s\\%s", dir, name);
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD n;
+    WriteFile(h, bytes, size, &n, NULL);
+    CloseHandle(h);
+}
+
+static void icons2037(void) {
+    WCHAR dir[MAX_PATH], path[MAX_PATH], cmd[MAX_PATH], self[MAX_PATH], sysdir[MAX_PATH], windir[MAX_PATH], shell[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    lstrcatW(dir, L"p2037");
+    CreateDirectoryW(dir, NULL);
+    wsprintfW(path, L"%s\\sub", dir);
+    CreateDirectoryW(path, NULL);
+    GetSystemDirectoryW(sysdir, MAX_PATH);
+    GetWindowsDirectoryW(windir, MAX_PATH);
+    wsprintfW(cmd, L"%s\\cmd.exe", sysdir);
+    wsprintfW(shell, L"%s\\shell32.dll", sysdir);
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    #define PATH_OF(name) (wsprintfW(path, L"%s\\%s", dir, name), path)
+    CopyFileW(cmd, PATH_OF(L"console.exe"), FALSE);
+    CopyFileW(cmd, PATH_OF(L"console.dat"), FALSE);
+    CopyFileW(cmd, PATH_OF(L"console.txt"), FALSE);
+    CopyFileW(self, PATH_OF(L"noicon.exe"), FALSE);
+    wsprintfW(path, L"%s\\winver.exe", sysdir);
+    WCHAR gui[MAX_PATH];
+    lstrcpyW(gui, path);
+    CopyFileW(gui, PATH_OF(L"gui.exe"), FALSE);
+    wsprintfW(path, L"%s\\kernel32.dll", sysdir);
+    CopyFileW(path, PATH_OF(L"k.dll"), FALSE);
+    BYTE mz[0x100] = {'M', 'Z'};
+    put(dir, L"dosonly.exe", mz, 0x40);
+    mz[0x3C] = 0x40;
+    put(dir, L"dosnohdr.exe", mz, 0x80);
+    put(dir, L"dos.com", (const BYTE *)"\xB8\x00\x4C\xCD\x21", 5);
+    memset(mz, 0, sizeof mz);
+    mz[0] = 'M'; mz[1] = 'Z'; mz[0x3C] = 0x40;
+    mz[0x40] = 'N'; mz[0x41] = 'E'; mz[0x40 + 0x36] = 2; mz[0x40 + 0x3E] = 0x0A; mz[0x40 + 0x3F] = 0x03;
+    put(dir, L"ne_win.exe", mz, 0x100);
+    mz[0x40 + 0x36] = 1; mz[0x40 + 0x3E] = 0; mz[0x40 + 0x3F] = 0;
+    put(dir, L"ne_os2.exe", mz, 0x100);
+    mz[0x40] = 'L'; mz[0x41] = 'E';
+    put(dir, L"le.exe", mz, 0x100);
+    /* NE headers: target OS (offset 0x36) and expected Windows version
+     * (0x3E, minor then major). */
+    static const struct { const WCHAR *name; BYTE os, minor, major; } nes[] = {
+        {L"ne_win0.exe", 2, 0, 0}, {L"ne_os2v.exe", 1, 0x0A, 3}, {L"ne_dos4.exe", 3, 0x0A, 3}, {L"ne_w386.exe", 4, 0x0A, 3}, {L"ne_win4.exe", 2, 0x00, 4},
+    };
+    for (int i = 0; i < sizeof nes / sizeof *nes; i++) {
+        mz[0x40] = 'N'; mz[0x41] = 'E';
+        mz[0x40 + 0x36] = nes[i].os; mz[0x40 + 0x3E] = nes[i].minor; mz[0x40 + 0x3F] = nes[i].major;
+        put(dir, nes[i].name, mz, 0x100);
+    }
+    /* Copies of cmd.exe with the subsystem and the three version pairs
+     * patched (OS 1.2, image 3.4, subsystem 5.6): which one is the
+     * type word's high half. */
+    {
+        static const struct { const WCHAR *name; WORD subsystem, osmajor, osminor, submajor, subminor; } pes[] = {
+            {L"pe_gui.exe", 2, 1, 2, 5, 6}, {L"pe_gui2.exe", 2, 6, 1, 4, 0}, {L"pe_cui.exe", 3, 1, 2, 5, 6}, {L"pe_native.exe", 1, 1, 2, 5, 6},
+            {L"pe_none.exe", 0, 1, 2, 5, 6}, {L"pe_cui10.exe", 3, 10, 0, 10, 0}, {L"pe_gui10.exe", 2, 10, 0, 10, 0},
+        };
+        HANDLE h = CreateFileW(cmd, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        static BYTE image[2 << 20];
+        DWORD got = 0;
+        ReadFile(h, image, sizeof image, &got, NULL);
+        CloseHandle(h);
+        DWORD pe = *(DWORD *)(image + 0x3C), opt = pe + 24;
+        for (int i = 0; i < sizeof pes / sizeof *pes; i++) {
+            *(WORD *)(image + opt + 40) = pes[i].osmajor;
+            *(WORD *)(image + opt + 42) = pes[i].osminor;
+            *(WORD *)(image + opt + 44) = 3;
+            *(WORD *)(image + opt + 46) = 4;
+            *(WORD *)(image + opt + 48) = pes[i].submajor;
+            *(WORD *)(image + opt + 50) = pes[i].subminor;
+            *(WORD *)(image + opt + 68) = pes[i].subsystem;
+            put(dir, pes[i].name, image, got);
+        }
+        printf("cmd.exe size %lu pe at %lx\n", got, pe);
+    }
+    /* The system's own GUI programs: the version fields next to the answer. */
+    {
+        static const WCHAR *guis[] = {L"%s\\winver.exe", L"%s\\notepad.exe", L"%s\\mspaint.exe", L"%s\\write.exe", L"%s\\mstsc.exe", L"%s\\taskmgr.exe", L"%s\\regedt32.exe", L"%s\\calc.exe", L"%s\\cmd.exe", L"%s\\find.exe"};
+        for (int i = 0; i < sizeof guis / sizeof *guis; i++) {
+            WCHAR p[MAX_PATH];
+            wsprintfW(p, guis[i], sysdir);
+            HANDLE h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+            if (h == INVALID_HANDLE_VALUE) {
+                printf("system %ls missing\n", p);
+                continue;
+            }
+            BYTE head[0x200];
+            DWORD n = 0;
+            ReadFile(h, head, sizeof head, &n, NULL);
+            CloseHandle(h);
+            DWORD pe = *(DWORD *)(head + 0x3C), opt = pe + 24;
+            if (pe + 100 < sizeof head)
+                printf("system %ls os %u.%u image %u.%u subsystem %u.%u kind %u\n", p, *(WORD *)(head + opt + 40), *(WORD *)(head + opt + 42), *(WORD *)(head + opt + 44), *(WORD *)(head + opt + 46),
+                       *(WORD *)(head + opt + 48), *(WORD *)(head + opt + 50), *(WORD *)(head + opt + 68));
+            SHFILEINFOW info;
+            DWORD_PTR r = SHGetFileInfoW(p, 0, &info, sizeof info, SHGFI_EXETYPE);
+            printf("system %ls exetype %08Ix\n", p, r);
+        }
+    }
+    put(dir, L"x.txt", (const BYTE *)"x", 1);
+    put(dir, L"x.bat", (const BYTE *)"@echo off\r\n", 11);
+    static const WCHAR *exts[] = {L"x.exe", L"x.com", L"x.dll", L"x.sys", L"x.log", L"x.cmd", L"x.ini", L"x.inf", L"x.lnk", L"x.chm", L"x.hlp", L"x.zzq", L"x", L"x.pif", L"x.msi", L"x.scr", L"x.vbs", L"x.js", L"x.png", L"x.ico", L"x.cpl", L"x.ocx"};
+    for (int i = 0; i < sizeof exts / sizeof *exts; i++)
+        put(dir, exts[i], (const BYTE *)"x", 1);
+    put(dir, L"x.dat", (const BYTE *)"x", 1);
+    wsprintfW(path, L"%s\\shell32.dll,3", sysdir);
+    kind(L".zz1", L"otw2037.one", REG_SZ, L"%1");
+    kind(L".zz2", L"otw2037.two", REG_SZ, path);
+    put(dir, L"d.zz1", (const BYTE *)"x", 1);
+    CopyFileW(cmd, PATH_OF(L"d.zz1"), FALSE);
+    put(dir, L"d.zz2", (const BYTE *)"x", 1);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+    show_return = 1;
+    printf("icons2037:\n");
+    static const struct { const char *what; const WCHAR *name; DWORD attributes; UINT flags; } parts[] = {
+        {"exetype console.exe", L"console.exe", 0, SHGFI_EXETYPE},
+        {"exetype console.exe by name", L"console.exe", FILE_ATTRIBUTE_NORMAL, SHGFI_EXETYPE | SHGFI_USEFILEATTRIBUTES},
+        {"exetype console.dat", L"console.dat", 0, SHGFI_EXETYPE},
+        {"exetype console.txt", L"console.txt", 0, SHGFI_EXETYPE},
+        {"exetype gui.exe", L"gui.exe", 0, SHGFI_EXETYPE},
+        {"exetype k.dll", L"k.dll", 0, SHGFI_EXETYPE},
+        {"exetype dosonly.exe", L"dosonly.exe", 0, SHGFI_EXETYPE},
+        {"exetype dosnohdr.exe", L"dosnohdr.exe", 0, SHGFI_EXETYPE},
+        {"exetype dos.com", L"dos.com", 0, SHGFI_EXETYPE},
+        {"exetype ne_win.exe", L"ne_win.exe", 0, SHGFI_EXETYPE},
+        {"exetype ne_os2.exe", L"ne_os2.exe", 0, SHGFI_EXETYPE},
+        {"exetype le.exe", L"le.exe", 0, SHGFI_EXETYPE},
+        {"exetype x.txt", L"x.txt", 0, SHGFI_EXETYPE},
+        {"exetype x.bat", L"x.bat", 0, SHGFI_EXETYPE},
+        {"exetype x.dat", L"x.dat", 0, SHGFI_EXETYPE},
+        {"exetype folder", L"sub", 0, SHGFI_EXETYPE},
+        {"exetype missing", L"missing.exe", 0, SHGFI_EXETYPE},
+        {"exetype noicon.exe", L"noicon.exe", 0, SHGFI_EXETYPE},
+        {"exetype console.exe+icon", L"console.exe", 0, SHGFI_EXETYPE | SHGFI_ICON},
+        {"exetype console.exe+type", L"console.exe", 0, SHGFI_EXETYPE | SHGFI_TYPENAME},
+        {"exetype ne_win0.exe", L"ne_win0.exe", 0, SHGFI_EXETYPE},
+        {"exetype ne_os2v.exe", L"ne_os2v.exe", 0, SHGFI_EXETYPE},
+        {"exetype ne_dos4.exe", L"ne_dos4.exe", 0, SHGFI_EXETYPE},
+        {"exetype ne_w386.exe", L"ne_w386.exe", 0, SHGFI_EXETYPE},
+        {"exetype ne_win4.exe", L"ne_win4.exe", 0, SHGFI_EXETYPE},
+        {"exetype pe_gui.exe", L"pe_gui.exe", 0, SHGFI_EXETYPE},
+        {"exetype pe_gui2.exe", L"pe_gui2.exe", 0, SHGFI_EXETYPE},
+        {"exetype pe_cui.exe", L"pe_cui.exe", 0, SHGFI_EXETYPE},
+        {"exetype pe_native.exe", L"pe_native.exe", 0, SHGFI_EXETYPE},
+        {"exetype pe_none.exe", L"pe_none.exe", 0, SHGFI_EXETYPE},
+        {"exetype pe_cui10.exe", L"pe_cui10.exe", 0, SHGFI_EXETYPE},
+        {"exetype pe_gui10.exe", L"pe_gui10.exe", 0, SHGFI_EXETYPE},
+        {"exetype x.exe", L"x.exe", 0, SHGFI_EXETYPE},
+        {"exetype x.com", L"x.com", 0, SHGFI_EXETYPE},
+        {"exetype x.cmd", L"x.cmd", 0, SHGFI_EXETYPE},
+        {"exetype x.pif", L"x.pif", 0, SHGFI_EXETYPE},
+        {"exetype x.scr", L"x.scr", 0, SHGFI_EXETYPE},
+        {"exetype x.msi", L"x.msi", 0, SHGFI_EXETYPE},
+        {"exetype x.vbs", L"x.vbs", 0, SHGFI_EXETYPE},
+        {"exetype x.lnk", L"x.lnk", 0, SHGFI_EXETYPE},
+        {"iconlocation x.exe", L"x.exe", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.com", L"x.com", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.dll", L"x.dll", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.dll by name", L"x.dll", FILE_ATTRIBUTE_NORMAL, SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES},
+        {"iconlocation x.sys", L"x.sys", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.log", L"x.log", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.cmd", L"x.cmd", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.ini", L"x.ini", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.inf", L"x.inf", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.lnk", L"x.lnk", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.chm", L"x.chm", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.hlp", L"x.hlp", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.zzq", L"x.zzq", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x", L"x", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.pif", L"x.pif", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.msi", L"x.msi", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.scr", L"x.scr", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.png", L"x.png", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.ico", L"x.ico", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.cpl", L"x.cpl", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.ocx", L"x.ocx", 0, SHGFI_ICONLOCATION},
+        {"iconlocation txt again", L"x.txt", 0, SHGFI_ICONLOCATION},
+        {"index x.txt", L"x.txt", 0, SHGFI_SYSICONINDEX},
+        {"index x.bat", L"x.bat", 0, SHGFI_SYSICONINDEX},
+        {"index x.dll", L"x.dll", 0, SHGFI_SYSICONINDEX},
+        {"index x.ini", L"x.ini", 0, SHGFI_SYSICONINDEX},
+        {"iconlocation console.exe", L"console.exe", 0, SHGFI_ICONLOCATION},
+        {"iconlocation console.exe by name", L"console.exe", FILE_ATTRIBUTE_NORMAL, SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES},
+        {"iconlocation noicon.exe", L"noicon.exe", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.txt", L"x.txt", 0, SHGFI_ICONLOCATION},
+        {"iconlocation x.txt by name", L"x.txt", FILE_ATTRIBUTE_NORMAL, SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES},
+        {"iconlocation x.bat", L"x.bat", 0, SHGFI_ICONLOCATION},
+        {"iconlocation k.dll", L"k.dll", 0, SHGFI_ICONLOCATION},
+        {"iconlocation d.zz1", L"d.zz1", 0, SHGFI_ICONLOCATION},
+        {"iconlocation d.zz2", L"d.zz2", 0, SHGFI_ICONLOCATION},
+        {"iconlocation d.zz2 by name", L"d.zz2", FILE_ATTRIBUTE_NORMAL, SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES},
+        {"iconlocation x.dat", L"x.dat", 0, SHGFI_ICONLOCATION},
+        {"iconlocation folder", L"sub", 0, SHGFI_ICONLOCATION},
+        {"iconlocation folder by name", L"sub", FILE_ATTRIBUTE_DIRECTORY, SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES},
+        {"iconlocation missing", L"missing.exe", 0, SHGFI_ICONLOCATION},
+        {"iconlocation missing by name", L"missing.exe", FILE_ATTRIBUTE_NORMAL, SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES},
+        {"iconlocation console.exe+icon", L"console.exe", 0, SHGFI_ICONLOCATION | SHGFI_ICON},
+        {"iconlocation console.exe+index", L"console.exe", 0, SHGFI_ICONLOCATION | SHGFI_SYSICONINDEX},
+        {"iconlocation console.exe+display", L"console.exe", 0, SHGFI_ICONLOCATION | SHGFI_DISPLAYNAME},
+        {"missing attributes", L"missing.exe", 0, SHGFI_ATTRIBUTES},
+        {"missing display", L"missing.exe", 0, SHGFI_DISPLAYNAME},
+        {"missing icon+attributes", L"missing.exe", 0, SHGFI_ICON | SHGFI_ATTRIBUTES},
+        {"missing icon+type", L"missing.exe", 0, SHGFI_ICON | SHGFI_TYPENAME},
+        {"missing icon+index", L"missing.exe", 0, SHGFI_ICON | SHGFI_SYSICONINDEX},
+        {"missing index by name", L"missing.exe", FILE_ATTRIBUTE_NORMAL, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES},
+        {"missing icon by name", L"missing.exe", FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES},
+        {"missing dir icon", L"nodir\\missing.exe", 0, SHGFI_ICON},
+        {"missing folder name icon", L"nodir", 0, SHGFI_ICON},
+    };
+    SetCurrentDirectoryW(dir);
+    for (int i = 0; i < sizeof parts / sizeof *parts; i++)
+        ask(parts[i].what, parts[i].name, parts[i].attributes, parts[i].flags);
+    static const struct { const char *what; UINT flags; DWORD attributes; } empty[] = {
+        {"empty icon", SHGFI_ICON, 0},
+        {"empty icon+small", SHGFI_ICON | SHGFI_SMALLICON, 0},
+        {"empty index", SHGFI_SYSICONINDEX, 0},
+        {"empty index+small", SHGFI_SYSICONINDEX | SHGFI_SMALLICON, 0},
+        {"empty type", SHGFI_TYPENAME, 0},
+        {"empty display", SHGFI_DISPLAYNAME, 0},
+        {"empty attributes", SHGFI_ATTRIBUTES, 0},
+        {"empty icon+index", SHGFI_ICON | SHGFI_SYSICONINDEX, 0},
+        {"empty icon+type", SHGFI_ICON | SHGFI_TYPENAME, 0},
+        {"empty icon+display", SHGFI_ICON | SHGFI_DISPLAYNAME, 0},
+        {"empty icon+attributes", SHGFI_ICON | SHGFI_ATTRIBUTES, 0},
+        {"empty icon by name", SHGFI_ICON | SHGFI_USEFILEATTRIBUTES, FILE_ATTRIBUTE_NORMAL},
+        {"empty index by name", SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES, FILE_ATTRIBUTE_NORMAL},
+        {"empty iconlocation", SHGFI_ICONLOCATION, 0},
+        {"empty exetype", SHGFI_EXETYPE, 0},
+    };
+    for (int i = 0; i < sizeof empty / sizeof *empty; i++)
+        ask(empty[i].what, L"", empty[i].attributes, empty[i].flags);
+    SetCurrentDirectoryW(L"C:\\");
+    unkind(L".zz1", L"otw2037.one");
+    unkind(L".zz2", L"otw2037.two");
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+}
+
 int main(int argc, char **argv) {
     SHFILEINFOW info;
     WCHAR dir[MAX_PATH], path[MAX_PATH];
     CoInitialize(NULL);
     small_list = SHGetFileInfoW(L"", 0, &info, sizeof info, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
     large_list = SHGetFileInfoW(L"", 0, &info, sizeof info, SHGFI_SYSICONINDEX);
+    if (argc > 1 && !strcmp(argv[1], "icons2037")) {
+        icons2037();
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "icons2016")) {
         icons2016();
         return 0;

@@ -17,7 +17,7 @@ const WINDOWS: &str = include_str!("testdata/shfi1920-windows.txt");
 const HKCU: &str = "HKEY_USERS\\S-1-5-21-1-2-3-1920";
 
 /// A measured line's field `key=` (to the next space, or the quoted text).
-fn field<'a>(line: &'a str, key: &str) -> &'a str {
+pub(super) fn field<'a>(line: &'a str, key: &str) -> &'a str {
     let at = line.find(&format!(" {key}=")).unwrap_or_else(|| panic!("{key} in {line}")) + key.len() + 2;
     let rest = &line[at..];
     if let Some(quoted) = rest.strip_prefix('"') {
@@ -165,7 +165,9 @@ fn one_call_answers_the_list_the_image_and_the_kind() {
             let (answer, info) = ask(ptr, wide, "C:\\My Documents\\Extensions", 0x90, 0x4410);
             assert_eq!((answer, info), (LARGE, (0, FOLDER, 0, String::new(), "File folder".into())), "{ptr} {wide}");
             let (answer, info) = ask(ptr, wide, "C:\\My Documents\\a.dll", 0x80, 0x4411);
-            assert_eq!((answer, info), (SMALL, (0, KNOWN_DOCUMENT, 0, String::new(), "Application extension".into())));
+            // (A kind Windows registers has an image of its own, the first
+            // added: 50.)
+            assert_eq!((answer, info), (SMALL, (0, FIRST_ADDED, 0, String::new(), "Application extension".into())));
             let (answer, info) = ask(ptr, wide, "C:\\My Documents\\notes.zzq", 0x80, 0x4010);
             assert_eq!((answer, info), (LARGE, (0, DOCUMENT, 0, String::new(), String::new())));
             // SHGFI_TYPENAME alone: 1, iIcon untouched.
@@ -179,16 +181,21 @@ fn one_call_answers_the_list_the_image_and_the_kind() {
     }
 }
 
-/// SHGFI_ICON: an icon of the kind's image, its index too; an empty path
-/// answers the list and writes nothing (Windows: SHGetFileInfo(L"", 0,
-/// .., SHGFI_SYSICONINDEX) is how a program gets the list).
+/// SHGFI_ICON: an icon of the kind's image, its index too; no path at all
+/// answers the list and writes nothing (Windows: SHGetFileInfo(NULL, 0,
+/// .., SHGFI_SYSICONINDEX) is how a program gets the list); an empty one
+/// is the current folder (#2037).
 #[test]
 fn an_icon_of_the_kind_and_the_list_for_no_path() {
     let (answer, (icon, image, ..)) = ask(4, true, "C:\\x\\Extensions", 0x10, 0x10 | 0x100 | 0x1);
     assert_eq!((answer, image), (1, FOLDER));
     assert_ne!(icon, 0);
-    let (answer, (icon, image, attributes, ..)) = ask(8, true, "", 0, 0x4001);
-    assert_eq!((answer, icon, image, attributes), (SMALL, 0xCCCC_CCCC_CCCC_CCCC, 0xCCCC_CCCC, 0xCCCC_CCCC));
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(8);
+    memory.write_bytes(INFO, &[0xCC; 700]).unwrap();
+    let lists = |_: &ApiContext, _: &mut dyn GuestMemory, which: u32| if which == 1 { SMALL } else { LARGE };
+    let answer = get_file_info(&ctx, &mut memory, true, &[0, 0, INFO, 700, 0x4001], lists);
+    assert_eq!((answer, memory.read_u64(INFO).unwrap(), memory.read_u32(INFO + 8).unwrap(), memory.read_u32(INFO + 12).unwrap()), (SMALL, 0xCCCC_CCCC_CCCC_CCCC, 0xCCCC_CCCC, 0xCCCC_CCCC));
 }
 
 /// What Windows printed for the icons files bring (`shfi1920.c
@@ -196,7 +203,7 @@ fn an_icon_of_the_kind_and_the_list_for_no_path() {
 const WINDOWS_ICONS: &str = include_str!("testdata/shfi1991-windows.txt");
 
 /// A program file with one icon group: a 32-pixel image of one colour.
-fn program_with_icon(is64: bool, rgb: u32) -> Vec<u8> {
+pub(super) fn program_with_icon(is64: bool, rgb: u32) -> Vec<u8> {
     let mut dib = Vec::new();
     for value in [40u32, 32, 64] {
         dib.extend(value.to_le_bytes());
@@ -256,13 +263,22 @@ fn shell_ask(ctx: &ApiContext, memory: &mut Sparse, path: &str, attributes: u32,
 /// [`shell_ask`] with the SHFILEINFO's dwAttributes: iIcon, dwAttributes,
 /// hIcon and the type name.
 fn shell_info(ctx: &ApiContext, memory: &mut Sparse, path: &str, attributes: u32, flags: u32) -> (u32, u32, u64, String) {
+    let (_, image, got, icon, _, kind) = shell_full(ctx, memory, path, attributes, flags);
+    (image, got, icon, kind)
+}
+
+/// [`shell_info`] with the call's return value and the display name
+/// first: return, iIcon, dwAttributes, hIcon, display name, type name
+/// (the SHFILEINFO filled with 0xCC first: what is untouched shows).
+pub(super) fn shell_full(ctx: &ApiContext, memory: &mut Sparse, path: &str, attributes: u32, flags: u32) -> (u32, u32, u32, u64, String, String) {
     unicode::write_wide(memory, PATH, &unicode::ansi_to_wide(path.as_bytes()), true);
     let ptr = memory.ptr_size();
     let size = ptr + 8 + 340 * 2;
     memory.write_bytes(INFO, &vec![0xCC; size as usize]).unwrap();
-    crate::win32::dispatch_with_memory(ctx, memory, "SHELL32.dll", &crate::kernel::pe::ImportName::ByName("SHGetFileInfoW".into()), &[PATH, attributes, INFO, size, flags], 0).unwrap();
+    let ret = crate::win32::dispatch_with_memory(ctx, memory, "SHELL32.dll", &crate::kernel::pe::ImportName::ByName("SHGetFileInfoW".into()), &[PATH, attributes, INFO, size, flags], 0).unwrap().value;
+    let display = String::from_utf16_lossy(&unicode::read_wstr(memory, INFO + ptr + 8));
     let kind = String::from_utf16_lossy(&unicode::read_wstr(memory, INFO + ptr + 8 + 520));
-    (memory.read_u32(INFO + ptr).unwrap(), memory.read_u32(INFO + ptr + 4).unwrap(), memory.read_ptr(INFO).unwrap(), kind)
+    (ret, memory.read_u32(INFO + ptr).unwrap(), memory.read_u32(INFO + ptr + 4).unwrap(), memory.read_ptr(INFO).unwrap(), display, kind)
 }
 
 /// Each file brings its icon to the system image lists as Windows'
@@ -341,6 +357,21 @@ fn default_icon_places() {
 /// 51679705243; x86 and x64 the same).
 const WINDOWS_2016: &str = include_str!("testdata/shfi2016-windows.txt");
 
+/// A program image of the console subsystem (the probe's cmd.exe copies).
+pub(super) fn console(image: Vec<u8>) -> Vec<u8> {
+    with_subsystem(image, 3, (0, 0))
+}
+
+/// A program image with its subsystem and its subsystem version (the
+/// fields of the optional header, `e_lfanew + 24 + 68` and `+ 48`).
+pub(super) fn with_subsystem(mut image: Vec<u8>, subsystem: u16, version: (u16, u16)) -> Vec<u8> {
+    let optional = u32::from_le_bytes(image[0x3C..0x40].try_into().unwrap()) as usize + 24;
+    image[optional + 68..optional + 70].copy_from_slice(&subsystem.to_le_bytes());
+    image[optional + 48..optional + 50].copy_from_slice(&version.0.to_le_bytes());
+    image[optional + 50..optional + 52].copy_from_slice(&version.1.to_le_bytes());
+    image
+}
+
 /// The probe's folder as Windows' ran: in a folder with an 8.3 alias
 /// (`RUNNER~1`), copies of a program with an icon, one without, a text
 /// file, a folder, and the kind `.zz1` whose DefaultIcon is `%1`.
@@ -350,11 +381,11 @@ fn probe_2016(x64: bool) -> (ApiContext, Sparse, crate::win32::crt::TestDir) {
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let system = drive.join("Windows").join("System32");
     std::fs::create_dir_all(&system).unwrap();
-    std::fs::write(system.join("cmd.exe"), program_with_icon(x64, 0x55)).unwrap();
+    std::fs::write(system.join("cmd.exe"), console(program_with_icon(x64, 0x55))).unwrap();
     for (n, name) in ["e.exe", "f.exe", "g.exe", "h.exe", "i.exe", "j.exe", "k.exe", "l.exe", "m.exe", "d.zz1"].into_iter().enumerate() {
-        std::fs::write(dir.join(name), program_with_icon(x64, 0x10 + n as u32)).unwrap();
+        std::fs::write(dir.join(name), console(program_with_icon(x64, 0x10 + n as u32))).unwrap();
     }
-    std::fs::write(dir.join("noicon.exe"), crate::kernel::resources::testing::image_with(x64, &[])).unwrap();
+    std::fs::write(dir.join("noicon.exe"), console(crate::kernel::resources::testing::image_with(x64, &[]))).unwrap();
     std::fs::write(dir.join("x.txt"), b"x").unwrap();
     let ctx = ApiContext::default();
     let classes = format!("{}\\Software\\Classes", ctx.shared.borrow().token.hkcu().join("\\"));
@@ -376,9 +407,6 @@ fn a_program_asked_by_name_is_its_files_image_and_icon_fills_attributes() {
     let (short, long) = ("C:\\RUNNER~1\\p2016", "C:\\runneradmin\\p2016");
     for x64 in [false, true] {
         let (ctx, mut memory, _drive) = probe_2016(x64);
-        // (Windows' .txt image is one of the shell's own that OTW draws as
-        // the known document's, 1; the images after it are one less.)
-        let (mut txt_images, mut txt_at) = (0u32, i32::MAX);
         let mut replayed = 0;
         let mut lines = WINDOWS_2016.lines().peekable();
         while let Some(line) = lines.next() {
@@ -426,41 +454,40 @@ fn a_program_asked_by_name_is_its_files_image_and_icon_fills_attributes() {
                 "flags icon noicon" => in_short("noicon.exe"),
                 "flags icon zz1" => in_short("d.zz1"),
                 "flags icon unknown ext" => in_short("x.zzq"),
-                // (Asks OTW does not answer as Windows: SHGFI_ICONLOCATION,
-                // SHGFI_EXETYPE, and the icon of a path that is not there
-                // or of none.)
-                "flags iconlocation" | "flags exetype" | "flags icon empty" => continue,
+                // (The empty path is the current folder: the probe's.)
+                "flags icon empty" => String::new(),
                 other if other.starts_with("flags ") => in_short("e.exe"),
                 _ => continue,
             };
-            // A line of a file that is not there fails on Windows.
-            if field(line, "ret") == "0" {
-                continue;
+            let (ret, image, got, icon, display, kind) = shell_full(&ctx, &mut memory, &path, attributes, flags);
+            // (The return value: 0, 1, a program's type word, or the list.)
+            match field(line, "ret") {
+                "small-list" | "large-list" => assert_ne!(ret, 1, "x64 {x64}: {line}"),
+                windows => assert_eq!(ret, windows.parse::<u32>().unwrap(), "x64 {x64}: {line}"),
             }
-            let (image, got, icon, kind) = shell_info(&ctx, &mut memory, &path, attributes, flags);
-            let line_txt = line.contains("x.txt") || label.contains("txt");
-            if label == "attrs x.txt" {
-                (txt_images, txt_at) = (1, field(line, "iIcon").parse().unwrap());
-            }
-            if let Some(windows) = field(line, "iIcon").parse::<i32>().ok().filter(|&i| i != -858993460) {
-                if !line_txt {
-                    let want = if windows > txt_at { windows - 1 } else { windows };
-                    assert_eq!(image as i32, want, "x64 {x64}: {line}");
-                }
-            } else {
-                assert_eq!(image, 0xCCCC_CCCC, "x64 {x64}: {line}");
+            match field(line, "iIcon").parse::<i32>().unwrap() {
+                -858993460 => assert_eq!(image, 0xCCCC_CCCC, "x64 {x64}: {line}"),
+                windows => assert_eq!(image as i32, windows, "x64 {x64}: {line}"),
             }
             assert_eq!(format!("{got:08x}"), field(line, "dwAttributes"), "x64 {x64}: {line}");
-            assert_eq!(icon != 0, field(line, "hIcon") == "icon", "x64 {x64}: {line}");
-            if flags & 0x400 != 0 && !line_txt {
+            match field(line, "hIcon") {
+                "untouched" => assert_eq!(icon, if x64 { 0xCCCC_CCCC_CCCC_CCCC } else { 0xCCCC_CCCC }, "x64 {x64}: {line}"),
+                windows => assert_eq!(icon != 0, windows == "icon", "x64 {x64}: {line}"),
+            }
+            if !line.contains(" display=untouched") {
+                // (A file's display name hides the extension of the kinds
+                // Windows hides it of: not answered here.)
+                if flags & 0x200 == 0 || label.starts_with("empty") || label.contains("folder") {
+                    assert_eq!(display, field(line, "display"), "x64 {x64}: {line}");
+                }
                 assert_eq!(kind, field(line, "type"), "x64 {x64}: {line}");
             }
             if let Some(count) = lines.peek().filter(|l| l.starts_with("  count after")).and_then(|l| l.rsplit(": ").next()) {
                 let count: u32 = count.parse().unwrap();
-                assert_eq!(FIRST_ADDED + added_icons(&ctx).len() as u32, count - txt_images, "x64 {x64}: after {line}");
+                assert_eq!(FIRST_ADDED + added_icons(&ctx).len() as u32, count, "x64 {x64}: after {line}");
             }
             replayed += 1;
         }
-        assert_eq!(replayed, 61, "the lines replayed");
+        assert_eq!(replayed, 65, "every line replayed");
     }
 }
