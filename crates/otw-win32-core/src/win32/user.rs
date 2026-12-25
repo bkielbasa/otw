@@ -87,6 +87,7 @@ mod resources;
 mod api;
 mod dispatch;
 mod scroll;
+pub mod bar_colours;
 mod keptbits;
 pub mod mdi;
 pub mod mdi_scroll;

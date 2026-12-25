@@ -952,6 +952,9 @@ pub struct GuiState {
     /// (see `spawn`): meanwhile this one has no input and does not exit
     /// for being idle.
     pub script_lent: bool,
+    /// The brush DefWindowProc answers WM_CTLCOLORSCROLLBAR with, once
+    /// made (`user::bar_colours`, #2245); 0: not yet.
+    pub scroll_bar_brush: u32,
     /// Alt (or F10) was pressed with no other key since: its release
     /// activates the menu bar.
     pub alt_alone: bool,
@@ -1088,6 +1091,7 @@ impl Default for GuiState {
             script_until: None,
             script_mark: None,
             script_lent: false,
+            scroll_bar_brush: 0,
             alt_alone: false,
             alt_with_key: false,
             keyboard_generation: 0,

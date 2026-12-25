@@ -32,6 +32,7 @@ mod datetime;
 mod updown;
 mod monthcal;
 mod list_scroll;
+mod list_bar_colours;
 mod list_scroll_steps;
 mod list_icons;
 mod list_icon_arrange;

@@ -213,8 +213,10 @@ fn wm_ctlcolor_answers_and_dc_are_windows_with_the_texture_off_and_on() {
                 "WM_CTLCOLOREDIT" => (WM_CTLCOLOREDIT, EDIT, (8, 5)),
                 "WM_CTLCOLORLISTBOX" => (WM_CTLCOLORLISTBOX, EDIT, (8, 5)),
                 "WM_CTLCOLORMSGBOX" => (WM_CTLCOLORMSGBOX, DIALOG, (18, 15)),
-                // (WM_CTLCOLORSCROLLBAR's pattern brush and colours are
-                // not this issue's.)
+                // (#2245: a pattern brush, the text colour COLOR_3DFACE
+                // and the background colour COLOR_3DHILIGHT; the texture
+                // changes nothing.)
+                "WM_CTLCOLORSCROLLBAR" => (user::WM_CTLCOLORSCROLLBAR, EDIT, (15, 20)),
                 _ => continue,
             };
             let hdc = gdi_call(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
@@ -223,7 +225,12 @@ fn wm_ctlcolor_answers_and_dc_are_windows_with_the_texture_off_and_on() {
             gdi_call(&ctx, &mut memory, "SetTextColor", &[hdc, 0x06_0504]);
             gdi_call(&ctx, &mut memory, "SetBrushOrgEx", &[hdc, 7, 9, 0]);
             let brush = def_dlg_proc(&ctx, &mut memory, DIALOG, message, hdc, control);
-            check_brush(&ctx, brush, field(line, "brush"), line);
+            if message == user::WM_CTLCOLORSCROLLBAR {
+                assert_eq!((field(line, "brush"), field(line, "style")), ("other", "3"), "{line}");
+                assert!(matches!(ctx.shared.borrow().gdi.objects.get(&brush), Some(gdi::GdiObject::Brush(gdi::Brush::Pattern(_)))), "v6 {v6}: {line}");
+            } else {
+                check_brush(&ctx, brush, field(line, "brush"), line);
+            }
             let attrs = ctx.shared.borrow().gdi.dcs[&hdc].attrs.clone();
             assert_eq!(attrs.bk_mode, field(line, "mode").parse::<u32>().unwrap(), "v6 {v6}: {line}");
             let colour = |windows: &str, left: u32, index: u32| if u32::from_str_radix(windows, 16).unwrap() == left { left } else { gfx::rgb_to_colorref(gdi::sys_color(index)) };

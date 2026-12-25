@@ -6,7 +6,8 @@
 //! caption, menu and highlight colours from here too, so programs that ask
 //! for system colours match. Programs' client areas stay light (window
 //! and button faces), so text they draw in the default black stays
-//! readable.
+//! readable, and so do their scroll bars ([`bars`], #2252): the shell's
+//! own bars have the palette in use.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -357,6 +358,21 @@ pub fn palette() -> &'static Palette {
         return &HIGH_CONTRAST;
     }
     Palette::of(mode())
+}
+
+/// The palette a program's scroll bars are drawn with (#2252): the light
+/// one whatever the shell's look is, as its window and button faces stay
+/// light; the dark one for a window that asked for dark bars
+/// (`user::bar_colours`); high contrast's when it is on.
+pub fn bars(dark: bool) -> &'static Palette {
+    if crate::win32::access::high_contrast() {
+        return &HIGH_CONTRAST;
+    }
+    if dark {
+        &DARK
+    } else {
+        &LIGHT
+    }
 }
 
 macro_rules! colours {
@@ -719,19 +735,21 @@ pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8, active: bool, 
 }
 
 /// Scroll bar geometry along the axis is `user::scroll_thumb`'s: arrow
-/// areas at both ends, the thumb between. Drawn flat: a dark track,
-/// chevrons for the arrows and a slim rounded thumb.
+/// areas at both ends, the thumb between. Drawn flat in `look`'s
+/// colours (the shell's own bars in the palette in use, a program's in
+/// [`bars`]): a track, chevrons for the arrows and a slim rounded thumb.
 pub fn scroll_bar(
     p: &mut Painter<'_>,
+    look: &Palette,
     rect: Rect,
     vertical: bool,
     arrow_size: i32,
     thumb: Option<(i32, i32)>,
     enabled: (bool, bool),
 ) {
-    p.fill(rect, scroll_track());
+    p.fill(rect, look.scroll_track);
     // (Each arrow by itself: EnableScrollBar disables one or both, #859.)
-    let arrow_color = |enabled: bool| if enabled { text_dim() } else { text_disabled() };
+    let arrow_color = |enabled: bool| if enabled { look.text_dim } else { look.text_disabled };
     let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2);
     if vertical {
         chevron(p, cx, rect.top + arrow_size / 2, 0, arrow_color(enabled.0));
@@ -746,7 +764,7 @@ pub fn scroll_bar(
         } else {
             Rect::sized(rect.left + start + 1, rect.top + 4, size - 2, rect.height() - 8)
         };
-        rounded(p, bar, 2, scroll_thumb());
+        rounded(p, bar, 2, look.scroll_thumb);
     }
 }
 
@@ -815,16 +833,27 @@ mod tests {
     }
 
     #[test]
-    fn scroll_bars_are_a_dark_track_with_a_thumb() {
+    fn scroll_bars_are_a_track_with_a_thumb_in_the_palette_given() {
+        // (#2252: a program's bars in the light palette while the shell
+        // is dark, a window that asked for dark ones in the dark.)
+        assert_eq!(mode(), Mode::Dark);
+        assert_eq!((bars(false), bars(true)), (&LIGHT, &DARK));
+        for look in [&LIGHT, &DARK] {
+            let mut surface = Surface::new(17, 100, 24);
+            scroll_bar(&mut painter(&mut surface), look, Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (true, true));
+            assert_eq!(surface.get(1, 50), Some(look.scroll_track));
+            assert_eq!(surface.get(8, 40), Some(look.scroll_thumb));
+            assert_eq!(surface.get(8, 7), Some(look.text_dim), "the up chevron");
+        }
         let mut surface = Surface::new(17, 100, 24);
-        scroll_bar(&mut painter(&mut surface), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (true, true));
+        scroll_bar(&mut painter(&mut surface), palette(), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (true, true));
         assert_eq!(surface.get(1, 50), Some(scroll_track()));
         assert_eq!(surface.get(8, 40), Some(scroll_thumb()));
         assert_eq!(surface.get(8, 70), Some(scroll_track()));
         assert_eq!(surface.get(8, 7), Some(text_dim()), "the up chevron");
         // #859: an arrow EnableScrollBar disabled is drawn greyed, the
         // other as it was.
-        scroll_bar(&mut painter(&mut surface), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (false, true));
+        scroll_bar(&mut painter(&mut surface), palette(), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (false, true));
         assert_eq!(surface.get(8, 7), Some(text_disabled()), "the up chevron, disabled");
         let down = (0..17).flat_map(|x| (83..100).map(move |y| (x, y))).filter(|&(x, y)| surface.get(x, y) == Some(text_dim())).count();
         assert!(down > 0, "the down chevron stays");
@@ -853,7 +882,9 @@ mod tests {
         assert_eq!(sys_color(2), caption_active());
         assert_eq!(sys_color(3), caption_inactive());
         assert_eq!(sys_color(4), surface());
-        assert_eq!(sys_color(0), scroll_track());
+        // (COLOR_SCROLLBAR is Windows' own, light as a program's bars
+        // are: scroll2252, run 51857731710.)
+        assert_eq!(sys_color(0), 0xC8C8C8);
         // Programs draw black on window and button faces: they stay light.
         assert_eq!(sys_color(5), 0xFFFFFF);
         assert!(contrast(sys_color(15), 0x000000) > 15.0);

@@ -11,9 +11,11 @@ use super::*;
 pub fn sys_color(index: u32) -> Rgb {
     use crate::win32::theme;
     // OTW's look (`theme`: dark or light, the user's choice) for what the
-    // system draws (captions, frames, menus, scroll bars); window and
+    // system draws (captions, frames, menus); window and
     // button faces stay light, as programs draw
-    // on them in black by default. The tooltip colours stay Windows' own
+    // on them in black by default, and so does COLOR_SCROLLBAR, Windows'
+    // own (c8c8c8, scroll2252 run 51857731710): a program's scroll bars
+    // are light (#2252). The tooltip colours stay Windows' own
     // (black on pale yellow): programs draw content on them, e.g. ILSpy's
     // Light theme gives its whole text view WPF's SystemColors.InfoColor
     // with its syntax colours on top, unreadable on a dark one (#469).
@@ -23,7 +25,7 @@ pub fn sys_color(index: u32) -> Rgb {
         return crate::win32::access::HIGH_CONTRAST_COLOURS.get(index as usize).copied().unwrap_or(0);
     }
     match index {
-        0 => theme::scroll_track(),           // COLOR_SCROLLBAR
+        0 => 0xC8C8C8,                      // COLOR_SCROLLBAR
         1 => theme::desktop(),                // COLOR_BACKGROUND
         2 => theme::caption_active(),         // COLOR_ACTIVECAPTION
         3 => theme::caption_inactive(),       // COLOR_INACTIVECAPTION

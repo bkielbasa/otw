@@ -534,6 +534,8 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     if hwnd == 0 {
         return 1;
     }
+    // (OTW's own dark window: its scroll bar stays dark beside the black screen, #2252.)
+    ctx.shared.borrow_mut().uxtheme.window_names.insert(hwnd, (Some(crate::win32::user::bar_colours::DARK_BARS.into()), None));
     views().insert((me, hwnd), View { console, title: title.clone(), ..View::default() });
     super::with(|s| {
         if let Some(c) = s.consoles.get_mut(&console) {

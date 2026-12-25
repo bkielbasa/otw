@@ -528,11 +528,12 @@ pub fn def_window_proc(
             }
             0
         }
+        // (A checkerboard brush of COLOR_3DFACE and COLOR_3DHILIGHT, #2245.)
+        WM_CTLCOLORSCROLLBAR => bar_colours::ctl_color_scroll_bar(ctx, wparam),
         WM_CTLCOLORMSGBOX..=WM_CTLCOLORSTATIC => {
             let hdc = wparam;
             let (text, back, brush) = match msg {
                 WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => (8, 5, SYSBRUSH_BASE + 5 * 4),
-                WM_CTLCOLORSCROLLBAR => (8, 15, SYSBRUSH_BASE + 15 * 4),
                 _ => (18, 15, SYSBRUSH_BASE + 15 * 4),
             };
             let mut shared = ctx.shared.borrow_mut();

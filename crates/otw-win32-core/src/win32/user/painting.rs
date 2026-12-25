@@ -457,6 +457,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         return;
     }
     let themed_edge = shared.uxtheme.window_themed(hwnd).then(|| client_edge_colours(shared, hwnd));
+    // (A program's bars are light, a window's that asked for dark ones dark: #2252.)
+    let bars = bar_colours::of(shared, hwnd);
     let caption_line = (window.style & WS_CAPTION == WS_CAPTION).then(|| caption_title(shared, &window)).flatten();
     // (The menu bar in the menu font's face, as its items were measured,
     // #1580.)
@@ -621,10 +623,10 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let style = fitted_bars(&window, scroll_style(&window));
             if style & WS_VSCROLL != 0 {
                 let x = if rtl::scroll_bar_left(window.ex_style) { inside.left } else { inside.right - 1 };
-                p.vline(x, inside.top, inside.bottom, crate::win32::theme::scroll_track());
+                p.vline(x, inside.top, inside.bottom, bars.scroll_track);
             }
             if style & WS_HSCROLL != 0 {
-                p.hline(inside.left, inside.right, inside.bottom - 1, crate::win32::theme::scroll_track());
+                p.hline(inside.left, inside.right, inside.bottom - 1, bars.scroll_track);
             }
         } else if window.ex_style & WS_EX_STATICEDGE != 0 {
             p.hline(
@@ -657,7 +659,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         let (vertical, horizontal, corner) = rtl::scroll_bar_rects(&window, scroll_style(&window));
         if let Some(rect) = vertical {
             let (min, max, pos, page) = window.scroll[1];
-            draw_scroll_bar_arrows(p, rect, true, window.metrics.scroll_arrow(), min, max, pos, page, window.scroll_disabled[1]);
+            bar_colours::draw(p, bars, rect, true, window.metrics.scroll_arrow(), (min, max, pos, page), window.scroll_disabled[1]);
         }
         if let Some(rect) = horizontal {
             let (min, max, pos, page) = window.scroll[0];
@@ -665,11 +667,11 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             // mirror image in its own rectangle, #821.)
             let saved = p.mirror;
             p.mirror = rtl::mirrored(&window).then_some(rect.left + rect.right);
-            draw_scroll_bar_arrows(p, rect, false, window.metrics.scroll_arrow(), min, max, pos, page, window.scroll_disabled[0]);
+            bar_colours::draw(p, bars, rect, false, window.metrics.scroll_arrow(), (min, max, pos, page), window.scroll_disabled[0]);
             p.mirror = saved;
         }
         if let Some(rect) = corner {
-            p.fill(rect, crate::win32::theme::scroll_track());
+            p.fill(rect, bars.scroll_track);
         }
     });
 }
@@ -705,7 +707,9 @@ pub fn scroll_thumb(length: i32, arrow: i32, min: i32, max: i32, pos: i32, page:
 /// A scroll bar whose arrows EnableScrollBar may have disabled
 /// (`disabled`: ESB_DISABLE_LTUP 1, ESB_DISABLE_RTDN 2): a disabled arrow
 /// is drawn greyed, and a bar with both disabled has no thumb (#859);
-/// `arrow` the arrows' length (SM_CYVSCROLL, the window's metrics).
+/// `arrow` the arrows' length (SM_CYVSCROLL, the window's metrics). In
+/// the shell's own colours (the desktop's explorer); a program's window's
+/// bars are `bar_colours::draw`'s.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_scroll_bar_arrows(
     p: &mut Painter<'_>,
@@ -718,21 +722,7 @@ pub fn draw_scroll_bar_arrows(
     page: u32,
     disabled: u8,
 ) {
-    let length = if vertical {
-        rect.height()
-    } else {
-        rect.width()
-    };
-    let arrow_size = arrow.min(length / 2);
-    let disabled = if scroll_range_empty(min, max, page) { ESB_DISABLE_BOTH } else { disabled & ESB_DISABLE_BOTH };
-    crate::win32::theme::scroll_bar(
-        p,
-        rect,
-        vertical,
-        arrow_size,
-        if disabled == ESB_DISABLE_BOTH { None } else { scroll_thumb(length, arrow, min, max, pos, page) },
-        (disabled & 1 == 0, disabled & 2 == 0),
-    );
+    bar_colours::draw(p, crate::win32::theme::palette(), rect, vertical, arrow, (min, max, pos, page), disabled);
 }
 
 /// EnableScrollBar's wArrows: both arrows disabled.

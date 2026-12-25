@@ -1,0 +1,52 @@
+# Scroll bars' colours and DefWindowProc's WM_CTLCOLORSCROLLBAR (#2252,
+# #2245): scroll2252.c built x86 and x64, each with a comctl32 6 manifest
+# and without one (-DNOMANIFEST), on Server 2025.
+name: scroll2252
+on:
+  push:
+    branches: [ci-2252]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT scroll2252.c uxtheme.lib dwmapi.lib comctl32.lib user32.lib gdi32.lib /Febin/scroll2252-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DNOMANIFEST scroll2252.c uxtheme.lib dwmapi.lib comctl32.lib user32.lib gdi32.lib /Febin/scroll2252v5-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT scroll2252.c uxtheme.lib dwmapi.lib comctl32.lib user32.lib gdi32.lib /Febin/scroll2252-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DNOMANIFEST scroll2252.c uxtheme.lib dwmapi.lib comctl32.lib user32.lib gdi32.lib /Febin/scroll2252v5-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($m in 'scroll2252-x86', 'scroll2252v5-x86', 'scroll2252-x64', 'scroll2252v5-x64') {
+            cmd /c "bin\$m.exe colors ctlcolor pixels > out\$m.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\$m.txt"
+          }
+          Get-Content out\scroll2252-x64.txt | Select-Object -First 150
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scroll2252
+          path: scripts/windows-oracle/out

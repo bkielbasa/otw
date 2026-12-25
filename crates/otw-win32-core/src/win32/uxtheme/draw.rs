@@ -328,16 +328,18 @@ mod tests {
     }
 
     #[test]
-    fn scroll_bar_parts_are_dark_with_chevrons_and_a_slim_thumb() {
+    fn scroll_bar_parts_are_light_with_chevrons_and_a_slim_thumb() {
+        // (A program's bars: light while the shell is dark, #2252.)
+        let bars = &theme::LIGHT;
         let arrow = part(Class::ScrollBar, 1, 1, 17, 17);
-        assert_eq!(arrow.get(0, 0), Some(theme::scroll_track()));
-        let lit = (0..17).flat_map(|y| (0..17).map(move |x| (x, y))).filter(|&(x, y)| arrow.get(x, y) == Some(theme::text_dim())).count();
+        assert_eq!(arrow.get(0, 0), Some(bars.scroll_track));
+        let lit = (0..17).flat_map(|y| (0..17).map(move |x| (x, y))).filter(|&(x, y)| arrow.get(x, y) == Some(bars.text_dim)).count();
         assert!(lit >= 6, "a chevron of {lit} pixels");
         let thumb = part(Class::ScrollBar, 3, 1, 17, 60);
-        assert_eq!(thumb.get(8, 30), Some(theme::scroll_thumb()));
-        assert_eq!(thumb.get(1, 30), Some(theme::scroll_track()));
+        assert_eq!(thumb.get(8, 30), Some(bars.scroll_thumb));
+        assert_eq!(thumb.get(1, 30), Some(bars.scroll_track));
         let track = part(Class::ScrollBar, 6, 1, 17, 60);
-        assert_eq!(track.get(8, 30), Some(theme::scroll_track()));
+        assert_eq!(track.get(8, 30), Some(bars.scroll_track));
     }
 
     #[test]

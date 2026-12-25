@@ -696,3 +696,7 @@ mod combo_field_tests;
 // A dialog's tab-page texture (EnableThemeDialogTexture, #2219).
 #[cfg(test)]
 mod dialog_texture_tests;
+
+// Scroll bars' colours and WM_CTLCOLORSCROLLBAR (#2252, #2245).
+#[cfg(test)]
+mod bar_colour_tests;

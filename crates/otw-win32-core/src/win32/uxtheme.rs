@@ -174,7 +174,11 @@ pub fn set_window_theme(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
     if desktop {
         return S_OK;
     }
-    let top_level = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & crate::win32::user::WS_CHILD == 0);
+    // (Its own scroll bars are drawn again: dark or light by its name, #2252.)
+    let top_level = ctx.shared.borrow_mut().gui.window_mut(hwnd).is_some_and(|w| {
+        w.nc_dirty |= w.style & (crate::win32::user::WS_HSCROLL | crate::win32::user::WS_VSCROLL) != 0;
+        w.style & crate::win32::user::WS_CHILD == 0
+    });
     #[cfg(test)]
     ctx.shared.borrow_mut().uxtheme.sent.push((hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM));
     crate::win32::user::send(ctx, memory, hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM);
@@ -230,6 +234,11 @@ impl Theme {
     /// Whether the part is drawn in OTW's dark look: a dark-mode
     /// application's part Windows draws dark, or with light text.
     pub fn dark(self, part: i32, state: i32) -> bool {
+        // (A dark-mode scroll bar whole, its hot and pressed parts too:
+        // the base class's are light, #2252.)
+        if self.class == Class::ScrollBar && self.variant.is_some() && self.name().starts_with("DarkMode") {
+            return true;
+        }
         self.variant.is_some()
             && parts::find(self.name(), part, state).is_some_and(|row| row.fill == parts::Fill::Dark || (row.ink == parts::Ink::OnDark && self.name().starts_with("DarkMode")))
     }
@@ -417,7 +426,12 @@ pub const APP_MODE_FORCE_LIGHT: u32 = 3;
 /// `SystemUsesLightTheme`) asks for dark: it is 0. Not there, OTW's look
 /// in use decides.
 fn user_wants_dark(ctx: &ApiContext, value: &str) -> bool {
-    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    user_wants_dark_in(&ctx.shared.borrow(), value)
+}
+
+/// [`user_wants_dark`] for whoever holds the state.
+pub fn user_wants_dark_in(shared: &crate::win32::SharedState, value: &str) -> bool {
+    let hkcu = shared.token.hkcu().join("\\");
     let key = alloc::format!("{hkcu}\\{}", crate::win32::theme::PERSONALIZE);
     match crate::win32::registry::query(&key, value) {
         Some((_, data)) if data.len() >= 4 => data[..4] == [0, 0, 0, 0],

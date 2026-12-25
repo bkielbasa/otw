@@ -1,0 +1,112 @@
+# scripts/windows-oracle/scroll2252.c, run 51857731710 (Windows Server 2025): lines of scroll2252-x64.txt (comctl32 6), then the x86 build's ctlcolor lines. Of each bar its "bar" line and the screen's colours across it at the thumb and on the track (the PrintWindow ones were the same).
+scroll2252 64-bit comctl32 6
+== colors
+syscolor 0 c8c8c8
+syscolor 5 ffffff
+syscolor 15 f0f0f0
+syscolor 20 ffffff
+== ctlcolor
+ctlcolor default DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor default DefWindowProcW ctl=edit mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor default DefWindowProcW ctl=none mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor default DefWindowProcA ctl=scrollbar mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor scrollbar=112233 DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor 3dface=223344 DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=223344 org=7,9 brush=other getobject=16 style=3 color=000000 row0=223344,ffffff,223344,ffffff,223344,ffffff,223344,ffffff row1=ffffff,223344,ffffff,223344,ffffff,223344,ffffff,223344
+ctlcolor 3dhilight=334455 DefWindowProcW ctl=scrollbar mode=1 bk=334455 text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,334455,f0f0f0,334455,f0f0f0,334455,f0f0f0,334455 row1=334455,f0f0f0,334455,f0f0f0,334455,f0f0f0,334455,f0f0f0
+ctlcolor window=445566 DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor all-four DefWindowProcW ctl=scrollbar mode=1 bk=334455 text=223344 org=7,9 brush=other getobject=16 style=3 color=000000 row0=223344,334455,223344,334455,223344,334455,223344,334455 row1=334455,223344,334455,223344,334455,223344,334455,223344
+ctlcolor all-four DefWindowProcA ctl=scrollbar mode=1 bk=334455 text=223344 org=7,9 brush=other getobject=16 style=3 color=000000 row0=223344,334455,223344,334455,223344,334455,223344,334455 row1=334455,223344,334455,223344,334455,223344,334455,223344
+ctlcolor classic-c0c0c0 DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=c0c0c0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0,ffffff row1=ffffff,c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0
+ctlcolor classic-window-eeeeee DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=c0c0c0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0,ffffff row1=ffffff,c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0,ffffff,c0c0c0
+ctlcolor classic-hilight-dddddd DefWindowProcW ctl=scrollbar mode=1 bk=dddddd text=c0c0c0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0,dddddd row1=dddddd,c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0
+ctlcolor restored DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=16 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+== pixels default (ShouldAppsUseDarkMode=0)
+SetWindowTheme DarkMode_Explorer=00000000 Explorer=00000000 AllowDarkModeForWindow was=0
+bar plain horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen thumb ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 858585 858585 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar plain vertical: state=0 length=73 thick=17 button=17 thumb=17..25
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar plain sizebox: screen f0f0f0 printwindow f0f0f0
+bar only-horizontal horizontal: state=0 length=150 thick=17 button=17 thumb=17..40
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar only-vertical vertical: state=0 length=90 thick=17 button=17 thumb=17..28
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar DarkMode_Explorer horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen thumb 171717 171717 171717 171717 171717 171717 171717 171717 959595 959595 171717 171717 171717 171717 171717 171717 171717
+  screen track 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717
+bar DarkMode_Explorer vertical: state=0 length=73 thick=17 button=17 thumb=17..25
+  screen track 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717
+bar DarkMode_Explorer sizebox: screen 383838 printwindow 383838
+bar allowed+Explorer horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar allowed horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar Explorer horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar scrollbar-control horizontal: state=0 length=150 thick=17 button=17 thumb=17..40
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar scrollbar-control vertical: state=0 length=90 thick=17 button=17 thumb=17..34
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar scrollbar-control-DarkMode_Explorer vertical: state=0 length=90 thick=17 button=17 thumb=17..34
+  screen track 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717
+bar listview-wide horizontal: state=0 length=148 thick=17 button=17 thumb=17..60
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar listview-long vertical: state=0 length=88 thick=17 button=17 thumb=17..25
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar listview-wide-long horizontal: state=0 length=131 thick=17 button=17 thumb=17..49
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar listview-wide-long vertical: state=0 length=71 thick=17 button=17 thumb=17..25
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar listview-DarkMode_Explorer horizontal: state=0 length=131 thick=17 button=17 thumb=17..49
+  screen track 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717
+bar listview-Explorer horizontal: state=0 length=131 thick=17 button=17 thumb=17..49
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar listbox vertical: state=0 length=88 thick=17 button=17 thumb=17..25
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar edit horizontal: state=0 length=133 thick=17 button=17 thumb=17..52
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar treeview horizontal: state=0 length=131 thick=17 button=17 thumb=17..66
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+WM_CTLCOLORSCROLLBAR sent by: id8=5 id9=5 id10=5
+bar red scrollbar-control horizontal: state=0 length=150 thick=17 button=17 thumb=17..40
+  screen thumb ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 858585 858585 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+  screen track ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000
+bar red plain horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+red WM_CTLCOLORSCROLLBAR sent by: id8=4 id9=4 id10=4
+top-level dwm20=0 hr=00000000
+bar top-level horizontal: state=0 length=367 thick=17 button=17 thumb=17..83
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+top-level dwm20=1 hr=00000000
+bar top-level-dwm20 horizontal: state=0 length=367 thick=17 button=17 thumb=17..83
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+SetPreferredAppMode(ForceDark) was=0
+== pixels force-dark (ShouldAppsUseDarkMode=1)
+SetWindowTheme DarkMode_Explorer=00000000 Explorer=00000000 AllowDarkModeForWindow was=0
+bar plain horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar DarkMode_Explorer horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717
+bar allowed+Explorer horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717
+bar allowed+Explorer vertical: state=0 length=73 thick=17 button=17 thumb=17..25
+  screen track 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717 171717
+bar allowed+Explorer sizebox: screen 383838 printwindow 383838
+bar allowed horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar Explorer horizontal: state=0 length=133 thick=17 button=17 thumb=17..37
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar scrollbar-control horizontal: state=0 length=150 thick=17 button=17 thumb=17..40
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar listview-wide horizontal: state=0 length=148 thick=17 button=17 thumb=17..60
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+bar top-level-dwm20 horizontal: state=0 length=367 thick=17 button=17 thumb=17..83
+  screen track ffffff f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0 f0f0f0
+scroll2252 32-bit comctl32 6
+== ctlcolor
+ctlcolor default DefWindowProcW ctl=scrollbar mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=12 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor default DefWindowProcW ctl=none mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=12 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor default DefWindowProcA ctl=scrollbar mode=1 bk=ffffff text=f0f0f0 org=7,9 brush=other getobject=12 style=3 color=000000 row0=f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff row1=ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0,ffffff,f0f0f0
+ctlcolor all-four DefWindowProcW ctl=scrollbar mode=1 bk=334455 text=223344 org=7,9 brush=other getobject=12 style=3 color=000000 row0=223344,334455,223344,334455,223344,334455,223344,334455 row1=334455,223344,334455,223344,334455,223344,334455,223344
+ctlcolor classic-hilight-dddddd DefWindowProcW ctl=scrollbar mode=1 bk=dddddd text=c0c0c0 org=7,9 brush=other getobject=12 style=3 color=000000 row0=c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0,dddddd row1=dddddd,c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0,dddddd,c0c0c0

@@ -23,6 +23,16 @@ pub(super) fn scrollbar_proc(
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);
+            // The control asks its parent WM_CTLCOLORSCROLLBAR (a
+            // window's own bars ask nobody); a brush the parent chose
+            // fills the track beside the thumb (#2245, scroll2252).
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            let brush = if parent != 0 { send(ctx, memory, parent, user::WM_CTLCOLORSCROLLBAR, hdc, hwnd) } else { 0 };
+            let own = user::bar_colours::own_brush(ctx, brush).then(|| {
+                let shared = ctx.shared.borrow();
+                let attrs = shared.gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone()).unwrap_or_default();
+                shared.gdi.fill_of(&attrs, brush)
+            });
             let window = ctx.shared.borrow().gui.window(hwnd).cloned();
             if let Some(window) = window {
                 let (cw, ch) = client_size(&window);
@@ -30,15 +40,29 @@ pub(super) fn scrollbar_proc(
                 // (A size box, SBS_SIZEBOX or SBS_SIZEGRIP, is the corner
                 // between two bars with its grip: #859.)
                 let size_box = window.style & (user::scrollinfo::SBS_SIZEBOX | user::scrollinfo::SBS_SIZEGRIP) != 0;
+                // (Light, or dark for a control that asked for it: #2252.)
+                let bars = user::bar_colours::of(&ctx.shared.borrow(), hwnd);
                 with_client(ctx, hwnd, |p| {
                     if size_box {
                         let area = Rect::new(0, 0, cw, ch);
-                        p.fill(area, crate::win32::theme::scroll_track());
-                        crate::win32::theme::size_grip(p, area, crate::win32::theme::text_dim());
+                        p.fill(area, bars.scroll_track);
+                        crate::win32::theme::size_grip(p, area, bars.text_dim);
                     } else {
-                        user::draw_scroll_bar_arrows(p, Rect::new(0, 0, cw, ch), vertical, window.metrics.scroll_arrow(), min, max, pos, page, window.scroll_disabled[0])
+                        user::bar_colours::draw(p, bars, Rect::new(0, 0, cw, ch), vertical, window.metrics.scroll_arrow(), (min, max, pos, page), window.scroll_disabled[0])
                     }
                 });
+                if let Some(fill) = own.filter(|_| !size_box) {
+                    let length = if vertical { ch } else { cw };
+                    for (from, to) in user::bar_colours::track_beside_thumb(length, window.metrics.scroll_arrow(), (min, max, pos, page), window.scroll_disabled[0]) {
+                        if to <= from {
+                            continue;
+                        }
+                        gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+                            let device = if vertical { dctx.rect(0, from, cw, to) } else { dctx.rect(from, 0, to, ch) };
+                            target.fill_rect(device, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+                        });
+                    }
+                }
             }
             user::end_paint(ctx, hwnd, hdc);
             user::free_scratch(ctx, ps);

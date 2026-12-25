@@ -167,9 +167,10 @@ pub const ACCENT_PRESSED: Rgb = 0x2457AD;
 pub const PROGRESS_ERROR: Rgb = 0xD13438;
 pub const PROGRESS_PAUSED: Rgb = 0xC88A10;
 
-/// The scroll bar's thumb under the pointer and dragged.
+/// The scroll bar's thumb under the pointer and dragged (on the light
+/// track a program's bars have, #2252; [`dark`] turns them round).
 pub const THUMB_HOT: Rgb = 0x74747C;
-pub const THUMB_PRESSED: Rgb = 0x8C8C94;
+pub const THUMB_PRESSED: Rgb = 0x5A5A63;
 
 // ── What a part looks like ───────────────────────────────────────────────
 
@@ -409,6 +410,8 @@ fn chevron_button(direction: u8, index: usize, framed: bool) -> Look {
 /// has no such part. Part 0 is the class's background where it has one.
 pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
     let index = basic(state);
+    // (A program's scroll bars' colours.)
+    let bars = theme::bars(false);
     Some(match (class, part) {
         // ── BUTTON ──
         // BP_PUSHBUTTON: normal, hot, pressed, disabled, defaulted,
@@ -487,7 +490,8 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             _ => Field::Normal,
         }),
 
-        // ── SCROLLBAR (dark, as OTW's own scroll bars) ──
+        // ── SCROLLBAR (a program's bars: light, `theme::bars`; a dark-mode
+        // variant's turned round by `dark`, #2252) ──
         // SBP_ARROWBTN: up, down, left, right x normal/hot/pressed/
         // disabled (1-16), then up/down/left/right hover (17-20).
         (Class::ScrollBar, 1) => {
@@ -498,8 +502,8 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
                     ((s / 4) as u8, (s % 4) as usize)
                 }
             };
-            let fill = if index == 2 { theme::button_pressed() } else { theme::scroll_track() };
-            let color = [theme::text_dim(), theme::text(), theme::text(), theme::text_disabled()][index];
+            let fill = if index == 2 { bars.button_pressed } else { bars.scroll_track };
+            let color = [bars.text_dim, bars.text, bars.text, bars.text_disabled][index];
             Look::new().fill(fill).glyph(Glyph::Chevron(direction), color)
         }
         // SBP_THUMBBTNHORZ, SBP_THUMBBTNVERT: normal, hot, pressed,
@@ -508,17 +512,17 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             let color = match state {
                 2 => THUMB_HOT,
                 3 => THUMB_PRESSED,
-                4 => theme::scroll_track(),
-                _ => theme::scroll_thumb(),
+                4 => bars.scroll_track,
+                _ => bars.scroll_thumb,
             };
-            Look::new().fill(theme::scroll_track()).glyph(Glyph::Thumb(part == 3), color)
+            Look::new().fill(bars.scroll_track).glyph(Glyph::Thumb(part == 3), color)
         }
         // The tracks: normal, hot, pressed, disabled, hover.
-        (Class::ScrollBar, 4..=7) => Look::new().fill(if state == 3 { 0x2A2A2F } else { theme::scroll_track() }),
+        (Class::ScrollBar, 4..=7) => Look::new().fill(if state == 3 { bars.button_pressed } else { bars.scroll_track }),
         // SBP_GRIPPERHORZ/VERT: no gripper on the slim thumb.
         (Class::ScrollBar, 8) | (Class::ScrollBar, 9) => Look::new(),
         // SBP_SIZEBOX.
-        (Class::ScrollBar, 10) => Look::new().fill(theme::scroll_track()).glyph(Glyph::SizeGrip, theme::text_dim()),
+        (Class::ScrollBar, 10) => Look::new().fill(bars.scroll_track).glyph(Glyph::SizeGrip, bars.text_dim),
 
         // ── TAB ──
         // The tab items (TABP_TABITEM.. TABP_TOPTABITEMBOTHEDGE): normal,
@@ -720,8 +724,8 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             Look::new().fill(fill).glyph(Glyph::Caption(glyph), theme::caption_text_active())
         }
         // WP_HORZSCROLL, WP_VERTSCROLL, and their thumbs.
-        (Class::Window, 25) | (Class::Window, 27) => Look::new().fill(theme::scroll_track()),
-        (Class::Window, 26) | (Class::Window, 28) => Look::new().fill(theme::scroll_track()).glyph(Glyph::Thumb(part == 28), theme::scroll_thumb()),
+        (Class::Window, 25) | (Class::Window, 27) => Look::new().fill(bars.scroll_track),
+        (Class::Window, 26) | (Class::Window, 28) => Look::new().fill(bars.scroll_track).glyph(Glyph::Thumb(part == 28), bars.scroll_thumb),
         // WP_DIALOG: a dialog's face.
         (Class::Window, 29) => Look::new().fill(FACE_DISABLED),
 
@@ -942,10 +946,20 @@ mod tests {
     }
 
     #[test]
-    fn scroll_bars_and_windows_keep_otws_dark_look() {
-        assert_eq!(look(Class::ScrollBar, 6, 1).unwrap().fill, Some(theme::scroll_track()));
+    fn scroll_bars_are_light_and_windows_keep_otws_look() {
+        // (#2252: a program's scroll bar parts are light while the
+        // shell is dark; a dark-mode variant's are turned round.)
+        assert_eq!(theme::mode(), theme::Mode::Dark);
+        assert_eq!(look(Class::ScrollBar, 6, 1).unwrap().fill, Some(theme::LIGHT.scroll_track));
         let thumb = look(Class::ScrollBar, 3, 1).unwrap();
-        assert_eq!((thumb.glyph, thumb.glyph_color), (Glyph::Thumb(true), theme::scroll_thumb()));
+        assert_eq!((thumb.glyph, thumb.glyph_color), (Glyph::Thumb(true), theme::LIGHT.scroll_thumb));
+        assert_eq!(look(Class::Window, 25, 1).unwrap().fill, Some(theme::LIGHT.scroll_track), "WP_HORZSCROLL");
+        let level = |c: Rgb| c >> 8 & 0xFF;
+        let turned = dark(look(Class::ScrollBar, 3, 1).unwrap());
+        assert!(level(turned.fill.unwrap()) < 0x50 && level(turned.glyph_color) > level(turned.fill.unwrap()) + 0x30, "{turned:?}");
+        let hot = dark(look(Class::ScrollBar, 3, 2).unwrap());
+        let pressed = dark(look(Class::ScrollBar, 3, 3).unwrap());
+        assert!(level(turned.glyph_color) < level(hot.glyph_color) && level(hot.glyph_color) < level(pressed.glyph_color), "lighter when hot, more when dragged");
         assert_eq!(look(Class::ScrollBar, 1, 5).unwrap().glyph, Glyph::Chevron(1), "down");
         assert_eq!(look(Class::ScrollBar, 1, 13).unwrap().glyph, Glyph::Chevron(3), "right");
         assert_eq!(look(Class::ScrollBar, 1, 20).unwrap().glyph, Glyph::Chevron(3), "right hover");
