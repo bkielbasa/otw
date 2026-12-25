@@ -857,6 +857,20 @@ GUARDED = {
     "LoadBitmapA", "LoadBitmapW", "LoadCursorFromFileA", "LoadCursorFromFileW", "LoadStringW",
     # #2170: the task dialog's TASKDIALOGCONFIG, strings and outs.
     "TaskDialog", "TaskDialogIndirect",
+    # Round 17 (#2028): IP Helper's tables, rows and routes (ipif.rs,
+    # route.rs), DHCP (dhcpcsvc.rs), MPR's WNet calls (smb/wnet.rs,
+    # wnet_enum.rs), FreeAddrInfoEx; COMCTL32's image list outs, subclass
+    # data, CreateToolbarEx and the task dialog (commctrl.rs,
+    # taskdialog.rs). The controls' messages read lParam through
+    # `x64::relayed_params` (High tests in their *_high_tests.rs).
+    "GetIpInterfaceTable", "GetUnicastIpAddressTable", "GetIpInterfaceEntry",
+    "InitializeIpInterfaceEntry", "GetIpForwardTable2", "GetIpNetTable2", "GetIpNetEntry2",
+    "ResolveIpNetEntry2", "GetBestRoute2", "DhcpCApiInitialize", "DhcpRequestParams",
+    "WNetAddConnection2", "WNetAddConnection3", "WNetAddConnection", "WNetCancelConnection2",
+    "WNetCancelConnection", "WNetGetConnection", "WNetGetLastError", "WNetOpenEnum",
+    "WNetEnumResource", "WNetCloseEnum", "WNetGetUser", "FreeAddrInfoExW", "FreeAddrInfoEx",
+    "GetWindowSubclass", "ImageList_GetIconSize", "ImageList_GetImageInfo",
+    "ImageList_DrawIndirect", "CreateToolbarEx", "TaskDialog", "TaskDialogIndirect",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
