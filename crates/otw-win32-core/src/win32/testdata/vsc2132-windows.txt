@@ -1,0 +1,508 @@
+pointer 8
+export kernel32.dll!K32GetPerformanceInfo: yes
+export kernelbase.dll!K32GetPerformanceInfo: yes
+export psapi.dll!GetPerformanceInfo: yes
+export kernel32.dll!GetPerformanceInfo: no
+export powrprof.dll!CallNtPowerInformation: yes
+export kernel32.dll!CallNtPowerInformation: no
+export kernelbase.dll!CallNtPowerInformation: no
+export ntdll.dll!NtPowerInformation: yes
+export kernel32.dll!DiscardVirtualMemory: yes
+export kernelbase.dll!DiscardVirtualMemory: yes
+export kernel32.dll!OfferVirtualMemory: yes
+export kernel32.dll!ReclaimVirtualMemory: yes
+export user32.dll!RegisterSuspendResumeNotification: yes
+export user32.dll!UnregisterSuspendResumeNotification: yes
+export powrprof.dll!PowerRegisterSuspendResumeNotification: yes
+export user32.dll!RegisterPointerDeviceNotifications: yes
+export ws2_32.dll!WSALookupServiceBeginW: yes
+export ws2_32.dll!WSALookupServiceBeginA: yes
+export ws2_32.dll!WSALookupServiceNextW: yes
+export ws2_32.dll!WSALookupServiceNextA: yes
+export ws2_32.dll!WSALookupServiceEnd: yes
+export crypt32.dll!CertControlStore: yes
+export advapi32.dll!RegNotifyChangeKeyValue: yes
+export kernelbase.dll!RegNotifyChangeKeyValue: yes
+perf sizeof 104
+perf K32 exact: ret 1 err 0 cb 104 page 4096
+perf commit total <= limit: yes
+perf commit total <= peak: yes
+perf peak <= limit: yes
+perf available < physical: yes
+perf cache < physical: yes
+perf kernel = paged + nonpaged: yes
+perf kernel < physical: yes
+perf physical pages = GlobalMemoryStatusEx total phys / page: yes
+perf available ~ avail phys (64 MiB): yes
+perf commit limit = total page file / page: yes
+perf commit total ~ page file used (64 MiB): yes
+perf commit limit >= physical: yes
+perf system cache > 0: yes; kernel paged > 0: yes; nonpaged > 0: yes
+perf processes ~ snapshot (10): yes; threads ~ snapshot (100): yes; handles > threads: yes
+perf K32 cb 104: ret 1 err 0 written to 100 cb field 104
+perf K32 cb 103: ret 0 err 24 written to 0 cb field 3435973836
+perf K32 cb 120: ret 1 err 0 written to 100 cb field 104
+perf K32 cb 4: ret 0 err 24 written to 0 cb field 3435973836
+perf K32 cb 0: ret 0 err 24 written to 0 cb field 3435973836
+performance: exception c0000005
+power processors: status 00000000 sizeof 24
+power processors: numbers in order yes, limit = max yes, current = max yes, current <= max yes, max = ~MHz yes, all max the same yes
+power processors: idle states max 1 current 1; past the last untouched yes
+power processors size - 1: status c0000023 first untouched yes
+power processors one entry (of several): status c0000023 first untouched yes
+power processors size + 2 entries: status 00000000 extra untouched yes
+power processors null out: status c000000d
+power processors null out size 0: status c000000d
+power processors with input: status c000000d
+power level 0 big size 4096: status c000000d c000000d written 0
+power level 0 none size 0: status c000000d c000000d written 0
+power level 0 four size 4: status c000000d c000000d written 0
+power level 1 big size 4096: status c000000d c000000d written 0
+power level 1 none size 0: status c000000d c000000d written 0
+power level 1 four size 4: status c000000d c000000d written 0
+power level 4 big size 4096: status 00000000 00000000 written 76
+power level 4 none size 0: status c000000d c000000d written 0
+power level 4 four size 4: status c0000023 c0000023 written 0
+power level 5 big size 4096: status 00000000 00000000 written 32
+power level 5 none size 0: status c000000d c000000d written 0
+power level 5 four size 4: status c0000023 c0000023 written 0
+power level 8 big size 4096: status 00000000 00000000 written 232
+power level 8 none size 0: status c000000d c000000d written 0
+power level 8 four size 4: status c0000023 c0000023 written 0
+power level 9 big size 4096: status 00000000 00000000 written 24
+power level 9 none size 0: status c000000d c000000d written 0
+power level 9 four size 4: status c0000023 c0000023 written 0
+power level 12 big size 4096: status 00000000 00000000 written 16
+power level 12 none size 0: status c000000d c000000d written 0
+power level 12 four size 4: status c0000023 c0000023 written 0
+power level 14 big size 4096: status 00000000 00000000 written 8
+power level 14 none size 0: status c000000d c000000d written 0
+power level 14 four size 4: status c0000023 c0000023 written 0
+power level 15 big size 4096: status 00000000 00000000 written 8
+power level 15 none size 0: status c000000d c000000d written 0
+power level 15 four size 4: status c0000023 c0000023 written 0
+power level 16 big size 4096: status 00000000 00000000 written 4
+power level 16 none size 0: status c000000d c000000d written 0
+power level 16 four size 4: status 00000000 00000000 written 4
+power level 18 big size 4096: status c0000002 c0000002 written 0
+power level 18 none size 0: status c0000002 c0000002 written 0
+power level 18 four size 4: status c0000002 c0000002 written 0
+power level 19 big size 4096: status c0000002 c0000002 written 0
+power level 19 none size 0: status c0000002 c0000002 written 0
+power level 19 four size 4: status c0000002 c0000002 written 0
+power level 22 big size 4096: status c0000002 c0000002 written 0
+power level 22 none size 0: status c0000002 c0000002 written 0
+power level 22 four size 4: status c0000002 c0000002 written 0
+power level 29 big size 4096: status c000000d c000000d written 0
+power level 29 none size 0: status c000000d c000000d written 0
+power level 29 four size 4: status c000000d c000000d written 0
+power level 32 big size 4096: status c000000d c000000d written 0
+power level 32 none size 0: status c000000d c000000d written 0
+power level 32 four size 4: status c000000d c000000d written 0
+power level 33 big size 4096: status c000000d c000000d written 0
+power level 33 none size 0: status c000000d c000000d written 0
+power level 33 four size 4: status c000000d c000000d written 0
+power level 34 big size 4096: status c000000d c000000d written 0
+power level 34 none size 0: status c000000d c000000d written 0
+power level 34 four size 4: status c000000d c000000d written 0
+power level 35 big size 4096: status c000000d c000000d written 0
+power level 35 none size 0: status c000000d c000000d written 0
+power level 35 four size 4: status c000000d c000000d written 0
+power level 36 big size 4096: status c000000d c000000d written 0
+power level 36 none size 0: status c000000d c000000d written 0
+power level 36 four size 4: status c000000d c000000d written 0
+power level 38 big size 4096: status c000000d c000000d written 0
+power level 38 none size 0: status c000000d c000000d written 0
+power level 38 four size 4: status c000000d c000000d written 0
+power level 40 big size 4096: status c000000d c000000d written 0
+power level 40 none size 0: status c000000d c000000d written 0
+power level 40 four size 4: status c000000d c000000d written 0
+power level 46 big size 4096: status c000000d c000000d written 0
+power level 46 none size 0: status c000000d c000000d written 0
+power level 46 four size 4: status c000000d c000000d written 0
+power level 200 big size 4096: status c000000d c000000d written 0
+power level 200 none size 0: status c000000d c000000d written 0
+power level 200 four size 4: status c000000d c000000d written 0
+power level -1 big size 4096: status c000000d c000000d written 0
+power level -1 none size 0: status c000000d c000000d written 0
+power level -1 four size 4: status c000000d c000000d written 0
+power battery: status 00000000 ac 1 present 0 charging 0 discharging 0
+power capabilities: status 00000000 bytes 00 00 00 00 00 00 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+power information: status 00000000 cooling mode 0
+power execution state: status 00000000 value 00000000
+power last wake: status 00000000 nonzero no
+power last sleep: status 00000000 nonzero no
+lookup before WSAStartup: ret -1 err 10093
+lookup sizeof WSAQUERYSETW 120
+lookup nla begin: ret 0 err 0 handle yes
+lookup nla next 0 (16 bytes): ret -1 err 10014 length > set yes
+lookup nla next 1 (8 KiB): ret 0 err 0 length > set yes
+lookup nla set: size 136 namespace 15 name inside nonempty yes class null version null comment null provider null context null protocols 0 query null addrs 0 blob null outflags 10
+lookup nla next 2 (8 KiB): ret 0 err 0 length > set yes
+lookup nla next 3 (8 KiB): ret -1 err 10110 length > set yes
+lookup nla next after the end: ret -1 err 10110
+lookup nla results: several
+lookup nla end: ret 0 err 0
+lookup nla end again: ret -1 err 6
+lookup nla all begin: ret 0 err 0 handle yes
+lookup nla all next 0 (16 bytes): ret -1 err 10014 length > set yes
+lookup nla all next 1 (8 KiB): ret 0 err 0 length > set yes
+lookup nla all set: size 2248 namespace 15 name inside nonempty yes class null version null comment null provider null context null protocols 0 query null addrs 0 blob inside outflags 10
+lookup nla all blob size 2096: [type 3 size 1048] connectivity 2 internet 1 [type 1 size 1048]
+lookup nla all next 2 (8 KiB): ret 0 err 0 length > set yes
+lookup nla all next 3 (8 KiB): ret -1 err 10110 length > set yes
+lookup nla all next after the end: ret -1 err 10110
+lookup nla all results: several
+lookup nla all end: ret 0 err 0
+lookup nla all end again: ret -1 err 6
+lookup nla deep begin: ret 0 err 0 handle yes
+lookup nla deep next 0 (16 bytes): ret -1 err 10014 length > set yes
+lookup nla deep next 1 (8 KiB): ret 0 err 0 length > set yes
+lookup nla deep set: size 2248 namespace 15 name inside nonempty yes class null version null comment null provider null context null protocols 0 query null addrs 0 blob inside outflags 10
+lookup nla deep blob size 2096: [type 3 size 1048] connectivity 2 internet 1 [type 1 size 1048]
+lookup nla deep next 2 (8 KiB): ret 0 err 0 length > set yes
+lookup nla deep next 3 (8 KiB): ret -1 err 10110 length > set yes
+lookup nla deep next after the end: ret -1 err 10110
+lookup nla deep results: several
+lookup nla deep end: ret 0 err 0
+lookup nla deep end again: ret -1 err 6
+lookup hostname begin: ret 0 err 0 handle yes
+lookup hostname next 0 (16 bytes): ret -1 err 10014 length > set yes
+lookup hostname next 1 (8 KiB): ret 0 err 0 length > set yes
+lookup hostname set: size 120 namespace 12 name inside nonempty yes class null version null comment null provider null context null protocols 0 query inside addrs 0 blob null outflags 0
+lookup hostname name = gethostname yes (case-insensitively yes)
+lookup hostname next 2 (8 KiB): ret -1 err 10110 length > set yes
+lookup hostname next after the end: ret -1 err 10110
+lookup hostname results: one
+lookup hostname end: ret 0 err 0
+lookup hostname end again: ret -1 err 6
+lookup hostname null name begin: ret 0 err 0 handle yes
+lookup hostname null name next 0 (16 bytes): ret -1 err 10014 length > set yes
+lookup hostname null name next 1 (8 KiB): ret 0 err 0 length > set yes
+lookup hostname null name set: size 120 namespace 12 name inside nonempty yes class null version null comment null provider null context null protocols 0 query inside addrs 0 blob null outflags 0
+lookup hostname null name next 2 (8 KiB): ret -1 err 10110 length > set yes
+lookup hostname null name next after the end: ret -1 err 10110
+lookup hostname null name results: one
+lookup hostname null name end: ret 0 err 0
+lookup hostname null name end again: ret -1 err 6
+lookup localhost begin: ret 0 err 0 handle yes
+lookup localhost next 0 (16 bytes): ret -1 err 10014 length > set yes
+lookup localhost next 1 (8 KiB): ret 0 err 0 length > set yes
+lookup localhost set: size 120 namespace 12 name inside nonempty yes class null version null comment null provider null context null protocols 0 query inside addrs 1 blob null outflags 0
+lookup localhost addr 0: local inside/16 remote family 2 length 16 loopback yes type 2 protocol 17
+lookup localhost name is localhost no
+lookup localhost next 2 (8 KiB): ret -1 err 10110 length > set yes
+lookup localhost next after the end: ret -1 err 10110
+lookup localhost results: one
+lookup localhost end: ret 0 err 0
+lookup localhost end again: ret -1 err 6
+lookup dns no class begin: ret -1 err 87 handle no
+lookup all hostname begin: ret 0 err 0 handle yes
+lookup all hostname next 0 (16 bytes): ret -1 err 10014 length > set yes
+lookup all hostname next 1 (8 KiB): ret 0 err 0 length > set yes
+lookup all hostname set: size 120 namespace 12 name inside nonempty yes class null version null comment null provider null context null protocols 0 query inside addrs 0 blob null outflags 0
+lookup all hostname next 2 (8 KiB): ret -1 err 10110 length > set yes
+lookup all hostname next after the end: ret -1 err 10110
+lookup all hostname results: one
+lookup all hostname end: ret 0 err 0
+lookup all hostname end again: ret -1 err 6
+lookup namespace 999 begin: ret -1 err 10108 handle no
+lookup size 0: ret -1 err 10022
+lookup size + 8: ret 0 err 0
+lookup null set: ret -1 err 10014
+lookup null handle: ret -1 err 10014
+lookup end null: ret -1 err 6
+lookup: exception c0000005
+reg open HKLM tcpip: 0
+reg values tcpip:
+reg open HKLM tcpip6: 0
+reg values tcpip6:
+reg open HKLM dnscache: 0
+reg values dnscache:
+reg open HKLM dns policy: 2
+reg open HKLM tcpip read: 0
+reg values tcpip read: [DataBasePath 2] [Domain 1] [ForwardBroadcasts 4] [ICSDomain 1] [IPEnableRouter 4] [NameServer 1] [SyncDomainWithMembership 4] [NV Hostname 1] [Hostname 1] [Health 3] [PortTrackerEnabledMode 4] [DhcpDomain 1] [DhcpNameServer 1]
+reg open HKLM sqm: 0
+reg values sqm: [CabSessionAfterSize 4] [MachineId 1]
+reg open HKLM current version: 0
+reg values current version: [SystemRoot 1] [BaseBuildRevisionNumber 4] [BuildBranch 1] [BuildGUID 1] [BuildLab 1] [BuildLabEx 1] [CompositionEditionID 1] [CurrentBuild 1] [CurrentBuildNumber 1] [CurrentMajorVersionNumber 4] [CurrentMinorVersionNumber 4] [CurrentType 1] [CurrentVersion 1] [DisplayVersion 1] [EditionID 1] [EditionSubManufacturer 1] [EditionSubstring 1] [EditionSubVersion 1] [InstallationType 1] [InstallDate 4] [ProductName 1] [ReleaseId 1] [SoftwareType 1] [UBR 4] [PathName 1] [PendingInstall 4] [LCUVer 1] [ProductId 1] [DigitalProductId 3] [DigitalProductId4 3] [InstallTime 11]
+reg open HKCU keyboard preference: 0
+reg values keyboard preference: [On 1]
+reg open HKCU accessibility: 0
+reg values accessibility: [MessageDuration 4] [MinimumHitRadius 4]
+reg sqm MachineId: 0 type 1 braced guid yes upper yes
+reg keyboard preference On: 0 type 1 value '0'
+reg CurrentBuild: 0 type 1
+reg EditionID: 0 type 1
+notify last set: 0; before a change unset
+notify last set: after a value set set
+notify last set: after a second set, not armed again unset
+notify last set no subtree: 0; after a subkey's value set unset
+notify last set no subtree: then a value deleted set
+notify last set subtree: 0; after a subkey's value set unset
+notify name: 0; after a value set set
+notify name: then a subkey made set
+notify name: 0; after a subkey deleted unset
+notify name no subtree: 0; after a grandchild made unset
+notify thread agnostic: 0
+notify two events: 0; first set second set
+notify filter 0: 0
+notify filter 0x100: 87
+notify filter all | 0x100: 87
+notify filter 0x20000000: 87
+notify async no event: 87
+notify async made-up event: 6
+notify async mutex: 6
+notify made-up key: 6
+notify null key: 6
+notify HKEY_CURRENT_USER: 0
+notify key without KEY_NOTIFY: 5
+notify then the key closed: 0; set
+notify the parent's value set: 0; unset
+notify then the key deleted: set
+cert memory code 2 flags 0: ret 0 err 00000078
+cert memory event after notify: unset
+cert memory code 2 flags 0: ret 0 err 00000078
+cert memory code 2 flags 0 null: ret 0 err 00000078
+cert memory code 1 flags 0: ret 0 err 00000078
+cert memory code 1 flags 0 null: ret 0 err 00000078
+cert memory code 5 flags 0: ret 0 err 00000078
+cert memory code 5 flags 0: ret 0 err 00000078
+cert memory code 5 flags 0 null: ret 0 err 00000078
+cert memory code 3 flags 0 null: ret 0 err 00000078
+cert memory code 3 flags 1 null: ret 0 err 00000078
+cert memory code 4 flags 0 null: ret 0 err 00000078
+cert memory code 2 flags 0 null: ret 0 err 00000078
+cert memory code 7 flags 0 null: ret 0 err 00000078
+cert memory code 99 flags 0 null: ret 0 err 00000078
+cert memory code 1 flags 128 null: ret 0 err 00000078
+cert current user ROOT code 2 flags 0: ret 1 err 80092004
+cert current user ROOT event after notify: unset
+cert current user ROOT code 2 flags 0: ret 1 err 00000000
+cert current user ROOT code 2 flags 0 null: ret 1 err 00000000
+cert current user ROOT code 1 flags 0: ret 1 err 00000000
+cert current user ROOT code 1 flags 0 null: ret 1 err 00000000
+cert current user ROOT code 5 flags 0: ret 1 err 00000000
+cert current user ROOT code 5 flags 0: ret 1 err 00000000
+cert current user ROOT code 5 flags 0 null: ret 1 err 00000000
+cert current user ROOT code 3 flags 0 null: ret 1 err 00000000
+cert current user ROOT code 3 flags 1 null: ret 1 err 00000000
+cert current user ROOT code 4 flags 0 null: ret 1 err 00000000
+cert current user ROOT code 2 flags 0 null: ret 1 err 00000000
+cert current user ROOT code 7 flags 0 null: ret 0 err 00000078
+cert current user ROOT code 99 flags 0 null: ret 0 err 00000078
+cert current user ROOT code 1 flags 128 null: ret 1 err 00000000
+cert local machine CA code 2 flags 0: ret 1 err 80092004
+cert local machine CA event after notify: unset
+cert local machine CA code 2 flags 0: ret 1 err 00000000
+cert local machine CA code 2 flags 0 null: ret 1 err 00000000
+cert local machine CA code 1 flags 0: ret 1 err 00000000
+cert local machine CA code 1 flags 0 null: ret 1 err 00000000
+cert local machine CA code 5 flags 0: ret 1 err 00000000
+cert local machine CA code 5 flags 0: ret 1 err 00000000
+cert local machine CA code 5 flags 0 null: ret 1 err 00000000
+cert local machine CA code 3 flags 0 null: ret 1 err 00000000
+cert local machine CA code 3 flags 1 null: ret 1 err 00000000
+cert local machine CA code 4 flags 0 null: ret 1 err 00000000
+cert local machine CA code 2 flags 0 null: ret 1 err 00000000
+cert local machine CA code 7 flags 0 null: ret 0 err 00000078
+cert local machine CA code 99 flags 0 null: ret 0 err 00000078
+cert local machine CA code 1 flags 128 null: ret 1 err 00000000
+cert group policy ROOT opened yes
+cert group policy ROOT code 2 flags 0: ret 1 err 80092004
+cert group policy ROOT event after notify: unset
+cert group policy ROOT code 2 flags 0: ret 1 err 00000000
+cert group policy ROOT code 2 flags 0 null: ret 1 err 00000000
+cert group policy ROOT code 1 flags 0: ret 1 err 00000000
+cert group policy ROOT code 1 flags 0 null: ret 1 err 00000000
+cert group policy ROOT code 5 flags 0: ret 1 err 00000000
+cert group policy ROOT code 5 flags 0: ret 1 err 00000000
+cert group policy ROOT code 5 flags 0 null: ret 1 err 00000000
+cert group policy ROOT code 3 flags 0 null: ret 1 err 00000000
+cert group policy ROOT code 3 flags 1 null: ret 1 err 00000000
+cert group policy ROOT code 4 flags 0 null: ret 1 err 00000000
+cert group policy ROOT code 2 flags 0 null: ret 1 err 00000000
+cert group policy ROOT code 7 flags 0 null: ret 0 err 00000078
+cert group policy ROOT code 99 flags 0 null: ret 0 err 00000078
+cert group policy ROOT code 1 flags 128 null: ret 1 err 00000000
+cert enterprise ROOT opened yes
+cert CertOpenSystemStore CA code 2 flags 0: ret 1 err 80092004
+cert CertOpenSystemStore CA event after notify: unset
+cert CertOpenSystemStore CA code 2 flags 0: ret 1 err 00000000
+cert CertOpenSystemStore CA code 2 flags 0 null: ret 1 err 00000000
+cert CertOpenSystemStore CA code 1 flags 0: ret 1 err 00000000
+cert CertOpenSystemStore CA code 1 flags 0 null: ret 1 err 00000000
+cert CertOpenSystemStore CA code 5 flags 0: ret 1 err 00000000
+cert CertOpenSystemStore CA code 5 flags 0: ret 1 err 00000000
+cert CertOpenSystemStore CA code 5 flags 0 null: ret 1 err 00000000
+cert CertOpenSystemStore CA code 3 flags 0 null: ret 1 err 00000000
+cert CertOpenSystemStore CA code 3 flags 1 null: ret 1 err 00000000
+cert CertOpenSystemStore CA code 4 flags 0 null: ret 1 err 00000000
+cert CertOpenSystemStore CA code 2 flags 0 null: ret 1 err 00000000
+cert CertOpenSystemStore CA code 7 flags 0 null: ret 0 err 00000078
+cert CertOpenSystemStore CA code 99 flags 0 null: ret 0 err 00000078
+cert CertOpenSystemStore CA code 1 flags 128 null: ret 1 err 00000000
+cert empty collection code 2 flags 0: ret 1 err 00000000
+cert empty collection event after notify: unset
+cert empty collection code 2 flags 0: ret 1 err 00000000
+cert empty collection code 2 flags 0 null: ret 1 err 00000000
+cert empty collection code 1 flags 0: ret 1 err 00000000
+cert empty collection code 1 flags 0 null: ret 1 err 00000000
+cert empty collection code 5 flags 0: ret 1 err 00000000
+cert empty collection code 5 flags 0: ret 1 err 00000000
+cert empty collection code 5 flags 0 null: ret 1 err 00000000
+cert empty collection code 3 flags 0 null: ret 1 err 00000000
+cert empty collection code 3 flags 1 null: ret 1 err 00000000
+cert empty collection code 4 flags 0 null: ret 1 err 00000000
+cert empty collection code 2 flags 0 null: ret 1 err 00000000
+cert empty collection code 7 flags 0 null: ret 1 err 00000000
+cert empty collection code 99 flags 0 null: ret 1 err 00000000
+cert empty collection code 1 flags 128 null: ret 1 err 00000000
+cert collection of a memory store code 2 flags 0: ret 0 err 00000078
+cert collection of a memory store event after notify: unset
+cert collection of a memory store code 2 flags 0: ret 0 err 00000078
+cert collection of a memory store code 2 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 1 flags 0: ret 0 err 00000078
+cert collection of a memory store code 1 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 5 flags 0: ret 0 err 00000078
+cert collection of a memory store code 5 flags 0: ret 0 err 00000078
+cert collection of a memory store code 5 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 3 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 3 flags 1 null: ret 0 err 00000078
+cert collection of a memory store code 4 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 2 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 7 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 99 flags 0 null: ret 0 err 00000078
+cert collection of a memory store code 1 flags 128 null: ret 0 err 00000078
+cert collection of system stores code 2 flags 0: ret 1 err 00000000
+cert collection of system stores event after notify: unset
+cert collection of system stores code 2 flags 0: ret 1 err 00000000
+cert collection of system stores code 2 flags 0 null: ret 1 err 00000000
+cert collection of system stores code 1 flags 0: ret 1 err 00000000
+cert collection of system stores code 1 flags 0 null: ret 1 err 00000000
+cert collection of system stores code 5 flags 0: ret 1 err 00000000
+cert collection of system stores code 5 flags 0: ret 1 err 00000000
+cert collection of system stores code 5 flags 0 null: ret 1 err 00000000
+cert collection of system stores code 3 flags 0 null: ret 1 err 00000000
+cert collection of system stores code 3 flags 1 null: ret 1 err 00000000
+cert collection of system stores code 4 flags 0 null: ret 1 err 00000000
+cert collection of system stores code 2 flags 0 null: ret 1 err 00000000
+cert collection of system stores code 7 flags 0 null: ret 0 err 00000078
+cert collection of system stores code 99 flags 0 null: ret 0 err 00000078
+cert collection of system stores code 1 flags 128 null: ret 1 err 00000000
+cert collection of a system and a memory store code 2 flags 0: ret 1 err 00000078
+cert collection of a system and a memory store event after notify: unset
+cert collection of a system and a memory store code 2 flags 0: ret 1 err 00000078
+cert collection of a system and a memory store code 2 flags 0 null: ret 1 err 00000078
+cert collection of a system and a memory store code 1 flags 0: ret 1 err 00000078
+cert collection of a system and a memory store code 1 flags 0 null: ret 1 err 00000078
+cert collection of a system and a memory store code 5 flags 0: ret 1 err 00000078
+cert collection of a system and a memory store code 5 flags 0: ret 1 err 00000078
+cert collection of a system and a memory store code 5 flags 0 null: ret 1 err 00000078
+cert collection of a system and a memory store code 3 flags 0 null: ret 1 err 00000078
+cert collection of a system and a memory store code 3 flags 1 null: ret 1 err 00000078
+cert collection of a system and a memory store code 4 flags 0 null: ret 1 err 00000078
+cert collection of a system and a memory store code 2 flags 0 null: ret 1 err 00000078
+cert collection of a system and a memory store code 7 flags 0 null: ret 0 err 00000078
+cert collection of a system and a memory store code 99 flags 0 null: ret 0 err 00000078
+cert collection of a system and a memory store code 1 flags 128 null: ret 1 err 00000078
+cert own code 2 flags 0: ret 1 err 80092004
+cert own: made a certificate yes; before a change unset; count 0
+cert own: added through the other handle yes; event set; count before resync 0
+cert own code 1 flags 0: ret 1 err 80092004
+cert own: count after resync 1; event unset
+cert own: deleted through the other handle; event set (re-armed by the resync)
+cert own code 2 flags 0: ret 1 err 80092004
+cert own code 5 flags 0: ret 1 err 00000000
+cert own: added after cancel; event unset
+cert own code 2 flags 0: ret 1 err 80092004
+cert own: notify then the store closed; event set
+suspend register top-level window flags 0: pointer (8-aligned) err 0
+suspend unregister it: ret 1 err 0
+suspend unregister it again: ret 0 err 87
+suspend register child window flags 0: pointer (8-aligned) err 0
+suspend unregister it: ret 1 err 0
+suspend unregister it again: ret 0 err 87
+suspend register message-only window flags 0: pointer (8-aligned) err 0
+suspend unregister it: ret 1 err 0
+suspend unregister it again: ret 0 err 87
+suspend register null window flags 0: pointer (8-aligned) err 0
+suspend unregister it: ret 1 err 0
+suspend unregister it again: ret 0 err 87
+suspend register made-up window flags 0: pointer (8-aligned) err 0
+suspend unregister it: ret 1 err 0
+suspend unregister it again: ret 0 err 87
+suspend register desktop window flags 0: pointer (8-aligned) err 0
+suspend unregister it: ret 1 err 0
+suspend unregister it again: ret 0 err 87
+suspend register window as service flags 1: null err 87
+suspend register window flags 3 flags 3: null err 87
+suspend register window flags 4 flags 4: null err 87
+notifications: exception c0000005
+discard committed 64 KiB: ret 0 err 158
+discard committed 64 KiB: then zero
+memory after discard: state 1000 protect 4 type 20000
+discard one page: ret 0 err 158
+discard one page: it zero, the page before kept
+discard unaligned address: ret 87 err 0
+discard unaligned address: then kept
+discard unaligned size: ret 87 err 0
+discard unaligned size: first page kept
+discard size 0: ret 87 err 0
+discard null: ret 87 err 0
+discard past the region: ret 87 err 0
+discard read-only page: ret 87 err 0
+discard read-only page: then kept
+discard no-access page: ret 87 err 0
+discard execute-read-write page: ret 87 err 0
+discard guard page: ret 87 err 0
+discard range with a decommitted page: ret 87 err 0
+discard decommitted page alone: ret 87 err 0
+discard freed: ret 87 err 0
+discard reserved only: ret 87 err 0
+discard the image: ret 87 err 0
+discard heap: ret 0 err 158
+discard mapped view: ret 0 err 158
+discard mapped view: then zero
+discard 2 MiB: ret 0 err 158
+discard 2 MiB: then zero
+discard never touched: ret 0 err 158
+discard never touched: then zero
+offer priority 0: ret 87 err 0
+offer priority 1: ret 0 err 0
+memory offered: state 1000 protect 1 type 20000
+offer priority 1: offered memory access violation
+reclaim: ret 0 err 0; then kept
+memory reclaimed: state 1000 protect 4 type 20000
+offer priority 2: ret 0 err 0
+memory offered: state 1000 protect 1 type 20000
+offer priority 2: offered memory access violation
+reclaim: ret 0 err 0; then kept
+memory reclaimed: state 1000 protect 4 type 20000
+offer priority 3: ret 0 err 0
+memory offered: state 1000 protect 1 type 20000
+offer priority 3: offered memory access violation
+reclaim: ret 0 err 0; then kept
+memory reclaimed: state 1000 protect 4 type 20000
+offer priority 4: ret 0 err 0
+memory offered: state 1000 protect 1 type 20000
+offer priority 4: offered memory access violation
+reclaim: ret 0 err 0; then kept
+memory reclaimed: state 1000 protect 4 type 20000
+offer priority 5: ret 87 err 0
+offer priority 6: ret 87 err 0
+reclaim not offered: ret 87 err 0
+offer unaligned address: ret 87
+offer unaligned size: ret 87
+offer size 0: ret 87
+offer null: ret 87
+offer twice: ret 0 87
+reclaim once: ret 0
+reclaim unaligned address: ret 87
+offer read-only: ret 87
+offer reserved only: ret 87
+reclaim reserved only: ret 87
+offer past the region: ret 87
+offer freed: ret 87
+reclaim freed: ret 87
+exit=0

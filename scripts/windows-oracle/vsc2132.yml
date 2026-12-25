@@ -1,0 +1,52 @@
+# What the functions VS Code calls at start answer (#2132): performance
+# and power information, NLA and DNS lookups, registry notifications and
+# keys, certificate store controls, suspend/resume and pointer device
+# notifications, discarded and offered memory.
+# Built x64 and x86, run on Server 2025 and 2022.
+name: vsc2132
+on:
+  push:
+    branches: [ci-2132]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT vsc2132.c /Febin/vsc2132-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\vsc2132-x86.exe > out\vsc2132-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vsc2132-x86.txt
+          cmd /c "bin\vsc2132-x86.exe b > out\vsc2132b-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vsc2132b-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT vsc2132.c /Febin/vsc2132-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\vsc2132-x64.exe > out\vsc2132-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vsc2132-x64.txt
+          cmd /c "bin\vsc2132-x64.exe b > out\vsc2132b-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vsc2132b-x64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vsc2132-${{ matrix.os }}
+          path: scripts/windows-oracle/out

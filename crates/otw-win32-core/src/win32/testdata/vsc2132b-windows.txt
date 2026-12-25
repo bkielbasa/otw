@@ -1,0 +1,140 @@
+pointer 8
+notify b name, a value set: 0; unset
+notify b name, a subkey made: 0; set
+notify b name, a subkey deleted: 0; set
+notify b name, a grandchild made: 0; unset
+notify b name subtree, a grandchild made: 0; set
+notify b name subtree, a subkey's value set: 0; unset
+notify b last set, a value set: 0; set
+notify b last set, a subkey made: 0; unset
+notify b last set, a subkey deleted: 0; unset
+notify b last set, a subkey's value set: 0; unset
+notify b last set subtree, a subkey's value set: 0; set
+notify b last set subtree, a grandchild made: 0; unset
+notify b last set, set twice with a reset between: 0; unset
+notify b last set, the same data again: 0; unset
+notify b name, then last set on the same handle, a value set: second request 0
+notify b name, then last set on the same handle, a value set: 0; unset
+notify b last set, two requests on the handle: second event set
+notify b last set, two requests on the handle: 0; set
+notify b last set, RegSetKeyValue by path: 0; set
+notify b filter 0, a value set: 0; unset
+notify b filter 0, a subkey made: 0; unset
+notify b security, the DACL set: 0; set
+notify b last set, the DACL set: 0; unset
+notify b attributes, the DACL set: 0; set
+notify b attributes, a value set: 0; unset
+notify b all, the DACL set: 0; set
+notify b thread agnostic last set, a value set: 0; set
+suspend b register callback: pointer (8-aligned) err 0
+suspend b unregister it: ret 1 err 0
+suspend b unregister it again: ret 0 err 87
+suspend b register a null callback: pointer (8-aligned) err 0
+suspend b register the same window twice: pointer (8-aligned) pointer (8-aligned), the same no
+suspend b unregister null: ret 0 err 87
+suspend b unregister a power setting notification: ret 0 err 87
+suspend b then the power setting one itself: ret 1 err 0
+suspend b power setting unregister of a suspend one: ret 0 err 87
+suspend b then the suspend one itself: ret 1 err 0
+suspend b unregister after its window was destroyed: ret 1 err 0
+pointer b register top-level window: ret 1 err 0
+pointer b register top-level window again: ret 0 err 0
+pointer b register top-level window range: ret 0 err 0
+pointer b register child window: ret 1 err 0
+pointer b register message-only window: ret 1 err 0
+pointer b register null window: ret 0 err 1400
+pointer b register made-up window: ret 0 err 1400
+pointer b register desktop window: ret 5 err 0
+pointer b register range 2: ret 0 err 0
+pointer b another process's window found yes
+pointer b register another process's window: ret 5 err 0
+pointer b register a destroyed window: ret 0 err 1400
+lookup b nla name: small ret -1 err 10014
+lookup b nla name: with the length asked ret 0 err 0; length after same; dwSize 136; needed - sizeof - name bytes 2; name at sizeof + 0
+lookup b nla all: small ret -1 err 10014
+lookup b nla all: with the length asked ret 0 err 0; length after same; dwSize 2248; needed - sizeof - name bytes 2114; name at sizeof + 0
+lookup b nla all: blob struct at sizeof + 16, data at sizeof + 32
+lookup b nla all: entry type 3 size 1048 next 1048 connectivity 2 internet 1
+lookup b nla all: entry type 1 size 1048 next 0 if type 6 speed nonzero adapter length 38 braced yes
+lookup b nla all: comment no, name ends at the buffer's end no
+lookup b nla blob: small ret -1 err 10014
+lookup b nla blob: with the length asked ret 0 err 0; length after same; dwSize 2232; needed - sizeof - name bytes 2112; name at sizeof + -1
+lookup b nla blob: blob struct at sizeof + 0, data at sizeof + 16
+lookup b nla blob: entry type 3 size 1048 next 1048 connectivity 2 internet 1
+lookup b nla blob: entry type 1 size 1048 next 0 if type 6 speed nonzero adapter length 38 braced yes
+lookup b nla blob: comment no, name ends at the buffer's end no
+lookup b nla nothing: small ret -1 err 10014
+lookup b nla nothing: with the length asked ret 0 err 0; length after same; dwSize 2248; needed - sizeof - name bytes 2114; name at sizeof + 0
+lookup b nla nothing: blob struct at sizeof + 16, data at sizeof + 32
+lookup b nla nothing: entry type 3 size 1048 next 1048 connectivity 2 internet 1
+lookup b nla nothing: entry type 1 size 1048 next 0 if type 6 speed nonzero adapter length 38 braced yes
+lookup b nla nothing: comment no, name ends at the buffer's end no
+lookup b hostname begin: ret 0 err 0
+lookup b hostname next: small err 10014; ret 0 err 0
+lookup b hostname: name = host name yes, name has a dot no, query = name yes, query = host name yes, query empty no
+lookup b hostname: needed - sizeof - name - query bytes 0; name at sizeof + 0; query at sizeof + 28; addrs at sizeof + -1
+lookup b hostname all begin: ret 0 err 0
+lookup b hostname all next: small err 10014; ret 0 err 0
+lookup b hostname all: name = host name yes, name has a dot no, query = name yes, query = host name yes, query empty no
+lookup b hostname all: needed - sizeof - name - query bytes 94; name at sizeof + 94; query at sizeof + 122; addrs at sizeof + -1
+lookup b hostname of localhost begin: ret 0 err 0
+lookup b hostname of localhost next: small err 10014; ret 0 err 0
+lookup b hostname of localhost: name = host name yes, name has a dot no, query = name yes, query = host name yes, query empty no
+lookup b hostname of localhost: needed - sizeof - name - query bytes 0; name at sizeof + 0; query at sizeof + 28; addrs at sizeof + -1
+lookup b localhost begin: ret 0 err 0
+lookup b localhost next: small err 10014; ret 0 err 0
+lookup b localhost: name = host name yes, name has a dot no, query = name yes, query = host name yes, query empty no
+lookup b localhost: needed - sizeof - name - query bytes 80; name at sizeof + 80; query at sizeof + 108; addrs at sizeof + 0
+lookup b localhost addr 0: local family 2 port 0 any yes; remote port 0 loopback yes; local at +40 remote at +56
+lookup b localhost all begin: ret 0 err 0
+lookup b localhost all next: small err 10014; ret 0 err 0
+lookup b localhost all: name = host name yes, name has a dot no, query = name yes, query = host name yes, query empty no
+lookup b localhost all: needed - sizeof - name - query bytes 186; name at sizeof + 186; query at sizeof + 214; addrs at sizeof + 16
+lookup b localhost all addr 0: local family 2 port 0 any yes; remote port 0 loopback yes; local at +40 remote at +56
+lookup b no such name begin: ret 0 err 0
+lookup b no such name next: small err 10014; ret -1 err 11001
+lookup b by name, no name begin: ret 0 err 0
+lookup b by name, no name next: small err 10014; ret 0 err 0
+lookup b by name, no name: name = host name yes, name has a dot no, query = name yes, query = host name yes, query empty no
+lookup b by name, no name: needed - sizeof - name - query bytes 160; name at sizeof + 160; query at sizeof + 188; addrs at sizeof + 0
+lookup b by name, no name addr 0: local family 2 port 0 any yes; remote port 0 loopback no; local at +80 remote at +96
+lookup b by name, no name addr 1: local family 2 port 0 any yes; remote port 0 loopback no; local at +72 remote at +88
+lookup b the host name begin: ret 0 err 0
+lookup b the host name next: small err 10014; ret 0 err 0
+lookup b the host name: name = host name yes, name has a dot no, query = name yes, query = host name yes, query empty no
+lookup b the host name: needed - sizeof - name - query bytes 160; name at sizeof + 160; query at sizeof + 188; addrs at sizeof + 0
+lookup b the host name addr 0: local family 2 port 0 any yes; remote port 0 loopback no; local at +80 remote at +96
+lookup b the host name addr 1: local family 2 port 0 any yes; remote port 0 loopback no; local at +72 remote at +88
+power b level 8: status 00000000 bytes 01 00 00 00 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 0a 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+power b level 8 with input: status c000000d
+power b level 9: status 00000000 bytes 02 00 00 00 05 00 00 00 00 00 00 00 ff ff ff ff 00 00 00 00 ff ff ff ff
+power b level 9 with input: status c0000023
+power b level 4: status 00000000 bytes 00 00 00 00 00 00 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+power b level 4 with input: status c000000d
+power b level 5: status 00000000 bytes 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+power b level 5 with input: status c000000d
+power b level 12: status 00000000 bytes 00 00 00 00 4f 00 00 00 00 00 00 00 00 00 00 00
+power b level 12 with input: status c000000d
+power b processors size + 23: status 00000000
+power b processors null input size 4: status 00000000
+perf b psapi is kernel32's: no
+perf psapi cb 104: ret 1 err 0 written to 100 cb field 104
+perf psapi cb 103: ret 0 err 24 written to 0 cb field 3435973836
+perf b peak never below commit: yes yes; limit the same twice yes; physical the same twice yes
+perf b total page file > total phys yes
+cert b ROOT code 0 flags 0 null: ret 0 err 00000078
+cert b ROOT code 6 flags 0 null: ret 0 err 00000078
+cert b ROOT code 2 flags 0: ret 1 err 80092004
+cert b ROOT again code 2 flags 0: ret 1 err 00000000
+cert b ROOT another event code 2 flags 0: ret 1 err 00000000
+cert b ROOT cancel the first code 5 flags 0: ret 1 err 00000000
+cert b ROOT cancel one never given code 5 flags 0: ret 1 err 00000000
+cert b ROOT a made-up event code 2 flags 0: ret 0 err 00000006
+cert b ROOT a null event code 2 flags 0: ret 1 err 00000000
+cert b ROOT flags 1 notify code 2 flags 1: ret 1 err 00000000
+cert b collection of a collection of ROOT code 2 flags 0: ret 1 err 00000000
+cert b read-only CA code 2 flags 0: ret 1 err 80092004
+cert b read-only CA code 3 flags 0 null: ret 1 err 00000000
+cert b MY code 2 flags 0: ret 1 err 80092004
+cert b system registry CA code 2 flags 0: ret 1 err 80092004
+exit=0
