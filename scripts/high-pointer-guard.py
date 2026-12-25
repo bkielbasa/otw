@@ -470,13 +470,20 @@ GUARDED = {
     "InternetReadFile", "InternetReadFileExW", "InternetReadFileExA", "InternetQueryDataAvailable",
     "HttpQueryInfoW", "HttpQueryInfoA", "InternetCrackUrlW", "InternetCrackUrlA",
     "InternetSetOptionW", "InternetSetOptionA", "InternetQueryOptionW", "InternetQueryOptionA",
+    # IP Helper: adapter lists, rows, identifiers, names.
+    "GetAdaptersInfo", "GetNetworkParams", "GetIfTable2", "GetIfTable2Ex", "GetIfEntry2",
+    "GetNumberOfInterfaces", "GetIpAddrTable", "ConvertInterfaceLuidToIndex", "ConvertInterfaceLuidToGuid",
+    "ConvertInterfaceIndexToLuid", "ConvertInterfaceGuidToLuid", "ConvertInterfaceNameToLuidW",
+    "ConvertInterfaceNameToLuidA", "ConvertInterfaceAliasToLuid", "ConvertInterfaceLuidToNameW",
+    "ConvertInterfaceLuidToNameA", "ConvertInterfaceLuidToAlias", "if_nametoindex", "if_indextoname",
+    "GetBestInterface", "GetBestInterfaceEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
-# network leaf's WinSock and WININET).
+# network leaf's WinSock, WININET and IP Helper).
 ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-net/src/win32/winsock",
          "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs",
-         "crates/otw-win32-net/src/win32/nt6/inet.rs"]
+         "crates/otw-win32-net/src/win32/nt6/inet.rs", "crates/otw-win32-net/src/win32/nt6/iphlp.rs"]
 
 # What a 64-bit program's call never reaches (#2028), which `--all` counts
 # apart. Whole files only a 32-bit program's calls get to:

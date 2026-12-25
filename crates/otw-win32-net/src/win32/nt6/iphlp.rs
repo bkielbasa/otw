@@ -13,7 +13,7 @@ use std::net::Ipv4Addr;
 
 use super::net::{adapters, Adapter};
 use crate::win32::netcfg;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const NO_ERROR: u64 = 0;
 const ERROR_FILE_NOT_FOUND: u64 = 2;
@@ -65,13 +65,14 @@ fn addr_string(out: &mut [u8], at: usize, size: u32, address: &str, mask: &str, 
     put(out, at + p + 32, &context.to_le_bytes());
 }
 
-fn ptr(size: u32, value: u32) -> Vec<u8> {
-    (value as u64).to_le_bytes()[..size as usize].to_vec()
+fn ptr(size: u32, value: u64) -> Vec<u8> {
+    value.to_le_bytes()[..size as usize].to_vec()
 }
 
 /// IP_ADAPTER_INFO entries for the cards (not the loopback adapter) at
-/// `base`, linked, in the process's layout.
-pub fn adapter_info(adapters: &[Adapter], base: u32, size: u32) -> Vec<u8> {
+/// `base`, linked, in the process's layout. (`base` whole: a 64-bit
+/// program's buffer above 4 GiB gets its Next pointers whole, #2028.)
+pub fn adapter_info(adapters: &[Adapter], base: u64, size: u32) -> Vec<u8> {
     let wide = size == 8;
     let entry = if wide { 704 } else { 648 };
     let o = |x64: usize, x86: usize| if wide { x64 } else { x86 };
@@ -80,7 +81,7 @@ pub fn adapter_info(adapters: &[Adapter], base: u32, size: u32) -> Vec<u8> {
     for (i, adapter) in cards.iter().enumerate() {
         let at = i * entry;
         if i + 1 < cards.len() {
-            put(&mut out, at, &ptr(size, base + (at + entry) as u32));
+            put(&mut out, at, &ptr(size, base + (at + entry) as u64));
         }
         put(&mut out, at + o(8, 4), &adapter.index.to_le_bytes()); // ComboIndex
         put(&mut out, at + o(12, 8), &fixed(&adapter.guid, 260));
@@ -104,7 +105,7 @@ pub fn adapter_info(adapters: &[Adapter], base: u32, size: u32) -> Vec<u8> {
 }
 
 /// FIXED_INFO and its further name servers (IP_ADDR_STRINGs after it).
-pub fn network_params(host: &str, domain: &str, servers: &[Ipv4Addr], base: u32, size: u32) -> Vec<u8> {
+pub fn network_params(host: &str, domain: &str, servers: &[Ipv4Addr], base: u64, size: u32) -> Vec<u8> {
     let wide = size == 8;
     let o = |x64: usize, x86: usize| if wide { x64 } else { x86 };
     let fixed_size = if wide { 600 } else { 584 };
@@ -113,12 +114,12 @@ pub fn network_params(host: &str, domain: &str, servers: &[Ipv4Addr], base: u32,
     put(&mut out, 0, &fixed(host, 132));
     put(&mut out, 132, &fixed(domain, 132));
     let list = o(272, 268);
-    put(&mut out, o(264, 264), &ptr(size, if servers.is_empty() { 0 } else { base + list as u32 }));
+    put(&mut out, o(264, 264), &ptr(size, if servers.is_empty() { 0 } else { base + list as u64 }));
     let mut link = list;
     for (i, server) in servers.iter().enumerate() {
         let at = if i == 0 { list } else { fixed_size + item * (i - 1) };
         if i > 0 {
-            put(&mut out, link, &ptr(size, base + at as u32));
+            put(&mut out, link, &ptr(size, base + at as u64));
         }
         addr_string(&mut out, at, size, &server.to_string(), "", 0);
         link = at;
@@ -188,36 +189,37 @@ fn by_luid(list: &[Adapter], luid: u64) -> Option<&Adapter> {
     list.iter().find(|a| a.luid() == luid)
 }
 
-fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
-    super::read_text(memory, va, wide)
+fn read_text(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
+    super::read_text_at(memory, va, wide)
 }
 
 /// Write `text` to a buffer of `room` characters: ERROR_NOT_ENOUGH_MEMORY
 /// when it does not fit with its terminator.
-fn give_text(memory: &mut dyn GuestMemory, va: u32, room: u64, text: &str, wide: bool) -> u64 {
+fn give_text(memory: &mut dyn GuestMemory, va: u64, room: u64, text: &str, wide: bool) -> u64 {
     if va == 0 {
         return ERROR_INVALID_PARAMETER;
     }
     if room <= super::text_units(text, wide) as u64 {
         return ERROR_NOT_ENOUGH_MEMORY;
     }
-    super::write_text(memory, va, text, wide);
+    super::write_text_at(memory, va, text, wide);
     NO_ERROR
 }
 
 /// Copy `bytes` into a buffer the caller sized (`&size`), or say how much
 /// is needed.
-fn fill(memory: &mut dyn GuestMemory, buffer: u32, size_ptr: u32, bytes: &[u8]) -> u64 {
-    let room = memory.read_u32(size_ptr).unwrap_or(0) as usize;
+fn fill(memory: &mut dyn GuestMemory, buffer: u64, size_ptr: u64, bytes: &[u8]) -> u64 {
+    let room = memory.read_u32_at(size_ptr).unwrap_or(0) as usize;
     if buffer == 0 || room < bytes.len() {
-        let _ = memory.write_u32(size_ptr, bytes.len() as u32);
+        let _ = memory.write_u32_at(size_ptr, bytes.len() as u32);
         return ERROR_BUFFER_OVERFLOW;
     }
-    let _ = memory.write_bytes(buffer, bytes);
+    let _ = memory.write_bytes_at(buffer, bytes);
     NO_ERROR
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    // (Values and handles by `p`; a 64-bit program's pointers whole, `a`.)
     let p = |i: usize| a[i] as u32;
     let size = memory.ptr_size();
     Some(match name {
@@ -227,18 +229,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (buffer, &size)
         "GetAdaptersInfo" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let list = adapters();
             if list.iter().all(Adapter::loopback) {
                 return Some(ERROR_NO_DATA);
             }
-            let bytes = adapter_info(&list, p(0), size);
-            fill(memory, p(0), p(1), &bytes)
+            let bytes = adapter_info(&list, a[0], size);
+            fill(memory, a[0], a[1], &bytes)
         }
         "GetNetworkParams" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let servers = adapters().into_iter().flat_map(|a| a.dns).fold(Vec::new(), |mut all, s| {
@@ -247,12 +249,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 all
             });
-            let bytes = network_params(&netcfg::host_name(), &netcfg::dns_suffix(), &servers, p(0), size);
-            fill(memory, p(0), p(1), &bytes)
+            let bytes = network_params(&netcfg::host_name(), &netcfg::dns_suffix(), &servers, a[0], size);
+            fill(memory, a[0], a[1], &bytes)
         }
         // (&table) or (level, &table): a MIB_IF_TABLE2 the caller frees.
         "GetIfTable2" | "GetIfTable2Ex" => {
-            let out = if name == "GetIfTable2" { p(0) } else { p(1) };
+            let out = if name == "GetIfTable2" { a[0] } else { a[1] };
             if out == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
@@ -267,7 +269,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(ERROR_NOT_ENOUGH_MEMORY);
             }
             let _ = memory.write_bytes(va, &table);
-            let _ = memory.write_ptr(out, va as u64);
+            let _ = memory.write_ptr_at(out, u64::from(va));
             NO_ERROR
         }
         "FreeMibTable" => {
@@ -278,75 +280,75 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (&row): by its LUID, else its index.
         "GetIfEntry2" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
-            let luid = memory.read_u64(p(0)).unwrap_or(0);
-            let index = memory.read_u32(p(0) + 8).unwrap_or(0);
+            let luid = memory.read_u64_at(a[0]).unwrap_or(0);
+            let index = memory.read_u32_at(a[0] + 8).unwrap_or(0);
             let list = adapters();
             let found = if luid != 0 { by_luid(&list, luid) } else { list.iter().find(|a| a.index == index) };
             let Some(adapter) = found else {
                 return Some(ERROR_FILE_NOT_FOUND);
             };
-            let _ = memory.write_bytes(p(0), &if_row(adapter));
+            let _ = memory.write_bytes_at(a[0], &if_row(adapter));
             NO_ERROR
         }
         "GetNumberOfInterfaces" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
-            let _ = memory.write_u32(p(0), adapters().len() as u32);
+            let _ = memory.write_u32_at(a[0], adapters().len() as u32);
             NO_ERROR
         }
         // (table, &size, sorted)
         "GetIpAddrTable" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let bytes = ip_addr_table(&adapters());
-            let room = memory.read_u32(p(1)).unwrap_or(0) as usize;
-            if p(0) == 0 || room < bytes.len() {
-                let _ = memory.write_u32(p(1), bytes.len() as u32);
+            let room = memory.read_u32_at(a[1]).unwrap_or(0) as usize;
+            if a[0] == 0 || room < bytes.len() {
+                let _ = memory.write_u32_at(a[1], bytes.len() as u32);
                 return Some(ERROR_INSUFFICIENT_BUFFER);
             }
-            let _ = memory.write_bytes(p(0), &bytes);
+            let _ = memory.write_bytes_at(a[0], &bytes);
             NO_ERROR
         }
         // (&luid, &index) and the like: NET_LUID, NET_IFINDEX, GUID.
         "ConvertInterfaceLuidToIndex" | "ConvertInterfaceLuidToGuid" => {
-            if p(0) == 0 || p(1) == 0 {
+            if a[0] == 0 || a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let list = adapters();
-            let Some(adapter) = by_luid(&list, memory.read_u64(p(0)).unwrap_or(0)) else {
+            let Some(adapter) = by_luid(&list, memory.read_u64_at(a[0]).unwrap_or(0)) else {
                 return Some(ERROR_FILE_NOT_FOUND);
             };
             if name.ends_with("Index") {
-                let _ = memory.write_u32(p(1), adapter.index);
+                let _ = memory.write_u32_at(a[1], adapter.index);
             } else {
-                let _ = memory.write_bytes(p(1), &netcfg::guid_bytes(&adapter.guid));
+                let _ = memory.write_bytes_at(a[1], &netcfg::guid_bytes(&adapter.guid));
             }
             NO_ERROR
         }
         "ConvertInterfaceIndexToLuid" | "ConvertInterfaceGuidToLuid" | "ConvertInterfaceNameToLuidW" | "ConvertInterfaceNameToLuidA"
         | "ConvertInterfaceAliasToLuid" => {
-            if p(1) == 0 || (name != "ConvertInterfaceIndexToLuid" && p(0) == 0) {
+            if a[1] == 0 || (name != "ConvertInterfaceIndexToLuid" && a[0] == 0) {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let list = adapters();
             let found = match name {
                 "ConvertInterfaceIndexToLuid" => list.iter().find(|a| a.index == p(0)),
                 "ConvertInterfaceGuidToLuid" => {
-                    let guid = memory.read_bytes(p(0), 16).unwrap_or_default();
+                    let guid = memory.read_bytes_at(a[0], 16).unwrap_or_default();
                     list.iter().find(|a| netcfg::guid_bytes(&a.guid).as_slice() == guid.as_slice())
                 }
                 _ => {
-                    let text = read_text(memory, p(0), name != "ConvertInterfaceNameToLuidA");
+                    let text = read_text(memory, a[0], name != "ConvertInterfaceNameToLuidA");
                     let alias = name == "ConvertInterfaceAliasToLuid";
                     list.iter().find(|a| if alias { a.friendly.eq_ignore_ascii_case(&text) } else { a.name().eq_ignore_ascii_case(&text) })
                 }
             };
-            let _ = memory.write_u64(p(1), found.map_or(0, Adapter::luid));
+            let _ = memory.write_u64_at(a[1], found.map_or(0, Adapter::luid));
             if found.is_none() {
                 return Some(if name == "ConvertInterfaceIndexToLuid" { ERROR_FILE_NOT_FOUND } else { ERROR_INVALID_PARAMETER });
             }
@@ -354,25 +356,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (&luid, buffer, characters)
         "ConvertInterfaceLuidToNameW" | "ConvertInterfaceLuidToNameA" | "ConvertInterfaceLuidToAlias" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let list = adapters();
-            let Some(adapter) = by_luid(&list, memory.read_u64(p(0)).unwrap_or(0)) else {
+            let Some(adapter) = by_luid(&list, memory.read_u64_at(a[0]).unwrap_or(0)) else {
                 return Some(ERROR_INVALID_PARAMETER);
             };
             let text = if name.ends_with("Alias") { adapter.friendly.clone() } else { adapter.name() };
-            give_text(memory, p(1), a[2], &text, name != "ConvertInterfaceLuidToNameA")
+            give_text(memory, a[1], a[2], &text, name != "ConvertInterfaceLuidToNameA")
         }
         // (name): the index, or 0.
         "if_nametoindex" => {
-            let text = read_text(memory, p(0), false);
+            let text = read_text(memory, a[0], false);
             adapters().iter().find(|a| a.name().eq_ignore_ascii_case(&text)).map_or(0, |a| a.index as u64)
         }
         // (index, buffer of IF_NAMESIZE): the buffer, or NULL.
         "if_indextoname" => match adapters().iter().find(|a| a.index == p(0)) {
-            Some(adapter) if p(1) != 0 => {
-                super::write_text(memory, p(1), &adapter.name(), false);
+            Some(adapter) if a[1] != 0 => {
+                super::write_text_at(memory, a[1], &adapter.name(), false);
                 a[1]
             }
             _ => 0,
@@ -380,13 +382,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (destination, &index): the first card with an address; else the
         // loopback adapter.
         "GetBestInterface" | "GetBestInterfaceEx" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let destination = if name == "GetBestInterface" {
                 Ipv4Addr::from(u32::from_be(p(0)))
             } else {
-                let bytes = memory.read_bytes(p(0) + 4, 4).unwrap_or_default();
+                let bytes = memory.read_bytes_at(a[0] + 4, 4).unwrap_or_default();
                 if bytes.len() == 4 { Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]) } else { Ipv4Addr::UNSPECIFIED }
             };
             let list = adapters();
@@ -398,12 +400,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(best) = best else {
                 return Some(1231); // ERROR_NETWORK_UNREACHABLE
             };
-            let _ = memory.write_u32(p(1), best.index);
+            let _ = memory.write_u32_at(a[1], best.index);
             NO_ERROR
         }
         _ => return super::ipif::call(ctx, memory, name, a),
     })
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
@@ -490,7 +495,7 @@ mod tests {
             let base = 0x4000;
             let bytes = adapter_info(&list, base, size);
             assert_eq!(bytes.len(), entry * 2, "the loopback adapter is not listed");
-            assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), base + entry as u32, "linked");
+            assert_eq!(u64::from(u32::from_le_bytes(bytes[..4].try_into().unwrap())), base + entry as u64, "linked");
             let p = size as usize;
             assert_eq!(cstr(&bytes[addr + p..]), "10.0.2.15");
             assert_eq!(cstr(&bytes[addr + p + 16..]), "255.255.255.0");
