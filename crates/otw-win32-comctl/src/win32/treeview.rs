@@ -35,6 +35,8 @@ mod layout_tests;
 mod paint_tests;
 #[cfg(test)]
 mod checkbox_tests;
+#[cfg(test)]
+mod rect_high_tests;
 use self::{items::*, layout::*, checkbox::*, paint::*};
 
 const TVI_ROOT: u32 = 0xFFFF_0000;
@@ -429,8 +431,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_EXPAND
         0x1102 => expand(ctx, memory, hwnd, lparam, wparam),
         // TVM_GETITEMRECT (wParam: text only; lParam: in item, out RECT)
+        // (The RECT whole, #2082.)
         0x1104 => {
-            let handle = memory.read_ptr(lparam).unwrap_or(0) as u32;
+            use crate::win32::GuestMemoryAt;
+            let handle = memory.read_ptr_at(at).unwrap_or(0) as u32;
             if wparam != 0 {
                 dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
             }
@@ -454,7 +458,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             match found {
                 Some((l, t, r, b)) => {
                     for (offset, value) in [(0, l), (4, t), (8, r), (12, b)] {
-                        let _ = memory.write_u32(lparam + offset, value as u32);
+                        let _ = memory.write_u32_at(at + offset, value as u32);
                     }
                     1
                 }
@@ -615,12 +619,14 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_GETVISIBLECOUNT
         0x1110 => rows_that_fit(ctx, hwnd) as u32,
         // TVM_HITTEST: TVHITTESTINFO { POINT, flags, item }
+        // (Whole, #2082: pt 0, flags 8, hItem 16 on x64.)
         0x1111 => {
-            let (x, y) = (rd(memory, lparam) as i32, rd(memory, lparam + 4) as i32);
+            use crate::win32::GuestMemoryAt;
+            let (x, y) = (memory.read_u32_at(at).unwrap_or(0) as i32, memory.read_u32_at(at + 4).unwrap_or(0) as i32);
             let (item, flags) = hit_test(ctx, memory, hwnd, x, y);
-            let _ = memory.write_u32(lparam + 8, flags);
+            let _ = memory.write_u32_at(at + 8, flags);
             // hItem is pointer-sized, aligned after flags.
-            let _ = memory.write_ptr(lparam + if memory.ptr_size() == 8 { 16 } else { 12 }, u64::from(item));
+            let _ = memory.write_ptr_at(at + if memory.ptr_size() == 8 { 16 } else { 12 }, u64::from(item));
             item
         }
         // TVM_ENSUREVISIBLE
@@ -661,12 +667,14 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // function (#724).
         0x1113 => sort_children(ctx, memory, hwnd, lparam, None),
         0x1115 => {
-            if lparam == 0 {
+            use crate::win32::GuestMemoryAt;
+            if at == 0 {
                 return 0;
             }
-            // TVSORTCB: hParent, lpfnCompare, lParam (pointer-sized).
-            let size = memory.ptr_size();
-            let field = |memory: &mut dyn GuestMemory, i: u32| memory.read_ptr(lparam + i * size).unwrap_or(0);
+            // TVSORTCB: hParent, lpfnCompare, lParam (pointer-sized), the
+            // structure whole (#2082).
+            let size = u64::from(memory.ptr_size());
+            let field = |memory: &mut dyn GuestMemory, i: u64| memory.read_ptr_at(at + i * size).unwrap_or(0);
             let (parent, compare, lparam_sort) = (field(memory, 0), field(memory, 1), field(memory, 2));
             if compare == 0 {
                 return 0;

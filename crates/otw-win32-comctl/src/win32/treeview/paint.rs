@@ -194,7 +194,7 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let shown = item.state & TVIS_SELECTED != 0 && (focused || style & TVS_SHOWSELALWAYS != 0);
             let cd_state = if shown { CDIS_SELECTED } else { 0 } | if shown && focused { CDIS_FOCUS } else { 0 };
             let colours = (gfx::rgb_to_colorref(color), gfx::rgb_to_colorref(back.unwrap_or_else(|| tree.back())));
-            let about = TreeDrawItem { handle, state: cd_state, lparam: item.lparam as u32, level: depth };
+            let about = TreeDrawItem { handle, state: cd_state, lparam: item.lparam, level: depth };
             let (answer, (text_colour, back_colour)) = d.ask_item(ctx, memory, CDDS_ITEMPREPAINT, row_rect, &about, colours);
             if answer & CDRF_SKIPDEFAULT != 0 {
                 continue;
@@ -279,7 +279,8 @@ const CDIS_FOCUS: u32 = 0x10;
 struct TreeDrawItem {
     handle: u32,
     state: u32,
-    lparam: u32,
+    /// Its lParam, a 64-bit program's whole (#2082).
+    lparam: u64,
     level: i32,
 }
 
@@ -326,9 +327,11 @@ impl TreeDraw {
         }
         let _ = crate::win32::gdi::write_rect(memory, view.at(NMCD_RECT), rect);
         if let Some((item, (text, back))) = item {
-            for (field, value) in [(NMCD_ITEM, item.handle), (NMCD_STATE, item.state), (NMCD_LPARAM, item.lparam), (NMTV_TEXT, text), (NMTV_TEXTBK, back), (NMTV_LEVEL, item.level as u32)] {
+            for (field, value) in [(NMCD_ITEM, item.handle), (NMCD_STATE, item.state), (NMTV_TEXT, text), (NMTV_TEXTBK, back), (NMTV_LEVEL, item.level as u32)] {
                 view.set(memory, field, value);
             }
+            // (lItemlParam whole, #2082: at 72 on x64.)
+            view.set_wide(memory, NMCD_LPARAM, item.lparam);
         }
         let answer = user::send(ctx, memory, self.parent, WM_NOTIFY, self.id, self.block);
         (answer, (view.get32(memory, NMTV_TEXT), view.get32(memory, NMTV_TEXTBK)))
@@ -358,7 +361,7 @@ pub(super) fn measure_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     let Some(depth) = with_tree(ctx, hwnd, |tree| rows(tree).iter().find(|r| r.0 == handle).map(|r| r.1)) else {
         return;
     };
-    let Some((lparam, text, back)) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| (i.lparam as u32, i.text.clone(), tree.back()))) else {
+    let Some((lparam, text, back)) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| (i.lparam, i.text.clone(), tree.back()))) else {
         return;
     };
     let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), crate::win32::gdi::DcTarget::Window { hwnd, client: true, paint: None });
