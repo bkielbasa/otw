@@ -118,49 +118,51 @@ fn extended_layout(x64: bool) -> (u32, u32) {
     }
 }
 
-pub fn read_limits(memory: &mut dyn GuestMemory, at: u32, extended: bool) -> Limits {
+/// (`at` whole, here and in [`write_limits`]: a 64-bit program's
+/// structure above 4 GiB was read and written at its low half, #2028.)
+pub fn read_limits(memory: &mut dyn GuestMemory, at: u64, extended: bool) -> Limits {
     let x64 = memory.ptr_size() == 8;
-    let [min_ws, max_ws, active, affinity, priority, scheduling, _] = basic_layout(x64);
+    let [min_ws, max_ws, active, affinity, priority, scheduling, _] = basic_layout(x64).map(u64::from);
     let mut limits = Limits {
-        per_process_user_time: memory.read_u64(at).unwrap_or(0),
-        per_job_user_time: memory.read_u64(at + 8).unwrap_or(0),
-        flags: memory.read_u32(at + 16).unwrap_or(0),
-        minimum_working_set: memory.read_ptr(at + min_ws).unwrap_or(0),
-        maximum_working_set: memory.read_ptr(at + max_ws).unwrap_or(0),
-        active_processes: memory.read_u32(at + active).unwrap_or(0),
-        affinity: memory.read_ptr(at + affinity).unwrap_or(0),
-        priority_class: memory.read_u32(at + priority).unwrap_or(0),
-        scheduling_class: memory.read_u32(at + scheduling).unwrap_or(0),
+        per_process_user_time: memory.read_u64_at(at).unwrap_or(0),
+        per_job_user_time: memory.read_u64_at(at + 8).unwrap_or(0),
+        flags: memory.read_u32_at(at + 16).unwrap_or(0),
+        minimum_working_set: memory.read_ptr_at(at + min_ws).unwrap_or(0),
+        maximum_working_set: memory.read_ptr_at(at + max_ws).unwrap_or(0),
+        active_processes: memory.read_u32_at(at + active).unwrap_or(0),
+        affinity: memory.read_ptr_at(at + affinity).unwrap_or(0),
+        priority_class: memory.read_u32_at(at + priority).unwrap_or(0),
+        scheduling_class: memory.read_u32_at(at + scheduling).unwrap_or(0),
         ..Limits::default()
     };
     if extended {
-        let (memory_at, _) = extended_layout(x64);
-        let width = memory.ptr_size();
-        limits.process_memory = memory.read_ptr(at + memory_at).unwrap_or(0);
-        limits.job_memory = memory.read_ptr(at + memory_at + width).unwrap_or(0);
+        let memory_at = u64::from(extended_layout(x64).0);
+        let width = u64::from(memory.ptr_size());
+        limits.process_memory = memory.read_ptr_at(at + memory_at).unwrap_or(0);
+        limits.job_memory = memory.read_ptr_at(at + memory_at + width).unwrap_or(0);
     }
     limits
 }
 
-pub fn write_limits(memory: &mut dyn GuestMemory, at: u32, limits: &Limits, extended: bool) {
+pub fn write_limits(memory: &mut dyn GuestMemory, at: u64, limits: &Limits, extended: bool) {
     let x64 = memory.ptr_size() == 8;
-    let [min_ws, max_ws, active, affinity, priority, scheduling, size] = basic_layout(x64);
-    let size = if extended { extended_layout(x64).1 } else { size };
-    let _ = memory.write_bytes(at, &vec![0u8; size as usize]);
-    let _ = memory.write_u64(at, limits.per_process_user_time);
-    let _ = memory.write_u64(at + 8, limits.per_job_user_time);
-    let _ = memory.write_u32(at + 16, limits.flags);
-    let _ = memory.write_ptr(at + min_ws, limits.minimum_working_set);
-    let _ = memory.write_ptr(at + max_ws, limits.maximum_working_set);
-    let _ = memory.write_u32(at + active, limits.active_processes);
-    let _ = memory.write_ptr(at + affinity, limits.affinity);
-    let _ = memory.write_u32(at + priority, limits.priority_class);
-    let _ = memory.write_u32(at + scheduling, limits.scheduling_class);
+    let [min_ws, max_ws, active, affinity, priority, scheduling, size] = basic_layout(x64).map(u64::from);
+    let size = if extended { u64::from(extended_layout(x64).1) } else { size };
+    let _ = memory.write_bytes_at(at, &vec![0u8; size as usize]);
+    let _ = memory.write_u64_at(at, limits.per_process_user_time);
+    let _ = memory.write_u64_at(at + 8, limits.per_job_user_time);
+    let _ = memory.write_u32_at(at + 16, limits.flags);
+    let _ = memory.write_ptr_at(at + min_ws, limits.minimum_working_set);
+    let _ = memory.write_ptr_at(at + max_ws, limits.maximum_working_set);
+    let _ = memory.write_u32_at(at + active, limits.active_processes);
+    let _ = memory.write_ptr_at(at + affinity, limits.affinity);
+    let _ = memory.write_u32_at(at + priority, limits.priority_class);
+    let _ = memory.write_u32_at(at + scheduling, limits.scheduling_class);
     if extended {
-        let (memory_at, _) = extended_layout(x64);
-        let width = memory.ptr_size();
-        let _ = memory.write_ptr(at + memory_at, limits.process_memory);
-        let _ = memory.write_ptr(at + memory_at + width, limits.job_memory);
+        let memory_at = u64::from(extended_layout(x64).0);
+        let width = u64::from(memory.ptr_size());
+        let _ = memory.write_ptr_at(at + memory_at, limits.process_memory);
+        let _ = memory.write_ptr_at(at + memory_at + width, limits.job_memory);
     }
 }
 
@@ -284,7 +286,8 @@ pub fn process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
-    let p = |i: usize| args.get(i).copied().unwrap_or(0) as u32;
+    let whole = |i: usize| args.get(i).copied().unwrap_or(0);
+    let p = |i: usize| whole(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let fail = |code: u32| refuse(ctx, code, 0, count);
     let me = pid(ctx);
@@ -339,11 +342,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 Err(code) => fail(code),
             }
         }
-        "SetInformationJobObject" => match set_information(ctx, memory, p(0), p(1), p(2), p(3)) {
+        // (The information and the length's out whole, #2028.)
+        "SetInformationJobObject" => match set_information(ctx, memory, p(0), p(1), whole(2), p(3)) {
             Ok(()) => ok(1),
             Err(code) => fail(code),
         },
-        "QueryInformationJobObject" => match query_information(ctx, memory, p(0), p(1), p(2), p(3), p(4)) {
+        "QueryInformationJobObject" => match query_information(ctx, memory, p(0), p(1), whole(2), p(3), whole(4)) {
             Ok(()) => ok(1),
             Err(code) => fail(code),
         },
@@ -411,7 +415,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 }
 
 /// SetInformationJobObject(job, class, information, length).
-fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, class: u32, info: u32, length: u32) -> Result<(), u32> {
+fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, class: u32, info: u64, length: u32) -> Result<(), u32> {
     let me = pid(ctx);
     let job = kobj::with(|k| job_id(k, me, handle)).ok_or(ERROR_INVALID_HANDLE)?;
     let x64 = memory.ptr_size() == 8;
@@ -444,7 +448,7 @@ fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, 
             if length < 4 {
                 return Err(ERROR_BAD_LENGTH);
             }
-            let ui = memory.read_u32(info).unwrap_or(0);
+            let ui = memory.read_u32_at(info).unwrap_or(0);
             if ui & !0xFF != 0 {
                 return Err(ERROR_INVALID_PARAMETER);
             }
@@ -458,9 +462,9 @@ fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, 
         }
         ASSOCIATE_COMPLETION_PORT => {
             // The key, then the port.
-            let size = memory.ptr_size();
-            let key = memory.read_ptr(info).unwrap_or(0);
-            let port = memory.read_ptr(info + size).unwrap_or(0) as u32;
+            let size = u64::from(memory.ptr_size());
+            let key = memory.read_ptr_at(info).unwrap_or(0);
+            let port = memory.read_ptr_at(info + size).unwrap_or(0) as u32;
             kobj::with(|k| {
                 if let Some(entry) = k.jobs.get_mut(&job) {
                     entry.port = Some((me, port, key));
@@ -478,7 +482,7 @@ fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, 
 
 /// QueryInformationJobObject(job or NULL for the caller's, class,
 /// information, length, &returned).
-fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, class: u32, info: u32, length: u32, returned: u32) -> Result<(), u32> {
+fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, class: u32, info: u64, length: u32, returned: u64) -> Result<(), u32> {
     let me = pid(ctx);
     let x64 = memory.ptr_size() == 8;
     let found = kobj::with(|k| {
@@ -505,24 +509,24 @@ fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
     let mut result = Ok(());
     match class {
         BASIC_ACCOUNTING | BASIC_AND_IO_ACCOUNTING => {
-            let _ = memory.write_bytes(info, &vec![0u8; size as usize]);
-            let _ = memory.write_u32(info + 36, total);
-            let _ = memory.write_u32(info + 40, alive.len() as u32);
-            let _ = memory.write_u32(info + 44, terminated);
+            let _ = memory.write_bytes_at(info, &vec![0u8; size as usize]);
+            let _ = memory.write_u32_at(info + 36, total);
+            let _ = memory.write_u32_at(info + 40, alive.len() as u32);
+            let _ = memory.write_u32_at(info + 44, terminated);
         }
         BASIC_LIMIT | EXTENDED_LIMIT => write_limits(memory, info, &limits, class == EXTENDED_LIMIT),
         BASIC_UI_RESTRICTIONS => {
-            let _ = memory.write_u32(info, limits.ui);
+            let _ = memory.write_u32_at(info, limits.ui);
         }
         _ => {
             // JOBOBJECT_BASIC_PROCESS_ID_LIST: how many there are, how
             // many are listed, then the ids.
             let width = memory.ptr_size();
             let fits = ((length - 8) / width).min(alive.len() as u32);
-            let _ = memory.write_u32(info, alive.len() as u32);
-            let _ = memory.write_u32(info + 4, fits);
+            let _ = memory.write_u32_at(info, alive.len() as u32);
+            let _ = memory.write_u32_at(info + 4, fits);
             for (index, &pid) in alive.iter().take(fits as usize).enumerate() {
-                let _ = memory.write_ptr(info + 8 + index as u32 * width, pid as u64);
+                let _ = memory.write_ptr_at(info + 8 + index as u64 * u64::from(width), pid as u64);
             }
             written = 8 + fits * width;
             if fits < alive.len() as u32 {
@@ -531,7 +535,7 @@ fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
         }
     }
     if returned != 0 {
-        let _ = memory.write_u32(returned, written);
+        let _ = memory.write_u32_at(returned, written);
     }
     result
 }
@@ -573,7 +577,8 @@ pub fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, ui: u32, name: &str,
             denied(0)
         }
         "OleGetClipboard" if read => {
-            let _ = memory.write_ptr(arg(0) as u32, 0);
+            // (The out whole, #2028.)
+            let _ = memory.write_ptr_at(arg(0), 0);
             refuse(ctx, 0, E_ACCESSDENIED, count)
         }
         "EmptyClipboard" | "SetClipboardData" if write => denied(0),
@@ -596,3 +601,7 @@ pub fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, ui: u32, name: &str,
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "job_high_tests.rs"]
+mod high_tests;

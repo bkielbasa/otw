@@ -24,11 +24,11 @@ const MEM_RELEASE: u64 = 0x8000;
 const GIB: u64 = 0x4000_0000;
 /// The free 47-bit address the probe's fixed 8 GiB went to (V8's cage
 /// base from the trace in #1995).
-const CAGE: u64 = 0x3E61_3490_0000;
+pub(super) const CAGE: u64 = 0x3E61_3490_0000;
 
 /// An address space: the low 4 GiB's mappings (start to end), those above
 /// it (`map_shared`), and the bytes written.
-struct Space {
+pub(super) struct Space {
     low: BTreeMap<u32, u32>,
     high: BTreeMap<u64, u64>,
     bytes: BTreeMap<u64, u8>,
@@ -119,13 +119,13 @@ impl GuestMemory for Space {
     }
 }
 
-fn x64() -> (ApiContext, Space) {
+pub(super) fn x64() -> (ApiContext, Space) {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
     (ctx, Space::new())
 }
 
-fn call(ctx: &ApiContext, m: &mut Space, name: &str, args: &[u64]) -> u64 {
+pub(super) fn call(ctx: &ApiContext, m: &mut Space, name: &str, args: &[u64]) -> u64 {
     let outcome = SystemCalls::call(ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), &Args::new(args.to_vec(), true), 0);
     let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
     outcome.wide.unwrap_or(u64::from(outcome.value))

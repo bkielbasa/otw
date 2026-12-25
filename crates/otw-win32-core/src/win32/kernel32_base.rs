@@ -129,15 +129,16 @@ pub(super) fn dispatch(
             let value = if v.platform == 2 { v.build << 16 | v.minor << 8 | v.major } else { 0xC3B6_0004 };
             ApiOutcome::new(value, count)
         }
+        // (The buffer whole: a 64-bit program's above 4 GiB, #2028.)
         "GetWindowsDirectoryA" => {
-            ApiOutcome::new(copy_path(memory, args[0], args[1], b"C:\\WINDOWS"), count)
+            ApiOutcome::new(copy_path_at(memory, arg(0), args[1], b"C:\\WINDOWS"), count)
         }
         // A 32-bit program told it runs on 64-bit Windows 10 is told
         // System32, which is SysWOW64 for it (its 32-bit DLLs under
         // the same names as the 64-bit ones, #37); 64-bit programs
         // and Windows 95 ones, SYSTEM.
         "GetSystemDirectoryA" => ApiOutcome::new(
-            copy_path(memory, args[0], args[1], system_directory(ctx).as_bytes()),
+            copy_path_at(memory, arg(0), args[1], system_directory(ctx).as_bytes()),
             count,
         ),
         // The guest has one fixed hard disk. Genuine GetDriveTypeA calls a

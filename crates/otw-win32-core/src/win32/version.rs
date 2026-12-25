@@ -328,7 +328,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "VerLanguageNameA" | "VerLanguageNameW" => {
             let name = language_name(args[0]);
             let units: Vec<u16> = if wide { name.encode_utf16().collect() } else { crate::win32::unicode::string_to_cp(&name).into_iter().map(u16::from).collect() };
-            if args[1] == 0 || args[2] == 0 {
+            // (The buffer whole, #2028.)
+            if a(1) == 0 || args[2] == 0 {
                 0
             } else {
                 let copied = units.len().min(args[2] as usize - 1);
@@ -338,7 +339,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     units[..copied].iter().map(|&u| u as u8).collect()
                 };
                 bytes.extend_from_slice(if wide { &[0, 0] } else { &[0] });
-                let _ = memory.write_bytes(args[1], &bytes);
+                let _ = memory.write_bytes_at(a(1), &bytes);
                 copied as u32
             }
         }
@@ -376,9 +377,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // folder, destination folder, current folder, temporary name,
         // &temporary length): copy the file over.
         "VerInstallFileA" => {
-            let name = |memory: &mut dyn GuestMemory, va: u32| String::from_utf8_lossy(&crt::read_path(ctx, memory, va)).into_owned();
-            let (source, target) = (name(memory, args[1]), name(memory, args[2]));
-            let (from_dir, to_dir) = (name(memory, args[3]), name(memory, args[4]));
+            // (The names and the out whole, #2028.)
+            let name = |memory: &mut dyn GuestMemory, va: u64| String::from_utf8_lossy(&crt::read_path_at(ctx, memory, va)).into_owned();
+            let (source, target) = (name(memory, a(1)), name(memory, a(2)));
+            let (from_dir, to_dir) = (name(memory, a(3)), name(memory, a(4)));
             let from = format!("{}\\{source}", from_dir.trim_end_matches('\\'));
             let to = format!("{}\\{target}", to_dir.trim_end_matches('\\'));
             let target = crt::resolve(ctx, to.as_bytes(), crate::win32::security::FileOp::Write);
@@ -386,8 +388,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 (Some(from), Ok(to)) => std::fs::copy(from, to).is_ok(),
                 _ => false,
             };
-            if args[7] != 0 {
-                let _ = memory.write_u32(args[7], 0);
+            if a(7) != 0 {
+                let _ = memory.write_u32_at(a(7), 0);
             }
             match target {
                 Err(5) => 0x800, // VIF_ACCESSVIOLATION
@@ -400,8 +402,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             //  &length, &destination dir, &length): where a file is and
             //  where it belongs (the system folder when shared).
             const VFFF_ISSHAREDFILE: u32 = 1;
-            let file = crt::read_path(ctx, memory, args[1]);
-            let app_dir = crt::read_path(ctx, memory, args[3]);
+            // (The names, buffers and lengths whole, #2028.)
+            let file = crt::read_path_at(ctx, memory, a(1));
+            let app_dir = crt::read_path_at(ctx, memory, a(3));
             let system = b"C:\\WINDOWS\\SYSTEM".to_vec();
             let windows = b"C:\\WINDOWS".to_vec();
             let exists = |dir: &[u8]| {
@@ -409,16 +412,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             let current = [system.clone(), windows.clone(), app_dir.clone()].into_iter().find(|dir| !dir.is_empty() && exists(dir)).unwrap_or_default();
             let destination = if args[0] & VFFF_ISSHAREDFILE != 0 || app_dir.is_empty() { system } else { app_dir };
-            let write = |memory: &mut dyn GuestMemory, buffer: u32, length: u32, text: &[u8]| {
-                let capacity = memory.read_u32(length).unwrap_or(0) as usize;
+            let write = |memory: &mut dyn GuestMemory, buffer: u64, length: u64, text: &[u8]| {
+                let capacity = memory.read_u32_at(length).unwrap_or(0) as usize;
                 if buffer != 0 && capacity > text.len() {
-                    let _ = memory.write_bytes(buffer, &[text, &[0]].concat());
+                    let _ = memory.write_bytes_at(buffer, &[text, &[0]].concat());
                 }
-                let _ = memory.write_u32(length, text.len() as u32 + 1);
+                let _ = memory.write_u32_at(length, text.len() as u32 + 1);
             };
             let (current, destination) = (crt::path_out(ctx, memory, &current), crt::path_out(ctx, memory, &destination));
-            write(memory, args[4], args[5], &current);
-            write(memory, args[6], args[7], &destination);
+            write(memory, a(4), a(5), &current);
+            write(memory, a(6), a(7), &destination);
             u32::from(!current.is_empty() && !current.eq_ignore_ascii_case(&destination)) // VFF_CURNEDEST
         }
         _ => return None,
@@ -429,6 +432,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 #[cfg(test)]
 #[path = "version_system_tests.rs"]
 mod system_tests;
+
+#[cfg(test)]
+#[path = "version_high_tests.rs"]
+mod high_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {

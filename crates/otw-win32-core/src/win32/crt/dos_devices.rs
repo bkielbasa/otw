@@ -122,14 +122,16 @@ pub fn dos_query_in(name: Option<&[u16]>, room: u32, wide: bool, x64: bool) -> (
 
 /// QueryDosDeviceA/W(name, buffer, characters): `dos_query` for the name
 /// (NULL for the list of every name) written to the guest.
-pub fn query_dos_device(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory, name: u32, buffer: u32, room: u32, wide: bool) -> u32 {
+/// The name and the buffer are whole: a 64-bit program's above 4 GiB were
+/// read and written at their low halves (#2028).
+pub fn query_dos_device(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory, name: u64, buffer: u64, room: u32, wide: bool) -> u32 {
     let asked: Option<Vec<u16>> = (name != 0).then(|| {
         if wide {
-            crate::win32::unicode::read_wstr(memory, name)
+            crate::win32::unicode::read_wstr_at(memory, name)
         } else {
             let mut bytes = Vec::new();
             while bytes.len() < 260 {
-                match memory.read_bytes(name + bytes.len() as u32, 1).and_then(|b| b.first().copied()) {
+                match memory.read_bytes_at(name + bytes.len() as u64, 1).and_then(|b| b.first().copied()) {
                     Some(0) | None => break,
                     Some(byte) => bytes.push(byte),
                 }
@@ -141,7 +143,7 @@ pub fn query_dos_device(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::
     let (value, error, units) = dos_query_in(asked.as_deref(), room, wide, x64);
     if !units.is_empty() {
         let bytes: Vec<u8> = if wide { units.iter().flat_map(|u| u.to_le_bytes()).collect() } else { units.iter().map(|&u| u as u8).collect() };
-        let _ = memory.write_bytes(buffer, &bytes);
+        let _ = memory.write_bytes_at(buffer, &bytes);
     }
     if error != 0 {
         ctx.shared.borrow_mut().last_error = error;

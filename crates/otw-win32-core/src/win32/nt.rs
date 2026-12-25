@@ -54,6 +54,8 @@ mod create_file2_tests;
 mod high_tests;
 #[cfg(test)]
 mod va_tests;
+#[cfg(test)]
+mod alloc_high_tests;
 
 pub use self::{system::*, debug_string::*, hstring::*, exports::*, security::*};
 use self::{rtl::*, remote::*};
@@ -902,32 +904,36 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 87);
                 return ok(0);
             }
+            // (The list and the size's out whole, #2028.)
             let needed = 48 + 24 * p(1).max(1);
-            if p(0) == 0 {
-                let _ = memory.write_ptr(p(3), needed as u64);
+            if arg(0) == 0 {
+                let _ = memory.write_ptr_at(arg(3), needed as u64);
                 set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
                 return ok(0);
             }
-            let _ = memory.fill_bytes(p(0), 0, needed as usize);
+            let _ = memory.write_bytes_at(arg(0), &vec![0; needed as usize]);
             ok(1)
         }
         "UpdateProcThreadAttribute" => {
             // (list, flags, attribute, value, size, ...): kept as a count
             // and (attribute, value, size) entries after the list's
-            // first 8 bytes, for CreateProcess to read.
-            let entries = memory.read_u32(p(0) + 4).unwrap_or(0);
-            let entry = p(0) + 8 + entries * 24;
-            let _ = memory.write_u64(entry, arg(2));
-            let _ = memory.write_u64(entry + 8, arg(3));
-            let _ = memory.write_u64(entry + 16, arg(4));
-            let _ = memory.write_u32(p(0), 0x4C57_544F);
-            let _ = memory.write_u32(p(0) + 4, entries + 1);
+            // first 8 bytes, for CreateProcess to read (the list whole,
+            // #2028).
+            let entries = memory.read_u32_at(arg(0) + 4).unwrap_or(0);
+            let entry = arg(0) + 8 + u64::from(entries) * 24;
+            let _ = memory.write_u64_at(entry, arg(2));
+            let _ = memory.write_u64_at(entry + 8, arg(3));
+            let _ = memory.write_u64_at(entry + 16, arg(4));
+            let _ = memory.write_u32_at(arg(0), 0x4C57_544F);
+            let _ = memory.write_u32_at(arg(0) + 4, entries + 1);
             ok(1)
         }
         "DeleteProcThreadAttributeList" => ok(0),
         "WerRegisterRuntimeExceptionModule" | "WerUnregisterRuntimeExceptionModule" | "RoInitialize" => ok(0),
         // ── Memory of a process (only this one) ──
-        "VirtualAllocEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualAlloc", &[p(1), p(2), p(3), p(4)]) as u64),
+        // (As this process's VirtualAlloc, with the address and the size
+        // whole: one above 4 GiB was the low half's, #2028.)
+        "VirtualAllocEx" => ok(call(ctx, memory, "VirtualAlloc", &[arg(1), arg(2), arg(3), arg(4)]).map_or(0, |o| o.wide.unwrap_or(u64::from(o.value)))),
         // (As this process's VirtualFree and VirtualProtect, with the
         // addresses and the old protection's out whole, #2007.)
         "VirtualFreeEx" => ok(call(ctx, memory, "VirtualFree", &[arg(1), arg(2), arg(3)]).map_or(0, |o| o.wide.unwrap_or(u64::from(o.value)))),

@@ -55,6 +55,25 @@ fn lstr_drive_and_time_calls_above_4_gib_are_whole() {
     low_half_untouched(&m);
 }
 
+/// GetWindowsDirectoryA and GetSystemDirectoryA copy into the buffer
+/// whole (round 16c): its low half was written, and one whose low half
+/// is 0 was taken for none.
+#[test]
+fn the_windows_and_system_folders_are_copied_whole() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let buffer = HEAP + 0x1_0000_0000;
+    assert_eq!(kernel32(&ctx, &mut m, "GetWindowsDirectoryA", &[buffer, 64]), 10);
+    assert_eq!(text(&mut m, buffer), b"C:\\WINDOWS");
+    let system = HEAP + 0x100;
+    let length = kernel32(&ctx, &mut m, "GetSystemDirectoryA", &[system, 64]);
+    assert!(length > 10);
+    assert_eq!(text(&mut m, system).len() as u64, length);
+    assert!(text(&mut m, system).starts_with(b"C:\\WINDOWS\\"));
+    low_half_untouched(&m);
+}
+
 fn low_half_untouched(m: &High) {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");

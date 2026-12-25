@@ -370,7 +370,7 @@ pub fn dispatch(
         // the standard information, every match.
         "FindFirstFileExW" | "FindFirstFileExA" => {
             let simple = if name.ends_with('W') { "FindFirstFileW" } else { "FindFirstFileA" };
-            call(ctx, memory, "KERNEL32.dll", simple, &[args[0], args[2]])
+            crate::win32::x64::as_call(ctx, &[arg(0), arg(2)], || call(ctx, memory, "KERNEL32.dll", simple, &[args[0], args[2]]))
         }
         // One monitor: the screen.
         "MonitorFromPoint" | "MonitorFromRect" => 0x0001_0001,
@@ -380,9 +380,9 @@ pub fn dispatch(
             let rect = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
             let bytes: Vec<u8> = [0, 0, width, height].iter().flat_map(|v| (*v as u32).to_le_bytes()).collect();
             let _ = memory.write_bytes(rect, &bytes);
-            if args[2] != 0 {
+            if arg(2) != 0 {
                 let data = crate::win32::x64::whole(ctx, args[3]);
-                memory.call_guest_wide(args[2], &[0x0001_0001, u64::from(args[0]), u64::from(rect), data]);
+                memory.call_guest_at(arg(2), &[0x0001_0001, u64::from(args[0]), u64::from(rect), data]);
             }
             ctx.shared.borrow_mut().heap.free(rect);
             1
@@ -521,7 +521,7 @@ pub fn dispatch(
         }
         "SetGraphicsMode" => crate::win32::nt6::set_graphics_mode(ctx, args[0], args[1]) as u32,
         // (name, buffer, characters): a drive's volume device (#1410).
-        "QueryDosDeviceA" | "QueryDosDeviceW" => crate::win32::crt::query_dos_device(ctx, memory, args[0], args[1], args[2], name.ends_with('W')),
+        "QueryDosDeviceA" | "QueryDosDeviceW" => crate::win32::crt::query_dos_device(ctx, memory, arg(0), arg(1), args[2], name.ends_with('W')),
         "GetExitCodeThread" => {
             let _ = memory.write_u32_at(arg(1), 0);
             1
@@ -606,10 +606,10 @@ pub fn dispatch(
         // *returned untouched.
         "DeviceIoControl" => {
             let file = ctx.shared.borrow().file_paths.contains_key(&args[0]);
-            if file && args[1] == 0x0009_00A8 && args[4] == 0 {
+            if file && args[1] == 0x0009_00A8 && arg(4) == 0 {
                 ctx.shared.borrow_mut().last_error = 1784;
                 0
-            } else if let Some(answer) = crate::win32::ntfile::symlink::device_io_control(ctx, memory, args) {
+            } else if let Some(answer) = crate::win32::ntfile::symlink::device_io_control(ctx, memory, &crate::win32::x64::whole_args(ctx, args)) {
                 answer
             } else {
                 if file {
@@ -757,7 +757,7 @@ pub fn dispatch(
         }
         "GetStringTypeExA" => call(ctx, memory, "KERNEL32.dll", "GetStringTypeA", args),
         // FindResourceEx(module, type, name, language)
-        "FindResourceExA" => call(ctx, memory, "KERNEL32.dll", "FindResourceA", &[args[0], args[2], args[1]]),
+        "FindResourceExA" => crate::win32::x64::as_call(ctx, &[arg(0), arg(2), arg(1)], || call(ctx, memory, "KERNEL32.dll", "FindResourceA", &[args[0], args[2], args[1]])),
         "EnumResourceLanguagesA" | "EnumResourceLanguagesW" => 0,
 
         // ── USER32 ──

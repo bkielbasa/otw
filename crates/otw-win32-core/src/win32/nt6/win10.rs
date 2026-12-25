@@ -73,13 +73,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&length, buffer), (flags, &length, buffer, &count): what a
         // program not run from a package gets.
         "GetCurrentPackageId" | "GetCurrentPackageFamilyName" | "GetCurrentPackagePath" => {
-            if p(0) == 0 {
+            // (The length's out whole: one at an address whose low half
+            // is 0 is no NULL, #2028.)
+            if a[0] == 0 {
                 return Some(ERROR_INVALID_PARAMETER as u64);
             }
             APPMODEL_ERROR_NO_PACKAGE
         }
         "GetCurrentPackageInfo" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER as u64);
             }
             APPMODEL_ERROR_NO_PACKAGE
@@ -178,7 +180,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // cold start on a 35 MB/s disk 10 s instead of 7 s, as it touches
         // half of it (#1973).
         "PrefetchVirtualMemory" => {
-            if a[3] != 0 || (a[1] != 0 && p(2) == 0) {
+            // (The ranges whole: an array at an address whose low half
+            // is 0 is no NULL, #2028.)
+            if a[3] != 0 || (a[1] != 0 && a[2] == 0) {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             if own_process(ctx, a[0]).is_none() {
@@ -214,10 +218,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 crate::win32::procs::find(pid).is_none_or(|info| info.x64)
             };
+            // (The information whole, #2028.)
             let result = if name == "SetProcessInformation" {
-                set_information(memory, pid, p(1), p(2), p(3))
+                set_information(memory, pid, p(1), a[2], p(3))
             } else {
-                get_information(memory, pid, x64, p(1), p(2), p(3))
+                get_information(memory, pid, x64, p(1), a[2], p(3))
             };
             match result {
                 Ok(()) => 1,
@@ -410,12 +415,12 @@ pub fn forget(pid: u32) {
     settings().remove(&pid);
 }
 
-fn set_information(memory: &mut dyn GuestMemory, pid: u32, class: u32, at: u32, size: u32) -> Result<(), u32> {
+fn set_information(memory: &mut dyn GuestMemory, pid: u32, class: u32, at: u64, size: u32) -> Result<(), u32> {
     let mut words = |count: u32| -> Result<Vec<u32>, u32> {
         if size != count * 4 {
             return Err(ERROR_BAD_LENGTH);
         }
-        let bytes = memory.read_bytes(at, size as usize).ok_or(ERROR_INVALID_PARAMETER)?;
+        let bytes = memory.read_bytes_at(at, size as usize).ok_or(ERROR_INVALID_PARAMETER)?;
         Ok(bytes.chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
     };
     let mut current = settings_of(pid);
@@ -435,7 +440,7 @@ fn set_information(memory: &mut dyn GuestMemory, pid: u32, class: u32, at: u32, 
             if size != expected {
                 return Err(ERROR_BAD_LENGTH);
             }
-            let bytes = memory.read_bytes(at, size as usize).ok_or(ERROR_INVALID_PARAMETER)?;
+            let bytes = memory.read_bytes_at(at, size as usize).ok_or(ERROR_INVALID_PARAMETER)?;
             let version = u16::from_le_bytes([bytes[0], bytes[1]]);
             let kind = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
             let value = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
@@ -468,7 +473,7 @@ fn set_information(memory: &mut dyn GuestMemory, pid: u32, class: u32, at: u32, 
     Ok(())
 }
 
-fn get_information(memory: &mut dyn GuestMemory, pid: u32, x64: bool, class: u32, at: u32, size: u32) -> Result<(), u32> {
+fn get_information(memory: &mut dyn GuestMemory, pid: u32, x64: bool, class: u32, at: u64, size: u32) -> Result<(), u32> {
     let current = settings_of(pid);
     let words: Vec<u32> = match class {
         MEMORY_PRIORITY => vec![current.memory_priority],
@@ -488,7 +493,7 @@ fn get_information(memory: &mut dyn GuestMemory, pid: u32, x64: bool, class: u32
         return Err(ERROR_BAD_LENGTH);
     }
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    memory.write_bytes(at, &bytes).ok_or(ERROR_INVALID_PARAMETER)
+    memory.write_bytes_at(at, &bytes).ok_or(ERROR_INVALID_PARAMETER)
 }
 
 #[cfg(test)]
@@ -820,3 +825,7 @@ mod tests {
         assert_eq!(settings_of(pid), Settings::default());
     }
 }
+
+#[cfg(test)]
+#[path = "win10_high_tests.rs"]
+mod high_tests;

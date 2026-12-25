@@ -45,7 +45,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(1) < 3 {
                 return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
             }
-            super::write_text(memory, p(0), "US", true);
+            // (The buffer whole, #2028.)
+            super::write_text_at(memory, a[0], "US", true);
             needed
         }
         // (location, type, buffer, length, language): characters written
@@ -60,10 +61,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(3) == 0 {
                 return Some(needed as u64);
             }
-            if p(3) < needed || p(2) == 0 {
+            // (The buffer whole: one whose low half is 0 is no NULL, #2028.)
+            if p(3) < needed || a[2] == 0 {
                 return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
             }
-            super::write_text(memory, p(2), &text, wide);
+            super::write_text_at(memory, a[2], &text, wide);
             needed as u64
         }
         _ => return None,
@@ -98,6 +100,10 @@ pub fn geo_info(location: u32, kind: u32) -> Option<String> {
         .to_owned(),
     )
 }
+
+#[cfg(test)]
+#[path = "geo_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

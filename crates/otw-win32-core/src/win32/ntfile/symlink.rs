@@ -510,17 +510,19 @@ pub(crate) fn control(ctx: &ApiContext, handle: u32, code: u32, input: &[u8], si
 }
 
 /// DeviceIoControl(handle, code, in, in size, out, out size, &returned,
-/// overlapped) for the reparse-point FSCTLs: None for another code.
-pub fn device_io_control(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
+/// overlapped) for the reparse-point FSCTLs: None for another code. The
+/// arguments whole: a 64-bit program's buffers and out above 4 GiB were
+/// read and written at their low halves (#2028).
+pub fn device_io_control(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u64]) -> Option<u32> {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
-    let handle = super::query::handle_arg(ctx, u64::from(arg(0)))?;
-    let input = if arg(2) == 0 { Vec::new() } else { memory.read_bytes(arg(2), arg(3) as usize).unwrap_or_default() };
-    let (error, out) = control(ctx, handle, arg(1), &input, if arg(4) == 0 { 0 } else { arg(5) as usize })?;
+    let handle = super::query::handle_arg(ctx, arg(0))?;
+    let input = if arg(2) == 0 { Vec::new() } else { memory.read_bytes_at(arg(2), arg(3) as u32 as usize).unwrap_or_default() };
+    let (error, out) = control(ctx, handle, arg(1) as u32, &input, if arg(4) == 0 { 0 } else { arg(5) as u32 as usize })?;
     if !out.is_empty() {
-        let _ = memory.write_bytes(arg(4), &out);
+        let _ = memory.write_bytes_at(arg(4), &out);
     }
     if matches!(error, 0 | reparse::ERROR_MORE_DATA) && arg(6) != 0 {
-        let _ = memory.write_u32(arg(6), out.len() as u32);
+        let _ = memory.write_bytes_at(arg(6), &(out.len() as u32).to_le_bytes());
     }
     if error != 0 {
         ctx.shared.borrow_mut().last_error = error;

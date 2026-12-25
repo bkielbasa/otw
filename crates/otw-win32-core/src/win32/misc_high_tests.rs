@@ -133,6 +133,27 @@ fn user_and_gdi_calls_above_4_gib_are_whole() {
     low_half_untouched(&m);
 }
 
+/// Round 16c: QueryDosDeviceW reads the name and writes the target at
+/// their whole addresses; EnumDisplayMonitors calls a callback above
+/// 4 GiB with the program's data whole.
+#[test]
+fn dos_devices_and_monitor_callbacks_above_4_gib_are_whole() {
+    let (ctx, mut m) = x64();
+    let (name, target) = (HEAP + 0x1_0000_0000, HEAP + 0x100);
+    m.write_bytes_at(name, &[wide("C:").as_slice(), &[0, 0]].concat()).unwrap();
+    let units = call(&ctx, &mut m, "KERNEL32.dll", "QueryDosDeviceW", &[name, target, 64]);
+    assert!(units > 2, "a target and its two NULs");
+    let written = crate::win32::unicode::read_wstr_at(&mut m, target);
+    assert!(String::from_utf16_lossy(&written).starts_with("\\Device\\"), "{written:x?}");
+    let (callback, data) = (0x8_4000_1000u64, 0x8_1234_5678u64);
+    m.low.result = 1;
+    assert_eq!(call(&ctx, &mut m, "USER32.dll", "EnumDisplayMonitors", &[0, 0, callback, data]), 1);
+    // (The callback reached through x64's thunk for it.)
+    let (_, args) = m.low.calls.last().cloned().expect("the callback called");
+    assert_eq!((args[0], args[3]), (0x0001_0001, data));
+    low_half_untouched(&m);
+}
+
 /// GetSystemInfo of a 64-bit program: its SYSTEM_INFO at the whole
 /// address, with the highest address of a 64-bit process (#1983).
 #[test]

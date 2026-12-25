@@ -22,7 +22,7 @@ use crate::platform::prelude::*;
 use std::collections::BTreeMap;
 
 use super::set_error;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const MUI_LANGUAGE_ID: u32 = 0x4;
 const MUI_LANGUAGE_NAME: u32 = 0x8;
@@ -135,14 +135,17 @@ fn parse(entry: &str, by_id: bool) -> Result<&'static str, u32> {
 }
 
 /// The entries of a double-NUL terminated list.
-fn entries(memory: &mut dyn GuestMemory, mut va: u32) -> Vec<String> {
+/// (Every address in this file is whole: a 64-bit program's lists, outs
+/// and buffers above 4 GiB were read and written at their low halves,
+/// #2028.)
+fn entries(memory: &mut dyn GuestMemory, mut va: u64) -> Vec<String> {
     let mut list = Vec::new();
     loop {
-        let units = crate::win32::unicode::read_wstr(memory, va);
+        let units = crate::win32::unicode::read_wstr_at(memory, va);
         if units.is_empty() || list.len() >= 64 {
             return list;
         }
-        va = va.wrapping_add(units.len() as u32 * 2 + 2);
+        va = va.wrapping_add(units.len() as u64 * 2 + 2);
         list.push(String::from_utf16_lossy(&units));
     }
 }
@@ -215,19 +218,19 @@ fn format(flags: u32) -> Option<bool> {
 
 /// A Get function's answer: (flags, &count, buffer, &size) with the list
 /// in both formats. An empty process list leaves the count as it was.
-fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: [u32; 4], list: Option<Vec<&'static str>>, count_empty: bool) -> u64 {
+fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: [u64; 4], list: Option<Vec<&'static str>>, count_empty: bool) -> u64 {
     let [flags, count_at, buffer, size_at] = a;
     let fail = |memory: &mut dyn GuestMemory, code: u32, capacity: u32| {
         // A buffer given starts with an empty list (two NULs, as far as
         // it reaches).
         if buffer != 0 {
-            let _ = memory.write_bytes(buffer, &[0u8; 4][..(capacity.min(2) * 2) as usize]);
+            let _ = memory.write_bytes_at(buffer, &[0u8; 4][..(capacity.min(2) * 2) as usize]);
         }
         set_error(ctx, code);
         0
     };
-    let capacity = if size_at == 0 { 0 } else { memory.read_u32(size_at).unwrap_or(0) };
-    let (Some(list), Some(by_id)) = (list, format(flags)) else {
+    let capacity = if size_at == 0 { 0 } else { memory.read_u32_at(size_at).unwrap_or(0) };
+    let (Some(list), Some(by_id)) = (list, format(flags as u32)) else {
         return fail(memory, ERROR_INVALID_PARAMETER, capacity);
     };
     if buffer == 0 && capacity != 0 {
@@ -235,10 +238,10 @@ fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: [u32; 4], list: Optio
     }
     let units = units(&list, by_id);
     if count_at != 0 && (!list.is_empty() || count_empty) {
-        let _ = memory.write_u32(count_at, list.len() as u32);
+        let _ = memory.write_u32_at(count_at, list.len() as u32);
     }
     if size_at != 0 {
-        let _ = memory.write_u32(size_at, units.len() as u32);
+        let _ = memory.write_u32_at(size_at, units.len() as u32);
     }
     if buffer == 0 {
         return 1;
@@ -251,12 +254,12 @@ fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: [u32; 4], list: Optio
             if at + entry.len() as u32 + 1 > capacity || entry.len() < 2 {
                 break;
             }
-            crate::win32::unicode::write_wide(memory, buffer + at * 2, entry, false);
+            crate::win32::unicode::write_wide_at(memory, buffer + u64::from(at) * 2, entry, false);
             at += entry.len() as u32;
         }
         return fail(memory, ERROR_INSUFFICIENT_BUFFER, capacity);
     }
-    crate::win32::unicode::write_wide(memory, buffer, &units, false);
+    crate::win32::unicode::write_wide_at(memory, buffer, &units, false);
     1
 }
 
@@ -277,8 +280,9 @@ pub fn thread_ui_language(ctx: &ApiContext, thread: u32) -> u16 {
 
 /// Set*PreferredUILanguages(flags, list, &count) of the thread (Some) or
 /// the process (None).
-fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: Option<u32>, a: [u32; 3]) -> u64 {
+fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: Option<u32>, a: [u64; 3]) -> u64 {
     let [flags, buffer, count_at] = a;
+    let flags = flags as u32;
     let filters = flags & (MUI_RESET_FILTERS | MUI_CONSOLE_FILTER | MUI_COMPLEX_SCRIPT_FILTER);
     if filters != 0 {
         // A thread's filters (for the console) leave its list; a list
@@ -301,7 +305,7 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: Option<u32>, a: [
         match languages(&list, by_id) {
             Ok(chosen) => {
                 if count_at != 0 {
-                    let _ = memory.write_u32(count_at, chosen.len() as u32);
+                    let _ = memory.write_u32_at(count_at, chosen.len() as u32);
                 }
                 chosen
             }
@@ -344,8 +348,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             u64::from(thread_ui_language(ctx, thread))
         }
-        "SetThreadPreferredUILanguages" => set(ctx, memory, Some(thread), [p(0), p(1), p(2)]),
-        "SetProcessPreferredUILanguages" => set(ctx, memory, None, [p(0), p(1), p(2)]),
+        "SetThreadPreferredUILanguages" => set(ctx, memory, Some(thread), [a[0], a[1], a[2]]),
+        "SetProcessPreferredUILanguages" => set(ctx, memory, None, [a[0], a[1], a[2]]),
         // (flags, &count, buffer, &size)
         "GetThreadPreferredUILanguages" => {
             let flags = p(0);
@@ -356,15 +360,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 Some(merged(&own, &process, flags & MUI_MERGE_SYSTEM_FALLBACK != 0))
             };
-            give(ctx, memory, [flags, p(1), p(2), p(3)], list, true)
+            give(ctx, memory, [u64::from(flags), a[1], a[2], a[3]], list, true)
         }
         "GetProcessPreferredUILanguages" => {
             let (_, process) = lists(ctx, thread);
-            give(ctx, memory, [p(0), p(1), p(2), p(3)], Some(process), false)
+            give(ctx, memory, [a[0], a[1], a[2], a[3]], Some(process), false)
         }
         "GetUserPreferredUILanguages" | "GetSystemPreferredUILanguages" | "GetUserDefaultPreferredUILanguages" => {
             let user = known(USER_LANGUAGE).into_iter().collect();
-            give(ctx, memory, [p(0), p(1), p(2), p(3)], Some(user), true)
+            give(ctx, memory, [a[0], a[1], a[2], a[3]], Some(user), true)
         }
         _ => return None,
     })
@@ -373,3 +377,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 #[path = "mui_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mui_high_tests.rs"]
+mod high_tests;
