@@ -164,6 +164,10 @@ impl Saved {
 }
 
 #[cfg(test)]
+#[path = "check_versions_tests.rs"]
+mod versions_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;

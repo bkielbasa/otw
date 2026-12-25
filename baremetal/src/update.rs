@@ -108,6 +108,17 @@ unsafe fn try_staged(image: uefi::Handle, system: *mut uefi::SystemTable, marker
 pub fn after_disks() {
     let what = AFTER.swap(NOTHING, Ordering::SeqCst);
     if what == NOTHING {
+        // A kernel of another version staged, and the boot path did not
+        // try it (it could not read the marker or count the attempt):
+        // every start would boot this one and the desktop say "restart to
+        // finish" for ever (#2178). Refused, and the desktop says why.
+        if !on_trial() {
+            match crate::vga::esp().map(|esp| boot::refuse_untried(&esp, VERSION)) {
+                Some(Ok(Some(version))) => log!("OTW kernel: the staged kernel {version} was not tried at this start (the firmware did not read EFI\\OTW\\STAGED.TXT or could not count the attempt): refused"),
+                Some(Err(why)) => log!("OTW kernel: the staged kernel was not tried, and could not be refused: {why}"),
+                _ => {}
+            }
+        }
         // PREVIOUS.EFI left a second name of BOOTX64.EFI's clusters by a
         // cut and an older kernel's rollback (#1792); the clean-up and
         // the rollback below do this themselves.

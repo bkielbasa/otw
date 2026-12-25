@@ -32,7 +32,11 @@
 //!    being `BOOTX64.EFI` — refuses that version from then on
 //!    (`REFUSED.TXT`), notes it for the desktop and removes the staging. A
 //!    kernel on trial that stops (a blue screen) restarts the machine
-//!    after a few seconds, so this happens on its own.
+//!    after a few seconds, so this happens on its own. A start whose boot
+//!    path did not try a staged kernel at all (the firmware did not read
+//!    the marker, or could not count the attempt) refuses it the same way
+//!    ([`refuse_untried`], #2178), so that no start after it boots the old
+//!    kernel while the desktop says "restart to finish".
 //!
 //! Files are replaced with [`Files::write`]: on OTW's FAT32 that writes
 //! the new contents to free clusters and then switches the directory entry
@@ -567,6 +571,63 @@ pub fn roll_back(files: &dyn Files, version: &str) -> Result<(), String> {
     clean_up(files)
 }
 
+/// What is staged, as the desktop of a kernel of version `own` sees it
+/// (#2178: a desktop that took any marker for "restart to finish" said so
+/// to the very kernel the marker named).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Staging {
+    Nothing,
+    /// Another version, for the next start.
+    Waiting(String),
+    /// This version, started on trial and not yet the installed kernel: it
+    /// becomes that once its desktop has been up a while ([`install`]).
+    OnTrial(String),
+    /// This version, installed already (`BOOTX64.EFI` is the kernel
+    /// staged), the staging not removed yet ([`finish`] removes it).
+    Installed(String),
+}
+
+/// What is staged on `files` for a desktop of version `own`. Reads a
+/// kernel only when the marker names `own` and `BOOTX64.EFI` has the
+/// staged kernel's size.
+pub fn staging(files: &dyn Files, own: &str) -> Staging {
+    let Some(marker) = staged(files) else {
+        return Staging::Nothing;
+    };
+    if marker.version != own {
+        return Staging::Waiting(marker.version);
+    }
+    let installed = files.same_data(STAGED, BOOT_FILE)
+        || (files.size(BOOT_FILE) == Some(marker.size) && files.read(BOOT_FILE).is_some_and(|kernel| marker.matches(&kernel)));
+    if installed {
+        Staging::Installed(marker.version)
+    } else {
+        Staging::OnTrial(marker.version)
+    }
+}
+
+/// A start of kernel `own` whose boot path did nothing about the staging
+/// found a kernel of another version staged: the boot path never tried
+/// it (the firmware did not read the marker, or could not count the
+/// attempt, which comes first). Every start would do the same and the
+/// desktop say "restart to finish" for ever (#2178), so it is refused as
+/// one that did not start, with the reason for the desktop. Returns the
+/// version refused.
+pub fn refuse_untried(files: &dyn Files, own: &str) -> Result<Option<String>, String> {
+    let Some(marker) = staged(files).filter(|m| m.version != own) else {
+        return Ok(None);
+    };
+    let mut list = refused(files);
+    if !list.iter().any(|v| v == &marker.version) {
+        list.push(marker.version.clone());
+        let text: String = list.iter().map(|v| format!("{v}\n")).collect();
+        files.write(REFUSED, text.as_bytes())?;
+    }
+    files.write(NOTICE, Notice::NotTried(marker.version.clone()).text().as_bytes())?;
+    clean_up(files)?;
+    Ok(Some(marker.version))
+}
+
 /// This kernel, version `own`, was started on trial and reached its
 /// desktop: make it the one the firmware boots, the old one kept as
 /// `PREVIOUS.EFI`. Nothing is copied (#1782): `PREVIOUS.EFI` becomes a
@@ -611,6 +672,8 @@ pub enum Notice {
     Updated(String),
     /// This version did not start, and OTW went back.
     RolledBack(String),
+    /// This version was staged, but no start tried it ([`refuse_untried`]).
+    NotTried(String),
 }
 
 impl Notice {
@@ -618,6 +681,7 @@ impl Notice {
         match self {
             Self::Updated(v) => format!("updated={v}\n"),
             Self::RolledBack(v) => format!("rolledback={v}\n"),
+            Self::NotTried(v) => format!("nottried={v}\n"),
         }
     }
 
@@ -625,6 +689,9 @@ impl Notice {
         let text = core::str::from_utf8(bytes).ok()?.trim();
         if let Some(v) = text.strip_prefix("updated=") {
             return Some(Self::Updated(v.trim().into()));
+        }
+        if let Some(v) = text.strip_prefix("nottried=") {
+            return Some(Self::NotTried(v.trim().into()));
         }
         text.strip_prefix("rolledback=").map(|v| Self::RolledBack(v.trim().into()))
     }
@@ -646,6 +713,10 @@ impl Notice {
 #[cfg(test)]
 #[path = "boot_power_tests.rs"]
 mod power_tests;
+
+#[cfg(test)]
+#[path = "boot_staging_tests.rs"]
+mod staging_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

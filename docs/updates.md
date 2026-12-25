@@ -96,7 +96,9 @@ Tab and Shift+Tab go through the page: Check now (when it can be pressed), the m
 
 The Updates page lists each part (its new version, the installed one, the size), the start of the release notes and their link, "Download and install", a progress bar and "Check now". Installing changes the computer, so it starts with User Account Control: an administrator agrees (a standard user is told that an administrator must approve, and the prompt asks for an administrator's name and password). Then:
 
-- **App Center**: each file is written as `<name>.new` and renamed over the old one. If the App Center (or the updater) is running, the files wait, checked, in memory, and replace the old ones as soon as it closes; no restart.
+- **App Center**: each file is written as `<name>.new` and renamed over the old one. If the App Center (or the updater) is running, the files wait, checked, and replace the old ones as soon as it closes; no restart. They are kept in `C:\ProgramData\OTW\Updates\app-center-pending\` too (the list, with each file's SHA-256, in `app-center-pending.txt`), because the App Center's background check (`app-center-gui --background`, from the user's Run key) runs from every logon to the restart: the next logon installs them before the startup programs run (#2178; before, the update was lost at the restart and offered again at every start).
+
+The page's headline, the tray icon's text and the toast name the part offered and the version installed ("App Center 0.1.0+dev.915.g1228ef80 (installed: 0.1.0)"): a development build's App Center carries the kernel's build metadata, and its offer read as the kernel's.
 - **Kernel**: staged on the ESP (below). The page, the toast, the tray icon and the menu ("Restart and install OTW 0.2.0...") offer to restart.
 
 After the restart the desktop says once "OTW was updated to 0.2.0", and the page shows what is new in it.
@@ -115,7 +117,7 @@ The machine must stay bootable at every step, so the kernel the firmware boots (
 | `PREVIOUS.EFI` | the kernel before the last update |
 | `PREVIOUS.SYM` | its symbol file |
 | `REFUSED.TXT` | versions that failed to start, one per line: never offered again |
-| `NOTICE.TXT` | `updated=X` or `rolledback=X`, for the next desktop |
+| `NOTICE.TXT` | `updated=X`, `rolledback=X` or `nottried=X`, for the next desktop |
 
 1. **Staging** (the shell, with OTW's FAT32 driver): an earlier staging is removed (marker first), then [room is made](#room-on-the-esp); `STAGED.NEW` is written, read back and checked, renamed `STAGED.EFI`; the symbol file, if it is the kernel's, is written as `STAGED.SYM` and read back; the marker is written last (`symbols=` after the kernel's fields, which a kernel reading the marker at boot in 256 bytes finds first).
 2. **Next start** (`baremetal/src/update.rs`, before ExitBootServices, with the firmware's file protocol and no heap): the installed kernel reads the marker and `TRIAL.TXT`, and decides (`update::boot::decide`):
@@ -124,6 +126,9 @@ The machine must stay bootable at every step, so the kernel the firmware boots (
    - the staged version is its own (installed, the clean-up interrupted): it removes the staging.
 3. **On trial**, the new kernel does nothing before it is up. Ten seconds after its desktop (the log-on screen counts) is on the screen it installs itself, copying nothing (#1782): the old `PREVIOUS.EFI` goes, `PREVIOUS.EFI` becomes a second directory entry for the old `BOOTX64.EFI`'s clusters (and `PREVIOUS.SYM` for `KERNEL.SYM`'s, if it is that kernel's), then `BOOTX64.EFI`'s entry is pointed at the staged file's clusters (checked again, and read back), `STAGED.SYM` (checked against the marker) becomes `KERNEL.SYM` the same way — or, staged without one, `KERNEL.SYM` is removed —, `updated=X` is noted, the staging's names removed (their clusters stay: `BOOTX64.EFI` and `KERNEL.SYM` have them).
 4. **Rollback**: a kernel on trial that stops (a blue screen) says so and restarts the machine after 10 seconds; one that hangs needs a reset. Either way the installed kernel counts the attempt at the next start, and after the third rolls back: the machine is back on the version it had, and its desktop says "OTW 0.2.0 did not start, OTW went back to 0.1.0 and will not offer 0.2.0 again".
+5. **Not tried** (#2178): a start whose boot path did nothing about a staged kernel of another version (the firmware did not read `STAGED.TXT`, or could not write `TRIAL.TXT`, which comes before the try) would do the same at every start while the desktop said "Restart to finish installing". Once its disks are up it refuses that version (`REFUSED.TXT`), writes `nottried=X` and removes the staging; the desktop says that this computer's start did not try it.
+
+What the desktop says about the staging (`update::boot::staging`): another version staged is "Restart to finish installing OTW X"; its own version staged is either on trial ("Finishing the update to OTW X...", until it installed itself; a minute after logon without that, the page says it could not be made the installed version) or installed with the staging left over, which the desktop finishes itself (`update::boot::finish`), saying why if it cannot. Before #2178 the trial desktop, logged on before its install ten seconds in, said "Restart to finish installing" its own version for the whole session.
 
 A kernel and its symbol file are two files, so a cut can come between them; the crash screen uses only a symbol file whose timestamp is the running image's (it looks in `KERNEL.SYM`, `STAGED.SYM` and `PREVIOUS.SYM`), so a kernel is never named with another's symbols, and the next start (`update::boot::finish`) puts the staged symbol file in place before removing the staging.
 

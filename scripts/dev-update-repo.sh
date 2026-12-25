@@ -101,23 +101,53 @@ print(data[at:end].decode("utf-16-le"))
 EOF
 }
 
+# The packed kernel's section of a PE file (#1782): `.otwkrnl`, which
+# starts with its "OTWPACK1" header (crates/otw-fs/src/update/unpack.rs).
+# Found by the section table, not by the magic: the boot stub's own code
+# has that constant too, before the section (#2178).
+otwkrnl_py='
+import struct, sys, zlib
+def otwkrnl(image):
+    try:
+        if image[:2] != b"MZ":
+            return None
+        pe = struct.unpack_from("<I", image, 0x3C)[0]
+        if image[pe:pe + 4] != b"PE\0\0":
+            return None
+        count, optional = struct.unpack_from("<H", image, pe + 6)[0], struct.unpack_from("<H", image, pe + 20)[0]
+        for i in range(count):
+            at = pe + 24 + optional + i * 40
+            if image[at:at + 8] == b".otwkrnl":
+                virtual_size, _, raw_size, raw_at = struct.unpack_from("<IIII", image, at + 8)
+                section = image[raw_at:raw_at + min(raw_size, virtual_size)]
+                return section if section[:8] == b"OTWPACK1" else None
+    except struct.error:
+        pass
+    return None
+'
+
+# Whether FILE is a packed kernel.
+is_packed() {
+  python3 -I -c "$otwkrnl_py"'
+sys.exit(0 if otwkrnl(open(sys.argv[1], "rb").read()) is not None else 1)' "$1"
+}
+
 # A development kernel's version, as build.rs wrote it into the kernel
 # (OTW_BUILD_VERSION, "0.5.0+dev.520.gabc1234"): when the image is in it
 # exactly once (a kernel built by hand, without an image named after it).
 efi_version() {
-  python3 -I - "$1" <<'EOF'
-import re, struct, sys, zlib
+  python3 -I -c "$otwkrnl_py"'
+import re
 data = open(sys.argv[1], "rb").read()
-# A packed kernel (#1782, the image's and the release's): the kernel is
-# deflated after the "OTWPACK1" header of its section.
-at = data.find(b"OTWPACK1")
-if at >= 0:
-    size, packed = struct.unpack_from("<II", data, at + 8)
-    data = zlib.decompress(data[at + 24:at + 24 + packed], -15)
+# A packed kernel (as images and releases have it): the kernel is
+# deflated after the 24-byte header of its section.
+section = otwkrnl(data)
+if section is not None:
+    size, packed = struct.unpack_from("<II", section, 8)
+    data = zlib.decompress(section[24:24 + packed], -15)
 found = set(re.findall(rb"(?<![0-9.])\d+\.\d+\.\d+\+dev\.\d+\.g[0-9a-f]{7,40}(?![0-9a-z])", data))
 if len(found) == 1:
-    print(found.pop().decode())
-EOF
+    print(found.pop().decode())' "$1"
 }
 
 # A part's version from a manifest that came with the parts.
@@ -189,7 +219,7 @@ cmd_publish() {
   # An ESP of 40 MiB (every image before #1782) takes only a packed kernel
   # (otw-kernel-packed.efi beside the kernel build.rs made, or otw-disk
   # pack-kernel).
-  if ! LC_ALL=C grep -qa OTWPACK1 "$dir/otw-kernel.efi"; then
+  if ! is_packed "$dir/otw-kernel.efi"; then
     echo "dev-update-repo: otw-kernel.efi is not packed: a machine with a 40 MiB boot partition cannot install it (use otw-kernel-packed.efi)" >&2
   fi
   local kernel_part=(--part kernel OTW "$kernel_version" "$dir/otw-kernel.efi")
@@ -279,6 +309,45 @@ EOF
   if (cmd_publish "$scratch/repo3" --parts "$scratch/parts2") >/dev/null 2>&1; then
     die "self-test: a kernel of no known version was published"
   fi
+  # A packed kernel (#2178): the boot stub's code has the "OTWPACK1"
+  # constant before the .otwkrnl section; the version is read from the
+  # section the PE's section table names.
+  mkdir -p "$scratch/parts4"
+  python3 -I - "$scratch/parts4/otw-kernel.efi" <<'EOF'
+import struct, sys, zlib
+kernel = b"MZ\0kernel OTW 0.5.0+dev.522.g1234abcd\0x" * 3
+stream = zlib.compressobj(9, zlib.DEFLATED, -15)
+deflated = stream.compress(kernel) + stream.flush()
+section = b"OTWPACK1" + struct.pack("<IIII", len(kernel), len(deflated), zlib.adler32(kernel), 0) + deflated
+# The stub's code: the magic as a constant, with words after it that are
+# no header.
+code = b"\x90" * 16 + b"OTWPACK1" + b"\xff" * 16 + b"\xc3" * 8
+pe = 0x40
+coff = struct.pack("<HHIIIHH", 0x8664, 2, 0, 0, 0, 0, 0x22)
+table_at = pe + 24
+code_at = 0x200
+section_at = code_at + 0x200
+def entry(name, data, at):
+    return name.ljust(8, b"\0") + struct.pack("<IIIIIIHHI", len(data), at, len(data), at, 0, 0, 0, 0, 0)
+image = bytearray(section_at + len(section))
+image[:2] = b"MZ"
+image[0x3C:0x40] = struct.pack("<I", pe)
+image[pe:pe + 4] = b"PE\0\0"
+image[pe + 4:pe + 24] = coff
+image[table_at:table_at + 80] = entry(b".text", code, code_at) + entry(b".otwkrnl", section, section_at)
+image[code_at:code_at + len(code)] = code
+image[section_at:] = section
+open(sys.argv[1], "wb").write(image)
+EOF
+  is_packed "$scratch/parts4/otw-kernel.efi" || die "self-test: a packed kernel was not seen as one"
+  if is_packed "$scratch/parts2/otw-kernel.efi"; then die "self-test: a file with no PE was seen as a packed kernel"; fi
+  printf 'MZ plain kernel with the constant OTWPACK1 in it' > "$scratch/parts2/otw-kernel.efi"
+  if is_packed "$scratch/parts2/otw-kernel.efi"; then die "self-test: the magic alone was taken for a packed kernel"; fi
+  [[ "$(efi_version "$scratch/parts4/otw-kernel.efi")" == 0.5.0+dev.522.g1234abcd ]] || die "self-test: a packed kernel's version was not read from its section"
+  local warned
+  warned="$( (cmd_publish "$scratch/repo4" --parts "$scratch/parts4") 2>&1 >/dev/null)" || die "self-test: a packed kernel was not published: $warned"
+  [[ "$(manifest_version "$scratch/repo4/otw-update.json" kernel)" == 0.5.0+dev.522.g1234abcd ]] || die "self-test: a packed kernel was published with another version"
+  [[ "$warned" != *"not packed"* ]] || die "self-test: a packed kernel was said not to be: $warned"
   # The signature, checked as OTW checks it.
   printf '302a300506032b6570032100%s' "$first" | python3 -I -c 'import sys; sys.stdout.buffer.write(bytes.fromhex(sys.stdin.read()))' > "$scratch/pub.der"
   "$(openssl_bin)" pkeyutl -verify -pubin -keyform DER -inkey "$scratch/pub.der" -rawin -in "$repo/otw-update.json" -sigfile "$repo/otw-update.json.sig" >/dev/null \
