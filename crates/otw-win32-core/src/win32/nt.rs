@@ -2509,15 +2509,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes_at(arg(0), &sets);
             ok(1)
         }
-        "LCIDToLocaleName" => {
-            let text: Vec<u16> = "en-US".encode_utf16().collect();
-            if arg(1) == 0 || p(2) == 0 {
-                return ok(text.len() as u64 + 1);
-            }
-            unicode::write_wide_at(memory, arg(1), &text, true);
-            ok(text.len() as u64 + 1)
-        }
-        "LocaleNameToLCID" => ok(0x409),
+        // (lcid, buffer, capacity, flags) and (name, flags): `nt6::locales` (#2298).
+        "LCIDToLocaleName" => ok(crate::win32::nt6::locales::lcid_to_locale_name(ctx, memory, p(0), arg(1), p(2), p(3))),
+        "LocaleNameToLCID" => ok(crate::win32::nt6::locales::locale_name_to_lcid(ctx, memory, arg(0), p(1))),
         "RoActivateInstance" => {
             let _ = memory.write_ptr_at(arg(1), 0);
             ok(0x8004_0154)

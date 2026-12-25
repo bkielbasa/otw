@@ -61,7 +61,7 @@ pub fn calendars(lcid: u32) -> Option<&'static [u32]> {
     if is_en_us(lcid) {
         return Some(&[1, 2]);
     }
-    let known = lcid == 0x007F || lcid & 0x3FF == 0x09 || crate::win32::modern::LOCALES.iter().any(|l| l.lcid == lcid);
+    let known = lcid == 0x007F || lcid & 0x3FF == 0x09 || FORMATTED.iter().any(|l| l.1 == lcid);
     known.then_some(&[1])
 }
 
@@ -108,8 +108,12 @@ pub fn lcid_of_name(name: &str) -> u32 {
     if name.is_empty() || name.eq_ignore_ascii_case("en-US") {
         return 0x0409;
     }
-    crate::win32::modern::LOCALES.iter().find(|l| l.name.eq_ignore_ascii_case(name)).map_or(crate::win32::modern::LOCALE_USER_DEFAULT, |l| l.lcid)
+    FORMATTED.iter().find(|l| l.0.eq_ignore_ascii_case(name)).map_or(crate::win32::modern::LOCALE_USER_DEFAULT, |l| l.1)
 }
+
+/// The locales besides en-US whose calendars OTW answers for (Windows'
+/// lists were measured for these, #1850); the rest are the user's.
+const FORMATTED: &[(&str, u32)] = &[("pl-PL", 0x0415), ("ru-RU", 0x0419)];
 
 /// Call `callback` with each value of `caltype` in `calendar` (or every
 /// calendar of the locale) until it answers FALSE: TRUE, or FALSE with

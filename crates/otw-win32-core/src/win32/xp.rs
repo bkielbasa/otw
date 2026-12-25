@@ -589,7 +589,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         "GetUserDefaultLCID" | "GetSystemDefaultLCID" => ok(0x0409),
-        "IsValidLocale" => ok(u32::from(args[0] & 0x3FF == 0x09)),
+        // (lcid, flags): the identifiers Windows has installed (#2298).
+        "IsValidLocale" => ok(u32::from(crate::win32::nt6::locales::is_valid_locale(args[0], args[1]))),
         "IsValidLanguageGroup" => ok(u32::from(language_group_valid(args[0], args[1]))),
         "EnumSystemLocalesA" | "EnumSystemLocalesW" => ok(1),
         // (callback, flags, lParam): the system's one user interface

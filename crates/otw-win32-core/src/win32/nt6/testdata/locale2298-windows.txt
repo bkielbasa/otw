@@ -1,0 +1,275 @@
+# What Windows Server 2025 answered scripts/windows-oracle/locale2298.c (section edge), GitHub Actions run
+# 51860608722 (2026-12-25); Server 2022 the same. OTW's own measurement; a selection of the section's lines
+# (scripts/windows-oracle/notes/locale2298.md). Each line: the function, what it was asked, its result, the
+# last error (57005: not set) and the text or number it gave ([untouched]: none).
+edge LCIDToLocaleName 0 cap=85 flags=0 buffer=1: 6 error 57005 [en-US]
+edge LCIDToLocaleName 0 cap=85 flags=8000000 buffer=1: 6 error 57005 [en-US]
+edge IsValidLocale 0 flags=1: 0 error 57005
+edge IsValidLocale 0 flags=2: 0 error 57005
+edge GetLocaleInfoW 0 5C: 6 error 57005 [en-US]
+edge GetLocaleInfoW 0 20000001: 2 error 57005 number 409
+edge RtlLcidToLocaleName 0 flags=0: C00000EF 0 [untouched]
+edge RtlLcidToLocaleName 0 flags=2: C00000EF 0 [untouched]
+edge LCIDToLocaleName 400 cap=85 flags=0 buffer=1: 6 error 57005 [en-US]
+edge LCIDToLocaleName 400 cap=85 flags=8000000 buffer=1: 6 error 57005 [en-US]
+edge IsValidLocale 400 flags=1: 0 error 57005
+edge IsValidLocale 400 flags=2: 0 error 57005
+edge GetLocaleInfoW 400 5C: 6 error 57005 [en-US]
+edge GetLocaleInfoW 400 20000001: 2 error 57005 number 409
+edge RtlLcidToLocaleName 400 flags=0: 00000000 10 [en-US]
+edge RtlLcidToLocaleName 400 flags=2: 00000000 10 [en-US]
+edge LCIDToLocaleName 7F cap=85 flags=0 buffer=1: 1 error 57005 []
+edge LCIDToLocaleName 7F cap=85 flags=8000000 buffer=1: 1 error 57005 []
+edge IsValidLocale 7F flags=1: 1 error 57005
+edge IsValidLocale 7F flags=2: 1 error 57005
+edge GetLocaleInfoW 7F 5C: 1 error 57005 []
+edge GetLocaleInfoW 7F 20000001: 2 error 57005 number 7F
+edge RtlLcidToLocaleName 7F flags=0: 00000000 0 []
+edge RtlLcidToLocaleName 7F flags=2: 00000000 0 []
+edge LCIDToLocaleName 1000 cap=85 flags=0 buffer=1: 6 error 57005 [en-US]
+edge LCIDToLocaleName 1000 cap=85 flags=8000000 buffer=1: 6 error 57005 [en-US]
+edge IsValidLocale 1000 flags=1: 1 error 57005
+edge IsValidLocale 1000 flags=2: 1 error 57005
+edge GetLocaleInfoW 1000 5C: 6 error 57005 [en-US]
+edge GetLocaleInfoW 1000 20000001: 2 error 57005 number 409
+edge RtlLcidToLocaleName 1000 flags=0: C00000EF 0 [untouched]
+edge RtlLcidToLocaleName 1000 flags=2: C00000EF 0 [untouched]
+edge LCIDToLocaleName 1400 cap=85 flags=0 buffer=1: 0 error 87 [untouched]
+edge LCIDToLocaleName 1400 cap=85 flags=8000000 buffer=1: 0 error 87 [untouched]
+edge IsValidLocale 1400 flags=1: 0 error 57005
+edge IsValidLocale 1400 flags=2: 0 error 57005
+edge GetLocaleInfoW 1400 5C: 0 error 87 [untouched]
+edge GetLocaleInfoW 1400 20000001: 0 error 87 number 0
+edge RtlLcidToLocaleName 1400 flags=0: C0000001 0 [untouched]
+edge RtlLcidToLocaleName 1400 flags=2: C0000001 0 [untouched]
+edge LCIDToLocaleName 415 cap=85 flags=0 buffer=1: 6 error 57005 [pl-PL]
+edge LCIDToLocaleName 415 cap=85 flags=8000000 buffer=1: 6 error 57005 [pl-PL]
+edge IsValidLocale 415 flags=1: 1 error 57005
+edge IsValidLocale 415 flags=2: 1 error 57005
+edge GetLocaleInfoW 415 5C: 6 error 57005 [pl-PL]
+edge GetLocaleInfoW 415 20000001: 2 error 57005 number 415
+edge RtlLcidToLocaleName 415 flags=0: 00000000 10 [pl-PL]
+edge RtlLcidToLocaleName 415 flags=2: 00000000 10 [pl-PL]
+edge LCIDToLocaleName 15 cap=85 flags=0 buffer=1: 6 error 57005 [pl-PL]
+edge LCIDToLocaleName 15 cap=85 flags=8000000 buffer=1: 3 error 57005 [pl]
+edge IsValidLocale 15 flags=1: 0 error 57005
+edge IsValidLocale 15 flags=2: 0 error 57005
+edge GetLocaleInfoW 15 5C: 6 error 57005 [pl-PL]
+edge GetLocaleInfoW 15 20000001: 2 error 57005 number 415
+edge RtlLcidToLocaleName 15 flags=0: C00000EF 0 [untouched]
+edge RtlLcidToLocaleName 15 flags=2: 00000000 4 [pl]
+edge LCIDToLocaleName 12345 cap=85 flags=0 buffer=1: 0 error 87 [untouched]
+edge LCIDToLocaleName 12345 cap=85 flags=8000000 buffer=1: 0 error 87 [untouched]
+edge IsValidLocale 12345 flags=1: 0 error 57005
+edge IsValidLocale 12345 flags=2: 0 error 57005
+edge GetLocaleInfoW 12345 5C: 0 error 87 [untouched]
+edge GetLocaleInfoW 12345 20000001: 0 error 87 number 0
+edge RtlLcidToLocaleName 12345 flags=0: C00000EF 0 [untouched]
+edge RtlLcidToLocaleName 12345 flags=2: C00000EF 0 [untouched]
+edge LCIDToLocaleName 10407 cap=85 flags=0 buffer=1: 13 error 57005 [de-DE_phoneb]
+edge LCIDToLocaleName 10407 cap=85 flags=8000000 buffer=1: 13 error 57005 [de-DE_phoneb]
+edge IsValidLocale 10407 flags=1: 1 error 57005
+edge IsValidLocale 10407 flags=2: 1 error 57005
+edge GetLocaleInfoW 10407 5C: 13 error 57005 [de-DE_phoneb]
+edge GetLocaleInfoW 10407 20000001: 2 error 57005 number 407
+edge RtlLcidToLocaleName 10407 flags=0: 00000000 24 [de-DE_phoneb]
+edge RtlLcidToLocaleName 10407 flags=2: 00000000 24 [de-DE_phoneb]
+edge LCIDToLocaleName 7C04 cap=85 flags=0 buffer=1: 6 error 57005 [zh-HK]
+edge LCIDToLocaleName 7C04 cap=85 flags=8000000 buffer=1: 8 error 57005 [zh-Hant]
+edge IsValidLocale 7C04 flags=1: 1 error 57005
+edge IsValidLocale 7C04 flags=2: 1 error 57005
+edge GetLocaleInfoW 7C04 5C: 6 error 57005 [zh-HK]
+edge GetLocaleInfoW 7C04 20000001: 2 error 57005 number C04
+edge RtlLcidToLocaleName 7C04 flags=0: C00000EF 0 [untouched]
+edge RtlLcidToLocaleName 7C04 flags=2: 00000000 14 [zh-Hant]
+edge LCIDToLocaleName 415 cap=0 flags=0 buffer=1: 6 error 57005 [untouched]
+edge LCIDToLocaleName 415 cap=0 flags=0 buffer=0: 6 error 57005 [untouched]
+edge LCIDToLocaleName 415 cap=10 flags=0 buffer=0: 0 error 87 [untouched]
+edge LCIDToLocaleName 415 cap=5 flags=0 buffer=1: 0 error 122 [pl-P]
+edge LCIDToLocaleName 415 cap=6 flags=0 buffer=1: 6 error 57005 [pl-PL]
+edge LCIDToLocaleName 415 cap=-1 flags=0 buffer=1: 0 error 87 [untouched]
+edge LCIDToLocaleName 415 cap=85 flags=1 buffer=1: 0 error 87 [untouched]
+edge LCIDToLocaleName 415 cap=85 flags=80000000 buffer=1: 0 error 87 [untouched]
+edge LCIDToLocaleName 12345 cap=0 flags=0 buffer=0: 0 error 87 [untouched]
+edge IsValidLocale 415 flags=0: 1 error 57005
+edge IsValidLocale 415 flags=3: 0 error 57005
+edge IsValidLocale 415 flags=4: 0 error 57005
+edge LocaleNameToLCID [(null)] flags=0: 409 error 57005
+edge LocaleNameToLCID [(null)] flags=8000000: 409 error 57005
+edge ResolveLocaleName [(null)] cap=85: 6 error 57005 [en-US]
+edge IsValidLocaleName [(null)]: 0 error 57005
+edge GetLocaleInfoEx [(null)] 5C: 6 error 57005 [en-US]
+edge GetLocaleInfoEx [(null)] 6D: 3 error 57005 [en]
+edge GetLocaleInfoEx [(null)] 20000001: 2 error 57005 number 409
+edge LocaleNameToLCID [] flags=0: 7F error 57005
+edge LocaleNameToLCID [] flags=8000000: 7F error 57005
+edge ResolveLocaleName [] cap=85: 1 error 57005 []
+edge IsValidLocaleName []: 1 error 57005
+edge GetLocaleInfoEx [] 5C: 1 error 57005 []
+edge GetLocaleInfoEx [] 6D: 1 error 57005 []
+edge GetLocaleInfoEx [] 20000001: 2 error 57005 number 7F
+edge RtlLocaleNameToLcid [] flags=0: 00000000 7F
+edge RtlLocaleNameToLcid [] flags=2: 00000000 7F
+edge LocaleNameToLCID [EN-us] flags=0: 409 error 57005
+edge LocaleNameToLCID [EN-us] flags=8000000: 409 error 57005
+edge ResolveLocaleName [EN-us] cap=85: 6 error 57005 [en-US]
+edge IsValidLocaleName [EN-us]: 1 error 57005
+edge GetLocaleInfoEx [EN-us] 5C: 6 error 57005 [en-US]
+edge GetLocaleInfoEx [EN-us] 6D: 3 error 57005 [en]
+edge GetLocaleInfoEx [EN-us] 20000001: 2 error 57005 number 409
+edge RtlLocaleNameToLcid [EN-us] flags=0: 00000000 409
+edge RtlLocaleNameToLcid [EN-us] flags=2: 00000000 409
+edge LocaleNameToLCID [pl] flags=0: 415 error 57005
+edge LocaleNameToLCID [pl] flags=8000000: 15 error 57005
+edge ResolveLocaleName [pl] cap=85: 6 error 57005 [pl-PL]
+edge IsValidLocaleName [pl]: 1 error 57005
+edge GetLocaleInfoEx [pl] 5C: 3 error 57005 [pl]
+edge GetLocaleInfoEx [pl] 6D: 1 error 57005 []
+edge GetLocaleInfoEx [pl] 20000001: 2 error 57005 number 415
+edge RtlLocaleNameToLcid [pl] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [pl] flags=2: 00000000 15
+edge LocaleNameToLCID [pl-PL] flags=0: 415 error 57005
+edge LocaleNameToLCID [pl-PL] flags=8000000: 415 error 57005
+edge ResolveLocaleName [pl-PL] cap=85: 6 error 57005 [pl-PL]
+edge IsValidLocaleName [pl-PL]: 1 error 57005
+edge GetLocaleInfoEx [pl-PL] 5C: 6 error 57005 [pl-PL]
+edge GetLocaleInfoEx [pl-PL] 6D: 3 error 57005 [pl]
+edge GetLocaleInfoEx [pl-PL] 20000001: 2 error 57005 number 415
+edge RtlLocaleNameToLcid [pl-PL] flags=0: 00000000 415
+edge RtlLocaleNameToLcid [pl-PL] flags=2: 00000000 415
+edge LocaleNameToLCID [xx-YY] flags=0: 1000 error 57005
+edge LocaleNameToLCID [xx-YY] flags=8000000: 1000 error 57005
+edge ResolveLocaleName [xx-YY] cap=85: 1 error 57005 []
+edge IsValidLocaleName [xx-YY]: 1 error 57005
+edge GetLocaleInfoEx [xx-YY] 5C: 6 error 57005 [xx-YY]
+edge GetLocaleInfoEx [xx-YY] 6D: 3 error 57005 [xx]
+edge GetLocaleInfoEx [xx-YY] 20000001: 2 error 57005 number 1000
+edge RtlLocaleNameToLcid [xx-YY] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [xx-YY] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [pl-XX] flags=0: 1000 error 57005
+edge LocaleNameToLCID [pl-XX] flags=8000000: 1000 error 57005
+edge ResolveLocaleName [pl-XX] cap=85: 6 error 57005 [pl-PL]
+edge IsValidLocaleName [pl-XX]: 1 error 57005
+edge GetLocaleInfoEx [pl-XX] 5C: 6 error 57005 [pl-XX]
+edge GetLocaleInfoEx [pl-XX] 6D: 3 error 57005 [pl]
+edge GetLocaleInfoEx [pl-XX] 20000001: 2 error 57005 number 1000
+edge RtlLocaleNameToLcid [pl-XX] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [pl-XX] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [en-PL] flags=0: 1000 error 57005
+edge ResolveLocaleName [en-PL] cap=85: 6 error 57005 [en-US]
+edge GetLocaleInfoEx [en-PL] 6D: 3 error 57005 [en]
+edge LocaleNameToLCID [zh-Hans-CN] flags=0: 804 error 57005
+edge LocaleNameToLCID [zh-Hans-CN] flags=8000000: 804 error 57005
+edge ResolveLocaleName [zh-Hans-CN] cap=85: 6 error 57005 [zh-CN]
+edge IsValidLocaleName [zh-Hans-CN]: 1 error 57005
+edge GetLocaleInfoEx [zh-Hans-CN] 5C: 6 error 57005 [zh-CN]
+edge GetLocaleInfoEx [zh-Hans-CN] 6D: 8 error 57005 [zh-Hans]
+edge GetLocaleInfoEx [zh-Hans-CN] 20000001: 2 error 57005 number 804
+edge RtlLocaleNameToLcid [zh-Hans-CN] flags=0: 00000000 804
+edge RtlLocaleNameToLcid [zh-Hans-CN] flags=2: 00000000 804
+edge LocaleNameToLCID [zh] flags=0: 804 error 57005
+edge LocaleNameToLCID [zh] flags=8000000: 7804 error 57005
+edge ResolveLocaleName [zh] cap=85: 6 error 57005 [zh-CN]
+edge GetLocaleInfoEx [zh] 5C: 3 error 57005 [zh]
+edge RtlLocaleNameToLcid [zh] flags=2: 00000000 7804
+edge LocaleNameToLCID [sr] flags=0: 241A error 57005
+edge LocaleNameToLCID [sr] flags=8000000: 7C1A error 57005
+edge ResolveLocaleName [sr] cap=85: 11 error 57005 [sr-Latn-RS]
+edge GetLocaleInfoEx [sr] 20000001: 2 error 57005 number 241A
+edge LocaleNameToLCID [de-DE_PHONEB] flags=0: 10407 error 57005
+edge LocaleNameToLCID [de-DE_PHONEB] flags=8000000: 10407 error 57005
+edge ResolveLocaleName [de-DE_PHONEB] cap=85: 6 error 57005 [de-DE]
+edge IsValidLocaleName [de-DE_PHONEB]: 1 error 57005
+edge GetLocaleInfoEx [de-DE_PHONEB] 5C: 13 error 57005 [de-DE_phoneb]
+edge GetLocaleInfoEx [de-DE_PHONEB] 6D: 3 error 57005 [de]
+edge GetLocaleInfoEx [de-DE_PHONEB] 20000001: 2 error 57005 number 407
+edge RtlLocaleNameToLcid [de-DE_PHONEB] flags=0: 00000000 10407
+edge RtlLocaleNameToLcid [de-DE_PHONEB] flags=2: 00000000 10407
+edge LocaleNameToLCID [x-foo] flags=0: 1000 error 57005
+edge ResolveLocaleName [x-foo] cap=85: 1 error 57005 []
+edge IsValidLocaleName [x-foo]: 1 error 57005
+edge GetLocaleInfoEx [x-foo] 5C: 6 error 57005 [x-foo]
+edge GetLocaleInfoEx [x-foo] 6D: 1 error 57005 []
+edge RtlLocaleNameToLcid [x-foo] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [!x-sys-default-locale] flags=0: 409 error 57005
+edge LocaleNameToLCID [!x-sys-default-locale] flags=8000000: 409 error 57005
+edge ResolveLocaleName [!x-sys-default-locale] cap=85: 6 error 57005 [en-US]
+edge IsValidLocaleName [!x-sys-default-locale]: 0 error 57005
+edge GetLocaleInfoEx [!x-sys-default-locale] 5C: 6 error 57005 [en-US]
+edge GetLocaleInfoEx [!x-sys-default-locale] 6D: 3 error 57005 [en]
+edge GetLocaleInfoEx [!x-sys-default-locale] 20000001: 2 error 57005 number 409
+edge RtlLocaleNameToLcid [!x-sys-default-locale] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [!x-sys-default-locale] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [pl_PL] flags=0: 415 error 57005
+edge LocaleNameToLCID [pl_PL] flags=8000000: 415 error 57005
+edge ResolveLocaleName [pl_PL] cap=85: 6 error 57005 [pl-PL]
+edge IsValidLocaleName [pl_PL]: 1 error 57005
+edge GetLocaleInfoEx [pl_PL] 5C: 6 error 57005 [pl-PL]
+edge GetLocaleInfoEx [pl_PL] 6D: 3 error 57005 [pl]
+edge GetLocaleInfoEx [pl_PL] 20000001: 2 error 57005 number 415
+edge RtlLocaleNameToLcid [pl_PL] flags=0: 00000000 415
+edge RtlLocaleNameToLcid [pl_PL] flags=2: 00000000 415
+edge LocaleNameToLCID [pl-PL-x-foo] flags=0: 1000 error 57005
+edge LocaleNameToLCID [pl-PL-x-foo] flags=8000000: 1000 error 57005
+edge ResolveLocaleName [pl-PL-x-foo] cap=85: 6 error 57005 [pl-PL]
+edge IsValidLocaleName [pl-PL-x-foo]: 1 error 57005
+edge GetLocaleInfoEx [pl-PL-x-foo] 5C: 12 error 57005 [pl-PL-x-foo]
+edge GetLocaleInfoEx [pl-PL-x-foo] 6D: 6 error 57005 [pl-PL]
+edge GetLocaleInfoEx [pl-PL-x-foo] 20000001: 2 error 57005 number 1000
+edge RtlLocaleNameToLcid [pl-PL-x-foo] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [pl-PL-x-foo] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [pl-] flags=0: 0 error 87
+edge LocaleNameToLCID [pl-] flags=8000000: 0 error 87
+edge ResolveLocaleName [pl-] cap=85: 6 error 57005 [pl-PL]
+edge IsValidLocaleName [pl-]: 0 error 57005
+edge GetLocaleInfoEx [pl-] 5C: 0 error 87 [untouched]
+edge GetLocaleInfoEx [pl-] 6D: 0 error 87 [untouched]
+edge GetLocaleInfoEx [pl-] 20000001: 0 error 87 number 0
+edge RtlLocaleNameToLcid [pl-] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [pl-] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [ pl-PL] flags=0: 0 error 87
+edge LocaleNameToLCID [ pl-PL] flags=8000000: 0 error 87
+edge ResolveLocaleName [ pl-PL] cap=85: 0 error 87 [untouched]
+edge IsValidLocaleName [ pl-PL]: 0 error 57005
+edge GetLocaleInfoEx [ pl-PL] 5C: 0 error 87 [untouched]
+edge GetLocaleInfoEx [ pl-PL] 6D: 0 error 87 [untouched]
+edge GetLocaleInfoEx [ pl-PL] 20000001: 0 error 87 number 0
+edge RtlLocaleNameToLcid [ pl-PL] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [ pl-PL] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [en-001] flags=0: 1000 error 57005
+edge LocaleNameToLCID [en-001] flags=8000000: 1000 error 57005
+edge ResolveLocaleName [en-001] cap=85: 7 error 57005 [en-001]
+edge IsValidLocaleName [en-001]: 1 error 57005
+edge GetLocaleInfoEx [en-001] 5C: 7 error 57005 [en-001]
+edge GetLocaleInfoEx [en-001] 6D: 3 error 57005 [en]
+edge GetLocaleInfoEx [en-001] 20000001: 2 error 57005 number 1000
+edge RtlLocaleNameToLcid [en-001] flags=0: 00000000 1000
+edge RtlLocaleNameToLcid [en-001] flags=2: 00000000 1000
+edge LocaleNameToLCID [nb] flags=0: 414 error 57005
+edge LocaleNameToLCID [nb] flags=8000000: 7C14 error 57005
+edge ResolveLocaleName [nb] cap=85: 6 error 57005 [nb-NO]
+edge IsValidLocaleName [nb]: 1 error 57005
+edge GetLocaleInfoEx [nb] 5C: 3 error 57005 [nb]
+edge GetLocaleInfoEx [nb] 6D: 3 error 57005 [no]
+edge GetLocaleInfoEx [nb] 20000001: 2 error 57005 number 414
+edge RtlLocaleNameToLcid [nb] flags=0: C00000EF DEAD
+edge RtlLocaleNameToLcid [nb] flags=2: 00000000 7C14
+edge LocaleNameToLCID [root] flags=0: 0 error 87
+edge ResolveLocaleName [root] cap=85: 1 error 57005 []
+edge IsValidLocaleName [root]: 0 error 57005
+edge GetLocaleInfoEx [root] 5C: 0 error 87 [untouched]
+edge RtlLocaleNameToLcid [root] flags=2: C00000EF DEAD
+edge LocaleNameToLCID [e] flags=0: 0 error 87
+edge IsValidLocaleName [e]: 0 error 57005
+edge LocaleNameToLCID [english] flags=0: 0 error 87
+edge IsValidLocaleName [english]: 0 error 57005
+edge LocaleNameToLCID [pl-PL] flags=1: 0 error 87
+edge LocaleNameToLCID [pl-PL] flags=80000000: 0 error 87
+edge ResolveLocaleName [pl] cap=-1: 6 error 57005 [untouched]
+edge ResolveLocaleName [pl] cap=0: 6 error 57005 [untouched]
+edge ResolveLocaleName [pl] cap=5: 0 error 122 [pl-P]
+edge ResolveLocaleName [pl] cap=6: 6 error 57005 [pl-PL]
+edge ResolveLocaleName [xx-YY] cap=-1: 1 error 57005 [untouched]
+edge GetLocaleInfoEx [pl-PL] 7FFF: 0 error 1004 [untouched]
+edge GetLocaleInfoEx [pl] 20000071: 2 error 57005 number 1
+edge GetLocaleInfoEx [pl-PL] 20001004: 2 error 57005 number 4E2

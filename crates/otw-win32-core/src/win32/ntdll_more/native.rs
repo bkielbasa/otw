@@ -400,22 +400,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (lcid, &name, flags, allocate)
         "RtlLcidToLocaleName" => {
-            let scratch = alloc(ctx, 2 * 86);
-            let length = win32(ctx, memory, K32, "LCIDToLocaleName", &[arg(0), u64::from(scratch), 85, arg(2)]) as u32;
-            let text = unicode::read_wstr(memory, scratch);
-            free(ctx, scratch);
-            if length == 0 || text.is_empty() {
+            // The table's name (`nt6::locales`, #2298). Refused: an
+            // identifier that is no locale's, the neutral, unspecified and
+            // custom default ones (0, 0x1000, 0x2000), and a neutral
+            // locale's without flag 2.
+            use crate::win32::nt6::locales;
+            let (lcid, neutral_allowed) = (arg(0) as u32, arg(2) & 2 != 0);
+            if lcid == 0x1400 {
+                return status(0xC000_0001); // LOCALE_CUSTOM_UI_DEFAULT: STATUS_UNSUCCESSFUL
+            }
+            let row = locales::by_lcid(lcid, neutral_allowed).filter(|_| !matches!(lcid, 0 | 0x1000 | 0x2000));
+            let Some(row) = row.filter(|_| neutral_allowed || !locales::is_neutral_lcid(lcid)) else {
                 return status(STATUS_INVALID_PARAMETER_1);
-            }
-            // (An identifier that is no locale's: its name is another's.)
-            if !matches!(arg(0) as u32, 0 | 0x400 | 0x800 | 0x7F | 0x1000) {
-                let name_at = alloc_wide(ctx, memory, &text);
-                let back = win32(ctx, memory, K32, "LocaleNameToLCID", &[u64::from(name_at), 0]) as u32;
-                free(ctx, name_at);
-                if back != arg(0) as u32 {
-                    return status(STATUS_INVALID_PARAMETER_1);
-                }
-            }
+            };
+            let text: Vec<u16> = row.name.encode_utf16().collect();
             if arg(3) as u8 != 0 {
                 let buffer = alloc_wide(ctx, memory, &text);
                 set_counted(memory, arg(1), (text.len() * 2) as u16, (text.len() * 2 + 2) as u16, u64::from(buffer));
@@ -433,27 +431,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (name, &lcid, flags)
         "RtlLocaleNameToLcid" => {
-            let text = unicode::read_wstr_at(memory, arg(0));
-            let neutral = !text.contains(&u16::from(b'-'));
-            if neutral && arg(2) & 2 == 0 {
+            // A locale Windows has data for (`nt6::locales`, #2298: one
+            // only shaped like a locale's name is refused here); a
+            // neutral one only with flag 2, as its neutral identifier.
+            let name = String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(0)));
+            let Some(row) = crate::win32::nt6::locales::by_name(&name) else {
+                return status(STATUS_INVALID_PARAMETER_1);
+            };
+            if row.neutral && arg(2) & 2 == 0 {
                 return status(STATUS_INVALID_PARAMETER_1);
             }
-            let scratch = alloc_wide(ctx, memory, &text);
-            let lcid = win32(ctx, memory, K32, "LocaleNameToLCID", &[u64::from(scratch), if neutral { 0x0800_0000 } else { 0 }]) as u32;
-            free(ctx, scratch);
-            if lcid == 0 {
-                return status(STATUS_INVALID_PARAMETER_1);
-            }
-            // (A name that is no locale's: the identifier's name is another.)
-            if !neutral {
-                let back_at = alloc(ctx, 2 * 86);
-                win32(ctx, memory, K32, "LCIDToLocaleName", &[u64::from(lcid), u64::from(back_at), 85, 0]);
-                let back = String::from_utf16_lossy(&unicode::read_wstr(memory, back_at));
-                free(ctx, back_at);
-                if !back.eq_ignore_ascii_case(&String::from_utf16_lossy(&text)) {
-                    return status(STATUS_INVALID_PARAMETER_1);
-                }
-            }
+            let lcid = if row.neutral { row.neutral_lcid } else { row.lcid };
             let _ = memory.write_u32_at(arg(1), lcid);
             status(STATUS_SUCCESS)
         }

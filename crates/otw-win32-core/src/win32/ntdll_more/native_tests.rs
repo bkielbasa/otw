@@ -134,8 +134,7 @@ fn a_descriptor_is_made_self_relative_with_its_owner_after_the_header() {
 #[test]
 fn locale_names_and_identifiers_are_turned_into_each_other() {
     for (ctx, mut m, windows) in both() {
-        // (Polish, which the probe asks too, is not a locale OTW has.)
-        for (lcid, case) in [(0x409u64, "409")] {
+        for (lcid, case) in [(0x409u64, "409"), (0x415, "415")] {
             let buffer = counted(&mut m, A, b"", 40);
             let result = status(&ctx, &mut m, "RtlLcidToLocaleName", &[lcid, A, 0, 0]);
             let length = header(&mut m, A).0;
@@ -145,7 +144,7 @@ fn locale_names_and_identifiers_are_turned_into_each_other() {
         assert_eq!(status(&ctx, &mut m, "RtlLcidToLocaleName", &[0x12345, A, 0, 0]), hex(answer(windows, "nt RtlLcidToLocaleName bad")));
         counted(&mut m, A, b"", 4);
         assert_eq!(status(&ctx, &mut m, "RtlLcidToLocaleName", &[0x409, A, 0, 0]), hex(answer(windows, "nt RtlLcidToLocaleName small")));
-        for (name, flags, case) in [("en-US", 0u64, "en-US"), ("xx-YY", 0, "bad"), ("de", 0, "neutral")] {
+        for (name, flags, case) in [("en-US", 0u64, "en-US"), ("pl-PL", 0, "pl-PL"), ("xx-YY", 0, "bad"), ("de", 0, "neutral"), ("de", 2, "neutral allowed")] {
             text(&mut m, B, name, true);
             let _ = m.write_bytes_at(OUT, &0xDEADu32.to_le_bytes());
             let result = status(&ctx, &mut m, "RtlLocaleNameToLcid", &[B, OUT, flags]);

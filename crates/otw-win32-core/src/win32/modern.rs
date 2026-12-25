@@ -393,9 +393,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // The name whole: a .NET program's is in its GC heap (#1995).
             let name = crate::win32::x64::whole_arg(ctx, args, 0);
             let asked = (name != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr_at(memory, name)));
-            match asked.as_deref().and_then(|name| other_locale_value(name, args[1] & 0x0FFF_FFFF)) {
-                Some(text) => ok(give_locale_text(ctx, memory, text, args[1], whole(2), args[3], true)),
-                None => ok(get_locale_info(ctx, memory, LOCALE_USER_DEFAULT, args[1], whole(2), args[3], true)),
+            match named_locale_value(asked.as_deref(), args[1] & 0x0FFF_FFFF) {
+                Some(Some(text)) => ok(give_locale_text(ctx, memory, text, args[1], whole(2), args[3], true)),
+                Some(None) => ok(get_locale_info(ctx, memory, LOCALE_USER_DEFAULT, args[1], whole(2), args[3], true)),
+                // No locale's name (#2298).
+                None => {
+                    set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+                    ok(0)
+                }
             }
         }
         // (The time, the format and the buffer handed on whole.)
@@ -1410,35 +1415,38 @@ pub fn locale_value(lctype: u32) -> Option<String> {
     Some(text.into())
 }
 
-/// What GetLocaleInfoEx answers for a locale other than the user's
-/// (en-US) where the locale's name decides: its name, its parent (the name
-/// without its last part, "" for a neutral one: the invariant culture),
-/// whether it is neutral and its language. The rest is en-US's (OTW has
-/// no other locale's data). None: the user's locale, the system default,
-/// the invariant locale or a name Windows does not know, answered as the
-/// user's.
+/// What GetLocaleInfoEx answers for a locale's name (#2298). None: no
+/// locale's name. Some(None): the user's locale (no name, the system
+/// default's stand-in, en-US), answered as the user's. Else the value:
+/// a locale Windows has data for gives the measured table's (`nt6::locales`:
+/// its name, parent, identifier, codes and names) and en-US's formats; a
+/// name only shaped like a locale's gives itself as its name, the name
+/// without its last part as its parent, the identifier 0x1000 and the
+/// rest as the locale it resolves to.
 ///
 /// .NET's ResourceManager looks for satellite assemblies from the UI
 /// culture up through its parents until the invariant culture: told
 /// "en" for every locale's name and parent, "en"'s parent was "en"
 /// again and ILSpy looked for AvalonDock's en-US resources forever (#58).
-fn other_locale_value(name: &str, lctype: u32) -> Option<String> {
-    let name = crate::win32::nt6::known_locale_name(name)?;
-    if name.eq_ignore_ascii_case("en-US") {
-        return None;
-    }
-    let language = name.split('-').next().unwrap_or(name);
-    Some(match lctype {
-        0x5C => name.into(),                                             // LOCALE_SNAME
-        0x6D => name.rsplit_once('-').map_or("", |(parent, _)| parent).into(), // LOCALE_SPARENT
-        0x71 => if name.contains('-') { "0" } else { "1" }.into(),     // LOCALE_INEUTRAL
-        0x59 => language.into(),                                         // LOCALE_SISO639LANGNAME
-        // A locale OTW has more of: its own values and code pages (#782).
-        _ => match LOCALES.iter().find(|l| l.name == name) {
-            Some(locale) => return lcid_value("", locale.lcid, lctype),
-            None => return locale_value(lctype),
-        },
-    })
+fn named_locale_value(name: Option<&str>, lctype: u32) -> Option<Option<String>> {
+    use crate::win32::nt6::locales::{self, Named};
+    let row = match locales::named(name)? {
+        Named::User => return Some(None),
+        Named::Known(row) if row.name == locales::USER_NAME => return Some(None),
+        Named::Known(row) => row,
+        Named::Other => {
+            let name = name.unwrap_or_default();
+            let resolved = locales::resolve(Some(name)).and_then(locales::by_name).filter(|row| !row.name.is_empty());
+            return Some(match lctype {
+                0x5C => Some(name.into()),
+                0x6D => Some(locales::parent_of_other(name).into()),
+                0x01 | 0x09 => Some(format!("{:04x}", locales::CUSTOM_UNSPECIFIED)),
+                0x71 => Some("0".into()),
+                _ => resolved.and_then(|row| locales::value(row, lctype).or_else(|| lcid_value("", row.lcid, lctype))),
+            });
+        }
+    };
+    Some(locales::value(row, lctype).or_else(|| lcid_value("", row.lcid, lctype)))
 }
 
 /// LOCALE_USER_DEFAULT: the user's locale (en-US).
@@ -1446,50 +1454,6 @@ pub const LOCALE_USER_DEFAULT: u32 = 0x0400;
 /// GetLocaleInfoA's flag: its text in the ANSI code page, not the
 /// locale's own.
 const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
-
-/// A locale OTW has more of than its name: its LCID, name and the values
-/// that are its own (the rest are en-US's, as for any other locale), as
-/// Windows 10 gives them (#782).
-pub struct Locale {
-    pub lcid: u32,
-    pub name: &'static str,
-    values: &'static [(u32, &'static str)],
-}
-
-impl Locale {
-    fn value(&self, lctype: u32) -> Option<String> {
-        self.values.iter().find(|(t, _)| *t == lctype).map(|(_, v)| (*v).into())
-    }
-}
-
-/// Polish and Russian: their names, countries and currencies, in their
-/// own scripts (what makes GetLocaleInfoA's code page show, #782).
-pub const LOCALES: &[Locale] = &[
-    Locale {
-        lcid: 0x0415,
-        name: "pl-PL",
-        values: &[
-            (0x01, "0415"), (0x09, "0415"), (0x02, "Polish (Poland)"), (0x03, "PLK"), (0x04, "polski"),
-            (0x05, "48"), (0x06, "Poland"), (0x07, "POL"), (0x08, "Polska"), (0x14, "z\u{142}"),
-            (0x15, "PLN"), (0x59, "pl"), (0x5A, "PL"), (0x5C, "pl-PL"), (0x67, "pol"), (0x68, "POL"),
-            (0x6E, "pl-PL"), (0x72, "Polish (Poland)"), (0x73, "polski (Polska)"), (0x1001, "Polish"),
-            (0x1002, "Poland"),
-        ],
-    },
-    Locale {
-        lcid: 0x0419,
-        name: "ru-RU",
-        values: &[
-            (0x01, "0419"), (0x09, "0419"), (0x02, "Russian (Russia)"), (0x03, "RUS"),
-            (0x04, "\u{440}\u{443}\u{441}\u{441}\u{43A}\u{438}\u{439}"), (0x05, "7"), (0x06, "Russia"), (0x07, "RUS"),
-            (0x08, "\u{420}\u{43E}\u{441}\u{441}\u{438}\u{44F}"), (0x14, "\u{20BD}"), (0x15, "RUB"), (0x59, "ru"),
-            (0x5A, "RU"), (0x5C, "ru-RU"), (0x67, "rus"), (0x68, "RUS"), (0x6E, "ru-RU"),
-            (0x72, "Russian (Russia)"),
-            (0x73, "\u{440}\u{443}\u{441}\u{441}\u{43A}\u{438}\u{439} (\u{420}\u{43E}\u{441}\u{441}\u{438}\u{44F})"),
-            (0x1001, "Russian"), (0x1002, "Russia"),
-        ],
-    },
-];
 
 /// The language of `lcid` (its LANGID): the user's (en-US) for
 /// LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT and LOCALE_NEUTRAL.
@@ -1500,14 +1464,17 @@ fn language_of(lcid: u32) -> u32 {
     }
 }
 
-/// The value of `lctype` (without its flags) in locale `lcid`: the
-/// user's changes to their own locale first, a locale's own values
-/// (`LOCALES`), its code pages (LOCALE_IDEFAULTANSICODEPAGE: 1250 for
-/// Polish, 1251 for Russian; LOCALE_IDEFAULTCODEPAGE, the OEM one: 852,
-/// 866, 437 for en-US, 850 for the other Western ones, #787), then
-/// en-US's.
+/// The value of `lctype` (without its flags) in locale `lcid`: a locale's
+/// own values as Windows has them (`nt6::locales`: its name, identifier,
+/// codes, names and code pages, #782, #2298), for the user's (en-US) the
+/// user's changes first; then en-US's (the formats: OTW has no other
+/// locale's). An identifier that is no locale's is answered as en-US.
 pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
-    let language = language_of(lcid);
+    let row = crate::win32::nt6::locales::by_lcid(lcid, false);
+    if let Some(text) = row.filter(|row| row.lcid != 0x0409).and_then(|row| crate::win32::nt6::locales::value(row, lctype)) {
+        return Some(text);
+    }
+    let language = row.map_or_else(|| language_of(lcid), |row| row.lcid & 0xFFFF);
     match lctype {
         0x1004 => return Some(crate::win32::unicode::code_page_of_language(language).to_string()),
         0x0B => return Some(crate::win32::unicode::oem_code_page_of_language(language).to_string()),
@@ -1518,16 +1485,21 @@ pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
             return Some(text);
         }
     }
-    LOCALES.iter().find(|l| l.lcid == language).and_then(|l| l.value(lctype)).or_else(|| locale_value(lctype))
+    locale_value(lctype)
 }
 
 /// GetLocaleInfoA/W/Ex(locale, type, buffer, capacity): characters
 /// written (or needed, with no buffer); LOCALE_RETURN_NUMBER gives a
 /// DWORD. The A function's text is in the locale's own code page (1250
 /// for Polish), or the ANSI one with LOCALE_USE_CP_ACP, as Windows
-/// converts it (#782).
+/// converts it (#782). An identifier that is no locale's:
+/// ERROR_INVALID_PARAMETER (#2298).
 /// (`buffer` whole: a 64-bit program's may be above 4 GiB, #2080.)
 pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, lctype: u32, buffer: u64, capacity: u32, wide: bool) -> u32 {
+    if crate::win32::nt6::locales::by_lcid(lcid, false).is_none() {
+        set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+        return 0;
+    }
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let Some(text) = lcid_value(&hkcu, lcid, lctype & 0x0FFF_FFFF) else {
         set_error(ctx, 1004); // ERROR_INVALID_FLAGS
@@ -1551,7 +1523,12 @@ fn give_locale_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String
 fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u64, capacity: u32, wide: bool, code_page: u32) -> u32 {
     const RETURN_NUMBER: u32 = 0x2000_0000;
     if lctype & RETURN_NUMBER != 0 {
-        let number: u32 = text.parse().unwrap_or(0);
+        // (LOCALE_ILANGUAGE and LOCALE_IDEFAULTLANGUAGE are hexadecimal
+        // text: Polish is the number 0x415, #2298.)
+        let number: u32 = match lctype & 0x0FFF_FFFF {
+            0x01 | 0x09 => u32::from_str_radix(&text, 16).unwrap_or(0),
+            _ => text.parse().unwrap_or(0),
+        };
         let needed = if wide { 2 } else { 4 };
         if capacity == 0 {
             return needed;
@@ -1755,7 +1732,8 @@ mod tests {
         assert_eq!((ask(Some("en"), SNAME), ask(Some("en"), SPARENT), ask(Some("en"), INEUTRAL)), ("en".into(), "".into(), "1".into()));
         // Others by their own names, spelled as Windows spells them.
         assert_eq!((ask(Some("de-de"), SNAME), ask(Some("de-DE"), SPARENT), ask(Some("de-DE"), 0x59)), ("de-DE".into(), "de".into(), "de".into()));
-        assert_eq!((ask(Some("zh-hans-cn"), SNAME), ask(Some("zh-Hans-CN"), SPARENT), ask(Some("zh-Hans"), SPARENT)), ("zh-Hans-CN".into(), "zh-Hans".into(), "zh".into()));
+        // (Windows names zh-Hans-CN zh-CN, `locale2298.c`, #2298.)
+        assert_eq!((ask(Some("zh-hans-cn"), SNAME), ask(Some("zh-Hans-CN"), SPARENT), ask(Some("zh-Hans"), SPARENT)), ("zh-CN".into(), "zh-Hans".into(), "zh".into()));
         // Whatever the name does not decide is en-US's.
         assert_eq!(ask(Some("de-DE"), 0x0E), ".");
         // The chain from any known locale ends at the invariant one.

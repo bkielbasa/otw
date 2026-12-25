@@ -51,6 +51,7 @@ mod ole_world;
 mod kernel;
 pub mod localsrv;
 mod locale_names;
+pub mod locales;
 mod nls;
 mod path;
 mod process;

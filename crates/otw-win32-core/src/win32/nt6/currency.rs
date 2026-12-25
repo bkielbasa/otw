@@ -305,8 +305,9 @@ fn locale_of_name(memory: &mut dyn GuestMemory, name_at: u64) -> Option<u32> {
     if name.is_empty() {
         return None;
     }
-    let known = crate::win32::nt6::known_locale_name(&name)?;
-    Some(crate::win32::modern::LOCALES.iter().find(|l| l.name.eq_ignore_ascii_case(known)).map_or(0x0409, |l| l.lcid))
+    // (A locale without an identifier of its own: the user's.)
+    let row = super::locales::by_name(&name)?;
+    Some(if row.lcid == super::locales::CUSTOM_UNSPECIFIED { 0x0409 } else { row.lcid })
 }
 
 #[cfg(test)]

@@ -149,30 +149,17 @@ fn guest_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32
     va
 }
 
-/// Whether Windows knows a locale by `name` (case does not matter; ""
-/// is the invariant locale): CLDR's locales, as Windows 10 has them, with
-/// Windows' own sort orders and pseudo-locales (`locale_names`).
+/// Whether `name` is a locale's for Windows (case does not matter; ""
+/// is the invariant locale): one it has data for, or any name shaped like
+/// a locale's (`locales`, #2298).
 pub fn is_valid_locale_name(name: &str) -> bool {
-    name.is_empty()
-        || super::locale_names::LOCALE_NAMES
-            .binary_search_by(|known| {
-                let known = known.bytes().map(|b| b.to_ascii_lowercase());
-                known.cmp(name.bytes().map(|b| b.to_ascii_lowercase()))
-            })
-            .is_ok()
+    super::locales::is_valid_name(name)
 }
 
 /// A locale's name as Windows spells it (`zh-hans` is `zh-Hans`), if
-/// Windows knows it; not the invariant locale's "".
+/// Windows has data for it; not the invariant locale's "".
 pub fn known_locale_name(name: &str) -> Option<&'static str> {
-    let names = super::locale_names::LOCALE_NAMES;
-    names
-        .binary_search_by(|known| {
-            let known = known.bytes().map(|b| b.to_ascii_lowercase());
-            known.cmp(name.bytes().map(|b| b.to_ascii_lowercase()))
-        })
-        .ok()
-        .map(|at| names[at])
+    super::locales::by_name(name).map(|row| row.name).filter(|name| !name.is_empty())
 }
 
 /// Copy `text` out as a W function does: the length with the terminator,
@@ -253,11 +240,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             needed as u64
         }
         "ResolveLocaleName" => {
-            // (name, buffer, length): the locale as it is known (a name
-            // OTW does not know resolves to the user's).
-            let asked = if w(0) != 0 { String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, w(0))) } else { String::new() };
-            let resolved = if asked.is_empty() { "en-US".to_string() } else { asked };
-            give_text(ctx, memory, &resolved, w(1), p(2))
+            // (name, buffer, length): the specific locale of the longest
+            // start of the name Windows knows (`locales`, #2298).
+            super::locales::resolve_locale_name(ctx, memory, w(0), w(1), p(2))
         }
         "IsValidLocaleName" => {
             // (name): one of the locales Windows knows, by name in any
@@ -443,19 +428,12 @@ mod tests {
     }
 
     #[test]
-    fn the_locale_names_are_sorted_without_case() {
-        // `is_valid_locale_name` looks them up by binary search.
-        let names = super::super::locale_names::LOCALE_NAMES;
-        assert!(names.len() > 800);
-        assert!(names.windows(2).all(|w| w[0].to_ascii_lowercase() < w[1].to_ascii_lowercase()), "sorted, no duplicates");
-    }
-
-    #[test]
     fn locale_names_windows_knows_are_valid() {
         for name in ["en-US", "en", "EN-us", "de-DE", "pl-PL", "zh-CN", "zh-TW", "zh-Hans", "zh-Hant-HK", "sr-Latn-RS", "ca-ES-valencia", "es-419", "de-DE_phoneb", "qps-ploc", ""] {
             assert!(is_valid_locale_name(name), "{name:?}");
         }
-        for name in ["en_US", "en-XX", "xx", "english", "en-", "-US", "root", "und", "en-US "] {
+        // (Names shaped like a locale's are valid too, #2298: `locales`.)
+        for name in ["english", "en-", "-US", "root", "en-US "] {
             assert!(!is_valid_locale_name(name), "{name:?}");
         }
     }
@@ -466,7 +444,7 @@ mod tests {
         ctx.shared.borrow_mut().last_error = 1234;
         let _ = m.write_bytes(0x100, &wide("fr-CA"));
         assert_eq!(call(&ctx, &mut m, "IsValidLocaleName", &[0x100]), 1);
-        let _ = m.write_bytes(0x100, &wide("fr_CA"));
+        let _ = m.write_bytes(0x100, &wide("fr CA"));
         assert_eq!(call(&ctx, &mut m, "IsValidLocaleName", &[0x100]), 0);
         assert_eq!(call(&ctx, &mut m, "IsValidLocaleName", &[0]), 0, "no name");
         assert_eq!(ctx.shared.borrow().last_error, 1234);

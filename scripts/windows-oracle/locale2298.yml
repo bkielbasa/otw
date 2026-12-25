@@ -1,0 +1,41 @@
+# Windows' locales by name and by identifier (#2298): every locale
+# EnumSystemLocalesEx lists with its identifier, its resolved name and the
+# values that say which locale it is; every identifier LCIDToLocaleName
+# names; what the functions answer for names and identifiers that are no
+# locale's. Built x64, run on Server 2025 and 2022.
+name: locale2298
+on:
+  push:
+    branches: [ci-2298]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT locale2298.c /Febin/locale2298.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'table','lcids','edge') {
+            cmd /c "bin\locale2298.exe $s > out\locale2298-$s.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\locale2298-$s.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: locale2298-${{ matrix.os }}
+          path: scripts/windows-oracle/out

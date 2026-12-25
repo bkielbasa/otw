@@ -1089,6 +1089,8 @@ GUARDED = {
     "SetupDiGetDevicePropertyW",
     # The message libuv formats into a heap block's field (#2302).
     "FormatMessageA", "FormatMessageW",
+    # Locale names and identifiers (#2298).
+    "LocaleNameToLCID", "RtlLcidToLocaleName", "RtlLocaleNameToLcid",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
