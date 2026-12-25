@@ -198,20 +198,59 @@ def run_guest(otw_vm, exe, args, root, timeout):
                 "WINETEST_REPORT_SUCCESS": "0"})
     command = [otw_vm, "--run", guest_exe] + (["--args", args] if args else [])
     started = time.monotonic()
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
-                               cwd=root, start_new_session=True)
+    # The output goes to a file, not a pipe: a process the test left
+    # behind (a child in a session of its own) would hold a pipe open and
+    # the run would wait for it for ever (#2261).
+    out_path = root + ".out"
     timed_out = False
-    try:
-        output, _ = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        # Only this run's own process group.
+    with open(out_path, "wb") as out:
+        process = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, env=env,
+                                   cwd=root, start_new_session=True)
+        # A test that prints without end (a loop OTW never lets finish)
+        # is stopped at OUTPUT_LIMIT, before its output and the runner's
+        # memory fill the host: a hang, like the time limit.
+        deadline = started + timeout
+        while process.poll() is None:
+            if time.monotonic() >= deadline or os.path.getsize(out_path) > OUTPUT_LIMIT:
+                timed_out = True
+                break
+            time.sleep(0.2)
+        if timed_out:
+            # Only this run's own process group.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+    for pid in left_behind(drive):
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
             pass
-        output, _ = process.communicate()
+    with open(out_path, "rb") as out:
+        output = out.read()
+    os.remove(out_path)
     return output.decode("utf-8", "replace"), timed_out, time.monotonic() - started
+
+
+OUTPUT_LIMIT = 96 << 20
+
+
+def left_behind(drive):
+    """The processes still running with this run's own drive C: (its
+    path is in their environment): what a test started and did not end."""
+    marker = ("OTW_DRIVE_C=" + drive).encode() + b"\0"
+    found = []
+    for name in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{name}/environ", "rb") as environ:
+                if marker in environ.read() + b"\0":
+                    found.append(int(name))
+        except OSError:
+            continue
+    return found
 
 
 def skip_reason(dll, test):
