@@ -442,6 +442,8 @@ GUARDED = {
     "RegInstall", "LaunchINFSection", "LaunchINFSectionEx", "RunSetupCommand", "TranslateInfString",
     "GetVersionFromFile", "GetVersionFromFileEx", "DelNode", "ExtractFiles", "DelNodeRunDLL32",
     "ExecuteCab",
+    # The EMF player's handle table (emfdc.rs, #2080).
+    "PlayEnhMetaFileRecord",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

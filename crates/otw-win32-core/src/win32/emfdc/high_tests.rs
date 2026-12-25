@@ -109,3 +109,36 @@ fn a_metafile_dc_takes_a_64_bit_programs_buffers_above_4_gib_whole() {
     assert_eq!(m.read_bytes_at(HEAP + 0x4000, size as usize), Some(file));
     low_half_untouched(&m);
 }
+
+/// PlayEnhMetaFileRecord with a 64-bit program's handle table and records
+/// above 4 GiB (#2080): the objects the records make are kept in the
+/// table's 8-byte slots up there, and drawn with from there.
+#[test]
+fn a_64_bit_programs_handle_table_above_4_gib_is_whole() {
+    use crate::win32::GuestMemoryAt;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let dc = gdi32(&ctx, &mut m, "CreateCompatibleDC", &[0]);
+    let bitmap = gdi32(&ctx, &mut m, "CreateBitmap", &[40, 40, 1, 32, 0]);
+    gdi32(&ctx, &mut m, "SelectObject", &[dc, bitmap]);
+    gdi32(&ctx, &mut m, "PatBlt", &[dc, 0, 0, 40, 40, 0x00FF_0062]);
+    let (table, record) = (put(&mut m, HEAP + 0x1_0000, &[0; 24]), HEAP + 0x2_0000);
+    let records = [
+        Record::CreateBrush { handle: 1, style: 0, color: 0xFF, hatch: 0 },
+        Record::Value { kind: emr::SELECTOBJECT, value: 1 },
+        Record::Rect { kind: emr::RECTANGLE, rect: [2, 2, 5, 5] },
+    ];
+    for rec in &records {
+        put(&mut m, record, &rec.bytes());
+        assert_eq!(gdi32(&ctx, &mut m, "PlayEnhMetaFileRecord", &[dc, table, record, 3]), 1);
+    }
+    // The brush made: in the table's second 8-byte slot, up there.
+    let brush = m.read_u64_at(table + 8).unwrap();
+    assert_ne!(brush, 0);
+    assert_eq!(m.read_u64_at(table + 16), Some(0));
+    assert_eq!(gdi32(&ctx, &mut m, "GetObjectType", &[brush]), 2);
+    assert_eq!(gdi32(&ctx, &mut m, "GetPixel", &[dc, 3, 3]), 0xFF);
+    assert_eq!(gdi32(&ctx, &mut m, "GetPixel", &[dc, 6, 6]), 0xFF_FFFF);
+    low_half_untouched(&m);
+}

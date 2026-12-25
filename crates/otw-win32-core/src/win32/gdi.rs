@@ -1245,7 +1245,7 @@ pub struct GdiState {
     pub emf: HashMap<u32, crate::win32::emfdc::Recorder>,
     /// Metafiles being played, by the guest address of their handle
     /// table (`emfdc`).
-    pub emf_play: HashMap<u32, crate::win32::emfdc::Playback>,
+    pub emf_play: HashMap<u64, crate::win32::emfdc::Playback>,
     /// The printer's DCs and the page each was made for (#644).
     pub printers: HashMap<u32, printer::Page>,
     /// Windows metafile DCs' recordings, by HDC (`wmf`).

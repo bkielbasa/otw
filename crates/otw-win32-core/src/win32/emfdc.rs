@@ -188,8 +188,9 @@ pub struct Playback {
     /// The target's clip when playing started: what the metafile's clip
     /// is kept within.
     base_clip: Option<Region>,
-    /// The handle table in guest memory and its size.
-    table: u32,
+    /// The handle table in guest memory and its size (a 64-bit program's
+    /// table, given to PlayEnhMetaFileRecord, whole: #2080).
+    table: u64,
     handles: u32,
 }
 
@@ -1664,7 +1665,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "PlayEnhMetaFileRecord" => {
             let size = memory.read_u32_at(arg(2) + 4).unwrap_or(0).min(64 << 20);
             let Some(bytes) = memory.read_bytes_at(arg(2), size as usize) else { return ok(0) };
-            let table = args[1];
+            let table = arg(1);
             let player = ctx.shared.borrow_mut().gdi.emf_play.remove(&table);
             let mut player = player.unwrap_or_else(|| Playback::new(ctx, memory, args[0], None, None, table, args[3]));
             player.hdc = args[0];
@@ -1681,7 +1682,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 impl Playback {
     /// Ready to play a metafile with this header onto `hdc`, its frame
     /// onto `rect` (in the DC's logical units).
-    fn new(ctx: &ApiContext, _memory: &mut dyn GuestMemory, hdc: u32, header: Option<&emf::Header>, rect: Option<RectL>, table: u32, handles: u32) -> Playback {
+    fn new(ctx: &ApiContext, _memory: &mut dyn GuestMemory, hdc: u32, header: Option<&emf::Header>, rect: Option<RectL>, table: u64, handles: u32) -> Playback {
         let attrs = ctx.shared.borrow().gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone());
         let mut init = emf::IDENTITY;
         let mut base_clip = None;
@@ -1770,12 +1771,12 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u
     let n = u32::from(header.handles).max(1);
     let ptr = memory.ptr_size();
     let mut scratch = Scratch::new();
-    let table = scratch.put(ctx, memory, &vec![0u8; (ptr * n) as usize]);
+    let table = u64::from(scratch.put(ctx, memory, &vec![0u8; (ptr * n) as usize]));
     if table == 0 {
         return false;
     }
     // The table's first entry is the metafile.
-    let _ = memory.write_ptr(table, 0);
+    let _ = memory.write_ptr_at(table, 0);
     // (A Windows metafile DC gets the records in the metafile's own
     // units: no state saved, set or mapped, as Windows does.)
     let playing = hdc != 0 && !crate::win32::wmf::is_recording(ctx, hdc);
@@ -1795,7 +1796,7 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u
             Some(proc_va) => {
                 let rec = scratch.put(ctx, memory, bytes);
                 ctx.shared.borrow_mut().gdi.emf_play.insert(table, player.clone());
-                let r = memory.call_guest_at(proc_va, &[u64::from(hdc), u64::from(table), u64::from(rec), u64::from(n), data]).map(|v| v as u32);
+                let r = memory.call_guest_at(proc_va, &[u64::from(hdc), table, u64::from(rec), u64::from(n), data]).map(|v| v as u32);
                 if let Some(p) = ctx.shared.borrow_mut().gdi.emf_play.remove(&table) {
                     player = p;
                 }
@@ -1814,7 +1815,7 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u
     }
     // The objects it made go.
     for i in 1..n {
-        if let Some(h) = memory.read_ptr(table + ptr * i).filter(|&h| h != 0) {
+        if let Some(h) = memory.read_ptr_at(table + u64::from(ptr * i)).filter(|&h| h != 0) {
             call(ctx, memory, "DeleteObject", &[h as u32]);
         }
     }
@@ -1826,13 +1827,13 @@ fn table_get(memory: &mut dyn GuestMemory, p: &Playback, index: u32) -> u32 {
     if index == 0 || index >= p.handles {
         return 0;
     }
-    memory.read_ptr(p.table + memory.ptr_size() * index).unwrap_or(0) as u32
+    memory.read_ptr_at(p.table + u64::from(memory.ptr_size() * index)).unwrap_or(0) as u32
 }
 
 fn table_set(memory: &mut dyn GuestMemory, p: &Playback, index: u32, handle: u32) {
     if index > 0 && index < p.handles {
-        let at = p.table + memory.ptr_size() * index;
-        let _ = memory.write_ptr(at, handle as u64);
+        let at = p.table + u64::from(memory.ptr_size() * index);
+        let _ = memory.write_ptr_at(at, handle as u64);
     }
 }
 
