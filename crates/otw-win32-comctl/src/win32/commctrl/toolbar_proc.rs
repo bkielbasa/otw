@@ -123,12 +123,13 @@ fn mouse_moved(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam
     }
 }
 
-fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: u32, info: u32) -> u32 {
-    // TBADDBITMAP: hInst, nID (both pointer-sized).
-    let size = memory.ptr_size();
-    let instance = memory.read_ptr(info).unwrap_or(0);
+fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: u32, info: u64) -> u32 {
+    // TBADDBITMAP: hInst, nID (both pointer-sized), at its whole address
+    // (a 64-bit program's may be above 4 GiB, #2028).
+    let size = u64::from(memory.ptr_size());
+    let instance = memory.read_ptr_at(info).unwrap_or(0);
     let instance = if instance == u64::MAX { u32::MAX } else { instance as u32 };
-    let id = memory.read_ptr(info + size).unwrap_or(0) as u32;
+    let id = memory.read_ptr_at(info + size).unwrap_or(0) as u32;
     // HINST_COMMCTRL's standard images make the images 16 x 16 (the
     // small ones: IDB_STD_SMALL_COLOR, IDB_VIEW_SMALL_COLOR,
     // IDB_HIST_SMALL_COLOR, 2) or 24 x 24 (the large ones, each a small
@@ -433,7 +434,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         0x412 => index_of(ctx, hwnd, wparam).map(|i| with_toolbar(ctx, hwnd, |t| t.buttons[i].state as u32)).unwrap_or(u32::MAX),
         // TB_ADDBITMAP
-        0x413 => add_bitmap(ctx, memory, hwnd, wparam, lparam),
+        0x413 => add_bitmap(ctx, memory, hwnd, wparam, at),
         // TB_ADDBUTTONSA/W, TB_INSERTBUTTONA/W
         0x414 | 0x444 | 0x415 | 0x443 => {
             let strings = with_toolbar(ctx, hwnd, |t| t.strings.clone());

@@ -24,23 +24,23 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::win32::{nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
 
-const HEAP: u64 = 0x8_0000_0000;
+pub(crate) const HEAP: u64 = 0x8_0000_0000;
 const PARENT: u32 = 0x100;
 const PARENT_PROC: u64 = 0x0040_1000;
 const DATA: u64 = 0x1234_5678_9ABC_DEF0;
 const DATA2: u64 = 0xFFFF_FFFF_0000_0002;
 
-type Proc = fn(&ApiContext, &mut dyn GuestMemory, u32, u32, u32, u32) -> u32;
+pub(crate) type Proc = fn(&ApiContext, &mut dyn GuestMemory, u32, u32, u32, u32) -> u32;
 
 /// A message as a 64-bit program's SendMessage hands it on: the 32-bit
 /// values, the whole ones relayed beside them.
-fn send(ctx: &ApiContext, m: &mut High, proc: Proc, hwnd: u32, msg: u32, wparam: u64, lparam: u64) -> u32 {
+pub(crate) fn send(ctx: &ApiContext, m: &mut High, proc: Proc, hwnd: u32, msg: u32, wparam: u64, lparam: u64) -> u32 {
     crate::win32::x64::with_whole(ctx, &[u64::from(msg), wparam, lparam], || proc(ctx, m, hwnd, msg, wparam as u32, lparam as u32))
 }
 
 /// A zeroed structure of `size` bytes at `at` with these fields:
 /// (offset, value, 4 or 8 bytes).
-fn structure(m: &mut High, at: u64, size: usize, fields: &[(u64, u64, usize)]) -> u64 {
+pub(crate) fn structure(m: &mut High, at: u64, size: usize, fields: &[(u64, u64, usize)]) -> u64 {
     m.write_bytes_at(at, &vec![0; size]).unwrap();
     for &(offset, value, width) in fields {
         m.write_bytes_at(at + offset, &value.to_le_bytes()[..width]).unwrap();
@@ -48,18 +48,36 @@ fn structure(m: &mut High, at: u64, size: usize, fields: &[(u64, u64, usize)]) -
     at
 }
 
-fn ints(m: &mut High, at: u64, n: usize) -> Vec<i32> {
+pub(crate) fn ints(m: &mut High, at: u64, n: usize) -> Vec<i32> {
     m.read_bytes_at(at, 4 * n).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect()
 }
 
-fn nothing_low(m: &High) {
+pub(crate) fn nothing_low(m: &High) {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
 
+/// Where `low_and_high` puts a scenario's structures the first time:
+/// below 4 GiB, above the low 64 KiB.
+pub(crate) const LOW: u64 = 0x2_0000;
+
+/// `scenario` (its structures from the base it is given) run on a fresh
+/// `class` control with them at `LOW` and again at `HEAP` (#2028): what
+/// it gives back is the same both times, and the second run writes
+/// nothing in the low 64 KiB. The answer, for the caller's own checks.
+pub(crate) fn low_and_high(class: &str, style: u32, size: (i32, i32), scenario: impl Fn(&ApiContext, &mut High, u32, u64) -> Vec<i64>) -> Vec<i64> {
+    let (ctx, mut m, hwnd) = setup(class, style, size);
+    let low = scenario(&ctx, &mut m, hwnd, LOW);
+    let (ctx, mut m, hwnd) = setup(class, style, size);
+    let high = scenario(&ctx, &mut m, hwnd, HEAP);
+    assert_eq!(high, low, "above 4 GiB as below");
+    nothing_low(&m);
+    high
+}
+
 /// A 64-bit process with a parent window (its procedure the program's,
 /// the WM_NOTIFY structures it gets peeked) and a `class` child.
-fn setup(class: &str, style: u32, size: (i32, i32)) -> (ApiContext, High, u32) {
+pub(crate) fn setup(class: &str, style: u32, size: (i32, i32)) -> (ApiContext, High, u32) {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
     {

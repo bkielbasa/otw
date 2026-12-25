@@ -16,7 +16,7 @@ use crate::{
         gdi::{self, sys_color},
         gfx::{Rect, Rgb, Surface},
         icon::{draw_image, icon_image, IconImage},
-        unicode, user, ApiContext, ApiOutcome, GuestMemory,
+        unicode, user, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
     },
 };
 
@@ -40,7 +40,9 @@ mod imagelist_partial_alpha_tests;
 #[cfg(test)]
 mod item_text_high_tests;
 #[cfg(test)]
-mod bars_high_tests;
+pub(crate) mod bars_high_tests;
+#[cfg(test)]
+mod api_high_tests;
 #[cfg(test)]
 mod icon_info_high_tests;
 #[cfg(test)]
@@ -177,8 +179,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 .subclasses
                 .get(&args[0])
                 .and_then(|s| s.chain.iter().find(|(p, i, _)| *p == args[1] && *i == id).map(|e| e.2));
-            if args[3] != 0 {
-                let _ = memory.write_ptr(args[3], data.unwrap_or(0));
+            // (The out whole, #2028.)
+            let out = crate::win32::x64::whole_arg(ctx, args, 3);
+            if out != 0 {
+                let _ = memory.write_ptr_at(out, data.unwrap_or(0));
             }
             ok(u32::from(data.is_some()))
         }
@@ -213,8 +217,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "ImageList_GetIconSize" => {
             let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| (l.width, l.height));
             let Some((w, h)) = size else { return ok(0) };
-            let _ = memory.write_u32(args[1], w as u32);
-            let _ = memory.write_u32(args[2], h as u32);
+            // (The two outs whole, #2028.)
+            let _ = memory.write_u32_at(crate::win32::x64::whole_arg(ctx, args, 1), w as u32);
+            let _ = memory.write_u32_at(crate::win32::x64::whole_arg(ctx, args, 2), h as u32);
             ok(1)
         }
         "ImageList_SetIconSize" => {
@@ -314,25 +319,28 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // rectangle): no separate bitmaps; the image's place in a
             // column of them, as Windows has it (image 1 of a 16 x 16
             // list at 0,16,16,32, run 51529322496). FALSE for no image.
+            // (The IMAGEINFO whole, #2028.)
+            let info = crate::win32::x64::whole_arg(ctx, args, 2);
             let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| (l.width, l.height, l.images.len()));
-            let Some((w, h, _)) = size.filter(|s| (args[1] as usize) < s.2 && args[2] != 0) else { return ok(0) };
+            let Some((w, h, _)) = size.filter(|s| (args[1] as usize) < s.2 && info != 0) else { return ok(0) };
             let rect_at = 2 * memory.ptr_size() + 8;
-            let _ = memory.write_bytes(args[2], &vec![0u8; rect_at as usize]);
+            let _ = memory.write_bytes_at(info, &vec![0u8; rect_at as usize]);
             let top = h.saturating_mul(args[1] as i32);
-            let _ = gdi::write_rect(memory, args[2] + rect_at, Rect::new(0, top, w, top.saturating_add(h)));
+            let _ = gdi::write_rect_at(memory, info + u64::from(rect_at), Rect::new(0, top, w, top.saturating_add(h)));
             ok(1)
         }
         "ImageList_DrawIndirect" => {
             // (&IMAGELISTDRAWPARAMS): DrawEx of its list, image, DC,
             // place, size, colours and style (WinSCP draws its toolbars
             // with it, #1850). The fields after cbSize: himl and hdcDst
-            // pointer-sized, the rest 32 bits.
-            if args[0] == 0 {
+            // pointer-sized, the rest 32 bits. (The structure whole,
+            // #2028.)
+            let at = crate::win32::x64::whole_arg(ctx, args, 0);
+            if at == 0 {
                 return ok(0);
             }
             let p = memory.ptr_size();
-            let at = args[0];
-            let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
+            let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32_at(at + u64::from(offset)).unwrap_or(0);
             // cbSize, himl, i, hdcDst, x, y, cx, cy, xBitmap, yBitmap,
             // rgbBk, rgbFg, fStyle
             let list_at = p; // after cbSize, aligned to a pointer
@@ -458,15 +466,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[8] != 0 || args[9] != 0 {
                 toolbar_proc(ctx, memory, hwnd, 0x41F, 0, (args[8] & 0xFFFF) | (args[9] << 16));
             }
+            // The TBADDBITMAP of OTW's: hInst and nID pointer-sized, whole
+            // (a 64-bit program's HINST_COMMCTRL is -1 in all 64 bits:
+            // written as two 32-bit halves, TB_ADDBITMAP read neither,
+            // #2028).
+            let buttons = crate::win32::x64::whole_arg(ctx, args, 6);
+            let (instance, id) = (crate::win32::x64::whole_arg(ctx, args, 4), crate::win32::x64::whole_arg(ctx, args, 5));
             if args[3] != 0 {
-                let block = user::scratch(ctx, 8);
-                let _ = memory.write_u32(block, args[4]);
-                let _ = memory.write_u32(block + 4, args[5]);
-                toolbar_proc(ctx, memory, hwnd, 0x413, args[3], block);
+                let block = user::scratch(ctx, 16);
+                let size = memory.ptr_size();
+                let _ = memory.write_ptr(block, instance);
+                let _ = memory.write_ptr(block + size, id);
+                crate::win32::x64::with_whole(ctx, &[], || toolbar_proc(ctx, memory, hwnd, 0x413, args[3], block));
                 user::free_scratch(ctx, block);
             }
-            if args[6] != 0 && args[7] != 0 {
-                toolbar_proc(ctx, memory, hwnd, 0x414, args[7], args[6]);
+            // The program's TBBUTTONs whole, as TB_ADDBUTTONS takes them
+            // from a call relaying them.
+            if buttons != 0 && args[7] != 0 {
+                crate::win32::x64::with_whole(ctx, &[0x414, u64::from(args[7]), buttons], || toolbar_proc(ctx, memory, hwnd, 0x414, args[7], buttons as u32));
             }
             auto_size(ctx, memory, hwnd);
             ok(hwnd)
