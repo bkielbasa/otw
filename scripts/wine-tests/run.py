@@ -211,7 +211,7 @@ def run_guest(otw_vm, exe, args, root, timeout):
         # memory fill the host: a hang, like the time limit.
         deadline = started + timeout
         while process.poll() is None:
-            if time.monotonic() >= deadline or os.path.getsize(out_path) > OUTPUT_LIMIT:
+            if time.monotonic() >= deadline or os.path.getsize(out_path) > OUTPUT_LIMIT or resident(process.pid) > MEMORY_LIMIT:
                 timed_out = True
                 break
             time.sleep(0.2)
@@ -234,6 +234,18 @@ def run_guest(otw_vm, exe, args, root, timeout):
 
 
 OUTPUT_LIMIT = 96 << 20
+# A runner that grows past this is stopped as a hang (OTW looping on
+# something it keeps allocating for), before the host runs out.
+MEMORY_LIMIT = 3 << 30
+
+
+def resident(pid):
+    """The memory a process holds, in bytes (0: gone, or no /proc)."""
+    try:
+        with open(f"/proc/{pid}/statm", encoding="ascii") as statm:
+            return int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError):
+        return 0
 
 
 def left_behind(drive):

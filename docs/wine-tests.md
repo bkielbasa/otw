@@ -51,7 +51,9 @@ sources and executables stay).
 `EXE TEST` under `otw-vm --run` with a time limit (`--timeout`, default
 120 s), up to `--jobs` at once, each with a fresh drive C: (`OTW_DRIVE_C`),
 `HOME` and `TMPDIR` of its own under the work folder; the executable is
-copied to `C:\winetest`. `WINETEST_INTERACTIVE` is never set. Test files
+copied to `C:\winetest`. A test whose output passes 96 MB or whose runner
+holds more than 3 GB is stopped like one at the time limit (a `hang`), and
+what a test leaves running is ended. `WINETEST_INTERACTIVE` is never set. Test files
 that would reach outside the machine (network, real hosts) or need
 hardware are skipped by the script's `SKIP` list, each with its reason.
 
