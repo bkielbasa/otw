@@ -141,6 +141,13 @@ impl Shape {
         Shape::Arrow
     }
 
+    /// The `IDC_*` number of a system cursor's shared handle (the one
+    /// LoadCursor(NULL, IDC_*) gives); None for any other handle (OLE's
+    /// drag cursors too).
+    pub fn system_id(handle: u32) -> Option<u32> {
+        (handle & 0xFFFF_0000 == SYSTEM_BASE).then_some(handle & 0xFFFF).filter(|&id| Shape::from_id(id).is_some())
+    }
+
     /// The cursor `DefWindowProc` sets on WM_SETCURSOR for a non-client
     /// hit-test code (HTLEFT and so on): the arrow for the others
     /// (HTCAPTION, HTERROR...); None for the client area (the class's

@@ -133,6 +133,10 @@ mod icon_planes_tests;
 pub mod icon_shown;
 #[cfg(test)]
 mod icon_shown_tests;
+/// The system's cursors' planes and origins for GetIconInfo (#2142).
+pub mod system_cursor_planes;
+#[cfg(test)]
+mod system_cursor_planes_tests;
 #[cfg(test)]
 mod icon_files_tests;
 #[cfg(test)]

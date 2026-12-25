@@ -347,7 +347,8 @@ pub fn draw_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
     const DI_DEFAULTSIZE: u32 = 0x0008;
     let default = flags & DI_DEFAULTSIZE != 0;
     let side = |given: i32, own: i32| if given > 0 { given } else if default { 32 } else { own };
-    let Some(planes) = icon_planes_at(ctx, handle, side(cx, 32)) else { return false };
+    // (A system cursor: its art, #2142.)
+    let Some(planes) = icon_planes_at(ctx, handle, side(cx, 32)).or_else(|| super::system_cursor_planes::planes(handle).map(Arc::new)) else { return false };
     let size = (side(cx, planes.width), side(cy, planes.height));
     draw_icon_planes(ctx, memory, hdc, x, y, &planes, size, flags);
     true
@@ -376,7 +377,9 @@ pub fn icon_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ou
         }
     }
     let image_planes = || ctx.shared.borrow().gui.icons.get(&handle).map(|icon| Arc::new(IconPlanes::of_image(&icon.large)));
-    let Some(planes) = icon_planes(ctx, handle).or_else(|| ex.and_then(|_| image_planes())) else { return false };
+    // (A system cursor: its art's, #2142.)
+    let system = || super::system_cursor_planes::planes(handle).map(Arc::new);
+    let Some(planes) = icon_planes(ctx, handle).or_else(system).or_else(|| ex.and_then(|_| image_planes())) else { return false };
     let (w, h) = (planes.width, planes.height);
     let mut mask = Surface::new(w, if planes.mono { 2 * h } else { h }, 1);
     let mut colour = (!planes.mono).then(|| Surface::try_with_alpha(w, h)).flatten();
@@ -416,7 +419,7 @@ pub fn icon_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ou
     if let Some(wide) = ex {
         // wResID, szModName[MAX_PATH], szResName[MAX_PATH] after the
         // bitmaps.
-        let origin = icon_origin(ctx, handle).unwrap_or_default();
+        let origin = icon_origin(ctx, handle).or_else(|| super::system_cursor_planes::origin(handle)).unwrap_or_default();
         let _ = memory.write_bytes_at(out + bitmaps + 2 * memory.ptr_size() as u64, &origin_bytes(&origin, wide));
     }
     let words = [is_icon, hot.0 as u32, hot.1 as u32];
