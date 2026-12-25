@@ -33,7 +33,7 @@ use std::{
 };
 
 use super::{pid, refuse, set_error, with, Registry, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BUSY, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub const DEFAULT_STATION_HANDLE: u32 = 0x5715;
 pub const DEFAULT_DESKTOP_HANDLE: u32 = 0x5D35;
@@ -268,14 +268,16 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn read_name(memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Option<String> {
+/// The name at `at`, whole: a 64-bit program's may be above 4 GiB with a
+/// low half of 0, which is no NULL (#2028).
+fn read_name(memory: &mut dyn GuestMemory, at: u64, wide: bool) -> Option<String> {
     if at == 0 {
         return None;
     }
     let name = if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, at))
     } else {
-        String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+        String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, at)).into_owned()
     };
     (!name.is_empty()).then_some(name)
 }
@@ -283,6 +285,8 @@ fn read_name(memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Option<String
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let p = |i: usize| args.get(i).copied().unwrap_or(0) as u32;
+    // A pointer argument whole (`p` is for handles and values).
+    let at = |i: usize| args.get(i).copied().unwrap_or(0);
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let fail = |code: u32| refuse(ctx, code, 0, count);
     let me = pid(ctx);
@@ -309,7 +313,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "CreateWindowStationW" | "CreateWindowStationA" => {
             // (name, flags, access, security attributes)
-            let name = read_name(memory, p(0), wide);
+            let name = read_name(memory, at(0), wide);
             let made = with(|r| {
                 if let Some(id) = name.as_deref().and_then(|n| r.objects.station_named(n)) {
                     if p(1) & CWF_CREATE_ONLY != 0 {
@@ -334,7 +338,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "OpenWindowStationW" | "OpenWindowStationA" => {
             // (name, inherit, access)
-            let name = read_name(memory, p(0), wide).unwrap_or_default();
+            let name = read_name(memory, at(0), wide).unwrap_or_default();
             match with(|r| r.objects.station_named(&name).map(|id| r.objects.open(me, Object::Station(id)))) {
                 Some(handle) => ok(handle as u64),
                 None => fail(ERROR_FILE_NOT_FOUND),
@@ -390,7 +394,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "CreateDesktopW" | "CreateDesktopA" | "CreateDesktopExW" | "CreateDesktopExA" => {
             // (name, device, mode, flags, access, security attributes[,
             //  heap size, reserved]): on this process's window station.
-            let Some(name) = read_name(memory, p(0), wide).filter(|n| !n.contains('\\')) else {
+            let Some(name) = read_name(memory, at(0), wide).filter(|n| !n.contains('\\')) else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
             let (handle, existed) = with(|r| {
@@ -408,7 +412,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "OpenDesktopW" | "OpenDesktopA" => {
             // (name, flags, inherit, access): on this process's window
             // station.
-            let name = read_name(memory, p(0), wide).unwrap_or_default();
+            let name = read_name(memory, at(0), wide).unwrap_or_default();
             let opened = with(|r| {
                 let station = process_station(r, me);
                 r.objects.desktop_named(station, &name).map(|id| r.objects.open(me, Object::Desktop(id)))
@@ -455,13 +459,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 Some(bytes) => bytes,
                 None => return fail(ERROR_INVALID_PARAMETER),
             };
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), bytes.len() as u32);
+            if at(4) != 0 {
+                let _ = memory.write_u32_at(at(4), bytes.len() as u32);
             }
             if p(3) < bytes.len() as u32 {
                 return fail(ERROR_INSUFFICIENT_BUFFER);
             }
-            let _ = memory.write_bytes(p(2), &bytes);
+            let _ = memory.write_bytes_at(at(2), &bytes);
             ok(1)
         }
         "SetUserObjectInformationW" | "SetUserObjectInformationA" => {
@@ -479,20 +483,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if object.is_none() && name == "GetUserObjectSecurity" {
                 return fail(ERROR_INVALID_HANDLE);
             }
-            let information = if name == "GetUserObjectSecurity" { memory.read_u32(p(1)).unwrap_or(0) } else { p(1) };
+            let information = if name == "GetUserObjectSecurity" { memory.read_u32_at(at(1)).unwrap_or(0) } else { p(1) };
             let bytes = if object.is_some() {
                 descriptor(ctx, information)
             } else {
                 use crate::win32::security::api;
                 api::shown_descriptor(ctx, api::any_handle_object(ctx, p(0)).as_ref(), information)
             };
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), bytes.len() as u32);
+            if at(4) != 0 {
+                let _ = memory.write_u32_at(at(4), bytes.len() as u32);
             }
             if p(3) < bytes.len() as u32 {
                 return fail(ERROR_INSUFFICIENT_BUFFER);
             }
-            let _ = memory.write_bytes(p(2), &bytes);
+            let _ = memory.write_bytes_at(at(2), &bytes);
             ok(1)
         }
         "SetUserObjectSecurity" | "SetKernelObjectSecurity" => {
@@ -571,3 +575,7 @@ fn information(object: Object, index: u32, me: u32, wide: bool) -> Option<Vec<u8
         _ => return None,
     })
 }
+
+#[cfg(test)]
+#[path = "desktop_high_tests.rs"]
+mod high_tests;
