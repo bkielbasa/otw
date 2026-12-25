@@ -73,11 +73,10 @@ impl Q {
             // returns: its thread, not yet back on the CPU, does not make
             // the queued one wait, as it has not on Windows by the
             // Sleep(200).)
-            let ending = |(p, t): (u32, u32)| {
+            let ending = |p: u32, t: u32| {
                 cancel::is_cancelled_blocked(p, t) || kobj::with(|k| k.pipes.values().any(|pipe| (0..2).any(|to| pipe.stalled[to].iter().any(|s| s.pid == p && s.thread == t && s.cancelled))))
             };
-            let behind_ending = turn::holders_ahead_of(pid, thread).into_iter().any(ending);
-            let queued = turn::is_queued(pid, thread) && !turn::over(pid, thread) && !behind_ending;
+            let queued = turn::waits_for_turn(pid, thread, ending);
             if writing || cancel::is_blocked(pid, thread) || queued || wait_named::is_waiting(pid, thread) {
                 return true;
             }
@@ -167,21 +166,29 @@ impl Me {
 
     /// The probe's q_end: what it gave once it returned; one still waiting
     /// a while later is cancelled (CancelSynchronousIo) first.
+    ///
+    /// Still waiting is not told by the clock (#2017: a call let go by what
+    /// the test did before, kept off the CPU 300 ms under load, was taken
+    /// for one that waits and CancelSynchronousIo found it in no I/O,
+    /// `cancelled=2`): only a blocking read or connect waits for good on
+    /// Windows here, and it does once it has looked again after all that
+    /// the test did (its second look since: the first may have begun
+    /// before) and waits on. Any other call returns.
     fn q_end(&mut self, label: &str, q: &mut Q) {
-        let patience = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        let (since, _) = cancel::looks(q.pid, q.thread);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut stuck = false;
         while !q.poll() {
-            // (A WaitNamedPipe that may go, or has gone, returns however
-            // long its thread is kept off the CPU: waited for, #1733.)
-            let going = q.kind == Kind::Wait && (!wait_named::is_waiting(q.pid, q.thread) || wait_named::over(q.pid, q.thread));
-            if !going && std::time::Instant::now() >= patience {
+            let (looks, waits) = cancel::looks(q.pid, q.thread);
+            if waits && looks >= since + 2 {
+                stuck = true;
                 break;
             }
-            assert!(std::time::Instant::now() < deadline, "{label}: the wait may go but does not return");
+            assert!(std::time::Instant::now() < deadline, "{label}: the call neither returns nor waits in a read or connect");
             ::std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let mut cancelled = 0;
-        if !q.poll() {
+        if stuck && !q.poll() {
             let handle = 0x7_7772;
             self.ctx.shared.borrow_mut().sync.objects.insert(handle, crate::win32::sync::Object::Thread { id: q.thread, exit: None });
             cancelled = if self.call("CancelSynchronousIo", &[u64::from(handle)]) != 0 { 1 } else { 2 };

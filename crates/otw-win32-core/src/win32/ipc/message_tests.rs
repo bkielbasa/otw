@@ -695,7 +695,9 @@ impl Writer {
             }
             let (pid, thread) = (self.pid, self.thread);
             let waits = kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
-            if waits || turn::is_queued(pid, thread) {
+            // (Queued and not let go, in one look: one whose turn came
+            // goes on, #2017.)
+            if waits || turn::waits_for_turn(pid, thread, |_, _| false) {
                 return true;
             }
             assert!(std::time::Instant::now() < deadline, "the writer neither returned nor waits");

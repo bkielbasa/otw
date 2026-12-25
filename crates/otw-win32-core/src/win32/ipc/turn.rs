@@ -251,13 +251,20 @@ pub(super) fn is_queued(pid: u32, thread: u32) -> bool {
     table().queued.iter().any(|(_, w)| w.is(pid, thread))
 }
 
-/// The threads (process, thread) whose calls hold the end that thread
-/// `thread` of `pid` is queued for (a test's look).
+/// Whether thread `thread` of `pid` waits for its turn: queued, not let
+/// go, and behind no holder of its end that `ending` (process, thread)
+/// says is about to let it go. All in one hold of the table (a test's
+/// look): taken bit by bit, a thread that left the queue between the
+/// looks showed as one queued that may not go (#2017), and a holder that
+/// let go between them as one that holds and is not ending.
 #[cfg(test)]
-pub(super) fn holders_ahead_of(pid: u32, thread: u32) -> Vec<(u32, u32)> {
-    let t = table();
-    let Some(&(object, _)) = t.queued.iter().find(|(_, w)| w.is(pid, thread)) else { return Vec::new() };
-    t.held.iter().filter(|(o, w)| *o == object && !w.is(pid, thread)).map(|(_, w)| (w.pid, w.thread)).collect()
+pub(super) fn waits_for_turn(pid: u32, thread: u32, ending: impl Fn(u32, u32) -> bool) -> bool {
+    let mut t = table();
+    let Some(&(object, who)) = t.queued.iter().find(|(_, w)| w.is(pid, thread)) else { return false };
+    if may_go(&mut t, object, pid, thread, who.write) {
+        return false;
+    }
+    !t.held.iter().any(|(o, w)| *o == object && !w.is(pid, thread) && ending(w.pid, w.thread))
 }
 
 /// Whether thread `thread` of `pid` holds an end (a test's look: a

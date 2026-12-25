@@ -16,6 +16,7 @@ use crate::platform::prelude::*;
 use std::fmt::Write;
 
 use super::super::pipe_info::tests::{compare, windows_lines, Round};
+use super::waited;
 use crate::win32::GuestMemory;
 
 const BUF: u32 = 0x3000;
@@ -54,9 +55,15 @@ impl Round {
     fn ms_read(&mut self, label: &str, h: u32, size: u32) {
         self.m.write_bytes(BUF, &[0; 256]).unwrap();
         self.m.write_u32(N, 0xcccc_cccc).unwrap();
-        let t0 = self.ctx.shared.borrow().ticks();
+        // (Whether it waited is whether it began a wait, not how long the
+        // host took: kept off the CPU 40 ms under load, a read that
+        // answered at once showed as one that waited, #2017.)
+        let (before, t0) = (waited(), self.ctx.shared.borrow().ticks());
         let (r, e) = self.call("ReadFile", &[h, BUF, size, N, 0]);
-        let waited = self.ctx.shared.borrow().ticks() - t0 >= 40;
+        let waited = waited() != before;
+        if waited {
+            assert!(self.ctx.shared.borrow().ticks() - t0 >= 40, "{label}: it waited its timeout");
+        }
         let n = self.m.read_u32(N).unwrap();
         let data = self.m.read_bytes(BUF, if n < 256 { n as usize } else { 0 }).unwrap();
         writeln!(

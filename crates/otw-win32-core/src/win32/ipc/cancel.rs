@@ -29,6 +29,10 @@ struct Blocked {
     /// it, #1604).
     object: Option<u64>,
     cancelled: bool,
+    /// How many times the call has looked and waited on (a test tells a
+    /// call that waits for good from one woken but not yet run).
+    #[cfg(test)]
+    looks: u32,
 }
 
 static BLOCKED: std::sync::Mutex<Vec<Blocked>> = std::sync::Mutex::new(Vec::new());
@@ -80,8 +84,20 @@ pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
             x.handle = handle;
             x.object = object.or(x.object);
             x.cancelled |= cancelled;
+            #[cfg(test)]
+            {
+                x.looks += 1;
+            }
         }
-        None => b.push(Blocked { pid, thread, handle, object, cancelled }),
+        None => b.push(Blocked {
+            pid,
+            thread,
+            handle,
+            object,
+            cancelled,
+            #[cfg(test)]
+            looks: 1,
+        }),
     }
 }
 
@@ -190,3 +206,15 @@ pub(super) fn is_cancelled_blocked(pid: u32, thread: u32) -> bool {
 pub(super) fn is_blocked(pid: u32, thread: u32) -> bool {
     blocked().iter().any(|x| x.pid == pid && x.thread == thread && !x.cancelled)
 }
+
+/// How many times the blocking pipe read or connect of thread `thread` of
+/// `pid` has looked and waited on (0: it waits in none), and whether it
+/// waits uncancelled now, in one look (a test's).
+#[cfg(test)]
+pub(super) fn looks(pid: u32, thread: u32) -> (u32, bool) {
+    blocked().iter().find(|x| x.pid == pid && x.thread == thread).map_or((0, false), |x| (x.looks, !x.cancelled))
+}
+
+#[cfg(test)]
+#[path = "cancel_tests.rs"]
+mod tests;

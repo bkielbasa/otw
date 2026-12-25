@@ -295,6 +295,8 @@ fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buff
             return Err(ERROR_SEM_TIMEOUT);
         }
         let ms = (deadline - now).min(5) as u32;
+        #[cfg(test)]
+        WAITED.with(|w| w.set(w.get() + 1));
         if sync::nap_off_cpu(ctx, memory, ms) {
             return Ok(0);
         }
@@ -303,6 +305,20 @@ fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buff
             return Err(ERROR_OPERATION_ABORTED);
         }
     }
+}
+
+#[cfg(test)]
+::std::thread_local! {
+    /// How many times this thread's mailslot reads have waited (a test
+    /// tells a read that answered at once from one that waited without a
+    /// clock, #2017).
+    static WAITED: ::std::cell::Cell<u32> = const { ::std::cell::Cell::new(0) };
+}
+
+/// The waits this thread's mailslot reads have begun so far (a test's look).
+#[cfg(test)]
+fn waited() -> u32 {
+    WAITED.with(|w| w.get())
 }
 
 #[cfg(test)]

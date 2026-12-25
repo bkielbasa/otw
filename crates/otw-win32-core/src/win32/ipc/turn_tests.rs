@@ -367,3 +367,28 @@ fn wait_named_pipe_times_out_with_error_sem_timeout_and_the_pipe_s_default() {
     client.call("CloseHandle", &[c]);
     server.call("CloseHandle", &[s]);
 }
+
+/// A test's look at a queued call (#2017): it waits for its turn only
+/// while a holder of its end is not letting go; once the holder let go,
+/// or the call left the queue, it does not, whatever moment it is looked
+/// at (taken bit by bit, a call between its turn and leaving the queue
+/// showed as one waiting).
+#[test]
+fn a_queued_call_waits_for_its_turn_only_while_its_end_is_held() {
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    let (holder, queued) = (crate::win32::tid::next_id(), crate::win32::tid::next_id());
+    // (No end of the kernel's: an id none has.)
+    let object = u64::MAX - u64::from(pid);
+    table().held.push((object, Who::of(pid, holder, 4, false)));
+    table().queued.push((object, Who::of(pid, queued, 8, true)));
+    assert!(waits_for_turn(pid, queued, |_, _| false), "behind the holder");
+    assert!(!waits_for_turn(pid, queued, |p, t| (p, t) == (pid, holder)), "behind a holder that is letting go");
+    assert!(!waits_for_turn(pid, holder, |_, _| false), "the holder is queued for nothing");
+    // The holder let go: still queued, its turn came.
+    table().held.retain(|(_, w)| !w.is(pid, holder));
+    assert!(is_queued(pid, queued) && over(pid, queued));
+    assert!(!waits_for_turn(pid, queued, |_, _| false), "its turn came");
+    // It left the queue.
+    table().queued.retain(|(_, w)| !w.is(pid, queued));
+    assert!(!waits_for_turn(pid, queued, |_, _| false), "it left the queue");
+}
