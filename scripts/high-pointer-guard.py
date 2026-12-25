@@ -1072,7 +1072,7 @@ GUARDED = {
     "D3DKMTCloseAdapter", "SetSysColors", "PackDDElParam", "FreeDDElParam", "DdeCmpStringHandles",
     "BroadcastSystemMessageA", "BroadcastSystemMessageW", "BroadcastSystemMessageExA",
     "BroadcastSystemMessageExW", "EnumWindowStationsA", "EnumWindowStationsW", "EnumDesktopsA",
-    "EnumDesktopsW",
+    "EnumDesktopsW", "MonitorFromRect",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

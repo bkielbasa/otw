@@ -43,6 +43,7 @@ mod gdi32_font;
 mod gdi32_icm;
 mod user32_state;
 mod user32_more;
+mod user32_monitor;
 #[cfg(test)]
 #[path = "shlwapi_high_tests.rs"]
 mod shlwapi_high_tests;
@@ -93,6 +94,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| gdi32_icm::arg_count(name))
         .or_else(|| user32_state::arg_count(name))
         .or_else(|| user32_more::arg_count(name))
+        .or_else(|| user32_monitor::arg_count(name))
 }
 
 /// [`dispatch`] of the functions #2229 added.
@@ -109,6 +111,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| gdi32_icm::call(ctx, memory, name, args))
         .or_else(|| user32_state::call(ctx, memory, name, args))
         .or_else(|| user32_more::call(ctx, memory, name, args))
+        .or_else(|| user32_monitor::call(ctx, memory, name, args))
 }
 
 /// SHLWAPI's exports by ordinal only, or imported so, that are here.

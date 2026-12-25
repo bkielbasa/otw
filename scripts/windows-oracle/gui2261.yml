@@ -32,7 +32,7 @@ jobs:
           New-Item -ItemType Directory -Force bin, out | Out-Null
           cl /nologo /W3 /MT gui2261.c /Febin/gui2261-x86.exe
           if ($LASTEXITCODE) { exit 1 }
-          foreach ($s in 'regions','dc','dda','fonts','icm','kmt','state','dde','winsta','listbox','oemkey','hook','broadcast','imm','imm-off','imm-all','objects') {
+          foreach ($s in 'regions','dc','dda','fonts','icm','kmt','state','dde','winsta','listbox','oemkey','hook','broadcast','imm','imm-off','imm-all','objects','monitors') {
             cmd /c "bin\gui2261-x86.exe $s >> out\gui2261-x86.txt 2>&1"
             "exit $s=$LASTEXITCODE" | Add-Content out\gui2261-x86.txt
           }
@@ -46,7 +46,7 @@ jobs:
         run: |
           cl /nologo /W3 /MT gui2261.c /Febin/gui2261-x64.exe
           if ($LASTEXITCODE) { exit 1 }
-          foreach ($s in 'regions','dc','dda','fonts','icm','kmt','state','dde','winsta','listbox','oemkey','hook','broadcast','imm','imm-off','imm-all','objects') {
+          foreach ($s in 'regions','dc','dda','fonts','icm','kmt','state','dde','winsta','listbox','oemkey','hook','broadcast','imm','imm-off','imm-all','objects','monitors') {
             cmd /c "bin\gui2261-x64.exe $s >> out\gui2261-x64.txt 2>&1"
             "exit $s=$LASTEXITCODE" | Add-Content out\gui2261-x64.txt
           }

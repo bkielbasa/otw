@@ -1535,6 +1535,106 @@ static void objects(void)
     ReleaseDC(NULL, screen);
 }
 
+/* ── Which monitor a rectangle or a point is on ─────────────────────── */
+
+static const char *which_monitor(HMONITOR m, HMONITOR primary)
+{
+    return !m ? "null" : m == primary ? "primary" : "other";
+}
+
+static void monitors(void)
+{
+    POINT origin = {0, 0};
+    HMONITOR primary = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+    int count = GetSystemMetrics(SM_CMONITORS);
+    static const struct {
+        const char *name;
+        int l, t, r, b; /* 10000: the screen's width or height */
+    } rects[] = {
+        {"inside", 10, 10, 20, 20},
+        {"whole", 0, 0, 10000, 10000},
+        {"partly-left", -5, 5, 5, 10},
+        {"above", -1, -2, 2, 0},
+        {"left-touching", -5, 0, 0, 5},
+        {"right-touching", 10000, 0, 10005, 5},
+        {"below-touching", 0, 10000, 5, 10005},
+        {"far", -500, -500, -400, -400},
+        {"empty-inside", 5, 5, 5, 5},
+        {"empty-at-origin", 0, 0, 0, 0},
+        {"no-width-inside", 5, 5, 5, 9},
+        {"no-height-inside", 5, 5, 9, 5},
+        {"turned-inside", 10, 10, 5, 5},
+        {"turned-height-from-left", -1, 0, 2, -1},
+        {"turned-height-inside", 1, 3, 4, 2},
+        {"empty-outside", -5, -5, -5, -5},
+        {"empty-on-right-edge", 10000, 5, 10000, 5},
+        {"empty-on-last-pixel", 9999, 9999, 9999, 9999},
+        {"no-width-crossing-top", 5, -5, 5, 5},
+        {"no-height-crossing-left", -5, 5, 5, 5},
+    };
+    static const struct {
+        const char *name;
+        int x, y;
+    } points[] = {
+        {"origin", 0, 0}, {"inside", 5, 5}, {"left", -1, 0}, {"above", 0, -1},
+        {"right-edge", 10000, 0}, {"bottom-edge", 0, 10000}, {"last-pixel", 9999, 9999}, {"far", -500, -500},
+    };
+    static const DWORD flags[] = {MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITOR_DEFAULTTONEAREST, 3, 0x100};
+    int i, f;
+    printf("monitor count: %d primary=%s\n", count, primary ? "handle" : "null");
+    for (i = 0; i < (int)(sizeof rects / sizeof rects[0]); i++) {
+        RECT r;
+        r.left = rects[i].l == 10000 ? w : rects[i].l == 9999 ? w - 1 : rects[i].l;
+        r.top = rects[i].t == 10000 ? h : rects[i].t == 9999 ? h - 1 : rects[i].t;
+        r.right = rects[i].r == 10000 ? w : rects[i].r == 10005 ? w + 5 : rects[i].r == 9999 ? w - 1 : rects[i].r;
+        r.bottom = rects[i].b == 10000 ? h : rects[i].b == 10005 ? h + 5 : rects[i].b == 9999 ? h - 1 : rects[i].b;
+        printf("monitor rect %s:", rects[i].name);
+        for (f = 0; f < 5; f++) {
+            HMONITOR m;
+            SetLastError(0xBEEF);
+            m = MonitorFromRect(&r, flags[f]);
+            printf(" flags-%#lx=%s(e%lu)", flags[f], which_monitor(m, primary), GetLastError());
+        }
+        printf("\n");
+    }
+    for (i = 0; i < (int)(sizeof points / sizeof points[0]); i++) {
+        POINT p;
+        p.x = points[i].x == 10000 ? w : points[i].x == 9999 ? w - 1 : points[i].x;
+        p.y = points[i].y == 10000 ? h : points[i].y == 9999 ? h - 1 : points[i].y;
+        printf("monitor point %s:", points[i].name);
+        for (f = 0; f < 5; f++) {
+            HMONITOR m;
+            SetLastError(0xBEEF);
+            m = MonitorFromPoint(p, flags[f]);
+            printf(" flags-%#lx=%s(e%lu)", flags[f], which_monitor(m, primary), GetLastError());
+        }
+        printf("\n");
+    }
+    {
+        HMONITOR m;
+        SetLastError(0xBEEF);
+        m = MonitorFromWindow(NULL, MONITOR_DEFAULTTONULL);
+        printf("monitor window null: flags-0=%s(e%lu)", which_monitor(m, primary), GetLastError());
+        SetLastError(0xBEEF);
+        m = MonitorFromWindow(NULL, MONITOR_DEFAULTTOPRIMARY);
+        printf(" flags-0x1=%s(e%lu)", which_monitor(m, primary), GetLastError());
+        SetLastError(0xBEEF);
+        m = MonitorFromWindow(GetDesktopWindow(), MONITOR_DEFAULTTONULL);
+        printf(" desktop=%s(e%lu)\n", which_monitor(m, primary), GetLastError());
+    }
+    /* Last: may fault. */
+    {
+        HMONITOR m;
+        SetLastError(0xBEEF);
+        m = MonitorFromRect(NULL, MONITOR_DEFAULTTONULL);
+        printf("monitor rect null-pointer: flags-0=%s(e%lu)", which_monitor(m, primary), GetLastError());
+        SetLastError(0xBEEF);
+        m = MonitorFromRect(NULL, MONITOR_DEFAULTTOPRIMARY);
+        printf(" flags-0x1=%s(e%lu)\n", which_monitor(m, primary), GetLastError());
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *s = argc > 1 ? argv[1] : "";
@@ -1556,6 +1656,7 @@ int main(int argc, char **argv)
     else if (!strcmp(s, "broadcast")) broadcast();
     else if (!strncmp(s, "imm", 3)) imm(s);
     else if (!strcmp(s, "objects")) objects();
+    else if (!strcmp(s, "monitors")) monitors();
     else {
         printf("unknown section\n");
         return 2;

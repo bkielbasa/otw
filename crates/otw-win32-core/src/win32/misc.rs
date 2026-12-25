@@ -95,8 +95,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "LZCopy" => 2,
         "MakeCriticalSectionGlobal" => 1,
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => 4,
-        "GetFileSizeEx" | "MonitorFromRect" => 2,
-        "MonitorFromPoint" => 3,
+        "GetFileSizeEx" => 2,
         "FindFirstFileExW" | "FindFirstFileExA" => 6,
         "EnumDisplayMonitors" | "SHGetKnownFolderPath" => 4,
         "CreateActCtxW" | "CreateActCtxA" | "ReleaseActCtx" | "GetCurrentActCtx" | "AddRefActCtx" => 1,
@@ -372,8 +371,6 @@ pub fn dispatch(
             let simple = if name.ends_with('W') { "FindFirstFileW" } else { "FindFirstFileA" };
             crate::win32::x64::as_call(ctx, &[arg(0), arg(2)], || call(ctx, memory, "KERNEL32.dll", simple, &[args[0], args[2]]))
         }
-        // One monitor: the screen.
-        "MonitorFromPoint" | "MonitorFromRect" => 0x0001_0001,
         // EnumDisplayMonitors(hdc, clip, proc, data): the one monitor.
         "EnumDisplayMonitors" => {
             let (width, height) = ctx.shared.borrow().gui.screen;
