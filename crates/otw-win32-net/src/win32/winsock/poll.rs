@@ -66,7 +66,8 @@ fn look_at(shared: &mut SharedState, handle: u64, events: u16) -> u16 {
     let program = state.program.clone();
     match state.sockets.get_mut(&socket) {
         Some(entry) => revents(events::ready(entry, &program, false), events),
-        None => POLLNVAL,
+        // (An AF_UNIX socket's, #2175.)
+        None => super::unix::revents(shared, socket, events).unwrap_or(POLLNVAL),
     }
 }
 

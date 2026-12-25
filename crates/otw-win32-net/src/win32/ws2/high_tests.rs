@@ -58,9 +58,10 @@ fn the_provider_catalogue_takes_its_places_above_4_gib_whole() {
     let first = PROVIDERS.iter().find(|p| p.protocol == 6).unwrap();
     assert_eq!(m.read_bytes_at(buffer, PROTOCOL_INFO_W as usize), Some(first.info(true)));
     m.write_u32_at(length, 0x1000).unwrap();
-    assert_eq!(ws2(&ctx, &mut m, "WSAEnumProtocolsA", &[0, buffer, length]), PROVIDERS.len() as u32);
+    // (And AF_UNIX's entry, #2175.)
+    assert_eq!(ws2(&ctx, &mut m, "WSAEnumProtocolsA", &[0, buffer, length]), PROVIDERS.len() as u32 + 1);
     let last = PROVIDERS.last().unwrap();
-    let at = buffer + u64::from(PROTOCOL_INFO_A) * (PROVIDERS.len() as u64 - 1);
+    let at = buffer + u64::from(PROTOCOL_INFO_A) * PROVIDERS.len() as u64;
     assert_eq!(m.read_bytes_at(at, PROTOCOL_INFO_A as usize), Some(last.info(false)));
     low_half_untouched(&m);
 }

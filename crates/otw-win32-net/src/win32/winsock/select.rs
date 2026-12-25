@@ -84,6 +84,11 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
     // (A socket's copy is the socket, #1553.)
     let read: Vec<u32> = read.iter().map(|&h| file_handle::own(shared, h)).collect();
     let write: Vec<u32> = write.iter().map(|&h| file_handle::own(shared, h)).collect();
+    // (AF_UNIX sockets, #2175.)
+    let unix = read.iter().any(|&h| super::unix::look(shared, h).is_some_and(|l| l.read)) || write.iter().any(|&h| super::unix::look(shared, h).is_some_and(|l| l.write));
+    if unix {
+        return Some(true);
+    }
     let state = shared.ext.find_mut::<WinSockState>()?;
     let program = state.program.clone();
     let writable = write.iter().any(|h| state.sockets.get_mut(h).is_some_and(writable));
@@ -243,13 +248,18 @@ pub(super) fn select_poll(
     let own = |shared: &SharedState, handle: &u32| file_handle::own(shared, *handle);
     for handle in read.iter().chain(&write).chain(&except) {
         let socket = own(shared, handle);
-        if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&socket) {
+        if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&socket) && !super::unix::is_unix(shared, socket) {
             return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
         }
     }
+    // (AF_UNIX sockets: `unix`, #2175.)
+    let unix = |shared: &SharedState, handle: &u32| super::unix::look(shared, own(shared, handle));
     let mut ready_read = Vec::new();
     for handle in &read {
         let socket = own(shared, handle);
+        if unix(shared, handle).is_some_and(|l| l.read) {
+            ready_read.push(*handle);
+        }
         let state = shared.ext.get_mut::<WinSockState>();
         if let Some(entry) = state.sockets.get_mut(&socket) {
             if !still_connecting(entry) && is_readable(entry, &state.program) {
@@ -262,10 +272,12 @@ pub(super) fn select_poll(
         .copied()
         .filter(|handle| {
             let socket = own(shared, handle);
-            shared.ext.get_mut::<WinSockState>().sockets.get_mut(&socket).is_some_and(writable)
+            unix(shared, handle).is_some_and(|l| l.write) || shared.ext.get_mut::<WinSockState>().sockets.get_mut(&socket).is_some_and(writable)
         })
         .collect();
-    let ready_except: Vec<u32> = Vec::new();
+    // (A TCP socket is never in it here; an AF_UNIX socket whose connect
+    // failed is: `ready-after-failed`.)
+    let ready_except: Vec<u32> = except.iter().copied().filter(|handle| unix(shared, handle).is_some_and(|l| l.except)).collect();
     let total = ready_read.len() + ready_write.len() + ready_except.len();
     if total == 0 && !expired {
         return None;

@@ -754,6 +754,10 @@ pub fn dispatch(
         let outcome = dispatch(ctx, memory, &ImportName::ByName("connect".into()), &args[..3])?;
         return Some(ApiOutcome { arg_count: count, ..outcome });
     }
+    // AF_UNIX sockets (#2175).
+    if let Some(outcome) = unix::dispatch(ctx, memory, name, args, count) {
+        return Some(outcome);
+    }
     // (The socket as the program named it: a copy's value, #1594.)
     let asked = args.first().copied().unwrap_or(0);
     let own = match file_handle::enter(ctx, memory, name, args, count) { Ok(own) => own, Err(outcome) => return Some(outcome) };
@@ -2387,10 +2391,11 @@ impl crate::win32::dlls::Dll for Network {
         overlapped::poll(ctx, memory);
         stream_send::poll(ctx, memory); // (what sends took, #1620)
         events::poll(ctx); // (selected sockets, #1594)
+        unix::poll(ctx); // (selected AF_UNIX sockets, #2175)
     }
 
     fn busy(&self, ctx: &ApiContext) -> bool {
-        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx)
+        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx) || unix::busy(ctx)
     }
 
     fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u64) -> bool {
@@ -2460,6 +2465,7 @@ impl crate::win32::dlls::Dll for Network {
 
     fn reset_for_process(&self, shared: &mut SharedState) {
         shared.ext.reset::<WinSockState>();
+        shared.ext.reset::<unix::Sockets>(); // (#2175)
         shared.ext.reset::<events::Selections>();
         shared.ext.reset::<overlapped::Receives>();
         shared.ext.reset::<ex::Ex>();
@@ -2523,3 +2529,7 @@ mod ordinals_tests;
 
 #[cfg(test)]
 mod tests;
+
+// AF_UNIX stream sockets (#2175): their calls, and the catalogue's entry
+// (`ws2`).
+pub(super) mod unix;

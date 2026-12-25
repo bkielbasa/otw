@@ -1,0 +1,288 @@
+# What scripts/windows-oracle/afunix2175.c printed on Windows (OTW's own
+# measurement: GitHub Actions run 51806308220, 2026-12-25, Windows Server
+# 2025 and 2022, x86 and x64, all four the same). See
+# scripts/windows-oracle/notes/afunix2175.md.
+sizeof sockaddr_un=110 sun_path=108
+proto index=1 fam=1 type=1 proto=0 maxsock=110 minsock=2 flags1=0x20026 flags2=0x0 flags3=0x0 flags4=0x0 pflags=0x8 ver=2 protmax=0 offset=0 order=0 sec=0 msg=0 reserved=0 chain=1 guid={A00943D9-9C2E-4633-9B59-0057A3160994} name="AF_UNIX"
+proto-count unix=1
+socket-stream-0 ok=1 err=0
+socket-stream-6 ok=0 err=10043
+socket-stream-1 ok=0 err=10043
+socket-dgram-0 ok=0 err=10047
+socket-dgram-17 ok=0 err=10047
+socket-raw-0 ok=0 err=10047
+socket-seqpacket-0 ok=0 err=10044
+socket-type0-0 ok=1 err=0
+wsasocket-overlapped ok=1 err=0
+wsasocket-plain ok=1 err=0
+wsasocket-dgram ok=0 err=10047
+socketpair-export present=0
+getopt-type ret=0 err=0 len=4 val=1
+getopt-acceptconn ret=0 err=0 len=4 val=0
+getopt-rcvbuf ret=0 err=0 len=4 val=131072
+getopt-sndbuf ret=0 err=0 len=4 val=131072
+getopt-reuseaddr ret=0 err=0 len=4 val=0
+getopt-exclusiveaddruse ret=0 err=0 len=4 val=0
+getopt-keepalive ret=-1 err=10042 len=0 val=1515870810
+getopt-broadcast ret=-1 err=10042 len=4 val=1515870810
+getopt-oobinline ret=0 err=0 len=4 val=0
+getopt-dontlinger ret=0 err=0 len=4 val=1
+getopt-error ret=0 err=0 len=4 val=0
+getopt-rcvtimeo ret=0 err=0 len=4 val=0
+getopt-sndtimeo ret=0 err=0 len=4 val=0
+getopt-nodelay ret=-1 err=10042 len=0 val=1515870810
+getopt-linger ret=0 err=0 len=4 onoff=0 linger=0
+getopt-protocol-info ret=0 err=0 len=628 fam=1 type=1 proto=0 maxsock=110 minsock=2 flags1=0x20026
+setopt-rcvbuf ret=0 err=0
+getopt-rcvbuf-after ret=0 err=0 len=4 val=4096
+setopt-sndbuf ret=0 err=0
+getopt-sndbuf-after ret=0 err=0 len=4 val=4096
+setopt-reuseaddr ret=0 err=0
+getopt-reuseaddr-after ret=0 err=0 len=4 val=1
+setopt-exclusiveaddruse ret=-1 err=10022
+setopt-keepalive ret=-1 err=10042
+getopt-keepalive-after ret=-1 err=10042 len=0 val=1515870810
+setopt-broadcast ret=-1 err=10042
+setopt-oobinline ret=-1 err=10045
+setopt-rcvtimeo ret=0 err=0
+getopt-rcvtimeo-after ret=0 err=0 len=4 val=1500
+setopt-sndtimeo ret=0 err=0
+setopt-nodelay ret=-1 err=10042
+setopt-linger ret=0 err=0
+getopt-listener-acceptconn ret=0 err=0 len=4 val=1
+getopt-client-acceptconn ret=0 err=0 len=4 val=0
+getopt-client-rcvbuf ret=0 err=0 len=4 val=131072
+getopt-accepted-sndbuf ret=0 err=0 len=4 val=131072
+getopt-accepted-type ret=0 err=0 len=4 val=1
+setopt-client-nodelay ret=-1 err=10042
+setopt-client-keepalive ret=-1 err=10042
+unbound-sockname ret=-1 err=10022 len=110
+unbound-peername ret=-1 err=10057 len=110
+unbound-sockname-len0 ret=-1 err=10022 len=0
+unbound-sockname-len1 ret=-1 err=10022 len=1
+unbound-sockname-len2 ret=-1 err=10022 len=2
+bind-full ret=0 err=0
+bound-sockname ret=0 err=0 len=9 fam=1 path="sock-a\0"
+bound-peername ret=-1 err=10057 len=110
+bound-sockname-len4 ret=-1 err=10014 len=4
+bound-sockname-len8 ret=-1 err=10014 len=8
+bound-sockname-len2 ret=-1 err=10014 len=2
+file-bound attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+bind-again ret=-1 err=10022
+listen-bound ret=0 err=0
+bind-taken-open ret=-1 err=10048
+close-bound ret=0 err=0
+file-closed attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+bind-taken-closed ret=-1 err=10048
+connect-closed-file ret=-1 err=10061
+delete-closed ret=1 gle=0
+file-deleted attrs=0xffffffff gle=2 find-gle=2 open-gle=2 rp-open-gle=2
+bind-after-delete ret=0 err=0
+delete-while-bound ret=1 gle=0
+file-deleted-bound attrs=0xffffffff gle=2 find-gle=2 open-gle=2 rp-open-gle=2
+deleted-bound-sockname ret=0 err=0 len=9 fam=1 path="sock-a\0"
+deleted-bound-peername ret=-1 err=10057 len=110
+bind-len-nul ret=0 err=0
+len-nul-sockname ret=0 err=0 len=9 fam=1 path="sock-b\0"
+len-nul-peername ret=-1 err=10057 len=110
+bind-len-nonul ret=0 err=0
+len-nonul-sockname ret=0 err=0 len=9 fam=1 path="sock-c\0"
+len-nonul-peername ret=-1 err=10057 len=110
+file-len-nonul attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+bind-len-short ret=0 err=0
+len-short-sockname ret=0 err=0 len=6 fam=1 path="soc\0"
+len-short-peername ret=-1 err=10057 len=110
+file-len-short attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+bind-len2 ret=0 err=0
+len2-sockname ret=0 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+len2-peername ret=-1 err=10057 len=110
+bind-empty-full ret=0 err=0
+empty-full-sockname ret=0 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+empty-full-peername ret=-1 err=10057 len=110
+bind-len1 ret=-1 err=10014
+bind-len0 ret=-1 err=10014
+bind-len111 ret=0 err=0
+bind-len118 ret=0 err=0
+bind-108-nonul ret=0 err=0
+p108-sockname ret=0 err=0 len=110 fam=1 path="pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+p108-peername ret=-1 err=10057 len=110
+bind-107 ret=0 err=0
+p107-sockname ret=0 err=0 len=110 fam=1 path="ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\0"
+p107-peername ret=-1 err=10057 len=110
+bind-abstract ret=0 err=0
+abstract-sockname ret=0 err=0 len=110 fam=1 path="\0abs2175\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+abstract-peername ret=-1 err=10057 len=110
+bind-abstract-full ret=0 err=0
+bind-missing-dir ret=-1 err=10050
+bind-plain-file ret=-1 err=10048
+bind-folder ret=-1 err=10022
+bind-absolute ret=0 err=0
+absolute-sockname ret=0 err=0 len=52 fam=1 path="<T>sock-abs\0"
+absolute-peername ret=-1 err=10057 len=110
+bind-slash ret=0 err=0
+slash-sockname ret=0 err=0 len=13 fam=1 path="sub/sock-f\0"
+slash-peername ret=-1 err=10057 len=110
+file-slash attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+bind-utf8 ret=0 err=0
+utf8-name 0075 002d 00e9
+bind-wrong-family ret=-1 err=10047
+bind-null ret=-1 err=10014
+listen-unbound ret=-1 err=10022
+listen ret=0 err=0
+listen-again ret=0 err=0
+listener-sockname ret=0 err=0 len=7 fam=1 path="srv1\0"
+listener-peername ret=-1 err=10057 len=110
+file-listening attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+ready-listener-empty select=0 err=0 r=0 w=0 x=0 poll=0 err=0 revents=0x0
+connect-missing ret=-1 err=10061
+ready-after-failed select=1 err=0 r=0 w=0 x=1 poll=1 err=0 revents=0x13
+connect-missing-dir ret=-1 err=10050
+connect-plain-file ret=-1 err=10061
+connect-folder ret=-1 err=10022
+connect-len2 ret=-1 err=10022
+connect-empty ret=-1 err=10022
+connect-abstract ret=-1 err=10022
+connect-not-listening ret=-1 err=10061
+connect-listener ret=-1 err=10045
+ready-client-unconnected select=0 err=0 r=0 w=0 x=0 poll=0 err=0 revents=0x0
+connect ret=0 err=0
+client-sockname ret=0 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+client-peername ret=0 err=0 len=110 fam=1 path="srv1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+ready-listener-pending select=1 err=0 r=1 w=0 x=0 poll=1 err=0 revents=0x100
+ready-client-connected select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+connect-again ret=-1 err=10056
+accept ok=1 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+accepted-sockname ret=0 err=0 len=7 fam=1 path="srv1\0"
+accepted-peername ret=0 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+ready-accepted-empty select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+listener-peername ret=-1 err=10057 len=110
+accept-len4 ok=1 err=0 len=110
+accept-null ok=1
+accept-unlistening ok=0 err=10022
+send ret=5 err=0
+ready-accepted-data select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x110
+fionread ret=0 err=0 n=5
+recv-peek ret=2 err=0 data=he
+recv-part ret=3 err=0 data=hel
+recv-rest ret=2 err=0 data=lo
+send-oob ret=-1 err=10022
+recv-oob ret=-1 err=10054
+send-empty ret=-1 err=10053
+recv-nonblocking-empty ret=-1 err=10054
+recv-zero-len ret=-1 err=10054
+send-fill total=0 last=-1 err=10053
+ready-client-full select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+recv-drain got=0 last=-1 err=10054
+shutdown-client-send ret=0 err=0
+ready-accepted-peer-shut select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+recv-after-peer-shutdown ret=-1 err=10054
+recv-after-peer-shutdown-2 ret=-1 err=10054
+send-after-shutdown ret=-1 err=10053
+send-to-half-closed ret=-1 err=10054
+recv-half-closed ret=-1 err=10053 data=
+shutdown-bad-how ret=-1 err=10022
+shutdown-listener ret=-1 err=10057
+shutdown-unconnected ret=-1 err=10057
+close-accepted ret=0 err=0
+recv-after-peer-close ret=-1 err=10053
+send-after-peer-close ret=-1 err=10053
+getopt-error-after-peer-close ret=0 err=0 len=4 val=0
+close-with-unread ret=0 err=0
+ready-client-peer-closed-unread select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+recv-after-close-unread ret=-1 err=10054
+send-after-close-unread ret=-1 err=10054
+send-after-close-unread-2 ret=-1 err=10054
+ready-accepted-peer-closed select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x112
+recv-data-then-close ret=3 err=0
+recv-data-then-close-2 ret=0 err=0
+send-to-closed ret=1 err=0
+shutdown-receive ret=0 err=0
+send-to-receive-shut ret=5 err=0
+recv-receive-shut ret=-1 err=10053
+send-to-receive-shut-2 ret=-1 err=10054
+connect-nonblocking ret=-1 err=10035
+ready-nonblocking-connect select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+getopt-error-nonblocking-connect ret=0 err=0 len=4 val=0
+connect-nonblocking-missing ret=-1 err=10061
+ready-nonblocking-missing select=1 err=0 r=0 w=0 x=1 poll=1 err=0 revents=0x13
+getopt-error-nonblocking-missing ret=0 err=0 len=4 val=0
+connect-backlog1-0 ret=-1 err=10035
+connect-backlog1-1 ret=-1 err=10035
+connect-backlog1-2 ret=-1 err=10035
+connect-backlog1-3 ret=-1 err=10035
+ready-listener-gone select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+recv-listener-gone ret=-1 err=10054
+send-listener-gone ret=-1 err=10054
+file-listener-gone attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+connect-listener-gone ret=-1 err=10061
+delete-listening ret=1 gle=0
+connect-deleted ret=-1 err=10061
+peerpid-client ret=0 err=0 got=0 self=1
+peerpid-accepted ret=0 err=0 got=0 self=1
+peerpid-listener ret=-1 err=10045
+close-listener ret=0 err=0
+file-listener-closed attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+delete-listener-file ret=1 gle=0
+ready-unbound select=0 err=0 r=0 w=0 x=0 poll=0 err=0 revents=0x0
+ready-bound select=0 err=0 r=0 w=0 x=0 poll=0 err=0 revents=0x0
+eventselect-listener ret=0 err=0
+eventselect-client ret=0 err=0
+connect-eventselect ret=-1 err=10035
+events-listener-pending wait=0 ret=0 err=0 events=0x8 e3=0
+events-client-connected wait=0 ret=0 err=0 events=0x12 e1=0 e4=0
+events-listener-accepted wait=258 ret=0 err=0 events=0x0
+eventselect-accepted ret=0 err=0
+events-accepted-new wait=0 ret=0 err=0 events=0x2 e1=0
+events-accepted-data wait=0 ret=0 err=0 events=0x1 e0=0
+events-accepted-data-again wait=258 ret=0 err=0 events=0x0
+events-accepted-after-part wait=0 ret=0 err=0 events=0x1 e0=0
+events-client-data wait=0 ret=0 err=0 events=0x1 e0=0
+events-accepted-peer-shut wait=0 ret=0 err=0 events=0x20 e5=0
+events-accepted-peer-closed wait=258 ret=0 err=0 events=0x0
+connect-eventselect-missing ret=-1 err=10061
+events-client-missing wait=0 ret=0 err=0 events=0x10 e4=10061
+events-client-unread wait=0 ret=0 err=0 events=0x1 e0=0
+events-client-peer-gone-unread wait=0 ret=0 err=0 events=0x20 e5=0
+wsarecv-overlapped-empty ret=-1 err=997
+wsarecv-overlapped-done wait=0 ok=1 got=7 flags=0 data=overlap
+wsarecv-overlapped-ready ret=0 err=0 got=5
+iocp-bind ok=1 gle=0
+wsarecv-iocp-empty ret=-1 err=997
+iocp-recv ok=1 got=4 key=7 same=1
+wsasend-iocp ret=0 err=0 got=4
+iocp-send ok=1 got=4 key=7 same=1
+recv-wsasend ret=4 data=sent
+wsarecv-iocp-close ret=-1 err=997
+iocp-peer-close ok=1 gle=0 got=0 same=1
+ext-acceptex ret=0 err=0
+ext-getacceptexsockaddrs ret=0 err=0
+ext-connectex ret=0 err=0
+acceptex ok=0 err=997
+acceptex-done wait=0 ok=1 got=0
+acceptex-local len=110 fam=1 path="srv-ov\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+acceptex-remote len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+acceptex-update-context ret=0 err=0
+acceptex-sockname ret=0 err=0 len=9 fam=1 path="srv-ov\0"
+acceptex-peername ret=0 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+connectex-unbound ok=0 err=10022
+writefile ok=1 n=4 gle=0
+readfile ok=1 n=4 data=file
+filetype socket=3
+child-connect ret=0 err=0
+child-sockname ret=0 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+child-peername ret=0 err=0 len=110 fam=1 path="srv-2p\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+child-peerpid ret=0 parent=1
+child-send ret=10 err=0
+child-recv ret=11 err=0 data=from parent
+child-close ret=0 err=0
+two-accept ok=1
+two-peerpid ret=0 child=1
+two-recv ret=10 data=from child
+two-send ret=11
+two-recv-end ret=0 err=0
+two-accept-addr len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+two-accepted-sockname ret=0 err=0 len=9 fam=1 path="srv-2p\0"
+two-accepted-peername ret=0 err=0 len=110 fam=1 path="\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+two-child-exit code=3
+file-two attrs=0x420 gle=0 find=0x420 tag=0x80000023 size=0 open-gle=1920 rp-tag=0x80000023 rp-len=0 got=24 data=00000000000000000000000000000000 h-attrs=0x420 h-size=0 links=1 ti-attrs=0x420 ti-tag=0x80000023
+done

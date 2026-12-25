@@ -1,0 +1,127 @@
+# What `afunix2175.exe st2175` (scripts/windows-oracle/afunix2175.c)
+# printed on Windows (OTW's own measurement: GitHub Actions run
+# 51806308220, 2026-12-25, Windows Server 2025 and 2022, x86 and x64, all
+# four the same). See scripts/windows-oracle/notes/afunix2175.md.
+st empty select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st empty-fionread ret=0 err=0 n=0
+st recv-nonblocking-empty ret=-1 err=10035 data=
+st recv-zero-len-empty ret=-1 err=10035 data=
+st recv-peek-empty ret=-1 err=10035 data=
+st send-empty ret=0 err=0
+st after-send-empty select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st after-send-empty-fionread ret=0 err=0 n=0
+st recv-after-send-empty ret=-1 err=10035 data=
+st recv-timeout ret=-1 err=10060 data=
+st after-timeout select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st after-timeout-fionread ret=0 err=0 n=0
+st send-after-timeout ret=2 err=0
+st recv-after-timeout ret=2 err=0 data=ok
+st send-hello ret=11 err=0
+st data select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x110
+st data-fionread ret=0 err=0 n=11
+st recv-zero-len-data ret=0 err=0 data=
+st recv-peek ret=5 err=0 data=hello
+st recv-waitall-part ret=6 err=0 data=hello 
+st recv-rest ret=5 err=0 data=world
+st send-two-a ret=2 err=0
+st send-two-b ret=2 err=0
+st recv-two ret=4 err=0 data=abcd
+st send-fill total=131072 last=-1 err=10035
+st send-fill-one ret=-1 err=10035
+st full-sender select=0 err=0 r=0 w=0 x=0 poll=0 err=0 revents=0x0
+st full-sender-fionread ret=0 err=0 n=0
+st full-receiver select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x110
+st full-receiver-fionread ret=0 err=0 n=131072
+st recv-from-full ret=1000
+st full-sender-after-1000 select=0 err=0 r=0 w=0 x=0 poll=0 err=0 revents=0x0
+st full-sender-after-1000-fionread ret=0 err=0 n=0
+st recv-drain got=130072 last=-1 err=10035
+st drained-sender select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st drained-sender-fionread ret=0 err=0 n=0
+st send-fill-small total=5000 err=10035
+st send-before-shut ret=4 err=0
+st shutdown-send ret=0 err=0
+st peer-shut-unread select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x112
+st peer-shut-unread-fionread ret=0 err=0 n=4
+st recv-peer-shut-data ret=4 err=0 data=tail
+st peer-shut-read select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x12
+st peer-shut-read-fionread ret=0 err=0 n=0
+st recv-peer-shut ret=0 err=0 data=
+st recv-peer-shut-2 ret=0 err=0 data=
+st send-after-shut ret=-1 err=10058
+st shut-self select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st shut-self-fionread ret=0 err=0 n=0
+st send-to-shut ret=4 err=0
+st recv-shut-self ret=4 err=0 data=back
+st shutdown-send-again ret=0 err=0
+st shutdown-send-both ret=0 err=0
+st both-shut select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x12
+st both-shut-fionread ret=0 err=0 n=0
+st recv-both-shut ret=0 err=0 data=
+st both-shut-so-error ret=0 val=0
+st shutdown-both ret=0 err=0
+st shut-both-self select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st shut-both-self-fionread ret=0 err=0 n=0
+st recv-shut-both-self ret=-1 err=10058 data=
+st send-shut-both-self ret=-1 err=10058
+st shut-both-peer select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x12
+st shut-both-peer-fionread ret=0 err=0 n=0
+st recv-shut-both-peer ret=0 err=0 data=
+st send-to-shut-both ret=1 err=0
+st send-to-shut-both-2 ret=-1 err=10054
+st shutdown-receive ret=0 err=0
+st receive-shut select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st receive-shut-fionread ret=0 err=0 n=0
+st recv-receive-shut-empty ret=-1 err=10058 data=
+st send-from-receive-shut ret=3 err=0
+st recv-from-receive-shut ret=3 err=0 data=out
+st send-then-close ret=3 err=0
+st peer-closed-unread select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x112
+st peer-closed-unread-fionread ret=0 err=0 n=3
+st recv-peer-closed-data ret=3 err=0 data=bye
+st peer-closed-read select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x12
+st peer-closed-read-fionread ret=0 err=0 n=0
+st recv-peer-closed ret=0 err=0 data=
+st send-to-closed ret=1 err=0
+st after-send-to-closed select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+st after-send-to-closed-fionread ret=0 err=0 n=0
+st send-to-closed-2 ret=-1 err=10054
+st recv-after-send-to-closed ret=-1 err=10054 data=
+st closed-so-error ret=0 val=0
+st send-unread ret=6 err=0
+st reset select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+st reset-fionread ret=0 err=0 n=0
+st reset-so-error ret=0 val=0
+st recv-reset ret=-1 err=10054 data=
+st recv-reset-2 ret=-1 err=10054 data=
+st send-reset ret=-1 err=10054
+st reset-after select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+st reset-after-fionread ret=0 err=0 n=0
+st linger0 select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+st linger0-fionread ret=0 err=0 n=0
+st recv-linger0 ret=-1 err=10054 data=
+st recv-oob-nothing ret=-1 err=10060 data=
+st after-recv-oob select=1 err=0 r=0 w=1 x=0 poll=1 err=0 revents=0x10
+st after-recv-oob-fionread ret=0 err=0 n=0
+st send-after-recv-oob ret=1 err=0
+st recv-after-recv-oob ret=1 err=0 data=z
+st send-oob ret=-1 err=10022
+st oob-sender select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+st oob-sender-fionread ret=0 err=0 n=0
+st oob-receiver select=2 err=0 r=1 w=1 x=0 poll=1 err=0 revents=0x13
+st oob-receiver-fionread ret=0 err=0 n=0
+st oob-sender-so-error ret=0 val=0
+st recv-after-oob ret=-1 err=10054 data=
+st send-after-oob ret=-1 err=10053
+st send-dontroute ret=1 err=0
+st send-bad-flag ret=-1 err=10045
+st recv-after-flags ret=1 err=0 data=d
+st accept-nonblocking-none ok=0 err=10035
+st listener select=0 err=0 r=0 w=0 x=0 poll=0 err=0 revents=0x0
+st listener-fionread ret=0 err=0 n=0
+st recv-listener ret=-1 err=10057 data=
+st send-listener ret=-1 err=10057
+st recv-unconnected ret=-1 err=10057 data=
+st send-unconnected ret=-1 err=10057
+st recv-accepted-of-nonblocking ret=-1 err=10035 data=
+st done

@@ -240,8 +240,14 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
             let wide = name != "WSAEnumProtocolsA";
             let wanted = if whole(0) == 0 { None } else { Some(read_protocols(memory, whole(0))) };
             let providers: Vec<Provider> = PROVIDERS.iter().copied().filter(|p| wanted.as_ref().is_none_or(|w| w.contains(&p.protocol))).collect();
+            let mut infos: Vec<Vec<u8>> = providers.iter().map(|p| p.info(wide)).collect();
+            // AF_UNIX's after TCP's, as Windows lists it (`afunix2175.c`
+            // `proto index=1`; its protocol is 0, which no list names, #2175).
+            if wanted.is_none() {
+                infos.insert(infos.len().min(1), crate::win32::winsock::unix::protocol_info(wide));
+            }
             let entry = if wide { PROTOCOL_INFO_W } else { PROTOCOL_INFO_A };
-            let needed = entry * providers.len() as u32;
+            let needed = entry * infos.len() as u32;
             let room = memory.read_u32_at(whole(2)).unwrap_or(0);
             let error_at = (name == "WSCEnumProtocols").then(|| whole(3));
             if whole(1) == 0 || room < needed {
@@ -255,10 +261,10 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
                 return Some(ApiOutcome::new(SOCKET_ERROR, count));
             }
             // (WSAPROTOCOL_INFO has no pointers: the same in both layouts.)
-            for (index, provider) in providers.iter().enumerate() {
-                let _ = memory.write_bytes_at(whole(1) + index as u64 * u64::from(entry), &provider.info(wide));
+            for (index, info) in infos.iter().enumerate() {
+                let _ = memory.write_bytes_at(whole(1) + index as u64 * u64::from(entry), info);
             }
-            providers.len() as u32
+            infos.len() as u32
         }
         // (address, its length, host, host length, service, service
         // length, flags): 0, or the error (also the last error).
