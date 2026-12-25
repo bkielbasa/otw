@@ -321,8 +321,6 @@ GUARDED = {
     "GetConsoleKeyboardLayoutNameW", "CreatePseudoConsole",
     # misc: the KERNEL32, ADVAPI32, USER32 and GDI32 calls first needed by
     # Internet Explorer's DLLs (#2028).
-    # (ReleaseSemaphore, GetExitCodeThread and CryptAcquireContextA are
-    # answered in sync/dispatch.rs and cryptapi.rs too, still cut there.)
     "GlobalMemoryStatus", "GetFileSizeEx", "SHGetKnownFolderPath",
     "ActivateActCtx", "GetCurrentActCtx", "QueryActCtxW", "GetLogicalDriveStringsA",
     "OpenFile", "ExpandEnvironmentStringsA", "ExpandEnvironmentStringsW",
@@ -339,7 +337,16 @@ GUARDED = {
     # GetProcAddress's name (#2028).
     "lstrlenA", "lstrlenW", "lstrcpyA", "lstrcatA", "lstrcpynA", "lstrcmpA", "lstrcmpiA",
     "GetDriveTypeA", "GetVolumeInformationA", "GetProcAddress", "GetTimeFormatA",
-    "GetDateFormatA",  # (GetLocalTime: clock/api.rs's arm still cuts)
+    "GetDateFormatA",
+    # KERNEL32: the semaphore's and exit codes' outs, the clock's and time
+    # zone's structures (#2065).
+    "ReleaseSemaphore", "GetExitCodeThread", "GetExitCodeProcess", "GetLocalTime",
+    "GetSystemTime", "GetSystemTimeAsFileTime", "GetSystemTimePreciseAsFileTime",
+    "SetSystemTime", "SetLocalTime", "GetTimeZoneInformation", "GetDynamicTimeZoneInformation",
+    "SetTimeZoneInformation", "SetDynamicTimeZoneInformation", "GetTimeZoneInformationForYear",
+    "EnumDynamicTimeZoneInformation", "SystemTimeToTzSpecificLocalTime",
+    "SystemTimeToTzSpecificLocalTimeEx", "TzSpecificLocalTimeToSystemTime",
+    "TzSpecificLocalTimeToSystemTimeEx", "FileTimeToLocalFileTime", "LocalFileTimeToFileTime",
     # ADVAPI32's LSA policy calls (#2028).
     "LsaOpenPolicy", "LsaQueryInformationPolicy", "LsaAddAccountRights",
     "LsaRemoveAccountRights", "LsaEnumerateAccountRights",

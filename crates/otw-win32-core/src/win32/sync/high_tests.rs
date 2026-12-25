@@ -412,3 +412,33 @@ fn waits_read_their_handles_arrays_above_4_gib_whole() {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
+
+#[test]
+fn semaphore_and_exit_code_outs_above_4_gib_are_written_whole() {
+    // ReleaseSemaphore's previous count and GetExitCodeThread's and
+    // GetExitCodeProcess's code were written at the outs' low halves in
+    // the arm a 64-bit program reaches first (#2065).
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let sync = |ctx: &ApiContext, m: &mut High, name: &str, wide: &[u64]| {
+        let narrow: Vec<u32> = wide.iter().map(|&v| v as u32).collect();
+        let outcome = crate::win32::x64::as_call(ctx, wide, || super::dispatch::dispatch(ctx, m, name, &narrow));
+        outcome.unwrap_or_else(|| panic!("{name} not handled")).value
+    };
+    let semaphore = sync(&ctx, &mut m, "CreateSemaphoreW", &[0, 2, 5, 0]);
+    assert_ne!(semaphore, 0);
+    let (previous, thread_code, process_code) = (HEAP + 0x10, HEAP + 0x20, HEAP + 0x30);
+    let _ = m.write_bytes_at(HEAP, &[0xAA; 0x40]);
+    assert_eq!(sync(&ctx, &mut m, "ReleaseSemaphore", &[u64::from(semaphore), 1, previous]), 1);
+    assert_eq!(m.read_u32_at(previous), Some(2));
+    assert_eq!(sync(&ctx, &mut m, "ReleaseSemaphore", &[u64::from(semaphore), 1, previous]), 1);
+    assert_eq!(m.read_u32_at(previous), Some(3));
+    // The current thread and process (pseudo handles): still active.
+    assert_eq!(sync(&ctx, &mut m, "GetExitCodeThread", &[0xFFFF_FFFE, thread_code]), 1);
+    assert_eq!(m.read_u32_at(thread_code), Some(259));
+    assert_eq!(sync(&ctx, &mut m, "GetExitCodeProcess", &[0xFFFF_FFFF, process_code]), 1);
+    assert_ne!(m.read_u32_at(process_code), Some(0xAAAA_AAAA));
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}

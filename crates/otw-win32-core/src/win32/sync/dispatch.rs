@@ -189,8 +189,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
                 eprintln!("[sem] thread {} releases {:#x} by {} (was {previous}): {stack}", thread_label(thread), args[0], args[1]);
             }
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], previous);
+            if arg(2) != 0 {
+                let _ = memory.write_u32_at(arg(2), previous);
             }
             ok(1)
         }
@@ -689,7 +689,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // A handle another process gave this one (#1403): its exit
             // code once it has ended.
             let code = own.unwrap_or_else(|| process_id(ctx, args[0]).and_then(crate::win32::kobj::exit_code).unwrap_or(STILL_ACTIVE));
-            let _ = memory.write_u32(args[1], code);
+            let _ = memory.write_u32_at(arg(1), code);
             ok(1)
         }
         "GetExitCodeThread" => {
@@ -706,7 +706,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 Some(Object::Thread { exit, .. }) | Some(Object::Process { exit, .. }) => exit.unwrap_or(STILL_ACTIVE),
                 _ => STILL_ACTIVE,
             };
-            let _ = memory.write_u32(args[1], code);
+            let _ = memory.write_u32_at(arg(1), code);
             ok(1)
         }
         "OpenThread" => {

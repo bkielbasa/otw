@@ -43,16 +43,18 @@ fn fail(ctx: &ApiContext, code: u32) -> u32 {
     0
 }
 
-fn read_u64(memory: &mut dyn GuestMemory, va: u32) -> u64 {
-    memory.read_bytes(va, 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap()))
+// The addresses below are whole: a 64-bit program's may be above 4 GiB
+// (#2065).
+fn read_u64(memory: &mut dyn GuestMemory, va: u64) -> u64 {
+    memory.read_bytes_at(va, 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap()))
 }
 
-fn write_u64(memory: &mut dyn GuestMemory, va: u32, value: u64) {
-    let _ = memory.write_bytes(va, &value.to_le_bytes());
+fn write_u64(memory: &mut dyn GuestMemory, va: u64, value: u64) {
+    let _ = memory.write_bytes_at(va, &value.to_le_bytes());
 }
 
-fn read_systemtime(memory: &mut dyn GuestMemory, va: u32) -> SystemTime {
-    SystemTime::from_bytes(&memory.read_bytes(va, 16).unwrap_or_else(|| vec![0; 16]))
+fn read_systemtime(memory: &mut dyn GuestMemory, va: u64) -> SystemTime {
+    SystemTime::from_bytes(&memory.read_bytes_at(va, 16).unwrap_or_else(|| vec![0; 16]))
 }
 
 /// A WCHAR[n] field: the text, cut to fit with its terminator.
@@ -133,8 +135,8 @@ pub fn zone_of_bytes(bytes: &[u8]) -> Zone {
     }
 }
 
-fn read_zone(memory: &mut dyn GuestMemory, va: u32, size: usize) -> Zone {
-    zone_of_bytes(&memory.read_bytes(va, size).unwrap_or_else(|| vec![0; size]))
+fn read_zone(memory: &mut dyn GuestMemory, va: u64, size: usize) -> Zone {
+    zone_of_bytes(&memory.read_bytes_at(va, size).unwrap_or_else(|| vec![0; size]))
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -143,24 +145,26 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // A 64-bit program's structures whole: they may be above 4 GiB (#2065).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         "GetSystemTimeAsFileTime" | "GetSystemTimePreciseAsFileTime" => {
-            write_u64(memory, args[0], super::now_filetime());
+            write_u64(memory, arg(0), super::now_filetime());
             ok(0)
         }
         "GetSystemTime" => {
-            let _ = memory.write_bytes(args[0], &SystemTime::of_us(super::now_us()).to_bytes());
+            let _ = memory.write_bytes_at(arg(0), &SystemTime::of_us(super::now_us()).to_bytes());
             ok(0)
         }
         "GetLocalTime" => {
-            let _ = memory.write_bytes(args[0], &super::local_now().to_bytes());
+            let _ = memory.write_bytes_at(arg(0), &super::local_now().to_bytes());
             ok(0)
         }
         "SetSystemTime" | "SetLocalTime" => {
             if !may_set(ctx) {
                 return ok(fail(ctx, ERROR_PRIVILEGE_NOT_HELD));
             }
-            let Some(at) = read_systemtime(memory, args[0]).to_us() else {
+            let Some(at) = read_systemtime(memory, arg(0)).to_us() else {
                 return ok(fail(ctx, ERROR_INVALID_PARAMETER));
             };
             let utc = if name == "SetLocalTime" { zone::to_utc_us(&zone::current(), at) } else { at };
@@ -170,7 +174,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // This year's rule (Windows keeps it in TimeZoneInformation).
             let zone = zone::current().in_year(zone::this_year());
             let bytes = if name == "GetTimeZoneInformation" { tzi_bytes(&zone) } else { dtzi_bytes(&zone) };
-            let _ = memory.write_bytes(args[0], &bytes);
+            let _ = memory.write_bytes_at(arg(0), &bytes);
             ok(zone::zone_id(&zone, super::now_secs()))
         }
         "SetTimeZoneInformation" | "SetDynamicTimeZoneInformation" => {
@@ -178,22 +182,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(fail(ctx, ERROR_PRIVILEGE_NOT_HELD));
             }
             let size = if name == "SetTimeZoneInformation" { TZI_SIZE } else { DTZI_SIZE };
-            zone::save(&read_zone(memory, args[0], size));
+            zone::save(&read_zone(memory, arg(0), size));
             ok(1)
         }
         // (year, zone or NULL for the machine's, &TIME_ZONE_INFORMATION):
         // the zone's rule that year (its `Dynamic DST` entry).
         "GetTimeZoneInformationForYear" => {
-            let zone = if args[1] == 0 { zone::current() } else { read_zone(memory, args[1], DTZI_SIZE) };
-            let _ = memory.write_bytes(args[2], &tzi_bytes(&zone.in_year(args[0] as u16 as i64)));
+            let zone = if arg(1) == 0 { zone::current() } else { read_zone(memory, arg(1), DTZI_SIZE) };
+            let _ = memory.write_bytes_at(arg(2), &tzi_bytes(&zone.in_year(args[0] as u16 as i64)));
             ok(1)
         }
         // (index, &DYNAMIC_TIME_ZONE_INFORMATION): the zones OTW knows.
         "EnumDynamicTimeZoneInformation" => {
             let zones = zone::zones();
             match zones.get(args[0] as usize) {
-                Some(zone) if args[1] != 0 => {
-                    let _ = memory.write_bytes(args[1], &dtzi_bytes(zone));
+                Some(zone) if arg(1) != 0 => {
+                    let _ = memory.write_bytes_at(arg(1), &dtzi_bytes(zone));
                     ok(0)
                 }
                 Some(_) => ok(ERROR_INVALID_PARAMETER),
@@ -204,22 +208,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SystemTimeToTzSpecificLocalTime" | "SystemTimeToTzSpecificLocalTimeEx" | "TzSpecificLocalTimeToSystemTime"
         | "TzSpecificLocalTimeToSystemTimeEx" => {
             let size = if name.ends_with("Ex") { DTZI_SIZE } else { TZI_SIZE };
-            let zone = if args[0] == 0 { zone::current() } else { read_zone(memory, args[0], size) };
-            let Some(at) = read_systemtime(memory, args[1]).to_us() else {
+            let zone = if arg(0) == 0 { zone::current() } else { read_zone(memory, arg(0), size) };
+            let Some(at) = read_systemtime(memory, arg(1)).to_us() else {
                 return ok(fail(ctx, ERROR_INVALID_PARAMETER));
             };
             let result = if name.starts_with("SystemTime") { zone::to_local_us(&zone, at) } else { zone::to_utc_us(&zone, at) };
-            let _ = memory.write_bytes(args[2], &SystemTime::of_us(result).to_bytes());
+            let _ = memory.write_bytes_at(arg(2), &SystemTime::of_us(result).to_bytes());
             ok(1)
         }
         // By the bias in force now, as Windows does (not the bias at the
         // time given).
         "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" => {
-            let value = read_u64(memory, args[0]) as i64;
+            let value = read_u64(memory, arg(0)) as i64;
             let zone = zone::current();
             let bias = zone::bias_at(&zone, super::now_secs()) as i64 * 60 * 10_000_000;
             let result = if name == "FileTimeToLocalFileTime" { value - bias } else { value + bias };
-            write_u64(memory, args[1], result.max(0) as u64);
+            write_u64(memory, arg(1), result.max(0) as u64);
             ok(1)
         }
         _ => None,

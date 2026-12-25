@@ -269,6 +269,9 @@ pub fn local_now() -> SystemTime {
 }
 
 #[cfg(test)]
+mod high_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
