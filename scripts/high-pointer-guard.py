@@ -479,6 +479,18 @@ GUARDED = {
     "GetBestInterface", "GetBestInterfaceEx",
     # WS2_32's provider catalogue.
     "WSCGetProviderPath", "WSCGetProviderInfo", "WSCEnumProtocols", "WSAEnumProtocolsW", "WSAEnumProtocolsA",
+    # MSI.DLL: records, the UI handler, products, sessions, views (#2028).
+    "MsiInstallProductW", "MsiInstallProductA", "MsiConfigureProductExW", "MsiConfigureProductW",
+    "MsiRecordGetStringW", "MsiRecordGetStringA", "MsiRecordSetStringW", "MsiRecordSetStringA",
+    "MsiFormatRecordW", "MsiFormatRecordA", "MsiSetExternalUIRecord", "MsiEnableLogW", "MsiEnableLogA",
+    "MsiQueryProductStateW", "MsiQueryProductStateA", "MsiGetProductInfoW", "MsiGetProductInfoA",
+    "MsiGetProductInfoExW", "MsiEnumRelatedProductsW", "MsiEnumRelatedProductsA", "MsiEnumProductsW",
+    "MsiEnumProductsA", "MsiEnumProductsExW", "MsiGetComponentPathW", "MsiLocateComponentW",
+    "MsiQueryFeatureStateW", "MsiGetPropertyW", "MsiGetPropertyA", "MsiSetPropertyW", "MsiSetPropertyA",
+    "MsiDatabaseOpenViewW", "MsiDatabaseOpenViewA", "MsiViewFetch", "MsiViewGetColumnInfo",
+    "MsiGetFeatureStateW", "MsiGetFeatureStateA", "MsiGetComponentStateW", "MsiGetComponentStateA",
+    "MsiSetFeatureStateW", "MsiSetFeatureStateA", "MsiSetComponentStateW", "MsiSetComponentStateA",
+    "MsiGetTargetPathW", "MsiGetSourcePathW", "MsiEvaluateConditionW", "MsiGetProductCodeW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
