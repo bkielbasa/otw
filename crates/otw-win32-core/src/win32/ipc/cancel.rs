@@ -171,9 +171,11 @@ pub fn cancel(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) -> boo
 /// A blocking ConnectNamedPipe of server end `handle` of `pipe` waits for
 /// a client: TRUE once one came, FALSE with ERROR_OPERATION_ABORTED when
 /// cancelled or its process ends; None when its thread came off the CPU
-/// (the call is made again: `State::connecting`).
+/// (the call is made again: `State::connecting`). Off the CPU, or where it
+/// stands, it waits until one of those comes, not on a timer (#2231).
 pub(super) fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, pipe: u64) -> Option<Result<(), u32>> {
     loop {
+        woken::forget(ctx, memory);
         if cancelled(ctx, memory) {
             return Some(Err(ERROR_OPERATION_ABORTED));
         }
@@ -182,11 +184,16 @@ pub(super) fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, handl
             return Some(Ok(()));
         }
         block(ctx, memory, handle);
-        // Off the CPU while it waits, if it can (the call is made again).
-        if sync::nap_off_cpu(ctx, memory, 5) {
+        if woken::off_cpu(ctx, memory, woken::Until::Connected(pipe), u32::MAX) {
             return None;
         }
-        if !nap(ctx, memory) {
+        if !woken::wait_here(ctx, memory, woken::Until::Connected(pipe), u32::MAX) {
+            unblock(ctx, memory);
+            return Some(Err(ERROR_OPERATION_ABORTED));
+        }
+        // (Its pipe gone meanwhile, its last handle closed some way that
+        // does not wait for the call: it ends.)
+        if kobj::with(|k| !k.pipes.contains_key(&pipe)) {
             unblock(ctx, memory);
             return Some(Err(ERROR_OPERATION_ABORTED));
         }
@@ -194,8 +201,7 @@ pub(super) fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, handl
 }
 
 /// Whether the blocking pipe read or connect of thread `thread` of `pid`
-/// was cancelled and has not yet returned (a test's look).
-#[cfg(test)]
+/// was cancelled and has not yet returned (`woken`'s look).
 pub(super) fn is_cancelled_blocked(pid: u32, thread: u32) -> bool {
     blocked().iter().any(|x| x.pid == pid && x.thread == thread && x.cancelled)
 }

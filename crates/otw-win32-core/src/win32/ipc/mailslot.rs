@@ -258,6 +258,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
 fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buffer, len, done): (u32, u64, u32, u64)) -> Result<u64, u32> {
     let thread = memory.current_thread();
     loop {
+        woken::forget(ctx, memory); // (#2231)
         let taken = kobj::with(|k| {
             let s = k.mailslots.get_mut(&slot)?;
             Some(match s.messages.front() {
@@ -295,13 +296,15 @@ fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buff
             ctx.shared.borrow_mut().ipc.mailslot_reads.remove(&(thread, handle));
             return Err(ERROR_SEM_TIMEOUT);
         }
-        let ms = (deadline - now).min(5) as u32;
+        // Until a message or the timeout, not every 5 ms (#2231).
+        let ms = (deadline - now).min(u64::from(woken::FALLBACK_MS)) as u32;
         #[cfg(test)]
         WAITED.with(|w| w.set(w.get() + 1));
-        if sync::nap_off_cpu(ctx, memory, ms) {
+        let until = woken::Until::Mail(slot);
+        if woken::off_cpu(ctx, memory, until, ms) {
             return Ok(0);
         }
-        if !nap(ctx, memory) {
+        if !woken::wait_here(ctx, memory, until, ms) {
             ctx.shared.borrow_mut().ipc.mailslot_reads.remove(&(thread, handle));
             return Err(ERROR_OPERATION_ABORTED);
         }

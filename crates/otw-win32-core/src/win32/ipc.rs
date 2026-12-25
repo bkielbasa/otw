@@ -524,14 +524,15 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 
 /// Whether there are overlapped operations waiting.
 pub fn has_pending(ctx: &ApiContext) -> bool {
-    !ctx.shared.borrow().ipc.pending.is_empty() || turn::waiting(pid(ctx)) || wait_named::waiting(pid(ctx)) || crate::win32::dirwatch::has_pending(ctx)
+    !ctx.shared.borrow().ipc.pending.is_empty() || turn::waiting(pid(ctx)) || wait_named::waiting(pid(ctx)) || woken::waiting(pid(ctx)) || crate::win32::dirwatch::has_pending(ctx)
 }
 
 /// Whether thread `thread`, off the CPU in a pipe call that waits for an
 /// instance to listen or for its handle's turn, may go on (#1577, #1578),
-/// or in a ReadDirectoryChangesW for a change (#1831).
+/// or in a ReadDirectoryChangesW for a change (#1831), or in a blocking
+/// connect, read or write for what ends it (#2231).
 pub fn wait_over(ctx: &ApiContext, thread: u32) -> bool {
-    turn::over(pid(ctx), thread) || wait_named::over(pid(ctx), thread) || crate::win32::dirwatch::over(pid(ctx), thread)
+    woken::over(ctx, thread) || turn::over(pid(ctx), thread) || wait_named::over(pid(ctx), thread) || crate::win32::dirwatch::over(pid(ctx), thread)
 }
 
 /// Wait a moment for another process (the thread gives way to others);
@@ -606,6 +607,7 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
     // (Noted as waiting while it waits, `handed`, #1905.)
     let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { reader_key(overlapped) });
     loop {
+        woken::forget(ctx, memory); // (#2231)
         // (Cancelled while it waited, #1571.)
         if overlapped == 0 && cancel::cancelled(ctx, memory) {
             handed::forget(pipe, side, reader);
@@ -643,10 +645,12 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
                 cancel::block(ctx, memory, handle);
                 // (In NtReadFile's stub as on Windows, until `cancel::unblock`, #1602.)
                 sync::asleep::reads(ctx, memory.current_thread());
-                if sync::nap_off_cpu(ctx, memory, 5) {
+                // (Until there is something to read, not every 5 ms, #2231.)
+                let until = woken::Until::Readable { pipe, side };
+                if woken::off_cpu(ctx, memory, until, woken::FALLBACK_MS) {
                     return Read::Again;
                 }
-                if !nap(ctx, memory) {
+                if !woken::wait_here(ctx, memory, until, u32::MAX) {
                     cancel::unblock(ctx, memory);
                     handed::forget(pipe, side, reader);
                     return Read::Failed(ERROR_OPERATION_ABORTED);
@@ -727,6 +731,7 @@ fn call_pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u6
             let timeout = arg(6) as u32;
             let since = std::time::Instant::now();
             let handle = loop {
+                let seen = kobj::generation(); // (Before the look, #2231.)
                 let Some(opened) = call(ctx, memory, create, &args) else {
                     return Read::Failed(ERROR_FILE_NOT_FOUND);
                 };
@@ -737,7 +742,9 @@ fn call_pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u6
                 let error = ctx.shared.borrow().last_error;
                 // NMPWAIT_USE_DEFAULT_WAIT (0): the pipe's default, 50 ms.
                 let limit = if timeout == 0 { 50 } else { timeout };
-                if error != ERROR_PIPE_BUSY || (limit != u32::MAX && since.elapsed().as_millis() >= u128::from(limit)) || !nap(ctx, memory) {
+                // (Busy: until an instance may listen, a change, #2231.)
+                let left = if limit == u32::MAX { u32::MAX } else { limit.saturating_sub(since.elapsed().as_millis().min(u128::from(limit)) as u32) };
+                if error != ERROR_PIPE_BUSY || left == 0 || !woken::wait_here(ctx, memory, woken::Until::Change { since: seen }, left) {
                     return Read::Failed(error);
                 }
             };
@@ -1438,6 +1445,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let (internal, high, event_at) = overlapped_fields(memory, arg(1));
             let wait = if name == "GetOverlappedResult" { p(3) != 0 } else { p(3) != 0 };
             loop {
+                let since = kobj::generation(); // (Before the look, #2231.)
                 // (A socket's receive under way ends in its leaf's poll,
                 // #1517.)
                 let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), arg(1));
@@ -1505,10 +1513,17 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // kept the CPU from every other thread of the process.
                 // LibreOffice's pipe thread waits so for a second copy to
                 // connect, and its main thread never ran again (#482).
-                if sync::nap_off_cpu(ctx, memory, 5) {
+                // A pipe's until its operation is over or its event set,
+                // not every 5 ms (#2231); a socket's and a folder's look
+                // every 5 ms.
+                let until = woken::completed(ctx, p(0), arg(1), event, since);
+                let off = if pipe { woken::off_cpu(ctx, memory, until, woken::FALLBACK_MS) } else { sync::nap_off_cpu(ctx, memory, 5) };
+                if off {
                     return ok(0);
                 }
-                if !nap(ctx, memory) {
+                // (In place, until a change: the look above polls.)
+                let went = if pipe { woken::wait_here(ctx, memory, woken::Until::Change { since }, u32::MAX) } else { nap(ctx, memory) };
+                if !went {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
             }
@@ -2868,6 +2883,8 @@ mod turn;
 pub mod volume;
 mod wait_named;
 pub mod runtime_write;
+mod woken;
+pub use woken::off_cpu_for_read;
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]

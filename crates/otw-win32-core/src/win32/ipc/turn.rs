@@ -289,6 +289,11 @@ pub(super) fn closing(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str, ha
     }
     let (pid, thread) = (pid(ctx), memory.current_thread());
     let mut t = table();
+    // (The call under way, made again after its thread came off the CPU,
+    // goes on through it: the close waits for it, #2231.)
+    if t.held.iter().any(|(_, w)| w.is(pid, thread) && w.handle == handle) {
+        return false;
+    }
     t.closing.retain(Who::alive);
     count_closings(&t);
     let closed = |w: &Who| w.handle == handle && w.pid == pid;

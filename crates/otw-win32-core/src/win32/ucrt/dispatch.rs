@@ -1179,11 +1179,12 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // `communicate` reads standard output and error on threads of
             // their own, and the thread that writes the child's input never
             // ran again (#1913).
+            // (Until there is something to read, not every 5 ms, #2231.)
             if let Some(Fd::File(handle)) = fd_of(ctx, fd) {
                 if is_pipe(ctx, fd)
                     && state(ctx, |s| s.fd_text.get(&fd).is_none_or(|t| t.ahead.is_none() && !t.ended))
                     && crate::win32::ipc::pipe_read_waits(ctx, handle)
-                    && crate::win32::sync::nap_off_cpu(ctx, memory, 5)
+                    && crate::win32::ipc::off_cpu_for_read(ctx, memory, handle)
                 {
                     return ok(0);
                 }

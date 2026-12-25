@@ -1,0 +1,206 @@
+//! A blocking pipe call that cannot finish yet waits off the CPU until
+//! what it waits for comes, as on Windows, where the thread sleeps in the
+//! kernel (#2231). It used to come back every 5 ms to look (a nap with a
+//! deadline): crashpad_handler's two threads in a blocking
+//! ConnectNamedPipe with no client made the call about 80 times a second
+//! each, for the whole run, and so does every Chromium, Electron and Qt
+//! program's waiting pipe server.
+//!
+//! The waiting thread is noted here with what ends its wait (`Until`),
+//! and `over` is the scheduler's look at it (`ipc::wait_over`, for a wait
+//! `sync::off_cpu_for_pipe` filed): the call is made again only once that
+//! holds. Each waits for its own object's state: a connect for a client
+//! (or its pipe gone, or the call cancelled), a read for something to
+//! read, a GetOverlappedResult for its operation (or its event the
+//! program set itself), a mailslot read for a message; a write waiting
+//! for room for any change of the objects processes share since it
+//! looked (`kobj::generation`: a read, a disconnect, a close and a
+//! cancel each `kobj::notify`). The waits but the connect's look again
+//! after `FALLBACK_MS` in case what they wait for came some way this
+//! does not see. Either way
+//! the host thread waiting meanwhile sleeps on the shared objects'
+//! changes (`ipc::has_pending`), on the hosted runner and on the
+//! bare-metal kernel alike (the same `kobj` parkers). A thread that
+//! cannot come off the CPU waits where it is on the same changes
+//! (`wait_here`, `turn::wait_in_place`), never napping in Sleep(1).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// What ends a blocking pipe call's wait.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Until {
+    /// A client connected to the server end of this pipe, the pipe went,
+    /// or the call was cancelled (`cancel`).
+    Connected(u64),
+    /// Something to read at `side` of `pipe` (bytes, or a message, empty
+    /// or not), the pipe disconnected, an end closed, the end no longer
+    /// in wait mode, the pipe gone, or the call cancelled: each ends the
+    /// read when it is made again (`ipc::take`).
+    Readable { pipe: u64, side: usize },
+    /// The process's overlapped operation `overlapped` on `handle` done or
+    /// cancelled (`ipc::poll` finishes it as the scheduler looks), or
+    /// `event` (none: 0) set.
+    Completed { handle: u32, overlapped: u64, event: u32 },
+    /// A message in mailslot `slot`, or the slot gone.
+    Mail(u64),
+    /// Any change of the shared objects since `kobj::generation` read
+    /// `since`.
+    Change { since: u64 },
+}
+
+/// At most this long between looks of a wait for a change, in case one
+/// came without a `kobj::notify` (milliseconds).
+pub(super) const FALLBACK_MS: u32 = 1000;
+
+#[derive(Debug)]
+struct Parked {
+    pid: u32,
+    thread: u32,
+    /// Whether `tid` knows the thread (so that its end tells it is gone).
+    known: bool,
+    until: Until,
+}
+
+static PARKED: std::sync::Mutex<Vec<Parked>> = std::sync::Mutex::new(Vec::new());
+
+fn parked() -> std::sync::MutexGuard<'static, Vec<Parked>> {
+    PARKED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The calling thread's blocking call comes off the CPU until `until`, or
+/// for `ms` at most (u32::MAX: no limit). True when it came off (the call
+/// is made again when it next runs); false when it cannot.
+pub(super) fn off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, until: Until, ms: u32) -> bool {
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    {
+        let mut p = parked();
+        p.retain(|x| (x.pid, x.thread) != (pid, thread) && (!x.known || crate::win32::tid::alive(x.thread)));
+        p.push(Parked { pid, thread, known: crate::win32::tid::alive(thread), until });
+    }
+    if sync::off_cpu_for_pipe(ctx, memory, ms) {
+        #[cfg(test)]
+        OFF.with(|o| o.set(o.get() + 1));
+        return true;
+    }
+    forget(ctx, memory);
+    false
+}
+
+/// The calling thread's read of pipe end `handle` (the C library's
+/// `_read`), which found nothing in it, comes off the CPU until there is
+/// something to read; true when it came off (the call is made again).
+pub fn off_cpu_for_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> bool {
+    let Some((pipe, side)) = pipe_end(ctx, handle) else { return false };
+    off_cpu(ctx, memory, Until::Readable { pipe, side }, FALLBACK_MS)
+}
+
+/// The calling thread's call looks again (made again, or about to wait
+/// once more): its note goes.
+pub(super) fn forget(ctx: &ApiContext, memory: &dyn GuestMemory) {
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    parked().retain(|x| (x.pid, x.thread) != (pid, thread));
+}
+
+/// Whether what `until` waits for has come, for thread `thread` of the
+/// process of `ctx`.
+fn came(ctx: &ApiContext, thread: u32, until: Until) -> bool {
+    match until {
+        Until::Connected(pipe) => cancel::is_cancelled_blocked(pid(ctx), thread) || kobj::with(|k| k.pipes.get(&pipe).is_none_or(|p| p.connected)),
+        Until::Readable { pipe, side } => {
+            cancel::is_cancelled_blocked(pid(ctx), thread)
+                || kobj::with(|k| {
+                    k.pipes.get(&pipe).is_none_or(|p| {
+                        p.disconnected || p.closed[0] || p.closed[1] || !p.inbound[side].is_empty() || !p.messages[side].is_empty() || p.mode[side] & message::PIPE_NOWAIT != 0
+                    })
+                })
+        }
+        Until::Completed { handle, overlapped, event } => {
+            let shared = ctx.shared.borrow();
+            !shared.ipc.pending.iter().any(|p| p.handle == handle && p.overlapped == overlapped) || (event != 0 && sync::event_is_set(&shared.sync, event))
+        }
+        Until::Mail(slot) => kobj::with(|k| k.mailslots.get(&slot).is_none_or(|s| !s.messages.is_empty())),
+        Until::Change { since } => kobj::generation() != since,
+    }
+}
+
+/// What a blocking wait for `overlapped` on `handle` (its event `event`)
+/// ends at: its operation done, if the process has it under way; else
+/// any change after `since`.
+pub(super) fn completed(ctx: &ApiContext, handle: u32, overlapped: u64, event: u32, since: u64) -> Until {
+    let under_way = ctx.shared.borrow().ipc.pending.iter().any(|p| p.handle == handle && p.overlapped == overlapped);
+    if under_way { Until::Completed { handle, overlapped, event } } else { Until::Change { since } }
+}
+
+/// Whether thread `thread` of the process of `ctx`, off the CPU in a
+/// blocking pipe call noted here, may go on; if so, its note goes (it runs
+/// now, and makes its call again).
+pub(super) fn over(ctx: &ApiContext, thread: u32) -> bool {
+    let pid = pid(ctx);
+    let Some(until) = parked().iter().find(|x| (x.pid, x.thread) == (pid, thread)).map(|x| x.until) else { return false };
+    if !came(ctx, thread, until) {
+        return false;
+    }
+    parked().retain(|x| (x.pid, x.thread) != (pid, thread));
+    true
+}
+
+/// Whether a thread of process `pid` waits off the CPU in a blocking pipe
+/// call noted here (the waiting host thread then sleeps on the shared
+/// objects' changes, `ipc::has_pending`).
+pub(super) fn waiting(pid: u32) -> bool {
+    let mut p = parked();
+    p.retain(|x| !x.known || crate::win32::tid::alive(x.thread));
+    p.iter().any(|x| x.pid == pid)
+}
+
+/// A thread that cannot come off the CPU waits where it is until `until`,
+/// the next change of the shared objects (its call then looks again, as
+/// one woken off the CPU would) or for `ms` at most (u32::MAX: no limit):
+/// the other threads of its process run meanwhile. False when its process
+/// ends.
+pub(super) fn wait_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, until: Until, ms: u32) -> bool {
+    let thread = memory.current_thread();
+    let deadline = (ms != u32::MAX).then(|| std::time::Instant::now() + std::time::Duration::from_millis(u64::from(ms)));
+    #[cfg(test)]
+    HERE.with(|h| h.set(h.get() + 1));
+    let start = kobj::generation();
+    turn::wait_in_place(ctx, memory, deadline, || came(ctx, thread, until) || kobj::generation() != start).is_some()
+}
+
+#[cfg(test)]
+::std::thread_local! {
+    /// How many times this host thread's blocking pipe calls came off the
+    /// CPU (a test counts the calls a wait makes, without a clock).
+    static OFF: ::std::cell::Cell<u32> = const { ::std::cell::Cell::new(0) };
+    /// How many times they began to wait where they are.
+    static HERE: ::std::cell::Cell<u32> = const { ::std::cell::Cell::new(0) };
+}
+
+/// How many times this host thread's blocking pipe calls came off the CPU
+/// so far (a test's look).
+#[cfg(test)]
+pub(super) fn offs() -> u32 {
+    OFF.with(|o| o.get())
+}
+
+/// How many times they began to wait in place so far (a test's look).
+#[cfg(test)]
+pub(super) fn heres() -> u32 {
+    HERE.with(|h| h.get())
+}
+
+/// Whether thread `thread` of `pid` is noted as waiting off the CPU (a
+/// test's look).
+#[cfg(test)]
+pub(super) fn is_parked(pid: u32, thread: u32) -> bool {
+    parked().iter().any(|x| (x.pid, x.thread) == (pid, thread))
+}
+
+#[cfg(test)]
+#[path = "woken_tests.rs"]
+mod tests;

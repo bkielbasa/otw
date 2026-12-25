@@ -196,6 +196,9 @@ impl Me {
                 break;
             }
             assert!(!late, "{label}: the call neither returns nor waits in a read or connect");
+            // (A waiting call looks again at a change only, not on a
+            // timer, #2231: one nudges it.)
+            kobj::notify();
             ::std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let mut cancelled = 0;

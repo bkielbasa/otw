@@ -319,9 +319,10 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
             Some(outcome) => outcome.err(),
             None => {
                 // Off the CPU until the read that makes room wakes the
-                // process (`kobj::wake_writers`); 5 ms at most if that
-                // wake is missed, as a pipe read's.
-                if sync::nap_off_cpu(ctx, memory, 5) {
+                // process (`kobj::wake_writers`, a change), not every
+                // 5 ms (#2231); `woken::FALLBACK_MS` at most if that wake
+                // is missed, as a pipe read's.
+                if woken::off_cpu(ctx, memory, woken::Until::Change { since: generation }, woken::FALLBACK_MS) {
                     return Read::Again;
                 }
                 // (A thread that cannot come off: it waits in the call.)
