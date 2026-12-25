@@ -53,6 +53,17 @@ natives/
   dialog) lives only in WinSxS; a program whose manifest asks for Common
   Controls 6 gets `sxs/comctl32.dll` when it is there, else the width's
   `comctl32.dll`. Any other program gets the width's `comctl32.dll`.
+- `comctl32v5` instead of `comctl32` in `OTW_NATIVE` takes the width's
+  `comctl32.dll` (version 5) for every program, a Common Controls 6 one's
+  too: version 6 of Windows 11 calls USER32 functions OTW has not got
+  (ordinal-only ones among them) and stops in its first window (#2198).
+- When a program makes a window of a class nobody registered and a native
+  comctl32 is loaded, the native's `InitCommonControlsEx` is called once
+  for every `ICC_*` class (version 5, which refuses version 6's flags,
+  again without them), and the class looked for again. Windows
+  registers a version 6 comctl32's classes as their windows are first
+  made; a program that called only `InitCommonControls` (7-Zip's File
+  Manager) found none of them otherwise (#2198).
 - A DLL is taken only for the width of the process: a 32-bit program needs
   the `x86` files.
 - `.manifest` files and other files in the folder are ignored.
@@ -102,3 +113,7 @@ On standard error:
 The list of missing imports is a to-do list for OTW's lower layers. It does
 not mean the program will fail: most DLLs import much more than any one
 program uses.
+
+`OTW_TRACE_CLASSES=1` prints each window class registered (`[class]`
+lines: its name, instance and style), to see which DLL's classes a
+program's windows were made of.

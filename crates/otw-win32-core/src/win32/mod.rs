@@ -1512,3 +1512,13 @@ mod machine_tests;
 mod arg_counts_tests;
 #[cfg(test)]
 mod struct_offsets_tests;
+
+// What the native DLL diagnosis found missing (#2198).
+pub mod etw;
+#[cfg(test)]
+mod etw_tests;
+pub mod qisearch;
+#[cfg(test)]
+mod qisearch_tests;
+#[cfg(test)]
+mod shgfi_plain_tests;

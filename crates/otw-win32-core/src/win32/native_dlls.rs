@@ -33,7 +33,7 @@ use std::{
 
 use crate::{
     kernel::{iat::IatEntry, loader::MappedModule, pe::{ImportName, PeImage}},
-    win32::ApiContext,
+    win32::{ApiContext, GuestMemory},
 };
 
 /// The folder of the native DLLs.
@@ -69,6 +69,10 @@ pub struct Natives {
     pub dir: PathBuf,
     /// The DLLs to take from it ([`stem`]s), in the order named.
     pub names: Vec<String>,
+    /// `comctl32v5` was named: comctl32 version 5 (the width's own file)
+    /// for every program, a Common Controls 6 one's too (#2198: version 6
+    /// of Windows 11 calls USER32 functions OTW has not got).
+    pub comctl32_v5: bool,
 }
 
 /// The overrides `dir` and `names` (the variables' values) ask for, None
@@ -87,7 +91,14 @@ pub fn parse(dir: Option<PathBuf>, names: Option<&str>) -> (Option<Natives>, Vec
         return (None, said);
     };
     let mut wanted = Vec::new();
+    let mut comctl32_v5 = false;
     for name in names.split([',', ';', ' ']).map(stem).filter(|name| !name.is_empty()) {
+        let name = if name == "comctl32v5" {
+            comctl32_v5 = true;
+            "comctl32".to_string()
+        } else {
+            name
+        };
         if protected(&name) {
             said.push(format!(
                 "[native] {name} is not overridden: kernel32, kernelbase, ntdll, user32, gdi32, win32u, advapi32, the C runtime and API set names stay OTW's own"
@@ -99,7 +110,7 @@ pub fn parse(dir: Option<PathBuf>, names: Option<&str>) -> (Option<Natives>, Vec
     if wanted.is_empty() {
         return (None, said);
     }
-    (Some(Natives { dir, names: wanted }), said)
+    (Some(Natives { dir, names: wanted, comctl32_v5 }), said)
 }
 
 impl Natives {
@@ -125,7 +136,7 @@ impl Natives {
                 path.is_file() && path.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(&wanted))
             })
         };
-        if stem == "comctl32" && common_controls_6 {
+        if stem == "comctl32" && common_controls_6 && !self.comctl32_v5 {
             if let Some(path) = find_in(&width.join("sxs")) {
                 return Some(path);
             }
@@ -403,6 +414,60 @@ pub fn missing_called(ctx: &ApiContext, described: &str, return_address: u64) {
     if called_set().insert(key) {
         eprintln!("[native] {native} called {described}, which OTW lacks");
     }
+}
+
+/// Whether the native comctl32's classes were asked for in a process.
+#[derive(Default)]
+struct ControlsAsked(bool);
+
+/// INITCOMMONCONTROLSEX's every ICC_* class flag (ICC_LISTVIEW_CLASSES
+/// through ICC_LINK_CLASS).
+const ICC_ALL: u32 = 0xFFFF;
+/// The ICC_* flags of comctl32 version 5 (all but ICC_STANDARD_CLASSES,
+/// 0x4000, and ICC_LINK_CLASS, 0x8000).
+const ICC_VERSION_5: u32 = 0x3FFF;
+
+/// A window class nobody registered was asked for (CreateWindowEx), in a
+/// process with a native comctl32 (#2198): its classes are registered as
+/// the documented way to do so does, its InitCommonControlsEx for every
+/// class, once per process. On Windows a version 6 comctl32 gets its
+/// classes registered when a window of one is first made (the activation
+/// context), and a program that called InitCommonControls (no Ex), as
+/// 7-Zip's File Manager does, found none of them here. True when it was
+/// called: look for the class again.
+pub fn register_native_common_controls(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    if active().is_none() {
+        return false;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let Some(base) = loaded_list().iter().find(|l| l.pid == pid && stem(&l.name) == "comctl32").map(|l| l.base) else {
+        return false;
+    };
+    if std::mem::replace(&mut ctx.shared.borrow_mut().ext.get_mut::<ControlsAsked>().0, true) {
+        return false;
+    }
+    let Some(init) = crate::win32::module::proc_address(ctx, memory, base, ImportName::named("InitCommonControlsEx"), 0) else {
+        return false;
+    };
+    let block = crate::win32::user::scratch(ctx, 8);
+    if block == 0 {
+        return false;
+    }
+    let mut done = None;
+    // (Version 5 refuses ICC_STANDARD_CLASSES and ICC_LINK_CLASS, version
+    // 6's alone: then the rest.)
+    for flags in [ICC_ALL, ICC_VERSION_5] {
+        let _ = memory.write_u32(block, 8);
+        let _ = memory.write_u32(block + 4, flags);
+        done = memory.call_guest_at(u64::from(init), &[u64::from(block)]);
+        if done.is_some_and(|ok| ok as u32 != 0) {
+            break;
+        }
+    }
+    crate::win32::user::free_scratch(ctx, block);
+    let registered = done.is_some_and(|ok| ok as u32 != 0);
+    eprintln!("[native] an unregistered window class: comctl32's InitCommonControlsEx(ICC_* all) asked, {}", if registered { "it registered its classes" } else { "it failed" });
+    true
 }
 
 /// The summary line: which natives were loaded, how many of their imports

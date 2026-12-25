@@ -43,6 +43,8 @@ fn joined(name: &str) -> &'static [usize] {
     match name {
         "EventWrite" | "EventUnregister" | "EventSetInformation" | "EventWriteTransfer" | "EventWriteEx"
         | "EventEnabled" | "EventProviderEnabled" => &[0],
+        // NTDLL's names of the same functions (#2198).
+        "EtwEventWrite" | "EtwEventUnregister" | "EtwEventSetInformation" | "EtwEventWriteTransfer" | "EtwEventEnabled" => &[0],
         // The view's offset in the section (a ULONG64).
         "MapViewOfFileNuma2" | "MapViewOfFile2" => &[2],
         // DBGHELP's addresses (DWORD64), #1613.

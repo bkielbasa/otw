@@ -141,6 +141,16 @@ pub trait SystemCalls {
         entry
     }
 
+    /// Whether the entry point of a DLL mapped with the program whose name
+    /// is a Windows 95 system DLL's (`name`: comctl32, shell32, ...) is
+    /// called all the same: the loader skips those Win95 files' private
+    /// hooks, but a native DLL of the diagnosis mode is an ordinary DLL
+    /// whose DllMain sets it up (#2198: comctl32 5.82 found none of its
+    /// own resources, version 6 faulted on its globals).
+    fn runs_system_dll_entry(&self, _name: &str) -> bool {
+        false
+    }
+
     /// Where the process's threads start, as on Windows (where
     /// ntdll!RtlUserThreadStart calls it): the address of
     /// kernel32!BaseThreadInitThunk's code in the process, called as

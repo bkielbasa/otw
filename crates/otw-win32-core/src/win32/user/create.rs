@@ -238,6 +238,11 @@ pub fn create_window(
         let shared = ctx.shared.borrow();
         (find_class(&shared.gui, &class).cloned(), work_area(&shared.gui))
     };
+    // (A native comctl32 of the diagnosis mode registers its classes when
+    // first one is missing, #2198.)
+    let class_record = class_record.or_else(|| {
+        crate::win32::native_dlls::register_native_common_controls(ctx, memory).then(|| find_class(&ctx.shared.borrow().gui, &class).cloned()).flatten()
+    });
     let Some(class_record) = class_record else {
         eprintln!("[user] CreateWindowExA: unknown class {class:?}");
         ctx.shared.borrow_mut().last_error = 1407; // ERROR_CANNOT_FIND_WND_CLASS

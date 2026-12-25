@@ -1,0 +1,72 @@
+qisearch ordinal-219: found, named same
+qisearch first-listed: hr 0x00000000 ppv offset 8 addrefs 0 1 0 releases 0
+qisearch second-listed: hr 0x00000000 ppv offset 16 addrefs 0 0 1 releases 0
+qisearch iunknown: hr 0x00000000 ppv offset 8 addrefs 0 1 0 releases 0
+qisearch unlisted: hr 0x80004002 ppv null addrefs 0 0 0 releases 0
+qisearch unlisted-a: hr 0x80004002 ppv null addrefs 0 0 0 releases 0
+qisearch empty-iunknown: hr 0x00000000 ppv offset 0 addrefs 1 0 0 releases 0
+qisearch empty-listed: hr 0x80004002 ppv null addrefs 0 0 0 releases 0
+qisearch null-ppv: hr 0x80004003 ppv untouched addrefs 0 0 0 releases 0
+exit qisearch=0
+etw export EtwEventRegister: found, advapi32 EventRegister same address
+etw export EtwEventUnregister: found, advapi32 EventUnregister same address
+etw export EtwEventSetInformation: found, advapi32 EventSetInformation same address
+etw export EtwEventWriteTransfer: found, advapi32 EventWriteTransfer same address
+etw export EtwEventEnabled: found, advapi32 EventEnabled same address
+etw export EtwEventWrite: found, advapi32 EventWrite same address
+etw register: 0 handle set err 0xabcd
+etw register-again: 0 handle set, not the first
+etw register-null-guid: 87
+etw register-null-handle: 87
+etw enabled: 0
+etw enabled-zero-handle: 0
+etw write-transfer: 0
+etw write-transfer-zero-handle: 6
+etw set-information-traits: 0
+etw set-information-class-0: 0
+etw set-information-class-99: 50
+etw set-information-zero-handle: 6
+etw unregister: 0
+etw unregister-again: 6
+etw unregister-second: 0
+etw unregister-zero: 6
+exit etw=0
+etw export EtwEventRegister: found, advapi32 EventRegister same address
+etw export EtwEventUnregister: found, advapi32 EventUnregister same address
+etw export EtwEventSetInformation: found, advapi32 EventSetInformation same address
+etw export EtwEventWriteTransfer: found, advapi32 EventWriteTransfer same address
+etw export EtwEventEnabled: found, advapi32 EventEnabled same address
+etw export EtwEventWrite: found, advapi32 EventWrite same address
+etw register: 0 handle set err 0xabcd
+etw register-again: 0 handle set, not the first
+etw register-null-guid: 87
+etw register-null-handle: 87
+etw enabled: 0
+etw enabled-zero-handle: 0
+etw write-transfer: 0
+etw write-transfer-zero-handle: 6
+etw set-information-traits: 0
+etw set-information-class-0: 0
+etw set-information-class-99: 50
+etw set-information-zero-handle: 6
+etw unregister: 0
+etw unregister-again: 6
+etw unregister-second: 0
+etw unregister-zero: 6
+etw unregister-bogus: 6
+etw write-transfer-after-unregister: 6
+etw write-transfer-bogus-handle: 6
+exit etwbad=0
+shgfi plain: found, same as SHGetFileInfoA
+exit shgfi=0
+toplevel export: found
+toplevel top: 1 err 0
+toplevel child: 0 err 0
+toplevel owned: 1
+toplevel popup: 1
+toplevel message-only: 0
+toplevel desktop: 0
+toplevel null: 0 err 0
+toplevel bogus: 0 err 0
+toplevel destroyed-child: 0 err 0
+exit toplevel=0

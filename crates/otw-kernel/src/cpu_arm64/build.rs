@@ -193,7 +193,7 @@ pub(super) fn build<'a>(
             "shell32.dll",
             "comdlg32.dll",
         ];
-        if SYSTEM_DLLS.iter().any(|name| module.name.eq_ignore_ascii_case(name)) {
+        if SYSTEM_DLLS.iter().any(|name| module.name.eq_ignore_ascii_case(name)) && !syscalls.runs_system_dll_entry(&module.name) {
             continue;
         }
         let frame = (STACK_TOP - 0x40) & !0xF;

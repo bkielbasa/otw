@@ -256,6 +256,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| crate::win32::discard::arg_count(name))
         .or_else(|| crate::win32::powernotify::arg_count(name))
         .or_else(|| crate::win32::nttimer::arg_count(name))
+        .or_else(|| crate::win32::etw::arg_count(name))
     {
         return Some(count);
     }
@@ -391,11 +392,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "timeGetDevCaps" => 2,
         "ProcessPrng" | "SystemFunction036" => 2,
         "BCryptGenRandom" => 4,
-        "SetThreadStackGuarantee" | "EventUnregister" => 1,
-        // (A REGHANDLE first: one 64-bit argument, two 32-bit slots.)
-        "EventRegister" => 4,
-        "EventSetInformation" => 4,
-        "EventWriteTransfer" => 6,
+        "SetThreadStackGuarantee" => 1,
         "GetSecurityInfo" => 8,
         "AddAccessAllowedAce" | "AddAccessDeniedAce" => 4,
         "AddAccessAllowedAceEx" | "AddMandatoryAce" => 5,
@@ -540,6 +537,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if crate::win32::discard::arg_count(name).is_some() { return crate::win32::discard::call(ctx, memory, name, a); }
     if crate::win32::powernotify::arg_count(name).is_some() { return crate::win32::powernotify::call(ctx, memory, name, a); }
     if crate::win32::nttimer::arg_count(name).is_some() { return crate::win32::nttimer::call(ctx, memory, name, a); }
+    if crate::win32::etw::arg_count(name).is_some() { return crate::win32::etw::call(ctx, memory, name, a); }
     if let Some(win32) = context_service(name) {
         return context_status(ctx, memory, win32, a);
     }
@@ -2523,12 +2521,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32_at(arg(0) + 4, 1_000_000);
             ok(0)
         }
-        // Event tracing: registered, nothing is written.
-        "EventRegister" => {
-            let _ = memory.write_u64_at(arg(3), 0x4554_5700);
-            ok(0)
-        }
-        "EventUnregister" | "EventSetInformation" | "EventWriteTransfer" => ok(0),
         // (object, type, information, &owner, &group, &dacl, &sacl, &descriptor)
         "GetSecurityInfo" => {
             let object = crate::win32::security::api::handle_object(ctx, p(0), p(1));

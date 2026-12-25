@@ -744,6 +744,10 @@ impl SystemCalls for ApiContext {
         sync::first_entry(self, entry)
     }
 
+    fn runs_system_dll_entry(&self, name: &str) -> bool {
+        crate::win32::native_dlls::overridden(name)
+    }
+
     fn process_id(&self) -> u32 {
         self.shared.borrow().pid
     }

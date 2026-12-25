@@ -10,11 +10,16 @@ use crate::{
 struct Roomy {
     bytes: std::collections::BTreeMap<u32, u8>,
     ptr: u32,
+    /// The guest functions called: each with the 8 bytes its first
+    /// argument points at.
+    calls: Vec<(u64, Vec<u8>)>,
+    /// What the guest functions return, in turn (then 1).
+    answers: std::collections::VecDeque<u64>,
 }
 
 impl Roomy {
     fn new(x64: bool) -> Self {
-        Self { bytes: Default::default(), ptr: if x64 { 8 } else { 4 } }
+        Self { bytes: Default::default(), ptr: if x64 { 8 } else { 4 }, calls: Vec::new(), answers: Default::default() }
     }
 }
 
@@ -36,6 +41,11 @@ impl GuestMemory for Roomy {
     }
     fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
         Some(preferred)
+    }
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        let block = self.read_bytes(args.first().copied().unwrap_or(0) as u32, 8).unwrap();
+        self.calls.push((func, block));
+        Some(self.answers.pop_front().unwrap_or(1))
     }
 }
 
@@ -131,6 +141,40 @@ fn the_file_is_the_widths_and_common_controls_6_takes_the_sxs_one() {
     // GetModuleFileName's answer: the system folder of its width.
     let x86 = natives.file("comctl32.dll", false, false).unwrap();
     assert!(natives.holds(&x86) && !natives.holds(Path::new("/elsewhere/comctl32.dll")));
+}
+
+/// `comctl32v5` names comctl32, version 5 (the width's own file) for a
+/// Common Controls 6 program too (#2198).
+#[test]
+fn comctl32v5_takes_version_5_for_every_program() {
+    let natives = folder(
+        "natives-files-v5",
+        &[("x64/comctl32.dll", pe(true, true, &[], &["v5"])), ("x64/sxs/comctl32.dll", pe(true, true, &[], &["v6"]))],
+        "comctl32v5,uxtheme",
+    );
+    assert_eq!(natives.names, ["comctl32", "uxtheme"]);
+    assert!(natives.comctl32_v5);
+    let v5 = natives.dir.join("x64").join("comctl32.dll");
+    assert_eq!(natives.file("comctl32.dll", true, true), Some(v5.clone()), "a Common Controls 6 program");
+    assert_eq!(natives.file("comctl32.dll", true, false), Some(v5));
+    let (plain, _) = parse(Some(natives.dir.clone()), Some("comctl32"));
+    assert!(!plain.unwrap().comctl32_v5);
+}
+
+/// The loader skips the entry points of Windows 95 system DLL files
+/// mapped with a program (comctl32, shell32, ...), but a native DLL's
+/// DllMain runs (#2198: comctl32 5.82 set up nothing, found none of its
+/// resources and registered none of its classes).
+#[test]
+fn a_native_system_dlls_entry_point_runs() {
+    use crate::kernel::syscall::SystemCalls;
+    let ctx = ApiContext::default();
+    if active().is_none() {
+        assert!(!ctx.runs_system_dll_entry("comctl32.dll"), "the mode off: skipped as before");
+    }
+    let _on = for_this_thread(folder("natives-entry", &[("x64/comctl32.dll", made_up_comctl32(true))], "comctl32"));
+    assert!(ctx.runs_system_dll_entry("COMCTL32.dll"));
+    assert!(!ctx.runs_system_dll_entry("shell32.dll"), "not named: skipped");
 }
 
 /// With the mode on, LoadLibrary of a named DLL (by name, as a delay-load
@@ -334,5 +378,44 @@ fn an_api_set_import_binds_to_the_native_dll_that_hosts_it() {
         let own = crate::win32::kernel32::process_module_handle(&ctx, "USER32.dll");
         assert_eq!(module::load_library(&ctx, &mut memory, "ext-ms-win-ntuser-window-l1-1-0.dll", 0).ok(), own);
         assert!(ctx.modules.borrow().is_empty());
+    }
+}
+
+/// A window class nobody registered, in a process with a native comctl32
+/// (#2198: 7-Zip's File Manager calls InitCommonControls, and a Windows 11
+/// comctl32 registers nothing then): the native's InitCommonControlsEx is
+/// called for every class, once; without a native comctl32, never.
+#[test]
+fn an_unregistered_class_asks_the_native_comctl32_for_its_classes_once() {
+    let _drive = TestDir::drive("natives-classes-drive");
+    for x64 in [false, true] {
+        let width = if x64 { "x64" } else { "x86" };
+        let files = [(format!("{width}/comctl32.dll"), made_up_comctl32(x64)), (format!("{width}/uxtheme.dll"), rebased(pe(x64, true, &[], &["OpenThemeData"]), x64, 0x1100_0000))];
+        let files: Vec<(&str, Vec<u8>)> = files.iter().map(|(path, bytes)| (path.as_str(), bytes.clone())).collect();
+        let _on = for_this_thread(folder(&format!("natives-classes-{width}"), &files, "comctl32,uxtheme"));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+        let mut memory = Roomy::new(x64);
+        // No native comctl32 loaded yet: nothing to ask.
+        assert!(!register_native_common_controls(&ctx, &mut memory));
+        let handle = module::load_library(&ctx, &mut memory, "comctl32.dll", 0).expect("the native comctl32");
+        assert!(register_native_common_controls(&ctx, &mut memory), "{width}");
+        assert_eq!(memory.calls.len(), 1, "{width}");
+        let (function, block) = &memory.calls[0];
+        assert_eq!(*function, u64::from(handle) + 0x1000, "{width}: its InitCommonControlsEx");
+        assert_eq!(block[..], [8, 0, 0, 0, 0xFF, 0xFF, 0, 0], "{width}: dwSize 8, every ICC_* class");
+        assert!(!register_native_common_controls(&ctx, &mut memory), "{width}: once");
+        assert_eq!(memory.calls.len(), 1);
+
+        // Version 5 refuses version 6's flags: then the rest.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+        let mut memory = Roomy::new(x64);
+        memory.answers.push_back(0);
+        let handle = module::load_library(&ctx, &mut memory, "comctl32.dll", 0).expect("the native comctl32");
+        assert!(register_native_common_controls(&ctx, &mut memory), "{width}");
+        let asked: Vec<(u64, Vec<u8>)> = memory.calls.clone();
+        let init = u64::from(handle) + 0x1000;
+        assert_eq!(asked, [(init, vec![8, 0, 0, 0, 0xFF, 0xFF, 0, 0]), (init, vec![8, 0, 0, 0, 0xFF, 0x3F, 0, 0])], "{width}");
     }
 }

@@ -352,6 +352,7 @@ pub(super) fn build<'a>(
         if SYSTEM_DLLS
             .iter()
             .any(|name| module.name.eq_ignore_ascii_case(name))
+            && !syscalls.runs_system_dll_entry(&module.name)
         {
             continue;
         }

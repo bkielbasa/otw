@@ -81,7 +81,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "DragQueryFileW" | "DragQueryFileA" | "MessageBoxW" => 4,
         "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
         "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
-        | "SHGetFileInfoW" | "SHGetFileInfoA" => 5,
+        | "SHGetFileInfoW" | "SHGetFileInfoA" | "SHGetFileInfo" => 5,
         "SendMessageCallbackW" | "SendMessageCallbackA" => 6,
         _ => return None,
     })
@@ -1158,7 +1158,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(result)
         }
         "SHGetImageList" => ok(get_image_list(ctx, memory, args[0], whole(1), whole(2))),
-        "SHGetFileInfoW" | "SHGetFileInfoA" => {
+        // (Shell32's plain SHGetFileInfo is SHGetFileInfoA, the same
+        // address on Windows: windows-oracle nat2198.c, #2198. Double
+        // Commander imports it by that name.)
+        "SHGetFileInfoW" | "SHGetFileInfoA" | "SHGetFileInfo" => {
             // SHGetFileInfo(path, attributes, SHFILEINFO*, size, flags):
             // `shfileinfo` (#1920, #1921).
             ok(crate::win32::shfileinfo::get_file_info(ctx, memory, name.ends_with('W'), args, system_image_list))

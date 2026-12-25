@@ -82,6 +82,11 @@ pub(super) fn dispatch_call(
             // WNDCLASSEX's hIconSm (#875).
             let icon_small = if name == "RegisterClassExA" { field(memory, 10) } else { 0 };
             let class_name = class_name_from(ctx, memory, class_va);
+            // Which classes a DLL registers, e.g. a native one in the
+            // diagnosis mode (#2198).
+            if std::env::var_os("OTW_TRACE_CLASSES").is_some() {
+                eprintln!("[class] {name} {class_name:?} instance {instance:#x} style {style:#x}");
+            }
             let mut shared = ctx.shared.borrow_mut();
             if let Some(existing) = shared
                 .gui
@@ -243,6 +248,19 @@ pub(super) fn dispatch_call(
                 return ok(geometry.visible as u32);
             }
             ok(is_window_visible(&ctx.shared.borrow().gui, args[0]) as u32)
+        }
+        // A window that is neither a child nor message-only: owned and
+        // pop-up ones too; not the desktop's, none or a made-up one, the
+        // last error left (windows-oracle nat2198.c, #2198; Windows 11's
+        // comctl32 asks).
+        "IsTopLevelWindow" => {
+            let shared = ctx.shared.borrow();
+            let top = shared.gui.window(args[0]).is_some_and(|w| {
+                let child = w.parent != 0 && w.style & WS_CHILD != 0;
+                let message_only = w.parent == HWND_MESSAGE || w.owner == HWND_MESSAGE;
+                !child && !message_only
+            });
+            ok(u32::from(top && args[0] != DESKTOP_HWND))
         }
         "IsWindowEnabled" => ok(ctx
             .shared

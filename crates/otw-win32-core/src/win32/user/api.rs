@@ -122,6 +122,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "IsWindow"
         | "IsWindowEnabled"
         | "IsWindowVisible"
+        | "IsTopLevelWindow"
         | "GetWindowDC"
         | "GetSysColor"
         | "SetCapture"

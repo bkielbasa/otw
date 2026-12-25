@@ -60,7 +60,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "DecryptFileW" => 2,
         "SystemFunction040" | "SystemFunction041" | "StrRetToStrW" => 3,
         // (condition mask as two stack slots, type mask, condition)
-        "VerSetConditionMask" | "IUnknown_QueryService" | "StrRetToBufW" => 4,
+        "VerSetConditionMask" | "IUnknown_QueryService" | "StrRetToBufW" | "QISearch" => 4,
         // (info, type mask, condition mask as two stack slots)
         "RtlVerifyVersionInfo" => 4,
         "InitiateSystemShutdownExW" => 6,
@@ -73,6 +73,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn shlwapi_ordinal(ordinal: u16) -> Option<&'static str> {
     Some(match ordinal {
         176 => "IUnknown_QueryService",
+        219 => "QISearch",
         437 => "IsOS",
         _ => return None,
     })
@@ -648,6 +649,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(E_NOTIMPL)
         }
+        // (that, table, riid, ppv): `win32::qisearch`, #2198.
+        "QISearch" => ok(crate::win32::qisearch::qi_search(memory, whole(0), whole(1), whole(2), whole(3))),
         // Encrypted files are not kept, so there is nothing to decrypt;
         // file security is the folder's.
         "DecryptFileW" => ok(1),

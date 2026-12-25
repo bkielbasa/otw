@@ -37,7 +37,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "QueryThreadCycleTime" | "QueryProcessCycleTime" | "VirtualUnlock" => 2,
         "GetProcessGroupAffinity" | "SetThreadGroupAffinity" | "SetThreadIdealProcessorEx" | "LocateXStateFeature"
         | "CopyContext" | "RaiseFailFastException" => 3,
-        "InitializeContext" | "SignalObjectAndWait" | "EventWrite" => 4,
+        "InitializeContext" | "SignalObjectAndWait" => 4,
         "CoWaitForMultipleHandles" => 5,
         "VirtualAllocExNuma" | "RtlInstallFunctionTableCallback" => 6,
         _ => return None,
@@ -184,8 +184,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RoUninitialize" => 0,
         // (SetThreadToken, RevertToSelf and SetKernelObjectSecurity are
         // `security::api`'s: threads impersonate.)
-        // ── Event tracing: no sessions listen ──
-        "EventWrite" => 0,
+        // (Event tracing is `win32::etw`'s.)
         // ── COM hooks ──
         // (CoGetContextToken and CoGetObjectContext are `objctx`'s.)
         "CoRegisterInitializeSpy" => {

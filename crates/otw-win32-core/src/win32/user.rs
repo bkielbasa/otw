@@ -194,6 +194,9 @@ mod framemetrics_tests;
 mod sessionparams_tests;
 #[cfg(test)]
 mod resource_tests;
+/// IsTopLevelWindow (#2198).
+#[cfg(test)]
+mod toplevel_tests;
 
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;
