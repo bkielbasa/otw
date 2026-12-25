@@ -120,11 +120,23 @@ impl ListFont {
     pub(crate) fn extent_width(&self, text: &[u16]) -> i32 {
         match &self.truetype {
             Some(font) => crate::win32::ttfont::truetype_text_width(&self.ctx, self.handle, font, text),
-            None => match self.face_line(text) {
-                crate::win32::ttfont::FaceLine::Bytes(bytes) => user::text_width(&bytes),
-                line => line.width(Self::face()),
+            None => match (self.system(), self.face_line(text)) {
+                (Some(face), crate::win32::ttfont::FaceLine::Bytes(bytes)) => face.text_width(&bytes),
+                (Some(face), line) => line.width(face),
+                (None, crate::win32::ttfont::FaceLine::Bytes(bytes)) => user::text_width(&bytes),
+                (None, line) => line.width(Self::face()),
             },
         }
+    }
+
+    /// The System font's face when that is the font (SYSTEM_FONT given
+    /// with WM_SETFONT): its text is measured in it, as it is drawn
+    /// (#2235; tv2222.c, run 51851142525: a tree's "root", 25 wide in
+    /// SYSTEM_FONT, has a text rectangle of 29).
+    pub(super) fn system(&self) -> Option<&'static crate::win32::gfx::FontFace> {
+        let system = crate::win32::gfx::system_face();
+        let face = self.ctx.shared.borrow().gdi.font(self.handle).face();
+        (self.truetype.is_none() && core::ptr::eq(face, system)).then_some(system)
     }
 
     /// The bitmap face text is drawn in without a TrueType font.
@@ -134,7 +146,7 @@ impl ListFont {
 
     /// Text laid out in the bitmap face (`face`).
     pub(crate) fn face_line(&self, text: &[u16]) -> crate::win32::ttfont::FaceLine {
-        crate::win32::ttfont::FaceLine::new(&self.ctx, Self::face(), text)
+        crate::win32::ttfont::FaceLine::new(&self.ctx, self.system().unwrap_or(Self::face()), text)
     }
 
     /// The font's cell height (tmHeight).
@@ -219,7 +231,10 @@ impl ListFont {
                 let tm = font.text_metrics();
                 tm.height + tm.external_leading + 3
             }
-            None => ROW_HEIGHT,
+            // (A bitmap face's height and 3 as well, no less than OTW's
+            // 16: 18 in the System font, 16 high, as Windows' tree is
+            // with SYSTEM_FONT; tv2222, "SYSTEM_FONT: height 18"; #2235.)
+            None => ROW_HEIGHT.max(self.ctx.shared.borrow().gdi.font(self.handle).face().height + 3),
         };
         let height = text.max(image);
         if even { height & !1 } else { height }

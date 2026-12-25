@@ -50,6 +50,10 @@ pub(super) struct Program<'a> {
     /// Every notification its window was sent: the code, and an
     /// NMTREEVIEW's action, old item and new item.
     pub(super) told: Vec<(i32, u32, u32, u32)>,
+    /// The same with what each NMTREEVIEW item had (#2235): the code,
+    /// the action, the old and the new item's handle, mask and state,
+    /// and their lParams.
+    pub(super) fields: Vec<(i32, u32, [u32; 3], [u32; 3], u64, u64)>,
     /// The same as tree984.c prints them (#984), the items by their
     /// place in `order`; and the codes answered with 1.
     pub(super) log: Vec<String>,
@@ -88,7 +92,7 @@ impl<'a> Program<'a> {
     pub(super) fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
         let hwnd = 0x300;
         ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
-        Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), log: Vec::new(), order: Vec::new(), refuse: Vec::new(), drawn: Vec::new(), draw_answers: (0, 0), draw_skip: 0, draw_colours: None, drawn1020: Vec::new(), draw_font: None }
+        Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), fields: Vec::new(),log: Vec::new(), order: Vec::new(), refuse: Vec::new(), drawn: Vec::new(), draw_answers: (0, 0), draw_skip: 0, draw_colours: None, drawn1020: Vec::new(), draw_font: None }
     }
 
     /// Put the tree in the program's window, whose procedure is a
@@ -118,6 +122,12 @@ impl<'a> Program<'a> {
             let action = self.read_u32(lparam + action_at).unwrap_or(0);
             let (old, new) = (View::new(self, &TVITEM, lparam + old_at).get32(self, 1), View::new(self, &TVITEM, lparam + new_at).get32(self, 1));
             self.told.push((code as i32, action, old, new));
+            let fields = |program: &mut Self, at: u32| {
+                let item = View::new(program, &TVITEM, lparam + at);
+                ([item.get32(program, 1), item.get32(program, 0), item.get32(program, 2)], item.get(program, 9))
+            };
+            let ((old, old_param), (new, new_param)) = (fields(self, old_at), fields(self, new_at));
+            self.fields.push((code as i32, action, old, new, old_param, new_param));
             let line = self.logged(code as i32, lparam);
             self.log.push(line);
             return u32::from(self.refuse.contains(&(code as i32)));

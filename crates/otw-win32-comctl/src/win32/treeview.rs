@@ -42,6 +42,9 @@ mod focus;
 #[cfg(test)]
 mod focus_tests;
 mod navigate;
+mod font;
+#[cfg(test)]
+mod tests_2235;
 use self::{items::*, layout::*, checkbox::*, paint::*};
 
 const TVI_ROOT: u32 = 0xFFFF_0000;
@@ -169,6 +172,9 @@ pub struct TreeView {
     /// The state image list a TVS_CHECKBOXES tree made itself (#984; 0:
     /// none), while it is `state_images`.
     own_states: u32,
+    /// The font the tree made for itself (`font`; 0: it was given one,
+    /// or was not made by WM_CREATE).
+    own_font: u32,
     /// The image lists' widths (0: not known, 16).
     image_width: i32,
     state_width: i32,
@@ -410,6 +416,16 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_DELETEITEM
         0x1101 => {
             let style = style(ctx, hwnd);
+            // (The parent told of each item first, #2235.)
+            let all = lparam == 0 || lparam == TVI_ROOT;
+            let gone = with_tree(ctx, hwnd, |tree| {
+                let mut gone = Vec::new();
+                for root in if all { tree.roots.clone() } else { vec![lparam] } {
+                    going(tree, root, &mut gone);
+                }
+                gone
+            });
+            tell_deleted(ctx, memory, hwnd, &gone);
             with_tree(ctx, hwnd, |tree| {
                 if lparam == 0 || lparam == TVI_ROOT {
                     tree.rescan = true;
@@ -430,7 +446,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             1
         }
         // TVM_EXPAND
-        0x1102 => expand(ctx, memory, hwnd, lparam, wparam),
+        0x1102 => expand_told(ctx, memory, hwnd, lparam, wparam, true),
         // TVM_GETITEMRECT (wParam: text only; lParam: in item, out RECT)
         // (The RECT whole, #2082.)
         0x1104 => {
@@ -540,7 +556,8 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_SELECTITEM (TVGN_CARET 9; others: first visible / drop target)
         0x110B => {
             if wparam == 9 {
-                select(ctx, memory, hwnd, lparam, 0);
+                // (0 when the parent refused, #2235.)
+                return u32::from(select(ctx, memory, hwnd, lparam, 0));
             } else if wparam == 5 {
                 with_tree(ctx, hwnd, |tree| {
                     if let Some(row) = rows(tree).iter().position(|r| r.0 == lparam) {
@@ -719,7 +736,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x111D => set_color(ctx, hwnd, lparam, |tree| &mut tree.bk_color, CLR_NONE),
         0x111E => set_color(ctx, hwnd, lparam, |tree| &mut tree.text_color, CLR_NONE),
         0x1125 => set_color(ctx, hwnd, lparam, |tree| &mut tree.insert_mark_color, default_insert_mark()),
-        0x111F => with_tree(ctx, hwnd, |tree| tree.bk_color.unwrap_or(CLR_NONE)),
+        // (Version 6 answers the window colour until one is set, version
+        // 5 -1: tv2222, "bk ffffff" and "bk ffffffff"; #2235.)
+        0x111F => {
+            let unset = if version6(ctx) { crate::win32::gfx::rgb_to_colorref(sys_color(5)) } else { CLR_NONE };
+            with_tree(ctx, hwnd, |tree| tree.bk_color.unwrap_or(unset))
+        }
         0x1120 => with_tree(ctx, hwnd, |tree| tree.text_color.unwrap_or(CLR_NONE)),
         0x1126 => with_tree(ctx, hwnd, |tree| tree.insert_mark_color.unwrap_or_else(default_insert_mark)),
         // TVM_SETINSERTMARK (fAfter, item; 0 takes it away, as
@@ -771,8 +793,19 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             invalidate(ctx, hwnd);
             0
         }
+        // WM_CREATE: the tree's own font (#2235, `font`).
+        0x0001 => {
+            font::own_font(ctx, hwnd);
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // (The tree deletes its own font as it takes another and makes
+        // it again for none.)
         user::WM_SETFONT => {
+            font::drop_own_font(ctx, hwnd);
             let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            if wparam == 0 {
+                font::own_font(ctx, hwnd);
+            }
             with_tree(ctx, hwnd, |tree| tree.rescan = true);
             sync_scroll(ctx, memory, hwnd);
             result
@@ -832,13 +865,13 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         user::WM_LBUTTONDOWN | user::WM_LBUTTONDBLCLK => {
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
-            user::set_focus(ctx, memory, hwnd);
             let (item, flags) = hit_test(ctx, memory, hwnd, x, y);
-            if item != 0 && (flags & 0x10 != 0 || msg == user::WM_LBUTTONDBLCLK) {
-                expand(ctx, memory, hwnd, item, 3);
-            }
             let check_box = flags & 0x40 != 0 && style(ctx, hwnd) & TVS_CHECKBOXES != 0;
             if msg == user::WM_LBUTTONDBLCLK {
+                user::set_focus(ctx, memory, hwnd);
+                if item != 0 {
+                    expand(ctx, memory, hwnd, item, 3);
+                }
                 if item != 0 && flags & (0x2 | 0x4 | 0x40 | 0x20) != 0 && !check_box {
                     select(ctx, memory, hwnd, item, 1); // TVC_BYMOUSE
                 }
@@ -848,8 +881,15 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             // A click tells NM_CLICK first, then selects (tree984: a real
             // click on a label, "-2 -450 -451"); a click on a check box
             // toggles it unless NM_CLICK was answered, and selects nothing
-            // (#984).
+            // (#984). NM_CLICK comes before the focus (NM_SETFOCUS) and
+            // before a button expands its item (#2235; tv2222: "tree left
+            // click 30 27: NM_CLICK, NM_SETFOCUS", "tree left click 11
+            // 99: NM_CLICK, TVN_ITEMEXPANDINGA").
             let answer = notify(ctx, memory, hwnd, NM_CLICK, 0, 0, 0);
+            user::set_focus(ctx, memory, hwnd);
+            if item != 0 && flags & 0x10 != 0 {
+                expand(ctx, memory, hwnd, item, 3);
+            }
             if item != 0 && check_box {
                 if answer == 0 {
                     toggle(ctx, memory, hwnd, item);
@@ -920,7 +960,19 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             0
         }
         user::WM_GETDLGCODE => 0x1 | 0x4, // DLGC_WANTARROWS | DLGC_WANTCHARS
+        // (The parent told of every item, the roots in turn and an
+        // item's children before it: tv2222, "destroy tree: notify tree
+        // TVN_DELETEITEMA old b ..., old a ..., old c ..."; #2235.)
         user::WM_DESTROY => {
+            let gone = with_tree(ctx, hwnd, |tree| {
+                let mut gone = Vec::new();
+                for root in tree.roots.clone() {
+                    going(tree, root, &mut gone);
+                }
+                gone
+            });
+            tell_deleted(ctx, memory, hwnd, &gone);
+            font::drop_own_font(ctx, hwnd);
             ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.remove(&hwnd);
             0
         }

@@ -190,13 +190,30 @@ pub(super) fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         header.set(memory, index, value);
     }
     let _ = memory.write_u32(block + action_at, action);
+    // What Windows fills of the two items (#2235; tv2222, run
+    // 51849997690): TVN_SELCHANGING and TVN_SELCHANGED the handle, state
+    // and lParam of both, the mask there even for no item ("old 0 mask 1c
+    // state 0 new b mask 1c state 0 lparam 301"); TVN_ITEMEXPANDING and
+    // TVN_ITEMEXPANDED the new item's images too ("new root mask 3e"),
+    // and its cChildren when it was given one ("new other mask 7e").
+    let selection = matches!(notify_code(code, false), TVN_SELCHANGINGA | TVN_SELCHANGEDA);
     for (offset, handle) in [(old_at, old), (new_at, new)] {
         if handle == 0 {
+            if selection {
+                let _ = memory.write_u32(block + offset, TVIF_SELECTION);
+            }
             continue;
         }
         let item = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned());
         if let Some(item) = item {
-            let _ = memory.write_u32(block + offset, TVIF_HANDLE_ALL);
+            let mask = if selection {
+                TVIF_SELECTION
+            } else if item.has_children {
+                TVIF_HANDLE_ALL | TVIF_CHILDREN
+            } else {
+                TVIF_HANDLE_ALL
+            };
+            let _ = memory.write_u32(block + offset, mask);
             // The whole state, as Windows gives it (tree984: itemNew's
             // 1000 at TVN_SELCHANGING, 1002 at TVN_SELCHANGED, #984).
             View::new(memory, &TVITEM, block + offset).set(memory, 3, 0xFFFF);
@@ -224,14 +241,61 @@ pub(super) fn notify_code(code: u32, wide: bool) -> u32 {
 
 /// The fields filled in NMTREEVIEW items.
 const TVIF_HANDLE_ALL: u32 = TVIF_STATE | TVIF_PARAM | TVIF_IMAGE | TVIF_SELECTEDIMAGE | 0x10;
+/// Those of TVN_SELCHANGING and TVN_SELCHANGED: TVIF_HANDLE, TVIF_STATE
+/// and TVIF_PARAM.
+const TVIF_SELECTION: u32 = TVIF_STATE | TVIF_PARAM | 0x10;
+/// TVN_DELETEITEMA, and its item's TVIF_HANDLE | TVIF_PARAM.
+const TVN_DELETEITEMA: u32 = (-409i32) as u32;
+const TVIF_DELETED: u32 = TVIF_PARAM | 0x10;
 
-pub(super) fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, action: u32) {
+/// The items under `handle` and itself, in the order Windows tells them
+/// deleted: an item's children before it (tv2222: TVM_DELETEITEM of
+/// child1 tells "grandchild" then "child1").
+pub(super) fn going(tree: &TreeView, handle: u32, into: &mut Vec<(u32, u64)>) {
+    let Some(item) = tree.items.get(&handle) else { return };
+    for &child in &item.children {
+        going(tree, child, into);
+    }
+    into.push((handle, item.lparam));
+}
+
+/// TVN_DELETEITEM for each of `items` (handle and lParam), which are
+/// about to go: an NMTREEVIEW whose itemOld has the handle and the
+/// lParam, mask TVIF_HANDLE | TVIF_PARAM ("notify tree TVN_DELETEITEMA
+/// old grandchild mask 14 lparam 303"); #2235.
+pub(super) fn tell_deleted(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, items: &[(u32, u64)]) {
+    let Some((parent, id)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.parent, w.id)).filter(|w| w.0 != 0) else { return };
+    let code = notify_code(TVN_DELETEITEMA, crate::win32::controls::notifies_wide(ctx, parent));
+    let (_, old_at, _, size) = nmtreeview_offsets(memory);
+    for &(handle, lparam) in items {
+        if ctx.shared.borrow().gui.window(parent).is_none() {
+            return;
+        }
+        let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+        let _ = memory.write_bytes(block, &vec![0; size as usize]);
+        let header = View::new(memory, &NMHDR, block);
+        for (index, value) in [hwnd, id, code].into_iter().enumerate() {
+            header.set(memory, index, value);
+        }
+        let item = View::new(memory, &TVITEM, block + old_at);
+        item.set(memory, 0, TVIF_DELETED);
+        item.set(memory, 1, handle);
+        item.set_wide(memory, 9, lparam);
+        user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+        ctx.shared.borrow_mut().heap.free(block);
+    }
+}
+
+/// Select `handle`; false when the parent refused TVN_SELCHANGING
+/// (TVM_SELECTITEM then answers 0: tv2222, "(refused) tree
+/// TVM_SELECTITEM 9 ptr -> 0").
+pub(super) fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, action: u32) -> bool {
     let old = with_tree(ctx, hwnd, |tree| tree.selected);
     if old == handle {
-        return;
+        return true;
     }
     if notify(ctx, memory, hwnd, TVN_SELCHANGINGA, action, old, handle) != 0 {
-        return;
+        return false;
     }
     // Each item's state through change_state: version 6 tells
     // TVN_ITEMCHANGING and TVN_ITEMCHANGED for the old item, then the
@@ -244,6 +308,7 @@ pub(super) fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     with_tree(ctx, hwnd, |tree| tree.selected = handle);
     notify(ctx, memory, hwnd, TVN_SELCHANGEDA, action, old, handle);
     invalidate(ctx, hwnd);
+    true
 }
 
 /// What Left or Right does to the selected item.
@@ -286,9 +351,27 @@ pub(super) fn sideways(tree: &TreeView, selected: u32, inward: bool) -> Sideways
 
 /// TVE_COLLAPSE 1, TVE_EXPAND 2, TVE_TOGGLE 3.
 pub(super) fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, how: u32) -> u32 {
-    let Some(expanded) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| i.state & TVIS_EXPANDED != 0)) else {
+    expand_told(ctx, memory, hwnd, handle, how, false)
+}
+
+/// `expand`, by the mouse or a key, or by TVM_EXPAND (`by_message`),
+/// which tells the parent nothing of an item that was expanded before
+/// (TVIS_EXPANDEDONCE). What Windows does (#2235; tv2222, run
+/// 51849997690):
+///
+/// * the item has TVIS_EXPANDEDONCE only after TVN_ITEMEXPANDED the
+///   first time ("TVN_ITEMEXPANDEDA action 2 ... new root mask 3e state
+///   20", then "states root 60/1");
+/// * an item given cChildren that has no children when TVN_ITEMEXPANDING
+///   comes back is not expanded: nothing more is told and TVM_EXPAND
+///   answers 0 ("TVN_ITEMEXPANDINGA action 2 ... new other mask 7e state
+///   0", "tree TVM_EXPAND 2 ptr -> 0", "other 0/1"; a click on its button
+///   the same).
+pub(super) fn expand_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, how: u32, by_message: bool) -> u32 {
+    let Some((expanded, once)) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| (i.state & TVIS_EXPANDED != 0, i.state & TVIS_EXPANDEDONCE != 0))) else {
         return 0;
     };
+    let told = !(by_message && once);
     let want = match how & 3 {
         1 => false,
         2 => true,
@@ -299,7 +382,10 @@ pub(super) fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         return 1;
     }
     let action = if want { 2 } else { 1 };
-    if notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, action, 0, handle) != 0 {
+    if told && notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, action, 0, handle) != 0 {
+        return 0;
+    }
+    if want && with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_none_or(|i| i.has_children && i.children.is_empty())) {
         return 0;
     }
     let style = style(ctx, hwnd);
@@ -310,14 +396,20 @@ pub(super) fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         if let Some(item) = tree.items.get_mut(&handle) {
             item.state ^= TVIS_EXPANDED;
-            // Expanded once, it keeps TVIS_EXPANDEDONCE (tree984: 1060,
-            // collapsed 1040).
-            if want {
-                item.state |= TVIS_EXPANDEDONCE;
-            }
         }
     });
-    notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, action, 0, handle);
+    if told {
+        notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, action, 0, handle);
+    }
+    // Expanded once, it keeps TVIS_EXPANDEDONCE (tree984: 1060,
+    // collapsed 1040), from after TVN_ITEMEXPANDED on.
+    if want {
+        with_tree(ctx, hwnd, |tree| {
+            if let Some(item) = tree.items.get_mut(&handle) {
+                item.state |= TVIS_EXPANDEDONCE;
+            }
+        });
+    }
     sync_scroll(ctx, memory, hwnd);
     invalidate(ctx, hwnd);
     1

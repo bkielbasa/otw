@@ -320,10 +320,83 @@ static void plain(void) {
     }
 }
 
+/* ---- Round 2235: the font a tree starts with, and its rows in others ---- */
+
+static void font_of(HWND h, const char *what) {
+    HFONT f = (HFONT)SendMessageA(h, WM_GETFONT, 0, 0);
+    LOGFONTA lf;
+    memset(&lf, 0, sizeof lf);
+    if (f && GetObjectA(f, sizeof lf, &lf)) printf("    %s: font '%s' height %ld weight %ld\n", what, lf.lfFaceName, lf.lfHeight, lf.lfWeight);
+    else printf("    %s: font %s\n", what, f ? "not a font" : "none");
+}
+
+/* A label's width in a font as GetTextExtentPoint32 measures it. */
+static int extent_in(HFONT f, const char *text) {
+    HDC dc = GetDC(tree);
+    HGDIOBJ old = SelectObject(dc, f);
+    SIZE s = {0, 0};
+    GetTextExtentPoint32A(dc, text, (int)strlen(text), &s);
+    SelectObject(dc, old);
+    ReleaseDC(tree, dc);
+    return s.cx;
+}
+
+static void font_rows(const char *what) {
+    static const char *labels[4] = {"root", "first", "A longer label", "Wide WAVE"};
+    int i;
+    font_of(tree, what);
+    printf("    %s: height %d visible %d\n", what, (int)SendMessageA(tree, TVM_GETITEMHEIGHT, 0, 0), (int)SendMessageA(tree, TVM_GETVISIBLECOUNT, 0, 0));
+    for (i = 0; i < 4; i++) {
+        RECT r;
+        HFONT f = (HFONT)SendMessageA(tree, WM_GETFONT, 0, 0);
+        LOGFONTA lf;
+        HFONT icon;
+        *(HTREEITEM *)&r = items[i];
+        SendMessageA(tree, TVM_GETITEMRECT, TRUE, (LPARAM)&r);
+        SystemParametersInfoA(SPI_GETICONTITLELOGFONT, sizeof lf, &lf, 0);
+        icon = CreateFontIndirectA(&lf);
+        printf("    %s: \"%s\" text %ld %ld %ld %ld; extent in its font %d, in the system font %d, in the icon title font %d\n", what, labels[i], r.left,
+               r.top, r.right, r.bottom, f ? extent_in(f, labels[i]) : -1, extent_in((HFONT)GetStockObject(SYSTEM_FONT), labels[i]),
+               extent_in(icon, labels[i]));
+        DeleteObject(icon);
+    }
+}
+
+static void fonts(void) {
+    static const char *labels[4] = {"root", "first", "A longer label", "Wide WAVE"};
+    int i;
+    HFONT big;
+    cp_section("fonts");
+    item_count = 0;
+    tree = cp_create("tree", WS_EX_CLIENTEDGE, WC_TREEVIEWA, "", WS_CHILD | WS_VISIBLE | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, 10, 10, 220, 200, 510);
+    for (i = 0; i < 4; i++) {
+        TVINSERTSTRUCTA is;
+        memset(&is, 0, sizeof is);
+        is.hParent = TVI_ROOT;
+        is.hInsertAfter = TVI_LAST;
+        is.item.mask = TVIF_TEXT;
+        is.item.pszText = (LPSTR)labels[i];
+        items[item_count++] = (HTREEITEM)SendMessageA(tree, TVM_INSERTITEMA, 0, (LPARAM)&is);
+    }
+    font_rows("as made");
+    SendMessageA(tree, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
+    font_rows("DEFAULT_GUI_FONT");
+    SendMessageA(tree, WM_SETFONT, (WPARAM)GetStockObject(SYSTEM_FONT), TRUE);
+    font_rows("SYSTEM_FONT");
+    big = CreateFontA(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, "Arial");
+    SendMessageA(tree, WM_SETFONT, (WPARAM)big, TRUE);
+    font_rows("Arial -20");
+    SendMessageA(tree, WM_SETFONT, 0, TRUE);
+    font_rows("WM_SETFONT 0");
+    cp_destroy(tree);
+    DeleteObject(big);
+}
+
 int main(void) {
     cp_init("tv2222");
     lines();
     plain();
+    fonts();
     cp_done();
     return 0;
 }

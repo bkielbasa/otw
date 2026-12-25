@@ -1,0 +1,35 @@
+# scripts/windows-oracle/tv2222.c (with ctl2222.h) on Windows Server 2025 (x64), run 51851142525, its section "fonts" of #2235, without the TVN_DELETEITEM lines of its end (the probe names their items wrongly); Windows' output, kept for #2235
+fonts:
+  create tree SysTreeView32 style 50000007 ex 200
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    as made: font 'Segoe UI' height -12 weight 400
+    as made: height 18 visible 10
+    as made: "root" text 19 0 45 18; extent in its font 22, in the system font 25, in the icon title font 22
+    as made: "first" text 19 18 43 36; extent in its font 20, in the system font 25, in the icon title font 20
+    as made: "A longer label" text 19 36 96 54; extent in its font 73, in the system font 89, in the icon title font 73
+    as made: "Wide WAVE" text 19 54 85 72; extent in its font 62, in the system font 77, in the icon title font 62
+    DEFAULT_GUI_FONT: font 'MS Shell Dlg' height -11 weight 400
+    DEFAULT_GUI_FONT: height 16 visible 12
+    DEFAULT_GUI_FONT: "root" text 19 0 41 16; extent in its font 18, in the system font 25, in the icon title font 22
+    DEFAULT_GUI_FONT: "first" text 19 16 39 32; extent in its font 16, in the system font 25, in the icon title font 20
+    DEFAULT_GUI_FONT: "A longer label" text 19 32 87 48; extent in its font 64, in the system font 89, in the icon title font 73
+    DEFAULT_GUI_FONT: "Wide WAVE" text 19 48 83 64; extent in its font 60, in the system font 77, in the icon title font 62
+    SYSTEM_FONT: font 'System' height 16 weight 700
+    SYSTEM_FONT: height 18 visible 10
+    SYSTEM_FONT: "root" text 19 0 48 18; extent in its font 25, in the system font 25, in the icon title font 22
+    SYSTEM_FONT: "first" text 19 18 48 36; extent in its font 25, in the system font 25, in the icon title font 20
+    SYSTEM_FONT: "A longer label" text 19 36 112 54; extent in its font 89, in the system font 89, in the icon title font 73
+    SYSTEM_FONT: "Wide WAVE" text 19 54 100 72; extent in its font 77, in the system font 77, in the icon title font 62
+    Arial -20: font 'Arial' height -20 weight 400
+    Arial -20: height 26 visible 7
+    Arial -20: "root" text 19 0 58 26; extent in its font 35, in the system font 25, in the icon title font 22
+    Arial -20: "first" text 19 26 56 52; extent in its font 33, in the system font 25, in the icon title font 20
+    Arial -20: "A longer label" text 19 52 143 78; extent in its font 120, in the system font 89, in the icon title font 73
+    Arial -20: "Wide WAVE" text 19 78 132 104; extent in its font 109, in the system font 77, in the icon title font 62
+    WM_SETFONT 0: font 'Segoe UI' height -12 weight 400
+    WM_SETFONT 0: height 18 visible 10
+    WM_SETFONT 0: "root" text 19 0 45 18; extent in its font 22, in the system font 25, in the icon title font 22
+    WM_SETFONT 0: "first" text 19 18 43 36; extent in its font 20, in the system font 25, in the icon title font 20
+    WM_SETFONT 0: "A longer label" text 19 36 96 54; extent in its font 73, in the system font 89, in the icon title font 73
+    WM_SETFONT 0: "Wide WAVE" text 19 54 85 72; extent in its font 62, in the system font 77, in the icon title font 62
+  destroy tree

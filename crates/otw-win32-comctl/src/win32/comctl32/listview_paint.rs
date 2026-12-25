@@ -210,7 +210,7 @@ pub(crate) fn draw_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     }
     // Laid out in the face first, what it lacks linked (#717).
     let lines: Vec<crate::win32::ttfont::FaceLine> = texts.iter().map(|text| font.face_line(&text.text)).collect();
-    let face = ListFont::face();
+    let face = font.system().unwrap_or(ListFont::face());
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
         for (text, line) in texts.iter().zip(&lines) {
