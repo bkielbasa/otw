@@ -42,7 +42,7 @@ use crate::win32::{
     controls,
     gdi::{self, GdiObject},
     gfx::{self, Rect},
-    unicode, user, ApiContext, GuestMemory,
+    unicode, user, ApiContext, GuestMemory, GuestMemoryAt,
 };
 
 pub const LM_HITTEST: u32 = 0x0700;
@@ -489,29 +489,31 @@ fn header_size(memory: &dyn GuestMemory) -> u32 {
     }
 }
 
-fn write_units(memory: &mut dyn GuestMemory, va: u32, units: &[u16], room: u32) {
+/// Every address here whole: a 64-bit program's LITEM and LHITTESTINFO
+/// may be above 4 GiB (#2028).
+fn write_units(memory: &mut dyn GuestMemory, va: u64, units: &[u16], room: u32) {
     let take = units.len().min(room.saturating_sub(1) as usize);
     let bytes: Vec<u8> = units[..take].iter().chain(core::iter::once(&0)).flat_map(|u| u.to_le_bytes()).collect();
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
-fn read_units(memory: &mut dyn GuestMemory, va: u32, room: u32) -> Vec<u16> {
-    let bytes = memory.read_bytes(va, room as usize * 2).unwrap_or_default();
+fn read_units(memory: &mut dyn GuestMemory, va: u64, room: u32) -> Vec<u16> {
+    let bytes = memory.read_bytes_at(va, room as usize * 2).unwrap_or_default();
     bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect()
 }
 
 /// Write an item into a LITEM at `va`: the fields `mask` names.
-fn write_item(memory: &mut dyn GuestMemory, va: u32, index: usize, item: &Item, mask: u32, state_mask: u32) {
+fn write_item(memory: &mut dyn GuestMemory, va: u64, index: usize, item: &Item, mask: u32, state_mask: u32) {
     if mask & LIF_STATE != 0 {
-        let _ = memory.write_u32(va + 8, item.state & state_mask);
+        let _ = memory.write_u32_at(va + 8, item.state & state_mask);
     }
     if mask & LIF_ITEMID != 0 {
         write_units(memory, va + 16, &item.id, ID_LENGTH);
     }
     if mask & LIF_URL != 0 {
-        write_units(memory, va + 16 + ID_LENGTH * 2, &item.url, URL_LENGTH);
+        write_units(memory, va + 16 + u64::from(ID_LENGTH * 2), &item.url, URL_LENGTH);
     }
-    let _ = memory.write_u32(va + 4, index as u32);
+    let _ = memory.write_u32_at(va + 4, index as u32);
 }
 
 /// Tell the parent: NMHDR, and with an item an NMLINK (its index, id
@@ -534,7 +536,7 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, 
     let _ = memory.write_u32(block + 2 * ptr, code);
     if let Some(index) = item {
         let it = with_link(ctx, hwnd, |l| l.items.get(index).cloned()).unwrap_or_default();
-        write_item(memory, block + header, index, &it, LIF_ITEMID | LIF_URL, 0);
+        write_item(memory, u64::from(block + header), index, &it, LIF_ITEMID | LIF_URL, 0);
     }
     let answer = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     user::free_scratch(ctx, block);
@@ -698,53 +700,63 @@ pub fn syslink_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         LM_GETIDEALHEIGHT => {
             let (_, widest, lines, line_height) = measured(ctx, hwnd, wparam as i32);
             let height = lines * line_height;
-            if lparam != 0 {
-                let _ = memory.write_u32(lparam, widest as u32);
-                let _ = memory.write_u32(lparam + 4, height as u32);
+            // (The SIZE whole, as the program's SendMessage gives it,
+            // #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if at != 0 {
+                let _ = memory.write_u32_at(at, widest as u32);
+                let _ = memory.write_u32_at(at + 4, height as u32);
             }
             height as u32
         }
         LM_GETITEM | LM_SETITEM => {
-            if lparam == 0 {
+            // (The LITEM whole, #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if at == 0 {
                 return 0;
             }
-            let mask = memory.read_u32(lparam).unwrap_or(0);
-            let index = memory.read_u32(lparam + 4).unwrap_or(0) as usize;
-            let state = memory.read_u32(lparam + 8).unwrap_or(0);
-            let state_mask = memory.read_u32(lparam + 12).unwrap_or(0);
+            let mask = memory.read_u32_at(at).unwrap_or(0);
+            let index = memory.read_u32_at(at + 4).unwrap_or(0) as usize;
+            let state = memory.read_u32_at(at + 8).unwrap_or(0);
+            let state_mask = memory.read_u32_at(at + 12).unwrap_or(0);
             let Some(mut item) = with_link(ctx, hwnd, |l| l.items.get(index).cloned()) else { return 0 };
             if msg == LM_GETITEM {
-                write_item(memory, lparam, index, &item, mask, state_mask);
+                write_item(memory, at, index, &item, mask, state_mask);
                 return 1;
             }
             if mask & LIF_STATE != 0 {
                 item.state = (item.state & !state_mask) | (state & state_mask);
             }
             if mask & LIF_ITEMID != 0 {
-                item.id = read_units(memory, lparam + 16, ID_LENGTH);
+                item.id = read_units(memory, at + 16, ID_LENGTH);
             }
             if mask & LIF_URL != 0 {
-                item.url = read_units(memory, lparam + 16 + ID_LENGTH * 2, URL_LENGTH);
+                item.url = read_units(memory, at + 16 + u64::from(ID_LENGTH * 2), URL_LENGTH);
             }
             with_link(ctx, hwnd, |l| l.items[index] = item);
             redraw(ctx, hwnd);
             1
         }
-        // LM_HITTEST: an LHITTESTINFO, its POINT then its LITEM.
+        // LM_HITTEST: an LHITTESTINFO, its POINT then its LITEM (whole,
+        // #2028).
         LM_HITTEST => {
-            if lparam == 0 {
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if at == 0 {
                 return 0;
             }
-            let x = memory.read_u32(lparam).unwrap_or(0) as i32;
-            let y = memory.read_u32(lparam + 4).unwrap_or(0) as i32;
+            let x = memory.read_u32_at(at).unwrap_or(0) as i32;
+            let y = memory.read_u32_at(at + 4).unwrap_or(0) as i32;
             let Some(index) = link_at_point(ctx, hwnd, x, y) else { return 0 };
             let item = with_link(ctx, hwnd, |l| l.items[index].clone());
-            write_item(memory, lparam + 8, index, &item, LIF_ITEMINDEX | LIF_STATE | LIF_ITEMID | LIF_URL, u32::MAX);
+            write_item(memory, at + 8, index, &item, LIF_ITEMINDEX | LIF_STATE | LIF_ITEMID | LIF_URL, u32::MAX);
             1
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }
+
+#[cfg(test)]
+mod items_high_tests;
 
 #[cfg(test)]
 mod tests {

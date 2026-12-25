@@ -84,6 +84,8 @@ mod messages_tests;
 mod tip_tests;
 #[cfg(test)]
 mod paint_tests;
+#[cfg(test)]
+mod rects_high_tests;
 use self::{tip::*, paint::*};
 
 pub const TBM_GETPOS: u32 = 0x0400;
@@ -1211,14 +1213,18 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         TBM_GETTHUMBRECT => {
             let size = client_size(ctx, hwnd);
             let rect = with_trackbar(ctx, hwnd, |t| t.thumb_rect(size));
-            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            // (The RECT whole, as the program's SendMessage gives it: a
+            // 64-bit program's may be above 4 GiB, #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
             0
         }
         // TBM_GETCHANNELRECT: along and across, whichever way it lies.
         TBM_GETCHANNELRECT => {
             let size = client_size(ctx, hwnd);
             let rect = with_trackbar(ctx, hwnd, |t| t.geometry(size).channel);
-            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
             0
         }
         // TBM_SETTHUMBLENGTH: with TBS_FIXEDLENGTH only, 4 at least.

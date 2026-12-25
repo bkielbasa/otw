@@ -28,7 +28,7 @@ use crate::win32::{
     gfx::Rect,
     user,
     x64::{Layout, View, F},
-    ApiContext, GuestMemory,
+    ApiContext, GuestMemory, GuestMemoryAt,
 };
 
 pub const UDM_SETRANGE: u32 = 0x0465;
@@ -618,6 +618,10 @@ const UDACCEL_SIZE: u32 = 8;
 
 /// The control's procedure.
 pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // The UDACCEL arrays and the outs (UDM_GETRANGE32's two, wParam's
+    // too) whole, as the program's SendMessage gives them: a 64-bit
+    // program's may be above 4 GiB (#2028). OTW's own are below.
+    let (wat, at) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
     match msg {
         // WM_CREATE: notifications to the creator; the style without its
         // border; vertical, its default width; UDS_AUTOBUDDY's buddy.
@@ -817,16 +821,18 @@ pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x0014 => 1,
         UDM_GETACCEL => {
             let accel = with_updown(ctx, hwnd, |u| u.accel.clone());
-            if wparam != 0 && lparam != 0 {
+            if wparam != 0 && at != 0 {
                 for (i, (sec, inc)) in accel.iter().take(wparam as usize).enumerate() {
-                    let _ = memory.write_u32(lparam + UDACCEL_SIZE * i as u32, *sec);
-                    let _ = memory.write_u32(lparam + UDACCEL_SIZE * i as u32 + 4, *inc);
+                    let entry = at + u64::from(UDACCEL_SIZE) * i as u64;
+                    let _ = memory.write_u32_at(entry, *sec);
+                    let _ = memory.write_u32_at(entry + 4, *inc);
                 }
             }
             accel.len() as u32
         }
         UDM_SETACCEL => {
-            let accel: Vec<(u32, u32)> = if lparam == 0 { Vec::new() } else { (0..wparam.min(0x1000)).map(|i| (memory.read_u32(lparam + UDACCEL_SIZE * i).unwrap_or(0), memory.read_u32(lparam + UDACCEL_SIZE * i + 4).unwrap_or(0))).collect() };
+            let entry = |i: u32| at + u64::from(UDACCEL_SIZE * i);
+            let accel: Vec<(u32, u32)> = if at == 0 { Vec::new() } else { (0..wparam.min(0x1000)).map(|i| (memory.read_u32_at(entry(i)).unwrap_or(0), memory.read_u32_at(entry(i) + 4).unwrap_or(0))).collect() };
             with_updown(ctx, hwnd, |u| u.accel = accel);
             1
         }
@@ -853,8 +859,8 @@ pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         UDM_GETPOS32 => {
             let (pos, err) = get_pos(ctx, memory, hwnd);
-            if lparam != 0 {
-                let _ = memory.write_u32(lparam, u32::from(err));
+            if at != 0 {
+                let _ = memory.write_u32_at(at, u32::from(err));
             }
             pos as u32
         }
@@ -871,11 +877,11 @@ pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         UDM_GETRANGE32 => {
             let (min, max) = with_updown(ctx, hwnd, |u| (u.min, u.max));
-            if wparam != 0 {
-                let _ = memory.write_u32(wparam, min as u32);
+            if wat != 0 {
+                let _ = memory.write_u32_at(wat, min as u32);
             }
-            if lparam != 0 {
-                let _ = memory.write_u32(lparam, max as u32);
+            if at != 0 {
+                let _ = memory.write_u32_at(at, max as u32);
             }
             0
         }
@@ -1027,6 +1033,9 @@ pub fn create_updown_control(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
     }
     hwnd
 }
+
+#[cfg(test)]
+mod range_high_tests;
 
 #[cfg(test)]
 mod tests {
