@@ -22,6 +22,16 @@ use crate::win32::gfx::{Rect, Region};
 use crate::win32::user::WS_CHILD;
 use crate::win32::GuiState;
 
+/// What a program's first change since the desktop last looked calls
+/// (0: nothing), from the program's thread, perhaps with its lock held:
+/// it must only wake the desktop.
+static ON_CHANGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The desktop's wake (#2272), set once by the kernel.
+pub fn set_on_change(hook: fn()) {
+    ON_CHANGE.store(hook as usize, Ordering::Release);
+}
+
 /// The state shared with the desktop (`Published::share`).
 #[derive(Debug)]
 pub struct Shown {
@@ -80,6 +90,23 @@ impl Shown {
     /// (the desktop's question: it then draws a frame).
     pub fn take_changed(&self) -> bool {
         self.changed.swap(false, Ordering::AcqRel)
+    }
+
+    /// The program changed what it shows. The first change since the
+    /// desktop last asked (`take_changed`) tells the desktop (#2272:
+    /// `set_on_change`), so that it looks now rather than at its next
+    /// timer tick; the changes after it, until it asks again, tell no one.
+    /// Whether this one told.
+    pub(crate) fn note_changed(&self) -> bool {
+        let first = !self.changed.swap(true, Ordering::AcqRel);
+        if first {
+            let hook = ON_CHANGE.load(Ordering::Acquire);
+            if hook != 0 {
+                // SAFETY: only `set_on_change` stores here, a `fn()`.
+                (unsafe { core::mem::transmute::<usize, fn()>(hook) })();
+            }
+        }
+        first
     }
 
     /// See `tray`.
@@ -182,14 +209,14 @@ impl Published {
     /// Something the desktop shows changed, perhaps a window's pixels.
     pub fn mark_changed(&self) {
         self.0.drawn.fetch_add(1, Ordering::AcqRel);
-        self.0.changed.store(true, Ordering::Release);
+        self.0.note_changed();
     }
 
     /// The program's notification-area icons (or its requests of it)
     /// changed.
     pub fn mark_tray_changed(&self) {
         self.0.tray.fetch_add(1, Ordering::AcqRel);
-        self.0.changed.store(true, Ordering::Release);
+        self.0.note_changed();
     }
 
     /// A menu's modal loop starts (true) or ends.
@@ -210,7 +237,7 @@ impl Published {
     /// Only a layer over a window changed (a GL frame, another process's
     /// frame for a child window): the windows' surfaces did not (#277).
     pub fn mark_layer_changed(&self) {
-        self.0.changed.store(true, Ordering::Release);
+        self.0.note_changed();
     }
 
     /// The count of changes to the program's window surfaces (see
@@ -643,6 +670,10 @@ impl Owed {
 #[cfg(test)]
 #[path = "answering_tests.rs"]
 mod answering_tests;
+
+#[cfg(test)]
+#[path = "published_change_tests.rs"]
+mod change_tests;
 
 #[cfg(test)]
 mod tests {

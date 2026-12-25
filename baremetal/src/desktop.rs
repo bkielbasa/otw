@@ -32,6 +32,8 @@ mod kept;
 mod present;
 mod stacking;
 mod tray;
+mod wake_rules;
+pub mod wakeup;
 
 use present::{read_shown, ScreenCopy, SHOWN};
 
@@ -861,10 +863,10 @@ pub fn program_gone(lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, name
 static ENDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// A program waits (for input, or to let time pass). The desktop runs on
-/// its own: sleep, without the program's lock.
+/// its own: sleep (until it routes input, #2272), without the program's lock.
 pub fn pump(block: bool) {
     if block {
-        otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
+        wakeup::sleep_program();
     }
 }
 
@@ -943,15 +945,20 @@ impl Desktop {
         let dirty_before = self.dirty;
         // What programs typed and clicked (SendInput), as the keyboard's
         // and the mouse's (#803, #831); then the input the hooks let go.
-        for (event, info) in llhook::take_injected() {
+        let injected = llhook::take_injected();
+        let (injected_count, mut bytes) = (injected.len(), 0);
+        for (event, info) in injected {
             self.dirty |= self.injected(event, info);
         }
         self.dirty |= self.release_held();
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
             self.dirty |= self.handle(byte);
+            bytes += 1;
         }
         // (The hooks asked about what came at once.)
         self.dirty |= self.release_held();
+        // Programs waiting for input (a window being moved) look now.
+        wakeup::routed(bytes, injected_count);
         self.dirty |= self.shell.clock_changed();
         static LAST_REPORT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
         // The status and profile reports run on a task of their own
@@ -1118,9 +1125,8 @@ impl Desktop {
         }
         crate::latency::STEP_WORK.add(apic::now_us() - step_started);
         if block {
-            // Sleep a millisecond (input interrupts; other tasks run), not
-            // holding a program's subsystem lock meanwhile.
-            otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
+            // Until input comes or a program draws, a millisecond at most.
+            wakeup::sleep_desktop();
         }
     }
 

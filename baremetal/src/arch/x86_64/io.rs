@@ -210,11 +210,13 @@ pub const MOUSE_VECTOR: u8 = 41;
 /// The keyboard or mouse interrupted: collect what it has.
 pub fn ps2_interrupt() {
     use core::sync::atomic::Ordering;
+    let mut queued = false;
     for _ in 0..16 {
         let status = unsafe { inb(PS2_STATUS) };
         if status & 1 == 0 {
             break;
         }
+        queued = true;
         let byte = unsafe { inb(PS2_DATA) } as u16;
         let mouse = status & 0x20 != 0;
         let head = HEAD.load(Ordering::Relaxed);
@@ -232,6 +234,10 @@ pub fn ps2_interrupt() {
             }
             crate::latency::DROPPED.fetch_add(1, Ordering::Relaxed);
         }
+    }
+    // The desktop takes it now, not at its next timer tick (#2272).
+    if queued {
+        crate::desktop::wakeup::input(true);
     }
 }
 

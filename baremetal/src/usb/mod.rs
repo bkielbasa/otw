@@ -131,6 +131,9 @@ pub fn push(events: &mut Vec<InputEvent>) {
             InputEvent::Absolute { x, y, wheel, pan, buttons } => Input::Tablet { x, y, wheel, pan, buttons },
         });
     }
+    drop(queue);
+    // The desktop takes it now, not at its next timer tick (#2272).
+    crate::desktop::wakeup::input(false);
 }
 
 /// The next input from a USB device, if any.

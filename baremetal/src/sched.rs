@@ -702,6 +702,17 @@ fn wake_halted_cpus(tasks: usize) {
     }
 }
 
+/// A sleeping task was made due without the scheduler's locks
+/// (`Waker::wake`, #2272): the halted CPU `pick` names, given the halted
+/// CPUs' bits and this CPU's index, is woken to run it now rather than at
+/// its next timer interrupt. Takes no lock (an interrupt handler may
+/// call it; `pick` says when sending from one is safe).
+pub fn wake_halted(pick: impl FnOnce(u64, usize) -> Option<usize>) {
+    if let Some(index) = pick(HALTED.load(Ordering::SeqCst), cpu()) {
+        apic::wake_cpu(index);
+    }
+}
+
 /// Give the running task up for good (#349): it never runs again, and
 /// nothing below it is dropped. It and its stack are freed only when
 /// `free_when_stopped` names it (#364: every thread of its process has
