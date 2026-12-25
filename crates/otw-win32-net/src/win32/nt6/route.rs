@@ -43,7 +43,7 @@ use std::net::Ipv4Addr;
 
 use super::net::{adapters, Adapter};
 use crate::win32::netcfg;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const NO_ERROR: u64 = 0;
 const ERROR_FILE_NOT_FOUND: u64 = 2;
@@ -256,7 +256,10 @@ pub fn net_row(n: &Neighbour) -> Vec<u8> {
     row
 }
 
-fn table(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, rows: &[Vec<u8>]) -> u64 {
+/// The rows in a block of OTW's (below 4 GiB), its pointer written at the
+/// program's `out` whole. Every address of the program's here is whole: a
+/// 64-bit program's rows, addresses and outs may be above 4 GiB (#2028).
+fn table(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, rows: &[Vec<u8>]) -> u64 {
     let mut bytes = vec![0u8; TABLE_ROWS];
     put32(&mut bytes, 0, rows.len() as u32);
     rows.iter().for_each(|row| bytes.extend(row));
@@ -265,7 +268,7 @@ fn table(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, rows: &[Vec<u
         return ERROR_NOT_ENOUGH_MEMORY;
     }
     let _ = memory.write_bytes(va, &bytes);
-    let _ = memory.write_ptr(out, u64::from(va));
+    let _ = memory.write_ptr_at(out, u64::from(va));
     NO_ERROR
 }
 
@@ -282,13 +285,13 @@ fn named(list: &[Adapter], luid: u64, index: u32) -> Result<Option<&Adapter>, u6
     Ok(None)
 }
 
-fn read_v4(memory: &mut dyn GuestMemory, sockaddr: u32) -> Ipv4Addr {
-    let b = memory.read_bytes(sockaddr + 4, 4).unwrap_or_default();
+fn read_v4(memory: &mut dyn GuestMemory, sockaddr: u64) -> Ipv4Addr {
+    let b = memory.read_bytes_at(sockaddr + 4, 4).unwrap_or_default();
     if b.len() == 4 { Ipv4Addr::new(b[0], b[1], b[2], b[3]) } else { Ipv4Addr::UNSPECIFIED }
 }
 
-fn family(memory: &mut dyn GuestMemory, sockaddr: u32) -> u16 {
-    memory.read_bytes(sockaddr, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+fn family(memory: &mut dyn GuestMemory, sockaddr: u64) -> u16 {
+    memory.read_bytes_at(sockaddr, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
 }
 
 fn on_link(address: Ipv4Addr, (own, prefix): (Ipv4Addr, u8)) -> bool {
@@ -310,17 +313,16 @@ pub fn best_route(list: &[Adapter], only: Option<u32>, destination: Ipv4Addr) ->
 /// &route, &source): the route a packet to the destination takes and the
 /// address it is sent from.
 fn get_best_route(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
-    let p = |i: usize| a[i] as u32;
-    let (destination, row_out, source_out) = (p(3), p(5), p(6));
+    let (destination, row_out, source_out) = (a[3], a[5], a[6]);
     if destination == 0 || row_out == 0 || source_out == 0 || !matches!(family(memory, destination), AF_INET | AF_INET6) {
         return ERROR_INVALID_PARAMETER;
     }
     // Past its checks, both answers are zeroed whatever comes.
-    let _ = memory.write_bytes(row_out, &[0; FORWARD_ROW]);
-    let _ = memory.write_bytes(source_out, &[0; SOCKADDR_INET]);
+    let _ = memory.write_bytes_at(row_out, &[0; FORWARD_ROW]);
+    let _ = memory.write_bytes_at(source_out, &[0; SOCKADDR_INET]);
     let list = adapters();
-    let luid = if p(0) == 0 { 0 } else { memory.read_u64(p(0)).unwrap_or(0) };
-    let mut only = match named(&list, luid, p(1)) {
+    let luid = if a[0] == 0 { 0 } else { memory.read_u64_at(a[0]).unwrap_or(0) };
+    let mut only = match named(&list, luid, a[1] as u32) {
         Ok(found) => found.map(|a| a.index),
         // An unknown LUID: ERROR_NOT_FOUND; an unknown index:
         // ERROR_FILE_NOT_FOUND.
@@ -346,11 +348,11 @@ fn get_best_route(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     // A source address names the interface that has it (to a v4-mapped
     // destination, an IPv4 or v4-mapped one; another IPv6 one is
     // ERROR_INVALID_PARAMETER).
-    let source_family = if p(2) == 0 { AF_UNSPEC } else { family(memory, p(2)) };
+    let source_family = if a[2] == 0 { AF_UNSPEC } else { family(memory, a[2]) };
     if source_family != AF_UNSPEC {
         let source = match source_family {
-            AF_INET => Some(read_v4(memory, p(2))),
-            AF_INET6 if mapped => match v4_mapped(&read_v6(memory, p(2))) {
+            AF_INET => Some(read_v4(memory, a[2])),
+            AF_INET6 if mapped => match v4_mapped(&read_v6(memory, a[2])) {
                 Some(source) => Some(source),
                 None => return ERROR_INVALID_PARAMETER,
             },
@@ -367,8 +369,8 @@ fn get_best_route(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     if mapped && status == NO_ERROR {
         // The route made IPv6: its destination ::ffff:d/(96 + prefix),
         // its next hop and the source ::ffff: theirs.
-        let prefix = memory.read_bytes(row_out + 40, 1).map_or(0, |b| b[0]);
-        let _ = memory.write_bytes(row_out + 40, &[prefix.saturating_add(96)]);
+        let prefix = memory.read_bytes_at(row_out + 40, 1).map_or(0, |b| b[0]);
+        let _ = memory.write_bytes_at(row_out + 40, &[prefix.saturating_add(96)]);
         for at in [row_out + 12, row_out + 44, source_out] {
             make_mapped(memory, at);
         }
@@ -381,25 +383,25 @@ fn v4_mapped(v6: &[u8; 16]) -> Option<Ipv4Addr> {
     (v6[..10] == [0; 10] && v6[10..12] == [0xFF, 0xFF]).then(|| Ipv4Addr::new(v6[12], v6[13], v6[14], v6[15]))
 }
 
-fn read_v6(memory: &mut dyn GuestMemory, sockaddr: u32) -> [u8; 16] {
-    memory.read_bytes(sockaddr + 8, 16).and_then(|b| b.try_into().ok()).unwrap_or([0; 16])
+fn read_v6(memory: &mut dyn GuestMemory, sockaddr: u64) -> [u8; 16] {
+    memory.read_bytes_at(sockaddr + 8, 16).and_then(|b| b.try_into().ok()).unwrap_or([0; 16])
 }
 
 /// The IPv4 SOCKADDR_INET at `at` made its v4-mapped IPv6 one (the port
 /// kept).
-fn make_mapped(memory: &mut dyn GuestMemory, at: u32) {
-    let Some(v4) = memory.read_bytes(at, 8) else { return };
+fn make_mapped(memory: &mut dyn GuestMemory, at: u64) {
+    let Some(v4) = memory.read_bytes_at(at, 8) else { return };
     let mut bytes = [0u8; SOCKADDR_INET];
     bytes[..2].copy_from_slice(&AF_INET6.to_le_bytes());
     bytes[2..4].copy_from_slice(&v4[2..4]);
     bytes[18..20].copy_from_slice(&[0xFF, 0xFF]);
     bytes[20..24].copy_from_slice(&v4[4..8]);
-    let _ = memory.write_bytes(at, &bytes);
+    let _ = memory.write_bytes_at(at, &bytes);
 }
 
 /// GetBestRoute2's answer for the IPv4 destination `to` through `only`
 /// (when it names an interface), written to the row and the source.
-fn best_v4(memory: &mut dyn GuestMemory, list: &[Adapter], only: Option<u32>, to: Ipv4Addr, row_out: u32, source_out: u32) -> u64 {
+fn best_v4(memory: &mut dyn GuestMemory, list: &[Adapter], only: Option<u32>, to: Ipv4Addr, row_out: u64, source_out: u64) -> u64 {
     let interface = |index: u32| list.iter().find(|a| a.index == index);
     // A loopback address by another interface: ERROR_INVALID_PARAMETER.
     if to.is_loopback() && only.and_then(interface).is_some_and(|a| !a.loopback()) {
@@ -408,22 +410,22 @@ fn best_v4(memory: &mut dyn GuestMemory, list: &[Adapter], only: Option<u32>, to
     let source = |memory: &mut dyn GuestMemory, adapter: &Adapter| {
         let mut bytes = vec![0u8; SOCKADDR_INET];
         sockaddr(&mut bytes, 0, address_of(adapter).map_or(Ipv4Addr::UNSPECIFIED, |(a, _)| a));
-        let _ = memory.write_bytes(source_out, &bytes);
+        let _ = memory.write_bytes_at(source_out, &bytes);
     };
     // A multicast group: a row of nothing but its two families, the
     // source of the first card.
     if to.is_multicast() {
         let from = list.iter().filter(|a| only.is_none_or(|i| a.index == i) && address_of(a).is_some()).min_by_key(|a| a.loopback());
         let Some(from) = from else { return ERROR_NETWORK_UNREACHABLE };
-        let _ = memory.write_bytes(row_out + 12, &AF_INET.to_le_bytes());
-        let _ = memory.write_bytes(row_out + 44, &AF_INET.to_le_bytes());
+        let _ = memory.write_bytes_at(row_out + 12, &AF_INET.to_le_bytes());
+        let _ = memory.write_bytes_at(row_out + 44, &AF_INET.to_le_bytes());
         source(memory, from);
         return NO_ERROR;
     }
     let Some(route) = best_route(list, only, to) else {
         return ERROR_NETWORK_UNREACHABLE;
     };
-    let _ = memory.write_bytes(row_out, &route_row(&route));
+    let _ = memory.write_bytes_at(row_out, &route_row(&route));
     if let Some(adapter) = interface(route.index) {
         source(memory, adapter);
     }
@@ -432,13 +434,13 @@ fn best_v4(memory: &mut dyn GuestMemory, list: &[Adapter], only: Option<u32>, to
 
 /// (&row): the neighbour named by its address and interface (LUID, else
 /// index, else any), from the neighbour table.
-fn get_net_entry(memory: &mut dyn GuestMemory, row: u32) -> u64 {
+fn get_net_entry(memory: &mut dyn GuestMemory, row: u64) -> u64 {
     if row == 0 || !matches!(family(memory, row), AF_INET | AF_INET6) {
         return ERROR_INVALID_PARAMETER;
     }
     let list = adapters();
-    let luid = memory.read_u64(row + 32).unwrap_or(0);
-    let index = memory.read_u32(row + 28).unwrap_or(0);
+    let luid = memory.read_u64_at(row + 32).unwrap_or(0);
+    let index = memory.read_u32_at(row + 28).unwrap_or(0);
     let only = match named(&list, luid, index) {
         Ok(found) => found.map(|a| a.index),
         Err(code) => return code,
@@ -449,7 +451,7 @@ fn get_net_entry(memory: &mut dyn GuestMemory, row: u32) -> u64 {
     let address = read_v4(memory, row);
     let found = neighbours(&list).into_iter().find(|n| n.address == address && only.is_none_or(|i| n.index == i));
     let Some(found) = found else { return ERROR_NOT_FOUND };
-    let _ = memory.write_bytes(row, &net_row(&found));
+    let _ = memory.write_bytes_at(row, &net_row(&found));
     NO_ERROR
 }
 
@@ -459,13 +461,13 @@ fn get_net_entry(memory: &mut dyn GuestMemory, row: u32) -> u64 {
 /// at the group's. A neighbour that must be asked is not reachable here
 /// (#1641): ERROR_BAD_NET_NAME, as for one that does not answer (Windows
 /// after its ARP retries, some seconds).
-fn resolve_net_entry(memory: &mut dyn GuestMemory, row: u32) -> u64 {
+fn resolve_net_entry(memory: &mut dyn GuestMemory, row: u64) -> u64 {
     if row == 0 || !matches!(family(memory, row), AF_INET | AF_INET6) {
         return ERROR_INVALID_PARAMETER;
     }
     let list = adapters();
-    let luid = memory.read_u64(row + 32).unwrap_or(0);
-    let index = memory.read_u32(row + 28).unwrap_or(0);
+    let luid = memory.read_u64_at(row + 32).unwrap_or(0);
+    let index = memory.read_u32_at(row + 28).unwrap_or(0);
     let v6 = family(memory, row) == AF_INET6;
     let address = read_v4(memory, row);
     let interface = match named(&list, luid, index) {
@@ -479,7 +481,7 @@ fn resolve_net_entry(memory: &mut dyn GuestMemory, row: u32) -> u64 {
     // Found by its route, the interface's index is in the row whatever
     // comes (Windows' row of a neighbour that did not answer has it).
     if luid == 0 && index == 0 {
-        let _ = memory.write_u32(row + 28, interface.index);
+        let _ = memory.write_u32_at(row + 28, interface.index);
     }
     let answer = |mac: Vec<u8>| Neighbour { index: interface.index, luid: interface.luid(), address, mac, state: PERMANENT };
     let found = if interface.loopback() {
@@ -502,13 +504,13 @@ fn resolve_net_entry(memory: &mut dyn GuestMemory, row: u32) -> u64 {
     let Some(found) = found else { return ERROR_BAD_NET_NAME };
     // The row as Windows fills it: the address as given (an IPv6 one on
     // the loopback interface too), the rest from the neighbour.
-    let given = memory.read_bytes(row, SOCKADDR_INET).unwrap_or_default();
+    let given = memory.read_bytes_at(row, SOCKADDR_INET).unwrap_or_default();
     let mut bytes = net_row(&found);
     if given.len() == SOCKADDR_INET {
         bytes[..SOCKADDR_INET].copy_from_slice(&given);
         bytes[2..4].fill(0);
     }
-    let _ = memory.write_bytes(row, &bytes);
+    let _ = memory.write_bytes_at(row, &bytes);
     NO_ERROR
 }
 
@@ -533,9 +535,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ERROR_INVALID_PARAMETER (GetIpNetTable2's pointer changed).
         "GetIpForwardTable2" | "GetIpNetTable2" => {
             let family = p(0) as u16;
-            if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || p(1) == 0 {
-                if name == "GetIpNetTable2" && p(1) != 0 {
-                    let _ = memory.write_ptr(p(1), 0);
+            if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || a[1] == 0 {
+                if name == "GetIpNetTable2" && a[1] != 0 {
+                    let _ = memory.write_ptr_at(a[1], 0);
                 }
                 return Some(ERROR_INVALID_PARAMETER);
             }
@@ -545,11 +547,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (_, "GetIpForwardTable2") => routes(&list).iter().map(route_row).collect(),
                 _ => neighbours(&list).iter().map(net_row).collect(),
             };
-            table(ctx, memory, p(1), &rows)
+            table(ctx, memory, a[1], &rows)
         }
         "GetBestRoute2" => get_best_route(memory, a),
-        "GetIpNetEntry2" => get_net_entry(memory, p(0)),
-        "ResolveIpNetEntry2" => resolve_net_entry(memory, p(0)),
+        "GetIpNetEntry2" => get_net_entry(memory, a[0]),
+        "ResolveIpNetEntry2" => resolve_net_entry(memory, a[0]),
         _ => return None,
     })
 }

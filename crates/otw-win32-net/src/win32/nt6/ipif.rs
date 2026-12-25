@@ -17,7 +17,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::net::{adapters, Adapter};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const NO_ERROR: u64 = 0;
 const ERROR_FILE_NOT_FOUND: u64 = 2;
@@ -151,13 +151,15 @@ pub fn unicast_row(adapter: &Adapter) -> Option<Vec<u8>> {
     Some(row)
 }
 
-fn give_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, table: &[u8]) -> u64 {
+/// A table in a block of OTW's (below 4 GiB), its pointer written at the
+/// program's `out` whole: a 64-bit program's may be above 4 GiB (#2028).
+fn give_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, table: &[u8]) -> u64 {
     let va = super::alloc(ctx, table.len() as u32);
     if va == 0 {
         return ERROR_NOT_ENOUGH_MEMORY;
     }
     let _ = memory.write_bytes(va, table);
-    let _ = memory.write_ptr(out, u64::from(va));
+    let _ = memory.write_ptr_at(out, u64::from(va));
     NO_ERROR
 }
 
@@ -169,7 +171,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // pointer: ERROR_INVALID_PARAMETER, the pointer left as it was.
         "GetIpInterfaceTable" | "GetUnicastIpAddressTable" => {
             let family = p(0) & 0xFFFF;
-            if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || p(1) == 0 {
+            if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let list = by_index();
@@ -182,19 +184,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 rows.into_iter().for_each(|row| table.extend(row));
                 table
             };
-            give_table(ctx, memory, p(1), &table)
+            give_table(ctx, memory, a[1], &table)
         }
         // (&row): the row of its Family's interface named by its
         // InterfaceLuid, else its InterfaceIndex. Family AF_INET or
         // AF_INET6 only, and one of the two: else ERROR_INVALID_PARAMETER;
-        // an interface there is none of ERROR_FILE_NOT_FOUND.
+        // an interface there is none of ERROR_FILE_NOT_FOUND. (The row
+        // whole, #2028.)
         "GetIpInterfaceEntry" => {
-            if p(0) == 0 {
+            let row = a[0];
+            if row == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
-            let family = memory.read_u32(p(0)).unwrap_or(0) & 0xFFFF;
-            let luid = memory.read_u64(p(0) + 8).unwrap_or(0);
-            let index = memory.read_u32(p(0) + 16).unwrap_or(0);
+            let family = memory.read_u32_at(row).unwrap_or(0) & 0xFFFF;
+            let luid = memory.read_u64_at(row + 8).unwrap_or(0);
+            let index = memory.read_u32_at(row + 16).unwrap_or(0);
             if !matches!(family, AF_INET | AF_INET6) || (luid == 0 && index == 0) {
                 return Some(ERROR_INVALID_PARAMETER);
             }
@@ -203,12 +207,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(adapter) = found.filter(|_| family == AF_INET) else {
                 return Some(ERROR_FILE_NOT_FOUND);
             };
-            let _ = memory.write_bytes(p(0), &ip_interface_row(adapter));
+            let _ = memory.write_bytes_at(row, &ip_interface_row(adapter));
             NO_ERROR
         }
         "InitializeIpInterfaceEntry" => {
-            if p(0) != 0 {
-                let _ = memory.write_bytes(p(0), &initialized_row());
+            if a[0] != 0 {
+                let _ = memory.write_bytes_at(a[0], &initialized_row());
             }
             0
         }
@@ -223,3 +227,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 #[path = "ipif_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ipif_high_tests.rs"]
+mod high_tests;
