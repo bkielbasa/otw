@@ -9,6 +9,7 @@ use crate::platform::prelude::*;
 
 #[allow(unused_imports)]
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 // ── The API ──────────────────────────────────────────────────────────────
 
@@ -25,12 +26,14 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub(super) fn read_u16s(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
-    memory.read_bytes(va, count.min(1 << 16) as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+/// `count` WORDs at `va`, a whole address (a 64-bit program's may be
+/// above 4 GiB, #2064).
+pub(super) fn read_u16s(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Vec<u16> {
+    memory.read_bytes_at(va, count.min(1 << 16) as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
 /// The glyphs a call names: `count` indices at `va`, or from `first` on.
-pub(super) fn glyph_list(memory: &mut dyn GuestMemory, first: u32, count: u32, va: u32) -> Vec<u16> {
+pub(super) fn glyph_list(memory: &mut dyn GuestMemory, first: u32, count: u32, va: u64) -> Vec<u16> {
     if va != 0 {
         read_u16s(memory, va, count)
     } else {
@@ -119,9 +122,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let wide = !name.ends_with('A');
-    // The font functions' pointers whole (#1710).
-    let resource = name.contains("FontResource") || name.contains("FontMemResource");
-    let whole = if resource { crate::win32::x64::whole_args(ctx, &args[..count]) } else { Vec::new() };
+    // The font functions' pointers whole (#1710, #2064).
+    let whole = crate::win32::x64::whole_args(ctx, &args[..count]);
     let value = match name {
         "AddFontResourceA" | "AddFontResourceW" | "AddFontResourceExA" | "AddFontResourceExW" => {
             let file = text_arg(memory, whole[0], wide);
@@ -175,7 +177,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let bitmap = (!is_truetype(ctx, args[0])).then(|| ctx.shared.borrow().gdi.dc_font(&attrs));
             match (&bitmap, name) {
                 (Some(face), "GetCharWidthI" | "GetCharABCWidthsI") => bitmap_widths(ctx, memory, args, face, name == "GetCharABCWidthsI"),
-                _ => font_call(memory, name, args, &font, &attrs, wide, bitmap.as_ref()),
+                _ => font_call(memory, name, args, &whole, &font, &attrs, wide, bitmap.as_ref()),
             }
         }
     };
@@ -206,21 +208,24 @@ pub fn font_language_info(kern_table: bool, charset: u8) -> u32 {
 
 /// Copy `bytes` to a buffer of `size` at `va` the GetGlyphOutline way:
 /// no buffer asks the size; a short one fails.
-fn copy_out(memory: &mut dyn GuestMemory, va: u32, size: u32, bytes: &[u8]) -> u32 {
+fn copy_out(memory: &mut dyn GuestMemory, va: u64, size: u32, bytes: &[u8]) -> u32 {
     if va == 0 || size == 0 {
         bytes.len() as u32
     } else if (size as usize) < bytes.len() {
         GDI_ERROR
     } else {
-        let _ = memory.write_bytes(va, bytes);
+        let _ = memory.write_bytes_at(va, bytes);
         bytes.len() as u32
     }
 }
 
-fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool, bitmap: Option<&LogFont>) -> u32 {
+/// `at` holds `args` whole: the pointers a 64-bit program hands over, which
+/// may be above 4 GiB (#2064).
+#[allow(clippy::too_many_arguments)]
+fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], at: &[u64], font: &Font, attrs: &DcAttrs, wide: bool, bitmap: Option<&LogFont>) -> u32 {
     match name {
         "GetFontData" => {
-            let (table, offset, va, size) = (args[1], args[2] as usize, args[3], args[4]);
+            let (table, offset, va, size) = (args[1], args[2] as usize, at[3], args[4]);
             let data = &font.data.data;
             let bytes: &[u8] = match table {
                 0 | 0x6663_7474 => data,
@@ -237,15 +242,15 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 return rest.len() as u32;
             }
             let n = rest.len().min(size as usize);
-            let _ = memory.write_bytes(va, &rest[..n]);
+            let _ = memory.write_bytes_at(va, &rest[..n]);
             n as u32
         }
         "GetGlyphOutlineA" | "GetGlyphOutlineW" | "GetGlyphOutline" => {
-            let (code, format, gm_va, size, va, mat_va) = (args[1], args[2], args[3], args[4], args[5], args[6]);
+            let (code, format, gm_va, size, va, mat_va) = (args[1], args[2], at[3], args[4], at[5], at[6]);
             if mat_va == 0 || gm_va == 0 {
                 return GDI_ERROR;
             }
-            let Some(mat) = memory.read_bytes(mat_va, 16) else { return GDI_ERROR };
+            let Some(mat) = memory.read_bytes_at(mat_va, 16) else { return GDI_ERROR };
             let fixed = |i: usize| i32::from_le_bytes([mat[i * 4], mat[i * 4 + 1], mat[i * 4 + 2], mat[i * 4 + 3]]) as f32 / 65536.0;
             let mat2 = [fixed(0), fixed(1), fixed(2), fixed(3)];
             // (A font made on a scaled DC's device has the world
@@ -301,17 +306,17 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 _ => return GDI_ERROR,
             };
             if result != GDI_ERROR {
-                let _ = memory.write_bytes(gm_va, &metrics.bytes());
+                let _ = memory.write_bytes_at(gm_va, &metrics.bytes());
             }
             result
         }
         "GetCharWidthI" => {
-            let glyphs = glyph_list(memory, args[1], args[2], args[3]);
+            let glyphs = glyph_list(memory, args[1], args[2], at[3]);
             let out: Vec<u8> = glyphs.iter().flat_map(|&g| font.advance(g).to_le_bytes()).collect();
-            u32::from(args[4] != 0 && memory.write_bytes(args[4], &out).is_some())
+            u32::from(at[4] != 0 && memory.write_bytes_at(at[4], &out).is_some())
         }
         "GetCharABCWidthsI" => {
-            let glyphs = glyph_list(memory, args[1], args[2], args[3]);
+            let glyphs = glyph_list(memory, args[1], args[2], at[3]);
             let mut out = Vec::with_capacity(glyphs.len() * 12);
             for &g in &glyphs {
                 let (a, b, c) = font.abc(g);
@@ -319,10 +324,10 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 out.extend_from_slice(&b.to_le_bytes());
                 out.extend_from_slice(&c.to_le_bytes());
             }
-            u32::from(args[4] != 0 && memory.write_bytes(args[4], &out).is_some())
+            u32::from(at[4] != 0 && memory.write_bytes_at(at[4], &out).is_some())
         }
         "GetCharABCWidthsFloatA" | "GetCharABCWidthsFloatW" | "GetCharWidthFloatA" | "GetCharWidthFloatW" => {
-            let (first, last, va) = (args[1], args[2], args[3]);
+            let (first, last, va) = (args[1], args[2], at[3]);
             if last < first || va == 0 || last - first > 0xFFFF {
                 return 0;
             }
@@ -338,22 +343,22 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                     }
                 }
             }
-            u32::from(memory.write_bytes(va, &out).is_some())
+            u32::from(memory.write_bytes_at(va, &out).is_some())
         }
         "GetOutlineTextMetricsA" | "GetOutlineTextMetricsW" => {
             let bytes = font.outline_text_metrics(wide, memory.ptr_size() == 8);
-            let (size, va) = (args[1], args[2]);
+            let (size, va) = (args[1], at[2]);
             if va == 0 {
                 bytes.len() as u32
             } else {
                 let n = bytes.len().min(size as usize);
-                let _ = memory.write_bytes(va, &bytes[..n]);
+                let _ = memory.write_bytes_at(va, &bytes[..n]);
                 n as u32
             }
         }
         "GetKerningPairsA" | "GetKerningPairsW" | "GetKerningPairs" => {
             let pairs = font.kerning_pairs(wide);
-            let (wanted, va) = (args[1], args[2]);
+            let (wanted, va) = (args[1], at[2]);
             if va == 0 || wanted == 0 {
                 return pairs.len() as u32;
             }
@@ -364,15 +369,15 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 out.extend_from_slice(&b.to_le_bytes());
                 out.extend_from_slice(&amount.to_le_bytes());
             }
-            let _ = memory.write_bytes(va, &out);
+            let _ = memory.write_bytes_at(va, &out);
             n as u32
         }
         "GetGlyphIndicesA" | "GetGlyphIndicesW" => {
-            let (text, count, out_va, flags) = (args[1], args[2].min(1 << 16), args[3], args[4]);
+            let (text, count, out_va, flags) = (at[1], args[2].min(1 << 16), at[3], args[4]);
             let codes: Vec<u32> = if wide {
                 read_u16s(memory, text, count).into_iter().map(u32::from).collect()
             } else {
-                unicode::ansi_to_wide(&memory.read_bytes(text, count as usize).unwrap_or_default()).into_iter().map(u32::from).collect()
+                unicode::ansi_to_wide(&memory.read_bytes_at(text, count as usize).unwrap_or_default()).into_iter().map(u32::from).collect()
             };
             // A bitmap face's glyphs are its bytes (Windows, #852, run
             // 50334625634, System font: "abc" 97 98 99, and with
@@ -388,19 +393,19 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                     (if g == 0 && flags & 1 != 0 { 0xFFFF } else { g }).to_le_bytes()
                 })
                 .collect();
-            if out_va == 0 || memory.write_bytes(out_va, &out).is_none() {
+            if out_va == 0 || memory.write_bytes_at(out_va, &out).is_none() {
                 GDI_ERROR
             } else {
                 codes.len() as u32
             }
         }
         "GetTextExtentPointI" | "GetTextExtentExPointI" => {
-            let (glyph_va, n) = (args[1], args[2]);
+            let (glyph_va, n) = (at[1], args[2]);
             let glyphs = read_u16s(memory, glyph_va, n);
             let tm = font.text_metrics();
             let mut width = 0;
             let mut extents = Vec::new();
-            let (max, fit_va, dx_va, size_va) = if name == "GetTextExtentPointI" { (i32::MAX, 0, 0, args[3]) } else { (args[3] as i32, args[4], args[5], args[6]) };
+            let (max, fit_va, dx_va, size_va) = if name == "GetTextExtentPointI" { (i32::MAX, 0, 0, at[3]) } else { (args[3] as i32, at[4], at[5], at[6]) };
             let mut fit = 0u32;
             let pixels: Vec<i32> = glyphs.iter().map(|&g| font.device_sixteenths(g)).collect();
             for advance in font.logical_advances(&pixels) {
@@ -411,17 +416,17 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 }
             }
             if fit_va != 0 {
-                let _ = memory.write_u32(fit_va, fit);
+                let _ = memory.write_u32_at(fit_va, fit);
             }
             if dx_va != 0 {
                 let out: Vec<u8> = extents.iter().flat_map(|v| v.to_le_bytes()).collect();
-                let _ = memory.write_bytes(dx_va, &out);
+                let _ = memory.write_bytes_at(dx_va, &out);
             }
             if size_va == 0 {
                 return 0;
             }
-            let _ = memory.write_u32(size_va, width as u32);
-            let _ = memory.write_u32(size_va + 4, if glyphs.is_empty() { 0 } else { tm.height } as u32);
+            let _ = memory.write_u32_at(size_va, width as u32);
+            let _ = memory.write_u32_at(size_va + 4, if glyphs.is_empty() { 0 } else { tm.height } as u32);
             1
         }
         _ => 0,
@@ -435,9 +440,9 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
 /// faces cannot draw (`beyond_bitmap`) in any font. The rest stays with
 /// the bitmap faces.
 pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
-    use crate::win32::GuestMemoryAt;
     let wide = name.ends_with('W');
-    // An out pointer whole: a 64-bit program's may be above 4 GiB (#2028).
+    // The text, advances, RECTs and outs whole: a 64-bit program's may be
+    // above 4 GiB (#2028, #2064).
     let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         "ExtTextOutW" | "ExtTextOutA" if args.len() >= 8 => {
@@ -447,16 +452,16 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             // pixels in every face, #1442), unshaped.
             if glyphs && !is_truetype(ctx, args[0]) {
                 if let Some(face) = gdi::mixed::raster_on_dc(ctx, args[0]) {
-                    let units: Vec<u16> = read_u16s(memory, args[5], args[6].min(8192)).into_iter().map(|g| gdi::mixed::bitmap_drawn_char(&face.font, g)).collect();
+                    let units: Vec<u16> = read_u16s(memory, arg(5), args[6].min(8192)).into_iter().map(|g| gdi::mixed::bitmap_drawn_char(&face.font, g)).collect();
                     let pdy = args[3] & ETO_PDY != 0;
-                    let dx = (args[7] != 0).then(|| i32s(memory, args[7], units.len() * if pdy { 2 } else { 1 }));
-                    let rect = gdi::read_rect(memory, args[4]);
+                    let dx = (arg(7) != 0).then(|| i32s(memory, arg(7), units.len() * if pdy { 2 } else { 1 }));
+                    let rect = gdi::read_rect_at(memory, arg(4));
                     let options = (args[3] & !ETO_GLYPH_INDEX) | lpk::ETO_IGNORELANGUAGE;
                     return Some(ApiOutcome::new(gdi::mixed::gdi_text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, options, rect, &units, dx.as_deref()), 8));
                 }
             }
             if !glyphs && !is_truetype(ctx, args[0]) {
-                let units = read_u16s(memory, args[5], args[6].min(8192));
+                let units = read_u16s(memory, arg(5), args[6].min(8192));
                 let rtl = args[3] & (lpk::ETO_IGNORELANGUAGE | ETO_PDY) == 0 && dc_reads_rtl(ctx, args[0], args[3] & lpk::ETO_RTLREADING != 0, &units);
                 if !wide || !bitmap_goes_wide(&units, rtl) {
                     return None;
@@ -465,30 +470,31 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 // ETO_PDY's pairs: the x of each, and how far up the pen
                 // moves after it (`mixed::laid_with_dx`).
                 let pdy = args[3] & ETO_PDY != 0;
-                let dx = (args[7] != 0).then(|| i32s(memory, args[7], units.len() * if pdy { 2 } else { 1 }));
-                let rect = gdi::read_rect(memory, args[4]);
+                let dx = (arg(7) != 0).then(|| i32s(memory, arg(7), units.len() * if pdy { 2 } else { 1 }));
+                let rect = gdi::read_rect_at(memory, arg(4));
                 return Some(ApiOutcome::new(gdi::mixed::gdi_text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], rect, &units, dx.as_deref()), 8));
             }
             dc_font(ctx, args[0])?;
-            let value = if wide || glyphs { text_out_glyphs(ctx, memory, args) } else { text_out_ansi(ctx, memory, args) };
+            let whole: Vec<u64> = (0..8).map(arg).collect();
+            let value = if wide || glyphs { text_out_glyphs(ctx, memory, &whole) } else { text_out_ansi(ctx, memory, &whole) };
             Some(ApiOutcome::new(value, 8))
         }
         "TextOutW" | "TextOutA" if args.len() >= 5 => {
             if !is_truetype(ctx, args[0]) {
-                let units = read_u16s(memory, args[3], args[4].min(8192));
+                let units = read_u16s(memory, arg(3), args[4].min(8192));
                 if !wide || !bitmap_goes_wide(&units, dc_reads_rtl(ctx, args[0], false, &units)) {
                     return None;
                 }
                 return Some(ApiOutcome::new(gdi::mixed::gdi_text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, 0, None, &units, None), 5));
             }
             dc_font(ctx, args[0])?;
-            let ext = [args[0], args[1], args[2], 0, 0, args[3], args[4], 0];
+            let ext = [arg(0), arg(1), arg(2), 0, 0, arg(3), arg(4), 0];
             let value = if wide { text_out_glyphs(ctx, memory, &ext) } else { text_out_ansi(ctx, memory, &ext) };
             Some(ApiOutcome::new(value, 5))
         }
         // (dc, text, length, &size)
         "GetTextExtentPoint32W" | "GetTextExtentPointW" | "GetTextExtentPoint32A" | "GetTextExtentPointA" if args.len() >= 4 => {
-            let units = text_units(memory, args[1], args[2], wide);
+            let units = text_units(memory, arg(1), args[2], wide);
             // (SetTextCharacterExtra's extra as these measure it:
             // `extent_advances`, #1502.)
             let measured = if is_truetype(ctx, args[0]) { extent_advances(ctx, args[0], &units) } else { gdi_wide_advances(ctx, args[0], &units, wide) };
@@ -503,7 +509,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         }
         // (dc, text, length, max width, &fit, extents, &size)
         "GetTextExtentExPointW" | "GetTextExtentExPointA" if args.len() >= 7 => {
-            let units = text_units(memory, args[1], args[2], wide);
+            let units = text_units(memory, arg(1), args[2], wide);
             let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide).map(|(a, h)| (a, if units.is_empty() { 0 } else { h }))?;
             let mut extents = Vec::with_capacity(advances.len());
             let mut width = 0;
@@ -515,18 +521,18 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             // that fit alone (Windows, #829, run 50315332375: with
             // nMaxExtent 0 it fits none and leaves alpDx as it was).
             let mut written = extents.len();
-            if args[4] != 0 {
+            if arg(4) != 0 {
                 let fit = extents.iter().take_while(|&&e| e <= args[3] as i32).count();
-                let _ = memory.write_u32(args[4], fit as u32);
+                let _ = memory.write_u32_at(arg(4), fit as u32);
                 written = fit;
             }
-            if args[5] != 0 {
+            if arg(5) != 0 {
                 let bytes: Vec<u8> = extents[..written].iter().flat_map(|e| e.to_le_bytes()).collect();
-                let _ = memory.write_bytes(args[5], &bytes);
+                let _ = memory.write_bytes_at(arg(5), &bytes);
             }
-            if args[6] != 0 {
-                let _ = memory.write_u32(args[6], width as u32);
-                let _ = memory.write_u32(args[6] + 4, height as u32);
+            if arg(6) != 0 {
+                let _ = memory.write_u32_at(arg(6), width as u32);
+                let _ = memory.write_u32_at(arg(6) + 4, height as u32);
             }
             Some(ApiOutcome::new(1, 7))
         }
@@ -595,7 +601,8 @@ fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         let attrs = shared.gdi.dcs.get(&args[0])?.attrs.clone();
         shared.gdi.dc_raster(&attrs)
     };
-    let (first, last, va) = (args[1], args[2], args[3]);
+    // (The widths' out whole, #2064.)
+    let (first, last, va) = (args[1], args[2], crate::win32::x64::whole_arg(ctx, args, 3));
     if last < first || va == 0 || last - first > 0xFFFF {
         return Some(ApiOutcome::new(0, 4));
     }
@@ -621,7 +628,7 @@ fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         },
     };
     let out: Vec<u8> = (first..=last).flat_map(|code| width(code).to_le_bytes()).collect();
-    Some(ApiOutcome::new(u32::from(memory.write_bytes(va, &out).is_some()), 4))
+    Some(ApiOutcome::new(u32::from(memory.write_bytes_at(va, &out).is_some()), 4))
 }
 
 /// USER's text functions in a font naming a TrueType family: DrawTextW
@@ -680,9 +687,11 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if crate::win32::emfdc::is_recording(ctx, hdc) {
                 return None;
             }
-            let (text_va, length, count, tabs_va) = if out { (args[3], args[4], args[5], args[6]) } else { (args[1], args[2], args[3], args[4]) };
+            // (The text and tab stops whole, #2064.)
+            let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+            let (text_va, length, count, tabs_va) = if out { (arg(3), args[4], args[5], arg(6)) } else { (arg(1), args[2], args[3], arg(4)) };
             let units = read_u16s(memory, text_va, (length as i32).clamp(0, 8192) as u32);
-            let tabs = crate::win32::user::tab_stops(memory, count, u64::from(tabs_va));
+            let tabs = crate::win32::user::tab_stops(memory, count, tabs_va);
             let at = out.then(|| (args[1] as i32, args[2] as i32));
             Some(ApiOutcome::new(if !out && text_va == 0 { 0 } else { tabbed_text(ctx, memory, hdc, &units, &tabs, at) }, if out { 8 } else { 5 }))
         }

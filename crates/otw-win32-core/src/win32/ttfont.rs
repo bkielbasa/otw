@@ -1621,6 +1621,8 @@ pub use turned::Turn;
 #[cfg(test)]
 mod advance_tests;
 #[cfg(test)]
+mod high_tests;
+#[cfg(test)]
 mod height_tests;
 #[cfg(test)]
 mod segoe_tests;

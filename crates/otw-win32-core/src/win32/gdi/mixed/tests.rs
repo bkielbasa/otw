@@ -279,7 +279,7 @@ fn character_placement_fills_a_64_bit_process_gcp_results() {
     let results = 0x900;
     let _ = memory.write_bytes(results + 24, &0xA00u64.to_le_bytes());
     let _ = memory.write_bytes(results + 32, &0xB00u64.to_le_bytes());
-    character_placement(&[5, 7], 0, 0).write(&mut memory, results);
+    character_placement(&[5, 7], 0, 0).write(&mut memory, u64::from(results));
     assert_eq!(i32s(&mut memory, 0xA00, 2), [5, 7]);
     assert_eq!(i32s(&mut memory, 0xB00, 2), [0, 5]);
     assert_eq!(i32s(&mut memory, results + 56, 2), [2, 2]);

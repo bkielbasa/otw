@@ -66,10 +66,12 @@ pub fn bitmap_glyph_index(font: &LogFont, code: u32, mark: bool) -> u16 {
 /// is the default character's width, #1442).
 pub(super) fn bitmap_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], font: &LogFont, abc: bool) -> u32 {
     let Some(face) = gdi::mixed::raster_on_dc(ctx, args[0]) else { return 0 };
-    let chars: Vec<u16> = glyph_list(memory, args[1], args[2], args[3]).into_iter().map(|g| gdi::mixed::bitmap_drawn_char(font, g)).collect();
+    // (The glyphs' array and the out whole, #2064.)
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let chars: Vec<u16> = glyph_list(memory, args[1], args[2], arg(3)).into_iter().map(|g| gdi::mixed::bitmap_drawn_char(font, g)).collect();
     let widths = gdi::mixed::each_advance_in(ctx, &face, &chars);
     let out: Vec<u8> = widths.iter().flat_map(|&w| if abc { vec![0, w, 0] } else { vec![w] }).flat_map(i32::to_le_bytes).collect();
-    u32::from(args[4] != 0 && memory.write_bytes(args[4], &out).is_some())
+    u32::from(arg(4) != 0 && memory.write_bytes_at(arg(4), &out).is_some())
 }
 
 /// The DC's TrueType font when its LOGFONT names a TrueType family.
@@ -313,16 +315,18 @@ pub fn wide_text_width(ctx: &ApiContext, hdc: u32, units: &[u16]) -> i32 {
     }
 }
 
-pub(super) fn i32s(memory: &mut dyn GuestMemory, va: u32, count: usize) -> Vec<i32> {
-    memory.read_bytes(va, count * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+/// `count` INTs at `va`, a whole address (#2064).
+pub(super) fn i32s(memory: &mut dyn GuestMemory, va: u64, count: usize) -> Vec<i32> {
+    memory.read_bytes_at(va, count * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
-/// A string argument of an A or W text function as UTF-16.
-pub(super) fn text_units(memory: &mut dyn GuestMemory, va: u32, length: u32, wide: bool) -> Vec<u16> {
+/// A string argument of an A or W text function as UTF-16, at its whole
+/// address (#2064).
+pub(super) fn text_units(memory: &mut dyn GuestMemory, va: u64, length: u32, wide: bool) -> Vec<u16> {
     if wide {
         read_u16s(memory, va, length.min(8192))
     } else {
-        unicode::ansi_to_wide(&memory.read_bytes(va, length.min(8192) as usize).unwrap_or_default())
+        unicode::ansi_to_wide(&memory.read_bytes_at(va, length.min(8192) as usize).unwrap_or_default())
     }
 }
 

@@ -1075,7 +1075,9 @@ pub fn dispatch(
             // preset classes that make some of it right to left): as the
             // language pack places it (`complex_placement`), reordered
             // with GCP_REORDER, else taken as in display order already.
-            if let Some(value) = complex_placement(ctx, memory, args[0], &units, args[3] as i32, args[4], args[5], wide) {
+            // (The GCP_RESULTS and its arrays whole, #2064.)
+            let results = arg(4);
+            if let Some(value) = complex_placement(ctx, memory, args[0], &units, args[3] as i32, results, args[5], wide) {
                 return Some(ApiOutcome::new(value, count));
             }
             let measured = crate::win32::ttfont::wide_advances(ctx, args[0], &units, wide);
@@ -1106,16 +1108,16 @@ pub fn dispatch(
             if args[5] & GCP_JUSTIFY != 0 && args[5] & GCP_MAXEXTENT != 0 {
                 justify_placement(&mut placement, &units, args[3] as i32);
             }
-            if args[4] != 0 {
-                placement.write(memory, args[4]);
+            if results != 0 {
+                placement.write(memory, results);
                 // The string as it is (in display order already), each
                 // character where it was.
-                let view = crate::win32::x64::View::new(memory, &GCP_RESULTS, args[4]);
-                let (out, order) = (view.get32(memory, 1), view.get32(memory, 2));
+                let view = crate::win32::x64::View::new_at(memory, &GCP_RESULTS, results);
+                let (out, order) = (view.get(memory, 1), view.get(memory, 2));
                 let kept = &units[..placement.fit.min(units.len())];
                 write_out_string(memory, out, kept, wide);
                 if order != 0 {
-                    let _ = memory.write_bytes(order, &(0..kept.len() as u32).flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+                    let _ = memory.write_bytes_at(order, &(0..kept.len() as u32).flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
                 }
             }
             ((height as u32) << 16) | (placement.width as u32 & 0xFFFF)
@@ -1155,14 +1157,14 @@ pub const GCP_NUMERICSLOCAL: u32 = 0x0800_0000;
 
 /// GCP_RESULTS' lpOutString: the characters (an A function's in the
 /// code page).
-fn write_out_string(memory: &mut dyn GuestMemory, at: u32, units: &[u16], wide: bool) {
+fn write_out_string(memory: &mut dyn GuestMemory, at: u64, units: &[u16], wide: bool) {
     if at == 0 {
         return;
     }
     if wide {
-        let _ = memory.write_bytes(at, &units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
+        let _ = memory.write_bytes_at(at, &units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
     } else {
-        let _ = memory.write_bytes(at, &unicode::wide_to_ansi(units));
+        let _ = memory.write_bytes_at(at, &unicode::wide_to_ansi(units));
     }
 }
 
@@ -1275,11 +1277,11 @@ pub fn placed_text(units: &[u16], reorder: bool, shape: impl Fn(&[u16], Option<&
 ///   them and nGlyphs their count, lpOrder as without them
 ///   (`Line::kashida_stretch`, `lpk::insert_kashidas`).
 #[allow(clippy::too_many_arguments)]
-fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, units: &[u16], max_extent: i32, results: u32, flags: u32, wide: bool) -> Option<u32> {
+fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, units: &[u16], max_extent: i32, results: u64, flags: u32, wide: bool) -> Option<u32> {
     use crate::win32::{lpk, ttfont};
     // GCP_CLASSIN: the caller's classes, 0 for a character's own.
-    let class_at = if results != 0 && flags & GCP_CLASSIN != 0 { crate::win32::x64::View::new(memory, &GCP_RESULTS, results).get32(memory, 5) } else { 0 };
-    let preset: Option<Vec<u8>> = (class_at != 0).then(|| memory.read_bytes(class_at, units.len()).unwrap_or_default());
+    let class_at = if results != 0 && flags & GCP_CLASSIN != 0 { crate::win32::x64::View::new_at(memory, &GCP_RESULTS, results).get(memory, 5) } else { 0 };
+    let preset: Option<Vec<u8>> = (class_at != 0).then(|| memory.read_bytes_at(class_at, units.len()).unwrap_or_default());
     let truetype = ttfont::truetype_dc(ctx, hdc);
     let align = ctx.shared.borrow().gdi.dcs.get(&hdc)?.attrs.text_align;
     let rtl = align & lpk::TA_RTLREADING != 0;
@@ -1331,8 +1333,8 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
     // is its final form 5292 with LINKBEFORE, its initial 5293 with
     // LINKAFTER, its medial 5294 with both).
     if results != 0 && flags & GCP_GLYPHSHAPE != 0 {
-        let glyphs_at = crate::win32::x64::View::new(memory, &GCP_RESULTS, results).get32(memory, 6);
-        let first = if glyphs_at != 0 { memory.read_bytes(glyphs_at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])) } else { 0 };
+        let glyphs_at = crate::win32::x64::View::new_at(memory, &GCP_RESULTS, results).get(memory, 6);
+        let first = if glyphs_at != 0 { memory.read_bytes_at(glyphs_at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])) } else { 0 };
         control |= gcp_links(first);
     }
     let height = match &truetype {
@@ -1422,13 +1424,14 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
 /// A placement into the caller's GCP_RESULTS: every array asked for (no
 /// more than nGlyphs in holds, 0: as many as there are), nGlyphs
 /// (`glyph_count`) and nMaxFit.
-fn write_placement(memory: &mut dyn GuestMemory, results: u32, placement: &crate::win32::lpk::Placement, flags: u32, length: usize, fit: usize, wide: bool) {
+fn write_placement(memory: &mut dyn GuestMemory, results: u64, placement: &crate::win32::lpk::Placement, flags: u32, length: usize, fit: usize, wide: bool) {
     if results == 0 {
         return;
     }
     {
-        let view = crate::win32::x64::View::new(memory, &GCP_RESULTS, results);
-        let field = |memory: &mut dyn GuestMemory, k: usize| view.get32(memory, k);
+        // The structure and its arrays at their whole addresses (#2064).
+        let view = crate::win32::x64::View::new_at(memory, &GCP_RESULTS, results);
+        let field = |memory: &mut dyn GuestMemory, k: usize| view.get(memory, k);
         // nGlyphs in: the arrays' size (0: as many as there are).
         let room = field(memory, 7) as usize;
         let cap = |n: usize| if room == 0 { n } else { n.min(room) };
@@ -1436,19 +1439,19 @@ fn write_placement(memory: &mut dyn GuestMemory, results: u32, placement: &crate
         let (out, order, dx, carets, class, glyph_at) = (field(memory, 1), field(memory, 2), field(memory, 3), field(memory, 4), field(memory, 5), field(memory, 6));
         write_out_string(memory, out, &placement.out[..cap(placement.out.len())], wide);
         if order != 0 {
-            let _ = memory.write_bytes(order, &placement.order[..cap(placement.order.len())].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+            let _ = memory.write_bytes_at(order, &placement.order[..cap(placement.order.len())].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
         }
         if dx != 0 {
-            let _ = memory.write_bytes(dx, &ints(&placement.dx[..cap(placement.dx.len())]));
+            let _ = memory.write_bytes_at(dx, &ints(&placement.dx[..cap(placement.dx.len())]));
         }
         if carets != 0 {
-            let _ = memory.write_bytes(carets, &ints(&placement.carets[..cap(placement.carets.len())]));
+            let _ = memory.write_bytes_at(carets, &ints(&placement.carets[..cap(placement.carets.len())]));
         }
         if class != 0 {
-            let _ = memory.write_bytes(class, &placement.classes[..cap(placement.classes.len())]);
+            let _ = memory.write_bytes_at(class, &placement.classes[..cap(placement.classes.len())]);
         }
         if glyph_at != 0 {
-            let _ = memory.write_bytes(glyph_at, &placement.glyphs[..cap(placement.glyphs.len())].iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<u8>>());
+            let _ = memory.write_bytes_at(glyph_at, &placement.glyphs[..cap(placement.glyphs.len())].iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<u8>>());
         }
         view.set(memory, 7, cap(glyph_count(flags, placement.glyphs.len(), length)) as u32);
         view.set(memory, 8, fit as u32);
@@ -1689,16 +1692,17 @@ pub const GCP_RESULTS: crate::win32::x64::Layout = {
 
 impl Placement {
     /// Into a GCP_RESULTS: lpDx, lpCaretPos, nGlyphs and nMaxFit.
-    pub fn write(&self, memory: &mut dyn GuestMemory, results: u32) {
-        let view = crate::win32::x64::View::new(memory, &GCP_RESULTS, results);
-        let dx = view.get32(memory, 3);
-        let carets = view.get32(memory, 4);
+    /// `results` and its arrays are whole addresses (#2064).
+    pub fn write(&self, memory: &mut dyn GuestMemory, results: u64) {
+        let view = crate::win32::x64::View::new_at(memory, &GCP_RESULTS, results);
+        let dx = view.get(memory, 3);
+        let carets = view.get(memory, 4);
         let ints = |values: &[i32]| values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
         if dx != 0 {
-            let _ = memory.write_bytes(dx, &ints(&self.dx));
+            let _ = memory.write_bytes_at(dx, &ints(&self.dx));
         }
         if carets != 0 {
-            let _ = memory.write_bytes(carets, &ints(&self.carets));
+            let _ = memory.write_bytes_at(carets, &ints(&self.carets));
         }
         view.set(memory, 7, self.fit as u32);
         view.set(memory, 8, self.fit as u32);

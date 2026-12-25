@@ -361,6 +361,18 @@ GUARDED = {
     # GDI32: a path's figures, types, text and advances, GetPath's arrays,
     # the world transforms' XFORMs (#2064).
     "PolyDraw", "GetPath", "GetWorldTransform", "CombineTransform",
+    # GDI32: the TrueType text calls' text, advances, RECTs, glyph
+    # arrays, outs and GCP_RESULTS (its inner pointers at the x64
+    # offsets); GetTextMetricsW's TEXTMETRICW (#2064).
+    "TextOutA", "TextOutW", "ExtTextOutA", "ExtTextOutW", "GetTextMetricsW",
+    "GetCharacterPlacementA", "GetCharacterPlacementW", "GetTextExtentExPointW",
+    "GetTextExtentExPointA", "GetTextExtentPoint32W", "GetTextExtentPointW", "GetFontData",
+    "GetGlyphOutlineA", "GetGlyphOutlineW", "GetGlyphOutline", "GetCharWidthI",
+    "GetCharABCWidthsI", "GetCharABCWidthsFloatA", "GetCharABCWidthsFloatW",
+    "GetCharWidthFloatA", "GetCharWidthFloatW", "GetOutlineTextMetricsA",
+    "GetOutlineTextMetricsW", "GetKerningPairsA", "GetKerningPairsW", "GetKerningPairs",
+    "GetGlyphIndicesA", "GetGlyphIndicesW", "GetTextExtentPointI", "GetTextExtentExPointI",
+    "TabbedTextOutW", "GetTabbedTextExtentW",
     # ADVAPI32's CryptoAPI, BCRYPT's hashes, CRYPT32's base64 and public
     # keys: handles' outs, data, values and lengths (#2065).
     "CryptAcquireContextA", "CryptAcquireContextW", "CryptGetDefaultProviderA",

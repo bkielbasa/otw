@@ -475,30 +475,31 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
 /// ExtTextOut (or TextOut) with the DC's TrueType font: glyph indices
 /// (ETO_GLYPH_INDEX), or characters with the fonts linked to it; smoothed
 /// unless the font asked for NONANTIALIASED_QUALITY. `args` are
-/// ExtTextOut's.
-pub fn text_out_glyphs(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
-    let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0], args[1] as i32, args[2] as i32, args[3], args[4], args[5], args[6].min(8192), args[7]);
+/// ExtTextOut's, whole (a 64-bit program's text, RECT and advances may
+/// be above 4 GiB, #2064).
+pub fn text_out_glyphs(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u64]) -> u32 {
+    let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0] as u32, args[1] as i32, args[2] as i32, args[3] as u32, args[4], args[5], (args[6] as u32).min(8192), args[7]);
     let glyphs: Vec<u16> = read_u16s(memory, text_va, length);
     text_out_read(ctx, memory, hdc, x, y, options, rect_va, &glyphs, dx_va)
 }
 
 /// ExtTextOutA's text by character with the DC's TrueType font: the
 /// code page's characters (one byte each), and their lpDx.
-pub fn text_out_ansi(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
-    let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0], args[1] as i32, args[2] as i32, args[3], args[4], args[5], args[6].min(8192), args[7]);
-    let bytes = memory.read_bytes(text_va, length as usize).unwrap_or_default();
+pub fn text_out_ansi(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u64]) -> u32 {
+    let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0] as u32, args[1] as i32, args[2] as i32, args[3] as u32, args[4], args[5], (args[6] as u32).min(8192), args[7]);
+    let bytes = memory.read_bytes_at(text_va, length as usize).unwrap_or_default();
     text_out_read(ctx, memory, hdc, x, y, options, rect_va, &unicode::ansi_to_wide(&bytes), dx_va)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn text_out_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect_va: u32, units: &[u16], dx_va: u32) -> u32 {
+fn text_out_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect_va: u64, units: &[u16], dx_va: u64) -> u32 {
     let Some((_, attrs)) = dc_font(ctx, hdc) else { return 0 };
     let pdy = options & ETO_PDY != 0;
     let dx: Option<Vec<i32>> = (dx_va != 0).then(|| {
         let n = units.len() * if pdy { 2 } else { 1 };
-        memory.read_bytes(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+        memory.read_bytes_at(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
     });
-    let rect = gdi::read_rect(memory, rect_va);
+    let rect = gdi::read_rect_at(memory, rect_va);
     text_out(ctx, memory, hdc, &attrs, x, y, options, rect, units, dx.as_deref())
 }
 

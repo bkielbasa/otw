@@ -982,8 +982,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetTextMetricsW" => {
             // TEXTMETRICA (56 bytes) to TEXTMETRICW (60): the four
             // character fields become WCHARs.
+            // (OTW's own call, with arguments of its own: not the
+            // program's whole ones, #2064.)
             let temp = ctx.shared.borrow_mut().heap.alloc(56).unwrap_or(0);
-            let result = call(ctx, memory, "GDI32.dll", "GetTextMetricsA", &[args[0], temp]);
+            let own = [u64::from(args[0]), u64::from(temp)];
+            let result = crate::win32::x64::as_call(ctx, &own, || call(ctx, memory, "GDI32.dll", "GetTextMetricsA", &[args[0], temp]));
             let a = memory.read_bytes(temp, 56).unwrap_or_else(|| vec![0; 56]);
             free(ctx, temp);
             // (A raster font's in the code page, its last the greatest:
@@ -999,7 +1002,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             w.extend_from_slice(&a[48..53]);
             w.resize(60, 0);
-            let _ = memory.write_bytes(args[1], &w);
+            let _ = memory.write_bytes_at(crate::win32::x64::whole_arg(ctx, args, 1), &w);
             ok(result)
         }
         // Metafile files and conversions to EMF are not supported (the bits
