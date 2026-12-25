@@ -1915,8 +1915,8 @@ pub(super) fn dispatch_call(
             // (#709).
             if args[0] != 0 {
                 let name = res_name(memory, args[1]);
-                if let Some(image) = cursor_resource_image(memory, args[0], &name) {
-                    return ok(new_cursor(ctx, Some(image)));
+                if let Some(handle) = cursor_resource(ctx, memory, args[0], &name) {
+                    return ok(handle);
                 }
             }
             // The system cursors (IDC_ARROW, IDC_SIZEWE and so on): one
@@ -1938,7 +1938,16 @@ pub(super) fn dispatch_call(
                 return ok(handle);
             }
             if args[2] == 1 {
-                // IMAGE_ICON
+                // IMAGE_ICON: from an .ico file, or the resource's image
+                // nearest cx (none: the system's size), planes and all
+                // (#2106).
+                let size = a(3);
+                if args[5] & 0x10 != 0 {
+                    return ok(load_icon_file(ctx, memory, arg(1), if size > 0 { size } else { 32 }));
+                }
+                if size > 0 {
+                    return ok(load_icon_sized(ctx, memory, args[0], args[1], size));
+                }
                 return ok(load_icon(ctx, memory, args[0], args[1]));
             }
             // IMAGE_CURSOR from a .cur or .ani file, or the program's
@@ -1948,8 +1957,8 @@ pub(super) fn dispatch_call(
             }
             if args[2] == 2 && args[0] != 0 {
                 let name = res_name(memory, args[1]);
-                if let Some(image) = cursor_resource_image(memory, args[0], &name) {
-                    return ok(new_cursor(ctx, Some(image)));
+                if let Some(handle) = cursor_resource(ctx, memory, args[0], &name) {
+                    return ok(handle);
                 }
             }
             // IMAGE_CURSOR: the system's OCR_* cursors.
@@ -1982,7 +1991,7 @@ pub(super) fn dispatch_call(
             }
             let handle = new_cursor(ctx, image);
             if let Some(planes) = super::icon_planes::IconPlanes::of_bits(width, height, &and, &xor) {
-                super::icon_planes::remember_icon_planes(ctx, handle, planes);
+                super::icon_planes::remember_icon_planes(ctx, handle, super::icon_planes::IconPlanes { hot: Some((a(1), a(2))), ..planes });
             }
             ok(handle)
         }
@@ -1990,7 +1999,8 @@ pub(super) fn dispatch_call(
             let handle = ctx.shared.borrow_mut().alloc_user_handle();
             let mut made = None;
             if name == "CreateIconIndirect" {
-                if let Some((image, planes)) = icon_indirect_image(ctx, memory, args[0]) {
+                // (The ICONINFO whole, #2106.)
+                if let Some((image, planes)) = icon_indirect_image(ctx, memory, arg(0)) {
                     made = Some(image);
                     if let Some(planes) = planes {
                         super::icon_planes::remember_icon_planes(ctx, handle, planes);

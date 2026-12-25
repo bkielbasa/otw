@@ -921,7 +921,9 @@ pub(super) fn native(
             }
             1
         }
-        "CopyIcon" => args[0],
+        // Another handle that draws alike (icon2106.c, #2106); one OTW
+        // keeps nothing of (a system cursor's): the same.
+        "CopyIcon" => crate::win32::user::icon_planes::copy_icon(ctx, args[0], (0, 0)).unwrap_or(args[0]),
         // ── GDI32 ──
         "CreateFontIndirectW" => {
             let wide = memory.read_bytes_at(w(0), 92).unwrap_or_else(|| vec![0; 92]);

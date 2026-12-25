@@ -293,6 +293,8 @@ GUARDED = {
     "ExtractIconW", "ExtractIconA", "ExtractIconExW", "ExtractIconExA", "PrivateExtractIconsW",
     "PrivateExtractIconsA", "SHDefExtractIconW", "SHDefExtractIconA", "ExtractAssociatedIconW",
     "ExtractAssociatedIconA", "ExtractAssociatedIconExW", "ExtractAssociatedIconExA", "SHGetImageList",
+    # USER32: an icon's ICONINFO, read and written (#2106).
+    "CreateIconIndirect", "GetIconInfo", "GetIconInfoExW", "GetIconInfoExA",
     # USER32: the hooks' MSGs and CallNextHookEx's values (#2062).
     "CallNextHookEx", "CallMsgFilterA", "CallMsgFilterW", "IsDialogMessageA",
     # USER32: DrawText's RECT, MSGBOXPARAMS, MessageBoxW's strings (#2063).

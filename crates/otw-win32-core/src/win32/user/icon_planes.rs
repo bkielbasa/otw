@@ -1,7 +1,9 @@
 //! The bitmaps a program's own icons and cursors are made of
-//! (CreateIconIndirect, CreateIcon, CreateCursor), kept by handle, and
-//! DrawIcon / DrawIconEx of them as Windows draws them (#2081, measured:
-//! `scripts/windows-oracle/icon2081.c`):
+//! (CreateIconIndirect, CreateIcon, CreateCursor) and those loaded from
+//! icon images (LoadIcon, LoadImage, LoadCursor, CreateIconFromResource,
+//! ExtractIcon, #2106), kept by handle; DrawIcon / DrawIconEx of them as
+//! Windows draws them, GetIconInfo of them and their copies (#2081,
+//! #2106, measured: `scripts/windows-oracle/icon2081.c`, `icon2106.c`):
 //!
 //! - DI_NORMAL: the AND mask ANDed onto the destination, then the image
 //!   (the colour bitmap, or a monochrome icon's XOR plane) XORed onto it.
@@ -20,7 +22,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::win32::{gdi, gfx, gfx::Surface, ApiContext, GuestMemory};
+use crate::win32::{gdi, gfx, gfx::Surface, ApiContext, GuestMemory, GuestMemoryAt};
 
 pub const DI_MASK: u32 = 0x0001;
 pub const DI_IMAGE: u32 = 0x0002;
@@ -38,6 +40,16 @@ pub struct IconPlanes {
     pub image: Vec<u32>,
     /// A 32-bit colour bitmap with some alpha set: drawn by its alpha.
     pub alpha: bool,
+    /// Its colours premultiplied by their alpha (a program's bitmap, as
+    /// Windows keeps one); else straight, as an icon image has them and
+    /// GetIconInfo gives them back (icon2106.c), premultiplied to draw.
+    pub premultiplied: bool,
+    /// No colour bitmap: GetIconInfo gives a mask twice as tall, AND
+    /// above XOR (a mask alone, CreateIcon of one bit, CreateCursor, a
+    /// 1-bit image of black and white, icon2106.c).
+    pub mono: bool,
+    /// A cursor's hot spot; None for an icon (its centre).
+    pub hot: Option<(i32, i32)>,
 }
 
 impl IconPlanes {
@@ -63,7 +75,86 @@ impl IconPlanes {
             }
             None => (points().map(|(x, y)| if set(x, y + height) { 0xFF_FFFF } else { 0 }).collect(), false),
         };
-        Some(IconPlanes { width, height, and, image, alpha })
+        Some(IconPlanes { width, height, and, image, alpha, premultiplied: true, mono: colour.is_none(), hot: None })
+    }
+
+    /// An icon image's (an `RT_ICON` resource, an `.ico` file's image, an
+    /// `RT_CURSOR`'s after its hot spot): a DIB twice as tall, its XOR
+    /// colours of 1, 4, 8, 24 or 32 bits bottom-up, then its AND mask
+    /// (#2106, measured: `icon2106.c`). A 32-bit one with any alpha set
+    /// is drawn by its alpha (straight), one with all 0 by its mask; a
+    /// 1-bit one of black and white is monochrome. None for a PNG and
+    /// what is no such DIB.
+    pub fn of_dib(dib: &[u8]) -> Option<IconPlanes> {
+        let u16_at = |at: usize| Some(u16::from_le_bytes(dib.get(at..at + 2)?.try_into().ok()?) as usize);
+        let u32_at = |at: usize| Some(u32::from_le_bytes(dib.get(at..at + 4)?.try_into().ok()?) as usize);
+        if crate::win32::png::is_png(dib) {
+            return None;
+        }
+        let header = u32_at(0)?;
+        let (width, height, bits) = (u32_at(4)? as i32, u32_at(8)? as i32 / 2, u16_at(14)?);
+        if !(1..=256).contains(&width) || !(1..=256).contains(&height) || ![1, 4, 8, 24, 32].contains(&bits) {
+            return None;
+        }
+        let colours = if bits <= 8 {
+            match u32_at(32)? {
+                0 => 1 << bits,
+                n => n.min(1 << bits),
+            }
+        } else {
+            0
+        };
+        let entry = |index: usize| -> u32 {
+            let at = header + index * 4;
+            dib.get(at..at + 3).map_or(0, |c| (c[2] as u32) << 16 | (c[1] as u32) << 8 | c[0] as u32)
+        };
+        let xor = header.checked_add(colours * 4)?;
+        let (w, h) = (width as usize, height as usize);
+        let xor_stride = (w * bits + 31) / 32 * 4;
+        let and = xor + xor_stride * h;
+        let and_stride = (w + 31) / 32 * 4;
+        if dib.len() < and + and_stride * h {
+            return None;
+        }
+        let (mut mask, mut image) = (Vec::with_capacity(w * h), Vec::with_capacity(w * h));
+        for y in 0..h {
+            let (line, row) = (xor + (h - 1 - y) * xor_stride, and + (h - 1 - y) * and_stride);
+            for x in 0..w {
+                mask.push(dib[row + x / 8] >> (7 - x % 8) & 1 != 0);
+                image.push(match bits {
+                    1 | 4 | 8 => {
+                        let bit = x * bits;
+                        entry((dib[line + bit / 8] >> (8 - bits - bit % 8)) as usize & ((1 << bits) - 1))
+                    }
+                    _ => {
+                        let at = line + x * (bits / 8);
+                        let alpha = if bits == 32 { (dib[at + 3] as u32) << 24 } else { 0 };
+                        alpha | (dib[at + 2] as u32) << 16 | (dib[at + 1] as u32) << 8 | dib[at] as u32
+                    }
+                });
+            }
+        }
+        let alpha = bits == 32 && image.iter().any(|p| p >> 24 != 0);
+        let mono = bits == 1 && colours == 2 && entry(0) == 0 && entry(1) == 0xFF_FFFF;
+        Some(IconPlanes { width, height, and: mask, image, alpha, premultiplied: false, mono, hot: None })
+    }
+
+    /// These planes `width` x `height` (nearest neighbour), a hot spot
+    /// moved with them.
+    pub fn scaled(&self, width: i32, height: i32) -> IconPlanes {
+        if (width, height) == (self.width, self.height) || !(1..=256).contains(&width) || !(1..=256).contains(&height) {
+            return self.clone();
+        }
+        let at = |x: i32, y: i32| ((y * self.height / height) * self.width + x * self.width / width) as usize;
+        let points = || (0..height).flat_map(move |y| (0..width).map(move |x| (x, y)));
+        IconPlanes {
+            width,
+            height,
+            and: points().map(|(x, y)| self.and[at(x, y)]).collect(),
+            image: points().map(|(x, y)| self.image[at(x, y)]).collect(),
+            hot: self.hot.map(|(x, y)| (x * width / self.width, y * height / self.height)),
+            ..self.clone()
+        }
     }
 
     /// CreateIcon's (one plane, one bit) and CreateCursor's: monochrome
@@ -81,6 +172,9 @@ impl IconPlanes {
             and: points().map(|(x, y)| bit(and, x, y)).collect(),
             image: points().map(|(x, y)| if bit(xor, x, y) { 0xFF_FFFF } else { 0 }).collect(),
             alpha: false,
+            premultiplied: false,
+            mono: true,
+            hot: None,
         })
     }
 
@@ -103,9 +197,12 @@ impl IconPlanes {
             _ if self.alpha && image >> 24 == 0 => under,
             _ if self.alpha => {
                 // Premultiplied: the colour plus what it leaves of the
-                // destination.
+                // destination. An icon image's straight colours are
+                // premultiplied first, rounded down (0x123456 at 0x80
+                // over 0x00FF00: 0x09992B, icon2106.c).
                 let a = image >> 24;
-                let channel = |shift: u32| ((image >> shift & 0xFF) + ((under >> shift & 0xFF) * (255 - a) + 127) / 255).min(255) << shift;
+                let colour = |shift: u32| if self.premultiplied { image >> shift & 0xFF } else { (image >> shift & 0xFF) * a / 255 };
+                let channel = |shift: u32| (colour(shift) + ((under >> shift & 0xFF) * (255 - a) + 127) / 255).min(255) << shift;
                 channel(16) | channel(8) | channel(0)
             }
             _ => (if and { under & 0xFF_FFFF } else { 0 }) ^ (image & 0xFF_FFFF),
@@ -116,19 +213,172 @@ impl IconPlanes {
 #[derive(Default)]
 struct KeptIconPlanes(HashMap<u32, Arc<IconPlanes>>);
 
+/// A loaded icon's own 16-pixel image, beside the one it was loaded at
+/// (LoadIcon's 32 pixels): drawn at 16 or less, as OTW draws its small
+/// image there.
+#[derive(Default)]
+struct KeptSmallIconPlanes(HashMap<u32, Arc<IconPlanes>>);
+
 /// Keep `planes` as icon or cursor `handle`'s.
 pub fn remember_icon_planes(ctx: &ApiContext, handle: u32, planes: IconPlanes) {
     ctx.shared.borrow_mut().ext.get_mut::<KeptIconPlanes>().0.insert(handle, Arc::new(planes));
 }
 
-/// The planes of icon or cursor `handle` the program made, if it has any.
+/// Keep `planes` as the small image of icon `handle`.
+pub fn remember_small_icon_planes(ctx: &ApiContext, handle: u32, planes: IconPlanes) {
+    ctx.shared.borrow_mut().ext.get_mut::<KeptSmallIconPlanes>().0.insert(handle, Arc::new(planes));
+}
+
+/// Keep the planes of icon image `dib` (an `RT_ICON` or an `.ico`
+/// file's image, [`IconPlanes::of_dib`]) as `handle`'s at `size` pixels
+/// square (0: its own), with a cursor's hot spot; `small`: its 16-pixel
+/// image (#2106).
+pub fn remember_loaded_planes(ctx: &ApiContext, handle: u32, dib: &[u8], size: i32, hot: Option<(i32, i32)>, small: Option<&[u8]>) {
+    if let Some(mut planes) = IconPlanes::of_dib(dib) {
+        planes.hot = hot;
+        let planes = if size > 0 { planes.scaled(size, size) } else { planes };
+        remember_icon_planes(ctx, handle, planes);
+    }
+    if let Some(planes) = small.and_then(IconPlanes::of_dib) {
+        remember_small_icon_planes(ctx, handle, planes.scaled(16, 16));
+    }
+}
+
+/// The planes of icon or cursor `handle`, if it has any.
 pub fn icon_planes(ctx: &ApiContext, handle: u32) -> Option<Arc<IconPlanes>> {
     ctx.shared.borrow_mut().ext.get_mut::<KeptIconPlanes>().0.get(&handle).cloned()
 }
 
+/// The planes of `handle` to draw `width` pixels wide: its small image's
+/// for 16 or less when it has one.
+pub fn icon_planes_at(ctx: &ApiContext, handle: u32, width: i32) -> Option<Arc<IconPlanes>> {
+    let large = icon_planes(ctx, handle)?;
+    if (1..=16).contains(&width) {
+        if let Some(small) = ctx.shared.borrow_mut().ext.get_mut::<KeptSmallIconPlanes>().0.get(&handle).cloned() {
+            return Some(small);
+        }
+    }
+    Some(large)
+}
+
 /// DestroyIcon / DestroyCursor: forget them.
 pub fn forget_icon_planes(ctx: &ApiContext, handle: u32) {
-    ctx.shared.borrow_mut().ext.get_mut::<KeptIconPlanes>().0.remove(&handle);
+    let mut shared = ctx.shared.borrow_mut();
+    shared.ext.get_mut::<KeptIconPlanes>().0.remove(&handle);
+    shared.ext.get_mut::<KeptSmallIconPlanes>().0.remove(&handle);
+}
+
+/// DrawIconEx(dc, x, y, icon, cx, cy, step, brush, flags) and DrawIcon
+/// (DI_NORMAL at the system's size) of an icon or cursor with planes:
+/// false when `handle` has none. A 0 side is the system's (32) with
+/// DI_DEFAULTSIZE, else the icon's own.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, handle: u32, (cx, cy): (i32, i32), flags: u32) -> bool {
+    const DI_DEFAULTSIZE: u32 = 0x0008;
+    let default = flags & DI_DEFAULTSIZE != 0;
+    let side = |given: i32, own: i32| if given > 0 { given } else if default { 32 } else { own };
+    let Some(planes) = icon_planes_at(ctx, handle, side(cx, 32)) else { return false };
+    let size = (side(cx, planes.width), side(cy, planes.height));
+    draw_icon_planes(ctx, memory, hdc, x, y, &planes, size, flags);
+    true
+}
+
+/// GetIconInfo(icon, &ICONINFO) of an icon or cursor with planes, and
+/// GetIconInfoEx's same fields (`ex`: ICONINFOEX, its cbSize first): new
+/// bitmaps of them, as Windows gives them (icon2106.c): a 1-bit mask the
+/// icon's size and a 32-bit colour bitmap, or for a monochrome one no
+/// colour bitmap and a mask twice as tall, AND above XOR; an icon's hot
+/// spot its centre. `ex`: GetIconInfoExW's (true) or ExA's; its resource
+/// id and names are left empty (not kept). False when `handle` has none.
+pub fn icon_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, out: u64, ex: Option<bool>) -> bool {
+    let Some(planes) = icon_planes(ctx, handle) else { return false };
+    let (w, h) = (planes.width, planes.height);
+    let mut mask = Surface::new(w, if planes.mono { 2 * h } else { h }, 1);
+    let mut colour = (!planes.mono).then(|| Surface::try_with_alpha(w, h)).flatten();
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y * w + x) as usize;
+            if planes.and[at] {
+                mask.put(x, y, 0xFF_FFFF);
+            }
+            match &mut colour {
+                Some(colour) => {
+                    // (The top byte kept: a 32-bit bitmap's alpha.)
+                    if let Some(pixel) = colour.pixels.get_mut(at) {
+                        *pixel = if planes.alpha { planes.image[at] } else { planes.image[at] & 0xFF_FFFF };
+                    }
+                }
+                None if planes.image[at] & 0xFF_FFFF != 0 => mask.put(x, y + h, 0xFF_FFFF),
+                None => {}
+            }
+        }
+    }
+    let mask = gdi::insert_bitmap(ctx, mask);
+    let colour = colour.map_or(0, |colour| gdi::insert_bitmap(ctx, colour));
+    let (hot, is_icon) = match planes.hot {
+        Some(hot) => (hot, 0),
+        None => ((w / 2, h / 2), 1),
+    };
+    // ICONINFO { BOOL fIcon; DWORD xHotspot, yHotspot; HBITMAP hbmMask,
+    // hbmColor } (64-bit: the bitmaps at 16 and 24); ICONINFOEX has its
+    // cbSize in front, the bitmaps at 16 and 24 (32-bit: 16 and 20).
+    let x64 = memory.ptr_size() == 8;
+    let (start, bitmaps) = match (ex, x64) {
+        (None, false) => (0, 12),
+        (None, true) => (0, 16),
+        (Some(_), _) => (4, 16),
+    };
+    if let Some(wide) = ex {
+        // wResID, szModName[MAX_PATH], szResName[MAX_PATH] after the
+        // bitmaps.
+        let names = 2 * 260 * if wide { 2 } else { 1 };
+        let _ = memory.write_bytes_at(out + bitmaps + 2 * memory.ptr_size() as u64, &vec![0; 2 + names]);
+    }
+    let words = [is_icon, hot.0 as u32, hot.1 as u32];
+    for (n, word) in words.iter().enumerate() {
+        let _ = memory.write_u32_at(out + start + 4 * n as u64, *word);
+    }
+    for (n, bitmap) in [mask, colour].iter().enumerate() {
+        let at = out + bitmaps + n as u64 * memory.ptr_size() as u64;
+        if x64 {
+            let _ = memory.write_u64_at(at, u64::from(*bitmap));
+        } else {
+            let _ = memory.write_u32_at(at, *bitmap);
+        }
+    }
+    true
+}
+
+/// CopyIcon, DuplicateIcon, CopyImage(IMAGE_ICON or IMAGE_CURSOR): another
+/// handle that draws alike (icon2106.c), `size` (0: as it is) scaled to;
+/// None when OTW keeps nothing of `handle` (a system cursor's shared
+/// handle).
+pub fn copy_icon(ctx: &ApiContext, handle: u32, (cx, cy): (i32, i32)) -> Option<u32> {
+    let planes = icon_planes(ctx, handle);
+    let small = ctx.shared.borrow_mut().ext.get_mut::<KeptSmallIconPlanes>().0.get(&handle).cloned();
+    let pointer = super::resources::cursor_image(ctx, handle);
+    let icon = ctx.shared.borrow().gui.icons.get(&handle).cloned();
+    if planes.is_none() && pointer.is_none() && icon.is_none() {
+        return None;
+    }
+    let copy = ctx.shared.borrow_mut().alloc_user_handle();
+    if let Some(planes) = planes {
+        let (w, h) = (if cx > 0 { cx } else { planes.width }, if cy > 0 { cy } else { planes.height });
+        remember_icon_planes(ctx, copy, planes.scaled(w, h));
+    }
+    if let Some(small) = small.filter(|_| cx <= 0 && cy <= 0) {
+        ctx.shared.borrow_mut().ext.get_mut::<KeptSmallIconPlanes>().0.insert(copy, small);
+    }
+    if let Some(pointer) = pointer {
+        ctx.shared.borrow_mut().ext.get_mut::<super::resources::CursorImages>().0.insert(copy, pointer);
+    }
+    if let Some(mut icon) = icon {
+        if cx > 0 {
+            icon.large = crate::win32::icon::scale(&icon.large, cx);
+        }
+        ctx.shared.borrow_mut().gui.icons.insert(copy, icon);
+    }
+    Some(copy)
 }
 
 /// Draw `planes` at (x, y) of DC `hdc`, `size` wide and high (nearest

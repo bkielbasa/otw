@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 // ── Resources ────────────────────────────────────────────────────────────
 
@@ -267,16 +268,19 @@ pub fn load_icon(
     instance: u32,
     name_va: u32,
 ) -> u32 {
-    let images = if instance == 0 {
-        crate::win32::icon::system_icon(name_va)
-    } else {
-        let name = res_name(memory, name_va);
-        icon_resource(ctx, memory, instance, &name)
+    let name = (instance != 0).then(|| res_name(memory, name_va));
+    let images = match &name {
+        None => crate::win32::icon::system_icon(name_va),
+        Some(name) => icon_resource(ctx, memory, instance, name),
     };
-    let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_user_handle();
+    let handle = ctx.shared.borrow_mut().alloc_user_handle();
     if let Some(images) = images {
-        shared.gui.icons.insert(handle, images);
+        ctx.shared.borrow_mut().gui.icons.insert(handle, images);
+        // Its planes, at the system's icon size, and its small image's
+        // (#2106).
+        if let Some(name) = &name {
+            crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, name, 32, true);
+        }
     }
     handle
 }
@@ -292,10 +296,29 @@ pub fn load_icon_sized(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance:
     let Some(image) = crate::win32::icon::load(ctx, memory, instance, &name, size) else {
         return 0;
     };
-    let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_user_handle();
-    shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
+    let handle = ctx.shared.borrow_mut().alloc_user_handle();
+    ctx.shared.borrow_mut().gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
+    crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, &name, size, false);
     handle
+}
+
+/// LoadImage(IMAGE_ICON, LR_LOADFROMFILE): the `.ico` file at `path_va`
+/// at `size` pixels (its image Windows draws there), planes and all
+/// (icon2106.c); 0 when there is no such file or it is no icon file.
+pub(super) fn load_icon_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u64, size: i32) -> u32 {
+    let path = crate::win32::crt::read_path_at(ctx, memory, path_va);
+    let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok()) else {
+        ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
+        return 0;
+    };
+    let group = crate::win32::icon::file_icon_groups(&bytes).filter(|_| !bytes.starts_with(b"MZ")).and_then(|groups| groups.into_iter().next());
+    match group.and_then(|group| crate::win32::icon::group_handle(ctx, &group, size)) {
+        Some((handle, _)) => handle,
+        None => {
+            ctx.shared.borrow_mut().last_error = 13; // ERROR_INVALID_DATA
+            0
+        }
+    }
 }
 
 /// The large and small images of the icon resource `name` of a module.
@@ -320,9 +343,9 @@ pub fn load_icon_named(
     name: &ResName,
 ) -> Option<u32> {
     let images = icon_resource(ctx, memory, instance, name)?;
-    let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_user_handle();
-    shared.gui.icons.insert(handle, images);
+    let handle = ctx.shared.borrow_mut().alloc_user_handle();
+    ctx.shared.borrow_mut().gui.icons.insert(handle, images);
+    crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, name, 32, true);
     Some(handle)
 }
 
@@ -419,15 +442,19 @@ pub(super) fn new_cursor(ctx: &ApiContext, image: Option<crate::win32::cursor::P
 
 /// The image of cursor resource `name` of module `instance` (#709):
 /// its `RT_GROUP_CURSOR`'s image for a 32-pixel cursor, an `RT_CURSOR`
-/// of its hot spot (two WORDs) and a DIB.
-pub(super) fn cursor_resource_image(memory: &mut dyn GuestMemory, instance: u32, name: &ResName) -> Option<crate::win32::cursor::PointerImage> {
+/// of its hot spot (two WORDs) and a DIB. A new cursor handle of it, its
+/// planes kept for DrawIconEx and GetIconInfo (#2106).
+pub(super) fn cursor_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name: &ResName) -> Option<u32> {
     let (group_va, group_size) = find_resource(memory, instance, &ResName::Id(12), name)?;
     let group = memory.read_bytes(group_va, group_size.min(4096) as usize)?;
     let id = crate::win32::cursor::pick_cursor(&group, 32)?;
     let (va, size) = find_resource(memory, instance, &ResName::Id(1), &ResName::Id(id))?;
     let data = memory.read_bytes(va, size.min(0x40_0000) as usize)?;
     let hot = (u16::from_le_bytes([*data.first()?, *data.get(1)?]) as i32, u16::from_le_bytes([*data.get(2)?, *data.get(3)?]) as i32);
-    crate::win32::cursor::PointerImage::from_cursor_dib(data.get(4..)?, hot)
+    let image = crate::win32::cursor::PointerImage::from_cursor_dib(data.get(4..)?, hot)?;
+    let handle = new_cursor(ctx, Some(image));
+    super::icon_planes::remember_loaded_planes(ctx, handle, &data[4..], 0, Some(hot), None);
+    Some(handle)
 }
 
 /// LoadCursorFromFile, LoadImage(IMAGE_CURSOR, LR_LOADFROMFILE): a
@@ -453,14 +480,14 @@ pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, p
 /// colour bitmap (with alpha, or the mask's see-through pixels) or, for a
 /// monochrome one, its mask; a cursor's hot spot, an icon's centre. With
 /// it the bitmaps' planes DrawIconEx draws (#2081).
-pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32) -> Option<(crate::win32::cursor::PointerImage, Option<super::icon_planes::IconPlanes>)> {
+pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u64) -> Option<(crate::win32::cursor::PointerImage, Option<super::icon_planes::IconPlanes>)> {
     // ICONINFO { BOOL fIcon; DWORD xHotspot, yHotspot; HBITMAP hbmMask, hbmColor }.
     let x64 = memory.ptr_size() == 8;
-    let icon = memory.read_u32(info)? != 0;
-    let hot = (memory.read_u32(info + 4)? as i32, memory.read_u32(info + 8)? as i32);
+    let icon = memory.read_u32_at(info)? != 0;
+    let hot = (memory.read_u32_at(info + 4)? as i32, memory.read_u32_at(info + 8)? as i32);
     let (mask_at, colour_at) = if x64 { (16, 24) } else { (12, 16) };
-    let mask = memory.read_ptr(info + mask_at).unwrap_or(0) as u32;
-    let colour = memory.read_ptr(info + colour_at).unwrap_or(0) as u32;
+    let mask = memory.read_ptr_at(info + mask_at).unwrap_or(0) as u32;
+    let colour = memory.read_ptr_at(info + colour_at).unwrap_or(0) as u32;
     let mask = crate::win32::gdi::bitmap_argb(ctx, memory, mask)?;
     let colour = if colour != 0 { crate::win32::gdi::bitmap_argb(ctx, memory, colour) } else { None };
     // A 32-bit colour bitmap whose alpha bytes are all 0 is drawn by its
@@ -475,7 +502,8 @@ pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory
     if icon {
         image.hot = (image.width / 2, image.height / 2);
     }
-    Some((image, super::icon_planes::IconPlanes::of_bitmaps(&mask, colour.as_ref())))
+    let planes = super::icon_planes::IconPlanes::of_bitmaps(&mask, colour.as_ref()).map(|planes| super::icon_planes::IconPlanes { hot: (!icon).then_some(hot), ..planes });
+    Some((image, planes))
 }
 
 /// For tests: a module at `base` (a PE image's headers) whose resources

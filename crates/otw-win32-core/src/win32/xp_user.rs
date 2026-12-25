@@ -485,9 +485,10 @@ impl IconFile {
                 };
                 let large = crate::win32::icon::load(ctx, memory, *module, &name, size)?;
                 let small = if size <= 16 { large.clone() } else { crate::win32::icon::load(ctx, memory, *module, &name, 16)? };
-                let mut shared = ctx.shared.borrow_mut();
-                let handle = shared.alloc_user_handle();
-                shared.gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
+                let handle = ctx.shared.borrow_mut().alloc_user_handle();
+                ctx.shared.borrow_mut().gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
+                // Its planes, drawn as Windows draws them (#2106).
+                crate::win32::icon::remember_resource_planes(ctx, memory, handle, *module, &name, size, size > 16);
                 Some((handle, 0))
             }
         }

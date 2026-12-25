@@ -38,6 +38,8 @@ mod item_text_high_tests;
 #[cfg(test)]
 mod bars_high_tests;
 #[cfg(test)]
+mod icon_info_high_tests;
+#[cfg(test)]
 mod subclass_tests;
 #[cfg(test)]
 mod statusbar_tests;
@@ -85,7 +87,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ImageList_DrawEx" => 10,
         "CreateToolbarEx" => 13,
         "CreateUpDownControl" => 12,
-        "GetIconInfo" => 2,
+        "GetIconInfo" | "GetIconInfoExW" | "GetIconInfoExA" => 2,
         "OTW_SubclassProc" | "OTW_ToolbarProc" | "OTW_StatusProc" => 4,
         _ => return imagelist_com::arg_count(name),
     })
@@ -328,11 +330,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "ImageList_Draw" | "ImageList_DrawEx" => ok(draw_listed(ctx, memory, name, args, 255)),
         "DrawIcon" => {
-            // A program's own icon or cursor: its AND and XOR planes, at
-            // the system's icon size (#2081).
-            if let Some(planes) = user::icon_planes::icon_planes(ctx, args[3]) {
-                user::icon_planes::draw_icon_planes(ctx, memory, args[0], args[1] as i32, args[2] as i32, &planes, (32, 32), user::icon_planes::DI_NORMAL);
-            } else if let Some(image) = icon_image(ctx, args[3], 32) {
+            // An icon or cursor with planes (made or loaded): AND, then
+            // XOR, at the system's icon size (#2081, #2106).
+            let drawn = user::icon_planes::draw_icon(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], (32, 32), user::icon_planes::DI_NORMAL);
+            if let Some(image) = icon_image(ctx, args[3], 32).filter(|_| !drawn) {
                 draw_image(ctx, memory, args[0], args[1] as i32, args[2] as i32, &image, None, false);
             }
             ok(1)
@@ -346,11 +347,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let (cx, cy) = (args[4] as i32, args[5] as i32);
             let default = args[8] & DI_DEFAULTSIZE != 0;
             let side = |given: i32, own: i32| if given > 0 { given } else if default { 32 } else { own };
-            // A program's own icon or cursor: its AND and XOR planes by
-            // DI_MASK and DI_IMAGE (#2081).
-            if let Some(planes) = user::icon_planes::icon_planes(ctx, args[3]) {
-                let size = (side(cx, planes.width), side(cy, planes.height));
-                user::icon_planes::draw_icon_planes(ctx, memory, args[0], args[1] as i32, args[2] as i32, &planes, size, args[8]);
+            // An icon or cursor with planes (made or loaded): by DI_MASK
+            // and DI_IMAGE (#2081, #2106).
+            if user::icon_planes::draw_icon(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], (cx, cy), args[8]) {
                 return ok(1);
             }
             let image = match (cx > 0, default) {
@@ -364,10 +363,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(1)
         }
+        "GetIconInfoExW" | "GetIconInfoExA" => {
+            // ICONINFOEX: of an icon or cursor with planes (#2106).
+            let out = crate::win32::x64::whole_arg(ctx, args, 1);
+            ok(user::icon_planes::icon_info(ctx, memory, args[0], out, Some(name.ends_with('W'))) as u32)
+        }
         "GetIconInfo" => {
             // ICONINFO: fIcon, hotspot, mask and colour bitmaps (64-bit:
-            // the bitmaps pointer-sized, at 16 and 24). The icon's own
-            // (large) image, not its small one.
+            // the bitmaps pointer-sized, at 16 and 24). Of an icon or
+            // cursor with planes, them as it was made or loaded with
+            // (#2106); else the icon's own (large) image, not its small
+            // one. (The ICONINFO whole.)
+            let out = crate::win32::x64::whole_arg(ctx, args, 1);
+            if user::icon_planes::icon_info(ctx, memory, args[0], out, None) {
+                return ok(1);
+            }
             let large = ctx.shared.borrow().gui.icons.get(&args[0]).map(|icon| icon.large.clone());
             let Some(image) = large.or_else(|| icon_image(ctx, args[0], 0)) else { return ok(0) };
             let mut colour = Surface::new(image.width, image.height, 24);
@@ -388,7 +398,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 [1, x, y, mask, colour].iter().flat_map(|v| v.to_le_bytes()).collect()
             };
-            let _ = memory.write_bytes(args[1], &bytes);
+            let _ = memory.write_bytes_at(out, &bytes);
             ok(1)
         }
         "CreateStatusWindowW" | "CreateStatusWindowA" => {

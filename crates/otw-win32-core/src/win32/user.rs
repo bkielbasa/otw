@@ -125,6 +125,10 @@ pub mod icon_planes;
 #[cfg(test)]
 mod icon_planes_tests;
 #[cfg(test)]
+mod icon_loaded_tests;
+#[cfg(test)]
+mod icon_high_tests;
+#[cfg(test)]
 mod thread_tests;
 #[cfg(test)]
 mod pointer_tests;

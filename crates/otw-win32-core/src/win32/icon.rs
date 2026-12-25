@@ -186,17 +186,29 @@ pub fn load(
     name: &ResName,
     size: i32,
 ) -> Option<IconImage> {
-    let (group_va, group_size) =
-        user::find_resource_any(ctx, memory, module, &ResName::Id(14), name)?;
+    Some(scale(&decode_dib(&load_dib(ctx, memory, module, name, size)?)?, size))
+}
+
+/// The bytes of the `RT_ICON` image of icon `name` that [`load`] draws
+/// at `size`.
+pub fn load_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, name: &ResName, size: i32) -> Option<Vec<u8>> {
+    let (group_va, group_size) = user::find_resource_any(ctx, memory, module, &ResName::Id(14), name)?;
     let group = memory.read_bytes(group_va, group_size.min(4096) as usize)?;
     if size > ICON_LARGEST {
         return None;
     }
     let id = pick(&group, size)?;
-    let (icon_va, icon_size) =
-        user::find_resource_any(ctx, memory, module, &ResName::Id(3), &ResName::Id(id))?;
-    let dib = memory.read_bytes(icon_va, icon_size.min(0x40000) as usize)?;
-    Some(scale(&decode_dib(&dib)?, size))
+    let (icon_va, icon_size) = user::find_resource_any(ctx, memory, module, &ResName::Id(3), &ResName::Id(id))?;
+    memory.read_bytes(icon_va, icon_size.min(0x40000) as usize)
+}
+
+/// Keep icon `name`'s planes as `handle`'s at `size` pixels and, with
+/// `small`, its 16-pixel image's (#2106).
+pub fn remember_resource_planes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, module: u32, name: &ResName, size: i32, small: bool) {
+    if let Some(dib) = load_dib(ctx, memory, module, name, size) {
+        let small = if small { load_dib(ctx, memory, module, name, 16) } else { None };
+        user::icon_planes::remember_loaded_planes(ctx, handle, &dib, size, None, small.as_deref());
+    }
 }
 
 /// One image of an icon group in a file: its size and colour depth, its
@@ -308,9 +320,14 @@ pub fn best_image(images: &[(i32, i32, u32)], cx: i32, cy: i32) -> Option<usize>
 
 /// The image of `group` drawn at `size`, decoded and scaled.
 pub fn group_image(group: &FileIconGroup, size: i32) -> Option<(IconImage, u32)> {
-    let sizes: Vec<(i32, i32, u32)> = group.images.iter().map(|image| (image.width, image.height, image.bits)).collect();
-    let chosen = &group.images[best_image(&sizes, size, size)?];
+    let chosen = group_chosen(group, size)?;
     Some((scale(&decode_dib(&chosen.data)?, size), chosen.id))
+}
+
+/// The image of `group` [`group_image`] draws at `size`.
+fn group_chosen(group: &FileIconGroup, size: i32) -> Option<&FileIconImage> {
+    let sizes: Vec<(i32, i32, u32)> = group.images.iter().map(|image| (image.width, image.height, image.bits)).collect();
+    group.images.get(best_image(&sizes, size, size)?)
 }
 
 /// A new icon handle of `group` at `size` pixels (its small image: the
@@ -322,9 +339,17 @@ pub fn group_handle(ctx: &ApiContext, group: &FileIconGroup, size: i32) -> Optio
     }
     let (large, id) = group_image(group, size)?;
     let small = if size <= 16 { large.clone() } else { group_image(group, 16)?.0 };
-    let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_user_handle();
-    shared.gui.icons.insert(handle, Icon { large, small });
+    let handle = {
+        let mut shared = ctx.shared.borrow_mut();
+        let handle = shared.alloc_user_handle();
+        shared.gui.icons.insert(handle, Icon { large, small });
+        handle
+    };
+    // Its planes, drawn as Windows draws them (#2106).
+    if let Some(chosen) = group_chosen(group, size) {
+        let small = if size <= 16 { None } else { group_chosen(group, 16).map(|image| image.data.as_slice()) };
+        user::icon_planes::remember_loaded_planes(ctx, handle, &chosen.data, size, None, small);
+    }
     Some((handle, id))
 }
 

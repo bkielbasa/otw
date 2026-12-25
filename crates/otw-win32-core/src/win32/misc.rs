@@ -234,7 +234,8 @@ pub fn key_char(vk: u8, state: &[u8]) -> Option<u16> {
 /// (#171).
 fn icon_from_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: u64, size: u32, (cx, cy): (i32, i32), flags: u32) -> u32 {
     const LR_DEFAULTSIZE: u32 = 0x40;
-    let image = memory.read_bytes_at(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::icon::decode_dib(&dib));
+    let dib = memory.read_bytes_at(bits, size.min(0x40_0000) as usize);
+    let image = dib.as_deref().and_then(crate::win32::icon::decode_dib);
     let Some(image) = image else {
         ctx.shared.borrow_mut().last_error = 13; // ERROR_INVALID_DATA
         return 0;
@@ -246,9 +247,12 @@ fn icon_from_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: u64,
     };
     let large = crate::win32::icon::scale(&image, want);
     let small = crate::win32::icon::scale(&image, 16.min(want));
-    let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_user_handle();
-    shared.gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
+    let handle = ctx.shared.borrow_mut().alloc_user_handle();
+    ctx.shared.borrow_mut().gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
+    // Its planes, drawn and given back as Windows does (#2106).
+    if let Some(dib) = &dib {
+        crate::win32::user::icon_planes::remember_loaded_planes(ctx, handle, dib, want, None, None);
+    }
     handle
 }
 
@@ -910,12 +914,17 @@ pub fn dispatch(
             // in front of the DIB.
             let (bits, size) = if args[2] == 0 { (arg(0).wrapping_add(4), args[1].saturating_sub(4)) } else { (arg(0), args[1]) };
             let handle = icon_from_resource(ctx, memory, bits, size, (cx, cy), flags);
-            // A cursor shows its image with its hot spot when set (#709).
+            // A cursor shows its image with its hot spot when set (#709);
+            // GetIconInfo gives it (icon2106.c).
             if handle != 0 && args[2] == 0 {
                 let hot = memory.read_bytes_at(arg(0), 4).map_or((0, 0), |h| (u16::from_le_bytes([h[0], h[1]]) as i32, u16::from_le_bytes([h[2], h[3]]) as i32));
                 let image = memory.read_bytes_at(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::cursor::PointerImage::from_cursor_dib(&dib, hot));
                 if let Some(image) = image {
                     crate::win32::user::remember_cursor_image(ctx, handle, image);
+                }
+                if let Some(planes) = crate::win32::user::icon_planes::icon_planes(ctx, handle) {
+                    let planes = crate::win32::user::icon_planes::IconPlanes { hot: Some(hot), ..(*planes).clone() };
+                    crate::win32::user::icon_planes::remember_icon_planes(ctx, handle, planes);
                 }
             }
             handle
@@ -963,7 +972,27 @@ pub fn dispatch(
         "InvalidateRgn" => call(ctx, memory, "USER32.dll", "InvalidateRect", &[args[0], 0, args[2]]), // guard: values (the window, erase)
         "GetUpdateRgn" => crate::win32::user::get_update_rgn(ctx, memory, args[0], args[1], args[2] != 0),
         "SetMenuDefaultItem" | "SetKeyboardState" => 1,
-        // CopyImage(image, type, cx, cy, flags): the same image.
+        // CopyImage(image, type, cx, cy, flags): an icon's or cursor's
+        // copy is another handle that draws alike, cx x cy when given
+        // (icon2106.c); LR_COPYRETURNORG the same one when its size is
+        // already so, LR_COPYDELETEORG destroys the first. A bitmap: the
+        // same image.
+        "CopyImage" if args[1] == 1 || args[1] == 2 => {
+            const LR_COPYRETURNORG: u32 = 0x4;
+            const LR_COPYDELETEORG: u32 = 0x8;
+            let (cx, cy) = (args[2] as i32, args[3] as i32);
+            let own = crate::win32::user::icon_planes::icon_planes(ctx, args[0]).map(|planes| (planes.width, planes.height));
+            let fits = own.is_some_and(|(w, h)| (cx <= 0 || cx == w) && (cy <= 0 || cy == h));
+            if args[4] & LR_COPYRETURNORG != 0 && fits {
+                args[0]
+            } else {
+                let copy = crate::win32::user::icon_planes::copy_icon(ctx, args[0], (cx, cy)).unwrap_or(args[0]);
+                if copy != args[0] && args[4] & LR_COPYDELETEORG != 0 {
+                    call(ctx, memory, "USER32.dll", "DestroyIcon", &[args[0]]);
+                }
+                copy
+            }
+        }
         "CopyImage" => args[0],
 
         // ── GDI32 ──
