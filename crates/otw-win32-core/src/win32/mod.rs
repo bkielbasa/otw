@@ -140,6 +140,9 @@ pub mod werfault;
 pub mod nt6;
 pub mod endsession;
 pub mod power;
+pub mod perfinfo;
+#[cfg(test)]
+mod perfinfo_tests;
 pub mod procs;
 pub mod prompt;
 pub mod security;

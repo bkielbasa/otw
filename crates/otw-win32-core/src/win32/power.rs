@@ -218,6 +218,21 @@ pub fn capabilities() -> Capabilities {
     SYSTEM.lock().unwrap().capabilities
 }
 
+/// SYSTEM_POWER_CAPABILITIES (GetPwrCapabilities, and
+/// CallNtPowerInformation's SystemPowerCapabilities, #2132).
+pub fn capability_bytes() -> [u8; 76] {
+    let caps = capabilities();
+    let status = status();
+    let mut bytes = [0u8; 76];
+    bytes[0] = 1; // PowerButtonPresent
+    bytes[5] = caps.sleep as u8; // SystemS3
+    bytes[6] = caps.hibernate as u8; // SystemS4
+    bytes[7] = caps.power_off as u8; // SystemS5
+    bytes[8] = caps.hibernate as u8; // HiberFilePresent
+    bytes[30] = (status.battery_flag != 128) as u8; // SystemBatteriesPresent
+    bytes
+}
+
 /// What programs need now: (the system awake, the display on).
 pub fn required() -> (bool, bool) {
     let system = SYSTEM.lock().unwrap();
@@ -406,16 +421,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if a[0] == 0 {
                 return ok(0);
             }
-            let caps = capabilities();
-            let status = status();
-            let mut bytes = [0u8; 76];
-            bytes[0] = 1; // PowerButtonPresent
-            bytes[5] = caps.sleep as u8; // SystemS3
-            bytes[6] = caps.hibernate as u8; // SystemS4
-            bytes[7] = caps.power_off as u8; // SystemS5
-            bytes[8] = caps.hibernate as u8; // HiberFilePresent
-            bytes[30] = (status.battery_flag != 128) as u8; // SystemBatteriesPresent
-            let _ = memory.write_bytes(a[0], &bytes);
+            let _ = memory.write_bytes(a[0], &capability_bytes());
             ok(1)
         }
         // (device, &on): devices are on.
