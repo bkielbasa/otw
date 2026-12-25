@@ -69,7 +69,12 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "_configure_narrow_argv" | "_configure_wide_argv" | "_initialize_narrow_environment"
         | "_initialize_wide_environment" | "_configthreadlocale" | "_set_new_mode" | "_callnewh" | "fegetround"
         | "fesetround" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func"
-        | "_set_new_handler" | "_set_invalid_parameter_handler" | "_get_invalid_parameter_handler" | "_clearfp" => ok(0),
+        | "_set_new_handler" | "_clearfp" => ok(0),
+        // The process's invalid parameter handler: set, the one before
+        // (GLib's g_win32_pop_invalid_parameter_handler checks that it gets
+        // back the one it pushed, #2003).
+        "_set_invalid_parameter_handler" => ok(state(ctx, |s| std::mem::replace(&mut s.parameter_handler, arg(0)))),
+        "_get_invalid_parameter_handler" => ok(state(ctx, |s| s.parameter_handler)),
         // The UCRT's filter round `main` (`__scrt_common_main_seh`): a
         // signal handler for the exception, else EXCEPTION_CONTINUE_SEARCH
         // (the top-level filter is the dispatcher's to call; #332).

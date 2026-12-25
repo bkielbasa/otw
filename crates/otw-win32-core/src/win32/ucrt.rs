@@ -56,6 +56,8 @@ mod tests;
 #[cfg(test)]
 mod time32_tests;
 #[cfg(test)]
+mod invalid_parameter_tests;
+#[cfg(test)]
 mod wcstod_tests;
 #[cfg(test)]
 mod high_tests;
@@ -157,6 +159,9 @@ pub struct State {
     thread_signals: HashMap<(u32, u32), u64>,
     /// `_set_thread_local_invalid_parameter_handler`'s handler.
     thread_parameter_handler: u64,
+    /// `_set_invalid_parameter_handler`'s handler, the process's (#2003:
+    /// GLib pushes and pops one and checks what it gets back).
+    parameter_handler: u64,
     /// `_umask`'s mask.
     umask: u32,
     /// `_setmaxstdio`'s limit of streams (#1885); 0: the default, 512.
