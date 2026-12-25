@@ -101,28 +101,44 @@ fn task_manager_closed_over_the_program_in_use_hands_the_keyboard_back_to_it() {
     assert!(!f.shell.take_hand_on());
 }
 
-/// #2058: Ctrl+Shift+Esc and Ctrl+Alt+Del over the program in use: the
-/// program saw the modifiers go down, the shell's window keeps the
-/// keyboard and their releases, so the desktop lets them go for the
-/// program at once (`keys_after_shortcut` as for any shortcut of the
-/// shell's): a key between, then each held one up. Else the program held
-/// Ctrl when it got the keyboard back, and its Alt+F4 was no system key.
+/// #2058, #2077: Ctrl+Shift+Esc and Ctrl+Alt+Del over the program in
+/// use: the program saw the modifiers go down, and the shell's window
+/// takes the foreground (the program is deactivated) with the keyboard
+/// and their releases. As on Windows (keys2058.c round 2077: Task
+/// Manager and the Run dialog over a window) the program is typed
+/// nothing (`keys_after_shortcut`): no key between, no key-up; its keys
+/// are the keyboard's when it is activated again (`keystate::held`).
 #[test]
-fn the_modifiers_task_manager_and_the_security_screen_take_come_up_for_the_program() {
+fn task_manager_and_the_security_screen_take_the_foreground_and_type_the_program_nothing() {
     let mut f = fixture("taskmgr-mods");
     let ctrl_shift = Mods { ctrl: true, shift: true, ..Mods::default() };
     f.shell.focus_program();
-    assert!(!f.shell.wants_keyboard(), "the program has it");
+    assert!(!f.shell.wants_keyboard() && !f.shell.has_focus(), "the program has it");
     f.shell.key(Key::Escape, ctrl_shift);
-    assert!(f.shell.task_manager().is_some() && f.shell.wants_keyboard());
-    assert_eq!(crate::shell::launcher::keys_after_shortcut(ctrl_shift, f.shell.wants_keyboard()), [(0xE8, true), (0xE8, false), (0x11, false), (0x10, false)]);
+    assert!(f.shell.task_manager().is_some() && f.shell.wants_keyboard() && f.shell.has_focus());
+    assert_eq!(crate::shell::launcher::keys_after_shortcut(ctrl_shift, f.shell.wants_keyboard(), f.shell.has_focus()), Vec::<(u32, bool)>::new());
     assert!(f.shell.key(Key::F4, Mods { alt: true, ..Mods::default() }));
     assert!(!f.shell.wants_keyboard() && f.shell.take_hand_on(), "back to the program");
-    // Ctrl+Alt+Del: the security screen keeps them.
+    // Ctrl+Alt+Del: the security screen.
     let ctrl_alt = Mods { ctrl: true, alt: true, ..Mods::default() };
     f.shell.security_options();
-    assert!(f.shell.wants_keyboard());
-    assert_eq!(crate::shell::launcher::keys_after_shortcut(ctrl_alt, f.shell.wants_keyboard()), [(0xE8, true), (0xE8, false), (0x12, false), (0x11, false)]);
+    assert!(f.shell.wants_keyboard() && f.shell.has_focus());
+    assert_eq!(crate::shell::launcher::keys_after_shortcut(ctrl_alt, f.shell.wants_keyboard(), f.shell.has_focus()), Vec::<(u32, bool)>::new());
+}
+
+/// #2077: Win+R over the program in use opens the Run dialog, which takes
+/// the foreground as Windows' does (measured: the window under it gets
+/// WM_ACTIVATE WA_INACTIVE after the Win key's WM_KEYDOWN, and no key-up
+/// or key between): the program is typed nothing.
+#[test]
+fn win_r_takes_the_foreground_and_types_the_program_nothing() {
+    let mut f = fixture("taskmgr-win-r");
+    let logo = Mods { logo: true, ..Mods::default() };
+    f.shell.focus_program();
+    assert!(!f.shell.wants_keyboard());
+    assert!(f.shell.key(Key::Char('r'), logo));
+    assert!(f.shell.wants_keyboard() && f.shell.has_focus(), "the Run dialog has the keyboard");
+    assert_eq!(crate::shell::launcher::keys_after_shortcut(logo, f.shell.wants_keyboard(), f.shell.has_focus()), Vec::<(u32, bool)>::new());
 }
 
 #[test]

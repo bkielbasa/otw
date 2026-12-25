@@ -951,6 +951,13 @@ pub struct GuiState {
     /// Alt (or F10) was pressed with no other key since: its release
     /// activates the menu bar.
     pub alt_alone: bool,
+    /// Another key went down since Alt did, as the keys routed here
+    /// tell (`keystate::held::alt_with_key`): Alt's release is WM_KEYUP
+    /// then, not WM_SYSKEYUP (#2077).
+    pub alt_with_key: bool,
+    /// The foreground's count of changes when this process's keys were
+    /// last made the keyboard's (`keystate::held::foreground_taken`).
+    pub keyboard_generation: u64,
     /// The program's keyboard layout (an HKL; 0: the system's), as it
     /// took it (`kbdapi`).
     pub keyboard_layout: u32,
@@ -1069,6 +1076,8 @@ impl Default for GuiState {
             script_mark: None,
             script_lent: false,
             alt_alone: false,
+            alt_with_key: false,
+            keyboard_generation: 0,
             keyboard_layout: 0,
             dead_key: 0,
             retyped_dead: 0,

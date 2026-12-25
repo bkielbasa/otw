@@ -50,11 +50,14 @@ fn alt_f4_on_a_focused_child_closes_its_top_level_window() {
     def_window_proc(&ctx, &mut program, 0x12, f4.message, f4.wparam, f4.lparam);
     assert!(program.sent.is_empty(), "nothing sent to the editor: {:x?}", program.sent);
     // The program's queue: WM_SYSCOMMAND SC_CLOSE for the main window
-    // (posted, so before the keys' releases), then the releases.
+    // (posted, so before the keys' releases), then the releases: F4's a
+    // system key's, Alt's own WM_KEYUP (a key went down under it; Alt
+    // alone comes up as WM_SYSKEYUP), as Windows gives them (keys2058.c,
+    // #2077).
     let rest = take_all(&ctx, &mut program);
     assert_eq!(
         rest,
-        [(0x10, WM_SYSCOMMAND, SC_CLOSE, 0), (0x12, WM_SYSKEYUP, 0x73, 0xE03E_0001), (0x12, WM_SYSKEYUP, 0x12, 0xC038_0001)]
+        [(0x10, WM_SYSCOMMAND, SC_CLOSE, 0), (0x12, WM_SYSKEYUP, 0x73, 0xE03E_0001), (0x12, WM_KEYUP, 0x12, 0xC038_0001)]
     );
     // The main window's procedure hands SC_CLOSE on: WM_CLOSE to it.
     def_window_proc(&ctx, &mut program, 0x10, WM_SYSCOMMAND, SC_CLOSE, 0);
@@ -125,34 +128,52 @@ fn keys2058_section(title: &str) -> Vec<(u32, u32)> {
 /// Manager (its Alt and F4 go down for it), the foreground is handed back
 /// to Firefox's window (activated as by a click), F4 and Alt come up for
 /// it, and a second Alt+F4 must be WM_SYSKEYDOWN with Alt's bit, which
-/// DefWindowProc turns into SC_CLOSE for the top-level window. The
-/// desktop types the program a key between and Ctrl and Shift up when a
-/// shortcut of the shell's takes the keyboard (`keys_after_shortcut`;
-/// Windows types it none, measured: the thread's key state follows the
-/// keyboard, and is the keyboard's when its window is activated again);
-/// Ctrl+Shift+Esc was not one, and Firefox held Ctrl ever after: Ctrl+Alt
-/// and a key is an ordinary key (WM_KEYDOWN), and nothing closed.
+/// DefWindowProc turns into SC_CLOSE for the top-level window. Windows
+/// types the program nothing meanwhile (measured: the thread's key state
+/// follows the keyboard, and is the keyboard's when its window is
+/// activated again, #2077): the desktop tells `keystate::held` of every
+/// key, and the window handed the foreground takes the keys held from
+/// there. (The desktop still types a key between and the modifiers up
+/// when a shortcut's overlay keeps the keyboard and not the foreground,
+/// `keys_after_shortcut`.) With neither, Firefox held Ctrl ever after:
+/// Ctrl+Alt and a key is an ordinary key (WM_KEYDOWN), and nothing closed.
 #[test]
 fn a_shell_window_closed_by_alt_f4_leaves_the_program_handed_the_keyboard_its_next_alt_f4() {
+    let _keyboard = Keyboard::new();
     // How Task Manager (the markup, the viewer) closed: Alt+F4, Esc (its
     // Esc comes up for the program), its close button (no key).
     let alt_f4: &[(u32, bool)] = &[(0x73, false), (0xA4, false)];
-    let close_by = |lifted: &[(u32, bool)], closing: &[(u32, bool)]| {
+    let close_by = |lifted: &[(u32, bool)], told: bool, closing: &[(u32, bool)]| {
         let ctx = ApiContext::default();
         let mut program = Program::default();
         main_window_with_editor(&ctx, 0);
+        crate::win32::keystate::held::forget();
+        // The keyboard as the desktop tells of it (`told`): the keys the
+        // program got, and those Task Manager did.
+        let keyboard = |keys: &[(u32, bool)]| {
+            for &(vk, down) in keys.iter().filter(|_| told) {
+                crate::win32::keystate::held::pressed(vk, down);
+            }
+        };
+        keyboard(&[(0xA2, true), (0xA0, true)]);
         type_keys(&ctx, &mut program, &[(0xA2, true), (0xA0, true)]);
         type_keys(&ctx, &mut program, lifted);
         // Task Manager in front: Firefox inactive, without the focus.
         deactivate_program(&ctx, &mut program);
+        crate::win32::foreground::set_by_user(0, 0);
         assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0);
+        keyboard(&[(0xA0, false), (0xA2, false)]);
         // Closed: the hand-on activates the window that had it.
+        let closed_by: Vec<(u32, bool)> = closing.iter().map(|&(vk, _)| (vk, true)).rev().collect();
+        keyboard(&closed_by);
         activate(&ctx, &mut program, 0x10, 1);
         assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x10);
+        keyboard(closing);
         let ups = type_keys(&ctx, &mut program, closing);
         assert!(ups.iter().all(|&(message, _, _)| matches!(message, WM_KEYUP | WM_SYSKEYUP)), "{ups:x?}");
         // Alt+F4 again, 3 s later.
-        type_keys(&ctx, &mut program, &[(0xA4, true), (0x73, true)])
+        keyboard(&[(0xA4, true), (0x73, true)]);
+        (ups, type_keys(&ctx, &mut program, &[(0xA4, true), (0x73, true)]))
     };
     // What Windows gives the window handed the foreground for the second
     // Alt+F4 (measured, keys2058.c: the same on Server 2025 and 2022),
@@ -165,15 +186,44 @@ fn a_shell_window_closed_by_alt_f4_leaves_the_program_handed_the_keyboard_its_ne
     let lifted: &[(u32, bool)] = &[(0xE8, true), (0xE8, false), (0x11, false), (0x10, false)];
     let focus = |seen: &[(u32, u32, u32)]| seen.first().map_or(0, |&(_, _, hwnd)| hwnd);
     let closings: [&[(u32, bool)]; 3] = [alt_f4, &[(0x1B, false)], &[]];
-    for closing in closings {
-        let seen = close_by(lifted, closing);
-        assert_eq!(seen.iter().map(|&(message, vk, _)| (message, vk)).collect::<Vec<_>>(), windows, "closed by {closing:x?}: {seen:x?}");
-        assert_ne!(focus(&seen), 0);
-        assert_eq!(seen.last().map(|&(_, _, hwnd)| hwnd), Some(0x10), "SC_CLOSE for the top-level window");
+    // Typed nothing, the keyboard told (as Windows), or the keys typed
+    // (an overlay that keeps the keyboard): the same.
+    for (lifted, told) in [(&[][..], true), (lifted, false)] {
+        for closing in closings {
+            let (_, seen) = close_by(lifted, told, closing);
+            assert_eq!(seen.iter().map(|&(message, vk, _)| (message, vk)).collect::<Vec<_>>(), windows, "closed by {closing:x?}, told {told}: {seen:x?}");
+            assert_ne!(focus(&seen), 0);
+            assert_eq!(seen.last().map(|&(_, _, hwnd)| hwnd), Some(0x10), "SC_CLOSE for the top-level window");
+        }
     }
-    // Ctrl and Shift never up for it: the bug's F4.
-    let seen = close_by(&[], alt_f4);
-    assert_eq!(seen.iter().map(|&(message, vk, _)| (message, vk)).collect::<Vec<_>>(), [(WM_SYSKEYDOWN, 0x12), (WM_KEYDOWN, 0x73)]);
+    // The F4 and Alt of the Alt+F4 that closed it, let go: what Windows
+    // gives the window handed the foreground (Alt held: F4's a system
+    // key's; Alt's own release WM_KEYUP).
+    let (ups, _) = close_by(&[], true, alt_f4);
+    let windows: Vec<(u32, u32)> = keys2058_section("## F4 and Alt up");
+    assert_eq!(windows, [(WM_SYSKEYUP, 0x73), (WM_KEYUP, 0x12)]);
+    assert_eq!(ups.iter().map(|&(message, vk, _)| (message, vk)).collect::<Vec<_>>(), windows);
+    // Neither: Ctrl and Shift never up for it, the bug's Alt+F4 (Alt under
+    // Ctrl is no system key either, as on Windows).
+    let (_, seen) = close_by(&[], false, alt_f4);
+    assert_eq!(seen.iter().map(|&(message, vk, _)| (message, vk)).collect::<Vec<_>>(), [(WM_KEYDOWN, 0x12), (WM_KEYDOWN, 0x73)]);
+}
+
+/// The test's keyboard (`keystate::held`), forgotten when it ends however
+/// it ends (a test thread may run another test next).
+pub(super) struct Keyboard;
+
+impl Keyboard {
+    pub(super) fn new() -> Self {
+        crate::win32::keystate::held::forget();
+        Keyboard
+    }
+}
+
+impl Drop for Keyboard {
+    fn drop(&mut self) {
+        crate::win32::keystate::held::forget();
+    }
 }
 
 #[test]

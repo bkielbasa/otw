@@ -1,8 +1,8 @@
-# The keys the window under another thread's foreground window gets when that window closes over it (#2058).
+# The keys the window under another thread's foreground window gets when that window closes over it (#2058), and the key messages and key state of Alt sequences and shell shortcuts (#2077).
 name: keys2058
 on:
   push:
-    branches: [ci-2058b]
+    branches: [ci-2077]
 permissions:
   contents: read
 jobs:

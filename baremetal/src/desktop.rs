@@ -1742,22 +1742,23 @@ impl Desktop {
     }
 
     /// A shortcut of the shell's, whoever has the keyboard. The program
-    /// that had it saw the modifiers go down: it gets a key between (so
-    /// Alt alone does not open its menu bar) and, when the shell keeps the
-    /// keyboard, the modifiers come up for it (`keys_after_shortcut`).
+    /// that had it saw the modifiers go down: what it gets now is
+    /// `keys_after_shortcut`'s.
     fn shell_shortcut(&mut self, key: Key, mods: Mods) -> bool {
         self.shell_takes(mods, |shell| shell.key(key, mods))
     }
 
     /// What the shell does with a shortcut (`open`), the program that had
-    /// the keyboard told as for one: Ctrl+Shift+Esc's Ctrl and Shift came
-    /// up for nobody once Task Manager had the keyboard, and the program
-    /// it handed back to held them, so its Alt+F4 was a WM_KEYDOWN (#2058).
+    /// the keyboard told as for one (`keys_after_shortcut`): nothing when
+    /// a window of the shell's takes the foreground (Task Manager, the
+    /// Run dialog, the security screen; the program's keys are the
+    /// keyboard's when it is activated again, #2077), else a key between
+    /// and the modifiers up if the shell keeps the keyboard.
     fn shell_takes(&mut self, mods: Mods, open: impl FnOnce(&mut Shell) -> bool) -> bool {
         let program_had_it = self.has_programs() && !self.shell.wants_keyboard();
         let handled = open(&mut self.shell);
         if program_had_it {
-            for (vk, down) in otw_vm::shell::launcher::keys_after_shortcut(mods, self.shell.wants_keyboard()) {
+            for (vk, down) in otw_vm::shell::launcher::keys_after_shortcut(mods, self.shell.wants_keyboard(), self.shell.has_focus()) {
                 self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
             }
         }
@@ -2306,6 +2307,11 @@ impl Desktop {
         }
         if self.input.keyboard.key(scan, extended, released) {
             set_lights(self.input.keyboard.locks);
+        }
+        // (The keyboard's keys, whoever gets this one: a program handed
+        // the foreground takes them, #2077.)
+        if let Some(vk) = self.input.keyboard.sided_key(scan, extended) {
+            otw_vm::win32::keystate::held::pressed(vk, !released);
         }
         let mods = self.input.keyboard.mods;
         // Left Alt+Shift, Ctrl+Shift: the next layout, on their release,

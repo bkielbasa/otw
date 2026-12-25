@@ -146,7 +146,19 @@ pub fn keys_for_program(mods: Mods) -> Vec<(u32, bool)> {
 /// and its next Ctrl+V is Ctrl+Shift+V). If not, only the key between, so
 /// Alt coming up does not open its menu bar; the modifiers still come up
 /// for it themselves.
-pub fn keys_after_shortcut(mods: Mods, shell_has_keyboard: bool) -> Vec<(u32, bool)> {
+///
+/// None when a window of the shell's takes the foreground from the program
+/// (`shell_has_foreground`: Task Manager after Ctrl+Shift+Esc, the Run
+/// dialog after Win+R, the security screen after Ctrl+Alt+Del), as on
+/// Windows: there the program saw the modifiers (and the Win key) go
+/// down, is deactivated, gets no key-up and no key between, and its
+/// thread's key state is the keyboard's when it is activated again
+/// (measured, windows-oracle keys2058.c round 2077, #2077; OTW's
+/// `keystate::held`).
+pub fn keys_after_shortcut(mods: Mods, shell_has_keyboard: bool, shell_has_foreground: bool) -> Vec<(u32, bool)> {
+    if shell_has_foreground {
+        return Vec::new();
+    }
     let mut keys = keys_for_program(mods);
     if !shell_has_keyboard {
         keys.truncate(2);

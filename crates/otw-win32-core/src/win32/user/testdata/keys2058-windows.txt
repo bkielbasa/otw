@@ -51,3 +51,156 @@ A: WM_SYSCOMMAND f060 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 al
 A: WM_SYSKEYUP 0073 e03e0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0
 A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0
 == end: foreground A, A's active A, focus A; A's keys ctrl 0 shift 0 alt 0
+#### round 2077
+== round 2077: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Alt alone
+-- SendInput A4 down: 1
+-- SendInput A4 up: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f100 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Alt alone: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Alt+F4
+-- SendInput A4 down: 1
+-- SendInput 73 down: 1
+-- SendInput 73 up: 1
+-- SendInput A4 up: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYDOWN 0073 203e0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f060 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0073 e03e0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Alt+F4: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Alt+X
+-- SendInput A4 down: 1
+-- SendInput 58 down: 1
+-- SendInput 58 up: 1
+-- SendInput A4 up: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYDOWN 0058 202d0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCHAR 0078 202d0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f100 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0058 e02d0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Alt+X: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Alt+X, Alt let go first
+-- SendInput A4 down: 1
+-- SendInput 58 down: 1
+-- SendInput A4 up: 1
+-- SendInput 58 up: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYDOWN 0058 202d0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCHAR 0078 202d0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f100 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0058 c02d0001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Alt+X, Alt let go first: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Ctrl+Alt+Q
+-- SendInput A2 down: 1
+-- SendInput A4 down: 1
+-- SendInput 51 down: 1
+-- SendInput 51 up: 1
+-- SendInput A4 up: 1
+-- SendInput A2 up: 1
+A: WM_KEYDOWN 0011 001d0001 keys ctrl 1 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYDOWN 0012 20380001 keys ctrl 1 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYDOWN 0051 20100001 keys ctrl 1 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0051 e0100001 keys ctrl 1 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 1 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0011 c01d0001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Ctrl+Alt+Q: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Right Alt+Q
+-- SendInput A5 ext down: 1
+-- SendInput 51 down: 1
+-- SendInput 51 up: 1
+-- SendInput A5 ext up: 1
+A: WM_SYSKEYDOWN 0012 21380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYDOWN 0051 20100001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCHAR 0071 20100001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f100 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0051 e0100001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0012 c1380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Right Alt+Q: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Right Alt alone
+-- SendInput A5 ext down: 1
+-- SendInput A5 ext up: 1
+A: WM_SYSKEYDOWN 0012 21380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0012 c1380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f100 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Right Alt alone: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## F10
+-- SendInput 79 down: 1
+-- SendInput 79 up: 1
+A: WM_SYSKEYDOWN 0079 00440001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0079 c0440001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f100 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== F10: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Alt, Ctrl, K
+-- SendInput A4 down: 1
+-- SendInput A2 down: 1
+-- SendInput 4B down: 1
+-- SendInput 4B up: 1
+-- SendInput A2 up: 1
+-- SendInput A4 up: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYDOWN 0011 201d0001 keys ctrl 1 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYDOWN 004b 20250001 keys ctrl 1 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 004b e0250001 keys ctrl 1 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0011 e01d0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Alt, Ctrl, K: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Alt, Ctrl
+-- SendInput A4 down: 1
+-- SendInput A2 down: 1
+-- SendInput A2 up: 1
+-- SendInput A4 up: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYDOWN 0011 201d0001 keys ctrl 1 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0011 e01d0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Alt, Ctrl: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Shift, Alt
+-- SendInput A0 down: 1
+-- SendInput A4 down: 1
+-- SendInput A4 up: 1
+-- SendInput A0 up: 1
+A: WM_KEYDOWN 0010 002a0001 keys ctrl 0 shift 1 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 1 alt 1 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSKEYUP 0012 c0380001 keys ctrl 0 shift 1 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SYSCOMMAND f100 00000000 keys ctrl 0 shift 1 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_KEYUP 0010 c02a0001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== Shift, Alt: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Win+R
+-- SendInput 5B ext down: 1
+-- SendInput 52 down: 1
+A: WM_KEYDOWN 005b 015b0001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 1 async lwin 1
+A: WM_ACTIVATE 0000 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 1 async lwin 1
+A: WM_KILLFOCUS 0000 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 1 async lwin 1
+== shortcut's keys down: foreground other #32770, focus none; A's keys ctrl 0 shift 0 alt 0 lwin 1 esc 0 r 0
+-- SendInput 52 up: 1
+-- SendInput 5B ext up: 1
+== shortcut's keys up: foreground other #32770, focus none; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+-- WM_CLOSE posted to the foreground window: 1
+== its window closed: foreground other Progman, focus none; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+A: WM_ACTIVATE 0001 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SETFOCUS 0000 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+-- SetForegroundWindow A: 1
+== A made the foreground again: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+## Ctrl+Shift+Esc
+-- SendInput A2 down: 1
+-- SendInput A0 down: 1
+-- SendInput 1B down: 1
+A: WM_KEYDOWN 0011 001d0001 keys ctrl 1 shift 0 alt 0 async ctrl 1 shift 1 alt 0 lwin 0 async lwin 0
+A: WM_KEYDOWN 0010 002a0001 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0 lwin 0 async lwin 0
+A: WM_ACTIVATE 0000 00000000 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0 lwin 0 async lwin 0
+A: WM_KILLFOCUS 0000 00000000 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0 lwin 0 async lwin 0
+== shortcut's keys down: foreground other TaskManagerWindow, focus none; A's keys ctrl 1 shift 1 alt 0 lwin 0 esc 0 r 0
+-- SendInput 1B up: 1
+-- SendInput A0 up: 1
+-- SendInput A2 up: 1
+== shortcut's keys up: foreground other TaskManagerWindow, focus none; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+-- WM_CLOSE posted to the foreground window: 1
+A: WM_ACTIVATE 0001 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+A: WM_SETFOCUS 0000 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0 lwin 0 async lwin 0
+== its window closed: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0
+== round 2077 end: foreground A, focus A; A's keys ctrl 0 shift 0 alt 0 lwin 0 esc 0 r 0

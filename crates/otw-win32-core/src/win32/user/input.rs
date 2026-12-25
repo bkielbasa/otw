@@ -382,7 +382,9 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             // Shift, Ctrl or Alt is VK_SHIFT, VK_CONTROL or VK_MENU in its
             // message, its side in the lParam (#830).
             let key = vk & 0xFF;
+            let alt_before = shared.gui.async_keys[0x12] & 0x80 != 0;
             crate::win32::keystate::routed(&mut shared.gui, key, down);
+            crate::win32::keystate::held::alt_with_key(&mut shared.gui.alt_with_key, alt_before, crate::win32::keystate::generic(key), down);
             // RIDEV_NOLEGACY: the keyboard's raw input alone (#1612).
             if crate::win32::rawinput::registry::no_legacy(shared.pid, 6) {
                 return false;
@@ -402,12 +404,16 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             if target == 0 {
                 return false;
             }
-            let sys = (alt && !ctrl) || vk == 0x79 || (vk == 0x12);
+            // A system key: one typed with Alt held and Ctrl not (as the
+            // keys are after it: Ctrl let go under Alt is WM_SYSKEYUP, Alt
+            // pressed under Ctrl WM_KEYDOWN), and F10. Alt's own release is
+            // one only when no other key went down since it did (the menu
+            // bar's); after Alt+F4, Alt+X or Alt then Ctrl it is WM_KEYUP.
+            // Measured, keys2058.c's round 2077 (#2077).
+            let alt_alone_up = vk == 0x12 && !down && !shared.gui.alt_with_key;
+            let sys = (alt && !ctrl) || vk == 0x79 || alt_alone_up;
             if down && vk != 0x12 && vk != 0x79 {
                 shared.gui.alt_alone = false;
-            }
-            if down && vk == 0x12 && shared.gui.keys[0x12] & 0x80 != 0 && !shared.gui.alt_alone {
-                // First Alt press: armed by DefWindowProc on WM_SYSKEYDOWN.
             }
             let message = match (down, sys) {
                 (true, false) => WM_KEYDOWN,

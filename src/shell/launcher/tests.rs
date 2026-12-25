@@ -355,8 +355,12 @@ fn the_keys_a_program_gets_when_the_shortcut_takes_the_keyboard() {
     // Ctrl+Shift+V and pasted nothing. After Alt+Print Screen, which leaves
     // the keyboard to it, Alt alone had opened its menu bar.)
     let shift = Mods { shift: true, logo: true, ..Mods::default() };
-    assert_eq!(super::keys_after_shortcut(shift, true), vec![(0xE8, true), (0xE8, false), (0x10, false)]);
-    assert_eq!(super::keys_after_shortcut(alt(), false), vec![(0xE8, true), (0xE8, false)]);
+    assert_eq!(super::keys_after_shortcut(shift, true, false), vec![(0xE8, true), (0xE8, false), (0x10, false)]);
+    assert_eq!(super::keys_after_shortcut(alt(), false, false), vec![(0xE8, true), (0xE8, false)]);
+    // A window of the shell's that takes the foreground (the Run dialog
+    // after Win+R): nothing, as Windows types the program (#2077).
+    let logo = Mods { logo: true, ..Mods::default() };
+    assert_eq!(super::keys_after_shortcut(logo, true, true), Vec::<(u32, bool)>::new());
 }
 
 #[test]

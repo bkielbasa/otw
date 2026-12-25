@@ -145,6 +145,8 @@ mod minmax1855_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
+mod keyboard2077_tests;
+#[cfg(test)]
 mod script_tests;
 #[cfg(test)]
 mod deadqueue_tests;
