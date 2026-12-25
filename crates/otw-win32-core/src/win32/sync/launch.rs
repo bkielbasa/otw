@@ -94,7 +94,23 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         sandbox,
         image64: None,
         service: false,
+        crt_block: startup_crt_block(memory, info),
     }
+}
+
+/// STARTUPINFO's cbReserved2 bytes at lpReserved2 (the C runtime's
+/// descriptors, `ucrt::inherit`, #2145): None for none.
+pub(super) fn startup_crt_block(memory: &mut dyn GuestMemory, info: u64) -> Option<Vec<u8>> {
+    if info == 0 {
+        return None;
+    }
+    let (size_at, block_at) = if memory.ptr_size() == 8 { (66, 72) } else { (50, 52) };
+    let size = memory.read_bytes_at(info + size_at, 2).map(|b| u16::from_le_bytes([b[0], b[1]]))?;
+    let block = memory.read_ptr_at(info + block_at)?;
+    if size == 0 || block == 0 {
+        return None;
+    }
+    memory.read_bytes_at(block, usize::from(size))
 }
 
 /// STARTUPINFO's lpTitle: the title of the console window a program in a
@@ -147,8 +163,8 @@ pub const STARTF_TITLEISLINKNAME: u32 = 0x800;
 /// `at` is whole (#2084).
 pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, wide: bool) {
     // (The fields after cb: lpTitle is the 3rd, dwFlags the 11th,
-    // wShowWindow the 12th.)
-    let mut values = [0u32; 12];
+    // wShowWindow the 12th, cbReserved2 and lpReserved2 the 13th and 14th.)
+    let mut values = [0u32; 14];
     if let Some(show) = ctx.shared.borrow().startup_show {
         values[10] = STARTF_USESHOWWINDOW;
         values[11] = u32::from(show);
@@ -156,6 +172,12 @@ pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     if let Some(title) = link_title(ctx, memory, wide) {
         values[2] = title;
         values[10] |= STARTF_TITLEISLINKNAME;
+    }
+    // The C runtime's descriptors its parent gave it (#2145): a C runtime
+    // linked into the program reads them from here.
+    if let Some((size, va)) = crt_block(ctx, memory) {
+        values[12] = size;
+        values[13] = va;
     }
     crate::win32::x64::write_struct_at(memory, &crate::win32::x64::STARTUPINFO, at, &values);
 }
@@ -180,6 +202,21 @@ fn link_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> Opt
     memory.write_bytes(va, &bytes)?;
     ctx.shared.borrow_mut().startup_link_va[usize::from(wide)] = va;
     Some(va)
+}
+
+/// The lpReserved2 bytes the process was started with, in its memory
+/// (made once and kept, as STARTUPINFO's are): their size and address.
+fn crt_block(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<(u32, u32)> {
+    let block = ctx.shared.borrow().startup_crt_block.clone()?;
+    let size = block.len().min(usize::from(u16::MAX));
+    let kept = ctx.shared.borrow().startup_crt_block_va;
+    if kept != 0 {
+        return Some((size as u32, kept));
+    }
+    let va = crate::win32::vmem::heap_alloc(ctx, memory, size as u32)?;
+    memory.write_bytes(va, &block[..size])?;
+    ctx.shared.borrow_mut().startup_crt_block_va = va;
+    Some((size as u32, va))
 }
 
 /// The standard handles a STARTUPINFO at `info` gives the program

@@ -26,6 +26,9 @@ pub mod locale;
 #[cfg(test)]
 mod locale_tests;
 mod process;
+mod inherit;
+#[cfg(test)]
+mod inherit_tests;
 mod stat;
 pub mod runtime;
 mod streambuf;
@@ -129,6 +132,10 @@ struct FdText {
     ended: bool,
     /// The byte read after a CR that a pipe could not take back.
     ahead: Option<u8>,
+    /// What the C runtime notes of the descriptor besides its mode and
+    /// hands a child with it (`inherit`, #2145): `inherit::FAPPEND`
+    /// (`_O_APPEND`) and `inherit::FNOINHERIT` (`_O_NOINHERIT`).
+    flags: u8,
 }
 
 /// A file descriptor: a host file handle, or one of the standard three.
@@ -185,6 +192,9 @@ pub struct State {
     /// `_free_locale` has not freed, by their address: how each converts
     /// (#796).
     created: HashMap<u32, locale::Ctype>,
+    /// The descriptors the process's parent handed it (STARTUPINFO's
+    /// lpReserved2) are in the table (`inherit::adopt`, #2145).
+    adopted: bool,
 }
 
 /// The maths functions and how many arguments each takes: their
@@ -307,7 +317,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 fn state<R>(ctx: &ApiContext, f: impl FnOnce(&mut State) -> R) -> R {
-    f(&mut ctx.shared.borrow_mut().ucrt)
+    let mut shared = ctx.shared.borrow_mut();
+    // (Before the first look at its descriptors: those its parent gave.)
+    if !shared.ucrt.adopted {
+        inherit::adopt(&mut shared);
+    }
+    f(&mut shared.ucrt)
 }
 
 fn alloc(ctx: &ApiContext, size: u64) -> u32 {

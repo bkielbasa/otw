@@ -192,6 +192,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 close_fd(ctx, to);
             }
             state(ctx, |s| s.fds.insert(to, copy));
+            // In its mode, appending if it did; inheritable (#2145).
+            set_fd_mode(ctx, to, fd_mode(ctx, from));
+            let kept = state(ctx, |s| s.fd_text.get(&from).map_or(0, |t| t.flags));
+            set_fd_flags(ctx, to, kept & !inherit::FNOINHERIT);
             ok(0)
         }
         "_lseeki64" => match fd_of(ctx, p(0) as i32) {
@@ -481,6 +485,9 @@ fn duplicate(ctx: &ApiContext, fd: Fd) -> Fd {
             // (Every handle value in use, #1466: the same handle.)
             let Some(copy) = shared.alloc_kernel_handle() else { return fd };
             shared.files.insert(copy, file);
+            // (Inheritable, as the C runtime duplicates it: a child it
+            // starts gets the descriptor, #2145.)
+            shared.own_inheritable.insert(copy);
             Fd::File(copy)
         }
         // A pipe: the same handle.

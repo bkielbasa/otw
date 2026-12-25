@@ -43,6 +43,11 @@ pub(super) fn set_fd_mode(ctx: &ApiContext, fd: i32, mode: textmode::Mode) {
     state(ctx, |s| s.fd_text.entry(fd).or_default().mode = mode);
 }
 
+/// The C runtime's other flags of a descriptor (`FdText::flags`, #2145).
+pub(super) fn set_fd_flags(ctx: &ApiContext, fd: i32, flags: u8) {
+    state(ctx, |s| s.fd_text.entry(fd).or_default().flags = flags);
+}
+
 /// The mode a stream's descriptor is in.
 pub(super) fn stream_mode(ctx: &ApiContext, file: u64) -> textmode::Mode {
     stream(ctx, file).map(|s| fd_mode(ctx, s.fd)).unwrap_or_default()
@@ -316,8 +321,14 @@ pub(super) fn open_path(ctx: &ApiContext, path: &[u8], flags: u32, mode: textmod
             if flags & 8 != 0 {
                 crt::seek_file(ctx, handle, 0, 2);
             }
+            // Its handle is inheritable unless _O_NOINHERIT (0x80): a
+            // child the C runtime starts gets the descriptor (#2145).
+            let no_inherit = flags & 0x80 != 0;
+            crate::win32::spawn::set_own_inheritable(ctx, handle, !no_inherit);
             let fd = new_fd(ctx, Fd::File(handle));
             set_fd_mode(ctx, fd, mode);
+            let append = if flags & 8 != 0 { inherit::FAPPEND } else { 0 };
+            set_fd_flags(ctx, fd, append | if no_inherit { inherit::FNOINHERIT } else { 0 });
             Ok(fd)
         }
         Err(error) => Err(error),

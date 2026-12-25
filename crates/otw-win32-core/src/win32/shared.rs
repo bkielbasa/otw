@@ -314,6 +314,11 @@ pub struct SharedState {
     /// W put it in its memory (0: not yet).
     pub startup_link: Option<String>,
     pub startup_link_va: [u32; 2],
+    /// STARTUPINFO's cbReserved2/lpReserved2 bytes its parent gave it: the
+    /// C runtime's descriptors (`ucrt::inherit`, #2145), and where
+    /// GetStartupInfo put them in its memory (0: not yet).
+    pub startup_crt_block: Option<Vec<u8>>,
+    pub startup_crt_block_va: u32,
     /// No standard handle (Windows' NULL; its `std_handles` 0): GetStdHandle
     /// answers NULL and the value (-10, -11, -12) is no handle. Its parent
     /// gave it none (#1224), SetStdHandle NULL, or CloseHandle of the value
@@ -534,6 +539,8 @@ impl Default for SharedState {
             startup_show: None,
             startup_link: None,
             startup_link_va: [0; 2],
+            startup_crt_block: None,
+            startup_crt_block_va: 0,
             std_none: [false; 3],
             crt_no_std: [false; 3],
             console_std_closed: [false; 3],

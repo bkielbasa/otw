@@ -64,6 +64,9 @@ pub struct LaunchOptions {
     /// A service's process, started by the service control manager
     /// (`services`): nobody's child, in no job, with no scripted input.
     pub service: bool,
+    /// STARTUPINFO's cbReserved2/lpReserved2 bytes: the C runtime's
+    /// descriptors its parent hands it (`ucrt::inherit`, #2145).
+    pub crt_block: Option<Vec<u8>>,
 }
 
 /// A program's [`Launcher`], if it may start others.

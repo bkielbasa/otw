@@ -6,7 +6,9 @@
 //! command line is the arguments joined with spaces (the CRT does not
 //! quote them: a caller who wants an argument with spaces in one passes
 //! the quotes itself), the child inherits the handles (the console and the
-//! standard handles) and, unless `envp` is given, the environment. The
+//! standard handles), the C runtime's descriptors (STARTUPINFO's
+//! lpReserved2, `inherit`, #2145) and, unless `envp` is given, the
+//! environment. The
 //! program is the file the name says: the `p` variants look for it on the
 //! `PATH` (when the name has no directory), all of them try the extensions
 //! `.cmd`, `.bat`, `.exe` and `.com` when it has none, and a batch file
@@ -231,11 +233,14 @@ struct Launch {
     environment: Option<Vec<Vec<u16>>>,
     flags: u32,
     std_handles: Option<[u32; 3]>,
+    /// The caller's descriptors for STARTUPINFO's lpReserved2
+    /// (`inherit::block_of`, #2145): None for none (`_popen`).
+    descriptors: Option<Vec<u8>>,
 }
 
 /// A KERNEL32 function that may be one of the objects other processes
 /// share (pipes and handles: `ipc`) or a plain one.
-fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+pub(super) fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
     if let Some(outcome) = crate::win32::ipc::call(ctx, memory, name, &wide) {
         return outcome.value;
@@ -264,6 +269,8 @@ fn create_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, launch: &Launc
     let size = memory.ptr_size();
     let startup_size: u32 = if size == 8 { 104 } else { 68 };
     let (flags_at, handles_at) = if size == 8 { (60, 80) } else { (44, 56) };
+    // cbReserved2 and lpReserved2.
+    let (reserved_size_at, reserved_at) = if size == 8 { (66, 72) } else { (50, 52) };
     let mut blob = vec![0u8; 32 + startup_size as usize];
     // STARTUPINFOW at 32.
     blob[32..36].copy_from_slice(&startup_size.to_le_bytes());
@@ -297,9 +304,16 @@ fn create_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, launch: &Launc
         let bytes: Vec<u8> = block.iter().flat_map(|u| u.to_le_bytes()).collect();
         place(&mut blob, &bytes)
     });
+    let descriptors = launch.descriptors.as_ref().filter(|block| !block.is_empty() && block.len() <= usize::from(u16::MAX));
+    let descriptors = descriptors.map(|block| (block.len() as u16, place(&mut blob, block)));
     let va = scratch(ctx, blob.len() as u64);
     if va == 0 {
         return Err(ENOMEM);
+    }
+    if let Some((length, at)) = descriptors {
+        blob[32 + reserved_size_at..34 + reserved_size_at].copy_from_slice(&length.to_le_bytes());
+        let pointer = u64::from(va + at).to_le_bytes();
+        blob[32 + reserved_at..32 + reserved_at + size as usize].copy_from_slice(&pointer[..size as usize]);
     }
     let _ = memory.write_bytes(va, &blob);
     let flags = launch.flags | if environment.is_some() { CREATE_UNICODE_ENVIRONMENT } else { 0 };
@@ -384,6 +398,10 @@ fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static str, key
                 command_line: launch.command_line.clone(),
                 environment: launch.environment.clone(),
                 std_handles: launch.std_handles,
+                // The caller's descriptors, as `_spawn*` and `system`
+                // hand them (`_P_DETACH`'s child gets none of the
+                // standard three).
+                descriptors: Some(inherit::block_of(ctx, &*memory, mode == P_DETACH)),
             };
             match create_process(ctx, memory, &launch) {
                 Ok(process) => process,
@@ -441,7 +459,14 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             };
             let command = read_string(memory, arg(0), wide);
             let args = [unicode::ansi_to_wide(&shell), ascii("/c"), command];
-            let launch = Launch { application: shell, command_line: pack_command_line(&args), environment: None, flags: 0, std_handles: None };
+            let launch = Launch {
+                application: shell,
+                command_line: pack_command_line(&args),
+                environment: None,
+                flags: 0,
+                std_handles: None,
+                descriptors: None,
+            };
             match start(ctx, memory, "system", &key_of(a), P_WAIT, &launch) {
                 Started::Exited(code) => int(code),
                 Started::Failed(errno) => ok(fail(ctx, memory, errno)),
@@ -540,9 +565,9 @@ fn spawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, form: Form, a: &[u64], 
         }
         let mut line = vec![unicode::ansi_to_wide(&shell), ascii("/c"), file];
         line.extend(args.iter().skip(1).cloned());
-        Launch { application: shell, command_line: pack_command_line(&line), environment, flags: 0, std_handles: None }
+        Launch { application: shell, command_line: pack_command_line(&line), environment, flags: 0, std_handles: None, descriptors: None }
     } else {
-        Launch { application: program, command_line: pack_command_line(&args), environment, flags: 0, std_handles: None }
+        Launch { application: program, command_line: pack_command_line(&args), environment, flags: 0, std_handles: None, descriptors: None }
     };
     match start(ctx, memory, "_spawn", &key_of(a), mode, &launch) {
         Started::Failed(errno) => failed(ctx, memory, errno),
@@ -581,9 +606,11 @@ fn pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, fds: u64, textmode: u32)
         return fail(ctx, memory, ENFILE);
     }
     let mode = textmode::Mode::of_open_flags(textmode).unwrap_or_default();
+    let kept = if textmode & O_NOINHERIT != 0 { inherit::FNOINHERIT } else { 0 };
     let numbers = ends.map(|end| {
         let fd = new_fd(ctx, Fd::File(end));
         set_fd_mode(ctx, fd, mode);
+        set_fd_flags(ctx, fd, kept);
         fd as u32
     });
     let _ = memory.write_u32_at(fds, numbers[0]);
@@ -639,7 +666,8 @@ fn popen(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64], 
     let std_handles = if reading { [own[0], theirs, own[2]] } else { [theirs, own[1], own[2]] };
     let command = read_string(memory, arg(0), wide);
     let line = pack_command_line(&[unicode::ansi_to_wide(&shell), ascii("/c"), command]);
-    let launch = Launch { application: shell, command_line: line, environment: None, flags: 0, std_handles: Some(std_handles) };
+    let launch =
+        Launch { application: shell, command_line: line, environment: None, flags: 0, std_handles: Some(std_handles), descriptors: None };
     let created = create_process(ctx, memory, &launch);
     // (The child has its end by now.)
     kernel(ctx, memory, "CloseHandle", &[theirs]);

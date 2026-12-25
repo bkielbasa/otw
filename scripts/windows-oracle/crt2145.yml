@@ -1,0 +1,56 @@
+# The C runtime's descriptors handed to a child (lpReserved2), and a child's DLL search (#2145).
+name: crt2145
+on:
+  push:
+    branches: [ci-2145]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x86, out, work-x86 | Out-Null
+          cl /nologo /W3 /MD crt2145.c /Febin\x86\crt2145.exe
+          cl /nologo /W3 /MD /LD crt2145d.c /Febin\x86\crt2145d.dll
+          cl /nologo /W3 /MD crt2145i.c bin\x86\crt2145d.lib /Febin\x86\crt2145i.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location work-x86
+          cmd /c "..\bin\x86\crt2145.exe > ..\out\crt2145-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content ..\out\crt2145-x86.txt
+          Pop-Location
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x64, out, work-x64 | Out-Null
+          cl /nologo /W3 /MD crt2145.c /Febin\x64\crt2145.exe
+          cl /nologo /W3 /MD /LD crt2145d.c /Febin\x64\crt2145d.dll
+          cl /nologo /W3 /MD crt2145i.c bin\x64\crt2145d.lib /Febin\x64\crt2145i.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location work-x64
+          cmd /c "..\bin\x64\crt2145.exe > ..\out\crt2145-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content ..\out\crt2145-x64.txt
+          Pop-Location
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crt2145-${{ matrix.os }}
+          path: scripts/windows-oracle/out
