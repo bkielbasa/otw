@@ -57,6 +57,54 @@ const SPI_GETFONTSMOOTHING: u32 = 0x4A;
 const SPI_GETFONTSMOOTHINGTYPE: u32 = 0x200A;
 const SPI_GETFONTSMOOTHINGCONTRAST: u32 = 0x200C;
 const SPI_GETFONTSMOOTHINGORIENTATION: u32 = 0x2012;
+const SPI_GETCARETTIMEOUT: u32 = 0x2022;
+const SPI_SETCARETTIMEOUT: u32 = 0x2023;
+/// How long a caret blinks after the last input before it stays on, as
+/// Windows Server 2025 and 2022 answer SPI_GETCARETTIMEOUT (and keep as
+/// `CaretTimeout` under HKCU\Control Panel\Desktop): 5000 ms.
+const CARET_TIMEOUT_MS: u32 = 5000;
+
+/// SPI_GETCARETTIMEOUT and SPI_SETCARETTIMEOUT (#2027), as Windows Server
+/// 2025 and 2022 answer them (`scripts/windows-oracle/caret2027.c`, run
+/// 51714148003, 64-bit and 32-bit alike): the GET writes the timeout at
+/// pvParam (5000 ms, or what a SET kept) and says TRUE; with a uiParam
+/// other than 0 it says FALSE with ERROR_INVALID_PARAMETER, without
+/// pvParam FALSE with ERROR_NOACCESS, writing nothing. The SET takes the
+/// timeout in pvParam itself (0 included), uiParam 0; another uiParam is
+/// ERROR_INVALID_PARAMETER. Every other action OTW does not know says TRUE
+/// and writes nothing above 0x1000: Firefox's caret then blinked for good
+/// on what its variable held (the count of blinks is the timeout over two
+/// blink times; a timeout of 0 or less blinks without end), and woke its
+/// main thread every 530 ms while idle.
+fn caret_timeout(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
+    let (action, ui, data) = (args[0], args[1], args[2]);
+    if action != SPI_GETCARETTIMEOUT && action != SPI_SETCARETTIMEOUT {
+        return None;
+    }
+    let refuse = |error: u32| {
+        ctx.shared.borrow_mut().last_error = error;
+        Some(0)
+    };
+    if ui != 0 {
+        return refuse(ERROR_INVALID_PARAMETER);
+    }
+    if action == SPI_SETCARETTIMEOUT {
+        keep(ctx, |kept| kept.caret_timeout = Some(data));
+        return Some(1);
+    }
+    if data == 0 {
+        return refuse(ERROR_NOACCESS);
+    }
+    let timeout = ctx.shared.borrow().gui.ext.find::<KeptParameters>().and_then(|kept| kept.caret_timeout).unwrap_or(CARET_TIMEOUT_MS);
+    if memory.write_u32(data, timeout).is_none() {
+        return refuse(ERROR_NOACCESS);
+    }
+    Some(1)
+}
+
+#[cfg(test)]
+#[path = "caret_timeout_tests.rs"]
+mod caret_timeout_tests;
 
 /// The font smoothing SPI_GETFONTSMOOTHING and its siblings report:
 /// on (1), FE_FONTSMOOTHINGCLEARTYPE (2), a contrast of 1200,
@@ -88,6 +136,8 @@ pub struct KeptParameters {
     /// left as it came.
     pub nonclient: Option<Vec<u8>>,
     pub wheel_lines: Option<u32>,
+    /// What SPI_SETCARETTIMEOUT set (#2027).
+    pub caret_timeout: Option<u32>,
     pub work_area: Option<Rect>,
     /// The frame's sizes `nonclient` says (#1538, `frame_metrics`).
     pub frame: FrameMetrics,
@@ -247,6 +297,10 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
     }
     // The icon metrics: spacing, title wrap and title font (#1201).
     if let Some(answer) = icon_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
+        return answer;
+    }
+    // How long a caret blinks (#2027).
+    if let Some(answer) = caret_timeout(ctx, memory, args) {
         return answer;
     }
     match args[0] {

@@ -1,0 +1,42 @@
+name: ff2027
+on:
+  push:
+    branches: [ci-2027]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: How often an idle Firefox's threads wake (#2027)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 ff2027.c
+          if ($LASTEXITCODE) { exit 1 }
+          $ff = "C:\Program Files\Mozilla Firefox\firefox.exe"
+          if (-not (Test-Path $ff)) {
+            Invoke-WebRequest "https://download.mozilla.org/?product=firefox-latest&os=win64&lang=en-US" -OutFile ffsetup.exe
+            Start-Process .\ffsetup.exe -ArgumentList "/S" -Wait
+          }
+          (Get-Item $ff).VersionInfo.ProductVersion | Out-File out\ff2027.txt
+          $log = Join-Path (Get-Location) "out\timers.log"
+          cmd /c "ff2027.exe `"$ff`" $env:RUNNER_TEMP\ffprofile 1 `"$log`" >> out\ff2027.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\ff2027.txt | Select-Object -First 40
+          Write-Host "ff2027.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ff2027-${{ matrix.os }}
+          path: scripts/windows-oracle/out
