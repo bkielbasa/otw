@@ -290,6 +290,8 @@ GUARDED = {
     "CallNextHookEx", "CallMsgFilterA", "CallMsgFilterW", "IsDialogMessageA",
     # USER32: DrawText's RECT, MSGBOXPARAMS, MessageBoxW's strings (#2063).
     "DrawTextW", "DrawTextExW", "MessageBoxIndirectA", "MessageBoxIndirectW", "MessageBoxW",
+    # USER32: wsprintf's 64-bit argument slots and strings (#2063).
+    "wsprintfW", "wvsprintfW",
     # GDI32: DCs by name, pens, brushes, fonts, bitmaps and DIBs, regions,
     # palettes, points, text and its metrics (#2028).
     "CreateDCA", "CreateICA", "CreatePenIndirect", "CreateBrushIndirect", "CreateFontIndirectA",

@@ -2076,17 +2076,20 @@ pub(super) fn dispatch_call(
             let _ = write_cstr_at(memory, arg(1), &converted);
             ok(1)
         }
-        // (The format and the buffer whole, #2028; the arguments are the
-        // 32-bit caller's.)
+        // (The format and the buffer whole, #2028; the arguments a 64-bit
+        // program's 8-byte slots, its strings whole, #2063.)
         "wsprintfA" => {
             let format = read_cstr_at(memory, arg(1));
-            let text = crate::win32::controls::format_printf(memory, &format, &args[2..], None);
+            let slots: Vec<u64> = (2..args.len()).map(arg).collect();
+            let x64 = memory.ptr_size() == 8;
+            let text = crate::win32::controls::format_printf_slots(memory, &format, &slots, None, false, x64);
             let _ = write_cstr_at(memory, arg(0), &text);
             Some(ApiOutcome::new(text.len() as u32, 0))
         }
         "wvsprintfA" => {
             let format = read_cstr_at(memory, arg(1));
-            let text = crate::win32::controls::format_printf(memory, &format, &[], Some(args[2]));
+            let x64 = memory.ptr_size() == 8;
+            let text = crate::win32::controls::format_printf_slots(memory, &format, &[], Some(arg(2)), false, x64);
             let _ = write_cstr_at(memory, arg(0), &text);
             ok(text.len() as u32)
         }

@@ -711,7 +711,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // %s and %c are wide here and %S/%C narrow: swap them for the
             // formatter. The text is formatted in UTF-8, whole (#706: a
             // path made with wsprintfW lost what the code page lacks).
-            let format: Vec<u8> = String::from_utf16_lossy(&unicode::read_wstr(memory, args[1])).into_bytes();
+            // (The buffer, format, va_list and strings whole, a 64-bit
+            // program's arguments 8-byte slots, #2063.)
+            let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+            let format: Vec<u8> = String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(1))).into_bytes();
             let mut swapped = Vec::with_capacity(format.len());
             let mut in_spec = false;
             for &b in &format {
@@ -733,14 +736,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 in_spec = b == b'%';
             }
             // wvsprintfW takes its arguments as a va_list.
-            let values: Vec<u32> = if name == "wvsprintfW" {
-                (0..16).map(|i| memory.read_u32(args[2] + i * 4).unwrap_or(0)).collect()
+            let x64 = memory.ptr_size() == 8;
+            let text = if name == "wvsprintfW" {
+                crate::win32::controls::format_printf_slots(memory, &swapped, &[], Some(arg(2)), true, x64)
             } else {
-                args[2..].to_vec()
+                let values: Vec<u64> = (2..args.len()).map(arg).collect();
+                crate::win32::controls::format_printf_slots(memory, &swapped, &values, None, true, x64)
             };
-            let text = crate::win32::controls::format_printf_text(memory, &swapped, &values, None, true);
             let units: Vec<u16> = String::from_utf8_lossy(&text).encode_utf16().collect();
-            unicode::write_wide(memory, args[0], &units, true);
+            unicode::write_wide_at(memory, arg(0), &units, true);
             Some(ApiOutcome::new(units.len() as u32, if name == "wvsprintfW" { 3 } else { 0 }))
         }
         // The dialog is Unicode: the path comes back whole (#714).

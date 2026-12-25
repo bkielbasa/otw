@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 // ── printf ───────────────────────────────────────────────────────────────
 
@@ -34,15 +35,42 @@ pub fn format_printf_text(
     va_list: Option<u32>,
     unicode: bool,
 ) -> Vec<u8> {
+    let args: Vec<u64> = args.iter().map(|&value| u64::from(value)).collect();
+    format_printf_slots(memory, format, &args, va_list.map(u64::from), unicode, false)
+}
+
+/// `format_printf_text` over a call's argument slots (`args`, or from the
+/// va_list at `va_list`), each 8 bytes in a 64-bit process (`x64`) and 4
+/// in a 32-bit one, as the calling conventions pass a variadic call's
+/// arguments: a number takes its slot's low 4 bytes, a string's (and
+/// %n's) pointer the whole slot, at its whole address above 4 GiB
+/// (#2063: a 64-bit program's wsprintfA read its arguments as 4-byte
+/// slots and its strings at their low halves). A double is one slot of
+/// a 64-bit process, two of a 32-bit one. %p prints its slot's low 4
+/// bytes, as before: how wide Windows prints a 64-bit pointer is not
+/// measured yet.
+pub fn format_printf_slots(
+    memory: &mut dyn GuestMemory,
+    format: &[u8],
+    args: &[u64],
+    va_list: Option<u64>,
+    unicode: bool,
+    x64: bool,
+) -> Vec<u8> {
     let mut out = Vec::new();
     let mut arg_index = 0usize;
     let mut va = va_list.unwrap_or(0);
-    let mut next = |memory: &mut dyn GuestMemory| -> u32 {
+    let mut slot = |memory: &mut dyn GuestMemory| -> u64 {
         match va_list {
-            Some(_) => {
-                let value = memory.read_u32(va).unwrap_or(0);
-                va += 4;
+            Some(_) if x64 => {
+                let value = memory.read_u64_at(va).unwrap_or(0);
+                va += 8;
                 value
+            }
+            Some(_) => {
+                let value = memory.read_u32_at(va).unwrap_or(0);
+                va += 4;
+                u64::from(value)
             }
             None => {
                 let value = args.get(arg_index).copied().unwrap_or(0);
@@ -51,6 +79,12 @@ pub fn format_printf_text(
             }
         }
     };
+    // A number: its slot's low 4 bytes (a 32-bit process's slots fit).
+    macro_rules! next {
+        ($memory:expr) => {
+            slot($memory) as u32
+        };
+    }
     let mut i = 0;
     while i < format.len() {
         let c = format[i];
@@ -87,7 +121,7 @@ pub fn format_printf_text(
         if i < format.len() && format[i] == b'*' {
             // A negative width is the '-' flag and its size, as in C (it
             // was about 2^64 here, #348).
-            let w = next(memory) as i32;
+            let w = next!(memory) as i32;
             if w < 0 {
                 left = true;
             }
@@ -103,7 +137,7 @@ pub fn format_printf_text(
             i += 1;
             let mut p = 0usize;
             if i < format.len() && format[i] == b'*' {
-                p = next(memory) as usize;
+                p = next!(memory) as usize;
                 i += 1;
             }
             while i < format.len() && format[i].is_ascii_digit() {
@@ -136,7 +170,7 @@ pub fn format_printf_text(
         i += 1;
         let mut body: Vec<u8> = match spec {
             b'd' | b'i' => {
-                let v = next(memory) as i32;
+                let v = next!(memory) as i32;
                 let mut s = v.unsigned_abs().to_string().into_bytes();
                 if let Some(p) = precision {
                     if s.len() < p {
@@ -152,9 +186,9 @@ pub fn format_printf_text(
                 }
                 s
             }
-            b'u' => next(memory).to_string().into_bytes(),
+            b'u' => next!(memory).to_string().into_bytes(),
             b'x' | b'X' | b'o' | b'p' => {
-                let v = next(memory);
+                let v = next!(memory);
                 let mut s = match spec {
                     b'x' => format!("{v:x}"),
                     b'X' => format!("{v:X}"),
@@ -180,22 +214,23 @@ pub fn format_printf_text(
                 s
             }
             b'c' | b'C' if unicode => {
-                let value = next(memory);
+                let value = next!(memory);
                 let units = if wide || spec == b'C' { vec![value as u16] } else { crate::win32::unicode::ansi_to_wide(&[value as u8]) };
                 String::from_utf16_lossy(&units).into_bytes()
             }
             b'c' | b'C' => {
-                let value = next(memory);
+                let value = next!(memory);
                 vec![if (wide || spec == b'C') && value > 0xFF { b'?' } else { value as u8 }]
             }
             b's' | b'S' if unicode => {
-                let ptr = next(memory);
+                // (The pointer whole: one at 0x8_0000_0000 is no NULL.)
+                let ptr = slot(memory);
                 let text = if ptr == 0 {
                     "(null)".into()
                 } else if wide || spec == b'S' {
-                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, ptr))
+                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, ptr))
                 } else {
-                    crate::win32::unicode::ansi_to_string(&read_cstr(memory, ptr))
+                    crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr_at(memory, ptr))
                 };
                 match precision {
                     Some(p) => text.chars().take(p).collect::<String>().into_bytes(),
@@ -203,13 +238,13 @@ pub fn format_printf_text(
                 }
             }
             b's' | b'S' => {
-                let ptr = next(memory);
+                let ptr = slot(memory);
                 let mut s = if ptr == 0 {
                     b"(null)".to_vec()
                 } else if wide || spec == b'S' {
-                    crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, ptr))
+                    crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr_at(memory, ptr))
                 } else {
-                    read_cstr(memory, ptr)
+                    crate::win32::read_cstr_at(memory, ptr)
                 };
                 if let Some(p) = precision {
                     s.truncate(p);
@@ -217,9 +252,14 @@ pub fn format_printf_text(
                 s
             }
             b'e' | b'E' | b'f' | b'g' | b'G' => {
-                let lo_word = next(memory) as u64;
-                let hi_word = next(memory) as u64;
-                let value = f64::from_bits(lo_word | (hi_word << 32));
+                // (One slot of a 64-bit process, two of a 32-bit one.)
+                let bits = if x64 {
+                    slot(memory)
+                } else {
+                    let lo_word = slot(memory);
+                    lo_word | (slot(memory) << 32)
+                };
+                let value = f64::from_bits(bits);
                 let p = precision.unwrap_or(6).min(u16::MAX as usize);
                 let s = match spec {
                     b'f' => format!("{value:.p$}"),
@@ -237,8 +277,8 @@ pub fn format_printf_text(
                 s
             }
             b'n' => {
-                let ptr = next(memory);
-                let _ = memory.write_u32(ptr, out.len() as u32);
+                let ptr = slot(memory);
+                let _ = memory.write_u32_at(ptr, out.len() as u32);
                 Vec::new()
             }
             other => vec![b'%', other],
@@ -259,3 +299,7 @@ pub fn format_printf_text(
     }
     out
 }
+
+#[cfg(test)]
+#[path = "printf_high_tests.rs"]
+mod high_tests;
