@@ -747,10 +747,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // wvsprintfW takes its arguments as a va_list.
             let x64 = memory.ptr_size() == 8;
             let text = if name == "wvsprintfW" {
-                crate::win32::controls::format_printf_slots(memory, &swapped, &[], Some(arg(2)), true, x64)
+                crate::win32::controls::format_wsprintf_slots(memory, &swapped, &[], Some(arg(2)), true, x64)
             } else {
                 let values: Vec<u64> = (2..args.len()).map(arg).collect();
-                crate::win32::controls::format_printf_slots(memory, &swapped, &values, None, true, x64)
+                crate::win32::controls::format_wsprintf_slots(memory, &swapped, &values, None, true, x64)
             };
             let units: Vec<u16> = String::from_utf8_lossy(&text).encode_utf16().collect();
             unicode::write_wide_at(memory, arg(0), &units, true);

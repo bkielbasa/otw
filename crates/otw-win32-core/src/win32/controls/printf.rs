@@ -47,8 +47,7 @@ pub fn format_printf_text(
 /// (#2063: a 64-bit program's wsprintfA read its arguments as 4-byte
 /// slots and its strings at their low halves). A double is one slot of
 /// a 64-bit process, two of a 32-bit one. %p prints its slot's low 4
-/// bytes, as before: how wide Windows prints a 64-bit pointer is not
-/// measured yet.
+/// bytes as 8 digits (USER32's wsprintf is `format_wsprintf_slots`).
 pub fn format_printf_slots(
     memory: &mut dyn GuestMemory,
     format: &[u8],
@@ -56,6 +55,37 @@ pub fn format_printf_slots(
     va_list: Option<u64>,
     unicode: bool,
     x64: bool,
+) -> Vec<u8> {
+    format_slots(memory, format, args, va_list, unicode, x64, false)
+}
+
+/// USER32's wsprintfA/W and wvsprintfA/W: `format_printf_slots` with the
+/// size prefixes and %p as Windows formats them (wsp2063, #2075): %p is
+/// its whole slot as 16 upper-case digits in a 64-bit process (8 in a
+/// 32-bit one); `I64` takes a 64-bit number (one slot of a 64-bit
+/// process, two of a 32-bit one), `I` a pointer-sized one, `I32` a
+/// 32-bit one; %hd is the number's low 16 bits, signed (%hu is not cut);
+/// a second `l` is no prefix: "%lld" prints "ld" and takes no argument,
+/// as a conversion wsprintf does not know prints its letter alone.
+pub fn format_wsprintf_slots(
+    memory: &mut dyn GuestMemory,
+    format: &[u8],
+    args: &[u64],
+    va_list: Option<u64>,
+    unicode: bool,
+    x64: bool,
+) -> Vec<u8> {
+    format_slots(memory, format, args, va_list, unicode, x64, true)
+}
+
+fn format_slots(
+    memory: &mut dyn GuestMemory,
+    format: &[u8],
+    args: &[u64],
+    va_list: Option<u64>,
+    unicode: bool,
+    x64: bool,
+    wsprintf: bool,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     let mut arg_index = 0usize;
@@ -83,6 +113,20 @@ pub fn format_printf_slots(
     macro_rules! next {
         ($memory:expr) => {
             slot($memory) as u32
+        };
+    }
+    // An integer conversion's number: 64 bits with a 64-bit size prefix
+    // (a 32-bit process's two slots, low half first), else 32.
+    macro_rules! next_int {
+        ($memory:expr, $size64:expr) => {
+            if !$size64 {
+                u64::from(slot($memory) as u32)
+            } else if x64 {
+                slot($memory)
+            } else {
+                let low = slot($memory) & 0xFFFF_FFFF;
+                low | (slot($memory) << 32)
+            }
         };
     }
     let mut i = 0;
@@ -154,10 +198,30 @@ pub fn format_printf_slots(
         let mut long_double = false;
         // `l` and `w` make %s and %c wide; %S and %C are always wide.
         let mut wide = false;
+        // (wsprintf's own: `h`, `I`, `I32`, `I64`, one `l`.)
+        let mut short = false;
+        let mut size64 = false;
+        let mut long = false;
         while i < format.len() && b"hlLIwq".contains(&format[i]) {
             match format[i] {
                 b'L' => long_double = true,
-                b'l' | b'w' => wide = true,
+                b'l' if wsprintf && long => break,
+                b'l' | b'w' => {
+                    wide = true;
+                    long |= format[i] == b'l';
+                }
+                b'h' => short = true,
+                b'I' if wsprintf => {
+                    let rest = &format[i + 1..];
+                    if rest.starts_with(b"64") {
+                        size64 = true;
+                        i += 2;
+                    } else if rest.starts_with(b"32") {
+                        i += 2;
+                    } else {
+                        size64 = x64;
+                    }
+                }
                 _ => {}
             }
             i += 1;
@@ -170,7 +234,14 @@ pub fn format_printf_slots(
         i += 1;
         let mut body: Vec<u8> = match spec {
             b'd' | b'i' => {
-                let v = next!(memory) as i32;
+                let raw = next_int!(memory, size64);
+                let v = if size64 {
+                    raw as i64
+                } else if short && wsprintf {
+                    i64::from(raw as u16 as i16)
+                } else {
+                    i64::from(raw as u32 as i32)
+                };
                 let mut s = v.unsigned_abs().to_string().into_bytes();
                 if let Some(p) = precision {
                     if s.len() < p {
@@ -186,13 +257,15 @@ pub fn format_printf_slots(
                 }
                 s
             }
-            b'u' => next!(memory).to_string().into_bytes(),
+            b'u' => next_int!(memory, size64).to_string().into_bytes(),
             b'x' | b'X' | b'o' | b'p' => {
-                let v = next!(memory);
+                let whole_pointer = spec == b'p' && wsprintf && x64;
+                let v = if whole_pointer { slot(memory) } else { next_int!(memory, size64) };
                 let mut s = match spec {
                     b'x' => format!("{v:x}"),
                     b'X' => format!("{v:X}"),
                     b'o' => format!("{v:o}"),
+                    _ if whole_pointer => format!("{v:016X}"),
                     _ => format!("{v:08X}"),
                 }
                 .into_bytes();
@@ -281,6 +354,7 @@ pub fn format_printf_slots(
                 let _ = memory.write_u32_at(ptr, out.len() as u32);
                 Vec::new()
             }
+            other if wsprintf => vec![other],
             other => vec![b'%', other],
         };
         let length = if unicode { String::from_utf8_lossy(&body).chars().count() } else { body.len() };
@@ -303,3 +377,7 @@ pub fn format_printf_slots(
 #[cfg(test)]
 #[path = "printf_high_tests.rs"]
 mod high_tests;
+
+#[cfg(test)]
+#[path = "printf_windows_tests.rs"]
+mod windows_tests;

@@ -2151,19 +2151,20 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         // (The format and the buffer whole, #2028; the arguments a 64-bit
-        // program's 8-byte slots, its strings whole, #2063.)
+        // program's 8-byte slots, its strings whole, #2063; %p and the
+        // size prefixes as Windows formats them, #2075.)
         "wsprintfA" => {
             let format = read_cstr_at(memory, arg(1));
             let slots: Vec<u64> = (2..args.len()).map(arg).collect();
             let x64 = memory.ptr_size() == 8;
-            let text = crate::win32::controls::format_printf_slots(memory, &format, &slots, None, false, x64);
+            let text = crate::win32::controls::format_wsprintf_slots(memory, &format, &slots, None, false, x64);
             let _ = write_cstr_at(memory, arg(0), &text);
             Some(ApiOutcome::new(text.len() as u32, 0))
         }
         "wvsprintfA" => {
             let format = read_cstr_at(memory, arg(1));
             let x64 = memory.ptr_size() == 8;
-            let text = crate::win32::controls::format_printf_slots(memory, &format, &[], Some(arg(2)), false, x64);
+            let text = crate::win32::controls::format_wsprintf_slots(memory, &format, &[], Some(arg(2)), false, x64);
             let _ = write_cstr_at(memory, arg(0), &text);
             ok(text.len() as u32)
         }
