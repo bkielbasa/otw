@@ -672,8 +672,10 @@ fn the_current_directory_follows_the_choice_unless_nochangedir() {
     }
     let (ctx, _drive) = context();
     ctx.shared.borrow_mut().current_dir = "C:\\Dokumenty\\Żółw".as_bytes().to_vec();
-    assert_eq!(first_folder(&ctx, &Request::default()), "C:\\Dokumenty\\Żółw");
-    assert_eq!(first_folder(&ctx, &Request { initial_dir: "..".into(), ..Request::default() }), "C:\\Dokumenty");
+    // (An old-style dialog's folder; an Explorer-style one's:
+    // `filedlg_folder_tests`.)
+    assert_eq!(first_folder(&ctx, &Request::default(), &[], None, None), "C:\\Dokumenty\\Żółw");
+    assert_eq!(first_folder(&ctx, &Request { initial_dir: "..".into(), ..Request::default() }, &[], None, None), "C:\\Dokumenty");
 }
 
 /// The "Open as read-only" box: there unless OFN_HIDEREADONLY, ticked

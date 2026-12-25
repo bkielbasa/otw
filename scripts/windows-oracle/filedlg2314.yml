@@ -1,0 +1,51 @@
+# Which folder a file dialog opens in when the program names none (the item dialogs and GetOpenFileName / GetSaveFileName), what a kept placement does with another owner, and what an Explorer-style dialog's File name combo box holds (#2314, #2315, #2316).
+name: filedlg2314
+on:
+  push:
+    branches: [ci-2314]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT filedlg2314.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib advapi32.lib comctl32.lib /Febin/filedlg2314.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = (Resolve-Path bin).Path
+          $log = (Resolve-Path out).Path + '\filedlg2314.txt'
+          # What Windows keeps belongs to the program's name: each group
+          # runs from a copy with a name of its own (folder2 from a second
+          # copy after folder, place-again from place's copy again).
+          $runs = @(
+            @('fd2314-folder', 'folder'), @('fd2314-folder2', 'folder2'), @('fd2314-classic', 'classic'),
+            @('fd2314-empty', 'classic-empty'), @('fd2314-nohook', 'nohook'), @('fd2314-place', 'place'), @('fd2314-place', 'place-again'),
+            @('fd2314-initdir', 'initdir'), @('fd2314-initdir', 'initdir-again'), @('fd2314-initdir2', 'initdir2'),
+            @('fd2314-kind', 'kind'), @('fd2314-kind', 'kind-again'), @('fd2314-controls', 'controls'), @('fd2314-names', 'names'),
+            @('fd2314-names2', 'names2'), @('fd2314-kind2', 'kind2'), @('fd2314-kind3', 'kind3')
+          )
+          foreach ($run in $runs) {
+            $exe = "$bin\$($run[0]).exe"
+            Copy-Item "$bin\filedlg2314.exe" $exe -Force
+            cmd /c "$exe $($run[1]) >> $log 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $log
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filedlg2314-${{ matrix.os }}
+          path: scripts/windows-oracle/out

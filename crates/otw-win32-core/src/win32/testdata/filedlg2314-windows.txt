@@ -1,0 +1,229 @@
+# scripts/windows-oracle/filedlg2314.c, run 51863868633 (2026-12-26), Windows Server 2025, 64-bit.
+# Lines of the probe's output, whole: the folder each dialog opened in (an item dialog's first
+# OnFolderChange, a hooked dialog's first CDN_FOLDERCHANGE, the address bar of a dialog without a
+# hook), what the program had asked, and what was chosen. Each group is one program (a copy with a
+# name of its own); `initdir-again` is `initdir`'s program started again. (Left out: the windows'
+# places, the combo boxes' measures, the dialogs' answers when they were cancelled.)
+group folder
+current directory C:\fd2314\cwd-empty: 1
+round f1 first: IFileSaveDialog, no owner
+  first folder: C:\Users\runneradmin\Documents
+round f2 a file in a accepted: IFileSaveDialog, no owner, SetFileName
+  SetFileName(C:\fd2314\a\new1.txt)=00000000
+  first folder: C:\Users\runneradmin\Documents
+  accepted by WM_COMMAND IDOK
+  result: C:\fd2314\a\new1.txt
+round f3 save after it: IFileSaveDialog, no owner
+  first folder: C:\fd2314\a
+round f4 open after it: IFileOpenDialog, no owner
+  first folder: C:\fd2314\a
+round f5 open in b, cancelled: IFileOpenDialog, no owner, SetFolder
+  SetFolder(C:\fd2314\b)=00000000
+  first folder: C:\fd2314\b
+round f6 open after the cancelled one: IFileOpenDialog, no owner
+  first folder: C:\fd2314\a
+round f7 open in b, one.txt accepted: IFileOpenDialog, no owner, SetFolder, SetFileName
+  SetFolder(C:\fd2314\b)=00000000
+  SetFileName(one.txt)=00000000
+  first folder: C:\fd2314\b
+  accepted by WM_COMMAND IDOK
+  result: C:\fd2314\b\one.txt
+round f8 save after it: IFileSaveDialog, no owner
+  first folder: C:\fd2314\b
+round f9 save with a default folder c: IFileSaveDialog, no owner, SetDefaultFolder
+  SetDefaultFolder(C:\fd2314\c)=00000000
+  first folder: C:\fd2314\b
+round f10 save with the folder c: IFileSaveDialog, no owner, SetFolder
+  SetFolder(C:\fd2314\c)=00000000
+  first folder: C:\fd2314\c
+round f11 save after the cancelled one in c: IFileSaveDialog, no owner
+  first folder: C:\fd2314\b
+round f12 guid one, first: IFileSaveDialog, no owner, SetClientGuid
+  SetClientGuid(6c1f2314-0001)=00000000
+  first folder: C:\Users\runneradmin\Documents
+round f13 guid one, default folder c, a file in a accepted: IFileSaveDialog, no owner, SetClientGuid, SetDefaultFolder, SetFileName
+  SetClientGuid(6c1f2314-0001)=00000000
+  SetDefaultFolder(C:\fd2314\c)=00000000
+  SetFileName(C:\fd2314\a\new2.txt)=00000000
+  first folder: C:\fd2314\c
+  accepted by WM_COMMAND IDOK
+  result: C:\fd2314\a\new2.txt
+round f14 guid one after it: IFileSaveDialog, no owner, SetClientGuid
+  SetClientGuid(6c1f2314-0001)=00000000
+  first folder: C:\fd2314\a
+round f15 guid one after it, default folder c: IFileSaveDialog, no owner, SetClientGuid, SetDefaultFolder
+  SetClientGuid(6c1f2314-0001)=00000000
+  SetDefaultFolder(C:\fd2314\c)=00000000
+  first folder: C:\fd2314\a
+round f16 guid two, first: IFileSaveDialog, no owner, SetClientGuid
+  SetClientGuid(6c1f2314-0002)=00000000
+  first folder: C:\Users\runneradmin\Documents
+round f17 no guid after them: IFileSaveDialog, no owner
+  first folder: C:\fd2314\b
+round f18 guid three, a file in c accepted: IFileSaveDialog, no owner, SetClientGuid, SetFileName
+  SetClientGuid(6c1f2314-0003)=00000000
+  SetFileName(C:\fd2314\c\new3.txt)=00000000
+  first folder: C:\Users\runneradmin\Documents
+  accepted by WM_COMMAND IDOK
+  result: C:\fd2314\c\new3.txt
+round f19 guid one, ClearClientData: IFileSaveDialog, no owner, SetClientGuid, ClearClientData
+  SetClientGuid(6c1f2314-0001)=00000000
+  ClearClientData=80004005
+  first folder: C:\Users\runneradmin\Documents
+round f20 guid one after ClearClientData: IFileSaveDialog, no owner, SetClientGuid
+  SetClientGuid(6c1f2314-0001)=00000000
+  first folder: C:\Users\runneradmin\Documents
+round f21 a default folder c, a name alone accepted: IFileSaveDialog, no owner, SetClientGuid, SetDefaultFolder, SetFileName
+  SetClientGuid(6c1f2314-0002)=00000000
+  SetDefaultFolder(C:\fd2314\c)=00000000
+  SetFileName(new4.txt)=00000000
+  first folder: C:\fd2314\c
+  accepted by WM_COMMAND IDOK
+  result: C:\fd2314\c\new4.txt
+round f22 guid two after it: IFileSaveDialog, no owner, SetClientGuid
+  SetClientGuid(6c1f2314-0002)=00000000
+  first folder: C:\fd2314\c
+group folder2
+current directory C:\fd2314\cwd-empty: 1
+round g1 another program, first: IFileSaveDialog, no owner
+  first folder: C:\Users\runneradmin\Documents
+round g2 another program, guid three: IFileSaveDialog, no owner, SetClientGuid
+  SetClientGuid(6c1f2314-0003)=00000000
+  first folder: C:\fd2314\c
+round g3 another program, open first: IFileOpenDialog, no owner
+  first folder: C:\Users\runneradmin\Documents
+group classic
+current directory C:\fd2314\cwd-txt: 1
+round c1 open first: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\cwd-txt"
+round c2 open a\one.txt named, accepted: GetOpenFileNameW, no owner, flags 0008002c, lpstrInitialDir (null), lpstrFile "C:\fd2314\a\one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+  accepted by WM_COMMAND IDOK
+  answer=1 CommDlgExtendedError=0 lpstrFile "C:\fd2314\a\one.txt" current directory C:\fd2314\cwd-txt
+round c3 open after it: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+round c4 open with lpstrInitialDir b: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\b"
+round c5 open after the cancelled one: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+round c6 save after them: GetSaveFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+round c7 open with lpstrInitialDir b, one.txt accepted: GetOpenFileNameW, no owner, flags 0008002c, lpstrInitialDir C:\fd2314\b, lpstrFile "one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+  accepted by WM_COMMAND IDOK
+  answer=1 CommDlgExtendedError=0 lpstrFile "C:\fd2314\a\one.txt" current directory C:\fd2314\cwd-txt
+round c8 open after it: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+round c9 open with lpstrInitialDir c after it: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round c10 open c\one.txt named, accepted, the directory changed: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile "C:\fd2314\c\one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+  accepted by WM_COMMAND IDOK
+  answer=1 CommDlgExtendedError=0 lpstrFile "C:\fd2314\c\one.txt" current directory C:\fd2314\c
+round c11 open after it: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round c12 an item dialog after them: IFileOpenDialog, no owner
+  first folder: C:\Users\runneradmin\Documents
+group classic-empty
+current directory C:\fd2314\cwd-empty: 1
+round d1 open first: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\Users\runneradmin\Documents"
+round d2 save first: GetSaveFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\Users\runneradmin\Documents"
+current directory C:\fd2314\cwd-txt: 1
+round d4 open, the directory with a text file: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\cwd-txt"
+round d5 save, the directory with a text file: GetSaveFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\cwd-txt"
+group nohook
+current directory C:\fd2314\cwd-txt: 1
+round e1 open first: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir (null), lpstrFile ""
+  address bar: "C:\fd2314\cwd-txt"
+round e2 save first: GetSaveFileNameW, no owner, flags 00080004, lpstrInitialDir (null), lpstrFile ""
+  address bar: "C:\fd2314\cwd-txt"
+round e3 an item dialog, first: IFileOpenDialog, no owner
+  first folder: C:\Users\runneradmin\Documents
+round e4 open a\one.txt named, accepted: GetOpenFileNameW, no owner, flags 0008000c, lpstrInitialDir (null), lpstrFile "C:\fd2314\a\one.txt"
+  address bar: "C:\fd2314\a"
+  accepted by WM_COMMAND IDOK
+  answer=1 CommDlgExtendedError=0 lpstrFile "C:\fd2314\a\one.txt" current directory C:\fd2314\cwd-txt
+round e5 open after it: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir (null), lpstrFile ""
+  address bar: "C:\fd2314\a"
+round e6 an item dialog after it: IFileOpenDialog, no owner
+  first folder: C:\fd2314\a
+round e7 open with lpstrInitialDir b after it: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  address bar: "C:\fd2314\b"
+round e8 an item dialog, b\one.txt accepted: IFileOpenDialog, no owner, SetFolder, SetFileName
+  SetFolder(C:\fd2314\b)=00000000
+  SetFileName(one.txt)=00000000
+  first folder: C:\fd2314\b
+  accepted by WM_COMMAND IDOK
+  result: C:\fd2314\b\one.txt
+round e9 open after it: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir (null), lpstrFile ""
+  address bar: "C:\fd2314\b"
+round e10 open with a hook after it: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\cwd-txt"
+group initdir
+current directory C:\fd2314\cwd-empty: 1
+round h1 open with lpstrInitialDir b, first: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\b"
+round h2 open a\one.txt named, accepted: GetOpenFileNameW, no owner, flags 0008002c, lpstrInitialDir (null), lpstrFile "C:\fd2314\a\one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+  accepted by WM_COMMAND IDOK
+  answer=1 CommDlgExtendedError=0 lpstrFile "C:\fd2314\a\one.txt" current directory C:\fd2314\cwd-empty
+round h3 open with lpstrInitialDir b again: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+round h4 open with lpstrInitialDir c: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round h5 open with lpstrInitialDir c again: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round h6 open with lpstrInitialDir b after c: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\b"
+round h7 open with none: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+round h8 open with lpstrInitialDir c, the name one.txt: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile "one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round h9 save with lpstrInitialDir c: GetSaveFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+group initdir-again
+current directory C:\fd2314\cwd-empty: 1
+round h10 the program again: open with lpstrInitialDir b: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\b"
+round h11 open with lpstrInitialDir c: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round h12 open with lpstrInitialDir c again: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round h13 open with none: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+group initdir2
+current directory C:\fd2314\cwd-empty: 1
+round i1 open with none, first: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir (null), lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\Users\runneradmin\Documents"
+round i2 open a\one.txt named, accepted: GetOpenFileNameW, no owner, flags 0008002c, lpstrInitialDir (null), lpstrFile "C:\fd2314\a\one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+  accepted by WM_COMMAND IDOK
+  answer=1 CommDlgExtendedError=0 lpstrFile "C:\fd2314\a\one.txt" current directory C:\fd2314\cwd-empty
+round i3 open with lpstrInitialDir b: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\b"
+round i4 open with lpstrInitialDir b again: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\a"
+round i5 open with lpstrInitialDir c, the name one.txt: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile "one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round i6 open with lpstrInitialDir c again: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round i7 open with lpstrInitialDir b, c\one.txt named: GetOpenFileNameW, no owner, flags 00080024, lpstrInitialDir C:\fd2314\b, lpstrFile "C:\fd2314\c\one.txt"
+  CDN_FOLDERCHANGE: "C:\fd2314\c"
+round j1 no hook: open with lpstrInitialDir b, first: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  address bar: "C:\fd2314\b"
+round j2 no hook: open a\one.txt named, accepted: GetOpenFileNameW, no owner, flags 0008000c, lpstrInitialDir (null), lpstrFile "C:\fd2314\a\one.txt"
+  address bar: "C:\fd2314\a"
+  accepted by WM_COMMAND IDOK
+  answer=1 CommDlgExtendedError=0 lpstrFile "C:\fd2314\a\one.txt" current directory C:\fd2314\cwd-empty
+round j3 no hook: open with lpstrInitialDir b again: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir C:\fd2314\b, lpstrFile ""
+  address bar: "C:\fd2314\b"
+round j4 no hook: open with lpstrInitialDir c: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  address bar: "C:\fd2314\c"
+round j5 no hook: open with lpstrInitialDir c again: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir C:\fd2314\c, lpstrFile ""
+  address bar: "C:\fd2314\c"
+round j6 no hook: open with none: GetOpenFileNameW, no owner, flags 00080004, lpstrInitialDir (null), lpstrFile ""
+  address bar: "C:\fd2314\a"

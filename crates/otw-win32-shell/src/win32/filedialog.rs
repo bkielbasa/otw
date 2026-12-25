@@ -257,6 +257,10 @@ pub struct Dialog {
     hwnd: u32,
     /// `Close`'s HRESULT, for `Show` to return.
     closed: Option<u32>,
+    /// The GUID given to `SetClientGuid`: what the dialog keeps (the
+    /// folder a file was last chosen in) it keeps under it, not under
+    /// the program's name.
+    client: Option<[u8; 16]>,
 }
 
 /// IFileDialogEvents' methods after IUnknown's three: OnFileOk,
@@ -662,10 +666,6 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
     }
     view.set(memory, 7, file);
     view.set(memory, 8, file_chars);
-    if let Some(folder) = dialog.folder.as_ref().or(dialog.default_folder.as_ref()) {
-        let va = temp_string(ctx, memory, &mut temps, folder);
-        view.set(memory, 11, va);
-    }
     if !dialog.title.is_empty() {
         let va = temp_string(ctx, memory, &mut temps, &dialog.title);
         view.set(memory, 12, va);
@@ -676,8 +676,12 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
         view.set(memory, 16, va);
     }
     let name = ImportName::ByName(if dialog.save { "GetSaveFileNameW" } else { "GetOpenFileNameW" }.into());
-    // The sinks hear the dialog while it is up.
-    crate::win32::filedlg::listen(ctx, ofn, item_event, object);
+    // The sinks hear the dialog while it is up. Where it opens (#2314):
+    // in the folder given to SetFolder, else where a file was last
+    // chosen (by the program, or under its client GUID), else in the
+    // one given to SetDefaultFolder, else in Documents.
+    let ask = crate::win32::filedlg::ItemAsk { client: dialog.client, folder: dialog.folder.clone(), default_folder: dialog.default_folder.clone() };
+    crate::win32::filedlg::listen_as(ctx, ofn, item_event, object, ask);
     with_dialog(ctx, object, |d| d.closed = None);
     let chosen = crate::win32::dispatch_with_memory(ctx, memory, "COMDLG32.dll", &name, &[ofn], 0).map(|o| o.value).unwrap_or(0);
     crate::win32::filedlg::unlisten(ctx, ofn);
@@ -947,8 +951,26 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
                 ok(S_OK)
             }
-            "SetOkButtonLabel" | "SetFileNameLabel" | "AddPlace" | "SetClientGuid"
-            | "ClearClientData" | "SetFilter" | "SetSaveAsItem" | "SetProperties" | "SetCollectedProperties"
+            "SetClientGuid" => {
+                let guid: Option<[u8; 16]> = memory.read_bytes_at(w[1], 16).and_then(|bytes| bytes.try_into().ok());
+                match guid {
+                    Some(guid) => {
+                        edit(&|d| d.client = Some(guid));
+                        ok(S_OK)
+                    }
+                    None => ok(E_INVALIDARG),
+                }
+            }
+            // What the dialogs of its client GUID kept is gone (without
+            // one, nothing is). Windows answers E_FAIL either way
+            // (filedlg2314.c, rounds f19, k11 and again-3).
+            "ClearClientData" => {
+                if let Some(guid) = dialog.client {
+                    crate::win32::filedlg_kept::clear(ctx, &crate::win32::filedlg_kept::Client::Guid(guid));
+                }
+                ok(E_FAIL)
+            }
+            "SetOkButtonLabel" | "SetFileNameLabel" | "AddPlace" | "SetFilter" | "SetSaveAsItem" | "SetProperties" | "SetCollectedProperties"
             | "ApplyProperties" => ok(S_OK),
             "GetProperties" => {
                 write_ptr(memory, w[1], 0);
@@ -1195,6 +1217,35 @@ mod tests {
         call(&ctx, &mut memory, "FileDialogCustomize_SetCheckButtonState", &[customize, 5, 0]);
         call(&ctx, &mut memory, "FileDialogCustomize_GetCheckButtonState", &[customize, 5, OUT]);
         assert_eq!(memory.read_u32(OUT), Some(0));
+    }
+
+    /// SetClientGuid: what the dialog keeps is the GUID's (#2314), read
+    /// whole where a 64-bit program has it; ClearClientData forgets the
+    /// folder kept under it and answers E_FAIL, as Windows does
+    /// (filedlg2314.c); without a GUID it forgets nothing.
+    #[test]
+    fn a_client_guid_names_what_the_dialog_keeps() {
+        use crate::win32::filedlg_kept::{clear, folder, keep_folder, Client};
+        let _drive = crate::win32::crt::TestDir::drive("filedialog-guid");
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let dialog = save_dialog(&ctx, &mut memory);
+        let guid: [u8; 16] = [0x14, 0x23, 0x1F, 0x6C, 1, 0, 0x5A, 0x4E, 0x91, 0x10, 0x23, 0x14, 0, 0, 0, 1];
+        let _ = memory.write_bytes(IID, &guid);
+        keep_folder(&ctx, &Client::Program, "C:\\Program");
+        keep_folder(&ctx, &Client::Guid(guid), "C:\\Guid");
+        assert_eq!(call(&ctx, &mut memory, "FileDialog_ClearClientData", &[dialog]), E_FAIL);
+        assert_eq!(folder(&ctx, &Client::Program).as_deref(), Some("C:\\Program"), "no GUID: nothing forgotten");
+        assert_eq!(call(&ctx, &mut memory, "FileDialog_SetClientGuid", &[dialog, IID]), S_OK);
+        let kept = match ctx.shared.borrow().ext.get::<Objects>().get(&dialog) {
+            Some(Object::Dialog(d, _)) => d.client,
+            _ => panic!("no dialog"),
+        };
+        assert_eq!(kept, Some(guid));
+        assert_eq!(call(&ctx, &mut memory, "FileDialog_ClearClientData", &[dialog]), E_FAIL);
+        assert_eq!(folder(&ctx, &Client::Guid(guid)), None, "the GUID's folder is forgotten");
+        assert_eq!(folder(&ctx, &Client::Program).as_deref(), Some("C:\\Program"));
+        clear(&ctx, &Client::Program);
     }
 
     #[test]

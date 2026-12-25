@@ -32,6 +32,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::controls::{self, DialogTemplate};
+use crate::win32::filedlg_kept::{self, Client};
 use crate::win32::unicode;
 use crate::win32::user::{self, CreateParams, WS_CHILD, WS_VISIBLE};
 use crate::win32::x64::{View, OPENFILENAME};
@@ -255,14 +256,30 @@ pub enum Event<'a> {
 /// event says.
 pub type Listener = fn(&ApiContext, &mut dyn GuestMemory, u32, u32, &Event<'_>) -> u32;
 
+/// What an item dialog's program asked of it that an OPENFILENAME has no
+/// field for: the GUID it keeps its state under
+/// (IFileDialog::SetClientGuid), the folder it must open in (SetFolder),
+/// and the one it opens in when it has kept none (SetDefaultFolder).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemAsk {
+    pub client: Option<[u8; 16]>,
+    pub folder: Option<String>,
+    pub default_folder: Option<String>,
+}
+
 /// Listeners for the dialogs to come, by their OPENFILENAME.
 #[derive(Debug, Default)]
-struct Listeners(std::collections::HashMap<u64, (Listener, u32)>);
+struct Listeners(std::collections::HashMap<u64, (Listener, u32, ItemAsk)>);
 
 /// Have `listener` (with `key`) hear the dialog the OPENFILENAME at `ofn`
 /// is shown for, the next GetOpenFileName / GetSaveFileName of it.
 pub fn listen(ctx: &ApiContext, ofn: u32, listener: Listener, key: u32) {
-    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.insert(u64::from(ofn), (listener, key));
+    listen_as(ctx, ofn, listener, key, ItemAsk::default());
+}
+
+/// [`listen`], for an item dialog that was asked `ask`.
+pub fn listen_as(ctx: &ApiContext, ofn: u32, listener: Listener, key: u32, ask: ItemAsk) {
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.insert(u64::from(ofn), (listener, key, ask));
 }
 
 /// No one to hear the dialog of `ofn` any more (it was not shown).
@@ -310,6 +327,9 @@ struct State {
     folders: Vec<String>,
     /// Who hears what happens (an item dialog, #749).
     listener: Option<(Listener, u32)>,
+    /// Whose folder a file chosen here is kept as (`filedlg_kept`); None
+    /// for an old-style dialog, which keeps none.
+    kept: Option<Client>,
 }
 
 /// The file dialogs up, by window.
@@ -976,14 +996,77 @@ fn titled(text: &str) -> (Vec<u8>, Option<Vec<u16>>) {
     (unicode::ansi_per_unit(&units), Some(units))
 }
 
-/// The folder a dialog opens in: the one lpstrFile names, else
-/// lpstrInitialDir, else the current directory, else C:\.
-fn first_folder(ctx: &ApiContext, request: &Request) -> String {
+/// What a program's Explorer-style dialogs with a hook or template were
+/// given as lpstrInitialDir so far (the process's): none yet, the first
+/// one, or more than one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum InitialDirs {
+    #[default]
+    None,
+    First(String),
+    Several,
+}
+
+/// Whether a hooked dialog given `initial_dir` opens in the folder a
+/// file was last chosen in instead (filedlg2314.c, rounds h, i and c):
+/// it does when the program gives the lpstrInitialDir it gave first once
+/// more, until it gives another one; from then on every lpstrInitialDir
+/// is taken as it is. (So a program that names its documents' folder
+/// each time follows the user, one that names a folder per file does
+/// not.)
+fn follows_last(ctx: &ApiContext, initial_dir: &str) -> bool {
+    let given = initial_dir.trim_end_matches('\\').to_lowercase();
+    let mut shared = ctx.shared.borrow_mut();
+    let dirs = shared.ext.get_mut::<InitialDirs>();
+    match dirs {
+        InitialDirs::None => {
+            *dirs = InitialDirs::First(given);
+            false
+        }
+        InitialDirs::First(first) if *first == given => true,
+        InitialDirs::First(_) => {
+            *dirs = InitialDirs::Several;
+            false
+        }
+        InitialDirs::Several => false,
+    }
+}
+
+/// The folder a dialog opens in, the first of these that is a folder
+/// (as measured on Windows, `filedlg2314.c`):
+///
+/// * an item dialog (`ask`): the one given to SetFolder, the one a file
+///   was last chosen in (by the program, or under its client GUID), the
+///   one given to SetDefaultFolder, the user's Documents;
+/// * an Explorer-style GetOpenFileName / GetSaveFileName dialog: the one
+///   lpstrFile names; lpstrInitialDir (with a hook or template: the last
+///   one instead when `follows_last`); the one a file was last chosen
+///   in; the current directory when it holds a file of the type shown;
+///   Documents;
+/// * an old-style dialog (`kept` None): the one lpstrFile names,
+///   lpstrInitialDir;
+///
+/// then the current directory, else C:\.
+fn first_folder(ctx: &ApiContext, request: &Request, patterns: &[String], ask: Option<&ItemAsk>, kept: Option<&Client>) -> String {
     let current = String::from_utf8_lossy(&ctx.shared.borrow().current_dir).into_owned();
     let base = if current.len() >= 2 && current.as_bytes()[1] == b':' { current.clone() } else { "C:\\".into() };
     let named = folder_of(&request.file).filter(|f| !f.is_empty()).map(str::to_string);
-    [named, (!request.initial_dir.is_empty()).then(|| request.initial_dir.clone()), Some(current)]
+    let given = (!request.initial_dir.is_empty()).then(|| request.initial_dir.clone());
+    let last = kept.and_then(|client| filedlg_kept::folder(ctx, client));
+    let documents = unicode::special_folder(ctx, 0x05);
+    let candidates = match (ask, kept) {
+        (Some(ask), _) => vec![ask.folder.clone(), given, last, ask.default_folder.clone(), documents],
+        (None, Some(client)) => {
+            let here = Some(current.clone()).filter(|c| folder_entries(ctx, &join(&base, c), patterns).iter().any(|entry| !entry.1));
+            let follows = named.is_none() && *client == Client::Hooked && given.as_ref().is_some_and(|g| follows_last(ctx, g)) && last.is_some();
+            let given = given.filter(|_| !follows);
+            vec![named, given, last, here, documents]
+        }
+        (None, None) => vec![named, given],
+    };
+    candidates
         .into_iter()
+        .chain([Some(current)])
         .flatten()
         .filter(|f| !f.is_empty())
         .map(|f| join(&base, &f))
@@ -1001,14 +1084,27 @@ fn first_folder(ctx: &ApiContext, request: &Request) -> String {
 /// (CommDlgExtendedError says so).
 pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32) -> Option<(u32, u32)> {
     let caption = request.caption.clone().unwrap_or_else(|| if request.save { "Save As" } else { "Open" }.into());
-    let folder = first_folder(ctx, request);
-    let name = file_part(&request.file).to_string();
     let flags = request.flags;
     let split = !request.explorer() && flags & (OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
-    let listener = (request.ofn != 0).then(|| ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&request.ofn)).flatten();
+    let heard = (request.ofn != 0).then(|| ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&request.ofn)).flatten();
+    let (listener, ask) = match heard {
+        Some((listener, key, ask)) => (Some((listener, key)), Some(ask)),
+        None => (None, None),
+    };
     // An item dialog (the shell's, heard by a listener) can be sized and
     // comes up at its own size (`filedlg_place`).
     let item = listener.is_some() && request.explorer();
+    let ask = ask.filter(|_| item);
+    // Whose folder it opens in and keeps (`filedlg_kept`).
+    let kept = request.explorer().then(|| match &ask {
+        Some(ask) => ask.client.map_or(Client::Program, Client::Guid),
+        None if flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0 => Client::Hooked,
+        None => Client::Program,
+    });
+    // An item dialog's File name may hold a whole path (SetFileName):
+    // the dialog opens where it would without it, and the path is what
+    // is chosen.
+    let name = if item { request.file.clone() } else { file_part(&request.file).to_string() };
     let flags = if item { flags | OFN_ENABLESIZING } else { flags };
     // Whose client area the dialog comes up at: the owner the program
     // named, none when it named none.
@@ -1020,8 +1116,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     };
     // nFilterIndex 0 is the custom filter (or the first type).
     let index = if custom_filter { request.filter_index + 1 } else { request.filter_index };
-    let state = State {
-        folder: folder.clone(),
+    let mut state = State {
         filter_index: index.clamp(1, filter.len().max(1) as u32),
         filter,
         custom_filter,
@@ -1037,8 +1132,10 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         typed_patterns: name.contains(['*', '?']).then(|| name.clone()),
         split,
         listener,
+        kept: kept.clone(),
         ..State::default()
     };
+    state.folder = first_folder(ctx, request, &patterns(&state), ask.as_ref(), kept.as_ref());
     let types_shown: Vec<String> = state.filter.iter().map(|(d, _)| d.clone()).collect();
     let index = state.filter_index;
     // An old-style template shows the type's patterns in File name when
@@ -2023,6 +2120,10 @@ fn conclude(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, paths: 
     }
     if let Some(folder) = choice.paths.first().and_then(|p| folder_of(p)) {
         ctx.shared.borrow_mut().current_dir = folder.as_bytes().to_vec();
+        // The next dialog that names no folder opens here.
+        if let Some(client) = &state.kept {
+            filedlg_kept::keep_folder(ctx, client, folder);
+        }
     }
     with_state(ctx, dialog, |s| s.chosen = Some(choice));
     controls::end_dialog_with(ctx, dialog, 1);
@@ -2121,3 +2222,7 @@ mod high_tests;
 #[cfg(test)]
 #[path = "filedlg_item_tests.rs"]
 mod item_tests;
+
+#[cfg(test)]
+#[path = "filedlg_folder_tests.rs"]
+mod folder_tests;

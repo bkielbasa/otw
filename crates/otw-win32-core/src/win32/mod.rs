@@ -87,6 +87,7 @@ pub mod com;
 pub mod console;
 pub mod controls;
 pub mod filedlg;
+pub mod filedlg_kept;
 pub mod filedlg_place;
 pub mod fileattr;
 pub mod crt;
