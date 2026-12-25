@@ -21,6 +21,7 @@ use crate::win32::{ApiContext, GuestMemory};
 const S_OK: u32 = 0;
 const E_FAIL: u32 = 0x8000_4005;
 const E_INVALIDARG: u32 = 0x8007_0057;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
 /// HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER).
 const E_NOT_SUFFICIENT_BUFFER: u32 = 0x8007_007A;
 const STRRET_WSTR: u32 = 0;
@@ -96,6 +97,56 @@ pub fn to_buf_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, strret: u64, ite
     }
 }
 
+/// StrRetToStrW(strret, item, &text): the STRRET's text in a string
+/// CoTaskMemAlloc makes, as Microsoft documents it (a STRRET_WSTR's own
+/// string freed, as StrRetToBufW frees it), S_OK. GIO/GTK (GIMP 3,
+/// #2083) turns it into UTF-8 straight away: OTW's stub answered S_OK
+/// and left the pointer unwritten. Not measured: a kind it does not know
+/// (E_FAIL and NULL, as StrRetToBufW's E_FAIL and empty text) and NULL
+/// arguments (E_INVALIDARG).
+pub fn to_str_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, strret: u64, item: u64, out: u64) -> u32 {
+    if strret == 0 || out == 0 {
+        return E_INVALIDARG;
+    }
+    let width = memory.ptr_size() as usize;
+    let union = strret + width as u64;
+    let kind = memory.read_bytes_at(strret, 4).map_or(u32::MAX, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let units: Vec<u16> = match kind {
+        STRRET_WSTR => {
+            let text = memory.read_bytes_at(union, width).map_or(0, |b| b.iter().rev().fold(0u64, |v, &x| v << 8 | u64::from(x)));
+            let units = crate::win32::nt6::typeinfo::wide_at(memory, text).encode_utf16().collect();
+            if let Ok(low) = u32::try_from(text) {
+                if low != 0 {
+                    let _ = crate::win32::dispatch_with_memory(ctx, memory, "OLE32.dll", &ImportName::ByName("CoTaskMemFree".into()), &[low], 0);
+                }
+            }
+            units
+        }
+        STRRET_CSTR => crate::win32::unicode::ansi_to_string(&ansi_at(memory, union)).encode_utf16().collect(),
+        STRRET_OFFSET => {
+            let offset = memory.read_bytes_at(union, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            crate::win32::unicode::ansi_to_string(&ansi_at(memory, item + u64::from(offset))).encode_utf16().collect()
+        }
+        _ => {
+            let _ = memory.write_bytes_at(out, &vec![0; width]);
+            return E_FAIL;
+        }
+    };
+    let size = (units.len() as u32 + 1) * 2;
+    let text = crate::win32::dispatch_with_memory(ctx, memory, "OLE32.dll", &ImportName::ByName("CoTaskMemAlloc".into()), &[size], 0).map_or(0, |o| o.value);
+    if text == 0 {
+        let _ = memory.write_bytes_at(out, &vec![0; width]);
+        return E_OUTOFMEMORY;
+    }
+    write_text(memory, u64::from(text), &units);
+    let _ = memory.write_bytes_at(out, &u64::from(text).to_le_bytes()[..width]);
+    S_OK
+}
+
 #[cfg(test)]
 #[path = "strret_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "strret_str_tests.rs"]
+mod str_tests;

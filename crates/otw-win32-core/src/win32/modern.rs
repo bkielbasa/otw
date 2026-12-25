@@ -58,7 +58,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "Wow64EnableWow64FsRedirection" => 1,
         "ProcessIdToSessionId" | "GetComputerNameW" | "GetSystemWow64DirectoryW" | "GetSystemWow64DirectoryA" | "SHAutoComplete" | "OpenEventLogW"
         | "DecryptFileW" => 2,
-        "SystemFunction040" | "SystemFunction041" => 3,
+        "SystemFunction040" | "SystemFunction041" | "StrRetToStrW" => 3,
         // (condition mask as two stack slots, type mask, condition)
         "VerSetConditionMask" | "IUnknown_QueryService" | "StrRetToBufW" => 4,
         // (info, type mask, condition mask as two stack slots)
@@ -970,6 +970,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "StrRetToBufW" => {
             let w = crate::win32::x64::whole_args(ctx, &args[..4]);
             ok(crate::win32::strret::to_buf_w(ctx, memory, w[0], w[1], w[2], args[3]))
+        }
+        // (STRRET, item, &text): GIMP's GTK/GIO (#2083).
+        "StrRetToStrW" => {
+            let w = crate::win32::x64::whole_args(ctx, &args[..3]);
+            ok(crate::win32::strret::to_str_w(ctx, memory, w[0], w[1], w[2]))
         }
         // (path): `\`, `X:\`, `\\server` and `\\server\share` with nothing
         // after (#1852, `api1852.c root`); NULL FALSE.

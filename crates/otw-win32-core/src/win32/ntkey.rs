@@ -28,6 +28,8 @@ use crate::win32::registry::native::{self, NativeKey, NativeValue};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
+const STATUS_PENDING: u32 = 0x103;
+const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
 const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
 const STATUS_NO_MORE_ENTRIES: u32 = 0x8000_001A;
 const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
@@ -43,6 +45,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtQueryKey" | "ZwQueryKey" => 5,
         "NtQueryValueKey" | "ZwQueryValueKey" | "NtEnumerateValueKey" | "ZwEnumerateValueKey" | "NtEnumerateKey" | "ZwEnumerateKey"
         | "NtSetValueKey" | "ZwSetValueKey" => 6,
+        "NtNotifyChangeKey" | "ZwNotifyChangeKey" => 10,
+        "NtNotifyChangeMultipleKeys" | "ZwNotifyChangeMultipleKeys" => 12,
         _ => return None,
     })
 }
@@ -260,6 +264,31 @@ fn set_value(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     }
 }
 
+/// NtNotifyChangeKey (key, event, apc, context, iosb, filter, tree,
+/// buffer, size, asynchronous) and NtNotifyChangeMultipleKeys (key,
+/// count, subordinates, event, apc, context, iosb, filter, tree, buffer,
+/// size, asynchronous), #2083: GIO's g_win32_registry_key_watch looks the
+/// latter up in NTDLL and, when it is missing, leaves its g_once in
+/// progress (g_once_init_leave_pointer refuses the NULL) and the next
+/// watch waits for ever (GIMP 3, Inkscape). An asynchronous watch of a
+/// key is STATUS_PENDING, as Microsoft documents for an event that has
+/// not occurred yet; OTW reports no registry changes (as
+/// RegNotifyChangeKeyValue's event is never set), so it stays pending:
+/// the event, the APC and the IO_STATUS_BLOCK are left alone. A
+/// synchronous one would wait for a change OTW never reports:
+/// STATUS_NOT_IMPLEMENTED rather than a thread blocked for good.
+fn notify(ctx: &ApiContext, multiple: bool, a: &[u64], x86: bool) -> u32 {
+    let asynchronous = a.get(if multiple { 11 } else { 9 }).copied().unwrap_or(0) as u8 != 0;
+    if let Err(status) = native::open_key(ctx, a.first().copied().unwrap_or(0) as u32, x86) {
+        return status;
+    }
+    if asynchronous {
+        STATUS_PENDING
+    } else {
+        STATUS_NOT_IMPLEMENTED
+    }
+}
+
 /// The status of key call `name` (`a`: its arguments, whole).
 fn status(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> u32 {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -267,6 +296,9 @@ fn status(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
     let base = name.trim_start_matches("Nt").trim_start_matches("Zw");
     if base == "SetValueKey" {
         return set_value(ctx, memory, a);
+    }
+    if base.starts_with("NotifyChange") {
+        return notify(ctx, base == "NotifyChangeMultipleKeys", a, x86);
     }
     // (key, name | index, class, buffer, length, &result); NtQueryKey
     // (key, class, buffer, length, &result).
@@ -340,3 +372,7 @@ mod tests;
 #[cfg(test)]
 #[path = "ntkey_set_tests.rs"]
 mod set_tests;
+
+#[cfg(test)]
+#[path = "ntkey_notify_tests.rs"]
+mod notify_tests;

@@ -42,6 +42,7 @@ const P_DETACH: u32 = 4;
 const ENOEXEC: u32 = 8;
 const ECHILD: u32 = 10;
 const ENOMEM: u32 = 12;
+const ENFILE: u32 = 23;
 
 const INFINITE: u32 = u32::MAX;
 const DETACHED_PROCESS: u32 = 0x8;
@@ -97,7 +98,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "system" | "_wsystem" | "_pclose" => 1,
         "_popen" | "_wpopen" => 2,
-        "_cwait" => 3,
+        "_cwait" | "_pipe" => 3,
         _ => {
             let form = form(name)?;
             // (mode,) program, then an array and its environment or a list.
@@ -467,6 +468,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
         }
         "_popen" | "_wpopen" => popen(ctx, memory, name == "_wpopen", a, count),
+        "_pipe" => ok(pipe(ctx, memory, arg(0), p(2))),
         "_pclose" => {
             let file = p(0);
             let key = key_of(a);
@@ -553,6 +555,42 @@ fn spawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, form: Form, a: &[u64], 
     }
 }
 
+/// `_pipe(fds, size, textmode)`: a pipe whose read end is `fds[0]` and
+/// write end `fds[1]`, in the text mode `textmode` says (`_O_BINARY`,
+/// `_O_TEXT`, ...), both handles inheritable unless `_O_NOINHERIT`; 0, or
+/// -1 with errno EINVAL for no `fds`. GLib's g_spawn makes its helper's
+/// report and sync pipes with it, GIMP its plug-ins' (#2083; OTW's stub
+/// answered 0 and left the two ints unwritten).
+fn pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, fds: u64, textmode: u32) -> u64 {
+    const O_NOINHERIT: u32 = 0x80;
+    if fds == 0 {
+        return fail(ctx, memory, EINVAL);
+    }
+    // CreatePipe(&read, &write, SECURITY_ATTRIBUTES{inherit}, 0).
+    let size = memory.ptr_size();
+    let block = scratch(ctx, 64);
+    let mut attributes = vec![0u8; 24];
+    attributes[0..4].copy_from_slice(&(if size == 8 { 24u32 } else { 12 }).to_le_bytes());
+    let inherit_at = if size == 8 { 16 } else { 8 };
+    attributes[inherit_at..inherit_at + 4].copy_from_slice(&u32::from(textmode & O_NOINHERIT == 0).to_le_bytes());
+    let _ = memory.write_bytes(block + 16, &attributes);
+    let made = kernel(ctx, memory, "CreatePipe", &[block, block + 8, block + 16, 0]) != 0;
+    let ends = [memory.read_ptr(block).unwrap_or(0) as u32, memory.read_ptr(block + 8).unwrap_or(0) as u32];
+    release_scratch(ctx, block);
+    if !made {
+        return fail(ctx, memory, ENFILE);
+    }
+    let mode = textmode::Mode::of_open_flags(textmode).unwrap_or_default();
+    let numbers = ends.map(|end| {
+        let fd = new_fd(ctx, Fd::File(end));
+        set_fd_mode(ctx, fd, mode);
+        fd as u32
+    });
+    let _ = memory.write_u32_at(fds, numbers[0]);
+    let _ = memory.write_u32_at(fds + 4, numbers[1]);
+    0
+}
+
 /// `_popen(command, mode)`: `%COMSPEC% /c command` with its output (`"r"`)
 /// or input (`"w"`) on a pipe; the stream is the other end.
 fn popen(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64], count: usize) -> Option<ApiOutcome> {
@@ -618,6 +656,10 @@ fn popen(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64], 
         }
     }
 }
+
+#[cfg(test)]
+#[path = "pipe_tests.rs"]
+mod pipe_tests;
 
 #[cfg(test)]
 mod tests {
