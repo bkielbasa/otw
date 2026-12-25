@@ -269,12 +269,12 @@ pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32
 /// looked up) of module `instance` came from, for GetIconInfoEx (#2111,
 /// measured: `icon2111.c`): its id or name, its module's whole path, the
 /// system's (`instance` 0) `USER32`.
-fn remember_origin(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, instance: u32, name: &ResName, name_va: Option<u32>) {
+fn remember_origin(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, instance: u32, name: &ResName, name_va: Option<u64>) {
     let module = if instance == 0 { "USER32".encode_utf16().collect() } else { crate::win32::unicode::ansi_to_wide(&crate::win32::kernel32::module_path(ctx, instance)) };
     let (id, name) = match name {
         ResName::Id(id) => (*id as u16, Vec::new()),
         ResName::Name(looked_up) => {
-            let given = name_va.filter(|&va| va >= 0x10000).map(|va| read_cstr(memory, va)).unwrap_or_else(|| looked_up.as_bytes().to_vec());
+            let given = name_va.filter(|&va| va >= 0x10000).map(|va| crate::win32::read_cstr_at(memory, va)).unwrap_or_else(|| looked_up.as_bytes().to_vec());
             (0, crate::win32::unicode::ansi_to_wide(&given))
         }
     };
@@ -311,7 +311,7 @@ pub fn load_icon_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u3
         if let Some(name) = &name {
             crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, name, 32, true);
         }
-        let name = name.unwrap_or(ResName::Id(name_va));
+        let name = name.unwrap_or(ResName::Id(u32::try_from(name_va).unwrap_or(0)));
         remember_origin(ctx, memory, handle, instance, &name, Some(name_va));
     }
     handle
