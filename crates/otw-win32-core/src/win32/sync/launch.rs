@@ -56,9 +56,8 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
                     let list: Vec<u32> = (0..size / width).filter_map(|i| memory.read_ptr_at(value + u64::from(i * width)).map(|h| h as u32)).collect();
                     handles = Some(list);
                 }
-                // Jobs, mitigations, child process policy. (Still at the
-                // value's low half: `sandbox::attribute` reads it so.)
-                crate::win32::sandbox::attribute(memory, attribute, value as u32, size, &mut sandbox);
+                // Jobs, mitigations, child process policy, the AppContainer.
+                crate::win32::sandbox::attribute(memory, attribute, value, size, &mut sandbox);
             }
         }
     }

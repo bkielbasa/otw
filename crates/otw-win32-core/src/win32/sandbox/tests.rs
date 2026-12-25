@@ -784,3 +784,57 @@ fn a_64_bit_programs_font_path_above_4_gib_is_checked_whole() {
     let _ = m.write_bytes(0x1000, &wide("C:\\Users\\ann\\Downloads\\odd.ttf"));
     assert!(super::call(&ctx, &mut m, "GDI32.dll", "AddFontResourceExW", &[at, 0x10, 0]).is_none());
 }
+
+#[test]
+fn a_64_bit_program_s_attributes_above_4_gib_are_read_whole() {
+    // #1998: Chromium keeps its STARTUPINFOEX, attribute list and the
+    // values (job list, mitigation words, child policy, SECURITY_CAPABILITIES
+    // and the SIDs it points to) in its heap above 4 GiB.
+    use crate::win32::nt6::testing::High;
+    use crate::win32::security::sid;
+    let (ctx, _) = top(true);
+    let mut memory = High::new();
+    let high = 0x1984_0000_0000u64;
+    let (info, list) = (high + 0x1000, high + 0x2000);
+    let _ = memory.write_bytes_at(info, &112u32.to_le_bytes());
+    let _ = memory.write_bytes_at(info + 104, &list.to_le_bytes());
+    let _ = memory.write_bytes_at(list, &0x4C57_544Fu32.to_le_bytes());
+    let _ = memory.write_bytes_at(list + 4, &5u32.to_le_bytes());
+    let words = [BOTTOM_UP_ASLR | SEHOP, FSCTL_DISABLE];
+    let (package, (capability, _)) = (sid::app_container("chromium.gpu.Test"), sid::capability("lpacCom"));
+    let values: [(u64, u64, &[u8]); 4] = [
+        (high + 0x4000, 16, &[words[0].to_le_bytes(), words[1].to_le_bytes()].concat()),
+        (high + 0x4100, 4, &1u32.to_le_bytes()),
+        (high + 0x4200, 16, &[0xA0_0010u64.to_le_bytes(), 0xA0_0014u64.to_le_bytes()].concat()),
+        // SECURITY_CAPABILITIES: the package SID, SID_AND_ATTRIBUTES, a count.
+        (high + 0x4300, 24, &[(high + 0x5000).to_le_bytes(), (high + 0x5200).to_le_bytes(), 1u64.to_le_bytes()].concat()),
+    ];
+    let attributes = [PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES];
+    for (index, (&attribute, &(value, size, bytes))) in attributes.iter().zip(values.iter()).enumerate() {
+        let _ = memory.write_bytes_at(value, bytes);
+        let entry = list + 8 + 24 * index as u64;
+        let _ = memory.write_bytes_at(entry, &attribute.to_le_bytes());
+        let _ = memory.write_bytes_at(entry + 8, &value.to_le_bytes());
+        let _ = memory.write_bytes_at(entry + 16, &size.to_le_bytes());
+    }
+    let _ = memory.write_bytes_at(high + 0x5000, &package.to_bytes());
+    let _ = memory.write_bytes_at(high + 0x5100, &capability.to_bytes());
+    let _ = memory.write_bytes_at(high + 0x5200, &(high + 0x5100).to_le_bytes());
+    let _ = memory.write_bytes_at(high + 0x5208, &4u32.to_le_bytes());
+    // PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY last.
+    let _ = memory.write_bytes_at(high + 0x4400, &1u32.to_le_bytes());
+    for (offset, value) in [(0, PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY), (8, high + 0x4400), (16, 4)] {
+        let _ = memory.write_bytes_at(list + 8 + 24 * 4 + offset, &value.to_le_bytes());
+    }
+    // The low halves hold something else: nothing may be read there.
+    let _ = memory.write_bytes(0x4000, &[0xEE; 0x2000]);
+    let wide = [0, 0, 0, 0, 0, 0x8_0004, 0, 0, info, 0];
+    let narrow: Vec<u32> = wide.iter().map(|&a| a as u32).collect();
+    let options = crate::win32::x64::as_call(&ctx, &wide, || crate::win32::sync::launch_options(&ctx, &mut memory, &narrow, true));
+    let app_container = options.sandbox.app_container.clone().expect("an AppContainer");
+    assert_eq!((&app_container.package, &app_container.capabilities, app_container.lpac), (&package, &vec![capability], true));
+    assert_eq!(
+        options.sandbox,
+        Launch { jobs: vec![0xA0_0010, 0xA0_0014], mitigations: words, child_policy: 1, app_container: Some(app_container), all_app_packages_policy: 1, ..Launch::default() }
+    );
+}

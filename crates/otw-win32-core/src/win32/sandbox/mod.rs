@@ -27,7 +27,7 @@ use std::{
     },
 };
 
-use crate::win32::{kobj, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{kobj, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub mod desktop;
 pub mod job;
@@ -78,43 +78,45 @@ pub const PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY: u64 = 0x2_000F;
 
 /// Take in one entry of a CreateProcess attribute list: `value` points to
 /// `size` bytes. Attributes that are not about confinement are left.
-pub fn attribute(memory: &mut dyn GuestMemory, attribute: u64, value: u32, size: u32, launch: &mut Launch) {
+/// `value` and the pointers it holds are whole: a 64-bit program's may be
+/// above 4 GiB (Chromium's heap, #1998).
+pub fn attribute(memory: &mut dyn GuestMemory, attribute: u64, value: u64, size: u32, launch: &mut Launch) {
     match attribute {
         PROC_THREAD_ATTRIBUTE_JOB_LIST => {
             let width = memory.ptr_size();
-            launch.jobs = (0..size / width).filter_map(|i| memory.read_ptr(value + i * width).map(|h| h as u32)).collect();
+            launch.jobs = (0..size / width).filter_map(|i| memory.read_ptr_at(value + u64::from(i * width)).map(|h| h as u32)).collect();
         }
         PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY => {
             // A DWORD64, or two (Windows 10's second word); a third is
             // not used yet.
             for (index, word) in launch.mitigations.iter_mut().enumerate() {
                 if size >= 8 * (index as u32 + 1) {
-                    *word = memory.read_u64(value + 8 * index as u32).unwrap_or(0);
+                    *word = memory.read_u64_at(value + 8 * index as u64).unwrap_or(0);
                 }
             }
         }
         PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY if size >= 4 => {
-            launch.child_policy = memory.read_u32(value).unwrap_or(0);
+            launch.child_policy = memory.read_u32_at(value).unwrap_or(0);
         }
         // SECURITY_CAPABILITIES: the package's SID, its capabilities
         // (SID_AND_ATTRIBUTES), their count.
         PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES => {
-            let width = memory.ptr_size();
-            let read_sid = |memory: &mut dyn GuestMemory, at: u32| {
-                let head = memory.read_bytes(at, 2)?;
-                crate::win32::security::Sid::from_bytes(&memory.read_bytes(at, 8 + 4 * usize::from(head[1].min(15)))?)
+            let width = u64::from(memory.ptr_size());
+            let read_sid = |memory: &mut dyn GuestMemory, at: u64| {
+                let head = memory.read_bytes_at(at, 2)?;
+                crate::win32::security::Sid::from_bytes(&memory.read_bytes_at(at, 8 + 4 * usize::from(head[1].min(15)))?)
             };
-            let Some(package) = memory.read_ptr(value).and_then(|at| read_sid(memory, at as u32)) else {
+            let Some(package) = memory.read_ptr_at(value).and_then(|at| read_sid(memory, at)) else {
                 return;
             };
-            let list = memory.read_ptr(value + width).unwrap_or(0) as u32;
-            let count = memory.read_u32(value + 2 * width).unwrap_or(0).min(64);
-            let capabilities = (0..count).filter_map(|i| memory.read_ptr(list + i * 2 * width).and_then(|at| read_sid(memory, at as u32))).collect();
+            let list = memory.read_ptr_at(value + width).unwrap_or(0);
+            let count = memory.read_u32_at(value + 2 * width).unwrap_or(0).min(64);
+            let capabilities = (0..u64::from(count)).filter_map(|i| memory.read_ptr_at(list + i * 2 * width).and_then(|at| read_sid(memory, at))).collect();
             let lpac = launch.all_app_packages_policy & 1 != 0;
             launch.app_container = Some(crate::win32::security::token::AppContainer { package, capabilities, lpac });
         }
         PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY if size >= 4 => {
-            launch.all_app_packages_policy = memory.read_u32(value).unwrap_or(0);
+            launch.all_app_packages_policy = memory.read_u32_at(value).unwrap_or(0);
             if let Some(app_container) = &mut launch.app_container {
                 app_container.lpac = launch.all_app_packages_policy & 1 != 0;
             }
