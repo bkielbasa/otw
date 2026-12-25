@@ -58,6 +58,8 @@ impl Q {
     fn waits(&mut self) -> bool {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
+            // (Late only if neither by the deadline, as in `q_end`.)
+            let late = std::time::Instant::now() >= deadline;
             if self.poll() {
                 return false;
             }
@@ -80,7 +82,7 @@ impl Q {
             if writing || cancel::is_blocked(pid, thread) || queued || wait_named::is_waiting(pid, thread) {
                 return true;
             }
-            assert!(std::time::Instant::now() < deadline, "the call neither returned nor waits");
+            assert!(!late, "the call neither returned nor waits");
             ::std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
@@ -178,13 +180,22 @@ impl Me {
         let (since, _) = cancel::looks(q.pid, q.thread);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut stuck = false;
-        while !q.poll() {
+        loop {
+            // (Out of time only if the call had not returned or come to
+            // wait by the deadline: the clock is read before the look, so
+            // the test's own thread kept off the CPU past the deadline
+            // between a look and the check does not fail a call that
+            // returned meanwhile, #2133.)
+            let late = std::time::Instant::now() >= deadline;
+            if q.poll() {
+                break;
+            }
             let (looks, waits) = cancel::looks(q.pid, q.thread);
             if waits && looks >= since + 2 {
                 stuck = true;
                 break;
             }
-            assert!(std::time::Instant::now() < deadline, "{label}: the call neither returns nor waits in a read or connect");
+            assert!(!late, "{label}: the call neither returns nor waits in a read or connect");
             ::std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let mut cancelled = 0;

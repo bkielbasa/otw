@@ -1140,13 +1140,16 @@ fn a_new_run_drops_what_the_last_runs_programs_gave_back_to_process_1() {
     // #383: kept in the kernel objects, which outlive a run in one
     // process (a test that runs vc_redist, then an installer, then the
     // program), it was taken up by the next run's first program.
+    // (Another program's id drawn as a process's is: one written out may
+    // be the first program's, which the counter gives too, #2133.)
+    let other = crate::win32::tid::next_id();
     let first = crate::win32::tid::first_program();
     let mut k = kobj::Kernel::default();
     k.scripts.insert(first, Script::default());
-    k.scripts.insert(0x100c, Script { commands: ["d"].map(String::from).into(), wait: 0, until: None });
+    k.scripts.insert(other, Script { commands: ["d"].map(String::from).into(), wait: 0, until: None });
     new_run_in(&mut k);
     assert!(!k.scripts.contains_key(&first));
-    assert!(k.scripts.contains_key(&0x100c), "a running program's is its own");
+    assert!(k.scripts.contains_key(&other), "a running program's is its own");
 }
 
 /// #2104: notepadpp_unicode's first run ended Notepad++ with Alt+F4
@@ -1174,27 +1177,33 @@ fn a_new_runs_first_program_is_not_the_parent_of_what_the_last_one_left_running(
     // next run's Notepad++, process 1 again, found 0x1014's window in
     // front, took it for its child's and handed it its whole script:
     // its own window never had its Alt+F4.
+    //
+    // The ids are drawn as a process's are (#2133): the first program's
+    // id comes from the same counter, and once it was 0x1030, the id this
+    // test wrote out for the new run's child, which then was the first
+    // program itself (script_destination None).
+    let [npp, helper, child] = [(); 3].map(|()| crate::win32::tid::next_id());
     let first = crate::win32::tid::first_program();
     let mut k = kobj::Kernel::default();
     k.processes.insert(first, kobj::Process { exit: Some(0), ..Default::default() });
-    k.processes.insert(0x1014, kobj::Process { parent: first, ..Default::default() });
-    k.processes.insert(0x1020, kobj::Process { parent: 0x1014, ..Default::default() });
-    k.set_foreground(0x1014, 0x201000);
-    assert_eq!(script_destination(&k, first, "k 13"), Some(0x1014), "the family it was");
+    k.processes.insert(npp, kobj::Process { parent: first, ..Default::default() });
+    k.processes.insert(helper, kobj::Process { parent: npp, ..Default::default() });
+    k.set_foreground(npp, 0x201000);
+    assert_eq!(script_destination(&k, first, "k 13"), Some(npp), "the family it was");
     new_run_in(&mut k);
     // The new process 1.
     k.processes.insert(first, kobj::Process::default());
-    assert!(!crate::win32::foreground::descends(&k, 0x1014, first));
-    assert!(!crate::win32::foreground::descends(&k, 0x1020, first));
-    assert!(crate::win32::foreground::descends(&k, 0x1020, 0x1014), "their own family stays");
+    assert!(!crate::win32::foreground::descends(&k, npp, first));
+    assert!(!crate::win32::foreground::descends(&k, helper, first));
+    assert!(crate::win32::foreground::descends(&k, helper, npp), "their own family stays");
     assert_eq!(script_destination(&k, first, "k 13"), None);
     // The desktop has the foreground: the new program's window takes it.
     assert_eq!((k.foreground.pid, k.foreground.hwnd), (0, 0));
     assert!(k.take_foreground(first, 0x1000));
     // What it starts in this run is its family.
-    k.processes.insert(0x1030, kobj::Process { parent: first, ..Default::default() });
-    k.set_foreground(0x1030, 0x202000);
-    assert_eq!(script_destination(&k, first, "k 13"), Some(0x1030));
+    k.processes.insert(child, kobj::Process { parent: first, ..Default::default() });
+    k.set_foreground(child, 0x202000);
+    assert_eq!(script_destination(&k, first, "k 13"), Some(child));
 }
 
 #[test]

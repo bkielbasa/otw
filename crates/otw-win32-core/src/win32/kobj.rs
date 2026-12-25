@@ -2360,6 +2360,13 @@ pub(crate) fn parks_of_this_thread() -> (u32, u32) {
     PARKS.with(|parks| parks.get())
 }
 
+/// Whether a thread of process `pid` waits for `key` now (a test's look
+/// that another process's thread has come into its wait, #2133).
+#[cfg(test)]
+pub(crate) fn waited_for(pid: u32, key: u64) -> bool {
+    registry().get(&(pid, key)).is_some_and(|parkers| !parkers.is_empty())
+}
+
 /// Wake the threads waiting for `key` of process `pid`.
 pub fn wake(pid: u32, key: u64) {
     let n = unpark_picked(|registry, unpark| registry.get(&(pid, key)).into_iter().flatten().for_each(unpark));

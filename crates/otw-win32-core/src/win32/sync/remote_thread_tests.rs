@@ -316,6 +316,25 @@ impl Target {
         }
     }
 
+    /// Its first thread has come into a wait (the probe's Sleep(500) after
+    /// starting it, #2133): asked before, GetThreadContext's question
+    /// waited for the child's start too (filling NTDLL's exports, opening
+    /// its event), and under load that took longer than the asker waits
+    /// for a process that does not answer.
+    fn wait_until_asleep(&self) {
+        let key = crate::win32::kobj::KEY_THREAD | u64::from(self.thread);
+        let began = Instant::now();
+        loop {
+            // (Out of time only if it had not come in by the deadline.)
+            let late = began.elapsed() >= PATIENCE;
+            if crate::win32::kobj::waited_for(self.pid, key) {
+                return;
+            }
+            assert!(!late, "the child's thread came into its wait");
+            ::std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// Its first thread runs its own code from `registers`, held there
     /// whenever it is suspended, as the runners hold such a thread
     /// (serving what is asked of the process meanwhile); the job's
@@ -762,6 +781,7 @@ fn a_waiting_thread_is_set(wide: bool, how: How, tag: &str) {
     let thread = a.open_thread(&child, THREAD_ALL_ACCESS);
     let landed = ::std::sync::Arc::new(::std::sync::Mutex::new(None));
     wait_on(&child, wide, name, landed.clone());
+    child.wait_until_asleep();
     let c = Context { wide };
     let suspend = a.call("SuspendThread", &[thread]).0;
     c.fresh(&mut a, kind | CONTROL | INTEGER);

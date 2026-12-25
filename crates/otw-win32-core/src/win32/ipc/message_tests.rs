@@ -689,6 +689,9 @@ impl Writer {
     fn still(&mut self) -> bool {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
+            // (Late only if neither by the deadline: the clock is read
+            // before the look, #2133.)
+            let late = std::time::Instant::now() >= deadline;
             self.poll();
             if self.done.is_some() {
                 return false;
@@ -700,7 +703,7 @@ impl Writer {
             if waits || turn::waits_for_turn(pid, thread, |_, _| false) {
                 return true;
             }
-            assert!(std::time::Instant::now() < deadline, "the writer neither returned nor waits");
+            assert!(!late, "the writer neither returned nor waits");
             ::std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
