@@ -654,6 +654,46 @@ GUARDED = {
     # VERSION: Chromium's names of kernel32.dll in its heap (#2046).
     "GetFileVersionInfoSizeA", "GetFileVersionInfoSizeW",
     "GetFileVersionInfoA", "GetFileVersionInfoW", "VerQueryValueA", "VerQueryValueW",
+    # Round 16b (#2028): WINMM's waveOut, waveIn and PlaySound (audio/winmm.rs).
+    "waveOutGetDevCapsA", "waveOutGetDevCapsW", "waveOutGetErrorTextA", "waveOutGetErrorTextW",
+    "waveOutOpen", "waveOutPrepareHeader", "waveOutUnprepareHeader", "waveOutWrite",
+    "waveOutGetPosition", "waveOutGetVolume", "waveOutGetID",
+    "waveInGetDevCapsA", "waveInGetDevCapsW", "waveInGetErrorTextA", "waveInGetErrorTextW",
+    "waveInOpen", "waveInPrepareHeader", "waveInUnprepareHeader", "waveInAddBuffer",
+    "waveInGetPosition", "waveInGetID",
+    "PlaySoundA", "PlaySoundW", "sndPlaySoundA", "sndPlaySoundW",
+    # WinHTTP's requests, authentication, WebSockets and proxy results
+    # (nt6/winhttp_requests.rs and its auth.rs, websocket.rs, resolver.rs).
+    "WinHttpOpen", "WinHttpConnect", "WinHttpOpenRequest", "WinHttpAddRequestHeaders",
+    "WinHttpSendRequest", "WinHttpWriteData", "WinHttpQueryDataAvailable", "WinHttpReadData",
+    "WinHttpQueryHeaders", "WinHttpSetOption", "WinHttpQueryOption", "WinHttpCrackUrl",
+    "WinHttpCreateUrl", "WinHttpQueryAuthSchemes", "WinHttpSetCredentials",
+    "WinHttpWebSocketSend", "WinHttpWebSocketReceive", "WinHttpWebSocketClose",
+    "WinHttpWebSocketShutdown", "WinHttpWebSocketQueryCloseStatus",
+    "WinHttpCreateProxyResolver", "WinHttpGetProxyResult", "WinHttpFreeProxyResult",
+    "WinHttpGetProxyForUrlEx",
+    # WinHTTP's proxy configuration (nt6/winhttp.rs).
+    "WinHttpGetIEProxyConfigForCurrentUser", "WinHttpGetDefaultProxyConfiguration",
+    "WinHttpSetDefaultProxyConfiguration", "WinHttpDetectAutoProxyConfigUrl",
+    "WinHttpGetProxyForUrl",
+    # NTDLL's IP address text (nt6/ipaddr.rs).
+    "RtlIpv4AddressToStringA", "RtlIpv4AddressToStringW", "RtlIpv6AddressToStringA",
+    "RtlIpv6AddressToStringW", "RtlIpv4AddressToStringExA", "RtlIpv4AddressToStringExW",
+    "RtlIpv6AddressToStringExA", "RtlIpv6AddressToStringExW", "RtlIpv4StringToAddressA",
+    "RtlIpv4StringToAddressW", "RtlIpv6StringToAddressA", "RtlIpv6StringToAddressW",
+    "RtlIpv4StringToAddressExA", "RtlIpv4StringToAddressExW", "RtlIpv6StringToAddressExA",
+    "RtlIpv6StringToAddressExW",
+    # IP Helper's adapters and notifications, DNSAPI's queries (nt6/net.rs).
+    "NotifyIpInterfaceChange", "NotifyUnicastIpAddressChange", "NotifyRouteChange2",
+    "GetNetworkConnectivityHint", "NotifyNetworkConnectivityHintChange",
+    "GetAdaptersAddresses", "DnsQuery_A", "DnsQuery_W", "DnsQuery_UTF8",
+    # The Credential Manager (nt6/credman.rs).
+    "CredWriteA", "CredWriteW", "CredReadA", "CredReadW", "CredEnumerateA", "CredEnumerateW",
+    "CredDeleteA", "CredDeleteW", "CredGetSessionTypes",
+    # A socket's WSAPROTOCOL_INFO (winsock/share.rs).
+    "WSASocketA", "WSASocketW", "WSADuplicateSocketA", "WSADuplicateSocketW",
+    # WinINet's status callback (nt6/inet.rs).
+    "InternetSetStatusCallback", "InternetSetStatusCallbackA", "InternetSetStatusCallbackW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
