@@ -27,9 +27,13 @@ use crate::{apic, log, System};
 pub mod bridge;
 mod ending;
 mod frames;
+mod damage;
 mod kept;
+mod present;
 mod stacking;
 mod tray;
+
+use present::{read_shown, ScreenCopy, SHOWN};
 
 /// What the frames cost, for the About page (#1770).
 static FRAMES: otw_vm::platform::sync::Mutex<frames::Counters> = otw_vm::platform::sync::Mutex::new(frames::Counters::new());
@@ -210,6 +214,11 @@ struct Shot {
     stretch: Option<u32>,
     /// Its band of the desktop's Z order (`zorder::band`, bottom first).
     band: u8,
+    /// Its program's count of changes to its surfaces when taken, and
+    /// whether the desktop's copy of its surface was made again then
+    /// (`damage::Seen`, #1770).
+    drawn: u64,
+    copied: bool,
 }
 
 /// What the last frame took of a program under its lock: its windows, its
@@ -355,6 +364,9 @@ pub struct Desktop {
     /// one the pointer is over, and the pointer it asks for (#270).
     views: Vec<otw_vm::win32::published::View>,
     screen: ScreenCopy,
+    /// What the last frame composed: a frame only the programs changed
+    /// composes just the windows that moved or drew (`damage`, #1770).
+    damage: damage::Tracker,
     stats: FrameStats,
     dirty: bool,
     width: i32,
@@ -503,7 +515,8 @@ pub fn run(system: &System) -> ! {
         stretched: Default::default(),
         tasks: Vec::new(),
         views: Vec::new(),
-        screen: ScreenCopy::new(&screen),
+        screen: ScreenCopy::new(screen.framebuffer, screen.width, screen.height, screen.stride, screen.bgr),
+        damage: damage::Tracker::new(),
         stats: FrameStats::default(),
         dirty: true,
         width: width as i32,
@@ -879,7 +892,7 @@ impl Desktop {
         self.height = height;
         self.frame = Surface::new(width, height, 24);
         self.background = Surface::new(width, height, 24);
-        self.screen = ScreenCopy::new(&screen);
+        self.screen = ScreenCopy::new(screen.framebuffer, screen.width, screen.height, screen.stride, screen.bgr);
         self.input.pointer = (self.input.pointer.0.clamp(0, width - 1), self.input.pointer.1.clamp(0, height - 1));
         self.shell.set_screen(width, height);
         let running = RUNNING.lock().unwrap();
@@ -1070,13 +1083,18 @@ impl Desktop {
         }
         let interactive = self.input.buttons != 0 || now.saturating_sub(self.pointer_moved_at) < frames::INTERACTIVE_AFTER_US;
         let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
+        // (A frame drawn for the programs alone composes only what they
+        // changed; with the shell's caret blinking in the frame, all.)
+        self.damage.only_programs(!self.dirty && self.shell_caret.is_none());
         if running && frames::program_frame_due(now, self.last_frame, interactive, self.shell.secure_shown(), || programs_changed() || caret_due) {
             self.dirty = true;
         }
         let programs_drawn = self.dirty && running;
         if self.dirty {
             self.draw();
-            self.last_frame = now;
+            // (The next one a period after this one was due, not after it
+            // was drawn: 60 a second, not 55.)
+            self.last_frame = frames::frame_slot(now, self.last_frame, interactive);
             // A screenshot (#504): the screen just composed (without the
             // shell's capture parts or the pointer) goes to the shell,
             // whose overlay the next frame shows.
@@ -1253,6 +1271,7 @@ impl Desktop {
         // one: nothing under it needs drawing (#504).
         if self.shell.capturing() && self.shell.paint_overlay(&mut self.frame) {
             self.shell_caret = None;
+            self.damage.forget();
             let shape = self.pointer_shape();
             self.screen.show(&self.frame, self.input.pointer, shape);
             self.dirty = false;
@@ -1320,6 +1339,9 @@ impl Desktop {
         let mut front_full = false;
         // The front program's window in use (Alt+Print Screen, #504).
         let mut active_hwnd: Option<(u64, u32)> = None;
+        // Whether the frame is the background, the shell and the windows
+        // as their programs have them now, nothing else (`damage::Scene`).
+        let mut exact = !hidden && picture_room.is_none() && !self.shell.capturing();
         if !hidden {
             let running = RUNNING.lock().unwrap();
             let front = if self.activation.held() { None } else { running.0.iter().filter(|r| on_screen(r)).last().map(|r| r.id) };
@@ -1332,6 +1354,7 @@ impl Desktop {
                     if r.lock.abandoned() {
                         continue;
                     }
+                    exact = false;
                     if let Some(last) = kept.get(&r.id) {
                         let (view, its_tasks, its_shots) = last.shown(otw_vm::win32::procs::heartbeat_of(r.pid).as_deref(), now);
                         views.push(view);
@@ -1404,7 +1427,7 @@ impl Desktop {
                     let hung = shared.procs.heartbeat.hung(window.thread, now);
                     // (Only what the frame shows of it: not VLC's surface
                     // under its video.)
-                    copies.update(r.id, window.hwnd, drawn, started, surface, &shot.reads(surface.bounds(), !hung));
+                    let copied = copies.update(r.id, window.hwnd, drawn, started, surface, &shot.reads(surface.bounds(), !hung));
                     // Where it shows: its surface, inside its window region
                     // if it has one (SetWindowRgn, #259); the desktop
                     // elsewhere. Stretched: scaled, at its physical place.
@@ -1418,7 +1441,7 @@ impl Desktop {
                         }
                         None => ((window.x, window.y), place),
                     };
-                    its_shots.push(Shot { program: r.id, hwnd: window.hwnd, x, y, place, shot, ghost, hung, stretch, band: otw_vm::win32::zorder::band(window) });
+                    its_shots.push(Shot { program: r.id, hwnd: window.hwnd, x, y, place, shot, ghost, hung, stretch, band: otw_vm::win32::zorder::band(window), drawn, copied });
                 }
                 // (Its rows shared, not copied.)
                 let ink = shared.gdi.ink.clone();
@@ -1450,7 +1473,39 @@ impl Desktop {
         }
         self.targets = targets;
         self.active_target = active_target;
-        // Then, without the locks, the windows back to front.
+        // A frame only the programs changed, all its windows plain ones:
+        // only where the windows that moved or drew were and are is
+        // composed and shown (a window dragged: itself and what it
+        // uncovers, not the screen, #1770). The windows there back to
+        // front, then the background where none is; the shell's layers
+        // follow, clipped to the part.
+        let scene = damage::Scene {
+            screen: (screen_w, screen_h),
+            windows: shots
+                .iter()
+                .map(|s| damage::Seen {
+                    window: (s.program, s.hwnd),
+                    at: (s.x, s.y),
+                    place: s.place.clone(),
+                    drawn: s.drawn,
+                    copied: s.copied,
+                    plain: s.shot.plain() && !s.hung && s.stretch.is_none(),
+                    caret: s.shot.has_caret(),
+                })
+                .collect(),
+            exact: exact && inks.is_empty() && tasks == self.tasks,
+        };
+        let within = self.damage.plan(started, scene);
+        if let Some(part) = &within {
+            for s in shots.drain(..) {
+                if let Some(surface) = copies.get(s.program, s.hwnd) {
+                    s.shot.compose_within(surface, frame, s.x, s.y, part);
+                    drawn.extend(s.place);
+                }
+            }
+            damage::copy_uncovered_within(frame, background, &drawn, part);
+        }
+        // Then (a whole frame), without the locks, the windows back to front.
         let stretched = &mut self.stretched;
         for Shot { program, hwnd, x, y, place, shot, ghost, hung, stretch, .. } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
@@ -1505,8 +1560,10 @@ impl Desktop {
         }
         // The background, where no window is (nothing drawn so far
         // reaches out of its window).
-        let covered: Vec<(i32, i32, i32, i32)> = drawn.iter().chain(&ghosted).map(|r| (r.left, r.top, r.right, r.bottom)).collect();
-        copy_uncovered(frame, &self.background, &covered);
+        if within.is_none() {
+            let covered: Vec<(i32, i32, i32, i32)> = drawn.iter().chain(&ghosted).map(|r| (r.left, r.top, r.right, r.bottom)).collect();
+            damage::copy_uncovered(frame, &self.background, &covered);
+        }
         let t3 = apic::now_us();
         self.shell.set_full_screen(front_full && !hidden);
         // Alt+Tab's switcher follows the windows and the one in use (not
@@ -1517,8 +1574,9 @@ impl Desktop {
         if picture_room.is_some() {
             self.shell.set_switcher_pictures(pictures);
         }
-        self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
-        self.shell.paint(&mut self.frame, Layer::Top, &tasks);
+        let clip = within.clone().unwrap_or_else(|| Region::from_rect(self.frame.bounds()));
+        self.shell.paint_within(&mut self.frame, Layer::Foreground, &tasks, clip.clone());
+        self.shell.paint_within(&mut self.frame, Layer::Top, &tasks, clip);
         for ink in &inks {
             let whole = self.frame.bounds();
             ink.show(&mut self.frame, whole);
@@ -1545,7 +1603,14 @@ impl Desktop {
         // The pointer as the programs just drawn ask for it (a click that
         // brought one to the front shows its pointer in the same frame).
         let shape = self.pointer_shape();
-        let (rows, pixels) = self.screen.show(&self.frame, self.input.pointer, shape);
+        let sent = {
+            let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop show]")));
+            match &within {
+                Some(part) => self.screen.show_within(&self.frame, part, self.input.pointer, shape),
+                None => self.screen.show(&self.frame, self.input.pointer, shape),
+            }
+        };
+        let (rows, pixels) = (sent.rows, sent.pixels);
         if self.stats.frames == 0 {
             log!("OTW kernel: desktop on the screen ({} ms since start)", crate::ms_since_start());
         }
@@ -1553,7 +1618,12 @@ impl Desktop {
         self.stats.add(painted - started, shown - painted, rows);
         // (Input: from the step's start, what it did before drawing.)
         let phases = [started.saturating_sub(self.last_step), t1 - started, t_locks - t1, t2 - t_locks, t3 - t2, painted - t3, shown - painted];
-        FRAMES.lock().unwrap().frame(shown, phases, pixels);
+        let mut counters = FRAMES.lock().unwrap();
+        counters.frame(shown, phases, pixels);
+        if within.is_some() {
+            counters.part_frame();
+        }
+        drop(counters);
         self.dirty = false;
     }
 
@@ -2677,230 +2747,6 @@ fn programs_changed() -> bool {
         changed |= r.shown.take_changed();
     }
     changed
-}
-
-/// Copy `background` into `frame` outside the rectangles (x0, y0, x1, y1)
-/// windows will cover.
-fn copy_uncovered(frame: &mut Surface, background: &Surface, covered: &[(i32, i32, i32, i32)]) {
-    let width = frame.width;
-    let mut spans: Vec<(i32, i32)> = Vec::new();
-    for y in 0..frame.height {
-        spans.clear();
-        spans.extend(covered.iter().filter(|c| y >= c.1 && y < c.3).map(|c| (c.0.max(0), c.2.min(width))));
-        spans.sort_unstable();
-        let row = (y * width) as usize;
-        let mut x = 0;
-        for &(start, end) in spans.iter().chain(core::iter::once(&(width, width))) {
-            if start > x {
-                frame.pixels[row + x as usize..row + start as usize].copy_from_slice(&background.pixels[row + x as usize..row + start as usize]);
-            }
-            x = x.max(end);
-        }
-    }
-}
-
-/// The pixels on the screen (without the pointer) as the framebuffer has
-/// them, `width` to a row: the desktop's [`ScreenCopy`] writes them, and a
-/// program reading from the screen DC reads them ([`read_shown`], #919).
-/// Never held while waiting for a program's lock.
-struct Shown {
-    width: usize,
-    height: usize,
-    bgr: bool,
-    pixels: Vec<u32>,
-    /// Where the framebuffer is mapped (the About page reads its
-    /// mapping's memory type, #1770).
-    framebuffer: usize,
-}
-
-static SHOWN: otw_vm::platform::sync::Mutex<Shown> = otw_vm::platform::sync::Mutex::new(Shown { width: 0, height: 0, bgr: true, pixels: Vec::new(), framebuffer: 0 });
-
-/// The screen as shown, for a program's reads from the screen DC
-/// (`GdiState::shown`): `surface` becomes the screen's size and gets its
-/// pixels of `rows` as 0x00RRGGBB. Called on the program's thread, with
-/// its lock.
-fn read_shown(surface: &mut Surface, rows: core::ops::Range<i32>) {
-    let shown = SHOWN.lock().unwrap();
-    // (0xFF00_0000 before the first frame: black.)
-    otw_vm::win32::gdi::screen::shown_rows(surface, rows, (shown.width, shown.height), shown.bgr, &shown.pixels);
-}
-
-/// What is on the screen (without the pointer), so that a frame writes only
-/// the rows that changed, and the pointer moves without a frame. Its copy
-/// of the pixels is [`SHOWN`]'s.
-struct ScreenCopy {
-    framebuffer: *mut u32,
-    width: usize,
-    height: usize,
-    stride: usize,
-    bgr: bool,
-    row: Vec<u32>,
-    pointer: (i32, i32),
-    pointer_now: Pointer,
-    /// Night light's warming at scan-out (#551): None when off.
-    tint: Option<otw_vm::shell::night::Tint>,
-}
-
-impl ScreenCopy {
-    fn new(info: &crate::vga::Screen) -> Self {
-        // Nothing matches: the first frame is written whole.
-        *SHOWN.lock().unwrap() = Shown { width: info.width, height: info.height, bgr: info.bgr, pixels: vec![0xFF00_0000; info.width * info.height], framebuffer: info.framebuffer as usize };
-        Self {
-            framebuffer: info.framebuffer,
-            width: info.width,
-            height: info.height,
-            stride: info.stride,
-            bgr: info.bgr,
-            row: vec![0; info.width],
-            pointer: (-100, -100),
-            pointer_now: Shape::Arrow.into(),
-            tint: None,
-        }
-    }
-
-    /// Night light at `strength` (0: off): when it changed, the whole
-    /// screen is sent again through the new warming, from the untinted
-    /// copy ([`SHOWN`], which stays as it is).
-    /// Night light's strength on the screen (0: off).
-    fn night(&self) -> u8 {
-        self.tint.as_ref().map_or(0, |t| t.strength)
-    }
-
-    fn set_night(&mut self, strength: u8, pointer: (i32, i32), shape: Pointer) {
-        if self.night() == strength {
-            return;
-        }
-        self.tint = (strength > 0).then(|| otw_vm::shell::night::Tint::new(strength));
-        let shown = SHOWN.lock().unwrap();
-        for y in 0..self.height {
-            self.write_row(&shown.pixels, y, 0, self.width);
-        }
-        self.move_pointer_over(&shown.pixels, pointer, shape);
-    }
-
-    /// Show `frame`; returns how many rows and pixels changed.
-    fn show(&mut self, frame: &Surface, pointer: (i32, i32), shape: Pointer) -> (usize, usize) {
-        let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop show]")));
-        let width = self.width.min(frame.width as usize);
-        let (mut changed, mut pixels) = (0, 0);
-        let mut shown = SHOWN.lock().unwrap();
-        for y in 0..self.height.min(frame.height as usize) {
-            let source = &frame.pixels[y * frame.width as usize..][..width];
-            // The frame is 0x00RRGGBB: as it is for a BGR screen, swapped
-            // for RGB.
-            let copy = &mut shown.pixels[y * self.width..][..width];
-            if !self.bgr {
-                for (target, &p) in self.row.iter_mut().zip(source) {
-                    *target = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
-                }
-            }
-            let new = if self.bgr { source } else { &self.row[..width] };
-            // Only the part of the row that changed goes to the
-            // framebuffer (a window dragged: its width, not the screen's,
-            // #1770).
-            let Some((x0, x1)) = frames::changed_span(new, copy) else { continue };
-            copy[x0..x1].copy_from_slice(&new[x0..x1]);
-            self.write_row(&shown.pixels, y, x0, x1);
-            changed += 1;
-            pixels += x1 - x0;
-        }
-        // The rows under the old pointer may not have changed: restore them.
-        self.move_pointer_over(&shown.pixels, pointer, shape);
-        (changed, pixels)
-    }
-
-    /// Show only `rect` of `frame` (a caret's blink, #647), and the
-    /// pointer over it.
-    fn show_rect(&mut self, frame: &Surface, rect: Rect, pointer: (i32, i32), shape: Pointer) {
-        let x0 = rect.left.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
-        let x1 = rect.right.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
-        let mut shown = SHOWN.lock().unwrap();
-        if x1 > x0 {
-            for y in rect.top.max(0) as usize..(rect.bottom.max(0) as usize).min(self.height).min(frame.height as usize) {
-                let source = &frame.pixels[y * frame.width as usize + x0..][..x1 - x0];
-                let copy = &mut shown.pixels[y * self.width + x0..][..x1 - x0];
-                if self.bgr {
-                    copy.copy_from_slice(source);
-                } else {
-                    for (target, &p) in copy.iter_mut().zip(source) {
-                        *target = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
-                    }
-                }
-                self.write_row(&shown.pixels, y, x0, x1);
-            }
-        }
-        self.move_pointer_over(&shown.pixels, pointer, shape);
-    }
-
-    /// Put back what was under the pointer and draw it at `pointer` with
-    /// `shape`.
-    fn move_pointer(&mut self, pointer: (i32, i32), shape: Pointer) {
-        let shown = SHOWN.lock().unwrap();
-        self.move_pointer_over(&shown.pixels, pointer, shape);
-    }
-
-    /// [`move_pointer`](Self::move_pointer) over the screen's `pixels`
-    /// ([`SHOWN`]'s, which the caller holds).
-    fn move_pointer_over(&mut self, pixels: &[u32], pointer: (i32, i32), shape: Pointer) {
-        self.restore_pointer_area(pixels);
-        self.pointer = pointer;
-        self.pointer_now = shape;
-        self.draw_pointer(pixels);
-    }
-
-    fn write_row(&self, pixels: &[u32], y: usize, x0: usize, x1: usize) {
-        debug_assert!(y * self.width + x1 <= pixels.len());
-        if let Some(tint) = &self.tint {
-            // Warmed on the way: the pixels themselves stay untinted.
-            let source = &pixels[y * self.width + x0..y * self.width + x1];
-            for (i, &p) in source.iter().enumerate() {
-                unsafe { *self.framebuffer.add(y * self.stride + x0 + i) = tint.pixel(p, self.bgr) };
-            }
-            return;
-        }
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                pixels.as_ptr().add(y * self.width + x0),
-                self.framebuffer.add(y * self.stride + x0),
-                x1 - x0,
-            );
-        }
-    }
-
-    fn restore_pointer_area(&self, pixels: &[u32]) {
-        let (x0, y0, x1, y1) = self.pointer_now.bounds(self.pointer);
-        let x0 = x0.clamp(0, self.width as i32) as usize;
-        let x1 = x1.clamp(0, self.width as i32) as usize;
-        for y in y0.max(0)..y1.min(self.height as i32) {
-            if x1 > x0 {
-                self.write_row(pixels, y as usize, x0, x1);
-            }
-        }
-    }
-
-    fn draw_pointer(&self, pixels: &[u32]) {
-        let (width, height) = (self.width as i32, self.height as i32);
-        // The screen's pixels are 0x00RRGGBB on a BGR screen, swapped on
-        // an RGB one: the pointer's images (a drag image's colours, a
-        // program's cursor) are drawn over them as 0x00RRGGBB.
-        let swap = |p: u32| if self.bgr { p } else { (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF) };
-        let below = |x: i32, y: i32| {
-            if x >= 0 && x < width && y >= 0 && y < height {
-                swap(pixels[y as usize * self.width + x as usize])
-            } else {
-                0
-            }
-        };
-        self.pointer_now.draw(self.pointer, below, |x, y, colour| {
-            if x >= 0 && x < width && y >= 0 && y < height {
-                let pixel = match &self.tint {
-                    Some(tint) => tint.pixel(swap(colour), self.bgr),
-                    None => swap(colour),
-                };
-                unsafe { *self.framebuffer.add(y as usize * self.stride + x as usize) = pixel };
-            }
-        });
-    }
 }
 
 /// How long frames take, reported now and then.

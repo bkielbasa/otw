@@ -247,6 +247,40 @@ impl WindowShot {
         }
     }
 
+    /// Whether composing it is copying its surface (inside its window
+    /// region), and XORing the caret over it: opaque, with no layer and
+    /// no caption buttons of the DWM's. Such a window can be composed in a
+    /// part of the frame alone ([`compose_within`](Self::compose_within),
+    /// #1770).
+    pub fn plain(&self) -> bool {
+        self.look.is_opaque() && self.layer.is_none() && self.dwm.is_none()
+    }
+
+    /// Whether the caret shows in it now.
+    pub fn has_caret(&self) -> bool {
+        self.caret.is_some()
+    }
+
+    /// Compose a [`plain`](Self::plain) window with `surface` at `(x, y)`
+    /// of `frame`, only inside `within` (the frame's coordinates): the
+    /// pixels there are what [`compose`](Self::compose) gives them. With
+    /// the caret in it, `within` must have all of the window (the caret is
+    /// XORed once over what was copied). How many pixels it copied.
+    pub fn compose_within(&self, surface: &Surface, frame: &mut Surface, x: i32, y: i32, within: &Region) -> usize {
+        let whole = match &self.shape {
+            Some(region) => region.intersect_rect(&surface.bounds()),
+            None => Region::from_rect(surface.bounds()),
+        };
+        let mut within = within.intersect_rect(&frame.bounds());
+        within.offset(-x, -y);
+        let part = whole.intersect(&within);
+        blit_surface(frame, surface, x, y, &part);
+        if let Some(caret) = &self.caret {
+            caret.draw_on(frame, x, y);
+        }
+        part.rects.iter().map(|r| (r.width() * r.height()) as usize).sum()
+    }
+
     /// Compose it with `surface` (its pixels: the window's surface, or
     /// the desktop's copy of it) at `(x, y)` of `frame`, as
     /// [`compose_window`].

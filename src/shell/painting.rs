@@ -11,8 +11,17 @@ impl Shell {
     // ── Painting ─────────────────────────────────────────────────────────
 
     pub fn paint(&self, surface: &mut Surface, layer: Layer, tasks: &[Task]) {
-        self.caret_phase();
         let clip = Region::from_rect(surface.bounds());
+        self.paint_within(surface, layer, tasks, clip);
+    }
+
+    /// [`paint`](Self::paint) inside `clip` only (the surface's
+    /// coordinates): the pixels there become what painting all of it
+    /// gives them, the rest stay (a frame of which only a part is composed
+    /// again, #1770). Not for the background layer, whose wallpaper is
+    /// copied whole.
+    pub fn paint_within(&self, surface: &mut Surface, layer: Layer, tasks: &[Task], clip: Region) {
+        self.caret_phase();
         let mut p = Painter {
             surface,
             clip,

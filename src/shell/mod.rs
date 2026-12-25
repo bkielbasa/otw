@@ -236,7 +236,7 @@ pub enum Button {
 }
 
 /// A program's taskbar button, supplied by the window system.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Task {
     pub label: String,
     pub active: bool,

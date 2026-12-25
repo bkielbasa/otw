@@ -49,6 +49,23 @@ pub fn program_frame_due(now: u64, last_frame: u64, interactive: bool, hidden: b
     since >= period && (since >= HEARTBEAT_US || changed())
 }
 
+/// What a frame drawn at `now` counts as drawn at, for when the next is
+/// due (`program_frame_due`'s `last_frame`): when it was due, a period
+/// after the one before, if it came less than half a period late; else
+/// `now`. The desktop looks for a frame every millisecond or two, so each
+/// is drawn a little after it is due: counted from when it was drawn, the
+/// frames of a drag came every 17 to 19 ms, 55 a second on a 60 Hz panel,
+/// which repeats one frame in twelve.
+pub fn frame_slot(now: u64, last_frame: u64, interactive: bool) -> u64 {
+    let period = if interactive { INTERACTIVE_PERIOD_US } else { IDLE_PERIOD_US };
+    let slot = last_frame.saturating_add(period);
+    if slot <= now && now - slot < period / 2 {
+        slot
+    } else {
+        now
+    }
+}
+
 /// One second's frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Second {
@@ -66,6 +83,9 @@ pub struct Second {
     pub pointer_reports: u32,
     /// Pixels sent to the framebuffer.
     pub pixels: u64,
+    /// Frames of which only a part was composed (the windows that moved
+    /// or drew, `damage`).
+    pub part: u32,
 }
 
 impl Second {
@@ -105,7 +125,7 @@ pub struct Counters {
     busy: [(u64, Second); HISTORY],
 }
 
-const ZERO: Second = Second { frames: 0, sum: [0; 7], max: [0; 7], worst: 0, worst_gap: 0, pointer_reports: 0, pixels: 0 };
+const ZERO: Second = Second { frames: 0, sum: [0; 7], max: [0; 7], worst: 0, worst_gap: 0, pointer_reports: 0, pixels: 0, part: 0 };
 
 impl Counters {
     pub const fn new() -> Self {
@@ -172,6 +192,12 @@ impl Counters {
         }
         s.pixels += pixels as u64;
         rolled
+    }
+
+    /// The frame just counted ([`frame`](Self::frame)) was composed only
+    /// in part.
+    pub fn part_frame(&mut self) {
+        self.current.part += 1;
     }
 
     /// A report from the mouse or touchpad at `now`.
@@ -271,8 +297,9 @@ pub fn describe(screen: (usize, usize), mapping: &str, last: &Second, busiest: O
 
 fn second_line(s: &Second) -> String {
     alloc::format!(
-        "{} frames, {} pointer reports, {} pixels sent, longest between frames {} ms",
+        "{} frames ({} in part), {} pointer reports, {} pixels sent, longest between frames {} ms",
         s.frames,
+        s.part,
         s.pointer_reports,
         s.pixels,
         s.worst_gap / 1000
@@ -302,6 +329,45 @@ mod tests {
             true
         });
         assert!(!asked, "asking clears their flag: not before a frame can follow");
+    }
+
+    /// Frames drawn in `span` microseconds by a desktop that looks every
+    /// `step` and finds a change each time: counted from when each frame
+    /// was drawn (`slots` false, as before #1770's second round), or from
+    /// when it was due.
+    fn frames_drawn(step: u64, span: u64, slots: bool) -> u32 {
+        let (mut last, mut frames, mut now) = (0, 0, 1_000_000);
+        while now < 1_000_000 + span {
+            if program_frame_due(now, last, true, false, || true) {
+                frames += 1;
+                last = if slots { frame_slot(now, last, true) } else { now };
+            }
+            now += step;
+        }
+        frames
+    }
+
+    #[test]
+    fn a_drag_gets_sixty_frames_a_second_whatever_the_desktop_s_step() {
+        // Ten seconds. Counted from when each was drawn: 59 a second
+        // looking every millisecond, 55.6 every two (a sleep of 1 ms ends
+        // on the timer's next tick but one), as measured in a VM.
+        assert_eq!([1_000, 1_300, 2_000, 3_000].map(|step| frames_drawn(step, 10_000_000, false)), [589, 592, 556, 556]);
+        for step in [1_000, 1_300, 2_000, 3_000] {
+            assert_eq!(frames_drawn(step, 10_000_000, true), 600, "a look every {step} us");
+        }
+        // A mouse that reports 1000 times a second, the desktop looking
+        // once a report: 100 reports, 6 frames.
+        assert_eq!(frames_drawn(1_000, 100_000, true), 6);
+    }
+
+    #[test]
+    fn a_frame_that_came_late_or_early_starts_the_count_anew() {
+        assert_eq!(frame_slot(117_000, 100_000, true), 116_667, "a little late: from when it was due");
+        assert_eq!(frame_slot(105_000, 100_000, true), 105_000, "early (the shell changed): from now");
+        assert_eq!(frame_slot(130_000, 100_000, true), 130_000, "most of a period late: from now, not two at once");
+        assert_eq!(frame_slot(5_000_000, 100_000, true), 5_000_000);
+        assert_eq!(frame_slot(134_000, 100_000, false), 133_000, "30 a second by itself");
     }
 
     #[test]
@@ -389,12 +455,13 @@ mod tests {
     fn the_text_names_the_mapping_and_every_phase() {
         let mut c = Counters::new();
         c.frame(0, [10, 0, 20, 30, 40, 50, 60], 1080);
+        c.part_frame();
         c.pointer_report(1);
         let last = c.last_second(1_000_000);
         let text = describe((1920, 1080), "write-combining (PAT entry 1)", &last, c.busiest(3_500_000));
         assert!(text.starts_with("1920x1080, framebuffer write-combining (PAT entry 1)\n"), "{text}");
-        assert!(text.contains("last second: 1 frames, 1 pointer reports, 1080 pixels sent"), "{text}");
-        assert!(text.contains("busiest second lately (3 s ago): 1 frames"), "{text}");
+        assert!(text.contains("last second: 1 frames (1 in part), 1 pointer reports, 1080 pixels sent"), "{text}");
+        assert!(text.contains("busiest second lately (3 s ago): 1 frames (1 in part)"), "{text}");
         assert!(text.contains("whole 210 / 210"), "{text}");
         assert!(text.contains("input 10 / 10") && text.contains("show 60 / 60") && text.contains("uncovered 40 / 40"), "{text}");
         let quiet = describe((800, 600), "uncached (PAT entry 3)", &Second::default(), None);
