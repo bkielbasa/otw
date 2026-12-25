@@ -528,6 +528,32 @@ fn a_32_bit_program_finds_its_system_files_in_either_folder() {
     assert_eq!(found(&x64, "C:\\WINDOWS\\System32\\real.dll"), Some(fold(drive.0.join("WINDOWS/system32/real.dll"))));
 }
 
+/// #2230: a 64-bit program finds OTW's built-in programs, whose files are
+/// in `SYSTEM`, where Windows has them. node-pty asks GetFileAttributes
+/// for `C:\WINDOWS\system32\cmd.exe` before it starts it ("File not found"
+/// left VS Code's terminal empty).
+#[test]
+fn a_64_bit_program_finds_a_built_in_program_in_system32() {
+    let drive = drive("system32-builtin");
+    for dir in ["WINDOWS/SYSTEM/sub", "WINDOWS/system32"] {
+        std::fs::create_dir_all(drive.0.join(dir)).unwrap();
+    }
+    std::fs::write(drive.0.join("WINDOWS/SYSTEM/CMD.EXE"), b"MZ built in").unwrap();
+    std::fs::write(drive.0.join("WINDOWS/SYSTEM/both.exe"), b"MZ system").unwrap();
+    std::fs::write(drive.0.join("WINDOWS/system32/both.exe"), b"MZ system32").unwrap();
+    let ctx = context(Token::legacy());
+    ctx.shared.borrow_mut().x64 = true;
+    let read = |p: &str| resolve(&ctx, p.as_bytes(), FileOp::Read).ok().and_then(|h| std::fs::read(h).ok());
+    assert_eq!(read("C:\\WINDOWS\\system32\\cmd.exe").as_deref(), Some(b"MZ built in".as_slice()));
+    assert_eq!(read("C:\\WINDOWS\\system32\\both.exe").as_deref(), Some(b"MZ system32".as_slice()), "System32's own file comes first");
+    // A folder is not a file there, and a file nobody has stays missing.
+    assert!(!resolve(&ctx, b"C:\\WINDOWS\\system32\\sub", FileOp::Read).is_ok_and(|h| h.exists()));
+    assert_eq!(read("C:\\WINDOWS\\system32\\absent.exe"), None);
+    // What is written to System32 goes to System32.
+    let written = resolve(&ctx, b"C:\\WINDOWS\\system32\\cmd.exe", FileOp::Write).unwrap();
+    assert!(written.to_string_lossy().to_lowercase().contains("system32"), "{written:?}");
+}
+
 #[test]
 fn a_search_of_a_folder_finds_its_dots_first() {
     // #482: as on Windows, "." and ".." come first in a folder (not a

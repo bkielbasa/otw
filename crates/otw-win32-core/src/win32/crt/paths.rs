@@ -442,7 +442,8 @@ impl Paths {
 
     /// A 32-bit process reading a file in one of its system folders that
     /// is only in the other: a drive's 32-bit system files from before
-    /// SysWOW64 are in `SYSTEM` ([`other_system_folder`]).
+    /// SysWOW64 are in `SYSTEM` ([`other_system_folder`]). A 64-bit one's
+    /// `System32` file that is only in `SYSTEM` ([`system32_in_system`]).
     fn or_other_system_folder(
         &self,
         path: &[u8],
@@ -450,10 +451,14 @@ impl Paths {
         host: Result<PathBuf, u32>,
         again: impl FnOnce(&[u8]) -> Result<PathBuf, u32>,
     ) -> Result<PathBuf, u32> {
-        if !self.x86 || op != FileOp::Read {
+        if op != FileOp::Read {
             return host;
         }
-        let Some(other) = other_system_folder(path) else {
+        // A 64-bit one names OTW's built-in programs' files where Windows
+        // has them, in System32 (node-pty asks GetFileAttributes for
+        // `C:\WINDOWS\system32\cmd.exe` before it starts it, #2230).
+        let other = if self.x86 { other_system_folder(path) } else { system32_in_system(path) };
+        let Some(other) = other else {
             return host;
         };
         let missing = match &host {
@@ -464,7 +469,7 @@ impl Paths {
             return host;
         }
         match again(&other) {
-            Ok(other) if other.is_file() && !is_64_bit_image(&other) => Ok(other),
+            Ok(other) if other.is_file() && !(self.x86 && is_64_bit_image(&other)) => Ok(other),
             _ => host,
         }
     }
