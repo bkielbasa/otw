@@ -391,6 +391,8 @@ fn read_changes(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], count
     if !asynchronous {
         let (me, thread) = (pid(ctx), memory.current_thread());
         loop {
+            // (Before the look: a change after it ends the sleep below.)
+            let since = kobj::generation();
             if let Some((status, bytes)) = take_for(watch, len) {
                 waiting().retain(|w| (w.0, w.1) != (me, thread));
                 let _ = memory.write_bytes_at(buffer, &bytes);
@@ -412,11 +414,13 @@ fn read_changes(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], count
                 // (The call is made again when the thread runs.)
                 return Some(ApiOutcome::new(0, count));
             }
-            if crate::win32::sync::ending(ctx, memory) {
+            // Where it stands (the first thread, one on a CPU of its own),
+            // asleep until the next change (`changed` notifies): it
+            // napped in Sleep(1) (#2250).
+            if !crate::win32::ipc::sleep_here(ctx, memory, &[], since, None) {
                 waiting().retain(|w| (w.0, w.1) != (me, thread));
                 return fail(ERROR_OPERATION_ABORTED);
             }
-            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::win32::ImportName::named("Sleep"), &[1], 0);
         }
     }
     let request = Request { handle, watch, buffer, len, overlapped };

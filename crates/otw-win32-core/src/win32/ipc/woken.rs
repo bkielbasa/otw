@@ -46,6 +46,15 @@ pub(super) enum Until {
     /// cancelled (`ipc::poll` finishes it as the scheduler looks), or
     /// `event` (none: 0) set.
     Completed { handle: u32, overlapped: u64, event: u32 },
+    /// A leaf's overlapped operation `overlapped` on `handle` (a socket's
+    /// receive) done or cancelled (the leaf's poll finishes it, run by
+    /// the thread that sleeps meanwhile when there is socket activity),
+    /// or `event` set (#2250).
+    Leaf { handle: u32, overlapped: u64, event: u32 },
+    /// A folder's ReadDirectoryChangesW `overlapped` on `handle` done or
+    /// cancelled (`dirwatch::poll`, which `ipc::poll` runs), or `event`
+    /// set (#2250).
+    Watch { handle: u32, overlapped: u64, event: u32 },
     /// A message in mailslot `slot`, or the slot gone.
     Mail(u64),
     /// Any change of the shared objects since `kobj::generation` read
@@ -123,6 +132,12 @@ fn came(ctx: &ApiContext, thread: u32, until: Until) -> bool {
             let shared = ctx.shared.borrow();
             !shared.ipc.pending.iter().any(|p| p.handle == handle && p.overlapped == overlapped) || (event != 0 && sync::event_is_set(&shared.sync, event))
         }
+        Until::Leaf { handle, overlapped, event } => {
+            !crate::win32::dlls::registry::io_pending(ctx, handle, overlapped) || (event != 0 && sync::event_is_set(&ctx.shared.borrow().sync, event))
+        }
+        Until::Watch { handle, overlapped, event } => {
+            !crate::win32::dirwatch::is_pending(ctx, handle, overlapped) || (event != 0 && sync::event_is_set(&ctx.shared.borrow().sync, event))
+        }
         Until::Mail(slot) => kobj::with(|k| k.mailslots.get(&slot).is_none_or(|s| !s.messages.is_empty())),
         Until::Change { since } => kobj::generation() != since,
     }
@@ -181,6 +196,26 @@ pub(super) fn waiting(pid: u32) -> bool {
     let mut p = parked();
     p.retain(|x| !x.known || crate::win32::tid::alive(x.thread));
     p.iter().any(|x| x.pid == pid)
+}
+
+/// One sleep where it stands of a thread that cannot come off the CPU, in
+/// a loop that looks again each time (GetOverlappedResult's wait for a
+/// socket's receive or a folder watch, a blocking ReadDirectoryChangesW,
+/// #2250): the other threads of its process run; with none to run it
+/// sleeps until a wake of one of `keys`, a change of the shared objects
+/// after `since`, or socket activity after `sockets`
+/// (`kobj::socket_generation`), each read before the loop's look. It
+/// napped in Sleep(1). False when its process ends.
+pub(crate) fn sleep_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, keys: &[u64], since: u64, sockets: Option<u64>) -> bool {
+    if sync::ending(ctx, memory) {
+        return false;
+    }
+    #[cfg(test)]
+    HERE.with(|h| h.set(h.get() + 1));
+    if !sync::run_ready_threads(ctx, memory) {
+        sync::wait_in_place(ctx, memory, keys, Some(since), sockets, None);
+    }
+    !sync::ending(ctx, memory)
 }
 
 /// A thread that cannot come off the CPU waits where it is until `until`,

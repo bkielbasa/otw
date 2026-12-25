@@ -528,18 +528,6 @@ pub fn has_pending(ctx: &ApiContext) -> bool {
     !ctx.shared.borrow().ipc.pending.is_empty() || turn::waiting(pid(ctx)) || wait_named::waiting(pid(ctx)) || woken::waiting(pid(ctx)) || crate::win32::dirwatch::has_pending(ctx)
 }
 
-/// Wait a moment for another process (the thread gives way to others);
-/// false, at once, if the process is ending: the caller's loop must end
-/// then (a wait returns at once without giving the lock up, #472).
-#[must_use]
-fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
-    if sync::ending(ctx, memory) {
-        return false;
-    }
-    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::kernel::pe::ImportName::named("Sleep"), &[1], 0);
-    !sync::ending(ctx, memory)
-}
-
 /// The process a process handle names.
 fn process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
     if handle == u32::MAX {
@@ -1448,7 +1436,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let (internal, high, event_at) = overlapped_fields(memory, arg(1));
             let wait = if name == "GetOverlappedResult" { p(3) != 0 } else { p(3) != 0 };
             loop {
-                let since = kobj::generation(); // (Before the look, #2231.)
+                let (since, sockets) = (kobj::generation(), kobj::socket_generation()); // (Before the look, #2231.)
                 // (A socket's receive under way ends in its leaf's poll,
                 // #1517.)
                 let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), arg(1));
@@ -1516,16 +1504,24 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // kept the CPU from every other thread of the process.
                 // LibreOffice's pipe thread waits so for a second copy to
                 // connect, and its main thread never ran again (#482).
-                // A pipe's until its operation is over or its event set,
-                // not every 5 ms (#2231); a socket's and a folder's look
-                // every 5 ms.
-                let until = woken::completed(ctx, p(0), arg(1), event, since);
-                let off = if pipe { woken::off_cpu(ctx, memory, until, woken::FALLBACK_MS) } else { sync::nap_off_cpu(ctx, memory, 5) };
-                if off {
+                // Until its operation is over or its event set, not every
+                // 5 ms: a pipe's (#2231), a socket's and a folder's
+                // (#2250).
+                let until = match (pipe, leaf) {
+                    (true, _) => woken::completed(ctx, p(0), arg(1), event, since),
+                    (_, true) => woken::Until::Leaf { handle: p(0), overlapped: arg(1), event },
+                    _ => woken::Until::Watch { handle: p(0), overlapped: arg(1), event },
+                };
+                if woken::off_cpu(ctx, memory, until, woken::FALLBACK_MS) {
                     return ok(0);
                 }
-                // (In place, until a change: the look above polls.)
-                let went = if pipe { woken::wait_here(ctx, memory, woken::Until::Change { since }, u32::MAX) } else { nap(ctx, memory) };
+                // (In place, until a change, or socket activity for a
+                // socket's: the look above polls.)
+                let went = if pipe {
+                    woken::wait_here(ctx, memory, woken::Until::Change { since }, u32::MAX)
+                } else {
+                    woken::sleep_here(ctx, memory, &[kobj::KEY_HANDLE | u64::from(event)], since, leaf.then_some(sockets))
+                };
                 if !went {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
@@ -2888,6 +2884,7 @@ pub mod volume;
 mod wait_named;
 pub mod runtime_write;
 mod woken;
+pub(crate) use woken::sleep_here;
 pub use woken::{off_cpu_for_read, wait_over, wait_would_end};
 #[cfg(test)]
 mod high_tests;
