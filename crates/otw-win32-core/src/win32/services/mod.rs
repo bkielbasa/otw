@@ -1000,3 +1000,5 @@ pub fn program_of(image_path: &str) -> (String, String) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod high_tests;

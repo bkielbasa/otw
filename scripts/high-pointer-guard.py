@@ -428,6 +428,16 @@ GUARDED = {
     "PathRenameExtensionA", "PathRenameExtensionW", "PathAddExtensionA", "PathAddExtensionW",
     "PathCommonPrefixA", "PathCommonPrefixW", "PathIsPrefixA", "PathIsPrefixW", "PathIsSameRootA",
     "PathIsSameRootW", "StrStrIA", "StrStrW", "StrStrIW", "SHCreateMemStream",
+    # ADVAPI32's service calls (services/api.rs, #2080).
+    "OpenSCManagerW", "OpenSCManagerA", "OpenServiceW", "OpenServiceA", "CreateServiceW",
+    "CreateServiceA", "QueryServiceStatus", "QueryServiceStatusEx", "QueryServiceConfigW",
+    "QueryServiceConfigA", "QueryServiceConfig2W", "QueryServiceConfig2A", "ChangeServiceConfigW",
+    "ChangeServiceConfigA", "ChangeServiceConfig2W", "ChangeServiceConfig2A",
+    "QueryServiceObjectSecurity", "SetServiceObjectSecurity", "GetServiceKeyNameW",
+    "GetServiceKeyNameA", "GetServiceDisplayNameW", "GetServiceDisplayNameA", "StartServiceW",
+    "StartServiceA", "ControlService", "ControlServiceExW", "ControlServiceExA",
+    "RegisterServiceCtrlHandlerW", "RegisterServiceCtrlHandlerA", "RegisterServiceCtrlHandlerExW",
+    "RegisterServiceCtrlHandlerExA", "SetServiceStatus",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

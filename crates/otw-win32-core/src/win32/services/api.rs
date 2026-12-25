@@ -19,7 +19,7 @@ use std::{
 
 use super::*;
 use crate::kernel::pe::ImportName;
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -48,19 +48,20 @@ fn succeed(ctx: &ApiContext, value: u32) -> u32 {
     value
 }
 
-fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+/// (At its whole address: a 64-bit program's may be above 4 GiB, #2080.)
+fn read_text(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }
     Some(if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
-        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, va))
+        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr_at(memory, va))
     })
 }
 
 /// A double-null-terminated list (lpDependencies).
-fn read_list(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<Vec<String>> {
+fn read_list(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<Vec<String>> {
     if va == 0 {
         return None;
     }
@@ -71,7 +72,7 @@ fn read_list(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<Vec<St
         if item.is_empty() {
             break;
         }
-        at += (item.encode_utf16().count() as u32 + 1) * if wide { 2 } else { 1 };
+        at += (item.encode_utf16().count() as u64 + 1) * if wide { 2 } else { 1 };
         out.push(item);
     }
     Some(out)
@@ -126,7 +127,7 @@ fn new_handle(ctx: &ApiContext, open: Open) -> u32 {
     handle
 }
 
-fn write_status(memory: &mut dyn GuestMemory, at: u32, status: &Status, ex: bool) {
+fn write_status(memory: &mut dyn GuestMemory, at: u64, status: &Status, ex: bool) {
     if at == 0 {
         return;
     }
@@ -135,16 +136,17 @@ fn write_status(memory: &mut dyn GuestMemory, at: u32, status: &Status, ex: bool
         words.extend([status.pid, 0]);
     }
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let _ = memory.write_bytes(at, &bytes);
+    let _ = memory.write_bytes_at(at, &bytes);
 }
 
 /// QUERY_SERVICE_CONFIG laid out at `base`: the header (36 bytes, or 64
-/// with 8-byte pointers) and its strings after it.
-pub fn config_block(config: &Config, base: u32, ptr64: bool, wide: bool) -> Vec<u8> {
+/// with 8-byte pointers) and its strings after it, their pointers whole
+/// (a 64-bit program's buffer may be above 4 GiB, #2080).
+pub fn config_block(config: &Config, base: u64, ptr64: bool, wide: bool) -> Vec<u8> {
     let header = if ptr64 { 64 } else { 36 };
     let mut strings = Vec::new();
     let pointer = |strings: &mut Vec<u8>, bytes: Vec<u8>| {
-        let at = base + header + strings.len() as u32;
+        let at = base + header + strings.len() as u64;
         strings.extend(bytes);
         while strings.len() % 2 != 0 {
             strings.push(0);
@@ -162,7 +164,7 @@ pub fn config_block(config: &Config, base: u32, ptr64: bool, wide: bool) -> Vec<
     put32(&mut block, 4, config.start);
     put32(&mut block, 8, config.error_control);
     if ptr64 {
-        let put64 = |block: &mut Vec<u8>, at: usize, v: u32| block[at..at + 8].copy_from_slice(&u64::from(v).to_le_bytes());
+        let put64 = |block: &mut Vec<u8>, at: usize, v: u64| block[at..at + 8].copy_from_slice(&v.to_le_bytes());
         put64(&mut block, 16, path);
         put64(&mut block, 24, group);
         put32(&mut block, 32, 0);
@@ -171,7 +173,7 @@ pub fn config_block(config: &Config, base: u32, ptr64: bool, wide: bool) -> Vec<
         put64(&mut block, 56, display);
     } else {
         for (at, v) in [(12, path), (16, group), (20, 0), (24, dependencies), (28, account), (32, display)] {
-            put32(&mut block, at, v);
+            put32(&mut block, at, v as u32);
         }
     }
     block.extend(strings);
@@ -180,28 +182,30 @@ pub fn config_block(config: &Config, base: u32, ptr64: bool, wide: bool) -> Vec<
 
 /// Copy `block` to the program's buffer if it fits (`needed` told
 /// either way): TRUE, or FALSE with ERROR_INSUFFICIENT_BUFFER.
-fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: &[u8], buffer: u32, size: u32, needed: u32) -> u32 {
+fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: &[u8], buffer: u64, size: u32, needed: u64) -> u32 {
     if needed != 0 {
-        let _ = memory.write_u32(needed, block.len() as u32);
+        let _ = memory.write_u32_at(needed, block.len() as u32);
     }
     if buffer == 0 || (size as usize) < block.len() {
         return fail(ctx, ERROR_INSUFFICIENT_BUFFER);
     }
-    let _ = memory.write_bytes(buffer, block);
+    let _ = memory.write_bytes_at(buffer, block);
     succeed(ctx, 1)
 }
 
 /// A security descriptor in the program's memory (absolute or
 /// self-relative): its owner, group and DACL (Some(empty): NULL DACL).
-fn read_descriptor(memory: &mut dyn GuestMemory, va: u32) -> Option<(Option<Sid>, Option<Sid>, Option<Vec<u8>>)> {
-    let head = memory.read_bytes(va, 40)?;
-    let parts = descriptor::parts(&head, u64::from(va), memory.ptr_size() == 8)?;
+/// It and the SIDs and DACL it points to at their whole addresses
+/// (#2080).
+fn read_descriptor(memory: &mut dyn GuestMemory, va: u64) -> Option<(Option<Sid>, Option<Sid>, Option<Vec<u8>>)> {
+    let head = memory.read_bytes_at(va, 40)?;
+    let parts = descriptor::parts(&head, va, memory.ptr_size() == 8)?;
     let mut sid = |at: u64| -> Option<Sid> {
         if at == 0 {
             return None;
         }
-        let count = memory.read_bytes(at as u32 + 1, 1)?[0].min(15) as usize;
-        Sid::from_bytes(&memory.read_bytes(at as u32, Sid::length(count))?)
+        let count = memory.read_bytes_at(at + 1, 1)?[0].min(15) as usize;
+        Sid::from_bytes(&memory.read_bytes_at(at, Sid::length(count))?)
     };
     let owner = sid(parts.owner);
     let group = sid(parts.group);
@@ -210,8 +214,8 @@ fn read_descriptor(memory: &mut dyn GuestMemory, va: u32) -> Option<(Option<Sid>
     } else if parts.dacl == 0 {
         Some(Vec::new())
     } else {
-        let size = memory.read_bytes(parts.dacl as u32 + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
-        Some(memory.read_bytes(parts.dacl as u32, size)?)
+        let size = memory.read_bytes_at(parts.dacl + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        Some(memory.read_bytes_at(parts.dacl, size)?)
     };
     Some((owner, group, dacl))
 }
@@ -234,6 +238,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     if trace() {
         eprintln!("[services] process {pid:#x}: {name}{:x?}", &args[..count.min(args.len())]);
     }
+    // A 64-bit program's names, structures, buffers and outs whole: they
+    // may be above 4 GiB (#2080).
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let value = match name {
         "OTW_Sc" => {
             let line = crate::win32::command_line_text(ctx, memory);
@@ -249,7 +256,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (machine, database, access)
         "OpenSCManagerW" | "OpenSCManagerA" => {
-            let database = read_text(memory, args[1], wide).unwrap_or_default();
+            let database = read_text(memory, whole(1), wide).unwrap_or_default();
             if !database.is_empty() && !database.eq_ignore_ascii_case("ServicesActive") {
                 return Some(ApiOutcome::new(fail(ctx, 1065), count)); // ERROR_DATABASE_DOES_NOT_EXIST
             }
@@ -261,7 +268,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (manager, name, access)
         "OpenServiceW" | "OpenServiceA" => {
-            let wanted = read_text(memory, args[1], wide).unwrap_or_default();
+            let wanted = read_text(memory, whole(1), wide).unwrap_or_default();
             match manager_of(ctx, args[0], 0) {
                 Err(code) => fail(ctx, code),
                 Ok(()) => match find(&wanted) {
@@ -283,22 +290,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, code), count));
             }
             let config = Config {
-                name: read_text(memory, args[1], wide).unwrap_or_default(),
-                display_name: read_text(memory, args[2], wide).unwrap_or_default(),
+                name: read_text(memory, whole(1), wide).unwrap_or_default(),
+                display_name: read_text(memory, whole(2), wide).unwrap_or_default(),
                 service_type: args[4],
                 start: args[5],
                 error_control: args[6],
-                image_path: read_text(memory, args[7], wide).unwrap_or_default(),
-                group: read_text(memory, args[8], wide).unwrap_or_default(),
-                dependencies: read_list(memory, args[10], wide).unwrap_or_default(),
-                account: read_text(memory, args[11], wide).unwrap_or_default(),
+                image_path: read_text(memory, whole(7), wide).unwrap_or_default(),
+                group: read_text(memory, whole(8), wide).unwrap_or_default(),
+                dependencies: read_list(memory, whole(10), wide).unwrap_or_default(),
+                account: read_text(memory, whole(11), wide).unwrap_or_default(),
                 description: String::new(),
                 delayed: false,
             };
             match create(&config) {
                 Ok(()) => {
-                    if args[9] != 0 {
-                        let _ = memory.write_u32(args[9], 0);
+                    if whole(9) != 0 {
+                        let _ = memory.write_u32_at(whole(9), 0);
                     }
                     let service = find(&config.name).unwrap_or(config.name);
                     let access = map_service_access(args[3]) & (SERVICE_ALL_ACCESS | READ_CONTROL | WRITE_DAC | WRITE_OWNER | DELETE);
@@ -321,7 +328,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (service, &SERVICE_STATUS)
         "QueryServiceStatus" => match service_of(ctx, args[0], SERVICE_QUERY_STATUS) {
             Ok(service) => {
-                write_status(memory, args[1], &status(&service), false);
+                write_status(memory, whole(1), &status(&service), false);
                 succeed(ctx, 1)
             }
             Err(code) => fail(ctx, code),
@@ -333,16 +340,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             Ok(service) => {
                 let s = status(&service);
                 let block: Vec<u8> = s.words().iter().chain(&[s.pid, 0]).flat_map(|w| w.to_le_bytes()).collect();
-                give(ctx, memory, &block, args[2], args[3], args[4])
+                give(ctx, memory, &block, whole(2), args[3], whole(4))
             }
         },
-        // (service, buffer, size, &needed)
+        // (service, buffer, size, &needed): the strings' pointers into
+        // the buffer whole.
         "QueryServiceConfigW" | "QueryServiceConfigA" => match service_of(ctx, args[0], SERVICE_QUERY_CONFIG) {
             Err(code) => fail(ctx, code),
             Ok(service) => {
                 let config = config(&service).unwrap_or_default();
-                let block = config_block(&config, args[1], ptr64, wide);
-                give(ctx, memory, &block, args[1], args[2], args[3])
+                let block = config_block(&config, whole(1), ptr64, wide);
+                give(ctx, memory, &block, whole(1), args[2], whole(3))
             }
         },
         // (service, level, buffer, size, &needed)
@@ -355,7 +363,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     1 => {
                         let description = config(&service).map(|c| c.description).unwrap_or_default();
                         let mut block = vec![0u8; ptr];
-                        let at = u64::from(args[2]) + ptr as u64;
+                        let at = whole(2) + ptr as u64;
                         block[..ptr].copy_from_slice(&at.to_le_bytes()[..ptr]);
                         block.extend(encode(&description, wide));
                         Some(block)
@@ -373,7 +381,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     _ => None,
                 };
                 match block {
-                    Some(block) => give(ctx, memory, &block, args[2], args[3], args[4]),
+                    Some(block) => give(ctx, memory, &block, whole(2), args[3], whole(4)),
                     None => fail(ctx, ERROR_INVALID_LEVEL),
                 }
             }
@@ -388,14 +396,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     service_type: keep(args[1]),
                     start: keep(args[2]),
                     error_control: keep(args[3]),
-                    image_path: read_text(memory, args[4], wide),
-                    group: read_text(memory, args[5], wide),
-                    dependencies: read_list(memory, args[7], wide),
-                    account: read_text(memory, args[8], wide),
-                    display_name: read_text(memory, args[10], wide),
+                    image_path: read_text(memory, whole(4), wide),
+                    group: read_text(memory, whole(5), wide),
+                    dependencies: read_list(memory, whole(7), wide),
+                    account: read_text(memory, whole(8), wide),
+                    display_name: read_text(memory, whole(10), wide),
                 };
-                if args[6] != 0 {
-                    let _ = memory.write_u32(args[6], 0);
+                if whole(6) != 0 {
+                    let _ = memory.write_u32_at(whole(6), 0);
                 }
                 match super::change(&service, &change) {
                     Ok(()) => succeed(ctx, 1),
@@ -407,16 +415,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "ChangeServiceConfig2W" | "ChangeServiceConfig2A" => match service_of(ctx, args[0], SERVICE_CHANGE_CONFIG) {
             Err(code) => fail(ctx, code),
             Ok(service) => {
-                if args[1] == 1 && args[2] != 0 {
-                    let text = memory.read_ptr(args[2]).unwrap_or(0) as u32;
+                // (SERVICE_DESCRIPTION's pointer read whole.)
+                if args[1] == 1 && whole(2) != 0 {
+                    let text = memory.read_ptr_at(whole(2)).unwrap_or(0);
                     if let Some(description) = read_text(memory, text, wide) {
                         let _ = set_description(&service, &description);
                     }
                 }
                 // SERVICE_DELAYED_AUTO_START_INFO: started after the other
                 // automatic services at boot (`boot`).
-                if args[1] == 3 && args[2] != 0 {
-                    let _ = set_delayed(&service, memory.read_u32(args[2]).unwrap_or(0) != 0);
+                if args[1] == 3 && whole(2) != 0 {
+                    let _ = set_delayed(&service, memory.read_u32_at(whole(2)).unwrap_or(0) != 0);
                 }
                 // (Failure actions and the rest: taken, not acted on.)
                 succeed(ctx, 1)
@@ -432,7 +441,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let group = (info & 2 != 0).then(|| sid_of(&stored, 8)).flatten();
                 let dacl = (info & 4 != 0).then(|| dacl_of(&stored)).flatten();
                 let block = descriptor::self_relative(owner.as_ref(), group.as_ref(), dacl.as_deref());
-                give(ctx, memory, &block, args[2], args[3], args[4])
+                give(ctx, memory, &block, whole(2), args[3], whole(4))
             }
         },
         // (service, SECURITY_INFORMATION, descriptor)
@@ -441,7 +450,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let needs = if info & 4 != 0 { WRITE_DAC } else { 0 } | if info & 3 != 0 { WRITE_OWNER } else { 0 };
             match service_of(ctx, args[0], needs) {
                 Err(code) => fail(ctx, code),
-                Ok(service) => match read_descriptor(memory, args[2]) {
+                Ok(service) => match read_descriptor(memory, whole(2)) {
                     None => fail(ctx, 1338), // ERROR_INVALID_SECURITY_DESCR
                     Some((owner, group, dacl)) => {
                         let stored = security(&service);
@@ -462,7 +471,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if let Err(code) = manager_of(ctx, args[0], 0) {
                 return Some(ApiOutcome::new(fail(ctx, code), count));
             }
-            let given = read_text(memory, args[1], wide).unwrap_or_default();
+            let given = read_text(memory, whole(1), wide).unwrap_or_default();
             let found = if name.starts_with("GetServiceKeyName") {
                 key_name(&given).or_else(|| find(&given))
             } else {
@@ -473,12 +482,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 Some(text) => {
                     let bytes = encode(&text, wide);
                     let units = (bytes.len() / if wide { 2 } else { 1 }) as u32;
-                    let room = memory.read_u32(args[3]).unwrap_or(0);
-                    let _ = memory.write_u32(args[3], units - 1);
-                    if args[2] == 0 || room < units {
+                    let room = memory.read_u32_at(whole(3)).unwrap_or(0);
+                    let _ = memory.write_u32_at(whole(3), units - 1);
+                    if whole(2) == 0 || room < units {
                         fail(ctx, ERROR_INSUFFICIENT_BUFFER)
                     } else {
-                        let _ = memory.write_bytes(args[2], &bytes);
+                        let _ = memory.write_bytes_at(whole(2), &bytes);
                         succeed(ctx, 1)
                     }
                 }
@@ -489,8 +498,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             Err(code) => fail(ctx, code),
             Ok(service) => {
                 let mut service_args = Vec::new();
-                for i in 0..args[1].min(64) {
-                    let at = memory.read_ptr(args[2] + i * memory.ptr_size()).unwrap_or(0) as u32;
+                // (The argument vector and its strings whole.)
+                let ptr = u64::from(memory.ptr_size());
+                for i in 0..u64::from(args[1].min(64)) {
+                    let at = memory.read_ptr_at(whole(2) + i * ptr).unwrap_or(0);
                     service_args.push(read_text(memory, at, wide).unwrap_or_default());
                 }
                 match start_service(ctx, memory, &service, &service_args) {
@@ -512,8 +523,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => 0,
             };
             // (ControlServiceEx: level 1, SERVICE_CONTROL_STATUS_REASON_PARAMS,
-            // its status after the reason and the comment.)
-            let status_at = if name == "ControlService" { args[2] } else if args[3] != 0 { args[3] + 8 + if ptr64 { 8 } else { 4 } } else { 0 };
+            // its status after the reason and the comment: dwReason at 0,
+            // pszComment at 4 (8 in a 64-bit process), ServiceStatus at 8
+            // (16). The structure and the status whole, #2080.)
+            let ptr = if ptr64 { 8 } else { 4 };
+            let status_at = if name == "ControlService" { whole(2) } else if whole(3) != 0 { whole(3) + 2 * ptr } else { 0 };
             match service_of(ctx, args[0], needs) {
                 Err(code) => fail(ctx, code),
                 Ok(_) if needs == 0 => fail(ctx, ERROR_INVALID_PARAMETER),
@@ -541,7 +555,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (name, Handler) / (name, HandlerEx, context)
         "RegisterServiceCtrlHandlerW" | "RegisterServiceCtrlHandlerA" | "RegisterServiceCtrlHandlerExW" | "RegisterServiceCtrlHandlerExA" => {
             let ex = name.contains("Ex");
-            let service = read_text(memory, args[0], wide).unwrap_or_default();
+            let service = read_text(memory, whole(0), wide).unwrap_or_default();
             let handler = Handler { function: args[1], context: if ex { crate::win32::x64::whole(ctx, args[2]) } else { 0 }, ex };
             if args[1] == 0 {
                 fail(ctx, ERROR_INVALID_PARAMETER)
@@ -555,7 +569,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (status handle, &SERVICE_STATUS)
         "SetServiceStatus" => {
             let words: Vec<u32> = memory
-                .read_bytes(args[1], 28)
+                .read_bytes_at(whole(1), 28)
                 .unwrap_or_default()
                 .chunks_exact(4)
                 .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -747,16 +761,20 @@ fn dispatcher(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
     let _ = name;
     if crate::win32::sync::made_again(ctx, thread, call, args).is_none() {
         // The table: (name, ServiceMain) pairs, ended by NULLs.
-        let ptr = memory.ptr_size();
+        // (The table and its names whole: a 64-bit program's may be above
+        // 4 GiB, #2080.)
+        let ptr = u64::from(memory.ptr_size());
+        let base = crate::win32::x64::whole_arg(ctx, args, 0);
         let mut table = Vec::new();
         for i in 0..32 {
-            let at = args[0] + i * 2 * ptr;
+            let at = base + i * 2 * ptr;
             // A 64-bit ServiceMain above 4 GiB runs through a thunk (#280).
-            let main = crate::win32::x64::read_code(ctx, memory, at + ptr);
+            let address = memory.read_ptr_at(at + ptr).unwrap_or(0);
+            let main = crate::win32::x64::code(ctx, memory, address);
             if main == 0 {
                 break;
             }
-            let entry = memory.read_ptr(at).unwrap_or(0) as u32;
+            let entry = memory.read_ptr_at(at).unwrap_or(0);
             table.push((read_text(memory, entry, wide).unwrap_or_default(), main));
         }
         if table.is_empty() {
