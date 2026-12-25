@@ -241,7 +241,8 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         // MSVCRT knows fewer names than the UCRT (#796; setlocale's
         // "ja-JP" is NULL too, #963).
         "_create_locale" | "setlocale" => {
-            if p(1) != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr(memory, p(1)))) {
+            // (The name whole: a 64-bit program's may be above 4 GiB, #2028.)
+            if arg(1) != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, arg(1)))) {
                 return ok(0);
             }
             ucrt::call(ctx, memory, name, a)
@@ -267,15 +268,16 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             // (&argc, &argv, &environment, expand wildcards, &start-up info)
             let wide = name == "__wgetmainargs";
             program_path_variables(ctx, memory);
-            let argc = ucrt_value(ctx, memory, "__p___argc", &[]) as u32;
-            let argv = ucrt_value(ctx, memory, if wide { "__p___wargv" } else { "__p___argv" }, &[]) as u32;
-            let environment = ucrt_value(ctx, memory, if wide { "__p__wenviron" } else { "__p__environ" }, &[]) as u32;
-            let argc = memory.read_u32(argc).unwrap_or(0);
-            let argv = memory.read_ptr(argv).unwrap_or(0);
-            let environment = memory.read_ptr(environment).unwrap_or(0);
-            let _ = memory.write_u32(p(0), argc);
-            let _ = memory.write_ptr(p(1), argv);
-            let _ = memory.write_ptr(p(2), environment);
+            let argc = ucrt_value(ctx, memory, "__p___argc", &[]);
+            let argv = ucrt_value(ctx, memory, if wide { "__p___wargv" } else { "__p___argv" }, &[]);
+            let environment = ucrt_value(ctx, memory, if wide { "__p__wenviron" } else { "__p__environ" }, &[]);
+            let argc = memory.read_u32_at(argc).unwrap_or(0);
+            let argv = memory.read_ptr_at(argv).unwrap_or(0);
+            let environment = memory.read_ptr_at(environment).unwrap_or(0);
+            // (The outs whole: a 64-bit program's may be above 4 GiB, #2028.)
+            let _ = memory.write_u32_at(arg(0), argc);
+            let _ = memory.write_ptr_at(arg(1), argv);
+            let _ = memory.write_ptr_at(arg(2), environment);
             ok(0)
         }
         "__p___initenv" | "__p___winitenv" => {
@@ -294,8 +296,8 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             Some(ApiOutcome { value: 255, wide: None, arg_count: count, exit_code: Some(255) })
         }
         "_assert" => {
-            let message = crate::win32::read_cstr(memory, p(0));
-            let file = crate::win32::read_cstr(memory, p(1));
+            let message = crate::win32::read_cstr_at(memory, arg(0));
+            let file = crate::win32::read_cstr_at(memory, arg(1));
             eprintln!("Assertion failed: {}, file {}, line {}", String::from_utf8_lossy(&message), String::from_utf8_lossy(&file), p(2));
             Some(ApiOutcome { value: 3, wide: None, arg_count: count, exit_code: Some(3) })
         }
@@ -338,12 +340,13 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         // MinGW's putc and getc macros count down the FILE's _cnt (at 8)
         // and call these when it runs out; OTW's streams keep no buffer
         // in the FILE (_cnt stays 0): each character goes through.
+        // (The FILE whole, as the program hands it on.)
         "_flsbuf" => {
-            let _ = memory.write_u32(p(1) + 8, 0);
+            let _ = memory.write_u32_at(arg(1) + 8, 0);
             ok(ucrt_value(ctx, memory, "fputc", &[arg(0), arg(1)]))
         }
         "_filbuf" => {
-            let _ = memory.write_u32(p(0) + 8, 0);
+            let _ = memory.write_u32_at(arg(0) + 8, 0);
             ok(ucrt_value(ctx, memory, "fgetc", &[arg(0)]))
         }
         _ => None,
@@ -470,6 +473,9 @@ fn shift(memory: &mut dyn GuestMemory, list: u32, a: &[u64], from: usize) -> u64
     let _ = memory.write_bytes(list, &bytes);
     list as u64
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

@@ -349,6 +349,13 @@ fn alloc_grow(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u64) -> u32 
     crate::win32::vmem::heap_alloc(ctx, memory, size as u32).unwrap_or(0)
 }
 
+/// A program's pointer as one of the heap's blocks, which are all below
+/// 4 GiB: `None` for one above, whose low half may be another block of
+/// the heap's (#2028).
+fn heap_block(va: u64) -> Option<u32> {
+    u32::try_from(va).ok()
+}
+
 fn release(ctx: &ApiContext, va: u32) {
     if va != 0 {
         ctx.shared.borrow_mut().heap.free(va);

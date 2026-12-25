@@ -211,3 +211,58 @@ fn the_stdio_calls_and_exceptions_use_buffers_above_4_gib_whole() {
     assert_eq!(m.read_u64_at(HEAP + 0x700), Some(0));
     nothing_low(&m);
 }
+
+/// An `_onexit_table_t` in a DLL's image above 4 GiB (Round 18 of #2028):
+/// registered into and run, last first, as one below; `_time32`'s out
+/// written whole.
+#[test]
+fn an_onexit_table_above_4_gib_is_used_whole() {
+    fn table_run(base: u64) -> (Vec<u64>, High) {
+        let (ctx, mut m) = x64();
+        let table = base + 0x100;
+        assert_eq!(run(&ctx, &mut m, "_initialize_onexit_table", &[table]), 0);
+        for function in [0x7_0000_1000u64, 0x7_0000_2000] {
+            assert_eq!(run(&ctx, &mut m, "_register_onexit_function", &[table, function]), 0);
+        }
+        let (first, last) = (m.read_u64_at(table).unwrap(), m.read_u64_at(table + 8).unwrap());
+        assert_eq!(last - first, 16, "two functions in the table's list");
+        assert_eq!(run(&ctx, &mut m, "_execute_onexit_table", &[table]), 0);
+        assert_eq!(m.read_u64_at(table + 8), Some(first), "emptied");
+        let _ = m.write_u32_at(base + 0x200, 0xEEEE_EEEE);
+        let secs = run(&ctx, &mut m, "_time32", &[base + 0x200]);
+        assert_eq!(m.read_u32_at(base + 0x200).map(u64::from), Some(secs));
+        let called = m.take_calls().into_iter().map(|(function, _)| function).collect();
+        (called, m)
+    }
+    let (low, _) = table_run(0x0010_0000);
+    let (high, m) = table_run(HEAP);
+    assert_eq!(low, [0x7_0000_2000, 0x7_0000_1000]);
+    assert_eq!(high, low);
+    nothing_low(&m);
+}
+
+/// The heap's blocks are all below 4 GiB: free, realloc, _msize and the
+/// aligned forms given a pointer above it whose low half is one of them
+/// leave that block alone (they freed or moved it, #2028).
+#[test]
+fn a_pointer_above_4_gib_is_none_of_the_heaps_blocks() {
+    let (ctx, mut m) = x64();
+    let block = run(&ctx, &mut m, "malloc", &[24]);
+    assert!(block != 0 && block < 1 << 32);
+    let _ = m.write_bytes_at(block, b"kept");
+    let alias = (1 << 32) | block;
+    assert_eq!(run(&ctx, &mut m, "free", &[alias]), 0);
+    assert_eq!(run(&ctx, &mut m, "realloc", &[alias, 64]), 0);
+    assert_eq!(run(&ctx, &mut m, "_recalloc", &[alias, 4, 16]), 0);
+    assert_eq!(run(&ctx, &mut m, "_msize", &[alias]), u64::MAX, "no block of the heap's");
+    assert_eq!(run(&ctx, &mut m, "_msize", &[block]), 24, "still there, its size unchanged");
+    assert_eq!(m.read_bytes_at(block, 4).unwrap(), b"kept");
+    let aligned = run(&ctx, &mut m, "_aligned_malloc", &[32, 16]);
+    assert!(aligned != 0 && aligned < 1 << 32);
+    assert_eq!(run(&ctx, &mut m, "_aligned_free", &[(1 << 32) | aligned]), 0);
+    assert_eq!(run(&ctx, &mut m, "_aligned_realloc", &[(1 << 32) | aligned, 64, 16]), 0);
+    // The aligned block is still its own: freed once, it is gone.
+    assert_eq!(run(&ctx, &mut m, "_aligned_free", &[aligned]), 0);
+    assert_eq!(run(&ctx, &mut m, "free", &[block]), 0);
+    assert_eq!(run(&ctx, &mut m, "_msize", &[block]), u64::MAX);
+}

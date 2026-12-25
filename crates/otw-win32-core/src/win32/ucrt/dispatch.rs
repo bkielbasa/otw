@@ -166,11 +166,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "_register_onexit_function" => {
-            register_in_table(ctx, memory, p(0), arg(1));
+            register_in_table(ctx, memory, arg(0), arg(1));
             ok(0)
         }
         "_execute_onexit_table" => {
-            execute_table(memory, p(0));
+            execute_table(memory, arg(0));
             ok(0)
         }
         "_crt_atexit" => {
@@ -228,12 +228,18 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
             ok(block as u64)
         }
+        // (The heap's blocks are all below 4 GiB: one above is none of
+        // them, though its low half may be one, which it must not free or
+        // move, #2028.)
         "free" | "_free_base" => {
-            release(ctx, p(0));
+            if let Some(block) = heap_block(arg(0)) {
+                release(ctx, block);
+            }
             ok(0)
         }
         "realloc" | "_recalloc" => {
-            let (old, bytes) = if name == "realloc" { (p(0), arg(1)) } else { (p(0), arg(1).saturating_mul(arg(2))) };
+            let Some(old) = heap_block(arg(0)) else { return ok(0) };
+            let bytes = if name == "realloc" { arg(1) } else { arg(1).saturating_mul(arg(2)) };
             if old == 0 {
                 let block = alloc_grow(ctx, memory, bytes);
                 if name == "_recalloc" && block != 0 {
@@ -269,7 +275,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let (bytes, alignment, offset, old) = match name {
                 "_aligned_malloc" => (arg(0), arg(1), 0, 0),
                 "_aligned_offset_malloc" => (arg(0), arg(1), arg(2), 0),
-                _ => (arg(1), arg(2), 0, p(0)),
+                _ => match heap_block(arg(0)) {
+                    Some(old) => (arg(1), arg(2), 0, old),
+                    None => return ok(0),
+                },
             };
             // (The heap keeps which block each came from: a 64-bit
             // program's `_aligned_malloc` and `_aligned_free` are answered
@@ -290,7 +299,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(aligned as u64)
         }
         "_aligned_free" => {
-            ctx.shared.borrow().heap.aligned_free(p(0));
+            if let Some(block) = heap_block(arg(0)) {
+                ctx.shared.borrow().heap.aligned_free(block);
+            }
             ok(0)
         }
         "_strdup" | "_wcsdup" => {
@@ -991,8 +1002,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // -1 past January 2038, where it cannot say the time.
         "_time32" => {
             let secs = time32(now().0);
-            if p(0) != 0 {
-                let _ = memory.write_bytes(p(0), &secs.to_le_bytes());
+            if arg(0) != 0 {
+                let _ = memory.write_bytes_at(arg(0), &secs.to_le_bytes());
             }
             ok(u64::from(secs as u32))
         }
@@ -1059,7 +1070,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(block as u64)
         }
         // A heap block's size; -1 for what is not one.
-        "_msize" => ok(ctx.shared.borrow().heap.size_of(p(0)).map_or(u64::MAX >> (64 - 8 * size), u64::from)),
+        "_msize" => ok(heap_block(arg(0)).and_then(|block| ctx.shared.borrow().heap.size_of(block)).map_or(u64::MAX >> (64 - 8 * size), u64::from)),
         "strftime" | "_Strftime" | "wcsftime" | "_Wcsftime" => {
             let wide = name.contains("cs");
             let fmt = units_at(memory, arg(2), wide);
@@ -1093,9 +1104,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // _beginthreadex(security, stack, start, argument, flags, &id)
             // A start above 4 GiB runs through a thunk (#280).
             let start = crate::win32::x64::code(ctx, memory, arg(2));
-            // Its argument whole (#283).
-            let handle = crate::win32::x64::with_whole(ctx, &[arg(3)], || {
-                win32(ctx, memory, "KERNEL32.dll", "CreateThread", &[p(0), p(1), start, p(3), p(4), p(5)])
+            // Its argument whole (#283), and the attributes and the id's
+            // out (#2028).
+            let whole = [arg(0), arg(1), u64::from(start), arg(3), arg(4), arg(5)];
+            let handle = crate::win32::x64::as_call(ctx, &whole, || {
+                win32(ctx, memory, "KERNEL32.dll", "CreateThread", &whole.map(|value| value as u32)) // guard: values (whole in the scope)
             });
             ok(handle as u64)
         }

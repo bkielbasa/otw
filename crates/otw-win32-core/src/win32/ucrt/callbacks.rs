@@ -60,45 +60,50 @@ pub(super) fn run_atexit(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     }
 }
 
-pub(super) fn execute_table(memory: &mut dyn GuestMemory, table: u32) {
-    let size = memory.ptr_size();
-    let first = memory.read_ptr(table).unwrap_or(0) as u32;
-    let last = memory.read_ptr(table + size).unwrap_or(0) as u32;
+/// An `_onexit_table_t`'s functions called, last first, and the table
+/// emptied. The table, and what it points at, whole: a DLL's is in its
+/// image, which may be above 4 GiB (#2028).
+pub(super) fn execute_table(memory: &mut dyn GuestMemory, table: u64) {
+    let size = u64::from(memory.ptr_size());
+    let first = memory.read_ptr_at(table).unwrap_or(0);
+    let last = memory.read_ptr_at(table + size).unwrap_or(0);
     if first == 0 || last < first {
         return;
     }
     let mut at = last;
     while at > first {
         at -= size;
-        let function = memory.read_ptr(at).unwrap_or(0);
+        let function = memory.read_ptr_at(at).unwrap_or(0);
         if function != 0 {
             guest(memory, function, &[]);
         }
     }
-    let _ = memory.write_ptr(table + size, first as u64);
+    let _ = memory.write_ptr_at(table + size, first);
 }
 
-pub(super) fn register_in_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, table: u32, function: u64) {
-    let size = memory.ptr_size();
-    let mut first = memory.read_ptr(table).unwrap_or(0) as u32;
-    let mut last = memory.read_ptr(table + size).unwrap_or(0) as u32;
-    let mut end = memory.read_ptr(table + 2 * size).unwrap_or(0) as u32;
+/// `function` added to an `_onexit_table_t` (whole, [`execute_table`]),
+/// its list moved to a block twice as big when full.
+pub(super) fn register_in_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, table: u64, function: u64) {
+    let size = u64::from(memory.ptr_size());
+    let mut first = memory.read_ptr_at(table).unwrap_or(0);
+    let mut last = memory.read_ptr_at(table + size).unwrap_or(0);
+    let mut end = memory.read_ptr_at(table + 2 * size).unwrap_or(0);
     if first == 0 || last >= end {
         let count = if first == 0 { 0 } else { (last - first) / size };
         let capacity = (count * 2).max(32);
-        let block = alloc(ctx, (capacity * size) as u64);
+        let block = u64::from(alloc(ctx, capacity * size));
         if first != 0 {
-            let old = memory.read_bytes(first, (count * size) as usize).unwrap_or_default();
-            let _ = memory.write_bytes(block, &old);
+            let old = memory.read_bytes_at(first, (count * size) as usize).unwrap_or_default();
+            let _ = memory.write_bytes_at(block, &old);
         }
         first = block;
         last = block + count * size;
         end = block + capacity * size;
     }
-    let _ = memory.write_ptr(last, function);
-    let _ = memory.write_ptr(table, first as u64);
-    let _ = memory.write_ptr(table + size, (last + size) as u64);
-    let _ = memory.write_ptr(table + 2 * size, end as u64);
+    let _ = memory.write_ptr_at(last, function);
+    let _ = memory.write_ptr_at(table, first);
+    let _ = memory.write_ptr_at(table + size, last + size);
+    let _ = memory.write_ptr_at(table + 2 * size, end);
 }
 
 /// One step of the C runtime's qsort (`qsort_steps`): compare two
