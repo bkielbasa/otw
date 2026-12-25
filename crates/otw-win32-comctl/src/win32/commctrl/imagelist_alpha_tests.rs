@@ -88,19 +88,22 @@ fn drawn(comctl6: bool, flags: u32, alpha: bool, how: u32) -> Vec<u32> {
     COLUMNS.iter().map(|&x| surface.get(x as i32, 3).unwrap() & 0xFF_FFFF).collect()
 }
 
-/// The columns OTW and Windows agree on: all but column 7, whose alpha
-/// 0x80 Windows blends and OTW's opaque-or-not images cannot (shown,
-/// unblended, from alpha 0x80 up).
+/// Every column as Windows drew it, column 7's alpha 0x80 blended with
+/// comctl32 6 (0x402010 over 0xF0F0F0: 0x988880, #2105).
 fn agrees(text: &str, name: &str, comctl6: bool, flags: u32, alpha: bool, how: u32) {
     let windows = measured(text, name);
     let otw = drawn(comctl6, flags, alpha, how);
     for (i, column) in COLUMNS.iter().enumerate() {
-        if *column == 7 && windows[i] >> 24 == 0x80 {
-            assert_eq!(otw[i], 0x40_2010, "{name}: column 7 shown unblended");
-            continue;
-        }
         assert_eq!(otw[i], windows[i] & 0xFF_FFFF, "{name} (comctl32 {}): column {column}", if comctl6 { 6 } else { 5 });
     }
+}
+
+/// comctl32 6's ILC_COLOR24 list given the same bitmap: its alpha-0
+/// magenta white, the 0x80 pixel blended over white (0x9F8F87), opaque.
+#[test]
+fn comctl32_6_blends_an_ilc_color24_lists_alpha_bitmap_over_white() {
+    agrees(V6, "color24", true, 0x18, true, 0);
+    agrees(V5, "color24", false, 0x18, true, 0);
 }
 
 /// #2096: Total Commander's path header buttons: an ILC_COLOR32 list

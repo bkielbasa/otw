@@ -138,13 +138,13 @@ pub(super) fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &st
             bench.step(program, lv, name, fonts);
             let size: i32 = size.parse().unwrap();
             let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
-            ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+            ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image.into(); 3];
         }
         ("m", "1") => {
             for (step, size) in [("S16", 16), ("L32", 32)] {
                 bench.step(program, lv, step, fonts);
                 let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![Some(0x13_3557); (size * size) as usize] };
-                ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+                ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image.into(); 3];
             }
         }
         ("b", n) => drop(listview_proc(ctx, program, lv, 0x1001, 0, if n == "1" { 0x0080_4020 } else { 0xFF00_0000 })),
@@ -170,7 +170,7 @@ pub(super) fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &st
                     height: size,
                     pixels: (0..size * size).map(|n| Some((0x20 + 0x40 * i) << 16 | ((n / size) as u32 * pitch + pitch / 2) << 8 | ((n % size) as u32 * pitch + pitch / 2))).collect(),
                 };
-                ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = (0..3).map(image).collect();
+                ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = (0..3).map(|i| image(i).into()).collect();
             }
         }
         // (lv1318's: d1 a second column of 24, "Sub" each item's subitem;

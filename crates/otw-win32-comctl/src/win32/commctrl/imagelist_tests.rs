@@ -221,9 +221,11 @@ fn image_list_draw_indirect_with_ils_alpha_mixes_the_image_with_the_dc_at_frames
     // one image; split1867.c round 3: red over #F9F9F9 is #FC7C7C, over
     // #CCCCCC #E66666), in a 32-bit and a 64-bit program's
     // IMAGELISTDRAWPARAMS. Without ILS_ALPHA, or in the shorter (pre-6)
-    // structure, the image as it is.
+    // structure, the image as it is. (comctl32 6, as split1867.c has it;
+    // comctl32 5 leaves ILS_ALPHA out, il2105.c.)
     for ptr in [4u32, 8] {
         let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().uxtheme.themed = true;
         let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
         let gdi = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
             crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value

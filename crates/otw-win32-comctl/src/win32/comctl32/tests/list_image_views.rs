@@ -37,7 +37,7 @@ fn probe_list(ptr: u32, view: u32) -> (ApiContext, Program, u32) {
     let (ctx, mut program, list) = program_list(ptr, view);
     fill(&ctx, &mut program, list, &[("Name", 150), ("Type", 150)], &[]);
     for (handle, size, which) in [(SMALL, 16, 1), (LARGE, 32, 0)] {
-        let images = (0..4).map(|i| IconImage { width: size, height: size, pixels: vec![Some(SOLID[i]); (size * size) as usize] }).collect();
+        let images = (0..4).map(|i| IconImage { width: size, height: size, pixels: vec![Some(SOLID[i]); (size * size) as usize] }.into()).collect();
         ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(handle, crate::win32::commctrl::ImageList { width: size as i32, height: size as i32, images, ..Default::default() });
         send(&ctx, &mut program, list, 0x1003, which, handle);
     }

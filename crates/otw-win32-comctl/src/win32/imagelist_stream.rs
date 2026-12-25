@@ -30,7 +30,11 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{commctrl::ImageList, icon::IconImage, ApiContext, GuestMemory};
+use crate::win32::{
+    commctrl::{ImageList, ListImage},
+    icon::IconImage,
+    ApiContext, GuestMemory,
+};
 
 /// `ILP_NORMAL`: comctl32 6's own format.
 pub const ILP_NORMAL: u32 = 0;
@@ -258,24 +262,33 @@ pub fn encode(list: &ImageList, version: u16) -> Option<Vec<u8>> {
         overlays: list.overlays,
     };
     let (width, height) = header.bitmap_size();
-    // Which image, and where in it, a pixel of the bitmaps is.
-    let at = |x: u32, y: u32| -> Option<Option<u32>> {
+    // Which image, and where in it, a pixel of the bitmaps is: its colour
+    // and alpha as the images' bitmap has them, and whether the mask is 1.
+    let at = |x: u32, y: u32| -> Option<(u32, u8, bool)> {
         let (cx, cy) = (u32::from(header.cx).max(1), u32::from(header.cy).max(1));
         let index = if v6 { y / cy } else { y / cy * TILES + x / cx };
         let image = list.images.get(index as usize)?;
         let (left, top) = header.cell(index);
-        image.pixels.get(((y - top) * u32::from(header.cx) + (x - left)) as usize).copied()
+        let i = ((y - top) * u32::from(header.cx) + (x - left)) as usize;
+        if i >= image.pixels.len() {
+            return None;
+        }
+        Some(match &image.alpha {
+            // Kept by its alpha: premultiplied, whatever the mask (il2105.c).
+            Some(alpha) => {
+                let p = alpha.pixels.get(i).copied().unwrap_or(0);
+                (p & 0xFF_FFFF, (p >> 24) as u8, image.hidden(i))
+            }
+            None => image.pixels[i].map_or((0, 0, true), |colour| (colour & 0xFF_FFFF, 0xFF, false)),
+        })
     };
     let bits = depth(list.flags);
     let mut out = header.to_bytes().to_vec();
     // Hidden pixels are black in the images (as `ImageList_AddMasked`
     // leaves them), white in the mask; a 32-bit image's alpha is 0 there.
-    out.extend(bitmap(width, height, bits, &|x, y| match at(x, y) {
-        Some(Some(colour)) => (colour & 0xFF_FFFF, 0xFF),
-        _ => (0, 0),
-    }));
+    out.extend(bitmap(width, height, bits, &|x, y| at(x, y).map_or((0, 0), |(colour, alpha, _)| (colour, alpha))));
     if list.flags & ILC_MASK != 0 {
-        out.extend(bitmap(width, height, 1, &|x, y| (if matches!(at(x, y), Some(None)) { 0xFFFFFF } else { 0 }, 0)));
+        out.extend(bitmap(width, height, 1, &|x, y| (if at(x, y).is_some_and(|(.., hidden)| hidden) { 0xFFFFFF } else { 0 }, 0)));
     }
     Some(out)
 }
@@ -382,19 +395,21 @@ pub fn decode(read: &mut dyn FnMut(usize) -> Option<Vec<u8>>) -> Option<ImageLis
     for index in 0..u32::from(header.count) {
         let (left, top) = header.cell(index);
         let cell: Vec<(u32, u8)> = (0..cy as u32).flat_map(|y| (0..cx as u32).map(move |x| (x, y))).map(|(x, y)| images.get(left + x, top + y)).collect();
-        // A 32-bit image with alpha shows where its alpha is not 0; one
-        // without (all 0) is opaque, and the mask decides.
+        // A 32-bit image with alpha is kept by it, premultiplied as
+        // comctl32 6 writes it, the mask kept too; one without (all 0) is
+        // opaque, and the mask decides.
         let alpha = images.bits == 32 && cell.iter().any(|&(_, a)| a != 0);
-        let pixels = cell
-            .iter()
-            .enumerate()
-            .map(|(i, &(colour, a))| {
-                let (x, y) = (i as u32 % cx as u32, i as u32 / cx as u32);
-                let masked = mask.as_ref().is_some_and(|m| m.get(left + x, top + y).0 & 0xFF_FFFF != 0);
-                (!masked && !(alpha && a == 0)).then_some(colour)
-            })
-            .collect();
-        list.images.push(IconImage { width: cx, height: cy, pixels });
+        let masked = |i: usize| {
+            let (x, y) = (i as u32 % cx as u32, i as u32 / cx as u32);
+            mask.as_ref().is_some_and(|m| m.get(left + x, top + y).0 & 0xFF_FFFF != 0)
+        };
+        if alpha {
+            let pixels = cell.iter().map(|&(colour, a)| u32::from(a) << 24 | colour).collect();
+            list.images.push(ListImage::with_alpha(cx, cy, pixels, (0..cell.len()).map(masked).collect()));
+            continue;
+        }
+        let pixels = cell.iter().enumerate().map(|(i, &(colour, _))| (!masked(i)).then_some(colour)).collect();
+        list.images.push(IconImage { width: cx, height: cy, pixels }.into());
     }
     Some(list)
 }

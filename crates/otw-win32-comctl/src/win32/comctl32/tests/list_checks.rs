@@ -298,7 +298,7 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                     let size: i32 = size.parse().unwrap();
                     let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![None; (size * size) as usize] };
                     bench.step(program, lv, step, fonts);
-                    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+                    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image.into(); 3];
                 }
                 _ => bench.step(program, lv, step, fonts),
             }
@@ -505,7 +505,7 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                         bench.step(program, lv, step, fonts);
                         let size: i32 = size.parse().unwrap();
                         let image = IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
-                        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+                        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image.into(); 3];
                     }
                     _ => bench.step(program, lv, step, fonts),
                 }
@@ -748,7 +748,7 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
                     let size: i32 = size.parse().unwrap();
                     let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![None; (size * size) as usize] };
                     bench.step(program, lv, named, fonts);
-                    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+                    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image.into(); 3];
                 }
                 _ => bench.step(program, lv, named, fonts),
             }

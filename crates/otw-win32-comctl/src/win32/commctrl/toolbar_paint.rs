@@ -490,13 +490,20 @@ pub(super) fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
                 if let Some(image) = image {
                     let (x, y) = image_origin(&toolbar, &m, &placed, rect, (image.width, image.height));
                     let greyed = !enabled && list != toolbar.disabled_list;
-                    if marked && !greyed {
+                    let mark = crate::win32::gfx::colorref_to_rgb(ItemColours::default().mark);
+                    if image.alpha.is_some() && !greyed && (marked || flags & TBCDRF_BLENDICON != 0) && crate::win32::uxtheme::themed(ctx) {
+                        // An image kept by its alpha: ILD_BLEND50 as
+                        // ImageList_Draw blends it (#2105).
+                        let foreground = if marked { Some(mark) } else { None };
+                        let look = super::list_image::Look { style: super::list_image::ILD_BLEND50, foreground, default_foreground: marked, ..super::list_image::Look::normal(true) };
+                        super::imagelist_draw::draw_with(ctx, memory, hdc, x, y, &image, None, &look);
+                    } else if marked && !greyed {
                         // ILD_BLEND50: half the highlight colour.
-                        draw_blended(ctx, memory, hdc, x, y, &image, Some(crate::win32::gfx::colorref_to_rgb(ItemColours::default().mark)));
+                        draw_blended(ctx, memory, hdc, x, y, &image, Some(mark));
                     } else if flags & TBCDRF_BLENDICON != 0 && !greyed {
                         draw_blended(ctx, memory, hdc, x, y, &image, None);
                     } else {
-                        draw_image(ctx, memory, hdc, x, y, &image, None, greyed);
+                        draw_list_image(ctx, memory, hdc, x, y, &image, greyed);
                     }
                 }
             }

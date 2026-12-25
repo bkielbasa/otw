@@ -206,7 +206,7 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&rebar.image_list).and_then(|l| l.images.get(band.image.max(0) as usize).cloned());
         if let Some(image) = image {
             let r = parts(&rebar, placed).image;
-            draw_image(ctx, memory, hdc, r.left, r.top, &image, None, false);
+            crate::win32::commctrl::draw_list_image(ctx, memory, hdc, r.left, r.top, &image, false);
         }
     }
     user::end_paint(ctx, hwnd, hdc);

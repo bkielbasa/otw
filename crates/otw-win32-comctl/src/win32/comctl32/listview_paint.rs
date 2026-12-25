@@ -39,15 +39,23 @@ pub(super) fn report_check_box(x: i32, y: i32, row_height: i32, width: i32, v6: 
     crate::win32::gfx::Rect::sized(left, y + (row_height - size) / 2, size, size)
 }
 
-/// Draw an image list's image with its top left at (x, y).
-pub(crate) fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage) {
+/// Draw an image list's image with its top left at (x, y); one kept by
+/// its alpha blended by it over what is there (#2105; at the screen's
+/// zoom, as OTW's icons are: shown from alpha 0x80).
+pub(crate) fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::commctrl::ListImage) {
     // (Not reflected in a mirrored window: at the mirror image of its
     // place, as an image list draws it there, #821.)
     let x = p.place(x, image.width);
+    let alpha = image.alpha.as_ref().filter(|_| !p.zoom.active());
     p.unmirrored(|p| {
         for row in 0..image.height {
             for column in 0..image.width {
-                if let Some(colour) = image.pixels[(row * image.width + column) as usize] {
+                let at = (row * image.width + column) as usize;
+                if let Some(alpha) = alpha {
+                    let (px, py) = (x + column + p.ox, y + row + p.oy);
+                    let (Some(&pixel), Some(under)) = (alpha.pixels.get(at), p.surface.get(px, py)) else { continue };
+                    p.pixel(x + column, y + row, crate::win32::commctrl::list_image::over(pixel & 0xFF_FFFF, pixel >> 24, under & 0xFF_FFFF));
+                } else if let Some(colour) = image.pixels[at] {
                     p.pixel(x + column, y + row, colour);
                 }
             }
@@ -103,14 +111,21 @@ pub(super) fn blended(pixel: u32, column: i32, row: i32, blend: ImageBlend) -> u
 
 /// Draw a list item's image with its top left at (x, y), blended with
 /// the highlight when selected (`image_blend`).
-fn paint_item_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage, blend: Option<ImageBlend>) {
+/// An image kept by its alpha has its premultiplied colours blended where
+/// the alpha is over 0x80, as ImageList_Draw blends them (#2105).
+fn paint_item_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::commctrl::ListImage, blend: Option<ImageBlend>) {
     let Some(blend) = blend else { return paint_image(p, x, y, image) };
     let mut image = image.clone();
-    for row in 0..image.height {
-        for column in 0..image.width {
-            if let Some(pixel) = image.pixels[(row * image.width + column) as usize].as_mut() {
-                *pixel = blended(*pixel & 0xFF_FFFF, column, row, blend);
-            }
+    let width = image.width.max(1);
+    let place = |at: usize| (at as i32 % width, at as i32 / width);
+    for (at, pixel) in image.image.pixels.iter_mut().enumerate() {
+        if let Some(pixel) = pixel.as_mut() {
+            *pixel = blended(*pixel & 0xFF_FFFF, place(at).0, place(at).1, blend);
+        }
+    }
+    if let Some(alpha) = image.alpha.as_mut() {
+        for (at, pixel) in alpha.pixels.iter_mut().enumerate().filter(|(_, p)| **p >> 24 > 0x80) {
+            *pixel = *pixel & 0xFF00_0000 | blended(*pixel & 0xFF_FFFF, place(at).0, place(at).1, blend);
         }
     }
     paint_image(p, x, y, &image);
@@ -919,9 +934,9 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     }
     let mut layout = report_layout(ctx, hwnd, &columns_kept);
     // Each row's small image, when the list has a small image list.
-    let row_images: Vec<Option<crate::win32::icon::IconImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
+    let row_images: Vec<Option<crate::win32::commctrl::ListImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
     // And its state image (a program's state list's, by its index).
-    let state_images: Vec<Option<crate::win32::icon::IconImage>> = shown
+    let state_images: Vec<Option<crate::win32::commctrl::ListImage>> = shown
         .iter()
         .map(|item| {
             let index = ((item.state & LVIS_STATEIMAGEMASK) >> 12) as i32;

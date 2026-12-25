@@ -29,7 +29,7 @@ fn probe_list(ptr: u32) -> (ApiContext, Program, u32) {
     use crate::win32::nt6::testing::wide;
     let (ctx, mut program, list) = program_list(ptr, LVS_REPORT);
     fill(&ctx, &mut program, list, &[("Name", 150), ("Type", 150)], &[]);
-    let images = (0..4).map(|i| IconImage { width: 16, height: 16, pixels: vec![Some(SOLID[i]); 256] }).collect();
+    let images = (0..4).map(|i| IconImage { width: 16, height: 16, pixels: vec![Some(SOLID[i]); 256] }.into()).collect();
     ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(IMAGES, crate::win32::commctrl::ImageList { width: 16, height: 16, images, ..Default::default() });
     send(&ctx, &mut program, list, 0x1003, 1, IMAGES);
     for (index, (mask, label, image)) in [(1, Some("no image"), 0), (3, Some("callback"), -1), (3, None, -1), (3, None, 1), (3, Some("none"), -2)].into_iter().enumerate() {

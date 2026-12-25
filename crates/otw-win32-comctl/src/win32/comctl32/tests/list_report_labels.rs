@@ -270,7 +270,7 @@ fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
                         bench.step(program, lv, name, fonts);
                         let size: i32 = size.parse().unwrap();
                         let image = IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
-                        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+                        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image.into(); 3];
                     }
                     ("t", n) => drop(super::list_sort::set_item_text(&ctx, program, lv, 0, 0, Some(TEXTS[n.parse::<usize>().unwrap()]))),
                     ("x", n) => drop(set_item_state(&ctx, program, lv, 0, [0, 2, 3][n.parse::<usize>().unwrap()], 3)),

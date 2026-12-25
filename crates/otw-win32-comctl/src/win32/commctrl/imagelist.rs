@@ -14,7 +14,7 @@ use super::*;
 pub struct ImageList {
     pub width: i32,
     pub height: i32,
-    pub images: Vec<IconImage>,
+    pub images: Vec<ListImage>,
     /// `ILC_*` flags it was made with (`ILC_MASK`, the colour depth).
     pub flags: u32,
     /// The images it was made room for (`ImageList_Create`'s `cInitial`).
@@ -34,15 +34,6 @@ pub struct ImageList {
 /// `ILC_MIRROR`: the list's images are drawn unreflected on a mirrored
 /// DC.
 pub const ILC_MIRROR: u32 = 0x2000;
-
-/// An image turned round left to right.
-pub fn reflected(image: &IconImage) -> IconImage {
-    let mut pixels = image.pixels.clone();
-    for row in pixels.chunks_mut(image.width.max(1) as usize) {
-        row.reverse();
-    }
-    IconImage { pixels, ..image.clone() }
-}
 
 /// `CLR_NONE`.
 pub const CLR_NONE: u32 = 0xFFFF_FFFF;
@@ -72,11 +63,16 @@ impl ImageList {
     }
 
     /// Add images at the end: the index of the first.
-    pub fn push(&mut self, images: Vec<IconImage>) -> usize {
+    pub fn push<I: Into<ListImage>>(&mut self, images: Vec<I>) -> usize {
         self.reserve(images.len());
         let first = self.images.len();
-        self.images.extend(images);
+        self.images.extend(images.into_iter().map(Into::into));
         first
+    }
+
+    /// The list is 32-bit (ILC_COLOR32).
+    pub fn deep(&self) -> bool {
+        self.flags & 0xFE == ILC_COLOR32
     }
 
     /// Remove every image: room for `grow` stays.
@@ -86,8 +82,8 @@ impl ImageList {
     }
 
     /// A blank (see-through) image of the list's size.
-    pub fn blank(&self) -> IconImage {
-        IconImage { width: self.width, height: self.height, pixels: vec![None; self.width.max(0) as usize * self.height.max(0) as usize] }
+    pub fn blank(&self) -> ListImage {
+        IconImage { width: self.width, height: self.height, pixels: vec![None; self.width.max(0) as usize * self.height.max(0) as usize] }.into()
     }
 }
 
@@ -175,29 +171,77 @@ pub(super) fn load_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, wi
     }
 }
 
-/// comctl32 6's ILC_COLOR32 list given a 32-bit bitmap with any alpha set
-/// (`argb`, 0xAARRGGBB; `Surface::alpha`, which a 32-bit DIB section's
-/// surface has whatever its `bits_per_pixel`): its alpha says what shows, the mask or colour
-/// key not (measured, il2096.c: Total Commander's path header buttons,
-/// their transparent colour at alpha 0, #2096). Alpha below 0x80 is not
-/// shown, as OTW's icon images are; Windows blends the rest by its alpha
-/// (straight). None: the images are cut as [`split`] cuts them (comctl32
-/// 5 leaves the alpha out, and a bitmap with no alpha set is opaque).
-pub(super) fn split_by_alpha(list: &ImageList, argb: &Surface, comctl6: bool) -> Option<Vec<IconImage>> {
-    let alpha = comctl6 && list.flags & 0xFE == ILC_COLOR32 && argb.alpha && argb.pixels.iter().any(|p| p >> 24 != 0);
-    if !alpha {
+/// Whether comctl32 6 keeps `argb`'s alpha (0xAARRGGBB; `Surface::alpha`,
+/// which a 32-bit DIB section's surface has whatever its
+/// `bits_per_pixel`): any alpha set.
+fn has_alpha(argb: &Surface, comctl6: bool) -> bool {
+    comctl6 && argb.alpha && argb.pixels.iter().any(|p| p >> 24 != 0)
+}
+
+/// comctl32 6's ILC_COLOR32 list given a 32-bit bitmap with any alpha set:
+/// the images keep it, premultiplied, and are drawn by it whatever the
+/// mask or colour key, which the list keeps as its mask (measured,
+/// il2096.c and il2105.c: Total Commander's path header buttons, their
+/// transparent colour at alpha 0, #2096; #2105). `mask` and `key` as
+/// [`split`] takes them. None: the images are cut as [`split`] cuts them
+/// (comctl32 5 leaves the alpha out, and a bitmap with no alpha set is
+/// opaque).
+pub(super) fn split_by_alpha(list: &ImageList, argb: &Surface, comctl6: bool, mask: Option<&Surface>, key: Option<Rgb>) -> Option<Vec<ListImage>> {
+    if !list.deep() || !has_alpha(argb, comctl6) {
         return None;
     }
     let (w, h) = (list.width.max(1), list.height.max(1));
     let count = (argb.width / w).max(if argb.width > 0 { 1 } else { 0 });
+    let masked = list.flags & ILC_MASK != 0;
     Some(
         (0..count)
             .map(|index| {
-                let pixels = (0..h).flat_map(|y| (0..w).map(move |x| (index * w + x, y))).map(|(x, y)| argb.get(x, y).filter(|p| p >> 24 >= 0x80).map(|p| p & 0xFF_FFFF)).collect();
-                IconImage { width: w, height: h, pixels }
+                let points = || (0..h).flat_map(|y| (0..w).map(move |x| (index * w + x, y)));
+                let pixels = points().map(|(x, y)| super::list_image::premultiplied(argb.get(x, y).unwrap_or(0))).collect();
+                let hidden = |(x, y): (i32, i32)| match (mask, key) {
+                    (Some(mask), _) => mask.get(x, y).is_some_and(|m| m & 0xFF_FFFF != 0),
+                    (None, Some(key)) => argb.get(x, y).is_some_and(|p| p & 0xFF_FFFF == key),
+                    _ => false,
+                };
+                let mask = points().map(|point| masked && hidden(point)).collect();
+                ListImage::with_alpha(w, h, pixels, mask)
             })
             .collect(),
     )
+}
+
+/// comctl32 6's list of fewer bits given a 32-bit bitmap with any alpha
+/// set: its pixels blended by their alpha over white, opaque (measured,
+/// il2105.c: 0x80402010 is kept as 0x9F8F87, alpha 0 white). The mask or
+/// colour key decides as they do without alpha, the key by the bitmap's
+/// own colours. None: kept as they are.
+pub(super) fn over_white(list: &ImageList, argb: &Surface, comctl6: bool) -> Option<Surface> {
+    if list.deep() || !has_alpha(argb, comctl6) {
+        return None;
+    }
+    let mut flat = argb.clone();
+    flat.alpha = false;
+    flat.pixels.iter_mut().for_each(|p| *p = super::list_image::over(super::list_image::premultiplied(*p) & 0xFF_FFFF, *p >> 24, 0xFF_FFFF));
+    Some(flat)
+}
+
+/// `images` cut from a bitmap by [`split`] with their shown pixels'
+/// colours from `flat` (the same bitmap's [`over_white`]).
+pub(super) fn repainted(list: &ImageList, images: Vec<IconImage>, flat: &Surface) -> Vec<IconImage> {
+    let w = list.width.max(1);
+    images
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut image)| {
+            for (at, pixel) in image.pixels.iter_mut().enumerate() {
+                let (x, y) = (index as i32 * w + at as i32 % w, at as i32 / w);
+                if pixel.is_some() {
+                    *pixel = Some(flat.get(x, y).unwrap_or(0) & 0xFF_FFFF);
+                }
+            }
+            image
+        })
+        .collect()
 }
 
 /// Cut a bitmap into images of the list's size; `transparent` is the colour

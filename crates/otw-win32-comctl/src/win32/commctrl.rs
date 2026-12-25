@@ -22,6 +22,8 @@ use crate::{
 
 mod imagelist;
 pub mod imagelist_com;
+mod imagelist_draw;
+pub mod list_image;
 mod subclass;
 mod toolbar;
 mod toolbar_paint;
@@ -33,6 +35,8 @@ mod test_support;
 mod imagelist_tests;
 #[cfg(test)]
 mod imagelist_alpha_tests;
+#[cfg(test)]
+mod imagelist_partial_alpha_tests;
 #[cfg(test)]
 mod item_text_high_tests;
 #[cfg(test)]
@@ -61,8 +65,8 @@ mod toolbar_string_tests;
 mod toolbar_width_tests;
 #[cfg(test)]
 mod system_lists_tests;
-pub use self::{imagelist::*, subclass::*, toolbar::*, toolbar_proc::*, statusbar::*};
-use self::toolbar_paint::*;
+pub use self::{imagelist::*, imagelist_draw::draw_list_image, list_image::ListImage, subclass::*, toolbar::*, toolbar_proc::*, statusbar::*};
+use self::{imagelist_draw::draw_listed, toolbar_paint::*};
 
 const WM_COMMAND: u32 = 0x0111;
 const WM_NOTIFY: u32 = 0x004E;
@@ -70,7 +74,10 @@ const WM_NOTIFY: u32 = 0x004E;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "InitCommonControls" => 0,
-        "ImageList_GetImageCount" | "ImageList_Destroy" | "ImageList_Read" | "ImageList_DrawIndirect" => 1,
+        "ImageList_GetImageCount" | "ImageList_Destroy" | "ImageList_Read" | "ImageList_DrawIndirect" | "ImageList_Duplicate" => 1,
+        "ImageList_SetOverlayImage" => 3,
+        "ImageList_Copy" => 5,
+        "ImageList_Merge" => 6,
         "ImageList_Write" => 2,
         "ImageList_WriteEx" => 3,
         "ImageList_ReadEx" => 4,
@@ -229,14 +236,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let (handle, colour_bitmap, extra) = if name == "ImageList_Replace" { (args[0], args[2], args[3]) } else { (args[0], args[1], args[2]) };
             let Some(template) = ctx.shared.borrow().ext.get::<ImageLists>().get(&handle).cloned() else { return ok(u32::MAX) };
             let Some(colour) = gdi::bitmap_pixels(ctx, memory, colour_bitmap) else { return ok(u32::MAX) };
-            let by_alpha = gdi::bitmap_argb(ctx, memory, colour_bitmap).and_then(|argb| split_by_alpha(&template, &argb, crate::win32::uxtheme::themed(ctx)));
-            let images = if let Some(images) = by_alpha {
-                images
-            } else if name == "ImageList_AddMasked" {
-                split(&template, &colour, None, Some(extra & 0xFF_FFFF))
+            let (mask, key) = if name == "ImageList_AddMasked" {
+                (None, Some(crate::win32::gfx::colorref_to_rgb(extra)))
             } else {
-                let mask = if extra != 0 { gdi::bitmap_pixels(ctx, memory, extra) } else { None };
-                split(&template, &colour, mask.as_ref(), None)
+                (if extra != 0 { gdi::bitmap_pixels(ctx, memory, extra) } else { None }, None)
+            };
+            let themed = crate::win32::uxtheme::themed(ctx);
+            let argb = gdi::bitmap_argb(ctx, memory, colour_bitmap);
+            let by_alpha = argb.as_ref().and_then(|argb| split_by_alpha(&template, argb, themed, mask.as_ref(), key));
+            let images: Vec<ListImage> = if let Some(images) = by_alpha {
+                images
+            } else {
+                let images = split(&template, &colour, mask.as_ref(), key);
+                match argb.as_ref().and_then(|argb| over_white(&template, argb, themed)) {
+                    Some(flat) => repainted(&template, images, &flat).into_iter().map(Into::into).collect(),
+                    None => images.into_iter().map(Into::into).collect(),
+                }
             };
             let mut shared = ctx.shared.borrow_mut();
             let list = shared.ext.get_mut::<ImageLists>().get_mut(&handle).expect("checked above");
@@ -256,8 +271,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "ImageList_LoadImageW" | "ImageList_LoadImageA" => ok(load_image_list(ctx, memory, name.ends_with('W'), args)),
         "ImageList_ReplaceIcon" => {
             // ReplaceIcon(list, index or -1 to add, icon)
-            let Some(width) = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| l.width) else { return ok(u32::MAX) };
-            let Some(image) = icon_image(ctx, args[2], width) else { return ok(u32::MAX) };
+            let Some((width, height, deep, masked)) = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| (l.width, l.height, l.deep(), l.flags & 1 != 0)) else { return ok(u32::MAX) };
+            // A program's icon with alpha, with comctl32 6: by its alpha.
+            let planes = user::icon_planes::icon_planes(ctx, args[2]).filter(|_| crate::win32::uxtheme::themed(ctx));
+            let by_alpha = planes.and_then(|planes| imagelist_draw::icon_with_alpha(&planes, width, height, deep, masked));
+            let Some(image) = by_alpha.or_else(|| icon_image(ctx, args[2], width).map(ListImage::from)) else { return ok(u32::MAX) };
             let mut shared = ctx.shared.borrow_mut();
             let list = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]).expect("checked above");
             let index = args[1] as i32;
@@ -269,14 +287,26 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         "ImageList_GetIcon" => {
-            // An icon handle made from the image.
-            let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| l.images.get(args[1] as usize).cloned());
-            let Some(image) = image else { return ok(0) };
-            let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_user_handle();
-            shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
+            // An icon handle made from the image; one kept by its alpha
+            // gets its planes too, drawn by its alpha.
+            let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| Some((l.images.get(args[1] as usize).cloned()?, l.flags & 1 != 0)));
+            let Some((image, masked)) = image else { return ok(0) };
+            let planes = imagelist_draw::icon_planes_of(&image, masked);
+            let handle = {
+                let mut shared = ctx.shared.borrow_mut();
+                let handle = shared.alloc_user_handle();
+                shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.image.clone(), small: image.image });
+                handle
+            };
+            if let Some(planes) = planes {
+                user::icon_planes::remember_icon_planes(ctx, handle, planes);
+            }
             ok(handle)
         }
+        "ImageList_Duplicate" => ok(imagelist_draw::duplicate(ctx, memory, args[0])),
+        "ImageList_Copy" => ok(imagelist_draw::copy(ctx, args)),
+        "ImageList_Merge" => ok(imagelist_draw::merge(ctx, memory, args)),
+        "ImageList_SetOverlayImage" => ok(imagelist_draw::set_overlay(ctx, args)),
         "ImageList_GetImageInfo" => {
             // IMAGEINFO(hbmImage, hbmMask pointer-sized, two ints, the
             // rectangle): no separate bitmaps; the image's place in a
@@ -325,7 +355,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // Frame's opacity (#1907).
             const ILS_ALPHA: u32 = 0x8;
             let size = read(memory, 0);
-            let alpha = if size >= field(12) && read(memory, field(10)) & ILS_ALPHA != 0 { read(memory, field(11)) & 0xFF } else { 255 };
+            // (comctl32 5 leaves it out: il2105.c's indirect-alpha80.)
+            let themed = crate::win32::uxtheme::themed(ctx);
+            let alpha = if themed && size >= field(12) && read(memory, field(10)) & ILS_ALPHA != 0 { read(memory, field(11)) & 0xFF } else { 255 };
             ok(draw_listed(ctx, memory, "ImageList_DrawEx", &draw, alpha))
         }
         "ImageList_Draw" | "ImageList_DrawEx" => ok(draw_listed(ctx, memory, name, args, 255)),
@@ -441,40 +473,3 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
 }
 
-/// ImageList_Draw(list, index, dc, x, y, style) or (`name`
-/// "ImageList_DrawEx") ImageList_DrawEx(list, index, dc, x, y, dx, dy,
-/// bk, fg, style), at the opacity `alpha` (255 opaque; ILS_ALPHA's Frame,
-/// #1907): 1 drawn, 0 when the list has no such image.
-fn draw_listed(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], alpha: u32) -> u32 {
-    let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| Some((l.images.get(args[1] as usize).cloned()?, l.flags)));
-    let Some((mut image, flags)) = image else { return 0 };
-    // ILC_MIRROR: the images are drawn as they are on a mirrored
-    // DC, not reflected (comctl32 5 on Windows Server 2022 and
-    // 2025; ILD_MIRROR there changes nothing: the MIRROR guest's
-    // "leftovers", run 50496433591, #845).
-    if flags & ILC_MIRROR != 0 && ctx.shared.borrow().gdi.dcs.get(&args[2]).is_some_and(|dc| dc.attrs.mirrored()) {
-        image = reflected(&image);
-    }
-    // ILD_MASK: a list with a mask (ILC_MASK) draws its mask as
-    // SRCAND does, black where the image shows and the DC kept
-    // where it does not; one without a mask draws its image (#1880:
-    // scripts/windows-oracle/winscp1878.c's mask1880 lines, Server
-    // 2025 and 2022). The Delphi VCL draws an image so into a
-    // monochrome bitmap to make the mask of the copy it puts on a
-    // button (WinSCP's Login button), which was drawn whole into
-    // it: the copy showed only the image's darkest pixels. (Windows'
-    // mask of alpha images added without one is all black, their
-    // alpha alone making them see-through, which the copy keeps;
-    // OTW keeps no alpha in a list, its see-through pixels are the
-    // mask here, and the copy is see-through where Windows' is.)
-    const ILD_MASK: u32 = 0x10;
-    const ILC_MASK: u32 = 0x1;
-    let ex = name == "ImageList_DrawEx";
-    let style = if ex { args[9] } else { args[5] };
-    if style & ILD_MASK != 0 && flags & ILC_MASK != 0 {
-        image.pixels.iter_mut().for_each(|pixel| *pixel = pixel.map(|_| 0));
-    }
-    let size = if ex { Some((args[5] as i32, args[6] as i32)) } else { None };
-    crate::win32::icon::draw_image_at(ctx, memory, args[2], args[3] as i32, args[4] as i32, &image, size, false, alpha);
-    1
-}

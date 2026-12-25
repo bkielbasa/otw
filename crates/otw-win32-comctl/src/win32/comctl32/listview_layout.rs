@@ -452,7 +452,7 @@ pub(super) fn view_of(ctx: &ApiContext, hwnd: u32) -> u32 {
 
 /// An image list's size and image `index` (None when there is no such
 /// list or image).
-pub(crate) fn list_image(ctx: &ApiContext, list: u32, index: i32) -> (Option<(i32, i32)>, Option<crate::win32::icon::IconImage>) {
+pub(crate) fn list_image(ctx: &ApiContext, list: u32, index: i32) -> (Option<(i32, i32)>, Option<crate::win32::commctrl::ListImage>) {
     let shared = ctx.shared.borrow();
     let Some(lists) = shared.ext.find::<crate::win32::commctrl::ImageLists>() else { return (None, None) };
     let Some(images) = lists.get(&list) else { return (None, None) };

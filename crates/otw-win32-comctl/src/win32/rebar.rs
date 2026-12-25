@@ -38,7 +38,6 @@ use crate::win32::{
     commctrl::{ImageLists, LabelFont},
     gdi::sys_color,
     gfx::{colorref_to_rgb, rgb_to_colorref, Fill, PatternPixel, Rect, Rgb, Surface},
-    icon::draw_image,
     ttfont::FaceLine,
     user,
     x64::{Layout, View, F},

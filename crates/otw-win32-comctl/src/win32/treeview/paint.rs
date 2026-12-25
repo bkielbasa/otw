@@ -234,7 +234,7 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         for (list, index, x, y) in images {
             let image = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).and_then(|l| l.images.get(index.max(0) as usize).cloned());
             if let Some(image) = image {
-                icon::draw_image(ctx, memory, hdc, x, y, &image, None, false);
+                crate::win32::commctrl::draw_list_image(ctx, memory, hdc, x, y, &image, false);
             }
         }
         if handle == tree.insert_mark {

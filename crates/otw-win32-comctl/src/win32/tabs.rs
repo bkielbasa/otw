@@ -581,7 +581,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let owner_drawn = style & TCS_OWNERDRAWFIXED != 0;
     // Each tab's image (#766): its padding in, in the middle of the tab's
     // height; the label after it and one more padding.
-    let images: Vec<Option<crate::win32::icon::IconImage>> = tabs.tabs.iter().map(|tab| tab_image(ctx, &tabs, tab)).collect();
+    let images: Vec<Option<crate::win32::commctrl::ListImage>> = tabs.tabs.iter().map(|tab| tab_image(ctx, &tabs, tab)).collect();
     let icon_width = crate::win32::comctl32::list_image(ctx, tabs.image_list, -1).0.map_or(16, |(w, _)| w);
     let widths = label_widths(ctx, hwnd, &tabs);
     let label_x = |index: usize, tab: &Tab, r: &Rect| label_start(&tabs, style, tab, r, widths[index], icon_width);
@@ -712,7 +712,7 @@ fn theme_tab_state(selected: bool, disabled: bool, hot: bool) -> i32 {
 }
 
 /// The image a tab shows: its iImage of the control's image list.
-fn tab_image(ctx: &ApiContext, tabs: &Tabs, tab: &Tab) -> Option<crate::win32::icon::IconImage> {
+fn tab_image(ctx: &ApiContext, tabs: &Tabs, tab: &Tab) -> Option<crate::win32::commctrl::ListImage> {
     if tabs.image_list == 0 || tab.image < 0 {
         return None;
     }
