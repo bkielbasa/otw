@@ -217,8 +217,13 @@ pub fn shown_rows(surface: &mut Surface, rows: core::ops::Range<i32>, (width, he
 /// (the screen's size): the program's top-level windows, back to front,
 /// on the desktop's colour, and what it drew on the screen DC over them.
 /// Only `area` is composed: a colour picker's GetPixel composes one pixel
-/// (#956).
-pub fn compose_area(shared: &SharedState, area: Rect, screen: &mut Surface) {
+/// (#956). `capture`: the program reads the screen (BitBlt or GetPixel
+/// of the screen DC), which shows a window with a display affinity
+/// (WDA_MONITOR, WDA_EXCLUDEFROMCAPTURE) black inside the frame's line
+/// that shows (a window without a wide frame black whole), under the
+/// windows above it (#2042, wda2042.c on Windows Server 2025; other
+/// values Windows takes are kept, not drawn so: not measured).
+pub fn compose_area(shared: &SharedState, area: Rect, screen: &mut Surface, capture: bool) {
     const WS_CHILD: u32 = 0x4000_0000;
     let area = area.intersect(&screen.bounds());
     if area.is_empty() {
@@ -231,6 +236,16 @@ pub fn compose_area(shared: &SharedState, area: Rect, screen: &mut Surface) {
             continue;
         }
         super::compose_window(shared, window.hwnd, &mut part, window.x - area.left, window.y - area.top, false);
+        if capture && matches!(window.display_affinity, 1 | 0x11) {
+            let shown = crate::win32::user::shown_bounds(window);
+            let line = crate::win32::user::wide_frame(window.style) as i32;
+            let inside = Rect::new(shown.left + line, shown.top + line, shown.right - line, shown.bottom - line);
+            let inside = inside.offset(window.x - area.left, window.y - area.top).intersect(&part.bounds());
+            let width = part.width as usize;
+            for y in (inside.top..inside.bottom).filter(|_| !inside.is_empty()) {
+                part.pixels[y as usize * width..][inside.left as usize..inside.right as usize].fill(0);
+            }
+        }
     }
     let (w, n) = (screen.width as usize, part.width as usize);
     for (y, row) in (area.top..area.bottom).zip(part.pixels.chunks_exact(n.max(1))) {

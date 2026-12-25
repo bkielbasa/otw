@@ -1,0 +1,38 @@
+name: wda2042
+on:
+  push:
+    branches: [ci-2042]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Display affinity and extended frame bounds (#2042, #2074)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 wda2042.c user32.lib gdi32.lib dwmapi.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "wda2042.exe > out\wda2042.txt 2>&1"
+          $code = $LASTEXITCODE
+          cmd /c "wda2042.exe b > out\wda2042b.txt 2>&1"
+          Write-Host "wda2042.exe b exited with $LASTEXITCODE"
+          Get-Content out\wda2042.txt | Select-Object -First 60
+          Write-Host "wda2042.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wda2042-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

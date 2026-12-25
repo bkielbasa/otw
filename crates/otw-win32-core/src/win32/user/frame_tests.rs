@@ -439,7 +439,7 @@ fn the_frame_shows_one_pixel_and_the_desktop_through_the_rest() {
     // next to it.
     assert_eq!(shown_rects(w, 200, 100), [Rect::new(307, 200, 493, 293)]);
     let mut screen = Surface::new(1024, 768, 24);
-    crate::win32::gdi::screen::compose_area(&shared, Rect::new(290, 190, 510, 310), &mut screen);
+    crate::win32::gdi::screen::compose_area(&shared, Rect::new(290, 190, 510, 310), &mut screen, true);
     let desktop = crate::win32::gdi::screen::DESKTOP;
     for (x, y, want) in [(300, 250, desktop), (306, 250, desktop), (307, 250, outline), (492, 250, outline), (493, 250, desktop), (400, 299, desktop), (400, 292, outline), (400, 200, outline), (400, 210, bar)] {
         assert_eq!(screen.get(x, y), Some(want), "{x},{y}");

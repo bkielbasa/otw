@@ -48,8 +48,16 @@ pub fn edge_width(style: u32, ex_style: u32) -> i32 {
 /// (WM_NCCALCSIZE) shows to a pixel outside its client area where that
 /// is in the frame.
 pub fn shown_bounds(window: &GuestWindow) -> Rect {
+    if window.minimized {
+        return Rect::sized(0, 0, window.width, window.height);
+    }
+    frame_bounds(window)
+}
+
+/// [`shown_bounds`] of a window as if it were not minimized.
+fn frame_bounds(window: &GuestWindow) -> Rect {
     let whole = Rect::sized(0, 0, window.width, window.height);
-    if window.style & WS_CHILD != 0 || window.minimized || !wide_frame(window.style) {
+    if window.style & WS_CHILD != 0 || !wide_frame(window.style) {
         return whole;
     }
     // (A client edge is in the frame's hidden part; a static edge shows,
@@ -67,6 +75,30 @@ pub fn shown_bounds(window: &GuestWindow) -> Rect {
     }
     let hidden = |inset: i32| (inset - 1).max(0);
     Rect::new(hidden(left), 0, window.width - hidden(right), window.height - hidden(bottom)).intersect(&whole)
+}
+
+/// What DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS) answers for a
+/// top-level window, in screen coordinates (#2074; windows-oracle
+/// `wda2042.c`, Windows Server 2025, x86 and x64 alike): the part of it
+/// that shows ([`shown_bounds`]), whether it is shown, hidden or
+/// minimized; a window too short for its frame and caption (a minimized
+/// one, 160 x 28) shows down to its bottom, one shorter than its frame
+/// (a WS_POPUP | WS_THICKFRAME one) to a pixel under its client area.
+/// Maximized, it is cut to the screen (a window that took its frame into
+/// its client area: 0,0-1024,728 of -8,-8-1032,728).
+pub fn extended_frame_bounds(gui: &GuiState, window: &GuestWindow) -> Rect {
+    let mut bounds = frame_bounds(window);
+    if window.style & WS_CHILD == 0 && wide_frame(window.style) && !window.maximized {
+        let (_, top, _, bottom) = nc_insets(window);
+        let client_bottom = (window.height - bottom).max(top.min(window.height));
+        bounds.bottom = bounds.bottom.max((client_bottom + 1).min(window.height));
+    }
+    let (x, y) = window_screen_origin(gui, window.hwnd);
+    let bounds = bounds.offset(x, y);
+    if window.maximized {
+        return bounds.intersect(&Rect::new(0, 0, gui.screen.0, gui.screen.1));
+    }
+    bounds
 }
 
 /// Non-client insets (left, top, right, bottom) of a window.

@@ -125,6 +125,10 @@ pub struct GuestWindow {
     /// show it by (`icon::of_window`, #870, #875).
     pub icon_small: u32,
     pub icon_big: u32,
+    /// What SetWindowDisplayAffinity gave it (WDA_NONE 0, WDA_MONITOR 1,
+    /// WDA_EXCLUDEFROMCAPTURE 0x11, or any other value Windows takes):
+    /// the program's own reads of the screen see it black (#2042).
+    pub display_affinity: u32,
 }
 
 /// State kept by the built-in control classes.

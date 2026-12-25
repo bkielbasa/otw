@@ -22,6 +22,31 @@ use crate::win32::GuestWindow;
 
 /// DWMWA_CAPTION_BUTTON_BOUNDS.
 pub const DWMWA_CAPTION_BUTTON_BOUNDS: u32 = 5;
+/// DWMWA_EXTENDED_FRAME_BOUNDS.
+pub const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+
+/// The rectangle DwmGetWindowAttribute answers for `attribute` (one of
+/// the two above) of `hwnd`: Err for a window that is not top-level
+/// (none, a child, the desktop: E_HANDLE, wda2042.c); Ok(None) for the
+/// caption buttons of another process's window (not known here).
+pub fn rect_attribute(ctx: &crate::win32::ApiContext, hwnd: u32, attribute: u32) -> Result<Option<Rect>, ()> {
+    use crate::win32::user::WS_CHILD;
+    {
+        let shared = ctx.shared.borrow();
+        if let Some(w) = shared.gui.window(hwnd) {
+            if w.parent != 0 && w.style & WS_CHILD != 0 {
+                return Err(());
+            }
+            return Ok(Some(if attribute == DWMWA_CAPTION_BUTTON_BOUNDS { buttons(w).bounds } else { crate::win32::user::extended_frame_bounds(&shared.gui, w) }));
+        }
+    }
+    crate::win32::xmsg::other_process(ctx, hwnd).ok_or(())?;
+    match crate::win32::embed::geometry_of(hwnd) {
+        Some(g) if g.child => Err(()),
+        Some(g) if attribute == DWMWA_EXTENDED_FRAME_BOUNDS => Ok(Some(Rect::new(g.frame.0, g.frame.1, g.frame.2, g.frame.3))),
+        _ => Ok(None),
+    }
+}
 
 /// The DWM's caption buttons of a window, in its coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

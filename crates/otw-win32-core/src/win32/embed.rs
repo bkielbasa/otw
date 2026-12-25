@@ -39,6 +39,15 @@ pub struct Geometry {
     /// It and its ancestors are visible (IsWindowVisible: a minimized
     /// window is, #1855).
     pub visible: bool,
+    /// A child window (not top-level): it has no display affinity and no
+    /// DWM frame bounds (#2042, #2074).
+    pub child: bool,
+    /// DWMWA_EXTENDED_FRAME_BOUNDS of a top-level window, on the screen
+    /// (`user::extended_frame_bounds`, #2074).
+    pub frame: (i32, i32, i32, i32),
+    /// What SetWindowDisplayAffinity gave it (#2042): another process's
+    /// GetWindowDisplayAffinity reads it.
+    pub affinity: u32,
 }
 
 /// A picture for a window of another process: `width` x `height` 0RGB
@@ -153,13 +162,23 @@ pub fn geometry_of(hwnd: u32) -> Option<Geometry> {
 
 /// The geometry of this process's windows: the top-level ones, or all.
 pub fn geometry_list(gui: &crate::win32::GuiState, all: bool) -> Vec<(u32, Geometry)> {
-    use crate::win32::user::{client_size, is_window_visible, window_screen_rect, WS_CHILD};
+    use crate::win32::user::{client_size, extended_frame_bounds, is_window_visible, window_screen_rect, WS_CHILD};
     gui.windows
         .iter()
         .filter(|w| all || w.parent == 0 || w.style & WS_CHILD == 0)
         .map(|w| {
             let r = window_screen_rect(gui, w.hwnd);
-            (w.hwnd, Geometry { client: client_size(w), rect: (r.left, r.top, r.right, r.bottom), visible: is_window_visible(gui, w.hwnd) })
+            let child = w.parent != 0 && w.style & WS_CHILD != 0;
+            let f = if child { r } else { extended_frame_bounds(gui, w) };
+            let geometry = Geometry {
+                client: client_size(w),
+                rect: (r.left, r.top, r.right, r.bottom),
+                visible: is_window_visible(gui, w.hwnd),
+                child,
+                frame: (f.left, f.top, f.right, f.bottom),
+                affinity: w.display_affinity,
+            };
+            (w.hwnd, geometry)
         })
         .collect()
 }
@@ -319,7 +338,7 @@ mod tests {
     #[test]
     fn a_process_publishes_its_own_windows_only() {
         let mut shared = Shared::default();
-        let g = |w| Geometry { client: (w, 10), rect: (0, 0, w, 10), visible: true };
+        let g = |w| Geometry { client: (w, 10), rect: (0, 0, w, 10), visible: true, ..Default::default() };
         shared.publish(1, &[(0x10, g(100)), (0x11, g(50))]);
         shared.publish(2, &[(0x20, g(30))]);
         shared.publish(1, &[(0x10, g(120))]);

@@ -1,0 +1,188 @@
+pointer size 8, system dpi 96
+== b values
+  value set 0x4: ret 0 err 87
+  value get: ret 1 err 57005 value 0
+  value set 0x5: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x5
+  value set 0x6: ret 0 err 87
+  value get: ret 1 err 57005 value 0x5
+  value set 0x7: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x7
+  value set 0x8: ret 0 err 87
+  value get: ret 1 err 57005 value 0x7
+  value set 0x9: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x9
+  value set 0xa: ret 0 err 87
+  value get: ret 1 err 57005 value 0x9
+  value set 0xb: ret 1 err 57005
+  value get: ret 1 err 57005 value 0xb
+  value set 0xc: ret 0 err 87
+  value get: ret 1 err 57005 value 0xb
+  value set 0xd: ret 1 err 57005
+  value get: ret 1 err 57005 value 0xd
+  value set 0xe: ret 0 err 87
+  value get: ret 1 err 57005 value 0xd
+  value set 0xf: ret 1 err 57005
+  value get: ret 1 err 57005 value 0xf
+  value set 0x13: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x13
+  value set 0x14: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x14
+  value set 0x15: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x15
+  value set 0x18: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x18
+  value set 0x1f: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x1f
+  value set 0x20: ret 0 err 87
+  value get: ret 1 err 57005 value 0x1f
+  value set 0x21: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x21
+  value set 0x22: ret 0 err 87
+  value get: ret 1 err 57005 value 0x21
+  value set 0x31: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x31
+  value set 0x40: ret 0 err 87
+  value get: ret 1 err 57005 value 0x31
+  value set 0x41: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x41
+  value set 0x42: ret 0 err 87
+  value get: ret 1 err 57005 value 0x41
+  value set 0x80: ret 0 err 87
+  value get: ret 1 err 57005 value 0x41
+  value set 0x100: ret 0 err 87
+  value get: ret 1 err 57005 value 0x41
+  value set 0x102: ret 0 err 87
+  value get: ret 1 err 57005 value 0x41
+  value set 0x111: ret 1 err 57005
+  value get: ret 1 err 57005 value 0x111
+  value set 0x10000: ret 0 err 87
+  value get: ret 1 err 57005 value 0x111
+  value set 0x10002: ret 0 err 87
+  value get: ret 1 err 57005 value 0x111
+  value set 0x80000000: ret 0 err 87
+  value get: ret 1 err 57005 value 0x111
+  value set 0x80000002: ret 0 err 87
+  value get: ret 1 err 57005 value 0x111
+  value set 0xfffffffd: ret 1 err 57005
+  value get: ret 1 err 57005 value 0xfffffffd
+  value set 0xfffffffe: ret 1 err 57005
+  value get: ret 1 err 57005 value 0xfffffffe
+  value set 0: ret 1 err 57005
+  value get: ret 1 err 57005 value 0
+== b order
+null window size 8: hr 0x8007007a first 77
+null window size 0: hr 0x80070057 first 77
+null window null buffer: hr 0x80070057 first 77
+child size 8: hr 0x8007007a first 77
+child size 0: hr 0x80070057 first 77
+child null buffer: hr 0x80070057 first 77
+top null buffer size 8: hr 0x80070057 first 77
+top null buffer size 0: hr 0x80070057 first 77
+null window attribute 1000: hr 0x80070057 first 77
+top attribute 1000 size 0: hr 0x80070057 first 77
+null window caption buttons size 8: hr 0x8007007a first 77
+child caption buttons: hr 0x80070006 first 77
+== b frames
+popup thickframe minimized: style 0xb4040000 ex 0x100 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -31994,-32000--31846,-31978
+tool window minimized: style 0x34cf0000 ex 0x180 dpi 96 show 2
+  window: 0,692-160,720
+  client: 0,692-0,692
+  bounds: hr 0 7,692-153,720
+dialog frame minimized: style 0xb4c80080 ex 0x101 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -31993,-32000--31847,-31972
+popup minimized: style 0xb4000000 ex 0 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -32000,-32000--31840,-31972
+client edge minimized: style 0x34cf0000 ex 0x300 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -31991,-32000--31849,-31972
+custom nc framechanged: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 120,140-520,440
+  bounds: hr 0 120,140-520,440
+custom nc sides framechanged: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,140-512,432
+  bounds: hr 0 127,140-513,433
+custom nc sides maximized: style 0x15cf0000 ex 0x100 dpi 96 show 3
+  window: -8,-8-1032,728
+  client: 0,-8-1024,720
+  bounds: hr 0 0,0-1024,720
+== b capture
+  none corner (4 outside to 12 inside), r g b by brightness:
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+  monitor corner (4 outside to 12 inside), r g b by brightness:
+    ................
+    ................
+    ................
+    ................
+    ................
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+  exclude corner (4 outside to 12 inside), r g b by brightness:
+    ................
+    ................
+    ................
+    ................
+    ................
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+    ............####
+  exclude, a green popup over 104,104-108,108 corner (4 outside to 12 inside), r g b by brightness:
+    ................
+    ................
+    ................
+    ................
+    ................
+    ............####
+    ............####
+    ............####
+    ........GGGG####
+    ........GGGG####
+    ........GGGG####
+    ........GGGG####
+    ............####
+    ............####
+    ............####
+    ............####
+done

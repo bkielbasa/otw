@@ -671,7 +671,7 @@ fn refresh_screen(shared: &mut SharedState, area: Rect) {
             if (surface.width, surface.height, surface.bits_per_pixel) != (w, h, 24) {
                 surface = Surface::new(w, h, 24);
             }
-            screen::compose_area(shared, area, &mut surface);
+            screen::compose_area(shared, area, &mut surface, true);
         }
     }
     shared.gdi.screen = surface;

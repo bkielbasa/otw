@@ -91,6 +91,7 @@ mod mdi_keys_tests;
 #[cfg(test)]
 mod ncmouse_tests;
 mod arrange;
+mod affinity;
 #[cfg(test)]
 mod arrange_tests;
 #[cfg(test)]
@@ -103,6 +104,8 @@ mod message_tests;
 mod screen_tests;
 #[cfg(test)]
 mod dwmframe_tests;
+#[cfg(test)]
+mod affinity_tests;
 #[cfg(test)]
 mod find_tests;
 #[cfg(test)]

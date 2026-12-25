@@ -1053,30 +1053,43 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(S_OK)
         }
         // (window, attribute, buffer, size): nothing set (not cloaked, no
-        // special colours); the frame bounds are the window's rectangle.
-        // (Firefox takes a window it reads as cloaked for hidden, and then
+        // special colours). (Firefox takes a window it reads as cloaked for hidden, and then
         // stops drawing it.)
         // DWMWA_CAPTION_BUTTON_BOUNDS: where the DWM has the caption
         // buttons, in the window's coordinates; a buffer under a RECT is
         // HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER) (#2004, dwm2004.c).
+        // DWMWA_EXTENDED_FRAME_BOUNDS: the part of a top-level window
+        // that shows, on the screen (`user::extended_frame_bounds`; Qt
+        // takes the window's rectangle less it as its invisible frame,
+        // #2074, wda2042.c). For both: no buffer or a size of 0
+        // E_INVALIDARG, then a size under 16 as above, then a window that
+        // is not top-level (none, a child, the desktop) E_HANDLE; 16
+        // bytes written whatever the size.
         "DwmGetWindowAttribute" => {
-            if args[1] == crate::win32::dwmcaption::DWMWA_CAPTION_BUTTON_BOUNDS {
+            use crate::win32::dwmcaption::{DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS};
+            // (No attribute 0, none from 40 on: E_INVALIDARG whatever
+            // else, wda2042.c.)
+            if args[1] == 0 || args[1] >= 40 {
+                return ok(E_INVALIDARG);
+            }
+            if args[1] == DWMWA_CAPTION_BUTTON_BOUNDS || args[1] == DWMWA_EXTENDED_FRAME_BOUNDS {
+                let buffer = crate::win32::x64::whole_arg(ctx, args, 2);
+                if buffer == 0 || args[3] == 0 {
+                    return ok(E_INVALIDARG);
+                }
                 if args[3] < 16 {
                     return ok(0x8007_007A);
                 }
-                let bounds = ctx.shared.borrow().gui.window(args[0]).map(|w| crate::win32::dwmcaption::buttons(w).bounds);
-                if let Some(r) = bounds {
-                    for (i, v) in [r.left, r.top, r.right, r.bottom].into_iter().enumerate() {
-                        let _ = memory.write_u32(args[2] + 4 * i as u32, v as u32);
+                match crate::win32::dwmcaption::rect_attribute(ctx, args[0], args[1]) {
+                    Ok(Some(r)) => {
+                        let _ = crate::win32::gdi::write_rect_at(memory, buffer, r);
+                        return ok(S_OK);
                     }
-                    return ok(S_OK);
+                    Ok(None) => {}
+                    Err(()) => return ok(0x8007_0006),
                 }
             }
             let _ = memory.write_bytes(args[2], &vec![0u8; args[3].min(256) as usize]);
-            const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
-            if args[1] == DWMWA_EXTENDED_FRAME_BOUNDS && args[3] >= 16 {
-                call(ctx, memory, "USER32.dll", "GetWindowRect", &[args[0], args[2]]);
-            }
             ok(S_OK)
         }
         // (window, message, wParam, lParam, &result): WM_NCHITTEST over a

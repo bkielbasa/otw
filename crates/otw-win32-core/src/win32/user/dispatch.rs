@@ -32,6 +32,9 @@ pub(super) fn dispatch_call(
     if crate::win32::rawinput::arg_count(name).is_some() {
         return crate::win32::rawinput::dispatch(ctx, memory, name, args, count);
     }
+    if super::affinity::arg_count(name).is_some() {
+        return Some(ApiOutcome::new(super::affinity::dispatch(ctx, memory, name, args), count));
+    }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let a = |i: usize| args[i] as i32;
     // A RECT or POINT argument whole: a 64-bit program's may be above

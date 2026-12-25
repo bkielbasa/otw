@@ -589,7 +589,7 @@ pub fn screen_of(shared: &SharedState) -> Surface {
     let (w, h) = shared.gui.screen;
     let mut screen = Surface::new(w, h, 24);
     let whole = screen.bounds();
-    crate::win32::gdi::screen::compose_area(shared, whole, &mut screen);
+    crate::win32::gdi::screen::compose_area(shared, whole, &mut screen, false);
     screen
 }
 

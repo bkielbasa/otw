@@ -1,0 +1,270 @@
+pointer size 8, system dpi 96
+== wda
+top-level window, hidden:
+  hidden get: ret 1 err 57005 value 0
+  hidden set 0: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0
+  hidden set 0x1: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0x1
+  hidden set 0x11: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0x11
+  hidden set 0: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0
+  hidden set 0x2: ret 0 err 87
+  hidden get: ret 1 err 57005 value 0
+  hidden set 0x10: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0x10
+  hidden set 0x12: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0x12
+  hidden set 0x3: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0x3
+  hidden set 0xffffffff: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0xffffffff
+  hidden set 0x11: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0x11
+  hidden set 0x1: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0x1
+  hidden set 0: ret 1 err 57005
+  hidden get: ret 1 err 57005 value 0
+top-level window, shown:
+  shown get: ret 1 err 57005 value 0
+  shown set 0: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0
+  shown set 0x1: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0x1
+  shown set 0x11: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0x11
+  shown set 0: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0
+  shown set 0x2: ret 0 err 87
+  shown get: ret 1 err 57005 value 0
+  shown set 0x10: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0x10
+  shown set 0x12: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0x12
+  shown set 0x3: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0x3
+  shown set 0xffffffff: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0xffffffff
+  shown set 0x11: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0x11
+  shown set 0x1: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0x1
+  shown set 0: ret 1 err 57005
+  shown get: ret 1 err 57005 value 0
+child window:
+  child get: ret 0 err 87 value 0x77777777
+  child set 0x1: ret 0 err 87
+  child get: ret 0 err 87 value 0x77777777
+  child set 0x11: ret 0 err 87
+  child get: ret 0 err 87 value 0x77777777
+  child set 0: ret 0 err 87
+  child get: ret 0 err 87 value 0x77777777
+owned popup:
+  owned set 0x11: ret 1 err 57005
+  owned get: ret 1 err 57005 value 0x11
+  owned set 0: ret 1 err 57005
+  owned get: ret 1 err 57005 value 0
+message-only window:
+  message set 0x11: ret 0 err 87
+  message get: ret 0 err 87 value 0x77777777
+  message set 0: ret 0 err 87
+  message get: ret 0 err 87 value 0x77777777
+layered window:
+  layered set 0x11: ret 1 err 57005
+  layered get: ret 1 err 57005 value 0x11
+  layered set 0: ret 1 err 57005
+  layered get: ret 1 err 57005 value 0
+the desktop window:
+  desktop set 0x1: ret 0 err 5
+  desktop get: ret 0 err 87 value 0x77777777
+no window:
+  null set 0x1: ret 0 err 1400
+  null get: ret 0 err 1400 value 0x77777777
+  null get: ret 0 err 1400 value 0x77777777
+  bogus set 0x1: ret 0 err 1400
+  bogus get: ret 0 err 1400 value 0x77777777
+  destroyed set 0x1: ret 0 err 1400
+  destroyed get: ret 0 err 1400 value 0x77777777
+Get with a null pointer:
+  null pointer get: ret 0 err 998
+other process's window: found
+  other get: ret 1 err 57005 value 0
+  other set 0x1: ret 0 err 5
+  other get: ret 1 err 57005 value 0
+  other set 0x11: ret 0 err 5
+  other get: ret 1 err 57005 value 0
+  other set 0: ret 0 err 5
+  other get: ret 1 err 57005 value 0
+Get from another process (this one's window set to 0x11):
+  from another process get: ret 1 err 57005 value 0x11
+BitBlt of the screen (window background red, behind it the desktop):
+  none screen at the middle: rgb 255 0 0
+  monitor screen at the middle: rgb 0 0 0
+  exclude screen at the middle: rgb 0 0 0
+  none again screen at the middle: rgb 255 0 0
+  hidden (the backdrop) screen at the middle: rgb 35 35 35
+== frame
+unaware overlapped: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+unaware child with a frame: style 0x50cf0000 ex 0x100 dpi 96 show 1
+  window: 148,191-298,291
+  client: 156,222-290,283
+  bounds: hr 0x80070006 2004318071,2004318071-2004318071,2004318071
+unaware plain child: style 0x50000000 ex 0 dpi 96 show 1
+  window: 148,191-298,291
+  client: 148,191-298,291
+  bounds: hr 0x80070006 2004318071,2004318071-2004318071,2004318071
+unaware overlapped minimized after: style 0x34cf0000 ex 0x100 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -31993,-32000--31847,-31972
+unaware overlapped restored: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+unaware overlapped moved: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: -50,-60-283,162
+  client: -42,-29-275,154
+  bounds: hr 0 -43,-60-276,155
+unaware overlapped hidden: style 0x4cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+unaware caption fixed: style 0x14c80000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+unaware dialog frame: style 0x94c80080 ex 0x101 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+unaware popup: style 0x94000000 ex 0 dpi 96 show 1
+  window: 120,140-520,440
+  client: 120,140-520,440
+  bounds: hr 0 120,140-520,440
+unaware popup border: style 0x94800000 ex 0 dpi 96 show 1
+  window: 120,140-520,440
+  client: 121,141-519,439
+  bounds: hr 0 120,140-520,440
+unaware popup thickframe: style 0x94040000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 127,147-513,433
+  bounds: hr 0 126,140-514,434
+unaware tool window: style 0x14cf0000 ex 0x180 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+unaware client edge: style 0x14cf0000 ex 0x300 dpi 96 show 1
+  window: 120,140-520,440
+  client: 130,173-510,430
+  bounds: hr 0 129,140-511,431
+unaware maximized: style 0x15cf0000 ex 0x100 dpi 96 show 3
+  window: -8,-8-1032,728
+  client: 0,23-1024,720
+  bounds: hr 0 0,0-1024,720
+unaware minimized: style 0x34cf0000 ex 0x100 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -31993,-32000--31847,-31972
+unaware custom nc: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+unaware custom nc maximized: style 0x15cf0000 ex 0x100 dpi 96 show 3
+  window: -8,-8-1032,728
+  client: -8,-8-1032,728
+  bounds: hr 0 0,0-1024,728
+permonitor2 overlapped: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+permonitor2 child with a frame: style 0x50cf0000 ex 0x100 dpi 96 show 1
+  window: 148,191-298,291
+  client: 156,222-290,283
+  bounds: hr 0x80070006 2004318071,2004318071-2004318071,2004318071
+permonitor2 plain child: style 0x50000000 ex 0 dpi 96 show 1
+  window: 148,191-298,291
+  client: 148,191-298,291
+  bounds: hr 0x80070006 2004318071,2004318071-2004318071,2004318071
+permonitor2 overlapped minimized after: style 0x34cf0000 ex 0x100 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -31993,-32000--31847,-31972
+permonitor2 overlapped restored: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+permonitor2 overlapped moved: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: -50,-60-283,162
+  client: -42,-29-275,154
+  bounds: hr 0 -43,-60-276,155
+permonitor2 overlapped hidden: style 0x4cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+permonitor2 caption fixed: style 0x14c80000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+permonitor2 dialog frame: style 0x94c80080 ex 0x101 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+permonitor2 popup: style 0x94000000 ex 0 dpi 96 show 1
+  window: 120,140-520,440
+  client: 120,140-520,440
+  bounds: hr 0 120,140-520,440
+permonitor2 popup border: style 0x94800000 ex 0 dpi 96 show 1
+  window: 120,140-520,440
+  client: 121,141-519,439
+  bounds: hr 0 120,140-520,440
+permonitor2 popup thickframe: style 0x94040000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 127,147-513,433
+  bounds: hr 0 126,140-514,434
+permonitor2 tool window: style 0x14cf0000 ex 0x180 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+permonitor2 client edge: style 0x14cf0000 ex 0x300 dpi 96 show 1
+  window: 120,140-520,440
+  client: 130,173-510,430
+  bounds: hr 0 129,140-511,431
+permonitor2 maximized: style 0x15cf0000 ex 0x100 dpi 96 show 3
+  window: -8,-8-1032,728
+  client: 0,23-1024,720
+  bounds: hr 0 0,0-1024,720
+permonitor2 minimized: style 0x34cf0000 ex 0x100 dpi 96 show 2
+  window: -32000,-32000--31840,-31972
+  client: -32000,-32000--32000,-32000
+  bounds: hr 0 -31993,-32000--31847,-31972
+permonitor2 custom nc: style 0x14cf0000 ex 0x100 dpi 96 show 1
+  window: 120,140-520,440
+  client: 128,171-512,432
+  bounds: hr 0 127,140-513,433
+permonitor2 custom nc maximized: style 0x15cf0000 ex 0x100 dpi 96 show 3
+  window: -8,-8-1032,728
+  client: -8,-8-1032,728
+  bounds: hr 0 0,0-1024,728
+== sizes
+size 0: hr 0x80070057 bytes 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77
+size 8: hr 0x8007007a bytes 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77
+size 15: hr 0x8007007a bytes 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77 77
+size 16: hr 0 bytes 7f 00 00 00 8c 00 00 00 01 02 00 00 b1 01 00 00 77 77 77 77 77 77 77 77
+size 17: hr 0 bytes 7f 00 00 00 8c 00 00 00 01 02 00 00 b1 01 00 00 77 77 77 77 77 77 77 77
+size 20: hr 0 bytes 7f 00 00 00 8c 00 00 00 01 02 00 00 b1 01 00 00 77 77 77 77 77 77 77 77
+size 32: hr 0 bytes 7f 00 00 00 8c 00 00 00 01 02 00 00 b1 01 00 00 77 77 77 77 77 77 77 77
+size 4096: hr 0 bytes 7f 00 00 00 8c 00 00 00 01 02 00 00 b1 01 00 00 77 77 77 77 77 77 77 77
+null buffer: hr 0x80070057
+null window: hr 0x80070006 first 77
+bogus window: hr 0x80070006 first 77
+desktop window: hr 0x80070006 2004318071,2004318071-2004318071,2004318071
+child window: hr 0x80070006 first 77
+attribute 0: hr 0x80070057 first 77
+attribute 40: hr 0x80070057 first 77
+attribute 1000: hr 0x80070057 first 77
+attribute 4294967295: hr 0x80070057 first 77
+done
