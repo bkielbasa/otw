@@ -85,6 +85,79 @@ pub(super) fn stall_watchdog(process: &Arc<ProcessShared>) {
     });
 }
 
+/// OTW_MEM_REPORT=N: every N seconds while the process runs, the host
+/// memory its address space holds (#2208): the pool's and the rest's, and
+/// its largest ranges by what the host holds of them.
+pub(super) fn mem_report(process: &Arc<ProcessShared>, command_line: &str) {
+    let Some(every) = std::env::var("OTW_MEM_REPORT").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|&n| n > 0) else { return };
+    let weak = Arc::downgrade(process);
+    // The process by its kind (Chromium's `--type=`) or its program.
+    let label: String = command_line
+        .split_whitespace()
+        .find(|word| word.starts_with("--type=") || word.starts_with("--utility-sub-type="))
+        .map(str::to_string)
+        .unwrap_or_else(|| command_line.chars().take(60).collect());
+    let _ = std::thread::Builder::new().name("otw-memreport".into()).spawn(move || {
+        let mut seconds = 0;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(every));
+            seconds += every;
+            let Some(process) = weak.upgrade() else {
+                eprintln!("[mem] {seconds} s {label}: ended");
+                return;
+            };
+            let usage = process.space.host_usage();
+            let mib = |bytes: u64| bytes as f64 / (1u64 << 20) as f64;
+            eprintln!(
+                "[mem] {seconds} s thread {} {label}: host {:.1} MiB (pool {:.1} of {:.1} MiB, mapped in it {:.1}; other {:.1} MiB), {} ranges, {:.1} MiB mapped",
+                process.first_thread(),
+                mib(usage.resident()),
+                mib(usage.pool_resident),
+                mib(usage.pool_size),
+                mib(usage.ranges.iter().filter(|r| r.pool).map(|r| r.resident).sum()),
+                mib(usage.other_resident),
+                usage.ranges.len(),
+                mib(usage.mapped()),
+            );
+            let mut ranges = usage.ranges.clone();
+            ranges.sort_by(|a, b| b.resident.cmp(&a.resident));
+            for range in ranges.iter().take(12).filter(|r| r.resident > 0) {
+                eprintln!(
+                    "[mem]   {:#014x} {:>10.1} MiB mapped {:>9.1} MiB held at host {:#x}{}",
+                    range.start,
+                    mib(range.size),
+                    mib(range.resident),
+                    range.host,
+                    if range.pool { " (pool)" } else { "" }
+                );
+            }
+        }
+    });
+    static ALL: std::sync::Once = std::sync::Once::new();
+    ALL.call_once(|| {
+        let _ = std::thread::Builder::new().name("otw-memreport-all".into()).spawn(move || {
+            let mut seconds = 0;
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(every));
+                seconds += every;
+                let mut blocks: Vec<(usize, usize, usize)> =
+                    crate::memory::live::blocks().into_iter().map(|(at, size)| (at, size, crate::memory::resident_at(at, size))).collect();
+                blocks.sort_by(|a, b| b.2.cmp(&a.2));
+                let mib = |bytes: usize| bytes as f64 / (1u64 << 20) as f64;
+                eprintln!(
+                    "[mem] {seconds} s all: {} blocks alive, {:.1} MiB, host holds {:.1} MiB",
+                    blocks.len(),
+                    mib(blocks.iter().map(|b| b.1).sum()),
+                    mib(blocks.iter().map(|b| b.2).sum())
+                );
+                for (at, size, resident) in blocks.iter().take(16) {
+                    eprintln!("[mem]   block at host {at:#x} {:>10.1} MiB, {:>9.1} MiB held", mib(*size), mib(*resident));
+                }
+            }
+        });
+    });
+}
+
 pub(super) fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
     let rsp = stack_pointer(uc);
     // Up to 4 KiB of it, read a page at a time: a read that runs past the

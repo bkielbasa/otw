@@ -75,6 +75,10 @@ pub mod images;
 
 pub mod mapped_name;
 
+#[cfg(test)]
+#[path = "vmem/decommit_tests.rs"]
+mod decommit_tests;
+
 /// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
 pub fn runs(protect: u32) -> bool {
     protect & 0xF0 != 0
@@ -359,7 +363,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         if end > 1 << 32 {
             return Err(87);
         }
-        let _ = memory.fill_bytes(start, 0, (end - start as u64) as usize);
+        let _ = memory.zero_pages_at(u64::from(start), (end - start as u64) as usize);
         return Ok(());
     }
     let mut shared = ctx.shared.borrow_mut();
@@ -386,6 +390,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         // Only the pages committed read as zeros again, a run at a time:
         // a region of gigabytes decommitted whole (a JIT's or GC's heap)
         // makes no buffer that big, nor brings in pages never used (#348).
+        // Their host memory goes back to the host (#2208), not written.
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for (index, page) in region.pages[first..last].iter_mut().enumerate() {
             if *page != 0 {
@@ -399,7 +404,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         drop(shared);
         guard::forget(ctx, memory, u64::from(start), u64::from(start) + (last - first) as u64 * u64::from(PAGE));
         for (from, to) in runs {
-            let _ = memory.fill_bytes(start + from as u32 * PAGE, 0, (to - from) * PAGE as usize);
+            let _ = memory.zero_pages_at(u64::from(start + from as u32 * PAGE), (to - from) * PAGE as usize);
         }
         return Ok(());
     }
@@ -786,7 +791,11 @@ pub fn decommit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u6
         region.chunks.iter().map(|(&c, &l)| (c.max(start), (c + l).min(end))).filter(|&(from, to)| from < to).collect()
     };
     for (from, to) in pieces {
-        // A few MiB at a time.
+        // Given back to the host (#2208); written a few MiB at a time
+        // where the memory cannot be.
+        if memory.discard_at(from, (to - from) as usize) {
+            continue;
+        }
         let mut at = from;
         while at < to {
             let n = (to - at).min(0x40_0000);

@@ -226,6 +226,20 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         map_in(self.uc, run, start, size).is_ok()
     }
 
+    fn discard_at(&mut self, va: u64, len: usize) -> bool {
+        let Some(run) = self.run else {
+            return false;
+        };
+        let space = run.borrow().process.space.clone();
+        let given_back = space.discard(va, len as u64);
+        if given_back {
+            // Code there is gone from this CPU too, as after a write of
+            // zeros (`mem_write` drops its translations).
+            super::space::remove_translations(self.uc, va, va.saturating_add(len as u64));
+        }
+        given_back
+    }
+
     fn map_shared(&mut self, va: u64, size: u64, alias: Option<u32>) -> bool {
         let Some(run) = self.run else {
             return false;

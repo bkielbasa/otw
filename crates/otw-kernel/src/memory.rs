@@ -518,6 +518,20 @@ pub struct SharedMemory {
     size: usize,
 }
 
+#[cfg(all(feature = "std", unix))]
+pub mod live;
+
+/// How much of the host memory at `pointer` (`size` bytes, a block
+/// [`live::blocks`] lists) the host holds pages for.
+#[cfg(all(feature = "std", unix))]
+pub fn resident_at(pointer: usize, size: usize) -> usize {
+    let block = SharedMemory { pointer: pointer as *mut u8, size };
+    let resident = block.resident(0, size);
+    // Not this value's to unmap.
+    core::mem::forget(block);
+    resident
+}
+
 // SAFETY: the bytes are only reached through guest mappings and raw
 // copies; like memory shared between Windows processes, it is up to the
 // programs to synchronise.
@@ -568,7 +582,10 @@ impl SharedMemory {
             )
         };
         #[cfg(all(feature = "std", unix))]
-        return (pointer != libc::MAP_FAILED).then(|| std::sync::Arc::new(Self { pointer: pointer as *mut u8, size }));
+        return (pointer != libc::MAP_FAILED).then(|| {
+            live::add(pointer as *mut u8, size);
+            std::sync::Arc::new(Self { pointer: pointer as *mut u8, size })
+        });
     }
 
     pub fn len(&self) -> usize {
@@ -647,11 +664,43 @@ impl SharedMemory {
             }
         }
     }
+
+    /// How many of the bytes in `[offset, offset + len)` the host holds
+    /// pages for (#2208): on a Unix host the pages touched and not given
+    /// back; elsewhere (an allocation made whole) all of them.
+    pub fn resident(&self, offset: usize, len: usize) -> usize {
+        let end = offset.saturating_add(len).min(self.size);
+        let start = offset.min(end);
+        #[cfg(all(feature = "std", unix))]
+        {
+            let page = host_page_size();
+            let first = start & !(page - 1);
+            let last = (end + page - 1) & !(page - 1);
+            if last <= first {
+                return 0;
+            }
+            let mut flags = vec![0u8; (last - first) / page];
+            // SAFETY: the range is inside this mapping (its base is page
+            // aligned), and `flags` has a byte per page of it.
+            let done = unsafe { libc::mincore(self.pointer.add(first) as *mut libc::c_void, last - first, flags.as_mut_ptr() as *mut _) };
+            if done != 0 {
+                return end - start;
+            }
+            let pages = flags.iter().filter(|&&f| f & 1 != 0).count();
+            return (pages * page).min(end - start);
+        }
+        #[cfg(not(all(feature = "std", unix)))]
+        {
+            end - start
+        }
+    }
 }
 
 impl Drop for SharedMemory {
     fn drop(&mut self) {
         // SAFETY: mapped (allocated) in `new` with this size.
+        #[cfg(all(feature = "std", unix))]
+        live::remove(self.pointer);
         #[cfg(all(feature = "std", unix))]
         unsafe {
             libc::munmap(self.pointer as *mut libc::c_void, self.size)
@@ -1173,6 +1222,22 @@ pub trait GuestMemory {
         self.fill_bytes_at(u64::from(va), value, len)
     }
 
+    /// Make `[va, va + len)` read as zeros, giving its whole pages back to
+    /// the host (#2208: decommitted, discarded, reset memory); false where
+    /// this memory cannot (nothing done then: the caller writes zeros).
+    fn discard_at(&mut self, _va: u64, _len: usize) -> bool {
+        false
+    }
+
+    /// Zero `[va, va + len)`: given back where the memory can, else
+    /// written.
+    fn zero_pages_at(&mut self, va: u64, len: usize) -> Option<()> {
+        if self.discard_at(va, len) {
+            return Some(());
+        }
+        self.fill_bytes_at(va, 0, len)
+    }
+
     /// Map `size` bytes at exactly `va` if that range is free.
     fn map_exact(&mut self, _va: u32, _size: u32) -> bool {
         false
@@ -1622,6 +1687,12 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn fill_bytes(&mut self, va: u32, value: u8, len: usize) -> Option<()> {
         self.0.fill_bytes(va, value, len)
+    }
+    fn discard_at(&mut self, va: u64, len: usize) -> bool {
+        self.0.discard_at(va, len)
+    }
+    fn zero_pages_at(&mut self, va: u64, len: usize) -> Option<()> {
+        self.0.zero_pages_at(va, len)
     }
     fn map_exact(&mut self, va: u32, size: u32) -> bool {
         self.0.map_exact(va, size)

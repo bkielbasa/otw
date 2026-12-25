@@ -28,6 +28,7 @@ pub(super) fn build<'a>(
     start_slice(&uc, if parallel { 0 } else { insn_slice() });
     let process_shared = ProcessShared::new(parallel);
     stall_watchdog(&process_shared);
+    mem_report(&process_shared, &process.command_line);
     // Loading holds the subsystem lock (except while guest code runs).
     let _hold = super::lock::Hold::new(&process_shared.lock);
     let state = Rc::new(RefCell::new(RunState::new(process_shared.clone())));

@@ -22,6 +22,9 @@ use unicorn_engine::{Prot, Unicorn};
 
 use super::memory::SharedMemory;
 
+mod usage;
+pub use usage::{HostUsage, MappedUsage};
+
 /// A mapped range: its memory and where in it the range starts.
 #[derive(Clone)]
 pub struct Mapping {
@@ -669,6 +672,15 @@ impl AddressSpace {
         let in_pool = |m: &Mapping| pool_memory.as_ref().is_some_and(|p| Arc::ptr_eq(p, &m.memory));
         let only_pool = cut.iter().all(|(_, m)| in_pool(m));
         let keep: Vec<Arc<SharedMemory>> = cut.iter().map(|(_, m)| m.memory.clone()).collect();
+        // The pool's memory unmapped goes back to the host now (#2208): it
+        // stays mapped in every CPU, and was held until the range was
+        // given out again (VS Code's processes release and reserve
+        // gigabytes there).
+        for (s, m) in cut.iter().filter(|(_, m)| in_pool(m)) {
+            let from = start.max(*s);
+            let to = end.min(s + m.size);
+            m.memory.zero(m.offset + (from - s) as usize, (to - from) as usize);
+        }
         for (s, m) in cut {
             inner.mappings.remove(&s);
             if s < start {

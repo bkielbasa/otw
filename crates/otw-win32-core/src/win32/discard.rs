@@ -27,8 +27,9 @@
 //!   PAGE_READWRITE again; one not offered (or unaligned, reserved,
 //!   freed) is 87.
 //!
-//! OTW discards by zeroing the pages through the memory manager's own
-//! writes (`fill_bytes_at`), and offers by protecting them
+//! OTW discards by giving the pages back to the host, which hands out
+//! zero pages again (`zero_pages_at`, #2208; written with zeros where the
+//! memory cannot be given back), and offers by protecting them
 //! (`vmem::virtual_protect`), which neither VirtualAlloc nor VirtualFree
 //! sees otherwise. Memory above 4 GiB keeps no protection of its own
 //! (#522): an offered page there stays readable, and only this module's
@@ -110,7 +111,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !takes(ctx, memory, address, size) {
                 return done(ERROR_INVALID_PARAMETER);
             }
-            let _ = memory.fill_bytes_at(address, 0, size as usize);
+            let _ = memory.zero_pages_at(address, size as usize);
             ctx.shared.borrow_mut().last_error = ERROR_NOT_LOCKED;
             done(ERROR_SUCCESS)
         }

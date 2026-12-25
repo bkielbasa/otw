@@ -156,6 +156,17 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         map_in(self.uc, run, start, size).is_ok()
     }
 
+    fn discard_at(&mut self, va: u64, len: usize) -> bool {
+        let Some(run) = self.run else { return false };
+        let space = run.borrow().process.space.clone();
+        let given_back = space.discard(va, len as u64);
+        if given_back {
+            // (Its translations go, as after a write of zeros.)
+            crate::space::remove_translations(self.uc, va, va.saturating_add(len as u64));
+        }
+        given_back
+    }
+
     fn map_shared(&mut self, va: u64, size: u64, alias: Option<u32>) -> bool {
         let Some(run) = self.run else { return false };
         let size = (size + PAGE_SIZE as u64 - 1) & !(PAGE_SIZE as u64 - 1);

@@ -73,6 +73,8 @@ mod interpret_tests;
 #[cfg(test)]
 mod high_stack_tests;
 #[cfg(test)]
+mod discard_tests;
+#[cfg(test)]
 mod guard_page_tests;
 pub use self::{process::*};
 pub(crate) use self::{guest_calls::*, host_stack::*, state::*};
