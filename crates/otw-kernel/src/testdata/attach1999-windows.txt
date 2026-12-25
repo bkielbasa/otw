@@ -1,0 +1,44 @@
+== windows-2025-x64
+imported: reserved is NULL: 0
+imported: reserved is in the stack: 1
+imported: reserved ContextFlags: 0x0010001b
+imported: reserved pc is RtlUserThreadStart: 1
+imported: reserved first argument is the entry point: 1
+loaded: reserved is NULL: 1
+loaded: reserved is in the stack: 0
+loaded: reserved ContextFlags: 0x00000000
+loaded: reserved pc is RtlUserThreadStart: 0
+loaded: reserved first argument is the entry point: 0
+== windows-2025-x86
+imported: reserved is NULL: 0
+imported: reserved is in the stack: 1
+imported: reserved ContextFlags: 0x00010017
+imported: reserved pc is RtlUserThreadStart: 1
+imported: reserved first argument is the entry point: 1
+loaded: reserved is NULL: 1
+loaded: reserved is in the stack: 0
+loaded: reserved ContextFlags: 0x00000000
+loaded: reserved pc is RtlUserThreadStart: 0
+loaded: reserved first argument is the entry point: 0
+== windows-2022-x64
+imported: reserved is NULL: 0
+imported: reserved is in the stack: 1
+imported: reserved ContextFlags: 0x0010001b
+imported: reserved pc is RtlUserThreadStart: 1
+imported: reserved first argument is the entry point: 1
+loaded: reserved is NULL: 1
+loaded: reserved is in the stack: 0
+loaded: reserved ContextFlags: 0x00000000
+loaded: reserved pc is RtlUserThreadStart: 0
+loaded: reserved first argument is the entry point: 0
+== windows-2022-x86
+imported: reserved is NULL: 0
+imported: reserved is in the stack: 1
+imported: reserved ContextFlags: 0x0001003f
+imported: reserved pc is RtlUserThreadStart: 1
+imported: reserved first argument is the entry point: 1
+loaded: reserved is NULL: 1
+loaded: reserved is in the stack: 0
+loaded: reserved ContextFlags: 0x00000000
+loaded: reserved pc is RtlUserThreadStart: 0
+loaded: reserved first argument is the entry point: 0

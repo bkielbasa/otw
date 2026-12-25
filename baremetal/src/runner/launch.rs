@@ -351,22 +351,35 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     }
     let ran = apic::now_us();
     // The program's own DLLs initialise first: DllMain(module,
-    // DLL_PROCESS_ATTACH, 0). Win95's system DLLs' entry points are the
-    // loader's private hooks, not DllMains: skipped.
+    // DLL_PROCESS_ATTACH, the first thread's CONTEXT at the stack's top,
+    // #1999). Win95's system DLLs' entry points are the loader's private
+    // hooks, not DllMains: skipped.
     const SYSTEM_DLLS: &[&str] = &["kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "comctl32.dll", "shell32.dll", "comdlg32.dll"];
-    let caller = Arch::dll_init_caller(&runner, tib, (STACK_TOP as u64 - 0x100) & !0xF);
+    let attach = (STACK_TOP as u64 - otw_vm::kernel::loader::ATTACH_CONTEXT_SPACE) & !0xF;
+    if !runner.write(attach, &otw_vm::kernel::loader::attach_context(x64, entry)) {
+        log!("OTW kernel: cannot write the DllMains' context");
+    }
+    let caller = Arch::dll_init_caller(&runner, tib, (attach - 0x100) & !0xF);
     for module in otw_vm::kernel::loader::init_order(&image.modules).into_iter().map(|index| &image.modules[index]) {
         if module.image.entry_rva == 0 || runner.has_ended() || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
             continue;
         }
         let base = module.image.image_base as u64;
-        let result = runner.call(&caller, module.image.entry_va() as u64, &[base, 1, 0], None, None);
+        let result = runner.call(&caller, module.image.entry_va() as u64, &[base, 1, attach], None, None);
         if runner.has_ended() {
             break;
         }
         if result.is_some_and(|r| r as u32 == 0) {
             log!("OTW kernel: {}'s DllMain reported failure", module.name);
         }
+    }
+    // The user APCs the DllMains queued to the thread, before its entry
+    // point, as Windows' loader makes them (#1999).
+    // (Called as the DllMains were, from the same caller's frame.)
+    if !runner.has_ended() {
+        let mut caller = caller;
+        let mut memory = NativeMemory { runner: &runner, regs: &mut caller as *mut UserRegs };
+        runner.syscalls.dlls_initialised(&mut memory);
     }
     let stop = runner.execute(&mut regs);
     if let Stop::Returned(_) | Stop::Suspended | Stop::ThreadExited(_) = stop {

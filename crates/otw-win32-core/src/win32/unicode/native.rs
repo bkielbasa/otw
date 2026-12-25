@@ -324,6 +324,8 @@ pub(super) fn native(
             let key = read(memory, w(0));
             let value = (w(1) != 0).then(|| read(memory, w(1)));
             crate::win32::env::set(ctx, &key, value.as_deref());
+            // ProcessParameters' environment block is a new one (#1999).
+            crate::win32::procparams::environment_changed(ctx, memory);
             1
         }
         "GetStartupInfoW" => {

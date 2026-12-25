@@ -207,6 +207,48 @@ fn nt_query_system_time_is_the_system_time() {
 }
 
 #[test]
+fn a_symbolic_link_made_in_a_directory_is_opened_and_read_back() {
+    // The MSYS2 runtime's `winpid.<id>` link to its pid (pinfo.cc,
+    // #1999), 32- and 64-bit; another process opens it too.
+    for ptr in [4, 8] {
+        let (ctx, mut memory) = process(ptr);
+        let dir = directory(&ctx, &mut memory, &format!("{CYGWIN_DIR}-{ptr}"));
+        const TARGET: u32 = 0x2000;
+        const TARGET_TEXT: u32 = 0x2100;
+        let put_string = |memory: &mut Sparse, text: &str, maximum: u16| {
+            let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            memory.write_bytes(TARGET_TEXT, &units).unwrap();
+            let mut string = vec![0u8; 2 * ptr as usize];
+            string[..2].copy_from_slice(&(units.len() as u16).to_le_bytes());
+            string[2..4].copy_from_slice(&maximum.to_le_bytes());
+            string[ptr as usize..ptr as usize + 4].copy_from_slice(&TARGET_TEXT.to_le_bytes());
+            memory.write_bytes(TARGET, &string).unwrap();
+        };
+        put_string(&mut memory, "4711", 8);
+        let a = attributes(&mut memory, dir, Some("winpid.1234"), 0);
+        assert_eq!(nt(&ctx, &mut memory, "NtCreateSymbolicLinkObject", &[u64::from(OUT), 0xF0001, a, u64::from(TARGET)]), STATUS_SUCCESS);
+        assert_ne!(out(&mut memory), 0);
+        assert_eq!(nt(&ctx, &mut memory, "NtCreateSymbolicLinkObject", &[u64::from(OUT), 0xF0001, a, u64::from(TARGET)]), STATUS_OBJECT_NAME_COLLISION, "made twice");
+        // Another process opens it by its name, in any case, and reads it.
+        let (other, mut theirs) = process(ptr);
+        let theirs_dir = directory(&other, &mut theirs, &format!("{CYGWIN_DIR}-{ptr}"));
+        let a = attributes(&mut theirs, theirs_dir, Some("WINPID.1234"), 0);
+        assert_eq!(nt(&other, &mut theirs, "NtOpenSymbolicLinkObject", &[u64::from(OUT), 1, a]), STATUS_SUCCESS);
+        let link = out(&mut theirs);
+        put_string(&mut theirs, "", 2);
+        assert_eq!(nt(&other, &mut theirs, "NtQuerySymbolicLinkObject", &[u64::from(link), u64::from(TARGET), u64::from(SIZE)]), STATUS_BUFFER_TOO_SMALL);
+        assert_eq!(theirs.read_u32(SIZE), Some(8), "the bytes it needs");
+        put_string(&mut theirs, "", 64);
+        assert_eq!(nt(&other, &mut theirs, "NtQuerySymbolicLinkObject", &[u64::from(link), u64::from(TARGET), 0]), STATUS_SUCCESS);
+        assert_eq!(crate::win32::ntnative::unicode_string_at(&mut theirs, u64::from(TARGET)), "4711");
+        // No such link; a handle that is none.
+        let a = attributes(&mut theirs, theirs_dir, Some("winpid.9999"), 0);
+        assert_eq!(nt(&other, &mut theirs, "NtOpenSymbolicLinkObject", &[u64::from(OUT), 1, a]), STATUS_OBJECT_NAME_NOT_FOUND);
+        assert_eq!(nt(&other, &mut theirs, "NtQuerySymbolicLinkObject", &[0x7777, u64::from(TARGET), 0]), STATUS_INVALID_HANDLE);
+    }
+}
+
+#[test]
 fn the_object_manager_ignores_case() {
     // Cygwin's test: \SYSTEMROOT, asked for no access, is there.
     let (ctx, mut memory) = process(8);

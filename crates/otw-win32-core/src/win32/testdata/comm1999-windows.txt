@@ -1,0 +1,168 @@
+== CONOUT$ type=2
+GetCommState(h, &dcb): 0 error=1
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=1
+ClearCommError(h, &errors, &stat): 0 error=1
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=1
+GetCommTimeouts(h, &timeouts): 0 error=1
+SetCommTimeouts(h, &timeouts): 0 error=1
+GetCommModemStatus(h, &value): 0 error=1
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=1
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=1
+GetCommProperties(h, &prop): 0 error=1
+SetupComm(h, 4096, 4096): 0 error=1
+PurgeComm(h, PURGE_RXCLEAR): 0 error=1
+EscapeCommFunction(h, SETDTR): 0 error=1
+SetCommBreak(h): 0 error=1
+ClearCommBreak(h): 0 error=1
+TransmitCommChar(h, 'x'): 0 error=1
+== CONIN$ type=2
+GetCommState(h, &dcb): 0 error=1
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=1
+ClearCommError(h, &errors, &stat): 0 error=1
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=1
+GetCommTimeouts(h, &timeouts): 0 error=1
+SetCommTimeouts(h, &timeouts): 0 error=1
+GetCommModemStatus(h, &value): 0 error=1
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=1
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=1
+GetCommProperties(h, &prop): 0 error=1
+SetupComm(h, 4096, 4096): 0 error=1
+PurgeComm(h, PURGE_RXCLEAR): 0 error=1
+EscapeCommFunction(h, SETDTR): 0 error=1
+SetCommBreak(h): 0 error=1
+ClearCommBreak(h): 0 error=1
+TransmitCommChar(h, 'x'): 0 error=1
+== disk file type=1
+GetCommState(h, &dcb): 0 error=87
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=87
+ClearCommError(h, &errors, &stat): 0 error=87
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=87
+GetCommTimeouts(h, &timeouts): 0 error=87
+SetCommTimeouts(h, &timeouts): 0 error=87
+GetCommModemStatus(h, &value): 0 error=87
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=87
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=87
+GetCommProperties(h, &prop): 0 error=87
+SetupComm(h, 4096, 4096): 0 error=87
+PurgeComm(h, PURGE_RXCLEAR): 0 error=87
+EscapeCommFunction(h, SETDTR): 0 error=87
+SetCommBreak(h): 0 error=87
+ClearCommBreak(h): 0 error=87
+TransmitCommChar(h, 'x'): 0 error=87
+== NUL type=2
+GetCommState(h, &dcb): 0 error=1
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=1
+ClearCommError(h, &errors, &stat): 0 error=1
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=1
+GetCommTimeouts(h, &timeouts): 0 error=1
+SetCommTimeouts(h, &timeouts): 0 error=1
+GetCommModemStatus(h, &value): 0 error=1
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=1
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=1
+GetCommProperties(h, &prop): 0 error=1
+SetupComm(h, 4096, 4096): 0 error=1
+PurgeComm(h, PURGE_RXCLEAR): 0 error=1
+EscapeCommFunction(h, SETDTR): 0 error=1
+SetCommBreak(h): 0 error=1
+ClearCommBreak(h): 0 error=1
+TransmitCommChar(h, 'x'): 0 error=1
+== pipe read end type=3
+GetCommState(h, &dcb): 0 error=1
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=1
+ClearCommError(h, &errors, &stat): 0 error=1
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=1
+GetCommTimeouts(h, &timeouts): 0 error=1
+SetCommTimeouts(h, &timeouts): 0 error=1
+GetCommModemStatus(h, &value): 0 error=1
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=1
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=1
+GetCommProperties(h, &prop): 0 error=1
+SetupComm(h, 4096, 4096): 0 error=1
+PurgeComm(h, PURGE_RXCLEAR): 0 error=1
+EscapeCommFunction(h, SETDTR): 0 error=1
+SetCommBreak(h): 0 error=1
+ClearCommBreak(h): 0 error=1
+TransmitCommChar(h, 'x'): 0 error=1
+== pipe write end type=3
+GetCommState(h, &dcb): 0 error=1
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=1
+ClearCommError(h, &errors, &stat): 0 error=1
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=1
+GetCommTimeouts(h, &timeouts): 0 error=1
+SetCommTimeouts(h, &timeouts): 0 error=1
+GetCommModemStatus(h, &value): 0 error=1
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=1
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=1
+GetCommProperties(h, &prop): 0 error=1
+SetupComm(h, 4096, 4096): 0 error=1
+PurgeComm(h, PURGE_RXCLEAR): 0 error=1
+EscapeCommFunction(h, SETDTR): 0 error=1
+SetCommBreak(h): 0 error=1
+ClearCommBreak(h): 0 error=1
+TransmitCommChar(h, 'x'): 0 error=1
+== INVALID_HANDLE_VALUE type=0
+GetCommState(h, &dcb): 0 error=6
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=6
+ClearCommError(h, &errors, &stat): 0 error=6
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=6
+GetCommTimeouts(h, &timeouts): 0 error=6
+SetCommTimeouts(h, &timeouts): 0 error=6
+GetCommModemStatus(h, &value): 0 error=6
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=6
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=6
+GetCommProperties(h, &prop): 0 error=6
+SetupComm(h, 4096, 4096): 0 error=6
+PurgeComm(h, PURGE_RXCLEAR): 0 error=6
+EscapeCommFunction(h, SETDTR): 0 error=6
+SetCommBreak(h): 0 error=6
+ClearCommBreak(h): 0 error=6
+TransmitCommChar(h, 'x'): 0 error=6
+== NULL type=0
+GetCommState(h, &dcb): 0 error=6
+  dcb.BaudRate after: 0x0
+SetCommState(h, &dcb): 0 error=6
+ClearCommError(h, &errors, &stat): 0 error=6
+  errors after: 0x12345678
+ClearCommError(h, NULL, NULL): 0 error=6
+GetCommTimeouts(h, &timeouts): 0 error=6
+SetCommTimeouts(h, &timeouts): 0 error=6
+GetCommModemStatus(h, &value): 0 error=6
+  modem status after: 0x12345678
+GetCommMask(h, &value): 0 error=6
+  mask after: 0x12345678
+SetCommMask(h, 0): 0 error=6
+GetCommProperties(h, &prop): 0 error=6
+SetupComm(h, 4096, 4096): 0 error=6
+PurgeComm(h, PURGE_RXCLEAR): 0 error=6
+EscapeCommFunction(h, SETDTR): 0 error=6
+SetCommBreak(h): 0 error=6
+ClearCommBreak(h): 0 error=6
+TransmitCommChar(h, 'x'): 0 error=6

@@ -159,6 +159,18 @@ pub(crate) fn object(memory: &mut dyn GuestMemory, attributes: u64) -> (u32, Opt
     (root, Some(String::from_utf16_lossy(&units)))
 }
 
+/// The text of the UNICODE_STRING at `at` (its whole address); empty for
+/// none.
+pub(crate) fn unicode_string_at(memory: &mut dyn GuestMemory, at: u64) -> String {
+    if at == 0 {
+        return String::new();
+    }
+    let length = memory.read_bytes_at(at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let buffer = memory.read_ptr_at(at + u64::from(memory.ptr_size())).unwrap_or(0);
+    let units: Vec<u16> = memory.read_bytes_at(buffer, length).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&units)
+}
+
 /// A native key path as (root HKEY, subkey): `\Registry\Machine\x` is
 /// HKEY_LOCAL_MACHINE's x, `\Registry\User\x` HKEY_USERS'.
 pub fn registry_key(native: &str) -> Option<(u32, String)> {

@@ -382,6 +382,8 @@ pub struct SharedState {
     pub restart_requested: bool,
     /// The current directory (a guest path such as `C:\\WINDOWS`).
     pub current_dir: Vec<u8>,
+    /// Its PEB's ProcessParameters as OTW made them (`procparams`, #1999).
+    pub process_parameters: procparams::State,
     /// Who the process runs as (`security`): its parent's, or the
     /// logged-on user's for a program the shell starts.
     pub token: security::Token,
@@ -515,6 +517,7 @@ impl Default for SharedState {
             unhandled_filter: 0,
             error_mode: 0,
             current_dir: b"C:\\".to_vec(),
+            process_parameters: procparams::State::default(),
             shell_folders: HashMap::new(),
             shell_enumerations: HashMap::new(),
             desktop_folder: 0,

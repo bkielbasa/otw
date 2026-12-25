@@ -57,6 +57,8 @@ pub mod clock;
 pub mod collate;
 pub mod netcfg;
 pub mod netfs;
+pub mod procparams;
+pub mod comm;
 pub mod notifyicon;
 pub mod toasts;
 pub mod jobs;
@@ -711,6 +713,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         .or_else(|| unicode::arg_count(dll, name))
         .or_else(|| seh32::arg_count(name))
         .or_else(|| xp::arg_count(name))
+        .or_else(|| comm::arg_count(name))
         .or_else(|| misc::arg_count(name))
         .or_else(|| uxtheme::arg_count(name))
         .or_else(|| modern::arg_count(name))
@@ -1179,6 +1182,9 @@ pub fn dispatch_forwarded(
         }
         if xp::arg_count(text).is_some() {
             return xp::dispatch(ctx, memory, text, args);
+        }
+        if comm::arg_count(text).is_some() {
+            return comm::dispatch(ctx, memory, text, args);
         }
         if misc::arg_count(text).is_some() {
             return misc::dispatch(ctx, memory, text, args);

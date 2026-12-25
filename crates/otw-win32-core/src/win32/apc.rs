@@ -430,6 +430,10 @@ fn next_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
 }
 
 #[cfg(test)]
+#[path = "apc_init_tests.rs"]
+mod init_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;

@@ -319,6 +319,11 @@ pub(super) fn build<'a>(
     // Real MFC DLLs initialise their global state in DllMain. Call it with
     // DLL_PROCESS_ATTACH before handing control to the executable. DllMain is
     // stdcall(HMODULE, DWORD, LPVOID); returning lands on the sentinel `ret`.
+    // The LPVOID: the first thread's CONTEXT, at the stack's top (#1999).
+    let attach = u64::from(STACK_TOP) - crate::loader::ATTACH_CONTEXT_SPACE;
+    uc.mem_write(attach, &crate::loader::attach_context(x64, u64::from(image.start_va())))
+        .map_err(|error| RunError::Unicorn("writing DllMain context", error))?;
+    let frame = attach - if x64 { 0x48 } else { 0x40 };
     for module in crate::loader::init_order(&process.modules).into_iter().map(|index| &process.modules[index]) {
         if module.image.entry_rva == 0 || state.borrow().exit_code.is_some() {
             continue;
@@ -343,24 +348,23 @@ pub(super) fn build<'a>(
         {
             continue;
         }
-        let frame = STACK_TOP - if x64 { 0x48 } else { 0x40 };
         let writes = if x64 {
             // x64: the arguments in RCX, RDX, R8; a 64-bit return address
             // with the callee's shadow space above it.
-            uc.mem_write(frame as u64, &(SENTINEL_BASE as u64).to_le_bytes())
+            uc.mem_write(frame, &(SENTINEL_BASE as u64).to_le_bytes())
                 .and_then(|()| uc.reg_write(Reg::RCX, module.image.image_base as u64))
                 .and_then(|()| uc.reg_write(Reg::RDX, 1))
-                .and_then(|()| uc.reg_write(Reg::R8, 0))
+                .and_then(|()| uc.reg_write(Reg::R8, attach))
         } else {
-            uc.mem_write(frame as u64, &SENTINEL_BASE.to_le_bytes())
-                .and_then(|()| uc.mem_write((frame + 4) as u64, &module.image.image_base.to_le_bytes()))
-                .and_then(|()| uc.mem_write((frame + 8) as u64, &1u32.to_le_bytes()))
-                .and_then(|()| uc.mem_write((frame + 12) as u64, &0u32.to_le_bytes()))
+            uc.mem_write(frame, &SENTINEL_BASE.to_le_bytes())
+                .and_then(|()| uc.mem_write(frame + 4, &module.image.image_base.to_le_bytes()))
+                .and_then(|()| uc.mem_write(frame + 8, &1u32.to_le_bytes()))
+                .and_then(|()| uc.mem_write(frame + 12, &(attach as u32).to_le_bytes()))
         };
         if let Err(error) = writes {
             return Err(RunError::Unicorn("building DllMain frame", error));
         }
-        if let Err(error) = uc.reg_write(Reg::ESP, frame as u64) {
+        if let Err(error) = uc.reg_write(Reg::ESP, frame) {
             return Err(RunError::Unicorn("setting DllMain stack", error));
         }
         if let Err(error) = emulate(
@@ -385,6 +389,12 @@ pub(super) fn build<'a>(
         if let Some(error) = &state.borrow().error {
             return Err(RunError::Guest(error.clone()));
         }
+    }
+    // The user APCs the DllMains queued to the thread (#1999).
+    if state.borrow().exit_code.is_none() {
+        let _ = uc.reg_write(Reg::ESP, frame);
+        let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
+        syscalls.dlls_initialised(&mut memory);
     }
 
     let _ = uc.reg_write(Reg::ESP, STACK_TOP as u64);

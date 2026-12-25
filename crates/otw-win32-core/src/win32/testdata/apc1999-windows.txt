@@ -1,0 +1,9 @@
+imported: queued: 1
+imported: ran at the entry point: 1
+loaded: queued: 1
+loaded: ran after LoadLibrary: 0
+loaded: ran after Sleep(0): 0
+loaded: ran after WaitForSingleObject(0): 0
+SleepEx(0, TRUE): 192
+loaded: ran after SleepEx(0, TRUE): 1
+imported: ran at the end: 1

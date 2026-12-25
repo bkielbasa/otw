@@ -256,6 +256,36 @@ pub fn init_order(modules: &[MappedModule]) -> Vec<usize> {
     order
 }
 
+/// Room at the top of the first thread's stack for [`attach_context`]
+/// (an x64 CONTEXT, 0x4D0 bytes, rounded up): the DllMains' frames go
+/// below it.
+pub const ATTACH_CONTEXT_SPACE: u64 = 0x500;
+
+/// What the third argument of DllMain(DLL_PROCESS_ATTACH) points at for a
+/// DLL loaded with the program (#1999): Windows passes NULL only to a DLL
+/// LoadLibrary loads, and to the others a CONTEXT of the first thread in
+/// its stack, with the program's entry point in the first-argument
+/// register (Eax / Rcx) and ContextFlags 0x10017 (x86, Server 2025;
+/// 0x1003F on 2022) or 0x10001B (x64), measured by `apc1999.c`. The MSYS2
+/// (Cygwin) runtime tells a program it was linked with from one it was
+/// loaded into by that argument. Its instruction pointer (Windows'
+/// RtlUserThreadStart) is left 0: OTW has no such routine.
+pub fn attach_context(x64: bool, entry: u64) -> Vec<u8> {
+    let (size, flags_at, flags, entry_at) = if x64 { (0x4D0, 0x30, 0x0010_001Bu32, 0x80) } else { (0x2CC, 0, 0x0001_0017, 0xB0) };
+    let mut context = vec![0u8; size];
+    context[flags_at..flags_at + 4].copy_from_slice(&flags.to_le_bytes());
+    if x64 {
+        context[entry_at..entry_at + 8].copy_from_slice(&entry.to_le_bytes());
+    } else {
+        context[entry_at..entry_at + 4].copy_from_slice(&(entry as u32).to_le_bytes());
+    }
+    context
+}
+
+#[cfg(test)]
+#[path = "loader_attach_tests.rs"]
+mod attach_tests;
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]

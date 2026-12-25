@@ -55,7 +55,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtCreateDirectoryObject" => 3,
         "NtCreateEvent" | "NtCreateSemaphore" => 5,
         "NtCreateMutant" => 4,
-        "NtOpenEvent" | "NtOpenMutant" | "NtOpenSemaphore" | "NtOpenSymbolicLinkObject" => 3,
+        "NtOpenEvent" | "NtOpenMutant" | "NtOpenSemaphore" | "NtOpenSymbolicLinkObject" | "NtQuerySymbolicLinkObject" => 3,
+        "NtCreateSymbolicLinkObject" => 4,
         "NtSetEvent" | "NtResetEvent" | "NtPulseEvent" | "NtReleaseMutant" => 2,
         "NtClearEvent" | "NtAllocateLocallyUniqueId" | "NtQuerySystemTime" => 1,
         "NtReleaseSemaphore" => 3,
@@ -218,6 +219,34 @@ fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &str, out: u64
     }
 }
 
+const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
+
+/// The symbolic links processes made: (KERNEL32-style name in lower
+/// case, target). They last as long as OTW runs.
+static LINKS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn link_target(key: &str) -> Option<String> {
+    LINKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(name, _)| name == key).map(|(_, target)| target.clone())
+}
+
+/// A link's name from OBJECT_ATTRIBUTES, in lower case (object names
+/// compare without case).
+fn link_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -> Option<String> {
+    object_key(ctx, memory, attributes).ok().flatten().map(|key| key.to_ascii_lowercase())
+}
+
+/// A handle standing for the link `key` (an unnamed event never
+/// signalled, as a directory's), written to `out`.
+fn give_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, key: String) -> u32 {
+    let handle = kernel(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
+    if handle == 0 {
+        return STATUS_NO_MEMORY;
+    }
+    ctx.shared.borrow_mut().nt.links.insert(handle, key);
+    let _ = memory.write_ptr_at(out, u64::from(handle));
+    STATUS_SUCCESS
+}
+
 /// An event's state before a call changes it (1 signalled, 0 not), from
 /// this process's own object (0 for one another process shares).
 fn previous(ctx: &ApiContext, handle: u32) -> u32 {
@@ -372,6 +401,50 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // access it is STATUS_ACCESS_DENIED, which is how Cygwin learns
         // the object manager compares names without case (any case of
         // `\SystemRoot` is found: OBJ_CASE_INSENSITIVE is the default).
+        // A link a process made (NtCreateSymbolicLinkObject) opens.
+        "NtOpenSymbolicLinkObject" if link_key(ctx, memory, arg(2)).is_some_and(|key| link_target(&key).is_some()) => {
+            let key = link_key(ctx, memory, arg(2)).unwrap_or_default();
+            done(give_link(ctx, memory, arg(0), key))
+        }
+        // (&handle, access, attributes, &target): the link, named as any
+        // object is and seen by every process (the MSYS2 runtime names
+        // each of its processes so: `winpid.<id>` to its own pid, read
+        // back by NtQuerySymbolicLinkObject). Made twice: a collision.
+        "NtCreateSymbolicLinkObject" => {
+            let key = match object_key(ctx, memory, arg(2)) {
+                Ok(key) => key.map(|key| key.to_ascii_lowercase()).unwrap_or_default(),
+                Err(status) => return done(status),
+            };
+            let target = crate::win32::ntnative::unicode_string_at(memory, arg(3));
+            if !key.is_empty() {
+                let mut links = LINKS.lock().unwrap_or_else(|e| e.into_inner());
+                if links.iter().any(|(name, _)| *name == key) {
+                    return done(STATUS_OBJECT_NAME_COLLISION);
+                }
+                links.push((key.clone(), target));
+            }
+            done(give_link(ctx, memory, arg(0), key))
+        }
+        // (handle, &target UNICODE_STRING (MaximumLength, Buffer in),
+        // &returned bytes or NULL): the link's target.
+        "NtQuerySymbolicLinkObject" => {
+            let Some(key) = ctx.shared.borrow().nt.links.get(&p(0)).cloned() else {
+                return done(STATUS_INVALID_HANDLE);
+            };
+            let target: Vec<u8> = link_target(&key).unwrap_or_default().encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let ptr = u64::from(memory.ptr_size());
+            let maximum = memory.read_bytes_at(arg(1) + 2, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+            if arg(2) != 0 {
+                let _ = memory.write_u32_at(arg(2), target.len() as u32);
+            }
+            if usize::from(maximum) < target.len() {
+                return done(STATUS_BUFFER_TOO_SMALL);
+            }
+            let buffer = memory.read_ptr_at(arg(1) + ptr).unwrap_or(0);
+            let _ = memory.write_bytes_at(buffer, &target);
+            let _ = memory.write_bytes_at(arg(1), &(target.len() as u16).to_le_bytes());
+            done(STATUS_SUCCESS)
+        }
         "NtOpenSymbolicLinkObject" => {
             let (root, path) = object(memory, arg(2));
             let system_root = root == 0 && path.is_some_and(|path| path.eq_ignore_ascii_case("\\SystemRoot"));

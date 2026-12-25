@@ -1,0 +1,128 @@
+=== start (64-bit)
+peb.ProcessParameters: params+0x0 (params mod 0x1000 = 0x1b0)
+peb.ProcessHeap=GetProcessHeap: yes
+peb.FastPebLock: at=ntdll DebugInfo=-1 LockCount=-1 RecursionCount=0 OwningThread=NULL LockSemaphore=NULL SpinCount=0x20007d0
+peb.LoaderLock: at=ntdll DebugInfo=nonnull(ntdll) LockCount=-1 RecursionCount=0 OwningThread=NULL LockSemaphore=NULL SpinCount=0x4000000
+sizeof(PARAMS)=0x448
+MaximumLength=0x70a Length=0x70a Flags=0x4001 DebugFlags=0x0
+ConsoleHandle=handle ConsoleFlags=0x0
+StandardInput==GetStdHandle StandardOutput==GetStdHandle StandardError==GetStdHandle
+CurrentDirectory.DosPath: Length=72 MaximumLength=520 Buffer=params-27184 (same allocation) nul=yes text="D:\\a\\otw\\otw\\scripts\\windows-oracle\\"
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\D:\\a\\otw\\otw\\scripts\\windows-oracle"
+DllPath: Length=0 MaximumLength=0 Buffer=NULL
+ImagePathName: Length=94 MaximumLength=96 Buffer=params+0x650 nul=yes text="D:\\a\\otw\\otw\\scripts\\windows-oracle\\peb1999.exe"
+ImagePathName=GetModuleFileNameW: yes
+CommandLine: Length=26 MaximumLength=28 Buffer=params+0x6b0 nul=yes text="peb1999.exe  "
+CommandLine.Buffer=GetCommandLineW: yes
+Environment: env+0x0 mod0x1000=0x740 bytes=0x8e2c EnvironmentSize=0x8e2c allocation-base=params' offset-in-allocation=0x2740 region-size>=bytes=yes GetEnvironmentStringsW=equal copy EnvironmentVersion=0x4
+StartingX=0 StartingY=1 CountX=100 CountY=100 CountCharsX=0 CountCharsY=0 FillAttribute=0x0 WindowFlags=0x0 ShowWindowFlags=1
+WindowTitle: Length=26 MaximumLength=28 Buffer=params+0x6cc nul=yes text="peb1999.exe  "
+DesktopInfo: Length=30 MaximumLength=32 Buffer=params+0x6e8 nul=yes text="winsta0\\default"
+ShellInfo: Length=0 MaximumLength=2 Buffer=params+0x708 nul=yes text=""
+RuntimeData: Length=0 MaximumLength=0 Buffer=NULL
+PackageDependencyData=NULL ProcessGroupId=nonzero LoaderThreads=0
+RedirectionDllName: Length=0 MaximumLength=0 Buffer=NULL
+HeapPartitionName: Length=0 MaximumLength=0 Buffer=NULL
+DefaultThreadpoolCpuSetMasks=NULL Count=0 ThreadMaximum=0 HeapMemoryTypeMask=0x0
+strings in params order: CurrentDirectory=params-27184 (same allocation)..+0x208 ImagePathName=params+0x650..+0x60 CommandLine=params+0x6b0..+0x1c WindowTitle=params+0x6cc..+0x1c DesktopInfo=params+0x6e8..+0x20 ShellInfo=params+0x708..+0x2
+before-buffer: [-0x40 0] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 unmapped] [-0x18 unmapped] [-0x10 =Buffer] [-0x8 unmapped]
+before-buffer-u16: 1 0 1e2 0 58 0 0 0 1 0 74 77 48 208 74 77 b780 68b5 1e2 0 20 6 74 73
+== cwd at start
+CurrentDirectory.DosPath: Length=72 MaximumLength=520 Buffer=params-27184 (same allocation) nul=yes text="D:\\a\\otw\\otw\\scripts\\windows-oracle\\"
+GetCurrentDirectoryW: "D:\\a\\otw\\otw\\scripts\\windows-oracle" length=35 same-buffer=text-equal
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\D:\\a\\otw\\otw\\scripts\\windows-oracle"
+before-buffer: [-0x40 0] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 unmapped] [-0x18 unmapped] [-0x10 =Buffer] [-0x8 unmapped]
+before-buffer-u16: 1 0 1e2 0 58 0 0 0 1 0 74 77 48 208 74 77 b780 68b5 1e2 0 20 6 74 73
+== cwd after SetCurrentDirectoryW(C:\Windows\System32)
+CurrentDirectory.DosPath: Length=40 MaximumLength=520 Buffer=params+118272 (same allocation) nul=yes text="C:\\Windows\\System32\\"
+GetCurrentDirectoryW: "C:\\Windows\\System32" length=19 same-buffer=text-equal
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\C:\\Windows\\System32"
+before-buffer: [-0x40 other allocation (type 0x0)] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 unmapped] [-0x18 unmapped] [-0x10 =Buffer] [-0x8 unmapped]
+before-buffer-u16: 1 0 1e2 0 128 0 0 0 1 0 74 77 28 208 74 77 efb0 68b7 1e2 0 20 2 74 73
+buffer-moved=yes handle-changed=yes old-handle-valid=no
+== cwd after SetCurrentDirectoryW(C:\Windows\System32\drivers\etc\) (trailing backslash)
+CurrentDirectory.DosPath: Length=64 MaximumLength=520 Buffer=params-27184 (same allocation) nul=yes text="C:\\Windows\\System32\\drivers\\etc\\"
+GetCurrentDirectoryW: "C:\\Windows\\System32\\drivers\\etc" length=31 same-buffer=text-equal
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\C:\\Windows\\System32\\drivers\\etc"
+before-buffer: [-0x40 0] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 unmapped] [-0x18 unmapped] [-0x10 =Buffer] [-0x8 unmapped]
+before-buffer-u16: 1 0 1e2 0 58 0 0 0 1 0 74 77 40 208 74 77 b780 68b5 1e2 0 20 2 74 73
+== cwd after SetCurrentDirectoryW(C:\)
+CurrentDirectory.DosPath: Length=6 MaximumLength=520 Buffer=params+118272 (same allocation) nul=yes text="C:\\"
+GetCurrentDirectoryW: "C:\\" length=3 same-buffer=text-equal
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\C:\\"
+before-buffer: [-0x40 other allocation (type 0x0)] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 unmapped] [-0x18 unmapped] [-0x10 =Buffer] [-0x8 unmapped]
+before-buffer-u16: 1 0 1e2 0 128 0 0 0 1 0 74 77 6 208 74 77 efb0 68b7 1e2 0 20 2 74 73
+SetCurrentDirectoryW(missing)=0 error=87
+== cwd after a failed SetCurrentDirectoryW
+CurrentDirectory.DosPath: Length=6 MaximumLength=520 Buffer=params+118272 (same allocation) nul=yes text="C:\\"
+GetCurrentDirectoryW: "C:\\" length=3 same-buffer=text-equal
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\C:\\"
+before-buffer: [-0x40 other allocation (type 0x0)] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 unmapped] [-0x18 unmapped] [-0x10 =Buffer] [-0x8 unmapped]
+before-buffer-u16: 1 0 1e2 0 128 0 0 0 1 0 74 77 6 208 74 77 efb0 68b7 1e2 0 20 2 74 73
+== std
+after SetStdHandle(STD_ERROR_HANDLE, file): StandardError==file StandardOutput=unchanged
+after SetStdHandle(STD_ERROR_HANDLE, NULL): StandardError=NULL
+== environment
+after SetEnvironmentVariableW(new): Environment-moved=yes EnvironmentSize-changed=yes holds-it=see-below EnvironmentVersion=0x6
+params' block holds OTW_PROBE_1999=x: yes; EnvironmentSize>=bytes: yes
+Environment: env+0x0
+== child with a full STARTUPINFO, cwd C:\Windows, handles inherited
+=== child (64-bit)
+peb.ProcessParameters: params+0x0 (params mod 0x1000 = 0x1b0)
+peb.ProcessHeap=GetProcessHeap: yes
+peb.FastPebLock: at=ntdll DebugInfo=-1 LockCount=-1 RecursionCount=0 OwningThread=NULL LockSemaphore=NULL SpinCount=0x20007d0
+peb.LoaderLock: at=ntdll DebugInfo=nonnull(ntdll) LockCount=-1 RecursionCount=0 OwningThread=NULL LockSemaphore=NULL SpinCount=0x4000000
+sizeof(PARAMS)=0x448
+MaximumLength=0x75a Length=0x75a Flags=0x4001 DebugFlags=0x0
+ConsoleHandle=handle ConsoleFlags=0x0
+StandardInput==GetStdHandle StandardOutput==GetStdHandle StandardError==GetStdHandle
+CurrentDirectory.DosPath: Length=22 MaximumLength=520 Buffer=params-27184 (same allocation) nul=yes text="C:\\Windows\\"
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\C:\\Windows"
+DllPath: Length=0 MaximumLength=0 Buffer=NULL
+ImagePathName: Length=94 MaximumLength=96 Buffer=params+0x650 nul=yes text="D:\\a\\otw\\otw\\scripts\\windows-oracle\\peb1999.exe"
+ImagePathName=GetModuleFileNameW: yes
+CommandLine: Length=110 MaximumLength=112 Buffer=params+0x6b0 nul=yes text="\"D:\\a\\otw\\otw\\scripts\\windows-oracle\\peb1999.exe\" child"
+CommandLine.Buffer=GetCommandLineW: yes
+Environment: env+0x0 mod0x1000=0x740 bytes=0x8e2c EnvironmentSize=0x8e2c allocation-base=params' offset-in-allocation=0x2740 region-size>=bytes=yes GetEnvironmentStringsW=equal copy EnvironmentVersion=0x3
+StartingX=10 StartingY=20 CountX=300 CountY=200 CountCharsX=80 CountCharsY=25 FillAttribute=0x1f WindowFlags=0x11f ShowWindowFlags=7
+WindowTitle: Length=22 MaximumLength=24 Buffer=params+0x720 nul=yes text="probe title"
+DesktopInfo: Length=30 MaximumLength=32 Buffer=params+0x738 nul=yes text="WinSta0\\Default"
+ShellInfo: Length=0 MaximumLength=2 Buffer=params+0x758 nul=yes text=""
+RuntimeData: Length=0 MaximumLength=0 Buffer=NULL
+PackageDependencyData=NULL ProcessGroupId=nonzero LoaderThreads=0
+RedirectionDllName: Length=0 MaximumLength=0 Buffer=NULL
+HeapPartitionName: Length=0 MaximumLength=0 Buffer=NULL
+DefaultThreadpoolCpuSetMasks=NULL Count=0 ThreadMaximum=0 HeapMemoryTypeMask=0x0
+strings in params order: CurrentDirectory=params-27184 (same allocation)..+0x208 ImagePathName=params+0x650..+0x60 CommandLine=params+0x6b0..+0x70 WindowTitle=params+0x720..+0x18 DesktopInfo=params+0x738..+0x20 ShellInfo=params+0x758..+0x2
+before-buffer: [-0x40 0] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 other allocation (type 0x0)] [-0x18 other allocation (type 0x0)] [-0x10 =Buffer] [-0x8 other allocation (type 0x0)]
+before-buffer-u16: 1 0 1f4 0 58 0 0 0 1 0 1f4 0 16 208 1f4 0 b780 92d3 1f4 0 20 2 0 0
+== child with no STARTUPINFO fields, the parent's cwd (C:\Windows\Temp)
+=== child (64-bit)
+peb.ProcessParameters: params+0x0 (params mod 0x1000 = 0x1b0)
+peb.ProcessHeap=GetProcessHeap: yes
+peb.FastPebLock: at=ntdll DebugInfo=-1 LockCount=-1 RecursionCount=0 OwningThread=NULL LockSemaphore=NULL SpinCount=0x20007d0
+peb.LoaderLock: at=ntdll DebugInfo=nonnull(ntdll) LockCount=-1 RecursionCount=0 OwningThread=NULL LockSemaphore=NULL SpinCount=0x4000000
+sizeof(PARAMS)=0x448
+MaximumLength=0x7a2 Length=0x7a2 Flags=0x4001 DebugFlags=0x0
+ConsoleHandle=handle ConsoleFlags=0x0
+StandardInput==GetStdHandle StandardOutput==GetStdHandle StandardError==GetStdHandle
+CurrentDirectory.DosPath: Length=32 MaximumLength=520 Buffer=params-27184 (same allocation) nul=yes text="C:\\Windows\\Temp\\"
+CurrentDirectory.Handle: value=multiple-of-4 flags=0x0 type=1 access=0x100020 attributes=0x0 final="\\\\?\\C:\\Windows\\Temp"
+DllPath: Length=0 MaximumLength=0 Buffer=NULL
+ImagePathName: Length=94 MaximumLength=96 Buffer=params+0x650 nul=yes text="D:\\a\\otw\\otw\\scripts\\windows-oracle\\peb1999.exe"
+ImagePathName=GetModuleFileNameW: yes
+CommandLine: Length=110 MaximumLength=112 Buffer=params+0x6b0 nul=yes text="\"D:\\a\\otw\\otw\\scripts\\windows-oracle\\peb1999.exe\" child"
+CommandLine.Buffer=GetCommandLineW: yes
+Environment: env+0x0 mod0x1000=0x740 bytes=0x8e2c EnvironmentSize=0x8e2c allocation-base=params' offset-in-allocation=0x2740 region-size>=bytes=yes GetEnvironmentStringsW=equal copy EnvironmentVersion=0x3
+StartingX=0 StartingY=0 CountX=0 CountY=0 CountCharsX=0 CountCharsY=0 FillAttribute=0x0 WindowFlags=0x0 ShowWindowFlags=0
+WindowTitle: Length=94 MaximumLength=96 Buffer=params+0x720 nul=yes text="D:\\a\\otw\\otw\\scripts\\windows-oracle\\peb1999.exe"
+DesktopInfo: Length=30 MaximumLength=32 Buffer=params+0x780 nul=yes text="winsta0\\default"
+ShellInfo: Length=0 MaximumLength=2 Buffer=params+0x7a0 nul=yes text=""
+RuntimeData: Length=0 MaximumLength=0 Buffer=NULL
+PackageDependencyData=NULL ProcessGroupId=nonzero LoaderThreads=0
+RedirectionDllName: Length=0 MaximumLength=0 Buffer=NULL
+HeapPartitionName: Length=0 MaximumLength=0 Buffer=NULL
+DefaultThreadpoolCpuSetMasks=NULL Count=0 ThreadMaximum=0 HeapMemoryTypeMask=0x0
+strings in params order: CurrentDirectory=params-27184 (same allocation)..+0x208 ImagePathName=params+0x650..+0x60 CommandLine=params+0x6b0..+0x70 WindowTitle=params+0x720..+0x60 DesktopInfo=params+0x780..+0x20 ShellInfo=params+0x7a0..+0x2
+before-buffer: [-0x40 0] [-0x38 unmapped] [-0x30 other allocation (type 0x0)] [-0x28 =Handle] [-0x20 other allocation (type 0x0)] [-0x18 other allocation (type 0x0)] [-0x10 =Buffer] [-0x8 other allocation (type 0x0)]
+before-buffer-u16: 1 0 1fc 0 64 0 0 0 1 0 1fc 0 20 208 1fc 0 b780 16cc 1fc 0 20 2 0 0

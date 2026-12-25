@@ -1,0 +1,34 @@
+name: peb1999
+on:
+  push:
+    branches: [ci-1999]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: The PEB's FastPebLock and RTL_USER_PROCESS_PARAMETERS (#1999)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 peb1999.c advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "peb1999.exe > out\peb1999.txt 2>&1"
+          Write-Host "peb1999.exe exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: peb1999-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

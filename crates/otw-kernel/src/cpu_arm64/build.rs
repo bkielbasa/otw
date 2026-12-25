@@ -220,6 +220,12 @@ pub(super) fn build<'a>(
             return Err(RunError::Guest(error.clone()));
         }
     }
+    // The user APCs the DllMains queued to the thread (#1999).
+    if state.borrow().exit_code.is_none() {
+        let _ = uc.reg_write(Reg::SP, ((STACK_TOP - 0x40) & !0xF) as u64);
+        let mut memory = Arm64GuestMemory { uc: &mut uc, run: Some(&state) };
+        syscalls.dlls_initialised(&mut memory);
+    }
 
     let _ = uc.reg_write(Reg::SP, initial_sp as u64);
     let _ = uc.reg_write(Reg::X29, 0);

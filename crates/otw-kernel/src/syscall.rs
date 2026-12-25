@@ -142,6 +142,12 @@ pub trait SystemCalls {
         None
     }
 
+    /// The DllMains of the DLLs the program imports have run, and its
+    /// entry point is next: as Windows' loader does at the end of a
+    /// process's initialisation, the first thread makes the user APCs
+    /// queued to it meanwhile (#1999).
+    fn dlls_initialised(&self, _memory: &mut dyn GuestMemory) {}
+
     /// A `syscall` instruction ran with service number `service` (EAX), in
     /// a 64-bit process: the thunk of the NTDLL function it stands for, if
     /// any. The CPU then goes on there with RCX = R10, as though the stub

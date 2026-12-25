@@ -625,6 +625,9 @@ impl SystemCalls for ApiContext {
     fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
         // The PEB names the program's image (a broker reads it there).
         crate::win32::vmem::images::name_in_peb(self, memory);
+        // Its ProcessParameters and FastPebLock, as Windows fills them
+        // (#1999).
+        crate::win32::procparams::install(self, memory);
         // NTDLL's exports and their stubs, before anything runs (they are
         // at the same places in every process, as Windows' are: a broker
         // reads its target's stubs at its own NTDLL's addresses).
@@ -727,6 +730,13 @@ impl SystemCalls for ApiContext {
 
     fn serve_requests(&self, memory: &mut dyn GuestMemory) {
         remote::serve(self, memory);
+    }
+
+    fn dlls_initialised(&self, memory: &mut dyn GuestMemory) {
+        // (apc1999.c: an APC a DllMain queued to the thread has run when
+        // the program's entry point does.)
+        let thread = memory.current_thread();
+        apc::run_due(self, memory, thread);
     }
 
     fn first_entry(&self, entry: u64) -> u64 {

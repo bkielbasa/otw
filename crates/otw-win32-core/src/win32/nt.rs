@@ -105,6 +105,9 @@ pub struct State {
     /// Object directory handles (NtCreateDirectoryObject) and their
     /// native paths (`ntobject`, #1894).
     pub directories: HashMap<u32, String>,
+    /// Symbolic link handles (NtCreateSymbolicLinkObject,
+    /// NtOpenSymbolicLinkObject) and the links' names (`ntobject`, #1999).
+    pub links: HashMap<u32, String>,
 }
 
 /// The delay-load imports a mapped module declares.

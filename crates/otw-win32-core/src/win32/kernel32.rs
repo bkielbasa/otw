@@ -1783,6 +1783,9 @@ fn dispatch_call(
             let path = crt::absolute(ctx, &given);
             // A folder on a share (#479).
             if let Some(done) = crate::win32::netfs::set_current_directory(ctx, &path) {
+                if done != 0 {
+                    crate::win32::procparams::current_directory_changed(ctx, memory);
+                }
                 return ok(done);
             }
             if let Err(code) = crt::resolve(ctx, &path, FileOp::List) {
@@ -1795,6 +1798,8 @@ fn dispatch_call(
                     path.pop();
                 }
                 ctx.shared.borrow_mut().current_dir = path;
+                // The PEB's ProcessParameters say so too (#1999).
+                crate::win32::procparams::current_directory_changed(ctx, memory);
                 ok(1)
             } else {
                 // A file: ERROR_DIRECTORY; a missing folder in one that is
