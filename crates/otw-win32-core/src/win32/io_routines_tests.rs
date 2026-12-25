@@ -157,7 +157,15 @@ impl Probe {
         self.settle();
         let start = Instant::now();
         let w = self.call("SleepEx", &[ms, 1]);
-        let took = u32::from(start.elapsed() >= Duration::from_millis(150));
+        // took=1: the call waited its whole timeout (and that is longer than
+        // 150 ms). Decided from what the call did (timed out, or was woken
+        // by a routine), not from the clock: under load a call let go at
+        // once can take longer than 150 ms (#2107). A real timeout must
+        // have passed, though.
+        if w == 0 {
+            assert!(start.elapsed() >= Duration::from_millis(u64::from(ms) * 4 / 5), "SleepEx({ms}) timed out early");
+        }
+        let took = u32::from(w == 0 && ms > 150);
         self.line += &format!(" sleepex={w} took={took}");
         self.calls();
     }
