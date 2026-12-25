@@ -180,6 +180,34 @@ impl Vm {
     }
 
     #[cfg(feature = "emulator")]
+    /// [`Vm::run_then`] of a program nothing asks about its image any more:
+    /// the files' bytes and the images as laid out go once the process has
+    /// its own copy (#2208: 460 MB for each of VS Code's eight processes).
+    pub fn run_owned(self, leftovers: win32::spawn::Leftovers) -> Result<RunResult, RunError> {
+        let first = self.api_ctx.shared.borrow().pid == win32::tid::first_program();
+        if first {
+            win32::spawn::new_run();
+        }
+        let result = self.into_process().and_then(|mut process| loop {
+            if let Some(result) = process.resume()? {
+                break Ok(result);
+            }
+        });
+        win32::registry::flush();
+        if first {
+            end_run(leftovers);
+        }
+        result
+    }
+
+    #[cfg(feature = "emulator")]
+    /// The program loaded into a process of its own, its images let go.
+    fn into_process(self) -> Result<cpu::Process<'static>, RunError> {
+        let Self { image, api_ctx } = self;
+        cpu::Process::new(&image, Rc::new(api_ctx), None, false)
+    }
+
+    #[cfg(feature = "emulator")]
     /// Execute with a host callback that pumps window-system events into the
     /// guest message queue before blocking message APIs.
     pub fn run_with_pump<'a>(
@@ -508,7 +536,7 @@ impl Launcher for NestedLauncher {
                         }
                         // Created suspended: it waits to be resumed once
                         // loaded (`SystemCalls::starting`).
-                        match vm.run() {
+                        match vm.run_owned(win32::spawn::Leftovers::Stop) {
                             Ok(result) => result.exit_code,
                             Err(error) => {
                                 eprintln!("[process] {name} (process {pid:#x}) failed: {error}");
@@ -544,6 +572,10 @@ impl Launcher for NestedLauncher {
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_native_tests.rs"]
 mod native_tests;
+
+#[cfg(all(test, feature = "emulator"))]
+#[path = "vm_memory_tests.rs"]
+mod memory_tests;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]

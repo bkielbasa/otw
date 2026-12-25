@@ -405,12 +405,12 @@ fn main() -> ExitCode {
     otw_vm::vm::NestedLauncher::new().install(&machine.api_context().shared);
     // The run's end is this one's own: it waits for what the first
     // program left as asked, then the host process ends and them with it.
-    let result = machine.run_then(otw_vm::win32::spawn::Leftovers::Leave);
+    let pid = machine.api_context().shared.borrow().pid;
+    let result = machine.run_owned(otw_vm::win32::spawn::Leftovers::Leave);
     // It ended: its handles close and its children see it gone, as on
     // Windows, before the run waits for them (#1786: Firefox's crash
     // helper ends when its pipe to the browser breaks).
     let code = result.as_ref().map_or(0xC000_0005, |result| result.exit_code);
-    let pid = machine.api_context().shared.borrow().pid;
     otw_vm::win32::spawn::top_program_ended(pid, code);
     let poll = std::time::Duration::from_millis(200);
     if first_only {
