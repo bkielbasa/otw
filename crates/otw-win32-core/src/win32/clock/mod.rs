@@ -52,7 +52,7 @@ pub fn uptime_ms() -> u64 {
 /// counter, at a million a second.
 pub fn uptime_us() -> u64 {
     #[cfg(test)]
-    return boot().elapsed().as_micros() as u64 + PASSED_US.with(|p| p.get());
+    return HELD_US.with(|h| h.get()).unwrap_or_else(|| boot().elapsed().as_micros() as u64) + PASSED_US.with(|p| p.get());
     #[cfg(not(test))]
     (boot().elapsed().as_micros() as u64)
 }
@@ -72,6 +72,25 @@ std::thread_local! {
 #[cfg(test)]
 pub fn pass(ms: u64) {
     PASSED_US.with(|p| p.set(p.get() + ms * 1000));
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Where a test held its own thread's uptime ([`hold_uptime`]).
+    static HELD_US: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// A unit test holds the clocks that count from the machine's start for
+/// its own thread: from now on they move only by [`pass`]. For a replay
+/// whose steps are timed on that clock (a helper's script, the timers it
+/// races): with the host's time going on beside it, a test thread kept off
+/// the CPU (four test runs at once, 64 threads each) found several of the
+/// script's steps and a timer due at once and handed them out in another
+/// order than Windows did (#2108).
+#[cfg(test)]
+pub fn hold_uptime() {
+    let now = uptime_us() - PASSED_US.with(|p| p.get());
+    HELD_US.with(|h| h.set(Some(now)));
 }
 
 #[cfg(feature = "std")]
@@ -301,6 +320,29 @@ mod tests {
         assert!(set_now_us(at + 60_000_000));
         std::thread::sleep(std::time::Duration::from_millis(3));
         assert_eq!(now_us(), at + 60_000_000);
+    }
+
+    /// #2108: a test's held uptime moves only as the test lets time pass,
+    /// however long the host keeps the thread off the CPU, on its own
+    /// thread only.
+    #[test]
+    fn a_tests_held_uptime_moves_only_as_time_is_let_pass() {
+        pass(5);
+        let before = uptime_us();
+        hold_uptime();
+        let at = uptime_us();
+        assert!(at >= before);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        assert_eq!(uptime_us(), at);
+        pass(7);
+        assert_eq!(uptime_us(), at + 7_000);
+        assert_eq!(uptime_ms(), (at + 7_000) / 1000);
+        let other = std::thread::spawn(|| {
+            let first = uptime_us();
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            uptime_us() - first
+        });
+        assert!(other.join().unwrap() >= 3_000);
     }
 
     #[test]

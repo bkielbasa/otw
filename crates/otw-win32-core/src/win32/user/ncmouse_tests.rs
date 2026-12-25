@@ -298,6 +298,10 @@ impl GuestMemory for Probe<'_> {
 }
 
 fn context() -> ApiContext {
+    // The probe's time is the test's own: the helper's script, the held
+    // presses and the timers they race go by the clock's passing alone,
+    // not by how long the host kept the thread off the CPU (#2108).
+    crate::win32::clock::hold_uptime();
     let ctx = ApiContext::default();
     ensure_builtin_classes(&ctx);
     {

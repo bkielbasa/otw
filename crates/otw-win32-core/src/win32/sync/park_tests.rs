@@ -436,29 +436,49 @@ fn what_a_get_message_filter_leaves_does_not_count_as_waiting() {
 
 /// A thread of a program on a host whose pump returns at once (the X11
 /// desktop's, or the headless runner's): its waits for messages do not
-/// park. Says when it was first pumped.
-struct QuickPump(Flat, std::sync::Arc<std::sync::atomic::AtomicBool>);
+/// park. Says when it was first pumped; its timer comes due only once
+/// another thread had the lock (`had_lock`), so that whether that thread
+/// got it while GetMessage idled is decided by the lock alone, not by
+/// whether it was on a CPU before a timer of a few milliseconds came due
+/// (#2108). (Ten seconds without: GetMessage kept the lock; the timer
+/// comes, and the test fails rather than hangs.)
+struct QuickPump {
+    flat: Flat,
+    pumped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    had_lock: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    shared: std::rc::Rc<core::cell::RefCell<crate::win32::SharedState>>,
+    timer: Option<crate::win32::GuestTimer>,
+    since: std::time::Instant,
+}
 impl GuestMemory for QuickPump {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        self.0.read_bytes(va, len)
+        self.flat.read_bytes(va, len)
     }
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-        self.0.write_bytes(va, bytes)
+        self.flat.write_bytes(va, bytes)
     }
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
-        self.0.write_u32(va, value)
+        self.flat.write_u32(va, value)
     }
     fn ptr_size(&self) -> u32 {
         8
     }
     fn current_thread(&self) -> u32 {
-        self.0.1
+        self.flat.1
     }
     fn has_host(&self) -> bool {
         true
     }
     fn pump(&mut self, _block: bool) {
-        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        use std::sync::atomic::Ordering::SeqCst;
+        self.pumped.store(true, SeqCst);
+        if self.had_lock.load(SeqCst) || self.since.elapsed() > std::time::Duration::from_secs(10) {
+            if let Some(mut timer) = self.timer.take() {
+                let mut shared = self.shared.borrow_mut();
+                timer.due = shared.ticks();
+                shared.gui.timers.push(timer);
+            }
+        }
     }
 }
 
@@ -474,11 +494,11 @@ fn get_message_idles_without_the_lock_where_waits_do_not_park() {
     ctx.shared.borrow_mut().x64 = true;
     // Nothing waits to be shown (the host's pump shows what was drawn).
     ctx.shared.borrow_mut().gui.take_dirty();
-    let due = ctx.shared.borrow().ticks() + 40;
-    ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 9, interval: 40, proc_va: 0, due });
+    let timer = crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 9, interval: 40, proc_va: 0, due: 0 };
     let pumped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let had_lock = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let returned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut thread = QuickPump(Flat(vec![0; 0x100], 5, 0), pumped.clone());
+    let mut thread = QuickPump { flat: Flat(vec![0; 0x100], 5, 0), pumped: pumped.clone(), had_lock: had_lock.clone(), shared: ctx.shared.clone(), timer: Some(timer), since: std::time::Instant::now() };
     let (lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "GetMessageW");
     let other = {
         let returned = returned.clone();
@@ -489,6 +509,7 @@ fn get_message_idles_without_the_lock_where_waits_do_not_park() {
             // A decoder thread's malloc, while GetMessage idles.
             lock.acquire();
             let after = returned.load(std::sync::atomic::Ordering::SeqCst);
+            had_lock.store(true, std::sync::atomic::Ordering::SeqCst);
             lock.release();
             after
         })
