@@ -378,7 +378,7 @@ fn release_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// RBN_CHEVRONPUSHED (Wine's REBAR_PushChevron): the band, its wID and
 /// lParam, the chevron's rectangle and `lparam`; the chevron drawn
 /// pushed (at once) while the parent handles it, as before after.
-pub(super) fn push_chevron(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, lparam: u32) -> bool {
+pub(super) fn push_chevron(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, lparam: u64) -> bool {
     let rebar = with_rebar(ctx, hwnd, |r| r.clone());
     let Some(band) = rebar.bands.get(index) else { return false };
     let chevron = placed(&rebar).into_iter().find(|p| p.index == index).and_then(|p| parts(&rebar, &p).chevron).unwrap_or_default();
@@ -391,9 +391,10 @@ pub(super) fn push_chevron(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
         let v = View::new(memory, &NMREBARCHEVRON, block);
         v.set(memory, 4, index as u32);
         v.set(memory, 5, id);
-        v.set(memory, 6, band_lparam);
+        // (lParam and lParamNM whole, #2082.)
+        v.set_wide(memory, 6, band_lparam);
         let _ = crate::win32::gdi::write_rect(memory, v.at(7), chevron);
-        v.set(memory, 8, lparam);
+        v.set_wide(memory, 8, lparam);
     });
     with_rebar(ctx, hwnd, |r| r.chevron_pushed = None);
     redraw(ctx, hwnd);

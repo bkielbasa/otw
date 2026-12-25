@@ -113,7 +113,8 @@ pub(super) struct Button {
     pub(super) command: u32,
     pub(super) state: u8,
     pub(super) style: u8,
-    pub(super) data: u32,
+    /// dwData, pointer-sized: a 64-bit program's whole (#2082).
+    pub(super) data: u64,
     /// Its label, as UTF-16 (a W program's whole, #717).
     pub(super) text: Vec<u16>,
     /// Its own width (TBIF_SIZE), 0 for the toolbar's.
@@ -266,8 +267,9 @@ pub(super) fn write_units(memory: &mut dyn GuestMemory, va: u64, capacity: usize
 pub(super) fn read_button(memory: &mut dyn GuestMemory, va: u64, wide: bool, strings: &[Vec<u16>]) -> Button {
     let v = crate::win32::x64::View::new_at(memory, &TBBUTTON, va);
     let string = v.get(memory, 6);
+    // (dwData whole, #2082.)
     let (image, command, state, style, data) =
-        (v.get32(memory, 0), v.get32(memory, 1), v.get32(memory, 2) as u8, v.get32(memory, 3) as u8, v.get32(memory, 5));
+        (v.get32(memory, 0), v.get32(memory, 1), v.get32(memory, 2) as u8, v.get32(memory, 3) as u8, v.get(memory, 5));
     // (-1: none; below 0x10000 a string's number, #1184.)
     let (text, number) = if string as u32 == u32::MAX && (string >> 32 == 0 || string == u64::MAX) {
         (Vec::new(), None)

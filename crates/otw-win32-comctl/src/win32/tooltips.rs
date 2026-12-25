@@ -560,10 +560,12 @@ fn text_of(memory: &mut dyn GuestMemory, raw: u64, wide: bool) -> TipText {
         TipText::Callback
     } else if raw < 0x10000 {
         TipText::Resource(raw as u32)
+    // (The string whole: a 64-bit program's, TTN_GETDISPINFO's answered
+    // lpszText included, may be above 4 GiB, #2082.)
     } else if wide {
-        TipText::Units(unicode::read_wstr(memory, raw as u32))
+        TipText::Units(unicode::read_wstr_at(memory, raw))
     } else {
-        TipText::Units(unicode::ansi_to_wide(&crate::win32::read_cstr(memory, raw as u32)))
+        TipText::Units(unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, raw)))
     }
 }
 

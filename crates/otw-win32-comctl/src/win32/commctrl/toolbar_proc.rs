@@ -337,10 +337,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     (7, button.command),
                     (8, button.state as u32),
                     (9, button.style as u32),
-                    (10, button.data),
                 ] {
                     view.set(memory, index, value);
                 }
+                // (dwData whole, #2082.)
+                view.set_wide(memory, 10, button.data);
                 let _ = gdi::write_rect(memory, view.at(14), r);
                 with_toolbar(ctx, hwnd, |t| t.buttons[index].state |= TBSTATE_PRESSED);
                 invalidate(ctx, hwnd);
@@ -485,12 +486,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // TB_GETBUTTON
         0x417 => {
             let Some(button) = with_toolbar(ctx, hwnd, |t| t.buttons.get(wparam as usize).cloned()) else { return 0 };
-            crate::win32::x64::write_struct(
-                memory,
-                &TBBUTTON,
-                lparam,
-                &[button.image as u32, button.command, button.state as u32, button.style as u32, 0, button.data, 0],
-            );
+            // (The TBBUTTON whole, its dwData all of it, #2082: dwData
+            // at 16, iString at 24 on x64.)
+            crate::win32::x64::write_struct_at(memory, &TBBUTTON, at, &[button.image as u32, button.command, button.state as u32, button.style as u32, 0, 0, 0]);
+            crate::win32::x64::View::new_at(memory, &TBBUTTON, at).set_wide(memory, 5, button.data);
             1
         }
         // TB_BUTTONCOUNT, TB_COMMANDTOINDEX
@@ -535,8 +534,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             first
         }
         // TB_HITTEST(0, POINT*)
+        // (The POINT, RECTs and SIZE of these whole, #2082.)
         0x445 => {
-            let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
+            use crate::win32::GuestMemoryAt;
+            let (x, y) = (memory.read_u32_at(at).unwrap_or(0) as i32, memory.read_u32_at(at + 4).unwrap_or(0) as i32);
             let rects = rects(ctx, hwnd);
             let kinds: Vec<(bool, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().map(|b| (b.style & BTNS_SEP != 0, b.state & TBSTATE_HIDDEN != 0)).collect());
             hit_test(&rects, &kinds, style_of(ctx, hwnd) & TBSTYLE_FLAT != 0, x, y) as u32
@@ -546,7 +547,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let index = if msg == 0x41D { Some(wparam as usize) } else { index_of(ctx, hwnd, wparam) };
             match index.and_then(|i| rects(ctx, hwnd).get(i).copied()) {
                 Some(rect) => {
-                    let _ = gdi::write_rect(memory, lparam, rect);
+                    let _ = gdi::write_rect_at(memory, at, rect);
                     1
                 }
                 None => 0,
@@ -704,7 +705,8 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     info.set(memory, 6, width as u32 & 0xFFFF);
                 }
                 if mask & 0x10 != 0 {
-                    info.set(memory, 7, button.data);
+                    // (lParam whole, #2082.)
+                    info.set_wide(memory, 7, button.data);
                 }
                 if mask & 0x2 != 0 {
                     let (va, capacity) = (info.get(memory, 8), info.get32(memory, 9));
@@ -720,7 +722,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 let command = info.get32(memory, 2);
                 let image = info.get32(memory, 3) as i32;
                 let flags = [info.get32(memory, 4) as u8, info.get32(memory, 5) as u8];
-                let data = info.get32(memory, 7);
+                let data = info.get(memory, 7);
                 let cx = info.get32(memory, 6) as u16 as i32;
                 let text_va = info.get(memory, 8);
                 let text = (mask & 0x2 != 0 && text_va >= 0x10000).then(|| read_units(memory, text_va, wide));
@@ -826,8 +828,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let rects = rects(ctx, hwnd);
             let right = rects.iter().map(|r| r.right).max().unwrap_or(0);
             let bottom = rects.iter().map(|r| r.bottom).max().unwrap_or(0);
-            let _ = memory.write_u32(lparam, right as u32);
-            let _ = memory.write_u32(lparam + 4, bottom as u32);
+            use crate::win32::GuestMemoryAt;
+            let _ = memory.write_u32_at(at, right as u32);
+            let _ = memory.write_u32_at(at + 4, bottom as u32);
             1
         }
         // TB_SETEXTENDEDSTYLE, TB_GETEXTENDEDSTYLE

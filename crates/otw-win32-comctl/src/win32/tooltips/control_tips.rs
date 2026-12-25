@@ -329,17 +329,20 @@ fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, b
         let _ = memory.write_bytes(info, &vec![0u8; (size + capacity * 2 + 2) as usize]);
         let text = info + size;
         let iv = View::new(memory, &GETINFOTIP, info);
-        for (field, value) in [(0, hwnd), (1, id), (2, if wide { TBN_GETINFOTIPW } else { TBN_GETINFOTIPA }), (3, text), (4, capacity), (5, command), (6, button.data)] {
+        for (field, value) in [(0, hwnd), (1, id), (2, if wide { TBN_GETINFOTIPW } else { TBN_GETINFOTIPA }), (3, text), (4, capacity), (5, command)] {
             iv.set(memory, field, value);
         }
+        // The button's dwData whole, and the text a 64-bit parent points
+        // pszText at read where it is (#2082).
+        iv.set_wide(memory, 6, button.data);
         user::send(ctx, memory, parent, WM_NOTIFY, id, info);
-        let at = iv.get32(memory, 3);
+        let at = iv.get(memory, 3);
         let units = if at == 0 {
             Vec::new()
         } else if wide {
-            unicode::read_wstr(memory, at)
+            unicode::read_wstr_at(memory, at)
         } else {
-            unicode::ansi_to_wide(&crate::win32::read_cstr(memory, at))
+            unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, at))
         };
         user::free_scratch(ctx, info);
         // lpszText at the toolbar's own copy, szText left alone (#1296;
@@ -370,7 +373,8 @@ pub struct TipButton {
     pub command: u32,
     pub separator: bool,
     pub rect: Rect,
-    pub data: u32,
+    /// dwData, whole (#2082).
+    pub data: u64,
     pub label: Vec<u16>,
     pub style: u8,
     pub ex_style: u32,

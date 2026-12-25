@@ -17,20 +17,23 @@ pub(super) fn round_child_height(band: &Band, height: i32) -> i32 {
     (band.min_cy + over / band.cy_integral * band.cy_integral).min(band.cy_max)
 }
 
-/// Read a REBARBANDINFO's fields its mask names into `band`.
-pub(super) fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32, wide: bool) {
-    let v = View::new(memory, &REBARBANDINFO, info);
+/// Read a REBARBANDINFO's fields its mask names into `band`. The
+/// structure, its lpText and lParam whole: a 64-bit program's may be
+/// above 4 GiB (#2082; lpText at 24, hwndChild at 40, hbmBack at 64,
+/// lParam at 96 on x64).
+pub(super) fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u64, wide: bool) {
+    let v = View::new_at(memory, &REBARBANDINFO, info);
     let size = v.get32(memory, 0);
     let mask = v.get32(memory, 1);
     band.mask |= mask;
     if mask & RBBIM_TEXT != 0 {
-        let at = v.get32(memory, 5);
-        band.text = if at < 0x10000 {
+        let at = v.get(memory, 5);
+        band.text = if at < 0x10000 || at == u64::MAX {
             Vec::new()
         } else if wide {
-            crate::win32::unicode::read_wstr(memory, at)
+            crate::win32::unicode::read_wstr_at(memory, at)
         } else {
-            crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, at))
+            crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, at))
         };
     }
     if mask & RBBIM_STYLE != 0 {
@@ -78,27 +81,28 @@ pub(super) fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32, wi
         band.ideal = v.get32(memory, 17) as i32;
     }
     if mask & RBBIM_LPARAM != 0 {
-        band.lparam = v.get32(memory, 18);
+        band.lparam = v.get(memory, 18);
     }
 }
 
-/// Fill a REBARBANDINFO from `band`, as its mask asks.
-pub(super) fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32, wide: bool) {
-    let v = View::new(memory, &REBARBANDINFO, info);
+/// Fill a REBARBANDINFO from `band`, as its mask asks (the structure,
+/// its lpText and lParam whole, #2082).
+pub(super) fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u64, wide: bool) {
+    let v = View::new_at(memory, &REBARBANDINFO, info);
     let size = v.get32(memory, 0);
     let mask = v.get32(memory, 1);
     // The label into lpText's cch characters: UTF-16 for W, the code
     // page's for A.
-    let (at, capacity) = (v.get32(memory, 5), v.get32(memory, 6) as usize);
+    let (at, capacity) = (v.get(memory, 5), v.get32(memory, 6) as usize);
     if mask & RBBIM_TEXT != 0 && at != 0 && capacity > 0 {
         if wide {
             let count = band.text.len().min(capacity - 1);
-            crate::win32::unicode::write_wide(memory, at, &band.text[..count], true);
+            crate::win32::unicode::write_wide_at(memory, at, &band.text[..count], true);
         } else {
             let mut bytes = crate::win32::unicode::wide_to_ansi(&band.text);
             bytes.truncate(capacity - 1);
             bytes.push(0);
-            let _ = memory.write_bytes(at, &bytes);
+            let _ = memory.write_bytes_at(at, &bytes);
         }
     }
     // clrBack's CLR_DEFAULT reads back as the face (Wine's
@@ -117,12 +121,14 @@ pub(super) fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32, wide: b
         (RBBIM_SIZE, 11, band.cx as u32),
         (RBBIM_ID, 13, band.id),
         (RBBIM_IDEALSIZE, 17, band.ideal as u32),
-        (RBBIM_LPARAM, 18, band.lparam),
         (RBBIM_HEADERSIZE, 19, band.header as u32),
     ] {
         if mask & bit != 0 {
             v.set(memory, index, value);
         }
+    }
+    if mask & RBBIM_LPARAM != 0 {
+        v.set_wide(memory, 18, band.lparam);
     }
     if mask & RBBIM_CHILDSIZE != 0 && v6 {
         v.set(memory, 14, band.cy_child as u32);

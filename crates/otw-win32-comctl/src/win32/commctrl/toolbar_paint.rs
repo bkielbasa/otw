@@ -212,7 +212,8 @@ impl CustomDraw {
     /// zero, as Wine sends it), or a button's (`item`: its command, CDIS_*
     /// state, dwData, text rectangle and colours). Its answer, and the
     /// colours and text rectangle as it left them.
-    fn ask(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: Option<(u32, u32, u32, Rect, ItemColours)>) -> (u32, ItemColours, Rect) {
+    /// (dwData, the lItemlParam, whole: #2082.)
+    fn ask(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: Option<(u32, u32, u64, Rect, ItemColours)>) -> (u32, ItemColours, Rect) {
         use crate::win32::header::{NMCD_HDC, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE, NM_CUSTOMDRAW};
         let size = NMTBCUSTOMDRAW.size(memory.ptr_size() == 8);
         let _ = memory.write_bytes(self.block, &vec![0u8; size as usize]);
@@ -226,7 +227,6 @@ impl CustomDraw {
                 for (field, value) in [
                     (NMCD_ITEM, command),
                     (NMCD_STATE, state),
-                    (NMCD_LPARAM, data),
                     (TBCD_TEXT, c.text),
                     (TBCD_MARK, c.mark),
                     (TBCD_TEXT_HIGHLIGHT, c.text_highlight),
@@ -239,6 +239,8 @@ impl CustomDraw {
                 ] {
                     view.set(memory, field, value);
                 }
+                // (lItemlParam at 72 on x64.)
+                view.set_wide(memory, NMCD_LPARAM, data);
                 let _ = gdi::write_rect(memory, view.at(TBCD_RCTEXT), text_rect);
                 (text_rect, c)
             }

@@ -591,7 +591,7 @@ fn notify_auto_break(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         let v = View::new(memory, &NMREBARAUTOBREAK, block);
         v.set(memory, 4, index as u32);
         v.set(memory, 5, band.id);
-        v.set(memory, 6, band.lparam);
+        v.set_wide(memory, 6, band.lparam);
         v.set(memory, 7, message);
         v.set(memory, 8, band.style);
         v.set(memory, 9, 1);

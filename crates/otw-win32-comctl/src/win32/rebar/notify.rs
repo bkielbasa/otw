@@ -69,7 +69,7 @@ pub(super) fn notify_band(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
             }
             if b.mask & RBBIM_LPARAM != 0 {
                 mask |= RBNM_LPARAM;
-                v.set(memory, 8, b.lparam);
+                v.set_wide(memory, 8, b.lparam);
             }
             if b.mask & RBBIM_STYLE != 0 {
                 mask |= RBNM_STYLE;

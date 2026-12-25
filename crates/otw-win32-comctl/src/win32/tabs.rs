@@ -995,7 +995,8 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             let tabs = with_tabs(ctx, hwnd, |t| t.clone());
             match rects(ctx, hwnd, &tabs).get(wparam as usize) {
                 Some(rect) => {
-                    let _ = gdi::write_rect(memory, lparam, *rect);
+                    // (The RECT whole, #2082.)
+                    let _ = gdi::write_rect_at(memory, at, *rect);
                     1
                 }
                 None => 0,
@@ -1020,11 +1021,13 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             old as u32
         }
         // TCM_HITTEST (TCHITTESTINFO: point, flags)
+        // (Whole, #2082.)
         0x130D => {
-            let x = memory.read_u32(lparam).unwrap_or(0) as i32;
-            let y = memory.read_u32(lparam + 4).unwrap_or(0) as i32;
+            use crate::win32::GuestMemoryAt;
+            let x = memory.read_u32_at(at).unwrap_or(0) as i32;
+            let y = memory.read_u32_at(at + 4).unwrap_or(0) as i32;
             let (index, flags) = hit_flags(ctx, hwnd, x, y);
-            let _ = memory.write_u32(lparam + 8, flags);
+            let _ = memory.write_u32_at(at + 8, flags);
             index as u32
         }
         // TCM_SETITEMEXTRA
@@ -1035,13 +1038,14 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             let strip = tab_height(ctx, hwnd, &tabs) + 2;
             // (The tabs' strip is at the bottom with TCS_BOTTOM.)
             let (above, below) = if style(ctx, hwnd) & TCS_BOTTOM != 0 { (0, strip) } else { (strip, 0) };
-            if let Some(r) = gdi::read_rect(memory, lparam) {
+            // (The RECT whole, #2082.)
+            if let Some(r) = gdi::read_rect_at(memory, at) {
                 let adjusted = if wparam != 0 {
                     Rect::new(r.left - 2, r.top - above - 2, r.right + 2, r.bottom + below + 2)
                 } else {
                     Rect::new(r.left + 2, r.top + above + 2, r.right - 2, r.bottom - below - 2)
                 };
-                let _ = gdi::write_rect(memory, lparam, adjusted);
+                let _ = gdi::write_rect_at(memory, at, adjusted);
             }
             0
         }

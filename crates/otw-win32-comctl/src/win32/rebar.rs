@@ -229,7 +229,8 @@ pub struct Band {
     cx: i32,
     ideal: i32,
     id: u32,
-    lparam: u32,
+    /// RBBIM_LPARAM, pointer-sized: a 64-bit program's whole (#2082).
+    lparam: u64,
     /// Its label (RBBIM_TEXT), as UTF-16 (a W program's whole, #717).
     text: Vec<u16>,
     /// The label's width in the bar's font.
@@ -446,11 +447,16 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
 }
 
 fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    use crate::win32::GuestMemoryAt;
+    // The structure lParam points at whole, as the program's SendMessage
+    // gives it: a 64-bit program's may be above 4 GiB (#2082). OTW's own
+    // are below.
+    let whole = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         // RB_INSERTBANDA/W (index, info)
         0x0401 | 0x040A => {
             let mut band = with_rebar(ctx, hwnd, |r| r.new_band());
-            apply(memory, &mut band, lparam, msg == 0x040A);
+            apply(memory, &mut band, whole, msg == 0x040A);
             band.text_width = text_width(ctx, hwnd, &band.text);
             if band.child != 0 {
                 if let Some(child) = ctx.shared.borrow_mut().gui.window_mut(band.child) {
@@ -474,7 +480,7 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
         0x0406 | 0x040B => {
             let band = with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).cloned());
             let Some(mut band) = band else { return 0 };
-            apply(memory, &mut band, lparam, msg == 0x040B);
+            apply(memory, &mut band, whole, msg == 0x040B);
             band.text_width = text_width(ctx, hwnd, &band.text);
             with_rebar(ctx, hwnd, |r| r.bands[wparam as usize] = band);
             layout(ctx, memory, hwnd);
@@ -487,7 +493,7 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
                 if band.style & RBBS_FIXEDHEADER == 0 {
                     band.header = with_rebar(ctx, hwnd, |r| header(r, &band).width);
                 }
-                fill(memory, &band, lparam, msg == 0x041C);
+                fill(memory, &band, whole, msg == 0x041C);
                 1
             }
             None => 0,
@@ -533,21 +539,21 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
         // CCS_VERT bar, as Windows gives it).
         0x0409 => match with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).filter(|b| r.shown(b)).map(|b| b.rect)) {
             Some(rect) => {
-                let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+                let _ = crate::win32::gdi::write_rect_at(memory, whole, rect);
                 1
             }
             None => 0,
         },
         // RB_HITTEST (RBHITTESTINFO*: pt, flags, iBand): the band.
         0x0408 => {
-            if lparam == 0 {
+            if whole == 0 {
                 return u32::MAX;
             }
-            let at = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
+            let at = (memory.read_u32_at(whole).unwrap_or(0) as i32, memory.read_u32_at(whole + 4).unwrap_or(0) as i32);
             let (flags, band) = hit_at(ctx, hwnd, at);
             let band = band.map_or(u32::MAX, |b| b as u32);
-            let _ = memory.write_u32(lparam + 8, flags);
-            let _ = memory.write_u32(lparam + 12, band);
+            let _ = memory.write_u32_at(whole + 8, flags);
+            let _ = memory.write_u32_at(whole + 12, band);
             band
         }
         // RB_MAXIMIZEBAND (index, ideal), RB_MINIMIZEBAND (index).
@@ -590,7 +596,7 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
         }
         // RB_SIZETORECT (RECT*): rows broken and bands grown to its height.
         0x0417 => {
-            let Some(rect) = (lparam != 0).then(|| crate::win32::gdi::read_rect(memory, lparam)).flatten() else { return 0 };
+            let Some(rect) = (whole != 0).then(|| crate::win32::gdi::read_rect_at(memory, whole)).flatten() else { return 0 };
             let height = if with_rebar(ctx, hwnd, |r| r.vertical()) { rect.width() } else { rect.height() };
             if with_rebar(ctx, hwnd, |r| size_to_height(r, height)) {
                 layout(ctx, memory, hwnd);
@@ -598,13 +604,13 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
             1
         }
         // RB_PUSHCHEVRON (index, lParamNM).
-        0x042B => u32::from(push_chevron(ctx, memory, hwnd, wparam as usize, lparam)),
+        0x042B => u32::from(push_chevron(ctx, memory, hwnd, wparam as usize, whole)),
         // RB_SETBARINFO (REBARINFO*: cbSize, fMask, himl): the image list
         // the bands' RBBIM_IMAGE index; RB_GETBARINFO.
         0x0404 => {
-            let mask = memory.read_u32(lparam + 4).unwrap_or(0);
+            let mask = memory.read_u32_at(whole + 4).unwrap_or(0);
             if mask & RBIM_IMAGELIST != 0 {
-                let list = memory.read_ptr(lparam + 8).unwrap_or(0) as u32;
+                let list = memory.read_ptr_at(whole + 8).unwrap_or(0) as u32;
                 let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| (l.width, l.height)).unwrap_or((0, 0));
                 with_rebar(ctx, hwnd, |r| (r.image_list, r.image_size) = (list, size));
                 layout(ctx, memory, hwnd);
@@ -612,9 +618,9 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
             1
         }
         0x0403 => {
-            if memory.read_u32(lparam + 4).unwrap_or(0) & RBIM_IMAGELIST != 0 {
+            if memory.read_u32_at(whole + 4).unwrap_or(0) & RBIM_IMAGELIST != 0 {
                 let list = with_rebar(ctx, hwnd, |r| r.image_list);
-                let _ = memory.write_ptr(lparam + 8, list as u64);
+                let _ = memory.write_ptr_at(whole + 8, list as u64);
             }
             1
         }
@@ -651,7 +657,7 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
                 })
             });
             let Some(borders) = borders else { return 0 };
-            let _ = crate::win32::gdi::write_rect(memory, lparam, borders);
+            let _ = crate::win32::gdi::write_rect_at(memory, whole, borders);
             1
         }
         0x0400..=0x04FF => 0,

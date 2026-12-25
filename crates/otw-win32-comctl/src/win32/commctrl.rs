@@ -34,6 +34,8 @@ mod imagelist_tests;
 #[cfg(test)]
 mod item_text_high_tests;
 #[cfg(test)]
+mod bars_high_tests;
+#[cfg(test)]
 mod subclass_tests;
 #[cfg(test)]
 mod statusbar_tests;
