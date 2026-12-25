@@ -124,6 +124,10 @@ pub(super) fn icon_planes_of(image: &ListImage, masked: bool) -> Option<user::ic
         and: alpha.mask.iter().map(|&hidden| masked && hidden).collect(),
         alpha: pixels.iter().any(|p| p >> 24 != 0),
         image: pixels,
+        // (Straight colours, multiplied by their alpha when drawn.)
+        premultiplied: false,
+        mono: false,
+        hot: None,
     })
 }
 
