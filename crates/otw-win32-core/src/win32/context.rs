@@ -482,7 +482,7 @@ impl ApiContext {
         // GetFileAttributes and FindFirstFile of a volume, the disk or a
         // device (#2014).
         if let Some(text) = name.as_str() {
-            if let Some(outcome) = ipc::volume::path_call(self, memory, text, args.wide(0)) {
+            if let Some(outcome) = ipc::volume::path_call(self, memory, text, args.wide(0), args.wide(1), args.wide(2)) {
                 if args.x64() {
                     let error = self.shared.borrow().last_error;
                     let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);

@@ -1,0 +1,42 @@
+elevated: administrator 1
+ find NUL -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "NUL" alt ""
+ find NUL FindNextFileW -> 0 err 18
+ find NUL FindClose -> 1 err 0
+ find NUL FindClose again -> 1 err 0
+ find CON -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "CON" alt ""
+ find CON FindNextFileW -> 0 err 18
+ find CON FindClose -> 1 err 0
+ find CON FindClose again -> 1 err 0
+ find C:\nul -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "nul" alt ""
+ find C:\nul FindNextFileW -> 0 err 18
+ find C:\nul FindClose -> 1 err 0
+ find C:\nul FindClose again -> 1 err 0
+ find nul -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "nul" alt ""
+ find nul FindNextFileW -> 0 err 18
+ find nul FindClose -> 1 err 0
+ find nul FindClose again -> 1 err 0
+ find Nul -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "Nul" alt ""
+ find Nul FindNextFileW -> 0 err 18
+ find Nul FindClose -> 1 err 0
+ find Nul FindClose again -> 1 err 0
+unprivileged: administrator 0
+ find NUL -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "NUL" alt ""
+ find NUL FindNextFileW -> 0 err 18
+ find NUL FindClose -> 1 err 0
+ find NUL FindClose again -> 1 err 0
+ find CON -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "CON" alt ""
+ find CON FindNextFileW -> 0 err 18
+ find CON FindClose -> 1 err 0
+ find CON FindClose again -> 1 err 0
+ find C:\nul -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "nul" alt ""
+ find C:\nul FindNextFileW -> 0 err 18
+ find C:\nul FindClose -> 1 err 0
+ find C:\nul FindClose again -> 1 err 0
+ find nul -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "nul" alt ""
+ find nul FindNextFileW -> 0 err 18
+ find nul FindClose -> 1 err 0
+ find nul FindClose again -> 1 err 0
+ find Nul -> handle attrs 00000020 size 0:0 times 0 0 0 reserved 0:0 name "Nul" alt ""
+ find Nul FindNextFileW -> 0 err 18
+ find Nul FindClose -> 1 err 0
+ find Nul FindClose again -> 1 err 0

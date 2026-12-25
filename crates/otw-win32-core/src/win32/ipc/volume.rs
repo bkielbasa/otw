@@ -436,8 +436,7 @@ pub(super) enum Query {
 /// - `NUL` and `CON` as the last name of a path with no such prefix
 ///   (`C:\nul`) are files of the archive attribute (0x20): GetFileAttributes
 ///   says so, GetFileAttributesEx fails ERROR_INVALID_PARAMETER;
-///   FindFirstFile finds them, which OTW does not answer (#2035: it is left
-///   to the files).
+///   FindFirstFile finds them (attributes 0x20, the name as typed: #2035).
 pub(super) fn path_answer(path: &str, drives: &[u8], query: Query) -> Option<Result<u32, u32>> {
     let find = query == Query::Find;
     let (invalid, missing) = (if find { ERROR_INVALID_NAME } else { ERROR_INVALID_PARAMETER }, if find { ERROR_INVALID_NAME } else { ERROR_FILE_NOT_FOUND });
@@ -478,13 +477,16 @@ pub(super) fn path_answer(path: &str, drives: &[u8], query: Query) -> Option<Res
     match query {
         Query::Attributes => Some(Ok(0x20)),
         Query::AttributesEx => Some(Err(ERROR_INVALID_PARAMETER)),
-        Query::Find => None,
+        Query::Find => Some(Ok(0x20)),
     }
 }
 
 /// GetFileAttributes(Ex)A/W and FindFirstFile(Ex)A/W of a device path
-/// (`first`: the address of its name), if it is one: see [`path_answer`].
-pub fn path_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, first: u64) -> Option<ApiOutcome> {
+/// (`first`: the address of its name; `data`: where a search writes what
+/// it found), if it is one: see [`path_answer`].
+pub fn path_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, first: u64, second: u64, third: u64) -> Option<ApiOutcome> {
+    let wide = name.ends_with('W');
+    let data = if name.starts_with("FindFirstFileEx") { third } else { second };
     let (count, query) = match name.strip_suffix('A').or_else(|| name.strip_suffix('W'))? {
         "GetFileAttributes" => (1, Query::Attributes),
         "GetFileAttributesEx" => (3, Query::AttributesEx),
@@ -495,7 +497,7 @@ pub fn path_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, fir
     if first == 0 {
         return None;
     }
-    let path = name_in(memory, first, name.ends_with('W'));
+    let path = name_in(memory, first, wide);
     // (Only a path that can name a device is looked at further.)
     let answer = match path_answer(&path, &local_drives(), query) {
         Some(answer) => answer,
@@ -510,6 +512,26 @@ pub fn path_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, fir
         None => return None,
     };
     set_error(ctx, answer.err().unwrap_or(0));
+    // A device found as a file (`NUL`, `CON`, #2035): a search with that
+    // one entry, the name as typed, no size and no times.
+    if let (Query::Find, Ok(attributes)) = (query, answer) {
+        let last = path.rsplit(['\\', '/', ':']).next().unwrap_or(&path);
+        let mut bytes = vec![0u8; if wide { 592 } else { 320 }];
+        bytes[0..4].copy_from_slice(&attributes.to_le_bytes());
+        if wide {
+            for (i, unit) in last.encode_utf16().take(259).enumerate() {
+                bytes[44 + 2 * i..46 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+            }
+        } else {
+            bytes[44..44 + last.len().min(259)].copy_from_slice(&last.as_bytes()[..last.len().min(259)]);
+        }
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(handle) = shared.alloc_kernel_handle() else { return Some(ApiOutcome::wide(INVALID_HANDLE_VALUE, count)) };
+        shared.finds.insert(handle, crate::win32::FindSearch { entries: Vec::new(), next: 0, details: Vec::new() });
+        drop(shared);
+        let _ = memory.write_bytes(u32::try_from(data).unwrap_or(0), &bytes);
+        return Some(ApiOutcome::wide(u64::from(handle), count));
+    }
     // (A failed search is INVALID_HANDLE_VALUE whole, to a 64-bit caller.)
     let failed = match query {
         Query::Attributes => u64::from(u32::MAX),

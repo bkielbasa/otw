@@ -415,11 +415,6 @@ fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
             let (path, tail) = rest.split_once(' ').unwrap();
             let (func, windows) = tail.split_once(" -> ").unwrap();
             let p = &mut processes[who].1;
-            // FindFirstFile finds `NUL` and `CON` as files with no prefix,
-            // which OTW leaves to the files (#2035).
-            if func.starts_with("FindFirstFile") && windows.starts_with("handle") && !path.contains('*') && !path.ends_with("Windows") {
-                continue;
-            }
             // (A named stream, `::$DATA`: OTW's files have none.)
             if path.contains("::$DATA") && !func.starts_with("FindFirstFile") {
                 continue;
@@ -450,6 +445,40 @@ fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
             assert_eq!(same(&ours), same(windows), "x64 {x64} {}: {line}", processes[who].0);
             replayed += 1;
         }
-        assert_eq!(replayed, 342, "the lines replayed");
+        assert_eq!(replayed, 360, "the lines replayed");
+    }
+}
+
+const WINDOWS_2035: &str = include_str!("../testdata/vol2035-windows.txt");
+
+/// `NUL`, `CON` and `C:\nul` found as a file by FindFirstFileW (#2035,
+/// `vol1990.c find2035`, run 51695504932, x86 and x64 and either caller
+/// the same): the archive attribute, no size, no times, no reserved words,
+/// the name as typed past the last `\`, no short name; FindNextFileW
+/// ERROR_NO_MORE_FILES; FindClose succeeds, twice.
+#[test]
+fn a_device_found_as_a_file_has_nothing_but_its_name_and_attribute() {
+    for x64 in [false, true] {
+        let mut p = Process::new(x64, true);
+        let mut checked = 0;
+        for name in WINDOWS_2035.lines().filter_map(|l| l.strip_prefix(" find ")?.split_once(" -> ").map(|(name, _)| name)).filter(|name| !name.contains(' ')) {
+            p.m.write_bytes(NAME, &guest_string("W", name)).unwrap();
+            p.m.write_bytes(FIND, &[0xCC; 600]).unwrap();
+            let (handle, _) = p.call("FindFirstFileW", &[u64::from(NAME), u64::from(FIND)]);
+            assert_ne!(handle, p.invalid(), "{name}");
+            let word = |p: &mut Process, at: u32| p.m.read_u32(FIND + at).unwrap();
+            let times = [4, 12, 20].map(|at| u32::from(word(&mut p, at) != 0 || word(&mut p, at + 4) != 0));
+            let text = |p: &mut Process, at: u32| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut p.m, FIND + at));
+            let ours = [
+                format!(" find {name} -> handle attrs {:08x} size {}:{} times {} {} {} reserved {:x}:{:x} name \"{}\" alt \"{}\"", word(&mut p, 0), word(&mut p, 28), word(&mut p, 32), times[0], times[1], times[2], word(&mut p, 36), word(&mut p, 40), text(&mut p, 44), text(&mut p, 564)),
+                { let (next, error) = p.call("FindNextFileW", &[handle, u64::from(FIND)]); format!(" find {name} FindNextFileW -> {} err {error}", next as u32) },
+                { let (closed, error) = p.call("FindClose", &[handle]); format!(" find {name} FindClose -> {} err {}", closed as u32, if closed != 0 { 0 } else { error }) },
+                { let (closed, error) = p.call("FindClose", &[handle]); format!(" find {name} FindClose again -> {} err {}", closed as u32, if closed != 0 { 0 } else { error }) },
+            ];
+            let windows: Vec<&str> = WINDOWS_2035.lines().filter(|l| l.starts_with(&format!(" find {name} "))).collect();
+            assert_eq!(&windows[..4], ours.iter().map(String::as_str).collect::<Vec<_>>(), "x64 {x64}");
+            checked += 1;
+        }
+        assert_eq!(checked, 10, "x64 {x64}: two callers' five names");
     }
 }

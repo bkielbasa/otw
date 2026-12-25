@@ -257,7 +257,34 @@ static void devices2014(void) {
     }
 }
 
-static int round2014;
+/* Round 2035 (`vol1990.exe find2035`): what the search FindFirstFileW(A)
+ * of `NUL`, `CON` and `C:\nul` gives besides the attributes and name
+ * (round 2014): the sizes, the times (zero or not), the 8.3 name, what
+ * FindNextFileW says, and FindClose. */
+static void find2035(void) {
+    static const WCHAR *names[] = {L"NUL", L"CON", L"C:\\nul", L"nul", L"Nul"};
+    for (int i = 0; i < sizeof names / sizeof *names; i++) {
+        WIN32_FIND_DATAW f;
+        memset(&f, 0xCC, sizeof f);
+        HANDLE h = FindFirstFileW(names[i], &f);
+        printf(" find %ls -> %s attrs %08lx size %lu:%lu times %d %d %d reserved %lx:%lx name \"%ls\" alt \"%ls\"\n", names[i], h == INVALID_HANDLE_VALUE ? "fail" : "handle", f.dwFileAttributes,
+               f.nFileSizeHigh, f.nFileSizeLow, !!(f.ftCreationTime.dwLowDateTime | f.ftCreationTime.dwHighDateTime), !!(f.ftLastAccessTime.dwLowDateTime | f.ftLastAccessTime.dwHighDateTime),
+               !!(f.ftLastWriteTime.dwLowDateTime | f.ftLastWriteTime.dwHighDateTime), f.dwReserved0, f.dwReserved1, f.cFileName, f.cAlternateFileName);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        SetLastError(0xDEAD);
+        BOOL next = FindNextFileW(h, &f);
+        printf(" find %ls FindNextFileW -> %d err %lu\n", names[i], next, next ? 0 : GetLastError());
+        SetLastError(0xDEAD);
+        BOOL closed = FindClose(h);
+        printf(" find %ls FindClose -> %d err %lu\n", names[i], closed, closed ? 0 : GetLastError());
+        SetLastError(0xDEAD);
+        closed = FindClose(h);
+        printf(" find %ls FindClose again -> %d err %lu\n", names[i], closed, closed ? 0 : GetLastError());
+    }
+}
+
+static int round2014, round2035;
 
 static void run(const char *who) {
     BOOL admin = FALSE;
@@ -266,6 +293,10 @@ static void run(const char *who) {
     CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, sid, &size);
     CheckTokenMembership(NULL, sid, &admin);
     printf("%s: administrator %d\n", who, admin);
+    if (round2035) {
+        find2035();
+        return;
+    }
     if (round2014) {
         devices2014();
         return;
@@ -282,6 +313,7 @@ static void run(const char *who) {
 
 int main(int argc, char **argv) {
     round2014 = argc > 1 && !strcmp(argv[1], "attrs2014");
+    round2035 = argc > 1 && !strcmp(argv[1], "find2035");
     run("elevated");
     HANDLE token, restricted, imp;
     BYTE sid[SECURITY_MAX_SID_SIZE];
