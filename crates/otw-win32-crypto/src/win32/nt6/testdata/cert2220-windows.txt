@@ -1,0 +1,319 @@
+# cert2220.c on Windows Server 2025, x64 (run 51838333016); Server 2022 and x86 the same but for the lines the notes name (#2220).
+pointer size: 8
+ctl cleanup: the store's key is gone; key sets left 0
+ctl kinds: made a certificate yes
+ctl memory opened yes; count 1
+ctl memory code 2 flags 0: ret 0 err 00000078
+ctl memory event after notify: unset
+ctl memory code 1 flags 0: ret 0 err 00000078
+ctl memory code 1 flags 0 null: ret 0 err 00000078
+ctl memory code 3 flags 0 null: ret 0 err 00000078
+ctl memory code 3 flags 1 null: ret 0 err 00000078
+ctl memory code 4 flags 0 null: ret 0 err 00000078
+ctl memory code 5 flags 0: ret 0 err 00000078
+ctl memory code 7 flags 0 null: ret 0 err 00000078
+ctl memory code 0 flags 0 null: ret 0 err 00000078
+ctl kinds: saved as a serialized store, a PKCS #7 and a file yes
+ctl system registry CA opened yes
+ctl system registry CA code 2 flags 0: ret 1 err 80092004
+ctl system registry CA event after notify: unset
+ctl system registry CA code 1 flags 0: ret 1 err 00000000
+ctl system registry CA code 1 flags 0 null: ret 1 err 00000000
+ctl system registry CA code 3 flags 0 null: ret 1 err 00000000
+ctl system registry CA code 3 flags 1 null: ret 1 err 00000000
+ctl system registry CA code 4 flags 0 null: ret 1 err 00000000
+ctl system registry CA code 5 flags 0: ret 1 err 00000000
+ctl system registry CA code 7 flags 0 null: ret 0 err 00000078
+ctl system registry CA code 0 flags 0 null: ret 0 err 00000078
+ctl physical CA .Default opened yes
+ctl physical CA .Default code 2 flags 0: ret 1 err 80092004
+ctl physical CA .Default event after notify: unset
+ctl physical CA .Default code 1 flags 0: ret 1 err 00000000
+ctl physical CA .Default code 1 flags 0 null: ret 1 err 00000000
+ctl physical CA .Default code 3 flags 0 null: ret 1 err 00000000
+ctl physical CA .Default code 3 flags 1 null: ret 1 err 00000000
+ctl physical CA .Default code 4 flags 0 null: ret 1 err 00000000
+ctl physical CA .Default code 5 flags 0: ret 1 err 00000000
+ctl physical CA .Default code 7 flags 0 null: ret 0 err 00000078
+ctl physical CA .Default code 0 flags 0 null: ret 0 err 00000078
+ctl physical CA .NoSuch opened no err 00000002
+ctl registry key opened yes; count 0
+ctl registry key code 2 flags 0: ret 1 err 80092004
+ctl registry key event after notify: unset
+ctl registry key code 1 flags 0: ret 1 err 00000000
+ctl registry key code 1 flags 0 null: ret 1 err 00000000
+ctl registry key code 3 flags 0 null: ret 1 err 00000000
+ctl registry key code 3 flags 1 null: ret 1 err 00000000
+ctl registry key code 4 flags 0 null: ret 1 err 00000000
+ctl registry key code 5 flags 0: ret 1 err 00000000
+ctl registry key code 7 flags 0 null: ret 0 err 00000078
+ctl registry key code 0 flags 0 null: ret 0 err 00000078
+ctl registry key code 2 flags 0: ret 1 err 00000000
+ctl registry key: added through another store of the key yes; event set; count before resync 0
+ctl registry key code 1 flags 0: ret 1 err 80092004
+ctl registry key: count after resync 1
+ctl registry key: its Certificates key is there, subkeys 1
+ctl empty file opened yes; count 0
+ctl empty file code 2 flags 0: ret 0 err 00000078
+ctl empty file event after notify: unset
+ctl empty file code 1 flags 0: ret 0 err 00000078
+ctl empty file code 1 flags 0 null: ret 0 err 00000078
+ctl empty file code 3 flags 0 null: ret 0 err 00000078
+ctl empty file code 3 flags 1 null: ret 0 err 00000078
+ctl empty file code 4 flags 0 null: ret 0 err 00000078
+ctl empty file code 5 flags 0: ret 0 err 00000078
+ctl empty file code 7 flags 0 null: ret 0 err 00000078
+ctl empty file code 0 flags 0 null: ret 0 err 00000078
+ctl file opened yes; count 1
+ctl file code 2 flags 0: ret 0 err 00000078
+ctl file event after notify: unset
+ctl file code 1 flags 0: ret 0 err 00000078
+ctl file code 1 flags 0 null: ret 0 err 00000078
+ctl file code 3 flags 0 null: ret 0 err 00000078
+ctl file code 3 flags 1 null: ret 0 err 00000078
+ctl file code 4 flags 0 null: ret 0 err 00000078
+ctl file code 5 flags 0: ret 0 err 00000078
+ctl file code 7 flags 0 null: ret 0 err 00000078
+ctl file code 0 flags 0 null: ret 0 err 00000078
+ctl file name opened yes; count 1
+ctl file name code 2 flags 0: ret 0 err 00000078
+ctl file name event after notify: unset
+ctl file name code 1 flags 0: ret 0 err 00000078
+ctl file name code 1 flags 0 null: ret 0 err 00000078
+ctl file name code 3 flags 0 null: ret 0 err 00000078
+ctl file name code 3 flags 1 null: ret 0 err 00000078
+ctl file name code 4 flags 0 null: ret 0 err 00000078
+ctl file name code 5 flags 0: ret 0 err 00000078
+ctl file name code 7 flags 0 null: ret 0 err 00000078
+ctl file name code 0 flags 0 null: ret 0 err 00000078
+ctl file name, commit enabled opened yes; count 1
+ctl file name, commit enabled code 2 flags 0: ret 0 err 00000078
+ctl file name, commit enabled event after notify: unset
+ctl file name, commit enabled code 1 flags 0: ret 0 err 00000078
+ctl file name, commit enabled code 1 flags 0 null: ret 0 err 00000078
+ctl file name, commit enabled code 3 flags 0 null: ret 1 err 00000000
+ctl file name, commit enabled code 3 flags 1 null: ret 1 err 80092004
+ctl file name, commit enabled code 4 flags 0 null: ret 0 err 00000078
+ctl file name, commit enabled code 5 flags 0: ret 0 err 00000078
+ctl file name, commit enabled code 7 flags 0 null: ret 0 err 00000078
+ctl file name, commit enabled code 0 flags 0 null: ret 0 err 00000078
+ctl serialized opened yes; count 1
+ctl serialized code 2 flags 0: ret 0 err 00000078
+ctl serialized event after notify: unset
+ctl serialized code 1 flags 0: ret 0 err 00000078
+ctl serialized code 1 flags 0 null: ret 0 err 00000078
+ctl serialized code 3 flags 0 null: ret 0 err 00000078
+ctl serialized code 3 flags 1 null: ret 0 err 00000078
+ctl serialized code 4 flags 0 null: ret 0 err 00000078
+ctl serialized code 5 flags 0: ret 0 err 00000078
+ctl serialized code 7 flags 0 null: ret 0 err 00000078
+ctl serialized code 0 flags 0 null: ret 0 err 00000078
+ctl collection of a serialized store code 2 flags 0: ret 0 err 00000078
+ctl collection of a serialized store event after notify: unset
+ctl collection of a serialized store code 1 flags 0: ret 0 err 00000078
+ctl collection of a serialized store code 1 flags 0 null: ret 0 err 00000078
+ctl collection of a serialized store code 3 flags 0 null: ret 0 err 00000078
+ctl collection of a serialized store code 3 flags 1 null: ret 0 err 00000078
+ctl collection of a serialized store code 4 flags 0 null: ret 0 err 00000078
+ctl collection of a serialized store code 5 flags 0: ret 0 err 00000078
+ctl collection of a serialized store code 7 flags 0 null: ret 0 err 00000078
+ctl collection of a serialized store code 0 flags 0 null: ret 0 err 00000078
+ctl PKCS #7 opened yes; count 1
+ctl PKCS #7 code 2 flags 0: ret 0 err 00000078
+ctl PKCS #7 event after notify: unset
+ctl PKCS #7 code 1 flags 0: ret 0 err 00000078
+ctl PKCS #7 code 1 flags 0 null: ret 0 err 00000078
+ctl PKCS #7 code 3 flags 0 null: ret 0 err 00000078
+ctl PKCS #7 code 3 flags 1 null: ret 0 err 00000078
+ctl PKCS #7 code 4 flags 0 null: ret 0 err 00000078
+ctl PKCS #7 code 5 flags 0: ret 0 err 00000078
+ctl PKCS #7 code 7 flags 0 null: ret 0 err 00000078
+ctl PKCS #7 code 0 flags 0 null: ret 0 err 00000078
+ctl chromium ROOT of current user opened yes; added to the collection yes
+ctl chromium ROOT of current user code 2 flags 0: ret 1 err 80092004
+ctl chromium ROOT of current user code 5 flags 0: ret 1 err 00000000
+ctl chromium ROOT of current user closed 1
+ctl chromium ROOT of local machine opened yes; added to the collection yes
+ctl chromium ROOT of local machine code 2 flags 0: ret 1 err 80092004
+ctl chromium ROOT of local machine code 5 flags 0: ret 1 err 00000000
+ctl chromium ROOT of local machine closed 1
+ctl chromium ROOT of user group policy opened no err 00000002
+ctl chromium ROOT of machine group policy opened yes; added to the collection yes
+ctl chromium ROOT of machine group policy code 2 flags 0: ret 1 err 80092004
+ctl chromium ROOT of machine group policy code 5 flags 0: ret 1 err 00000000
+ctl chromium ROOT of machine group policy closed 1
+ctl chromium ROOT of enterprise opened yes; added to the collection yes
+ctl chromium ROOT of enterprise code 2 flags 0: ret 1 err 80092004
+ctl chromium ROOT of enterprise code 5 flags 0: ret 1 err 00000000
+ctl chromium ROOT of enterprise closed 1
+ctl chromium ROOT collection code 2 flags 0: ret 1 err 00000000
+ctl chromium ROOT collection event after notify: unset
+ctl chromium ROOT collection code 4 flags 0 null: ret 1 err 00000000
+ctl chromium ROOT collection code 1 flags 0: ret 1 err 00000000
+ctl chromium ROOT collection code 3 flags 0 null: ret 1 err 00000000
+ctl chromium ROOT collection code 5 flags 0: ret 1 err 00000000
+ctl chromium CA of current user opened yes; added to the collection yes
+ctl chromium CA of current user code 2 flags 0: ret 1 err 80092004
+ctl chromium CA of current user code 5 flags 0: ret 1 err 00000000
+ctl chromium CA of current user closed 1
+ctl chromium CA of local machine opened yes; added to the collection yes
+ctl chromium CA of local machine code 2 flags 0: ret 1 err 80092004
+ctl chromium CA of local machine code 5 flags 0: ret 1 err 00000000
+ctl chromium CA of local machine closed 1
+ctl chromium CA of user group policy opened yes; added to the collection yes
+ctl chromium CA of user group policy code 2 flags 0: ret 1 err 80092004
+ctl chromium CA of user group policy code 5 flags 0: ret 1 err 00000000
+ctl chromium CA of user group policy closed 1
+ctl chromium CA of machine group policy opened yes; added to the collection yes
+ctl chromium CA of machine group policy code 2 flags 0: ret 1 err 80092004
+ctl chromium CA of machine group policy code 5 flags 0: ret 1 err 00000000
+ctl chromium CA of machine group policy closed 1
+ctl chromium CA of enterprise opened yes; added to the collection yes
+ctl chromium CA of enterprise code 2 flags 0: ret 1 err 80092004
+ctl chromium CA of enterprise code 5 flags 0: ret 1 err 00000000
+ctl chromium CA of enterprise closed 1
+ctl chromium CA collection code 2 flags 0: ret 1 err 00000000
+ctl chromium CA collection event after notify: unset
+ctl chromium CA collection code 4 flags 0 null: ret 1 err 00000000
+ctl chromium CA collection code 1 flags 0: ret 1 err 00000000
+ctl chromium CA collection code 3 flags 0 null: ret 1 err 00000000
+ctl chromium CA collection code 5 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople of current user opened yes; added to the collection yes
+ctl chromium TrustedPeople of current user code 2 flags 0: ret 1 err 80092004
+ctl chromium TrustedPeople of current user code 5 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople of current user closed 1
+ctl chromium TrustedPeople of local machine opened yes; added to the collection yes
+ctl chromium TrustedPeople of local machine code 2 flags 0: ret 1 err 80092004
+ctl chromium TrustedPeople of local machine code 5 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople of local machine closed 1
+ctl chromium TrustedPeople of user group policy opened yes; added to the collection yes
+ctl chromium TrustedPeople of user group policy code 2 flags 0: ret 1 err 80092004
+ctl chromium TrustedPeople of user group policy code 5 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople of user group policy closed 1
+ctl chromium TrustedPeople of machine group policy opened yes; added to the collection yes
+ctl chromium TrustedPeople of machine group policy code 2 flags 0: ret 1 err 80092004
+ctl chromium TrustedPeople of machine group policy code 5 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople of machine group policy closed 1
+ctl chromium TrustedPeople of enterprise opened yes; added to the collection yes
+ctl chromium TrustedPeople of enterprise code 2 flags 0: ret 1 err 80092004
+ctl chromium TrustedPeople of enterprise code 5 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople of enterprise closed 1
+ctl chromium TrustedPeople collection code 2 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople collection event after notify: unset
+ctl chromium TrustedPeople collection code 4 flags 0 null: ret 1 err 00000000
+ctl chromium TrustedPeople collection code 1 flags 0: ret 1 err 00000000
+ctl chromium TrustedPeople collection code 3 flags 0 null: ret 1 err 00000000
+ctl chromium TrustedPeople collection code 5 flags 0: ret 1 err 00000000
+ctl chromium Disallowed of current user opened yes; added to the collection yes
+ctl chromium Disallowed of current user code 2 flags 0: ret 1 err 80092004
+ctl chromium Disallowed of current user code 5 flags 0: ret 1 err 00000000
+ctl chromium Disallowed of current user closed 1
+ctl chromium Disallowed of local machine opened yes; added to the collection yes
+ctl chromium Disallowed of local machine code 2 flags 0: ret 1 err 80092004
+ctl chromium Disallowed of local machine code 5 flags 0: ret 1 err 00000000
+ctl chromium Disallowed of local machine closed 1
+ctl chromium Disallowed of user group policy opened yes; added to the collection yes
+ctl chromium Disallowed of user group policy code 2 flags 0: ret 1 err 80092004
+ctl chromium Disallowed of user group policy code 5 flags 0: ret 1 err 00000000
+ctl chromium Disallowed of user group policy closed 1
+ctl chromium Disallowed of machine group policy opened yes; added to the collection yes
+ctl chromium Disallowed of machine group policy code 2 flags 0: ret 1 err 80092004
+ctl chromium Disallowed of machine group policy code 5 flags 0: ret 1 err 00000000
+ctl chromium Disallowed of machine group policy closed 1
+ctl chromium Disallowed of enterprise opened yes; added to the collection yes
+ctl chromium Disallowed of enterprise code 2 flags 0: ret 1 err 80092004
+ctl chromium Disallowed of enterprise code 5 flags 0: ret 1 err 00000000
+ctl chromium Disallowed of enterprise closed 1
+ctl chromium Disallowed collection code 2 flags 0: ret 1 err 00000000
+ctl chromium Disallowed collection event after notify: unset
+ctl chromium Disallowed collection code 4 flags 0 null: ret 1 err 00000000
+ctl chromium Disallowed collection code 1 flags 0: ret 1 err 00000000
+ctl chromium Disallowed collection code 3 flags 0 null: ret 1 err 00000000
+ctl chromium Disallowed collection code 5 flags 0: ret 1 err 00000000
+ctl own: made certificates yes; opened yes
+ctl own: the system registry store opened yes err 00000000
+ctl own: added to a collection yes; closed 1
+ctl own code 2 flags 0: ret 1 err 80092004
+ctl own collection code 2 flags 0: ret 1 err 80092004
+ctl own: before a change: events unset, unset; store 0, collection 0
+ctl own: added through another handle yes
+ctl own: added through another handle: the store's event set, the collection's set; before resync: store 0, collection 0, the changer 1
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own collection code 1 flags 0: ret 1 err 80092004
+ctl own: added through another handle: after resync: store 1, collection 1; events unset, unset
+ctl own: added through the watching handle yes
+ctl own: added through the watching handle: the store's event set, the collection's set; before resync: store 2, collection 1, the changer 1
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own collection code 1 flags 0: ret 1 err 80092004
+ctl own: added through the watching handle: after resync: store 2, collection 2; events unset, unset
+ctl own: deleted through another handle yes
+ctl own: deleted through another handle: the store's event set, the collection's set; before resync: store 2, collection 2, the changer 0
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own collection code 1 flags 0: ret 1 err 80092004
+ctl own: deleted through another handle: after resync: store 1, collection 1; events unset, unset
+ctl own: added again as new yes err 80092004
+ctl own: nothing changed: events unset, unset
+ctl process: added there yes; key sets left there 0
+ctl own: added by another process: the store's event set, the collection's set; before resync: store 1, collection 1, the changer 1
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own collection code 1 flags 0: ret 1 err 80092004
+ctl own: added by another process: after resync: store 2, collection 2; events unset, unset
+ctl crl: added through another handle yes err 00000000
+ctl crl: the store's event set, the collection's set; CRLs before resync: store 0, collection 0
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own collection code 1 flags 0: ret 1 err 80092004
+ctl crl: CRLs after resync: store 1, collection 1
+ctl crl: deleted through another handle yes; the store's event set, the collection's set
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own collection code 1 flags 0: ret 1 err 80092004
+ctl crl: CRLs after resync: store 0, collection 0
+ctl registry: the store's key is there, a certificate's Blob read yes, its name 40 characters
+ctl registry a certificate's key deleted: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry a certificate's key deleted: after resync: store 1, collection 1
+ctl registry a certificate's key made, empty: done yes; the store's event set, the collection's set; before resync: store 1
+ctl registry a certificate's key made, empty: after resync: store 1, collection 1
+ctl registry its Blob set: done yes; the store's event set, the collection's set; before resync: store 1
+ctl registry its Blob set: after resync: store 2, collection 2
+ctl registry its Blob set to the same: done yes; the store's event unset, the collection's unset; before resync: store 2
+ctl registry its Blob set to the same: after resync: store 2, collection 2
+ctl registry a key made under CRLs: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry a key made under CRLs: after resync: store 2, collection 2
+ctl registry the key under CRLs deleted: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry the key under CRLs deleted: after resync: store 2, collection 2
+ctl registry a key made under CTLs: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry a key made under CTLs: after resync: store 2, collection 2
+ctl registry the key under CTLs deleted: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry the key under CTLs deleted: after resync: store 2, collection 2
+ctl registry a value set on the store's key: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry a value set on the store's key: after resync: store 2, collection 2
+ctl registry the value deleted: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry the value deleted: after resync: store 2, collection 2
+ctl registry a key of another name made in the store's key: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry a key of another name made in the store's key: after resync: store 2, collection 2
+ctl registry that key deleted: done yes; the store's event set, the collection's set; before resync: store 2
+ctl registry that key deleted: after resync: store 2, collection 2
+ctl registry a value set in a key that is no store's: done yes; the store's event unset, the collection's unset; before resync: store 2
+ctl registry a value set in a key that is no store's: after resync: store 2, collection 2
+ctl auto code 4 flags 0 null: ret 1 err 80092004
+ctl auto collection code 4 flags 0 null: ret 1 err 80092004
+ctl auto: added through another handle yes; the handle that asked counts 1 more
+ctl auto: the collection that asked counts as the store
+ctl auto: the handle that did not ask counts 1 less; its event set
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own collection code 1 flags 0: ret 1 err 80092004
+ctl own: the collection closed 1; its event unset
+ctl own: deleted while open: ret none err 80092004; the store's event set; count 3
+ctl own code 1 flags 0: ret 1 err 80092004
+ctl own: deleted while open: count after resync 0
+ctl own: the store closed 1; its event unset
+ctl collection: a memory store added and closed 1; the collection counts 1
+ctl collection: a certificate added to its store later: the collection counts 1
+ctl collection: added to the collection, its store not for adding: ret 0 err 80092004; store 1, collection 1
+ctl collection: deleted from its store yes: the collection counts 0
+ctl collection: its store removed from it: the collection counts 0, the store 1
+ctl collection: added to the collection, its store for adding: ret 1 err 80092004; store 1, collection 1
+ctl collection: deleted through the collection yes: store 0, collection 0
+ctl duplicate: the same handle; the store closed once 1; the duplicate counts 1
+ctl duplicate: closed again, checked: ret 1 err 00000000
+ctl cleanup: the store's key is gone; key sets left 0
+done

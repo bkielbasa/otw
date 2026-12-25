@@ -841,7 +841,7 @@ CRATES = [
                           "win32::nt6::certfind", "win32::nt6::certfind_tests", "win32::nt6::certkeys", "win32::nt6::certkeys_tests",
                           "win32::nt6::cryptmsg", "win32::nt6::cryptmsg_tests", "win32::nt6::chain_policy_tests",
                           "win32::nt6::schannel_r1654_tests", "win32::nt6::schannel_unique", "win32::nt6::schannel_unique_tests",
-                          "win32::nt6::certctl", "win32::nt6::certctl_tests",
+                          "win32::nt6::certctl", "win32::nt6::certctl_tests", "win32::nt6::certctl_2220_tests", "win32::nt6::certprov",
                           # The high tests of #2157.
                           "win32::cng_context_high_tests", "win32::crypt32_oid_high_tests", "win32::crypt32_string_high_tests",
                           "win32::register_high_tests", "win32::nt6::certstore_high_tests", "win32::nt6::certprops_high_tests",

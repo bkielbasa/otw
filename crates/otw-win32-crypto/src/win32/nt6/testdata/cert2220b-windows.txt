@@ -1,0 +1,53 @@
+# cert2220.c b on Windows Server 2025, x64 (run 51838333016); Server 2022 and x86 the same lines but for the pointer size (#2220).
+pointer size: 8
+ctl cleanup: the store's key is gone; key sets left 0
+ctl b registry CA code 2 flags 0: ret 1 err 80092004
+ctl b registry CA code 5 flags 0: ret 1 err 00000000
+ctl b registry CA after a cancel code 2 flags 0: ret 1 err 00000000
+ctl b registry CA code 5 flags 0: ret 1 err 00000000
+ctl b registry CA auto after a cancel code 4 flags 0 null: ret 1 err 00000000
+ctl b system CA code 2 flags 0: ret 1 err 80092004
+ctl b system CA code 5 flags 0: ret 1 err 00000000
+ctl b system CA after a cancel code 2 flags 0: ret 1 err 00000000
+ctl b system CA code 5 flags 0: ret 1 err 00000000
+ctl b collection of a new registry store code 2 flags 0: ret 1 err 80092004
+ctl b collection of a new registry store, again code 2 flags 0: ret 1 err 00000000
+ctl b collection of a new registry store code 5 flags 0: ret 1 err 00000000
+ctl b collection of a new store then a watched one code 2 flags 0: ret 1 err 80092004
+ctl b collection of a new store then a watched one code 5 flags 0: ret 1 err 00000000
+ctl b collection of a watched store then a new one code 2 flags 0: ret 1 err 80092004
+ctl b collection of a watched store then a new one code 5 flags 0: ret 1 err 00000000
+ctl b collection of a new system store code 2 flags 0: ret 1 err 80092004
+ctl b collection of a new system store code 5 flags 0: ret 1 err 00000000
+ctl b new system store auto code 4 flags 0 null: ret 1 err 80092004
+ctl b system store after auto code 2 flags 0: ret 1 err 00000000
+ctl b system store after auto code 5 flags 0: ret 1 err 00000000
+ctl b own code 2 flags 0: ret 1 err 80092004
+ctl b own code 5 flags 0: ret 1 err 00000000
+ctl b own: changed after a cancel: event unset
+ctl b own after a cancel and a change code 2 flags 0: ret 1 err 80092004
+ctl b own a second event code 2 flags 0: ret 1 err 00000000
+ctl b own: changed with two events: set, set
+ctl b own null after a change code 2 flags 0 null: ret 1 err 00000000
+ctl b own resync null after a change code 1 flags 0 null: ret 1 err 80092004
+ctl b own after those code 2 flags 0: ret 1 err 00000000
+ctl b own code 5 flags 0: ret 1 err 00000000
+ctl b auto code 4 flags 0 null: ret 1 err 80092004
+ctl b auto then an event code 2 flags 0: ret 1 err 00000000
+ctl b auto: changed: event set
+ctl b auto: counts 1 more
+ctl b auto after it read anew code 2 flags 0: ret 1 err 00000000
+ctl b auto again code 4 flags 0 null: ret 1 err 00000000
+ctl b auto code 5 flags 0: ret 1 err 00000000
+ctl b closing: a system store, an event taken: closed 1; event unset
+ctl b closing: a system store, an event taken by a resync: closed 1; event set
+ctl b closing: a system registry store, an event taken: closed 1; event set
+ctl b closing: a collection of an open registry store: closed 1; event set
+ctl b closing: then its store: closed 1; event unset
+ctl b closing: a system store in a collection, the store first: closed 1; event set
+ctl b closing: then the collection: closed 1; event unset
+ctl b closing: a system store, its event cancelled: closed 1; event set
+ctl b closing: a duplicate of a watched store: closed 1; event unset
+ctl b closing: then the store: closed 1; event unset
+ctl cleanup: the store's key is gone; key sets left 0
+done

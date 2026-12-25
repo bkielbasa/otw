@@ -41,6 +41,7 @@ const X509_ASN_ENCODING: u32 = 1;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CertDeleteCertificateFromStore" => 1,
+        "CertRemoveStoreFromCollection" => 2,
         "CertCreateCertificateContext" => 3,
         "CertAddCertificateContextToStore" | "CertAddCertificateLinkToStore" | "CertAddStoreToCollection" => 4,
         "CertAddEncodedCertificateToStore" | "CertSaveStore" | "CertFindCertificateInStore" => 6,
@@ -77,6 +78,85 @@ pub struct State {
     root_usages: HashMap<usize, Vec<Vec<u8>>>,
     /// The registry key a system store keeps what is added to it in (#1718).
     kept: HashMap<u32, String>,
+    /// A collection's stores in the order they were added, each with
+    /// whether what is added to the collection goes to it
+    /// (CERT_PHYSICAL_STORE_ADD_ENABLE_FLAG), #2220.
+    members: HashMap<u32, Vec<(u32, bool)>>,
+    /// What a collection lists of its stores'.
+    borrowed: HashMap<u32, Vec<usize>>,
+}
+
+/// `collection` lists what its stores list now, after what it has itself.
+fn rebuild(state: &mut State, collection: u32) {
+    let old = state.borrowed.remove(&collection).unwrap_or_default();
+    let mut list = state.stores.get(&collection).cloned().unwrap_or_default();
+    list.retain(|object| !old.contains(object));
+    let mut borrowed: Vec<usize> = Vec::new();
+    for &(member, _) in state.members.get(&collection).into_iter().flatten() {
+        for &object in state.stores.get(&member).into_iter().flatten() {
+            if !list.contains(&object) && !borrowed.contains(&object) {
+                borrowed.push(object);
+            }
+        }
+    }
+    list.extend(borrowed.iter().copied());
+    state.stores.insert(collection, list);
+    state.borrowed.insert(collection, borrowed);
+}
+
+/// What `store` lists changed: the collections it is in (and those they
+/// are in) list it as it is now. As measured on Windows (windows-oracle
+/// `cert2220.c`, the `collection` lines): a collection shows what its
+/// stores hold at the time it is asked, a certificate added to or deleted
+/// from one of them later too.
+fn refresh(ctx: &ApiContext, store: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    if state.members.is_empty() {
+        return;
+    }
+    let mut changed = vec![store];
+    // (Bounded: a collection put in itself goes round no further.)
+    for _ in 0..64 {
+        let Some(store) = changed.pop() else { break };
+        let collections: Vec<u32> = state.members.iter().filter(|(_, members)| members.iter().any(|&(s, _)| s == store)).map(|(&c, _)| c).collect();
+        for collection in collections {
+            rebuild(state, collection);
+            changed.push(collection);
+        }
+    }
+}
+
+/// Where a certificate added to `store` goes: None for a store that is
+/// no collection (itself); for a collection the first of its stores added
+/// for adding, if any.
+fn adding_store(ctx: &ApiContext, store: u32, depth: u32) -> Option<Option<u32>> {
+    let members = ctx.shared.borrow().ext.get::<State>().members.get(&store).cloned()?;
+    if depth > 8 {
+        return Some(None);
+    }
+    Some(members.into_iter().filter(|&(_, adding)| adding).find_map(|(member, _)| match adding_store(ctx, member, depth + 1) {
+        None => Some(member),
+        Some(inner) => inner,
+    }))
+}
+
+/// The stores that hold `object` themselves: `store`, or for a collection
+/// those of its stores (and of theirs) that do.
+fn holders(ctx: &ApiContext, store: u32, object: usize, depth: u32, out: &mut Vec<u32>) {
+    let members = ctx.shared.borrow().ext.get::<State>().members.get(&store).cloned();
+    match members {
+        Some(members) if depth <= 8 => {
+            for (member, _) in members {
+                holders(ctx, member, object, depth + 1, out);
+            }
+        }
+        _ => {
+            if ctx.shared.borrow().ext.get::<State>().stores.get(&store).is_some_and(|list| list.contains(&object)) && !out.contains(&store) {
+                out.push(store);
+            }
+        }
+    }
 }
 
 /// Put the certificates a system store's registry key holds in `store`
@@ -142,8 +222,18 @@ pub fn resync(ctx: &ApiContext, store: u32) {
     if ctx.shared.borrow().ext.get::<State>().root_stores.contains(&store) {
         return;
     }
-    ctx.shared.borrow_mut().ext.get_mut::<State>().stores.insert(store, Vec::new());
-    keep_in(ctx, store, Some(key.clone()), super::certreg::entries(&key));
+    let held = super::certreg::entries(&key);
+    {
+        // What the key still holds stays the certificate it was (its
+        // contexts and properties with it); the rest goes.
+        let mut shared = ctx.shared.borrow_mut();
+        let state = shared.ext.get_mut::<State>();
+        let mut list = state.stores.remove(&store).unwrap_or_default();
+        list.retain(|&object| held.iter().any(|(der, _)| *der == state.objects[object].der));
+        state.stores.insert(store, list);
+    }
+    keep_in(ctx, store, Some(key), held);
+    refresh(ctx, store);
 }
 
 fn kept_key(ctx: &ApiContext, store: u32) -> Option<String> {
@@ -279,6 +369,7 @@ pub fn context_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, de
     let object = found.unwrap_or_else(|| {
         let object = new_object(ctx, der.to_vec(), false);
         ctx.shared.borrow_mut().ext.get_mut::<State>().stores.entry(store).or_default().insert(0, object);
+        refresh(ctx, store);
         object
     });
     context(ctx, memory, store, object)
@@ -298,6 +389,19 @@ fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize
     if store == 0 || !(ADD_NEW..=ADD_NEWER_INHERIT_PROPERTIES).contains(&disposition) {
         return fail(ctx, E_INVALIDARG);
     }
+    // A collection keeps nothing itself (`cert2220.c`): what is added to
+    // it goes to the first of its stores added for adding, and shows
+    // through the collection; with none, FALSE and CRYPT_E_NOT_FOUND
+    // (the last error a success leaves too).
+    let shown = store;
+    let store = match adding_store(ctx, store, 0) {
+        None => store,
+        Some(None) => return fail(ctx, CRYPT_E_NOT_FOUND),
+        Some(Some(member)) => {
+            super::set_error(ctx, CRYPT_E_NOT_FOUND);
+            member
+        }
+    };
     let (existing, der) = {
         let shared = ctx.shared.borrow();
         let state = shared.ext.get::<State>();
@@ -323,7 +427,7 @@ fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize
             ADD_USE_EXISTING => {
                 let old = ctx.shared.borrow().ext.get::<State>().stores[&store][index];
                 if out != 0 {
-                    let at = context(ctx, memory, store, old);
+                    let at = context(ctx, memory, shown, old);
                     let _ = memory.write_ptr_at(out, u64::from(at));
                 }
                 return 1;
@@ -344,8 +448,9 @@ fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize
     if let Some(key) = kept_key(ctx, store) {
         super::certreg::add_with(&key, &der, &super::certprops::persisted(ctx, object));
     }
+    refresh(ctx, store);
     if out != 0 {
-        let at = context(ctx, memory, store, object);
+        let at = context(ctx, memory, shown, object);
         let _ = memory.write_ptr_at(out, u64::from(at));
     }
     1
@@ -365,6 +470,9 @@ fn after(ctx: &ApiContext, store: u32, previous: u32) -> Option<usize> {
 
 /// CertEnumCertificatesInStore(store, previous) on this module's stores.
 pub fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, previous: u32) -> u64 {
+    if previous == 0 {
+        super::certctl::before_read(ctx, store);
+    }
     let next = after(ctx, store, previous).and_then(|i| ctx.shared.borrow().ext.get::<State>().stores.get(&store).and_then(|l| l.get(i).copied()));
     match next {
         Some(object) => u64::from(context(ctx, memory, store, object)),
@@ -377,6 +485,9 @@ const CERT_FIND_EXISTING: u32 = 0xD_0000;
 /// CertFindCertificateInStore(store, encoding, flags, type, parameter, previous).
 fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     let (store, kind, parameter) = (own(a[0]), a[3] as u32, a[4]);
+    if a[5] == 0 {
+        super::certctl::before_read(ctx, store);
+    }
     let start = after(ctx, store, own(a[5])).unwrap_or(usize::MAX);
     let list = ctx.shared.borrow().ext.get::<State>().stores.get(&store).cloned().unwrap_or_default();
     let wanted = (kind == CERT_FIND_EXISTING).then(|| context_certificate(memory, parameter));
@@ -640,38 +751,61 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "CertDeleteCertificateFromStore" => {
             let entry = ctx.shared.borrow().ext.get::<State>().contexts.get(&own(a[0])).copied();
             let Some((store, object)) = entry else { return Some(fail(ctx, E_INVALIDARG)) };
-            if let Some(list) = ctx.shared.borrow_mut().ext.get_mut::<State>().stores.get_mut(&store) {
-                list.retain(|&o| o != object);
-            }
-            if let Some(key) = kept_key(ctx, store) {
-                super::certreg::remove(&key, &object_der(ctx, object));
+            // (A collection's certificate goes from the store of its that
+            // holds it, `cert2220.c`.)
+            let mut from = Vec::new();
+            holders(ctx, store, object, 0, &mut from);
+            for store in from {
+                if let Some(list) = ctx.shared.borrow_mut().ext.get_mut::<State>().stores.get_mut(&store) {
+                    list.retain(|&o| o != object);
+                }
+                if let Some(key) = kept_key(ctx, store) {
+                    super::certreg::remove(&key, &object_der(ctx, object));
+                }
+                refresh(ctx, store);
             }
             1
         }
         // (collection, sibling, flags, priority): the collection lists the
         // sibling's certificates too, the same ones (their properties are
-        // shared), after what it has; closing the sibling leaves them
-        // there. CPython's `ssl.create_default_context` gathers each
-        // location's CA and ROOT stores in one collection, and failed with
-        // E_INVALIDARG when none could be added (#1913). (What is added to
-        // the sibling later is not seen through the collection.)
+        // shared), after what it has, as the sibling holds them at the
+        // time (#2220); the collection keeps the sibling open, so closing
+        // it leaves them there. CPython's `ssl.create_default_context`
+        // gathers each location's CA and ROOT stores in one collection,
+        // and failed with E_INVALIDARG when none could be added (#1913).
         "CertAddStoreToCollection" => {
             let (collection, sibling) = (own(a[0]), own(a[1]));
             let known = |store: u32| store != 0 && ctx.shared.borrow().nt6.stores.contains(&store);
             if !known(collection) || !known(sibling) {
                 return Some(fail(ctx, E_INVALIDARG));
             }
-            let mut shared = ctx.shared.borrow_mut();
-            let state = shared.ext.get_mut::<State>();
-            let objects = state.stores.get(&sibling).cloned().unwrap_or_default();
-            let list = state.stores.entry(collection).or_default();
-            for object in objects {
-                if !list.contains(&object) {
-                    list.push(object);
-                }
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let state = shared.ext.get_mut::<State>();
+                state.members.entry(collection).or_default().push((sibling, a[2] as u32 & 1 != 0));
+                rebuild(state, collection);
             }
-            drop(shared); super::certctl::added(ctx, collection, sibling);
+            refresh(ctx, collection);
+            super::certctl::added(ctx, collection, sibling);
             1
+        }
+        // (collection, sibling): the collection lists it no more.
+        "CertRemoveStoreFromCollection" => {
+            let (collection, sibling) = (own(a[0]), own(a[1]));
+            let removed = {
+                let mut shared = ctx.shared.borrow_mut();
+                let state = shared.ext.get_mut::<State>();
+                let removed = state.members.get_mut(&collection).and_then(|members| members.iter().position(|&(s, _)| s == sibling).map(|at| members.remove(at))).is_some();
+                if removed {
+                    rebuild(state, collection);
+                }
+                removed
+            };
+            if removed {
+                refresh(ctx, collection);
+                super::certctl::removed(ctx, collection, sibling);
+            }
+            0
         }
         "CertSaveStore" => save(ctx, memory, a),
         "CryptHashPublicKeyInfo" => hash_public_key_info(ctx, memory, a),
@@ -686,6 +820,8 @@ pub fn close(ctx: &ApiContext, store: u32) {
     state.stores.remove(&store);
     state.root_stores.remove(&store);
     state.kept.remove(&store);
+    state.members.remove(&store);
+    state.borrowed.remove(&store);
 }
 
 /// The certificate behind one of this module's contexts (its links and

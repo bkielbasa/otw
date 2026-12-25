@@ -1,0 +1,52 @@
+# CertControlStore on every kind of store and what sets its event (#2220).
+# Built x86 and x64, run on Server 2025 and 2022. The current user's
+# stores only; the LDAP store in a run of its own (it may wait for a
+# server that is not there).
+name: cert2220
+on:
+  push:
+    branches: [ci-2220]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: store controls (#2220)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT cert2220.c
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "cert2220.exe > out\cert2220.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\cert2220.txt
+          Get-Content out\cert2220.txt | Select-Object -Last 5
+          cmd /c "cert2220.exe b > out\cert2220b.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\cert2220b.txt
+          exit 0
+      - name: an LDAP store (#2220)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          cmd /c "cert2220.exe ldap > out\cert2220-ldap.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\cert2220-ldap.txt
+          Get-Content out\cert2220-ldap.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cert2220-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

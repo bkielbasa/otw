@@ -75,6 +75,16 @@ struct Watch {
     values: u64,
     /// The key was there then (a key not there yet is not gone).
     existed: bool,
+    /// A certificate store's: the key is watched until its next change
+    /// whether an event is pending or not (#2220).
+    watching: bool,
+}
+
+impl Watch {
+    /// The next change answers it.
+    fn pending(&self) -> bool {
+        self.watching || !self.events.is_empty()
+    }
 }
 
 static WATCHES: Mutex<Vec<Watch>> = Mutex::new(Vec::new());
@@ -164,18 +174,36 @@ fn under(path: &[String], top: &[String]) -> bool {
 /// Take `event` (of the calling process) as a request on `owner`'s watch
 /// of `path` in `file` (none: a watch no change answers), made with
 /// `subtree` and `filter` if it is the first. Whether no request was
-/// pending there, and whether the event was not.
-fn arm(file: &Path, root: &Key, pid: u32, owner: u64, path: Vec<String>, subtree: bool, filter: u32, event: u32) -> (bool, bool) {
+/// pending there, and whether the event was not. A certificate store's
+/// (`store`) is watched from now with an event or none.
+fn arm(file: &Path, root: &Key, pid: u32, owner: u64, path: Vec<String>, subtree: bool, filter: u32, event: Option<u32>, store: bool) -> (bool, bool) {
     let mut all = watches();
     let index = match all.iter().position(|w| w.pid == pid && w.owner == owner && w.file.as_path() == file) {
         Some(index) => index,
         None => {
-            all.push(Watch { file: file.to_path_buf(), pid, owner, path, subtree, filter, events: Vec::new(), names: 0, values: 0, existed: false });
+            all.push(Watch { file: file.to_path_buf(), pid, owner, path, subtree, filter, events: Vec::new(), names: 0, values: 0, existed: false, watching: false });
             all.len() - 1
         }
     };
     let watch = &mut all[index];
-    let idle = watch.events.is_empty();
+    let idle = !watch.pending();
+    watch.watching |= store;
+    let Some(event) = event else {
+        if idle && !store {
+            return (idle, false);
+        }
+        return (rearm(watch, root, idle), false);
+    };
+    rearm(watch, root, idle);
+    if watch.events.contains(&event) {
+        return (idle, false);
+    }
+    watch.events.push(event);
+    (idle, true)
+}
+
+/// `watch`, if it was `idle`, holds what its key holds now. `idle`.
+fn rearm(watch: &mut Watch, root: &Key, idle: bool) -> bool {
     if idle {
         // (What changes from now on.)
         let key = root.find(&watch.path);
@@ -184,11 +212,7 @@ fn arm(file: &Path, root: &Key, pid: u32, owner: u64, path: Vec<String>, subtree
         watch.existed = key.is_some();
         ARMED.fetch_add(1, Ordering::Relaxed);
     }
-    if watch.events.contains(&event) {
-        return (idle, false);
-    }
-    watch.events.push(event);
-    (idle, true)
+    idle
 }
 
 fn due() -> std::sync::MutexGuard<'static, Vec<(u32, u32)>> {
@@ -285,10 +309,11 @@ pub fn drain() {
 
 /// The requests of `watch` answered: their events, the watch idle.
 fn fire(watch: &mut Watch, out: &mut Vec<(u32, u32)>) {
-    if watch.events.is_empty() {
+    if !watch.pending() {
         return;
     }
     out.extend(watch.events.drain(..).map(|e| (watch.pid, e)));
+    watch.watching = false;
     ARMED.fetch_sub(1, Ordering::Relaxed);
 }
 
@@ -299,7 +324,7 @@ pub(super) fn changed(file: &Path, root: &Key, path: &[String]) {
         return;
     }
     let mut out = Vec::new();
-    for watch in watches().iter_mut().filter(|w| !w.events.is_empty() && w.file.as_path() == file && !w.path.is_empty()) {
+    for watch in watches().iter_mut().filter(|w| w.pending() && w.file.as_path() == file && !w.path.is_empty()) {
         // A change at the key, below it, or of a key above it.
         if !under(path, &watch.path) && !under(&watch.path, path) {
             continue;
@@ -353,34 +378,47 @@ pub(super) fn request(ctx: &ApiContext, args: &[u32]) -> u32 {
     crate::win32::sync::share(ctx, event);
     let pid = ctx.shared.borrow().pid;
     let filter = filter & !REG_NOTIFY_THREAD_AGNOSTIC;
-    with(|r| arm(&r.file, &r.root, pid, u64::from(key), path, subtree, filter, event));
+    with(|r| arm(&r.file, &r.root, pid, u64::from(key), path, subtree, filter, Some(event), false));
     0
 }
 
-/// A certificate store's `event` set by the next change of its key
-/// `path` (`HKEY_CURRENT_USER\...` or `HKEY_LOCAL_MACHINE\...`, and below;
-/// none: by its closing only): whether no request was pending on the
-/// store, or ERROR_INVALID_HANDLE for an event that is none.
-pub fn watch_path(ctx: &ApiContext, owner: u64, path: Option<&str>, event: u32) -> Result<bool, u32> {
-    if !matches!(crate::win32::sync::object_kind(ctx, event), Some(crate::win32::sync::ObjectKind::Event)) {
-        return Err(ERROR_INVALID_HANDLE);
+/// A certificate store's key `path` (`HKEY_CURRENT_USER\...` or
+/// `HKEY_LOCAL_MACHINE\...`, and below; none: a store with no key)
+/// watched from now until its next change, which sets `event` if one is
+/// given (its closing too): whether the store was not watched, or
+/// ERROR_INVALID_HANDLE for an event that is none.
+pub fn watch_path(ctx: &ApiContext, owner: u64, path: Option<&str>, event: Option<u32>) -> Result<bool, u32> {
+    if let Some(event) = event {
+        if !matches!(crate::win32::sync::object_kind(ctx, event), Some(crate::win32::sync::ObjectKind::Event)) {
+            return Err(ERROR_INVALID_HANDLE);
+        }
+        crate::win32::sync::share(ctx, event);
     }
-    crate::win32::sync::share(ctx, event);
     let pid = ctx.shared.borrow().pid;
     let path = path.map(super::canonical).unwrap_or_default();
-    Ok(with(|r| arm(&r.file, &r.root, pid, owner, path, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, event)).0)
+    Ok(with(|r| arm(&r.file, &r.root, pid, owner, path, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, event, true)).0)
 }
 
-/// `event`'s request on `owner` taken back, unanswered.
+/// `event`'s request on `owner` taken back, unanswered (a store's key
+/// stays watched).
 pub fn cancel(ctx: &ApiContext, owner: u64, event: u32) {
     let pid = ctx.shared.borrow().pid;
     for watch in watches().iter_mut().filter(|w| w.pid == pid && w.owner == owner) {
-        let pending = !watch.events.is_empty();
+        let pending = watch.pending();
         watch.events.retain(|&e| e != event);
-        if pending && watch.events.is_empty() {
+        if pending && !watch.pending() {
             ARMED.fetch_sub(1, Ordering::Relaxed);
         }
     }
+}
+
+/// `owner`'s store went with the collection that kept it: its watch
+/// gone, its events left as they are.
+pub fn dropped(pid: u32, owner: u64) {
+    let mut all = watches();
+    let pending = all.iter().filter(|w| w.pid == pid && w.owner == owner && w.pending()).count();
+    all.retain(|w| !(w.pid == pid && w.owner == owner));
+    ARMED.fetch_sub(pending, Ordering::Relaxed);
 }
 
 /// `owner`'s key handle or store closed: its pending requests answered,

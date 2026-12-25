@@ -163,7 +163,7 @@ fn locate(name: &str, registry: bool, flags: u32) -> Located {
 /// the other way round (round r1718); a store of a name Windows does not
 /// have is there once its key is, and CertOpenStore without
 /// CERT_STORE_OPEN_EXISTING_FLAG makes the key.
-fn open_system(ctx: &ApiContext, name: &str, registry: bool, flags: u32) -> u64 {
+pub(super) fn open_system(ctx: &ApiContext, name: &str, registry: bool, flags: u32) -> u64 {
     use super::certreg;
     let location = flags >> 16 & 0xFF;
     let key = certreg::key(location, name);
@@ -192,7 +192,7 @@ fn open_system(ctx: &ApiContext, name: &str, registry: bool, flags: u32) -> u64 
     u64::from(store)
 }
 
-fn open_empty(ctx: &ApiContext) -> u64 {
+pub(super) fn open_empty(ctx: &ApiContext) -> u64 {
     // HCERTSTORE: a pointer to the store.
     let store = super::alloc(ctx, 16);
     ctx.shared.borrow_mut().nt6.stores.insert(store);
@@ -224,7 +224,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 Provider::Empty => match system_store_name(memory, number, &text, flags, a[4]) {
                     Some((store, registry)) => open_system(ctx, &store, registry, flags),
-                    None => super::certctl::opened(ctx, open_empty(ctx), number, &text),
+                    None => match super::certprov::open(ctx, memory, number, &text, flags, a[4]) {
+                        Some(opened) => opened,
+                        None => super::certctl::opened(ctx, open_empty(ctx), number, &text),
+                    },
                 },
                 Provider::Decoded => fail(ctx, ERROR_CALL_NOT_IMPLEMENTED),
                 Provider::Unknown => fail(ctx, ERROR_FILE_NOT_FOUND),
@@ -239,7 +242,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // The current user's, through the system provider.
             open_system(ctx, &store, false, CURRENT_USER << 16)
         }
-        "CertDuplicateStore" => a[0],
+        // The same handle, open once more (`cert2220.c`).
+        "CertDuplicateStore" => {
+            super::certctl::duplicated(ctx, own(a[0]));
+            a[0]
+        }
         // (function id, flags, text, data, size, &out, &out size): the
         // protected root stores' upkeep (INITPKI's DllInstall purges and
         // initialises them, #388). They hold nothing: done, nothing out.
@@ -253,10 +260,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             1
         }
         "CertCloseStore" => {
-            let store = own(a[0]);
-            ctx.shared.borrow_mut().nt6.stores.remove(&store);
-            super::certstore::close(ctx, store);
-            super::certctl::closed(ctx, store);
+            // (It goes once its duplicates and the collections it is in
+            // let it go, #2220.)
+            super::certctl::closed(ctx, own(a[0]));
             1
         }
         // (store, previous): what was added to it (#1610).
