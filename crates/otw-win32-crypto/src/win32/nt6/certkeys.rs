@@ -48,9 +48,9 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::certprops;
-use super::wintrust::{layout, F};
+use super::wintrust::{dword_field, layout, own, pointer_field, F};
 use super::{fail, set_error};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const E_INVALIDARG: u32 = 0x8007_0057;
 const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
@@ -174,28 +174,28 @@ impl ProvInfo {
         Some(Self { container: name(w(0)?)?, provider: name(w(1)?)?, prov_type: w(2)?, flags: w(3)?, params, key_spec: w(6)? })
     }
 
-    /// From the program's structure at `at`.
-    fn read(memory: &mut dyn GuestMemory, at: u32) -> Self {
+    /// From the program's structure at `at`: it, its names, parameters
+    /// and their bytes at their whole addresses (#2157).
+    fn read(memory: &mut dyn GuestMemory, at: u64) -> Self {
         let wide = memory.ptr_size() == 8;
-        let (offsets, _) = layout(PROV_INFO, wide);
-        let (param_offsets, param_size) = layout(PROV_PARAM, wide);
-        let dword = |memory: &mut dyn GuestMemory, i: usize| memory.read_u32(at + offsets[i] as u32).unwrap_or(0);
+        let (_, param_size) = layout(PROV_PARAM, wide);
+        let dword = |memory: &mut dyn GuestMemory, i: usize| dword_field(memory, at, PROV_INFO, i);
         let name = |memory: &mut dyn GuestMemory, i: usize| {
-            let text = memory.read_ptr(at + offsets[i] as u32).unwrap_or(0) as u32;
-            (text != 0).then(|| super::read_text(memory, text, true).encode_utf16().collect::<Vec<u16>>())
+            let text = pointer_field(memory, at, PROV_INFO, i);
+            (text != 0).then(|| super::read_text_at(memory, text, true).encode_utf16().collect::<Vec<u16>>())
         };
         let count = dword(memory, 4).min(64);
-        let list = memory.read_ptr(at + offsets[5] as u32).unwrap_or(0) as u32;
+        let list = pointer_field(memory, at, PROV_INFO, 5);
         let params = if list == 0 {
             Vec::new()
         } else {
             (0..count)
                 .map(|i| {
-                    let p = list + i * param_size as u32;
-                    let size = memory.read_u32(p + param_offsets[2] as u32).unwrap_or(0).min(0x1_0000);
-                    let data_at = memory.read_ptr(p + param_offsets[1] as u32).unwrap_or(0) as u32;
-                    let data = if data_at == 0 { Vec::new() } else { memory.read_bytes(data_at, size as usize).unwrap_or_default() };
-                    Param { id: memory.read_u32(p).unwrap_or(0), data, flags: memory.read_u32(p + param_offsets[3] as u32).unwrap_or(0) }
+                    let p = list + u64::from(i) * param_size as u64;
+                    let size = dword_field(memory, p, PROV_PARAM, 2).min(0x1_0000);
+                    let data_at = pointer_field(memory, p, PROV_PARAM, 1);
+                    let data = if data_at == 0 { Vec::new() } else { memory.read_bytes_at(data_at, size as usize).unwrap_or_default() };
+                    Param { id: dword_field(memory, p, PROV_PARAM, 0), data, flags: dword_field(memory, p, PROV_PARAM, 3) }
                 })
                 .collect()
         };
@@ -211,12 +211,12 @@ impl ProvInfo {
 
     /// Laid out for the program at `base`: its size and the bytes to write
     /// where (what lies between them is left alone).
-    pub fn packed(&self, base: u32, wide: bool) -> (usize, Vec<(u32, Vec<u8>)>) {
+    pub fn packed(&self, base: u64, wide: bool) -> (usize, Vec<(u64, Vec<u8>)>) {
         let (offsets, size) = layout(PROV_INFO, wide);
         let (param_offsets, param_size) = layout(PROV_PARAM, wide);
-        let pointer = |value: u32| if wide { u64::from(value).to_le_bytes().to_vec() } else { value.to_le_bytes().to_vec() };
-        let at = |offset: usize| base + offset as u32;
-        let mut writes: Vec<(u32, Vec<u8>)> = Vec::new();
+        let pointer = |value: u64| if wide { value.to_le_bytes().to_vec() } else { (value as u32).to_le_bytes().to_vec() };
+        let at = |offset: usize| base + offset as u64;
+        let mut writes: Vec<(u64, Vec<u8>)> = Vec::new();
         let mut next = size;
         let params_at = next;
         next += param_size * self.params.len();
@@ -229,7 +229,7 @@ impl ProvInfo {
             writes.push((at(next), p.data.clone()));
             next += pad8(p.data.len());
         }
-        let mut name = |n: &Option<Vec<u16>>, writes: &mut Vec<(u32, Vec<u8>)>| match n {
+        let mut name = |n: &Option<Vec<u16>>, writes: &mut Vec<(u64, Vec<u8>)>| match n {
             Some(n) => {
                 let bytes = name_bytes(n);
                 let here = at(next);
@@ -282,18 +282,18 @@ pub fn key_of_object(ctx: &ApiContext, object: usize) -> Option<Key> {
     key_from(certprops::explicit(ctx, object, KEY_CONTEXT).flatten(), certprops::explicit(ctx, object, KEY_PROV_INFO).flatten())
 }
 
-fn kept(ctx: &ApiContext, context: u32, id: u32) -> Option<Vec<u8>> {
-    certprops::explicit_of_context(ctx, context, id).flatten()
+fn kept(ctx: &ApiContext, context: u64, id: u32) -> Option<Vec<u8>> {
+    certprops::explicit_of_context(ctx, own(context), id).flatten()
 }
 
 /// What CertGetCertificateContextProperty reads of key property `id`:
-/// its size and the bytes to write where in a buffer at `base`; else the
-/// error.
-pub fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32, base: u32) -> Result<(usize, Vec<(u32, Vec<u8>)>), u32> {
+/// its size and the bytes to write where in a buffer at `base` (a whole
+/// address, #2157); else the error.
+pub fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u64, id: u32, base: u64) -> Result<(usize, Vec<(u64, Vec<u8>)>), u32> {
     let wide = memory.ptr_size() == 8;
     let pointer = |value: u64| if wide { value.to_le_bytes().to_vec() } else { (value as u32).to_le_bytes().to_vec() };
     let held = kept(ctx, context, KEY_CONTEXT).as_deref().and_then(key_context);
-    let whole = |bytes: Vec<u8>| -> Result<(usize, Vec<(u32, Vec<u8>)>), u32> { Ok((bytes.len(), vec![(base, bytes)])) };
+    let whole = |bytes: Vec<u8>| -> Result<(usize, Vec<(u64, Vec<u8>)>), u32> { Ok((bytes.len(), vec![(base, bytes)])) };
     match id {
         KEY_PROV_INFO => {
             let info = kept(ctx, context, KEY_PROV_INFO).and_then(|d| ProvInfo::deserialize(&d)).ok_or(CRYPT_E_NOT_FOUND)?;
@@ -330,30 +330,32 @@ pub fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32
 /// CertSetCertificateContextProperty of key property `id` with `data`
 /// (the structure's address, a DWORD's for 6, the handle itself for 1
 /// and 78; 0 removes it): TRUE, or the error.
-pub fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32, data: u64) -> Result<(), u32> {
+pub fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u64, id: u32, data: u64) -> Result<(), u32> {
+    let key = own(context);
     if data == 0 {
         // A view of the key context removes the context.
-        certprops::set(ctx, context, if id == KEY_PROV_INFO { KEY_PROV_INFO } else { KEY_CONTEXT }, None);
+        certprops::set(ctx, key, if id == KEY_PROV_INFO { KEY_PROV_INFO } else { KEY_CONTEXT }, None);
         return Ok(());
     }
     let held = kept(ctx, context, KEY_CONTEXT).as_deref().and_then(key_context);
-    let at = data as u32;
+    // The structure's (or the DWORD's) whole address (#2157).
+    let at = data;
     let new = match id {
         KEY_PROV_INFO => {
             let info = ProvInfo::read(memory, at);
             // The key's identifier is computed first (enumerated after it).
             let _ = certprops::get(ctx, memory, context, certprops::KEY_IDENTIFIER);
-            certprops::set(ctx, context, KEY_PROV_INFO, Some(info.serialize()));
+            certprops::set(ctx, key, KEY_PROV_INFO, Some(info.serialize()));
             return Ok(());
         }
         KEY_CONTEXT => {
             let wide = memory.ptr_size() == 8;
-            let (offsets, size) = layout(KEY_CONTEXT_FIELDS, wide);
-            if (memory.read_u32(at).unwrap_or(0) as usize) < size {
+            let (_, size) = layout(KEY_CONTEXT_FIELDS, wide);
+            if (memory.read_u32_at(at).unwrap_or(0) as usize) < size {
                 return Err(E_INVALIDARG);
             }
-            let handle = memory.read_ptr(at + offsets[1] as u32).unwrap_or(0);
-            (handle, memory.read_u32(at + offsets[2] as u32).unwrap_or(0))
+            let handle = pointer_field(memory, at, KEY_CONTEXT_FIELDS, 1);
+            (handle, dword_field(memory, at, KEY_CONTEXT_FIELDS, 2))
         }
         NCRYPT_KEY_HANDLE => (data, NCRYPT_KEY_SPEC),
         KEY_PROV_HANDLE | KEY_SPEC => {
@@ -365,28 +367,28 @@ pub fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32
             if id == KEY_PROV_HANDLE {
                 (data, spec)
             } else {
-                (handle, memory.read_u32(at).unwrap_or(0))
+                (handle, memory.read_u32_at(at).unwrap_or(0))
             }
         }
         _ => return Err(E_INVALIDARG),
     };
-    certprops::set(ctx, context, KEY_CONTEXT, Some(keep_key_context(new.0, new.1)));
+    certprops::set(ctx, key, KEY_CONTEXT, Some(keep_key_context(new.0, new.1)));
     Ok(())
 }
 
 /// CryptAcquireCertificatePrivateKey(context, flags, reserved, &handle,
-/// &key spec, &caller frees).
+/// &key spec, &caller frees): the outs at their whole addresses (#2157).
 fn acquire(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
-    let (context, flags, out, spec_out, free_out) = (a[0] as u32, a[1] as u32, a[3] as u32, a[4] as u32, a[5] as u32);
+    let (context, flags, out, spec_out, free_out) = (a[0], a[1] as u32, a[3], a[4], a[5]);
     let answer = |memory: &mut dyn GuestMemory, handle: u64, spec: u32| {
         if out != 0 {
-            let _ = memory.write_ptr(out, handle);
+            let _ = memory.write_ptr_at(out, handle);
         }
         if spec_out != 0 {
-            let _ = memory.write_u32(spec_out, spec);
+            let _ = memory.write_u32_at(spec_out, spec);
         }
         if free_out != 0 {
-            let _ = memory.write_u32(free_out, 0);
+            let _ = memory.write_u32_at(free_out, 0);
         }
     };
     let ncrypt = flags & (ACQUIRE_ALLOW_NCRYPT | ACQUIRE_PREFER_NCRYPT | ACQUIRE_ONLY_NCRYPT) != 0;

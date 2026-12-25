@@ -19,7 +19,7 @@ use std::collections::HashMap;
 
 use super::fail;
 use crate::win32::trust::{der, pkcs7::SignedData};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const E_INVALIDARG: u32 = 0x8007_0057;
 const ERROR_INVALID_DATA: u32 = 13;
@@ -109,22 +109,24 @@ fn decode(kind: u32, bytes: &[u8]) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>),
 }
 
 /// A DWORD answered as CryptMsgGetParam answers it.
-fn dword(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, size: u32, value: u32) -> u64 {
+fn dword(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, size: u64, value: u32) -> u64 {
     bytes(ctx, memory, out, size, &value.to_le_bytes())
 }
 
-fn bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, size: u32, data: &[u8]) -> u64 {
+/// `data` into the program's buffer and its size, at their whole
+/// addresses (#2157).
+fn bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, size: u64, data: &[u8]) -> u64 {
     if size == 0 {
         return fail(ctx, ERROR_INVALID_PARAMETER);
     }
     if out != 0 {
-        if (memory.read_u32(size).unwrap_or(0) as usize) < data.len() {
-            let _ = memory.write_u32(size, data.len() as u32);
+        if (memory.read_u32_at(size).unwrap_or(0) as usize) < data.len() {
+            let _ = memory.write_u32_at(size, data.len() as u32);
             return fail(ctx, ERROR_MORE_DATA);
         }
-        let _ = memory.write_bytes(out, data);
+        let _ = memory.write_bytes_at(out, data);
     }
-    let _ = memory.write_u32(size, data.len() as u32);
+    let _ = memory.write_u32_at(size, data.len() as u32);
     1
 }
 
@@ -153,13 +155,13 @@ fn version_and_crls(info: &[u8]) -> (u32, u32) {
 /// CryptMsgGetParam(message, parameter, index, data, &size) of one of these
 /// messages: None for the others (`wintrust`'s) and for what the decoded
 /// SignedData answers there.
-pub fn param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> Option<u64> {
+pub fn param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<u64> {
     let (kind, data, signed) = {
         let shared = ctx.shared.borrow();
-        let message = shared.ext.get::<State>().messages.get(&a[0])?;
+        let message = shared.ext.get::<State>().messages.get(&super::wintrust::own(a[0]))?;
         (message.kind, message.data.clone(), message.signed.clone())
     };
-    let (parameter, index, out, size) = (a[1], a[2], a[3], a[4]);
+    let (parameter, index, out, size) = (a[1] as u32, a[2] as u32, a[3], a[4]);
     if let Some(info) = signed {
         let (version, crls) = version_and_crls(&info);
         return match parameter {
@@ -190,34 +192,36 @@ pub fn close(ctx: &ApiContext, message: u32) {
     ctx.shared.borrow_mut().ext.get_mut::<State>().messages.remove(&message);
 }
 
+/// A 64-bit program's data is read at its whole address (#2157); the
+/// message handle is OTW's, below 4 GiB.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
-    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
     Some(match name {
         // (encoding, flags, type, provider, recipient, stream info)
         "CryptMsgOpenToDecode" => {
-            if a[0] & PKCS_7_ASN_ENCODING == 0 {
+            if args[0] as u32 & PKCS_7_ASN_ENCODING == 0 {
                 return Some(fail(ctx, E_INVALIDARG));
             }
             let handle = super::alloc(ctx, 16);
-            ctx.shared.borrow_mut().ext.get_mut::<State>().messages.insert(handle, Message { kind: a[2], ..Message::default() });
+            ctx.shared.borrow_mut().ext.get_mut::<State>().messages.insert(handle, Message { kind: args[2] as u32, ..Message::default() });
             u64::from(handle)
         }
         // (message, data, size, final)
         "CryptMsgUpdate" => {
-            let known = ctx.shared.borrow().ext.get::<State>().messages.get(&a[0]).map(|m| (m.kind, m.done));
+            let (handle, size) = (super::wintrust::own(args[0]), args[2] as u32);
+            let known = ctx.shared.borrow().ext.get::<State>().messages.get(&handle).map(|m| (m.kind, m.done));
             let kind = match known {
                 Some((kind, false)) => kind,
                 Some(_) => return Some(fail(ctx, CRYPT_E_MSG_ERROR)),
                 None => return Some(fail(ctx, E_INVALIDARG)),
             };
-            if a[3] == 0 {
+            if args[3] as u32 == 0 {
                 // Without a stream, the bytes come in one last update.
                 return Some(fail(ctx, CRYPT_E_MSG_ERROR));
             }
-            let data = if a[2] == 0 || a[2] > 0x100_0000 { Vec::new() } else { memory.read_bytes(a[1], a[2] as usize).unwrap_or_default() };
+            let data = if size == 0 || size > 0x100_0000 { Vec::new() } else { memory.read_bytes_at(args[1], size as usize).unwrap_or_default() };
             let decoded = decode(kind, &data);
             let mut shared = ctx.shared.borrow_mut();
-            let message = shared.ext.get_mut::<State>().messages.get_mut(&a[0]).expect("there");
+            let message = shared.ext.get_mut::<State>().messages.get_mut(&handle).expect("there");
             message.done = true;
             match decoded {
                 Ok((content, signed)) => {
@@ -225,7 +229,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                     message.signed = signed.clone();
                     drop(shared);
                     if let Some(info) = signed {
-                        super::wintrust::add_message(ctx, a[0], info);
+                        super::wintrust::add_message(ctx, handle, info);
                     }
                     1
                 }

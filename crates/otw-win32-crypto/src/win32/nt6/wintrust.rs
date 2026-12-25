@@ -35,7 +35,7 @@ use crate::win32::trust::{
     der,
     pkcs7::{self, Certificate, SignedData, SignerInfo},
 };
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_MORE_DATA: u32 = 234;
@@ -373,8 +373,9 @@ pub(crate) fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, build: impl 
 }
 
 /// Answer a "how big, then fill" query (CryptMsgGetParam): the bytes
-/// `build` lays out at the caller's buffer.
-fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, size: u32, build: impl Fn(&mut Builder) -> u64) -> u64 {
+/// `build` lays out at the caller's buffer. Both addresses whole: a
+/// 64-bit program's may be above 4 GiB (#2157).
+fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, size: u64, build: impl Fn(&mut Builder) -> u64) -> u64 {
     let wide = memory.ptr_size() == 8;
     let mut probe = Builder::new(0, wide);
     build(&mut probe);
@@ -383,17 +384,17 @@ fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, size: u32, b
         return fail(ctx, ERROR_INVALID_PARAMETER);
     }
     if out == 0 {
-        let _ = memory.write_u32(size, needed);
+        let _ = memory.write_u32_at(size, needed);
         return 1;
     }
-    if memory.read_u32(size).unwrap_or(0) < needed {
-        let _ = memory.write_u32(size, needed);
+    if memory.read_u32_at(size).unwrap_or(0) < needed {
+        let _ = memory.write_u32_at(size, needed);
         return fail(ctx, ERROR_MORE_DATA);
     }
-    let mut builder = Builder::new(u64::from(out), wide);
+    let mut builder = Builder::new(out, wide);
     build(&mut builder);
-    let _ = memory.write_bytes(out, &builder.bytes);
-    let _ = memory.write_u32(size, needed);
+    let _ = memory.write_bytes_at(out, &builder.bytes);
+    let _ = memory.write_u32_at(size, needed);
     1
 }
 
@@ -442,20 +443,41 @@ const WTD_CHOICE_BLOB: u32 = 3;
 const WTD_STATEACTION_VERIFY: u32 = 1;
 const WTD_STATEACTION_CLOSE: u32 = 2;
 
-pub(crate) fn read_pointer(memory: &mut dyn GuestMemory, at: u32) -> u32 {
-    memory.read_u32(at).unwrap_or(0)
+/// A pointer of the program's width at a whole address: a 64-bit
+/// program's structures, and what they point to, may be above 4 GiB
+/// (#2157).
+pub(crate) fn read_pointer_at(memory: &mut dyn GuestMemory, at: u64) -> u64 {
+    memory.read_ptr_at(at).unwrap_or(0)
 }
 
-/// A field of the structure at `base` (DWORD, or a pointer's low half:
-/// the process's addresses fit in 32 bits).
-fn field(memory: &mut dyn GuestMemory, base: u32, fields: &[F], index: usize) -> u32 {
+/// Where field `index` of the structure at `base` is.
+pub(crate) fn field_at(memory: &dyn GuestMemory, base: u64, fields: &[F], index: usize) -> u64 {
     let (offsets, _) = layout(fields, memory.ptr_size() == 8);
-    read_pointer(memory, base + offsets[index] as u32)
+    base + offsets[index] as u64
+}
+
+/// A DWORD field of the structure at `base`.
+pub(crate) fn dword_field(memory: &mut dyn GuestMemory, base: u64, fields: &[F], index: usize) -> u32 {
+    let at = field_at(memory, base, fields, index);
+    memory.read_u32_at(at).unwrap_or(0)
+}
+
+/// A pointer field of the structure at `base`, whole.
+pub(crate) fn pointer_field(memory: &mut dyn GuestMemory, base: u64, fields: &[F], index: usize) -> u64 {
+    let at = field_at(memory, base, fields, index);
+    read_pointer_at(memory, at)
+}
+
+/// An OTW handle or block a program hands back (a store, message, state
+/// or context; OTW's are below 4 GiB): its key, and none of them for a
+/// value above.
+pub(crate) fn own(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
 }
 
 /// The host file behind a program's wide path.
-fn host_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: u32) -> Result<std::path::PathBuf, u32> {
-    let units = crate::win32::unicode::read_wstr(memory, path);
+fn host_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: u64) -> Result<std::path::PathBuf, u32> {
+    let units = crate::win32::unicode::read_wstr_at(memory, path);
     let guest = crate::win32::crt::wide_path(&units);
     let paths = crate::win32::crt::Paths::of(ctx);
     paths.resolve(&guest, crate::win32::security::access::FileOp::Read)
@@ -466,28 +488,27 @@ fn trace() -> bool {
 }
 
 /// WinVerifyTrust(hwnd, action, data): an HRESULT.
-fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u32, data: u32) -> u32 {
-    let guid: [u8; 16] = memory.read_bytes(action, 16).and_then(|b| b.try_into().ok()).unwrap_or_default();
+fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u64, data: u64) -> u32 {
+    let guid: [u8; 16] = memory.read_bytes_at(action, 16).and_then(|b| b.try_into().ok()).unwrap_or_default();
     if !ACTIONS.contains(&guid) {
         return codes::TRUST_E_PROVIDER_UNKNOWN;
     }
     if data == 0 {
         return E_INVALIDARG;
     }
-    let (offsets, _) = layout(WINTRUST_DATA, memory.ptr_size() == 8);
-    let state_slot = data + offsets[8] as u32;
-    let state_action = field(memory, data, WINTRUST_DATA, 7);
+    let state_slot = field_at(memory, data, WINTRUST_DATA, 8);
+    let state_action = dword_field(memory, data, WINTRUST_DATA, 7);
     if state_action == WTD_STATEACTION_CLOSE {
-        let handle = read_pointer(memory, state_slot);
+        let handle = own(read_pointer_at(memory, state_slot));
         ctx.shared.borrow_mut().ext.get_mut::<State>().states.remove(&handle);
         return 0;
     }
-    let choice = field(memory, data, WINTRUST_DATA, 5);
-    let info = field(memory, data, WINTRUST_DATA, 6);
+    let choice = dword_field(memory, data, WINTRUST_DATA, 5);
+    let info = pointer_field(memory, data, WINTRUST_DATA, 6);
     let (subject, name) = match choice {
         WTD_CHOICE_FILE => {
-            let path = field(memory, info, FILE_INFO, 1);
-            let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, path));
+            let path = pointer_field(memory, info, FILE_INFO, 1);
+            let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, path));
             match host_file(ctx, memory, path) {
                 // Read without the process's lock: an installer may be big.
                 Ok(host) => (Err(host), name),
@@ -495,9 +516,9 @@ fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u32, dat
             }
         }
         WTD_CHOICE_BLOB => {
-            let size = field(memory, info, BLOB_INFO, 3);
-            let at = field(memory, info, BLOB_INFO, 4);
-            (Ok(memory.read_bytes(at, size as usize).unwrap_or_default()), String::from("(memory)"))
+            let size = dword_field(memory, info, BLOB_INFO, 3);
+            let at = pointer_field(memory, info, BLOB_INFO, 4);
+            (Ok(memory.read_bytes_at(at, size as usize).unwrap_or_default()), String::from("(memory)"))
         }
         WTD_CHOICE_CATALOG => return codes::TRUST_E_NOSIGNATURE,
         _ => return codes::TRUST_E_SUBJECT_FORM_UNKNOWN,
@@ -530,8 +551,7 @@ fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u32, dat
     };
     if state_action == WTD_STATEACTION_VERIFY {
         let handle = keep_state(ctx, memory, data, result.ok(), code);
-        let wide = memory.ptr_size() == 8;
-        let _ = if wide { memory.write_bytes(state_slot, &u64::from(handle).to_le_bytes()) } else { memory.write_u32(state_slot, handle) };
+        let _ = memory.write_ptr_at(state_slot, u64::from(handle));
     }
     code
 }
@@ -610,7 +630,7 @@ const PROVIDER_CERT: &[F] = &[
 /// CRYPT_PROVIDER_DATA with its signer, the signer's CMSG_SIGNER_INFO and
 /// its chain of CRYPT_PROVIDER_CERTs. The state handle is the provider
 /// data's address.
-fn keep_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, verified: Option<Verified>, code: u32) -> u32 {
+fn keep_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64, verified: Option<Verified>, code: u32) -> u32 {
     let wide = memory.ptr_size() == 8;
     let chain: Vec<Vec<u8>> = verified.as_ref().map(|v| v.chain.clone()).unwrap_or_default();
     // A store of the chain's certificates, for their contexts.
@@ -623,7 +643,7 @@ fn keep_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, verifie
         let p = b.structure(PROVIDER_DATA);
         let at = b.address(p[0]);
         b.dword(p[0], layout(PROVIDER_DATA, wide).1 as u32);
-        b.pointer(p[1], u64::from(data));
+        b.pointer(p[1], data);
         b.dword(p[14], ENCODING);
         b.dword(p[27], code);
         if signed {
@@ -678,26 +698,23 @@ pub fn query(bytes: &[u8], expected: u32) -> Option<(u32, Vec<u8>)> {
     None
 }
 
-fn write_out(memory: &mut dyn GuestMemory, at: u32, value: u32) {
+fn write_out(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
-        let _ = memory.write_u32(at, value);
+        let _ = memory.write_u32_at(at, value);
     }
 }
 
-fn write_handle(memory: &mut dyn GuestMemory, at: u32, value: u32) {
+/// A handle out, in the program's pointer size.
+fn write_handle(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
-        if memory.ptr_size() == 8 {
-            let _ = memory.write_bytes(at, &u64::from(value).to_le_bytes());
-        } else {
-            let _ = memory.write_u32(at, value);
-        }
+        let _ = memory.write_ptr_at(at, u64::from(value));
     }
 }
 
 /// CryptQueryObject(type, object, expected content, expected format,
 /// flags, &encoding, &content type, &format, &store, &message, &context).
-fn query_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let bytes = match a[0] {
+fn query_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let bytes = match a[0] as u32 {
         CERT_QUERY_OBJECT_FILE => {
             let host = match host_file(ctx, memory, a[1]) {
                 Ok(host) => host,
@@ -708,15 +725,16 @@ fn query_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u6
                 None => return fail(ctx, CRYPT_E_FILE_ERROR),
             }
         }
+        // A CERT_BLOB: cbData, then pbData at the pointer's alignment.
         CERT_QUERY_OBJECT_BLOB => {
-            let size = memory.read_u32(a[1]).unwrap_or(0);
-            let pointer = memory.ptr_size();
-            let at = read_pointer(memory, a[1] + pointer);
-            memory.read_bytes(at, size as usize).unwrap_or_default()
+            let size = memory.read_u32_at(a[1]).unwrap_or(0);
+            let pointer = u64::from(memory.ptr_size());
+            let at = read_pointer_at(memory, a[1] + pointer);
+            memory.read_bytes_at(at, size as usize).unwrap_or_default()
         }
         _ => return fail(ctx, E_INVALIDARG),
     };
-    let Some((content, found)) = query(&bytes, a[2]) else {
+    let Some((content, found)) = query(&bytes, a[2] as u32) else {
         return fail(ctx, CRYPT_E_NO_MATCH);
     };
     let certificates = if content == CONTENT_CERT {
@@ -771,16 +789,16 @@ pub(crate) fn add_message(ctx: &ApiContext, message: u32, info: Vec<u8>) {
 }
 
 /// CryptMsgGetParam(message, parameter, index, data, &size).
-fn message_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let Some(message) = ctx.shared.borrow().ext.get::<State>().messages.get(&a[0]).cloned() else {
+fn message_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let Some(message) = ctx.shared.borrow().ext.get::<State>().messages.get(&own(a[0])).cloned() else {
         return fail(ctx, E_INVALIDARG);
     };
     let Some(signed) = SignedData::parse(&message) else {
         return fail(ctx, E_INVALIDARG);
     };
-    let index = a[2] as usize;
+    let index = a[2] as u32 as usize;
     let dword = |value: u32| move |b: &mut Builder| b.data(&value.to_le_bytes());
-    match a[1] {
+    match a[1] as u32 {
         CMSG_TYPE_PARAM => answer(ctx, memory, a[3], a[4], dword(2)), // CMSG_SIGNED
         CMSG_SIGNER_COUNT_PARAM => answer(ctx, memory, a[3], a[4], dword(signed.signers.len() as u32)),
         CMSG_CERT_COUNT_PARAM => answer(ctx, memory, a[3], a[4], dword(signed.certificates.len() as u32)),
@@ -820,15 +838,16 @@ fn message_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u
 
 // ── Stores and certificates ──
 
-/// A blob (cbData, pbData) at `at`.
-pub(crate) fn read_blob(memory: &mut dyn GuestMemory, at: u32) -> Vec<u8> {
-    let size = memory.read_u32(at).unwrap_or(0);
-    let pointer_size = memory.ptr_size();
-    let pointer = read_pointer(memory, at + pointer_size);
+/// A blob (cbData, pbData) at `at`: pbData at the pointer's alignment
+/// (offset 8 in a 64-bit program), each at its whole address.
+pub(crate) fn read_blob(memory: &mut dyn GuestMemory, at: u64) -> Vec<u8> {
+    let size = memory.read_u32_at(at).unwrap_or(0);
+    let pointer_size = u64::from(memory.ptr_size());
+    let pointer = read_pointer_at(memory, at + pointer_size);
     if pointer == 0 || size > 0x10_0000 {
         return Vec::new();
     }
-    memory.read_bytes(pointer, size as usize).unwrap_or_default()
+    memory.read_bytes_at(pointer, size as usize).unwrap_or_default()
 }
 
 /// The encoded certificate of a CERT_CONTEXT.
@@ -837,17 +856,16 @@ pub(crate) fn store_certificates(ctx: &ApiContext, store: u32) -> Option<Vec<Vec
     ctx.shared.borrow().ext.get::<State>().stores.get(&store).cloned()
 }
 
-pub(crate) fn context_certificate(memory: &mut dyn GuestMemory, context: u32) -> Vec<u8> {
+pub(crate) fn context_certificate(memory: &mut dyn GuestMemory, context: u64) -> Vec<u8> {
     if context == 0 {
         return Vec::new();
     }
-    let (offsets, _) = layout(CERT_CONTEXT, memory.ptr_size() == 8);
-    let pointer = read_pointer(memory, context + offsets[1] as u32);
-    let size = memory.read_u32(context + offsets[2] as u32).unwrap_or(0);
+    let pointer = pointer_field(memory, context, CERT_CONTEXT, 1);
+    let size = dword_field(memory, context, CERT_CONTEXT, 2);
     if pointer == 0 || size > 0x10_0000 {
         return Vec::new();
     }
-    memory.read_bytes(pointer, size as usize).unwrap_or_default()
+    memory.read_bytes_at(pointer, size as usize).unwrap_or_default()
 }
 
 const CERT_FIND_ANY: u32 = 0;
@@ -859,20 +877,21 @@ const CERT_FIND_ISSUER_STR_A: u32 = 0x7_0004;
 const CERT_FIND_ISSUER_STR_W: u32 = 0x8_0004;
 
 /// Whether a certificate is what CertFindCertificateInStore looks for.
-pub(crate) fn found(memory: &mut dyn GuestMemory, certificate: &Certificate<'_>, kind: u32, parameter: u32) -> Option<bool> {
+pub(crate) fn found(memory: &mut dyn GuestMemory, certificate: &Certificate<'_>, kind: u32, parameter: u64) -> Option<bool> {
     Some(match kind {
         CERT_FIND_ANY => true,
         CERT_FIND_SUBJECT_CERT => {
-            let (offsets, _) = layout(CERT_INFO, memory.ptr_size() == 8);
-            let serial = read_blob(memory, parameter + offsets[1] as u32);
-            let issuer = read_blob(memory, parameter + offsets[6] as u32);
+            let serial_at = field_at(memory, parameter, CERT_INFO, 1);
+            let issuer_at = field_at(memory, parameter, CERT_INFO, 6);
+            let serial = read_blob(memory, serial_at);
+            let issuer = read_blob(memory, issuer_at);
             let big: Vec<u8> = little_endian(&serial);
             certificate.matches(&pkcs7::SignerId::IssuerSerial { issuer: &issuer, serial: &big })
         }
         CERT_FIND_SHA1_HASH => read_blob(memory, parameter) == crate::win32::cryptapi::sha1(certificate.raw),
         CERT_FIND_SUBJECT_STR_A | CERT_FIND_SUBJECT_STR_W | CERT_FIND_ISSUER_STR_A | CERT_FIND_ISSUER_STR_W => {
             let wide = kind >> 16 == 8;
-            let wanted = super::read_text(memory, parameter, wide).to_lowercase();
+            let wanted = super::read_text_at(memory, parameter, wide).to_lowercase();
             let name = if kind & 0xFFFF == 7 { certificate.subject } else { certificate.issuer };
             pkcs7::name_to_string(name, 3).to_lowercase().contains(&wanted)
         }
@@ -881,18 +900,19 @@ pub(crate) fn found(memory: &mut dyn GuestMemory, certificate: &Certificate<'_>,
 }
 
 /// CertFindCertificateInStore(store, encoding, flags, type, parameter, previous).
-fn find_certificate(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let Some(certificates) = ctx.shared.borrow().ext.get::<State>().stores.get(&a[0]).cloned() else {
+fn find_certificate(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let store = own(a[0]);
+    let Some(certificates) = ctx.shared.borrow().ext.get::<State>().stores.get(&store).cloned() else {
         return fail(ctx, CRYPT_E_NOT_FOUND);
     };
     let start = match a[5] {
         0 => 0,
-        previous => ctx.shared.borrow().ext.get::<State>().contexts.get(&previous).map_or(certificates.len(), |&(_, index)| index + 1),
+        previous => ctx.shared.borrow().ext.get::<State>().contexts.get(&own(previous)).map_or(certificates.len(), |&(_, index)| index + 1),
     };
     for (index, der) in certificates.iter().enumerate().skip(start) {
         let Some(certificate) = Certificate::parse(der) else { continue };
-        match found(memory, &certificate, a[3], a[4]) {
-            Some(true) => return u64::from(context_of(ctx, memory, a[0], index)),
+        match found(memory, &certificate, a[3] as u32, a[4]) {
+            Some(true) => return u64::from(context_of(ctx, memory, store, index)),
             Some(false) => {}
             None => return fail(ctx, E_INVALIDARG),
         }
@@ -922,13 +942,19 @@ pub fn certificate_name(certificate: &Certificate<'_>, kind: u32, flags: u32, oi
 /// Write `text` as a string the caller sized (`capacity` units, 0 or no
 /// buffer: just the size); the units written or needed, terminator
 /// included.
+#[cfg(test)]
 fn give_text(memory: &mut dyn GuestMemory, text: &str, out: u32, capacity: u32, wide: bool) -> u64 {
+    give_text_at(memory, text, u64::from(out), capacity, wide)
+}
+
+/// [`give_text`] at a whole address (#2157).
+fn give_text_at(memory: &mut dyn GuestMemory, text: &str, out: u64, capacity: u32, wide: bool) -> u64 {
     let needed = super::text_units(text, wide) + 1;
     if out == 0 || capacity == 0 {
         return u64::from(needed);
     }
     if capacity >= needed {
-        super::write_text(memory, out, text, wide);
+        super::write_text_at(memory, out, text, wide);
         return u64::from(needed);
     }
     // Cut to fit, still terminated.
@@ -937,94 +963,95 @@ fn give_text(memory: &mut dyn GuestMemory, text: &str, out: u32, capacity: u32, 
     } else {
         text.chars().take(capacity as usize - 1).collect()
     };
-    super::write_text(memory, out, &cut, wide);
+    super::write_text_at(memory, out, &cut, wide);
     u64::from(capacity)
 }
 
 /// CertGetNameString(context, type, flags, type parameter, out, capacity).
-fn get_name(memory: &mut dyn GuestMemory, a: &[u32], wide: bool) -> u64 {
+fn get_name(memory: &mut dyn GuestMemory, a: &[u64], wide: bool) -> u64 {
     let der = context_certificate(memory, a[0]);
+    let (kind, parameter) = (a[1] as u32, a[3]);
     let text = match Certificate::parse(&der) {
         Some(certificate) => {
-            let oid = (a[1] == CERT_NAME_ATTR_TYPE && a[3] != 0).then(|| super::read_text(memory, a[3], false)).and_then(|t| der::oid_bytes(&t));
-            let format = if a[1] == CERT_NAME_RDN_TYPE && a[3] != 0 { memory.read_u32(a[3]).unwrap_or(0) } else { 0 };
-            certificate_name(&certificate, a[1], a[2], oid.as_deref(), format)
+            let oid = (kind == CERT_NAME_ATTR_TYPE && parameter != 0).then(|| super::read_text_at(memory, parameter, false)).and_then(|t| der::oid_bytes(&t));
+            let format = if kind == CERT_NAME_RDN_TYPE && parameter != 0 { memory.read_u32_at(parameter).unwrap_or(0) } else { 0 };
+            certificate_name(&certificate, kind, a[2] as u32, oid.as_deref(), format)
         }
         None => String::new(),
     };
-    give_text(memory, &text, a[4], a[5], wide)
+    give_text_at(memory, &text, a[4], a[5] as u32, wide)
 }
 
+/// Element `index` of the array of `size`-byte structures whose pointer
+/// is field `list` of the structure at `base`, if field `count` counts it.
+fn element(memory: &mut dyn GuestMemory, base: u64, fields: &[F], (count, list): (usize, usize), index: u32, size: usize) -> Option<u64> {
+    if base == 0 || index >= dword_field(memory, base, fields, count) {
+        return None;
+    }
+    Some(pointer_field(memory, base, fields, list) + u64::from(index) * size as u64)
+}
+
+/// The functions take a 64-bit program's pointers whole (#2157): its
+/// structures, strings and outs may be above 4 GiB; a handle OTW gave
+/// (store, message, state, context) is one of its own blocks, below.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
-    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
+    let wide = memory.ptr_size() == 8;
     Some(match name {
-        "WinVerifyTrust" | "WinVerifyTrustEx" => u64::from(verify_trust(ctx, memory, a[1], a[2])),
+        "WinVerifyTrust" | "WinVerifyTrustEx" => u64::from(verify_trust(ctx, memory, args[1], args[2])),
         // The state handle is the provider data's address.
-        "WTHelperProvDataFromStateData" => match ctx.shared.borrow().ext.get::<State>().states.get(&a[0]) {
+        "WTHelperProvDataFromStateData" => match ctx.shared.borrow().ext.get::<State>().states.get(&own(args[0])) {
             Some(&data) => u64::from(data),
             None => 0,
         },
         // (provider data, signer index, counter-signer?, counter-signer index)
         "WTHelperGetProvSignerFromChain" => {
-            let wide = memory.ptr_size() == 8;
-            let (offsets, _) = layout(PROVIDER_DATA, wide);
-            let count = memory.read_u32(a[0] + offsets[16] as u32).unwrap_or(0);
-            if a[0] == 0 || a[1] >= count || a[2] != 0 {
+            if args[2] as u32 != 0 {
                 return Some(0);
             }
-            let signers = read_pointer(memory, a[0] + offsets[17] as u32);
-            u64::from(signers + a[1] * layout(PROVIDER_SIGNER, wide).1 as u32)
+            element(memory, args[0], PROVIDER_DATA, (16, 17), args[1] as u32, layout(PROVIDER_SIGNER, wide).1).unwrap_or(0)
         }
         // (signer, certificate index)
-        "WTHelperGetProvCertFromChain" => {
-            let wide = memory.ptr_size() == 8;
-            let (offsets, _) = layout(PROVIDER_SIGNER, wide);
-            let count = memory.read_u32(a[0] + offsets[2] as u32).unwrap_or(0);
-            if a[0] == 0 || a[1] >= count {
-                return Some(0);
-            }
-            let certs = read_pointer(memory, a[0] + offsets[3] as u32);
-            u64::from(certs + a[1] * layout(PROVIDER_CERT, wide).1 as u32)
-        }
-        "CryptQueryObject" => query_object(ctx, memory, &a),
+        "WTHelperGetProvCertFromChain" => element(memory, args[0], PROVIDER_SIGNER, (2, 3), args[1] as u32, layout(PROVIDER_CERT, wide).1).unwrap_or(0),
+        "CryptQueryObject" => query_object(ctx, memory, args),
         // A message a program decodes itself (`cryptmsg`, #1628) first.
-        "CryptMsgGetParam" => super::cryptmsg::param(ctx, memory, &a).unwrap_or_else(|| message_param(ctx, memory, &a)),
+        "CryptMsgGetParam" => super::cryptmsg::param(ctx, memory, args).unwrap_or_else(|| message_param(ctx, memory, args)),
         "CryptMsgClose" => {
-            super::cryptmsg::close(ctx, a[0]);
-            ctx.shared.borrow_mut().ext.get_mut::<State>().messages.remove(&a[0]);
+            super::cryptmsg::close(ctx, own(args[0]));
+            ctx.shared.borrow_mut().ext.get_mut::<State>().messages.remove(&own(args[0]));
             1
         }
         // Other stores: `certstore` (#1610).
-        "CertFindCertificateInStore" if store_certificates(ctx, a[0]).is_some() => find_certificate(ctx, memory, &a),
+        "CertFindCertificateInStore" if store_certificates(ctx, own(args[0])).is_some() => find_certificate(ctx, memory, args),
         "CertFindCertificateInStore" => return None,
         "CertEnumCertificatesInStore" => {
-            if !ctx.shared.borrow().ext.get::<State>().stores.contains_key(&a[0]) {
+            let store = own(args[0]);
+            if !ctx.shared.borrow().ext.get::<State>().stores.contains_key(&store) {
                 return None; // a system store (`crypt`)
             }
-            let next = match a[1] {
+            let next = match args[1] {
                 0 => 0,
-                previous => ctx.shared.borrow().ext.get::<State>().contexts.get(&previous).map_or(usize::MAX, |&(_, i)| i + 1),
+                previous => ctx.shared.borrow().ext.get::<State>().contexts.get(&own(previous)).map_or(usize::MAX, |&(_, i)| i + 1),
             };
-            match context_of(ctx, memory, a[0], next) {
+            match context_of(ctx, memory, store, next) {
                 0 => fail(ctx, CRYPT_E_NOT_FOUND),
                 context => u64::from(context),
             }
         }
-        "CertGetNameStringW" => get_name(memory, &a, true),
-        "CertGetNameStringA" => get_name(memory, &a, false),
+        "CertGetNameStringW" => get_name(memory, args, true),
+        "CertGetNameStringA" => get_name(memory, args, false),
         // (encoding, &name blob, format, out, capacity)
         "CertNameToStrW" | "CertNameToStrA" => {
-            let encoded = read_blob(memory, a[1]);
-            let text = pkcs7::name_to_string(&encoded, a[2]);
-            give_text(memory, &text, a[3], a[4], name.ends_with('W'))
+            let encoded = read_blob(memory, args[1]);
+            let text = pkcs7::name_to_string(&encoded, args[2] as u32);
+            give_text_at(memory, &text, args[3], args[4] as u32, name.ends_with('W'))
         }
         "CertFreeCertificateContext" => {
-            ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.remove(&a[0]);
+            ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.remove(&own(args[0]));
             1
         }
         "CertDuplicateCertificateContext" => args[0],
         "CertCloseStore" => {
-            if ctx.shared.borrow_mut().ext.get_mut::<State>().stores.remove(&a[0]).is_none() {
+            if ctx.shared.borrow_mut().ext.get_mut::<State>().stores.remove(&own(args[0])).is_none() {
                 return None; // a system store (`crypt`)
             }
             1

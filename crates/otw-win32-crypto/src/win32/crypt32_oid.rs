@@ -14,7 +14,9 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{nt6::read_text, ApiContext, ApiOutcome, GuestMemory};
+#[cfg(test)]
+use crate::win32::nt6::read_text;
+use crate::win32::{nt6::read_text_at, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// CRYPT_OID_INFO's groups.
 pub const HASH: u32 = 1;
@@ -99,6 +101,22 @@ pub fn find(key: &Key, group: u32) -> Option<usize> {
 
 /// CRYPT_OID_INFO's size in a 32-bit process.
 pub const INFO_SIZE: u32 = 28;
+/// CRYPT_OID_INFO's size in a 64-bit process: its pointers 8 bytes on
+/// their alignment (cbSize, 4 of padding, pszOID @8, pwszName @16,
+/// dwGroupId @24, dwValue @28, ExtraInfo {cbData @32, 4 of padding,
+/// pbData @40}), #2157.
+pub const INFO_SIZE_64: u32 = 48;
+
+/// CRYPT_OID_INFO's field offsets (cbSize, pszOID, pwszName, dwGroupId,
+/// dwValue, ExtraInfo.cbData, ExtraInfo.pbData) and its size, for a 32-
+/// or a 64-bit process.
+pub fn info_layout(wide: bool) -> ([u32; 7], u32) {
+    if wide {
+        ([0, 8, 16, 24, 28, 32, 40], INFO_SIZE_64)
+    } else {
+        ([0, 4, 8, 12, 16, 20, 24], INFO_SIZE)
+    }
+}
 
 /// The process's CRYPT_OID_INFO structures, one per row of the table.
 #[derive(Debug, Default)]
@@ -108,21 +126,24 @@ pub struct OidInfos {
 
 /// The table in the process's memory, built at the first call: each
 /// CRYPT_OID_INFO {cbSize, pszOID, pwszName, dwGroupId, dwValue,
-/// ExtraInfo {cbData, pbData}} with its strings and extra values after it.
+/// ExtraInfo {cbData, pbData}}, laid out for the program's width, with its
+/// strings and extra values after it.
 fn infos(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u32> {
     let made = ctx.shared.borrow().ext.get::<OidInfos>().at.clone();
     if !made.is_empty() {
         return made;
     }
+    let wide = memory.ptr_size() == 8;
+    let (offsets, info_size) = info_layout(wide);
     let mut at = Vec::new();
     for info in TABLE {
         let name: Vec<u8> = info.name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-        let size = INFO_SIZE + info.oid.len() as u32 + 1 + name.len() as u32 + 4 * info.extra.len() as u32 + 4;
+        let size = info_size + info.oid.len() as u32 + 1 + name.len() as u32 + 4 * info.extra.len() as u32 + 4;
         let base = crate::win32::nt6::alloc(ctx, size);
         if base == 0 {
             return Vec::new();
         }
-        let oid = base + INFO_SIZE;
+        let oid = base + info_size;
         let name_at = (oid + info.oid.len() as u32 + 1 + 1) & !1;
         let extra = (name_at + name.len() as u32 + 3) & !3;
         let _ = memory.write_bytes(oid, &[info.oid.as_bytes(), &[0]].concat());
@@ -131,9 +152,15 @@ fn infos(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u32> {
             let _ = memory.write_u32(extra + 4 * i as u32, *value);
         }
         let extra_size = 4 * info.extra.len() as u32;
-        let fields = [INFO_SIZE, oid, name_at, info.group, info.algid, extra_size, if extra_size == 0 { 0 } else { extra }];
+        let fields = [info_size, oid, name_at, info.group, info.algid, extra_size, if extra_size == 0 { 0 } else { extra }];
+        // The pointers (pszOID, pwszName, pbData) of the program's width.
         for (i, value) in fields.iter().enumerate() {
-            let _ = memory.write_u32(base + 4 * i as u32, *value);
+            let field = base + offsets[i];
+            if matches!(i, 1 | 2 | 6) {
+                let _ = memory.write_ptr(field, u64::from(*value));
+            } else {
+                let _ = memory.write_u32(field, *value);
+            }
         }
         at.push(base);
     }
@@ -151,25 +178,28 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// An OID argument: text, or a number below 0x10000 (no algorithm's).
-fn oid_arg(memory: &mut dyn GuestMemory, va: u32) -> Option<String> {
-    (va >= 0x1_0000).then(|| read_text(memory, va, false))
+fn oid_arg(memory: &mut dyn GuestMemory, va: u64) -> Option<String> {
+    (va >= 0x1_0000).then(|| read_text_at(memory, va, false))
 }
 
+/// The keys, OIDs, callback and its argument are a 64-bit program's whole
+/// (#2157); the CRYPT_OID_INFO structures are OTW's, below 4 GiB.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
     }
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let done = |value: u32| Some(ApiOutcome::new(value, count));
     match name {
         // (key type, key, group): the algorithm's CRYPT_OID_INFO, or NULL.
         "CryptFindOIDInfo" => {
-            let (kind, at, group) = (args[0], args[1], args[2] & 0xFFFF);
+            let (kind, at, group) = (args[0], w(1), args[2] & 0xFFFF);
             let key = match kind {
                 1 => oid_arg(memory, at).map(Key::Oid),
-                2 if at != 0 => Some(Key::Name(read_text(memory, at, true))),
-                3 => memory.read_u32(at).map(Key::Algid),
-                4 => memory.read_u32(at).zip(memory.read_u32(at + 4)).map(|(hash, public)| Key::Sign(hash, public)),
+                2 if at != 0 => Some(Key::Name(read_text_at(memory, at, true))),
+                3 => memory.read_u32_at(at).map(Key::Algid),
+                4 => memory.read_u32_at(at).zip(memory.read_u32_at(at + 4)).map(|(hash, public)| Key::Sign(hash, public)),
                 _ => None,
             };
             match key.as_ref().and_then(|key| find(key, group)) {
@@ -187,13 +217,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // (group, flags, argument, callback(info, argument)): each
         // algorithm of the group (0: all) until the callback says FALSE.
         "CryptEnumOIDInfo" => {
-            let (group, argument, callback) = (args[0] & 0xFFFF, args[2], args[3]);
+            let (group, argument, callback) = (args[0] & 0xFFFF, w(2), w(3));
             let at = infos(ctx, memory);
             for (row, info) in TABLE.iter().enumerate() {
                 if group != 0 && info.group != group {
                     continue;
                 }
-                let go_on = memory.call_guest(callback, &[at.get(row).copied().unwrap_or(0), argument]).unwrap_or(0);
+                let info_at = u64::from(at.get(row).copied().unwrap_or(0));
+                let go_on = memory.call_guest_at(callback, &[info_at, argument]).unwrap_or(0);
                 if go_on == 0 {
                     return done(0);
                 }
@@ -202,20 +233,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // (OID): its ALG_ID, 0 for one it does not know.
         "CertOIDToAlgId" => {
-            let row = oid_arg(memory, args[0]).and_then(|oid| find(&Key::Oid(oid), 0));
+            let row = oid_arg(memory, w(0)).and_then(|oid| find(&Key::Oid(oid), 0));
             done(row.map_or(0, |row| TABLE[row].algid))
         }
-        // (ALG_ID): the OID of its first algorithm, NULL for none.
+        // (ALG_ID): the OID of its first algorithm (the pszOID of OTW's
+        // structure, of the program's width), NULL for none.
         "CertAlgIdToOID" => match find(&Key::Algid(args[0]), 0) {
             Some(row) => {
                 let info = infos(ctx, memory).get(row).copied().unwrap_or(0);
-                done(if info == 0 { 0 } else { memory.read_u32(info + 4).unwrap_or(0) })
+                let oid_at = info_layout(memory.ptr_size() == 8).0[1];
+                done(if info == 0 { 0 } else { memory.read_ptr(info + oid_at).unwrap_or(0) as u32 })
             }
             None => done(0),
         },
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "crypt32_oid_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

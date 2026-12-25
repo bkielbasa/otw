@@ -24,9 +24,9 @@ use crate::platform::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 use super::fail;
-use super::wintrust::context_certificate;
+use super::wintrust::{context_certificate, own};
 use crate::win32::trust::{der, pkcs7::{Certificate, Hash}};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_MORE_DATA: u32 = 234;
 const E_INVALIDARG: u32 = 0x8007_0057;
@@ -212,8 +212,8 @@ pub fn computed(der_bytes: &[u8], id: u32) -> Option<Vec<u8>> {
 }
 
 /// The property `id` of `context`: kept, else computed now (and kept).
-fn property(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32) -> Result<Vec<u8>, Option<u32>> {
-    let key = key(ctx, context);
+fn property(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u64, id: u32) -> Result<Vec<u8>, Option<u32>> {
+    let key = key(ctx, own(context));
     {
         let shared = ctx.shared.borrow();
         let state = shared.ext.get::<State>();
@@ -263,7 +263,7 @@ pub fn decode_usages(data: &[u8]) -> Option<Vec<Vec<u8>>> {
 
 /// The property `id` of `context` as CertGetCertificateContextProperty
 /// reads it: its data, else the error (None: removed, no error set).
-pub fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, id: u32) -> Result<Vec<u8>, Option<u32>> {
+pub fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u64, id: u32) -> Result<Vec<u8>, Option<u32>> {
     property(ctx, memory, context, id)
 }
 
@@ -311,13 +311,13 @@ pub fn persisted(ctx: &ApiContext, object: usize) -> Vec<(u32, Vec<u8>)> {
 /// CertSerializeCertificateStoreElement(context, flags, buffer, &size):
 /// the context's properties, newest first (but a key handle's), then the
 /// certificate, as serialized store elements (round r1746).
-fn serialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
+fn serialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     if a[0] == 0 || a[3] == 0 {
         return fail(ctx, E_INVALIDARG);
     }
     let present: Vec<(u32, Vec<u8>)> = {
         let shared = ctx.shared.borrow();
-        shared.ext.get::<State>().properties.get(&key(ctx, a[0])).map(|p| p.present.clone()).unwrap_or_default()
+        shared.ext.get::<State>().properties.get(&key(ctx, own(a[0]))).map(|p| p.present.clone()).unwrap_or_default()
     };
     let mut out = Vec::new();
     let der = context_certificate(memory, a[0]);
@@ -327,15 +327,15 @@ fn serialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
         out.extend_from_slice(&(data.len() as u32).to_le_bytes());
         out.extend_from_slice(data);
     }
-    let room = memory.read_u32(a[3]).unwrap_or(0) as usize;
-    let _ = memory.write_u32(a[3], out.len() as u32);
+    let room = memory.read_u32_at(a[3]).unwrap_or(0) as usize;
+    let _ = memory.write_u32_at(a[3], out.len() as u32);
     if a[2] == 0 {
         return 1;
     }
     if room < out.len() {
         return fail(ctx, ERROR_MORE_DATA);
     }
-    let _ = memory.write_bytes(a[2], &out);
+    let _ = memory.write_bytes_at(a[2], &out);
     1
 }
 
@@ -360,84 +360,90 @@ fn explicit_key(ctx: &ApiContext, key: Key, id: u32) -> Option<Option<Vec<u8>>> 
     props.removed.contains(&id).then_some(None)
 }
 
+/// The functions take a 64-bit program's buffers, sizes and blobs whole
+/// (#2157); a context is OTW's block (or the program's CERT_CONTEXT, read
+/// whole).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
-    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
+    let a = args;
     Some(match name {
         // (context, id, data, &size)
         "CertGetCertificateContextProperty" => {
-            if a[0] == 0 || a[3] == 0 {
+            let (id, data_at, size_at) = (a[1] as u32, a[2], a[3]);
+            if a[0] == 0 || size_at == 0 {
                 return Some(fail(ctx, E_INVALIDARG));
             }
-            if super::certkeys::is_key_property(a[1]) {
+            if super::certkeys::is_key_property(id) {
                 // Laid out in the caller's buffer, what is between left alone.
-                let (size, writes) = match super::certkeys::get(ctx, memory, a[0], a[1], a[2]) {
+                let (size, writes) = match super::certkeys::get(ctx, memory, a[0], id, data_at) {
                     Ok(packed) => packed,
                     Err(code) => {
                         // The size is 0 then (round r1746).
-                        let _ = memory.write_u32(a[3], 0);
+                        let _ = memory.write_u32_at(size_at, 0);
                         return Some(fail(ctx, code));
                     }
                 };
-                let room = memory.read_u32(a[3]).unwrap_or(0) as usize;
-                let _ = memory.write_u32(a[3], size as u32);
-                if a[2] == 0 {
+                let room = memory.read_u32_at(size_at).unwrap_or(0) as usize;
+                let _ = memory.write_u32_at(size_at, size as u32);
+                if data_at == 0 {
                     return Some(1);
                 }
                 if room < size {
                     return Some(fail(ctx, ERROR_MORE_DATA));
                 }
                 for (at, bytes) in writes {
-                    let _ = memory.write_bytes(at, &bytes);
+                    let _ = memory.write_bytes_at(at, &bytes);
                 }
                 return Some(1);
             }
-            let data = match property(ctx, memory, a[0], a[1]) {
+            let data = match property(ctx, memory, a[0], id) {
                 Ok(data) => data,
                 Err(Some(code)) => return Some(fail(ctx, code)),
                 Err(None) => return Some(0),
             };
-            let room = memory.read_u32(a[3]).unwrap_or(0) as usize;
-            if a[2] == 0 {
-                let _ = memory.write_u32(a[3], data.len() as u32);
+            let room = memory.read_u32_at(size_at).unwrap_or(0) as usize;
+            if data_at == 0 {
+                let _ = memory.write_u32_at(size_at, data.len() as u32);
                 return Some(1);
             }
             if room < data.len() {
-                let _ = memory.write_u32(a[3], data.len() as u32);
+                let _ = memory.write_u32_at(size_at, data.len() as u32);
                 return Some(fail(ctx, ERROR_MORE_DATA));
             }
-            let _ = memory.write_bytes(a[2], &data);
-            let _ = memory.write_u32(a[3], data.len() as u32);
+            let _ = memory.write_bytes_at(data_at, &data);
+            let _ = memory.write_u32_at(size_at, data.len() as u32);
             1
         }
-        // (context, id, flags, data): a CRYPT_DATA_BLOB, NULL to remove.
+        // (context, id, flags, data): a CRYPT_DATA_BLOB (cbData, then
+        // pbData at the pointer's alignment), NULL to remove.
         "CertSetCertificateContextProperty" => {
+            let (id, blob) = (a[1] as u32, a[3]);
             if a[0] == 0 {
                 return Some(fail(ctx, E_INVALIDARG));
             }
-            if super::certkeys::is_key_property(a[1]) {
+            if super::certkeys::is_key_property(id) {
                 // The handles are the data itself, in the pointer's size.
-                return Some(match super::certkeys::set(ctx, memory, a[0], a[1], args[3]) {
+                return Some(match super::certkeys::set(ctx, memory, a[0], id, blob) {
                     Ok(()) => 1,
                     Err(code) => fail(ctx, code),
                 });
             }
-            let data = if a[3] == 0 {
+            let data = if blob == 0 {
                 None
             } else {
-                let size = memory.read_u32(a[3]).unwrap_or(0);
-                let at = memory.read_ptr(a[3] + memory.ptr_size()).unwrap_or(0) as u32;
-                Some(if size == 0 || at == 0 || size > 0x10_0000 { Vec::new() } else { memory.read_bytes(at, size as usize).unwrap_or_default() })
+                let size = memory.read_u32_at(blob).unwrap_or(0);
+                let at = memory.read_ptr_at(blob + u64::from(memory.ptr_size())).unwrap_or(0);
+                Some(if size == 0 || at == 0 || size > 0x10_0000 { Vec::new() } else { memory.read_bytes_at(at, size as usize).unwrap_or_default() })
             };
-            set(ctx, a[0], a[1], data);
+            set(ctx, own(a[0]), id, data);
             1
         }
-        "CertSerializeCertificateStoreElement" => serialize(ctx, memory, &a),
+        "CertSerializeCertificateStoreElement" => serialize(ctx, memory, a),
         // (context, previous id): the next one there, newest first.
         "CertEnumCertificateContextProperties" => {
-            let key = key(ctx, a[0]);
+            let (key, previous) = (key(ctx, own(a[0])), a[1] as u32);
             let shared = ctx.shared.borrow();
             let ids: Vec<u32> = shared.ext.get::<State>().properties.get(&key).map(|p| p.present.iter().map(|(i, _)| *i).collect()).unwrap_or_default();
-            let next = if a[1] == 0 { ids.first() } else { ids.iter().skip_while(|&&i| i != a[1]).nth(1) };
+            let next = if previous == 0 { ids.first() } else { ids.iter().skip_while(|&&i| i != previous).nth(1) };
             u64::from(next.copied().unwrap_or(0))
         }
         _ => return None,
@@ -447,3 +453,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "certprops_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "certprops_high_tests.rs"]
+mod high_tests;

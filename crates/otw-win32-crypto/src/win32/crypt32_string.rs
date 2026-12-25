@@ -36,7 +36,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const ERROR_INVALID_DATA: u32 = 13;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -278,14 +278,14 @@ pub fn string_to_binary(text: &Text, flags: u32, buffer: Option<u32>) -> Answer 
 }
 
 /// The text at `at`: `length` characters, or up to its terminator.
-fn read_text(memory: &mut dyn GuestMemory, at: u32, length: u32, wide: bool) -> Text {
+fn read_text(memory: &mut dyn GuestMemory, at: u64, length: u32, wide: bool) -> Text {
     let unit = if wide { 2 } else { 1 };
     let bytes = if length != 0 {
-        memory.read_bytes(at, (length as usize * unit).min(MOST)).unwrap_or_default()
+        memory.read_bytes_at(at, (length as usize * unit).min(MOST)).unwrap_or_default()
     } else {
         let mut bytes = Vec::new();
         while bytes.len() < MOST {
-            match memory.read_bytes(at + bytes.len() as u32, unit) {
+            match memory.read_bytes_at(at + bytes.len() as u64, unit) {
                 Some(c) if c.iter().any(|&b| b != 0) => bytes.extend_from_slice(&c),
                 _ => break,
             }
@@ -297,28 +297,29 @@ fn read_text(memory: &mut dyn GuestMemory, at: u32, length: u32, wide: bool) -> 
 }
 
 /// CryptStringToBinaryW/A(text, length, flags, buffer, &size, &skip,
-/// &format).
+/// &format): the text, buffer and outs a 64-bit program's whole (#2157).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
     }
     let wide = name.ends_with('W');
-    let (text_at, length, flags, buffer, size_at, skip_at, format_at) = (args[0], args[1], args[2], args[3], args[4], args[5], args[6]);
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let (text_at, length, flags, buffer, size_at, skip_at, format_at) = (w(0), args[1], args[2], w(3), w(4), w(5), w(6));
     let done = |value: u32| Some(ApiOutcome::new(value, count));
     if text_at == 0 || size_at == 0 {
         ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
         return done(0);
     }
     let text = read_text(memory, text_at, length, wide);
-    let room = (buffer != 0).then(|| memory.read_u32(size_at).unwrap_or(0));
+    let room = (buffer != 0).then(|| memory.read_u32_at(size_at).unwrap_or(0));
     let answer = string_to_binary(&text, flags, room);
     if buffer != 0 && !answer.written.is_empty() {
-        let _ = memory.write_bytes(buffer, &answer.written);
+        let _ = memory.write_bytes_at(buffer, &answer.written);
     }
     for (at, value) in [(size_at, answer.size), (skip_at, answer.skip), (format_at, answer.format)] {
         if let (true, Some(value)) = (at != 0, value) {
-            let _ = memory.write_u32(at, value);
+            let _ = memory.write_u32_at(at, value);
         }
     }
     if let Some(code) = answer.error {
@@ -330,3 +331,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "crypt32_string_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "crypt32_string_high_tests.rs"]
+mod high_tests;

@@ -13,8 +13,9 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::wintrust::own;
 use super::{fail, set_error};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
@@ -76,7 +77,7 @@ const RELOCATE: u32 = 0x8000_0000;
 /// one, and whether the provider is the registry's: SYSTEM_A (9) and
 /// SYSTEM_REGISTRY_A (12) take an ANSI name, the others (SYSTEM_W,
 /// SYSTEM_REGISTRY_W, "System", "SystemRegistry") a wide one.
-fn system_store_name(memory: &mut dyn GuestMemory, number: Option<u32>, name: &str, flags: u32, parameter: u32) -> Option<(String, bool)> {
+fn system_store_name(memory: &mut dyn GuestMemory, number: Option<u32>, name: &str, flags: u32, parameter: u64) -> Option<(String, bool)> {
     let (wide, registry) = match number {
         Some(9) => (false, false),
         Some(12) => (false, true),
@@ -92,7 +93,7 @@ fn system_store_name(memory: &mut dyn GuestMemory, number: Option<u32>, name: &s
     if flags & RELOCATE != 0 || parameter == 0 {
         return None;
     }
-    Some((super::read_text(memory, parameter, wide), registry))
+    Some((super::read_text_at(memory, parameter, wide), registry))
 }
 
 /// CERT_STORE_OPEN_EXISTING_FLAG.
@@ -196,26 +197,31 @@ fn open_empty(ctx: &ApiContext) -> u64 {
     store as u64
 }
 
+/// A 64-bit program's names are read at their whole addresses (#2157):
+/// CertOpenStore's provider name (one of its own strings, not a number
+/// below 0x10000) and its parameter, a system store's name; the stores are
+/// OTW's blocks, below 4 GiB.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
         // (provider, encoding, provider handle, flags, parameter)
         "CertOpenStore" => {
-            let (number, text) = if a[0] < 0x1_0000 { (Some(p(0)), String::new()) } else { (None, super::read_text(memory, p(0), false)) };
+            let (number, text) = if a[0] < 0x1_0000 { (Some(p(0)), String::new()) } else { (None, super::read_text_at(memory, a[0], false)) };
+            let flags = p(3);
             match provider(number, &text) {
-                Provider::Empty if p(3) & DELETE != 0 => {
+                Provider::Empty if flags & DELETE != 0 => {
                     // Deleting a store: NULL, and no error; a system store's
                     // key goes (round r1718).
-                    if let Some((store, _)) = system_store_name(memory, number, &text, p(3), p(4)) {
-                        if let Some(key) = super::certreg::key(p(3) >> 16 & 0xFF, &store) {
+                    if let Some((store, _)) = system_store_name(memory, number, &text, flags, a[4]) {
+                        if let Some(key) = super::certreg::key(flags >> 16 & 0xFF, &store) {
                             super::certreg::delete(&key);
                         }
                     }
                     set_error(ctx, 0);
                     0
                 }
-                Provider::Empty => match system_store_name(memory, number, &text, p(3), p(4)) {
-                    Some((store, registry)) => open_system(ctx, &store, registry, p(3)),
+                Provider::Empty => match system_store_name(memory, number, &text, flags, a[4]) {
+                    Some((store, registry)) => open_system(ctx, &store, registry, flags),
                     None => super::certctl::opened(ctx, open_empty(ctx), number, &text),
                 },
                 Provider::Decoded => fail(ctx, ERROR_CALL_NOT_IMPLEMENTED),
@@ -224,7 +230,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (provider handle, name)
         "CertOpenSystemStoreW" | "CertOpenSystemStoreA" => {
-            let store = super::read_text(memory, p(1), name.ends_with('W'));
+            let store = super::read_text_at(memory, a[1], name.ends_with('W'));
             if store.is_empty() {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
@@ -236,22 +242,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // protected root stores' upkeep (INITPKI's DllInstall purges and
         // initialises them, #388). They hold nothing: done, nothing out.
         "I_CertProtectFunction" => {
-            if p(5) != 0 {
-                let _ = memory.write_ptr(p(5), 0);
+            if a[5] != 0 {
+                let _ = memory.write_ptr_at(a[5], 0);
             }
-            if p(6) != 0 {
-                let _ = memory.write_u32(p(6), 0);
+            if a[6] != 0 {
+                let _ = memory.write_u32_at(a[6], 0);
             }
             1
         }
         "CertCloseStore" => {
-            ctx.shared.borrow_mut().nt6.stores.remove(&p(0));
-            super::certstore::close(ctx, p(0));
-            super::certctl::closed(ctx, p(0));
+            let store = own(a[0]);
+            ctx.shared.borrow_mut().nt6.stores.remove(&store);
+            super::certstore::close(ctx, store);
+            super::certctl::closed(ctx, store);
             1
         }
         // (store, previous): what was added to it (#1610).
-        "CertEnumCertificatesInStore" if super::certstore::holds(ctx, p(0)) => super::certstore::enumerate(ctx, memory, p(0), p(1)),
+        "CertEnumCertificatesInStore" if super::certstore::holds(ctx, own(a[0])) => super::certstore::enumerate(ctx, memory, own(a[0]), own(a[1])),
         "CertEnumCertificatesInStore" => fail(ctx, CRYPT_E_NOT_FOUND),
         _ => {
             return super::certstore::call(ctx, memory, name, a)

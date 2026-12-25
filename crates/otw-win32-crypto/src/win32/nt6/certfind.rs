@@ -12,10 +12,10 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-use super::wintrust::{layout, little_endian, read_blob, F};
+use super::wintrust::{layout, little_endian, own, read_blob, F};
 use super::{certstore, chain, fail};
 use crate::win32::trust::{der, pkcs7::Certificate};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const E_INVALIDARG: u32 = 0x8007_0057;
 const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
@@ -51,8 +51,8 @@ pub struct State {
     found: HashMap<u32, usize>,
 }
 
-fn pointer(memory: &mut dyn GuestMemory, at: u32) -> u64 {
-    memory.read_ptr(at).unwrap_or(0)
+fn pointer(memory: &mut dyn GuestMemory, at: u64) -> u64 {
+    memory.read_ptr_at(at).unwrap_or(0)
 }
 
 /// What a search asks of the certificates, from its structure.
@@ -64,29 +64,31 @@ struct Search {
     callback: u64,
     argument: u64,
     /// Where the indexes of the issuer found go, if the structure has them.
-    indexes: Option<(u32, u32)>,
+    indexes: Option<(u64, u64)>,
 }
 
-fn search(memory: &mut dyn GuestMemory, para: u32) -> Option<Search> {
+/// The structure, what it points to and where the indexes go, at their
+/// whole addresses (#2157).
+fn search(memory: &mut dyn GuestMemory, para: u64) -> Option<Search> {
     let wide = memory.ptr_size() == 8;
     let (offsets, _) = layout(FIND_PARA, wide);
-    let size = memory.read_u32(para).unwrap_or(0) as usize;
+    let size = memory.read_u32_at(para).unwrap_or(0) as usize;
     // Smaller than the structure before its indexes: E_INVALIDARG (a size
     // of 4 measured), as the indexes are left out of one that ends there.
     if size < offsets[8] {
         return None;
     }
-    let at = |i: usize| para + offsets[i] as u32;
-    let usage_text = pointer(memory, at(1)) as u32;
-    let usage = (usage_text != 0).then(|| der::oid_bytes(&super::read_text(memory, usage_text, false))).flatten();
-    let count = memory.read_u32(at(4)).unwrap_or(0).min(256);
-    let list = pointer(memory, at(5)) as u32;
-    let blob = layout(BLOB, wide).1 as u32;
-    let issuers = if list == 0 { Vec::new() } else { (0..count).map(|i| read_blob(memory, list + i * blob)).collect() };
+    let at = |i: usize| para + offsets[i] as u64;
+    let usage_text = pointer(memory, at(1));
+    let usage = (usage_text != 0).then(|| der::oid_bytes(&super::read_text_at(memory, usage_text, false))).flatten();
+    let count = memory.read_u32_at(at(4)).unwrap_or(0).min(256);
+    let list = pointer(memory, at(5));
+    let blob = layout(BLOB, wide).1 as u64;
+    let issuers = if list == 0 { Vec::new() } else { (0..u64::from(count)).map(|i| read_blob(memory, list + i * blob)).collect() };
     let (callback, argument) = (pointer(memory, at(6)), pointer(memory, at(7)));
     let pointer_size = memory.ptr_size() as usize;
-    let indexes = (size >= offsets[9] + pointer_size).then(|| (pointer(memory, at(8)) as u32, pointer(memory, at(9)) as u32));
-    let key_spec = memory.read_u32(at(2)).unwrap_or(0);
+    let indexes = (size >= offsets[9] + pointer_size).then(|| (pointer(memory, at(8)), pointer(memory, at(9))));
+    let key_spec = memory.read_u32_at(at(2)).unwrap_or(0);
     Some(Search { usage, key_spec, issuers, callback, argument, indexes })
 }
 
@@ -105,8 +107,8 @@ fn free_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
 /// let go of; CRYPT_E_NOT_FOUND after the last. The encoding is not looked
 /// at. A key is a CERT_KEY_PROV_INFO_PROP_ID or a CERT_KEY_CONTEXT_PROP_ID
 /// (`certkeys`, #1746), of the dwKeySpec asked for.
-fn find_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let (store, flags, kind, para, previous) = (a[0], a[2], a[3], a[4], a[5]);
+fn find_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let (store, flags, kind, para, previous) = (own(a[0]), a[2] as u32, a[3] as u32, a[4], own(a[5]));
     if kind != FIND_BY_ISSUER || para == 0 {
         return fail(ctx, E_INVALIDARG);
     }
@@ -134,7 +136,7 @@ fn find_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 
         }
         let context = certstore::context(ctx, memory, store, *object);
         let stores = if flags & CACHE_ONLY != 0 { Vec::new() } else { vec![store] };
-        let (at, built) = chain::make_chain(ctx, memory, context, der, &stores, &roots, now, None, 0);
+        let (at, built) = chain::make_chain(ctx, memory, u64::from(context), der, &stores, &roots, now, None, 0);
         let usable = match (&search.usage, built.elements.first().and_then(|e| e.application.as_ref())) {
             (Some(usage), Some(valid)) => valid.contains(usage),
             _ => true,
@@ -157,10 +159,10 @@ fn find_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 
             };
             if let Some((chain_index, element_index)) = search.indexes {
                 if chain_index != 0 {
-                    let _ = memory.write_u32(chain_index, 0);
+                    let _ = memory.write_u32_at(chain_index, 0);
                 }
                 if element_index != 0 {
-                    let _ = memory.write_u32(element_index, element as u32 + 1);
+                    let _ = memory.write_u32_at(element_index, element as u32 + 1);
                 }
             }
         }
@@ -176,14 +178,14 @@ fn find_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 
 /// store's certificate of the issuer and serial number given (another
 /// context than the one the information came from), the last error left;
 /// CRYPT_E_NOT_FOUND, an encoding without X509_ASN_ENCODING's too.
-fn subject(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let (store, encoding, info) = (a[0], a[1], a[2]);
+fn subject(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let (store, encoding, info) = (own(a[0]), a[1] as u32, a[2]);
     if encoding & 0xFFFF != 1 || info == 0 {
         return fail(ctx, CRYPT_E_NOT_FOUND);
     }
     let (offsets, _) = layout(CERT_INFO_HEAD, memory.ptr_size() == 8);
-    let serial = read_blob(memory, info + offsets[1] as u32);
-    let issuer = read_blob(memory, info + offsets[6] as u32);
+    let serial = read_blob(memory, info + offsets[1] as u64);
+    let issuer = read_blob(memory, info + offsets[6] as u64);
     let trimmed = |le: &[u8]| {
         let end = le.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
         le[..end].to_vec()
@@ -202,11 +204,12 @@ fn subject(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
     }
 }
 
+/// The functions take a 64-bit program's structures and outs whole
+/// (#2157); the stores and chains are OTW's.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
-    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
     Some(match name {
-        "CertFindChainInStore" => find_chain(ctx, memory, &a),
-        "CertGetSubjectCertificateFromStore" => subject(ctx, memory, &a),
+        "CertFindChainInStore" => find_chain(ctx, memory, args),
+        "CertGetSubjectCertificateFromStore" => subject(ctx, memory, args),
         // OTW makes no CRL or CTL contexts: TRUE, NULL too, the last error
         // left.
         "CertFreeCRLContext" | "CertFreeCTLContext" => 1,

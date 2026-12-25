@@ -18,10 +18,10 @@ use std::collections::HashMap;
 
 use super::certstore;
 use super::fail;
-use super::wintrust::{context_certificate, layout, place, F};
+use super::wintrust::{context_certificate, dword_field, field_at, layout, own, place, pointer_field, read_pointer_at, F};
 use crate::win32::trust::chain::{self, Chain, Request, Roots, Usage};
 use crate::win32::trust::der;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const E_INVALIDARG: u32 = 0x8007_0057;
@@ -69,48 +69,45 @@ const POLICY_STATUS: &[F] = &[F::D, F::D, F::D, F::D, F::P];
 const SSL_EXTRA_PARA: &[F] = &[F::D, F::D, F::D, F::P];
 const ENGINE_CONFIG: &[F] = &[F::D, F::P, F::P, F::P, F::D, F::P, F::D, F::D, F::D, F::D, F::P, F::P, F::D];
 
-/// A field of the structure at `base`, its low 32 bits.
-fn field(memory: &mut dyn GuestMemory, base: u32, fields: &[F], index: usize) -> u32 {
-    let (offsets, _) = layout(fields, memory.ptr_size() == 8);
-    memory.read_u32(base + offsets[index] as u32).unwrap_or(0)
-}
-
 fn pointer_size(memory: &dyn GuestMemory) -> u32 {
     memory.ptr_size()
 }
 
-/// The OIDs of an array of `count` string pointers at `at`.
-fn read_oids(memory: &mut dyn GuestMemory, count: u32, at: u32) -> Vec<Vec<u8>> {
-    let size = pointer_size(memory);
-    (0..count.min(64))
+/// The OIDs of an array of `count` string pointers at `at`: the array and
+/// the strings at their whole addresses, each pointer whole (#2157).
+fn read_oids(memory: &mut dyn GuestMemory, count: u32, at: u64) -> Vec<Vec<u8>> {
+    let size = u64::from(pointer_size(memory));
+    (0..u64::from(count.min(64)))
         .filter_map(|i| {
-            let text = memory.read_u32(at + i * size).unwrap_or(0);
-            der::oid_bytes(&super::read_text(memory, text, false))
+            let text = read_pointer_at(memory, at + i * size);
+            der::oid_bytes(&super::read_text_at(memory, text, false))
         })
         .collect()
 }
 
-/// CERT_CHAIN_PARA's RequestedUsage, if its size covers it.
-fn requested_usage(memory: &mut dyn GuestMemory, para: u32) -> Option<Usage> {
+/// CERT_CHAIN_PARA's RequestedUsage (CERT_USAGE_MATCH: dwType, then
+/// CERT_ENHKEY_USAGE's count and list at the pointer's alignment), if its
+/// size covers it.
+fn requested_usage(memory: &mut dyn GuestMemory, para: u64) -> Option<Usage> {
     let (offsets, _) = layout(CHAIN_PARA, memory.ptr_size() == 8);
-    let size = memory.read_u32(para).unwrap_or(0) as usize;
+    let size = memory.read_u32_at(para).unwrap_or(0) as usize;
     if size < offsets[3] + pointer_size(memory) as usize {
         return None;
     }
-    let kind = field(memory, para, CHAIN_PARA, 1);
-    let count = field(memory, para, CHAIN_PARA, 2);
-    let list = field(memory, para, CHAIN_PARA, 3);
+    let kind = dword_field(memory, para, CHAIN_PARA, 1);
+    let count = dword_field(memory, para, CHAIN_PARA, 2);
+    let list = pointer_field(memory, para, CHAIN_PARA, 3);
     let oids = read_oids(memory, count, list);
     (!oids.is_empty()).then_some(Usage { all: kind == 0, oids })
 }
 
 /// A FILETIME at `at` as Unix seconds; the time now without one.
-fn time_at(memory: &mut dyn GuestMemory, at: u32) -> i64 {
+fn time_at(memory: &mut dyn GuestMemory, at: u64) -> i64 {
     if at == 0 {
         return crate::win32::clock::now_secs();
     }
-    let low = u64::from(memory.read_u32(at).unwrap_or(0));
-    let high = u64::from(memory.read_u32(at + 4).unwrap_or(0));
+    let low = u64::from(memory.read_u32_at(at).unwrap_or(0));
+    let high = u64::from(memory.read_u32_at(at + 4).unwrap_or(0));
     ((high << 32 | low) / 10_000_000) as i64 - 11_644_473_600
 }
 
@@ -141,7 +138,7 @@ fn pointers(b: &mut super::wintrust::Builder, count: usize) -> Vec<usize> {
 
 /// Lay out the chain context; its address. `contexts`: each element's
 /// CERT_CONTEXT.
-fn lay_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: &Chain, contexts: &[u32], flags: u32) -> u32 {
+fn lay_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: &Chain, contexts: &[u64], flags: u32) -> u32 {
     place(ctx, memory, |b| {
         let wide = b.wide();
         let c = b.structure(CHAIN_CONTEXT);
@@ -165,7 +162,7 @@ fn lay_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: &Chain, contex
             let e = b.structure(CHAIN_ELEMENT);
             b.pointer(list[index], b.address(e[0]));
             b.dword(e[0], layout(CHAIN_ELEMENT, wide).1 as u32);
-            b.pointer(e[1], u64::from(contexts[index]));
+            b.pointer(e[1], contexts[index]);
             b.dword(e[2], element.error);
             b.dword(e[3], element.info);
             if let Some(result) = element.revocation {
@@ -232,18 +229,19 @@ pub fn system_roots() -> Roots {
 
 /// The chain of the context `end` (its certificate `der`) through the
 /// certificates of `stores`, laid out as a chain context handed out (one
-/// reference): its address and the chain.
+/// reference): its address and the chain. `end` is the program's pointer
+/// whole: the end element's context is the one given (#2157).
 #[allow(clippy::too_many_arguments)]
-pub fn make_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, end: u32, der: &[u8], stores: &[u32], roots: &Roots, time: i64, usage: Option<Usage>, flags: u32) -> (u32, Chain) {
+pub fn make_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, end: u64, der: &[u8], stores: &[u32], roots: &Roots, time: i64, usage: Option<Usage>, flags: u32) -> (u32, Chain) {
     let pool: Vec<Vec<u8>> = stores.iter().flat_map(|&s| certstore::certificates(ctx, s)).collect();
-    let request = Request { time, usage, flags, properties: usage_properties(ctx, end, der, stores) };
+    let request = Request { time, usage, flags, properties: usage_properties(ctx, own(end), der, stores) };
     let built = chain::build(der, &pool, roots, &request);
     let store = element_store(ctx);
-    let contexts: Vec<u32> = built
+    let contexts: Vec<u64> = built
         .elements
         .iter()
         .enumerate()
-        .map(|(index, element)| if index == 0 { end } else { certstore::context_in(ctx, memory, store, &element.certificate) })
+        .map(|(index, element)| if index == 0 { end } else { u64::from(certstore::context_in(ctx, memory, store, &element.certificate)) })
         .collect();
     let at = lay_out(ctx, memory, &built, &contexts, flags);
     ctx.shared.borrow_mut().ext.get_mut::<State>().chains.insert(at, (built.clone(), 1));
@@ -252,8 +250,8 @@ pub fn make_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, end: u32, der:
 
 /// CertGetCertificateChain(engine, context, time, additional store, para,
 /// flags, reserved, &chain).
-fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let (handle, end, time, additional, para, flags, out) = (a[0], a[1], a[2], a[3], a[4], a[5], a[7]);
+fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let (handle, end, time, additional, para, flags, out) = (own(a[0]), a[1], a[2], own(a[3]), a[4], a[5] as u32, a[7]);
     if para == 0 || end == 0 || out == 0 {
         return fail(ctx, E_INVALIDARG);
     }
@@ -262,16 +260,16 @@ fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
         return fail(ctx, E_INVALIDARG);
     }
     let engine = engine(ctx, handle);
-    let (offsets, _) = layout(super::wintrust::CERT_CONTEXT, memory.ptr_size() == 8);
-    let own = memory.read_u32(end + offsets[4] as u32).unwrap_or(0);
-    let stores: Vec<u32> = [additional, own].into_iter().filter(|&s| s != 0).chain(engine.additional.iter().copied()).collect();
+    // The context's hCertStore (OTW's store, or none of OTW's).
+    let held_in = own(pointer_field(memory, end, super::wintrust::CERT_CONTEXT, 4));
+    let stores: Vec<u32> = [additional, held_in].into_iter().filter(|&s| s != 0 && s != u32::MAX).chain(engine.additional.iter().copied()).collect();
     let roots = match engine.exclusive {
         Some(store) => Roots::exclusive(certstore::certificates(ctx, store)),
         None => system_roots(),
     };
     let (time, usage) = (time_at(memory, time), requested_usage(memory, para));
     let (at, _) = make_chain(ctx, memory, end, &der, &stores, &roots, time, usage, flags);
-    let _ = memory.write_ptr(out, u64::from(at));
+    let _ = memory.write_ptr_at(out, u64::from(at));
     // What Windows' engine leaves behind: CRYPT_E_NOT_FOUND, but nothing
     // after checking the end certificate's revocation alone.
     let end_only = flags & (chain::flags::REVOCATION_CHAIN | chain::flags::REVOCATION_CHAIN_EXCLUDE_ROOT) == 0
@@ -291,8 +289,11 @@ const POLICY_MICROSOFT_ROOT: u32 = 7;
 const POLICY_EV: u32 = 8;
 
 /// CertVerifyCertificateChainPolicy(policy, chain, para, status).
-fn verify_policy(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let (policy, chain_at, para, status) = (a[0], a[1], a[2], a[3]);
+fn verify_policy(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    // The policy: a small number (an OID string of the program's is none
+    // of those).
+    let policy = u32::try_from(a[0]).unwrap_or(0);
+    let (chain_at, para, status) = (own(a[1]), a[2], a[3]);
     if !matches!(policy, POLICY_BASE..=POLICY_EV) {
         // No policy of that OID is installed.
         return fail(ctx, ERROR_FILE_NOT_FOUND);
@@ -303,15 +304,16 @@ fn verify_policy(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u
     if status == 0 {
         return fail(ctx, E_INVALIDARG);
     }
-    let (flags, extra) = if para == 0 { (0, 0) } else { (field(memory, para, POLICY_PARA, 1), field(memory, para, POLICY_PARA, 2)) };
+    let (flags, extra) = if para == 0 { (0, 0) } else { (dword_field(memory, para, POLICY_PARA, 1), pointer_field(memory, para, POLICY_PARA, 2)) };
     let result = match policy {
         POLICY_BASE => chain::base(&chain, flags),
         POLICY_SSL => {
+            // SSL_EXTRA_CERT_CHAIN_POLICY_PARA: its server name whole.
             let (checks, server) = if extra == 0 {
                 (0, None)
             } else {
-                let name = field(memory, extra, SSL_EXTRA_PARA, 3);
-                (field(memory, extra, SSL_EXTRA_PARA, 2), (name != 0).then(|| super::read_text(memory, name, true)))
+                let name = pointer_field(memory, extra, SSL_EXTRA_PARA, 3);
+                (dword_field(memory, extra, SSL_EXTRA_PARA, 2), (name != 0).then(|| super::read_text_at(memory, name, true)))
             };
             chain::ssl(&chain, checks, server.as_deref())
         }
@@ -321,37 +323,40 @@ fn verify_policy(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u
         POLICY_MICROSOFT_ROOT => chain::microsoft_root(&chain),
         _ => chain::extended_validation(),
     };
-    let (offsets, _) = layout(POLICY_STATUS, memory.ptr_size() == 8);
-    let _ = memory.write_u32(status + offsets[1] as u32, result.error);
-    let _ = memory.write_u32(status + offsets[2] as u32, result.chain as u32);
-    let _ = memory.write_u32(status + offsets[3] as u32, result.element as u32);
+    for (index, value) in [(1, result.error), (2, result.chain as u32), (3, result.element as u32)] {
+        let at = field_at(memory, status, POLICY_STATUS, index);
+        let _ = memory.write_u32_at(at, value);
+    }
     1
 }
 
 /// CertCreateCertificateChainEngine(config, &engine): a configuration at
-/// least as big as the one before Windows 7's exclusive stores.
-fn create_engine(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
+/// least as big as the one before Windows 7's exclusive stores; it, its
+/// list of stores and the out at their whole addresses (#2157).
+fn create_engine(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     let (config, out) = (a[0], a[1]);
     let (offsets, _) = layout(ENGINE_CONFIG, memory.ptr_size() == 8);
-    let size = if config == 0 { 0 } else { memory.read_u32(config).unwrap_or(0) as usize };
+    let size = if config == 0 { 0 } else { memory.read_u32_at(config).unwrap_or(0) as usize };
     if size < offsets[10] || out == 0 {
         return fail(ctx, E_INVALIDARG);
     }
-    let count = field(memory, config, ENGINE_CONFIG, 4);
-    let list = field(memory, config, ENGINE_CONFIG, 5);
-    let pointer = pointer_size(memory);
-    let additional = (0..count.min(64)).map(|i| memory.read_u32(list + i * pointer).unwrap_or(0)).filter(|&s| s != 0).collect();
-    let exclusive = if size > offsets[10] { Some(field(memory, config, ENGINE_CONFIG, 10)).filter(|&s| s != 0) } else { None };
+    let count = dword_field(memory, config, ENGINE_CONFIG, 4);
+    let list = pointer_field(memory, config, ENGINE_CONFIG, 5);
+    let pointer = u64::from(pointer_size(memory));
+    let additional = (0..u64::from(count.min(64))).map(|i| own(read_pointer_at(memory, list + i * pointer))).filter(|&s| s != 0).collect();
+    let exclusive = if size > offsets[10] { Some(own(pointer_field(memory, config, ENGINE_CONFIG, 10))).filter(|&s| s != 0) } else { None };
     let handle = super::alloc(ctx, 16);
     ctx.shared.borrow_mut().ext.get_mut::<State>().engines.insert(handle, Engine { exclusive, additional });
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     1
 }
 
+/// The functions take a 64-bit program's contexts, structures and outs
+/// whole (#2157); chains and engines are OTW's blocks, below 4 GiB.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
-    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
+    let a: Vec<u32> = args.iter().map(|&v| own(v)).collect();
     Some(match name {
-        "CertGetCertificateChain" => get_chain(ctx, memory, &a),
+        "CertGetCertificateChain" => get_chain(ctx, memory, args),
         "CertDuplicateCertificateChain" => match ctx.shared.borrow_mut().ext.get_mut::<State>().chains.get_mut(&a[0]) {
             Some((_, references)) => {
                 *references += 1;
@@ -377,8 +382,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             0
         }
-        "CertVerifyCertificateChainPolicy" => verify_policy(ctx, memory, &a),
-        "CertCreateCertificateChainEngine" => create_engine(ctx, memory, &a),
+        "CertVerifyCertificateChainPolicy" => verify_policy(ctx, memory, args),
+        "CertCreateCertificateChainEngine" => create_engine(ctx, memory, args),
         "CertFreeCertificateChainEngine" => {
             if ctx.shared.borrow_mut().ext.get_mut::<State>().engines.remove(&a[0]).is_some() {
                 ctx.shared.borrow_mut().heap.free(a[0]);
@@ -392,3 +397,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "chain_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "chain_high_tests.rs"]
+mod high_tests;
