@@ -17,6 +17,29 @@ use crate::{
 /// same but for the pointer size and the mask left in a failed call).
 pub const WINDOWS: &str = include_str!("testdata/api1941-windows.txt");
 
+/// Windows' answers to `gui2261.c` (the x64 run; where the x86 run's
+/// differ the tests say so).
+pub const GUI2261: &str = include_str!("testdata/gui2261-windows-x64.txt");
+
+/// What `gui2261.c` printed after `case: `.
+pub fn gui2261(case: &str) -> &'static str {
+    let prefix = format!("{case}: ");
+    GUI2261.lines().find_map(|line| line.strip_prefix(prefix.as_str())).unwrap_or_else(|| panic!("{case}"))
+}
+
+/// The process's last error set to the probe's 0xBEEF (48879), `call`
+/// made, and what the last error is then.
+pub fn error_after<R>(ctx: &ApiContext, call: impl FnOnce() -> R) -> (R, u32) {
+    ctx.shared.borrow_mut().last_error = 0xBEEF;
+    let result = call();
+    (result, ctx.shared.borrow().last_error)
+}
+
+/// A number as C's `%#x` prints it: 0 without the prefix.
+pub fn c_hex(value: u64) -> String {
+    if value == 0 { "0".into() } else { format!("{value:#x}") }
+}
+
 /// A 32-bit and a 64-bit process.
 pub fn both() -> [(ApiContext, Sparse); 2] {
     [crate::win32::nt6::testing::x86(), crate::win32::nt6::testing::x64()]

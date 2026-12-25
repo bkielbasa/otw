@@ -1,0 +1,58 @@
+# user32, gdi32 and imm32 functions a conformance run found OTW lacking
+# (#2261): regions, a DC's meta region and bounds, LineDDA, the dialog
+# character width, a font's code page and ranges, colour spaces, the
+# gamma ramp, D3DKMT adapter handles, double-click time, swapped buttons,
+# SetSysColors, class words, packed DDE lParams, DDEML string handles,
+# window stations and desktops, a list box's items per column, OemKeyScan,
+# the old SetWindowsHook, BroadcastSystemMessage, ImmDisableIME and
+# GetObject's sizes. Built x64 and x86, run on Server 2025 and 2022.
+name: gui2261
+on:
+  push:
+    branches: [ci-2261]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT gui2261.c /Febin/gui2261-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'regions','dc','dda','fonts','icm','kmt','state','dde','winsta','listbox','oemkey','hook','broadcast','imm','imm-off','imm-all','objects') {
+            cmd /c "bin\gui2261-x86.exe $s >> out\gui2261-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\gui2261-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT gui2261.c /Febin/gui2261-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'regions','dc','dda','fonts','icm','kmt','state','dde','winsta','listbox','oemkey','hook','broadcast','imm','imm-off','imm-all','objects') {
+            cmd /c "bin\gui2261-x64.exe $s >> out\gui2261-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\gui2261-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui2261-${{ matrix.os }}
+          path: scripts/windows-oracle/out

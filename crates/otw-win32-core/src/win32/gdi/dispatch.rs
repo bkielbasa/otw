@@ -840,7 +840,22 @@ pub fn dispatch(
                     for v in [style, color, hatch] {
                         b.extend_from_slice(&v.to_le_bytes());
                     }
-                    b
+                    // LOGBRUSH's lbHatch is a ULONG_PTR: 16 bytes in a
+                    // 64-bit program, and a brush answers its whole size
+                    // whatever the buffer's (gui2261.c "objects", #2261;
+                    // no size at all: 0 there, the whole in a 32-bit one).
+                    let x64 = memory.ptr_size() == 8;
+                    if x64 {
+                        b.extend_from_slice(&[0; 4]);
+                    }
+                    if out == 0 {
+                        return ok(b.len() as u32);
+                    }
+                    if size == 0 {
+                        return ok(if x64 { 0 } else { b.len() as u32 });
+                    }
+                    let _ = memory.write_bytes_at(out, &b[..b.len().min(size)]);
+                    return ok(b.len() as u32);
                 }
                 Some(GdiObject::Font(font)) => {
                     let mut b = logfont_bytes(&font);
@@ -929,6 +944,18 @@ pub fn dispatch(
             };
             if out == 0 {
                 return ok(bytes.len() as u32);
+            }
+            // A pen, bitmap or palette in a buffer too short for it:
+            // nothing (gui2261.c "objects", #2261). A font is cut to the
+            // buffer.
+            let whole = match object_type(&ctx.shared.borrow(), handle) {
+                1 => 16,
+                7 => if memory.ptr_size() == 8 { 32 } else { 24 },
+                5 => 2,
+                _ => 0,
+            };
+            if size < whole {
+                return ok(0);
             }
             let length = bytes.len().min(size);
             let _ = memory.write_bytes_at(out, &bytes[..length]);
@@ -1329,7 +1356,8 @@ pub fn dispatch(
                 .gdi
                 .dcs
                 .get(&args[0])
-                .and_then(|dc| dc.attrs.clip.clone());
+                // (Not the meta region standing in for none, #2261.)
+                .and_then(|dc| dc.attrs.own_clip());
             match clip {
                 Some(region) => {
                     let mut shared = ctx.shared.borrow_mut();

@@ -290,7 +290,7 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                     && last_msg == message.message
                     && (x - lx).abs() <= 4
                     && (y - ly).abs() <= 4
-                    && now.saturating_sub(time) <= 500;
+                    && now.saturating_sub(time) <= super::session_small::double_click_time() as _;
                 if double && (class_dbl || hit != HTCLIENT) {
                     message.message += 2;
                     shared.gui.last_click = (0, 0, 0, 0, 0);

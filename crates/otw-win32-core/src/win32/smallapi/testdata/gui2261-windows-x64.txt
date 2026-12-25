@@ -1,0 +1,721 @@
+# gui2261.c (scripts/windows-oracle), run 51845594607: Windows Server 2025, the 64-bit build, whole (#2261).
+# Where the 32-bit build or Server 2022 answered otherwise: notes/gui2261.md.
+rgn EqualRgn same: 1 error=48879
+rgn EqualRgn self: 1 error=48879
+rgn EqualRgn taller: 0 error=48879
+rgn EqualRgn halves: 1 error=48879
+rgn EqualRgn empties: 1 error=48879
+rgn EqualRgn empty-and-not: 0 error=48879
+rgn EqualRgn moved: 0 error=48879
+rgn EqualRgn ellipses: 1 error=48879
+rgn EqualRgn null-first: 0 error=48879
+rgn EqualRgn null-second: 0 error=48879
+rgn EqualRgn null-both: 0 error=48879
+rgn EqualRgn brush-first: 0 error=48879
+rgn EqualRgn brush-second: 0 error=48879
+rgn EqualRgn brush-both: 0 error=48879
+rgn two alternate: kind=3 box=0,0,30,30 rects=0,0,10,10;20,20,30,30
+rgn two winding: kind=3 box=0,0,30,30 rects=0,0,10,10;20,20,30,30
+rgn nested alternate: kind=3 box=0,0,30,30 rects=0,0,30,10;0,10,10,20;20,10,30,20;0,20,30,30
+rgn nested winding: kind=2 box=0,0,30,30 rects=0,0,30,30
+rgn nested-reversed alternate: kind=3 box=0,0,30,30 rects=0,0,30,10;0,10,10,20;20,10,30,20;0,20,30,30
+rgn nested-reversed winding: kind=3 box=0,0,30,30 rects=0,0,30,10;0,10,10,20;20,10,30,20;0,20,30,30
+rgn overlap alternate: kind=3 box=0,0,30,30 rects=0,0,20,10;0,10,10,20;20,10,30,20;10,20,30,30
+rgn overlap winding: kind=3 box=0,0,30,30 rects=0,0,20,10;0,10,30,20;10,20,30,30
+rgn triangle: kind=3 box=0,0,8,8 rects=0,0,8,1;0,1,7,2;0,2,6,3;0,3,5,4;0,4,4,5;0,5,3,6;0,6,2,7;0,7,1,8
+rgn two-points: kind=1 box=0,0,0,0 rects=
+rgn one-point: null error=87
+rgn no-points: null error=87
+rgn square-and-point: null error=87
+rgn point-and-square: null error=87
+rgn no-polygons: null error=48879
+rgn negative-polygons: null error=87
+rgn mode-0: null error=48879
+rgn mode-3: null error=48879
+rgn null-points: null error=48879
+rgn null-counts: null error=48879
+exit regions=0
+dc meta new: GetMetaRgn=0 kind=2 box=7,7,8,8 error=48879 GetClipRgn=0 box=7,7,8,8 random1=0 box=7,7,8,8 random2=0 box=7,7,8,8 random3=0 box=7,7,8,8
+dc SetMetaRgn no-clip: 2 error=48879
+dc meta after-no-clip: GetMetaRgn=0 kind=2 box=7,7,8,8 error=48879 GetClipRgn=0 box=7,7,8,8 random1=0 box=7,7,8,8 random2=0 box=7,7,8,8 random3=0 box=7,7,8,8
+dc meta clip-selected: GetMetaRgn=0 kind=2 box=7,7,8,8 error=48879 GetClipRgn=1 box=10,10,60,60 random1=1 box=10,10,60,60 random2=0 box=7,7,8,8 random3=1 box=10,10,60,60
+dc SetMetaRgn first: 2
+dc meta first: GetMetaRgn=1 kind=2 box=10,10,60,60 error=48879 GetClipRgn=0 box=7,7,8,8 random1=0 box=7,7,8,8 random2=1 box=10,10,60,60 random3=1 box=10,10,60,60
+dc meta first: clipbox=2 10,10,60,60
+dc meta second-clip-selected: GetMetaRgn=1 kind=2 box=10,10,60,60 error=48879 GetClipRgn=1 box=40,40,90,90 random1=1 box=40,40,90,90 random2=1 box=10,10,60,60 random3=1 box=40,40,60,60
+dc meta second-clip-selected: clipbox=2 40,40,60,60
+dc meta painted: 5,5=ffffffff 20,20=ffffffff 50,50=000000 70,70=ffffffff
+dc SetMetaRgn second: 2
+dc meta second: GetMetaRgn=1 kind=2 box=40,40,60,60 error=48879 GetClipRgn=0 box=7,7,8,8 random1=0 box=7,7,8,8 random2=1 box=40,40,60,60 random3=1 box=40,40,60,60
+dc meta second: clipbox=2 40,40,60,60
+dc meta clip-removed: GetMetaRgn=1 kind=2 box=40,40,60,60 error=48879 GetClipRgn=0 box=7,7,8,8 random1=0 box=7,7,8,8 random2=1 box=40,40,60,60 random3=1 box=40,40,60,60
+dc meta clip-removed: clipbox=2 40,40,60,60
+dc SetMetaRgn apart: 2
+dc meta apart: GetMetaRgn=1 kind=1 box=0,0,0,0 error=48879 GetClipRgn=0 box=7,7,8,8 random1=0 box=7,7,8,8 random2=1 box=0,0,0,0 random3=1 box=0,0,0,0
+dc meta apart: clipbox=1 0,0,0,0
+dc meta restored: GetMetaRgn=0 kind=2 box=7,7,8,8 error=48879 GetClipRgn=1 box=10,10,60,60 random1=1 box=10,10,60,60 random2=0 box=7,7,8,8 random3=1 box=10,10,60,60
+dc meta restored: clipbox=2 10,10,60,60
+dc SetMetaRgn null: 0 error=6
+dc meta null: GetMetaRgn=-1 kind=2 box=7,7,8,8 error=6 GetClipRgn=-1 box=7,7,8,8 random1=-1 box=7,7,8,8 random2=-1 box=7,7,8,8 random3=-1 box=7,7,8,8
+dc GetMetaRgn null-region: -1 error=48879
+dc bounds new: GetBoundsRect(0)=0x1 rect=0,0,0,0 error=48879
+dc bounds enable: SetBoundsRect(0x4)=0x9 error=48879
+dc bounds enabled: GetBoundsRect(0)=0x1 rect=0,0,0,0 error=48879
+dc bounds Rectangle: GetBoundsRect(0)=0x3 rect=0,0,30,40 error=48879
+dc bounds LineTo: GetBoundsRect(0x1)=0x3 rect=0,0,61,56 error=48879
+dc bounds after-reset: GetBoundsRect(0)=0x1 rect=0,0,0,0 error=48879
+dc bounds SetPixel: GetBoundsRect(0x1)=0x3 rect=3,4,4,5 error=48879
+dc bounds PatBlt: GetBoundsRect(0x1)=0x3 rect=5,6,12,14 error=48879
+dc bounds FillRect: GetBoundsRect(0x1)=0x3 rect=10,20,30,40 error=48879
+dc bounds Ellipse: GetBoundsRect(0x1)=0x3 rect=10,10,21,21 error=48879
+dc bounds BitBlt: GetBoundsRect(0x1)=0x3 rect=70,70,80,80 error=48879
+dc bounds past-the-bitmap: GetBoundsRect(0x1)=0x3 rect=90,90,100,100 error=48879
+dc bounds set: SetBoundsRect(0x3)=0x5 error=48879
+dc bounds set: GetBoundsRect(0)=0x3 rect=10,20,30,40 error=48879
+dc bounds accumulate: SetBoundsRect(0x2)=0x7 error=48879
+dc bounds accumulated: GetBoundsRect(0)=0x3 rect=10,5,50,40 error=48879
+dc bounds reset: SetBoundsRect(0x1)=0x7 error=48879
+dc bounds reset: GetBoundsRect(0)=0x1 rect=0,0,0,0 error=48879
+dc bounds accumulate-into-none: SetBoundsRect(0x2)=0x5 error=48879
+dc bounds accumulated-into-none: GetBoundsRect(0)=0x3 rect=25,5,50,30 error=48879
+dc bounds set-turned: SetBoundsRect(0x3)=0x7 error=48879
+dc bounds set-turned: GetBoundsRect(0)=0x1 rect=0,0,0,0 error=48879
+dc bounds reset-and-accumulate: SetBoundsRect(0x3)=0x5 error=48879
+dc bounds reset-and-accumulate: GetBoundsRect(0)=0x3 rect=10,20,30,40 error=48879
+dc bounds accumulate-null: SetBoundsRect(0x2)=0x7 error=48879
+dc bounds accumulate-null: GetBoundsRect(0)=0x3 rect=10,20,30,40 error=48879
+dc bounds disable: SetBoundsRect(0x8)=0x7 error=48879
+dc bounds disabled-drawn: GetBoundsRect(0)=0x3 rect=10,20,30,40 error=48879
+dc bounds enable-and-disable: SetBoundsRect(0xc)=0xb error=48879
+dc bounds after-both: SetBoundsRect(0)=0xb error=48879
+dc bounds flags-0x10: SetBoundsRect(0x10)=0xb error=48879
+dc bounds flags-0: SetBoundsRect(0)=0xb error=48879
+dc bounds null-dc: SetBoundsRect(0x4)=0 error=48879
+dc bounds null-dc: GetBoundsRect(0)=0 rect=-1,-1,-1,-1 error=48879
+dc bounds null-rect: 0 error=48879
+dc bounds flags-0x10: GetBoundsRect(0x10)=0x3 rect=10,20,30,40 error=48879
+dc bounds screen: GetBoundsRect(0)=0x1 rect=0,0,0,0 error=48879
+dc bounds screen: SetBoundsRect(0)=0x9 error=48879
+dc FixBrushOrgEx: 0 point=77,77 error=48879 origin=3,4
+dc FixBrushOrgEx null: 0 error=48879
+dc ResetDCA memory: null error=48879
+dc ResetDCW memory: null error=48879
+dc ResetDCA screen: null error=48879
+dc ResetDCA null-mode: null error=48879
+dc ResetDCA null-dc: null error=6
+dc ExtEscape query 8: 0 error=48879 screen=0 Escape=0
+dc ExtEscape query 19: 0 error=48879 screen=0 Escape=0
+dc ExtEscape query 513: 0 error=48879 screen=0 Escape=0
+dc ExtEscape query 3: 0 error=48879 screen=0 Escape=0
+dc ExtEscape query 10: 0 error=48879 screen=0 Escape=0
+dc ExtEscape query 4660: 0 error=48879 screen=0 Escape=0
+dc ExtEscape unknown: 0 out=00 error=48879
+dc ExtEscape facename: 0 out=00 error=48879
+dc ExtEscape query-without-code: 0 error=48879
+dc ExtEscape null-dc: 0 error=6
+exit dc=0
+dda 0,0-5,0: 0,0 1,0 2,0 3,0 4,0 | ok=1 count=5 error=48879
+dda 0,0-0,5: 0,0 0,1 0,2 0,3 0,4 | ok=1 count=5 error=48879
+dda 0,0-5,5: 0,0 1,1 2,2 3,3 4,4 | ok=1 count=5 error=48879
+dda 0,0-5,2: 0,0 1,0 2,1 3,1 4,2 | ok=1 count=5 error=48879
+dda 0,0-2,5: 0,0 0,1 1,2 1,3 2,4 | ok=1 count=5 error=48879
+dda 5,2-0,0: 5,2 4,2 3,1 2,1 1,0 | ok=1 count=5 error=48879
+dda 2,5-0,0: 2,5 2,4 1,3 1,2 0,1 | ok=1 count=5 error=48879
+dda 0,0--5,-2: 0,0 -1,0 -2,-1 -3,-1 -4,-2 | ok=1 count=5 error=48879
+dda 0,0--5,2: 0,0 -1,0 -2,1 -3,1 -4,2 | ok=1 count=5 error=48879
+dda 0,0-5,-2: 0,0 1,0 2,-1 3,-1 4,-2 | ok=1 count=5 error=48879
+dda 0,0--2,-5: 0,0 0,-1 -1,-2 -1,-3 -2,-4 | ok=1 count=5 error=48879
+dda 0,0--2,5: 0,0 0,1 -1,2 -1,3 -2,4 | ok=1 count=5 error=48879
+dda 0,0-2,-5: 0,0 0,-1 1,-2 1,-3 2,-4 | ok=1 count=5 error=48879
+dda 3,3-3,3:  | ok=1 count=0 error=48879
+dda 0,0-7,3: 0,0 1,0 2,1 3,1 4,2 5,2 6,3 | ok=1 count=7 error=48879
+dda 0,0--7,3: 0,0 -1,0 -2,1 -3,1 -4,2 -5,2 -6,3 | ok=1 count=7 error=48879
+dda 0,0-3,-7: 0,0 0,-1 1,-2 1,-3 2,-4 2,-5 3,-6 | ok=1 count=7 error=48879
+dda 10,10-4,13: 10,10 9,10 8,11 7,11 6,12 5,12 | ok=1 count=6 error=48879
+dda 0,0-6,3: 0,0 1,0 2,1 3,1 4,2 5,2 | ok=1 count=6 error=48879
+dda 0,0--6,-3: 0,0 -1,0 -2,-1 -3,-1 -4,-2 -5,-2 | ok=1 count=6 error=48879
+dda 0,0-3,6: 0,0 0,1 1,2 1,3 2,4 2,5 | ok=1 count=6 error=48879
+dda 0,0--3,-6: 0,0 0,-1 -1,-2 -1,-3 -2,-4 -2,-5 | ok=1 count=6 error=48879
+dda 0,0-6,-3: 0,0 1,0 2,-1 3,-1 4,-2 5,-2 | ok=1 count=6 error=48879
+dda 0,0--6,3: 0,0 -1,0 -2,1 -3,1 -4,2 -5,2 | ok=1 count=6 error=48879
+dda 0,0-4,2: 0,0 1,0 2,1 3,1 | ok=1 count=4 error=48879
+dda 0,0--4,2: 0,0 -1,0 -2,1 -3,1 | ok=1 count=4 error=48879
+dda 0,0-2,4: 0,0 0,1 1,2 1,3 | ok=1 count=4 error=48879
+dda 0,0-2,-4: 0,0 0,-1 1,-2 1,-3 | ok=1 count=4 error=48879
+dda 0,0-1,0: 0,0 | ok=1 count=1 error=48879
+dda 0,0-0,-1: 0,0 | ok=1 count=1 error=48879
+dda 0,0-10,1: 0,0 1,0 2,0 3,0 4,0 5,0 6,1 7,1 8,1 9,1 | ok=1 count=10 error=48879
+dda 0,0-1,10: 0,0 0,1 0,2 0,3 0,4 0,5 1,6 1,7 1,8 1,9 | ok=1 count=10 error=48879
+dda 0,0--10,1: 0,0 -1,0 -2,0 -3,0 -4,0 -5,0 -6,1 -7,1 -8,1 -9,1 | ok=1 count=10 error=48879
+dda 0,0-10,-1: 0,0 1,0 2,0 3,0 4,0 5,0 6,-1 7,-1 8,-1 9,-1 | ok=1 count=10 error=48879
+dda 0,0-9,4: 0,0 1,0 2,1 3,1 4,2 5,2 6,3 7,3 8,4 | ok=1 count=9 error=48879
+dda 0,0-4,9: 0,0 0,1 1,2 1,3 2,4 2,5 3,6 3,7 4,8 | ok=1 count=9 error=48879
+dda -3,-3-3,1: -3,-3 -2,-2 -1,-2 0,-1 1,0 2,0 | ok=1 count=6 error=48879
+dda 0,0-8,6: 0,0 1,1 2,1 3,2 4,3 5,4 6,4 7,5 | ok=1 count=8 error=48879
+dda 0,0--8,-6: 0,0 -1,-1 -2,-1 -3,-2 -4,-3 -5,-4 -6,-4 -7,-5 | ok=1 count=8 error=48879
+dda 8,6-0,0: 8,6 7,5 6,5 5,4 4,3 3,2 2,2 1,1 | ok=1 count=8 error=48879
+dda 0,0-5,-5: 0,0 1,-1 2,-2 3,-3 4,-4 | ok=1 count=5 error=48879
+dda 0,0--5,5: 0,0 -1,1 -2,2 -3,3 -4,4 | ok=1 count=5 error=48879
+dda 0,0--5,-5: 0,0 -1,-1 -2,-2 -3,-3 -4,-4 | ok=1 count=5 error=48879
+dda null-proc no-points: ok=0 error=48879
+exit dda=0
+font exports: GdiGetCharDimensions=1 GdiGetCodePage=1 ACP=1252 OEMCP=437
+font dimensions new-dc: width=8 height=16 letters=429,16 tm-height=16 tm-average=7 filled=1 without-metrics=8,16 without-both=8
+font dimensions Tahoma -11: width=6 height=13 letters=309,13 tm-height=13 tm-average=5 filled=1 without-metrics=6,13 without-both=6
+font dimensions Tahoma -13: width=7 height=16 letters=363,16 tm-height=16 tm-average=6 filled=1 without-metrics=7,16 without-both=7
+font dimensions Arial -16: width=9 height=18 letters=472,18 tm-height=18 tm-average=7 filled=1 without-metrics=9,18 without-both=9
+font dimensions Courier New -13: width=8 height=16 letters=416,16 tm-height=16 tm-average=8 filled=1 without-metrics=8,16 without-both=8
+font dimensions MS Sans Serif -11: width=6 height=13 letters=323,13 tm-height=13 tm-average=5 filled=1 without-metrics=6,13 without-both=6
+font dimensions Segoe UI -12: width=7 height=15 letters=347,15 tm-height=15 tm-average=6 filled=1 without-metrics=7,15 without-both=7
+font dimensions Times New Roman -24: width=13 height=27 letters=691,27 tm-height=27 tm-average=10 filled=1 without-metrics=13,27 without-both=13
+font dimensions MS Shell Dlg -11: width=6 height=13 letters=323,13 tm-height=13 tm-average=5 filled=1 without-metrics=6,13 without-both=6
+font dimensions System 16: width=8 height=16 letters=429,16 tm-height=16 tm-average=7 filled=1 without-metrics=8,16 without-both=8
+font dimensions gui-font: width=6 height=13 letters=323,13 tm-height=13 tm-average=5 filled=1 without-metrics=6,13 without-both=6
+font dimensions null-dc: 0 error=48879
+font codepage new-dc: 1252 charset=0
+font codepage screen: 1252 charset=0
+font codepage asked=0: 1252 charset=0 face=Arial
+font codepage asked=1: 1252 charset=0 face=Arial
+font codepage asked=2: 42 charset=2 face=Wingdings
+font codepage asked=77: 1252 charset=0 face=Arial
+font codepage asked=128: 932 charset=128 face=MS PGothic
+font codepage asked=129: 949 charset=129 face=Gulim
+font codepage asked=130: 1361 charset=130 face=Nirmala UI Semilight
+font codepage asked=134: 936 charset=134 face=SimSun
+font codepage asked=136: 950 charset=136 face=PMingLiU
+font codepage asked=161: 1253 charset=161 face=Arial
+font codepage asked=162: 1254 charset=162 face=Arial
+font codepage asked=163: 1258 charset=163 face=Arial
+font codepage asked=177: 1255 charset=177 face=Arial
+font codepage asked=178: 1256 charset=178 face=Arial
+font codepage asked=186: 1257 charset=186 face=Arial
+font codepage asked=204: 1251 charset=204 face=Arial
+font codepage asked=222: 874 charset=222 face=Leelawadee UI
+font codepage asked=238: 1250 charset=238 face=Arial
+font codepage asked=255: 1 charset=255 face=Arial
+font codepage asked=100: 1252 charset=0 face=Arial
+font codepage Symbol: 42 charset=2
+font codepage oem-fixed: 0 charset=255
+font codepage gui-font: 1252 charset=0
+font codepage null-dc: 1252 error=48879
+font ranges new-dc: need=104 got=104 cbThis=104 flAccel=1 glyphs=224 ranges=22 header=16 summed=224 after=55 first=0020+96,0081+1,008d+1,008f+2,009d+1,00a0+96
+font ranges Tahoma -11: need=1068 got=1068 cbThis=1068 flAccel=0 glyphs=3771 ranges=263 header=16 summed=3771 after=55 first=0020+95,00a0+128,0120+16,0130+80,0180+15,018f+4
+font ranges Tahoma -13: need=1068 got=1068 cbThis=1068 flAccel=0 glyphs=3771 ranges=263 header=16 summed=3771 after=55 first=0020+95,00a0+128,0120+16,0130+80,0180+15,018f+4
+font ranges Arial -16: need=668 got=668 cbThis=668 flAccel=0 glyphs=3406 ranges=163 header=16 summed=3406 after=55 first=0020+95,00a0+352,0200+33,0221+57,025a+84,02ae+118
+font ranges Courier New -13: need=744 got=744 cbThis=744 flAccel=0 glyphs=3178 ranges=182 header=16 summed=3178 after=55 first=0020+95,00a0+352,0200+33,0221+22,0238+34,025a+84
+font ranges MS Sans Serif -11: need=104 got=104 cbThis=104 flAccel=1 glyphs=224 ranges=22 header=16 summed=224 after=55 first=0020+96,0081+1,008d+1,008f+2,009d+1,00a0+96
+font ranges Segoe UI -12: need=756 got=756 cbThis=756 flAccel=0 glyphs=3996 ranges=185 header=16 summed=3996 after=55 first=000d+1,0020+95,00a0+273,01b1+73,01fa+96,025a+84
+font ranges Times New Roman -24: need=608 got=608 cbThis=608 flAccel=0 glyphs=3678 ranges=148 header=16 summed=3678 after=55 first=0020+95,00a0+352,0200+33,0221+57,025a+84,02ae+118
+font ranges MS Shell Dlg -11: need=608 got=608 cbThis=608 flAccel=0 glyphs=3827 ranges=148 header=16 summed=3827 after=55 first=0020+95,00a0+273,01b1+73,01fa+96,025a+84,02ae+202
+font ranges System 16: need=104 got=104 cbThis=104 flAccel=1 glyphs=224 ranges=22 header=16 summed=224 after=55 first=0020+96,0081+1,008d+1,008f+2,009d+1,00a0+96
+font ranges Symbol: need=108 got=108 cbThis=108 flAccel=0 glyphs=480 ranges=23 header=16 summed=480 after=55 first=0000+128,0081+1,008d+1,008f+2,009d+1,00a0+96
+font ranges null-dc: need=0 got=0 error=48879
+font CreateFontIndirectExA: made type=6 size=60 got=60 height=-20 weight=700 face=Arial whole=260 full-name=Some Full Name style=Some Style
+font CreateFontIndirectExA selected: face=Arial
+font CreateFontIndirectExW: made type=6 size=60 sizeW=92
+font CreateFontIndirectExA null: null error=48879
+exit fonts=0
+icm GetColorSpace: memory=handle screen=handle same=1 type=14 error=48879
+icm GetColorSpace null-dc: null error=87
+icm sizes: LOGCOLORSPACEA=328 LOGCOLORSPACEW=588
+icm GetLogColorSpaceA default size=328: 1 error=2 signature=50534f43 version=400 lcsSize=328 type=73524742 intent=4 gamma=23333,23333,23333 file="C:\Windows\system32\spool\drivers\color\sRGB Color Space Profile.icm"
+icm GetLogColorSpaceA default size=327: 0 error=122 first=55
+icm GetLogColorSpaceA default size=332: 1 error=48879 signature=50534f43 version=400 lcsSize=328 type=73524742 intent=4 gamma=23333,23333,23333 file="C:\Windows\system32\spool\drivers\color\sRGB Color Space Profile.icm"
+icm GetLogColorSpaceA default size=0: 0 error=122 first=55
+icm GetLogColorSpaceA null size=328: 0 error=87 first=55
+icm GetLogColorSpaceA brush size=328: 0 error=87 first=55
+icm GetLogColorSpaceW default: 1 error=48879 signature=50534f43 lcsSize=588 type=73524742
+icm GetLogColorSpaceW a-size: 0 error=122
+icm CreateColorSpaceA sRGB: handle type=14 error=48879
+icm GetLogColorSpaceA made size=328: 1 error=48879 signature=50534f43 version=400 lcsSize=328 type=73524742 intent=4 gamma=0,0,0 file="C:\Windows\system32\spool\drivers\color\sRGB Color Space Profile.icm"
+icm SetColorSpace: the-default error=2012 now=the-new
+icm DeleteColorSpace selected: 0 error=87 now=the-new
+icm SetColorSpace back: the-new
+icm DeleteColorSpace unselected: 1 error=48879
+icm DeleteColorSpace null: 0 error=87
+icm DeleteColorSpace default: 1 error=48879
+icm SetColorSpace null: null error=2017
+icm SetColorSpace null-dc: null error=6
+icm CreateColorSpaceA no-signature: null error=2017
+icm CreateColorSpaceA size-4: null error=2017
+icm CreateColorSpaceA version-0x123: null error=2017
+icm CreateColorSpaceA missing-file: null error=2016
+icm CreateColorSpaceA null: null error=87
+icm SetICMMode memory query: 1
+icm GetICMProfileA memory: 1 size-is-length-plus-1=1 error=0
+icm EnumICMProfilesA memory: -1 count=0 error=2
+icm EnumICMProfilesA memory stopped: -1 count=0 error=2
+icm EnumICMProfilesW memory: -1 count=0 error=2
+icm EnumICMProfilesA memory null-proc: -1 error=87
+icm SetICMProfileA memory missing: 0 error=2016
+icm SetICMProfileW memory missing: 0 error=2016
+icm SetICMProfileA memory null: 0 error=87
+icm SetICMProfileA memory its-own: 1 error=0
+icm GetDeviceGammaRamp memory: 1 error=0 red=0000,0101,0202,8080,ffff green=0101,ffff blue=0101,ffff
+icm SetDeviceGammaRamp memory same: 1 error=0
+icm GetDeviceGammaRamp memory null-ramp: 0 error=87
+icm SetDeviceGammaRamp memory null-ramp: 0 error=87
+icm SetICMMode screen query: 1
+icm GetICMProfileA screen: 1 size-is-length-plus-1=1 error=0
+icm EnumICMProfilesA screen: -1 count=0 error=2
+icm EnumICMProfilesA screen stopped: -1 count=0 error=2
+icm EnumICMProfilesW screen: -1 count=0 error=2
+icm EnumICMProfilesA screen null-proc: -1 error=87
+icm SetICMProfileA screen missing: 0 error=2016
+icm SetICMProfileW screen missing: 0 error=2016
+icm SetICMProfileA screen null: 0 error=87
+icm SetICMProfileA screen its-own: 1 error=0
+icm GetDeviceGammaRamp screen: 1 error=0 red=0000,0101,0202,8080,ffff green=0101,ffff blue=0101,ffff
+icm SetDeviceGammaRamp screen same: 1 error=0
+icm GetDeviceGammaRamp screen null-ramp: 0 error=87
+icm SetDeviceGammaRamp screen null-ramp: 0 error=87
+icm EnumICMProfilesA null-dc: -1 error=87
+icm SetICMProfileA null-dc: 0 error=6
+icm GetDeviceGammaRamp null-dc: 0 error=48879
+icm SetDeviceGammaRamp null-dc: 0 error=48879
+exit icm=0
+kmt exports: open=1 close=1 size=80
+kmt first display: \\.\DISPLAY1
+kmt open display: 00000000 handle=set luid=set source=0
+kmt open again: 00000000 same-handle=0 same-luid=1
+kmt close second: 00000000
+kmt close: 00000000
+kmt close twice: c000000d
+kmt close zero: c000000d
+kmt close unknown: c000000d
+kmt close null: c000000d
+kmt open null: c0000001
+kmt open empty-name: c0000001 handle=untouched
+kmt open no-such-display: c0000001 handle=untouched
+kmt open other-text: 00000000 handle=set
+exit kmt=0
+user GetDoubleClickTime at-start: 500
+user SetDoubleClickTime 300: 1 error=48879 now=300
+user SetDoubleClickTime 0: 1 error=48879 now=500
+user SetDoubleClickTime 1: 1 error=48879 now=1
+user SetDoubleClickTime 5000: 1 error=48879 now=5000
+user SetDoubleClickTime 5001: 1 error=48879 now=5000
+user SetDoubleClickTime 2147483647: 1 error=48879 now=5000
+user SetDoubleClickTime 4294967295: 1 error=48879 now=5000
+user swapped at-start: 0
+user SwapMouseButton TRUE: 0 metric=1
+user SwapMouseButton TRUE again: 1 metric=1
+user SwapMouseButton 2: 1 metric=1
+user SwapMouseButton FALSE: 1 metric=0
+user SwapMouseButton FALSE again: 0 metric=0
+user SetSysColors one: 1 error=0 colour=123456 changes-sent=1 after-pump=1 same-brush=1 old-brush-colour=123456 brush-colour=123456
+user SetSysColors two: 1 face=00000000 window=00abcdef changes=1
+user SetSysColors none: 1 error=0 changes=1
+user SetSysColors index-31: 1 error=87 colour=000000 changes=1
+user SetSysColors index--1: 1 error=0
+user SetSysColors bad-then-good: 1 error=0 window=222222
+user GetSysColor out-of-range: 31=000000 500=000000 brush31=null
+user SetClassWord first index=0: 0 error=48879 then GetClassWord=0x1234 error=48879
+user SetClassWord again index=0: 0x1234 error=48879 then GetClassWord=0x5678 error=48879
+user SetClassWord last-whole index=4: 0 error=48879 then GetClassWord=0x9abc error=48879
+user SetClassWord half-past index=5: 0 error=1413 then GetClassWord=0 error=1413
+user SetClassWord past index=6: 0 error=1413 then GetClassWord=0 error=1413
+user SetClassWord atom index=-32: 0 error=1413 then GetClassWord=0xc148 error=48879
+user SetClassWord minus-2 index=-2: 0 error=1413 then GetClassWord=0 error=1413
+user SetClassWord minus-8 index=-8: 0 error=1413 then GetClassWord=0 error=1413
+user SetClassWord null-window index=0: 0 error=1400 then GetClassWord=0 error=1400
+user GetClassLong after: 00005678 atom-is-class=1
+user SetClassWord no-extra index=0: 0 error=1413 then GetClassWord=0 error=1413
+exit state=0
+dde Pack INITIATE: the-two-words size=0 unpack=1 lo=0x1234 hi=0x5678 reuse=the-two-words lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack TERMINATE: the-two-words size=0 unpack=1 lo=0x1234 hi=0x5678 reuse=the-two-words lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack ADVISE: memory size=16 unpack=1 lo=0x1234 hi=0x5678 reuse=same lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack UNADVISE: the-two-words size=0 unpack=1 lo=0x1234 hi=0x5678 reuse=the-two-words lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack ACK: memory size=16 unpack=1 lo=0x1234 hi=0x5678 reuse=same lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack DATA: memory size=16 unpack=1 lo=0x1234 hi=0x5678 reuse=same lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack REQUEST: the-two-words size=0 unpack=1 lo=0x1234 hi=0x5678 reuse=the-two-words lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack POKE: memory size=16 unpack=1 lo=0x1234 hi=0x5678 reuse=same lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack EXECUTE: the-high size=0 unpack=1 lo=0 hi=0x5678 reuse=the-high lo=0 hi=0x2222 free=1 error=48879
+dde Pack 0: the-two-words size=0 unpack=1 lo=0x1234 hi=0x5678 reuse=the-two-words lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack WM_USER: the-two-words size=0 unpack=1 lo=0x1234 hi=0x5678 reuse=the-two-words lo=0x1111 hi=0x2222 free=1 error=48879
+dde Pack ACK wide-values: lo=0x11112222 hi=0x33334444 unpack-without-outs=1 reuse-to-EXECUTE=the-high
+dde Reuse EXECUTE-to-ACK: memory lo=0x1111 hi=0x2222 free=1
+dde Free ACK zero: 1 error=48879
+dde Free EXECUTE any: 1 error=48879
+dde Unpack ACK zero: 0 lo=0 hi=0 error=48879
+dde DdeInitialize: 0
+dde handles: other-case-same=1 again-same=1 abd-above-abc=1 zebra-above-abd=1
+dde DdeCmpStringHandles: same=0 other-case=0 abc-abd=-1 abd-abc=1 abd-zebra=-1 zebra-abd=1 null-abc=-1 abc-null=1 nulls=0
+dde DdeQueryConvInfo null: 0 error=0x4006
+dde DdeQueryConvInfo unknown: 0 error=0x4006
+dde DdeQueryConvInfo null-info: 0 error=0x4006
+dde sizes: CONVINFO=144
+exit dde=0
+winsta station: WinSta0
+winsta desktop: Default
+winsta   stations A 0: WinSta0
+winsta EnumWindowStationsA: 1 count=1 error=48879
+winsta   stations W 0: WinSta0
+winsta EnumWindowStationsW: 1 count=1 error=48879
+winsta EnumWindowStationsA stopped: 0 count=1 error=0xdead
+winsta   desktops A 0: Default
+winsta   desktops A 1: Winlogon
+winsta EnumDesktopsA station: 1 count=2 error=48879
+winsta   desktops W 0: Default
+winsta   desktops W 1: Winlogon
+winsta EnumDesktopsW station: 1 count=2 error=48879
+winsta   desktops-of-null A 0: WinSta0
+winsta EnumDesktopsA null-station: 1 count=1 error=48879
+winsta EnumDesktopsA stopped: 0 count=1 error=0xdead
+winsta EnumDesktopsA unknown-station: 0 count=0 error=6
+exit winsta=0
+listbox plain: info=20 by-message=20 error=48879 client=98,96 item-height=16 count=20
+listbox plain-empty: info=0 by-message=0 error=48879 client=98,96 item-height=16 count=0
+listbox plain-short: info=3 by-message=3 error=48879 client=98,8 item-height=16 count=3
+listbox columns: info=6 by-message=6 error=48879 client=198,96 item-height=16 count=20
+listbox columns-empty: info=6 by-message=6 error=48879 client=198,96 item-height=16 count=0
+listbox columns-narrow: info=6 by-message=6 error=48879 client=198,96 item-height=16 count=20
+listbox columns-tall: info=10 by-message=10 error=48879 client=198,168 item-height=16 count=5
+listbox columns-flat: info=1 by-message=1 error=48879 client=198,8 item-height=16 count=5
+listbox columns-no-border: info=3 by-message=3 error=48879 client=200,55 item-height=16 count=5
+listbox button: info=0 error=48879
+listbox null: info=0 error=48879
+listbox unknown: info=0 error=48879
+exit listbox=0
+oemkey layout: 00000409 OEMCP=437
+oemkey 00: 00030003 wide=0000 vkscan=0332 vsc=03
+oemkey 01: ffffffff wide=263a vkscan=ffff vsc=00
+oemkey 02: ffffffff wide=263b vkscan=ffff vsc=00
+oemkey 03: ffffffff wide=2665 vkscan=ffff vsc=00
+oemkey 04: ffffffff wide=2666 vkscan=ffff vsc=00
+oemkey 05: ffffffff wide=2663 vkscan=ffff vsc=00
+oemkey 06: ffffffff wide=2660 vkscan=ffff vsc=00
+oemkey 07: ffffffff wide=2022 vkscan=ffff vsc=00
+oemkey 08: ffffffff wide=25d8 vkscan=ffff vsc=00
+oemkey 09: ffffffff wide=25cb vkscan=ffff vsc=00
+oemkey 0a: ffffffff wide=25d9 vkscan=ffff vsc=00
+oemkey 0b: ffffffff wide=2642 vkscan=ffff vsc=00
+oemkey 0c: ffffffff wide=2640 vkscan=ffff vsc=00
+oemkey 0d: ffffffff wide=266a vkscan=ffff vsc=00
+oemkey 0e: ffffffff wide=266b vkscan=ffff vsc=00
+oemkey 0f: ffffffff wide=263c vkscan=ffff vsc=00
+oemkey 10: ffffffff wide=25ba vkscan=ffff vsc=00
+oemkey 11: ffffffff wide=25c4 vkscan=ffff vsc=00
+oemkey 12: ffffffff wide=2195 vkscan=ffff vsc=00
+oemkey 13: ffffffff wide=203c vkscan=ffff vsc=00
+oemkey 14: ffffffff wide=00b6 vkscan=ffff vsc=00
+oemkey 15: ffffffff wide=00a7 vkscan=ffff vsc=00
+oemkey 16: ffffffff wide=25ac vkscan=ffff vsc=00
+oemkey 17: ffffffff wide=21a8 vkscan=ffff vsc=00
+oemkey 18: ffffffff wide=2191 vkscan=ffff vsc=00
+oemkey 19: ffffffff wide=2193 vkscan=ffff vsc=00
+oemkey 1a: ffffffff wide=2192 vkscan=ffff vsc=00
+oemkey 1b: ffffffff wide=2190 vkscan=ffff vsc=00
+oemkey 1c: ffffffff wide=221f vkscan=ffff vsc=00
+oemkey 1d: ffffffff wide=2194 vkscan=ffff vsc=00
+oemkey 1e: ffffffff wide=25b2 vkscan=ffff vsc=00
+oemkey 1f: ffffffff wide=25bc vkscan=ffff vsc=00
+oemkey 20: 00000039 wide=0020 vkscan=0020 vsc=39
+oemkey 21: 00010002 wide=0021 vkscan=0131 vsc=02
+oemkey 22: 00010028 wide=0022 vkscan=01de vsc=28
+oemkey 23: 00010004 wide=0023 vkscan=0133 vsc=04
+oemkey 24: 00010005 wide=0024 vkscan=0134 vsc=05
+oemkey 25: 00010006 wide=0025 vkscan=0135 vsc=06
+oemkey 26: 00010008 wide=0026 vkscan=0137 vsc=08
+oemkey 27: 00000028 wide=0027 vkscan=00de vsc=28
+oemkey 28: 0001000a wide=0028 vkscan=0139 vsc=0a
+oemkey 29: 0001000b wide=0029 vkscan=0130 vsc=0b
+oemkey 2a: 00010009 wide=002a vkscan=0138 vsc=09
+oemkey 2b: 0001000d wide=002b vkscan=01bb vsc=0d
+oemkey 2c: 00000033 wide=002c vkscan=00bc vsc=33
+oemkey 2d: 0000000c wide=002d vkscan=00bd vsc=0c
+oemkey 2e: 00000034 wide=002e vkscan=00be vsc=34
+oemkey 2f: 00000035 wide=002f vkscan=00bf vsc=35
+oemkey 30: 0000000b wide=0030 vkscan=0030 vsc=0b
+oemkey 31: 00000002 wide=0031 vkscan=0031 vsc=02
+oemkey 32: 00000003 wide=0032 vkscan=0032 vsc=03
+oemkey 33: 00000004 wide=0033 vkscan=0033 vsc=04
+oemkey 34: 00000005 wide=0034 vkscan=0034 vsc=05
+oemkey 35: 00000006 wide=0035 vkscan=0035 vsc=06
+oemkey 36: 00000007 wide=0036 vkscan=0036 vsc=07
+oemkey 37: 00000008 wide=0037 vkscan=0037 vsc=08
+oemkey 38: 00000009 wide=0038 vkscan=0038 vsc=09
+oemkey 39: 0000000a wide=0039 vkscan=0039 vsc=0a
+oemkey 3a: 00010027 wide=003a vkscan=01ba vsc=27
+oemkey 3b: 00000027 wide=003b vkscan=00ba vsc=27
+oemkey 3c: 00010033 wide=003c vkscan=01bc vsc=33
+oemkey 3d: 0000000d wide=003d vkscan=00bb vsc=0d
+oemkey 3e: 00010034 wide=003e vkscan=01be vsc=34
+oemkey 3f: 00010035 wide=003f vkscan=01bf vsc=35
+oemkey 40: 00010003 wide=0040 vkscan=0132 vsc=03
+oemkey 41: 0001001e wide=0041 vkscan=0141 vsc=1e
+oemkey 42: 00010030 wide=0042 vkscan=0142 vsc=30
+oemkey 43: 0001002e wide=0043 vkscan=0143 vsc=2e
+oemkey 44: 00010020 wide=0044 vkscan=0144 vsc=20
+oemkey 45: 00010012 wide=0045 vkscan=0145 vsc=12
+oemkey 46: 00010021 wide=0046 vkscan=0146 vsc=21
+oemkey 47: 00010022 wide=0047 vkscan=0147 vsc=22
+oemkey 48: 00010023 wide=0048 vkscan=0148 vsc=23
+oemkey 49: 00010017 wide=0049 vkscan=0149 vsc=17
+oemkey 4a: 00010024 wide=004a vkscan=014a vsc=24
+oemkey 4b: 00010025 wide=004b vkscan=014b vsc=25
+oemkey 4c: 00010026 wide=004c vkscan=014c vsc=26
+oemkey 4d: 00010032 wide=004d vkscan=014d vsc=32
+oemkey 4e: 00010031 wide=004e vkscan=014e vsc=31
+oemkey 4f: 00010018 wide=004f vkscan=014f vsc=18
+oemkey 50: 00010019 wide=0050 vkscan=0150 vsc=19
+oemkey 51: 00010010 wide=0051 vkscan=0151 vsc=10
+oemkey 52: 00010013 wide=0052 vkscan=0152 vsc=13
+oemkey 53: 0001001f wide=0053 vkscan=0153 vsc=1f
+oemkey 54: 00010014 wide=0054 vkscan=0154 vsc=14
+oemkey 55: 00010016 wide=0055 vkscan=0155 vsc=16
+oemkey 56: 0001002f wide=0056 vkscan=0156 vsc=2f
+oemkey 57: 00010011 wide=0057 vkscan=0157 vsc=11
+oemkey 58: 0001002d wide=0058 vkscan=0158 vsc=2d
+oemkey 59: 00010015 wide=0059 vkscan=0159 vsc=15
+oemkey 5a: 0001002c wide=005a vkscan=015a vsc=2c
+oemkey 5b: 0000001a wide=005b vkscan=00db vsc=1a
+oemkey 5c: 0000002b wide=005c vkscan=00dc vsc=2b
+oemkey 5d: 0000001b wide=005d vkscan=00dd vsc=1b
+oemkey 5e: 00010007 wide=005e vkscan=0136 vsc=07
+oemkey 5f: 0001000c wide=005f vkscan=01bd vsc=0c
+oemkey 60: 00000029 wide=0060 vkscan=00c0 vsc=29
+oemkey 61: 0000001e wide=0061 vkscan=0041 vsc=1e
+oemkey 62: 00000030 wide=0062 vkscan=0042 vsc=30
+oemkey 63: 0000002e wide=0063 vkscan=0043 vsc=2e
+oemkey 64: 00000020 wide=0064 vkscan=0044 vsc=20
+oemkey 65: 00000012 wide=0065 vkscan=0045 vsc=12
+oemkey 66: 00000021 wide=0066 vkscan=0046 vsc=21
+oemkey 67: 00000022 wide=0067 vkscan=0047 vsc=22
+oemkey 68: 00000023 wide=0068 vkscan=0048 vsc=23
+oemkey 69: 00000017 wide=0069 vkscan=0049 vsc=17
+oemkey 6a: 00000024 wide=006a vkscan=004a vsc=24
+oemkey 6b: 00000025 wide=006b vkscan=004b vsc=25
+oemkey 6c: 00000026 wide=006c vkscan=004c vsc=26
+oemkey 6d: 00000032 wide=006d vkscan=004d vsc=32
+oemkey 6e: 00000031 wide=006e vkscan=004e vsc=31
+oemkey 6f: 00000018 wide=006f vkscan=004f vsc=18
+oemkey 70: 00000019 wide=0070 vkscan=0050 vsc=19
+oemkey 71: 00000010 wide=0071 vkscan=0051 vsc=10
+oemkey 72: 00000013 wide=0072 vkscan=0052 vsc=13
+oemkey 73: 0000001f wide=0073 vkscan=0053 vsc=1f
+oemkey 74: 00000014 wide=0074 vkscan=0054 vsc=14
+oemkey 75: 00000016 wide=0075 vkscan=0055 vsc=16
+oemkey 76: 0000002f wide=0076 vkscan=0056 vsc=2f
+oemkey 77: 00000011 wide=0077 vkscan=0057 vsc=11
+oemkey 78: 0000002d wide=0078 vkscan=0058 vsc=2d
+oemkey 79: 00000015 wide=0079 vkscan=0059 vsc=15
+oemkey 7a: 0000002c wide=007a vkscan=005a vsc=2c
+oemkey 7b: 0001001a wide=007b vkscan=01db vsc=1a
+oemkey 7c: 0001002b wide=007c vkscan=01dc vsc=2b
+oemkey 7d: 0001001b wide=007d vkscan=01dd vsc=1b
+oemkey 7e: 00010029 wide=007e vkscan=01c0 vsc=29
+oemkey 7f: ffffffff wide=2302 vkscan=ffff vsc=00
+oemkey 80: ffffffff wide=00c7 vkscan=ffff vsc=00
+oemkey 81: ffffffff wide=00fc vkscan=ffff vsc=00
+oemkey 82: ffffffff wide=00e9 vkscan=ffff vsc=00
+oemkey 83: ffffffff wide=00e2 vkscan=ffff vsc=00
+oemkey 84: ffffffff wide=00e4 vkscan=ffff vsc=00
+oemkey 85: ffffffff wide=00e0 vkscan=ffff vsc=00
+oemkey 86: ffffffff wide=00e5 vkscan=ffff vsc=00
+oemkey 87: ffffffff wide=00e7 vkscan=ffff vsc=00
+oemkey 88: ffffffff wide=00ea vkscan=ffff vsc=00
+oemkey 89: ffffffff wide=00eb vkscan=ffff vsc=00
+oemkey 8a: ffffffff wide=00e8 vkscan=ffff vsc=00
+oemkey 8b: ffffffff wide=00ef vkscan=ffff vsc=00
+oemkey 8c: ffffffff wide=00ee vkscan=ffff vsc=00
+oemkey 8d: ffffffff wide=00ec vkscan=ffff vsc=00
+oemkey 8e: ffffffff wide=00c4 vkscan=ffff vsc=00
+oemkey 8f: ffffffff wide=00c5 vkscan=ffff vsc=00
+oemkey 90: ffffffff wide=00c9 vkscan=ffff vsc=00
+oemkey 91: ffffffff wide=00e6 vkscan=ffff vsc=00
+oemkey 92: ffffffff wide=00c6 vkscan=ffff vsc=00
+oemkey 93: ffffffff wide=00f4 vkscan=ffff vsc=00
+oemkey 94: ffffffff wide=00f6 vkscan=ffff vsc=00
+oemkey 95: ffffffff wide=00f2 vkscan=ffff vsc=00
+oemkey 96: ffffffff wide=00fb vkscan=ffff vsc=00
+oemkey 97: ffffffff wide=00f9 vkscan=ffff vsc=00
+oemkey 98: ffffffff wide=00ff vkscan=ffff vsc=00
+oemkey 99: ffffffff wide=00d6 vkscan=ffff vsc=00
+oemkey 9a: ffffffff wide=00dc vkscan=ffff vsc=00
+oemkey 9b: ffffffff wide=00a2 vkscan=ffff vsc=00
+oemkey 9c: ffffffff wide=00a3 vkscan=ffff vsc=00
+oemkey 9d: ffffffff wide=00a5 vkscan=ffff vsc=00
+oemkey 9e: ffffffff wide=20a7 vkscan=ffff vsc=00
+oemkey 9f: ffffffff wide=0192 vkscan=ffff vsc=00
+oemkey a0: ffffffff wide=00e1 vkscan=ffff vsc=00
+oemkey a1: ffffffff wide=00ed vkscan=ffff vsc=00
+oemkey a2: ffffffff wide=00f3 vkscan=ffff vsc=00
+oemkey a3: ffffffff wide=00fa vkscan=ffff vsc=00
+oemkey a4: ffffffff wide=00f1 vkscan=ffff vsc=00
+oemkey a5: ffffffff wide=00d1 vkscan=ffff vsc=00
+oemkey a6: ffffffff wide=00aa vkscan=ffff vsc=00
+oemkey a7: ffffffff wide=00ba vkscan=ffff vsc=00
+oemkey a8: ffffffff wide=00bf vkscan=ffff vsc=00
+oemkey a9: ffffffff wide=2310 vkscan=ffff vsc=00
+oemkey aa: ffffffff wide=00ac vkscan=ffff vsc=00
+oemkey ab: ffffffff wide=00bd vkscan=ffff vsc=00
+oemkey ac: ffffffff wide=00bc vkscan=ffff vsc=00
+oemkey ad: ffffffff wide=00a1 vkscan=ffff vsc=00
+oemkey ae: ffffffff wide=00ab vkscan=ffff vsc=00
+oemkey af: ffffffff wide=00bb vkscan=ffff vsc=00
+oemkey b0: ffffffff wide=2591 vkscan=ffff vsc=00
+oemkey b1: ffffffff wide=2592 vkscan=ffff vsc=00
+oemkey b2: ffffffff wide=2593 vkscan=ffff vsc=00
+oemkey b3: ffffffff wide=2502 vkscan=ffff vsc=00
+oemkey b4: ffffffff wide=2524 vkscan=ffff vsc=00
+oemkey b5: ffffffff wide=2561 vkscan=ffff vsc=00
+oemkey b6: ffffffff wide=2562 vkscan=ffff vsc=00
+oemkey b7: ffffffff wide=2556 vkscan=ffff vsc=00
+oemkey b8: ffffffff wide=2555 vkscan=ffff vsc=00
+oemkey b9: ffffffff wide=2563 vkscan=ffff vsc=00
+oemkey ba: ffffffff wide=2551 vkscan=ffff vsc=00
+oemkey bb: ffffffff wide=2557 vkscan=ffff vsc=00
+oemkey bc: ffffffff wide=255d vkscan=ffff vsc=00
+oemkey bd: ffffffff wide=255c vkscan=ffff vsc=00
+oemkey be: ffffffff wide=255b vkscan=ffff vsc=00
+oemkey bf: ffffffff wide=2510 vkscan=ffff vsc=00
+oemkey c0: ffffffff wide=2514 vkscan=ffff vsc=00
+oemkey c1: ffffffff wide=2534 vkscan=ffff vsc=00
+oemkey c2: ffffffff wide=252c vkscan=ffff vsc=00
+oemkey c3: ffffffff wide=251c vkscan=ffff vsc=00
+oemkey c4: ffffffff wide=2500 vkscan=ffff vsc=00
+oemkey c5: ffffffff wide=253c vkscan=ffff vsc=00
+oemkey c6: ffffffff wide=255e vkscan=ffff vsc=00
+oemkey c7: ffffffff wide=255f vkscan=ffff vsc=00
+oemkey c8: ffffffff wide=255a vkscan=ffff vsc=00
+oemkey c9: ffffffff wide=2554 vkscan=ffff vsc=00
+oemkey ca: ffffffff wide=2569 vkscan=ffff vsc=00
+oemkey cb: ffffffff wide=2566 vkscan=ffff vsc=00
+oemkey cc: ffffffff wide=2560 vkscan=ffff vsc=00
+oemkey cd: ffffffff wide=2550 vkscan=ffff vsc=00
+oemkey ce: ffffffff wide=256c vkscan=ffff vsc=00
+oemkey cf: ffffffff wide=2567 vkscan=ffff vsc=00
+oemkey d0: ffffffff wide=2568 vkscan=ffff vsc=00
+oemkey d1: ffffffff wide=2564 vkscan=ffff vsc=00
+oemkey d2: ffffffff wide=2565 vkscan=ffff vsc=00
+oemkey d3: ffffffff wide=2559 vkscan=ffff vsc=00
+oemkey d4: ffffffff wide=2558 vkscan=ffff vsc=00
+oemkey d5: ffffffff wide=2552 vkscan=ffff vsc=00
+oemkey d6: ffffffff wide=2553 vkscan=ffff vsc=00
+oemkey d7: ffffffff wide=256b vkscan=ffff vsc=00
+oemkey d8: ffffffff wide=256a vkscan=ffff vsc=00
+oemkey d9: ffffffff wide=2518 vkscan=ffff vsc=00
+oemkey da: ffffffff wide=250c vkscan=ffff vsc=00
+oemkey db: ffffffff wide=2588 vkscan=ffff vsc=00
+oemkey dc: ffffffff wide=2584 vkscan=ffff vsc=00
+oemkey dd: ffffffff wide=258c vkscan=ffff vsc=00
+oemkey de: ffffffff wide=2590 vkscan=ffff vsc=00
+oemkey df: ffffffff wide=2580 vkscan=ffff vsc=00
+oemkey e0: ffffffff wide=03b1 vkscan=ffff vsc=00
+oemkey e1: ffffffff wide=00df vkscan=ffff vsc=00
+oemkey e2: ffffffff wide=0393 vkscan=ffff vsc=00
+oemkey e3: ffffffff wide=03c0 vkscan=ffff vsc=00
+oemkey e4: ffffffff wide=03a3 vkscan=ffff vsc=00
+oemkey e5: ffffffff wide=03c3 vkscan=ffff vsc=00
+oemkey e6: ffffffff wide=00b5 vkscan=ffff vsc=00
+oemkey e7: ffffffff wide=03c4 vkscan=ffff vsc=00
+oemkey e8: ffffffff wide=03a6 vkscan=ffff vsc=00
+oemkey e9: ffffffff wide=0398 vkscan=ffff vsc=00
+oemkey ea: ffffffff wide=03a9 vkscan=ffff vsc=00
+oemkey eb: ffffffff wide=03b4 vkscan=ffff vsc=00
+oemkey ec: ffffffff wide=221e vkscan=ffff vsc=00
+oemkey ed: ffffffff wide=03c6 vkscan=ffff vsc=00
+oemkey ee: ffffffff wide=03b5 vkscan=ffff vsc=00
+oemkey ef: ffffffff wide=2229 vkscan=ffff vsc=00
+oemkey f0: ffffffff wide=2261 vkscan=ffff vsc=00
+oemkey f1: ffffffff wide=00b1 vkscan=ffff vsc=00
+oemkey f2: ffffffff wide=2265 vkscan=ffff vsc=00
+oemkey f3: ffffffff wide=2264 vkscan=ffff vsc=00
+oemkey f4: ffffffff wide=2320 vkscan=ffff vsc=00
+oemkey f5: ffffffff wide=2321 vkscan=ffff vsc=00
+oemkey f6: ffffffff wide=00f7 vkscan=ffff vsc=00
+oemkey f7: ffffffff wide=2248 vkscan=ffff vsc=00
+oemkey f8: ffffffff wide=00b0 vkscan=ffff vsc=00
+oemkey f9: ffffffff wide=2219 vkscan=ffff vsc=00
+oemkey fa: ffffffff wide=00b7 vkscan=ffff vsc=00
+oemkey fb: ffffffff wide=221a vkscan=ffff vsc=00
+oemkey fc: ffffffff wide=207f vkscan=ffff vsc=00
+oemkey fd: ffffffff wide=00b2 vkscan=ffff vsc=00
+oemkey fe: ffffffff wide=25a0 vkscan=ffff vsc=00
+oemkey ff: ffffffff wide=00a0 vkscan=ffff vsc=00
+oemkey 0x141: 0001001e
+oemkey 0xff41: 0001001e
+exit oemkey=0
+hook SetWindowsHookA WH_CBT: null error=48879
+hook SetWindowsHookA WH_CBT second: handle same-as-first=0
+hook UnhookWindowsHook second: 1
+hook calls making a window: some
+hook UnhookWindowsHook other-proc: 0 error=1431
+hook UnhookWindowsHook other-kind: 0 error=1431
+hook UnhookWindowsHook: 1 error=48879
+hook calls after unhooking: none
+hook UnhookWindowsHook twice: 0 error=1431
+hook SetWindowsHookW WH_CBT: null error=1404 unhook-ex=0
+hook SetWindowsHookA kind-99: -1 error=1426
+hook SetWindowsHookA null-proc: -1 error=1427
+hook SetWindowsHookA low-level-keyboard: -1 error=1429
+hook SetWindowsHookA journal-record: -1 error=1429
+exit hook=0
+broadcast A applications send: 0 error=5 recipients=0x8->0x8 seen=1 after-pump=1
+broadcast A applications post: 1 error=5 recipients=0x8->0x8 seen=0 after-pump=1
+broadcast A applications query: 0 error=5 recipients=0x8->0x8 seen=1 after-pump=1
+broadcast A applications query-denied: 0 error=48879 recipients=0x8->0x8 seen=1 after-pump=1
+broadcast A applications send-answer-ignored: 0 error=5 recipients=0x8->0x8 seen=1 after-pump=1
+broadcast A applications query-answer-0: 0 error=5 recipients=0x8->0x8 seen=1 after-pump=1
+broadcast A applications query-and-post: 0 error=5 recipients=0x8->0x8 seen=1 after-pump=1
+broadcast A applications ignore-current-task: 0 error=5 recipients=0x8->0x8 seen=0 after-pump=0
+broadcast A all-components: 0 error=5 recipients=0->0xf seen=1 after-pump=1
+broadcast A recipients-0xfffffff0: 0 error=87 recipients=0xfffffff0->0xfffffff0 seen=0 after-pump=0
+broadcast A vxds: -1 error=48879 recipients=0x1->0x1 seen=0 after-pump=0
+broadcast A null-recipients: 0 error=5 recipients=0->0 seen=1 after-pump=1
+broadcast A flags-0x80000000: 0 error=87 recipients=0x8->0x8 seen=0 after-pump=0
+broadcast A message-WM_NULL: 1 error=0 recipients=0x8->0x8 seen=0 after-pump=0
+broadcast W send: 0 error=5 seen=1
+broadcast ExA send: 0 error=5 seen=1 info-window=untouched-or-other size=32
+broadcast ExW query-denied: 0 error=48879 info-window=ours
+broadcast ExW null-info: 0 error=5
+broadcast ExW info-size-4: 0 error=87
+exit broadcast=0
+imm imm default-ime-window: window
+imm imm context: handle
+imm imm ImmSetCompositionStringA: 1 error=0
+imm imm ImmSetCompositionStringW: 1 error=0
+imm imm ImmSetCompositionStringA null-context: 0 error=6
+imm imm ImmDisableIME 0 with-a-window: 1 error=0 default-ime-window=null
+imm imm ImmDisableIME this-thread: 1 error=48879
+imm imm ImmDisableIME unknown-thread: 0 error=48879
+exit imm=0
+imm ImmDisableIME 0 before-windows: 1 error=48879
+imm imm-off default-ime-window: null
+imm imm-off context: handle
+imm imm-off ImmSetCompositionStringA: 0 error=48879
+imm imm-off ImmSetCompositionStringW: 0 error=48879
+imm imm-off ImmSetCompositionStringA null-context: 0 error=6
+imm imm-off ImmDisableIME 0 with-a-window: 1 error=48879 default-ime-window=null
+imm imm-off ImmDisableIME this-thread: 1 error=48879
+imm imm-off ImmDisableIME unknown-thread: 0 error=48879
+exit imm-off=0
+imm ImmDisableIME -1 before-windows: 1 error=48879
+imm imm-all default-ime-window: null
+imm imm-all context: handle
+imm imm-all ImmSetCompositionStringA: 0 error=48879
+imm imm-all ImmSetCompositionStringW: 0 error=48879
+imm imm-all ImmSetCompositionStringA null-context: 0 error=6
+imm imm-all ImmDisableIME 0 with-a-window: 1 error=48879 default-ime-window=null
+imm imm-all ImmDisableIME this-thread: 1 error=48879
+imm imm-all ImmDisableIME unknown-thread: 0 error=48879
+exit imm-all=0
+object sizes: LOGPEN=16 LOGBRUSH=16 LOGFONTA=60 LOGFONTW=92 BITMAP=32 DIBSECTION=104 EXTLOGPEN=32
+object pen: struct=16 no-buffer=16 error=48879 size+0=16(e48879,written) size+1=16(e48879,written) size-1=0(e48879,untouched) size+100=16(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=16(e48879) W=16(e48879)
+object brush: struct=16 no-buffer=16 error=48879 size+0=16(e48879,written) size+1=16(e48879,written) size-1=16(e48879,written) size+100=16(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=16(e48879) W=16(e48879)
+object hatch-brush: struct=16 no-buffer=16 error=48879 size+0=16(e48879,written) size+1=16(e48879,written) size-1=16(e48879,written) size+100=16(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=16(e48879) W=16(e48879)
+object hatch-brush fields: style=2 colour=123456 hatch=4
+object stock-brush: struct=16 no-buffer=16 error=48879 size+0=16(e48879,written) size+1=16(e48879,written) size-1=16(e48879,written) size+100=16(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=16(e48879) W=16(e48879)
+object font: struct=60 no-buffer=60 error=48879 size+0=60(e48879,written) size+1=61(e48879,written) size-1=59(e48879,written) size+100=160(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=60(e48879) W=60(e48879)
+object bitmap: struct=32 no-buffer=32 error=48879 size+0=32(e48879,written) size+1=32(e48879,written) size-1=0(e48879,untouched) size+100=32(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=32(e48879) W=32(e48879)
+object dib-section: struct=104 no-buffer=32 error=48879 size+0=104(e48879,written) size+1=104(e48879,written) size-1=32(e48879,written) size+100=104(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=32(e48879) W=104(e48879)
+object dib-section-as-bitmap: struct=32 no-buffer=32 error=48879 size+0=32(e48879,written) size+1=32(e48879,written) size-1=0(e48879,untouched) size+100=104(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=32(e48879) W=32(e48879)
+object palette: struct=2 no-buffer=2 error=48879 size+0=2(e48879,written) size+1=2(e48879,written) size-1=0(e48879,untouched) size+100=2(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=2(e48879) W=2(e48879)
+object geometric-pen: struct=28 no-buffer=28 error=48879 size+0=28(e48879,written) size+1=28(e48879,written) size-1=0(e48879,untouched) size+100=28(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=28(e48879) W=28(e48879)
+object geometric-pen-as-pen: struct=16 no-buffer=28 error=48879 size+0=0(e48879,untouched) size+1=0(e48879,untouched) size-1=0(e48879,untouched) size+100=28(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=28(e48879) W=0(e48879)
+object cosmetic-pen: struct=28 no-buffer=28 error=48879 size+0=28(e48879,written) size+1=28(e48879,written) size-1=0(e48879,untouched) size+100=28(e48879,written) size-0-with-buffer=0(e48879) size-without-buffer=28(e48879) W=28(e48879)
+object region: struct=16 no-buffer=0 error=6 size+0=0(e6,untouched) size+1=0(e6,untouched) size-1=0(e6,untouched) size+100=0(e6,untouched) size-0-with-buffer=0(e6) size-without-buffer=0(e6) W=0(e6)
+object dc: struct=16 no-buffer=0 error=6 size+0=0(e6,untouched) size+1=0(e6,untouched) size-1=0(e6,untouched) size+100=0(e6,untouched) size-0-with-buffer=0(e6) size-without-buffer=0(e6) W=0(e6)
+object null: struct=16 no-buffer=0 error=48879 size+0=0(e48879,untouched) size+1=0(e48879,untouched) size-1=0(e48879,untouched) size+100=0(e48879,untouched) size-0-with-buffer=0(e48879) size-without-buffer=0(e48879) W=0(e48879)
+exit objects=0

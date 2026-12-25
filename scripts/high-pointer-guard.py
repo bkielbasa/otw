@@ -1063,6 +1063,16 @@ GUARDED = {
     "_wcsnicoll", "wcstok", "_ecvt", "_fcvt", "_atodbl", "__control87_2", "_strdate", "_strtime",
     "_wstrdate", "_wstrtime", "_gmtime32", "_localtime32", "_mkgmtime32", "_mktime32", "_ctime32",
     "_tempnam", "tmpnam", "_searchenv", "_splitpath", "_wsplitpath", "_creat", "_getw", "_beginthread",
+    # What user32's and gdi32's conformance tests found missing (#2261).
+    "CreatePolyPolygonRgn", "LineDDA", "GetBoundsRect", "SetBoundsRect", "FixBrushOrgEx", "ResetDCA",
+    "ExtEscape", "GdiGetCharDimensions", "GetFontUnicodeRanges", "CreateFontIndirectExA",
+    "CreateFontIndirectExW", "GetLogColorSpaceA", "GetLogColorSpaceW", "CreateColorSpaceA",
+    "CreateColorSpaceW", "EnumICMProfilesA", "EnumICMProfilesW", "SetICMProfileA", "SetICMProfileW",
+    "GetDeviceGammaRamp", "SetDeviceGammaRamp", "D3DKMTOpenAdapterFromGdiDisplayName",
+    "D3DKMTCloseAdapter", "SetSysColors", "PackDDElParam", "FreeDDElParam", "DdeCmpStringHandles",
+    "BroadcastSystemMessageA", "BroadcastSystemMessageW", "BroadcastSystemMessageExA",
+    "BroadcastSystemMessageExW", "EnumWindowStationsA", "EnumWindowStationsW", "EnumDesktopsA",
+    "EnumDesktopsW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

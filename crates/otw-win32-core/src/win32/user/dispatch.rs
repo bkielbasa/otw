@@ -1631,7 +1631,7 @@ pub(super) fn dispatch_call(
             ok(shared.gui.shown.set_cursor_handle(args[0]))
         }
         "GetCursor" => ok(ctx.shared.borrow().gui.shown.cursor_handle()),
-        "GetDoubleClickTime" => ok(500),
+        "GetDoubleClickTime" => ok(super::session_small::double_click_time()),
         "GetKBCodePage" => ok(437),
         // SetProcessDefaultLayout(layout): LAYOUT_RTL mirrors the
         // windows made afterwards with no parent or owner;
@@ -2090,11 +2090,16 @@ pub(super) fn dispatch_call(
         // ── System ──
         // At the calling thread's DPI (#23: 96 for an unaware one).
         "GetSystemMetrics" => {
+            // SM_SWAPBUTTON: SwapMouseButton's setting (#2261).
+            if args[0] == 23 {
+                return ok(u32::from(super::session_small::buttons_swapped()));
+            }
             let shared = ctx.shared.borrow();
             let dpi = crate::win32::dpi::thread_dpi(&shared, memory.current_thread());
             ok(system_metric_for_dpi(&shared.gui, args[0], dpi) as u32)
         }
-        "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),
+        // (An index past COLOR_MENUBAR, 30, is no colour: 0, gui2261.c, #2261.)
+        "GetSysColor" => ok(if args[0] > 30 { 0 } else { gfx::rgb_to_colorref(sys_color(args[0])) }),
         "GetSysColorBrush" => ok(SYSBRUSH_BASE + args[0].min(30) * 4),
         "SystemParametersInfoA" => {
             let answer = system_parameters_info_a(ctx, memory, args);
@@ -2199,15 +2204,22 @@ pub(super) fn dispatch_call(
         // ── DDE / MDI ──
         "UnpackDDElParam" => {
             // (The outs are UINT_PTRs, at their whole addresses, #2028.)
+            // The two values where the message has them (`ddepack`,
+            // #2261): FALSE and zeros for a packed one without its block.
             let ptr = memory.ptr_size() as u64;
-            for (at, value) in [(arg(2), args[1] & 0xFFFF), (arg(3), args[1] >> 16)] {
+            let values = super::ddepack::unpack(memory, args[0], arg(1));
+            let (low, high) = values.unwrap_or((0, 0));
+            for (at, value) in [(arg(2), low), (arg(3), high)] {
                 if at != 0 {
-                    let _ = if ptr == 8 { memory.write_u64_at(at, u64::from(value)) } else { memory.write_u32_at(at, value) };
+                    let _ = if ptr == 8 { memory.write_u64_at(at, value) } else { memory.write_u32_at(at, value as u32) };
                 }
             }
-            ok(1)
+            ok(u32::from(values.is_some()))
         }
-        "ReuseDDElParam" => ok(make_long(args[3] as i32, args[4] as i32)),
+        "ReuseDDElParam" => {
+            let lparam = super::ddepack::reuse(ctx, memory, arg(0), args[1], args[2], arg(3), arg(4));
+            ok(crate::win32::x64::give_back(ctx, lparam))
+        }
         "TranslateMDISysAccel" => ok(super::mdi::translate_sys_accel(ctx, memory, args[0], arg(1))),
         "ScrollChildren" => {
             super::mdi_scroll::scroll_children(ctx, memory, args[0], args[1], args[2]);

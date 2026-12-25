@@ -83,7 +83,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "GetClassWord" => match args[1] as i32 {
             GCW_ATOM => api(ctx, memory,U32, "GetClassLongW", &[args[0], GCW_ATOM as u32]) & 0xFFFF,
             index if index >= 0 => crate::win32::user::class_extra(ctx, args[0], index as u32, 2, None).unwrap_or(0) as u32,
-            _ => 0,
+            // (Another negative index: ERROR_INVALID_INDEX, gui2261.c.)
+            _ => {
+                set_error(ctx, if ctx.shared.borrow().gui.window(args[0]).is_some() { 1413 } else { 1400 });
+                0
+            }
         },
         // (window, buffer, size in characters)
         "GetWindowModuleFileNameA" | "GetWindowModuleFileNameW" => {

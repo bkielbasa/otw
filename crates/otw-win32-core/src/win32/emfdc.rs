@@ -1407,8 +1407,10 @@ fn draw_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, at: Point
             break 'draw false;
         }
         let (mask, colour) = (memory.read_u32(info + 12).unwrap_or(0), memory.read_u32(info + 16).unwrap_or(0));
-        let bm = s.put(ctx, memory, &[0; 24]);
-        call(ctx, memory, "GetObjectA", &[mask, 24, bm]);
+        // (A BITMAP: 32 bytes in a 64-bit program, where a shorter
+        // buffer gets nothing, #2261.)
+        let bm = s.put(ctx, memory, &[0; 32]);
+        call(ctx, memory, "GetObjectA", &[mask, 32, bm]);
         let (w, h) = (memory.read_u32(bm + 4).unwrap_or(0) as i32, memory.read_u32(bm + 8).unwrap_or(0) as i32);
         let (cx, cy) = (if size.0 > 0 { size.0 } else { w }, if size.1 > 0 { size.1 } else { h });
         let dc = call(ctx, memory, "CreateCompatibleDC", &[0]);

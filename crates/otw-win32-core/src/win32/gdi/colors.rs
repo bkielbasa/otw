@@ -20,7 +20,11 @@ pub fn sys_color(index: u32) -> Rgb {
     // Light theme gives its whole text view WPF's SystemColors.InfoColor
     // with its syntax colours on top, unreadable on a dark one (#469).
     // OTW's own tooltips use the theme's colours directly. With high
-    // contrast on (#553), Windows' "High Contrast Black" whole.
+    // contrast on (#553), Windows' "High Contrast Black" whole. A colour
+    // a program set with SetSysColors is that one (#2261).
+    if let Some(set) = crate::win32::user::session_small::colour(index) {
+        return set;
+    }
     if crate::win32::access::high_contrast() {
         return crate::win32::access::HIGH_CONTRAST_COLOURS.get(index as usize).copied().unwrap_or(0);
     }

@@ -278,10 +278,11 @@ fn string_calls_read_write_and_return_pointers_above_4_gib_whole() {
     assert_eq!(user32(&ctx, &mut m, "CharPrevW", &[w, w + 4]), w + 2);
     assert_eq!(user32(&ctx, &mut m, "CharUpperW", &[w]), w);
     assert_eq!(m.read_bytes_at(w, 4), Some(vec![b'Q', 0, b'R', 0]));
-    // UnpackDDElParam(WM_DDE_ACK, lParam, &lo, &hi): UINT_PTRs.
+    // UnpackDDElParam(WM_DDE_REQUEST, lParam, &lo, &hi): UINT_PTRs (a
+    // WM_DDE_ACK's lParam is a block's handle, #2261).
     let (lo, hi) = (HEAP + 0x240, HEAP + 0x248);
     m.write_bytes_at(lo, &[0xAA; 16]).unwrap();
-    assert_eq!(user32(&ctx, &mut m, "UnpackDDElParam", &[0x3E4, 0x0002_0001, lo, hi]), 1);
+    assert_eq!(user32(&ctx, &mut m, "UnpackDDElParam", &[0x3E6, 0x0002_0001, lo, hi]), 1);
     assert_eq!((m.read_u64_at(lo), m.read_u64_at(hi)), (Some(1), Some(2)));
     low_half_untouched(&m);
 }

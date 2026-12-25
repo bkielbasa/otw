@@ -358,8 +358,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 None => fail(ctx, ERROR_INVALID_PARAMETER),
             }
         }
-        // (dc, region, which): CLIPRGN 1, METARGN 2 (OTW has no meta
-        // regions), APIRGN 3 (the two together), SYSRGN 4. 1 with the
+        // (dc, region, which): CLIPRGN 1, METARGN 2 (SetMetaRgn's,
+        // #2261), APIRGN 3 (the two together), SYSRGN 4. 1 with the
         // region copied, 0 when there is none, -1 on error.
         "GetRandomRgn" => {
             let region = {
@@ -370,8 +370,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return Some(u32::MAX as u64);
                 };
                 match p(2) {
-                    1 | 3 => dc.attrs.clip.clone(),
-                    2 => None,
+                    1 => dc.attrs.own_clip(),
+                    2 => dc.attrs.more.meta.clone(),
+                    3 => dc.attrs.clip_and_meta(),
                     4 => crate::win32::gdi::system_region(&shared, p(0)),
                     _ => {
                         drop(shared);

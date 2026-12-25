@@ -85,7 +85,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "DebugBreak" | "GetThreadLocale" => 0,
         "GlobalMemoryStatus" | "SetThreadLocale" => 1,
-        "IsDBCSLeadByteEx" | "UnhookWindowsHook" | "WaitForInputIdle" => 2,
+        "IsDBCSLeadByteEx" | "WaitForInputIdle" => 2,
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" => 3,
         "FormatMessageA" => 7,
         "CharPrevExA" => 4,
@@ -766,7 +766,6 @@ pub fn dispatch(
         }
         // CharPrevExA(code page, start, current, flags): single-byte text.
         "CharPrevExA" => crate::win32::x64::give_back(ctx, if arg(2) > arg(1) { arg(2) - 1 } else { arg(1) }),
-        "UnhookWindowsHook" => 1,
         // An enhanced 101/102-key keyboard with 12 function keys.
         "GetKeyboardType" => match args[0] {
             0 => 4,

@@ -37,6 +37,12 @@ mod user32_info;
 mod gdi32_state;
 mod kernel32_thread;
 mod kernel32_conf;
+mod gdi32_shapes;
+mod gdi32_dc;
+mod gdi32_font;
+mod gdi32_icm;
+mod user32_state;
+mod user32_more;
 #[cfg(test)]
 #[path = "shlwapi_high_tests.rs"]
 mod shlwapi_high_tests;
@@ -80,6 +86,13 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| gdi32_state::arg_count(name))
         .or_else(|| kernel32_thread::arg_count(name))
         .or_else(|| kernel32_conf::arg_count(name))
+        // And of user32's and gdi32's tests (#2261).
+        .or_else(|| gdi32_shapes::arg_count(name))
+        .or_else(|| gdi32_dc::arg_count(name))
+        .or_else(|| gdi32_font::arg_count(name))
+        .or_else(|| gdi32_icm::arg_count(name))
+        .or_else(|| user32_state::arg_count(name))
+        .or_else(|| user32_more::arg_count(name))
 }
 
 /// [`dispatch`] of the functions #2229 added.
@@ -90,6 +103,12 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| gdi32_state::call(ctx, memory, name, args))
         .or_else(|| kernel32_thread::call(ctx, memory, name, args))
         .or_else(|| kernel32_conf::call(ctx, memory, name, args))
+        .or_else(|| gdi32_shapes::call(ctx, memory, name, args))
+        .or_else(|| gdi32_dc::call(ctx, memory, name, args))
+        .or_else(|| gdi32_font::call(ctx, memory, name, args))
+        .or_else(|| gdi32_icm::call(ctx, memory, name, args))
+        .or_else(|| user32_state::call(ctx, memory, name, args))
+        .or_else(|| user32_more::call(ctx, memory, name, args))
 }
 
 /// SHLWAPI's exports by ordinal only, or imported so, that are here.

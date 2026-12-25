@@ -259,7 +259,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetProcessWindowStation" => 0,
         "SetProcessWindowStation" | "CloseWindowStation" | "GetThreadDesktop" | "SetThreadDesktop" | "CloseDesktop" | "SwitchDesktop" => 1,
-        "OpenWindowStationW" | "OpenWindowStationA" | "OpenInputDesktop" | "SetUserObjectSecurity" | "SetKernelObjectSecurity" => 3,
+        "EnumWindowStationsA" | "EnumWindowStationsW" => 2,
+        "OpenWindowStationW" | "OpenWindowStationA" | "OpenInputDesktop" | "SetUserObjectSecurity" | "SetKernelObjectSecurity" | "EnumDesktopsA" | "EnumDesktopsW" => 3,
         "CreateWindowStationW" | "CreateWindowStationA" | "OpenDesktopW" | "OpenDesktopA" | "SetUserObjectInformationW" | "SetUserObjectInformationA" => 4,
         "GetUserObjectInformationW" | "GetUserObjectInformationA" | "GetUserObjectSecurity" | "GetKernelObjectSecurity" => 5,
         "CreateDesktopW" | "CreateDesktopA" => 6,
@@ -293,6 +294,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let wide = name.ends_with('W');
     let thread = memory.current_thread();
     match name {
+        // (procedure, its data) and (station, procedure, its data):
+        // `desktop_enum` (#2261).
+        "EnumWindowStationsA" | "EnumWindowStationsW" | "EnumDesktopsA" | "EnumDesktopsW" => {
+            let desktops = name.starts_with("EnumDesktops");
+            let (procedure, data) = if desktops { (at(1), at(2)) } else { (at(0), at(1)) };
+            let station = if desktops && p(0) != 0 {
+                match with(|r| r.objects.resolve(me, p(0))) {
+                    Some(Object::Station(id)) => Some(id),
+                    _ => return fail(ERROR_INVALID_HANDLE),
+                }
+            } else {
+                None
+            };
+            if procedure == 0 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let names = with(|r| super::desktop_enum::names_of(r, station));
+            ok(u64::from(super::desktop_enum::enumerate(ctx, memory, &names, wide, procedure, data)))
+        }
         "GetProcessWindowStation" => ok(with(|r| {
             let station = process_station(r, me);
             r.objects.handle_of(me, Object::Station(station))

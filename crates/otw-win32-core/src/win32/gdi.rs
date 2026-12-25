@@ -19,6 +19,7 @@ pub mod ellipsis;
 pub mod mapping;
 pub mod mirror;
 pub mod mixed;
+pub mod more;
 pub mod printer;
 pub mod rtlrun;
 pub mod scaled;
@@ -904,6 +905,8 @@ pub struct DcAttrs {
     /// logically first and last characters are drawn (`mirror::
     /// logical_ends`, #1407).
     pub logical_ends: Option<(usize, usize)>,
+    /// The meta region, bounds rectangle and colour space (`more`).
+    pub more: more::DcMore,
 }
 
 impl Default for DcAttrs {
@@ -942,6 +945,7 @@ impl Default for DcAttrs {
             layout: 0,
             layout_width: 0,
             logical_ends: None,
+            more: more::DcMore::default(),
         }
     }
 }
@@ -1261,6 +1265,8 @@ pub struct GdiState {
     /// bytes back as they were (#1424). The `LogFont` keeps only whether
     /// each is set; no entry (stock fonts, OTW's own): that.
     pub font_styles: HashMap<u32, [u8; 3]>,
+    /// Colour spaces, the gamma ramp and adapter handles (`more`).
+    pub more: more::GdiMore,
 }
 
 impl Default for GdiState {
@@ -1332,6 +1338,7 @@ impl Default for GdiState {
             wmf: HashMap::new(),
             orphan_bits: Vec::new(),
             font_styles: HashMap::new(),
+            more: more::GdiMore::default(),
         }
     }
 }

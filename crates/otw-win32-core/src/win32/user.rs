@@ -65,6 +65,8 @@ mod iconmetrics;
 mod sysparams;
 mod appbar;
 mod sessionparams;
+pub mod session_small;
+pub mod ddepack;
 mod framemetrics;
 mod fontmetrics;
 mod wheel;

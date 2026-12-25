@@ -191,6 +191,8 @@ pub(super) fn object_type(shared: &SharedState, handle: u32) -> u32 {
         Some(GdiObject::Region(_)) => 8,
         Some(GdiObject::MetaFile(_)) => 9,
         Some(GdiObject::EnhMetaFile(_)) => 13,
+        // OBJ_COLORSPACE (#2261).
+        None if shared.gdi.more.color_spaces.contains_key(&handle) => 14,
         None => 0,
     }
 }
