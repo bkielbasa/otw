@@ -16,7 +16,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::kbdlayout;
 use crate::win32::user::{children, send};
-use crate::win32::{read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{read_cstr_at, unicode, ApiContext, ApiOutcome, GuestMemory};
 
 pub const WM_INPUTLANGCHANGEREQUEST: u32 = 0x0050;
 pub const WM_INPUTLANGCHANGE: u32 = 0x0051;
@@ -119,6 +119,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // A pointer argument whole: a 64-bit program's may be above 4 GiB
+    // (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         // (thread): every thread of a program has its layout.
         // A thread that ended or never was has none (#873): 0, the last
@@ -128,15 +131,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (count, HKL array): the count when 0 or no array.
         "GetKeyboardLayoutList" => {
             let list = kbdlayout::loaded();
-            if args[0] == 0 || args[1] == 0 {
+            let array = arg(1);
+            if args[0] == 0 || array == 0 {
                 return ok(list.len() as u32);
             }
             let n = list.len().min(args[0] as usize);
             for (i, hkl) in list.iter().take(n).enumerate() {
                 if memory.ptr_size() == 8 {
-                    let _ = memory.write_bytes(args[1] + i as u32 * 8, &u64::from(*hkl).to_le_bytes());
+                    let _ = memory.write_bytes_at(array + i as u64 * 8, &u64::from(*hkl).to_le_bytes());
                 } else {
-                    let _ = memory.write_u32(args[1] + i as u32 * 4, *hkl);
+                    let _ = memory.write_bytes_at(array + i as u64 * 4, &hkl.to_le_bytes());
                 }
             }
             ok(n as u32)
@@ -160,7 +164,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (KLID text, flags): its HKL, loaded for the session; 0 for a
         // layout OTW does not have.
         "LoadKeyboardLayoutW" | "LoadKeyboardLayoutA" => {
-            let text = if name.ends_with('W') { String::from_utf16_lossy(&unicode::read_wstr(memory, args[0])) } else { String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned() };
+            let text = if name.ends_with('W') { String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(0))) } else { String::from_utf8_lossy(&read_cstr_at(memory, arg(0))).into_owned() };
             let Some(layout) = kbdlayout::parse_klid(&text).and_then(kbdlayout::by_klid) else {
                 ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
                 return ok(0);
@@ -177,9 +181,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetKeyboardLayoutNameW" | "GetKeyboardLayoutNameA" => {
             let text = kbdlayout::klid_text(kbdlayout::of(layout(ctx)).klid);
             if name.ends_with('W') {
-                unicode::write_wide(memory, args[0], &text.encode_utf16().collect::<Vec<_>>(), true);
+                unicode::write_wide_at(memory, arg(0), &text.encode_utf16().collect::<Vec<_>>(), true);
             } else {
-                let _ = memory.write_bytes(args[0], &[text.as_bytes(), b"\0"].concat());
+                let _ = memory.write_bytes_at(arg(0), &[text.as_bytes(), b"\0"].concat());
             }
             ok(1)
         }
@@ -584,6 +588,10 @@ pub fn translate_for(ctx: &ApiContext, hkl: u32, vk: u32, scan: u32, state: &[u8
     }
     answer
 }
+
+#[cfg(test)]
+#[path = "kbdapi_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

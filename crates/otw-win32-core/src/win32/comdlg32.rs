@@ -35,8 +35,9 @@ pub(super) fn dispatch(
             count,
         ),
         "PageSetupDlgA" | "FindTextA" => ApiOutcome::new(0, count),
+        // (The path and the buffer whole, #2028.)
         "GetFileTitleA" => {
-            let source = read_cstr(memory, args[0]);
+            let source = read_cstr_at(memory, crate::win32::x64::whole_arg(_ctx, args, 0));
             let title = source
                 .rsplit(|byte| *byte == b'\\' || *byte == b'/')
                 .next()
@@ -44,7 +45,7 @@ pub(super) fn dispatch(
                 .to_vec();
             let mut title = title;
             title.truncate(args[2].saturating_sub(1) as usize);
-            let _ = write_cstr(memory, args[1], &title);
+            let _ = write_cstr_at(memory, crate::win32::x64::whole_arg(_ctx, args, 1), &title);
             ApiOutcome::new(title.len() as u32, count)
         }
         "CommDlgExtendedError" => ApiOutcome::new(crate::win32::filedlg::extended_error(_ctx), count),

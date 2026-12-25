@@ -29,9 +29,9 @@ use crate::platform::prelude::*;
 
 use std::collections::BTreeMap;
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
-use super::{read_text_at, set_error, write_text};
+use super::{read_text_at, set_error, whole, write_text_at};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -129,7 +129,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // (size in characters, buffer)
         "GetDllDirectoryA" | "GetDllDirectoryW" => {
             let wide = name.ends_with('W');
-            let (size, buffer) = (args[0], args[1]);
+            // (The buffer whole: a 64-bit program's above 4 GiB was
+            // written at its low half, one whose low half is 0 was none,
+            // #2028.)
+            let (size, buffer) = (args[0], whole(ctx, args)[1]);
             let directory = with(ctx, |s| s.dll_directory.clone()).unwrap_or_default();
             if wide {
                 set_error(ctx, 0);
@@ -138,16 +141,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if size <= length || buffer == 0 {
                 if buffer != 0 && size != 0 {
                     if wide {
-                        write_text(memory, buffer, &[], true, true);
+                        write_text_at(memory, buffer, &[], true, true);
                     } else {
                         let kept = (size as usize - 1).min(directory.len());
-                        write_text(memory, buffer, &directory[..kept], false, true);
-                        let _ = memory.write_bytes(buffer, &[0]);
+                        write_text_at(memory, buffer, &directory[..kept], false, true);
+                        let _ = memory.write_bytes_at(buffer, &[0]);
                     }
                 }
                 return Some(length + 1);
             }
-            write_text(memory, buffer, &directory, wide, true);
+            write_text_at(memory, buffer, &directory, wide, true);
             if wide || length == 0 {
                 length
             } else {
@@ -169,8 +172,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                     });
                 }
             } else {
+                // (The out whole, #2028.)
                 let disabled = mine && with(ctx, |s| s.process_boost_disabled);
-                let _ = memory.write_u32(args[1], u32::from(disabled));
+                let _ = memory.write_u32_at(whole(ctx, args)[1], u32::from(disabled));
             }
             1
         }
@@ -183,7 +187,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 with(ctx, |s| s.thread_boost_disabled.insert(id, args[1] != 0));
             } else {
                 let disabled = with(ctx, |s| s.thread_boost_disabled.get(&id).copied().unwrap_or(s.process_boost_disabled));
-                let _ = memory.write_u32(args[1], u32::from(disabled));
+                let _ = memory.write_u32_at(whole(ctx, args)[1], u32::from(disabled));
             }
             1
         }

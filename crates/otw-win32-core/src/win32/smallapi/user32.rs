@@ -14,7 +14,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{unicode, ApiContext, GuestMemory};
 
-use super::{api, forward, set_error};
+use super::{api, forward, forward_whole, set_error, whole};
 
 const U32: &str = "USER32.dll";
 const GCW_ATOM: i32 = -32;
@@ -44,24 +44,27 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     Some(match name {
         // (window, text, caption, type, language): the language picks the
         // buttons' text, which OTW has in one language.
-        "MessageBoxExA" | "MessageBoxExW" => forward(ctx, memory, U32, &name.replace("Ex", ""), &args[..4]),
-        // (source, destination, length): `length` characters, no NUL.
+        // (Every pointer handed on whole, #2028.)
+        "MessageBoxExA" | "MessageBoxExW" => forward_whole(ctx, memory, U32, &name.replace("Ex", ""), &whole(ctx, args)[..4]),
+        // (source, destination, length): `length` characters, no NUL; the
+        // texts whole (#2028).
         "CharToOemBuffA" | "CharToOemBuffW" | "OemToCharBuffA" | "OemToCharBuffW" => {
-            let (from, to, length) = (args[0], args[1], args[2] as usize);
+            let a = whole(ctx, args);
+            let (from, to, length) = (a[0], a[1], args[2] as usize);
             let wide_in = name == "CharToOemBuffW";
-            let bytes = memory.read_bytes(from, length * if wide_in { 2 } else { 1 }).unwrap_or_default();
+            let bytes = memory.read_bytes_at(from, length * if wide_in { 2 } else { 1 }).unwrap_or_default();
             match name {
                 "CharToOemBuffA" => {
-                    let _ = memory.write_bytes(to, &unicode::ansi_to_oem(&bytes));
+                    let _ = memory.write_bytes_at(to, &unicode::ansi_to_oem(&bytes));
                 }
                 "CharToOemBuffW" => {
                     let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-                    let _ = memory.write_bytes(to, &unicode::wide_to_oem(&units));
+                    let _ = memory.write_bytes_at(to, &unicode::wide_to_oem(&units));
                 }
                 "OemToCharBuffA" => {
-                    let _ = memory.write_bytes(to, &unicode::oem_to_ansi(&bytes));
+                    let _ = memory.write_bytes_at(to, &unicode::oem_to_ansi(&bytes));
                 }
-                _ => unicode::write_wide(memory, to, &unicode::oem_to_wide(&bytes), false),
+                _ => unicode::write_wide_at(memory, to, &unicode::oem_to_wide(&bytes), false),
             }
             1
         }
@@ -84,17 +87,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         },
         // (window, buffer, size in characters)
         "GetWindowModuleFileNameA" | "GetWindowModuleFileNameW" => {
+            let a = whole(ctx, args);
             let instance = api(ctx, memory,U32, "GetWindowLongW", &[args[0], GWLP_HINSTANCE]);
             let k = if name.ends_with('W') { "GetModuleFileNameW" } else { "GetModuleFileNameA" };
-            forward(ctx, memory, "KERNEL32.dll", k, &[instance, args[1], args[2]])
+            forward_whole(ctx, memory, "KERNEL32.dll", k, &[u64::from(instance), a[1], a[2]])
         }
         "RealGetWindowClassA" | "RealGetWindowClassW" => {
             let w = if name.ends_with('W') { "GetClassNameW" } else { "GetClassNameA" };
-            forward(ctx, memory, U32, w, &args[..3])
+            forward_whole(ctx, memory, U32, w, &whole(ctx, args)[..3])
         }
         "GetInputState" => u32::from(api(ctx, memory,U32, "GetQueueStatus", &[INPUT]) >> 16 != 0),
         // (directory, icon): the best image for the display's own size.
-        "LookupIconIdFromDirectory" => forward(ctx, memory, U32, "LookupIconIdFromDirectoryEx", &[args[0], args[1], 0, 0, 0]),
+        "LookupIconIdFromDirectory" => {
+            let a = whole(ctx, args);
+            forward_whole(ctx, memory, U32, "LookupIconIdFromDirectoryEx", &[a[0], a[1], 0, 0, 0])
+        }
         // The cursor where the program sees it: OTW does not scale a
         // program's coordinates.
         "GetPhysicalCursorPos" => forward(ctx, memory, U32, "GetCursorPos", &args[..1]),
@@ -108,7 +115,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // winit asks on each click and focus change to know whether to
         // free it (#2010).
         "GetClipCursor" => {
-            if args[0] == 0 {
+            // (The RECT whole: one whose low half is 0 is no NULL, #2028.)
+            let rect_at = whole(ctx, args)[0];
+            if rect_at == 0 {
                 set_error(ctx, ERROR_NOACCESS);
                 return Some(0);
             }
@@ -116,7 +125,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let (x, y) = (metric(SM_XVIRTUALSCREEN), metric(SM_YVIRTUALSCREEN));
             let (cx, cy) = (metric(SM_CXVIRTUALSCREEN), metric(SM_CYVIRTUALSCREEN));
             let rect: Vec<u8> = [x, y, x + cx, y + cy].iter().flat_map(|v| v.to_le_bytes()).collect();
-            if memory.write_bytes(args[0], &rect).is_none() {
+            if memory.write_bytes_at(rect_at, &rect).is_none() {
                 set_error(ctx, ERROR_NOACCESS);
                 return Some(0);
             }

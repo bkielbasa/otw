@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use crate::{
     win32::gdi::{self, Bitmap, DibInfo, GdiObject},
     win32::gfx::Surface,
-    win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory},
+    win32::{read_cstr, write_cstr_at, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 mod host;
@@ -57,6 +57,8 @@ mod ole_tests;
 mod hdrop_tests;
 #[cfg(test)]
 mod picture_tests;
+#[cfg(test)]
+mod high_tests;
 
 pub use self::{data::*, ole::*, hdrop::*};
 use self::{host::*};
@@ -877,27 +879,30 @@ pub fn dispatch(
         }
         // (array, its size, &count): every format there is, as
         // EnumClipboardFormats lists them.
+        // (The array and the count's out whole, #2028.)
         "GetUpdatedClipboardFormats" => {
+            let (array, count) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 2));
             let formats = available_formats(ctx, memory);
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], formats.len() as u32);
+            if count != 0 {
+                let _ = memory.write_u32_at(count, formats.len() as u32);
             }
             if formats.len() > args[1] as usize {
                 ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
                 return ok(0);
             }
             for (i, cf) in formats.iter().enumerate() {
-                let _ = memory.write_u32(args[0] + 4 * i as u32, *cf);
+                let _ = memory.write_u32_at(array + 4 * i as u64, *cf);
             }
             ok(1)
         }
         "GetPriorityClipboardFormat" => {
+            let list = crate::win32::x64::whole_arg(ctx, args, 0);
             let formats = available_formats(ctx, memory);
             if formats.is_empty() {
                 return ok(0);
             }
             for index in 0..args[1].min(64) {
-                let cf = memory.read_u32(args[0] + index * 4).unwrap_or(0);
+                let cf = memory.read_u32_at(list + u64::from(index) * 4).unwrap_or(0);
                 if formats.contains(&cf) {
                     return ok(cf);
                 }
@@ -908,7 +913,7 @@ pub fn dispatch(
             ClipFormat::Named(name) => {
                 let mut bytes = name.into_bytes();
                 bytes.truncate((args[2] as usize).saturating_sub(1));
-                let _ = write_cstr(memory, args[1], &bytes);
+                let _ = write_cstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 1), &bytes);
                 ok(bytes.len() as u32)
             }
             ClipFormat::Standard(_) => ok(0),
@@ -920,7 +925,7 @@ pub fn dispatch(
                     return ok(0);
                 }
                 units.truncate(args[2] as usize - 1);
-                crate::win32::unicode::write_wide(memory, args[1], &units, true);
+                crate::win32::unicode::write_wide_at(memory, crate::win32::x64::whole_arg(ctx, args, 1), &units, true);
                 ok(units.len() as u32)
             }
             ClipFormat::Standard(_) => ok(0),

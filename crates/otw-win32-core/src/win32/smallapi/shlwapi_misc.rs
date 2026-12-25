@@ -13,7 +13,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{ApiContext, GuestMemory};
 
-use super::{api, forward, release, scratch};
+use super::{api, forward_whole, release, scratch, whole};
 
 const ADVAPI: &str = "ADVAPI32.dll";
 const GMEM_MOVEABLE: u32 = 0x2;
@@ -84,24 +84,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // (key, index, name, &size of name)
         "SHEnumKeyExA" | "SHEnumKeyExW" => {
-            forward(ctx, memory, ADVAPI, &format!("RegEnumKeyEx{suffix}"), &[args[0], args[1], args[2], args[3], 0, 0, 0, 0])
+            let a = whole(ctx, args);
+            forward_whole(ctx, memory, ADVAPI, &format!("RegEnumKeyEx{suffix}"), &[a[0], a[1], a[2], a[3], 0, 0, 0, 0])
         }
         // (key, index, name, &size of name, &type, data, &size of data)
-        "SHEnumValueA" | "SHEnumValueW" => forward(
-            ctx,
-            memory,
-            ADVAPI,
-            &format!("RegEnumValue{suffix}"),
-            &[args[0], args[1], args[2], args[3], 0, args[4], args[5], args[6]],
-        ),
+        "SHEnumValueA" | "SHEnumValueW" => {
+            let a = whole(ctx, args);
+            forward_whole(ctx, memory, ADVAPI, &format!("RegEnumValue{suffix}"), &[a[0], a[1], a[2], a[3], 0, a[4], a[5], a[6]])
+        }
         // (key, &subkeys, &longest subkey name, &values, &longest value name)
-        "SHQueryInfoKeyA" | "SHQueryInfoKeyW" => forward(
-            ctx,
-            memory,
-            ADVAPI,
-            &format!("RegQueryInfoKey{suffix}"),
-            &[args[0], 0, 0, 0, args[1], args[2], 0, args[3], args[4], 0, 0, 0],
-        ),
+        "SHQueryInfoKeyA" | "SHQueryInfoKeyW" => {
+            let a = whole(ctx, args);
+            forward_whole(ctx, memory, ADVAPI, &format!("RegQueryInfoKey{suffix}"), &[a[0], 0, 0, 0, a[1], a[2], 0, a[3], a[4], 0, 0, 0])
+        }
         _ => return None,
     })
 }

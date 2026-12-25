@@ -14,7 +14,7 @@ use crate::{
         crt,
         gdi::{self, sys_color},
         gfx::{self, Rect, Rgb},
-        read_cstr, read_cstr_at,
+        read_cstr_at,
         security::FileOp,
         shfileinfo::{system_icon_index, SYSTEM_IMAGES},
         unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
@@ -187,12 +187,8 @@ fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, ri
     result
 }
 
-fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
-    wide_text_at(memory, va.into())
-}
-
-/// [`wide_text`] at a whole address (a 64-bit program's may be above
-/// 4 GiB, #2080).
+/// A wide string as ANSI, at a whole address (a 64-bit program's may be
+/// above 4 GiB, #2080).
 fn wide_text_at(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
     unicode::wide_to_ansi(&unicode::read_wstr_at(memory, va))
 }
@@ -536,7 +532,9 @@ fn private_extract_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &
     made
 }
 
-fn resource_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: u32, wide: bool) -> Vec<Result<u32, Vec<u8>>> {
+/// (`kind` whole: a 64-bit program's type name above 4 GiB, its low half
+/// under 0x10000 an integer ID, #2028.)
+fn resource_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: u64, wide: bool) -> Vec<Result<u32, Vec<u8>>> {
     let _ = ctx;
     let Some(root) = crate::win32::user::resource_directory(memory, module) else { return Vec::new() };
     let read_u16 = |memory: &mut dyn GuestMemory, va: u32| memory.read_bytes(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0);
@@ -547,11 +545,11 @@ fn resource_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, k
         unicode::wide_to_ansi(&units)
     };
     let wanted: Result<u32, Vec<u8>> = if kind < 0x10000 {
-        Ok(kind)
+        Ok(kind as u32)
     } else if wide {
-        Err(wide_text(memory, kind).to_ascii_uppercase())
+        Err(wide_text_at(memory, kind).to_ascii_uppercase())
     } else {
-        Err(read_cstr(memory, kind).to_ascii_uppercase())
+        Err(read_cstr_at(memory, kind).to_ascii_uppercase())
     };
     let entries = |memory: &mut dyn GuestMemory, directory: u32| -> Vec<(u32, u32)> {
         let count = read_u16(memory, directory + 12) + read_u16(memory, directory + 14);
@@ -842,10 +840,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // EnumResourceNames(module, type, callback, lparam)
             let wide = name.ends_with('W');
             let module = if args[0] == 0 { ctx.image_base } else { args[0] };
-            let names = resource_names(ctx, memory, module, args[1], wide);
+            // A 64-bit program's type name, callback and lParam whole
+            // (#283, #2028).
+            let (kind, lparam) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 3));
+            let callback = crate::win32::x64::whole_arg(ctx, args, 2);
+            let names = resource_names(ctx, memory, module, kind, wide);
             let mut temps = Vec::new();
-            // A 64-bit program's type name and lParam whole (#283).
-            let (kind, lparam) = (crate::win32::x64::whole(ctx, args[1]), crate::win32::x64::whole(ctx, args[3]));
             for entry in names {
                 let name_arg = match entry {
                     Ok(id) => id,
@@ -861,7 +861,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         va
                     }
                 };
-                let more = memory.call_guest_wide(args[2], &[u64::from(module), kind, u64::from(name_arg), lparam]).unwrap_or(0) as u32;
+                let more = memory.call_guest_at(callback, &[u64::from(module), kind, u64::from(name_arg), lparam]).unwrap_or(0) as u32;
                 if more == 0 {
                     break;
                 }
@@ -1276,7 +1276,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(0)
         }
-        "DragQueryFileW" | "DragQueryFileA" => ok(crate::win32::clipboard::drag_query_file(ctx, memory, args[0], args[1], args[2], args[3], name.ends_with('W'))),
+        "DragQueryFileW" | "DragQueryFileA" => ok(crate::win32::clipboard::drag_query_file_at(ctx, memory, args[0], args[1], whole(2), args[3], name.ends_with('W'))),
         // (instance, file, index): the icon at the system's size; index
         // -1: how many the file has. A file with none: NULL; one that is
         // no program or icon file: 1, as on Windows.
@@ -1420,6 +1420,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+    use crate::win32::read_cstr;
 
     /// GetComboBoxInfo's rectangles and windows as Windows says them of
     /// a combo box 150 x 24 (#844, run 50324295889).

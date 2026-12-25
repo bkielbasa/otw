@@ -82,6 +82,13 @@ pub fn dropped_files(bytes: &[u8]) -> (Vec<Vec<u16>>, (i32, i32)) {
 /// in the ANSI code page, a character it lacks as its best fit (ż as 'z'
 /// in 1252) or '?', as Windows converts it (#716; round 1585, #1585).
 pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, index: u32, buffer: u32, size: u32, wide: bool) -> u32 {
+    drag_query_file_at(ctx, memory, drop, index, u64::from(buffer), size, wide)
+}
+
+/// [`drag_query_file`] into a buffer at a whole address: a 64-bit
+/// program's above 4 GiB was written at its low half, one whose low half
+/// is 0 was none (#2028).
+pub fn drag_query_file_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, index: u32, buffer: u64, size: u32, wide: bool) -> u32 {
     let Some(bytes) = global_bytes(ctx, memory, drop) else { return 0 };
     let (names, _) = dropped_files(&bytes);
     if index == u32::MAX {
@@ -95,9 +102,9 @@ pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32
     }
     let copied = length.min(size as usize - 1);
     if wide {
-        crate::win32::unicode::write_wide(memory, buffer, &name[..copied], true);
+        crate::win32::unicode::write_wide_at(memory, buffer, &name[..copied], true);
     } else {
-        let _ = write_cstr(memory, buffer, &text[..copied]);
+        let _ = memory.write_bytes_at(buffer, &[&text[..copied], &[0]].concat());
     }
     copied as u32
 }

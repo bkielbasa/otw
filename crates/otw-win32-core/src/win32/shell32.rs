@@ -34,7 +34,8 @@ pub(super) fn dispatch(
     }
     let value = match name {
         "Shell_NotifyIcon" | "Shell_NotifyIconA" => crate::win32::notifyicon::shell_notify_icon(ctx, memory, args[0], crate::win32::x64::whole_arg(ctx, args, 1), false),
-        "DragQueryFileA" => crate::win32::clipboard::drag_query_file(ctx, memory, args[0], args[1], args[2], args[3], false),
+        // (The buffer whole, #2028.)
+        "DragQueryFileA" => crate::win32::clipboard::drag_query_file_at(ctx, memory, args[0], args[1], crate::win32::x64::whole_arg(ctx, args, 2), args[3], false),
         "DragAcceptFiles" => {
             crate::win32::clipboard::drag_accept_files(ctx, args[0], args[1] != 0);
             0

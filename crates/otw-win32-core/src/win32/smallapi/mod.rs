@@ -33,6 +33,18 @@ mod userenv;
 #[cfg(test)]
 #[path = "shlwapi_high_tests.rs"]
 mod shlwapi_high_tests;
+#[cfg(test)]
+#[path = "shlwapi_misc_high_tests.rs"]
+mod shlwapi_misc_high_tests;
+#[cfg(test)]
+#[path = "user32_high_tests.rs"]
+mod user32_high_tests;
+#[cfg(test)]
+#[path = "kernel32_state_high_tests.rs"]
+mod kernel32_state_high_tests;
+#[cfg(test)]
+#[path = "shell32_high_tests.rs"]
+mod shell32_high_tests;
 
 pub use kernel32_state::{set_dll_directory, set_thread_error_mode};
 
@@ -82,6 +94,28 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
     let import = ImportName::ByName(name.into());
     crate::win32::dispatch_with_memory(ctx, memory, dll, &import, args, 0).or_else(|| native(ctx, memory, dll, &import, args)).map_or(0, |o| o.value)
+}
+
+/// [`forward`] of `wide`, a 64-bit program's arguments whole, as the
+/// function forwarded to finds them (`x64::whole_arg`): a program's
+/// pointers above 4 GiB were handed on as their low halves (#2028).
+fn forward_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, wide: &[u64]) -> u32 {
+    let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+    let import = ImportName::ByName(name.into());
+    crate::win32::x64::as_call(ctx, wide, || crate::win32::dispatch_forwarded(ctx, memory, dll, &import, &narrow, 0))
+        .or_else(|| {
+            if memory.ptr_size() == 8 {
+                crate::win32::x64::call(ctx, memory, dll, &import, &crate::kernel::syscall::Args::new(wide.to_vec(), true), 0)
+            } else {
+                native(ctx, memory, dll, &import, &narrow)
+            }
+        })
+        .map_or(0, |o| o.value)
+}
+
+/// The call's arguments whole (`x64::whole_args`).
+fn whole(ctx: &ApiContext, args: &[u32]) -> Vec<u64> {
+    crate::win32::x64::whole_args(ctx, args)
 }
 
 /// A function of the NT layer's (`nt`: GetUserDefaultLocaleName,

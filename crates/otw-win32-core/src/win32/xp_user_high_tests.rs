@@ -144,3 +144,38 @@ fn shell_uia_and_advapi_outs_above_4_gib_are_whole() {
     assert_eq!(m.read_u32_at(result), Some(1));
     low_half_untouched(&m);
 }
+
+/// EnumResourceNames (round 16c): the type's name read above 4 GiB (it
+/// was read at its low half, so no type was found), the callback above
+/// 4 GiB called with the type and the program's lParam whole. The module, a PE32+
+/// image of one named type "OTW8" holding one resource named "OTW8".
+#[test]
+fn resource_names_are_enumerated_from_a_type_name_and_to_a_callback_above_4_gib() {
+    let (ctx, mut m) = x64();
+    let module = 0x40_0000u64;
+    m.write_u32_at(module + 0x3c, 0x80).unwrap();
+    m.write_bytes_at(module + 0x80, b"PE\0\0").unwrap();
+    m.write_bytes_at(module + 0x98, &0x20bu16.to_le_bytes()).unwrap();
+    m.write_u32_at(module + 0x104, 16).unwrap(); // NumberOfRvaAndSizes
+    m.write_u32_at(module + 0x118, 0x1000).unwrap(); // the resource directory's RVA
+    let root = module + 0x1000;
+    // The root: one named entry, the type; its names' directory at 0x18.
+    m.write_bytes_at(root + 12, &[1, 0, 0, 0]).unwrap();
+    m.write_u32_at(root + 16, 0x8000_0040).unwrap();
+    m.write_u32_at(root + 20, 0x8000_0018).unwrap();
+    // The type's directory: one named entry, the resource.
+    m.write_bytes_at(root + 0x18 + 12, &[1, 0, 0, 0]).unwrap();
+    m.write_u32_at(root + 0x18 + 16, 0x8000_0040).unwrap();
+    m.write_u32_at(root + 0x18 + 20, 0x8000_0060).unwrap();
+    // IMAGE_RESOURCE_DIR_STRING_U "OTW8".
+    m.write_bytes_at(root + 0x40, &4u16.to_le_bytes()).unwrap();
+    m.write_bytes_at(root + 0x42, &"OTW8".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>()).unwrap();
+    let kind = put(&mut m, HEAP + 0x1_0000_0000, "otw8");
+    let (callback, data) = (0x8_4000_2000u64, 0x8_1234_5678u64);
+    m.low.result = 1;
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "EnumResourceNamesW", &[module, kind, callback, data]), 1);
+    // (The callback reached through x64's thunk for it.)
+    let (_, args) = m.low.calls.last().cloned().expect("the callback called");
+    assert_eq!((args[0], args[1], args[3]), (module, kind, data));
+    low_half_untouched(&m);
+}
