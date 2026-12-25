@@ -173,6 +173,8 @@ mod minmax1855_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
+mod altkeys2233_tests;
+#[cfg(test)]
 mod keyboard2077_tests;
 #[cfg(test)]
 mod keyboard2088_tests;

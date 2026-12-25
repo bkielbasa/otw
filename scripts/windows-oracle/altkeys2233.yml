@@ -1,0 +1,35 @@
+# What a window that handles Alt itself sees of Alt, Alt+F, the right Alt and F10: the messages, TranslateMessage's answers, the key state and the character waiting behind a key-down (#2233).
+name: altkeys2233
+on:
+  push:
+    branches: [ci-2233]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT altkeys2233.c user32.lib /Febin/altkeys2233-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\altkeys2233-x64.exe > out\altkeys2233-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\altkeys2233-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: altkeys2233-${{ matrix.os }}
+          path: scripts/windows-oracle/out

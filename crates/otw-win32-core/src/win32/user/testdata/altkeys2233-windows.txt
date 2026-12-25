@@ -1,0 +1,318 @@
+== A made: foreground A, focus A, capture none
+== layout 04090409
+MapVirtualKeyEx 0038: type 0 0009 type 1 0012 type 2 0038 type 3 00A4 type 4 0009
+MapVirtualKeyEx E038: type 0 0000 type 1 0012 type 2 0000 type 3 00A5 type 4 0000
+MapVirtualKeyEx 0012: type 0 0038 type 1 0045 type 2 0000 type 3 0045 type 4 0038
+MapVirtualKeyEx 00A4: type 0 0038 type 1 0000 type 2 0000 type 3 0000 type 4 0038
+MapVirtualKeyEx 00A5: type 0 0038 type 1 0000 type 2 0000 type 3 0000 type 4 E038
+ToUnicodeEx F, Alt held, flags 0: 1 0066
+ToUnicodeEx F, Alt held, flags 1: 1 0066
+ToUnicodeEx F, Alt held with Shift, flags 0: 1 0046
+ToUnicodeEx F, Alt held with Shift, flags 1: 1 0046
+#### eat: the procedure answers the keys itself
+## Alt alone
+-- SendInput A4 down: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0012 e0380001
+T: WM_SYSKEYUP 0012 -> 1
+A: WM_SYSKEYUP 0012 c0380001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt alone: foreground A, focus A, capture none
+## Alt+F
+-- SendInput A4 down: 1
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0046 20210001
+T: WM_SYSKEYDOWN 0046 -> 1
+A: WM_SYSKEYDOWN 0046 20210001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSCHAR 0066 20210001
+T: WM_SYSCHAR 0066 -> 0
+A: WM_SYSCHAR 0066 20210001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_SYSKEYUP 0046 -> 1
+A: WM_SYSKEYUP 0046 e0210001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c0380001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt+F: foreground A, focus A, capture none
+## Alt+Shift+F
+-- SendInput A4 down: 1
+-- SendInput A0 down: 1
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+-- SendInput A0 up: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0010 202a0001
+T: WM_SYSKEYDOWN 0010 -> 1
+A: WM_SYSKEYDOWN 0010 202a0001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0046 20210001
+T: WM_SYSKEYDOWN 0046 -> 1
+A: WM_SYSKEYDOWN 0046 20210001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSCHAR 0046 20210001
+T: WM_SYSCHAR 0046 -> 0
+A: WM_SYSCHAR 0046 20210001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_SYSKEYUP 0046 -> 1
+A: WM_SYSKEYUP 0046 e0210001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_SYSKEYUP 0010 -> 1
+A: WM_SYSKEYUP 0010 e02a0001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c0380001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt+Shift+F: foreground A, focus A, capture none
+## Right Alt alone
+-- SendInput A5 ext down: 1
+-- SendInput A5 ext up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 21380001 ks alt FF80 lalt 0001 ralt FF81 ctrl 0000 lctrl 0000 | kb alt 80 lalt 01 ralt 81 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0012 e1380001
+T: WM_SYSKEYUP 0012 -> 1
+A: WM_SYSKEYUP 0012 c1380001 ks alt 0000 lalt 0001 ralt 0001 ctrl 0000 lctrl 0000 | kb alt 00 lalt 01 ralt 01 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Right Alt alone: foreground A, focus A, capture none
+## Right Alt+F
+-- SendInput A5 ext down: 1
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+-- SendInput A5 ext up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 21380001 ks alt FF81 lalt 0001 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 81 lalt 01 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0046 20210001
+T: WM_SYSKEYDOWN 0046 -> 1
+A: WM_SYSKEYDOWN 0046 20210001 ks alt FF81 lalt 0001 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 81 lalt 01 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSCHAR 0066 20210001
+T: WM_SYSCHAR 0066 -> 0
+A: WM_SYSCHAR 0066 20210001 ks alt FF81 lalt 0001 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 81 lalt 01 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_SYSKEYUP 0046 -> 1
+A: WM_SYSKEYUP 0046 e0210001 ks alt FF81 lalt 0001 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 81 lalt 01 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c1380001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Right Alt+F: foreground A, focus A, capture none
+## Alt held (a repeat), let go
+-- SendInput A4 down: 1
+-- SendInput A4 down: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380002 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0012 e0380001
+T: WM_SYSKEYUP 0012 -> 1
+A: WM_SYSKEYUP 0012 c0380001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt held (a repeat), let go: foreground A, focus A, capture none
+## F10
+-- SendInput 79 down: 1
+-- SendInput 79 up: 1
+T: WM_SYSKEYDOWN 0079 -> 1
+A: WM_SYSKEYDOWN 0079 00440001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0079 c0440001
+T: WM_SYSKEYUP 0079 -> 1
+A: WM_SYSKEYUP 0079 c0440001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== F10: foreground A, focus A, capture none
+## Alt+Down
+-- SendInput A4 down: 1
+-- SendInput 28 ext down: 1
+-- SendInput 28 ext up: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0028 21500001
+T: WM_SYSKEYDOWN 0028 -> 1
+A: WM_SYSKEYDOWN 0028 21500001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0028 e1500001
+T: WM_SYSKEYUP 0028 -> 1
+A: WM_SYSKEYUP 0028 e1500001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c0380001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt+Down: foreground A, focus A, capture none
+## F
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+T: WM_KEYDOWN 0046 -> 1
+A: WM_KEYDOWN 0046 00210001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_CHAR 0066 00210001
+T: WM_CHAR 0066 -> 0
+A: WM_CHAR 0066 00210001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0046 -> 1
+A: WM_KEYUP 0046 c0210001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== F: foreground A, focus A, capture none
+#### def: the keys go to DefWindowProc
+## Alt alone
+-- SendInput A4 down: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0012 e0380001
+T: WM_SYSKEYUP 0012 -> 1
+A: WM_SYSKEYUP 0012 c0380001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+A: WM_SYSCOMMAND f100 00000000
+A: WM_ENTERMENULOOP 0000 00000000
+A: WM_INITMENU menu 1 00000000
+A: WM_MENUSELECT 20900000 menu 1
+-- SendInput Esc down and up in the menu loop: 2
+A: WM_CAPTURECHANGED to none
+A: WM_MENUSELECT ffff0000 menu 0
+A: WM_EXITMENULOOP 0000 00000000
+T: WM_KEYUP 001b -> 1
+A: WM_KEYUP 001b c0010001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt alone: foreground A, focus A, capture none
+## Alt+F
+-- SendInput A4 down: 1
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0046 20210001
+T: WM_SYSKEYDOWN 0046 -> 1
+A: WM_SYSKEYDOWN 0046 20210001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSCHAR 0066 20210001
+T: WM_SYSCHAR 0066 -> 0
+A: WM_SYSCHAR 0066 20210001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+A: WM_SYSCOMMAND f100 00000066
+A: WM_ENTERMENULOOP 0000 00000000
+A: WM_INITMENU menu 1 00000000
+A: WM_MENUCHAR 20000066 00010107
+A: WM_CAPTURECHANGED to none
+A: WM_MENUSELECT ffff0000 menu 0
+A: WM_EXITMENULOOP 0000 00000000
+T: WM_SYSKEYUP 0046 -> 1
+A: WM_SYSKEYUP 0046 e0210001 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c0380001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+-- SendInput Esc down and up in the menu loop: 2
+T: WM_KEYDOWN 001b -> 1
+A: WM_KEYDOWN 001b 00010001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_CHAR 001b 00010001
+T: WM_CHAR 001b -> 0
+A: WM_CHAR 001b 00010001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 001b -> 1
+A: WM_KEYUP 001b c0010001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt+F: foreground A, focus A, capture none
+## Alt+Shift+F
+-- SendInput A4 down: 1
+-- SendInput A0 down: 1
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+-- SendInput A0 up: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0010 202a0001
+T: WM_SYSKEYDOWN 0010 -> 1
+A: WM_SYSKEYDOWN 0010 202a0001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0046 20210001
+T: WM_SYSKEYDOWN 0046 -> 1
+A: WM_SYSKEYDOWN 0046 20210001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSCHAR 0046 20210001
+T: WM_SYSCHAR 0046 -> 0
+A: WM_SYSCHAR 0046 20210001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+A: WM_SYSCOMMAND f100 00000046
+A: WM_ENTERMENULOOP 0000 00000000
+A: WM_INITMENU menu 1 00000000
+A: WM_MENUCHAR 20000046 00010107
+A: WM_CAPTURECHANGED to none
+A: WM_MENUSELECT ffff0000 menu 0
+A: WM_EXITMENULOOP 0000 00000000
+T: WM_SYSKEYUP 0046 -> 1
+A: WM_SYSKEYUP 0046 e0210001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_SYSKEYUP 0010 -> 1
+A: WM_SYSKEYUP 0010 e02a0001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c0380001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+-- SendInput Esc down and up in the menu loop: 2
+T: WM_KEYDOWN 001b -> 1
+A: WM_KEYDOWN 001b 00010001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_CHAR 001b 00010001
+T: WM_CHAR 001b -> 0
+A: WM_CHAR 001b 00010001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 001b -> 1
+A: WM_KEYUP 001b c0010001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt+Shift+F: foreground A, focus A, capture none
+## Right Alt alone
+-- SendInput A5 ext down: 1
+-- SendInput A5 ext up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 21380001 ks alt FF81 lalt 0000 ralt FF81 ctrl 0000 lctrl 0000 | kb alt 81 lalt 00 ralt 81 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0012 e1380001
+T: WM_SYSKEYUP 0012 -> 1
+A: WM_SYSKEYUP 0012 c1380001 ks alt 0001 lalt 0000 ralt 0001 ctrl 0000 lctrl 0000 | kb alt 01 lalt 00 ralt 01 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+A: WM_SYSCOMMAND f100 00000000
+A: WM_ENTERMENULOOP 0000 00000000
+A: WM_INITMENU menu 1 00000000
+A: WM_MENUSELECT 20900000 menu 1
+-- SendInput Esc down and up in the menu loop: 2
+A: WM_CAPTURECHANGED to none
+A: WM_MENUSELECT ffff0000 menu 0
+A: WM_EXITMENULOOP 0000 00000000
+T: WM_KEYUP 001b -> 1
+A: WM_KEYUP 001b c0010001 ks alt 0001 lalt 0000 ralt 0001 ctrl 0000 lctrl 0000 | kb alt 01 lalt 00 ralt 01 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Right Alt alone: foreground A, focus A, capture none
+## Right Alt+F
+-- SendInput A5 ext down: 1
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+-- SendInput A5 ext up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 21380001 ks alt FF80 lalt 0000 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 80 lalt 00 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0046 20210001
+T: WM_SYSKEYDOWN 0046 -> 1
+A: WM_SYSKEYDOWN 0046 20210001 ks alt FF80 lalt 0000 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 80 lalt 00 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSCHAR 0066 20210001
+T: WM_SYSCHAR 0066 -> 0
+A: WM_SYSCHAR 0066 20210001 ks alt FF80 lalt 0000 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 80 lalt 00 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+A: WM_SYSCOMMAND f100 00000066
+A: WM_ENTERMENULOOP 0000 00000000
+A: WM_INITMENU menu 1 00000000
+A: WM_MENUCHAR 20000066 00010107
+A: WM_CAPTURECHANGED to none
+A: WM_MENUSELECT ffff0000 menu 0
+A: WM_EXITMENULOOP 0000 00000000
+T: WM_SYSKEYUP 0046 -> 1
+A: WM_SYSKEYUP 0046 e0210001 ks alt FF80 lalt 0000 ralt FF80 ctrl 0000 lctrl 0000 | kb alt 80 lalt 00 ralt 80 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c1380001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+-- SendInput Esc down and up in the menu loop: 2
+T: WM_KEYDOWN 001b -> 1
+A: WM_KEYDOWN 001b 00010001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_CHAR 001b 00010001
+T: WM_CHAR 001b -> 0
+A: WM_CHAR 001b 00010001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 001b -> 1
+A: WM_KEYUP 001b c0010001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Right Alt+F: foreground A, focus A, capture none
+## Alt held (a repeat), let go
+-- SendInput A4 down: 1
+-- SendInput A4 down: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380002 ks alt FF81 lalt FF81 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 81 lalt 81 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0012 e0380001
+T: WM_SYSKEYUP 0012 -> 1
+A: WM_SYSKEYUP 0012 c0380001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+A: WM_SYSCOMMAND f100 00000000
+A: WM_ENTERMENULOOP 0000 00000000
+A: WM_INITMENU menu 1 00000000
+A: WM_MENUSELECT 20900000 menu 1
+-- SendInput Esc down and up in the menu loop: 2
+A: WM_CAPTURECHANGED to none
+A: WM_MENUSELECT ffff0000 menu 0
+A: WM_EXITMENULOOP 0000 00000000
+T: WM_KEYUP 001b -> 1
+A: WM_KEYUP 001b c0010001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt held (a repeat), let go: foreground A, focus A, capture none
+## F10
+-- SendInput 79 down: 1
+-- SendInput 79 up: 1
+T: WM_SYSKEYDOWN 0079 -> 1
+A: WM_SYSKEYDOWN 0079 00440001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0079 c0440001
+T: WM_SYSKEYUP 0079 -> 1
+A: WM_SYSKEYUP 0079 c0440001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+A: WM_SYSCOMMAND f100 00000000
+A: WM_ENTERMENULOOP 0000 00000000
+A: WM_INITMENU menu 1 00000000
+A: WM_MENUSELECT 20900000 menu 1
+-- SendInput Esc down and up in the menu loop: 2
+A: WM_CAPTURECHANGED to none
+A: WM_MENUSELECT ffff0000 menu 0
+A: WM_EXITMENULOOP 0000 00000000
+T: WM_KEYUP 001b -> 1
+A: WM_KEYUP 001b c0010001 ks alt 0001 lalt 0001 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 01 lalt 01 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== F10: foreground A, focus A, capture none
+## Alt+Down
+-- SendInput A4 down: 1
+-- SendInput 28 ext down: 1
+-- SendInput 28 ext up: 1
+-- SendInput A4 up: 1
+T: WM_SYSKEYDOWN 0012 -> 1
+A: WM_SYSKEYDOWN 0012 20380001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYDOWN 0028 21500001
+T: WM_SYSKEYDOWN 0028 -> 1
+A: WM_SYSKEYDOWN 0028 21500001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_SYSKEYUP 0028 e1500001
+T: WM_SYSKEYUP 0028 -> 1
+A: WM_SYSKEYUP 0028 e1500001 ks alt FF80 lalt FF80 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 80 lalt 80 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0012 -> 1
+A: WM_KEYUP 0012 c0380001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== Alt+Down: foreground A, focus A, capture none
+## F
+-- SendInput 46 down: 1
+-- SendInput 46 up: 1
+T: WM_KEYDOWN 0046 -> 1
+A: WM_KEYDOWN 0046 00210001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | next WM_CHAR 0066 00210001
+T: WM_CHAR 0066 -> 0
+A: WM_CHAR 0066 00210001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+T: WM_KEYUP 0046 -> 1
+A: WM_KEYUP 0046 c0210001 ks alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000 | kb alt 00 lalt 00 ralt 00 ctrl 00 lctrl 00 | as alt 0000 lalt 0000 ralt 0000 ctrl 0000 lctrl 0000
+== F: foreground A, focus A, capture none
+exit=0

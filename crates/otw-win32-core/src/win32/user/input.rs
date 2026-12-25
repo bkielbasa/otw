@@ -526,8 +526,12 @@ pub const CHARS_LATER: u32 = 0x1_0000;
 /// The same for a key that came without characters from the headless
 /// runner's script (`k vk`, whose characters the script names) or the
 /// desktop: only the control character Ctrl held without Alt makes
-/// (`kbdapi::translate`'s, the layout's: Ctrl+A 0x01). The script's
-/// `kd 17; k 65; ku 17` selects all in an edit as Ctrl+A typed does (#2136).
+/// (`kbdapi::translate`'s, the layout's: Ctrl+A 0x01), and the system
+/// character Alt held without Ctrl makes (Alt+F: WM_SYSCHAR 'f', with
+/// Shift 'F'; windows-oracle altkeys2233.c). The script's
+/// `kd 17; k 65; ku 17` selects all in an edit as Ctrl+A typed does
+/// (#2136), and its `kd 18; k 70; ku 18` opens a File menu as Alt+F typed
+/// does (#2233: Firefox's opened only when the script named the 'f').
 pub const CTRL_CHAR_LATER: u32 = 0x1_0001;
 
 /// The characters `waiting` stands for: itself, or for one of
@@ -540,7 +544,9 @@ pub fn chars_of_key_state(gui: &crate::win32::GuiState, waiting: GuestMessage) -
     }
     let held = |vk: usize| gui.keys[vk] & 0x80 != 0;
     let (ctrl, alt) = (held(0x11), held(0x12));
-    if waiting.message == CTRL_CHAR_LATER && !(ctrl && !alt) {
+    // (Ctrl alone or Alt alone: with neither the script names the
+    // character, and with both the key types none.)
+    if waiting.message == CTRL_CHAR_LATER && ctrl == alt {
         return Vec::new();
     }
     let hkl = match gui.keyboard_layout {

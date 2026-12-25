@@ -230,7 +230,9 @@ fn scripted_keys_after_a_click_are_key_messages_and_translate_gives_their_charac
     }
     let at = make_long(314, 184);
     let key = |vk: u32, ch: Option<char>| {
-        let mut messages = vec![(0x1008, WM_KEYDOWN, vk, 0, Some(ch.is_some() as u32))];
+        // (TranslateMessage: nonzero for a key-down that types nothing
+        // too, as on Windows, #2233.)
+        let mut messages = vec![(0x1008, WM_KEYDOWN, vk, 0, Some(1))];
         messages.extend(ch.map(|c| (0x1008, WM_CHAR, c as u32, 0, None)));
         messages.push((0x1008, WM_KEYUP, vk, 0, None));
         messages

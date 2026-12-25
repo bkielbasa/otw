@@ -1305,11 +1305,12 @@ pub(super) fn dispatch_call(
             let message = read_message_at(memory, arg(0));
             if message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN {
                 let mut shared = ctx.shared.borrow_mut();
-                if post_key_chars(&mut shared.gui, message.hwnd, Some(message.lparam)) {
-                    return ok(1);
-                }
+                post_key_chars(&mut shared.gui, message.hwnd, Some(message.lparam));
             }
-            ok(0)
+            // Nonzero for a key message, whether it typed a character or
+            // not (Alt, F10, an arrow, a key let go), 0 for any other, a
+            // character message too (windows-oracle altkeys2233.c, #2233).
+            ok(u32::from(matches!(message.message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP)))
         }
         "DispatchMessageA" => {
             let message = read_message_at(memory, arg(0));
