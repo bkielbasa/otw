@@ -56,6 +56,52 @@ fn a_wow64_program_finds_system_programs_by_its_system_folders() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What a child's GetModuleFileNameW gave on Windows Server 2025 when its
+/// parent named it with forward slashes, `.`, `..`, `//`, a small drive
+/// letter, as its application name or relative to the current directory
+/// (`path2117.c`, x64; the x86 run gave the same). The runner's program
+/// was on D:, the test drive is C:.
+const PATH_2117: &str = include_str!("../testdata/path2117-x64.txt");
+
+/// OBS Studio starts its QSV probe as
+/// `"C:/Program Files/obs-studio/bin/64bit/obs-qsv-test.exe" LUID...`; the
+/// probe's libvpl cuts the path GetModuleFileNameW gives at its last
+/// backslash and threw std::out_of_range when there was none (#2117). The
+/// program found is spelled as Windows spells the child's module path:
+/// backslashes, `.` and `..` gone, its drive letter as given.
+#[test]
+fn a_program_named_with_forward_slashes_is_found_at_its_full_path() {
+    let root = crate::win32::crt::TestDir::drive("forward-slash-programs").kept();
+    let bin = "a/otw/otw/scripts/windows-oracle/bin";
+    std::fs::create_dir_all(root.join(bin)).unwrap();
+    std::fs::write(root.join(bin).join("path2117.exe"), b"MZ").unwrap();
+    let on_c = |text: &str| text.replace("D:", "C:").replace("d:", "c:");
+    let quoted = |text: &str| text[text.find('"').unwrap() + 1..text.rfind('"').unwrap()].to_string();
+    let mut cases = 0;
+    let mut lines = PATH_2117.lines();
+    while let Some(case) = lines.next() {
+        let Some(rest) = case.strip_prefix("case ") else { continue };
+        let (name, rest) = rest.split_once(": application ").unwrap();
+        let (application, line) = rest.split_once(", line ").unwrap();
+        let application = if application == "NULL" { String::new() } else { on_c(&quoted(application)) };
+        let line = on_c(&quoted(line));
+        let module = lines.next().unwrap().trim().strip_prefix("GetModuleFileNameW=").unwrap();
+        let (length, module) = module.split_once(' ').unwrap();
+        let module = on_c(&quoted(module));
+        assert_eq!(module.len(), length.parse::<usize>().unwrap());
+        let ctx = ApiContext::default();
+        if name == "i-relative" {
+            ctx.shared.borrow_mut().current_dir = on_c(r"D:\a\otw\otw\scripts\windows-oracle\bin").into_bytes();
+        }
+        let found = program_path(&ctx, application.as_bytes(), line.as_bytes()).map(|p| String::from_utf8(p).unwrap());
+        assert_eq!(found.as_deref(), Some(module.as_str()), "case {name}: {line}");
+        cases += 1;
+    }
+    assert_eq!(cases, 9);
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn programs_started_through_explorer_start_themselves() {
     let npp = br#""C:\WINDOWS\explorer.exe" "C:\Program Files\Notepad++\notepad++.exe""#;

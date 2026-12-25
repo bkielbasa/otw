@@ -1,0 +1,35 @@
+# A child's GetModuleFileName when CreateProcess names it with forward slashes (#2117).
+name: path2117
+on:
+  push:
+    branches: [ci-2117]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, amd64]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT path2117.c /Febin/path2117.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\path2117.exe > out\path2117-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\path2117-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: path2117-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

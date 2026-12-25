@@ -388,7 +388,7 @@ pub(super) fn program_candidates(ctx: &ApiContext, application: &[u8], command_l
     let mut all = Vec::new();
     for name in names {
         let name: Vec<u8> = name.iter().copied().filter(|&b| b != b'"').collect();
-        let file = name.rsplit(|&b| b == b'\\').next().unwrap_or(&name);
+        let file = name.rsplit(|&b| b == b'\\' || b == b'/').next().unwrap_or(&name);
         let mut name = name.clone();
         if !file.contains(&b'.') {
             name.extend_from_slice(b".exe");
@@ -417,11 +417,16 @@ pub(super) fn program_candidates(ctx: &ApiContext, application: &[u8], command_l
     // program in the 64-bit System32 may be in SYSTEM, OTW's 64-bit
     // system folder (Firefox's 32-bit installer turns its redirector off
     // to run `$SYSDIR\\regsvr32.exe`).
+    // Each spelled as GetFullPathName spells it, which is the path the
+    // child's GetModuleFileName gives: OBS Studio names its QSV probe
+    // `C:/Program Files/obs-studio/bin/64bit/obs-qsv-test.exe`, and the
+    // probe's libvpl cuts its own path at the last backslash (#2117,
+    // path2117.c).
     let paths = crate::win32::crt::Paths::of(ctx);
     let x86 = !ctx.shared.borrow().x64;
     all.into_iter()
         .flat_map(|candidate| {
-            let candidate = paths.absolute(&candidate);
+            let candidate = paths.absolute(&crate::win32::crt::full_path_name(b"C:\\", &candidate));
             let other = if x86 { crate::win32::crt::other_system_folder(&candidate) } else { None };
             let system = crate::win32::crt::system32_in_system(&candidate);
             std::iter::once(candidate).chain(other).chain(system)
