@@ -82,6 +82,7 @@ mod resources;
 mod api;
 mod dispatch;
 mod scroll;
+mod keptbits;
 pub mod mdi;
 pub mod mdi_scroll;
 #[cfg(test)]

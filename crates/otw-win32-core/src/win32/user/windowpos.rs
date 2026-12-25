@@ -338,6 +338,14 @@ pub fn set_window_pos_framed(
     if std::env::var_os("OTW_DEBUG_POS").is_some() {
         eprintln!("[pos] {hwnd:#x} {old:?} -> {new:?} flags={flags:#x}");
     }
+    // A child seen before: what it keeps of its bits and what is painted
+    // again as on Windows (#2151, keptbits); OTW's own controls keep none
+    // when made larger or smaller.
+    let (before, whole) = {
+        let shared = ctx.shared.borrow();
+        let before = if child && visible && visible_chain_before { super::keptbits::before(&shared.gui, hwnd) } else { None };
+        (before, super::keptbits::otw_control(ctx, &shared.gui, hwnd))
+    };
     {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(window) = shared.gui.window_mut(hwnd) {
@@ -437,14 +445,22 @@ pub fn set_window_pos_framed(
             && (sized || moved || flags & (SWP_FRAMECHANGED | SWP_NOZORDER) != SWP_NOZORDER)
         {
             if child && visible && (sized || moved) {
-                invalidate_parent_area(&mut shared.gui, parent, old);
-                invalidate_all(&mut shared.gui, hwnd);
+                match &before {
+                    Some(before) => super::keptbits::placed(&mut shared, hwnd, before, flags, whole && (sized || flags & SWP_FRAMECHANGED != 0)),
+                    None => {
+                        invalidate_parent_area(&mut shared.gui, parent, old);
+                        invalidate_all(&mut shared.gui, hwnd);
+                    }
+                }
             } else if !child && sized {
                 invalidate_all(&mut shared.gui, hwnd);
             } else if flags & SWP_FRAMECHANGED != 0 {
                 frame_only = true;
             } else if child && visible && flags & SWP_NOZORDER == 0 {
-                invalidate_all(&mut shared.gui, hwnd);
+                match &before {
+                    Some(before) => super::keptbits::placed(&mut shared, hwnd, before, flags, false),
+                    None => invalidate_all(&mut shared.gui, hwnd),
+                }
             }
         } else if sized && !child {
             invalidate_all(&mut shared.gui, hwnd);
@@ -498,6 +514,11 @@ pub fn set_window_pos_framed(
         let (now, placed) = shared.gui.window(hwnd).map_or((None, None), |w| (Some(nc_insets(w)), w.frame_placed));
         if frame_only && (placed.is_none() || now != placed) {
             invalidate_all(&mut shared.gui, hwnd);
+        } else if let (true, Some(before)) = (frame_only, &before) {
+            // (A child's frame is painted again over its parent: Windows
+            // invalidates the parent there, wp2151's "framechanged
+            // border", #2151.)
+            super::keptbits::placed(&mut shared, hwnd, before, flags, false);
         }
         if let (Some(window), Some(now)) = (shared.gui.window_mut(hwnd), now) {
             window.frame_placed = Some(now);

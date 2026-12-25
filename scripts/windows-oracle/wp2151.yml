@@ -1,0 +1,36 @@
+# What SetWindowPos of a child window invalidates and which pixels it
+# keeps (#2151): wp2151.c, x64, on Server 2025 and 2022.
+name: wp2151
+on:
+  push:
+    branches: [ci-2151]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT wp2151.c user32.lib gdi32.lib /Febin/wp2151-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\wp2151-x64.exe > out\wp2151-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\wp2151-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wp2151-${{ matrix.os }}
+          path: scripts/windows-oracle/out
