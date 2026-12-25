@@ -19,14 +19,16 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
+        // (The URL whole: a 64-bit program's may be above 4 GiB, with a
+        // low half of 0, #2028.)
         "UrlIsW" | "UrlIsA" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(0);
             }
             let text: Vec<u16> = if name == "UrlIsW" {
-                unicode::read_wstr(memory, p(0))
+                unicode::read_wstr_at(memory, a[0])
             } else {
-                crate::kernel::memory::read_cstr(memory, p(0)).into_iter().map(u16::from).collect()
+                crate::win32::read_cstr_at(memory, a[0]).into_iter().map(u16::from).collect()
             };
             u64::from(url_is(&String::from_utf16_lossy(&text), p(1)))
         }

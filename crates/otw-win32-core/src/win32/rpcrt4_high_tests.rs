@@ -75,3 +75,35 @@ fn query_interface_stubs_clear_their_out_whole_and_ole_free_leaves_low_blocks() 
     assert!(ctx.shared.borrow().heap.size_of(block).is_none());
     low_half_untouched(&m);
 }
+
+/// A 64-bit proxy DLL's ProxyFileInfo list above 4 GiB (Round 18 of
+/// #2028): the list, the stubs, their IIDs and names were read at the low
+/// halves. Read whole, it names the same interfaces as one below.
+#[test]
+fn a_proxy_file_list_above_4_gib_is_read_whole() {
+    fn list_at(m: &mut High, base: u64) -> u64 {
+        m.write_bytes_at(base + 0x100, &[0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x90, 0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67]).unwrap();
+        m.write_bytes_at(base + 0x200, b"IAccessibleA\0").unwrap();
+        // The stub vtable (&IID, server info, dispatch count), its list,
+        // the names' list, the ProxyFileInfo and the list of files.
+        m.write_u64_at(base + 0x300, base + 0x100).unwrap();
+        m.write_u32_at(base + 0x310, 7).unwrap();
+        m.write_u64_at(base + 0x400, base + 0x300).unwrap();
+        m.write_u64_at(base + 0x440, base + 0x200).unwrap();
+        m.write_u64_at(base + 0x508, base + 0x400).unwrap();
+        m.write_u64_at(base + 0x510, base + 0x440).unwrap();
+        m.write_bytes_at(base + 0x528, &1u16.to_le_bytes()).unwrap();
+        m.write_u64_at(base + 0x600, base + 0x500).unwrap();
+        base + 0x600
+    }
+    let (_, mut m) = x64();
+    let low_list = list_at(&mut m, 0x0010_0000);
+    let low = read_proxy_files(&mut m, low_list, 0);
+    let (_, mut m) = x64();
+    let high_list = list_at(&mut m, HEAP);
+    let high = read_proxy_files(&mut m, high_list, 0);
+    assert_eq!(high.interfaces, low.interfaces);
+    assert_eq!(low.interfaces, [("{12345678-1234-5678-90AB-CDEF01234567}".to_string(), "IAccessibleA".to_string(), 7)]);
+    assert_eq!(high.clsid, low.clsid);
+    low_half_untouched(&m);
+}

@@ -27,7 +27,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{unicode, ApiContext, GuestMemory};
+use crate::win32::{unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const E_INVALIDARG: u64 = 0x8007_0057;
@@ -191,16 +191,17 @@ pub fn signature(names: &[String], at: &mut usize, locate: &mut dyn FnMut(&str) 
 }
 
 fn wide(memory: &mut dyn GuestMemory, va: u64) -> String {
-    String::from_utf16_lossy(&unicode::read_wstr(memory, va as u32))
+    String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))
 }
 
 /// `count` wide strings from an array of pointers (of the process's
-/// width).
+/// width). The array, the strings and the GUIDs ([`guid`]) at their whole
+/// addresses: a 64-bit program's may be above 4 GiB (#2028).
 fn wide_array(memory: &mut dyn GuestMemory, array: u64, count: u64) -> Vec<String> {
-    let width = memory.ptr_size();
+    let width = u64::from(memory.ptr_size());
     (0..count.min(256))
         .map(|i| {
-            let at = memory.read_ptr(array as u32 + i as u32 * width).unwrap_or(0);
+            let at = memory.read_ptr_at(array + i * width).unwrap_or(0);
             wide(memory, at)
         })
         .collect()
@@ -208,7 +209,7 @@ fn wide_array(memory: &mut dyn GuestMemory, array: u64, count: u64) -> Vec<Strin
 
 fn guid(memory: &mut dyn GuestMemory, va: u64) -> [u8; 16] {
     let mut g = [0u8; 16];
-    if let Some(bytes) = memory.read_bytes(va as u32, 16) {
+    if let Some(bytes) = memory.read_bytes_at(va, 16) {
         g.copy_from_slice(&bytes);
     }
     g
@@ -300,7 +301,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if trace() {
                 eprintln!("[roiid] {names:?}: {signature}");
             }
-            let _ = memory.write_bytes(arg(3) as u32, &iid_of(&signature));
+            // (The outs whole: a 64-bit program's may be above 4 GiB, #2028.)
+            let _ = memory.write_bytes_at(arg(3), &iid_of(&signature));
             if arg(4) != 0 {
                 // The extra: the signature, for
                 // RoParameterizedTypeExtraGetTypeSignature.
@@ -309,20 +311,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let _ = memory.write_bytes(text, signature.as_bytes());
                     let _ = memory.write_bytes(text + signature.len() as u32, &[0]);
                 }
-                let _ = memory.write_ptr(arg(4) as u32, u64::from(text));
+                let _ = memory.write_ptr_at(arg(4), u64::from(text));
             }
             S_OK
         }
         "RoParameterizedTypeExtraGetTypeSignature" => arg(0),
         "RoFreeParameterizedTypeExtra" => {
-            if arg(0) != 0 {
-                ctx.shared.borrow_mut().heap.free(arg(0) as u32);
+            // (OTW's extras are below 4 GiB: one above is none of them,
+            // though its low half may be another block, #2028.)
+            if let Ok(extra @ 1..) = u32::try_from(arg(0)) {
+                ctx.shared.borrow_mut().heap.free(extra);
             }
             0
         }
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

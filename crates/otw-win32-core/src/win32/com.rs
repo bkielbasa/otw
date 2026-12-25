@@ -420,9 +420,13 @@ pub fn dispatch(
             S_OK
         }
         "CoTaskMemRealloc" => {
-            // (block, size): a new block holding the old contents.
-            let old_size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0);
-            if args[1] == 0 {
+            // (block, size): a new block holding the old contents. The
+            // heap's blocks are all below 4 GiB: one above is none of them,
+            // though its low half may be one, not to be freed (#2028).
+            let old_size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0); // guard: values (below 4 GiB, checked)
+            if a[0] > u64::from(u32::MAX) {
+                0
+            } else if args[1] == 0 {
                 free(ctx, args[0]);
                 0
             } else if args[0] != 0 && ctx.shared.borrow().heap.resize_in_place(args[0], args[1]) {
@@ -430,7 +434,7 @@ pub fn dispatch(
             } else {
                 let block = ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0);
                 if block != 0 && args[0] != 0 {
-                    if let Some(bytes) = memory.read_bytes(args[0], old_size.min(args[1]) as usize) {
+                    if let Some(bytes) = memory.read_bytes(args[0], old_size.min(args[1]) as usize) { // guard: values (below 4 GiB, checked)
                         let _ = memory.write_bytes(block, &bytes);
                     }
                     free(ctx, args[0]);

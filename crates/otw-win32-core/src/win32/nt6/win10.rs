@@ -154,8 +154,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let dep = dep_of(ctx, memory);
-            let _ = memory.write_u32(p(1), dep.flags());
-            let _ = memory.write_u32(p(2), u32::from(dep.permanent));
+            let _ = memory.write_u32(p(1), dep.flags()); // guard: values (a 32-bit program's: a 64-bit one is refused above)
+            let _ = memory.write_u32(p(2), u32::from(dep.permanent)); // guard: values (a 32-bit program's)
             1
         }
         // (): DEP_SYSTEM_POLICY_TYPE, OTW_DEP's (OptIn by default).

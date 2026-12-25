@@ -336,8 +336,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             1
         }
         "WTSFreeMemory" => {
-            if p(0) != 0 {
-                ctx.shared.borrow_mut().heap.free(p(0));
+            // (OTW's blocks are below 4 GiB: one above is none of them,
+            // though its low half may be another, #2028.)
+            if let Ok(block @ 1..) = u32::try_from(a[0]) {
+                ctx.shared.borrow_mut().heap.free(block);
             }
             0
         }

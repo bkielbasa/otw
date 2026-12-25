@@ -723,6 +723,9 @@ pub mod testing {
 }
 
 #[cfg(test)]
+mod calls_high_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;

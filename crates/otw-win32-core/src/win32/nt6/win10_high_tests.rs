@@ -62,3 +62,23 @@ fn process_information_is_written_and_read_whole() {
     super::forget(ctx.shared.borrow().pid);
     low_half_untouched(&m);
 }
+
+/// GetProcessDEPPolicy of a 64-bit program (Round 18 of #2028): FALSE
+/// (ERROR_NOT_SUPPORTED) wherever its outs are, and nothing written, the
+/// same above 4 GiB as below.
+#[test]
+fn a_64_bit_programs_dep_policy_is_refused_wherever_its_outs_are() {
+    let mut answers = Vec::new();
+    for base in [0x0010_0000, HEAP] {
+        let (ctx, mut m) = x64();
+        m.write_u32_at(base, 0xEEEE).unwrap();
+        m.write_u32_at(base + 8, 0xEEEE).unwrap();
+        let answer = run(&ctx, &mut m, "GetProcessDEPPolicy", &[CURRENT, base, base + 8]);
+        answers.push((answer, m.read_u32_at(base), m.read_u32_at(base + 8)));
+        if base == HEAP {
+            low_half_untouched(&m);
+        }
+    }
+    assert_eq!(answers[1], answers[0]);
+    assert_eq!(answers[0], (0, Some(0xEEEE), Some(0xEEEE)));
+}

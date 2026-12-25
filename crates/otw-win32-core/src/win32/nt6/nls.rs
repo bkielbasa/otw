@@ -359,7 +359,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (The buffer whole: GetTempPathW carries it, #2066.)
         "GetTempPath2W" => crate::win32::x64::as_call(ctx, &[w(0), w(1)], || {
-            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("GetTempPathW".into()), &[p(0), p(1)], 0)
+            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("GetTempPathW".into()), &[p(0), p(1)], 0) // guard: values (whole in the scope)
         })
         .map_or(0, |o| o.value as u64),
         "IsWow64Process2" => {

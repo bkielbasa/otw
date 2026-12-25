@@ -94,34 +94,36 @@ pub struct ProxyRegistration {
 /// the server info, the dispatch table's size) and names, `TableSize` of
 /// them (after five pointers). Without `clsid`, the class is the first
 /// interface's IID, as on Windows.
-pub fn read_proxy_files(memory: &mut dyn GuestMemory, list: u32, clsid: u32) -> ProxyRegistration {
-    let ptr = memory.ptr_size();
+pub fn read_proxy_files(memory: &mut dyn GuestMemory, list: u64, clsid: u64) -> ProxyRegistration {
+    // (Every pointer whole: a 64-bit proxy DLL's image, where the list
+    // and what it points at are, may be above 4 GiB, #2028.)
+    let ptr = u64::from(memory.ptr_size());
     let mut out = ProxyRegistration::default();
     let mut file_at = list;
     for _ in 0..256 {
-        let file = memory.read_ptr(file_at).unwrap_or(0) as u32;
+        let file = memory.read_ptr_at(file_at).unwrap_or(0);
         if file == 0 {
             break;
         }
-        let stubs = memory.read_ptr(file + ptr).unwrap_or(0) as u32;
-        let names = memory.read_ptr(file + 2 * ptr).unwrap_or(0) as u32;
-        let size = memory.read_bytes(file + 5 * ptr, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
-        for i in 0..u32::from(size) {
-            let stub = memory.read_ptr(stubs + i * ptr).unwrap_or(0) as u32;
+        let stubs = memory.read_ptr_at(file + ptr).unwrap_or(0);
+        let names = memory.read_ptr_at(file + 2 * ptr).unwrap_or(0);
+        let size = memory.read_bytes_at(file + 5 * ptr, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+        for i in 0..u64::from(size) {
+            let stub = memory.read_ptr_at(stubs + i * ptr).unwrap_or(0);
             if stub == 0 {
                 continue;
             }
-            let iid_at = memory.read_ptr(stub).unwrap_or(0) as u32;
-            let iid = memory.read_bytes(iid_at, 16).unwrap_or_else(|| vec![0; 16]);
-            let methods = memory.read_u32(stub + 2 * ptr).unwrap_or(0);
-            let name_at = if names == 0 { 0 } else { memory.read_ptr(names + i * ptr).unwrap_or(0) as u32 };
-            let name = if name_at == 0 { String::new() } else { String::from_utf8_lossy(&crate::win32::read_cstr(memory, name_at)).into_owned() };
+            let iid_at = memory.read_ptr_at(stub).unwrap_or(0);
+            let iid = memory.read_bytes_at(iid_at, 16).unwrap_or_else(|| vec![0; 16]);
+            let methods = memory.read_u32_at(stub + 2 * ptr).unwrap_or(0);
+            let name_at = if names == 0 { 0 } else { memory.read_ptr_at(names + i * ptr).unwrap_or(0) };
+            let name = if name_at == 0 { String::new() } else { String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, name_at)).into_owned() };
             out.interfaces.push((guid_key(&iid), name, methods));
         }
         file_at += ptr;
     }
     out.clsid = if clsid != 0 {
-        guid_key(&memory.read_bytes(clsid, 16).unwrap_or_else(|| vec![0; 16]))
+        guid_key(&memory.read_bytes_at(clsid, 16).unwrap_or_else(|| vec![0; 16]))
     } else {
         out.interfaces.first().map(|(iid, _, _)| iid.clone()).unwrap_or_default()
     };
@@ -189,7 +191,7 @@ pub fn dispatch(
         // class that makes their proxies, in the registry.
         "NdrDllRegisterProxy" | "NdrDllUnregisterProxy" => {
             let path = crate::win32::module::module_path(ctx, args[0]).unwrap_or_default();
-            let proxy = read_proxy_files(memory, args[1], args[2]);
+            let proxy = read_proxy_files(memory, arg(1), arg(2));
             if let Some(clsid) = crate::win32::shell::parse_guid(&proxy.clsid) {
                 let whole = crate::win32::x64::whole_args(ctx, &args[..3]);
                 crate::win32::nt6::psmidl::record(ctx, clsid, whole[1]);
@@ -307,7 +309,7 @@ mod tests {
     /// A MIDL proxy file list as a 32- or 64-bit DLL has it: one
     /// ProxyFileInfo with two interfaces, IAccessibleA (7 methods) and
     /// IB (5).
-    fn proxy_files(m: &mut Sparse) -> u32 {
+    fn proxy_files(m: &mut Sparse) -> u64 {
         let p = m.ptr_size();
         let _ = m.write_bytes(0x100, &IID_A);
         let _ = m.write_bytes(0x110, &IID_B);

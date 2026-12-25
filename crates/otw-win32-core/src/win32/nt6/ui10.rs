@@ -14,7 +14,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{alloc, own_process};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const E_INVALIDARG: u64 = 0x8007_0057;
@@ -56,10 +56,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (window, scopes, count, phrases, count, regular expression,
         // grammar) and (window, scope): kept for the window.
         "SetInputScopes" => {
-            if a[2] != 0 && p(1) == 0 {
+            // (The scopes, the outs below and D3DKMT_QUERYSTATISTICS whole:
+            // a 64-bit program's may be above 4 GiB, with a low half of 0,
+            // #2028.)
+            if a[2] != 0 && a[1] == 0 {
                 return Some(E_INVALIDARG);
             }
-            let scopes: Vec<u32> = (0..p(2).min(256)).map(|i| memory.read_u32(p(1) + 4 * i).unwrap_or(0)).collect();
+            let scopes: Vec<u32> = (0..u64::from(p(2).min(256))).map(|i| memory.read_u32_at(a[1] + 4 * i).unwrap_or(0)).collect();
             set_scopes(ctx, p(0), scopes);
             S_OK
         }
@@ -68,11 +71,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             S_OK
         }
         // (&D3DKMT_QUERYSTATISTICS): NTSTATUS.
-        "D3DKMTQueryStatistics" => query_statistics(ctx, memory, p(0)),
+        "D3DKMTQueryStatistics" => query_statistics(ctx, memory, a[0]),
         // (&cookie) and (cookie): S_OK; the apartment stays while any is
         // held.
         "CoIncrementMTAUsage" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(E_INVALIDARG);
             }
             let cookie = {
@@ -82,7 +85,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 shared.nt6.mta_usage.insert(cookie);
                 cookie
             };
-            let _ = memory.write_ptr(p(0), cookie as u64);
+            let _ = memory.write_ptr_at(a[0], cookie as u64);
             S_OK
         }
         "CoDecrementMTAUsage" => {
@@ -135,12 +138,12 @@ fn set_scopes(ctx: &ApiContext, hwnd: u32, scopes: Vec<u32>) {
 /// it. OTW's adapter renders in software: no segments, no nodes, no
 /// video memory, nothing used. Queries of a segment, node or display
 /// source name one it does not have.
-fn query_statistics(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> u64 {
+fn query_statistics(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64) -> u64 {
     if at == 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    let kind = memory.read_u32(at).unwrap_or(u32::MAX);
-    let (low, high) = (memory.read_u32(at + 4).unwrap_or(0), memory.read_u32(at + 8).unwrap_or(0));
+    let kind = memory.read_u32_at(at).unwrap_or(u32::MAX);
+    let (low, high) = (memory.read_u32_at(at + 4).unwrap_or(0), memory.read_u32_at(at + 8).unwrap_or(0));
     if low != ADAPTER_LUID || high != 0 {
         return STATUS_INVALID_PARAMETER;
     }
@@ -150,14 +153,14 @@ fn query_statistics(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> 
     match kind {
         QUERY_ADAPTER => {}
         QUERY_PROCESS | QUERY_PROCESS_ADAPTER => {
-            let process = memory.read_ptr(process_at).unwrap_or(0);
+            let process = memory.read_ptr_at(process_at).unwrap_or(0);
             if own_process(ctx, process).is_none() {
                 return STATUS_INVALID_HANDLE;
             }
         }
         _ => return STATUS_INVALID_PARAMETER,
     }
-    let _ = memory.write_bytes(result_at, &[0u8; RESULT_BYTES]);
+    let _ = memory.write_bytes_at(result_at, &[0u8; RESULT_BYTES]);
     STATUS_SUCCESS
 }
 

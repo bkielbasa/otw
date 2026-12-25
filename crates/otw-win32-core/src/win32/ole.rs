@@ -407,7 +407,7 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
             wanted[0..2].copy_from_slice(&own.to_le_bytes());
             let found = iid == IID_IUNKNOWN || iid == wanted;
             if args[2] != 0 {
-                write_ptr(memory, args[2], if found { u64::from(this) } else { 0 });
+                write_ptr(memory, args[2], if found { u64::from(this) } else { 0 }); // guard: values (`args` are whole here)
             }
             if found {
                 let refs = memory.read_u32(count).unwrap_or(0) + 1;
@@ -489,7 +489,7 @@ fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a
         }
         "EnumAdvise" => {
             if args[1] != 0 {
-                write_ptr(memory, args[1], 0);
+                write_ptr(memory, args[1], 0); // guard: values (`args` are whole here)
             }
             E_NOTIMPL
         }
@@ -804,24 +804,24 @@ pub fn dispatch(
                 "IMalloc_AddRef" | "IMalloc_Release" => ok(1),
                 "IMalloc_HeapMinimize" => ok(0),
                 "IMalloc_Alloc" => ok(ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0)),
+                // (A block of OTW's heap is below 4 GiB: a pointer above
+                // is none, though its low half may be one, #2028.)
                 "IMalloc_Free" => {
-                    if args[1] != 0 {
-                        ctx.shared.borrow_mut().heap.free(args[1]);
+                    if let Ok(block @ 1..) = u32::try_from(w[1]) {
+                        ctx.shared.borrow_mut().heap.free(block);
                     }
                     ok(0)
                 }
-                "IMalloc_GetSize" => ok(ctx
-                    .shared
-                    .borrow()
-                    .heap
-                    .size_of(args[1])
-                    .unwrap_or(u32::MAX)),
-                "IMalloc_DidAlloc" => {
-                    ok(ctx.shared.borrow().heap.size_of(args[1]).is_some() as u32)
-                }
+                "IMalloc_GetSize" => ok(u32::try_from(w[1]).ok().and_then(|block| ctx.shared.borrow().heap.size_of(block)).unwrap_or(u32::MAX)),
+                "IMalloc_DidAlloc" => ok(u32::try_from(w[1]).ok().and_then(|block| ctx.shared.borrow().heap.size_of(block)).is_some() as u32),
                 "IMalloc_Realloc" => {
-                    let result =
-                        crate::win32::crt::dispatch(ctx, memory, "realloc", &[args[1], args[2]]); // guard: own call (OTW's block, two arguments of three)
+                    // (realloc's own whole arguments: a pointer above
+                    // 4 GiB is none of the heap's blocks there, #2028.)
+                    if w[1] > u64::from(u32::MAX) {
+                        return ok(0);
+                    }
+                    let whole = [w[1], w[2]];
+                    let result = crate::win32::x64::as_call(ctx, &whole, || crate::win32::crt::dispatch(ctx, memory, "realloc", &[args[1], args[2]]));
                     ok(result.map(|r| r.value).unwrap_or(0))
                 }
                 "Rot_QueryInterface" => {
@@ -1081,8 +1081,10 @@ pub fn dispatch(
                 "OleDestroyMenuDescriptor" => ok(0),
                 "CoTaskMemAlloc" => ok(ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0)),
                 "CoTaskMemFree" => {
-                    if args[0] != 0 {
-                        ctx.shared.borrow_mut().heap.free(args[0]);
+                    // (The heap's blocks are all below 4 GiB: one above is
+                    // none of them, though its low half may be one, #2028.)
+                    if args[0] != 0 && w[0] <= u64::from(u32::MAX) {
+                        ctx.shared.borrow_mut().heap.free(args[0]); // guard: values (below 4 GiB, checked)
                     }
                     ok(0)
                 }
@@ -1103,8 +1105,9 @@ pub fn dispatch(
                 }
                 "StgIsStorageFile" | "StgIsStorageILockBytes" => ok(S_FALSE),
                 "StringFromGUID2" => {
+                    // (The GUID and the buffer whole, #2028.)
                     let guid = memory
-                        .read_bytes(args[0], 16)
+                        .read_bytes_at(w[0], 16)
                         .unwrap_or_else(|| vec![0; 16]);
                     let d1 = u32::from_le_bytes([guid[0], guid[1], guid[2], guid[3]]);
                     let d2 = u16::from_le_bytes([guid[4], guid[5]]);
@@ -1121,7 +1124,7 @@ pub fn dispatch(
                         .chain(std::iter::once(0))
                         .flat_map(|b| [b, 0])
                         .collect();
-                    let _ = memory.write_bytes(args[1], &wide);
+                    let _ = memory.write_bytes_at(w[1], &wide);
                     ok(text.len() as u32 + 1)
                 }
                 _ => {
@@ -1133,6 +1136,9 @@ pub fn dispatch(
         }
     }
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

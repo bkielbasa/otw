@@ -52,12 +52,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (reserved, &error object): the thread's, handed over.
         "GetErrorInfo" => {
-            if p(0) != 0 || p(1) == 0 {
+            // (The out whole: a 64-bit program's may be above 4 GiB, with a
+            // low half of 0, #2028.)
+            if p(0) != 0 || a[1] == 0 {
                 return Some(E_INVALIDARG);
             }
             let thread = memory.current_thread();
             let object = ctx.shared.borrow_mut().nt6.error_info.remove(&thread);
-            write_ptr(memory, p(1), object.unwrap_or(0));
+            write_ptr(memory, a[1], object.unwrap_or(0));
             if object.is_some() { S_OK } else { S_FALSE }
         }
         // (reserved, error object): the thread's from now, kept.

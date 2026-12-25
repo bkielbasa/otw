@@ -127,7 +127,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) > 1 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            win32(ctx, memory, "KERNEL32.dll", "CreateEventW", &[0, 1, p(0), 0]) as u64
+            win32(ctx, memory, "KERNEL32.dll", "CreateEventW", &[0, 1, p(0), 0]) as u64 // guard: values (the notification's type, 0 or 1)
         }
         "QueryMemoryResourceNotification" => {
             if a[1] == 0 {

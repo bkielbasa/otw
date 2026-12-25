@@ -60,8 +60,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // What SetErrorMode last set.
         "GetErrorMode" => u64::from(ctx.shared.borrow().error_mode),
         // Directories added to the DLL search: a cookie, not yet searched.
+        // (A path whose low half is 0 is a path, #2028.)
         "AddDllDirectory" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(0);
             }
             let mut shared = ctx.shared.borrow_mut();
