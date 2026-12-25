@@ -111,42 +111,33 @@ pub(super) fn unicode_upper(unit: u16) -> u16 {
         .unwrap_or(unit)
 }
 
+/// RtlNtStatusToDosError's Win32 error of every status Windows maps
+/// (#2131): Windows Server 2025's answers for 0x0..=0x400,
+/// 0x40000000..=0x40000100, 0x80000000..=0x80000100 and
+/// 0xC0000000..=0xC0000800, those that are not ERROR_MR_MID_NOT_FOUND
+/// (`scripts/windows-oracle/pipe2131.c status`), one `status XXXXXXXX -> N`
+/// line each, in order.
+const STATUS_DOS_ERRORS: &str = include_str!("status-dos-windows.txt");
+
 /// RtlNtStatusToDosError's (and LsaNtStatusToWinError's) Win32 error of
-/// an NTSTATUS. The statuses LsaNtStatusToWinError was measured with
-/// (`api1852.c lsa-winerror`, #1852) give what Windows gave; a status
-/// with none, ERROR_MR_MID_NOT_FOUND (317).
+/// an NTSTATUS, as measured (`pipe2131.c status`, #2131): a status with
+/// the customer bit, itself; FACILITY_NTWIN32 (0x8007xxxx, 0xC007xxxx)
+/// and 0xC001xxxx statuses, the Win32 error in their low word (libuv
+/// keeps a ReadFile that failed at once as 0xC0070000 | error and turns
+/// it back so); the rest from Windows' table; a status with none,
+/// ERROR_MR_MID_NOT_FOUND (317).
 pub fn dos_error(status: u32) -> u32 {
-    match status {
-        0 => 0,
-        0xC000_0034 | 0xC000_000F => 2,
-        0xC000_003A => 3,
-        0xC000_0022 | 0xC000_0041 | 0xC000_0121 => 5,
-        0xC000_0008 | 0xC000_0024 => 6,
-        0xC000_0035 => 183,
-        0xC000_0046 => 288,
-        0xC000_0047 => 298,
-        0xC000_0017 => 8,
-        0xC000_0033 => 123,
-        0xC000_0043 => 32,
-        0xC000_007F => 112,
-        0xC000_0101 => 145,
-        0xC000_0002 => 1,
-        0xC000_0001 => 31,
-        0xC000_000D => 87,
-        0xC000_0023 => 122,
-        0xC000_0005 => 998,
-        0xC000_005F => 1312,
-        0xC000_0060 => 1313,
-        0xC000_0073 => 1332,
-        // STATUS_SOME_NOT_MAPPED: ERROR_SOME_NOT_MAPPED (`lsa2079.c`, #2079).
-        0x0000_0107 => 1301,
-        0xC000_00BB => 50,
-        0xC000_00E3 => 301,
-        0xC000_0135 => 126,
-        0x8000_0005 => 234,
-        0x8000_0006 => 18,
-        0x0000_0102 => 1460,
-        0x0000_0103 => 997,
-        _ => 317,
+    if status & 0x2000_0000 != 0 {
+        return status;
     }
+    if matches!(status >> 16, 0x8007 | 0xC007 | 0xC001) {
+        return status & 0xFFFF;
+    }
+    STATUS_DOS_ERRORS
+        .lines()
+        .find_map(|line| {
+            let (from, to) = line.strip_prefix("status ")?.split_once(" -> ")?;
+            (u32::from_str_radix(from, 16).ok()? == status).then(|| to.parse().ok()).flatten()
+        })
+        .unwrap_or(317)
 }
