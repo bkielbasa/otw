@@ -741,9 +741,26 @@ impl AddressSpace {
     }
 
     pub fn unmap(&self, address: u64, size: u64) {
-        let frames = self.unmap_pages(address, size);
+        self.unmap_runs(&[(address, size)]);
+    }
+
+    /// Unmap every (address, size) of `runs`, freeing the frames, after
+    /// one flush for all of them (#2284: the pages a decommit gives back
+    /// lie apart). Nothing more when no page was mapped: no translation
+    /// and no run of the interpreter names a page that is not there (a
+    /// page made when first touched is mapped over nothing).
+    pub fn unmap_runs(&self, runs: &[(u64, u64)]) {
+        let mut frames = alloc::vec::Vec::new();
+        let mut cleared = false;
+        for &(address, size) in runs {
+            cleared |= self.unmap_pages(address, size, &mut frames);
+        }
+        if !cleared {
+            return;
+        }
         // Also when no frame is the space's own: a shared one goes with
-        // its section once this returns (`unmap_shared`).
+        // its section, or back to the committed memory it is of, once
+        // this returns (`unmap_shared`, `discard_at`).
         self.changed();
         flush_tlb_all();
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
@@ -752,8 +769,10 @@ impl AddressSpace {
         }
     }
 
-    fn unmap_pages(&self, address: u64, size: u64) -> alloc::vec::Vec<u64> {
-        let mut frames = alloc::vec::Vec::new();
+    /// Clear the entries, adding the frames this space owned to `frames`;
+    /// whether any page was mapped.
+    fn unmap_pages(&self, address: u64, size: u64, frames: &mut alloc::vec::Vec<u64>) -> bool {
+        let mut cleared = false;
         let mut page = address & !0xFFF;
         let end = address.saturating_add(size).saturating_add(0xFFF) & !0xFFF;
         while page < end {
@@ -765,12 +784,51 @@ impl AddressSpace {
                             frames.push(d & ADDR_MASK_4K);
                         }
                         *entry = 0;
+                        cleared = true;
                     }
                 }
             }
             page += FOUR_KIB;
         }
-        frames
+        cleared
+    }
+
+    /// Give back the program's own pages in the whole pages [start, end)
+    /// (memory it decommitted or discarded, #2284): unmapped and freed,
+    /// to be made again, zeroed, when next touched (`map`). A page whose
+    /// frame is another's (a section, an image's page shared
+    /// copy-on-write) or whose rights are cut (a guard page) stays, and is
+    /// added to `kept`: zeros are written there. How many frames went.
+    pub fn drop_private(&self, start: u64, end: u64, kept: &mut alloc::vec::Vec<u64>) -> usize {
+        use crate::arch::tables::{SOFTWARE_COW, SOFTWARE_RESTRICTED};
+        let mut frames = alloc::vec::Vec::new();
+        let mut page = start;
+        while page < end {
+            if let Some(entry) = self.entry(page, false) {
+                unsafe {
+                    let d = *entry;
+                    if (d & DESC_VALID) != 0 {
+                        if (d & (SOFTWARE_SHARED | SOFTWARE_COW | SOFTWARE_RESTRICTED)) != 0 {
+                            kept.push(page);
+                        } else {
+                            frames.push(d & ADDR_MASK_4K);
+                            *entry = 0;
+                        }
+                    }
+                }
+            }
+            page += FOUR_KIB;
+        }
+        if frames.is_empty() {
+            return 0;
+        }
+        self.changed();
+        flush_tlb_all();
+        let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
+        for &frame in &frames {
+            unsafe { alloc::alloc::dealloc(to_virtual(frame) as *mut u8, layout) };
+        }
+        frames.len()
     }
 
     pub fn map_frames(&self, address: u64, physical: u64, size: u64) -> bool {

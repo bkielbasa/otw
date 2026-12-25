@@ -51,6 +51,7 @@ impl GuestMemory for NativeMemory<'_> {
     fn set_page_access(&mut self, va: u64, size: u64, access: memory::PageAccess) -> bool {
         // (Pages filled from their file when touched get it when mapped.)
         self.runner.note_lazy_access(va, size, access);
+        self.runner.note_committed_access(va, size, access);
         self.runner.space.set_access(va, size, access)
     }
 
@@ -156,26 +157,26 @@ impl GuestMemory for NativeMemory<'_> {
 
 
     fn map_shared(&mut self, va: u64, size: u64, alias: Option<u32>) -> bool {
+        // The program's own memory (a commit above 4 GiB, seen below it
+        // too): no page of it is made until touched (#2284).
         let size = (size + PAGE - 1) & !(PAGE - 1);
-        let Some(section) = memory::SharedMemory::new(size as usize) else {
-            log!("[mem] no memory for {size:#x} shared bytes at {va:#x}");
-            return false;
-        };
-        let physical = crate::paging::to_physical(section.pointer(0) as u64);
-        let runner = self.runner;
-        if !runner.space.map_frames(va, physical, size) {
-            return false;
-        }
-        runner.reserve(va, size);
-        let alias = alias.map(|low| low as u64).filter(|&low| runner.space.map_frames(low, physical, size));
-        if let Some(low) = alias {
-            runner.reserve(low, size);
-        }
-        runner.shared.borrow_mut().insert(va, (size, alias, section));
-        true
+        self.runner.commit(va, size, alias.map(u64::from))
+    }
+
+    fn discard_at(&mut self, va: u64, len: usize) -> bool {
+        self.runner.discard(va, len as u64)
     }
 
     fn unmap_shared(&mut self, va: u64) -> bool {
+        if let Some(gone) = self.runner.release_committed(va) {
+            // Unmapped on every CPU, then its frames go back.
+            self.unmap_range(va, gone.size);
+            if let Some(low) = gone.alias {
+                self.unmap_range(low, gone.size);
+            }
+            self.runner.give_back(gone.frames);
+            return true;
+        }
         let Some((size, alias, _section)) = self.runner.shared.borrow_mut().remove(&va) else { return false };
         self.unmap_range(va, size);
         if let Some(low) = alias {

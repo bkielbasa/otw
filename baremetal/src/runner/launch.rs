@@ -163,6 +163,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         recent: RefCell::new(alloc::collections::VecDeque::new()),
         unmapped: RefCell::new(alloc::collections::VecDeque::new()),
         shared: RefCell::new(alloc::collections::BTreeMap::new()),
+        committed: demand_zero::Committed::new(pid),
         shared_pages: RefCell::new(alloc::collections::BTreeMap::new()),
         code: Cell::new((0, 0)),
         data: RefCell::new(Vec::new()),

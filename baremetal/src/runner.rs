@@ -35,6 +35,7 @@ mod diagnostics;
 mod lockless;
 mod threads;
 mod guest_memory;
+mod demand_zero;
 mod ending;
 mod launch;
 
@@ -321,9 +322,13 @@ pub(crate) struct Runner {
     in_call: RefCell<Vec<(u32, *const UserRegs)>>,
     /// Each module's TLS template, copied for every thread.
     tls: RefCell<Vec<Vec<u8>>>,
-    /// Memory shared between mappings (sections, and 64-bit memory above
-    /// 4 GiB with its low alias), by address: size, alias, the memory.
+    /// Memory shared between mappings (sections, and an image linked
+    /// above 4 GiB with its low alias), by address: size, alias, the
+    /// memory.
     shared: RefCell<alloc::collections::BTreeMap<u64, (u64, Option<u64>, alloc::sync::Arc<memory::SharedMemory>)>>,
+    /// The memory it committed above 4 GiB, with its windows below: made
+    /// when first touched, given back when decommitted (#2284).
+    committed: demand_zero::Committed,
     /// Pages mapped copy-on-write (DLL images, read-only views of files,
     /// which other processes map too), by address: kept while mapped. Of
     /// pages filled from their file when first touched (#1952), the rights
@@ -437,6 +442,11 @@ impl Runner {
     /// Make the page at `address` if the program may use it.
     pub(crate) fn fault_in(&self, address: u64) -> bool {
         if let Some(mapped) = self.fault_in_shared(address) {
+            return mapped;
+        }
+        // Committed memory made when touched (#2284), before the window
+        // below 4 GiB it is seen through is taken for the program's own.
+        if let Some(mapped) = self.fault_in_committed(address) {
             return mapped;
         }
         self.reserved_at(address) && !self.space.is_mapped(address) && self.space.map(address & !(PAGE - 1), PAGE)

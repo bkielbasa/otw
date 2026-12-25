@@ -497,7 +497,23 @@ impl AddressSpace {
     /// Unmap [address, address + size), freeing the frames (after every
     /// other CPU running this program has forgotten them).
     pub fn unmap(&self, address: u64, size: u64) {
-        let frames = self.unmap_pages(address, size);
+        self.unmap_runs(&[(address, size)]);
+    }
+
+    /// Unmap every (address, size) of `runs`, freeing the frames, after
+    /// one round of the other CPUs for all of them (#2284: the pages a
+    /// decommit gives back lie apart). None when no page was mapped:
+    /// no CPU caches a translation of a page that is not there (a page
+    /// made when first touched is mapped over nothing).
+    pub fn unmap_runs(&self, runs: &[(u64, u64)]) {
+        let mut frames = alloc::vec::Vec::new();
+        let mut cleared = false;
+        for &(address, size) in runs {
+            cleared |= self.unmap_pages(address, size, &mut frames);
+        }
+        if !cleared {
+            return;
+        }
         shootdown();
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
         for frame in frames {
@@ -505,9 +521,10 @@ impl AddressSpace {
         }
     }
 
-    /// Clear the entries; returns the frames this space owned.
-    fn unmap_pages(&self, address: u64, size: u64) -> alloc::vec::Vec<u64> {
-        let mut frames = alloc::vec::Vec::new();
+    /// Clear the entries, adding the frames this space owned to `frames`;
+    /// whether any page was mapped.
+    fn unmap_pages(&self, address: u64, size: u64, frames: &mut alloc::vec::Vec<u64>) -> bool {
+        let mut cleared = false;
         let mut page = address & !0xFFF;
         let end = (address + size + 0xFFF) & !0xFFF;
         while page < end {
@@ -519,12 +536,51 @@ impl AddressSpace {
                         }
                         *entry = 0;
                         asm!("invlpg [{}]", in(reg) page);
+                        cleared = true;
                     }
                 }
             }
             page += 4096;
         }
-        frames
+        cleared
+    }
+
+    /// Give back the program's own pages in the whole pages [start, end)
+    /// (memory it decommitted or discarded, #2284): unmapped and freed,
+    /// to be made again, zeroed, when next touched (`map`). A page whose
+    /// frame is another's (a section, an image's page shared
+    /// copy-on-write) or whose rights are cut (a guard page) stays, and is
+    /// added to `kept`: zeros are written there. How many frames went.
+    pub fn drop_private(&self, start: u64, end: u64, kept: &mut alloc::vec::Vec<u64>) -> usize {
+        let mut frames = alloc::vec::Vec::new();
+        let mut page = start;
+        while page < end {
+            if let Some(entry) = self.entry(page, false) {
+                unsafe {
+                    if *entry & PRESENT != 0 {
+                        if *entry & (SHARED | COPY_ON_WRITE | RESTRICTED) != 0 {
+                            kept.push(page);
+                        } else {
+                            frames.push(*entry & ADDRESS);
+                            *entry = 0;
+                            asm!("invlpg [{}]", in(reg) page);
+                        }
+                    }
+                }
+            }
+            page += 4096;
+        }
+        if frames.is_empty() {
+            return 0;
+        }
+        // Before a frame is given out again: other CPUs running the
+        // program may still reach it.
+        shootdown();
+        let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
+        for &frame in &frames {
+            unsafe { alloc::alloc::dealloc(to_virtual(frame) as *mut u8, layout) };
+        }
+        frames.len()
     }
 
     /// Map [address, address + size) onto the physical frames from
