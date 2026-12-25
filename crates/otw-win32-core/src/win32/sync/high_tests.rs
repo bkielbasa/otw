@@ -260,6 +260,46 @@ fn create_process_reads_a_startupinfoex_and_environment_above_4_gib_whole() {
 }
 
 #[test]
+fn proc_thread_attribute_lists_above_4_gib_are_made_at_their_whole_addresses() {
+    // VS Code's main process (#2173) makes the list of each child it
+    // starts in its heap above 4 GiB, its low half inside Code.exe's
+    // image: zeroed and written there, its code was the list's entries.
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let (list, size, policy, handles) = (0x12d4_0043_f250u64, 0x12d4_0043_f200u64, 0x12d4_0043_f400u64, 0x12d4_0043_f500u64);
+    m.write_bytes_at(list, &[0xAA; 0x100]).unwrap();
+    // The size first (ERROR_INSUFFICIENT_BUFFER), at its whole address.
+    assert_eq!(call(&ctx, &mut m, "InitializeProcThreadAttributeList", &[0, 2, 0, size]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 122);
+    let needed = m.read_u64_at(size).unwrap();
+    assert!((48..0x100).contains(&needed), "{needed}");
+    assert_eq!(call(&ctx, &mut m, "InitializeProcThreadAttributeList", &[list, 2, 0, size]), 1);
+    assert_eq!(m.read_bytes_at(list, needed as usize), Some(vec![0; needed as usize]), "the list zeroed whole");
+    // Chromium's two: the mitigation policy, the handles to inherit.
+    m.write_u64_at(handles, 0x44).unwrap();
+    m.write_u64_at(handles + 8, 0x48).unwrap();
+    assert_eq!(call(&ctx, &mut m, "UpdateProcThreadAttribute", &[list, 0, 0x2_0007, policy, 16, 0, 0]), 1);
+    assert_eq!(call(&ctx, &mut m, "UpdateProcThreadAttribute", &[list, 0, 0x2_0002, handles, 16, 0, 0]), 1);
+    assert_eq!(m.read_u32_at(list + 4), Some(2));
+    assert_eq!(m.read_u64_at(list + 8), Some(0x2_0007));
+    assert_eq!(m.read_u64_at(list + 16), Some(policy));
+    assert_eq!(m.read_u64_at(list + 32), Some(0x2_0002));
+    assert_eq!(m.read_u64_at(list + 40), Some(handles));
+    // CreateProcess finds the handles in it.
+    let info = 0x12d4_0043_f600u64;
+    m.write_u32_at(info, 112).unwrap();
+    m.write_u64_at(info + 104, list).unwrap();
+    let wide = [0, 0, 0, 0, 1, 0x8_0000, 0, 0, info, 0];
+    let narrow: Vec<u32> = wide.iter().map(|&a| a as u32).collect();
+    let options = crate::win32::x64::as_call(&ctx, &wide, || super::launch_options(&ctx, &mut m, &narrow, true));
+    assert_eq!(options.handles, Some(vec![0x44, 0x48]));
+    let low = list as u32;
+    let written: Vec<u32> = (low - 0x100..low + 0x500).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}
+
+#[test]
 fn create_thread_writes_its_id_at_the_whole_address() {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
