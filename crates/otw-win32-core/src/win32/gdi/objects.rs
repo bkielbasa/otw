@@ -9,8 +9,9 @@ use super::*;
 
 /// A packed DIB (a BITMAPINFO and its bits after it, as
 /// CreateDIBPatternBrushPt takes it) as a surface.
-pub(super) fn packed_dib_surface(memory: &mut dyn GuestMemory, va: u32, usage: u32) -> Option<Surface> {
-    let info = read_dib_info(memory, u64::from(va), usage, &default_palette())?;
+/// (`va` whole: a 64-bit program's above 4 GiB, #2028.)
+pub(super) fn packed_dib_surface(memory: &mut dyn GuestMemory, va: u64, usage: u32) -> Option<Surface> {
+    let info = read_dib_info(memory, va, usage, &default_palette())?;
     let table = if info.bpp <= 8 { info.color_count as u64 * if usage == 1 { 2 } else { 4 } } else { 0 };
     let bits = memory.read_bytes_at(info.table_va + table, info.image_size()).unwrap_or_default();
     let mut surface = Surface::new(info.width.abs(), info.height.abs(), 24);
@@ -92,7 +93,7 @@ pub(super) fn ext_create_pen(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         },
         // BS_DIBPATTERN (a global handle: in OTW its address), and
         // BS_DIBPATTERNPT: a packed DIB; GetObject says BS_DIBPATTERNPT.
-        5 | 6 => match packed_dib_surface(memory, hatch, color) {
+        5 | 6 => match packed_dib_surface(memory, u64::from(hatch), color) {
             Some(surface) => (6, 0, Brush::Pattern(surface)),
             None => return invalid(),
         },
@@ -210,19 +211,20 @@ pub fn region_kind(region: &Region) -> u32 {
 /// an XFORM each rectangle is the polygon of its four corners, each
 /// `x' = x * eM11 + y * eM21 + eDx`, `y' = x * eM12 + y * eM22 + eDy`
 /// rounded to nearest, filled as `CreatePolygonRgn` fills.
-pub(super) fn ext_create_region(memory: &mut dyn GuestMemory, xform: u32, size: u32, data: u32) -> Option<Region> {
+/// (The XFORM and the data whole: a 64-bit program's above 4 GiB, #2028.)
+pub(super) fn ext_create_region(memory: &mut dyn GuestMemory, xform: u64, size: u32, data: u64) -> Option<Region> {
     if data == 0 || size < 32 {
         return None;
     }
-    let header = memory.read_bytes(data, 32)?;
+    let header = memory.read_bytes_at(data, 32)?;
     let word = |at: usize| u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
     if word(0) < 32 {
         return None;
     }
     let count = word(8).min(1 << 20) as usize;
-    let bytes = memory.read_bytes(data + 32, count * 16)?;
+    let bytes = memory.read_bytes_at(data + 32, count * 16)?;
     let transform = if xform != 0 {
-        let raw = memory.read_bytes(xform, 24)?;
+        let raw = memory.read_bytes_at(xform, 24)?;
         let f = |i: usize| f32::from_le_bytes([raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2], raw[i * 4 + 3]]) as f64;
         Some([f(0), f(1), f(2), f(3), f(4), f(5)])
     } else {

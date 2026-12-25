@@ -15,7 +15,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The printer's name.
 pub const NAME: &str = "OTW PDF";
@@ -117,7 +117,7 @@ pub fn is_printer(name: &str) -> bool {
 
 /// Where a DEVMODE's fields after the device name start (it is 32 WCHARs
 /// or 32 bytes).
-fn fields_at(wide: bool) -> u32 {
+fn fields_at(wide: bool) -> u64 {
     if wide {
         64
     } else {
@@ -126,20 +126,22 @@ fn fields_at(wide: bool) -> u32 {
 }
 
 /// Whether the DEVMODE at `va` is a DEVMODEW: its dmSize says so (220;
-/// a DEVMODEA has its dmCollate there, 0 or 1).
-pub fn is_wide(memory: &mut dyn GuestMemory, va: u32) -> bool {
+/// a DEVMODEA has its dmCollate there, 0 or 1). Every address here is
+/// whole: a 64-bit program's DEVMODE above 4 GiB was read at its low
+/// half (#2126).
+pub fn is_wide(memory: &mut dyn GuestMemory, va: u64) -> bool {
     read_u16(memory, va + 68) == DEVMODEW_SIZE as u16
 }
 
-fn read_u16(memory: &mut dyn GuestMemory, va: u32) -> u16 {
-    memory.read_bytes(va, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+fn read_u16(memory: &mut dyn GuestMemory, va: u64) -> u16 {
+    memory.read_u16_at(va).unwrap_or(0)
 }
 
 /// The page a DEVMODE asks for: `base`'s, its orientation and paper
 /// where dmFields has them.
-pub fn read_devmode(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Page) -> Page {
+pub fn read_devmode(memory: &mut dyn GuestMemory, va: u64, wide: bool, base: Page) -> Page {
     let at = fields_at(wide);
-    let fields = memory.read_u32(va + at + 8).unwrap_or(0);
+    let fields = memory.read_u32_at(va + at + 8).unwrap_or(0);
     let mut page = base;
     if fields & DM_ORIENTATION != 0 {
         page.landscape = read_u16(memory, va + at + 12) == 2;
@@ -151,9 +153,9 @@ pub fn read_devmode(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Pag
 }
 
 /// Write the printer's DEVMODE (W or A) for `page`.
-pub fn write_devmode(memory: &mut dyn GuestMemory, va: u32, wide: bool, page: Page) {
+pub fn write_devmode(memory: &mut dyn GuestMemory, va: u64, wide: bool, page: Page) {
     let size = if wide { DEVMODEW_SIZE } else { DEVMODEA_SIZE };
-    let _ = memory.write_bytes(va, &vec![0u8; size as usize]);
+    let _ = memory.write_bytes_at(va, &vec![0u8; size as usize]);
     let text = |s: &str| -> Vec<u8> {
         if wide {
             s.encode_utf16().flat_map(u16::to_le_bytes).collect()
@@ -161,14 +163,14 @@ pub fn write_devmode(memory: &mut dyn GuestMemory, va: u32, wide: bool, page: Pa
             s.bytes().collect()
         }
     };
-    let _ = memory.write_bytes(va, &text(NAME));
+    let _ = memory.write_bytes_at(va, &text(NAME));
     let at = va + fields_at(wide);
-    let put16 = |memory: &mut dyn GuestMemory, offset: u32, value: u16| {
-        let _ = memory.write_bytes(at + offset, &value.to_le_bytes());
+    let put16 = |memory: &mut dyn GuestMemory, offset: u64, value: u16| {
+        let _ = memory.write_bytes_at(at + offset, &value.to_le_bytes());
     };
     put16(memory, 0, 0x0401); // dmSpecVersion
     put16(memory, 4, size as u16);
-    let _ = memory.write_u32(at + 8, DM_ORIENTATION | DM_PAPERSIZE | DM_COPIES | DM_PRINTQUALITY | DM_COLOR | DM_YRESOLUTION | DM_FORMNAME);
+    let _ = memory.write_u32_at(at + 8, DM_ORIENTATION | DM_PAPERSIZE | DM_COPIES | DM_PRINTQUALITY | DM_COLOR | DM_YRESOLUTION | DM_FORMNAME);
     put16(memory, 12, if page.landscape { 2 } else { 1 });
     put16(memory, 14, page.paper);
     put16(memory, 22, 1); // dmCopies
@@ -176,14 +178,14 @@ pub fn write_devmode(memory: &mut dyn GuestMemory, va: u32, wide: bool, page: Pa
     put16(memory, 28, 2); // dmColor: DMCOLOR_COLOR
     put16(memory, 32, DPI as u16); // dmYResolution
     // dmFormName, after dmCollate.
-    let _ = memory.write_bytes(at + 38, &text(page.paper().1));
+    let _ = memory.write_bytes_at(at + 38, &text(page.paper().1));
 }
 
 /// DocumentProperties(hwnd, printer, device, out, in, mode), W or A: with
 /// no mode the DEVMODE's size; else the page `in` asks for
 /// (DM_IN_BUFFER) written to `out` (DM_OUT_BUFFER), IDOK. Asking the user
 /// (DM_IN_PROMPT) changes nothing: there is no dialog yet.
-pub fn document_properties(memory: &mut dyn GuestMemory, wide: bool, out: u32, input: u32, mode: u32) -> u32 {
+pub fn document_properties(memory: &mut dyn GuestMemory, wide: bool, out: u64, input: u64, mode: u32) -> u32 {
     if mode == 0 {
         return if wide { DEVMODEW_SIZE } else { DEVMODEA_SIZE };
     }
@@ -266,12 +268,12 @@ fn info_fields(level: u32) -> Option<Vec<Field>> {
 /// by its name; none for the network's, a remote server's or the shared
 /// ones. A buffer too small: the size needed and
 /// ERROR_INSUFFICIENT_BUFFER.
-fn enum_printers(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> u32 {
-    let (flags, server, level, buffer, size, needed, returned) = (args[0], args[1], args[2], args[3], args[4], args[5], args[6]);
+fn enum_printers(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u64]) -> u32 {
+    let (flags, server, level, buffer, size, needed, returned) = (args[0] as u32, args[1], args[2] as u32, args[3], args[4] as u32, args[5], args[6]);
     let set_error = |code: u32| ctx.shared.borrow_mut().last_error = code;
-    let put = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
+    let put = |memory: &mut dyn GuestMemory, va: u64, value: u32| {
         if va != 0 {
-            let _ = memory.write_u32(va, value);
+            let _ = memory.write_u32_at(va, value);
         }
     };
     put(memory, returned, 0);
@@ -301,38 +303,41 @@ fn enum_printers(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, arg
         set_error(122);
         return 0;
     }
+    // (The buffer whole, and the pointers into it: a 64-bit program's
+    // above 4 GiB was filled at its low half, #2126.)
     let mut at = buffer;
-    let mut tail = buffer + fixed;
+    let mut tail = buffer + u64::from(fixed);
     let devmode_at = tail;
-    tail += devmode;
+    tail += u64::from(devmode);
     for (i, field) in fields.iter().enumerate() {
-        let pointer = |memory: &mut dyn GuestMemory, at: u32, value: u32| {
-            let _ = memory.write_u32(at, value);
+        let pointer = |memory: &mut dyn GuestMemory, at: u64, value: u64| {
             if ptr == 8 {
-                let _ = memory.write_u32(at + 4, 0);
+                let _ = memory.write_u64_at(at, value);
+            } else {
+                let _ = memory.write_u32_at(at, value as u32);
             }
         };
         match field {
             Field::Dword(value) => {
-                let _ = memory.write_u32(at, *value);
+                let _ = memory.write_u32_at(at, *value);
                 at += if level == 1 && i == 0 && ptr == 8 { 8 } else { 4 };
             }
             Field::Null => {
                 pointer(memory, at, 0);
-                at += ptr;
+                at += u64::from(ptr);
             }
             Field::DevMode => {
                 write_devmode(memory, devmode_at, wide, Page::default());
                 pointer(memory, at, devmode_at);
-                at += ptr;
+                at += u64::from(ptr);
             }
             Field::Text(text) => {
                 let mut bytes: Vec<u8> = if wide { text.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { text.bytes().collect() };
                 bytes.extend_from_slice(&[0, 0][..char_size as usize]);
-                let _ = memory.write_bytes(tail, &bytes);
+                let _ = memory.write_bytes_at(tail, &bytes);
                 pointer(memory, at, tail);
-                at += ptr;
-                tail += bytes.len() as u32;
+                at += u64::from(ptr);
+                tail += bytes.len() as u64;
             }
         }
     }
@@ -341,14 +346,14 @@ fn enum_printers(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, arg
 }
 
 /// A string argument, W or A ("" for none).
-fn read_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+fn read_name(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         String::new()
     } else if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
         let mut bytes = Vec::new();
-        while let Some(b) = memory.read_bytes(va + bytes.len() as u32, 1).and_then(|b| b.first().copied()) {
+        while let Some(b) = memory.read_bytes_at(va + bytes.len() as u64, 1).and_then(|b| b.first().copied()) {
             if b == 0 || bytes.len() >= 260 {
                 break;
             }
@@ -367,47 +372,56 @@ fn read_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
 /// - EnumPrinters: see [`enum_printers`];
 /// - DocumentProperties(hwnd, handle, device, out, in, mode): see
 ///   [`document_properties`].
+///
+/// The arguments are taken whole (`x64::whole_args`): a 64-bit program's
+/// names, buffers, outs and DEVMODEs above 4 GiB were read and written at
+/// their low halves (#2126).
 pub fn winspool(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
     let wide = name.ends_with('W');
     let set_error = |code: u32| ctx.shared.borrow_mut().last_error = code;
+    let mut a = crate::win32::x64::whole_args(ctx, args);
+    a.resize(a.len().max(7), 0);
+    let a = &a[..];
     Some(match name {
         "GetDefaultPrinterW" | "GetDefaultPrinterA" => {
-            let (buffer, size) = (args[0], args[1]);
+            let (buffer, size) = (a[0], a[1]);
             if size == 0 {
                 set_error(87);
                 return Some(0);
             }
             let needed = NAME.len() as u32 + 1;
-            let given = memory.read_u32(size).unwrap_or(0);
-            let _ = memory.write_u32(size, needed);
+            let given = memory.read_u32_at(size).unwrap_or(0);
+            let _ = memory.write_u32_at(size, needed);
             if buffer == 0 || given < needed {
                 set_error(122);
                 return Some(0);
             }
             let mut bytes: Vec<u8> = if wide { NAME.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { NAME.bytes().collect() };
             bytes.extend_from_slice(if wide { &[0, 0] } else { &[0] });
-            let _ = memory.write_bytes(buffer, &bytes);
+            let _ = memory.write_bytes_at(buffer, &bytes);
             1
         }
         "OpenPrinterW" | "OpenPrinterA" => {
-            let printer = read_name(memory, args[0], wide);
-            let open = args[0] == 0 || is_printer(&printer);
-            if args[1] != 0 {
-                let _ = memory.write_u32(args[1], if open { HANDLE } else { 0 });
+            let printer = read_name(memory, a[0], wide);
+            let open = a[0] == 0 || is_printer(&printer);
+            // The HANDLE out is a pointer's size: in a 64-bit program its
+            // upper half was left as it was.
+            if a[1] != 0 {
+                let _ = memory.write_ptr_at(a[1], if open { u64::from(HANDLE) } else { 0 });
             }
             if !open {
                 set_error(1801);
             }
             open as u32
         }
-        "ClosePrinter" => (args[0] == HANDLE) as u32,
-        "EnumPrintersW" | "EnumPrintersA" => enum_printers(ctx, memory, wide, args),
+        "ClosePrinter" => (a[0] == u64::from(HANDLE)) as u32,
+        "EnumPrintersW" | "EnumPrintersA" => enum_printers(ctx, memory, wide, a),
         "DocumentPropertiesW" | "DocumentPropertiesA" => {
-            let device = read_name(memory, args[2], wide);
-            if args[1] != HANDLE && !is_printer(&device) {
+            let device = read_name(memory, a[2], wide);
+            if a[1] != u64::from(HANDLE) && !is_printer(&device) {
                 return Some(u32::MAX);
             }
-            document_properties(memory, wide, args[3], args[4], args[5])
+            document_properties(memory, wide, a[3], a[4], a[5] as u32)
         }
         _ => return None,
     })
@@ -437,7 +451,7 @@ mod tests {
                 assert!(size > fixed + if wide { 220 } else { 156 }, "{ptr_size} {wide}: {size}");
                 assert_eq!(call(&mut memory, 2, 2, size), 1);
                 assert_eq!(memory.read_u32(count), Some(1));
-                let pointer = |memory: &mut dyn GuestMemory, i: u32| memory.read_u32(buffer + i * ptr_size).unwrap();
+                let pointer = |memory: &mut dyn GuestMemory, i: u32| u64::from(memory.read_u32(buffer + i * ptr_size).unwrap());
                 let (printer, port) = (pointer(&mut memory, 1), pointer(&mut memory, 3));
                 assert_eq!(read_name(&mut memory, printer, wide), NAME, "{ptr_size} {wide}: pPrinterName");
                 assert_eq!(read_name(&mut memory, port, wide), PORT);
@@ -492,7 +506,7 @@ mod tests {
             write_devmode(&mut memory, input, wide, Page { paper: DMPAPER_LETTER, landscape: true });
             document_properties(&mut memory, wide, out, input, DM_IN_BUFFER | DM_OUT_BUFFER);
             assert_eq!(read_devmode(&mut memory, out, wide, Page::default()), Page { paper: DMPAPER_LETTER, landscape: true }, "{wide}");
-            let name = memory.read_bytes(out, if wide { 14 } else { 7 }).unwrap();
+            let name = memory.read_bytes_at(out, if wide { 14 } else { 7 }).unwrap();
             let name = if wide { String::from_utf16_lossy(&name.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { String::from_utf8(name).unwrap() };
             assert_eq!(name, NAME);
         }
@@ -512,7 +526,7 @@ mod tests {
             assert_eq!(winspool(&ctx, &mut memory, &w("GetDefaultPrinter"), &[0, size]), Some(0));
             assert_eq!((memory.read_u32(size), ctx.shared.borrow().last_error), (Some(8), 122), "{wide}");
             assert_eq!(winspool(&ctx, &mut memory, &w("GetDefaultPrinter"), &[buffer, size]), Some(1));
-            assert_eq!(read_name(&mut memory, buffer, wide), NAME);
+            assert_eq!(read_name(&mut memory, u64::from(buffer), wide), NAME);
             assert_eq!(winspool(&ctx, &mut memory, &w("OpenPrinter"), &[buffer, handle, 0]), Some(1));
             assert_eq!(memory.read_u32(handle), Some(HANDLE));
             assert_eq!(winspool(&ctx, &mut memory, &w("DocumentProperties"), &[0, HANDLE, buffer, 0, 0, 0]), Some(if wide { 220 } else { 156 }));

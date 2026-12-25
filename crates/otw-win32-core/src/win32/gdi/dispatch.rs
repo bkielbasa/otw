@@ -43,7 +43,8 @@ pub fn dispatch(
                 } else if printer::is_printer(&String::from_utf8_lossy(&device)) {
                     // The one printer (#644): a DC with no surface, for the
                     // page its DEVMODE asks for.
-                    let devmode = args.get(3).copied().unwrap_or(0);
+                    // (The DEVMODE whole, #2126.)
+                    let devmode = arg(3);
                     let page = if devmode != 0 {
                         let wide = printer::is_wide(memory, devmode);
                         printer::read_devmode(memory, devmode, wide, printer::Page::default())
@@ -183,7 +184,7 @@ pub fn dispatch(
             }
         }
         "CreateDIBPatternBrushPt" => {
-            let Some(surface) = packed_dib_surface(memory, args[0], args[1]) else {
+            let Some(surface) = packed_dib_surface(memory, arg(0), args[1]) else {
                 return ok(0);
             };
             let handle = ctx
@@ -568,7 +569,7 @@ pub fn dispatch(
         // ExtCreateRegion(XFORM*, size, RGNDATA*): a region of the
         // rectangles (nCount of them after the 32-byte header), each moved
         // through the XFORM when one is given.
-        "ExtCreateRegion" => match ext_create_region(memory, args[0], args[1], args[2]) {
+        "ExtCreateRegion" => match ext_create_region(memory, arg(0), args[1], arg(2)) {
             Some(region) => ok(ctx.shared.borrow_mut().gdi.insert(GdiObject::Region(region))),
             None => ok(0),
         },
@@ -1893,8 +1894,8 @@ pub fn dispatch(
             });
             ok(lines as u32)
         }
-        "GetBitmapBits" => ok(get_bitmap_bits(ctx, memory, args[0], args[1] as i32, args[2]) as u32),
-        "SetBitmapBits" => ok(set_bitmap_bits(ctx, memory, args[0], args[1] as i32, args[2]) as u32),
+        "GetBitmapBits" => ok(get_bitmap_bits(ctx, memory, args[0], args[1] as i32, arg(2)) as u32),
+        "SetBitmapBits" => ok(set_bitmap_bits(ctx, memory, args[0], args[1] as i32, arg(2)) as u32),
         "SetDIBits" => {
             // (The bits and the BITMAPINFO whole, #2028.)
             let (hdc, hbm, start, lines, bits_va, info_va, usage) = (

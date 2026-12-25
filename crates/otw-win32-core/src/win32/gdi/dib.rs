@@ -794,7 +794,7 @@ fn bitmap_bits_layout(bitmap: &Bitmap) -> (DibInfo, usize) {
 /// alpha bytes too (#265). The bytes copied; with no `bits` the size of
 /// them all; 0 for a handle that is not a bitmap. (Wine's
 /// NtGdiGetBitmapBits.)
-pub(super) fn get_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: i32, bits: u32) -> i32 {
+pub(super) fn get_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: i32, bits: u64) -> i32 {
     let mut shared = ctx.shared.borrow_mut();
     sync_in(memory, &mut shared, handle);
     let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get(&handle) else { return 0 };
@@ -812,7 +812,8 @@ pub(super) fn get_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, ha
         out.extend_from_slice(&row[..stride.min(row.len())]);
     }
     out.truncate(count);
-    if memory.write_bytes(bits, &out).is_none() {
+    // (`bits` whole: a 64-bit program's above 4 GiB, #2028.)
+    if memory.write_bytes_at(bits, &out).is_none() {
         return 0;
     }
     count as i32
@@ -824,7 +825,7 @@ pub(super) fn get_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, ha
 /// too (#265). Of a last row given in part only its whole pixels change.
 /// The bytes used; 0 without bits or a bitmap. (Wine's
 /// NtGdiSetBitmapBits.)
-pub(super) fn set_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: i32, bits: u32) -> i32 {
+pub(super) fn set_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: i32, bits: u64) -> i32 {
     if bits == 0 {
         return 0;
     }
@@ -835,7 +836,7 @@ pub(super) fn set_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, ha
     let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) else { return 0 };
     let (info, stride) = bitmap_bits_layout(bitmap);
     let count = (count.unsigned_abs() as usize).min(stride * bitmap.surface.height.max(0) as usize);
-    let Some(data) = memory.read_bytes(bits, count) else { return 0 };
+    let Some(data) = memory.read_bytes_at(bits, count) else { return 0 };
     let lines = count.div_ceil(stride.max(1));
     let words = info.stride();
     let mut rows = vec![0u8; lines * words];

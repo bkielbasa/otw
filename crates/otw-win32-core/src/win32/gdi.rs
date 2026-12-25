@@ -80,6 +80,8 @@ mod dib_tests;
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]
+mod printer_high_tests;
+#[cfg(test)]
 pub(crate) mod dib_view_tests;
 #[cfg(test)]
 mod dc_tests;
