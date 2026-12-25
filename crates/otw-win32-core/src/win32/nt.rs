@@ -988,11 +988,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(crate::win32::remote::Reply::Value(peb)) = crate::win32::remote::ask(ctx, memory, target, crate::win32::remote::Request::Peb) else {
                 return ok(0xC000_010A); // STATUS_PROCESS_IS_TERMINATING
             };
-            // ExitStatus (STATUS_PENDING while it runs), PebBaseAddress,
-            // AffinityMask, BasePriority, UniqueProcessId (its own id, as
-            // on Windows, #1327), InheritedFromUniqueProcessId.
+            // ExitStatus (STATUS_PENDING while it runs), PebBaseAddress, AffinityMask, BasePriority,
+            // UniqueProcessId (its own id, #1327), InheritedFromUniqueProcessId (its parent's, #1786).
             let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
-            for (index, value) in [0x103u64, peb, mask, 8, u64::from(target), u64::from(ctx.shared.borrow().pid)].into_iter().enumerate() {
+            let parent = crate::win32::spawn::parent_of(target).unwrap_or(ctx.shared.borrow().pid);
+            for (index, value) in [0x103u64, peb, mask, 8, u64::from(target), u64::from(parent)].into_iter().enumerate() {
                 let _ = memory.write_ptr_at(arg(2) + u64::from(index as u32 * size), value);
             }
             if arg(4) != 0 {
@@ -1030,9 +1030,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let teb = memory.current_tib();
             let peb = if size == 8 { memory.read_u64(teb + 0x60).unwrap_or(0) } else { memory.read_u32(teb + 0x30).unwrap_or(0) as u64 };
-            // (The same of this process: its id, #1327.)
+            // (The same of this process: its id, #1327; its parent's, #1786.)
             let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
-            let values = [0x103u64, peb, mask, 8, u64::from(ctx.shared.borrow().pid), 0];
+            let values = [0x103u64, peb, mask, 8, u64::from(ctx.shared.borrow().pid), u64::from(crate::win32::spawn::parent_of(ctx.shared.borrow().pid).unwrap_or(0))];
             for (index, value) in values.into_iter().enumerate() {
                 let _ = memory.write_ptr_at(arg(2) + u64::from(index as u32 * size), value);
             }

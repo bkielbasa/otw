@@ -274,6 +274,9 @@ pub struct Process {
     /// runs): GetProcessTimes of a handle to it once it ended (#2046).
     pub started: i64,
     pub ended_at: i64,
+    /// Its program is for the GUI subsystem (Some(true)), a console one
+    /// (Some(false)), or not known: what WaitForInputIdle asks (#1786).
+    pub gui: Option<bool>,
 }
 
 /// What a job's completion port is told (JOB_OBJECT_MSG_*).

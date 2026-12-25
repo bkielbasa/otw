@@ -31,6 +31,7 @@ use crate::win32::{kobj, security::Token, ApiContext, GuestMemory};
 
 pub mod api;
 pub mod priority;
+pub mod input_idle;
 
 /// How long a thread may go without looking for messages (and without
 /// waiting for one) before its windows are not responding.
@@ -125,6 +126,9 @@ pub struct Heartbeat {
     /// whether its start is over: see [`Heartbeat::starting`].
     began: std::sync::atomic::AtomicU64,
     started: std::sync::atomic::AtomicBool,
+    /// One of its threads has looked for input or waited for it: the
+    /// process went input idle once (`input_idle`, WaitForInputIdle).
+    idle: std::sync::atomic::AtomicBool,
 }
 
 /// How long Windows takes a process for starting when nothing ends its
@@ -157,11 +161,19 @@ impl Heartbeat {
     /// `thread` looked for messages at `now`.
     pub fn pumped(&self, thread: u32, now: u64) {
         self.pumps().insert(thread, Pump { at: now, waiting: false });
+        self.idle.store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// `thread` waits for a message from `now`.
     pub fn waits(&self, thread: u32, now: u64) {
         self.pumps().insert(thread, Pump { at: now, waiting: true });
+        self.idle.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Whether the process went input idle: one of its threads looked for
+    /// input (a look that keeps it answering) or waited for it, once.
+    pub fn went_idle(&self) -> bool {
+        self.idle.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// `thread` ended.

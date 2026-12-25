@@ -167,6 +167,32 @@ pub fn stop_leftovers() -> Vec<u32> {
     stopped.into_iter().map(|(pid, _)| pid).collect()
 }
 
+/// The headless runner's program `pid` (`otw-vm --run`'s, process 1)
+/// ended with `code`: what the rest of the system keeps of it goes, as
+/// for any process that ends ([`ended_pid`]): its handles close, so the
+/// other end of a pipe it held reads as broken, and a handle to it is
+/// signalled with its exit code. Its children outlive it and see that.
+/// Firefox's browser runs as process 1 once its launcher process is off;
+/// its crash helper (crashhelper.exe) waits on a pipe to it and ends when
+/// that breaks. Kept open, the helper waited for ever and the run never
+/// ended (#1786).
+pub fn top_program_ended(pid: u32, code: u32) {
+    // (Process 1 has no entry of its own: one is made, to end.)
+    kobj::with(|k| {
+        k.processes.entry(pid).or_default();
+    });
+    ended_pid(pid, code, None);
+}
+
+/// The process that started `pid`, as NtQueryInformationProcess's basic
+/// information gives it (InheritedFromUniqueProcessId), 0 for one no
+/// program started; `None` when OTW does not know the process. Firefox's
+/// browser opens it at once to know its own launcher started it; with 0
+/// it turned its launcher process off for good (#1786).
+pub fn parent_of(pid: u32) -> Option<u32> {
+    kobj::with(|k| k.processes.get(&pid).map(|process| process.parent))
+}
+
 /// Those of `pids` that their runner has not let go yet (`ended_pid`):
 /// one stopped but not yet let go may still give back what it held of
 /// the script, to whatever runs as process 1 by then. (On the Linux
@@ -526,10 +552,13 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     for &handle in options.handles.iter().flatten().filter(|_| options.inherit) {
         crate::win32::sync::share(parent, handle);
     }
+    // (Read before the kernel's lock: what WaitForInputIdle asks, #1786.)
+    let gui = crate::win32::procs::input_idle::program_is_gui(path);
     let (pid, sync_handles) = kobj::with(|k| {
         let pid = k.new_pid(parent_pid, options.suspended);
         if let Some(process) = k.processes.get_mut(&pid) {
             process.image = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
+            process.gui = gui;
         }
         let mut sync_handles = Vec::new();
         if options.inherit {
@@ -1436,3 +1465,7 @@ mod thread_tests;
 #[cfg(test)]
 #[path = "spawn_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "spawn_top_ended_tests.rs"]
+mod top_ended_tests;

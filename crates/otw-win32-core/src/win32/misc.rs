@@ -927,7 +927,7 @@ pub fn dispatch(
             }
             handle
         }
-        "WaitForInputIdle" => 0,
+        "WaitForInputIdle" => crate::win32::procs::input_idle::wait_for_input_idle(ctx, memory, arg(0) as u32, arg(1) as u32),
         "DdeInitializeA" | "DdeInitializeW" => {
             let _ = memory.write_u32_at(arg(0), 1);
             0 // DMLERR_NO_ERROR

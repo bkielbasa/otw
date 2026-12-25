@@ -1,0 +1,37 @@
+name: idle1786
+on:
+  push:
+    branches: [ci-1786]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: What WaitForInputIdle answers, and when (#1786)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MD idle1786.c user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MD /Feidle1786g.exe idle1786.c user32.lib /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "idle1786.exe > out\idle1786.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\idle1786.txt
+          Write-Host "idle1786.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idle1786-${{ matrix.os }}
+          path: scripts/windows-oracle/out
