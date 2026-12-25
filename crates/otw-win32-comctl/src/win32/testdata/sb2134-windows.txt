@@ -1,0 +1,52 @@
+case f9:
+  one panel, A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+  B made over A, A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+  B made over A, B bar 0 237 780 260 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+  moved, before messages, A bar 0 437 388 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;
+  two panels, A bar 0 437 388 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;
+  two panels, B bar 392 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;
+case f9 then texts:
+  update after B, A: none
+  update A moved, A: none
+  update A moved, A's bar: 384 0 388 23;
+  update A moved, main: 388 30 780 460;
+  update B moved, A: 0 0 388 230;
+  update B moved, A's bar: 384 0 388 23;
+  update B moved, B: 0 0 388 430;
+  update B moved, main: 0 0 780 260; 388 260 780 460;
+  update texts, A: 0 0 388 230;
+  update texts, A's bar: none
+  two panels, A bar 0 437 388 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;
+  two panels, B bar 392 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;
+case grow then texts:
+  update A grown, A: 388 0 780 277; 0 277 780 430;
+  update A grown, A's bar: 0 0 780 23;
+  A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+case f9 then texts, panels CS_HREDRAW | CS_VREDRAW:
+  update after B, A: none
+  update A moved, A: 0 0 388 430;
+  update A moved, A's bar: 0 0 388 23;
+  update A moved, main: 0 30 780 460;
+  update B moved, A: 0 0 388 430;
+  update B moved, A's bar: 0 0 388 23;
+  update B moved, B: 0 0 388 430;
+  update B moved, main: 0 0 780 460;
+  update texts, A: 0 0 388 407;
+  update texts, A's bar: none
+  two panels, A bar 0 437 388 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;
+  two panels, B bar 392 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;
+case grow then texts, panels CS_HREDRAW | CS_VREDRAW:
+  update A grown, A: 0 0 780 430;
+  update A grown, A's bar: 0 0 780 23;
+  A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+case text first:
+  A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 0 length 0; part 3 ink 0 length 0;
+case hidden bar:
+  A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+case hidden panel:
+  A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+case simple:
+  simple on, A bar 0 437 780 460 visible 1:
+  simple off, A bar 0 437 780 460 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 423 length 16;
+case size:
+  A bar 0 307 388 330 visible 1: part 0 ink 577 length 24; part 1 ink 167 length 6; part 2 ink 156 length 5; part 3 ink 0 length 16;

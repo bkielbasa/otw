@@ -107,3 +107,50 @@ fn an_internal_paint_is_one_wm_paint_with_nothing_invalid() {
     call(&ctx, &mut memory, "USER32.dll", "RedrawWindow", &[PLAIN, 0, 0, RDW_NOINTERNALPAINT]);
     assert_eq!(next_paint(&mut ctx.shared.borrow_mut(), 0, thread), None);
 }
+
+/// #2134, as Windows Server 2022 and 2025 (sb2134.c round 2, run
+/// 51768803317, the case "f9 then texts, panels CS_HREDRAW |
+/// CS_VREDRAW"): a main window (client 780 x 460) holds a panel at 0, 30
+/// (388 x 430, no WS_CLIPCHILDREN) whose status bar is along its bottom
+/// (0, 407, 388 x 23). All three wholly invalid, the bar paints first
+/// (SB_SETTEXT's UpdateWindow): the panel is left 0 0 388 407, the bar
+/// taken out of it; the main window (no WS_CLIPCHILDREN either, invalid
+/// over the bar) did not paint over it, its text was on the screen once
+/// both had painted: the bar is out of its region too. A window that is no
+/// child takes nothing from anyone.
+#[test]
+fn a_child_that_paints_is_taken_out_of_its_parents_update_regions() {
+    const MAIN: u32 = 0x1_0100;
+    const PANEL: u32 = 0x1_0110;
+    const BAR: u32 = 0x1_0120;
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let window = |hwnd: u32, parent: u32, (x, y, width, height): (i32, i32, i32, i32)| GuestWindow { hwnd, parent, x, y, width, height, style: if parent != 0 { WS_CHILD | WS_VISIBLE } else { WS_POPUP | WS_VISIBLE }, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() };
+        shared.gui.windows.extend([window(MAIN, 0, (20, 20, 780, 460)), window(PANEL, MAIN, (0, 30, 388, 430)), window(BAR, PANEL, (0, 407, 388, 23))]);
+        invalidate_all(&mut shared.gui, MAIN);
+        // (Nothing to erase: no WM_ERASEBKGND to answer here.)
+        shared.gui.window_mut(BAR).unwrap().erase = false;
+    }
+    let region = |hwnd: u32| {
+        let shared = ctx.shared.borrow();
+        let mut rects: Vec<_> = shared.gui.window(hwnd).unwrap().update.rects.iter().map(|r| (r.left, r.top, r.right, r.bottom)).collect();
+        rects.sort();
+        rects
+    };
+    assert_eq!(region(PANEL), [(0, 0, 388, 430)]);
+    let hdc = begin_paint(&ctx, &mut memory, BAR, 0);
+    end_paint(&ctx, BAR, hdc);
+    assert!(region(BAR).is_empty());
+    assert_eq!(region(PANEL), [(0, 0, 388, 407)], "as on Windows");
+    let main = region(MAIN);
+    let covers = |x: i32, y: i32| main.iter().any(|&(l, t, r, b)| x >= l && x < r && y >= t && y < b);
+    assert!(!covers(0, 437) && !covers(387, 459), "the bar out of the main window's too: {main:?}");
+    assert!(covers(0, 436) && covers(388, 437) && covers(779, 459), "the rest kept: {main:?}");
+    // The main window painting takes nothing from anyone.
+    ctx.shared.borrow_mut().gui.window_mut(MAIN).unwrap().erase = false;
+    let hdc = begin_paint(&ctx, &mut memory, MAIN, 0);
+    end_paint(&ctx, MAIN, hdc);
+    assert_eq!(region(PANEL), [(0, 0, 388, 407)]);
+}

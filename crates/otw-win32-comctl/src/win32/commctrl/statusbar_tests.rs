@@ -341,3 +341,77 @@ fn a_themed_status_bar_draws_the_themes_bar_and_grip() {
     assert_eq!(at(&s, 0, 10), sys_color(16), "unthemed: the pane's sunken side");
     assert_eq!(at(&s, 50, 0), sys_color(15));
 }
+
+/// #2134 (7-Zip File Manager's left panel's status bar blank right after
+/// View > 2 Panels), as Windows Server 2022 and 2025 (sb2134.c round 2,
+/// run 51768803317, comctl32 5 and 6): a panel without WS_CLIPCHILDREN,
+/// wholly invalid with its bar, has its bar given its texts before it
+/// paints. Each SB_SETTEXT paints the bar at once; the bar is then out of
+/// the panel's update region ("update texts, A: 0 0 388 407"), so the
+/// panel's own paint, its background, does not wipe the bar, and every
+/// part with a text in the bar shows ink ("two panels, A": parts 0, 1, 2).
+#[test]
+fn a_bar_painted_before_its_panel_keeps_its_text() {
+    const ORACLE: &str = include_str!("../testdata/sb2134-windows.txt");
+    let numbers = |s: &str| -> Vec<i32> { s.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+    let case = ORACLE.split("case ").find(|c| c.starts_with("f9 then texts, panels CS_HREDRAW")).unwrap();
+    let left = numbers(case.lines().find_map(|l| l.strip_prefix("  update texts, A: ")).unwrap());
+    let shown = case.lines().find_map(|l| l.strip_prefix("  two panels, A bar ")).unwrap();
+    let inked: Vec<bool> = shown.split("ink ").skip(1).map(|s| numbers(s)[0] > 0).collect();
+    assert_eq!((left.as_slice(), inked.as_slice()), (&[0, 0, 388, 407][..], &[true, true, true, false][..]));
+    // (UpdateWindow's WM_PAINT reaches status_proc.)
+    const PROC: u32 = 0x7000_0410;
+    let ctx = ApiContext {
+        builtin: std::rc::Rc::new([("OTW_StatusProc".to_string(), PROC)].into_iter().collect()),
+        procs: std::rc::Rc::new([(PROC, "OTW_StatusProc".to_string())].into_iter().collect()),
+        ..ApiContext::default()
+    };
+    // (Themed, comctl32 6, as the kept run: a bar 23 high.)
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    let (main, panel, bar) = (0x300, 0x310, 0x400);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: main, width: 780, height: 460, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: panel, parent: main, style: user::WS_CHILD, x: 0, y: 30, width: 388, height: 430, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: bar, parent: panel, wndproc: PROC, style: user::WS_CHILD, class: "msctls_statusbar32".into(), width: 388, height: 23, visible: true, ..Default::default() });
+    }
+    for (i, edge) in [220i32, 320, 420, -1].iter().enumerate() {
+        memory.write_u32(0x2_1000 + i as u32 * 4, *edge as u32).unwrap();
+    }
+    status_proc(&ctx, &mut memory, bar, 0x404, 4, 0x2_1000);
+    // Along the panel's bottom (WM_SIZE), then all of it invalid.
+    status_proc(&ctx, &mut memory, bar, 0x0005, 0, 0);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::invalidate(&mut shared.gui, main, None, true, false);
+        shared.gui.window_mut(bar).unwrap().erase = false;
+    }
+    for (part, text) in ["0 / 3 object(s) selected", "70 012", "9 999", "2026-12-25 05:39"].iter().enumerate() {
+        unicode::write_wide(&mut memory, 0x2_2000, &text.encode_utf16().collect::<Vec<_>>(), true);
+        assert_eq!(status_proc(&ctx, &mut memory, bar, 0x40B, part as u32, 0x2_2000), 1);
+    }
+    let update = ctx.shared.borrow().gui.window(panel).unwrap().update.clone();
+    let bounds = update.bounds();
+    assert_eq!((bounds.left, bounds.top, bounds.right, bounds.bottom), (left[0], left[1], left[2], left[3]), "the bar taken out of the panel's update: {update:?}");
+    // The panel paints its update region white (COLOR_WINDOW).
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, panel, true, |p| {
+            for rect in &update.rects {
+                p.fill(*rect, 0xFF_FFFF);
+            }
+        });
+    }
+    let rects = status_rects(&ctx, bar);
+    let (bx, by) = { let shared = ctx.shared.borrow(); let w = shared.gui.window(bar).unwrap(); (w.x, w.y + 30) };
+    let surface = ctx.shared.borrow().gdi.surfaces[&main].clone();
+    let ink = |part: Rect| {
+        let part = part.offset(bx, by);
+        let back = surface.get(part.right - 3, part.top + 3).unwrap() & 0xFF_FFFF;
+        (part.left + 2..part.right - 2).flat_map(|x| (part.top + 2..part.bottom - 2).map(move |y| (x, y))).filter(|&(x, y)| surface.get(x, y).unwrap() & 0xFF_FFFF != back).count()
+    };
+    for (part, want) in inked.iter().enumerate().take(3) {
+        assert_eq!(ink(rects[part]) > 0, *want, "part {part}'s text on the screen after the panel painted");
+    }
+}

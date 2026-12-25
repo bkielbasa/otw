@@ -104,6 +104,47 @@ pub(super) fn invalidate_parent_area(gui: &mut GuiState, parent: u32, rect: Rect
     invalidate(gui, parent, Some(rect), true, false);
 }
 
+/// A child window that paints takes itself out of its parents' update
+/// regions: what they paint later does not paint over it. Windows does
+/// (#2134; sb2134.c round 2, run 51768803317, Windows Server 2022 and
+/// 2025): a panel without WS_CLIPCHILDREN, invalidated whole (0 0 388 430)
+/// with its status bar (0 407 388 430 in it), is left 0 0 388 407 once
+/// SB_SETTEXT painted the bar, and the bar keeps its text on the screen
+/// after the panel and the window under it paint. 7-Zip File Manager's
+/// left panel's bar painted first that way after View > 2 Panels, and the
+/// panel's later WM_ERASEBKGND wiped it white. (A WS_EX_TRANSPARENT child,
+/// meant to show its parent under it, is left as it was: not measured.)
+pub(super) fn validate_under_ancestors(gui: &mut GuiState, hwnd: u32) {
+    let Some(window) = gui.window(hwnd) else { return };
+    if window.ex_style & crate::win32::see_through::WS_EX_TRANSPARENT != 0 {
+        return;
+    }
+    // In the current window's own window coordinates.
+    let mut rect = Rect::new(0, 0, window.width, window.height);
+    let mut current = hwnd;
+    for _ in 0..32 {
+        let Some(child) = gui.window(current) else { return };
+        if child.style & WS_CHILD == 0 || child.parent == 0 {
+            return;
+        }
+        let parent = child.parent;
+        let Some(parent_window) = gui.window(parent) else { return };
+        // (In the parent's client area, in device units, as `invalidate`.)
+        let in_parent = rect.offset(rtl::child_left(parent_window, child), child.y);
+        let (l, t, _, _) = nc_insets(parent_window);
+        if let Some(parent_window) = gui.window_mut(parent) {
+            if !parent_window.update.is_empty() {
+                parent_window.update = parent_window.update.subtract_rect(&in_parent);
+                if parent_window.update.is_empty() {
+                    parent_window.erase = false;
+                }
+            }
+        }
+        rect = in_parent.offset(l, t);
+        current = parent;
+    }
+}
+
 pub(super) fn validate(gui: &mut GuiState, hwnd: u32, rect: Option<Rect>) {
     if let Some(window) = gui.window_mut(hwnd) {
         match rect {
@@ -250,6 +291,7 @@ pub fn begin_paint_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             window.update = Region::empty();
             window.erase = false;
         }
+        validate_under_ancestors(&mut shared.gui, hwnd);
         // Its caret is hidden while it paints, as Windows hides it from
         // BeginPaint to EndPaint (#630).
         let gui = &mut shared.gui;
