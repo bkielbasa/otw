@@ -13,7 +13,7 @@ use super::objects::{ProgramObject, ShaderObject, GL_FRAGMENT_SHADER};
 use super::shading::{FRAGMENT_AT_A_TIME, QUADS};
 
 /// A context with a 2D projection of [0, w] x [0, h] (y up).
-fn context(w: u32, h: u32) -> Context {
+pub(super) fn context(w: u32, h: u32) -> Context {
     let mut c = Context::new(w, h);
     c.command(Cmd::MatrixMode(GL_PROJECTION));
     c.command(Cmd::MultMatrix(ortho(0.0, w as f64, 0.0, h as f64, -1.0, 1.0)));
@@ -21,7 +21,7 @@ fn context(w: u32, h: u32) -> Context {
     c
 }
 
-fn use_program(c: &mut Context, fs: &str) {
+pub(super) fn use_program(c: &mut Context, fs: &str) {
     let mut s = ShaderObject { kind: GL_FRAGMENT_SHADER, source: fs.to_string(), ..ShaderObject::default() };
     s.compile();
     assert!(s.status, "{}", s.log);
@@ -51,7 +51,7 @@ fn triangles(c: &mut Context, corners: &[(f32, f32, f32, f32)]) {
 
 /// A texture of `size` x `size` with all its levels (each a pattern of
 /// its own), filtered by `min_filter`, bound as texture 1.
-fn mipmapped(c: &mut Context, size: u32, min_filter: u32) {
+pub(super) fn mipmapped(c: &mut Context, size: u32, min_filter: u32) {
     c.command(Cmd::BindTexture(1));
     c.command(Cmd::TexParameter(0x2801, [min_filter as f32, 0.0, 0.0, 0.0]));
     c.command(Cmd::TexParameter(0x2800, [0x2601 as f32, 0.0, 0.0, 0.0]));
@@ -69,7 +69,7 @@ fn mipmapped(c: &mut Context, size: u32, min_filter: u32) {
 /// Programs that take derivatives (explicit, `fwidth`, a mipmapped
 /// texture's level), discard, and branch per fragment; and some that
 /// take none.
-const PROGRAMS: &[(&str, bool)] = &[
+pub(super) const PROGRAMS: &[(&str, bool)] = &[
     ("uniform sampler2D s; void main() { gl_FragColor = texture2D(s, gl_TexCoord[0].st * 3.0); }", true),
     (
         "void main() { vec2 p = gl_TexCoord[0].st - 0.5; float d = length(p) - 0.3; float w = fwidth(d); \

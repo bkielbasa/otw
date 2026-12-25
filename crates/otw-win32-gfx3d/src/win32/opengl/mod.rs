@@ -106,3 +106,5 @@ mod tests_egui;
 mod tests_calls;
 #[cfg(test)]
 mod tests_plain;
+#[cfg(test)]
+mod tests_bands;

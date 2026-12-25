@@ -152,10 +152,10 @@ impl<'a> Bound<'a> {
         Bound { constants, textures, units, sampler_units, plain: [None; 4] }
     }
 
-    /// With its plain textures resolved (once for many samples: a quad's).
-    fn with_plain(mut self) -> Self {
-        #[cfg(test)]
-        if NO_PLAIN.with(core::cell::Cell::get) {
+    /// With its plain textures resolved (once for many samples: a quad's),
+    /// unless `on` is false (tests: `NO_PLAIN`).
+    fn with_plain(mut self, on: bool) -> Self {
+        if !on {
             return self;
         }
         for slot in 0..self.plain.len().min(self.sampler_units.len()) {
@@ -829,19 +829,79 @@ impl FragmentProgram {
     /// a time. The lanes shaded and kept (not
     /// discarded); `lane` gives each one's results.
     pub(super) fn shade_quad(&mut self, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> u8 {
+        let Some((view, quad)) = self.quad_shading() else { return 0 };
+        let (kept, helpers) = view.shade(quad, pending, lanes, plane, flat, scratch);
+        #[cfg(test)]
+        count_quads(1, helpers, lanes);
+        #[cfg(not(test))]
+        let _ = helpers;
+        kept
+    }
+
+    /// What shading its quads reads (shared), and its quad's registers:
+    /// None when it does not run quads.
+    pub(super) fn quad_shading(&mut self) -> Option<(QuadShading<'_>, &mut dxbc::Quad)> {
         let FragmentProgram { linked, quad, inputs, constants, sampler_units, units, textures, height, derivatives, .. } = self;
-        let (Some(fs), Some(quad)) = (linked.fragment.as_ref(), quad.as_mut()) else { return 0 };
-        let Some(&first) = lanes.iter().find(|&&i| i != u32::MAX) else { return 0 };
+        let (fs, quad) = (linked.fragment.as_ref()?, quad.as_mut()?);
+        #[cfg(test)]
+        let plain = !NO_PLAIN.with(core::cell::Cell::get);
+        #[cfg(not(test))]
+        let plain = true;
+        Some((QuadShading { shader: &fs.shader, inputs, constants, sampler_units, units, textures, height: *height, derivatives: *derivatives, plain }, quad))
+    }
+}
+
+/// Tests: `QUADS` counts a quad's run (`helpers`: its pixels outside the
+/// primitive ran as helper lanes).
+#[cfg(test)]
+pub(super) fn count_quads(quads: u32, helpers: bool, lanes: [u32; 4]) {
+    let pixels = lanes.iter().filter(|&&i| i != u32::MAX).count() as u32;
+    QUADS.with(|n| {
+        let (q, helper_lanes, pixel_lanes) = n.get();
+        n.set((q + quads, helper_lanes + if helpers { 4 - pixels } else { 0 }, pixel_lanes + pixels));
+    });
+}
+
+/// What a fragment program's quads read, all of it shared: the shader,
+/// where its inputs come from, its uniforms and textures. A draw shaded
+/// in bands of rows on several processors (#2140) gives each band its
+/// own quad registers and shades with this from every band (it holds
+/// nothing a thread owns: the program's `Rc` stays with the caller).
+pub(super) struct QuadShading<'a> {
+    shader: &'a dxbc::Shader,
+    inputs: &'a [(usize, Source)],
+    constants: &'a [[u32; 4]],
+    sampler_units: &'a [u32],
+    units: &'a [u32; 16],
+    textures: &'a HashMap<u32, Texture>,
+    height: u32,
+    derivatives: bool,
+    /// Plain textures sampled directly (`Bound::with_plain`); decided on
+    /// the thread the draw came from (tests turn it off there).
+    plain: bool,
+}
+
+impl QuadShading<'_> {
+    /// Lane `l`'s colour and depth of the last `shade` with `quad`.
+    pub(super) fn lane(quad: &dxbc::Quad, l: usize) -> ([f32; 4], Option<f32>) {
+        (floats(quad.outputs[l].first().copied().unwrap_or([0; 4])), quad.depth[l])
+    }
+
+    /// `FragmentProgram::shade_quad` in `quad`'s registers: the lanes
+    /// kept, and whether the quad's other pixels ran as helpers.
+    pub(super) fn shade(&self, quad: &mut dxbc::Quad, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> (u8, bool) {
+        let QuadShading { shader, inputs, constants, sampler_units, units, textures, height, derivatives, plain } = *self;
+        let Some(&first) = lanes.iter().find(|&&i| i != u32::MAX) else { return (0, false) };
         let first = pending.whole(first);
         let (x0, y0) = (first.x & !1, first.y & !1);
-        let helpers = plane.filter(|_| *derivatives);
+        let helpers = plane.filter(|_| derivatives);
         let mut pixels = 0u8;
         for l in 0..4 {
             let lane = &mut quad.inputs[l];
             let mut fill = |f: &raster::Fragment| {
                 for (reg, source) in inputs.iter() {
                     if let Some(input) = lane.get_mut(*reg) {
-                        *input = core::array::from_fn(|c| input_value(*source, f, *height, c));
+                        *input = core::array::from_fn(|c| input_value(*source, f, height, c));
                     }
                 }
             };
@@ -856,18 +916,15 @@ impl FragmentProgram {
                 fill(&raster::Fragment { x, y, values: scratch, ..first });
             }
         }
-        #[cfg(test)]
-        QUADS.with(|n| {
-            let (quads, helper_lanes, pixel_lanes) = n.get();
-            n.set((quads + 1, helper_lanes + if helpers.is_some() { 4 - pixels.count_ones() } else { 0 }, pixel_lanes + pixels.count_ones()));
-        });
-        let bound = Bound::new(constants, textures, units, sampler_units).with_plain();
-        if dxbc::execute_quad(&fs.shader, quad, &bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {
-            return 0;
+        let bound = Bound::new(constants, textures, units, sampler_units).with_plain(plain);
+        if dxbc::execute_quad(shader, quad, &bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {
+            return (0, helpers.is_some());
         }
-        pixels & !quad.discarded
+        (pixels & !quad.discarded, helpers.is_some())
     }
+}
 
+impl FragmentProgram {
     /// Lane `l`'s results of the last `shade_quad`: its colour and depth
     /// (and its outputs for `output`).
     pub(super) fn lane(&mut self, l: usize) -> ([f32; 4], Option<f32>) {
@@ -875,7 +932,7 @@ impl FragmentProgram {
         for (o, v) in self.invocation.outputs.iter_mut().zip(&quad.outputs[l]) {
             *o = *v;
         }
-        (floats(quad.outputs[l].first().copied().unwrap_or([0; 4])), quad.depth[l])
+        QuadShading::lane(quad, l)
     }
 
     /// Shade a fragment: its colour and depth, or None (discarded).

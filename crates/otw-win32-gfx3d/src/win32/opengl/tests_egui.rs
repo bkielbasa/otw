@@ -141,7 +141,7 @@ pub(super) fn vertex(c: &Context, (x, y): (f32, f32), (u, v): (f32, f32), rgba: 
 }
 
 /// A rectangle as two triangles (a mesh's six indices).
-fn rect(c: &Context, out: &mut Vec<ShadedVertex>, (x0, y0, x1, y1): (f32, f32, f32, f32), (u0, v0, u1, v1): (f32, f32, f32, f32), colors: [u32; 4]) {
+pub(super) fn rect(c: &Context, out: &mut Vec<ShadedVertex>, (x0, y0, x1, y1): (f32, f32, f32, f32), (u0, v0, u1, v1): (f32, f32, f32, f32), colors: [u32; 4]) {
     let corners = [((x0, y0), (u0, v0), colors[0]), ((x1, y0), (u1, v0), colors[1]), ((x1, y1), (u1, v1), colors[2]), ((x0, y1), (u0, v1), colors[3])];
     for i in [0, 1, 2, 0, 2, 3] {
         let (p, t, k) = corners[i];
