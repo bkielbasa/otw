@@ -26,7 +26,7 @@ use crate::kernel::pe::ImportName;
 use crate::win32::emf::{self, emr, Dib, Point, Record, Rect as RectL, Xform};
 use crate::win32::gdi::{self, Brush, GdiObject, GdiState, LogFont, STOCK_BASE};
 use crate::win32::gfx::{Rect, Region, Surface};
-use crate::win32::{unicode, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// What a metafile DC has recorded so far.
 #[derive(Clone, Debug, Default)]
@@ -271,9 +271,10 @@ fn points_bytes(points: &[Point]) -> Vec<u8> {
     points.iter().flat_map(|&(x, y)| [x.to_le_bytes(), y.to_le_bytes()]).flatten().collect()
 }
 
-fn read_points(memory: &mut dyn GuestMemory, va: u32, n: u32) -> Vec<Point> {
+/// `n` POINTs at `va`, a whole address (#2064).
+fn read_points(memory: &mut dyn GuestMemory, va: u64, n: u32) -> Vec<Point> {
     let n = n.min(1 << 20) as usize;
-    let bytes = memory.read_bytes(va, 8 * n).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, 8 * n).unwrap_or_default();
     bytes.chunks_exact(8).map(|c| (emf::i32_at(c, 0), emf::i32_at(c, 4))).collect()
 }
 
@@ -554,10 +555,12 @@ pub(crate) fn source_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, src: u3
 
 /// A program's BITMAPINFO and bits as a record keeps them: a core header
 /// made a BITMAPINFOHEADER, the colour table as long as it says, the bits
-/// `lines` rows (all of them when None).
-pub(crate) fn user_dib(memory: &mut dyn GuestMemory, bmi_va: u32, bits_va: u32, usage: u32, lines: Option<u32>) -> Option<Dib> {
-    let size = memory.read_u32(bmi_va)?;
-    let raw = memory.read_bytes(bmi_va, if size == 12 { 12 } else { 40 })?;
+/// `lines` rows (all of them when None). The addresses are whole (a
+/// 64-bit program's may be above 4 GiB, #2064).
+pub(crate) fn user_dib(memory: &mut dyn GuestMemory, bmi_va: impl Into<u64>, bits_va: impl Into<u64>, usage: u32, lines: Option<u32>) -> Option<Dib> {
+    let (bmi_va, bits_va) = (bmi_va.into(), bits_va.into());
+    let size = memory.read_u32_at(bmi_va)?;
+    let raw = memory.read_bytes_at(bmi_va, if size == 12 { 12 } else { 40 })?;
     let mut h = vec![0u8; 40];
     let core = size == 12;
     if core {
@@ -575,26 +578,26 @@ pub(crate) fn user_dib(memory: &mut dyn GuestMemory, bmi_va: u32, bits_va: u32, 
     if width <= 0 || height == 0 || bpp == 0 {
         return None;
     }
-    let table_va = bmi_va + if core { 12 } else { size };
+    let table_va = bmi_va + u64::from(if core { 12 } else { size });
     let mut bmi = h.clone();
     if compression == 3 {
-        bmi.extend(memory.read_bytes(bmi_va + 40, 12)?);
+        bmi.extend(memory.read_bytes_at(bmi_va + 40, 12)?);
     } else if bpp <= 8 {
         let used = emf::u32_at(&h, 32);
         let colors = if used == 0 { 1 << bpp } else { used };
         if usage == 1 {
-            bmi.extend(memory.read_bytes(table_va, 2 * colors as usize)?);
+            bmi.extend(memory.read_bytes_at(table_va, 2 * colors as usize)?);
         } else if core {
-            let t = memory.read_bytes(table_va, 3 * colors as usize)?;
+            let t = memory.read_bytes_at(table_va, 3 * colors as usize)?;
             bmi.extend(t.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 0]));
         } else {
-            bmi.extend(memory.read_bytes(table_va, 4 * colors as usize)?);
+            bmi.extend(memory.read_bytes_at(table_va, 4 * colors as usize)?);
         }
     }
     let stride = (width as usize * bpp as usize).div_ceil(32) * 4;
     let rows = lines.map_or(height.unsigned_abs(), |l| l.min(height.unsigned_abs()));
     let image = if compression == 1 || compression == 2 { emf::u32_at(&h, 20) as usize } else { stride * rows as usize };
-    let bits = memory.read_bytes(bits_va, image)?;
+    let bits = memory.read_bytes_at(bits_va, image)?;
     Some(Dib { bmi, bits })
 }
 
@@ -809,6 +812,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         return None;
     }
     let a = |i: usize| args[i] as i32;
+    // A 64-bit program's pointers whole: they may be above 4 GiB (#2064).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let ok = |v: u32| Some(ApiOutcome::new(v, n));
     let value = |kind: u32, v: u32| {
         record(ctx, hdc, Record::Value { kind, value: v });
@@ -890,7 +895,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         }
         "SetWorldTransform" | "ModifyWorldTransform" => {
             let mode = if name == "SetWorldTransform" { 0 } else { args.get(2).copied().unwrap_or(1) };
-            let xform = memory.read_bytes(args.get(1).copied().unwrap_or(0), 24).map(|b| core::array::from_fn(|i| emf::f32_at(&b, 4 * i))).unwrap_or(emf::IDENTITY);
+            let xform = memory.read_bytes_at(arg(1), 24).map(|b| core::array::from_fn(|i| emf::f32_at(&b, 4 * i))).unwrap_or(emf::IDENTITY);
             let kind = if mode == 0 { emr::SETWORLDTRANSFORM } else { emr::MODIFYWORLDTRANSFORM };
             record(ctx, hdc, Record::Transform { kind, xform, mode });
             None
@@ -1049,7 +1054,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
             ok(if name == "SetPixel" { args[3] } else { 1 })
         }
         "Polyline" | "Polygon" | "PolyBezier" | "PolylineTo" | "PolyBezierTo" => {
-            let points = read_points(memory, args[1], args[2]);
+            let points = read_points(memory, arg(1), args[2]);
             if name == "Polygon" && points.len() < 2 {
                 return ok(0);
             }
@@ -1078,9 +1083,10 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         }
         "PolyPolyline" | "PolyPolygon" => {
             let polys = args[3].min(1 << 16);
-            let counts: Vec<u32> = (0..polys).map(|i| memory.read_u32(args[2] + 4 * i).unwrap_or(0)).collect();
-            let total: u32 = counts.iter().sum();
-            let points = read_points(memory, args[1], total);
+            let counts_va = arg(2);
+            let counts: Vec<u32> = (0..polys).map(|i| memory.read_u32_at(counts_va + 4 * u64::from(i)).unwrap_or(0)).collect();
+            let total: u32 = counts.iter().fold(0u32, |sum, &c| sum.saturating_add(c));
+            let points = read_points(memory, arg(1), total);
             let valid = total > 0 && counts.iter().all(|&c| c >= 2);
             let base = if name == "PolyPolyline" { emr::POLYPOLYLINE } else { emr::POLYPOLYGON };
             let kind = if emf::fits_small(&points) { base - emr::POLYPOLYLINE + emr::POLYPOLYLINE16 } else { base };
@@ -1090,8 +1096,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
             ok(valid as u32)
         }
         "PolyDraw" => {
-            let points = read_points(memory, args[1], args[3]);
-            let types = memory.read_bytes(args[2], points.len()).unwrap_or_default();
+            let points = read_points(memory, arg(1), args[3]);
+            let types = memory.read_bytes_at(arg(2), points.len()).unwrap_or_default();
             let kind = if emf::fits_small(&points) { emr::POLYDRAW16 } else { emr::POLYDRAW };
             let bounds = bounds_of(&points);
             let in_path = with_rec(ctx, hdc, |r, _| r.path).unwrap_or(false);
@@ -1183,7 +1189,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
                 let bounds = [dst[0], dst[1], dst[0] + dst[2] - 1, dst[1] + dst[3] - 1];
                 emf::Blt { kind: emr::MASKBLT, bounds, dst, rop: args[11], src: (a(6), a(7)), src_size: (dst[2], dst[3]), xform, bk_color, usage: 0, dib: Some(dib), mask, plg: [(0, 0); 3] }
             } else {
-                let p = read_points(memory, args[1], 3);
+                let p = read_points(memory, arg(1), 3);
                 if p.len() < 3 {
                     return ok(0);
                 }
@@ -1205,7 +1211,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // vertices and mesh as given, bounded by the vertices the mesh
         // uses (the right and bottom one less), as Windows records it.
         "GdiGradientFill" => {
-            let (vertices, count, mesh, shapes, mode) = (args[1], args[2], args[3], args[4], args[5]);
+            let (vertices, count, mesh, shapes, mode) = (arg(1), args[2], arg(3), args[4], args[5]);
             if vertices == 0 || count == 0 || mesh == 0 || shapes == 0 || mode > 2 {
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                 return ok(0);
@@ -1215,12 +1221,12 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
                 return ok(0);
             }
             let per = if mode == 2 { 3 } else { 2 };
-            let Some(raw) = memory.read_bytes(mesh, shapes as usize * per * 4) else { return ok(0) };
+            let Some(raw) = memory.read_bytes_at(mesh, shapes as usize * per * 4) else { return ok(0) };
             let indices: Vec<u32> = raw.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
             if indices.iter().any(|&i| i >= count) {
                 return ok(0);
             }
-            let Some(raw) = memory.read_bytes(vertices, count as usize * 16) else { return ok(0) };
+            let Some(raw) = memory.read_bytes_at(vertices, count as usize * 16) else { return ok(0) };
             let vertices: Vec<(Point, [u16; 4])> = raw.chunks_exact(16).map(|v| ((emf::i32_at(v, 0), emf::i32_at(v, 4)), [8, 10, 12, 14].map(|c| emf::u16_at(v, c)))).collect();
             let used = || indices.iter().map(|&i| vertices[i as usize].0);
             let bounds = [used().map(|p| p.0).min().unwrap_or(0), used().map(|p| p.1).min().unwrap_or(0), used().map(|p| p.0).max().unwrap_or(0) - 1, used().map(|p| p.1).max().unwrap_or(0) - 1];
@@ -1228,7 +1234,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
             ok(1)
         }
         "StretchDIBits" => {
-            let Some(dib) = user_dib(memory, args[10], args[9], args[11], None) else { return ok(0) };
+            let Some(dib) = user_dib(memory, arg(10), arg(9), args[11], None) else { return ok(0) };
             let (dst, size) = ((a(1), a(2)), (a(3), a(4)));
             let bounds = [dst.0, dst.1, dst.0 + size.0 - 1, dst.1 + size.1 - 1];
             let lines = dib.height().unsigned_abs();
@@ -1238,7 +1244,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         }
         "SetDIBitsToDevice" => {
             let (w, h, ys, start, mut lines) = (args[3], args[4], args[6], args[7], args[8]);
-            let height = memory.read_u32(args[10] + 8).unwrap_or(0) as i32;
+            let height = memory.read_u32_at(arg(10) + 8).unwrap_or(0) as i32;
             if height >= 0 {
                 let src_height = (height as u32).min(ys + h);
                 lines = if src_height < start { 0 } else { lines.min(src_height - start) };
@@ -1246,7 +1252,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
                     return ok(0);
                 }
             }
-            let Some(dib) = user_dib(memory, args[10], args[9], args[11], (height >= 0).then_some(lines)) else { return ok(0) };
+            let Some(dib) = user_dib(memory, arg(10), arg(9), args[11], (height >= 0).then_some(lines)) else { return ok(0) };
             let dst = (a(1), a(2));
             let bounds = [dst.0, dst.1, dst.0 + w as i32 - 1, dst.1 + h as i32 - 1];
             let rec = emf::DiBits { kind: emr::SETDIBITSTODEVICE, bounds, dst, src: (a(5), ys as i32), src_size: (w as i32, h as i32), usage: args[11], rop: 0x00CC_0020, dst_size: (w as i32, h as i32), start_scan: start, scans: lines, dib: Some(dib) };
@@ -1256,35 +1262,35 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         "ExtTextOutA" | "ExtTextOutW" | "TextOutA" | "TextOutW" => {
             let ext = name.starts_with("Ext");
             let wide = name.ends_with('W');
-            let (options, rect_va, text_va, count, dx_va) = if ext { (args[3], args[4], args[5], args[6], args[7]) } else { (0, 0, args[3], args[4], 0) };
+            let (options, rect_va, text_va, count, dx_va) = if ext { (args[3], arg(4), arg(5), args[6], arg(7)) } else { (0, 0, arg(3), args[4], 0) };
             let count = count.min(1 << 16);
             let chars: Vec<u16> = if wide {
-                let b = memory.read_bytes(text_va, 2 * count as usize).unwrap_or_default();
+                let b = memory.read_bytes_at(text_va, 2 * count as usize).unwrap_or_default();
                 b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
             } else if options & 0x10 != 0 {
                 // ETO_GLYPH_INDEX: 16-bit glyphs even for the A call.
-                let b = memory.read_bytes(text_va, 2 * count as usize).unwrap_or_default();
+                let b = memory.read_bytes_at(text_va, 2 * count as usize).unwrap_or_default();
                 b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
             } else {
-                unicode::ansi_to_wide(&memory.read_bytes(text_va, count as usize).unwrap_or_default())
+                unicode::ansi_to_wide(&memory.read_bytes_at(text_va, count as usize).unwrap_or_default())
             };
             let rect = if rect_va != 0 { read_rect(memory, rect_va) } else { None };
             let per = if options & 0x2000 != 0 { 2 } else { 1 };
             let dx = (dx_va != 0).then(|| {
-                let b = memory.read_bytes(dx_va, 4 * per * chars.len()).unwrap_or_default();
+                let b = memory.read_bytes_at(dx_va, 4 * per * chars.len()).unwrap_or_default();
                 b.chunks_exact(4).map(|c| emf::i32_at(c, 0)).collect()
             });
             ok(record_text(ctx, memory, hdc, a(1), a(2), options, rect, chars, dx) as u32)
         }
         "GdiComment" => {
-            let data = memory.read_bytes(args[2], args[1] as usize).unwrap_or_default();
+            let data = memory.read_bytes_at(arg(2), args[1] as usize).unwrap_or_default();
             record(ctx, hdc, Record::Comment(data));
             ok(1)
         }
         // USER32's rectangles: the brush selected, PatBlt, the old brush
         // back (as Windows' FillRect records).
         "FillRect" | "FrameRect" | "InvertRect" => {
-            let Some(r) = read_rect(memory, crate::win32::x64::whole_arg(ctx, args, 1)) else { return ok(0) };
+            let Some(r) = read_rect(memory, arg(1)) else { return ok(0) };
             if name == "InvertRect" {
                 record_patblt(ctx, hdc, [r[0], r[1], r[2] - r[0], r[3] - r[1]], 0x0055_0009);
                 return ok(1);
@@ -1480,11 +1486,12 @@ fn insert(ctx: &ApiContext, file: Vec<u8>) -> u32 {
     ctx.shared.borrow_mut().gdi.insert(GdiObject::EnhMetaFile(file))
 }
 
-fn guest_path(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
+/// A file name at a whole address (#2064).
+fn guest_path(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u8> {
     if wide {
-        unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+        unicode::wide_to_ansi(&unicode::read_wstr_at(memory, va))
     } else {
-        crate::win32::read_cstr(memory, va)
+        crate::win32::read_cstr_at(memory, va)
     }
 }
 
@@ -1502,12 +1509,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let ok = |v: u32| Some(ApiOutcome::new(v, count));
+    // A 64-bit program's names, structures and buffers whole: they may be
+    // above 4 GiB (#2064).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         // (reference DC, file name, frame in 0.01 mm, description)
         "CreateEnhMetaFileA" | "CreateEnhMetaFileW" => {
             let wide = name.ends_with('W');
-            let file = if args[1] != 0 {
-                let path = guest_path(memory, args[1], wide);
+            let file = if arg(1) != 0 {
+                let path = guest_path(memory, arg(1), wide);
                 match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
                     Ok(host) => {
                         // Made now, as CreateFile would.
@@ -1521,18 +1531,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 None
             };
-            let frame = if args[2] != 0 { read_rect(memory, args[2]) } else { None };
+            let frame = if arg(2) != 0 { read_rect(memory, arg(2)) } else { None };
             // "Program\0Title\0\0", NULs kept.
-            let description = if args[3] != 0 {
+            let description = if arg(3) != 0 {
                 let mut units = Vec::new();
-                let mut at = args[3];
+                let mut at = arg(3);
                 for _ in 0..2 {
                     let part: Vec<u16> = if wide {
-                        unicode::read_wstr(memory, at)
+                        unicode::read_wstr_at(memory, at)
                     } else {
-                        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, at))
+                        unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, at))
                     };
-                    let len = if wide { 2 * (part.len() as u32 + 1) } else { crate::win32::read_cstr(memory, at).len() as u32 + 1 };
+                    let len = if wide { 2 * (part.len() as u64 + 1) } else { crate::win32::read_cstr_at(memory, at).len() as u64 + 1 };
                     at += len;
                     units.extend(part);
                     units.push(0);
@@ -1568,18 +1578,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(removed as u32)
         }
         "GetEnhMetaFileA" | "GetEnhMetaFileW" => {
-            let path = guest_path(memory, args[0], name.ends_with('W'));
+            let path = guest_path(memory, arg(0), name.ends_with('W'));
             let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::read(host).ok());
             ok(bytes.and_then(|b| from_bits(ctx, &b)).unwrap_or(0))
         }
         "SetEnhMetaFileBits" => {
-            let bytes = memory.read_bytes(args[1], args[0] as usize).unwrap_or_default();
+            let bytes = memory.read_bytes_at(arg(1), args[0] as usize).unwrap_or_default();
             ok(from_bits(ctx, &bytes).unwrap_or(0))
         }
         "CopyEnhMetaFileA" | "CopyEnhMetaFileW" => {
             let Some(file) = metafile(ctx, args[0]) else { return ok(0) };
-            if args[1] != 0 {
-                let path = guest_path(memory, args[1], name.ends_with('W'));
+            if arg(1) != 0 {
+                let path = guest_path(memory, arg(1), name.ends_with('W'));
                 let written = crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write).ok().is_some_and(|host| std::fs::write(host, &file).is_ok());
                 if !written {
                     return ok(0);
@@ -1591,20 +1601,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // buffer, else what fits copied.
         "GetEnhMetaFileBits" => {
             let Some(file) = metafile(ctx, args[0]) else { return ok(0) };
-            if args[2] == 0 {
+            if arg(2) == 0 {
                 return ok(file.len() as u32);
             }
             let n = file.len().min(args[1] as usize);
-            ok(if memory.write_bytes(args[2], &file[..n]).is_some() { n as u32 } else { 0 })
+            ok(if memory.write_bytes_at(arg(2), &file[..n]).is_some() { n as u32 } else { 0 })
         }
         "GetEnhMetaFileHeader" => {
             let Some(file) = metafile(ctx, args[0]) else { return ok(0) };
             let size = (emf::u32_at(&file, 4) as usize).min(file.len());
-            if args[2] == 0 {
+            if arg(2) == 0 {
                 return ok(size as u32);
             }
             let n = size.min(args[1] as usize);
-            ok(if memory.write_bytes(args[2], &file[..n]).is_some() { n as u32 } else { 0 })
+            ok(if memory.write_bytes_at(arg(2), &file[..n]).is_some() { n as u32 } else { 0 })
         }
         "GetEnhMetaFileDescriptionA" | "GetEnhMetaFileDescriptionW" => {
             let Some(header) = metafile(ctx, args[0]).and_then(|f| emf::Header::parse(&f)) else { return ok(u32::MAX) };
@@ -1615,12 +1625,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let wide = name.ends_with('W');
             let bytes: Vec<u8> = if wide { units.iter().flat_map(|c| c.to_le_bytes()).collect() } else { units.split(|&c| c == 0).map(unicode::wide_to_ansi).collect::<Vec<_>>().join(&0u8).into_iter().collect() };
             let length = if wide { units.len() } else { bytes.len() };
-            if args[2] == 0 {
+            if arg(2) == 0 {
                 return ok(length as u32);
             }
             let chars = length.min(args[1] as usize);
             let n = if wide { 2 * chars } else { chars };
-            let _ = memory.write_bytes(args[2], &bytes[..n]);
+            let _ = memory.write_bytes_at(arg(2), &bytes[..n]);
             ok(chars as u32)
         }
         "GetEnhMetaFilePaletteEntries" => {
@@ -1629,9 +1639,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 Some(Record::Eof { palette }) => palette,
                 _ => Vec::new(),
             };
-            if args[2] != 0 {
+            if arg(2) != 0 {
                 let n = palette.len().min(args[1] as usize);
-                let _ = memory.write_bytes(args[2], &words(&palette[..n]));
+                let _ = memory.write_bytes_at(arg(2), &words(&palette[..n]));
                 return ok(n as u32);
             }
             ok(palette.len() as u32)
@@ -1639,21 +1649,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GdiComment" => ok(0),
         "PlayEnhMetaFile" => {
             let Some(file) = metafile(ctx, args[1]) else { return ok(0) };
-            let rect = read_rect(memory, args[2]);
+            let rect = read_rect(memory, arg(2));
             ok(enumerate(ctx, memory, args[0], &file, None, 0, rect) as u32)
         }
         "EnumEnhMetaFile" => {
             let Some(file) = metafile(ctx, args[1]) else { return ok(0) };
-            if args[0] != 0 && args[4] == 0 {
+            if args[0] != 0 && arg(4) == 0 {
                 return ok(0);
             }
-            let rect = if args[4] != 0 { read_rect(memory, args[4]) } else { None };
-            ok(enumerate(ctx, memory, args[0], &file, Some(args[2]), args[3], rect) as u32)
+            let rect = if arg(4) != 0 { read_rect(memory, arg(4)) } else { None };
+            ok(enumerate(ctx, memory, args[0], &file, Some(arg(2)), arg(3), rect) as u32)
         }
         // (DC, handle table, record, handles)
         "PlayEnhMetaFileRecord" => {
-            let size = memory.read_u32(args[2] + 4).unwrap_or(0).min(64 << 20);
-            let Some(bytes) = memory.read_bytes(args[2], size as usize) else { return ok(0) };
+            let size = memory.read_u32_at(arg(2) + 4).unwrap_or(0).min(64 << 20);
+            let Some(bytes) = memory.read_bytes_at(arg(2), size as usize) else { return ok(0) };
             let table = args[1];
             let player = ctx.shared.borrow_mut().gdi.emf_play.remove(&table);
             let mut player = player.unwrap_or_else(|| Playback::new(ctx, memory, args[0], None, None, table, args[3]));
@@ -1753,8 +1763,9 @@ fn apply_transform(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &Playback)
 }
 
 /// Play a metafile: each record through `callback` (a guest
-/// ENHMFENUMPROC) or, without one, played.
-fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u8], callback: Option<u32>, data: u32, rect: Option<RectL>) -> bool {
+/// ENHMFENUMPROC) or, without one, played. The callback and its data are
+/// whole (a 64-bit program's, #2064).
+fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u8], callback: Option<u64>, data: u64, rect: Option<RectL>) -> bool {
     let Some(header) = emf::Header::parse(file) else { return false };
     let n = u32::from(header.handles).max(1);
     let ptr = memory.ptr_size();
@@ -1784,7 +1795,7 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u
             Some(proc_va) => {
                 let rec = scratch.put(ctx, memory, bytes);
                 ctx.shared.borrow_mut().gdi.emf_play.insert(table, player.clone());
-                let r = memory.call_guest(proc_va, &[hdc, table, rec, n, data]);
+                let r = memory.call_guest_at(proc_va, &[u64::from(hdc), u64::from(table), u64::from(rec), u64::from(n), data]).map(|v| v as u32);
                 if let Some(p) = ctx.shared.borrow_mut().gdi.emf_play.remove(&table) {
                     player = p;
                 }
@@ -2357,5 +2368,7 @@ pub fn clipboard_handle(ctx: &ApiContext, bytes: &[u8]) -> Option<u32> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod high_tests;
 #[cfg(test)]
 mod wine;
