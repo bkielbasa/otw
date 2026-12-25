@@ -14,7 +14,7 @@ use crate::{
         Painter, ResName, WM_COMMAND, WS_CAPTION, WS_POPUP,
     },
     win32::{
-        read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMenu, GuestWindow,
+        ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt, GuestMenu, GuestWindow,
         MenuItem, RawInput,
     },
 };
@@ -73,14 +73,20 @@ pub fn load_menu_template(
     memory: &mut dyn GuestMemory,
     va: u32,
 ) -> u32 {
+    load_menu_template_at(ctx, memory, u64::from(va))
+}
+
+/// [`load_menu_template`] at a whole address: LoadMenuIndirect's template
+/// in a 64-bit program's memory may be above 4 GiB (#2028).
+fn load_menu_template_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> u32 {
     let version = memory
-        .read_bytes(va, 4)
+        .read_bytes_at(va, 4)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .unwrap_or(0);
     let header = memory
-        .read_bytes(va + 2, 2)
+        .read_bytes_at(va + 2, 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .unwrap_or(0) as u32;
+        .unwrap_or(0) as u64;
     if version == 1 {
         // MENUEX: { version, offset to the items, help ID }.
         let mut cursor = va + 4 + header;
@@ -98,11 +104,11 @@ pub fn load_menu_template(
 }
 
 /// A MENU or MENUEX resource's item text: UTF-16, kept whole (#771).
-fn read_wide(memory: &mut dyn GuestMemory, cursor: &mut u32) -> Vec<u16> {
+fn read_wide(memory: &mut dyn GuestMemory, cursor: &mut u64) -> Vec<u16> {
     let mut text: Vec<u16> = Vec::new();
     for _ in 0..512 {
         let unit = memory
-            .read_bytes(*cursor, 2)
+            .read_bytes_at(*cursor, 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .unwrap_or(0);
         *cursor += 2;
@@ -203,20 +209,20 @@ fn strip_mnemonics(text: &[u16]) -> (Vec<u16>, Vec<usize>) {
 fn parse_items_ex(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    cursor: &mut u32,
+    cursor: &mut u64,
     menu: u32,
     depth: usize,
 ) {
     if depth > 8 {
         return;
     }
-    let dword = |memory: &mut dyn GuestMemory, at: u32| memory.read_u32(at).unwrap_or(0);
+    let dword = |memory: &mut dyn GuestMemory, at: u64| memory.read_u32_at(at).unwrap_or(0);
     for _ in 0..256 {
         let kind = dword(memory, *cursor);
         let state = dword(memory, *cursor + 4);
         let id = dword(memory, *cursor + 8);
         let flags = memory
-            .read_bytes(*cursor + 12, 2)
+            .read_bytes_at(*cursor + 12, 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .unwrap_or(0x80);
         *cursor += 14;
@@ -247,7 +253,7 @@ fn parse_items_ex(
 fn parse_items(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    cursor: &mut u32,
+    cursor: &mut u64,
     menu: u32,
     depth: usize,
 ) {
@@ -256,7 +262,7 @@ fn parse_items(
     }
     for _ in 0..256 {
         let flags = memory
-            .read_bytes(*cursor, 2)
+            .read_bytes_at(*cursor, 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .unwrap_or(0x80) as u32;
         *cursor += 2;
@@ -266,7 +272,7 @@ fn parse_items(
         };
         if flags & MF_POPUP == 0 {
             item.id = memory
-                .read_bytes(*cursor, 2)
+                .read_bytes_at(*cursor, 2)
                 .map(|b| u16::from_le_bytes([b[0], b[1]]))
                 .unwrap_or(0) as u32;
             *cursor += 2;
@@ -356,9 +362,9 @@ fn load_accelerators(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     instance: u32,
-    name_va: u32,
+    name_va: u64,
 ) -> u32 {
-    let name = user::res_name(memory, name_va);
+    let name = user::res_name_at(memory, name_va);
     let Some((va, size)) = user::find_resource_any(ctx, memory, instance, &ResName::Id(9), &name)
     else {
         return 0;
@@ -385,9 +391,9 @@ fn translate_accelerator(
     memory: &mut dyn GuestMemory,
     hwnd: u32,
     table: u32,
-    msg_va: u32,
+    msg_va: u64,
 ) -> u32 {
-    let message = user::read_message(memory, msg_va);
+    let message = user::read_message_at(memory, msg_va);
     let entries = ctx
         .shared
         .borrow()
@@ -507,6 +513,9 @@ pub fn dispatch(
     count: usize,
 ) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // A 64-bit program's pointers whole: above 4 GiB with a low half of 0
+    // is no NULL, under 0x10000 no resource ID (#2028).
+    let arg = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     match name {
         // EndMenu: the calling thread's menu, if one is up, closes.
         "EndMenu" => {
@@ -516,12 +525,15 @@ pub fn dispatch(
         }
         "CreateMenu" => ok(new_menu(ctx, false)),
         "CreatePopupMenu" => ok(new_menu(ctx, true)),
-        "LoadMenuA" => ok(load_menu(ctx, memory, args[0], args[1])),
-        "LoadMenuW" => {
-            let name = user::res_name_wide(memory, args[1]);
+        "LoadMenuA" => {
+            let name = user::res_name_at(memory, arg(1));
             ok(load_menu_named(ctx, memory, args[0], name))
         }
-        "LoadMenuIndirectA" | "LoadMenuIndirectW" => ok(load_menu_template(ctx, memory, args[0])),
+        "LoadMenuW" => {
+            let name = user::res_name_wide_at(memory, arg(1));
+            ok(load_menu_named(ctx, memory, args[0], name))
+        }
+        "LoadMenuIndirectA" | "LoadMenuIndirectW" => ok(load_menu_template_at(ctx, memory, arg(0))),
         "DestroyMenu" => {
             let mut shared = ctx.shared.borrow_mut();
             fn remove(gui: &mut crate::win32::GuiState, menu: u32, depth: usize) {
@@ -651,7 +663,7 @@ pub fn dispatch(
             let text = ctx.shared.borrow().gui.menus[&menu].items[index]
                 .text
                 .clone();
-            ok(give_text(ctx, memory, &text, args[2], args[3], name.ends_with('W')).0)
+            ok(give_text(ctx, memory, &text, arg(2), args[3], name.ends_with('W')).0)
         }
         "CheckMenuItem" | "EnableMenuItem" => {
             let Some((menu, index)) = locate(ctx, args[0], args[1], args[2]) else {
@@ -706,21 +718,21 @@ pub fn dispatch(
         }
         "HiliteMenuItem" => ok(1),
         "AppendMenuA" | "InsertMenuA" | "ModifyMenuA" | "AppendMenuW" | "InsertMenuW" | "ModifyMenuW" => {
-            let (menu, position, flags, id, data) = if name.starts_with("AppendMenu") {
-                (args[0], u32::MAX, args[1] | MF_BYPOSITION, args[2], args[3])
+            let (menu, position, flags, id) = if name.starts_with("AppendMenu") {
+                (args[0], u32::MAX, args[1] | MF_BYPOSITION, args[2])
             } else {
-                (args[0], args[1], args[2], args[3], args[4])
+                (args[0], args[1], args[2], args[3])
             };
+            // lpNewItem whole: the text, an MF_BITMAP item's bitmap, an
+            // MF_OWNERDRAW one's data (#1557, #2028).
+            let whole = arg(if name.starts_with("AppendMenu") { 3 } else { 4 });
             // The item's text: whole from a W function, through the code
             // page from a program's A one (#771).
-            let text = if flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 && data >= 0x10000 {
-                read_text(ctx, memory, data, name.ends_with('W'))
+            let text = if flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 && whole >= 0x10000 {
+                read_text(ctx, memory, whole, name.ends_with('W'))
             } else {
                 Vec::new()
             };
-            // lpNewItem whole: an MF_BITMAP item's bitmap, an
-            // MF_OWNERDRAW one's data (#1557).
-            let whole = crate::win32::x64::whole_arg(ctx, args, if name.starts_with("AppendMenu") { 3 } else { 4 });
             let item = MenuItem {
                 flags: flags & !(MF_BYPOSITION) & 0xFFFF,
                 id: if flags & MF_POPUP != 0 { 0 } else { id },
@@ -807,14 +819,14 @@ pub fn dispatch(
             // menu already up on the thread (ERROR_POPUP_ALREADY_ACTIVE);
             // #1639, #1651, ncmouse1600.c rounds r1639 and r1651, runs
             // 51320944469 and 51331086673.)
-            let params = if name == "TrackPopupMenuEx" { args[5] } else { 0 };
+            let params = if name == "TrackPopupMenuEx" { arg(5) } else { 0 };
             let error = {
                 let shared = ctx.shared.borrow();
                 if !shared.gui.menus.contains_key(&menu) {
                     1401
                 } else if shared.gui.window(owner).is_none() {
                     1400
-                } else if params != 0 && memory.read_u32(params) != Some(20) {
+                } else if params != 0 && memory.read_u32_at(params) != Some(20) {
                     87
                 } else if shared.gui.menu_tracking {
                     1446
@@ -828,14 +840,12 @@ pub fn dispatch(
             }
             ok(track_popup(ctx, memory, menu, flags, x, y, owner))
         }
-        "LoadAcceleratorsA" => ok(load_accelerators(ctx, memory, args[0], args[1])),
+        "LoadAcceleratorsA" => ok(load_accelerators(ctx, memory, args[0], arg(1))),
         "DestroyAcceleratorTable" => {
             ctx.shared.borrow_mut().gui.accelerators.remove(&args[0]);
             ok(1)
         }
-        "TranslateAcceleratorA" => ok(translate_accelerator(
-            ctx, memory, args[0], args[1], args[2],
-        )),
+        "TranslateAcceleratorA" => ok(translate_accelerator(ctx, memory, args[0], args[1], arg(2))),
         "CopyAcceleratorTableA" => {
             let entries = ctx
                 .shared
@@ -845,7 +855,7 @@ pub fn dispatch(
                 .get(&args[0])
                 .cloned()
                 .unwrap_or_default();
-            if args[1] == 0 {
+            if arg(1) == 0 {
                 return ok(entries.len() as u32);
             }
             // ACCEL: fVirt (byte, padded), key, cmd: six bytes each.
@@ -856,7 +866,7 @@ pub fn dispatch(
                 bytes.extend_from_slice(&(*key as u16).to_le_bytes());
                 bytes.extend_from_slice(&(*cmd as u16).to_le_bytes());
             }
-            let _ = memory.write_bytes(args[1], &bytes);
+            let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(entries.len().min(args[2] as usize) as u32)
         }
         _ => None,
@@ -871,3 +881,5 @@ mod tracking_tests;
 mod by_command_tests;
 #[cfg(test)]
 mod unicode_text_tests;
+#[cfg(test)]
+mod high_tests;

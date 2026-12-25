@@ -11,11 +11,12 @@ use super::*;
 
 /// A string a menu function was given: UTF-16 from a W function, else as
 /// `text_from_a` takes it.
-pub(super) fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+/// `va` whole: a 64-bit program's may be above 4 GiB (#2028).
+pub(super) fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide {
-        crate::win32::unicode::read_wstr(memory, va)
+        crate::win32::unicode::read_wstr_at(memory, va)
     } else {
-        let bytes = read_cstr(memory, va);
+        let bytes = crate::win32::read_cstr_at(memory, va);
         text_from_a(ctx, memory, &bytes)
     }
 }
@@ -25,14 +26,14 @@ pub(super) fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32,
 /// `text_to_a` makes it to an A one, cut to the buffer with its NUL. No
 /// buffer (or no room): nothing written. Returns the characters written,
 /// or the text's length in the caller's characters when nothing was, and
-/// whether it was written.
-pub(super) fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16], buffer: u32, capacity: u32, wide: bool) -> (u32, bool) {
+/// whether it was written. `buffer` whole (#2028).
+pub(super) fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16], buffer: u64, capacity: u32, wide: bool) -> (u32, bool) {
     if wide {
         if buffer == 0 || capacity == 0 {
             return (units.len() as u32, false);
         }
         let n = units.len().min(capacity as usize - 1);
-        crate::win32::unicode::write_wide(memory, buffer, &units[..n], true);
+        crate::win32::unicode::write_wide_at(memory, buffer, &units[..n], true);
         (n as u32, true)
     } else {
         let bytes = text_to_a(ctx, memory, units);
@@ -40,7 +41,7 @@ pub(super) fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &
             return (bytes.len() as u32, false);
         }
         let n = bytes.len().min(capacity as usize - 1);
-        let _ = write_cstr(memory, buffer, &bytes[..n]);
+        let _ = crate::win32::write_cstr_at(memory, buffer, &bytes[..n]);
         (n as u32, true)
     }
 }
@@ -65,28 +66,30 @@ const STATE_FLAGS: u32 = 0x3 | 0x8 | 0x80 | 0x1000;
 /// MENUITEMINFO field `index` in the process's layout: cbSize, fMask,
 /// fType, fState, wID, hSubMenu, hbmpChecked, hbmpUnchecked, dwItemData,
 /// dwTypeData, cch, hbmpItem.
-pub(super) fn mii(memory: &mut dyn GuestMemory, info: u32, index: usize) -> u32 {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).get32(memory, index)
+/// (The MENUITEMINFO at its whole address: a 64-bit program's may be
+/// above 4 GiB, #2028.)
+pub(super) fn mii(memory: &mut dyn GuestMemory, info: impl Into<u64>, index: usize) -> u32 {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::MENUITEMINFO, info.into()).get32(memory, index)
 }
 
-pub(super) fn set_mii(memory: &mut dyn GuestMemory, info: u32, index: usize, value: u32) {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).set(memory, index, value);
+pub(super) fn set_mii(memory: &mut dyn GuestMemory, info: impl Into<u64>, index: usize, value: u32) {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::MENUITEMINFO, info.into()).set(memory, index, value);
 }
 
 /// A pointer-sized MENUITEMINFO field whole (dwItemData, hbmpItem, a
 /// bitmap in dwTypeData).
-fn mii_wide(memory: &mut dyn GuestMemory, info: u32, index: usize) -> u64 {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).get(memory, index)
+fn mii_wide(memory: &mut dyn GuestMemory, info: u64, index: usize) -> u64 {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::MENUITEMINFO, info).get(memory, index)
 }
 
-fn set_mii_wide(memory: &mut dyn GuestMemory, info: u32, index: usize, value: u64) {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).set_wide(memory, index, value);
+fn set_mii_wide(memory: &mut dyn GuestMemory, info: u64, index: usize, value: u64) {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::MENUITEMINFO, info).set_wide(memory, index, value);
 }
 
 /// The mask a MENUITEMINFO of its cbSize can say: the old one (44 bytes,
 /// 72 in a 64-bit process) has no hbmpItem, and MIIM_BITMAP is left
 /// out (the field after it is not written, mdi1557 round m).
-fn usable_mask(memory: &mut dyn GuestMemory, info: u32) -> u32 {
+fn usable_mask(memory: &mut dyn GuestMemory, info: u64) -> u32 {
     let mask = mii(memory, info, 1);
     let full = crate::win32::x64::MENUITEMINFO.size(memory.ptr_size() == 8);
     if mii(memory, info, 0) < full {
@@ -129,10 +132,11 @@ pub(super) fn menu_state(item: &MenuItem) -> u32 {
 /// MIIM_STRING, or MIIM_TYPE of a string item (MFT_STRING, which takes
 /// the bitmap away); the bitmap with MIIM_BITMAP, or MIIM_TYPE with
 /// MFT_BITMAP (from dwTypeData). None: left as it was.
-fn info_text_and_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32, mask: u32, kind: u32, wide: bool) -> (Option<Vec<u16>>, Option<u64>) {
+fn info_text_and_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u64, mask: u32, kind: u32, wide: bool) -> (Option<Vec<u16>>, Option<u64>) {
     let typed_string = mask & MIIM_TYPE != 0 && kind & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0;
     let string = mask & MIIM_STRING != 0 || typed_string;
-    let va = mii(memory, info, 9);
+    // (dwTypeData whole: a 64-bit program's text may be above 4 GiB.)
+    let va = mii_wide(memory, info, 9);
     let text = (string && va >= 0x10000).then(|| read_text(ctx, memory, va, wide));
     let bitmap = if mask & MIIM_TYPE != 0 && kind & MF_BITMAP != 0 {
         Some(mii_wide(memory, info, 9))
@@ -150,7 +154,7 @@ fn info_text_and_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u3
 /// info's type, state, ID or submenu, text, bitmap and data, before the
 /// item named (at the end when there is none).
 pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
-    let info = args[3];
+    let info = crate::win32::x64::whole_arg(ctx, args, 3);
     let mask = usable_mask(memory, info);
     let kind = if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 { mii(memory, info, 2) } else { 0 };
     let state = if mask & MIIM_STATE != 0 { mii(memory, info, 3) } else { 0 };
@@ -181,7 +185,7 @@ pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
 /// SetMenuItemInfo(menu, item, by position, MENUITEMINFO*): the item
 /// named (by command, in submenus too) takes what the mask says.
 pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
-    let info = args[3];
+    let info = crate::win32::x64::whole_arg(ctx, args, 3);
     let mask = usable_mask(memory, info);
     let kind = mii(memory, info, 2);
     let state = mii(memory, info, 3);
@@ -239,7 +243,7 @@ pub(super) fn get_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
     let item = locate(ctx, args[0], args[1], by).and_then(|(menu, index)| ctx.shared.borrow().gui.menus.get(&menu).and_then(|m| m.items.get(index).cloned()));
     let Some(item) = item else { return 0 };
-    let info = args[3];
+    let info = crate::win32::x64::whole_arg(ctx, args, 3);
     let mask = usable_mask(memory, info);
     let kind = item.flags & TYPE_FLAGS;
     let state = item.flags & STATE_FLAGS;
@@ -278,7 +282,7 @@ pub(super) fn get_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
         let length = text_length(ctx, memory, &item.text, wide);
         set_mii(memory, info, 10, length);
     } else if mask & MIIM_STRING != 0 || (mask & MIIM_TYPE != 0 && kind & MF_SEPARATOR == 0) {
-        let (va, capacity) = (mii(memory, info, 9), mii(memory, info, 10));
+        let (va, capacity) = (mii_wide(memory, info, 9), mii(memory, info, 10));
         let (count, _) = give_text(ctx, memory, &item.text, va, capacity, wide);
         set_mii(memory, info, 10, count);
     } else if mask & MIIM_TYPE != 0 {
