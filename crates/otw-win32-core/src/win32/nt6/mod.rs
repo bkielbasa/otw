@@ -476,11 +476,19 @@ pub mod testing {
         /// (method, the argument that is the out pointer, the pointer
         /// written there), as a QueryInterface does.
         pub answers: Vec<(u64, usize, u64)>,
+        /// What to look at while a function is called: (function, the
+        /// argument that is a pointer, the offset of a pointer to follow
+        /// in what it points at or none, how many bytes); what was there
+        /// lands in `seen` as (function, its arguments, the bytes), e.g.
+        /// a structure in OTW's scratch memory, reused once the call is
+        /// over.
+        pub peeks: Vec<(u64, usize, Option<u64>, usize)>,
+        pub seen: Vec<(u64, Vec<u64>, Vec<u8>)>,
     }
 
     impl High {
         pub fn new() -> Self {
-            Self { low: Calls::new(Sparse::new(8)), high: Default::default(), answers: Vec::new() }
+            Self { low: Calls::new(Sparse::new(8)), high: Default::default(), answers: Vec::new(), peeks: Vec::new(), seen: Vec::new() }
         }
 
         /// A program's COM object at `object`, its vtable at `vtable`
@@ -538,6 +546,15 @@ pub mod testing {
             let answers: Vec<(u64, u64)> = self.answers.iter().filter(|a| a.0 == func).filter_map(|&(_, at, value)| Some((*args.get(at)?, value))).collect();
             for (out, value) in answers {
                 let _ = self.write_bytes_at(out, &value.to_le_bytes());
+            }
+            let peeks: Vec<(u64, Option<u64>, usize)> = self.peeks.iter().filter(|p| p.0 == func).filter_map(|&(_, at, follow, len)| Some((*args.get(at)?, follow, len))).collect();
+            for (va, follow, len) in peeks {
+                let va = match follow {
+                    Some(offset) => self.read_bytes_at(va + offset, 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap_or_default())),
+                    None => va,
+                };
+                let bytes = self.read_bytes_at(va, len).unwrap_or_default();
+                self.seen.push((func, args.to_vec(), bytes));
             }
             self.low.call_guest_at(func, args)
         }

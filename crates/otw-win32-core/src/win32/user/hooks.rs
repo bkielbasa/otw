@@ -153,9 +153,9 @@ pub(crate) fn call_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i
 /// A WH_CALLWNDPROC(RET) hook's call with the CWPSTRUCT (CWPRETSTRUCT
 /// when `done`) at `cwp`, in the process's layout: handed as it is when
 /// the hook's form of the message is the same, else a copy with the
-/// message's text converted (`unicode::hook_message`). A message whose
-/// wParam or lParam does not fit 32 bits is handed as it is, whole
-/// (#2062).
+/// message's text converted (`unicode::hook_message`). A 64-bit program's
+/// wParam and lParam whole, as the structure has them: its text above
+/// 4 GiB converted from there (#2076; it was handed unconverted, #2062).
 fn message_hook(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -168,9 +168,6 @@ fn message_hook(
     let first = usize::from(done);
     let view = crate::win32::x64::View::new_at(memory, &layout, cwp);
     let (lparam, wparam) = (view.get(memory, first), view.get(memory, first + 1));
-    if u32::try_from(lparam).is_err() || u32::try_from(wparam).is_err() {
-        return call(memory, cwp);
-    }
     let (msg, hwnd) = (view.get32(memory, first + 2), view.get32(memory, first + 3));
     let mut result = None;
     let mut call = Some(call);

@@ -67,7 +67,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 use crate::win32::x64::{Layout, View, F};
-use crate::win32::{GuestMenu, MenuItem};
+use crate::win32::{GuestMemoryAt, GuestMenu, MenuItem};
 
 pub const WM_MDICREATE: u32 = 0x0220;
 pub const WM_MDIDESTROY: u32 = 0x0221;
@@ -271,8 +271,9 @@ pub struct Made {
     pub cy: i32,
     pub style: u32,
     pub ex_style: u32,
-    /// lpCreateParams: an MDICREATESTRUCT.
-    pub create_params: u32,
+    /// lpCreateParams: an MDICREATESTRUCT, whole (a 64-bit program's
+    /// WM_MDICREATE may hand one above 4 GiB, #2076).
+    pub create_params: u64,
     pub wide: bool,
 }
 
@@ -312,7 +313,7 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
             parent: client_hwnd,
             menu: c.first_id + n as u32,
             instance: made.instance,
-            param: made.create_params,
+            param: made.create_params as u32,
             wide: made.wide,
             title_wide: None,
             // (The names whole in the CREATESTRUCT, #2063; the rest as
@@ -322,7 +323,7 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
                 title: made.title_va,
                 menu: crate::kernel::syscall::widen(c.first_id + n as u32),
                 instance: crate::kernel::syscall::widen(made.instance),
-                param: u64::from(made.create_params),
+                param: made.create_params,
             }),
         },
     );
@@ -371,7 +372,7 @@ pub fn create_window_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, params: 
     // (The class by name, as the caller's text may be gone.)
     let param = params.whole.map_or(u64::from(params.param), |whole| whole.param);
     let block = create_struct(ctx, memory, &made, param);
-    made.create_params = block;
+    made.create_params = u64::from(block);
     let hwnd = create_child(ctx, memory, params.parent, made);
     free_scratch(ctx, block);
     hwnd
@@ -384,7 +385,7 @@ pub fn create_mdi_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
     let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let mut made = Made { class_va: arg(0), title_va: arg(1), instance: args[8], x: a(3), y: a(4), cx: a(5), cy: a(6), style: args[2], ex_style: 0, create_params: 0, wide: false };
     let block = create_struct(ctx, memory, &made, arg(9));
-    made.create_params = block;
+    made.create_params = u64::from(block);
     let hwnd = create_child(ctx, memory, args[7], made);
     free_scratch(ctx, block);
     hwnd
@@ -1098,10 +1099,14 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         WM_HSCROLL | WM_VSCROLL => super::mdi_scroll::scroll(ctx, memory, hwnd, msg == WM_VSCROLL, wparam),
         WM_MDICREATE => {
+            // (The MDICREATESTRUCT whole, as the sender's call gives it: a
+            // 64-bit program's may be above 4 GiB, and it is the child's
+            // lpCreateParams, #2076.)
+            let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             if lparam == 0 {
                 return 0;
             }
-            let view = View::new(memory, &MDICREATESTRUCT, lparam);
+            let view = View::new_at(memory, &MDICREATESTRUCT, lparam);
             let field = |memory: &mut dyn GuestMemory, i: usize| view.get32(memory, i);
             let made = Made {
                 // (The names whole, #2063.)
@@ -1132,8 +1137,10 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         WM_MDIGETACTIVE => {
             let active = client(ctx, hwnd).map_or(0, |c| c.active);
+            // (The BOOL whole, #2076.)
+            let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             if lparam != 0 {
-                let _ = memory.write_u32(lparam, (active != 0 && shape(ctx, active).maximized) as u32);
+                let _ = memory.write_u32_at(lparam, (active != 0 && shape(ctx, active).maximized) as u32);
             }
             active
         }
