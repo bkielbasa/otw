@@ -39,6 +39,7 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         strings
     });
     let mut handles = None;
+    let mut pseudo_console = None;
     let mut sandbox = crate::win32::sandbox::Launch::default();
     if flags & 0x8_0000 != 0 && info != 0 {
         // STARTUPINFOEX: the attribute list follows STARTUPINFO.
@@ -55,6 +56,11 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
                     let width = memory.ptr_size();
                     let list: Vec<u32> = (0..size / width).filter_map(|i| memory.read_ptr_at(value + u64::from(i * width)).map(|h| h as u32)).collect();
                     handles = Some(list);
+                }
+                // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: the value is the
+                // HPCON itself, not where it is (#2230).
+                if attribute == 0x2_0016 && value != 0 {
+                    pseudo_console = Some(value);
                 }
                 // Jobs, mitigations, child process policy, the AppContainer.
                 crate::win32::sandbox::attribute(memory, attribute, value, size, &mut sandbox);
@@ -95,6 +101,7 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         image64: None,
         service: false,
         crt_block: startup_crt_block(memory, info),
+        pseudo_console,
     }
 }
 

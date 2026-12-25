@@ -1021,6 +1021,33 @@ impl Screen {
         self.changed();
     }
 
+    /// A pseudoconsole's buffer: as large as its window, `columns` x
+    /// `lines`, nothing above it (#2230). Rows go from the top only as far
+    /// as the cursor's needs them to.
+    pub fn fit_buffer(&mut self, columns: i32, lines: i32) {
+        let columns = columns.clamp(1, 32766);
+        let lines = lines.clamp(1, CELLS_LARGEST as i32 / columns).min(32766);
+        let blank = Cell::blank(self.default_attr);
+        let fit = |row: &mut Vec<Cell>| row.resize(columns as usize, blank);
+        let drop = (self.cursor.1 - lines + 1).max(0);
+        let mut rows: Vec<Vec<Cell>> = (drop..self.height).take(lines as usize).map(|y| self.row(y).to_vec()).collect();
+        rows.resize(lines as usize, Vec::new());
+        rows.iter_mut().for_each(fit);
+        if let Some(saved) = &mut self.alternate {
+            saved.rows.truncate(lines as usize);
+            saved.rows.iter_mut().for_each(fit);
+            saved.cursor = (saved.cursor.0.min(columns - 1), saved.cursor.1.min(lines - 1));
+        }
+        self.rows = rows;
+        self.first = 0;
+        (self.width, self.height) = (columns, lines);
+        self.cursor = (self.cursor.0.min(columns - 1), (self.cursor.1 - drop).max(0));
+        self.window = (0, 0, columns, lines);
+        self.margins = None;
+        self.wrap_pending = false;
+        self.changed();
+    }
+
     /// `cls`: everything blank, the cursor and window at the top.
     pub fn clear(&mut self) {
         let blank = Cell::blank(self.attr);

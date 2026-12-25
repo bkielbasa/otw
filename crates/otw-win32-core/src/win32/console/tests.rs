@@ -666,8 +666,9 @@ fn a_pseudo_console_writes_to_its_pipe() {
     with(|s| s.attach(child_pid, console));
     write_file(&child, &mut memory, STD_OUTPUT, b"\x1b[1mbold\x1b[0m");
     assert_eq!(crate::win32::ipc::pipe_read(&ctx, &mut memory, reader, 64), Some(Ok(b"\x1b[1mbold\x1b[0m".to_vec())));
-    assert_eq!(with(|s| s.consoles[&console].screen().size()), (80, DEFAULT_HEIGHT));
+    assert_eq!(with(|s| s.consoles[&console].screen().size()), (80, 25), "no larger than its window (`pcon2230.c`)");
     assert_eq!(call(&ctx, &mut memory, "ClosePseudoConsole", &[hpcon]), 0);
+    process_ended(child_pid);
 }
 
 #[test]

@@ -58,6 +58,29 @@ pub fn pseudo_console_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, owne
     Some(write_end_waiting(ctx, memory, end, bytes, stalled))
 }
 
+/// The same with nobody to wait: what has no room yet stays in the pipe
+/// until it is read (a pseudoconsole's first words, sent before its
+/// program runs, #2230).
+pub fn pseudo_console_post(owner: u32, output: u32, bytes: &[u8]) {
+    let end = kobj::with(|k| match k.get(owner, output) {
+        Some(kobj::Object::PipeEnd { pipe, side }) => Some((*pipe, *side)),
+        _ => None,
+    });
+    if let Some(end) = end {
+        let stalled = Stalled { pid: owner, thread: 0, handle: output, blocking: false, ..Stalled::default() };
+        let _ = quota::put(end, bytes, stalled);
+    }
+}
+
+/// What is in a pseudoconsole's input pipe, read from its end (`pipe`,
+/// `side`); nothing when it is empty or its writer is gone (#2230).
+pub fn pseudo_console_read((pipe, side): (u64, usize)) -> Vec<u8> {
+    match take(pipe, side, 0x1_0000, false) {
+        Some(Ok(taken)) => taken.bytes,
+        _ => Vec::new(),
+    }
+}
+
 /// The write and its wait.
 fn write_end_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, side): (u64, usize), bytes: &[u8], stalled: Stalled) -> Result<usize, u32> {
     let to = 1 - side;

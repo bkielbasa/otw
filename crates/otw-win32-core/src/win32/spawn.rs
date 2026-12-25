@@ -616,6 +616,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     let std_handles = wanted.map(|handle| if handle == 0 { 0 } else { std_handle_for(parent, parent_pid, pid, handle, duplicated) });
     // What it gets of a console.
     crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
+    if let Some(hpcon) = options.pseudo_console {
+        crate::win32::console::child_in_pseudo_console(pid, hpcon);
+    }
     // (A service takes none of the caller's scripted input.)
     let lent = !helper && !options.service;
     if lent {

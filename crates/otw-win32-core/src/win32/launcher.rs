@@ -67,6 +67,9 @@ pub struct LaunchOptions {
     /// STARTUPINFO's cbReserved2/lpReserved2 bytes: the C runtime's
     /// descriptors its parent hands it (`ucrt::inherit`, #2145).
     pub crt_block: Option<Vec<u8>>,
+    /// PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: the HPCON it starts in
+    /// (`console::pseudo`, #2230).
+    pub pseudo_console: Option<u64>,
 }
 
 /// A program's [`Launcher`], if it may start others.

@@ -239,6 +239,8 @@ pub(super) fn put((pipe, side): (u64, usize), bytes: &[u8], stalled: Stalled) ->
         Ok(p.write_into(to, bytes, stalled).map_or(Put::Done(bytes.len()), Put::Waits))
     })?;
     kobj::notify_pipe(pipe, to);
+    // (A pseudoconsole reads its input as it comes, #2230.)
+    crate::win32::console::pseudo::pipe_written(pipe, to);
     Ok(put)
 }
 

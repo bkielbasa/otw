@@ -1,0 +1,323 @@
+no pipes 0x80070057
+== std, NULL handles
+CreatePseudoConsole 0
+CreateProcess 1
+child ends 0
+child exit code 0x7
+output ends with the program 258
+output ends after the close 0
+in type 2 mode 1 0x1f7
+out type 2 mode 1 0x7
+err type 2 mode 1 0x7
+processes 1 cp 437 437
+size 80,25 window 0,0-79,24 cursor 0,0
+output \e[?9001h\e[?1004h\e[?25l\e[?9001l\e[?1004l\e[2J\e[m\e[H\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h
+== std, none given
+CreatePseudoConsole 0
+CreateProcess 1
+child ends 0
+child exit code 0x7
+output ends with the program 258
+output ends after the close 0
+in type 3 mode 0 0xffffffff
+out type 1 mode 0 0xffffffff
+err type 1 mode 0 0xffffffff
+processes 1 cp 437 437
+size 80,25 window 0,0-79,24 cursor 0,0
+output \e[?9001h\e[?1004h\e[?25l\e[?9001l\e[?1004l\e[2J\e[m\e[H\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h
+== keys
+CreatePseudoConsole 0
+CreateProcess 1
+typed 0 a
+typed 1 Z
+typed 2 1
+typed 3 \r
+typed 4 \x09
+typed 5 \x7f
+typed 6 \x08
+typed 7 \x01
+typed 8 \x03
+typed 9 \e
+typed 10 \e[A
+typed 11 \e[B
+typed 12 \e[C
+typed 13 \e[D
+typed 14 \eOA
+typed 15 \e[H
+typed 16 \e[F
+typed 17 \e[3~
+typed 18 \e[5~
+typed 19 \e[15~
+typed 20 \eOP
+typed 21 \e[1;5C
+typed 22 \e[Z
+typed 23 \eb
+typed 24 \xc3\xa9
+typed 25 \n
+typed 26  
+typed 27 \e[200~x\e[201~
+typed 28 \e[I
+typed 29 \e[99z
+typed 30 \e[65;30;97;1;0;1_
+child ends 0
+child exit code 0
+output ends with the program 258
+output ends after the close 0
+key down vk 41 ch 0061 state 0 rep 1
+key up vk 41 ch 0061 state 0 rep 1
+key down vk 10 ch 0000 state 0x10 rep 1
+key down vk 5a ch 005a state 0x10 rep 1
+key up vk 5a ch 005a state 0x10 rep 1
+key up vk 10 ch 0000 state 0 rep 1
+key down vk 31 ch 0031 state 0 rep 1
+key up vk 31 ch 0031 state 0 rep 1
+key down vk 0d ch 000d state 0 rep 1
+key up vk 0d ch 000d state 0 rep 1
+key down vk 09 ch 0009 state 0 rep 1
+key up vk 09 ch 0009 state 0 rep 1
+key down vk 08 ch 0008 state 0 rep 1
+key up vk 08 ch 0008 state 0 rep 1
+key down vk 11 ch 0000 state 0x8 rep 1
+key down vk 08 ch 007f state 0x8 rep 1
+key up vk 08 ch 007f state 0x8 rep 1
+key up vk 11 ch 0000 state 0 rep 1
+key down vk 11 ch 0000 state 0x8 rep 1
+key down vk 41 ch 0001 state 0x8 rep 1
+key up vk 41 ch 0001 state 0x8 rep 1
+key up vk 11 ch 0000 state 0 rep 1
+key down vk 43 ch 0003 state 0x8 rep 1
+key up vk 43 ch 0003 state 0x8 rep 1
+key down vk 1b ch 001b state 0 rep 1
+key up vk 1b ch 001b state 0 rep 1
+key down vk 26 ch 0000 state 0x100 rep 1
+key up vk 26 ch 0000 state 0x100 rep 1
+key down vk 28 ch 0000 state 0x100 rep 1
+key up vk 28 ch 0000 state 0x100 rep 1
+key down vk 27 ch 0000 state 0x100 rep 1
+key up vk 27 ch 0000 state 0x100 rep 1
+key down vk 25 ch 0000 state 0x100 rep 1
+key up vk 25 ch 0000 state 0x100 rep 1
+key down vk 26 ch 0000 state 0 rep 1
+key up vk 26 ch 0000 state 0 rep 1
+key down vk 24 ch 0000 state 0x100 rep 1
+key up vk 24 ch 0000 state 0x100 rep 1
+key down vk 23 ch 0000 state 0x100 rep 1
+key up vk 23 ch 0000 state 0x100 rep 1
+key down vk 2e ch 0000 state 0x100 rep 1
+key up vk 2e ch 0000 state 0x100 rep 1
+key down vk 21 ch 0000 state 0x100 rep 1
+key up vk 21 ch 0000 state 0x100 rep 1
+key down vk 74 ch 0000 state 0 rep 1
+key up vk 74 ch 0000 state 0 rep 1
+key down vk 70 ch 0000 state 0 rep 1
+key up vk 70 ch 0000 state 0 rep 1
+key down vk 11 ch 0000 state 0x8 rep 1
+key down vk 27 ch 0000 state 0x108 rep 1
+key up vk 27 ch 0000 state 0x108 rep 1
+key up vk 11 ch 0000 state 0 rep 1
+key down vk 10 ch 0000 state 0x10 rep 1
+key down vk 09 ch 0009 state 0x10 rep 1
+key up vk 09 ch 0009 state 0x10 rep 1
+key up vk 10 ch 0000 state 0 rep 1
+key down vk 12 ch 0000 state 0x2 rep 1
+key down vk 42 ch 0062 state 0x2 rep 1
+key up vk 42 ch 0062 state 0x2 rep 1
+key up vk 12 ch 0000 state 0 rep 1
+key down vk 00 ch 00e9 state 0 rep 1
+key up vk 00 ch 00e9 state 0 rep 1
+key down vk 11 ch 0000 state 0x8 rep 1
+key down vk 0d ch 000a state 0x8 rep 1
+key up vk 0d ch 000a state 0x8 rep 1
+key up vk 11 ch 0000 state 0 rep 1
+key down vk 20 ch 0020 state 0 rep 1
+key up vk 20 ch 0020 state 0 rep 1
+key down vk 58 ch 0078 state 0 rep 1
+key up vk 58 ch 0078 state 0 rep 1
+record 16
+key down vk 41 ch 0061 state 0 rep 1
+output \e[?9001h\e[?1004h\e[?25l\e[?9001l\e[?1004l\e[2J\e[m\e[H\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h
+== keys with ENABLE_VIRTUAL_TERMINAL_INPUT
+CreatePseudoConsole 0
+CreateProcess 1
+typed 0 a
+typed 1 Z
+typed 2 1
+typed 3 \r
+typed 4 \x09
+typed 5 \x7f
+typed 6 \x08
+typed 7 \x01
+typed 8 \x03
+typed 9 \e
+typed 10 \e[A
+typed 11 \e[B
+typed 12 \e[C
+typed 13 \e[D
+typed 14 \eOA
+typed 15 \e[H
+typed 16 \e[F
+typed 17 \e[3~
+typed 18 \e[5~
+typed 19 \e[15~
+typed 20 \eOP
+typed 21 \e[1;5C
+typed 22 \e[Z
+typed 23 \eb
+typed 24 \xc3\xa9
+typed 25 \n
+typed 26  
+typed 27 \e[200~x\e[201~
+typed 28 \e[I
+typed 29 \e[99z
+typed 30 \e[65;30;97;1;0;1_
+child ends 0
+child exit code 0
+output ends with the program 258
+output ends after the close 0
+key down vk 00 ch 0061 state 0 rep 1
+key up vk 41 ch 0061 state 0 rep 1
+key down vk 10 ch 0000 state 0x10 rep 1
+key down vk 00 ch 005a state 0 rep 1
+key up vk 5a ch 005a state 0x10 rep 1
+key up vk 10 ch 0000 state 0 rep 1
+key down vk 00 ch 0031 state 0 rep 1
+key up vk 31 ch 0031 state 0 rep 1
+key down vk 00 ch 000d state 0 rep 1
+key up vk 0d ch 000d state 0 rep 1
+key down vk 00 ch 0009 state 0 rep 1
+key up vk 09 ch 0009 state 0 rep 1
+key down vk 00 ch 007f state 0 rep 1
+key up vk 08 ch 0008 state 0 rep 1
+key down vk 11 ch 0000 state 0x8 rep 1
+key down vk 00 ch 0008 state 0 rep 1
+key up vk 08 ch 007f state 0x8 rep 1
+key up vk 11 ch 0000 state 0 rep 1
+key down vk 11 ch 0000 state 0x8 rep 1
+key down vk 00 ch 0001 state 0 rep 1
+key up vk 41 ch 0001 state 0x8 rep 1
+key up vk 11 ch 0000 state 0 rep 1
+key down vk 00 ch 0003 state 0 rep 1
+key up vk 43 ch 0003 state 0x8 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key up vk 1b ch 001b state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0041 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0042 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0043 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0044 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 004f state 0 rep 1
+key down vk 00 ch 0041 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0048 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0046 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0033 state 0 rep 1
+key down vk 00 ch 007e state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0035 state 0 rep 1
+key down vk 00 ch 007e state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0031 state 0 rep 1
+key down vk 00 ch 0035 state 0 rep 1
+key down vk 00 ch 007e state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 004f state 0 rep 1
+key down vk 00 ch 0050 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0031 state 0 rep 1
+key down vk 00 ch 003b state 0 rep 1
+key down vk 00 ch 0035 state 0 rep 1
+key down vk 00 ch 0043 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 005a state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 0062 state 0 rep 1
+key down vk 00 ch 00e9 state 0 rep 1
+key up vk 00 ch 00e9 state 0 rep 1
+key down vk 11 ch 0000 state 0x8 rep 1
+key down vk 00 ch 000a state 0 rep 1
+key up vk 0d ch 000a state 0x8 rep 1
+key up vk 11 ch 0000 state 0 rep 1
+key down vk 00 ch 0020 state 0 rep 1
+key up vk 20 ch 0020 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0032 state 0 rep 1
+key down vk 00 ch 0030 state 0 rep 1
+key down vk 00 ch 0030 state 0 rep 1
+key down vk 00 ch 007e state 0 rep 1
+key down vk 00 ch 0078 state 0 rep 1
+key up vk 58 ch 0078 state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0032 state 0 rep 1
+key down vk 00 ch 0030 state 0 rep 1
+key down vk 00 ch 0031 state 0 rep 1
+key down vk 00 ch 007e state 0 rep 1
+key down vk 00 ch 001b state 0 rep 1
+key down vk 00 ch 005b state 0 rep 1
+key down vk 00 ch 0039 state 0 rep 1
+key down vk 00 ch 0039 state 0 rep 1
+key down vk 00 ch 007a state 0 rep 1
+key down vk 00 ch 0061 state 0 rep 1
+output \e[?9001h\e[?1004h\e[?25l\e[?9001l\e[?1004l\e[2J\e[m\e[H\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h
+== line
+CreatePseudoConsole 0
+CreateProcess 1
+echo d \e[?25l\e[2J\e[m\e[Hd\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h
+echo irx irx
+echo del \x08 \x08
+echo left \x08
+echo insert Qr\x08
+echo enter \r\n
+echo ctrl-c 
+echo q 
+child ends 0
+child exit code 0xc000013a
+output ends with the program 258
+output ends after the close 0
+== out
+CreatePseudoConsole 0
+CreateProcess 1
+child ends 0
+child exit code 0
+output ends with the program 258
+output ends after the close 0
+cursor 3,2
+output \e[?9001h\e[?1004h\e[?25l\e[2J\e[m\e[Hone\r\ntwo\r\n\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h\e]0;a title\x07\e[38;5;9m\e[48;5;4mred\e[?25l\e[m\e[4;6H\e[?25hat\e[?25l\e[H\e[K\r\n\e[K\e[38;5;9m\e[48;5;4m\r\n   \e[m\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\r\n\e[K\e[4;8H\e[?25h\e[?25l\e[H\e[?25h\e[32mgreen\e[?9001l\e[?1004l\e[m
+== ctrl
+CreatePseudoConsole 0
+CreateProcess 1
+child ends 0
+child exit code 0x3
+output ends with the program 258
+output ends after the close 0
+ctrl event 0
+woke
+output \e[?9001h\e[?1004h\e[?25l\e[?9001l\e[?1004l\e[2J\e[m\e[H\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h
+== stay
+CreatePseudoConsole 0
+CreateProcess 1
+closed with its program running
+child ends 0
+child exit code 0xc000013a
+output ends with the program 0
+output ends after the close 0
+waits
+output \e[?9001h\e[?1004h\e[?25l\e[?9001l\e[?1004l\e[2J\e[m\e[H\e]0;D:\x5ca\x5cotw\x5cotw\x5cscripts\x5cwindows-oracle\x5cpcon2230.exe\x07\e[?25h

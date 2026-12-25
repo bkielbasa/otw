@@ -31,6 +31,7 @@ pub mod codepage;
 pub mod conio;
 pub mod host;
 pub mod input;
+pub mod pseudo;
 pub mod screen;
 pub mod vt;
 
@@ -95,17 +96,6 @@ pub const DEFAULT_COLUMNS: i32 = 120;
 pub const DEFAULT_LINES: i32 = 30;
 pub const DEFAULT_HEIGHT: i32 = 3000;
 
-/// ConPTY: a console with no window, whose output goes to a pipe as text
-/// (UTF-8, with the program's escape sequences) and whose input comes
-/// from another.
-#[derive(Clone, Debug)]
-pub struct Pseudo {
-    /// The process that made it, and its handles to the pipes.
-    pub owner: u32,
-    pub input: u32,
-    pub output: u32,
-}
-
 #[derive(Debug)]
 pub struct Console {
     pub id: u32,
@@ -139,7 +129,8 @@ pub struct Console {
     /// The host process, once started; whether one was asked for.
     pub host: Option<u32>,
     pub wants_host: bool,
-    pub pseudo: Option<Pseudo>,
+    /// ConPTY's: it has no window, and a terminal shows it through pipes.
+    pub pseudo: Option<pseudo::Pseudo>,
     /// Ctrl+C was pressed: the read under way ends.
     pub interrupted: bool,
     /// How many reads wait for keys now (Ctrl+C ends only those).
@@ -372,6 +363,9 @@ struct Starting {
     hidden: bool,
     /// STARTUPINFO's lpTitle, for a console the program gets.
     title: Option<String>,
+    /// PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: the console it starts in
+    /// (#2230).
+    pseudo: Option<u32>,
 }
 
 #[derive(Debug, Default)]
@@ -683,7 +677,19 @@ pub fn set_title(ctx: &ApiContext, title: &str) {
 pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool, title: Option<String>) {
     with(|s| {
         let parent_console = s.console_of(parent);
-        s.starting.insert(child, Starting { parent_console, flags, hidden, title });
+        s.starting.insert(child, Starting { parent_console, flags, hidden, title, pseudo: None });
+    });
+}
+
+/// The process `child`, just created, starts in the pseudoconsole `hpcon`
+/// (PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE), when there is one.
+pub fn child_in_pseudo_console(child: u32, hpcon: u64) {
+    let id = hpcon as u32 & 0xFFFF;
+    with(|s| {
+        let there = s.consoles.get(&id).is_some_and(|c| c.pseudo.is_some());
+        if let Some(start) = s.starting.get_mut(&child).filter(|_| there) {
+            start.pseudo = Some(id);
+        }
     });
 }
 
@@ -719,6 +725,8 @@ pub fn process_starting(ctx: &ApiContext, console_program: bool, title: &str) {
 fn own_console(ctx: &ApiContext, start: Option<&Starting>) -> Option<bool> {
     match start? {
         Starting { flags, .. } if flags & DETACHED_PROCESS != 0 => None,
+        // (In a pseudoconsole it keeps its parent's, `pcon2230.c`.)
+        Starting { pseudo: Some(_), .. } => None,
         Starting { flags, parent_console, .. } if flags & (CREATE_NEW_CONSOLE | CREATE_NO_WINDOW) != 0 || parent_console.is_none() => {
             Some(!ctx.shared.borrow().std_given)
         }
@@ -739,6 +747,13 @@ fn starting_std_handles(ctx: &ApiContext, console_program: bool, start: Option<&
     let own = if console_program { own_console(ctx, start) } else { None };
     let mut shared = ctx.shared.borrow_mut();
     match (start, own) {
+        // A pseudoconsole's program: that console's in place of each NULL
+        // one, given or its parent's.
+        (Some(Starting { pseudo: Some(_), flags, .. }), _) if console_program && flags & DETACHED_PROCESS == 0 => {
+            for i in 0..3 {
+                shared.std_none[i] &= shared.std_handles[i] != 0;
+            }
+        }
         (None, _) if !console_program => shared.std_none = [true; 3],
         // (A handle it was given stays.)
         (_, Some(false)) => shared.std_none = [false; 3],
@@ -764,6 +779,10 @@ fn process_starting_console(ctx: &ApiContext, console_program: bool, title: &str
     }
     let (new, hidden) = match start {
         Some(Starting { flags, .. }) if flags & DETACHED_PROCESS != 0 => return,
+        Some(Starting { pseudo: Some(console), .. }) if console_program => {
+            with(|s| s.attach(me, console));
+            return pseudo::begun(console, &title);
+        }
         // A window program gets no console from CREATE_NEW_CONSOLE: no
         // console window, all three standard handles NULL (msys1894b:
         // git-bash.exe starts mintty.exe so).
@@ -901,18 +920,16 @@ pub fn write_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, 
 /// output does on Windows, #1581).
 fn write_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, screen: u32, units: &[u16]) {
     let (pseudo, mirror) = with(|s| {
-        let Some(c) = s.consoles.get_mut(&console) else { return (None, false) };
-        let pseudo = c.pseudo.clone();
-        if pseudo.is_none() {
-            c.write(screen, units);
+        let Some(c) = s.consoles.get_mut(&console) else { return (false, false) };
+        let pseudo = c.pseudo.is_some();
+        match pseudo {
+            true => pseudo::written(c, screen, units),
+            false => c.write(screen, units),
         }
         (pseudo, c.host.is_none() && !c.wants_host)
     });
-    if let Some(pseudo) = pseudo {
-        let bytes = String::from_utf16_lossy(units).into_bytes();
-        // (Its reader gone, the text goes nowhere, as before.)
-        let _ = crate::win32::ipc::runtime_write::pseudo_console_write(ctx, memory, pseudo.owner, pseudo.output, &bytes);
-        return;
+    if pseudo {
+        return pseudo::send(ctx, memory, console);
     }
     if mirror {
         // No window shows it (the headless runner): the text also goes to
@@ -1012,8 +1029,10 @@ pub fn reads_console(ctx: &ApiContext) -> bool {
     ctx.shared.borrow().std_handles[0] == 0 && is_console(ctx, STD_INPUT)
 }
 
-/// Wait a moment (the thread gives way to others).
+/// Wait a moment (the thread gives way to others). A terminal sees what
+/// was typed meanwhile.
 fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) {
+    pseudo::show(ctx, memory);
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("Sleep".into()), &[ms], 0);
 }
 
@@ -1145,10 +1164,12 @@ pub fn read_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, len: usize) -> O
         if crate::win32::kobj::terminated(me) {
             return false;
         }
+        pseudo::show(ctx, memory);
         let generation = crate::win32::kobj::generation();
         crate::win32::remote::wait_change(ctx, memory, generation, std::time::Duration::from_millis(20));
         true
     });
+    pseudo::show(ctx, memory);
     Some(bytes.unwrap_or_default())
 }
 
@@ -1437,7 +1458,9 @@ pub fn call_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
     if PENDING.load(Ordering::Relaxed) == 0 && !intercepts(name) {
         return None;
     }
-    call(ctx, memory, name, a)
+    let outcome = call(ctx, memory, name, a);
+    pseudo::show(ctx, memory);
+    outcome
 }
 
 /// The same for a 32-bit program's call.
@@ -1445,7 +1468,9 @@ pub fn call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
     if PENDING.load(Ordering::Relaxed) == 0 && !intercepts(name) {
         return None;
     }
-    call(ctx, memory, name, args.all_wide())
+    let outcome = call(ctx, memory, name, args.all_wide());
+    pseudo::show(ctx, memory);
+    outcome
 }
 
 /// A console API call, or a file or handle call that names a console
@@ -2222,18 +2247,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // The console keeps its own handles to the pipes.
             let (input, output) = crate::win32::kobj::with(|k| (k.duplicate(me, p(1), me, None), k.duplicate(me, p(2), me, None)));
             let (Some(input), Some(output)) = (input, output) else { return Some(ApiOutcome::wide(0x8007_0006, count)) };
+            let end = crate::win32::kobj::with(|k| match k.get(me, input) {
+                Some(crate::win32::kobj::Object::PipeEnd { pipe, side }) => Some((*pipe, *side)),
+                _ => None,
+            });
             let id = with(|s| {
                 let id = s.create("");
                 let c = s.consoles.get_mut(&id).expect("new console");
-                c.pseudo = Some(Pseudo { owner: me, input, output });
-                c.output_cp = codepage::UTF8;
-                c.input_cp = codepage::UTF8;
-                for screen in c.screens.values_mut() {
-                    screen.fit_window(w, h);
-                }
+                pseudo::made(c, (w, h), me, (input, output), end);
                 id
             });
             let _ = memory.write_ptr_at(arg(4), 0x7C00_0000 | id as u64);
+            // (What was typed before it was there.)
+            if let Some((pipe, side)) = end {
+                pseudo::pipe_written(pipe, side);
+            }
             Some(ApiOutcome::wide(0, count))
         }
         "ResizePseudoConsole" => {
@@ -2241,26 +2269,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (w, h) = coord(arg(1));
             with(|s| {
                 if let Some(c) = s.consoles.get_mut(&id) {
-                    c.screen_mut().fit_window(w, h);
-                    c.input.push_back(Record::Size(w as i16, h as i16));
+                    pseudo::resized(c, (w, h));
                 }
             });
+            pseudo::send(ctx, memory, id);
+            crate::win32::kobj::notify();
             Some(ApiOutcome::wide(0, count))
         }
         "ClosePseudoConsole" => {
-            let id = p(0) & 0xFFFF;
-            let pseudo = with(|s| {
-                let c = s.consoles.get_mut(&id)?;
-                c.closed = true;
-                c.pseudo.take()
-            });
-            if let Some(pseudo) = pseudo {
-                crate::win32::kobj::with(|k| {
-                    k.close(pseudo.owner, pseudo.input);
-                    k.close(pseudo.owner, pseudo.output);
-                });
-                crate::win32::kobj::notify();
-            }
+            pseudo::close(p(0) & 0xFFFF);
             Some(ApiOutcome::wide(0, 1))
         }
         _ => None,
