@@ -281,7 +281,7 @@ fn an_api_set_is_the_dll_windows_hosts_it_in() {
     ] {
         assert_eq!(windows_api_set_host(set), host, "{set}");
     }
-    let hosts: Vec<&str> = API_SET_HOSTS.lines().map(|line| line.split_once(' ').unwrap().1).collect();
+    let hosts: Vec<&str> = API_SET_HOSTS.lines().filter(|line| !line.starts_with('#')).map(|line| line.split_once(' ').unwrap().1).collect();
     assert!(hosts.len() > 400, "{}", hosts.len());
     assert!(hosts.iter().all(|host| !protected(host) && (host.ends_with(".dll") || host.ends_with(".drv"))), "no protected host, no driver");
     // Off: no set goes to a native.

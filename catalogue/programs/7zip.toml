@@ -11,4 +11,6 @@ upstream = "7zip.7zip"
 architectures = ["x64"]
 kind = "exe"
 status = "works"
+checked_on = "0.6"
+evidence = "Run by hand through 7zFM/7zG 26.06 (x64) on OTW's headless runner: archives made through the Add dialog unpack to the same bytes (#2004, #1824); the list, static text and property sheet behaviours it needed are pinned by unit tests."
 notes = "The File Manager adds, extracts, tests, renames, deletes inside archives and copies between two panels; Options and Benchmark work. The Explorer context menu is not offered."
