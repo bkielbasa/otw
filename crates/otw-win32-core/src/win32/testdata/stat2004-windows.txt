@@ -1,0 +1,134 @@
+LF, SS_LEFT:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+LF, SS_LEFT | SS_NOPREFIX:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+LF, SS_CENTER:
+    rows 2..10 columns 128..170
+    rows 15..23 columns 134..164
+    rows 28..38 columns 107..191
+LF, SS_CENTER | SS_NOPREFIX:
+    rows 2..10 columns 128..170
+    rows 15..23 columns 134..164
+    rows 28..38 columns 107..191
+LF, SS_RIGHT:
+    rows 2..10 columns 255..297
+    rows 15..23 columns 268..298
+    rows 28..38 columns 214..298
+LF, SS_RIGHT | SS_NOPREFIX:
+    rows 2..10 columns 255..297
+    rows 15..23 columns 268..298
+    rows 28..38 columns 214..298
+LF, SS_SIMPLE:
+    rows 2..12 columns 1..164
+LF, SS_SIMPLE | SS_NOPREFIX:
+    rows 2..12 columns 1..164
+LF, SS_LEFTNOWORDWRAP:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+LF, SS_LEFTNOWORDWRAP | SS_NOPREFIX:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+CR LF, SS_LEFT:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+CR LF, SS_LEFT | SS_NOPREFIX:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+CR LF, SS_CENTER:
+    rows 2..10 columns 128..170
+    rows 15..23 columns 134..164
+    rows 28..38 columns 107..191
+CR LF, SS_CENTER | SS_NOPREFIX:
+    rows 2..10 columns 128..170
+    rows 15..23 columns 134..164
+    rows 28..38 columns 107..191
+CR LF, SS_RIGHT:
+    rows 2..10 columns 255..297
+    rows 15..23 columns 268..298
+    rows 28..38 columns 214..298
+CR LF, SS_RIGHT | SS_NOPREFIX:
+    rows 2..10 columns 255..297
+    rows 15..23 columns 268..298
+    rows 28..38 columns 214..298
+CR LF, SS_SIMPLE:
+    rows 2..12 columns 1..164
+CR LF, SS_SIMPLE | SS_NOPREFIX:
+    rows 2..12 columns 1..164
+CR LF, SS_LEFTNOWORDWRAP:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+CR LF, SS_LEFTNOWORDWRAP | SS_NOPREFIX:
+    rows 2..10 columns 1..43
+    rows 15..23 columns 1..31
+    rows 28..38 columns 1..85
+long, LF, SS_LEFT:
+    rows 2..12 columns 0..285
+    rows 15..23 columns 0..30
+    rows 28..36 columns 0..21
+long, LF, SS_LEFT | SS_NOPREFIX:
+    rows 2..12 columns 0..285
+    rows 15..23 columns 0..30
+    rows 28..36 columns 0..21
+long, LF, SS_CENTER:
+    rows 2..12 columns 6..291
+    rows 15..23 columns 134..164
+    rows 28..36 columns 138..159
+long, LF, SS_CENTER | SS_NOPREFIX:
+    rows 2..12 columns 6..291
+    rows 15..23 columns 134..164
+    rows 28..36 columns 138..159
+long, LF, SS_RIGHT:
+    rows 2..12 columns 13..298
+    rows 15..23 columns 268..298
+    rows 28..36 columns 277..298
+long, LF, SS_RIGHT | SS_NOPREFIX:
+    rows 2..12 columns 13..298
+    rows 15..23 columns 268..298
+    rows 28..36 columns 277..298
+long, LF, SS_SIMPLE:
+    rows 2..12 columns 0..299
+long, LF, SS_SIMPLE | SS_NOPREFIX:
+    rows 2..12 columns 0..299
+long, LF, SS_LEFTNOWORDWRAP:
+    rows 2..12 columns 0..299
+    rows 15..23 columns 0..21
+long, LF, SS_LEFTNOWORDWRAP | SS_NOPREFIX:
+    rows 2..12 columns 0..299
+    rows 15..23 columns 0..21
+tab, LF, SS_LEFT:
+    rows 2..10 columns 0..59
+    rows 16..23 columns 0..18
+tab, LF, SS_LEFT | SS_NOPREFIX:
+    rows 2..10 columns 0..59
+    rows 16..23 columns 0..18
+tab, LF, SS_CENTER:
+    rows 2..10 columns 119..178
+    rows 16..23 columns 140..158
+tab, LF, SS_CENTER | SS_NOPREFIX:
+    rows 2..10 columns 119..178
+    rows 16..23 columns 140..158
+tab, LF, SS_RIGHT:
+    rows 2..10 columns 239..298
+    rows 16..23 columns 280..298
+tab, LF, SS_RIGHT | SS_NOPREFIX:
+    rows 2..10 columns 239..298
+    rows 16..23 columns 280..298
+tab, LF, SS_SIMPLE:
+    rows 2..10 columns 0..58
+tab, LF, SS_SIMPLE | SS_NOPREFIX:
+    rows 2..10 columns 0..58
+tab, LF, SS_LEFTNOWORDWRAP:
+    rows 2..10 columns 0..59
+    rows 16..23 columns 0..18
+tab, LF, SS_LEFTNOWORDWRAP | SS_NOPREFIX:
+    rows 2..10 columns 0..59
+    rows 16..23 columns 0..18

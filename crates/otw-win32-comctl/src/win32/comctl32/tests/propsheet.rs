@@ -72,7 +72,7 @@ fn sheet_with_tab_icons(ctx: &ApiContext, memory: &mut Sparse, icons: [Option<cr
         }
     }
     let pages = ["A", "B", "C"].iter().enumerate().map(|(n, t)| Page { handle: 0x7000 + n as u32, psp: 0, title: units(t), icon: icons[n].clone(), template: 0, dlg_proc: 0, resource_id: 0, hwnd: 0x601 + n as u32 }).collect();
-    let state = Sheet { wizard: false, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
+    let state = Sheet { wizard: false, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), page_size: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
     ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(sheet, state);
     lay_out_tabs(ctx, memory, sheet, (140, 100));
     sheet
@@ -107,6 +107,7 @@ fn a_sheets_tab_control_holds_a_tab_a_page_and_the_frame_grows_round_it() {
     drop(shared);
     let state = sheet_state(&ctx, sheet);
     assert_eq!((state.page_at, state.tabs), ((10 + left, 10 + top), 0x510));
+    assert_eq!(state.page_size, (page_w, page_h), "every page is made the largest one's size (#2004)");
 }
 
 /// #766: a page's PSP_USEHICON icon is its tab's, made small
@@ -462,7 +463,7 @@ fn psheets_wizard_hides_its_tabs_and_cancels_with_0() {
         }
     }
     let pages = ["One", "Two"].iter().enumerate().map(|(n, t)| Page { handle: 0x7000 + n as u32, psp: 0, title: units(t), icon: None, template: 0, dlg_proc: 0, resource_id: 0, hwnd: 0x601 + n as u32 }).collect();
-    let state = Sheet { wizard: true, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
+    let state = Sheet { wizard: true, wide: true, instance: 0, pages, current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), page_size: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
     ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(sheet, state);
     lay_out_tabs(&ctx, &mut memory, sheet, (140, 100));
     // TCM_GETITEMCOUNT; not WS_VISIBLE.
@@ -535,7 +536,7 @@ fn a_sheets_page_is_mirrored_by_its_own_template_alone_and_its_control_is_placed
         pages.memory.write_bytes(0x1000, &mirror_page_template(page_ex_style)).unwrap();
         // (Its PROPSHEETPAGE at 0x2000: no flags.)
         let page = Page { handle: 0x7000, psp: 0x2000, title: units("Page"), icon: None, template: 0x1000, dlg_proc: PAGE_PROC, resource_id: 0, hwnd: 0 };
-        let state = Sheet { wizard: false, wide: true, instance: 0x40_0000, pages: vec![page], current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
+        let state = Sheet { wizard: false, wide: true, instance: 0x40_0000, pages: vec![page], current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), page_size: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
         ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(SHEET, state.clone());
         let page = create_page(&ctx, &mut pages, SHEET, &state, 0);
         assert_ne!(page, 0, "{what}");
@@ -555,6 +556,45 @@ fn a_sheets_page_is_mirrored_by_its_own_template_alone_and_its_control_is_placed
         } else {
             assert_eq!(from_left, margin, "{what}: placed from the page's left edge");
             assert!(from_left < from_right, "{what}");
+        }
+    }
+}
+
+/// #2004, as Windows Server 2022 and 2025 (psh2004.c, run 51750526530,
+/// comctl32 5 and 6): every page of a tabbed sheet fills the tab
+/// control's display area, as wide and as high as the largest page,
+/// whatever its own template's size (pages of 220 x 150, 120 x 60 and
+/// 300 x 40 dialog units all 450 x 244 at 10, 29); a wizard's page keeps
+/// its own. 7-Zip's smaller Options pages left the rest of the area in
+/// the tab control's colour.
+#[test]
+fn a_sheets_pages_fill_its_tab_controls_display_area() {
+    const SHEET: u32 = 0x500;
+    const ORACLE: &str = include_str!("../../testdata/psh2004-windows.txt");
+    let numbers = |s: &str| -> Vec<i32> { s.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+    let area = numbers(ORACLE.lines().find_map(|l| l.strip_prefix("  display area ")).unwrap());
+    let placed: Vec<Vec<i32>> = ORACLE.lines().filter_map(|l| l.strip_prefix("  page ")).map(|l| numbers(l)[..4].to_vec()).collect();
+    assert_eq!(placed.len(), 3);
+    assert!(placed.iter().all(|p| *p == area), "on Windows every page is the display area: {placed:?}");
+    let (at, size) = ((area[0], area[1]), (area[2] - area[0], area[3] - area[1]));
+    for page_size in [size, (0, 0)] {
+        let ctx = with_builtin_procs();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: SHEET, class: "#32770".into(), ex_style: sheet_ex_style(0), x: 100, y: 100, width: 480, height: 340, visible: true, extra: vec![0; 32], ..Default::default() });
+        let mut pages = Pages { memory: Sparse::default(), ctx: ctx.clone(), told: Vec::new(), refuses: u32::MAX, killed: 0 };
+        // (160 x 60 dialog units.)
+        pages.memory.write_bytes(0x1000, &mirror_page_template(0)).unwrap();
+        let page = Page { handle: 0x7000, psp: 0x2000, title: units("Page"), icon: None, template: 0x1000, dlg_proc: PAGE_PROC, resource_id: 0, hwnd: 0 };
+        let state = Sheet { wizard: page_size == (0, 0), wide: true, instance: 0x40_0000, pages: vec![page], current: usize::MAX, page_x: 7, page_y: 7, page_at: at, page_size, tabs: 0, changed: Vec::new(), images: 0 };
+        ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(SHEET, state.clone());
+        let page = create_page(&ctx, &mut pages, SHEET, &state, 0);
+        let shared = ctx.shared.borrow();
+        let w = shared.gui.window(page).unwrap();
+        let own = controls::map_dialog_units(160, 60, controls::dialog_base_units(&shared, page));
+        assert_eq!((w.x, w.y), at, "in the display area");
+        if page_size == (0, 0) {
+            assert_eq!((w.width, w.height), own, "a wizard's page: its own size");
+        } else {
+            assert_eq!((w.width, w.height), page_size, "the display area's size, not its own {own:?}");
         }
     }
 }

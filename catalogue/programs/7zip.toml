@@ -10,5 +10,5 @@ tags = ["archiver", "zip", "compression"]
 upstream = "7zip.7zip"
 architectures = ["x64"]
 kind = "exe"
-status = "untested"
-notes = "Nobody has tried it on OTW yet. If you do, tell us how it went in a program request on GitHub."
+status = "works"
+notes = "The File Manager adds, extracts, tests, renames, deletes inside archives and copies between two panels; Options and Benchmark work. The Explorer context menu is not offered."

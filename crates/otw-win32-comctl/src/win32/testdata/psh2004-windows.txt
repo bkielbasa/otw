@@ -1,0 +1,18 @@
+sheet client 470 x 313
+  tab 6 7 464 277 (458 x 270)
+  display area 10 29 460 273
+page 0 (220 x 150 units):
+  page 10 29 460 273 (450 x 244)
+  its template 330 x 244 pixels
+  colours: centre f0f0f0, inside its own corner f0f0f0, past it f0f0f0, bottom right f0f0f0
+  the sheet's colour in the display area's bottom right f0f0f0
+page 1 (120 x 60 units):
+  page 10 29 460 273 (450 x 244)
+  its template 180 x 98 pixels
+  colours: centre f0f0f0, inside its own corner f0f0f0, past it f0f0f0, bottom right f0f0f0
+  the sheet's colour in the display area's bottom right f0f0f0
+page 2 (300 x 40 units):
+  page 10 29 460 273 (450 x 244)
+  its template 450 x 65 pixels
+  colours: centre f0f0f0, inside its own corner f0f0f0, past it f0f0f0, bottom right f0f0f0
+  the sheet's colour in the display area's bottom right f0f0f0

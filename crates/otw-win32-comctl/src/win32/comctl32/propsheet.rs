@@ -98,6 +98,12 @@ pub struct Sheet {
     /// Where pages go in the frame's client area, in pixels: inside the
     /// tab control's display area (#732), or where the wizard's are.
     pub(super) page_at: (i32, i32),
+    /// How large every page is made, in pixels: the tab control's display
+    /// area, the largest page's width and height (psh2004.c, run
+    /// 51750526530: pages of 220 x 150, 120 x 60 and 300 x 40 dialog
+    /// units all 450 x 244; 7-Zip's Options pages, #2004). (0, 0): each
+    /// its own (a wizard's).
+    pub(super) page_size: (i32, i32),
     /// The tab control showing a tab a page (0: none yet; a wizard's has
     /// no tabs).
     pub(super) tabs: u32,
@@ -514,7 +520,7 @@ pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hea
     let modeless = flags & PSH_MODELESS != 0;
     frame.style &= !0x1000_0000; // shown once the first page is ready
     let proc_va = ctx.builtin_proc("OTW_PropSheetProc");
-    let sheet = Sheet { wizard, wide, instance, pages, current: usize::MAX, page_x, page_y, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
+    let sheet = Sheet { wizard, wide, instance, pages, current: usize::MAX, page_x, page_y, page_at: (0, 0), page_size: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
     // The sheet is registered before WM_INITDIALOG reaches its procedure.
     ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(0, sheet);
     let hwnd = controls::create_dialog_from(ctx, memory, instance, &frame, parent, proc_va, 0);
@@ -608,6 +614,7 @@ pub(super) fn lay_out_tabs(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet
     }
     with_sheet(ctx, sheet_hwnd, |s| {
         s.page_at = (tab_at.0 + left, tab_at.1 + top);
+        s.page_size = (page_w, page_h);
         s.tabs = tabs;
     });
 }
@@ -726,9 +733,11 @@ pub(super) fn create_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_
     let instance = if instance != 0 { instance } else { sheet.instance };
     let hwnd = controls::create_dialog_from(ctx, memory, instance, &template, sheet_hwnd, page.dlg_proc, page.psp);
     if hwnd != 0 && sheet.page_at != (0, 0) {
-        // In the tab control's display area (SWP_NOSIZE | SWP_NOZORDER |
-        // SWP_NOACTIVATE).
-        user::set_window_pos(ctx, memory, hwnd, 0, sheet.page_at.0, sheet.page_at.1, 0, 0, 0x1 | 0x4 | 0x10);
+        // In the tab control's display area, filling it (SWP_NOZORDER |
+        // SWP_NOACTIVATE; a wizard's page keeps its size: SWP_NOSIZE).
+        let (width, height) = sheet.page_size;
+        let flags = if sheet.page_size == (0, 0) { 0x1 | 0x4 | 0x10 } else { 0x4 | 0x10 };
+        user::set_window_pos(ctx, memory, hwnd, 0, sheet.page_at.0, sheet.page_at.1, width, height, flags);
     }
     with_sheet(ctx, sheet_hwnd, |sheet| sheet.pages[index].hwnd = hwnd);
     hwnd

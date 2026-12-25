@@ -51,10 +51,16 @@ pub(super) fn static_proc(
                         2 => 0x2,
                         _ => 0,
                     };
-                    let wrap = if kind == 0xB || kind == 0xC {
-                        0x20
-                    } else {
-                        0x10
+                    // SS_SIMPLE one line (DT_SINGLELINE), SS_LEFTNOWORDWRAP
+                    // a line at each LF or CR LF and none broken at a word
+                    // (a long one clipped), the rest broken at words too
+                    // (DT_WORDBREAK). Windows Server 2022 and 2025,
+                    // comctl32 5 and 6 alike (stat2004.c, run 51744336119;
+                    // 7-Zip's Copy dialog's three lines, #2004).
+                    let wrap = match kind {
+                        0xB => 0x20,
+                        0xC => 0,
+                        _ => 0x10,
                     };
                     let prefix = if window.style & 0x80 != 0 { 0x800 } else { 0 };
                     // (UTF-16: a Unicode program's label whole, #677.)

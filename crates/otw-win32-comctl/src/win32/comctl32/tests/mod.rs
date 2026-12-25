@@ -41,6 +41,7 @@ mod list_icon_bar_across;
 mod list_origin_bar;
 mod list_checks;
 mod list_changing;
+mod list_insert_state;
 mod list_deleting;
 mod list_report_labels;
 mod list_focus_rect;

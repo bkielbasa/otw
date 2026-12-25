@@ -8,10 +8,20 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// A timed scripted wait (`t n`) that is over lets the script go on even
-/// while the program keeps busy (timers, painting).
+/// while the program keeps busy (timers, painting). A script that starts
+/// with one starts at the program's first look for a message, busy or
+/// not: 7-Zip's benchmark (`7zG b`) is never idle, its worker thread
+/// always ready to run, and its script never began (#2004).
 pub(super) fn advance_timed_script(ctx: &ApiContext, memory: &dyn GuestMemory) {
-    let timed_out = ctx.shared.borrow().gui.script_until.is_some_and(|until| std::time::Instant::now() >= until);
-    if timed_out && !memory.has_host() {
+    let (timed_out, unread) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.script_until.is_some_and(|until| std::time::Instant::now() >= until), shared.gui.script.is_none())
+    };
+    // Read once: this runs on every look for a message, and a variable
+    // read costs an allocation on a Windows host (#397).
+    static STARTS_TIMED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let starts = unread && *STARTS_TIMED.get_or_init(|| starts_with_timed_wait(&std::env::var("OTW_INPUT").unwrap_or_default()));
+    if (timed_out || starts) && !memory.has_host() {
         while feed_script(ctx) {
             let shared = ctx.shared.borrow();
             if shared.gui.script_wait > 0 || shared.gui.script_until.is_some() {
@@ -19,6 +29,13 @@ pub(super) fn advance_timed_script(ctx: &ApiContext, memory: &dyn GuestMemory) {
             }
         }
     }
+}
+
+/// Whether a script (`OTW_INPUT`) begins with a timed wait (`t n`).
+pub(crate) fn starts_with_timed_wait(script: &str) -> bool {
+    let first = script.split(';').map(str::trim).find(|c| !c.is_empty()).unwrap_or("");
+    let mut words = first.split_whitespace();
+    words.next() == Some("t") && words.next().is_some_and(|n| n.parse::<f64>().is_ok())
 }
 
 /// How often the scripted input's `f` step looks at the foreground window.

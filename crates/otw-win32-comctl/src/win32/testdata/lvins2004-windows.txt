@@ -1,0 +1,287 @@
+round 0: state 0006
+ stateMask 00000000 insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask 00000000 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0000 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused -1 states 0006 0000 0006
+ stateMask ffffffff insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask ffffffff LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0006 old 0000 changed 8
+    ITEMCHANGED item 1 new 0006 old 0000 changed 8
+    -> 1
+  after set: selected 3 focused -1 states 0006 0006 0006
+ stateMask 00000002 insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask 00000002 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0002 old 0000 changed 8
+    ITEMCHANGED item 1 new 0002 old 0000 changed 8
+    -> 1
+  after set: selected 3 focused -1 states 0006 0002 0006
+ stateMask 00000004 insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask 00000004 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0004 old 0000 changed 8
+    ITEMCHANGED item 1 new 0004 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused -1 states 0006 0004 0006
+ stateMask 00000001 insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask 00000001 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0000 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused -1 states 0006 0000 0006
+ stateMask cccccccc insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask cccccccc LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0004 old 0000 changed 8
+    ITEMCHANGED item 1 new 0004 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused -1 states 0006 0004 0006
+ stateMask 12345678 insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask 12345678 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0000 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused -1 states 0006 0000 0006
+ stateMask 0000f000 insert:
+    ITEMCHANGING item 0 new 0002 old 0000 changed 8
+    ITEMCHANGED item 0 new 0002 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0002 old 0000 changed 8
+    ITEMCHANGED item 2 new 0002 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused -1 states 0006 0000 0006
+ stateMask 0000f000 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0000 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused -1 states 0006 0000 0006
+round 1: state 0007
+ stateMask 00000000 insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask 00000000 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0000 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused 2 states 0006 0000 0007
+ stateMask ffffffff insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask ffffffff LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0007 old 0000 changed 8
+    ITEMCHANGING item 2 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0000 old 0001 changed 8
+    ITEMCHANGED item 1 new 0007 old 0000 changed 8
+    -> 1
+  after set: selected 3 focused 1 states 0006 0007 0006
+ stateMask 00000002 insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask 00000002 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0002 old 0000 changed 8
+    ITEMCHANGED item 1 new 0002 old 0000 changed 8
+    -> 1
+  after set: selected 3 focused 2 states 0006 0002 0007
+ stateMask 00000004 insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask 00000004 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0004 old 0000 changed 8
+    ITEMCHANGED item 1 new 0004 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused 2 states 0006 0004 0007
+ stateMask 00000001 insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask 00000001 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0001 old 0000 changed 8
+    ITEMCHANGING item 2 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0000 old 0001 changed 8
+    ITEMCHANGED item 1 new 0001 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused 1 states 0006 0001 0006
+ stateMask cccccccc insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask cccccccc LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0004 old 0000 changed 8
+    ITEMCHANGED item 1 new 0004 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused 2 states 0006 0004 0007
+ stateMask 12345678 insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask 12345678 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0000 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused 2 states 0006 0000 0007
+ stateMask 0000f000 insert:
+    ITEMCHANGING item 0 new 0003 old 0000 changed 8
+    ITEMCHANGED item 0 new 0003 old 0000 changed 8
+    INSERTITEM item 0 new 0000 old 0000 changed 0
+    -> 0
+    INSERTITEM item 1 new 0000 old 0000 changed 0
+    -> 1
+    ITEMCHANGING item 2 new 0003 old 0000 changed 8
+    ITEMCHANGING item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 0 new 0000 old 0001 changed 8
+    ITEMCHANGED item 2 new 0003 old 0000 changed 8
+    INSERTITEM item 2 new 0000 old 0000 changed 0
+    -> 2
+  after insert: selected 2 focused 2 states 0006 0000 0007
+ stateMask 0000f000 LVM_SETITEM on item 1:
+    ITEMCHANGING item 1 new 0000 old 0000 changed 8
+    -> 1
+  after set: selected 2 focused 2 states 0006 0000 0007

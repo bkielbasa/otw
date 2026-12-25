@@ -1,0 +1,39 @@
+# How a text static lays out lines parted by LF (#2004).
+name: stat2004
+on:
+  push:
+    branches: [ci-2004]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT stat2004.c user32.lib gdi32.lib /Febin/stat2004-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DV6 stat2004.c user32.lib gdi32.lib /Febin/stat2004v6-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\stat2004-x64.exe > out\stat2004-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\stat2004-x64.txt
+          cmd /c "bin\stat2004v6-x64.exe > out\stat2004v6-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\stat2004v6-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stat2004-${{ matrix.os }}
+          path: scripts/windows-oracle/out

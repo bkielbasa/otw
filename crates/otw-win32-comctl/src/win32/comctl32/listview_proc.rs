@@ -157,8 +157,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let mask = lvi_at(memory, at, 0);
             let index = lvi_at(memory, at, 1) as usize;
             let label = if mask & 1 != 0 { item_text_or_callback(memory, at, wide) } else { Some(Vec::new()) };
-            let state_mask = lvi_at(memory, at, 4);
-            let state = if mask & 8 != 0 { lvi_at(memory, at, 3) & state_mask } else { 0 };
+            // The state whole: an insert reads no stateMask (lvins2004.c,
+            // run 51740175759: LVIS_SELECTED | LVIS_CUT kept with a mask
+            // of 0, LVIS_CUT or garbage alike; 7-Zip File Manager leaves
+            // its LVITEMW's stateMask as its stack had it, #2004).
+            let state = if mask & 8 != 0 { lvi_at(memory, at, 3) } else { 0 };
+            // Selected and focused as LVM_SETITEMSTATE makes them, below.
+            let chosen = state & (LVIS_SELECTED | LVIS_FOCUSED);
+            let state = state & !chosen;
             // (The lParam whole, #2082.)
             let item_lparam = if mask & 4 != 0 { lvi_param_at(memory, at) } else { 0 };
             // (Without LVIF_IMAGE: image 0, drawn so, lvimg1920.c.)
@@ -207,6 +213,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // #1213.)
             retake_small_left(ctx, hwnd, Retake::Added);
             invalidate_control(ctx, hwnd);
+            // An item inserted selected or focused is made so as
+            // LVM_SETITEMSTATE makes it, before LVN_INSERTITEM: asked and
+            // told (LVN_ITEMCHANGING, LVN_ITEMCHANGED of those bits alone),
+            // the focus taken from the item that had it in between
+            // (lvins2004.c, run 51740175759).
+            if chosen != 0 {
+                set_state(ctx, memory, hwnd, at, chosen, LVIS_SELECTED | LVIS_FOCUSED);
+            }
             told_inserted(ctx, memory, hwnd, at);
             at as u32
         }

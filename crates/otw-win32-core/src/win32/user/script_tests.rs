@@ -563,3 +563,13 @@ fn which_waits_for_messages_count_as_idle() {
     ctx.shared.borrow_mut().gui.input.clear();
     assert!(idle_wait_counts(&ctx, &memory, 1, true, 0));
 }
+
+/// #2004: a script that starts with a timed wait starts at the program's
+/// first look for a message, busy or not (7-Zip's benchmark never goes
+/// idle); one that starts otherwise waits for the program to be idle.
+#[test]
+fn a_script_starting_with_a_timed_wait_is_told_apart() {
+    for (script, timed) in [("t 10; s /tmp/a.ppm", true), (" ; t 1.5;q", true), ("t", false), ("tx 1", false), ("m 1 2; t 3", false), ("f Add 30; t 1", false), ("", false)] {
+        assert_eq!(starts_with_timed_wait(script), timed, "{script:?}");
+    }
+}
