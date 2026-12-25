@@ -544,7 +544,7 @@ pub(super) fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: 
 /// Something done with the string analysis `ssa`, if it is one.
 pub(super) fn with_string<R>(ctx: &ApiContext, ssa: u64, f: impl FnOnce(&mut StringAnalysis) -> R) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
-    shared.ext.get_mut::<State>().strings.get_mut(&(ssa as u32)).map(f)
+    shared.ext.get_mut::<State>().strings.get_mut(&own(ssa)).map(f)
 }
 
 /// For a string fitted with SSA_FIT whose font has a kashida glyph: the

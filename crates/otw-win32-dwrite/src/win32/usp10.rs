@@ -422,6 +422,14 @@ fn alloc(ctx: &ApiContext, size: u32) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(size.max(16)).unwrap_or(0)
 }
 
+/// A SCRIPT_CACHE's token or a SCRIPT_STRING_ANALYSIS a program hands
+/// back, whole: OTW's are blocks below 4 GiB, so one above is none of them
+/// (0, no cache or analysis yet), though its low half may be one, which it
+/// must not use or free (#2028).
+fn own(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(0)
+}
+
 fn free(ctx: &ApiContext, block: u32) {
     if block != 0 {
         ctx.shared.borrow_mut().heap.free(block);
@@ -548,11 +556,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         },
         // (&ssa)
         "ScriptStringFree" => {
-            let ssa = if a[0] != 0 { read_ptr(memory, a[0]) } else { 0 };
-            let removed = ctx.shared.borrow_mut().ext.get_mut::<State>().strings.remove(&(ssa as u32));
+            let ssa = own(if a[0] != 0 { read_ptr(memory, a[0]) } else { 0 });
+            let removed = ctx.shared.borrow_mut().ext.get_mut::<State>().strings.remove(&ssa);
             match removed {
                 Some(analysis) => {
-                    free(ctx, ssa as u32);
+                    free(ctx, ssa);
                     write_ptr(memory, a[0], 0);
                     u64::from(if analysis.invalid { E_INVALIDARG } else { S_OK })
                 }
@@ -572,7 +580,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // (&cache)
         "ScriptFreeCache" => {
             if a[0] != 0 {
-                let token = read_ptr(memory, a[0]) as u32;
+                let token = own(read_ptr(memory, a[0]));
                 if token != 0 && ctx.shared.borrow_mut().ext.get_mut::<State>().caches.remove(&token).is_some() {
                     free(ctx, token);
                 }
@@ -977,3 +985,5 @@ mod open_type_calls_tests;
 mod glyph_abc_tests;
 #[cfg(test)]
 mod measured_kern_tests;
+#[cfg(test)]
+mod high_tests;

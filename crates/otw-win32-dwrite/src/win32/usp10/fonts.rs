@@ -23,7 +23,7 @@ pub(super) fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u3
     if psc == 0 {
         return Err(E_INVALIDARG);
     }
-    let token = read_ptr(memory, psc) as u32;
+    let token = own(read_ptr(memory, psc));
     if token != 0 {
         if let Some(cache) = ctx.shared.borrow().ext.get::<State>().caches.get(&token) {
             return Ok(cache.font.clone());
@@ -50,7 +50,7 @@ pub(super) fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u3
 /// another mapping or font); with no cache yet, `hdc`'s. None for a
 /// TrueType font.
 pub(super) fn cache_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Option<gdi::DeviceFont> {
-    let token = if psc != 0 { read_ptr(memory, psc) as u32 } else { 0 };
+    let token = if psc != 0 { own(read_ptr(memory, psc)) } else { 0 };
     if let Some(cache) = ctx.shared.borrow().ext.get::<State>().caches.get(&token) {
         return cache.raster.clone();
     }
@@ -114,7 +114,7 @@ pub(super) fn shared_default(state: &State, font: &gdi::LogFont) -> u16 {
 /// The default glyph of the raster font `font` as the SCRIPT_CACHE at
 /// `psc` gives it (`shared_default`; with no cache, as one made now).
 pub(super) fn cache_default(ctx: &ApiContext, memory: &mut dyn GuestMemory, psc: u64, font: &gdi::LogFont) -> u16 {
-    let token = if psc != 0 { read_ptr(memory, psc) as u32 } else { 0 };
+    let token = if psc != 0 { own(read_ptr(memory, psc)) } else { 0 };
     let shared = ctx.shared.borrow();
     let state = shared.ext.get::<State>();
     state.caches.get(&token).and_then(|cache| cache.default).unwrap_or_else(|| shared_default(state, font))
