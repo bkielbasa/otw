@@ -227,13 +227,14 @@ pub(super) fn leftovers(r: &Reflected) -> (Vec<u32>, Vec<u32>) {
     (r.parts.clone(), r.owned.clone())
 }
 
-/// D3DReflect(code, size, iid, &reflection).
-pub(super) fn d3d_reflect(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, size: u32, iid: u32, out: u32) -> u64 {
+/// D3DReflect(code, size, iid, &reflection): the code, the IID and the
+/// out at whole addresses (a 64-bit program's may be above 4 GiB, #2028).
+pub(super) fn d3d_reflect(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u64, size: u32, iid: u64, out: u64) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
-    put_ptr(memory, out, 0);
-    let bytes = bytes(memory, code, size as usize);
+    put_ptr_at(memory, out, 0);
+    let bytes = bytes_at(memory, code, size as usize);
     let r = match reflect::reflect(&bytes) {
         Ok(r) => r,
         Err(e) => {
@@ -244,7 +245,7 @@ pub(super) fn d3d_reflect(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: 
         }
     };
     let va = create(ctx, memory, r);
-    let hr = query(ctx, memory, va, iid, out);
+    let hr = query_at(ctx, memory, va, iid, out);
     release(ctx, va);
     hr
 }

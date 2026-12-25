@@ -645,6 +645,9 @@ GUARDED = {
     "CreateSurfaceFromHandle", "CreateSurfaceFromHwnd", "CreateTargetForHwnd", "BeginDraw",
     "Scroll", "Trim", "SetTransform", "SetClip", "SetMatrix", "DCompositionCreateSurfaceHandle",
     "DXGIGetDebugInterface1",
+    # The D3D compiler's exports (d3d11/api/compiler.rs, #2028).
+    "D3DCompile", "D3DCompile2", "D3DPreprocess", "D3DDisassemble", "D3DReflect", "D3DCreateBlob",
+    "D3DGetBlobPart", "D3DStripShader",
     # Windows Error Reporting (nt6/wer.rs, #2028).
     "WerGetFlags", "WerReportCreate", "WerReportSubmit", "WerRegisterFile",
     "WerUnregisterFile", "WerRegisterCustomMetadata", "WerUnregisterCustomMetadata",

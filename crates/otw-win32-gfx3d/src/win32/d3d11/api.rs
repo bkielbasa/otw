@@ -886,12 +886,8 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
     }
 }
 
-/// QueryInterface: the object itself, or another side of it.
-fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32, out: u32) -> u64 {
-    query_at(ctx, memory, this, u64::from(iid_at), u64::from(out))
-}
-
-/// [`query`] with the IID and the out at their whole addresses (#2084).
+/// QueryInterface: the object itself, or another side of it; the IID
+/// and the out at their whole addresses (#2084).
 fn query_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u64, out: u64) -> u64 {
     let iid = bytes_at(memory, iid_at, 16);
     let Some(object) = object(ctx, this) else {
