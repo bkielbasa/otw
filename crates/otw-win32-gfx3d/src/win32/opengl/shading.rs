@@ -137,7 +137,7 @@ fn input_value(source: Source, f: &raster::Fragment, height: u32, c: usize) -> u
 }
 
 /// The textures and uniforms a running shader reads.
-struct Bound<'a> {
+pub(super) struct Bound<'a> {
     constants: &'a [[u32; 4]],
     textures: &'a HashMap<u32, Texture>,
     units: &'a [u32; 16],
@@ -881,7 +881,7 @@ pub(super) struct QuadShading<'a> {
     plain: bool,
 }
 
-impl QuadShading<'_> {
+impl<'a> QuadShading<'a> {
     /// Lane `l`'s colour and depth of the last `shade` with `quad`.
     pub(super) fn lane(quad: &dxbc::Quad, l: usize) -> ([f32; 4], Option<f32>) {
         (floats(quad.outputs[l].first().copied().unwrap_or([0; 4])), quad.depth[l])
@@ -890,7 +890,19 @@ impl QuadShading<'_> {
     /// `FragmentProgram::shade_quad` in `quad`'s registers: the lanes
     /// kept, and whether the quad's other pixels ran as helpers.
     pub(super) fn shade(&self, quad: &mut dxbc::Quad, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> (u8, bool) {
-        let QuadShading { shader, inputs, constants, sampler_units, units, textures, height, derivatives, plain } = *self;
+        self.shade_with(&self.bound(), quad, pending, lanes, plane, flat, scratch)
+    }
+
+    /// What its quads sample and read, resolved once for many quads (a
+    /// band's: the textures by name and the plain ones' texels).
+    pub(super) fn bound(&self) -> Bound<'a> {
+        Bound::new(self.constants, self.textures, self.units, self.sampler_units).with_plain(self.plain)
+    }
+
+    /// `shade` with what `bound` resolved (from this, for this draw).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn shade_with(&self, bound: &Bound, quad: &mut dxbc::Quad, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> (u8, bool) {
+        let QuadShading { shader, inputs, height, derivatives, .. } = *self;
         let Some(&first) = lanes.iter().find(|&&i| i != u32::MAX) else { return (0, false) };
         let first = pending.whole(first);
         let (x0, y0) = (first.x & !1, first.y & !1);
@@ -916,8 +928,7 @@ impl QuadShading<'_> {
                 fill(&raster::Fragment { x, y, values: scratch, ..first });
             }
         }
-        let bound = Bound::new(constants, textures, units, sampler_units).with_plain(plain);
-        if dxbc::execute_quad(shader, quad, &bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {
+        if dxbc::execute_quad(shader, quad, bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {
             return (0, helpers.is_some());
         }
         (pixels & !quad.discarded, helpers.is_some())

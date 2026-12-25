@@ -459,8 +459,9 @@ pub mod frames {
     #[derive(Default)]
     struct Stats {
         frame: u64,
-        /// Microseconds: uploads, draws, clears, the swap, the rest.
-        us: [u64; 5],
+        /// Microseconds: uploads, draws, clears, the swap, the rest, and of
+        /// the rest the blits (wgpu presents a frame with one).
+        us: [u64; 6],
         last: Option<Instant>,
         /// The frame's uploads, sampled and hashed (`uploaded`): the same
         /// from one swap to the next when a picture is shown again (VLC
@@ -512,6 +513,7 @@ pub mod frames {
     pub struct Timed {
         name: &'static str,
         kind: usize,
+        blit: bool,
         started: Instant,
     }
 
@@ -519,7 +521,7 @@ pub mod frames {
         pub fn start(name: &str) -> Self {
             let kind = kind(name);
             // Only the swap's name is printed.
-            Self { name: if kind == 3 { "SwapBuffers" } else { "" }, kind, started: Instant::now() }
+            Self { name: if kind == 3 { "SwapBuffers" } else { "" }, kind, blit: name == "glBlitFramebuffer", started: Instant::now() }
         }
     }
 
@@ -529,6 +531,9 @@ pub mod frames {
             let line = STATS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.us[self.kind] += us;
+                if self.blit {
+                    s.us[5] += us;
+                }
                 if self.kind != 3 {
                     return None;
                 }
@@ -536,7 +541,7 @@ pub mod frames {
                 let since = s.last.map_or(0, |l| now.duration_since(l).as_micros() as u64);
                 s.frame += 1;
                 let line = format!(
-                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last; picture {:016x}{}{}",
+                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last; picture {:016x}{}{}{}",
                     self.name,
                     s.frame,
                     s.us[0],
@@ -547,10 +552,11 @@ pub mod frames {
                     since,
                     s.picture,
                     if s.found > 0 { format!("; {} draws found there", s.found) } else { String::new() },
+                    if s.us[5] > 0 { format!("; of the other, blits {} us", s.us[5]) } else { String::new() },
                     crate::win32::opengl::profile::take()
                 );
                 s.found = 0;
-                s.us = [0; 5];
+                s.us = [0; 6];
                 s.picture = 0;
                 s.last = Some(now);
                 Some(line)

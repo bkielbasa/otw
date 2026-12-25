@@ -32,7 +32,11 @@ use crate::win32::raster;
 
 /// Draws smaller than this (pixels of their box on the screen) stay on
 /// one thread: splitting costs each band a pass over every triangle.
-const PARALLEL_PIXELS: u64 = 64 * 1024;
+/// TextureCraft's New Project dialog (#2052) is 55 draws, most of them
+/// panels and rows of text smaller than 64k pixels: left on one thread
+/// they took 100 ms of a 380 ms frame on 4 processors for 8% of its
+/// fragments; split from 4k pixels, 16 ms.
+const PARALLEL_PIXELS: u64 = 4 * 1024;
 /// The fewest rows a band has (even: pairs of rows).
 const BAND_ROWS: i32 = 8;
 /// Bands per processor: the helpers take them as they come free, so a
@@ -92,12 +96,49 @@ struct Rules {
     depth_write: bool,
     blend: raster::Blend,
     blend_color: [f32; 4],
+    /// The blend is [`PREMULTIPLIED`] (`blended`).
+    premultiplied: bool,
 }
 
 impl Rules {
     fn of(t: &Target) -> Rules {
-        Rules { alpha_test: t.alpha_test, depth_test: t.depth_test, depth_write: t.depth_write, blend: t.blend, blend_color: t.blend_color }
+        Rules { alpha_test: t.alpha_test, depth_test: t.depth_test, depth_write: t.depth_write, blend: t.blend, blend_color: t.blend_color, premultiplied: t.blend == PREMULTIPLIED }
     }
+}
+
+/// The blend egui's frames are drawn with (wgpu's OpenGL backend):
+/// premultiplied alpha, `ONE, ONE_MINUS_SRC_ALPHA` for the colour and
+/// `ONE_MINUS_DST_ALPHA, ONE` for alpha, every channel written.
+pub(in crate::win32::opengl) const PREMULTIPLIED: raster::Blend = raster::Blend {
+    enabled: true,
+    src_rgb: raster::Factor::One,
+    dst_rgb: raster::Factor::InvSrcAlpha,
+    op_rgb: raster::BlendOp::Add,
+    src_alpha: raster::Factor::InvDstAlpha,
+    dst_alpha: raster::Factor::One,
+    op_alpha: raster::BlendOp::Add,
+    write_mask: 15,
+};
+
+/// The pixel a shaded colour (clamped to [0, 1]) makes blended over
+/// `dst` by `blend`. With `premultiplied` (the blend is
+/// [`PREMULTIPLIED`]) the same sums as `Blend::apply` without going
+/// through its factors one channel at a time, and a colour of all zeros
+/// (egui's glyph and shadow quads are mostly that) leaves `dst` as it is:
+/// it adds 0 and keeps all of `dst`, and a packed colour unpacked and
+/// packed again is itself.
+#[inline]
+pub(in crate::win32::opengl) fn blended(blend: &raster::Blend, premultiplied: bool, color: [f32; 4], dst: u32, blend_color: [f32; 4]) -> u32 {
+    if !premultiplied {
+        return raster::pack_argb(blend.apply(color, raster::unpack_argb(dst), blend_color));
+    }
+    if color == [0.0; 4] {
+        return dst;
+    }
+    let d = raster::unpack_argb(dst);
+    let rest = 1.0 - color[3];
+    let rgb = |c: usize| color[c] * 1.0 + d[c] * rest;
+    raster::pack_argb([rgb(0), rgb(1), rgb(2), color[3] * (1.0 - d[3]) + d[3] * 1.0])
 }
 
 /// The per-fragment stage a band does: the early depth test, the alpha
@@ -143,8 +184,7 @@ impl Merge<'_> {
                 self.depth[at] = z;
             }
         }
-        let dst = raster::unpack_argb(self.color[at]);
-        self.color[at] = raster::pack_argb(t.blend.apply(color, dst, t.blend_color));
+        self.color[at] = blended(&t.blend, t.premultiplied, color, self.color[at], t.blend_color);
         true
     }
 }
@@ -215,9 +255,11 @@ impl Pass {
                 let (transformed, setup, triangles): (&[raster::Vertex], &raster::Setup, &[(usize, usize, usize, usize)]) = (transformed, setup, triangles);
                 let spans: Vec<(i32, i32)> = triangles.iter().map(|&(a, b, c, _)| rows_of(setup, [&transformed[a], &transformed[b], &transformed[c]])).collect();
                 let tallies: Mutex<Vec<Tally>> = Mutex::new(Vec::new());
+                let _banded = profile::Timer::start(Counter::BandedUs);
                 let job = |i: usize| {
                     let Some((color, depth)) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
                     let _doing = std::doing("gl bands");
+                    let _band = profile::Timer::start(Counter::BandsUs);
                     let (b0, b1) = bands[i];
                     let mut merge = Merge { width, row0: b0, color, depth, target: rules };
                     let tally = band(&view, template.clone(), &mut merge, early, transformed, setup, triangles, &spans, raster::Rect::new(clip.x0, b0, clip.x1, b1));
@@ -228,6 +270,7 @@ impl Pass {
                 if profile::on() {
                     let sum = |f: fn(&Tally) -> u64| tallies.iter().map(f).sum::<u64>();
                     profile::add(Counter::Fragments, sum(|t| t.fragments));
+                    profile::add(Counter::BandedFragments, sum(|t| t.fragments));
                     profile::add(Counter::Admitted, sum(|t| t.admitted));
                     profile::add(Counter::Quads, sum(|t| t.quads));
                     profile::add(Counter::PixelLanes, sum(|t| t.pixel_lanes));
@@ -312,12 +355,14 @@ fn band(
     let flat = &setup.flat;
     let mut pending = raster::quads::Quads::new(clip);
     let mut scratch = Vec::new();
+    // The textures by name, resolved once for the band's quads.
+    let bound = view.bound();
     let mut shade = |pending: &mut raster::quads::Quads, merge: &mut Merge, plane: Option<&raster::Plane>, tally: &mut Tally| {
         tally.quads += pending.quads.len() as u64;
         for k in 0..pending.quads.len() {
             let lanes = pending.quads[k].1;
             let timer = profile::Timer::start(Counter::ShadeUs);
-            let (kept, helpers) = view.shade(&mut quad, pending, lanes, plane, flat, &mut scratch);
+            let (kept, helpers) = view.shade_with(&bound, &mut quad, pending, lanes, plane, flat, &mut scratch);
             drop(timer);
             let _timer = profile::Timer::start(Counter::MergeUs);
             let pixels = lanes.iter().filter(|&&i| i != u32::MAX).count() as u64;

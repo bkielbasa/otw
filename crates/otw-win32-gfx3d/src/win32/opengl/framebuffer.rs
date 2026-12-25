@@ -13,6 +13,12 @@ use super::{
     objects::{is_depth_format, Attachment},
 };
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: every blit through `read_framebuffer_pixel` (to compare).
+    pub(super) static GENERAL_BLIT: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
 pub const GL_FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
 pub const GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT: u32 = 0x8CD6;
 pub const GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: u32 = 0x8CD7;
@@ -730,15 +736,28 @@ impl Context {
         if dx1 == dx0 || dy1 == dy0 {
             return;
         }
-        let mut writes = Vec::new();
         let (xa, xb) = (dx0.min(dx1), dx0.max(dx1));
         let (ya, yb) = (dy0.min(dy1), dy0.max(dy1));
-        for y in ya.max(0)..yb.min(self.height as i32) {
-            for x in xa.max(0)..xb.min(self.width as i32) {
+        // The source column of each destination column, and the source
+        // row of each destination row (nearest texels).
+        let columns: Vec<(i32, i32)> = (xa.max(0)..xb.min(self.width as i32))
+            .map(|x| {
                 let u = (x as f32 + 0.5 - dx0 as f32) / (dx1 - dx0) as f32;
+                (x, (sx0 as f32 + u * (sx1 - sx0) as f32).floor() as i32)
+            })
+            .collect();
+        let rows: Vec<(i32, i32)> = (ya.max(0)..yb.min(self.height as i32))
+            .map(|y| {
                 let v = (y as f32 + 0.5 - dy0 as f32) / (dy1 - dy0) as f32;
-                let sx = (sx0 as f32 + u * (sx1 - sx0) as f32).floor() as i32;
-                let sy = (sy0 as f32 + v * (sy1 - sy0) as f32).floor() as i32;
+                (y, (sy0 as f32 + v * (sy1 - sy0) as f32).floor() as i32)
+            })
+            .collect();
+        if self.blit_packed(&columns, &rows) {
+            return;
+        }
+        let mut writes = Vec::new();
+        for &(y, sy) in &rows {
+            for &(x, sx) in &columns {
                 if let Some(c) = self.read_framebuffer_pixel(sx, sy) {
                     writes.push((x, y, c));
                 }
@@ -756,6 +775,78 @@ impl Context {
                 }
             }
         }
+    }
+
+    /// `blit`'s colour copy when the read framebuffer is another one than
+    /// the draw framebuffer and holds packed colours, one sample a pixel
+    /// (the window's kept pixels, a texture level of bytes, a renderbuffer):
+    /// its texels copied as they are, the source column and row of each
+    /// destination one as `blit` found them. What `read_framebuffer_pixel`
+    /// and `pack_argb` give for those, texel for texel (a packed colour
+    /// unpacked and packed again is itself), without looking the source up
+    /// for every pixel: wgpu's OpenGL backend presents each frame with a
+    /// blit of the whole window (#2052). False, with nothing written, for
+    /// any other source.
+    fn blit_packed(&mut self, columns: &[(i32, i32)], rows: &[(i32, i32)]) -> bool {
+        #[cfg(test)]
+        if GENERAL_BLIT.with(core::cell::Cell::get) {
+            return false;
+        }
+        if self.read_framebuffer == self.draw_framebuffer {
+            return false;
+        }
+        // The source's size, texels, and whether its rows run from the top.
+        let (w, h, texels, from_top): (u32, u32, &[u32], bool) = if self.read_framebuffer == 0 {
+            match (&self.window_framebuffer, &self.window_samples_kept) {
+                (Some((w, h, color, _)), None) => (*w, *h, color.as_slice(), true),
+                _ => return false,
+            }
+        } else {
+            let Some(fb) = self.objects.framebuffers.get(&self.read_framebuffer) else { return false };
+            let index = fb.read_buffer.checked_sub(0x8CE0).filter(|i| *i < 8).unwrap_or(0) as usize;
+            match fb.color[index] {
+                Attachment::Texture(t, level) | Attachment::Layer(t, level, _) => {
+                    let layer = match fb.color[index] {
+                        Attachment::Layer(_, _, layer) => layer,
+                        _ => 0,
+                    };
+                    let Some(texture) = self.textures.get(&t) else { return false };
+                    if (texture.samples > 1 && level == 0) || texture.slice_floats(level as usize, layer).is_some() {
+                        return false;
+                    }
+                    let (w, h, texels) = texture.slice(level as usize, layer);
+                    (w, h, texels, false)
+                }
+                Attachment::Renderbuffer(r) => match self.objects.renderbuffers.get(&r) {
+                    Some(rb) if rb.samples <= 1 => (rb.width, rb.height, rb.color.as_slice(), true),
+                    _ => return false,
+                },
+                Attachment::None => return false,
+            }
+        };
+        let (width, height) = (self.width, self.height);
+        for &(y, sy) in rows {
+            if sy < 0 || sy >= h as i32 {
+                continue;
+            }
+            let from = if from_top { h as i32 - 1 - sy } else { sy } as u32 * w;
+            let to = (height as i32 - 1 - y) as u32 * width;
+            for &(x, sx) in columns {
+                if sx < 0 || sx >= w as i32 {
+                    continue;
+                }
+                let Some(&c) = texels.get((from + sx as u32) as usize) else { continue };
+                let at = (to + x as u32) as usize;
+                self.color[at] = c;
+                // Into a multisample framebuffer: every sample.
+                for plane in self.sample_buffers.iter_mut().flat_map(|s| s.planes.iter_mut()) {
+                    if let Some(p) = plane.color.get_mut(at) {
+                        *p = c;
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// glGenerateMipmap: each level half the one before (box filter).

@@ -44,9 +44,17 @@ pub enum Counter {
     /// (`context::bands`; their shade and merge times are the bands'
     /// added up, more than the time the draw took).
     Banded,
+    /// Microseconds the draws shaded in bands took (from the first band's
+    /// start to the last one's end): the rest of `RunUs` is on one thread.
+    BandedUs,
+    /// Fragments of the draws shaded in bands.
+    BandedFragments,
+    /// Microseconds the bands took, added up (raster, gather, shade and
+    /// merge on every processor).
+    BandsUs,
 }
 
-const COUNT: usize = 14;
+const COUNT: usize = 17;
 
 static COUNTERS: [AtomicU64; COUNT] = [const { AtomicU64::new(0) }; COUNT];
 
@@ -101,11 +109,11 @@ pub fn take() -> String {
         return String::new();
     }
     let g = |c: Counter| match c {
-        Counter::VertexUs | Counter::RunUs | Counter::ShadeUs | Counter::MergeUs => v[c as usize] / 1000,
+        Counter::VertexUs | Counter::RunUs | Counter::ShadeUs | Counter::MergeUs | Counter::BandedUs | Counter::BandsUs => v[c as usize] / 1000,
         _ => v[c as usize],
     };
     format!(
-        "; programs: {} draws ({} rects, {} in bands), {} vertices in {} us, run {} us (shade {} us, merge {} us), {} triangles, {} fragments, {} admitted, {} quads, {} pixel lanes, {} merged",
+        "; programs: {} draws ({} rects, {} in bands), {} vertices in {} us, run {} us (shade {} us, merge {} us), {} triangles, {} fragments, {} admitted, {} quads, {} pixel lanes, {} merged; in bands {} us ({} fragments, the bands {} us added up)",
         g(Counter::Draws),
         g(Counter::Rects),
         g(Counter::Banded),
@@ -120,5 +128,8 @@ pub fn take() -> String {
         g(Counter::Quads),
         g(Counter::PixelLanes),
         g(Counter::Merged),
+        g(Counter::BandedUs),
+        g(Counter::BandedFragments),
+        g(Counter::BandsUs),
     )
 }

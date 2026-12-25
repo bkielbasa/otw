@@ -191,6 +191,56 @@ fn an_egui_dialog_frame_is_the_same_in_bands() {
     }
 }
 
+#[test]
+fn a_draw_of_a_few_thousand_pixels_is_split_when_there_are_processors() {
+    // TextureCraft's dialog: panels and rows of text of 5k to 60k pixels
+    // each (#2052).
+    if crate::platform::parallel::threads() <= 1 {
+        return;
+    }
+    unsplit();
+    for (w, h, split) in [(90, 60, true), (60, 60, false)] {
+        let mut c = context(w, h);
+        use_program(&mut c, PROGRAMS[5].0);
+        c.command(Cmd::Begin(GL_TRIANGLES));
+        for (x, y) in [(0.0, 0.0), (w as f32, 0.0), (0.0, h as f32), (w as f32, 0.0), (w as f32, h as f32), (0.0, h as f32)] {
+            c.command(Cmd::Vertex([x, y, 0.0, 1.0]));
+        }
+        c.command(Cmd::End);
+        let bands = LAST_BANDS.with(core::cell::Cell::get);
+        assert_eq!(bands > 0, split, "{w}x{h}: {bands} bands");
+    }
+}
+
+#[test]
+fn the_premultiplied_blend_is_the_general_ones_pixel_for_pixel() {
+    use super::context::bands::{blended, PREMULTIPLIED};
+    let values = [0.0, -0.0, 1.0e-9, 0.001, 0.25, 0.5, 0.501_960_8, 0.75, 0.999, 1.0, f32::NAN];
+    let dsts = [0x0000_0000, 0xFFFF_FFFF, 0x8040_20FF, 0x00FF_0080, 0x7F7F_7F7F, 0x0102_0304, 0xFE01_80C0];
+    let mut checked = 0;
+    for &r in &values {
+        for &g in &values[..5] {
+            for &b in &values {
+                for &a in &values {
+                    // Clamped as the merge clamps a shaded colour.
+                    let color = [r, g, b, a].map(|c: f32| c.clamp(0.0, 1.0));
+                    for &dst in &dsts {
+                        let general = blended(&PREMULTIPLIED, false, color, dst, [0.0; 4]);
+                        let fast = blended(&PREMULTIPLIED, true, color, dst, [0.0; 4]);
+                        assert_eq!(fast, general, "{color:?} over {dst:#010x}");
+                        checked += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 20_000);
+    // A colour of zeros leaves the pixel as it was, every byte of it.
+    for dst in (0..=255u32).map(|v| v * 0x0101_0101 ^ 0x00FF_00FF) {
+        assert_eq!(blended(&PREMULTIPLIED, true, [0.0; 4], dst, [0.0; 4]), dst);
+    }
+}
+
 /// egui's frames at the Craft programs' window size, on one thread and
 /// in bands (`cargo test --profile profiling gl_bands_bench -- --ignored
 /// --nocapture`; OTW_TRACE_GL_FRAMES=1 for the counts): the home screen

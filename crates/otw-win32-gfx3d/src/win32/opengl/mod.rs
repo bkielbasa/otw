@@ -108,3 +108,5 @@ mod tests_calls;
 mod tests_plain;
 #[cfg(test)]
 mod tests_bands;
+#[cfg(test)]
+mod tests_blit;
