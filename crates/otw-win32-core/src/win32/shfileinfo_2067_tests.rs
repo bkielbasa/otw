@@ -199,6 +199,9 @@ fn every_name_of_every_file_as_on_windows() {
 /// folder's, is whole.
 #[test]
 fn which_names_keep_their_extension() {
+    // (A drive C: of its own: the registry is the drive's, and one a run
+    // before used still held this test's class for `.dll`, #2177.)
+    let _drive = crate::win32::crt::TestDir::drive("shfi2067keep");
     const HKCU: &str = "HKEY_USERS\\S-1-5-21-20-67-0-1002";
     for (name, shown) in [("e.exe", "e"), ("U.EXE", "U"), ("a.b.txt", "a.b"), ("a.dll", "a.dll"), ("a.zzq", "a.zzq"), ("plain", "plain"), (".txt", ".txt"), (".gitignore", ".gitignore"), ("a b.txt", "a b"), ("x.lnk", "x"), ("a.txt.dll", "a.txt.dll")] {
         assert_eq!(shown_name(name, false, HKCU), shown, "{name}");

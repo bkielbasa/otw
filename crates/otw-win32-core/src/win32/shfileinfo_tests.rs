@@ -79,7 +79,10 @@ fn winscps_panel_rows() {
 #[test]
 fn a_registered_class_names_its_kind() {
     // (A user of its own: the registry is the test thread's, which
-    // other tests run on after it.)
+    // other tests run on after it. A drive C: of its own: the registry
+    // is the drive's, and one a run before used still held what this test
+    // set then, #2177.)
+    let _drive = crate::win32::crt::TestDir::drive("shfi1920kind");
     const HKCU: &str = "HKEY_USERS\\S-1-5-21-1-2-3-19210";
     let classes = format!("{HKCU}\\Software\\Classes");
     crate::win32::registry::set_string(&format!("{classes}\\.zq1920"), "", b"OTW.Test1920");
