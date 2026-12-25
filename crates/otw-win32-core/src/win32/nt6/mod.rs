@@ -143,6 +143,9 @@ pub struct State {
     /// The keyboard layout DLLs' tables, once a program asked for them:
     /// where they are, by KLID (`kbddll`).
     pub kbd_tables: HashMap<u32, u32>,
+    /// FindFirstVolume's searches: the drive letter after the one each
+    /// gave last (`volume`).
+    pub volume_finds: HashMap<u32, u8>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

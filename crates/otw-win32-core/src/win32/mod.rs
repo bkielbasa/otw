@@ -523,6 +523,9 @@ const NT6_FOR_32_BIT: &[&str] = &[
     "GetVolumePathNameW", "CoInitializeSecurity", "IsValidLocaleName",
     // A volume's GUID name and the working set's limits (#1906).
     "GetVolumeNameForVolumeMountPointW", "GetVolumeNameForVolumeMountPointA",
+    // The volumes listed (#2163).
+    "FindFirstVolumeW", "FindFirstVolumeA", "FindNextVolumeW", "FindNextVolumeA", "FindVolumeClose",
+    "GetVolumePathNamesForVolumeNameW", "GetVolumePathNamesForVolumeNameA",
     "SetProcessWorkingSetSizeEx", "GetProcessWorkingSetSizeEx", "GetProcessWorkingSetSize",
     // URLMON's feature controls (the WebBrowser control's host sets them).
     "CoInternetSetFeatureEnabled", "CoInternetIsFeatureEnabled",

@@ -879,6 +879,10 @@ GUARDED = {
     "LoadKeyboardLayoutW",
     # The folder of the layout DLLs (kernel32_base.rs).
     "GetSystemDirectoryA", "GetWindowsDirectoryA",
+    # The volume list (nt6/volume.rs).
+    "GetVolumeNameForVolumeMountPointW", "GetVolumeNameForVolumeMountPointA", "FindFirstVolumeW",
+    "FindFirstVolumeA", "FindNextVolumeW", "FindNextVolumeA", "GetVolumePathNamesForVolumeNameW",
+    "GetVolumePathNamesForVolumeNameA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
