@@ -77,9 +77,9 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::unbuffered::{ConnectionState, EncodeError, EncryptError, UnbufferedStatus, WriteTraffic};
 use rustls::{AlertDescription, CertificateError, CipherSuite, DigitallySignedStruct, NamedGroup, ProtocolVersion, SignatureScheme};
 
-use super::wintrust::{layout, F};
+use super::wintrust::{dword_field, layout, own, pointer_field, F};
 use crate::win32::trust::pkcs7::Certificate;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 #[path = "schannel_unique.rs"]
 mod unique;
@@ -255,15 +255,17 @@ fn put_wide(bytes: &mut [u8], at: usize, text: &str) {
     }
 }
 
-fn read_ptr(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+/// A pointer of the program's at a whole address, whole: its structures,
+/// buffers and strings may be above 4 GiB (#2157).
+fn read_ptr(memory: &mut dyn GuestMemory, at: u64) -> u64 {
     if at == 0 {
         return 0;
     }
-    memory.read_ptr(at).unwrap_or(0) as u32
+    memory.read_ptr_at(at).unwrap_or(0)
 }
 
-fn text(memory: &mut dyn GuestMemory, at: u32, wide: bool) -> String {
-    super::read_text(memory, at, wide)
+fn text(memory: &mut dyn GuestMemory, at: u64, wide: bool) -> String {
+    super::read_text_at(memory, at, wide)
 }
 
 /// A block of the process's heap holding `bytes`, for FreeContextBuffer.
@@ -325,38 +327,30 @@ fn package_infos(ctx: &ApiContext, memory: &mut dyn GuestMemory, names: &[&str],
 // ── Credentials ──
 
 /// What `data` (SCH_CREDENTIALS, SCHANNEL_CRED or none) asks for.
-fn read_credential(memory: &mut dyn GuestMemory, data: u32) -> Result<Credential, u32> {
+fn read_credential(memory: &mut dyn GuestMemory, data: u64) -> Result<Credential, u32> {
     let wide = memory.ptr_size() == 8;
     if data == 0 {
         return Ok(Credential { manual: false, tls12: true, tls13: true });
     }
-    let field = |memory: &mut dyn GuestMemory, fields: &[F], base: u32, index: usize| {
-        let (offsets, _) = layout(fields, wide);
-        let at = base + offsets[index] as u32;
-        if matches!(fields.iter().filter(|f| !matches!(f, F::Align)).nth(index), Some(F::P)) {
-            read_ptr(memory, at)
-        } else {
-            memory.read_u32(at).unwrap_or(0)
-        }
-    };
-    match memory.read_u32(data).unwrap_or(0) {
+    let field = dword_field;
+    match memory.read_u32_at(data).unwrap_or(0) {
         SCHANNEL_CRED_VERSION => {
-            let enabled = field(memory, SCHANNEL_CRED, data, 8);
-            let flags = field(memory, SCHANNEL_CRED, data, 12);
+            let enabled = field(memory, data, SCHANNEL_CRED, 8);
+            let flags = field(memory, data, SCHANNEL_CRED, 12);
             // No protocols named: TLS 1.2 (Windows offers no TLS 1.3 for
             // the old structure).
             let (tls12, tls13) = if enabled == 0 { (true, false) } else { (enabled & SP_PROT_TLS1_2_CLIENT != 0, enabled & SP_PROT_TLS1_3_CLIENT != 0) };
             Ok(Credential { manual: flags & SCH_CRED_MANUAL_CRED_VALIDATION != 0, tls12, tls13 })
         }
         SCH_CREDENTIALS_VERSION => {
-            let flags = field(memory, SCH_CREDENTIALS, data, 8);
-            let count = field(memory, SCH_CREDENTIALS, data, 9).min(16);
-            let parameters = field(memory, SCH_CREDENTIALS, data, 10);
+            let flags = field(memory, data, SCH_CREDENTIALS, 8);
+            let count = field(memory, data, SCH_CREDENTIALS, 9).min(16);
+            let parameters = pointer_field(memory, data, SCH_CREDENTIALS, 10);
             let (_, size) = layout(TLS_PARAMETERS, wide);
             let mut disabled = 0;
-            for i in 0..count {
+            for i in 0..u64::from(count) {
                 if parameters != 0 {
-                    disabled |= field(memory, TLS_PARAMETERS, parameters + i * size as u32, 2);
+                    disabled |= field(memory, parameters + i * size as u64, TLS_PARAMETERS, 2);
                 }
             }
             Ok(Credential {
@@ -376,20 +370,21 @@ fn new_id(ctx: &ApiContext) -> u32 {
     0x5C00_0000 + state.next
 }
 
-/// A SecHandle: the id low, a mark high.
-fn write_handle(memory: &mut dyn GuestMemory, at: u32, id: u32) {
+/// A SecHandle: the id low, a mark high; at its whole address.
+fn write_handle(memory: &mut dyn GuestMemory, at: u64, id: u32) {
     if at != 0 {
-        let size = memory.ptr_size();
-        let _ = memory.write_ptr(at, u64::from(id));
-        let _ = memory.write_ptr(at + size, 0x1626);
+        let size = u64::from(memory.ptr_size());
+        let _ = memory.write_ptr_at(at, u64::from(id));
+        let _ = memory.write_ptr_at(at + size, 0x1626);
     }
 }
 
-fn read_handle(memory: &mut dyn GuestMemory, at: u32) -> u32 {
-    read_ptr(memory, at)
+/// The id of the SecHandle at `at` (OTW's ids are below 4 GiB).
+fn read_handle(memory: &mut dyn GuestMemory, at: u64) -> u32 {
+    own(read_ptr(memory, at))
 }
 
-fn acquire(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: bool) -> u32 {
+fn acquire(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], wide: bool) -> u32 {
     // (principal, package, use, logon id, auth data, get key, its argument,
     // &credential, &expiry)
     if package(&text(memory, a[1], wide)).is_none() {
@@ -399,42 +394,43 @@ fn acquire(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: bool
         Ok(credential) => credential,
         Err(code) => return code,
     };
-    let _outbound = a[2] & SECPKG_CRED_OUTBOUND != 0;
+    let _outbound = a[2] as u32 & SECPKG_CRED_OUTBOUND != 0;
     let id = new_id(ctx);
     ctx.shared.borrow_mut().ext.get_mut::<State>().credentials.insert(id, credential);
     write_handle(memory, a[7], id);
     if a[8] != 0 {
-        let _ = memory.write_u64(a[8], NEVER);
+        let _ = memory.write_u64_at(a[8], NEVER);
     }
     SEC_E_OK
 }
 
 // ── Buffers ──
 
-/// A SecBuffer of a SecBufferDesc: where it is and what it says.
+/// A SecBuffer of a SecBufferDesc: where it is and what it says, each
+/// address whole (a 64-bit program's buffers may be above 4 GiB, #2157).
 #[derive(Clone, Copy, Debug)]
 struct Buffer {
-    at: u32,
+    at: u64,
     size: u32,
     kind: u32,
-    data: u32,
+    data: u64,
 }
 
-fn buffers(memory: &mut dyn GuestMemory, desc: u32) -> Vec<Buffer> {
+fn buffers(memory: &mut dyn GuestMemory, desc: u64) -> Vec<Buffer> {
     if desc == 0 {
         return Vec::new();
     }
     let (offsets, size) = layout(SEC_BUFFER, memory.ptr_size() == 8);
-    let count = memory.read_u32(desc + offsets[1] as u32).unwrap_or(0).min(16);
-    let list = read_ptr(memory, desc + offsets[2] as u32);
-    (0..count)
+    let count = memory.read_u32_at(desc + offsets[1] as u64).unwrap_or(0).min(16);
+    let list = read_ptr(memory, desc + offsets[2] as u64);
+    (0..u64::from(count))
         .map(|i| {
-            let at = list + i * size as u32;
+            let at = list + i * size as u64;
             Buffer {
                 at,
-                size: memory.read_u32(at).unwrap_or(0),
-                kind: memory.read_u32(at + offsets[1] as u32).unwrap_or(0),
-                data: read_ptr(memory, at + offsets[2] as u32),
+                size: memory.read_u32_at(at).unwrap_or(0),
+                kind: memory.read_u32_at(at + offsets[1] as u64).unwrap_or(0),
+                data: read_ptr(memory, at + offsets[2] as u64),
             }
         })
         .collect()
@@ -445,12 +441,12 @@ fn kind(buffer: &Buffer) -> u32 {
 }
 
 /// Set a SecBuffer's type and size, and its data pointer if given.
-fn set(memory: &mut dyn GuestMemory, buffer: &Buffer, kind: u32, size: u32, data: Option<u32>) {
+fn set(memory: &mut dyn GuestMemory, buffer: &Buffer, kind: u32, size: u32, data: Option<u64>) {
     let (offsets, _) = layout(SEC_BUFFER, memory.ptr_size() == 8);
-    let _ = memory.write_u32(buffer.at, size);
-    let _ = memory.write_u32(buffer.at + offsets[1] as u32, kind);
+    let _ = memory.write_u32_at(buffer.at, size);
+    let _ = memory.write_u32_at(buffer.at + offsets[1] as u64, kind);
     if let Some(data) = data {
-        let _ = memory.write_ptr(buffer.at + offsets[2] as u32, u64::from(data));
+        let _ = memory.write_ptr_at(buffer.at + offsets[2] as u64, data);
     }
 }
 
@@ -458,7 +454,7 @@ fn read_buffer(memory: &mut dyn GuestMemory, buffer: &Buffer) -> Vec<u8> {
     if buffer.data == 0 || buffer.size == 0 {
         return Vec::new();
     }
-    memory.read_bytes(buffer.data, buffer.size.min(0x100_0000) as usize).unwrap_or_default()
+    memory.read_bytes_at(buffer.data, buffer.size.min(0x100_0000) as usize).unwrap_or_default()
 }
 
 /// The protocols an SEC_APPLICATION_PROTOCOLS buffer offers for ALPN.
@@ -770,13 +766,13 @@ fn give_token(ctx: &ApiContext, memory: &mut dyn GuestMemory, output: &[Buffer],
     };
     if requested & ISC_REQ_ALLOCATE_MEMORY != 0 {
         let at = if token.is_empty() { 0 } else { hand_out(ctx, memory, token) };
-        set(memory, buffer, buffer::TOKEN, token.len() as u32, Some(at));
+        set(memory, buffer, buffer::TOKEN, token.len() as u32, Some(u64::from(at)));
         return Ok(());
     }
     if (buffer.size as usize) < token.len() {
         return Err(SEC_E_BUFFER_TOO_SMALL);
     }
-    let _ = memory.write_bytes(buffer.data, token);
+    let _ = memory.write_bytes_at(buffer.data, token);
     set(memory, buffer, buffer::TOKEN, token.len() as u32, None);
     Ok(())
 }
@@ -888,9 +884,9 @@ fn give_alert(ctx: &ApiContext, memory: &mut dyn GuestMemory, output: &[Buffer],
     }
     if requested & ISC_REQ_ALLOCATE_MEMORY != 0 {
         let at = hand_out(ctx, memory, alert);
-        set(memory, buffer, buffer::ALERT, alert.len() as u32, Some(at));
+        set(memory, buffer, buffer::ALERT, alert.len() as u32, Some(u64::from(at)));
     } else if buffer.size as usize >= alert.len() {
-        let _ = memory.write_bytes(buffer.data, alert);
+        let _ = memory.write_bytes_at(buffer.data, alert);
         set(memory, buffer, buffer::ALERT, alert.len() as u32, None);
     }
 }
@@ -928,10 +924,10 @@ fn step(context: &mut Context, input: Option<&[u8]>) -> Step {
     }
 }
 
-fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: bool) -> u32 {
+fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], wide: bool) -> u32 {
     // (credential, context, target, request, reserved, data representation,
     // input, reserved, &new context, output, &attributes, &expiry)
-    let requested = a[3];
+    let requested = a[3] as u32;
     let input = buffers(memory, a[6]);
     let output = buffers(memory, a[9]);
     let token_at = input.iter().position(|b| kind(b) == buffer::TOKEN);
@@ -999,10 +995,10 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: b
         }
     }
     if a[10] != 0 {
-        let _ = memory.write_u32(a[10], requested);
+        let _ = memory.write_u32_at(a[10], requested);
     }
     if a[11] != 0 {
-        let _ = memory.write_u64(a[11], step.expiry);
+        let _ = memory.write_u64_at(a[11], step.expiry);
     }
     step.status
 }
@@ -1016,7 +1012,7 @@ fn context_mut<R>(ctx: &ApiContext, id: u32, f: impl FnOnce(&mut Context) -> R) 
     shared.ext.get_mut::<State>().contexts.get_mut(&id).map(f)
 }
 
-fn encrypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, desc: u32) -> u32 {
+fn encrypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, desc: u64) -> u32 {
     let list = buffers(memory, desc);
     let find = |wanted: u32| list.iter().find(|b| kind(b) == wanted).copied();
     let (header, data, trailer) = (find(buffer::HEADER), find(buffer::DATA), find(buffer::TRAILER));
@@ -1065,9 +1061,9 @@ fn encrypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, desc: u32) -
     if rest.len() > trailer.size as usize {
         return SEC_E_ENCRYPT_FAILURE;
     }
-    let _ = memory.write_bytes(header.data, &record[..header_size]);
-    let _ = memory.write_bytes(data.data, &record[header_size..header_size + plain.len()]);
-    let _ = memory.write_bytes(trailer.data, rest);
+    let _ = memory.write_bytes_at(header.data, &record[..header_size]);
+    let _ = memory.write_bytes_at(data.data, &record[header_size..header_size + plain.len()]);
+    let _ = memory.write_bytes_at(trailer.data, rest);
     set(memory, &trailer, buffer::TRAILER, rest.len() as u32, None);
     SEC_E_OK
 }
@@ -1079,7 +1075,7 @@ enum Read {
     Closed,
 }
 
-fn decrypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, desc: u32) -> u32 {
+fn decrypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, desc: u64) -> u32 {
     let list = buffers(memory, desc);
     let Some(data) = list.iter().find(|b| kind(b) == buffer::DATA).copied() else { return SEC_E_INVALID_TOKEN };
     let bytes = read_buffer(memory, &data);
@@ -1119,7 +1115,9 @@ fn decrypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, desc: u32) -
     let given = bytes.len() as u32;
     let length = length as u32;
     let header = header as u32;
-    let place = |memory: &mut dyn GuestMemory, index: usize, kind: u32, size: u32, at: u32| {
+    // Where in the program's buffer, whole.
+    let within = |offset: u32| data.data + u64::from(offset);
+    let place = |memory: &mut dyn GuestMemory, index: usize, kind: u32, size: u32, at: u64| {
         if let Some(buffer) = list.get(index) {
             set(memory, buffer, kind, size, Some(at));
         }
@@ -1130,22 +1128,22 @@ fn decrypt(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, desc: u32) -
         Some(Ok(Read::Closed)) => SEC_I_CONTEXT_EXPIRED,
         Some(Ok(Read::Data(plain))) => {
             let size = plain.len() as u32;
-            let _ = memory.write_bytes(data.data + header, &plain);
+            let _ = memory.write_bytes_at(within(header), &plain);
             place(memory, 0, buffer::HEADER, header, data.data);
-            place(memory, 1, buffer::DATA, size, data.data + header);
-            place(memory, 2, buffer::TRAILER, given - header - size, data.data + header + size);
+            place(memory, 1, buffer::DATA, size, within(header));
+            place(memory, 2, buffer::TRAILER, given - header - size, within(header + size));
             if given > length {
-                place(memory, 3, buffer::EXTRA, given - length, data.data + length);
+                place(memory, 3, buffer::EXTRA, given - length, within(length));
             }
             SEC_E_OK
         }
         Some(Ok(Read::Renegotiate)) => {
             // The record marked as a handshake one, the whole buffer given
             // back for InitializeSecurityContext.
-            let _ = memory.write_bytes(data.data, &[22]);
+            let _ = memory.write_bytes_at(data.data, &[22]);
             place(memory, 0, buffer::HEADER, header, data.data);
-            place(memory, 1, buffer::DATA, 0, data.data + header);
-            place(memory, 2, buffer::TRAILER, given - header, data.data + header);
+            place(memory, 1, buffer::DATA, 0, within(header));
+            place(memory, 2, buffer::TRAILER, given - header, within(header));
             place(memory, 3, buffer::EXTRA, given, data.data);
             SEC_I_RENEGOTIATE
         }
@@ -1346,7 +1344,7 @@ pub fn channel_bindings(prefix: &[u8], value: &[u8]) -> Vec<u8> {
     out
 }
 
-fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, attribute: u32, out: u32) -> u32 {
+fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, attribute: u32, out: u64) -> u32 {
     // Taken out for the call: answering adds certificates to stores.
     let Some(context) = ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.remove(&id) else { return SEC_E_INVALID_HANDLE };
     let result = if matches!(context.phase, Phase::Handshake | Phase::Failed(_)) {
@@ -1358,7 +1356,7 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, attribute: u32
     match result {
         Ok(bytes) => {
             if out != 0 {
-                let _ = memory.write_bytes(out, &bytes);
+                let _ = memory.write_bytes_at(out, &bytes);
             }
             SEC_E_OK
         }
@@ -1366,19 +1364,23 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, attribute: u32
     }
 }
 
+/// The package's functions take a 64-bit program's handles' addresses,
+/// buffer descriptions, buffers, names and outs whole (#2157); the
+/// credentials and contexts are ids of OTW's, the blocks it hands out its
+/// own, below 4 GiB.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
     arg_count(name)?;
-    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
+    let a = args;
     let wide = name.ends_with('W');
     let status = match name {
         // (&count, &list)
         "EnumerateSecurityPackagesW" | "EnumerateSecurityPackagesA" => {
             let list = package_infos(ctx, memory, &PACKAGES, wide);
             if a[0] != 0 {
-                let _ = memory.write_u32(a[0], PACKAGES.len() as u32);
+                let _ = memory.write_u32_at(a[0], PACKAGES.len() as u32);
             }
             if a[1] != 0 {
-                let _ = memory.write_ptr(a[1], u64::from(list));
+                let _ = memory.write_ptr_at(a[1], u64::from(list));
             }
             SEC_E_OK
         }
@@ -1386,17 +1388,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "QuerySecurityPackageInfoW" | "QuerySecurityPackageInfoA" => match package(&text(memory, a[0], wide)) {
             Some(found) => {
                 let info = package_infos(ctx, memory, &[found], wide);
-                let _ = memory.write_ptr(a[1], u64::from(info));
+                let _ = memory.write_ptr_at(a[1], u64::from(info));
                 SEC_E_OK
             }
             None => SEC_E_SECPKG_NOT_FOUND,
         },
-        "AcquireCredentialsHandleW" | "AcquireCredentialsHandleA" => acquire(ctx, memory, &a, wide),
+        "AcquireCredentialsHandleW" | "AcquireCredentialsHandleA" => acquire(ctx, memory, a, wide),
         "FreeCredentialsHandle" => {
             let id = read_handle(memory, a[0]);
             if ctx.shared.borrow_mut().ext.get_mut::<State>().credentials.remove(&id).is_some() { SEC_E_OK } else { SEC_E_INVALID_HANDLE }
         }
-        "InitializeSecurityContextW" | "InitializeSecurityContextA" => initialize(ctx, memory, &a, wide),
+        "InitializeSecurityContextW" | "InitializeSecurityContextA" => initialize(ctx, memory, a, wide),
         "DeleteSecurityContext" => {
             let id = read_handle(memory, a[0]);
             if ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.remove(&id).is_some() { SEC_E_OK } else { SEC_E_INVALID_HANDLE }
@@ -1404,7 +1406,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // (context, attribute, buffer)
         "QueryContextAttributesW" | "QueryContextAttributesA" => {
             let id = read_handle(memory, a[0]);
-            query(ctx, memory, id, a[1], a[2])
+            query(ctx, memory, id, a[1] as u32, a[2])
         }
         // (context, quality, message, sequence number)
         "EncryptMessage" => {
@@ -1420,7 +1422,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "ApplyControlToken" => {
             let id = read_handle(memory, a[0]);
             let list = buffers(memory, a[1]);
-            let control = list.first().filter(|b| kind(b) == buffer::TOKEN && b.size >= 4).map(|b| memory.read_u32(b.data).unwrap_or(0));
+            let control = list.first().filter(|b| kind(b) == buffer::TOKEN && b.size >= 4).map(|b| memory.read_u32_at(b.data).unwrap_or(0));
             match context_mut(ctx, id, |context| {
                 if control != Some(SCHANNEL_SHUTDOWN) {
                     return SEC_E_UNSUPPORTED_FUNCTION;
@@ -1436,8 +1438,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // A block the packages handed out (OTW's other answers have none).
         "FreeContextBuffer" => {
-            if ctx.shared.borrow_mut().ext.get_mut::<State>().buffers.remove(&a[0]) {
-                ctx.shared.borrow_mut().heap.free(a[0]);
+            let block = own(a[0]);
+            if ctx.shared.borrow_mut().ext.get_mut::<State>().buffers.remove(&block) {
+                ctx.shared.borrow_mut().heap.free(block);
             }
             SEC_E_OK
         }
@@ -1449,3 +1452,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "schannel_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "schannel_high_tests.rs"]
+mod high_tests;

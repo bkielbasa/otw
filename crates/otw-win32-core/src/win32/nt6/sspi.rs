@@ -10,7 +10,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{kernel32, ApiContext, GuestMemory};
+use crate::win32::{kernel32, ApiContext, GuestMemory, GuestMemoryAt};
 
 const SEC_E_OK: u64 = 0;
 const SEC_E_INVALID_HANDLE: u64 = 0x8009_0301;
@@ -77,16 +77,15 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     arg_count(name)?;
-    let p = |i: usize| a[i] as u32;
     Some(match name {
         "InitSecurityInterfaceA" | "InitSecurityInterfaceW" => table(ctx, memory, name.ends_with('W')).map_or(0, u64::from),
-        // No packages.
+        // No packages; a 64-bit program's outs whole (#2157).
         "EnumerateSecurityPackagesA" | "EnumerateSecurityPackagesW" => {
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), 0);
+            if a[0] != 0 {
+                let _ = memory.write_u32_at(a[0], 0);
             }
-            if p(1) != 0 {
-                let _ = memory.write_ptr(p(1), 0);
+            if a[1] != 0 {
+                let _ = memory.write_ptr_at(a[1], 0);
             }
             SEC_E_OK
         }

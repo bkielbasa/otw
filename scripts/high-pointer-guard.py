@@ -788,6 +788,38 @@ GUARDED = {
     # A device's registry keys, SETUPAPI's and CFGMGR32's (devinfo.rs,
     # cfgmgr.rs, #2118).
     "SetupDiOpenDevRegKey", "CM_Open_DevNode_Key",
+    # The crypto crate's pointer round (#2157): CRYPT32's stores, contexts,
+    # properties, usages, chains, messages, OID information, strings,
+    # registrations and DPAPI; WINTRUST's trust, helpers, catalog admins
+    # and registrations; BCRYPT's context functions; SChannel's SSPI.
+    "CertOpenStore", "CertOpenSystemStoreW", "CertOpenSystemStoreA", "I_CertProtectFunction",
+    "CertAddEncodedCertificateToStore", "CertAddCertificateContextToStore",
+    "CertAddCertificateLinkToStore", "CertFindCertificateInStore", "CertSaveStore",
+    "CryptHashPublicKeyInfo", "CertGetCertificateContextProperty",
+    "CertSetCertificateContextProperty", "CertSerializeCertificateStoreElement",
+    "CryptAcquireCertificatePrivateKey", "CertGetEnhancedKeyUsage", "CertSetEnhancedKeyUsage",
+    "CertAddEnhancedKeyUsageIdentifier", "CertRemoveEnhancedKeyUsageIdentifier",
+    "CertGetValidUsages", "CertGetCertificateChain", "CertVerifyCertificateChainPolicy",
+    "CertCreateCertificateChainEngine", "CertFindChainInStore",
+    "CertGetSubjectCertificateFromStore", "CryptMsgUpdate", "CryptMsgGetParam",
+    "CryptQueryObject", "CertGetNameStringW", "CertGetNameStringA", "CertNameToStrW",
+    "CertNameToStrA", "CryptFindOIDInfo", "CertOIDToAlgId", "CertAlgIdToOID",
+    "CryptEnumOIDInfo", "CryptStringToBinaryW", "CryptStringToBinaryA",
+    "CryptRegisterOIDFunction", "CryptUnregisterOIDFunction",
+    "CryptRegisterDefaultOIDFunction", "CryptUnregisterDefaultOIDFunction",
+    "CryptSIPAddProvider", "CryptSIPRemoveProvider", "CryptProtectData",
+    "CryptUnprotectData", "CryptProtectMemory", "CryptUnprotectMemory",
+    "WinVerifyTrust", "WinVerifyTrustEx", "WTHelperGetProvSignerFromChain",
+    "WTHelperGetProvCertFromChain", "CryptCATAdminAcquireContext",
+    "CryptCATAdminAcquireContext2", "CryptCATAdminCalcHashFromFileHandle",
+    "CryptCATAdminCalcHashFromFileHandle2", "WintrustAddActionID", "WintrustRemoveActionID",
+    "WintrustAddDefaultForUsage", "WintrustGetRegPolicyFlags",
+    "BCryptEnumContextFunctions", "BCryptFreeBuffer",
+    "EnumerateSecurityPackagesW", "EnumerateSecurityPackagesA", "QuerySecurityPackageInfoW",
+    "QuerySecurityPackageInfoA", "AcquireCredentialsHandleW", "AcquireCredentialsHandleA",
+    "InitializeSecurityContextW", "InitializeSecurityContextA", "QueryContextAttributesW",
+    "QueryContextAttributesA", "EncryptMessage", "DecryptMessage", "ApplyControlToken",
+    "DeleteSecurityContext", "FreeCredentialsHandle", "FreeContextBuffer",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

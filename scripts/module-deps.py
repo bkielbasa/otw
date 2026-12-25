@@ -841,7 +841,12 @@ CRATES = [
                           "win32::nt6::certfind", "win32::nt6::certfind_tests", "win32::nt6::certkeys", "win32::nt6::certkeys_tests",
                           "win32::nt6::cryptmsg", "win32::nt6::cryptmsg_tests", "win32::nt6::chain_policy_tests",
                           "win32::nt6::schannel_r1654_tests", "win32::nt6::schannel_unique", "win32::nt6::schannel_unique_tests",
-                          "win32::nt6::certctl", "win32::nt6::certctl_tests"]),
+                          "win32::nt6::certctl", "win32::nt6::certctl_tests",
+                          # The high tests of #2157.
+                          "win32::cng_context_high_tests", "win32::crypt32_oid_high_tests", "win32::crypt32_string_high_tests",
+                          "win32::register_high_tests", "win32::nt6::certstore_high_tests", "win32::nt6::certprops_high_tests",
+                          "win32::nt6::chain_high_tests", "win32::nt6::wintrust_high_tests", "win32::nt6::dpapi_high_tests",
+                          "win32::nt6::schannel_high_tests"]),
     ("otw-win32-comctl", ["win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips"]),
     ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::webbrowser",
                          "win32::appassoc"]),
