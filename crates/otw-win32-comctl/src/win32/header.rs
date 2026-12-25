@@ -967,22 +967,24 @@ pub struct Change {
 
 impl Change {
     /// Read an HDITEM (its text in `wide` or ANSI characters).
-    pub fn read(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Self {
-        let view = View::new(memory, &HDITEM, va);
+    /// The HDITEM, its text and filter whole: a 64-bit program's may be
+    /// above 4 GiB (#2076).
+    pub fn read(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Self {
+        let view = View::new_at(memory, &HDITEM, va);
         let mask = view.get32(memory, HDI_F_MASK);
         let text_callback = mask & HDI_TEXT != 0 && view.get32(memory, HDI_F_TEXT) == CALLBACK;
         let text = (mask & HDI_TEXT != 0).then(|| {
-            let at = view.get32(memory, HDI_F_TEXT);
+            let at = view.get(memory, HDI_F_TEXT);
             // LPSTR_TEXTCALLBACK (asked for when shown) and no text: none
             // kept.
-            if at < 0x10000 || at == CALLBACK {
+            if at < 0x10000 || at as u32 == CALLBACK {
                 Vec::new()
             } else {
                 read_units(memory, at, wide)
             }
         });
         let filter = (mask & HDI_FILTER != 0).then(|| {
-            let (kind, at) = (view.get32(memory, HDI_F_TYPE), view.get32(memory, HDI_F_FILTER));
+            let (kind, at) = (view.get32(memory, HDI_F_TYPE), view.get(memory, HDI_F_FILTER));
             read_filter(memory, kind, at, wide)
         });
         Self {
@@ -1072,36 +1074,37 @@ impl Change {
 
 /// A string of an A or W message as UTF-16: a W program's whole, an A
 /// one's through the code page (#717).
-fn read_units(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+/// (At its whole address: a 64-bit program's may be above 4 GiB, #2076.)
+fn read_units(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if va < 0x10000 {
         Vec::new()
     } else if wide {
-        unicode::read_wstr(memory, va)
+        unicode::read_wstr_at(memory, va)
     } else {
-        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
+        unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
     }
 }
 
 /// Text into an A or W message's buffer of `capacity` characters, cut to
-/// it: UTF-16 for W, the code page's for A.
-fn write_units(memory: &mut dyn GuestMemory, va: u32, capacity: usize, text: &[u16], wide: bool) {
+/// it: UTF-16 for W, the code page's for A. (The buffer whole, #2076.)
+fn write_units(memory: &mut dyn GuestMemory, va: u64, capacity: usize, text: &[u16], wide: bool) {
     if va == 0 || capacity == 0 {
         return;
     }
     if wide {
-        unicode::write_wide(memory, va, &text[..text.len().min(capacity - 1)], true);
+        unicode::write_wide_at(memory, va, &text[..text.len().min(capacity - 1)], true);
     } else {
         let mut bytes = unicode::wide_to_ansi(text);
         bytes.truncate(capacity - 1);
         bytes.push(0);
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
     }
 }
 
 /// An HDITEM's filter (#608): its type and what pvFilter points at (a
 /// string's HDTEXTFILTER, a number, a SYSTEMTIME); none without
 /// pvFilter or with HDFT_HASNOVALUE.
-fn read_filter(memory: &mut dyn GuestMemory, kind: u32, at: u32, wide: bool) -> Filter {
+fn read_filter(memory: &mut dyn GuestMemory, kind: u32, at: u64, wide: bool) -> Filter {
     let mut filter = Filter { kind, ..Filter::default() };
     if at == 0 {
         filter.kind |= HDFT_HASNOVALUE;
@@ -1110,15 +1113,16 @@ fn read_filter(memory: &mut dyn GuestMemory, kind: u32, at: u32, wide: bool) -> 
     if kind & HDFT_HASNOVALUE != 0 {
         return filter;
     }
+    // (pvFilter and its text whole, #2076.)
     match kind & 0xF {
-        HDFT_ISNUMBER => filter.number = memory.read_u32(at).unwrap_or(0) as i32,
+        HDFT_ISNUMBER => filter.number = memory.read_bytes_at(at, 4).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])),
         HDFT_ISDATE => {
             for (i, word) in filter.date.iter_mut().enumerate() {
-                *word = memory.read_bytes(at + 2 * i as u32, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+                *word = memory.read_bytes_at(at + 2 * i as u64, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
             }
         }
         _ => {
-            let text = View::new(memory, &HDTEXTFILTER, at).get32(memory, 0);
+            let text = View::new_at(memory, &HDTEXTFILTER, at).get(memory, 0);
             filter.text = read_units(memory, text, wide);
         }
     }
@@ -1130,39 +1134,41 @@ fn read_filter(memory: &mut dyn GuestMemory, kind: u32, at: u32, wide: bool) -> 
 /// cchTextMax).
 fn write_filter(memory: &mut dyn GuestMemory, view: &View, filter: &Filter, wide: bool) {
     view.set(memory, HDI_F_TYPE, filter.kind);
-    let at = view.get32(memory, HDI_F_FILTER);
+    // (pvFilter and its buffer whole, #2076.)
+    let at = view.get(memory, HDI_F_FILTER);
     if at == 0 {
         return;
     }
     match filter.kind & 0xF {
         HDFT_ISNUMBER => {
             if filter.has_value() {
-                let _ = memory.write_u32(at, filter.number as u32);
+                let _ = memory.write_bytes_at(at, &filter.number.to_le_bytes());
             }
         }
         HDFT_ISDATE => {
             if filter.has_value() {
                 let bytes: Vec<u8> = filter.date.iter().flat_map(|w| w.to_le_bytes()).collect();
-                let _ = memory.write_bytes(at, &bytes);
+                let _ = memory.write_bytes_at(at, &bytes);
             }
         }
         _ => {
-            let text_filter = View::new(memory, &HDTEXTFILTER, at);
-            let (buffer, capacity) = (text_filter.get32(memory, 0), text_filter.get32(memory, 1));
+            let text_filter = View::new_at(memory, &HDTEXTFILTER, at);
+            let (buffer, capacity) = (text_filter.get(memory, 0), text_filter.get32(memory, 1));
             write_units(memory, buffer, capacity as usize, &filter.text, wide);
         }
     }
 }
 
 /// Fill an HDITEM with what its mask asks of `item` (index `index`).
-fn get_item(memory: &mut dyn GuestMemory, va: u32, item: &HeaderItem, order: usize, wide: bool) {
-    let view = View::new(memory, &HDITEM, va);
+fn get_item(memory: &mut dyn GuestMemory, va: u64, item: &HeaderItem, order: usize, wide: bool) {
+    // (The HDITEM and its buffer whole, #2076.)
+    let view = View::new_at(memory, &HDITEM, va);
     let mask = view.get32(memory, HDI_F_MASK);
     if mask & HDI_WIDTH != 0 {
         view.set(memory, HDI_F_CXY, item.width as u32);
     }
     if mask & HDI_TEXT != 0 {
-        let (at, capacity) = (view.get32(memory, HDI_F_TEXT), view.get32(memory, HDI_F_CCH));
+        let (at, capacity) = (view.get(memory, HDI_F_TEXT), view.get32(memory, HDI_F_CCH));
         write_units(memory, at, capacity as usize, &item.text, wide);
     }
     if mask & HDI_FORMAT != 0 {
@@ -1226,6 +1232,9 @@ pub fn set_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
 
 /// The header's procedure.
 pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // An HDITEM lParam whole, as the program's SendMessage gives it: a
+    // 64-bit program's may be above 4 GiB (#2076). OTW's own are below.
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         // WM_CREATE: the state, empty.
         0x0001 => {
@@ -1234,10 +1243,10 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         HDM_GETITEMCOUNT => with_header(ctx, hwnd, |h| h.items.len() as u32),
         HDM_INSERTITEMA | HDM_INSERTITEMW => {
-            if lparam == 0 {
+            if at == 0 {
                 return u32::MAX;
             }
-            let change = Change::read(memory, lparam, msg == HDM_INSERTITEMW);
+            let change = Change::read(memory, at, msg == HDM_INSERTITEMW);
             let mut item = HeaderItem { image: -1, ..HeaderItem::default() };
             change.apply(&mut item);
             let order = (change.mask & HDI_ORDER != 0 && change.order >= 0).then_some(change.order as usize);
@@ -1251,7 +1260,7 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             u32::from(removed)
         }
         HDM_GETITEMA | HDM_GETITEMW => {
-            if lparam == 0 || with_header(ctx, hwnd, |h| wparam as usize >= h.items.len()) {
+            if at == 0 || with_header(ctx, hwnd, |h| wparam as usize >= h.items.len()) {
                 return 0;
             }
             // A callback's text or image: asked of the parent (#607).
@@ -1259,14 +1268,14 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let (order, focused) = with_header(ctx, hwnd, |h| (h.order_of(wparam as usize).unwrap_or(0), h.focus == wparam as usize));
             // HDIS_FOCUSED: the item with the keyboard focus (#619).
             item.state = (item.state & !HDIS_FOCUSED) | if focused { HDIS_FOCUSED } else { 0 };
-            get_item(memory, lparam, &item, order, msg == HDM_GETITEMW);
+            get_item(memory, at, &item, order, msg == HDM_GETITEMW);
             1
         }
         HDM_SETITEMA | HDM_SETITEMW => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
-            let change = Change::read(memory, lparam, msg == HDM_SETITEMW);
+            let change = Change::read(memory, at, msg == HDM_SETITEMW);
             u32::from(set_item(ctx, memory, hwnd, wparam as usize, &change, lparam))
         }
         HDM_LAYOUT => {
@@ -1954,8 +1963,10 @@ pub fn display_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
     user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     let mask = view.get32(memory, NMHDI_MASK);
     if item.callback & HDI_TEXT != 0 {
-        let at = view.get32(memory, NMHDI_TEXT);
-        item.text = if at < 0x10000 || at == CALLBACK { Vec::new() } else { read_units(memory, at, wide) };
+        // (Whole: a 64-bit parent may point it at its own text above
+        // 4 GiB, #2076.)
+        let at = view.get(memory, NMHDI_TEXT);
+        item.text = if at < 0x10000 || at as u32 == CALLBACK { Vec::new() } else { read_units(memory, at, wide) };
     }
     if item.callback & HDI_IMAGE != 0 {
         item.image = view.get32(memory, NMHDI_IMAGE) as i32;

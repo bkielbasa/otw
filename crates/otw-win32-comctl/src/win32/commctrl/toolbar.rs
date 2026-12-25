@@ -227,45 +227,49 @@ pub(super) const TBBUTTONINFO: crate::win32::x64::Layout = {
     crate::win32::x64::Layout::new(&[D, D, D, D, B, B, W, P, P, D])
 };
 
-/// A string argument of an A or W message as UTF-16 (none below 0x10000).
-pub(super) fn read_units(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+/// A string argument of an A or W message as UTF-16 (none below 0x10000),
+/// at its whole address: a 64-bit program's may be above 4 GiB (#2076).
+pub(super) fn read_units(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if va < 0x10000 {
         Vec::new()
     } else if wide {
-        unicode::read_wstr(memory, va)
+        unicode::read_wstr_at(memory, va)
     } else {
-        unicode::ansi_to_wide(&read_cstr(memory, va))
+        unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
     }
 }
 
 /// Text into an A or W message's buffer of `capacity` characters, cut to
 /// it: UTF-16 for W, the code page's for A. Returns the characters
-/// written (without the NUL).
-pub(super) fn write_units(memory: &mut dyn GuestMemory, va: u32, capacity: usize, text: &[u16], wide: bool) -> usize {
+/// written (without the NUL). (The buffer whole, #2076.)
+pub(super) fn write_units(memory: &mut dyn GuestMemory, va: u64, capacity: usize, text: &[u16], wide: bool) -> usize {
     if va == 0 || capacity == 0 {
         return 0;
     }
     if wide {
         let count = text.len().min(capacity - 1);
-        unicode::write_wide(memory, va, &text[..count], true);
+        unicode::write_wide_at(memory, va, &text[..count], true);
         count
     } else {
         let mut bytes = unicode::wide_to_ansi(text);
         bytes.truncate(capacity - 1);
         let count = bytes.len();
         bytes.push(0);
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
         count
     }
 }
 
-pub(super) fn read_button(memory: &mut dyn GuestMemory, va: u32, wide: bool, strings: &[Vec<u16>]) -> Button {
-    let v = crate::win32::x64::View::new(memory, &TBBUTTON, va);
-    let string = v.get32(memory, 6);
+/// A TBBUTTON at `va`, whole; its iString whole too: a 64-bit
+/// program's string above 4 GiB may have a low half under 0x10000, once
+/// taken for a string's number (#2076).
+pub(super) fn read_button(memory: &mut dyn GuestMemory, va: u64, wide: bool, strings: &[Vec<u16>]) -> Button {
+    let v = crate::win32::x64::View::new_at(memory, &TBBUTTON, va);
+    let string = v.get(memory, 6);
     let (image, command, state, style, data) =
         (v.get32(memory, 0), v.get32(memory, 1), v.get32(memory, 2) as u8, v.get32(memory, 3) as u8, v.get32(memory, 5));
     // (-1: none; below 0x10000 a string's number, #1184.)
-    let (text, number) = if string == u32::MAX {
+    let (text, number) = if string as u32 == u32::MAX && (string >> 32 == 0 || string == u64::MAX) {
         (Vec::new(), None)
     } else if string >= 0x10000 {
         (read_units(memory, string, wide), None)

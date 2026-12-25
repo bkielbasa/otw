@@ -247,11 +247,12 @@ fn style(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0)
 }
 
-fn text_of(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+/// (At its whole address: a 64-bit program's may be above 4 GiB, #2076.)
+fn text_of(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide {
-        unicode::read_wstr(memory, va)
+        unicode::read_wstr_at(memory, va)
     } else {
-        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
+        unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
     }
 }
 
@@ -330,16 +331,23 @@ fn letter_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u32
 }
 
 pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // A TVINSERTSTRUCT or TVITEM lParam whole, as the program's
+    // SendMessage gives it: a 64-bit program's may be above 4 GiB (#2076).
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         // TVM_INSERTITEMA/W: TVINSERTSTRUCT { parent, insert after, TVITEM }
         0x1100 | 0x1132 => {
             let wide = msg == 0x1132;
             // TVINSERTSTRUCT: hParent, hInsertAfter (pointer-sized), item.
-            let size = memory.ptr_size();
-            let parent = memory.read_ptr(lparam).unwrap_or(0) as u32;
-            let after = memory.read_ptr(lparam + size).unwrap_or(0) as u32;
+            let size = u64::from(memory.ptr_size());
+            let handle_at = |memory: &mut dyn GuestMemory, va: u64| {
+                use crate::win32::GuestMemoryAt;
+                memory.read_u32_at(va).unwrap_or(0)
+            };
+            let parent = handle_at(memory, at);
+            let after = handle_at(memory, at + size);
             let mut item = TreeItem::default();
-            apply_item(memory, &mut item, lparam + 2 * size, wide);
+            apply_item(memory, &mut item, at + 2 * size, wide);
             // A check box tree's item has a box, unchecked unless it
             // came with a state image (#984: given 0, 1; given 2, 2).
             if style(ctx, hwnd) & TVS_CHECKBOXES != 0 && item.state & 0xF000 == 0 {
@@ -558,12 +566,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // TVM_GETITEMA/W
         0x110C | 0x113E => {
-            let view = View::new(memory, &TVITEM, lparam);
+            let view = View::new_at(memory, &TVITEM, at);
             let (handle, mask) = (view.get32(memory, 1), view.get32(memory, 0));
             dispinfo(ctx, memory, hwnd, handle, mask);
             match with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned()) {
                 Some(item) => {
-                    write_item(memory, handle, &item, lparam, msg == 0x113E);
+                    write_item(memory, handle, &item, at, msg == 0x113E);
                     1
                 }
                 None => 0,
@@ -571,16 +579,16 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // TVM_SETITEMA/W
         0x110D | 0x113F => {
-            let handle = View::new(memory, &TVITEM, lparam).get32(memory, 1);
+            let handle = View::new_at(memory, &TVITEM, at).get32(memory, 1);
             let Some(mut item) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned()) else {
                 return 0;
             };
             let old_state = item.state;
-            apply_item(memory, &mut item, lparam, msg == 0x113F);
+            apply_item(memory, &mut item, at, msg == 0x113F);
             // The state through TVN_ITEMCHANGING in version 6 (#984).
             let new_state = std::mem::replace(&mut item.state, old_state);
             with_tree(ctx, hwnd, |tree| tree.items.insert(handle, item));
-            let mask = View::new(memory, &TVITEM, lparam).get32(memory, 0);
+            let mask = View::new_at(memory, &TVITEM, at).get32(memory, 0);
             change_state(ctx, memory, hwnd, handle, new_state, false);
             let state = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map_or(old_state, |i| i.state));
             // Version 6 measures a new label (or one turned bold) with

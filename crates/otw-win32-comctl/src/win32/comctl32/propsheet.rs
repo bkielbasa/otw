@@ -139,13 +139,19 @@ fn psh_field(ctx: &ApiContext, index: u32) -> u32 {
 /// A string argument of an A or W function or message as UTF-16: a W
 /// program's whole, an A one's through the code page (#717).
 pub(super) fn text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+    text_at(memory, u64::from(va), wide)
+}
+
+/// [`text`] at a whole address: a 64-bit program's may be above 4 GiB
+/// (#2076).
+pub(super) fn text_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if va < 0x10000 {
         return Vec::new();
     }
     if wide {
-        unicode::read_wstr(memory, va)
+        unicode::read_wstr_at(memory, va)
     } else {
-        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
+        unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
     }
 }
 

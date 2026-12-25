@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 // ── Status bar ──────────────────────────────────────────────────────────
 
@@ -642,13 +643,17 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
     if let Some(answer) = crate::win32::tooltips::status_message(ctx, memory, hwnd, msg, wparam, lparam) {
         return answer;
     }
-    let read_text = |memory: &mut dyn GuestMemory, va: u32, wide: bool| -> Vec<u16> {
+    // A text, buffer or array lParam whole, as the program's SendMessage
+    // gives it: a 64-bit program's may be above 4 GiB, its low half
+    // anything (#2076).
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+    let read_text = |memory: &mut dyn GuestMemory, va: u64, wide: bool| -> Vec<u16> {
         if va < 0x10000 {
             Vec::new()
         } else if wide {
-            unicode::read_wstr(memory, va)
+            unicode::read_wstr_at(memory, va)
         } else {
-            unicode::ansi_to_wide(&read_cstr(memory, va))
+            unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
         }
     };
     match msg {
@@ -712,7 +717,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         // WM_SETTEXT sets part 0 (a W caller's text whole).
         0x000C => {
-            let text = unicode::text_units(ctx, &read_cstr(memory, lparam));
+            let text = unicode::text_units(ctx, &crate::win32::read_cstr_at(memory, at));
             with_status(ctx, hwnd, |s| s.texts.insert(0, (text, 0)));
             decide_cut(ctx, hwnd, 0);
             invalidate(ctx, hwnd);
@@ -731,7 +736,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             if part == 0xFF && owner {
                 return 1;
             }
-            let text = if owner { Vec::new() } else { read_text(memory, lparam, msg == 0x40B) };
+            let text = if owner { Vec::new() } else { read_text(memory, at, msg == 0x40B) };
             // A 64-bit program's value whole (#1316).
             let value = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
             let simple = with_status(ctx, hwnd, |s| {
@@ -766,14 +771,14 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x402 | 0x40D => {
             let Some((text, flags)) = shown_text(ctx, hwnd, wparam & 0xFF) else { return 0 };
             let length = if msg == 0x40D {
-                if lparam != 0 {
-                    unicode::write_wide(memory, lparam, &text, true);
+                if at != 0 {
+                    unicode::write_wide_at(memory, at, &text, true);
                 }
                 text.len()
             } else {
                 let bytes = unicode::wide_to_ansi(&text);
-                if lparam != 0 {
-                    let _ = memory.write_bytes(lparam, &[&bytes[..], b"\0"].concat());
+                if at != 0 {
+                    let _ = memory.write_bytes_at(at, &[&bytes[..], b"\0"].concat());
                 }
                 bytes.len()
             };
@@ -789,7 +794,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         // SB_SETPARTS(count, edges)
         0x404 => {
             let count = wparam.min(256);
-            let parts: Vec<i32> = (0..count).map(|i| memory.read_u32(lparam + i * 4).unwrap_or(0) as i32).collect();
+            let parts: Vec<i32> = (0..count).map(|i| memory.read_u32_at(at + u64::from(i) * 4).unwrap_or(0) as i32).collect();
             // The icons of parts no longer there go (and whether their
             // texts were cut off; #1267: a part 2 given back by a later
             // SB_SETPARTS has no icon's tip).
@@ -806,9 +811,9 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         // SB_GETPARTS(count, edges)
         0x406 => {
             let parts = with_status(ctx, hwnd, |s| s.parts.clone());
-            if lparam != 0 {
+            if at != 0 {
                 for (i, edge) in parts.iter().take(wparam as usize).enumerate() {
-                    let _ = memory.write_u32(lparam + i as u32 * 4, *edge as u32);
+                    let _ = memory.write_u32_at(at + i as u64 * 4, *edge as u32);
                 }
             }
             parts.len().max(1) as u32
@@ -816,7 +821,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         // SB_GETBORDERS
         0x407 => {
             for (i, v) in [0u32, 2, 2].iter().enumerate() {
-                let _ = memory.write_u32(lparam + i as u32 * 4, *v);
+                let _ = memory.write_u32_at(at + i as u64 * 4, *v);
             }
             1
         }
@@ -838,7 +843,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         // SB_GETRECT
         0x40A => match status_rects(ctx, hwnd).get(wparam as usize) {
             Some(rect) => {
-                let _ = gdi::write_rect(memory, lparam, *rect);
+                let _ = gdi::write_rect_at(memory, at, *rect);
                 1
             }
             None => 0,

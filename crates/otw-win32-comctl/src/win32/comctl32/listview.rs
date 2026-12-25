@@ -747,15 +747,17 @@ pub(super) fn with_list<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut List
 }
 
 /// Read an LVITEM's text (pszText at 20), in either character set.
-fn item_text(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u16>> {
-    let va = lvi(memory, item, 5);
-    (va >= 0x10000 && va != LPSTR_TEXTCALLBACK).then(|| text(memory, va, wide))
+fn item_text(memory: &mut dyn GuestMemory, item: u64, wide: bool) -> Option<Vec<u16>> {
+    let va = lvi_text_at(memory, item);
+    (va >= 0x10000 && va as u32 != LPSTR_TEXTCALLBACK).then(|| text_at(memory, va, wide))
 }
 
 /// An LVITEM's text as the list keeps it: `None` for LPSTR_TEXTCALLBACK
 /// (the parent gives it when asked), else the text (empty without one).
-pub(super) fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u16>> {
-    if lvi(memory, item, 5) == LPSTR_TEXTCALLBACK {
+/// The LVITEM and its text whole: a 64-bit program's may be above 4 GiB
+/// (#2076).
+pub(super) fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u64, wide: bool) -> Option<Vec<u16>> {
+    if lvi_at(memory, item, 5) == LPSTR_TEXTCALLBACK {
         None
     } else {
         Some(item_text(memory, item, wide).unwrap_or_default())
@@ -859,34 +861,61 @@ fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
 /// LVITEM field `index` in the process's layout: mask, iItem, iSubItem,
 /// state, stateMask, pszText, cchTextMax, iImage, lParam, ...
 pub(super) fn lvi(memory: &mut dyn GuestMemory, item: u32, index: usize) -> u32 {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).get32(memory, index)
+    lvi_at(memory, u64::from(item), index)
 }
 
-/// LVCOLUMN field `index`: mask, fmt, cx, pszText, ...
-pub(super) fn lvc(memory: &mut dyn GuestMemory, column: u32, index: usize) -> u32 {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::LVCOLUMN, column).get32(memory, index)
+/// [`lvi`] of an LVITEM at a whole address: a 64-bit program's may be
+/// above 4 GiB (#2076).
+pub(super) fn lvi_at(memory: &mut dyn GuestMemory, item: u64, index: usize) -> u32 {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVITEM, item).get32(memory, index)
+}
+
+/// An LVITEM's pszText, whole (LPSTR_TEXTCALLBACK is -1: its low half
+/// says so).
+pub(super) fn lvi_text_at(memory: &mut dyn GuestMemory, item: u64) -> u64 {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVITEM, item).get(memory, 5)
+}
+
+/// LVCOLUMN field `index`: mask, fmt, cx, pszText, ... (the LVCOLUMN at
+/// a whole address, #2076).
+pub(super) fn lvc_at(memory: &mut dyn GuestMemory, column: u64, index: usize) -> u32 {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVCOLUMN, column).get32(memory, index)
+}
+
+/// An LVCOLUMN's pszText, whole.
+pub(super) fn lvc_text_at(memory: &mut dyn GuestMemory, column: u64) -> u64 {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVCOLUMN, column).get(memory, 3)
 }
 
 pub(super) fn set_lvi(memory: &mut dyn GuestMemory, item: u32, index: usize, value: u32) {
-    crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).set(memory, index, value);
+    set_lvi_at(memory, u64::from(item), index, value);
+}
+
+pub(super) fn set_lvi_at(memory: &mut dyn GuestMemory, item: u64, index: usize, value: u32) {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVITEM, item).set(memory, index, value);
 }
 
 /// Write `value` into a caller buffer of `capacity` characters: UTF-16
 /// for a W caller, the code page's for an A one; the characters written.
 pub(super) fn put_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, value: &[u16], wide: bool) -> u32 {
+    put_text_at(memory, u64::from(va), capacity, value, wide)
+}
+
+/// [`put_text`] into a buffer at a whole address (#2076).
+pub(super) fn put_text_at(memory: &mut dyn GuestMemory, va: u64, capacity: u32, value: &[u16], wide: bool) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
     if wide {
         let count = value.len().min(capacity as usize - 1);
-        unicode::write_wide(memory, va, &value[..count], true);
+        unicode::write_wide_at(memory, va, &value[..count], true);
         count as u32
     } else {
         let mut bytes = unicode::wide_to_ansi(value);
         bytes.truncate(capacity as usize - 1);
         let count = bytes.len();
         bytes.push(0);
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
         count as u32
     }
 }

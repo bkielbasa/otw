@@ -54,7 +54,7 @@ fn a_toolbar_keeps_w_labels_whole() {
         assert_eq!(unicode::read_wstr(&mut memory, 0x2_3000), units);
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x44B, 702, 0), other.len() as u32, "the length alone");
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x42D, 701, 0x2_3000), ansi.len() as u32, "TB_GETBUTTONTEXTA");
-        assert_eq!(read_cstr(&mut memory, 0x2_3000), ansi);
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x2_3000), ansi);
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x44B, 799, 0x2_3000), u32::MAX, "no such button");
         // TB_GETBUTTONINFOW (TBIF_TEXT | TBIF_COMMAND | TBIF_LPARAM).
         let info = 0x2_4000;
@@ -70,7 +70,7 @@ fn a_toolbar_keeps_w_labels_whole() {
         toolbar_proc(&ctx, &mut memory, hwnd, 0x43F, 702, info);
         assert_eq!((unicode::read_wstr(&mut memory, 0x2_5000), view.get32(&mut memory, 2)), (other.clone(), 702), "{ptr}: TB_GETBUTTONINFOW");
         toolbar_proc(&ctx, &mut memory, hwnd, 0x441, 702, info);
-        assert_eq!(read_cstr(&mut memory, 0x2_5000), unicode::wide_to_ansi(&other), "TB_GETBUTTONINFOA");
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x2_5000), unicode::wide_to_ansi(&other), "TB_GETBUTTONINFOA");
         // TB_SETBUTTONINFOW: a new label and lParam where a 64-bit
         // process has them.
         unicode::write_wide(&mut memory, 0x2_5800, &units, true);

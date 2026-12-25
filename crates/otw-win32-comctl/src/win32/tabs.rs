@@ -466,22 +466,25 @@ fn label_start(tabs: &Tabs, style: u32, tab: &Tab, rect: &Rect, label: i32, icon
     image_start(tabs, rect) + if image { icon_width + tabs.pads().0 } else { 0 }
 }
 
-fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
-    if va == 0 || va == u32::MAX {
+/// A TCITEM's text (LPSTR_TEXTCALLBACK, -1: none kept), at its whole
+/// address: a 64-bit program's may be above 4 GiB (#2076).
+fn read_text(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
+    if va == 0 || va as u32 == u32::MAX {
         return Vec::new();
     }
     if wide {
-        unicode::read_wstr(memory, va)
+        unicode::read_wstr_at(memory, va)
     } else {
-        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
+        unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
     }
 }
 
-fn apply(memory: &mut dyn GuestMemory, tab: &mut Tab, info: u32, wide: bool) {
-    let v = View::new(memory, &TCITEM, info);
+/// What a TCITEM at `info` (whole, #2076) sets in `tab`.
+fn apply(memory: &mut dyn GuestMemory, tab: &mut Tab, info: u64, wide: bool) {
+    let v = View::new_at(memory, &TCITEM, info);
     let mask = v.get32(memory, 0);
     if mask & TCIF_TEXT != 0 {
-        let text = v.get32(memory, 3);
+        let text = v.get(memory, 3);
         tab.text = read_text(memory, text, wide);
     }
     if mask & TCIF_IMAGE != 0 {
@@ -496,21 +499,23 @@ fn apply(memory: &mut dyn GuestMemory, tab: &mut Tab, info: u32, wide: bool) {
     }
 }
 
-fn fill(memory: &mut dyn GuestMemory, tab: &Tab, info: u32, wide: bool) {
-    let v = View::new(memory, &TCITEM, info);
+/// `tab` into the TCITEM at `info`, as its mask asks; the TCITEM and its
+/// buffer whole (#2076).
+fn fill(memory: &mut dyn GuestMemory, tab: &Tab, info: u64, wide: bool) {
+    let v = View::new_at(memory, &TCITEM, info);
     let mask = v.get32(memory, 0);
     if mask & TCIF_TEXT != 0 {
-        let (buffer, capacity) = (v.get32(memory, 3), v.get32(memory, 4) as usize);
+        let (buffer, capacity) = (v.get(memory, 3), v.get32(memory, 4) as usize);
         if buffer != 0 && capacity > 0 {
             if wide {
                 let mut units = tab.text.clone();
                 units.truncate(capacity - 1);
-                unicode::write_wide(memory, buffer, &units, true);
+                unicode::write_wide_at(memory, buffer, &units, true);
             } else {
                 let mut bytes = unicode::wide_to_ansi(&tab.text);
                 bytes.truncate(capacity - 1);
                 bytes.push(0);
-                let _ = memory.write_bytes(buffer, &bytes);
+                let _ = memory.write_bytes_at(buffer, &bytes);
             }
         }
     }
@@ -888,6 +893,9 @@ pub fn frame_insets(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
 
 pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let wide = matches!(msg, 0x133C..=0x133E);
+    // A TCITEM lParam whole, as the program's SendMessage gives it: a
+    // 64-bit program's may be above 4 GiB (#2076).
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     // (TCM_GETITEMRECT, TCM_HITTEST, a paint, a press, a key: a version 5
     // TCM_SETMINTABWIDTH is worked out now, #980.)
     if matches!(msg, 0x130A | 0x130D | user::WM_PAINT | WM_LBUTTONDOWN | user::WM_KEYDOWN) {
@@ -910,7 +918,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // TCM_GETITEMA/W
         0x1305 | 0x133C => match with_tabs(ctx, hwnd, |t| t.tabs.get(wparam as usize).cloned()) {
             Some(tab) => {
-                fill(memory, &tab, lparam, wide);
+                fill(memory, &tab, at, wide);
                 1
             }
             None => 0,
@@ -918,7 +926,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // TCM_SETITEMA/W
         0x1306 | 0x133D => {
             let Some(mut tab) = with_tabs(ctx, hwnd, |t| t.tabs.get(wparam as usize).cloned()) else { return 0 };
-            apply(memory, &mut tab, lparam, wide);
+            apply(memory, &mut tab, at, wide);
             with_tabs(ctx, hwnd, |t| {
                 t.tabs[wparam as usize] = tab;
                 t.recalc();
@@ -930,7 +938,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // TCM_INSERTITEMA/W: the new index. The first tab is selected.
         0x1307 | 0x133E => {
             let mut tab = Tab { image: -1, ..Tab::default() };
-            apply(memory, &mut tab, lparam, wide);
+            apply(memory, &mut tab, at, wide);
             let at = with_tabs(ctx, hwnd, |t| {
                 let at = (wparam as usize).min(t.tabs.len());
                 t.tabs.insert(at, tab);

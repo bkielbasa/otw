@@ -297,6 +297,8 @@ GUARDED = {
     "SendMessageW", "CallWindowProcW", "DefWindowProcW", "DefDlgProcW",
     "DefMDIChildProcW", "DefFrameProcW", "SendDlgItemMessageW",
     "RegisterClassW", "RegisterClassExW", "GetClassInfoW", "GetClassInfoExW",
+    # COMCTL32: CreateStatusWindow's text (#2076).
+    "CreateStatusWindowA", "CreateStatusWindowW",
     # GDI32: DCs by name, pens, brushes, fonts, bitmaps and DIBs, regions,
     # palettes, points, text and its metrics (#2028).
     "CreateDCA", "CreateICA", "CreatePenIndirect", "CreateBrushIndirect", "CreateFontIndirectA",

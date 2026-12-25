@@ -132,6 +132,10 @@ fn icon_items_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) ->
 }
 
 fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // A structure, text or buffer lParam whole, as the program's
+    // SendMessage gives it: a 64-bit program's may be above 4 GiB, its
+    // low half anything (#2076). OTW's own are below.
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     let count = || with_list(ctx, hwnd, |list| list.items.len());
     // A virtual list (LVS_OWNERDATA) keeps no items, from the start.
     let owner_data = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_OWNERDATA != 0);
@@ -148,21 +152,21 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_INSERTITEMA/W
         0x1007 | 0x104D => {
             let wide = msg == 0x104D;
-            let mask = lvi(memory, lparam, 0);
-            let index = lvi(memory, lparam, 1) as usize;
-            let label = if mask & 1 != 0 { item_text_or_callback(memory, lparam, wide) } else { Some(Vec::new()) };
-            let state_mask = lvi(memory, lparam, 4);
-            let state = if mask & 8 != 0 { lvi(memory, lparam, 3) & state_mask } else { 0 };
-            let item_lparam = if mask & 4 != 0 { lvi(memory, lparam, 8) } else { 0 };
+            let mask = lvi_at(memory, at, 0);
+            let index = lvi_at(memory, at, 1) as usize;
+            let label = if mask & 1 != 0 { item_text_or_callback(memory, at, wide) } else { Some(Vec::new()) };
+            let state_mask = lvi_at(memory, at, 4);
+            let state = if mask & 8 != 0 { lvi_at(memory, at, 3) & state_mask } else { 0 };
+            let item_lparam = if mask & 4 != 0 { lvi_at(memory, at, 8) } else { 0 };
             // (Without LVIF_IMAGE: image 0, drawn so, lvimg1920.c.)
-            let image = if mask & LVIF_IMAGE != 0 { lvi(memory, lparam, 7) as i32 } else { 0 };
+            let image = if mask & LVIF_IMAGE != 0 { lvi_at(memory, at, 7) as i32 } else { 0 };
             // A sorted list: no label the parent gives; the item goes
             // where its label sorts (#712).
             if mask & LVIF_TEXT != 0 && label.is_none() && refuses_callback_label(ctx, hwnd) {
                 return u32::MAX;
             }
             let order = label_order(ctx, hwnd);
-            if !insert_index_valid(owner_data, order.is_some(), lparam, index as i32, lvi(memory, lparam, 2)) {
+            if !insert_index_valid(owner_data, order.is_some(), lparam, index as i32, lvi_at(memory, at, 2)) {
                 return u32::MAX;
             }
             // Large and small icons added take their places in the room
@@ -206,9 +210,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_SETITEMA/W, LVM_GETITEMA/W
         0x1006 | 0x104C | 0x1005 | 0x104B => {
             let wide = msg == 0x104C || msg == 0x104B;
-            let mask = lvi(memory, lparam, 0);
-            let index = lvi(memory, lparam, 1) as usize;
-            let sub = lvi(memory, lparam, 2) as usize;
+            let mask = lvi_at(memory, at, 0);
+            let index = lvi_at(memory, at, 1) as usize;
+            let sub = lvi_at(memory, at, 2) as usize;
             if index >= count() {
                 return 0;
             }
@@ -223,7 +227,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 if mask & 1 != 0 && !with_list(ctx, hwnd, |list| list.is_subitem(sub)) {
                     return 0;
                 }
-                let value = (mask & 1 != 0).then(|| item_text_or_callback(memory, lparam, wide));
+                let value = (mask & 1 != 0).then(|| item_text_or_callback(memory, at, wide));
                 // A sorted list's label is never the parent's (#712).
                 if sub == 0 && value.as_ref().is_some_and(Option::is_none) && refuses_callback_label(ctx, hwnd) {
                     return 0;
@@ -233,15 +237,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.set_text(sub, value)));
                 }
                 if mask & 4 != 0 {
-                    let value = lvi(memory, lparam, 8);
+                    let value = lvi_at(memory, at, 8);
                     with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.lparam = value));
                 }
                 if mask & LVIF_IMAGE != 0 && sub == 0 {
-                    let value = lvi(memory, lparam, 7) as i32;
+                    let value = lvi_at(memory, at, 7) as i32;
                     with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.image = value));
                 }
                 if mask & 8 != 0 {
-                    let (state, state_mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
+                    let (state, state_mask) = (lvi_at(memory, at, 3), lvi_at(memory, at, 4));
                     set_state(ctx, memory, hwnd, index, state, state_mask);
                 }
                 if relabelled {
@@ -251,21 +255,21 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             } else {
                 let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { return 0 };
                 if mask & 1 != 0 {
-                    let (va, capacity) = (lvi(memory, lparam, 5), lvi(memory, lparam, 6));
+                    let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
                     let value = display_text(ctx, memory, hwnd, index, sub);
-                    put_text(memory, va, capacity, &value, wide);
+                    put_text_at(memory, va, capacity, &value, wide);
                 }
                 if mask & 4 != 0 {
-                    set_lvi(memory, lparam, 8, item.lparam);
+                    set_lvi_at(memory, at, 8, item.lparam);
                 }
                 if mask & LVIF_IMAGE != 0 {
                     // (I_IMAGECALLBACK asked of the parent, #1920.)
                     let image = display_image(ctx, memory, hwnd, index);
-                    set_lvi(memory, lparam, 7, image as u32);
+                    set_lvi_at(memory, at, 7, image as u32);
                 }
                 if mask & 8 != 0 {
-                    let state_mask = lvi(memory, lparam, 4);
-                    set_lvi(memory, lparam, 3, item.state & state_mask);
+                    let state_mask = lvi_at(memory, at, 4);
+                    set_lvi_at(memory, at, 3, item.state & state_mask);
                 }
             }
             1
@@ -344,12 +348,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_INSERTCOLUMNA/W
         0x101B | 0x1061 => {
             let wide = msg == 0x1061;
-            let mask = lvc(memory, lparam, 0);
-            let width = if mask & 2 != 0 { lvc(memory, lparam, 2) as i32 } else { 80 };
-            let title_va = lvc(memory, lparam, 3);
-            let title = if mask & 4 != 0 { text(memory, title_va, wide) } else { Vec::new() };
-            let fmt = if mask & 1 != 0 { lvc(memory, lparam, 1) } else { 0 };
-            let order = (mask & LVCF_ORDER != 0).then(|| lvc(memory, lparam, 7) as i32);
+            let mask = lvc_at(memory, at, 0);
+            let width = if mask & 2 != 0 { lvc_at(memory, at, 2) as i32 } else { 80 };
+            let title_va = lvc_text_at(memory, at);
+            let title = if mask & 4 != 0 { text_at(memory, title_va, wide) } else { Vec::new() };
+            let fmt = if mask & 1 != 0 { lvc_at(memory, at, 1) } else { 0 };
+            let order = (mask & LVCF_ORDER != 0).then(|| lvc_at(memory, at, 7) as i32);
             // The header (#534), made for the first column if need be.
             let header = ensure_header(ctx, memory, hwnd);
             let at = with_list(ctx, hwnd, |list| {
@@ -386,8 +390,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let Some((title, width)) = with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).cloned()) else {
                 return 0;
             };
-            let mask = lvc(memory, lparam, 0);
-            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::LVCOLUMN, lparam);
+            let mask = lvc_at(memory, at, 0);
+            let view = crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVCOLUMN, at);
             if mask & 0x1 != 0 {
                 // LVCF_FMT: the header's (the alignment, an image), else
                 // LVCFMT_LEFT.
@@ -399,8 +403,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 view.set(memory, 2, width as u32); // LVCF_WIDTH
             }
             if mask & 0x4 != 0 {
-                let (va, capacity) = (lvc(memory, lparam, 3), lvc(memory, lparam, 4));
-                put_text(memory, va, capacity, &title, msg == 0x105F); // LVCF_TEXT
+                let (va, capacity) = (lvc_text_at(memory, at), lvc_at(memory, at, 4));
+                put_text_at(memory, va, capacity, &title, msg == 0x105F); // LVCF_TEXT
             }
             if mask & 0x8 != 0 {
                 view.set(memory, 5, wparam); // LVCF_SUBITEM
@@ -415,10 +419,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_SETCOLUMNA/W: the title and width.
         0x101A | 0x1060 => {
-            let mask = lvc(memory, lparam, 0);
-            let title_va = lvc(memory, lparam, 3);
-            let title = (mask & 0x4 != 0).then(|| text(memory, title_va, msg == 0x1060));
-            let width = (mask & 0x2 != 0).then(|| lvc(memory, lparam, 2) as i32);
+            let mask = lvc_at(memory, at, 0);
+            let title_va = lvc_text_at(memory, at);
+            let title = (mask & 0x4 != 0).then(|| text_at(memory, title_va, msg == 0x1060));
+            let width = (mask & 0x2 != 0).then(|| lvc_at(memory, at, 2) as i32);
             let header = header_of(ctx, hwnd);
             if header != 0 {
                 // Through the header (HDM_SETITEM): the parent hears of it
@@ -437,12 +441,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
                 if mask & 0x1 != 0 {
                     change.mask |= HDI_FORMAT;
-                    let fmt = lvc(memory, lparam, 1);
+                    let fmt = lvc_at(memory, at, 1);
                     change.fmt = ((if wparam == 0 { fmt & !3 } else { fmt }) & !(HDF_STRING | 0x600)) | HDF_STRING;
                 }
                 if mask & LVCF_ORDER != 0 {
                     change.mask |= crate::win32::header::HDI_ORDER;
-                    change.order = lvc(memory, lparam, 7) as i32;
+                    change.order = lvc_at(memory, at, 7) as i32;
                 }
                 return u32::from(change_column(ctx, memory, hwnd, header, wparam as usize, &change));
             }
@@ -626,13 +630,17 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // `start` (-1: from the first) with that lParam or text; -1 for
         // none. WinForms finds an item's index so (LVFI_PARAM, its ID).
         0x100D | 0x1053 => {
-            let ptr = memory.ptr_size();
-            let flags = rd(memory, lparam);
+            // (LVFINDINFO: flags, psz and lParam pointer-sized after it;
+            // the structure and its text whole, #2076.)
+            use crate::win32::GuestMemoryAt;
+            let ptr = u64::from(memory.ptr_size());
+            let read_ptr = |memory: &mut dyn GuestMemory, va: u64| if ptr == 8 { memory.read_u64_at(va).unwrap_or(0) } else { u64::from(memory.read_u32_at(va).unwrap_or(0)) };
+            let flags = memory.read_u32_at(at).unwrap_or(0);
             let wanted_text = (flags & (LVFI_STRING | LVFI_PARTIAL) != 0).then(|| {
-                let va = memory.read_ptr(lparam + ptr).unwrap_or(0) as u32;
-                text(memory, va, msg == 0x1053)
+                let va = read_ptr(memory, at + ptr);
+                text_at(memory, va, msg == 0x1053)
             });
-            let wanted_param = memory.read_ptr(lparam + 2 * ptr).unwrap_or(0) as u32;
+            let wanted_param = read_ptr(memory, at + 2 * ptr) as u32;
             let total = count();
             let start = if wparam as i32 == -1 { 0 } else { wparam as usize + 1 };
             let order: Vec<usize> = if flags & LVFI_WRAP != 0 { (start..total).chain(0..start.min(total)).collect() } else { (start..total).collect() };
@@ -658,10 +666,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_GETSTRINGWIDTHA/W: a text's width in the list's font.
         0x1011 | 0x1057 => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
-            let value = text(memory, lparam, msg == 0x1057);
+            let value = text_at(memory, at, msg == 0x1057);
             ListFont::of(ctx, hwnd).extent_width(&value) as u32
         }
         // LVM_GETITEMRECT(item, RECT whose left names the part).
@@ -704,7 +712,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_SETITEMSTATE (index -1: all), LVM_GETITEMSTATE
         0x102B => {
-            let (state, mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
+            let (state, mask) = (lvi_at(memory, at, 3), lvi_at(memory, at, 4));
             if wparam as i32 == -1 && with_list(ctx, hwnd, |list| list.items.is_virtual()) {
                 return set_virtual_states(ctx, memory, hwnd, state, mask);
             }
@@ -732,14 +740,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x102C => with_list(ctx, hwnd, |list| list.items.state(wparam as usize).map(|state| state & lparam).unwrap_or(0)),
         // LVM_GETITEMTEXTA/W, LVM_SETITEMTEXTA/W
         0x102D | 0x1073 => {
-            let sub = lvi(memory, lparam, 2) as usize;
+            let sub = lvi_at(memory, at, 2) as usize;
             let value = display_text(ctx, memory, hwnd, wparam as usize, sub);
-            let (va, capacity) = (lvi(memory, lparam, 5), lvi(memory, lparam, 6));
-            put_text(memory, va, capacity, &value, msg == 0x1073)
+            let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
+            put_text_at(memory, va, capacity, &value, msg == 0x1073)
         }
         0x102E | 0x1074 => {
-            let sub = lvi(memory, lparam, 2) as usize;
-            let value = item_text_or_callback(memory, lparam, msg == 0x1074);
+            let sub = lvi_at(memory, at, 2) as usize;
+            let value = item_text_or_callback(memory, at, msg == 0x1074);
             if sub == 0 && value.is_none() && refuses_callback_label(ctx, hwnd) {
                 return 0;
             }

@@ -9,19 +9,22 @@ use super::*;
 
 /// Apply a TVITEM's fields (mask at 0, state 8, state mask 12, text 16,
 /// image 24, selected image 28, children 32, lParam 36) to an item.
-pub(super) fn apply_item(memory: &mut dyn GuestMemory, item: &mut TreeItem, va: u32, wide: bool) {
+pub(super) fn apply_item(memory: &mut dyn GuestMemory, item: &mut TreeItem, va: u64, wide: bool) {
     // TVITEM in the process's layout: mask, hItem, state, stateMask,
-    // pszText, cchTextMax, iImage, iSelectedImage, cChildren, lParam.
-    let v = View::new(memory, &TVITEM, va);
+    // pszText, cchTextMax, iImage, iSelectedImage, cChildren, lParam;
+    // it and its text whole (a 64-bit program's may be above 4 GiB,
+    // #2076).
+    let v = View::new_at(memory, &TVITEM, va);
     let mask = v.get32(memory, 0);
     // A callback (LPSTR_TEXTCALLBACK, I_IMAGECALLBACK,
     // I_CHILDRENCALLBACK) is asked of the parent when needed; anything
     // else ends one (#733).
     if mask & TVIF_TEXT != 0 {
-        let text = v.get32(memory, 4);
+        let text = v.get(memory, 4);
+        let callback = text as u32 == LPSTR_TEXTCALLBACK;
         // A NULL pszText is a callback too (Wine's tests: on Windows).
-        item.set_callback(TVIF_TEXT, text == 0 || text == LPSTR_TEXTCALLBACK);
-        item.text = if text >= 0x10000 && text != LPSTR_TEXTCALLBACK { text_of(memory, text, wide) } else { Vec::new() };
+        item.set_callback(TVIF_TEXT, text == 0 || callback);
+        item.text = if text >= 0x10000 && !callback { text_of(memory, text, wide) } else { Vec::new() };
     }
     if mask & TVIF_IMAGE != 0 {
         item.image = v.get32(memory, 6) as i32;
@@ -84,9 +87,11 @@ pub(super) fn dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     tv.set_wide(memory, 9, item.lparam);
     user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     let answer = tv.get32(memory, 0);
-    let text_va = tv.get32(memory, 4);
+    // (Whole: a 64-bit parent may point it at its own text above 4 GiB,
+    // #2076.)
+    let text_va = tv.get(memory, 4);
     let wide_answer = wide || nmhdr.get32(memory, 2) == TVN_GETDISPINFOW;
-    let text = if text_va >= 0x10000 && text_va != LPSTR_TEXTCALLBACK { text_of(memory, text_va, wide_answer) } else { Vec::new() };
+    let text = if text_va >= 0x10000 && text_va as u32 != LPSTR_TEXTCALLBACK { text_of(memory, text_va, wide_answer) } else { Vec::new() };
     let (state, state_mask) = (tv.get32(memory, 2), tv.get32(memory, 3));
     let (image, selected_image, children) = (tv.get32(memory, 6) as i32, tv.get32(memory, 7) as i32, tv.get32(memory, 8) as i32);
     ctx.shared.borrow_mut().heap.free(block);
@@ -116,8 +121,9 @@ pub(super) fn dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
 }
 
 /// Fill a TVITEM from an item, as its mask asks.
-pub(super) fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeItem, va: u32, wide: bool) {
-    let v = View::new(memory, &TVITEM, va);
+pub(super) fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeItem, va: u64, wide: bool) {
+    // (The TVITEM and its buffer whole, #2076.)
+    let v = View::new_at(memory, &TVITEM, va);
     let mask = v.get32(memory, 0);
     v.set(memory, 1, handle);
     if mask & TVIF_STATE != 0 {
@@ -125,18 +131,18 @@ pub(super) fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeI
         v.set(memory, 2, item.state & state_mask);
     }
     if mask & TVIF_TEXT != 0 {
-        let buffer = v.get32(memory, 4);
+        let buffer = v.get(memory, 4);
         let capacity = v.get32(memory, 5) as usize;
         if buffer != 0 && capacity > 0 {
             // UTF-16 for W, the code page's for A, cut to the buffer.
             if wide {
                 let count = item.text.len().min(capacity - 1);
-                unicode::write_wide(memory, buffer, &item.text[..count], true);
+                unicode::write_wide_at(memory, buffer, &item.text[..count], true);
             } else {
                 let mut bytes = unicode::wide_to_ansi(&item.text);
                 bytes.truncate(capacity - 1);
                 bytes.push(0);
-                let _ = memory.write_bytes(buffer, &bytes);
+                let _ = memory.write_bytes_at(buffer, &bytes);
             }
         }
     }
@@ -194,7 +200,7 @@ pub(super) fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             // The whole state, as Windows gives it (tree984: itemNew's
             // 1000 at TVN_SELCHANGING, 1002 at TVN_SELCHANGED, #984).
             View::new(memory, &TVITEM, block + offset).set(memory, 3, 0xFFFF);
-            write_item(memory, handle, &item, block + offset, false);
+            write_item(memory, handle, &item, u64::from(block + offset), false);
         }
     }
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);

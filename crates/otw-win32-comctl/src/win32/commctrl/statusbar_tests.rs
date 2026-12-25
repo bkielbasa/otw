@@ -60,7 +60,7 @@ fn a_status_bar_keeps_w_text_whole() {
         assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), units);
         assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x40C, 1, 0) & 0xFFFF, units.len() as u32, "SB_GETTEXTLENGTHW");
         assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x402, 1, 0x2_3000) & 0xFFFF, ansi.len() as u32, "SB_GETTEXTA");
-        assert_eq!(read_cstr(&mut memory, 0x2_3000), ansi);
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x2_3000), ansi);
         assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x403, 1, 0) & 0xFFFF, ansi.len() as u32, "SB_GETTEXTLENGTHA");
         // An A program's text through the code page.
         let _ = memory.write_bytes(0x2_1100, b"Caf\xe9\0");

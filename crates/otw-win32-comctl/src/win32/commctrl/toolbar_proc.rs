@@ -233,6 +233,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         return answer;
     }
     let wide_text = matches!(msg, 0x444 | 0x443 | 0x43F | 0x440 | 0x44D | 0x44B);
+    // A structure, text or buffer lParam whole, as the program's
+    // SendMessage gives it: a 64-bit program's may be above 4 GiB (#2076).
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         // WM_NCCREATE (#780).
         // A TBSTYLE_LIST toolbar's buttons start 4 wider, 27 x 22
@@ -436,9 +439,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let wide = msg == 0x444 || msg == 0x443;
             let size = button_size(memory);
             let new: Vec<Button> = if msg == 0x414 || msg == 0x444 {
-                (0..wparam.min(1024)).map(|i| read_button(memory, lparam + i * size, wide, &strings)).collect()
+                (0..wparam.min(1024)).map(|i| read_button(memory, at + u64::from(i * size), wide, &strings)).collect()
             } else {
-                vec![read_button(memory, lparam, wide, &strings)]
+                vec![read_button(memory, at, wide, &strings)]
             };
             let (at, count) = with_toolbar(ctx, hwnd, |t| {
                 let at = if msg == 0x414 || msg == 0x444 { t.buttons.len() } else { (wparam as usize).min(t.buttons.len()) };
@@ -497,17 +500,19 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         0x41C | 0x44D => {
             let wide = msg == 0x44D;
             let mut added = Vec::new();
-            if wparam == 0 && lparam >= 0x10000 {
-                let mut va = lparam;
+            // (The list whole, #2076: a 64-bit program's above 4 GiB may
+            // have a low half under 0x10000.)
+            if wparam == 0 && at >= 0x10000 {
+                let mut va = at;
                 loop {
                     // (Each string's length in its own characters.)
                     let (text, length) = if wide {
-                        let units = unicode::read_wstr(memory, va);
-                        let length = units.len() as u32 * 2;
+                        let units = unicode::read_wstr_at(memory, va);
+                        let length = units.len() as u64 * 2;
                         (units, length)
                     } else {
-                        let bytes = read_cstr(memory, va);
-                        let length = bytes.len() as u32;
+                        let bytes = crate::win32::read_cstr_at(memory, va);
+                        let length = bytes.len() as u64;
                         (unicode::ansi_to_wide(&bytes), length)
                     };
                     if text.is_empty() || added.len() >= 1024 {
@@ -663,7 +668,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         0x43F | 0x441 | 0x440 | 0x442 => {
             let wide = msg == 0x43F || msg == 0x440;
             // (In the process's layout: lParam and pszText pointer-sized.)
-            let info = crate::win32::x64::View::new(memory, &TBBUTTONINFO, lparam);
+            let info = crate::win32::x64::View::new_at(memory, &TBBUTTONINFO, at);
             let mask = info.get32(memory, 1);
             let index = if mask & 0x8000_0000 != 0 { Some(wparam as usize) } else { index_of(ctx, hwnd, wparam) };
             let Some(index) = index.filter(|i| with_toolbar(ctx, hwnd, |t| *i < t.buttons.len())) else {
@@ -702,7 +707,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     info.set(memory, 7, button.data);
                 }
                 if mask & 0x2 != 0 {
-                    let (va, capacity) = (info.get32(memory, 8), info.get32(memory, 9));
+                    let (va, capacity) = (info.get(memory, 8), info.get32(memory, 9));
                     // Version 5 answers a label that is a string's
                     // number with none, version 6 with the string (#1184;
                     // tb1184.c, run 50819001280; TB_GETBUTTONTEXT
@@ -717,7 +722,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 let flags = [info.get32(memory, 4) as u8, info.get32(memory, 5) as u8];
                 let data = info.get32(memory, 7);
                 let cx = info.get32(memory, 6) as u16 as i32;
-                let text_va = info.get32(memory, 8);
+                let text_va = info.get(memory, 8);
                 let text = (mask & 0x2 != 0 && text_va >= 0x10000).then(|| read_units(memory, text_va, wide));
                 let measured = text.is_some();
                 let measure = with_toolbar(ctx, hwnd, |t| {
@@ -778,8 +783,8 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             }
             let wide = msg == 0x44B;
             let length = if wide { text.len() } else { unicode::wide_to_ansi(&text).len() };
-            if lparam != 0 {
-                write_units(memory, lparam, length + 1, &text, wide);
+            if at != 0 {
+                write_units(memory, at, length + 1, &text, wide);
             }
             length as u32
         }
@@ -789,8 +794,8 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let Some(text) = with_toolbar(ctx, hwnd, |t| t.strings.get((wparam >> 16) as usize).cloned()) else { return u32::MAX };
             let wide = msg == 0x45B;
             let capacity = (wparam & 0xFFFF) as usize;
-            if lparam != 0 && capacity > 0 {
-                return write_units(memory, lparam, capacity, &text, wide) as u32;
+            if at != 0 && capacity > 0 {
+                return write_units(memory, at, capacity, &text, wide) as u32;
             }
             if wide { text.len() as u32 } else { unicode::wide_to_ansi(&text).len() as u32 }
         }

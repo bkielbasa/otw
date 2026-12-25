@@ -16,7 +16,7 @@ use crate::{
         gdi::{self, sys_color},
         gfx::{Rect, Rgb, Surface},
         icon::{draw_image, icon_image, IconImage},
-        read_cstr, unicode, user, ApiContext, ApiOutcome, GuestMemory,
+        unicode, user, ApiContext, ApiOutcome, GuestMemory,
     },
 };
 
@@ -31,6 +31,8 @@ mod statusbar;
 mod test_support;
 #[cfg(test)]
 mod imagelist_tests;
+#[cfg(test)]
+mod item_text_high_tests;
 #[cfg(test)]
 mod subclass_tests;
 #[cfg(test)]
@@ -373,7 +375,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "CreateStatusWindowW" | "CreateStatusWindowA" => {
             // CreateStatusWindow(style, text, parent, id)
-            let text = read_units(memory, args[1], name.ends_with('W'));
+            let text = read_units(memory, crate::win32::x64::whole_arg(ctx, args, 1), name.ends_with('W'));
             let hwnd = create_window(ctx, memory, "msctls_statusbar32", &[], args[0], args[2], args[3]);
             if hwnd != 0 && !text.is_empty() {
                 with_status(ctx, hwnd, |s| s.texts.insert(0, (text, 0)));
