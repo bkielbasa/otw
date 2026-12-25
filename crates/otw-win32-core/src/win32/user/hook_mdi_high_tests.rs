@@ -213,3 +213,45 @@ fn peeked(m: &mut High, count: usize) -> Vec<Vec<u8>> {
 fn utf16(text: &str) -> Vec<u8> {
     text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
 }
+
+/// A 64-bit program's DefMDIChildProc of WM_NEXTMENU with its MDINEXTMENU
+/// above 4 GiB, and its DefWindowProc of WM_NCCREATE with a CREATESTRUCT
+/// of its own up there (Round 19 of #2028): the answer written, and the
+/// title read, at the whole addresses (they were at the low halves).
+#[test]
+fn next_menu_and_nccreate_structures_above_4_gib_are_whole() {
+    const WM_NEXTMENU: u64 = 0x0213;
+    const VK_LEFT: u64 = 0x25;
+    let ctx = super::mdi_tests::context();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    register(&ctx, &mut m, HEAP + 0x1000, "OtwNextChild", CHILD_PROC);
+    register(&ctx, &mut m, HEAP + 0x1200, "OtwNextFrame", FRAME_PROC);
+    m.low.result = 1;
+    let frame_class = ansi(&mut m, HEAP + 0x1400, "OtwNextFrame");
+    let frame = user32(&ctx, &mut m, "CreateWindowExA", &[0, frame_class, 0, 0, 0, 0, 400, 300, 0, 0, 0, 0]);
+    let ccs = HEAP + 0x1500;
+    m.write_bytes_at(ccs, &[0; 16]).unwrap();
+    m.write_u32_at(ccs + 8, 100).unwrap();
+    let mdi_class = ansi(&mut m, HEAP + 0x1600, "MDICLIENT");
+    let client = user32(&ctx, &mut m, "CreateWindowExA", &[0, mdi_class, 0, WS_CHILD, 0, 0, 300, 200, frame, 0, 0, ccs]);
+    let class = ansi(&mut m, HEAP + 0x3100, "OtwNextChild");
+    let title = ansi(&mut m, HEAP + 0x3200, "Child");
+    let mdi = mdi_create_struct(&mut m, HEAP + 0x3000, class, title, 0);
+    let child = user32(&ctx, &mut m, "SendMessageA", &[client, WM_MDICREATE, 0, mdi]);
+    assert!(frame != 0 && client != 0 && child != 0);
+    m.take_calls();
+    // MDINEXTMENU (64-bit: hmenuIn 0, hmenuNext 8, hwndNext 16).
+    let next = HEAP + 0x5000;
+    m.write_bytes_at(next, &[0; 24]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "DefMDIChildProcA", &[child, WM_NEXTMENU, VK_LEFT, next]), 1);
+    assert_eq!(m.read_u64_at(next + 16), Some(frame), "hwndNext: the frame");
+    // WM_NCCREATE's CREATESTRUCT (64-bit: lpszName at 56) up there.
+    let create = HEAP + 0x6000;
+    m.write_bytes_at(create, &[0; 80]).unwrap();
+    let renamed = ansi(&mut m, HEAP + 0x6100, "Renamed");
+    m.write_u64_at(create + 56, renamed).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "DefWindowProcA", &[frame, WM_NCCREATE, 0, create]), 1);
+    assert_eq!(ctx.shared.borrow().gui.window(frame as u32).map(|w| w.title.clone()).as_deref(), Some("Renamed"));
+    nothing_low(&m);
+}

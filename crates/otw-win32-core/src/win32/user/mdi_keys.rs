@@ -92,14 +92,21 @@ pub fn key_minus(ctx: &ApiContext, memory: &mut dyn GuestMemory, child: u32) {
     }
 }
 
-/// Write WM_NEXTMENU's answer into its MDINEXTMENU.
-fn answer_next(memory: &mut dyn GuestMemory, block: u32, menu: u32, hwnd: u32) -> u32 {
+/// Write WM_NEXTMENU's answer into its MDINEXTMENU, whole: the menu
+/// loop's is OTW's, but a 64-bit program's may be above 4 GiB (#2028).
+fn answer_next(memory: &mut dyn GuestMemory, block: u64, menu: u32, hwnd: u32) -> u32 {
     if block == 0 {
         return 0;
     }
-    let menu_in = View::new(memory, &MDINEXTMENU, block).get32(memory, 0);
-    crate::win32::x64::write_struct(memory, &MDINEXTMENU, block, &[menu_in, menu, hwnd]);
+    let menu_in = View::new_at(memory, &MDINEXTMENU, block).get32(memory, 0);
+    crate::win32::x64::write_struct_at(memory, &MDINEXTMENU, block, &[menu_in, menu, hwnd]);
     1
+}
+
+/// WM_NEXTMENU's MDINEXTMENU as the 64-bit program's DefFrameProc or
+/// DefMDIChildProc gave it, whole (`x64::relayed_params`, #2028).
+fn next_menu_block(ctx: &ApiContext, msg: u32, wparam: u32, lparam: u32) -> u64 {
+    crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1
 }
 
 /// DefMDIChildProc's part: what it answers, None for DefWindowProc's.
@@ -125,9 +132,9 @@ pub fn child_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, child: u32,
         }
         WM_NEXTMENU if wparam == VK_LEFT => {
             let menu = sys_menu(ctx, frame);
-            Some(answer_next(memory, lparam, menu, frame))
+            Some(answer_next(memory, next_menu_block(ctx, msg, wparam, lparam), menu, frame))
         }
-        WM_NEXTMENU if wparam == VK_RIGHT => Some(answer_next(memory, lparam, bar_of(ctx, frame), frame)),
+        WM_NEXTMENU if wparam == VK_RIGHT => Some(answer_next(memory, next_menu_block(ctx, msg, wparam, lparam), bar_of(ctx, frame), frame)),
         _ => None,
     }
 }
@@ -162,14 +169,15 @@ pub fn frame_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32,
         }
         WM_NEXTMENU => {
             let child = active.filter(|&c| !maximized(ctx, c) && ctx.shared.borrow().gui.window(c).is_some_and(|w| w.style & WS_SYSMENU != 0))?;
-            if lparam == 0 {
+            let block = next_menu_block(ctx, msg, wparam, lparam);
+            if block == 0 {
                 return Some(0);
             }
-            let menu_in = View::new(memory, &MDINEXTMENU, lparam).get32(memory, 0);
+            let menu_in = View::new_at(memory, &MDINEXTMENU, block).get32(memory, 0);
             let from = if wparam == VK_LEFT { bar_of(ctx, frame) } else if wparam == VK_RIGHT { sys_menu(ctx, frame) } else { 0 };
             if from != 0 && menu_in == from {
                 let menu = sys_menu(ctx, child);
-                Some(answer_next(memory, lparam, menu, child))
+                Some(answer_next(memory, block, menu, child))
             } else {
                 Some(0)
             }

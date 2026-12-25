@@ -37,10 +37,14 @@ pub fn def_window_proc(
             if crate::win32::misc::is_window_unicode(ctx, hwnd) { 2 } else { 1 }
         }
         WM_NCCREATE => {
+            // (The CREATESTRUCT whole too: CreateWindowEx's is OTW's, but a
+            // 64-bit program's DefWindowProc may be given one of its own
+            // above 4 GiB, #2028.)
+            let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             if lparam != 0 {
                 // (lpszName whole: a 64-bit program's may be above 4 GiB,
                 // #2063.)
-                let title_va = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get(memory, 9);
+                let title_va = crate::win32::x64::View::new_at(memory, &crate::win32::x64::CREATESTRUCT, lparam).get(memory, 9);
                 if title_va >= 0x10000 {
                     // (CreateWindowExW's title whole, #677.)
                     let title = crate::win32::read_cstr_at(memory, title_va);
