@@ -99,7 +99,6 @@ const MISSING: &[&str] = &[
     "authz.dll!AuthzInitializeContextFromToken", "authz.dll!AuthzInitializeResourceManager",
     "iphlpapi.dll!GetIfEntry", "iphlpapi.dll!GetIpForwardTable", "iphlpapi.dll!GetTcpTable", "iphlpapi.dll!GetTcp6Table",
     "iphlpapi.dll!GetUdpTable",
-    "kernel32.dll!DiscardVirtualMemory",
     "ntdll.dll!NtMapViewOfSectionEx", "ntdll.dll!RtlSetProcessPlaceholderCompatibilityMode",
     "wldap32.dll!ldap_bind_s", "wldap32.dll!ldap_count_entries", "wldap32.dll!ldap_count_valuesW",
     "wldap32.dll!ldap_first_entry", "wldap32.dll!ldap_get_next_page_s", "wldap32.dll!ldap_get_valuesW",

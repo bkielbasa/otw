@@ -143,6 +143,9 @@ pub mod power;
 pub mod perfinfo;
 #[cfg(test)]
 mod perfinfo_tests;
+pub mod discard;
+#[cfg(test)]
+mod discard_tests;
 pub mod procs;
 pub mod prompt;
 pub mod security;
