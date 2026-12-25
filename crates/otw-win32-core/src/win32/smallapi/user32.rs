@@ -14,7 +14,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{unicode, ApiContext, GuestMemory};
 
-use super::{api, forward, forward_whole, set_error, whole};
+use super::{api, forward, forward_all, set_error, whole_all};
 
 const U32: &str = "USER32.dll";
 const GCW_ATOM: i32 = -32;
@@ -45,11 +45,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // (window, text, caption, type, language): the language picks the
         // buttons' text, which OTW has in one language.
         // (Every pointer handed on whole, #2028.)
-        "MessageBoxExA" | "MessageBoxExW" => forward_whole(ctx, memory, U32, &name.replace("Ex", ""), &whole(ctx, args)[..4]),
+        "MessageBoxExA" | "MessageBoxExW" => forward_all(ctx, memory, U32, &name.replace("Ex", ""), &whole_all(ctx, args)[..4]),
         // (source, destination, length): `length` characters, no NUL; the
         // texts whole (#2028).
         "CharToOemBuffA" | "CharToOemBuffW" | "OemToCharBuffA" | "OemToCharBuffW" => {
-            let a = whole(ctx, args);
+            let a = whole_all(ctx, args);
             let (from, to, length) = (a[0], a[1], args[2] as usize);
             let wide_in = name == "CharToOemBuffW";
             let bytes = memory.read_bytes_at(from, length * if wide_in { 2 } else { 1 }).unwrap_or_default();
@@ -87,20 +87,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         },
         // (window, buffer, size in characters)
         "GetWindowModuleFileNameA" | "GetWindowModuleFileNameW" => {
-            let a = whole(ctx, args);
+            let a = whole_all(ctx, args);
             let instance = api(ctx, memory,U32, "GetWindowLongW", &[args[0], GWLP_HINSTANCE]);
             let k = if name.ends_with('W') { "GetModuleFileNameW" } else { "GetModuleFileNameA" };
-            forward_whole(ctx, memory, "KERNEL32.dll", k, &[u64::from(instance), a[1], a[2]])
+            forward_all(ctx, memory, "KERNEL32.dll", k, &[u64::from(instance), a[1], a[2]])
         }
         "RealGetWindowClassA" | "RealGetWindowClassW" => {
             let w = if name.ends_with('W') { "GetClassNameW" } else { "GetClassNameA" };
-            forward_whole(ctx, memory, U32, w, &whole(ctx, args)[..3])
+            forward_all(ctx, memory, U32, w, &whole_all(ctx, args)[..3])
         }
         "GetInputState" => u32::from(api(ctx, memory,U32, "GetQueueStatus", &[INPUT]) >> 16 != 0),
         // (directory, icon): the best image for the display's own size.
         "LookupIconIdFromDirectory" => {
-            let a = whole(ctx, args);
-            forward_whole(ctx, memory, U32, "LookupIconIdFromDirectoryEx", &[a[0], a[1], 0, 0, 0])
+            let a = whole_all(ctx, args);
+            forward_all(ctx, memory, U32, "LookupIconIdFromDirectoryEx", &[a[0], a[1], 0, 0, 0])
         }
         // The cursor where the program sees it: OTW does not scale a
         // program's coordinates.
@@ -116,7 +116,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // free it (#2010).
         "GetClipCursor" => {
             // (The RECT whole: one whose low half is 0 is no NULL, #2028.)
-            let rect_at = whole(ctx, args)[0];
+            let rect_at = whole_all(ctx, args)[0];
             if rect_at == 0 {
                 set_error(ctx, ERROR_NOACCESS);
                 return Some(0);

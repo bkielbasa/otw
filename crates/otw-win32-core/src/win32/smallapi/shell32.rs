@@ -11,7 +11,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{ApiContext, GuestMemory};
 
-use super::{api, forward, forward_whole, is_wide, release, scratch, scratch_wide, read_text_at, whole, write_text_at};
+use super::{api, forward, forward_all, is_wide, release, scratch, scratch_wide, read_text_at, whole_all, write_text_at};
 
 const CSIDL_FLAG_MASK: u32 = 0xFF00;
 
@@ -29,10 +29,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let wide = is_wide(name);
     // The arguments whole: a 64-bit program's texts, buffers and outs above
     // 4 GiB were read, written and handed on at their low halves (#2028).
-    let a = whole(ctx, args);
+    let a = whole_all(ctx, args);
     Some(match name {
         // (window, CSIDL with its flags, token, reserved, &item list)
-        "SHGetFolderLocation" => forward_whole(ctx, memory, "SHELL32.dll", "SHGetSpecialFolderLocation", &[a[0], u64::from(args[1] & !CSIDL_FLAG_MASK), a[4]]),
+        "SHGetFolderLocation" => forward_all(ctx, memory, "SHELL32.dll", "SHGetSpecialFolderLocation", &[a[0], u64::from(args[1] & !CSIDL_FLAG_MASK), a[4]]),
         // (text, size of its buffer in characters)
         "DoEnvironmentSubstA" | "DoEnvironmentSubstW" => {
             let text = String::from_utf16_lossy(&read_text_at(memory, a[0], wide));
@@ -61,8 +61,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             u32::from(ok != 0 && longest > 12)
         }
         // The unsuffixed exports: the A functions.
-        "DragQueryFile" => forward_whole(ctx, memory, "SHELL32.dll", "DragQueryFileA", &a[..4]),
-        "ExtractIconEx" => forward_whole(ctx, memory, "SHELL32.dll", "ExtractIconExA", &a[..5]),
+        "DragQueryFile" => forward_all(ctx, memory, "SHELL32.dll", "DragQueryFileA", &a[..4]),
+        "ExtractIconEx" => forward_all(ctx, memory, "SHELL32.dll", "ExtractIconExA", &a[..5]),
         _ => return None,
     })
 }

@@ -99,7 +99,7 @@ fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, ar
 /// [`forward`] of `wide`, a 64-bit program's arguments whole, as the
 /// function forwarded to finds them (`x64::whole_arg`): a program's
 /// pointers above 4 GiB were handed on as their low halves (#2028).
-fn forward_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, wide: &[u64]) -> u32 {
+fn forward_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, wide: &[u64]) -> u32 {
     let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
     let import = ImportName::ByName(name.into());
     crate::win32::x64::as_call(ctx, wide, || crate::win32::dispatch_forwarded(ctx, memory, dll, &import, &narrow, 0))
@@ -114,7 +114,7 @@ fn forward_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
 }
 
 /// The call's arguments whole (`x64::whole_args`).
-fn whole(ctx: &ApiContext, args: &[u32]) -> Vec<u64> {
+fn whole_all(ctx: &ApiContext, args: &[u32]) -> Vec<u64> {
     crate::win32::x64::whole_args(ctx, args)
 }
 

@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 
 use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
-use super::{read_text_at, set_error, whole, write_text_at};
+use super::{read_text_at, set_error, whole_all, write_text_at};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -132,7 +132,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             // (The buffer whole: a 64-bit program's above 4 GiB was
             // written at its low half, one whose low half is 0 was none,
             // #2028.)
-            let (size, buffer) = (args[0], whole(ctx, args)[1]);
+            let (size, buffer) = (args[0], whole_all(ctx, args)[1]);
             let directory = with(ctx, |s| s.dll_directory.clone()).unwrap_or_default();
             if wide {
                 set_error(ctx, 0);
@@ -172,9 +172,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                     });
                 }
             } else {
-                // (The out whole, #2028.)
+                // (The out whole_all, #2028.)
                 let disabled = mine && with(ctx, |s| s.process_boost_disabled);
-                let _ = memory.write_u32_at(whole(ctx, args)[1], u32::from(disabled));
+                let _ = memory.write_u32_at(whole_all(ctx, args)[1], u32::from(disabled));
             }
             1
         }
@@ -187,7 +187,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 with(ctx, |s| s.thread_boost_disabled.insert(id, args[1] != 0));
             } else {
                 let disabled = with(ctx, |s| s.thread_boost_disabled.get(&id).copied().unwrap_or(s.process_boost_disabled));
-                let _ = memory.write_u32_at(whole(ctx, args)[1], u32::from(disabled));
+                let _ = memory.write_u32_at(whole_all(ctx, args)[1], u32::from(disabled));
             }
             1
         }
