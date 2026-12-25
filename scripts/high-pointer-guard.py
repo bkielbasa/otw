@@ -838,6 +838,14 @@ GUARDED = {
     "OpenTraceW", "ProcessTrace", "TdhGetEventInformation",
     "PssCaptureSnapshot", "PssWalkMarkerCreate", "PssWalkSnapshot",
     "CryptSetHashParam", "CryptSignHashW", "BCryptVerifySignature", "CertVerifyTimeValidity",
+    # #2168: menu item texts, MENUITEMINFO and MENUINFO, GetMenuString's
+    # buffer, TPMPARAMS, the ACCEL array out and TranslateAccelerator's
+    # MSG.
+    "AppendMenuA", "AppendMenuW", "InsertMenuA", "InsertMenuW", "ModifyMenuA", "ModifyMenuW",
+    "InsertMenuItemA", "InsertMenuItemW", "SetMenuItemInfoA", "SetMenuItemInfoW",
+    "GetMenuItemInfoA", "GetMenuItemInfoW", "GetMenuStringA", "GetMenuStringW", "TrackPopupMenuEx",
+    "GetMenuInfo", "SetMenuInfo", "CopyAcceleratorTableA", "CopyAcceleratorTableW",
+    "TranslateAcceleratorA", "TranslateAcceleratorW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

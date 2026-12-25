@@ -887,3 +887,5 @@ mod by_command_tests;
 mod unicode_text_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod text_high_tests;
