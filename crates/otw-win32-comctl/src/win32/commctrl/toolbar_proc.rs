@@ -111,7 +111,7 @@ fn mouse_moved(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam
         let _ = memory.write_u32(block, size);
         let _ = memory.write_u32(block + 4, 2);
         let _ = memory.write_u32(block + 8, hwnd);
-        user::track_mouse_event(ctx, memory, block);
+        user::track_mouse_event(ctx, memory, u64::from(block));
         user::free_scratch(ctx, block);
     }
     if !tracks_hot(ctx, hwnd) {

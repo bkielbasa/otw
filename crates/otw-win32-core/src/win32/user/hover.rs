@@ -198,16 +198,19 @@ pub(super) fn hover_for_filter(gui: &GuiState, thread: u32, filter: MessageFilte
 /// pointer is not over (any more) gets its message at once, as on
 /// Windows. The window handle is at 8 in both the 32- and 64-bit
 /// structure; the hover time after it (12, or 16 in the 64-bit one).
-pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> u32 {
+/// (The structure at its whole address: a 64-bit program's may be above
+/// 4 GiB, #2080.)
+pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> u32 {
+    use crate::win32::GuestMemoryAt;
     const TME_HOVER: u32 = 1;
     const TME_LEAVE: u32 = 2;
     const TME_NONCLIENT: u32 = 0x10;
     const TME_QUERY: u32 = 0x4000_0000;
     const TME_CANCEL: u32 = 0x8000_0000;
-    let Some(flags) = memory.read_u32(va + 4) else { return 0 };
-    let size = memory.read_u32(va).unwrap_or(16);
+    let Some(flags) = memory.read_u32_at(va + 4) else { return 0 };
+    let size = memory.read_u32_at(va).unwrap_or(16);
     let time_at = if size >= 24 { 16 } else { 12 };
-    let hwnd = memory.read_u32(va + 8).unwrap_or(0);
+    let hwnd = memory.read_u32_at(va + 8).unwrap_or(0);
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
         eprintln!("[input] TrackMouseEvent {flags:#x} {hwnd:#x}");
     }
@@ -231,12 +234,12 @@ pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32
             }
             _ => watched,
         };
-        let _ = memory.write_u32(va + 4, found);
-        let _ = memory.write_u32(va + 8, watched);
+        let _ = memory.write_u32_at(va + 4, found);
+        let _ = memory.write_u32_at(va + 8, watched);
         if size >= 24 {
-            let _ = memory.write_u32(va + 12, 0);
+            let _ = memory.write_u32_at(va + 12, 0);
         }
-        let _ = memory.write_u32(va + time_at, hover_time);
+        let _ = memory.write_u32_at(va + time_at, hover_time);
         return 1;
     }
     if flags & TME_CANCEL != 0 {
@@ -278,7 +281,7 @@ pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32
     }
     if flags & TME_HOVER != 0 && over {
         // HOVER_DEFAULT (and 0, as Wine has it): the system's hover time.
-        let asked = memory.read_u32(va + time_at).unwrap_or(u32::MAX);
+        let asked = memory.read_u32_at(va + time_at).unwrap_or(u32::MAX);
         let time = if asked == u32::MAX || asked == 0 { gui.ext.get::<HoverSettings>().time } else { asked };
         let hit = gui.pointer_over.map_or(if nonclient { 2 } else { HTCLIENT }, |(_, hit)| hit);
         gui.mouse_hover = Some(crate::win32::MouseHover { hwnd, nonclient, time, at: gui.cursor, hit, due: now + u64::from(time) });

@@ -989,7 +989,7 @@ fn watch_leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: u32) {
     let _ = memory.write_u32(block, if memory.ptr_size() == 8 { 24 } else { 16 });
     let _ = memory.write_u32(block + 4, 2);
     let _ = memory.write_u32(block + 8, window);
-    user::track_mouse_event(ctx, memory, block);
+    user::track_mouse_event(ctx, memory, u64::from(block));
     user::free_scratch(ctx, block);
 }
 

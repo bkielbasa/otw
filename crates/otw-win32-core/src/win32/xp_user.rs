@@ -901,7 +901,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(done as u32)
         }
         "RegisterHotKey" | "UnregisterHotKey" | "SetWindowContextHelpId" => ok(1),
-        "TrackMouseEvent" => ok(crate::win32::user::track_mouse_event(ctx, memory, args[0])),
+        "TrackMouseEvent" => ok(crate::win32::user::track_mouse_event(ctx, memory, u64::from(args[0]))),
         "GetWindowContextHelpId" => ok(0),
         "ShowCursor" => {
             let shared = ctx.shared.borrow();

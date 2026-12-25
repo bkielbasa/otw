@@ -441,8 +441,10 @@ pub fn nonclient_metrics_at(dpi: u32) -> Vec<u8> {
 /// SPI_GETICONMETRICS (0x2D) and SPI_GETICONTITLELOGFONT (0x1F) at a DPI
 /// not the process's: Windows' own there (#23, dpi23.c), in the wide
 /// structures at `data` (NONCLIENTMETRICSW of 504 or 500 bytes,
-/// ICONMETRICSW of 108, as their cbSize says).
-pub fn spi_for_dpi_w(memory: &mut dyn GuestMemory, action: u32, data: u32, dpi: u32) -> u32 {
+/// ICONMETRICSW of 108, as their cbSize says), at its whole address (a
+/// 64-bit program's may be above 4 GiB, #2080).
+pub fn spi_for_dpi_w(memory: &mut dyn GuestMemory, action: u32, data: u64, dpi: u32) -> u32 {
+    use crate::win32::GuestMemoryAt;
     fn wide_logfont(ansi: &[u8]) -> Vec<u8> {
         let mut wide = ansi[..28].to_vec();
         for &b in &ansi[28..60] {
@@ -453,7 +455,7 @@ pub fn spi_for_dpi_w(memory: &mut dyn GuestMemory, action: u32, data: u32, dpi: 
     if data == 0 {
         return 0;
     }
-    let size = memory.read_u32(data).unwrap_or(0);
+    let size = memory.read_u32_at(data).unwrap_or(0);
     let bytes = match action {
         0x29 => {
             if size != 504 && size != 500 {
@@ -488,7 +490,7 @@ pub fn spi_for_dpi_w(memory: &mut dyn GuestMemory, action: u32, data: u32, dpi: 
         }
         _ => wide_logfont(&IconMetrics::at_dpi(dpi).font),
     };
-    u32::from(memory.write_bytes(data, &bytes).is_some())
+    u32::from(memory.write_bytes_at(data, &bytes).is_some())
 }
 
 /// The sizes in a NONCLIENTMETRICSA (`ansi`, 344 bytes) held as Windows

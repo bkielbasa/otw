@@ -768,7 +768,13 @@ fn enumeration(ctx: &ApiContext, memory: &mut dyn GuestMemory, method_name: &str
 /// `SHGetPathFromIDList`: Unicode, which the W function gives as it is
 /// and the A one in the code page (#703).
 pub fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<String> {
-    let items = read_items(memory, pidl);
+    pidl_path_at(memory, pidl.into())
+}
+
+/// [`pidl_path`] of an ID list at its whole address (a 64-bit program's
+/// may be above 4 GiB, #2080).
+pub fn pidl_path_at(memory: &mut dyn GuestMemory, pidl: u64) -> Option<String> {
+    let items = read_items_at(memory, pidl);
     if pidl != 0 && items.is_empty() {
         // The desktop.
         return Some("C:\\WINDOWS\\Desktop".to_owned());

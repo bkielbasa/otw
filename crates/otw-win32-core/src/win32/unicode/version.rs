@@ -109,24 +109,27 @@ pub fn lowered_version(real: OsVersion, supported: Option<crate::kernel::resourc
 /// service pack, an empty suite mask and VER_NT_WORKSTATION.
 /// GetVersionEx and ntdll's RtlGetVersion share it (the layout; the
 /// version GetVersionEx tells may be lowered: `compat_version`, #43, #131).
-pub fn write_version_info(memory: &mut dyn GuestMemory, info: u32, version: &OsVersion, wide: bool) {
-    let size = memory.read_u32(info).unwrap_or(0);
+/// (`info` whole: a 64-bit program's may be above 4 GiB, #2080.)
+pub fn write_version_info(memory: &mut dyn GuestMemory, info: u64, version: &OsVersion, wide: bool) {
+    let size = memory.read_u32_at(info).unwrap_or(0);
     for (offset, value) in [(4, version.major), (8, version.minor), (12, version.build), (16, version.platform)] {
-        let _ = memory.write_u32(info + offset, value);
+        let _ = memory.write_u32_at(info + offset, value);
     }
     let csd_size: u32 = if wide { 256 } else { 128 };
-    let _ = memory.write_bytes(info + 20, &vec![0u8; csd_size as usize]);
+    let _ = memory.write_bytes_at(info + 20, &vec![0u8; csd_size as usize]);
     if size >= 20 + csd_size + 8 {
         // wServicePackMajor, wServicePackMinor, wSuiteMask, wProductType
         // (VER_NT_WORKSTATION), wReserved.
-        let _ = memory.write_bytes(info + 20 + csd_size, &[version.service_pack as u8, 0, 0, 0, 0, 0, 1, 0]);
+        let _ = memory.write_bytes_at(info + 20 + u64::from(csd_size), &[version.service_pack as u8, 0, 0, 0, 0, 0, 1, 0]);
     }
 }
 
 /// `VerifyVersionInfo(info, type mask, condition mask low, high)`, against
 /// the version the program is told (`compat_version`).
 pub fn verify_version(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
-    let ok = version_matches(memory, args, wide, compat_version(ctx));
+    // (The structure whole: the condition mask is split in two, so the
+    // call's arguments are found by the low half.)
+    let ok = version_matches(memory, crate::win32::x64::whole(ctx, args[0]), args, wide, compat_version(ctx));
     if !ok {
         ctx.shared.borrow_mut().last_error = 0x47E; // ERROR_OLD_WIN_VERSION
     }
@@ -134,14 +137,15 @@ pub fn verify_version(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
 }
 
 /// Whether `ours` meets what `(info, type mask, condition mask low, high)`
-/// asks, as VerifyVersionInfo and ntdll's RtlVerifyVersionInfo compare.
-pub fn version_matches(memory: &mut dyn GuestMemory, args: &[u32], wide: bool, ours: OsVersion) -> bool {
-    let (info, types) = (args[0], args[1]);
+/// asks, as VerifyVersionInfo and ntdll's RtlVerifyVersionInfo compare:
+/// the structure at `info`, `args[0]` whole (#2080).
+pub fn version_matches(memory: &mut dyn GuestMemory, info: u64, args: &[u32], wide: bool, ours: OsVersion) -> bool {
+    let types = args[1];
     let mask = args[2] as u64 | (args[3] as u64) << 32;
     let condition = |bit: u32| ((mask >> (bit.trailing_zeros() * 3)) & 7) as u32;
     let csd = if wide { 256 } else { 128 };
     let read = |memory: &mut dyn GuestMemory, offset: u32, size: u32| -> u32 {
-        let bytes = memory.read_bytes(info + offset, size as usize).unwrap_or_default();
+        let bytes = memory.read_bytes_at(info + u64::from(offset), size as usize).unwrap_or_default();
         bytes.iter().rev().fold(0, |value, &b| value << 8 | b as u32)
     };
     let compare = |ours: u64, theirs: u64, how: u32| match how {

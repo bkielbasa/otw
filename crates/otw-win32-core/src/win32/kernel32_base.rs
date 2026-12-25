@@ -529,7 +529,7 @@ pub(super) fn dispatch(
             ApiOutcome::new(unicode::lstrcmp(arg(0), arg(1), read, flags), count)
         }
 
-        "GetLocaleInfoA" => ApiOutcome::new(modern::get_locale_info(ctx, memory, args[0], args[1], args[2], args[3], false), count),
+        "GetLocaleInfoA" => ApiOutcome::new(modern::get_locale_info(ctx, memory, args[0], args[1], arg(2), args[3], false), count),
         "GetTimeFormatA" | "GetDateFormatA" => {
             if args[5] > 0 && arg(4) != 0 {
                 let _ = write_cstr_at(memory, arg(4), b"12:00");

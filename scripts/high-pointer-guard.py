@@ -392,6 +392,21 @@ GUARDED = {
     # ADVAPI32's LSA policy calls (#2028).
     "LsaOpenPolicy", "LsaQueryInformationPolicy", "LsaAddAccountRights",
     "LsaRemoveAccountRights", "LsaEnumerateAccountRights",
+    # modern.rs: KERNEL32's, NTDLL's, ADVAPI32's, USER32's, the DWM's and
+    # SHLWAPI's later functions (#2080).
+    "GetLocaleInfoW", "GetLocaleInfoEx", "GetLocaleInfoA", "GetDateFormatEx", "GetTimeFormatEx",
+    "CompareStringOrdinal", "GetProductInfo", "GetVolumeInformationByHandleW", "ReportEventW",
+    "ReportEventA", "ProcessIdToSessionId", "GetComputerNameW", "GetSystemWow64DirectoryW",
+    "GetSystemWow64DirectoryA", "RtlGetVersion", "RtlVerifyVersionInfo",
+    "Wow64DisableWow64FsRedirection", "IUnknown_QueryService", "UpdateLayeredWindow",
+    "UpdateLayeredWindowIndirect", "GetLayeredWindowAttributes", "SHSetValueA", "SHSetValueW",
+    "SHDeleteValueA", "SHDeleteValueW", "SystemParametersInfoForDpi", "CheckElevationEnabled",
+    "ConvertStringSecurityDescriptorToSecurityDescriptorW", "PathIsRelativeW", "PathIsRootW",
+    "PathIsRootA", "PathGetDriveNumberW", "PathStripPathW", "PathRemoveExtensionW",
+    "PathCanonicalizeW", "PathMatchSpecW", "PathCompactPathExW", "ColorRGBToHLS",
+    "DwmEnableBlurBehindWindow", "DwmGetColorizationColor", "DwmGetWindowAttribute",
+    "DwmDefWindowProc", "DwmIsCompositionEnabled", "_TrackMouseEvent", "LoadIconMetric",
+    "LoadIconWithScaleDown", "SHParseDisplayName", "SHOpenFolderAndSelectItems", "ImageNtHeader",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

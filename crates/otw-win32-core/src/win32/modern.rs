@@ -128,10 +128,10 @@ const KEY_SET_VALUE: u32 = 0x2;
 fn subkey_key(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    (key, subkey, wide): (u32, u32, bool),
+    (key, subkey, wide): (u32, u64, bool),
     open: impl FnOnce(&ApiContext, &mut dyn GuestMemory, u32) -> u32,
 ) -> Result<u32, u32> {
-    let first = memory.read_bytes(subkey, if wide { 2 } else { 1 }).unwrap_or_default();
+    let first = memory.read_bytes_at(subkey, if wide { 2 } else { 1 }).unwrap_or_default();
     if subkey == 0 || first.iter().all(|&b| b == 0) {
         return Ok(key);
     }
@@ -149,16 +149,16 @@ fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
 }
 
-fn counted(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
+fn counted(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Vec<u16> {
     if count as i32 == -1 {
-        return unicode::read_wstr(memory, va);
+        return unicode::read_wstr_at(memory, va);
     }
-    let bytes = memory.read_bytes(va, count as usize * 2).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, count as usize * 2).unwrap_or_default();
     bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
-fn write_wide(memory: &mut dyn GuestMemory, va: u32, text: &[u16]) {
-    unicode::write_wide(memory, va, text, true);
+fn write_wide(memory: &mut dyn GuestMemory, va: u64, text: &[u16]) {
+    unicode::write_wide_at(memory, va, text, true);
 }
 
 /// A unit's simple upper case (one unit for one: "ß" stays), as
@@ -208,6 +208,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // A 64-bit program's pointer argument whole: its strings, structures
+    // and outs may be above 4 GiB (#2080).
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let lcid = 0x0409;
     match name {
         // ── KERNEL32 ──
@@ -368,7 +371,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let narrow = [sort, args[1], args[2], args[3], args[4], args[5]];
             ok(crate::win32::x64::as_call(ctx, &wide, || call(ctx, memory, "KERNEL32.dll", function, &narrow)))
         }
-        "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[0], args[1], args[2], args[3], true)),
+        "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[0], args[1], whole(2), args[3], true)),
         // (name, type, buffer, capacity): NULL and the system default are
         // the user's locale.
         "GetLocaleInfoEx" => {
@@ -376,22 +379,26 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let name = crate::win32::x64::whole_arg(ctx, args, 0);
             let asked = (name != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr_at(memory, name)));
             match asked.as_deref().and_then(|name| other_locale_value(name, args[1] & 0x0FFF_FFFF)) {
-                Some(text) => ok(give_locale_text(ctx, memory, text, args[1], args[2], args[3], true)),
-                None => ok(get_locale_info(ctx, memory, LOCALE_USER_DEFAULT, args[1], args[2], args[3], true)),
+                Some(text) => ok(give_locale_text(ctx, memory, text, args[1], whole(2), args[3], true)),
+                None => ok(get_locale_info(ctx, memory, LOCALE_USER_DEFAULT, args[1], whole(2), args[3], true)),
             }
         }
-        "GetDateFormatEx" => ok(call(ctx, memory, "KERNEL32.dll", "GetDateFormatW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
-        "GetTimeFormatEx" => ok(call(ctx, memory, "KERNEL32.dll", "GetTimeFormatW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
+        // (The time, the format and the buffer handed on whole.)
+        "GetDateFormatEx" | "GetTimeFormatEx" => {
+            let function = if name == "GetDateFormatEx" { "GetDateFormatW" } else { "GetTimeFormatW" };
+            let own = [u64::from(lcid), u64::from(args[1]), whole(2), whole(3), whole(4), u64::from(args[5])];
+            ok(crate::win32::x64::as_call(ctx, &own, || call(ctx, memory, "KERNEL32.dll", function, &[lcid, args[1], args[2], args[3], args[4], args[5]])))
+        }
         // (string, count, string, count, ignore case): code units, without
         // case by their simple upper case (RtlUpcaseUnicodeChar: "_" after
         // "a"); 0 and ERROR_INVALID_PARAMETER for a NULL string.
         "CompareStringOrdinal" => {
-            if args[0] == 0 || args[2] == 0 {
+            if whole(0) == 0 || whole(2) == 0 {
                 set_error(ctx, 87);
                 return ok(0);
             }
-            let mut a = counted(memory, args[0], args[1]);
-            let mut b = counted(memory, args[2], args[3]);
+            let mut a = counted(memory, whole(0), args[1]);
+            let mut b = counted(memory, whole(2), args[3]);
             if args[4] != 0 {
                 a = a.into_iter().map(simple_upper).collect();
                 b = b.into_iter().map(simple_upper).collect();
@@ -399,7 +406,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok((a.cmp(&b) as i32 + 2) as u32)
         }
         "GetProductInfo" => {
-            let _ = memory.write_u32(args[4], 0x30); // PRODUCT_PROFESSIONAL
+            let _ = memory.write_u32_at(whole(4), 0x30); // PRODUCT_PROFESSIONAL
             ok(1)
         }
         "RegisterApplicationRestart" | "UnregisterApplicationRestart" => ok(S_OK),
@@ -444,16 +451,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             let system = crate::win32::crt::drive_file_system(root.first().copied().unwrap_or(b'C')).0;
             // (Too small: only the label is written.)
-            let small = args[6] != 0 && args[7] as usize <= system.encode_utf16().count();
+            let small = whole(6) != 0 && args[7] as usize <= system.encode_utf16().count();
             let units: Vec<u16> = String::from_utf8_lossy(&root).encode_utf16().chain([0]).collect();
             let Some(at) = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2) else { return ok(0) };
             let _ = memory.write_bytes(at, &units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
-            let mut wide = vec![at];
-            wide.extend_from_slice(&args[1..8]);
+            // (The buffers and outs handed on whole, #2080.)
+            let mut narrow = vec![at];
+            narrow.extend_from_slice(&args[1..8]);
+            let mut own: Vec<u64> = (0..8).map(|i| if i == 0 { u64::from(at) } else { whole(i) }).collect();
             if small {
-                wide[3..].fill(0);
+                narrow[3..].fill(0);
+                own[3..].fill(0);
             }
-            let done = call(ctx, memory, "KERNEL32.dll", "GetVolumeInformationW", &wide);
+            let done = crate::win32::x64::as_call(ctx, &own, || call(ctx, memory, "KERNEL32.dll", "GetVolumeInformationW", &narrow));
             ctx.shared.borrow_mut().heap.free(at);
             if small && done != 0 {
                 set_error(ctx, 24); // ERROR_BAD_LENGTH
@@ -495,14 +505,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // ReportEvent(source, type, category, id, sid, strings, data size,
         // strings, data): shown on the console, as an event log would keep it.
         "ReportEventW" | "ReportEventA" => {
-            let size = memory.ptr_size();
+            let size = u64::from(memory.ptr_size());
             let mut texts = Vec::new();
-            for index in 0..(args[5] & 0xFFFF).min(16) {
-                let text = memory.read_ptr(args[7] + index * size).unwrap_or(0) as u32;
+            // (The array and its strings whole.)
+            for index in 0..u64::from((args[5] & 0xFFFF).min(16)) {
+                let text = memory.read_ptr_at(whole(7) + index * size).unwrap_or(0);
                 texts.push(if name == "ReportEventW" {
-                    String::from_utf16_lossy(&unicode::read_wstr(memory, text))
+                    String::from_utf16_lossy(&unicode::read_wstr_at(memory, text))
                 } else {
-                    String::from_utf8_lossy(&crate::win32::read_cstr(memory, text)).into_owned()
+                    String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, text)).into_owned()
                 });
             }
             eprintln!("[event log] type {:#x} id {:#x}: {}", args[1], args[3], texts.join(" | "));
@@ -515,20 +526,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "CloseEventLog" => ok(1),
         // Programs run in the user's session.
         "ProcessIdToSessionId" => {
-            let _ = memory.write_u32(args[1], 1);
+            let _ = memory.write_u32_at(whole(1), 1);
             ok(1)
         }
         // (buffer, &size in characters)
         "GetComputerNameW" => {
             let name: Vec<u16> = crate::win32::security::token::COMPUTER.encode_utf16().collect();
-            let capacity = memory.read_u32(args[1]).unwrap_or(0) as usize;
+            let capacity = memory.read_u32_at(whole(1)).unwrap_or(0) as usize;
             if capacity <= name.len() {
-                let _ = memory.write_u32(args[1], name.len() as u32 + 1);
+                let _ = memory.write_u32_at(whole(1), name.len() as u32 + 1);
                 set_error(ctx, 111); // ERROR_BUFFER_OVERFLOW
                 return ok(0);
             }
-            write_wide(memory, args[0], &name);
-            let _ = memory.write_u32(args[1], name.len() as u32);
+            write_wide(memory, whole(0), &name);
+            let _ = memory.write_u32_at(whole(1), name.len() as u32);
             ok(1)
         }
         // 64-bit Windows' system folder for 32-bit programs (#37), in
@@ -541,11 +552,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(path.len() as u32 + 1);
             }
             if name.ends_with('W') {
-                write_wide(memory, args[0], &path.encode_utf16().collect::<Vec<_>>());
+                write_wide(memory, whole(0), &path.encode_utf16().collect::<Vec<_>>());
             } else {
                 let mut bytes = path.as_bytes().to_vec();
                 bytes.push(0);
-                let _ = memory.write_bytes(args[0], &bytes);
+                let _ = memory.write_bytes_at(whole(0), &bytes);
             }
             ok(path.len() as u32)
         }
@@ -577,7 +588,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // the .NET runtime (Environment.OSVersion), IrfanView's installer
         // (which leaves its uninstall shortcut out on Windows 8 only).
         "RtlGetVersion" => {
-            unicode::write_version_info(memory, args[0], &unicode::os_version(ctx), true);
+            unicode::write_version_info(memory, whole(0), &unicode::os_version(ctx), true);
             ok(0)
         }
         // NTDLL's RtlVerifyVersionInfo(info, type mask, condition mask):
@@ -591,7 +602,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[1] == 0 || args[2] | args[3] == 0 {
                 return ok(0xC000_000D); // STATUS_INVALID_PARAMETER
             }
-            let matches = unicode::version_matches(memory, args, true, unicode::os_version(ctx));
+            // (The structure whole: the condition mask is split in two,
+            // so the call's arguments are found by the low half.)
+            let matches = unicode::version_matches(memory, crate::win32::x64::whole(ctx, args[0]), args, true, unicode::os_version(ctx));
             ok(if matches { 0 } else { 0xC000_0059 }) // STATUS_REVISION_MISMATCH
         }
         // The calling thread's file system redirector (`crt::wow64_path`):
@@ -600,7 +613,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (1: it was off); Wow64EnableWow64FsRedirection(on).
         "Wow64DisableWow64FsRedirection" => {
             let was_off = !set_fs_redirection(ctx, false);
-            let _ = memory.write_ptr(args[0], u64::from(was_off));
+            let _ = memory.write_ptr_at(whole(0), u64::from(was_off));
             ok(1)
         }
         "Wow64RevertWow64FsRedirection" => {
@@ -616,8 +629,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SystemFunction040" | "SystemFunction041" => ok(0),
         // IUnknown_QueryService: nothing offers services.
         "IUnknown_QueryService" => {
-            if args[3] != 0 {
-                let _ = memory.write_ptr(args[3], 0);
+            if whole(3) != 0 {
+                let _ = memory.write_ptr_at(whole(3), 0);
             }
             ok(E_NOTIMPL)
         }
@@ -674,20 +687,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (window, screen DC, &position, &size, source DC, &source point,
         // colour key, &blend, flags)
+        // (The POINTs, the SIZE and the BLENDFUNCTION whole.)
         "UpdateLayeredWindow" => ok(update_layered(ctx, memory, &Layered {
             window: args[0],
-            position: args[2],
-            size: args[3],
+            position: whole(2),
+            size: whole(3),
             source: args[4],
-            source_point: args[5],
+            source_point: whole(5),
             key: args[6],
-            blend: args[7],
+            blend: whole(7),
             flags: args[8],
         })),
         // (window, &UPDATELAYEREDWINDOWINFO)
         "UpdateLayeredWindowIndirect" => {
             let wide = memory.ptr_size() == 8;
-            let info = memory.read_bytes(args[1], if wide { 80 } else { 40 }).unwrap_or_default();
+            let info = memory.read_bytes_at(whole(1), if wide { 80 } else { 40 }).unwrap_or_default();
             match Layered::from_info(args[0], &info, wide) {
                 Some(layered) => ok(update_layered(ctx, memory, &layered)),
                 None => {
@@ -701,15 +715,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetLayeredWindowAttributes" => {
             let layering = ctx.shared.borrow().gui.window(args[0]).and_then(|w| w.layering).filter(|l| l.flags != 0);
             let (key, alpha, flags) = layering.map_or((0, 255, 0), |l| (l.key.map_or(0, crate::win32::gfx::rgb_to_colorref), l.alpha, l.flags));
-            if args[1] != 0 {
-                let _ = memory.write_u32(args[1], key);
+            if whole(1) != 0 {
+                let _ = memory.write_u32_at(whole(1), key);
             }
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], flags);
+            if whole(3) != 0 {
+                let _ = memory.write_u32_at(whole(3), flags);
             }
             // (The alpha is a BYTE.)
-            if args[2] != 0 {
-                let _ = memory.write_bytes(args[2], &[alpha]);
+            if whole(2) != 0 {
+                let _ = memory.write_bytes_at(whole(2), &[alpha]);
             }
             ok(1)
         }
@@ -862,13 +876,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SHSetValueA" | "SHSetValueW" => {
             let wide = name.ends_with('W');
             let (create, set) = if wide { ("RegCreateKeyExW", "RegSetValueExW") } else { ("RegCreateKeyExA", "RegSetValueExA") };
-            let key = match subkey_key(ctx, memory, (args[0], args[1], wide), |ctx, memory, slot| {
-                forward(ctx, memory, "ADVAPI32.dll", create, &[args[0], args[1], 0, 0, 0, KEY_SET_VALUE, 0, slot, 0])
+            // (The names and the data whole, #2080.)
+            let key = match subkey_key(ctx, memory, (args[0], whole(1), wide), |ctx, memory, slot| {
+                let own = [u64::from(args[0]), whole(1), 0, 0, 0, u64::from(KEY_SET_VALUE), 0, u64::from(slot), 0];
+                crate::win32::x64::with_whole(ctx, &own, || forward(ctx, memory, "ADVAPI32.dll", create, &[args[0], args[1], 0, 0, 0, KEY_SET_VALUE, 0, slot, 0]))
             }) {
                 Ok(key) => key,
                 Err(status) => return ok(status),
             };
-            let status = forward(ctx, memory, "ADVAPI32.dll", set, &[key, args[2], 0, args[3], args[4], args[5]]);
+            let own = [u64::from(key), whole(2), 0, u64::from(args[3]), whole(4), u64::from(args[5])];
+            let status = crate::win32::x64::with_whole(ctx, &own, || forward(ctx, memory, "ADVAPI32.dll", set, &[key, args[2], 0, args[3], args[4], args[5]]));
             if key != args[0] {
                 call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
             }
@@ -880,13 +897,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SHDeleteValueA" | "SHDeleteValueW" => {
             let wide = name.ends_with('W');
             let (open, delete) = if wide { ("RegOpenKeyExW", "RegDeleteValueW") } else { ("RegOpenKeyExA", "RegDeleteValueA") };
-            let key = match subkey_key(ctx, memory, (args[0], args[1], wide), |ctx, memory, slot| {
-                forward(ctx, memory, "ADVAPI32.dll", open, &[args[0], args[1], 0, KEY_SET_VALUE, slot])
+            // (The names whole, #2080.)
+            let key = match subkey_key(ctx, memory, (args[0], whole(1), wide), |ctx, memory, slot| {
+                let own = [u64::from(args[0]), whole(1), 0, u64::from(KEY_SET_VALUE), u64::from(slot)];
+                crate::win32::x64::with_whole(ctx, &own, || forward(ctx, memory, "ADVAPI32.dll", open, &[args[0], args[1], 0, KEY_SET_VALUE, slot]))
             }) {
                 Ok(key) => key,
                 Err(status) => return ok(status),
             };
-            let status = forward(ctx, memory, "ADVAPI32.dll", delete, &[key, args[2]]);
+            let status = crate::win32::x64::with_whole(ctx, &[u64::from(key), whole(2)], || forward(ctx, memory, "ADVAPI32.dll", delete, &[key, args[2]]));
             if key != args[0] {
                 call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
             }
@@ -898,8 +917,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SystemParametersInfoForDpi" => {
             let own = crate::win32::dpi::process(&ctx.shared.borrow().gui).dpi();
             match args[0] {
-                0x29 | 0x2D | 0x1F if args[4] != own && args[4] != 0 => ok(crate::win32::user::spi_for_dpi_w(memory, args[0], args[2], args[4])),
-                _ => ok(call(ctx, memory, "USER32.dll", "SystemParametersInfoW", &args[..4])),
+                0x29 | 0x2D | 0x1F if args[4] != own && args[4] != 0 => ok(crate::win32::user::spi_for_dpi_w(memory, args[0], whole(2), args[4])),
+                // (The data handed on whole.)
+                _ => {
+                    let own = [u64::from(args[0]), u64::from(args[1]), whole(2), u64::from(args[3])];
+                    ok(crate::win32::x64::as_call(ctx, &own, || call(ctx, memory, "USER32.dll", "SystemParametersInfoW", &args[..4])))
+                }
             }
         }
         // SetCoalescableTimer(window, id, elapse, procedure, tolerance): a
@@ -907,8 +930,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SetCoalescableTimer" => ok(call(ctx, memory, "USER32.dll", "SetTimer", &args[..4])),
         // CheckElevationEnabled(&enabled): User Account Control is on.
         "CheckElevationEnabled" => {
-            if args[0] != 0 {
-                let _ = memory.write_u32(args[0], 1);
+            if whole(0) != 0 {
+                let _ = memory.write_u32_at(whole(0), 1);
             }
             ok(0)
         }
@@ -919,16 +942,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (string, revision, &descriptor, &size): a self-relative
         // descriptor from LocalAlloc.
         "ConvertStringSecurityDescriptorToSecurityDescriptorW" => {
-            let text = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+            let text = String::from_utf16_lossy(&unicode::read_wstr_at(memory, whole(0)));
             let Some(bytes) = crate::win32::security::descriptor::from_sddl(&text) else {
                 set_error(ctx, 1336); // ERROR_INVALID_ACL
                 return ok(0);
             };
             let block = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap_or(0);
             let _ = memory.write_bytes(block, &bytes);
-            let _ = memory.write_ptr(args[2], u64::from(block));
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], bytes.len() as u32);
+            let _ = memory.write_ptr_at(whole(2), u64::from(block));
+            if whole(3) != 0 {
+                let _ = memory.write_u32_at(whole(3), bytes.len() as u32);
             }
             ok(1)
         }
@@ -937,8 +960,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "CryptCreateHash" | "CryptHashData" | "CryptGetHashParam" | "CryptDestroyHash" | "CryptReleaseContext"
         | "CertGetCertificateContextProperty" => ok(0),
         // ── SHLWAPI ──
+        // (The paths and buffers whole.)
         "PathIsRelativeW" => {
-            let path = unicode::read_wstr(memory, args[0]);
+            let path = unicode::read_wstr_at(memory, whole(0));
             let absolute = path.first() == Some(&(b'\\' as u16)) || path.get(1) == Some(&(b':' as u16));
             ok(u32::from(!absolute))
         }
@@ -950,18 +974,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (path): `\`, `X:\`, `\\server` and `\\server\share` with nothing
         // after (#1852, `api1852.c root`); NULL FALSE.
         "PathIsRootW" | "PathIsRootA" => {
-            if args[0] == 0 {
+            if whole(0) == 0 {
                 return ok(0);
             }
             let root = if name == "PathIsRootW" {
-                crate::win32::shellpath::is_root_wide(&unicode::read_wstr(memory, args[0]))
+                crate::win32::shellpath::is_root_wide(&unicode::read_wstr_at(memory, whole(0)))
             } else {
-                crate::win32::shellpath::is_root(&crate::win32::read_cstr(memory, args[0]).into_iter().map(u16::from).collect::<Vec<u16>>())
+                crate::win32::shellpath::is_root(&crate::win32::read_cstr_at(memory, whole(0)).into_iter().map(u16::from).collect::<Vec<u16>>())
             };
             ok(u32::from(root))
         }
         "PathGetDriveNumberW" => {
-            let path = unicode::read_wstr(memory, args[0]);
+            let path = unicode::read_wstr_at(memory, whole(0));
             match (path.first(), path.get(1)) {
                 (Some(&d), Some(&c)) if c == b':' as u16 && (d as u8).is_ascii_alphabetic() => {
                     ok(((d as u8).to_ascii_uppercase() - b'A') as u32)
@@ -971,21 +995,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "PathIsNetworkPathW" => ok(0),
         "PathStripPathW" => {
-            let path = unicode::read_wstr(memory, args[0]);
+            let path = unicode::read_wstr_at(memory, whole(0));
             let start = path.iter().rposition(|&c| c == b'\\' as u16 || c == b'/' as u16).map(|i| i + 1).unwrap_or(0);
-            write_wide(memory, args[0], &path[start..]);
+            write_wide(memory, whole(0), &path[start..]);
             ok(0)
         }
         "PathRemoveExtensionW" => {
-            let path = unicode::read_wstr(memory, args[0]);
+            let path = unicode::read_wstr_at(memory, whole(0));
             let name_start = path.iter().rposition(|&c| c == b'\\' as u16).map(|i| i + 1).unwrap_or(0);
             if let Some(dot) = path[name_start..].iter().rposition(|&c| c == b'.' as u16) {
-                write_wide(memory, args[0], &path[..name_start + dot]);
+                write_wide(memory, whole(0), &path[..name_start + dot]);
             }
             ok(0)
         }
         "PathCanonicalizeW" => {
-            let path = String::from_utf16_lossy(&unicode::read_wstr(memory, args[1]));
+            let path = String::from_utf16_lossy(&unicode::read_wstr_at(memory, whole(1)));
             let mut parts: Vec<&str> = Vec::new();
             for part in path.split('\\') {
                 match part {
@@ -999,27 +1023,27 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             }
             let units: Vec<u16> = parts.join("\\").encode_utf16().collect();
-            write_wide(memory, args[0], &units);
+            write_wide(memory, whole(0), &units);
             ok(1)
         }
         "PathMatchSpecW" => {
-            let name_text = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0])).to_lowercase();
-            let specs = String::from_utf16_lossy(&unicode::read_wstr(memory, args[1])).to_lowercase();
+            let name_text = String::from_utf16_lossy(&unicode::read_wstr_at(memory, whole(0))).to_lowercase();
+            let specs = String::from_utf16_lossy(&unicode::read_wstr_at(memory, whole(1))).to_lowercase();
             ok(u32::from(specs.split(';').any(|spec| matches_pattern(spec.trim(), &name_text))))
         }
         "PathCompactPathExW" => {
-            let path = unicode::read_wstr(memory, args[1]);
+            let path = unicode::read_wstr_at(memory, whole(1));
             let max = args[2] as usize;
             let shown = if path.len() < max { path } else { path[path.len() + 1 - max..].to_vec() };
-            write_wide(memory, args[0], &shown);
+            write_wide(memory, whole(0), &shown);
             ok(1)
         }
         "AssocQueryStringW" => ok(E_INVALIDARG),
         "ColorRGBToHLS" => {
             let (h, l, s) = rgb_to_hls(args[0]);
-            for (va, value) in [(args[1], h), (args[2], l), (args[3], s)] {
+            for (va, value) in [(whole(1), h), (whole(2), l), (whole(3), s)] {
                 if va != 0 {
-                    let _ = memory.write_bytes(va, &(value as u16).to_le_bytes());
+                    let _ = memory.write_bytes_at(va, &(value as u16).to_le_bytes());
                 }
             }
             ok(0)
@@ -1040,7 +1064,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // `dwm-*`, #1884). Nothing is blurred: the window is drawn as it
         // was.
         "DwmEnableBlurBehindWindow" => {
-            let flags = if args[1] == 0 { 0 } else { memory.read_u32(args[1]).unwrap_or(0) };
+            let flags = if whole(1) == 0 { 0 } else { memory.read_u32_at(whole(1)).unwrap_or(0) };
             let window = args[0] != 0 && call(ctx, memory, "USER32.dll", "IsWindow", &[args[0]]) != 0;
             let child = window && call(ctx, memory, "USER32.dll", "GetWindowLongW", &[args[0], (-16i32) as u32]) & 0x4000_0000 != 0;
             let desktop = args[0] == call(ctx, memory, "USER32.dll", "GetDesktopWindow", &[]);
@@ -1053,9 +1077,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // WM_DWMCOLORIZATIONCOLORCHANGED tells it (#1030), blended
         // opaquely as Windows' is.
         "DwmGetColorizationColor" => {
-            for (at, value) in [(args[0], crate::win32::theme::colorization_color()), (args[1], 1)] {
+            for (at, value) in [(whole(0), crate::win32::theme::colorization_color()), (whole(1), 1)] {
                 if at != 0 {
-                    let _ = memory.write_u32(at, value);
+                    let _ = memory.write_u32_at(at, value);
                 }
             }
             ok(S_OK)
@@ -1097,7 +1121,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     Err(()) => return ok(0x8007_0006),
                 }
             }
-            let _ = memory.write_bytes(args[2], &vec![0u8; args[3].min(256) as usize]);
+            let _ = memory.write_bytes_at(whole(2), &vec![0u8; args[3].min(256) as usize]);
             ok(S_OK)
         }
         // (window, message, wParam, lParam, &result): WM_NCHITTEST over a
@@ -1107,7 +1131,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // program's DefWindowProc's).
         "DwmDefWindowProc" => {
             const WM_NCHITTEST: u32 = 0x84;
-            if args[1] != WM_NCHITTEST || args[4] == 0 {
+            if args[1] != WM_NCHITTEST || whole(4) == 0 {
                 return ok(0);
             }
             let (sx, sy) = (args[3] as u16 as i16 as i32, (args[3] >> 16) as u16 as i16 as i32);
@@ -1120,7 +1144,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             match hit {
                 Some(hit) => {
-                    let _ = memory.write_ptr(args[4], hit as i64 as u64);
+                    let _ = memory.write_ptr_at(whole(4), hit as i64 as u64);
                     ok(1)
                 }
                 None => ok(0),
@@ -1132,33 +1156,35 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (It loads the theme in the process: IsAppThemed 1 after it,
             // theme1082, #1082.)
             crate::win32::uxtheme::load(ctx);
-            let _ = memory.write_u32(args[0], u32::from(ctx.shared.borrow().x64));
+            let _ = memory.write_u32_at(whole(0), u32::from(ctx.shared.borrow().x64));
             ok(S_OK)
         }
         // ── COMCTL32 v6 ──
-        "_TrackMouseEvent" => ok(crate::win32::user::track_mouse_event(ctx, memory, args[0])),
+        "_TrackMouseEvent" => ok(crate::win32::user::track_mouse_event(ctx, memory, whole(0))),
         "ImageList_BeginDrag" | "ImageList_EndDrag" | "ImageList_DragEnter" | "ImageList_DragMove"
         | "ImageList_DragShowNolock" => ok(1),
         "LoadIconMetric" | "LoadIconWithScaleDown" => {
             // LoadIconMetric(module, name, LIM_SMALL/LIM_LARGE, &icon),
             // LoadIconWithScaleDown(module, name, cx, cy, &icon).
             let size = if name == "LoadIconMetric" { if args[2] == 0 { 16 } else { 32 } } else { args[2] as i32 };
-            let icon = if args[1] < 0x10000 {
+            // (A resource number is the whole value under 0x10000; a name
+            // and the out whole.)
+            let icon = if whole(1) < 0x10000 {
                 crate::win32::user::load_icon_sized(ctx, memory, args[0], args[1], size)
             } else {
                 // A name (UTF-16): as LoadIconW has it.
-                call(ctx, memory, "USER32.dll", "LoadIconW", &[args[0], args[1]])
+                crate::win32::x64::as_call(ctx, &[u64::from(args[0]), whole(1)], || call(ctx, memory, "USER32.dll", "LoadIconW", &[args[0], args[1]]))
             };
-            let out = if name == "LoadIconMetric" { args[3] } else { args[4] };
-            let _ = memory.write_ptr(out, u64::from(icon));
+            let out = if name == "LoadIconMetric" { whole(3) } else { whole(4) };
+            let _ = memory.write_ptr_at(out, u64::from(icon));
             ok(if icon != 0 { S_OK } else { E_FAIL })
         }
         // ── SHELL32, IMM32, WININET, network ──
         // SHParseDisplayName(name, bind context, &pidl, sfgaoIn,
         // &sfgaoOut): a file-system path's ID list.
         "SHParseDisplayName" => {
-            let _ = memory.write_ptr(args[2], 0);
-            let path = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+            let _ = memory.write_ptr_at(whole(2), 0);
+            let path = String::from_utf16_lossy(&unicode::read_wstr_at(memory, whole(0)));
             let full = crate::win32::crt::absolute(ctx, path.as_bytes());
             let error = ctx.shared.borrow().last_error;
             let there = crate::win32::crt::host_path_in(ctx, &full).is_some_and(|p| p.exists());
@@ -1167,21 +1193,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0x8007_0002); // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
             }
             let pidl = unicode::make_pidl(ctx, memory, &String::from_utf8_lossy(&full));
-            let _ = memory.write_ptr(args[2], u64::from(pidl));
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], 0);
+            let _ = memory.write_ptr_at(whole(2), u64::from(pidl));
+            if whole(4) != 0 {
+                let _ = memory.write_u32_at(whole(4), 0);
             }
             ok(if pidl != 0 { 0 } else { E_FAIL })
         }
         // SHOpenFolderAndSelectItems(folder, count, items, flags): the
         // folder in the shell's folder window, the items selected (#122).
         "SHOpenFolderAndSelectItems" => {
-            let Some(folder) = crate::win32::shellfolder::pidl_path(memory, args[0]) else { return ok(E_INVALIDARG) };
-            let ptr = memory.ptr_size();
-            let items: Vec<String> = (0..args[1].min(256))
+            // (The folder's list, the array and its items' lists whole.)
+            let Some(folder) = crate::win32::shellfolder::pidl_path_at(memory, whole(0)) else { return ok(E_INVALIDARG) };
+            let ptr = u64::from(memory.ptr_size());
+            let items: Vec<String> = (0..u64::from(args[1].min(256)))
                 .filter_map(|i| {
-                    let item = memory.read_ptr(args[2] + i * ptr).unwrap_or(0) as u32;
-                    let list = crate::win32::shellfolder::read_items(memory, item);
+                    let item = memory.read_ptr_at(whole(2) + i * ptr).unwrap_or(0);
+                    let list = crate::win32::shellfolder::read_items_at(memory, item);
                     crate::win32::shellfolder::items_path(&folder, &list)
                 })
                 .collect();
@@ -1196,8 +1223,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // FALSE, with no error (#577).
         "IsNetworkAlive" => {
             let alive = crate::win32::netcfg::status::now().nlm_connectivity() != 0;
-            if args[0] != 0 {
-                let _ = memory.write_u32(args[0], u32::from(alive));
+            if whole(0) != 0 {
+                let _ = memory.write_u32_at(whole(0), u32::from(alive));
             }
             ctx.shared.borrow_mut().last_error = 0;
             ok(u32::from(alive))
@@ -1205,8 +1232,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "IsDestinationReachableW" => ok(0),
         // ImageNtHeader(base): the PE header.
         "ImageNtHeader" => {
-            let offset = memory.read_u32(args[0] + 0x3C).unwrap_or(0);
-            ok(if offset != 0 { args[0] + offset } else { 0 })
+            // A loaded module at either view of a program mapped twice:
+            // read where the subsystem knows it, told where it runs
+            // (#1470). Any other image (a file mapped above 4 GiB) at its
+            // whole address, the header's address given back whole (#2080).
+            use crate::win32::vmem::images;
+            let base = whole(0);
+            if let Some(image) = images::image_at(ctx, memory, base) {
+                let offset = memory.read_u32(image.low + 0x3C).unwrap_or(0);
+                let header = images::public_address(ctx, memory, image.low.wrapping_add(offset));
+                return ok(if offset != 0 { crate::win32::x64::give_back(ctx, header) } else { 0 });
+            }
+            let offset = memory.read_u32_at(base + 0x3C).unwrap_or(0);
+            ok(if offset != 0 { crate::win32::x64::give_back(ctx, base + u64::from(offset)) } else { 0 })
         }
         _ => None,
     }
@@ -1466,7 +1504,8 @@ pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
 /// DWORD. The A function's text is in the locale's own code page (1250
 /// for Polish), or the ANSI one with LOCALE_USE_CP_ACP, as Windows
 /// converts it (#782).
-pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
+/// (`buffer` whole: a 64-bit program's may be above 4 GiB, #2080.)
+pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, lctype: u32, buffer: u64, capacity: u32, wide: bool) -> u32 {
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let Some(text) = lcid_value(&hkcu, lcid, lctype & 0x0FFF_FFFF) else {
         set_error(ctx, 1004); // ERROR_INVALID_FLAGS
@@ -1481,13 +1520,13 @@ pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32
 
 /// A locale value as GetLocaleInfo gives it: the text, or the number
 /// with LOCALE_RETURN_NUMBER.
-fn give_locale_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
+fn give_locale_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u64, capacity: u32, wide: bool) -> u32 {
     give_locale_text_in(ctx, memory, text, lctype, buffer, capacity, wide, unicode::ACP)
 }
 
 /// `give_locale_text` with an A caller's text in `code_page`.
 #[allow(clippy::too_many_arguments)]
-fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u32, capacity: u32, wide: bool, code_page: u32) -> u32 {
+fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u64, capacity: u32, wide: bool, code_page: u32) -> u32 {
     const RETURN_NUMBER: u32 = 0x2000_0000;
     if lctype & RETURN_NUMBER != 0 {
         let number: u32 = text.parse().unwrap_or(0);
@@ -1499,7 +1538,7 @@ fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: Str
             set_error(ctx, 122);
             return 0;
         }
-        let _ = memory.write_u32(buffer, number);
+        let _ = memory.write_u32_at(buffer, number);
         return needed;
     }
     let units: Vec<u16> = text.encode_utf16().collect();
@@ -1513,11 +1552,11 @@ fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: Str
         return 0;
     }
     if wide {
-        unicode::write_wide(memory, buffer, &units, true);
+        unicode::write_wide_at(memory, buffer, &units, true);
     } else {
         let mut bytes = bytes;
         bytes.push(0);
-        let _ = memory.write_bytes(buffer, &bytes);
+        let _ = memory.write_bytes_at(buffer, &bytes);
     }
     needed
 }
@@ -1530,30 +1569,37 @@ fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: Str
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Layered {
     window: u32,
-    position: u32,
-    size: u32,
+    /// The pointers whole: a 64-bit program's may be above 4 GiB (#2080).
+    position: u64,
+    size: u64,
     source: u32,
-    source_point: u32,
+    source_point: u64,
     key: u32,
-    blend: u32,
+    blend: u64,
     flags: u32,
 }
 
 impl Layered {
     /// From an UPDATELAYEREDWINDOWINFO: cbSize, hdcDst, pptDst, psize,
     /// hdcSrc, pptSrc, crKey, pblend, dwFlags, prcDirty (pointers and
-    /// handles 8 bytes wide in a 64-bit process). None if cbSize is not
-    /// the structure's.
+    /// handles 8 bytes wide in a 64-bit process, crKey and dwFlags at 48
+    /// and 64 there). None if cbSize is not the structure's.
     fn from_info(window: u32, info: &[u8], wide: bool) -> Option<Self> {
         let size = if wide { 80 } else { 40 };
         let word = if wide { 8 } else { 4 };
         let at = |index: usize| info.get(word * index..word * index + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+        // A pointer: a slot's whole.
+        let pointer = |index: usize| match info.get(word * index..word * index + word) {
+            Some(b) if wide => u64::from_le_bytes(b.try_into().unwrap()),
+            Some(b) => u64::from(u32::from_le_bytes(b.try_into().unwrap())),
+            None => 0,
+        };
         let cb = info.get(0..4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))?;
         // (Windows takes the size without the dirty rectangle too.)
         if cb != size && cb != size - word as u32 {
             return None;
         }
-        Some(Self { window, position: at(2), size: at(3), source: at(4), source_point: at(5), key: at(6), blend: at(7), flags: at(8) })
+        Some(Self { window, position: pointer(2), size: pointer(3), source: at(4), source_point: pointer(5), key: at(6), blend: pointer(7), flags: at(8) })
     }
 
     /// SetWindowPos's flags: SWP_NOZORDER | SWP_NOACTIVATE, and
@@ -1594,11 +1640,11 @@ fn update_layered(ctx: &ApiContext, memory: &mut dyn GuestMemory, layered: &Laye
         return 0;
     }
     // BLENDFUNCTION: BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat.
-    let blend = if layered.blend != 0 { memory.read_bytes(layered.blend, 4).unwrap_or_default() } else { Vec::new() };
+    let blend = if layered.blend != 0 { memory.read_bytes_at(layered.blend, 4).unwrap_or_default() } else { Vec::new() };
     let (constant, format) = (blend.get(2).copied().unwrap_or(255), blend.get(3).copied().unwrap_or(0));
     let layering = crate::win32::see_through::Layering::picture(layered.key, constant, format, layered.flags);
     set_layering(ctx, memory, layered.window, layering);
-    let pair = |memory: &mut dyn GuestMemory, at: u32| (memory.read_u32(at).unwrap_or(0), memory.read_u32(at + 4).unwrap_or(0));
+    let pair = |memory: &mut dyn GuestMemory, at: u64| (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
     let (x, y) = if layered.position != 0 { pair(memory, layered.position) } else { (0, 0) };
     let (width, height) = if layered.size != 0 { pair(memory, layered.size) } else { (0, 0) };
     if layered.position != 0 || layered.size != 0 {
@@ -2179,3 +2225,6 @@ mod api1884_tests;
 #[cfg(test)]
 #[path = "modern_api1914_tests.rs"]
 mod api1914_tests;
+#[cfg(test)]
+#[path = "modern_high_tests.rs"]
+mod high_tests;

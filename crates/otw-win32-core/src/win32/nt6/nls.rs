@@ -132,7 +132,7 @@ pub(super) fn locale_calendar_text(ctx: &ApiContext, memory: &mut dyn GuestMemor
             let lctype = locale_type(other)?;
             // The locale's text, through a scratch buffer.
             let scratch = ctx.shared.borrow_mut().heap.alloc(256 * 2).unwrap_or(0);
-            let length = crate::win32::modern::get_locale_info(ctx, memory, lcid, lctype, scratch, 256, true);
+            let length = crate::win32::modern::get_locale_info(ctx, memory, lcid, lctype, scratch.into(), 256, true);
             let text = (length > 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, scratch)));
             ctx.shared.borrow_mut().heap.free(scratch);
             text

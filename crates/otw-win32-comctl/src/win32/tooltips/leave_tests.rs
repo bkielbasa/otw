@@ -39,7 +39,7 @@ fn track(ctx: &ApiContext, p: &mut Program, flags: u32, hwnd: u32, hover: u32) -
     let _ = p.write_u32(TME_AT + 4, flags);
     let _ = p.write_u32(TME_AT + 8, hwnd);
     let _ = p.write_u32(TME_AT + 16, hover);
-    user::track_mouse_event(ctx, p, TME_AT)
+    user::track_mouse_event(ctx, p, u64::from(TME_AT))
 }
 
 /// tip1293.c's `tracking`: TrackMouseEvent(TME_QUERY).
