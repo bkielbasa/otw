@@ -192,6 +192,74 @@ pub fn type_name(ext: &str, hkcu: &str) -> Option<String> {
     class_value(hkcu, &prog_id, "FriendlyTypeName").filter(|name| !name.starts_with('@')).or_else(|| class_value(hkcu, &prog_id, ""))
 }
 
+/// What the registry says of showing `ext`'s files with their extension
+/// (#2067, `shfi1920.c names2067` and `rules2067`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtensionRule {
+    /// Never shown, whatever the user's setting: NeverShowExt (of any type
+    /// and data, a DWORD 0 too) on the class's key.
+    Never,
+    /// Always shown: AlwaysShowExt on the class's key (NeverShowExt wins
+    /// over it), on `SystemFileAssociations\.ext`, or on
+    /// `SystemFileAssociations\TYPE` of the extension's PerceivedType; a
+    /// kind with no class; one whose OpenWithProgids names a class that is
+    /// not there.
+    Always,
+    /// The extension names a class that is not there (Windows showed the
+    /// extension, `.zz4`; a class Windows has itself is Windows' to say).
+    MissingClass,
+    /// A known kind: hidden when the user hides known kinds' extensions.
+    Known,
+}
+
+/// Whether a key's value `value` is there, of any type, the user's key or
+/// the machine's.
+fn class_has(hkcu: &str, key: &str, value: &str) -> bool {
+    roots(hkcu).iter().any(|root| registry::query(&format!("{root}\\{key}"), value).is_some())
+}
+
+/// The registry's [`ExtensionRule`] for `ext` (`.txt`), None when the
+/// extension has no key (the user's or the machine's). The class is the
+/// user's choice or the one the extension names ([`prog_id`]); one named
+/// but not there is [`ExtensionRule::MissingClass`]. With none named, a
+/// class its OpenWithProgids names that is there (`.zzd`); with none at
+/// all the kind is not known (Windows' `.rtf`, `.doc`, `.bin`: their keys
+/// name none and keep the extension) but for NeverShowExt on the
+/// extension's own key (`.zz5`). With a class, the extension's key's
+/// values do not count (`.zz6`, `.zz8`).
+pub fn extension_rule(ext: &str, hkcu: &str) -> Option<ExtensionRule> {
+    let ext = normal_ext(ext);
+    if !roots(hkcu).iter().any(|root| registry::key_exists(&format!("{root}\\{ext}"))) {
+        return None;
+    }
+    let open_with = |root: &String| registry::values(&format!("{root}\\{ext}\\OpenWithProgids")).into_iter().map(|(name, ..)| name).filter(|name| !name.is_empty()).collect::<Vec<_>>();
+    let class = match prog_id(&ext, hkcu) {
+        Some(class) if class_exists(hkcu, &class) => class,
+        Some(_) => return Some(ExtensionRule::MissingClass),
+        None if class_has(hkcu, &ext, "NeverShowExt") => return Some(ExtensionRule::Never),
+        // (No class named: one OpenWithProgids names that is there is
+        // the kind's, `.zzd`.)
+        None => match roots(hkcu).iter().flat_map(open_with).find(|name| class_exists(hkcu, name)) {
+            Some(class) => class,
+            None => return Some(ExtensionRule::Always),
+        },
+    };
+    if class_has(hkcu, &class, "NeverShowExt") {
+        return Some(ExtensionRule::Never);
+    }
+    let perceived = class_value(hkcu, &ext, "PerceivedType");
+    let always = class_has(hkcu, &class, "AlwaysShowExt")
+        || class_has(hkcu, &format!("SystemFileAssociations\\{ext}"), "AlwaysShowExt")
+        || perceived.is_some_and(|kind| {
+            let key = format!("SystemFileAssociations\\{kind}");
+            // (Windows' own type `system` says AlwaysShowExt, `keys2067`:
+            // its word where OTW's registry has no key of the type.)
+            class_has(hkcu, &key, "AlwaysShowExt") || (kind.eq_ignore_ascii_case("system") && !roots(hkcu).iter().any(|root| registry::key_exists(&format!("{root}\\{key}"))))
+        })
+        || roots(hkcu).iter().flat_map(open_with).any(|name| !class_exists(hkcu, &name));
+    Some(if always { ExtensionRule::Always } else { ExtensionRule::Known })
+}
+
 /// The icon the class of `ext`'s files names for them (its `DefaultIcon`
 /// key's default value: `FILE,INDEX`, `FILE` or `%1`), if it names one.
 pub fn default_icon(ext: &str, hkcu: &str) -> Option<String> {

@@ -1061,6 +1061,8 @@ pub(super) fn native(
             }
             None => 0,
         },
+        // (The ID list, its form, the string out: at its whole address.)
+        "SHGetNameFromIDList" => crate::win32::shellfolder::name_from_id_list(ctx, memory, args[0], args[1], w(2)),
         "SHGetSpecialFolderPathW" | "SHGetFolderPathW" => {
             let (csidl, out) = if name == "SHGetFolderPathW" { (args[1] & 0xFF, w(4)) } else { (args[2] & 0xFF, w(1)) };
             match special_folder(ctx, csidl) {

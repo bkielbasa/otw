@@ -74,11 +74,10 @@ const FOS_ALLOWMULTISELECT: u32 = 0x200;
 const SAVE_OPTIONS: u32 = 0x2 | 0x8 | 0x800 | 0x8000;
 const OPEN_OPTIONS: u32 = 0x8 | 0x800 | 0x1000;
 
-/// `SIGDN_FILESYSPATH` and the other display names that are a full path.
+/// `SIGDN_FILESYSPATH`: a shell item's name that is its whole path (the
+/// names of the other forms: `shellfolder::name_of_form`).
+#[cfg(test)]
 const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
-const SIGDN_DESKTOPABSOLUTEPARSING: u32 = 0x8002_8000;
-const SIGDN_DESKTOPABSOLUTEEDITING: u32 = 0x8003_C000;
-const SIGDN_URL: u32 = 0x8006_8000;
 
 const SFGAO_FOLDER: u32 = 0x2000_0000;
 const SFGAO_FILESYSTEM: u32 = 0x4000_0000;
@@ -959,11 +958,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         },
         Object::Item(path, _) => match method {
             "GetDisplayName" => {
-                let text = match args[1] {
-                    SIGDN_FILESYSPATH | SIGDN_DESKTOPABSOLUTEPARSING | SIGDN_DESKTOPABSOLUTEEDITING => path,
-                    SIGDN_URL => format!("file:///{}", path.replace('\\', "/")),
-                    _ => file_part(&path).to_owned(),
-                };
+                // (Each form as the shell names it: the path for parsing,
+                // the name in its folder whole for parsing in it, any other
+                // without the extension Windows hides, #2067.)
+                let is_dir = crate::win32::crt::host_path_in(ctx, path.as_bytes()).is_some_and(|p| p.is_dir());
+                let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+                let text = crate::win32::shellfolder::name_of_form(&path, args[1], is_dir, &hkcu);
                 let block = task_string(ctx, memory, &text);
                 write_ptr(memory, w[2], u64::from(block));
                 ok(S_OK)
@@ -1216,11 +1216,28 @@ mod tests {
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();
         let item = create_item(&ctx, &mut memory, "C:\\Docs\\hello.txt");
-        for (sigdn, expected) in [(SIGDN_FILESYSPATH, "C:\\Docs\\hello.txt"), (0, "hello.txt")] {
+        // (Shown without the extension Windows hides of a `.txt`, for
+        // parsing with it; a `.dll` keeps it, #2067.)
+        for (sigdn, expected) in [
+            (SIGDN_FILESYSPATH, "C:\\Docs\\hello.txt"),
+            (0x8002_8000, "C:\\Docs\\hello.txt"),
+            (0x8003_C000, "C:\\Docs\\hello.txt"),
+            (0x8006_8000, "file:///C:/Docs/hello.txt"),
+            (0, "hello"),
+            (0x8001_8001, "hello.txt"),
+            (0x8001_C001, "hello.txt"),
+            (0x8003_1001, "hello"),
+            (0x8008_0001, "hello"),
+            (0x8009_4001, "hello"),
+        ] {
             call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[item, sigdn, OUT]);
             let text = memory.read_u32(OUT).unwrap();
-            assert_eq!(read_string(&mut memory, text), expected);
+            assert_eq!(read_string(&mut memory, text), expected, "{sigdn:08x}");
         }
+        let dll = create_item(&ctx, &mut memory, "C:\\Docs\\hello.dll");
+        call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[dll, 0, OUT]);
+        let text = memory.read_u32(OUT).unwrap();
+        assert_eq!(read_string(&mut memory, text), "hello.dll");
         call(&ctx, &mut memory, "ShellItem_GetParent", &[item, OUT]);
         let parent = memory.read_u32(OUT).unwrap();
         call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[parent, SIGDN_FILESYSPATH, OUT]);
@@ -1241,7 +1258,7 @@ mod tests {
         for name in ["Zażółć 漢字.txt", "سلام.txt", "😀 Żółw.txt"] {
             let path = format!("C:\\TEMP\\Żółw 漢字\\{name}");
             let item = create_item(&ctx, &mut memory, &path);
-            for (sigdn, expected) in [(SIGDN_FILESYSPATH, path.as_str()), (0, name)] {
+            for (sigdn, expected) in [(SIGDN_FILESYSPATH, path.as_str()), (0, name.trim_end_matches(".txt")), (0x8001_8001, name)] {
                 assert_eq!(call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[item, sigdn, OUT]), 0, "{name}");
                 let text = memory.read_u32(OUT).unwrap();
                 assert_eq!(read_string(&mut memory, text), expected);

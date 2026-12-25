@@ -596,9 +596,13 @@ pub fn dispatch(
         "SHGetSetSettings" => {
             // (SHELLSTATE*, mask, set): default settings. The structure
             // grew over Windows versions; its first word (the flag bits)
-            // is common to all.
+            // is common to all. fShowExtensions (its second bit) is the
+            // user's "Hide extensions" setting (`names2067`: 0 while
+            // HideFileExt was 1, #2067).
             if args[2] == 0 && args[0] != 0 {
-                let _ = memory.write_u32(args[0], 0);
+                let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+                let flags = if crate::win32::shfileinfo::user_shows_extensions(&hkcu) { 0x2 } else { 0 };
+                let _ = memory.write_u32(args[0], flags);
             }
             0
         }

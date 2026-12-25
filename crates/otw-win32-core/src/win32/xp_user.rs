@@ -1458,7 +1458,8 @@ mod tests {
             let drive = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathW", &[0x1000]).unwrap().value;
             let file = crate::win32::shell::dispatch(&ctx, &mut memory, "ILCreateFromPathW", &[0x1400]).unwrap().value;
             assert_ne!((drive, file), (0, 0));
-            for (source, flags, want) in [(drive, SHGFI_DISPLAYNAME_PIDL, "OTW (C:)"), (file, SHGFI_DISPLAYNAME_PIDL, "notes.txt"), (0x1000, SHGFI_DISPLAYNAME, "OTW (C:)"), (0x1400, SHGFI_DISPLAYNAME, "notes.txt")] {
+            // (A file without the `.txt` Windows hides, #2067.)
+            for (source, flags, want) in [(drive, SHGFI_DISPLAYNAME_PIDL, "OTW (C:)"), (file, SHGFI_DISPLAYNAME_PIDL, "notes"), (0x1000, SHGFI_DISPLAYNAME, "OTW (C:)"), (0x1400, SHGFI_DISPLAYNAME, "notes")] {
                 assert_eq!(dispatch(&ctx, &mut memory, "SHGetFileInfoW", &[source, 0, 0x6000, 700, flags]).unwrap().value, 1);
                 assert_eq!(wide_name(&mut memory), want, "{ptr}-bit pointers, {source:#x}");
             }

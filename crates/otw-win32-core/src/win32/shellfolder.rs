@@ -637,8 +637,6 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
         }
         "GetDisplayNameOf" => {
             // (pidl, flags, STRRET*)
-            const SHGDN_INFOLDER: u32 = 0x1;
-            const SHGDN_FORPARSING: u32 = 0x8000;
             let items = read_items_at(memory, w[1]);
             if base.is_empty() {
                 let name = match items.as_slice() {
@@ -654,11 +652,11 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
             let Some(path) = items_path(base, &items) else {
                 return E_INVALIDARG;
             };
-            let text = if args[2] & SHGDN_FORPARSING != 0 && args[2] & SHGDN_INFOLDER == 0 {
-                path
-            } else {
-                display_name(&path)
-            };
+            // (For parsing the path or the name whole, any other form the
+            // name shown, #2067.)
+            let is_dir = matches!(items.last(), Some((ITEM_FOLDER | ITEM_DRIVE, _)));
+            let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+            let text = name_of_form(&path, args[2] & 0xFFFF, is_dir, &hkcu);
             write_strret(ctx, memory, w[3], &text);
             S_OK
         }
@@ -778,21 +776,99 @@ pub fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<String> {
     items_path("", &items)
 }
 
-/// The name the shell shows a path by (`SHGetFileInfo`'s
-/// `SHGFI_DISPLAYNAME`, a folder's `GetDisplayNameOf` in the folder): a
-/// drive's root its volume label and letter (`OTW (C:)`, `Local Disk
-/// (C:)` for a drive without a label), anything else its last name.
-/// WinSCP shows its drives by it, without the `(C:)` (#1879).
-pub fn display_name(path: &str) -> String {
-    let name = path.trim_end_matches('\\').rsplit('\\').next().unwrap_or("");
+/// The name the shell shows a path by for the user `hkcu` (`SHGetFileInfo`'s
+/// `SHGFI_DISPLAYNAME`, `GetDisplayNameOf` in the forms not for parsing,
+/// a shell item's `SIGDN_NORMALDISPLAY`): a drive's root its volume label
+/// and letter (`OTW (C:)`, `Local Disk (C:)` for a drive without a label),
+/// anything else its last name as [`shown_name`] gives it (a file without
+/// the extension Windows hides, #2067; `is_dir` a folder). WinSCP shows
+/// its drives by it, without the `(C:)` (#1879).
+///
+/// [`shown_name`]: crate::win32::shfileinfo::shown_name
+pub fn display_name(path: &str, is_dir: bool, hkcu: &str) -> String {
+    let name = parsing_name(path);
+    if is_drive_name(last_name(path)) {
+        return name;
+    }
+    crate::win32::shfileinfo::shown_name(&name, is_dir, hkcu)
+}
+
+/// A path's last name (`a.txt` of `C:\x\a.txt`, `C:` of `C:\`).
+fn last_name(path: &str) -> &str {
+    path.trim_end_matches('\\').rsplit('\\').next().unwrap_or("")
+}
+
+fn is_drive_name(name: &str) -> bool {
     let bytes = name.as_bytes();
-    if bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
-        let letter = bytes[0].to_ascii_uppercase();
+    bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()
+}
+
+/// The name a path has in its folder whole, as `GetDisplayNameOf` gives
+/// it with `SHGDN_INFOLDER | SHGDN_FORPARSING` (a file's with its
+/// extension, `names2067`); a drive's root as [`display_name`].
+pub fn parsing_name(path: &str) -> String {
+    let name = last_name(path);
+    if is_drive_name(name) {
+        let letter = name.as_bytes()[0].to_ascii_uppercase();
         let (_, label) = crate::win32::crt::drive_file_system(letter);
         let label = if label.is_empty() { "Local Disk".to_owned() } else { label };
         return format!("{label} ({}:)", letter as char);
     }
     name.to_owned()
+}
+
+/// The name of `path` (`is_dir` a folder) in form `form` for the user
+/// `hkcu`: a SIGDN (its low word the SHGDN flags it is made of) or the
+/// SHGDN flags themselves, as Windows gave each of them for the same files
+/// through SHGetNameFromIDList, IShellItem::GetDisplayName and
+/// IShellFolder::GetDisplayNameOf (`names2067`, the three alike, the SIGDN
+/// by its flags whatever its high word): SHGDN_FORPARSING without
+/// SHGDN_INFOLDER the whole path (SIGDN_FILESYSPATH, the desktop-absolute
+/// forms), with it the name in its folder whole
+/// (SIGDN_PARENTRELATIVEPARSING, ...FORADDRESSBAR); every other form
+/// (SHGDN_NORMAL, _INFOLDER, _FOREDITING, _FORADDRESSBAR;
+/// SIGDN_NORMALDISPLAY, ...PARENTRELATIVE, ...EDITING, ...FORUI) its
+/// [`display_name`], without the extension Windows hides. SIGDN_URL is
+/// `file:///` and the path, as the file dialogs' items give it.
+pub fn name_of_form(path: &str, form: u32, is_dir: bool, hkcu: &str) -> String {
+    const SIGDN_URL: u32 = 0x8006_8000;
+    const SHGDN_INFOLDER: u32 = 0x1;
+    const SHGDN_FORPARSING: u32 = 0x8000;
+    if form == SIGDN_URL {
+        return format!("file:///{}", path.replace('\\', "/"));
+    }
+    match (form & SHGDN_FORPARSING != 0, form & SHGDN_INFOLDER != 0) {
+        (true, false) => path.to_owned(),
+        (true, true) => parsing_name(path),
+        (false, _) => display_name(path, is_dir, hkcu),
+    }
+}
+
+/// `SHGetNameFromIDList(pidl, sigdn, &name)`: the [`name_of_form`] of the
+/// item an ID list (relative to the desktop) names, in UTF-16 the caller
+/// frees with CoTaskMemFree. A list that names no file-system item:
+/// E_INVALIDARG, the name null.
+pub fn name_from_id_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u32, sigdn: u32, out: u64) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
+    if out == 0 {
+        return E_INVALIDARG;
+    }
+    let Some(path) = (pidl != 0).then(|| pidl_path(memory, pidl)).flatten() else {
+        write_ptr(memory, out, 0);
+        return E_INVALIDARG;
+    };
+    let is_dir = matches!(read_items(memory, pidl).last(), Some((ITEM_FOLDER | ITEM_DRIVE, _)));
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    let text = name_of_form(&path, sigdn, is_dir, &hkcu);
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let block = ctx.shared.borrow_mut().heap.alloc(2 * units.len() as u32 + 2).unwrap_or(0);
+    unicode::write_wide(memory, block, &units, true);
+    write_ptr(memory, out, u64::from(block));
+    if block == 0 {
+        0x8007_000E // E_OUTOFMEMORY
+    } else {
+        S_OK
+    }
 }
 
 /// The clipboard format of Explorer's list of the items it drags or puts
@@ -1073,7 +1149,8 @@ mod tests {
             let desktop = desktop(&ctx, &mut memory);
             let list = path_items("", "C:\\Temp\\Żółw ąę.txt").unwrap();
             memory.write_bytes(0x1000, &[list.as_slice(), &[0, 0]].concat()).unwrap();
-            for (flags, expected) in [(0x8000, "C:\\Temp\\Żółw ąę.txt"), (0x8001, "Żółw ąę.txt"), (0x1, "Żółw ąę.txt")] {
+            // (In the folder shown without the `.txt` Windows hides, #2067.)
+            for (flags, expected) in [(0x8000, "C:\\Temp\\Żółw ąę.txt"), (0x8001, "Żółw ąę.txt"), (0x1, "Żółw ąę"), (0x1001, "Żółw ąę"), (0, "Żółw ąę")] {
                 let outcome = dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[desktop, 0x1000, flags, 0x2000]).unwrap();
                 assert_eq!(outcome.value, S_OK);
                 assert_eq!(memory.read_u32(0x2000), Some(0), "STRRET_WSTR");
@@ -1145,11 +1222,14 @@ mod tests {
                 let size = memory.read_bytes(last, 2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]]))).unwrap();
                 assert_eq!(memory.read_bytes(last + size, 2).unwrap(), [0, 0], "the last item is the list's last");
                 // The parent folder names it: its path for parsing
-                // (SHGDN_FORPARSING), its name in the folder (SHGDN_INFOLDER).
+                // (SHGDN_FORPARSING), its name in the folder for parsing
+                // whole, shown (SHGDN_INFOLDER) without its `.txt` (#2067).
                 assert_eq!(dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[folder, last, 0x8000, STRRET]).unwrap().value, S_OK);
                 assert!(strret(&mut memory, ptr).eq_ignore_ascii_case(&path), "{:?}", strret(&mut memory, ptr));
-                assert_eq!(dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[folder, last, 1, STRRET]).unwrap().value, S_OK);
+                assert_eq!(dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[folder, last, 0x8001, STRRET]).unwrap().value, S_OK);
                 assert_eq!(strret(&mut memory, ptr), name);
+                assert_eq!(dispatch(&ctx, &mut memory, "ShellFolder_GetDisplayNameOf", &[folder, last, 1, STRRET]).unwrap().value, S_OK);
+                assert_eq!(strret(&mut memory, ptr), name.trim_end_matches(".txt"));
                 // Another interface of the parent.
                 assert_eq!(bind_to_parent(&ctx, &mut memory, full, IID + 0x100, OUT, LAST), E_NOINTERFACE, "SHBindToParent for another interface");
                 // SHParseDisplayName and the desktop's ParseDisplayName.

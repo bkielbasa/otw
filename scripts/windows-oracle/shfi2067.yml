@@ -1,0 +1,41 @@
+name: shfi2067
+on:
+  push:
+    branches: [ci-2067]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Shell display names (#2067)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 shfi1920.c shell32.lib comctl32.lib ole32.lib user32.lib advapi32.lib shlwapi.lib uuid.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "shfi1920.exe names2067 > out\shfi2067.txt 2>&1"
+          Write-Host "shfi1920.exe exited with $LASTEXITCODE"
+          cmd /c "shfi1920.exe keys2067 > out\keys2067.txt 2>&1"
+          Write-Host "shfi1920.exe keys2067 exited with $LASTEXITCODE"
+          cmd /c "shfi1920.exe rules2067 > out\rules2067.txt 2>&1"
+          Write-Host "shfi1920.exe rules2067 exited with $LASTEXITCODE"
+          cmd /c "shfi1920.exe kinds2067 > out\kinds2067.txt 2>&1"
+          Write-Host "shfi1920.exe kinds2067 exited with $LASTEXITCODE"
+          Get-Content out\shfi2067.txt | Select-Object -First 60
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shfi2067-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

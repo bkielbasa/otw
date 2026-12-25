@@ -475,11 +475,8 @@ fn a_program_asked_by_name_is_its_files_image_and_icon_fills_attributes() {
                 windows => assert_eq!(icon != 0, windows == "icon", "x64 {x64}: {line}"),
             }
             if !line.contains(" display=untouched") {
-                // (A file's display name hides the extension of the kinds
-                // Windows hides it of: not answered here.)
-                if flags & 0x200 == 0 || label.starts_with("empty") || label.contains("folder") {
-                    assert_eq!(display, field(line, "display"), "x64 {x64}: {line}");
-                }
+                // (The display name as Windows hides extensions, #2067.)
+                assert_eq!(display, field(line, "display"), "x64 {x64}: {line}");
                 assert_eq!(kind, field(line, "type"), "x64 {x64}: {line}");
             }
             if let Some(count) = lines.peek().filter(|l| l.starts_with("  count after")).and_then(|l| l.rsplit(": ").next()) {

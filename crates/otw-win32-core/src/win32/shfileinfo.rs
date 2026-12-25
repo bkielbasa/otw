@@ -383,6 +383,85 @@ pub fn kind_of(path: &str, is_dir: bool, hkcu: &str) -> Kind {
     }
 }
 
+/// The kinds Windows registers itself whose files the shell shows without
+/// their extension when the user hides known kinds' extensions (Windows
+/// Server 2025, `shfi1920.c names2067` and `kinds2067`, run 51703151435;
+/// `.json`, `.7z` and `.pyc`, hidden there too, left out as kinds the
+/// runner's own programs register). Its other kinds keep the
+/// extension (`.dll`, `.sys`, `.ocx`, `.drv`, `.cpl`, `.ico`, `.js`,
+/// `.cur`, `.webp`, `.hta`, `.wsf`, `.eml`, `.rtf`, `.doc`, `.csv`, `.bin`
+/// and the kinds nobody registers): OTW's registry holds none of these
+/// classes, so the shell goes by this list where it has no word.
+const HIDDEN_KINDS: &[&str] = &[
+    ".exe", ".com", ".txt", ".bat", ".cmd", ".ini", ".inf", ".log", ".png", ".jpg", ".htm", ".xml", ".zip", ".msi", ".scr", ".chm", ".hlp", ".ttf",
+    ".reg", ".vbs", ".bmp", ".gif", ".jpeg", ".jpe", ".jfif", ".tif", ".tiff", ".dib", ".emf", ".wmf", ".ani", ".svg", ".wav", ".mp3", ".mid", ".midi",
+    ".wma", ".wmv", ".avi", ".mp4", ".mkv", ".m4a", ".html", ".mht", ".css", ".pdf", ".ps1", ".psm1", ".cab", ".iso", ".vhd", ".msu", ".msp", ".otf",
+    ".fon", ".ttc", ".theme", ".msc", ".jse", ".vbe", ".wsh", ".crt", ".cer", ".pfx", ".nfo", ".scf", ".evtx", ".cat", ".rdp", ".sct", ".xbap",
+    ".appref-ms", ".application",
+];
+
+/// Windows' kinds whose class says NeverShowExt: shown without their
+/// extension even when the user shows extensions (the same runs).
+const NEVER_SHOWN_KINDS: &[&str] = &[".lnk", ".pif", ".url", ".website", ".diagcab", ".job", ".library-ms", ".search-ms"];
+
+/// Where the user's Folder Options keep "Hide extensions for known file
+/// types" (`HideFileExt`, 0: shown).
+const ADVANCED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+
+/// Whether the user `hkcu` shows the extensions of known kinds: their
+/// `HideFileExt` is 0. Any other value hides them; so does none (the
+/// runner's was 1; Windows with none was not measured).
+pub fn user_shows_extensions(hkcu: &str) -> bool {
+    crate::win32::registry::query(&format!("{hkcu}\\{ADVANCED}"), "HideFileExt").is_some_and(|(kind, data)| kind == 4 && data.get(..4) == Some(&[0, 0, 0, 0][..]))
+}
+
+/// Whether the shell shows files of extension `ext` (`.txt`, any case)
+/// with it for the user `hkcu` (#2067): the registry's word
+/// ([`assoc::extension_rule`]) where it has one, else Windows' own kinds'
+/// ([`HIDDEN_KINDS`], [`NEVER_SHOWN_KINDS`]); a kind of neither keeps it.
+/// A known kind's is hidden unless the user shows extensions; a
+/// NeverShowExt kind's never shown.
+///
+/// [`assoc::extension_rule`]: crate::win32::assoc::extension_rule
+pub fn shows_extension(ext: &str, hkcu: &str) -> bool {
+    use crate::win32::assoc::ExtensionRule;
+    let ext = ext.to_ascii_lowercase();
+    let windows = if NEVER_SHOWN_KINDS.contains(&ext.as_str()) {
+        Some(ExtensionRule::Never)
+    } else if HIDDEN_KINDS.contains(&ext.as_str()) {
+        Some(ExtensionRule::Known)
+    } else {
+        None
+    };
+    let rule = match crate::win32::assoc::extension_rule(&ext, hkcu) {
+        // (A class Windows has itself, named but not in OTW's registry.)
+        Some(ExtensionRule::MissingClass) => windows.unwrap_or(ExtensionRule::Always),
+        Some(rule) => rule,
+        None => windows.unwrap_or(ExtensionRule::Always),
+    };
+    match rule {
+        ExtensionRule::Never => false,
+        ExtensionRule::Known => user_shows_extensions(hkcu),
+        ExtensionRule::Always | ExtensionRule::MissingClass => true,
+    }
+}
+
+/// The name the shell shows `name` (a file's or folder's name in its
+/// folder) by for the user `hkcu`, in all its names that are not for
+/// parsing (SHGetFileInfo's SHGFI_DISPLAYNAME; GetDisplayNameOf's
+/// SHGDN_NORMAL, SHGDN_INFOLDER, SHGDN_FOREDITING and SHGDN_FORADDRESSBAR;
+/// SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVE, ..._PARENTRELATIVEEDITING and
+/// ..._PARENTRELATIVEFORUI): without its extension where
+/// [`shows_extension`] says so (`e.exe` `e`, `a.b.txt` `a.b`, `U.TXT` `U`,
+/// `a.dll` as it is). A folder's name is whole (`dir.txt`), and so is a
+/// name that is only an extension (`.txt`). `shfi1920.c names2067`.
+pub fn shown_name(name: &str, is_dir: bool, hkcu: &str) -> String {
+    match name.rfind('.') {
+        Some(dot) if !is_dir && dot > 0 && crate::win32::assoc::extension(name).is_some() && !shows_extension(&name[dot..], hkcu) => name[..dot].to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
 /// SHGetFileInfoW/A(path, attributes, SHFILEINFO*, size, flags): see the
 /// module's notes. `system_list` gives system image list `which` (0
 /// large, 1 small).
@@ -479,7 +558,7 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
         (false, false, _) => 0,
     };
     let _ = memory.write_u32(info + ptr + 4, sfgao);
-    let display = if flags & SHGFI_DISPLAYNAME != 0 { crate::win32::shellfolder::display_name(&text).into_bytes() } else { location_file };
+    let display = if flags & SHGFI_DISPLAYNAME != 0 { crate::win32::shellfolder::display_name(&text, is_dir, &hkcu).into_bytes() } else { location_file };
     let type_name = if flags & SHGFI_TYPENAME != 0 { kind.name.into_bytes() } else { Vec::new() };
     write_names(ctx, memory, info, wide, display, type_name);
     answer(memory)
@@ -606,3 +685,6 @@ mod tests;
 #[cfg(test)]
 #[path = "shfileinfo_2037_tests.rs"]
 mod location_tests;
+#[cfg(test)]
+#[path = "shfileinfo_2067_tests.rs"]
+mod name_tests;

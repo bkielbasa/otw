@@ -112,11 +112,8 @@ fn exe_types_icon_locations_missing_files_and_the_empty_path_as_on_windows() {
                 windows => assert_eq!(icon != 0, windows == "icon", "{}", at("hIcon")),
             }
             if !line.contains(" display=untouched") {
-                // (A file's display name hides the extension of the kinds
-                // Windows hides it of: not answered, a folder's name is.)
-                if flags & 0x200 == 0 || label.starts_with("empty") {
-                    assert_eq!(display, field(line, "display"), "{}", at("display"));
-                }
+                // (The display name as Windows hides extensions, #2067.)
+                assert_eq!(display, field(line, "display"), "{}", at("display"));
                 assert_eq!(kind, field(line, "type"), "{}", at("type"));
             }
             replayed += 1;
