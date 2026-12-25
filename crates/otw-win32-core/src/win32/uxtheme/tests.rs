@@ -230,7 +230,7 @@ fn manifests_naming_common_controls_6_turn_visual_styles_on() {
 }
 
 /// A module image at `base` with one RT_MANIFEST resource, `id`.
-fn module_with_manifest(memory: &mut dyn GuestMemory, base: u32, id: u32, manifest: &str) {
+pub(super) fn module_with_manifest(memory: &mut dyn GuestMemory, base: u32, id: u32, manifest: &str) {
     memory.write_bytes(base, b"MZ").unwrap();
     memory.write_u32(base + 0x3C, 0x40).unwrap();
     memory.write_bytes(base + 0x40, b"PE\0\0").unwrap();

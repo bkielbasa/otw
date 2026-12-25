@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use self::look::{Class, Look};
 use crate::{
     kernel::pe::ImportName,
-    win32::{gdi, gfx::{self, Rect}, unicode, user::Painter, ApiContext, ApiOutcome, GuestMemory},
+    win32::{gdi, gfx::{self, Rect}, unicode, user::Painter, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 const S_OK: u32 = 0;
@@ -300,23 +300,27 @@ fn manifest_text(data: &[u8]) -> String {
 /// The manifest an ACTCTX names: a resource of a loaded module
 /// (ACTCTX_FLAG_HMODULE_VALID), a resource of a PE file, or a manifest
 /// file. `wide` for CreateActCtxW.
-pub fn activation_context_manifest(ctx: &ApiContext, memory: &mut dyn GuestMemory, actctx: u32, wide: bool) -> Option<String> {
+pub fn activation_context_manifest(ctx: &ApiContext, memory: &mut dyn GuestMemory, actctx: u64, wide: bool) -> Option<String> {
     const RESOURCE_NAME_VALID: u32 = 0x8;
     const HMODULE_VALID: u32 = 0x80;
     let x64 = ctx.shared.borrow().x64;
-    let pointer = |memory: &mut dyn GuestMemory, offset32: u32, offset64: u32| -> u32 {
+    // ACTCTX's pointers whole (lpSource at 8 in both layouts,
+    // lpResourceName at 20 or 32, hModule at 28 or 48): a 64-bit
+    // program's may be above 4 GiB (#2085).
+    let pointer = |memory: &mut dyn GuestMemory, offset32: u64, offset64: u64| -> u64 {
         if x64 {
-            memory.read_u32(actctx + offset64).unwrap_or(0)
+            memory.read_u64_at(actctx + offset64).unwrap_or(0)
         } else {
-            memory.read_u32(actctx + offset32).unwrap_or(0)
+            u64::from(memory.read_u32_at(actctx + offset32).unwrap_or(0))
         }
     };
-    let flags = memory.read_u32(actctx + 4)?;
+    let flags = memory.read_u32_at(actctx + 4)?;
     let source = pointer(memory, 8, 8);
     let resource = if flags & RESOURCE_NAME_VALID != 0 { pointer(memory, 20, 32) } else { 0 };
-    let module = if flags & HMODULE_VALID != 0 { pointer(memory, 28, 48) } else { 0 };
+    // (A module handle: OTW's own number, under 4 GiB.)
+    let module = if flags & HMODULE_VALID != 0 { pointer(memory, 28, 48) as u32 } else { 0 };
     // Numbered resources only (a manifest is #1, #2 or WinForms' #101).
-    let id = if resource != 0 && resource < 0x10000 { resource } else { 1 };
+    let id = if resource != 0 && resource < 0x10000 { resource as u32 } else { 1 };
     if module != 0 {
         use crate::win32::user::{find_resource, ResName};
         let (va, size) = find_resource(memory, module, &ResName::Id(24), &ResName::Id(id))?;
@@ -327,7 +331,7 @@ pub fn activation_context_manifest(ctx: &ApiContext, memory: &mut dyn GuestMemor
         return None;
     }
     // (A path: UTF-8, whole from a W caller, #706.)
-    let path = if wide { crate::win32::crt::wide_path(&unicode::read_wstr(memory, source)) } else { crate::win32::crt::read_path(ctx, memory, source) };
+    let path = if wide { crate::win32::crt::wide_path(&unicode::read_wstr_at(memory, source)) } else { crate::win32::crt::read_path_at(ctx, memory, source) };
     let host = crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Read).ok()?;
     let bytes = std::fs::read(host).ok()?;
     if bytes.starts_with(b"MZ") {
@@ -341,7 +345,7 @@ pub fn activation_context_manifest(ctx: &ApiContext, memory: &mut dyn GuestMemor
 /// CreateActCtx for a manifest that names comctl32 6: the program is
 /// themed from now on, and gets [`ACTIVATION_CONTEXT`]. `None` for any
 /// other.
-pub fn create_activation_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, actctx: u32, wide: bool) -> Option<u32> {
+pub fn create_activation_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, actctx: u64, wide: bool) -> Option<u32> {
     let manifest = activation_context_manifest(ctx, memory, actctx, wide)?;
     if !manifest_uses_common_controls_6(&manifest) {
         return None;
@@ -519,15 +523,15 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, a
         .unwrap_or(0)
 }
 
-fn wide_string(memory: &mut dyn GuestMemory, va: u32) -> String {
+fn wide_string(memory: &mut dyn GuestMemory, va: u64) -> String {
     if va == 0 {
         return String::new();
     }
-    String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+    String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))
 }
 
 /// Write `text` with its NUL into a buffer of `capacity` characters.
-fn write_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str) -> u32 {
+fn write_text(memory: &mut dyn GuestMemory, va: u64, capacity: u32, text: &str) -> u32 {
     if va == 0 {
         return E_POINTER;
     }
@@ -536,7 +540,7 @@ fn write_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str) 
         return E_INSUFFICIENT_BUFFER;
     }
     let shown = units.len().min(capacity as usize - 1);
-    unicode::write_wide(memory, va, &units[..shown], true);
+    unicode::write_wide_at(memory, va, &units[..shown], true);
     if shown < units.len() {
         E_INSUFFICIENT_BUFFER
     } else {
@@ -708,7 +712,7 @@ pub fn extent_rect(class: impl Into<Theme>, part: i32, state: i32, content: Rect
 /// GetThemeFont(TMT_FONT): the part's font in Windows' style, as a
 /// LOGFONTW written to `out` (the message font's, with the part's face,
 /// height, weight and slant).
-fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: impl Into<Theme>, part: i32, state: i32, property: u32, out: u32) -> u32 {
+fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: impl Into<Theme>, part: i32, state: i32, property: u32, out: u64) -> u32 {
     let class: Theme = class.into();
     let Some((height, weight, italic)) = (property == tmt::FONT).then(|| parts::find(class.name(), part, state).and_then(|row| row.font)).flatten() else {
         return E_PROP_ID_UNSUPPORTED;
@@ -720,14 +724,16 @@ fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: impl Into<T
     if result != S_OK {
         return result;
     }
-    let _ = memory.write_u32(out, i32::from(height) as u32);
-    let _ = memory.write_u32(out + 16, weight as u32);
-    let _ = memory.write_bytes(out + 20, &[u8::from(italic)]);
+    // LOGFONTW (no pointers: the same in both layouts): lfHeight,
+    // lfWeight at 16, lfItalic at 20, lfFaceName at 28.
+    let _ = memory.write_u32_at(out, i32::from(height) as u32);
+    let _ = memory.write_u32_at(out + 16, weight as u32);
+    let _ = memory.write_bytes_at(out + 20, &[u8::from(italic)]);
     let mut face = [0u8; 64];
     for (i, unit) in parts::FONT_FACE.encode_utf16().enumerate() {
         face[i * 2..i * 2 + 2].copy_from_slice(&unit.to_le_bytes());
     }
-    let _ = memory.write_bytes(out + 28, &face);
+    let _ = memory.write_bytes_at(out + 28, &face);
     S_OK
 }
 
@@ -813,10 +819,12 @@ fn draw_edge(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rec
 /// DrawThemeText(Ex): the text in the part's colour (or `color`), with
 /// GDI's DrawTextW. Returns DrawTextW's value.
 #[allow(clippy::too_many_arguments)]
-fn draw_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, color: gfx::Rgb, text: u32, count: u32, flags: u32, rect: u32) -> u32 {
+fn draw_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, color: gfx::Rgb, text: u64, count: u32, flags: u32, rect: u64) -> u32 {
     let old_color = call(ctx, memory, "GDI32.dll", "SetTextColor", &[hdc, colorref(color)]);
     let old_mode = call(ctx, memory, "GDI32.dll", "SetBkMode", &[hdc, 1]);
-    let result = call(ctx, memory, "USER32.dll", "DrawTextW", &[hdc, text, count, rect, flags]);
+    // (The text and the rectangle whole: DrawTextW takes them so, #2085.)
+    let whole = [u64::from(hdc), text, u64::from(count), rect, u64::from(flags)];
+    let result = crate::win32::x64::as_call(ctx, &whole, || call(ctx, memory, "USER32.dll", "DrawTextW", &[hdc, text as u32, count, rect as u32, flags]));
     call(ctx, memory, "GDI32.dll", "SetBkMode", &[hdc, old_mode]);
     call(ctx, memory, "GDI32.dll", "SetTextColor", &[hdc, old_color]);
     result
@@ -857,7 +865,7 @@ fn draw_parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
 
 /// A system font (TMT_CAPTIONFONT..TMT_ICONTITLEFONT) as a LOGFONTW
 /// written to `out`.
-fn sys_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, out: u32) -> u32 {
+fn sys_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, out: u64) -> u32 {
     if !(tmt::CAPTIONFONT..=tmt::ICONTITLEFONT).contains(&id) {
         return E_INVALIDARG;
     }
@@ -877,7 +885,7 @@ fn sys_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, out: u32) -
         [24, 124, 224, 316, 408][(id - tmt::CAPTIONFONT) as usize]
     };
     let font = memory.read_bytes(scratch + offset, 92).unwrap_or_default();
-    let _ = memory.write_bytes(out, &font);
+    let _ = memory.write_bytes_at(out, &font);
     crate::win32::user::free_scratch(ctx, scratch);
     S_OK
 }
@@ -903,12 +911,14 @@ fn theme_position(class: impl Into<Theme>, part: i32, property: u32) -> Option<(
     POSITIONS.iter().find(|(name, parts, id, _)| *name == class.name() && parts.contains(&part) && *id == property).map(|row| row.3)
 }
 
-fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<Rect> {
-    gdi::read_rect(memory, va)
+/// A RECT at its whole address: a 64-bit program's may be above 4 GiB
+/// (#2085), as the outs and texts below.
+fn read_rect(memory: &mut dyn GuestMemory, va: u64) -> Option<Rect> {
+    gdi::read_rect_at(memory, va)
 }
 
-fn write_int(memory: &mut dyn GuestMemory, va: u32, value: i32) -> u32 {
-    if va == 0 || memory.write_u32(va, value as u32).is_none() {
+fn write_int(memory: &mut dyn GuestMemory, va: u64, value: i32) -> u32 {
+    if va == 0 || memory.write_u32_at(va, value as u32).is_none() {
         return E_POINTER;
     }
     S_OK
@@ -950,6 +960,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let int = |i: usize| args[i] as i32;
+    // A pointer whole: a 64-bit program's may be above 4 GiB (#2085).
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     // What a theme handle (argument 0) opened.
     let class = || theme_of(args[0]);
     let value = match name {
@@ -974,10 +986,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "EndBufferedPaint" => buffered::end(ctx, memory, args[0], args[1] != 0),
         "GetBufferedPaintDC" => buffered::dc(ctx, args[0], false),
         "GetBufferedPaintTargetDC" => buffered::dc(ctx, args[0], true),
-        "GetBufferedPaintTargetRect" => buffered::target_rect(ctx, memory, args[0], args[1]),
-        "GetBufferedPaintBits" => buffered::bits(ctx, memory, args[0], args[1], args[2]),
-        "BufferedPaintClear" => buffered::set_pixels(ctx, memory, args[0], args[1], None),
-        "BufferedPaintSetAlpha" => buffered::set_pixels(ctx, memory, args[0], args[1], Some(args[2] as u8)),
+        "GetBufferedPaintTargetRect" => buffered::target_rect(ctx, memory, args[0], w(1)),
+        "GetBufferedPaintBits" => buffered::bits(ctx, memory, args[0], w(1), w(2)),
+        "BufferedPaintClear" => buffered::set_pixels(ctx, memory, args[0], w(1), None),
+        "BufferedPaintSetAlpha" => buffered::set_pixels(ctx, memory, args[0], w(1), Some(args[2] as u8)),
         // No animations: none begun, none to draw (the program paints
         // the end state itself).
         "BeginBufferedAnimation" | "BufferedPaintRenderAnimation" => 0,
@@ -991,7 +1003,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "OpenThemeData" | "OpenThemeDataEx" | "OpenThemeDataForDpi" => {
             load(ctx);
             let hwnd = args[0];
-            let list = wide_string(memory, args[1]);
+            let list = wide_string(memory, w(1));
             let opened = {
                 let state = &ctx.shared.borrow().uxtheme;
                 let list = state.class_list(hwnd, &list);
@@ -1022,8 +1034,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetWindowTheme" if crate::win32::access::high_contrast() => 0,
         "GetWindowTheme" => ctx.shared.borrow().uxtheme.window_themes.get(&args[0]).copied().unwrap_or(0),
         "SetWindowTheme" => {
-            let name = |memory: &mut dyn GuestMemory, va: u32| (va != 0).then(|| wide_string(memory, va));
-            let (app, ids) = (name(memory, args[1]), name(memory, args[2]));
+            let name = |memory: &mut dyn GuestMemory, va: u64| (va != 0).then(|| wide_string(memory, va));
+            let (app, ids) = (name(memory, w(1)), name(memory, w(2)));
             set_window_theme(ctx, memory, args[0], app, ids)
         }
         // Windows' parts (the state is not looked at).
@@ -1033,12 +1045,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "DrawThemeBackground" | "DrawThemeBackgroundEx" => {
             let Some(class) = class() else { return ok(E_HANDLE) };
-            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let Some(rect) = read_rect(memory, w(4)) else { return ok(E_POINTER) };
             let clip = if name == "DrawThemeBackground" {
-                read_rect(memory, args[5])
-            } else if args[5] != 0 && memory.read_u32(args[5] + 4).unwrap_or(0) & 1 != 0 {
-                // DTBGOPTS { dwSize, dwFlags, rcClip }: DTBG_CLIPRECT.
-                read_rect(memory, args[5] + 8)
+                read_rect(memory, w(5))
+            } else if w(5) != 0 && memory.read_u32_at(w(5) + 4).unwrap_or(0) & 1 != 0 {
+                // DTBGOPTS { dwSize, dwFlags, rcClip } (no pointer: the
+                // same in both layouts, 24 bytes): DTBG_CLIPRECT.
+                read_rect(memory, w(5) + 8)
             } else {
                 None
             };
@@ -1051,21 +1064,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         "DrawThemeParentBackground" | "DrawThemeParentBackgroundEx" => {
-            let rect = read_rect(memory, if name == "DrawThemeParentBackground" { args[2] } else { args[3] });
+            let rect = read_rect(memory, if name == "DrawThemeParentBackground" { w(2) } else { w(3) });
             draw_parent_background(ctx, memory, args[0], args[1], rect)
         }
         "DrawThemeEdge" => {
             // (theme, hdc, part, state, rect, edge, flags, &content)
-            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let Some(rect) = read_rect(memory, w(4)) else { return ok(E_POINTER) };
             let content = draw_edge(ctx, memory, args[1], rect, args[5], args[6]);
-            if args[7] != 0 {
-                let _ = gdi::write_rect(memory, args[7], content);
+            if w(7) != 0 {
+                let _ = gdi::write_rect_at(memory, w(7), content);
             }
             S_OK
         }
         "DrawThemeIcon" => {
             // (theme, hdc, part, state, rect, image list, index)
-            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let Some(rect) = read_rect(memory, w(4)) else { return ok(E_POINTER) };
             call(ctx, memory, "COMCTL32.dll", "ImageList_Draw", &[args[5], args[6], args[1], rect.left as u32, rect.top as u32, 1]);
             S_OK
         }
@@ -1080,14 +1093,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let (part, state) = (int(2), int(3));
             let look = part_look(class, part, state);
             let mut color = look.map_or(look::INK, |look| look.text);
-            let rect = if name == "DrawThemeText" { args[8] } else { args[7] };
+            let rect = if name == "DrawThemeText" { w(8) } else { w(7) };
             let mut border = None;
-            if name == "DrawThemeTextEx" && args[8] != 0 {
+            if name == "DrawThemeTextEx" && w(8) != 0 {
                 // DTTOPTS { dwSize, dwFlags, crText, crBorder, crShadow,
                 // iTextShadowType, ptShadowOffset, iBorderSize, iFontPropId,
                 // iColorPropId, ... }: a wrong size is E_FAIL, nothing drawn.
-                let at = args[8];
-                let field = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
+                // (The fields read are before pfnDrawTextCallback, the
+                // first pointer: at the same offsets in both layouts.)
+                let at = w(8);
+                let field = |memory: &mut dyn GuestMemory, offset: u64| memory.read_u32_at(at + offset).unwrap_or(0);
                 if field(memory, 0) < 64 {
                     return ok(E_FAIL);
                 }
@@ -1127,7 +1142,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let font = parts::find(class.name(), part, state).and_then(|row| row.font).map(|_| {
                 let lf = crate::win32::user::scratch(ctx, 92);
-                theme_font(ctx, memory, class, part, state, tmt::FONT, lf);
+                theme_font(ctx, memory, class, part, state, tmt::FONT, u64::from(lf));
                 let font = call(ctx, memory, "GDI32.dll", "CreateFontIndirectW", &[lf]);
                 crate::win32::user::free_scratch(ctx, lf);
                 let old = call(ctx, memory, "GDI32.dll", "SelectObject", &[args[1], font]);
@@ -1139,11 +1154,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let moved = crate::win32::user::scratch(ctx, 16);
                 for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
                     let _ = gdi::write_rect(memory, moved, Rect::new(at.left + dx, at.top + dy, at.right + dx, at.bottom + dy));
-                    draw_text(ctx, memory, args[1], border, args[4], args[5], args[6], moved);
+                    draw_text(ctx, memory, args[1], border, w(4), args[5], args[6], u64::from(moved));
                 }
                 crate::win32::user::free_scratch(ctx, moved);
             }
-            draw_text(ctx, memory, args[1], color, args[4], args[5], args[6], rect);
+            draw_text(ctx, memory, args[1], color, w(4), args[5], args[6], rect);
             if let Some((font, old)) = font {
                 call(ctx, memory, "GDI32.dll", "SelectObject", &[args[1], old]);
                 call(ctx, memory, "GDI32.dll", "DeleteObject", &[font]);
@@ -1153,14 +1168,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetThemeTextExtent" => {
             // (theme, hdc, part, state, text, count, flags, &bounds,
             // &extent): DrawTextW measuring (DT_CALCRECT).
-            let Some(out) = (args[8] != 0).then_some(args[8]) else { return ok(E_POINTER) };
-            let bounds = read_rect(memory, args[7]).unwrap_or_default();
-            let _ = gdi::write_rect(memory, out, bounds);
-            call(ctx, memory, "USER32.dll", "DrawTextW", &[args[1], args[4], args[5], out, args[6] | 0x400]);
+            let Some(out) = (w(8) != 0).then_some(w(8)) else { return ok(E_POINTER) };
+            let bounds = read_rect(memory, w(7)).unwrap_or_default();
+            let _ = gdi::write_rect_at(memory, out, bounds);
+            // (The text and the extent whole, as DrawTextW takes them.)
+            let measure = [u64::from(args[1]), w(4), u64::from(args[5]), out, u64::from(args[6] | 0x400)];
+            crate::win32::x64::as_call(ctx, &measure, || call(ctx, memory, "USER32.dll", "DrawTextW", &[args[1], args[4], args[5], out as u32, args[6] | 0x400]));
             S_OK
         }
         "GetThemeTextMetrics" => {
-            if call(ctx, memory, "GDI32.dll", "GetTextMetricsW", &[args[1], args[4]]) != 0 {
+            // (The TEXTMETRICW whole, as GetTextMetricsW takes it.)
+            let metrics = [u64::from(args[1]), w(4)];
+            if crate::win32::x64::as_call(ctx, &metrics, || call(ctx, memory, "GDI32.dll", "GetTextMetricsW", &[args[1], args[4]])) != 0 {
                 S_OK
             } else {
                 E_INVALIDARG
@@ -1168,39 +1187,44 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetThemeBackgroundContentRect" | "GetThemeBackgroundExtent" => {
             let Some(class) = class() else { return ok(E_HANDLE) };
-            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let Some(rect) = read_rect(memory, w(4)) else { return ok(E_POINTER) };
             let out = if name == "GetThemeBackgroundContentRect" {
                 content_rect(class, int(2), int(3), rect)
             } else {
                 extent_rect(class, int(2), int(3), rect)
             };
-            if gdi::write_rect(memory, args[5], out).is_none() {
+            if gdi::write_rect_at(memory, w(5), out).is_none() {
                 return ok(E_POINTER);
             }
             S_OK
         }
         "GetThemeBackgroundRegion" => {
-            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let Some(rect) = read_rect(memory, w(4)) else { return ok(E_POINTER) };
             let region = call(ctx, memory, "GDI32.dll", "CreateRectRgn", &[rect.left as u32, rect.top as u32, rect.right as u32, rect.bottom as u32]);
-            let _ = memory.write_ptr(args[5], u64::from(region));
+            let _ = memory.write_ptr_at(w(5), u64::from(region));
             S_OK
         }
         "HitTestThemeBackground" => {
-            // HTCLIENT inside the rectangle, HTNOWHERE outside.
-            let Some(rect) = read_rect(memory, args[5]) else { return ok(E_POINTER) };
+            // HTCLIENT inside the rectangle, HTNOWHERE outside. A 64-bit
+            // program passes the POINT in one argument (x64::split_args
+            // splits it in two here): its rectangle is its argument 5 and
+            // its &code its 8, whole (whole_arg sees a count one short).
+            let pointer = |narrow: usize| crate::win32::x64::whole_arg_split(ctx, args, narrow, 7);
+            let (rect_at, code_at) = (pointer(5), pointer(9));
+            let Some(rect) = read_rect(memory, rect_at) else { return ok(E_POINTER) };
             let inside = rect.contains(int(7), int(8));
-            if args[9] != 0 {
-                let _ = memory.write_bytes(args[9], &u16::from(inside).to_le_bytes());
+            if code_at != 0 {
+                let _ = memory.write_bytes_at(code_at, &u16::from(inside).to_le_bytes());
             }
             S_OK
         }
         "GetThemePartSize" => {
             // (theme, hdc, part, state, rect, TS_*, &SIZE)
             let Some(class) = class() else { return ok(E_HANDLE) };
-            match part_size(class, int(2), int(3), args[5], read_rect(memory, args[4])) {
-                Ok((w, h)) => {
-                    let _ = memory.write_u32(args[6], w as u32);
-                    let _ = memory.write_u32(args[6] + 4, h as u32);
+            match part_size(class, int(2), int(3), args[5], read_rect(memory, w(4))) {
+                Ok((width, height)) => {
+                    let _ = memory.write_u32_at(w(6), width as u32);
+                    let _ = memory.write_u32_at(w(6) + 4, height as u32);
                     S_OK
                 }
                 Err(error) => error,
@@ -1215,7 +1239,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             for value in [l, r, t, b] {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
-            if args[6] == 0 || memory.write_bytes(args[6], &bytes).is_none() {
+            // (MARGINS: four ints, the same in both layouts.)
+            if w(6) == 0 || memory.write_bytes_at(w(6), &bytes).is_none() {
                 return ok(E_POINTER);
             }
             if margins.is_some() { S_OK } else { E_PROP_ID_UNSUPPORTED }
@@ -1223,7 +1248,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetThemeColor" => {
             let Some(class) = class() else { return ok(E_HANDLE) };
             match theme_color(class, int(1), int(2), args[3]) {
-                Some(color) => write_int(memory, args[4], colorref(color) as i32),
+                Some(color) => write_int(memory, w(4), colorref(color) as i32),
                 None => E_PROP_ID_UNSUPPORTED,
             }
         }
@@ -1232,21 +1257,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // GetThemeMetric has the DC second.
             let (part, state, property, out) = if name == "GetThemeInt" { (1, 2, 3, 4) } else { (2, 3, 4, 5) };
             match theme_int(class, int(part), int(state), args[property]) {
-                Some(value) => write_int(memory, args[out], value),
+                Some(value) => write_int(memory, w(out), value),
                 None => E_PROP_ID_UNSUPPORTED,
             }
         }
         "GetThemeEnumValue" => {
             let Some(class) = class() else { return ok(E_HANDLE) };
             match theme_enum(class, int(1), int(2), args[3]) {
-                Some(value) => write_int(memory, args[4], value),
+                Some(value) => write_int(memory, w(4), value),
                 None => E_PROP_ID_UNSUPPORTED,
             }
         }
         "GetThemeBool" => {
             let Some(class) = class() else { return ok(E_HANDLE) };
             match theme_bool(class, int(1), int(2), args[3]) {
-                Some(value) => write_int(memory, args[4], i32::from(value)),
+                Some(value) => write_int(memory, w(4), i32::from(value)),
                 None => E_PROP_ID_UNSUPPORTED,
             }
         }
@@ -1259,12 +1284,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 || theme_enum(class, part, state, property).is_some()
                 || theme_bool(class, part, state, property).is_some()
                 || theme_margins(class, part, state, property).is_some();
-            write_int(memory, args[4], if found { 2 } else { 4 })
+            write_int(memory, w(4), if found { 2 } else { 4 })
         }
         // (theme, hdc, part, state, property, &LOGFONTW).
         "GetThemeFont" => {
             let Some(class) = class() else { return ok(E_HANDLE) };
-            theme_font(ctx, memory, class, int(2), int(3), args[4], args[5])
+            theme_font(ctx, memory, class, int(2), int(3), args[4], w(5))
         }
         // (theme, part, state, property, &POINT): the sizes the style
         // gives as positions (#488).
@@ -1272,7 +1297,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(class) = class() else { return ok(E_HANDLE) };
             match theme_position(class, int(1), args[3]) {
                 Some((x, y)) => {
-                    if args[4] == 0 || memory.write_bytes(args[4], &[x.to_le_bytes(), y.to_le_bytes()].concat()).is_none() {
+                    if w(4) == 0 || memory.write_bytes_at(w(4), &[x.to_le_bytes(), y.to_le_bytes()].concat()).is_none() {
                         return ok(E_POINTER);
                     }
                     S_OK
@@ -1298,24 +1323,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (theme, TMT_MINCOLORDEPTH, &value): 15 as Windows'.
         "GetThemeSysInt" => match args[1] {
-            1301 => write_int(memory, args[2], 15),
+            1301 => write_int(memory, w(2), 15),
             _ => E_INVALIDARG,
         },
         // (theme, TMT_CSSNAME..TMT_ALIAS, buffer, length): OTW's style
         // names no files: empty.
         "GetThemeSysString" => match args[1] {
             1401..=1404 => {
-                if args[2] == 0 || args[3] == 0 {
+                if w(2) == 0 || args[3] == 0 {
                     return ok(E_INVALIDARG);
                 }
-                let _ = memory.write_bytes(args[2], &[0, 0]);
+                let _ = memory.write_bytes_at(w(2), &[0, 0]);
                 S_OK
             }
             _ => E_INVALIDARG,
         },
         "GetThemeTransitionDuration" => {
             // (theme, part, from, to, property, &duration): no animation.
-            write_int(memory, args[5], 0)
+            write_int(memory, w(5), 0)
         }
         "GetThemeSysColor" => colorref(look::sys_color(args[1])),
         "GetThemeSysColorBrush" => call(ctx, memory, "USER32.dll", "GetSysColorBrush", &[args[1]]),
@@ -1323,14 +1348,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // TMT_FLATMENUS and the others: off.
         "GetThemeSysBool" => 0,
         "GetThemeSysFont" => {
-            if args[2] == 0 {
+            if w(2) == 0 {
                 return ok(E_POINTER);
             }
-            sys_font(ctx, memory, args[1], args[2])
+            sys_font(ctx, memory, args[1], w(2))
         }
         "GetCurrentThemeName" => {
             let mut result = S_OK;
-            for (at, size, text) in [(args[0], args[1], THEME_FILE), (args[2], args[3], "NormalColor"), (args[4], args[5], "NormalSize")] {
+            for (at, size, text) in [(w(0), args[1], THEME_FILE), (w(2), args[3], "NormalColor"), (w(4), args[5], "NormalSize")] {
                 if at != 0 {
                     let written = write_text(memory, at, size, text);
                     if result == S_OK {
@@ -1342,7 +1367,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetThemeDocumentationProperty" => {
             // (theme file, property, buffer, size)
-            let property = wide_string(memory, args[1]).to_ascii_lowercase();
+            let property = wide_string(memory, w(1)).to_ascii_lowercase();
             let text = match property.as_str() {
                 "displayname" => DISPLAY_NAME,
                 "author" | "company" => "OTW",
@@ -1351,7 +1376,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 "copyright" | "url" => "",
                 _ => return ok(E_PROP_ID_UNSUPPORTED),
             };
-            write_text(memory, args[2], args[3], text)
+            write_text(memory, w(2), args[3], text)
         }
         _ => return None,
     };
@@ -1366,3 +1391,6 @@ mod radio_tests;
 
 #[cfg(test)]
 mod ordinal_tests;
+
+#[cfg(test)]
+mod high_tests;

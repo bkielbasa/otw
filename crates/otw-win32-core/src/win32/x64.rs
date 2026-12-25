@@ -582,6 +582,23 @@ pub fn whole_arg_in(shared: &crate::win32::SharedState, narrow: &[u32], index: u
     }
 }
 
+/// [`whole_arg`] of a call one of whose 64-bit arguments by value (a
+/// POINT, `split_args`) the subsystem takes as two 32-bit ones, at the
+/// program's argument `split`: the narrow argument `index` is the
+/// program's `index` before it and `index - 1` after it (#2085).
+pub fn whole_arg_split(ctx: &ApiContext, narrow: &[u32], index: usize, split: usize) -> u64 {
+    let Some(&low) = narrow.get(index) else {
+        return 0;
+    };
+    let shared = ctx.shared.borrow();
+    let wide = &shared.wide_data.args;
+    let at = if index > split { index - 1 } else { index };
+    match wide.get(at) {
+        Some(&value) if wide.len() + 1 == narrow.len() && index != split && index != split + 1 && value as u32 == low => value,
+        _ => u64::from(low),
+    }
+}
+
 /// Run `f` as a call of OTW's own whose arguments are `values` (a method
 /// of one of OTW's objects that OTW itself calls in the middle of a
 /// program's call): [`whole_args`] finds these, never the program's call's.

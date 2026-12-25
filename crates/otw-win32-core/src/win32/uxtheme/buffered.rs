@@ -24,7 +24,7 @@ use crate::platform::prelude::*;
 use super::{call, read_rect, E_FAIL, E_INVALIDARG, S_OK};
 use crate::win32::gdi;
 use crate::win32::gfx::Rect;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// BP_BUFFERFORMAT.
 const BPBF_COMPATIBLEBITMAP: u32 = 0;
@@ -58,12 +58,15 @@ impl Buffer {
     }
 }
 
+/// BeginBufferedPaint(target, &rect, format, &params, &dc): the rectangle
+/// and the DC's out whole (#2085).
 pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
-    let (target, format, out) = (args[0], args[2], args[4]);
-    let rect = read_rect(memory, args[1]).filter(|r| r.width() > 0 && r.height() > 0);
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let (target, format, out) = (args[0], args[2], whole(4));
+    let rect = read_rect(memory, whole(1)).filter(|r| r.width() > 0 && r.height() > 0);
     let (Some(rect), true) = (rect, target != 0) else {
         if out != 0 {
-            let _ = memory.write_ptr(out, 0);
+            let _ = memory.write_ptr_at(out, 0);
         }
         return 0;
     };
@@ -116,7 +119,7 @@ pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u3
     state.buffered.insert(handle, buffer);
     drop(shared);
     if out != 0 {
-        let _ = memory.write_ptr(out, u64::from(dc));
+        let _ = memory.write_ptr_at(out, u64::from(dc));
     }
     handle
 }
@@ -144,32 +147,32 @@ pub fn dc(ctx: &ApiContext, handle: u32, target: bool) -> u32 {
     buffer(ctx, handle).map_or(0, |b| if target { b.target } else { b.dc })
 }
 
-pub fn target_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, out: u32) -> u32 {
+pub fn target_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, out: u64) -> u32 {
     let Some(b) = buffer(ctx, handle) else { return E_INVALIDARG };
-    if gdi::write_rect(memory, out, b.rect).is_none() {
+    if gdi::write_rect_at(memory, out, b.rect).is_none() {
         return E_INVALIDARG;
     }
     S_OK
 }
 
 /// GetBufferedPaintBits(handle, &bits, &row).
-pub fn bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, out: u32, row: u32) -> u32 {
+pub fn bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, out: u64, row: u64) -> u32 {
     let Some(b) = buffer(ctx, handle) else { return E_INVALIDARG };
     if b.format == BPBF_COMPATIBLEBITMAP {
         return E_FAIL;
     }
     if out != 0 {
-        let _ = memory.write_ptr(out, u64::from(b.bits));
+        let _ = memory.write_ptr_at(out, u64::from(b.bits));
     }
     if row != 0 {
-        let _ = memory.write_u32(row, b.row as u32);
+        let _ = memory.write_u32_at(row, b.row as u32);
     }
     S_OK
 }
 
 /// The part of the buffer `rect` (target coordinates; none: all) covers,
 /// in buffer coordinates.
-fn area(memory: &mut dyn GuestMemory, b: &Buffer, rect: u32) -> Rect {
+fn area(memory: &mut dyn GuestMemory, b: &Buffer, rect: u64) -> Rect {
     let whole = Rect::new(0, 0, b.rect.width(), b.rect.height());
     match read_rect(memory, rect).filter(|_| rect != 0) {
         Some(r) => whole.intersect(&Rect::new(r.left - b.rect.left, r.top - b.rect.top, r.right - b.rect.left, r.bottom - b.rect.top)),
@@ -180,7 +183,7 @@ fn area(memory: &mut dyn GuestMemory, b: &Buffer, rect: u32) -> Rect {
 /// BufferedPaintClear(handle, rect): zero, alpha too; BufferedPaintSetAlpha
 /// (handle, rect, alpha): the alpha byte of each pixel. In the bits, as
 /// the buffer is a DIB section.
-pub fn set_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, rect: u32, alpha: Option<u8>) -> u32 {
+pub fn set_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, rect: u64, alpha: Option<u8>) -> u32 {
     let Some(b) = buffer(ctx, handle) else { return E_INVALIDARG };
     let r = area(memory, &b, rect);
     if b.bpp != 32 {

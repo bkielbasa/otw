@@ -450,6 +450,17 @@ GUARDED = {
     # Their pointers handed on whole to a helper (#2084).
     "GetScrollBarInfo", "SendInput", "DragQueryPoint", "Shell_NotifyIconW", "Shell_NotifyIconA",
     "Shell_NotifyIcon", "Shell_NotifyIconGetRect", "GetStartupInfoW", "GetStartupInfoA",
+    # UxTheme: class lists, rectangles, options, texts, outs (#2085).
+    "OpenThemeData", "OpenThemeDataEx", "SetWindowTheme",
+    "DrawThemeBackground", "DrawThemeBackgroundEx", "DrawThemeParentBackground", "DrawThemeEdge",
+    "DrawThemeIcon", "DrawThemeText", "DrawThemeTextEx", "GetThemeTextExtent", "GetThemeTextMetrics",
+    "GetThemeBackgroundContentRect", "GetThemeBackgroundExtent", "GetThemeBackgroundRegion",
+    "HitTestThemeBackground", "GetThemePartSize", "GetThemeMargins", "GetThemeColor", "GetThemeInt",
+    "GetThemeMetric", "GetThemeEnumValue", "GetThemeBool", "GetThemePropertyOrigin", "GetThemeFont",
+    "GetThemePosition", "GetThemeSysInt", "GetThemeSysString", "GetThemeTransitionDuration",
+    "GetThemeSysFont", "GetCurrentThemeName", "GetThemeDocumentationProperty",
+    "BeginBufferedPaint", "GetBufferedPaintTargetRect", "GetBufferedPaintBits", "BufferedPaintClear",
+    "BufferedPaintSetAlpha", "CreateActCtxW", "CreateActCtxA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

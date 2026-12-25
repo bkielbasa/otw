@@ -419,7 +419,7 @@ pub fn dispatch(
         // EnableVisualStyles makes one); others fail, as on Windows before
         // XP, and programs use the system's DLLs.
         "CreateActCtxW" | "CreateActCtxA" => {
-            match crate::win32::uxtheme::create_activation_context(ctx, memory, args[0], name == "CreateActCtxW") {
+            match crate::win32::uxtheme::create_activation_context(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), name == "CreateActCtxW") {
                 Some(handle) => handle,
                 None => {
                     ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
