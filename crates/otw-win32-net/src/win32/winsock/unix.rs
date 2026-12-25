@@ -362,7 +362,7 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
         "WSACleanup" => {
             let handles: Vec<u32> = ctx.shared.borrow().ext.find::<Sockets>().map(|s| s.sockets.keys().copied().collect()).unwrap_or_default();
             for handle in handles {
-                let _ = close(ctx, memory, handle);
+                let _ = close_socket(ctx, memory, handle);
                 file_handle::after(ctx, memory, "closesocket", &[handle], Some(&ApiOutcome::new(0, 1)));
             }
             None
@@ -424,7 +424,7 @@ fn finish(ctx: &ApiContext, result: Result<u32, u32>, count: usize) -> ApiOutcom
 fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, s: u32, w: &[u64]) -> Result<u32, u32> {
     let arg = |index: usize| w.get(index).copied().unwrap_or(0);
     match name {
-        "closesocket" => close(ctx, memory, s),
+        "closesocket" => close_socket(ctx, memory, s),
         "bind" => bind(ctx, memory, s, arg(1), arg(2) as u32),
         "listen" => listen(ctx, s),
         "connect" | "WSAConnect" => connect(ctx, memory, s, arg(1), arg(2) as u32),
@@ -491,8 +491,10 @@ fn create(ctx: &ApiContext, name: &str, args: &[u32]) -> Result<u32, u32> {
 
 /// closesocket: the socket goes (its `Drop` ends what it had), its sends
 /// under way ended first; its receives and the rest are the caller's to
-/// end (`file_handle::after`, as a TCP socket's).
-fn close(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32) -> Result<u32, u32> {
+/// end (`file_handle::after`, as a TCP socket's). (Its own name: the
+/// pointer guard knows a helper by its name and shape, and another
+/// `close(ctx, memory, at)` takes an address where this takes a socket.)
+fn close_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32) -> Result<u32, u32> {
     if !is_unix(&ctx.shared.borrow(), s) {
         return Err(WSAENOTSOCK);
     }
