@@ -272,7 +272,10 @@ pub(super) fn native(
             va
         }
         "FreeEnvironmentStringsW" => {
-            ctx.shared.borrow_mut().heap.free(args[0]);
+            // (A block above 4 GiB is no block of OTW's heap, #2028.)
+            if let Ok(block) = u32::try_from(w(0)) {
+                ctx.shared.borrow_mut().heap.free(block);
+            }
             1
         }
         "GetEnvironmentVariableW" | "GetEnvironmentVariableA" => {
@@ -903,21 +906,23 @@ pub(super) fn native(
         "FindWindowExW" | "FindWindowExA" => {
             // FindWindowEx(parent, after, class, title)
             let wide = name == "FindWindowExW";
-            let mut text = |va: u32| -> Option<String> {
+            // (The names whole: a 64-bit program's above 4 GiB with a low
+            // half under 0x10000 is no atom, #2028.)
+            let mut text = |va: u64| -> Option<String> {
                 (va != 0).then(|| {
                     if wide {
-                        String::from_utf16_lossy(&read_wstr(memory, va))
+                        String::from_utf16_lossy(&read_wstr_at(memory, va))
                     } else {
-                        ansi_to_string(&read_cstr(memory, va))
+                        ansi_to_string(&crate::win32::read_cstr_at(memory, va))
                     }
                 })
             };
-            let class = if args[2] != 0 && args[2] < 0x10000 {
+            let class = if w(2) != 0 && w(2) < 0x10000 {
                 Some(crate::win32::user::class_name_of_atom(ctx, args[2]))
             } else {
-                text(args[2])
+                text(w(2))
             };
-            let title = text(args[3]);
+            let title = text(w(3));
             crate::win32::user::find_any_window(ctx, args[0], args[1], class.as_deref(), title.as_deref())
         }
         "MonitorFromWindow" => 0x0001_0001,
@@ -1098,7 +1103,7 @@ pub(super) fn native(
             None => 0,
         },
         // (The ID list, its form, the string out: at its whole address.)
-        "SHGetNameFromIDList" => crate::win32::shellfolder::name_from_id_list(ctx, memory, args[0], args[1], w(2)),
+        "SHGetNameFromIDList" => crate::win32::shellfolder::name_from_id_list(ctx, memory, w(0), args[1], w(2)),
         "SHGetSpecialFolderPathW" | "SHGetFolderPathW" => {
             let (csidl, out) = if name == "SHGetFolderPathW" { (args[1] & 0xFF, w(4)) } else { (args[2] & 0xFF, w(1)) };
             match special_folder(ctx, csidl) {
@@ -1113,7 +1118,11 @@ pub(super) fn native(
             }
         }
         "ILFree" => {
-            ctx.shared.borrow_mut().heap.free(args[0]);
+            // (A list above 4 GiB is no block of OTW's heap: the one at
+            // its low half stays, #2028.)
+            if let Ok(list) = u32::try_from(w(0)) {
+                ctx.shared.borrow_mut().heap.free(list);
+            }
             0
         }
         "SHBrowseForFolderW" => 0, // cancelled

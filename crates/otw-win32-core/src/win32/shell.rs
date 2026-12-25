@@ -387,8 +387,13 @@ pub fn dispatch(
     let value = match name {
         "SHAlloc" => ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0),
         "SHFree" | "ILFree" => {
-            if args[0] != 0 {
-                ctx.shared.borrow_mut().heap.free(args[0]);
+            // (A block above 4 GiB is no block of OTW's heap: the one at
+            // its low half stays, #2028.)
+            match u32::try_from(w(0)) {
+                Ok(block) if block != 0 => {
+                    ctx.shared.borrow_mut().heap.free(block);
+                }
+                _ => {}
             }
             0
         }

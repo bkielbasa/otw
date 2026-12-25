@@ -906,16 +906,17 @@ pub fn name_of_form(path: &str, form: u32, is_dir: bool, hkcu: &str) -> String {
 /// item an ID list (relative to the desktop) names, in UTF-16 the caller
 /// frees with CoTaskMemFree. A list that names no file-system item:
 /// E_INVALIDARG, the name null.
-pub fn name_from_id_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u32, sigdn: u32, out: u64) -> u32 {
+pub fn name_from_id_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u64, sigdn: u32, out: u64) -> u32 {
     use crate::win32::nt6::typeinfo::write_ptr;
     if out == 0 {
         return E_INVALIDARG;
     }
-    let Some(path) = (pidl != 0).then(|| pidl_path(memory, pidl)).flatten() else {
+    // (The ID list whole: a 64-bit program's may be above 4 GiB, #2028.)
+    let Some(path) = (pidl != 0).then(|| pidl_path_at(memory, pidl)).flatten() else {
         write_ptr(memory, out, 0);
         return E_INVALIDARG;
     };
-    let is_dir = matches!(read_items(memory, pidl).last(), Some((ITEM_FOLDER | ITEM_DRIVE, _)));
+    let is_dir = matches!(read_items_at(memory, pidl).last(), Some((ITEM_FOLDER | ITEM_DRIVE, _)));
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let text = name_of_form(&path, sigdn, is_dir, &hkcu);
     let units: Vec<u16> = text.encode_utf16().collect();

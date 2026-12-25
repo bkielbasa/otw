@@ -412,9 +412,12 @@ pub fn dispatch(
     if let Some(value) = dlg_dir::dispatch(ctx, memory, name, args) {
         return ok(value);
     }
+    // A 64-bit program's pointers whole: above 4 GiB with a low half of 0
+    // is no NULL, under 0x10000 no resource ID (#2028).
+    let arg = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     match name {
         "DialogBoxParamA" | "CreateDialogParamA" => {
-            let template_name = user::res_name(memory, args[1]);
+            let template_name = user::res_name_at(memory, arg(1));
             let Some((template, _)) = user::find_resource_any(
                 ctx,
                 memory,
@@ -439,7 +442,7 @@ pub fn dispatch(
             ok(run_modal(ctx, memory, dialog, args[2]))
         }
         "DialogBoxIndirectParamA" | "CreateDialogIndirectParamA" => {
-            let dialog = create_dialog(ctx, memory, args[0], args[1], args[2], args[3], args[4]);
+            let dialog = create_dialog_at(ctx, memory, args[0], arg(1), args[2], args[3], args[4]);
             if name == "CreateDialogIndirectParamA" {
                 return ok(dialog);
             }
@@ -454,17 +457,23 @@ pub fn dispatch(
             ok(1)
         }
         "GetDlgItem" => ok(dialog_item(ctx, args[0], args[1])),
+        // The text's pointer whole as the message's lParam, as if the
+        // program sent it (SendMessage's window, message, wParam, lParam),
+        // for the item's procedure and DefWindowProc (#2028).
         "SetDlgItemTextA" => {
             let item = dialog_item(ctx, args[0], args[1]);
-            ok(send(ctx, memory, item, WM_SETTEXT, 0, args[2]).max((item != 0) as u32))
+            let own = [u64::from(item), u64::from(WM_SETTEXT), 0, arg(2)];
+            let sent = crate::win32::x64::as_call(ctx, &own, || send(ctx, memory, item, WM_SETTEXT, 0, own[3] as u32));
+            ok(sent.max((item != 0) as u32))
         }
         "GetDlgItemTextA" => {
             let item = dialog_item(ctx, args[0], args[1]);
             if item == 0 {
-                let _ = write_cstr(memory, args[2], b"");
+                let _ = crate::win32::write_cstr_at(memory, arg(2), b"");
                 return ok(0);
             }
-            ok(send(ctx, memory, item, WM_GETTEXT, args[3], args[2]))
+            let own = [u64::from(item), u64::from(WM_GETTEXT), u64::from(args[3]), arg(2)];
+            ok(crate::win32::x64::as_call(ctx, &own, || send(ctx, memory, item, WM_GETTEXT, args[3], own[3] as u32)))
         }
         "SetDlgItemInt" => {
             let item = dialog_item(ctx, args[0], args[1]);
@@ -502,8 +511,9 @@ pub fn dispatch(
             } else {
                 trimmed.parse::<u32>().ok()
             };
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], parsed.is_some() as u32);
+            if arg(2) != 0 {
+                use crate::win32::GuestMemoryAt;
+                let _ = memory.write_u32_at(arg(2), parsed.is_some() as u32);
             }
             ok(parsed.unwrap_or(0))
         }
@@ -546,10 +556,11 @@ pub fn dispatch(
         "MapDialogRect" => {
             // In the dialog's own base units (its template's font).
             let units = dialog_base_units(&ctx.shared.borrow(), args[0]);
-            let rect = gdi::read_rect(memory, args[1]).unwrap_or_default();
+            // (The RECT at its whole address, #2028.)
+            let rect = gdi::read_rect_at(memory, arg(1)).unwrap_or_default();
             let (left, top) = map_dialog_units(rect.left, rect.top, units);
             let (right, bottom) = map_dialog_units(rect.right, rect.bottom, units);
-            let _ = gdi::write_rect(memory, args[1], Rect::new(left, top, right, bottom));
+            let _ = gdi::write_rect_at(memory, arg(1), Rect::new(left, top, right, bottom));
             ok(1)
         }
         "GetDialogBaseUnits" => {
@@ -584,6 +595,9 @@ mod combo_tests;
 
 #[cfg(test)]
 mod dialog_tests;
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests;

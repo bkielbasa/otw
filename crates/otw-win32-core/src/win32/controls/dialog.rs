@@ -402,7 +402,7 @@ pub fn template_logfont_at(style: u32, font: &TemplateFont, dpi: u32) -> LogFont
 
 fn read_sz_or_ord(
     memory: &mut dyn GuestMemory,
-    cursor: &mut u32,
+    cursor: &mut u64,
 ) -> (Option<u32>, Vec<u8>) {
     let (ordinal, units) = read_sz_or_ord_wide(memory, cursor);
     (ordinal, units.iter().map(|&unit| if unit <= 0xFF { unit as u8 } else { b'?' }).collect())
@@ -412,15 +412,15 @@ fn read_sz_or_ord(
 /// (#677).
 fn read_sz_or_ord_wide(
     memory: &mut dyn GuestMemory,
-    cursor: &mut u32,
+    cursor: &mut u64,
 ) -> (Option<u32>, Vec<u16>) {
     let first = memory
-        .read_bytes(*cursor, 2)
+        .read_bytes_at(*cursor, 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .unwrap_or(0);
     if first == 0xFFFF {
         let ordinal = memory
-            .read_bytes(*cursor + 2, 2)
+            .read_bytes_at(*cursor + 2, 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .unwrap_or(0) as u32;
         *cursor += 4;
@@ -429,7 +429,7 @@ fn read_sz_or_ord_wide(
     let mut text = Vec::new();
     for _ in 0..256 {
         let unit = memory
-            .read_bytes(*cursor, 2)
+            .read_bytes_at(*cursor, 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .unwrap_or(0);
         *cursor += 2;
@@ -492,12 +492,21 @@ pub struct DialogTemplate {
 
 /// Parse a dialog template in guest memory, either format.
 pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<DialogTemplate> {
-    let read16 = |memory: &mut dyn GuestMemory, va: u32| memory.read_bytes(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+    parse_template_at(memory, u64::from(template))
+}
+
+/// [`parse_template`] at a whole address: a 64-bit program's in-memory
+/// template (DialogBoxIndirectParam) may be above 4 GiB (#2028). An
+/// item's creation data there has no 32-bit address: none is passed.
+pub fn parse_template_at(memory: &mut dyn GuestMemory, template: u64) -> Option<DialogTemplate> {
+    use crate::win32::GuestMemoryAt;
+    let read16 = |memory: &mut dyn GuestMemory, va: u64| memory.read_bytes_at(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+    let read32 = |memory: &mut dyn GuestMemory, va: u64| memory.read_u32_at(va);
     let extended = read16(memory, template) == 1 && read16(memory, template + 2) == 0xFFFF;
     let (style, ex_style, header) = if extended {
-        (memory.read_u32(template + 12)?, memory.read_u32(template + 8)?, template + 16)
+        (read32(memory, template + 12)?, read32(memory, template + 8)?, template + 16)
     } else {
-        (memory.read_u32(template)?, memory.read_u32(template + 4)?, template + 8)
+        (read32(memory, template)?, read32(memory, template + 4)?, template + 8)
     };
     let item_count = read16(memory, header) as u32;
     let x = read16(memory, header + 2) as i16 as i32;
@@ -513,7 +522,7 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
         // DS_SETFONT: point size (and weight, italic, charset), typeface.
         let point_size = read16(memory, cursor);
         let (weight, italic, charset) = if extended {
-            let bytes = memory.read_bytes(cursor + 4, 2).unwrap_or_else(|| vec![0, 1]);
+            let bytes = memory.read_bytes_at(cursor + 4, 2).unwrap_or_else(|| vec![0, 1]);
             (read16(memory, cursor + 2), bytes[0] != 0, bytes[1])
         } else {
             (0, false, 1)
@@ -532,9 +541,9 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
         cursor = (cursor + 3) & !3;
         let (item_style, item_ex, geometry, id, next) = if extended {
             // helpID, exStyle, style, x, y, cx, cy, DWORD id
-            (memory.read_u32(cursor + 8)?, memory.read_u32(cursor + 4)?, cursor + 12, memory.read_u32(cursor + 20)?, cursor + 24)
+            (read32(memory, cursor + 8)?, read32(memory, cursor + 4)?, cursor + 12, read32(memory, cursor + 20)?, cursor + 24)
         } else {
-            (memory.read_u32(cursor)?, memory.read_u32(cursor + 4)?, cursor + 8, read16(memory, cursor + 16) as u32, cursor + 18)
+            (read32(memory, cursor)?, read32(memory, cursor + 4)?, cursor + 8, read16(memory, cursor + 16) as u32, cursor + 18)
         };
         let ix = read16(memory, geometry) as i16 as i32;
         let iy = read16(memory, geometry + 2) as i16 as i32;
@@ -544,8 +553,8 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
         let (class_ord, class_text) = read_sz_or_ord(memory, &mut cursor);
         let (title_ord, title_text) = read_sz_or_ord_wide(memory, &mut cursor);
         let extra = read16(memory, cursor) as u32;
-        let extra_va = if extra > 0 { cursor + 2 } else { 0 };
-        cursor += 2 + extra;
+        let extra_va = if extra > 0 { u32::try_from(cursor + 2).unwrap_or(0) } else { 0 };
+        cursor += 2 + u64::from(extra);
         let class = match class_ord {
             Some(0x80) => "Button".to_string(),
             Some(0x81) => "Edit".to_string(),
@@ -592,7 +601,12 @@ pub fn create_dialog(
     dlg_proc: u32,
     param: u32,
 ) -> u32 {
-    match parse_template(memory, template) {
+    create_dialog_at(ctx, memory, instance, u64::from(template), owner, dlg_proc, param)
+}
+
+/// [`create_dialog`] of a template at a whole address (#2028).
+pub fn create_dialog_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, template: u64, owner: u32, dlg_proc: u32, param: u32) -> u32 {
+    match parse_template_at(memory, template) {
         Some(template) => create_dialog_from(ctx, memory, instance, &template, owner, dlg_proc, param),
         None => 0,
     }

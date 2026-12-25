@@ -50,6 +50,8 @@ mod multibyte_tests;
 mod high_tests;
 #[cfg(test)]
 mod message_high_tests;
+#[cfg(test)]
+mod native_high_tests;
 
 pub use dbcs::{dbcs, Dbcs};
 pub use self::{multibyte::*, codepage::*, text::*, chars::*, messages::*, counts::*, native::*, version::*};
