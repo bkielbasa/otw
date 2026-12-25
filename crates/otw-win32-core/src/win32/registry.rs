@@ -47,6 +47,11 @@ mod broker;
 mod views;
 /// Open keys as NTDLL's key calls see them (#1955).
 pub mod native;
+/// A key's changes setting an event (RegNotifyChangeKeyValue, #2132).
+pub mod notify;
+#[cfg(test)]
+mod notify_tests;
+mod seeded;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]

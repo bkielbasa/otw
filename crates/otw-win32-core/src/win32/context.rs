@@ -387,6 +387,7 @@ impl ApiContext {
         // Folder watches' events the file layer could not set at once
         // (#1831).
         crate::win32::dirwatch::drain();
+        crate::win32::registry::notify::drain();
         self.shared.borrow_mut().current_thread = memory.current_thread();
         // What other processes asked of this one's memory.
         remote::serve(self, memory);

@@ -192,6 +192,9 @@ pub fn dispatch(
         }
     }
     let pid = ctx.shared.borrow().pid;
+    // A key's changes setting an event, and a closed key's requests (#2132).
+    if base == "RegNotifyChangeKeyValue" { return Some(ApiOutcome::new(super::notify::request(ctx, args), count)); }
+    if base == "RegCloseKey" { super::notify::closed(pid, u64::from(args[0])); }
     // A key its broker opened for a sandboxed process is read (and
     // written, if opened so) through its handle as the broker allowed.
     let token = match granted(args[0]) {
@@ -353,7 +356,6 @@ pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str
             r.save();
             SUCCESS
         }),
-        "RegNotifyChangeKeyValue" => SUCCESS,
         "RegOpenKey" | "RegOpenKeyEx" | "RegCreateKey" | "RegCreateKeyEx" => {
             // The key in the view the process sees or asks for.
             let access = match name {

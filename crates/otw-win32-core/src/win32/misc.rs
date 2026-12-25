@@ -482,7 +482,7 @@ pub fn dispatch(
             use crate::win32::security::api;
             let key = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY);
             // (The descriptor whole: a 64-bit program's may be above 4 GiB, #2028.)
-            api::set_from_descriptor(ctx, memory, key, args[1], arg(2))
+            crate::win32::registry::notify::security_set(args[0], api::set_from_descriptor(ctx, memory, key, args[1], arg(2)))
         }
         // (key, information, descriptor buffer, &its length): the
         // self-relative descriptor GetSecurityInfo would give (#452); too

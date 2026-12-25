@@ -45,6 +45,7 @@ impl Registry {
             registry.root.create(&split(root));
         }
         registry.seed_nt();
+        registry.seed_watched_keys();
         registry
     }
 
@@ -303,6 +304,7 @@ impl Registry {
             at = parent;
         }
         self.dirty = true;
+        super::notify::changed(&self.file, &self.root, path);
         GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.shared_dirty |= is_shared(path);
     }
