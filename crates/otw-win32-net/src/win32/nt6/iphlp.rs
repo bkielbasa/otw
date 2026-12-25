@@ -272,9 +272,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_ptr_at(out, u64::from(va));
             NO_ERROR
         }
+        // (table): one of OTW's (below 4 GiB) freed. A pointer above is
+        // none of its, though its low half may be one, which stays (OTW's
+        // choice: Windows documents only its own tables, #2028).
         "FreeMibTable" => {
-            if p(0) != 0 {
-                ctx.shared.borrow_mut().heap.free(p(0));
+            if let Some(table) = u32::try_from(a[0]).ok().filter(|&t| t != 0) {
+                ctx.shared.borrow_mut().heap.free(table);
             }
             NO_ERROR
         }

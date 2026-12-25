@@ -221,21 +221,23 @@ fn complete_upgrade(ctx: &ApiContext, request_handle: u32, context: u64) -> Resu
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-    // (The handles fit 32 bits: `p`; the buffers and outs whole, `w`: a
-    // 64-bit program's may be above 4 GiB, #2028.)
+    // (Values, `p`; the buffers and outs whole, `w`: a 64-bit program's
+    // may be above 4 GiB; the handles whole too, `h`: one above 4 GiB is
+    // none of OTW's, `handle_arg`, #2028.)
     let p = |i: usize| a[i] as u32;
     let w = |i: usize| a[i];
+    let h = |i: usize| super::handle_arg(a[i]);
     // These return an error code.
     let code = |r: Result<(), u32>| u64::from(r.err().unwrap_or(0));
     Some(match name {
         // (request, context): the WebSocket handle.
-        "WinHttpWebSocketCompleteUpgrade" => match complete_upgrade(ctx, p(0), a[1]) {
+        "WinHttpWebSocketCompleteUpgrade" => match complete_upgrade(ctx, h(0), a[1]) {
             Ok(handle) => u64::from(handle),
             Err(code) => fail(ctx, code),
         },
         // (socket, buffer type, buffer, length)
         "WinHttpWebSocketSend" => {
-            let (handle, kind) = (p(0), p(1));
+            let (handle, kind) = (h(0), p(1));
             if let Err(error) = connection(ctx, handle) {
                 return Some(u64::from(error));
             }
@@ -252,7 +254,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (socket, buffer, length, &read, &buffer type)
         "WinHttpWebSocketReceive" => {
-            let handle = p(0);
+            let handle = h(0);
             if let Err(error) = connection(ctx, handle) {
                 return Some(u64::from(error));
             }
@@ -281,7 +283,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (socket, status, reason, its length in bytes)
         "WinHttpWebSocketClose" | "WinHttpWebSocketShutdown" => {
-            let handle = p(0);
+            let handle = h(0);
             if let Err(error) = connection(ctx, handle) {
                 return Some(u64::from(error));
             }
@@ -300,7 +302,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (socket, &status, reason buffer, its length, &length used)
         "WinHttpWebSocketQueryCloseStatus" => {
-            let connection = match connection(ctx, p(0)) {
+            let connection = match connection(ctx, h(0)) {
                 Ok(connection) => connection,
                 Err(error) => return Some(u64::from(error)),
             };

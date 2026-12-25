@@ -346,8 +346,9 @@ fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, socket
     }
     // The same file object: one completion port binding (#1553).
     crate::win32::kernel32::duplicate_file_port(ctx, socket, copy);
+    // (The copy's out whole: a 64-bit program's may be above 4 GiB, #2028.)
     if args[3] != 0 {
-        let _ = memory.write_ptr(args[3] as u32, u64::from(copy));
+        let _ = memory.write_ptr_at(args[3], u64::from(copy));
     }
     if args[6] as u32 & DUPLICATE_CLOSE_SOURCE != 0 {
         let _ = call(ctx, memory, "CloseHandle", &[u64::from(handle)]);

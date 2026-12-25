@@ -200,3 +200,34 @@ fn a_status_callback_above_4_gib_is_kept_and_given_back_whole() {
     }
     low_half_untouched(&m);
 }
+
+/// A HINTERNET above 4 GiB whose low half is one of OTW's (Round 19 of
+/// #2028): none of OTW's, so ERROR_INVALID_HANDLE (6), and the session
+/// and connection at its low half are neither closed nor read; one whose
+/// low half is 0 is no NULL (the global options).
+#[test]
+fn a_hinternet_above_4_gib_is_none_of_otws_handles() {
+    let (ctx, mut m) = x64();
+    let agent = put(&mut m, H, "High/1.0");
+    let session = api(&ctx, &mut m, "InternetOpenW", &[agent, 1, 0, 0, 0]);
+    let host = put(&mut m, H + 0x100, "example.invalid");
+    let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, 80, 0, 0, 3, 0, 0]);
+    assert!(session != 0 && connect != 0);
+    let last_error = |ctx: &ApiContext| ctx.shared.borrow().last_error;
+    let (value, length) = (H + 0x200, H + 0x208);
+    for handle in [session, connect, 0] {
+        let alias = (1 << 32) | handle;
+        m.write_u32_at(length, 8).unwrap();
+        assert_eq!(api(&ctx, &mut m, "InternetQueryOptionW", &[alias, u64::from(OPTION_CALLBACK), value, length]), 0);
+        assert_eq!(last_error(&ctx), 6, "InternetQueryOptionW");
+        m.write_u32_at(value, 5000).unwrap();
+        assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[alias, 2, value, 4]), 0);
+        assert_eq!(last_error(&ctx), 6, "InternetSetOptionW");
+        assert_eq!(api(&ctx, &mut m, "InternetCloseHandle", &[alias]), 0);
+        assert_eq!(last_error(&ctx), 6, "InternetCloseHandle");
+    }
+    // Still open: the connection is closed with its session.
+    assert_eq!(api(&ctx, &mut m, "InternetCloseHandle", &[connect]), 1);
+    assert_eq!(api(&ctx, &mut m, "InternetCloseHandle", &[session]), 1);
+    low_half_untouched(&m);
+}

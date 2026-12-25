@@ -300,3 +300,39 @@ fn a_proxy_resolvers_handle_and_result_above_4_gib_are_whole() {
     assert_eq!((m.read_u32_at(result), m.read_u64_at(result + 8)), (Some(0), Some(0)));
     low_half_untouched(&m);
 }
+
+/// A HINTERNET above 4 GiB whose low half is one of OTW's (Round 19 of
+/// #2028): none of OTW's, so ERROR_INVALID_HANDLE (6), and the handle at
+/// its low half is neither closed nor changed. WinHttpFreeProxyResult of
+/// a result whose entries are above 4 GiB frees none of OTW's blocks.
+#[test]
+fn a_hinternet_above_4_gib_is_none_of_otws_handles() {
+    let (ctx, mut m) = x64();
+    let (session, connect, request) = open(&ctx, &mut m, "example.invalid", 80, "GET");
+    let last_error = |ctx: &ApiContext| ctx.shared.borrow().last_error;
+    for handle in [session, connect, request] {
+        let alias = (1 << 32) | handle;
+        assert_eq!(api(&ctx, &mut m, "WinHttpCloseHandle", &[alias]), 0);
+        assert_eq!(last_error(&ctx), 6, "WinHttpCloseHandle");
+        assert_eq!(api(&ctx, &mut m, "WinHttpSetTimeouts", &[alias, 1, 1, 1, 1]), 0);
+        assert_eq!(last_error(&ctx), 6, "WinHttpSetTimeouts");
+        assert_eq!(api(&ctx, &mut m, "WinHttpQueryAuthSchemes", &[alias, H + 0x1000, H + 0x1004, H + 0x1008]), 0);
+        assert_eq!(last_error(&ctx), 6, "WinHttpQueryAuthSchemes");
+        assert_eq!(api(&ctx, &mut m, "WinHttpWebSocketClose", &[alias, 1000, 0, 0]), 6);
+        assert_eq!(crate::win32::nt6::winhttp::call(&ctx, &mut m, "WinHttpResetAutoProxy", &[alias, 0]), Some(6));
+    }
+    // The handles at the low halves are still open, as they were.
+    assert_eq!(api(&ctx, &mut m, "WinHttpSetTimeouts", &[request, 1, 1, 1, 1]), 1);
+    for handle in [request, connect, session] {
+        assert_eq!(api(&ctx, &mut m, "WinHttpCloseHandle", &[handle]), 1);
+    }
+    // A WINHTTP_PROXY_RESULT whose entries are above 4 GiB, with an OTW
+    // block at their low half.
+    let block = ctx.shared.borrow().heap.alloc(64).unwrap();
+    let result = H + 0x2000;
+    m.write_u32_at(result, 1).unwrap();
+    m.write_u64_at(result + 8, (1 << 32) | u64::from(block)).unwrap();
+    assert_eq!(api(&ctx, &mut m, "WinHttpFreeProxyResult", &[result]), 0);
+    assert!(ctx.shared.borrow().heap.size_of(block).is_some(), "OTW's block is still there");
+    low_half_untouched(&m);
+}

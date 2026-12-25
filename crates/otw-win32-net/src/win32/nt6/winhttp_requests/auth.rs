@@ -219,6 +219,8 @@ pub fn set_option(ctx: &ApiContext, handle: u32, option: u32, text: String) -> R
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
+    // (The request whole: one above 4 GiB is none of OTW's, #2028.)
+    let h = |i: usize| super::handle_arg(a[i]);
     let result = |r: Result<(), u32>| match r {
         Ok(()) => 1,
         Err(code) => fail(ctx, code),
@@ -230,7 +232,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if a[1] == 0 || a[2] == 0 || a[3] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let found = with_handles(ctx, |handles| match handles.get(p(0)).map(|e| &e.item) {
+            let found = with_handles(ctx, |handles| match handles.get(h(0)).map(|e| &e.item) {
                 Some(Item::Request(request)) => match &request.stage {
                     Stage::Answered(answer) => challenge(&answer.head).ok_or(ERROR_INVALID_OPERATION),
                     _ => Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE),
@@ -254,7 +256,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let user = if a[3] == 0 { String::new() } else { read_wide(memory, a[3]) };
             let password = if a[4] == 0 { String::new() } else { read_wide(memory, a[4]) };
             result(with_handles(ctx, |handles| {
-                let request = handles.request_mut(p(0))?;
+                let request = handles.request_mut(h(0))?;
                 if scheme & ANSWERED == 0 {
                     return Err(ERROR_NOT_SUPPORTED);
                 }

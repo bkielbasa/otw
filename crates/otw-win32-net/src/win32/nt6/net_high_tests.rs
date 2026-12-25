@@ -28,6 +28,23 @@ fn low_half_untouched(m: &High) {
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
 
+/// DnsFree (flat and record list) and DnsRecordListFree of a pointer
+/// above 4 GiB whose low half is one of OTW's blocks (Round 19 of #2028):
+/// it is none of OTW's records, and that block stays.
+#[test]
+fn dns_free_above_4_gib_frees_none_of_otws_blocks() {
+    let (ctx, mut m) = x64();
+    let block = ctx.shared.borrow().heap.alloc(64).unwrap();
+    let alias = (1 << 32) | u64::from(block);
+    for (name, kind) in [("DnsFree", 0), ("DnsFree", 1), ("DnsRecordListFree", 1)] {
+        assert_eq!(api(&ctx, &mut m, name, &[alias, kind]), 0);
+        assert!(ctx.shared.borrow().heap.size_of(block).is_some(), "{name}({kind}): OTW's block is still there");
+    }
+    assert_eq!(api(&ctx, &mut m, "DnsFree", &[u64::from(block), 0]), 0);
+    assert!(ctx.shared.borrow().heap.size_of(block).is_none(), "freed");
+    low_half_untouched(&m);
+}
+
 #[test]
 fn a_64_bit_programs_adapters_hint_handles_and_records_above_4_gib_are_whole() {
     let card = CardStatus {

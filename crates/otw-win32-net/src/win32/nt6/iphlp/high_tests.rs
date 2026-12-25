@@ -124,3 +124,19 @@ fn interface_calls_above_4_gib_are_whole() {
     netcfg::set_test_cards(None);
     low_half_untouched(&m);
 }
+
+/// FreeMibTable of a pointer above 4 GiB whose low half is one of OTW's
+/// tables (Round 19 of #2028): it is none of them, and that table stays;
+/// the table itself is freed.
+#[test]
+fn free_mib_table_above_4_gib_frees_none_of_otws_tables() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let table = ctx.shared.borrow().heap.alloc(64).unwrap();
+    assert_eq!(api(&ctx, &mut m, "FreeMibTable", &[(1 << 32) | u64::from(table)]), NO_ERROR);
+    assert!(ctx.shared.borrow().heap.size_of(table).is_some(), "OTW's table is still there");
+    assert_eq!(api(&ctx, &mut m, "FreeMibTable", &[u64::from(table)]), NO_ERROR);
+    assert!(ctx.shared.borrow().heap.size_of(table).is_none(), "freed");
+    low_half_untouched(&m);
+}

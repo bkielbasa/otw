@@ -95,7 +95,9 @@ fn entry_layout(size: u32) -> (u32, u32, u32) {
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-    let p = |i: usize| a[i] as u32;
+    // (The session and the resolver whole: one above 4 GiB is none of
+    // OTW's, #2028.)
+    let h = |i: usize| super::handle_arg(a[i]);
     let size = memory.ptr_size();
     Some(match name {
         // (session, &resolver): returns an error code.
@@ -105,7 +107,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if a[1] == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
-            let session = p(0);
+            let session = h(0);
             let created = with_handles(ctx, |handles| {
                 let usable = match handles.get(session) {
                     Some(entry) => matches!(entry.item, Item::Session(_)) && entry.asynchronous,
@@ -127,7 +129,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (resolver, url, WINHTTP_AUTOPROXY_OPTIONS, context):
         // ERROR_IO_PENDING, the answer to come on the callback.
         "WinHttpGetProxyForUrlEx" => {
-            let handle = p(0);
+            let handle = h(0);
             let session = with_handles(ctx, |handles| match handles.get(handle).map(|e| &e.item) {
                 Some(Item::Resolver(resolver)) if resolver.busy => Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE),
                 Some(Item::Resolver(resolver)) => Ok(resolver.session),
@@ -159,7 +161,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if a[1] == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
-            let answer = with_handles(ctx, |handles| match handles.get(p(0)).map(|e| &e.item) {
+            let answer = with_handles(ctx, |handles| match handles.get(h(0)).map(|e| &e.item) {
                 Some(Item::Resolver(resolver)) => resolver.answer.clone().ok_or(ERROR_WINHTTP_INCORRECT_HANDLE_STATE),
                 Some(_) => Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE),
                 None => Err(ERROR_INVALID_HANDLE),
@@ -198,11 +200,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(0);
             }
             let count = memory.read_u32_at(a[0]).unwrap_or(0).min(4096);
-            let block = memory.read_ptr_at(a[0] + u64::from(size)).unwrap_or(0) as u32;
+            // (OTW's entries and texts are below 4 GiB: a pointer above
+            // is none of them, though its low half may be one, which
+            // stays, #2028.)
+            let block = u32::try_from(memory.read_ptr_at(a[0] + u64::from(size)).unwrap_or(0)).unwrap_or(0);
             let (entry_size, text_at, _) = entry_layout(size);
             if block != 0 {
                 for i in 0..count {
-                    let text = memory.read_ptr(block + i * entry_size + text_at).unwrap_or(0) as u32;
+                    let text = u32::try_from(memory.read_ptr(block + i * entry_size + text_at).unwrap_or(0)).unwrap_or(0);
                     if text != 0 {
                         ctx.shared.borrow_mut().heap.free(text);
                     }

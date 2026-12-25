@@ -373,6 +373,14 @@ impl Handles {
     }
 }
 
+/// A HINTERNET a program hands back, whole: OTW's are below 4 GiB, so one
+/// above is none of them (u32::MAX, never one: they are multiples of 4),
+/// though its low half may be one, which it must not close or use (OTW's
+/// choice: ERROR_INVALID_HANDLE, as for any handle it never gave, #2028).
+pub fn handle_arg(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
 fn with_handles<R>(ctx: &ApiContext, f: impl FnOnce(&mut Handles) -> R) -> R {
     f(ctx.shared.borrow_mut().ext.get_mut::<Handles>())
 }
@@ -919,10 +927,12 @@ fn read_counted(memory: &mut dyn GuestMemory, va: u64, length: u32) -> String {
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-    // (The handles, HINTERNETs of OTW's, fit 32 bits: `p`; every address
-    // whole, `w`: a 64-bit program's may be above 4 GiB, #2028.)
+    // (Values, `p`; every address whole, `w`: a 64-bit program's may be
+    // above 4 GiB; a HINTERNET whole too, `h`: OTW's fit 32 bits, one
+    // above is none of them, `handle_arg`, #2028.)
     let p = |i: usize| a[i] as u32;
     let w = |i: usize| a[i];
+    let h = |i: usize| handle_arg(a[i]);
     let result = |r: Result<(), u32>| match r {
         Ok(()) => 1,
         Err(code) => fail(ctx, code),
@@ -947,7 +957,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (session, server, port, reserved)
         "WinHttpConnect" => {
             let host = read_wide(memory, w(1));
-            let session = p(0);
+            let session = h(0);
             let connect = with_handles(ctx, |handles| match handles.get(session).map(|e| &e.item) {
                 Some(Item::Session(_)) if host.is_empty() => Err(ERROR_WINHTTP_INVALID_URL),
                 Some(Item::Session(_)) => Ok(handles.add(Item::Connect(Connect { session, host, port: p(2) as u16 }), Some(session))),
@@ -983,7 +993,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
             let secure = p(6) & FLAG_SECURE != 0;
-            let connect = p(0);
+            let connect = h(0);
             let opened = with_handles(ctx, |handles| {
                 let (session, host, port) = match handles.get(connect).map(|e| &e.item) {
                     Some(Item::Connect(c)) => (c.session, c.host.clone(), c.port),
@@ -1031,7 +1041,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             result(with_handles(ctx, |handles| {
-                handles.request_mut(p(0))?.headers.add_lines(&text, p(3)).map_err(|e| match e {
+                handles.request_mut(h(0))?.headers.add_lines(&text, p(3)).map_err(|e| match e {
                     http::HeaderError::Exists => errors::HEADER_ALREADY_EXISTS,
                     http::HeaderError::NotFound => errors::HEADER_NOT_FOUND,
                     http::HeaderError::Invalid => ERROR_INVALID_PARAMETER,
@@ -1041,7 +1051,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, headers, their length, optional data, its length,
         // total length, context)
         "WinHttpSendRequest" => {
-            let handle = p(0);
+            let handle = h(0);
             let extra = read_counted(memory, w(1), p(2));
             let first = if w(3) != 0 && p(4) != 0 { memory.read_bytes_at(w(3), p(4).min(64 << 20) as usize).unwrap_or_default() } else { Vec::new() };
             let total = if p(5) == IGNORE_TOTAL_LENGTH && p(4) == 0 { Some(0) } else { Some(u64::from(p(5).max(p(4)))) };
@@ -1078,7 +1088,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, buffer, count, &written)
         "WinHttpWriteData" => {
-            let handle = p(0);
+            let handle = h(0);
             let data = memory.read_bytes_at(w(1), p(2).min(64 << 20) as usize).unwrap_or_default();
             match write_work(ctx, handle, &data) {
                 Ok(written) => {
@@ -1094,7 +1104,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, reserved)
         "WinHttpReceiveResponse" => {
-            let handle = p(0);
+            let handle = h(0);
             if let Err(code) = with_handles(ctx, |handles| handles.request_mut(handle).map(|_| ())) {
                 return Some(fail(ctx, code));
             }
@@ -1108,7 +1118,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, &available): asynchronously the count comes with
         // DATA_AVAILABLE.
         "WinHttpQueryDataAvailable" => {
-            let handle = p(0);
+            let handle = h(0);
             if asynchronous(ctx, handle) {
                 if let Err(code) = with_handles(ctx, |handles| handles.request_mut(handle).map(|_| ())) {
                     return Some(fail(ctx, code));
@@ -1128,7 +1138,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, buffer, count, &read)
         "WinHttpReadData" => {
-            let handle = p(0);
+            let handle = h(0);
             if w(3) != 0 {
                 let _ = memory.write_u32_at(w(3), 0);
             }
@@ -1153,9 +1163,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         // (request, info level and flags, name, buffer, &length, &index)
-        "WinHttpQueryHeaders" => result(query_headers(ctx, memory, p(0), p(1), w(2), w(3), w(4), w(5))),
+        "WinHttpQueryHeaders" => result(query_headers(ctx, memory, h(0), p(1), w(2), w(3), w(4), w(5))),
         "WinHttpCloseHandle" => {
-            let handle = p(0);
+            let handle = h(0);
             // An asynchronous handle whose callback wants HANDLE_CLOSING
             // gets it last, on its callback thread; others go now.
             let later = with_handles(ctx, |handles| {
@@ -1189,7 +1199,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // before, or WINHTTP_INVALID_STATUS_CALLBACK.
         "WinHttpSetStatusCallback" => {
             let previous = with_handles(ctx, |handles| {
-                let entry = handles.get_mut(p(0))?;
+                let entry = handles.get_mut(h(0))?;
                 entry.notify = p(2);
                 Some(core::mem::replace(&mut entry.callback, a[1]))
             });
@@ -1207,7 +1217,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             result(with_handles(ctx, |handles| {
-                let entry = handles.get_mut(p(0)).ok_or(ERROR_INVALID_HANDLE)?;
+                let entry = handles.get_mut(h(0)).ok_or(ERROR_INVALID_HANDLE)?;
                 for (option, i) in [(OPTION_RESOLVE_TIMEOUT, 1), (OPTION_CONNECT_TIMEOUT, 2), (OPTION_SEND_TIMEOUT, 3), (OPTION_RECEIVE_TIMEOUT, 4)] {
                     entry.options.insert(option, p(i));
                 }
@@ -1215,9 +1225,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }))
         }
         // (handle, option, buffer, length)
-        "WinHttpSetOption" => result(set_option(ctx, memory, p(0), p(1), w(2), p(3))),
+        "WinHttpSetOption" => result(set_option(ctx, memory, h(0), p(1), w(2), p(3))),
         // (handle, option, buffer, &length)
-        "WinHttpQueryOption" => result(query_option(ctx, memory, p(0), p(1), w(2), w(3))),
+        "WinHttpQueryOption" => result(query_option(ctx, memory, h(0), p(1), w(2), w(3))),
         // (url, length, flags, URL_COMPONENTS)
         "WinHttpCrackUrl" => {
             let scheme = |number: i32| match number {

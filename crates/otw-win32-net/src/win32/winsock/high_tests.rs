@@ -916,6 +916,14 @@ fn a_sockets_information_calls_take_their_places_above_4_gib_whole() {
     p.put(H, &[0xEE; 4]);
     assert_eq!(k32(&mut p, "GetHandleInformation", &[s, H]), 1);
     assert_eq!(p.u32_at(H), 1);
+    // DuplicateHandle in the process: the copy at its out's whole address
+    // (it was written at the low half, Round 19 of #2028).
+    let copy_at = H + 0x3000;
+    p.put(copy_at, &[0xEE; 8]);
+    assert_eq!(k32(&mut p, "DuplicateHandle", &[u64::MAX, s, u64::MAX, copy_at, 0, 0, 2]), 1);
+    let copy = p.u64_at(copy_at);
+    assert!(copy != 0 && copy != 0xEEEE_EEEE_EEEE_EEEE && copy != s, "the copy: {copy:x}");
+    assert_eq!(k32(&mut p, "CloseHandle", &[copy]), 1);
     p.ws2("closesocket", &[s]);
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }

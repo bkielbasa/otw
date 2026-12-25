@@ -111,6 +111,14 @@ pub struct Entry {
     pub callback: u64,
 }
 
+/// A HINTERNET a program hands back, whole: OTW's are below 4 GiB, so one
+/// above is none of them (u32::MAX, never one: they are multiples of 4),
+/// though its low half may be one, which it must not close or use (OTW's
+/// choice: ERROR_INVALID_HANDLE, as for any handle it never gave, #2028).
+pub fn handle_arg(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
 #[derive(Default)]
 pub struct Handles {
     next: u32,
@@ -155,7 +163,7 @@ impl Handles {
     }
 
     /// Close a handle and those under it (a session's connections and
-    /// their requests).
+    /// their requests). (A program's, whole: [`handle_arg`].)
     pub fn close(&mut self, handle: u32) -> bool {
         if self.entries.remove(&handle).is_none() {
             return false;

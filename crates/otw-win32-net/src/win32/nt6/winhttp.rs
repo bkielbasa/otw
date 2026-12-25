@@ -146,9 +146,11 @@ impl ProxyQuery {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     // (Every structure and out whole, `w`: a 64-bit program's may be above
-    // 4 GiB, #2028; the session a handle of OTW's.)
+    // 4 GiB, #2028; the session a handle of OTW's, whole too, `h`: one
+    // above 4 GiB is none of them, `handle_arg`.)
     let p = |i: usize| a[i] as u32;
     let w = |i: usize| a[i];
+    let h = |i: usize| super::winhttp_requests::handle_arg(a[i]);
     let size = u64::from(memory.ptr_size());
     Some(match name {
         // WINHTTP_CURRENT_USER_IE_PROXY_CONFIG: fAutoDetect, then the
@@ -229,7 +231,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (session, flags): the scripts kept are fetched again. Returns
         // an error code.
         "WinHttpResetAutoProxy" => {
-            if super::winhttp_requests::session_connect_ms(ctx, p(0)).is_some() {
+            if super::winhttp_requests::session_connect_ms(ctx, h(0)).is_some() {
                 autoproxy::forget();
                 0
             } else {
@@ -238,7 +240,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (session, url, WINHTTP_AUTOPROXY_OPTIONS, WINHTTP_PROXY_INFO)
         "WinHttpGetProxyForUrl" => {
-            let query = match ProxyQuery::read(ctx, memory, p(0), w(1), w(2)) {
+            let query = match ProxyQuery::read(ctx, memory, h(0), w(1), w(2)) {
                 Ok(query) => query,
                 Err(code) => return Some(fail(ctx, code)),
             };

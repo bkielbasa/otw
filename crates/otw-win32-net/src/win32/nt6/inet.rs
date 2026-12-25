@@ -568,8 +568,11 @@ fn session_headers(handles: &handles::Handles, session: u32, flags: u32) -> Head
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-    // (Values and handles by `p`; a 64-bit program's pointers whole, `a`.)
+    // (Values by `p`; a 64-bit program's pointers whole, `a`; its
+    // HINTERNETs whole too, `h`: one above 4 GiB is none of OTW's,
+    // `handles::handle_arg`, #2028.)
     let p = |i: usize| a[i] as u32;
+    let h = |i: usize| handles::handle_arg(a[i]);
     let wide = name.ends_with('W');
     Some(match name {
         // (&flags, name, name length, reserved): whether the internet is
@@ -636,7 +639,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (session, server, port, user, password, service, flags, context)
         "InternetConnectW" | "InternetConnectA" => {
-            let session = p(0);
+            let session = h(0);
             match with_handles(ctx, |h| h.get(session).map(|e| e.item.kind())) {
                 None => return Some(fail(ctx, ERROR_INVALID_HANDLE)),
                 Some(handles::TYPE_INTERNET) => {}
@@ -666,7 +669,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (connection, verb, object, version, referrer, accept types,
         // flags, context)
         "HttpOpenRequestW" | "HttpOpenRequestA" => {
-            let handle = p(0);
+            let handle = h(0);
             let found = with_handles(ctx, |handles| match handles.get(handle).map(|e| &e.item) {
                 Some(Item::Connect(c)) => Ok((c.session, c.host.clone(), c.port, c.user.clone(), c.password.clone(), c.flags)),
                 Some(_) => Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
@@ -713,7 +716,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, headers, length, modifiers)
         "HttpAddRequestHeadersW" | "HttpAddRequestHeadersA" => {
             let text = read_counted(memory, a[1], p(2), wide);
-            let handle = p(0);
+            let handle = h(0);
             let result = with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
                 Some(Item::Request(request)) => request.headers.add_lines(&text, p(3)).map_err(|e| match e {
                     http::HeaderError::Exists => errors::HEADER_ALREADY_EXISTS,
@@ -732,12 +735,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "HttpSendRequestW" | "HttpSendRequestA" => {
             let extra = read_counted(memory, a[1], p(2), wide);
             let body = if a[3] != 0 && p(4) != 0 { memory.read_bytes_at(a[3], p(4).min(64 << 20) as usize).unwrap_or_default() } else { Vec::new() };
-            send(ctx, p(0), &extra, body)
+            send(ctx, h(0), &extra, body)
         }
         // (request, INTERNET_BUFFERS in, out, flags, context): the body
         // follows (InternetWriteFile), and HttpEndRequest sends it all.
         "HttpSendRequestExW" | "HttpSendRequestExA" => {
-            let handle = p(0);
+            let handle = h(0);
             let (mut extra, mut first) = (String::new(), Vec::new());
             if a[1] != 0 {
                 // INTERNET_BUFFERS (dwStructSize, Next, lpcszHeader,
@@ -772,7 +775,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, buffer, count, &written)
         "InternetWriteFile" => {
             let data = memory.read_bytes_at(a[1], p(2).min(64 << 20) as usize).unwrap_or_default();
-            let handle = p(0);
+            let handle = h(0);
             let result = with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
                 Some(Item::Request(Request { stage: Stage::Writing(body), .. })) => {
                     body.extend_from_slice(&data);
@@ -794,7 +797,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, buffers out, flags, context)
         "HttpEndRequestW" | "HttpEndRequestA" => {
-            let handle = p(0);
+            let handle = h(0);
             let body = with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
                 Some(Item::Request(request)) => match core::mem::replace(&mut request.stage, Stage::Opened) {
                     Stage::Writing(body) => Ok(body),
@@ -813,7 +816,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (session, url, headers, length, flags, context)
         "InternetOpenUrlW" | "InternetOpenUrlA" => {
-            let session = p(0);
+            let session = h(0);
             let agent_headers = with_handles(ctx, |handles| match handles.get(session).map(|e| e.item.kind()) {
                 Some(handles::TYPE_INTERNET) => Ok(session_headers(handles, session, p(4))),
                 Some(_) => Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
@@ -846,7 +849,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if a[3] != 0 {
                 let _ = memory.write_u32_at(a[3], 0);
             }
-            match read_body(ctx, p(0), p(2) as usize) {
+            match read_body(ctx, h(0), p(2) as usize) {
                 Ok(bytes) => {
                     if !bytes.is_empty() && memory.write_bytes_at(a[1], &bytes).is_none() {
                         return Some(fail(ctx, ERROR_INVALID_PARAMETER));
@@ -867,7 +870,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let length_at = a[1] + 4 * size + 8;
             let buffer = memory.read_ptr_at(buffer_at).unwrap_or(0);
             let length = memory.read_u32_at(length_at).unwrap_or(0);
-            match read_body(ctx, p(0), length as usize) {
+            match read_body(ctx, h(0), length as usize) {
                 Ok(bytes) => {
                     let _ = memory.write_bytes_at(buffer, &bytes);
                     let _ = memory.write_u32_at(length_at, bytes.len() as u32);
@@ -877,7 +880,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         // (request, &available, flags, context)
-        "InternetQueryDataAvailable" => match available(ctx, p(0)) {
+        "InternetQueryDataAvailable" => match available(ctx, h(0)) {
             Ok(count) => {
                 if a[1] != 0 {
                     let _ = memory.write_u32_at(a[1], count as u32);
@@ -887,15 +890,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             Err(code) => fail(ctx, code),
         },
         // (request, info level and flags, buffer, &length, &index)
-        "HttpQueryInfoW" | "HttpQueryInfoA" => match query_info(ctx, memory, p(0), p(1), a[2], a[3], a[4], wide) {
+        "HttpQueryInfoW" | "HttpQueryInfoA" => match query_info(ctx, memory, h(0), p(1), a[2], a[3], a[4], wide) {
             Ok(()) => 1,
             Err(code) => fail(ctx, code),
         },
         // (window, request, error, flags, &data): the credential dialog
         // for a 401 or a 407 (#1005; `dialog`).
-        "InternetErrorDlg" => error_dialog(ctx, memory, p(0), p(1), p(2), p(3)) as u64,
+        "InternetErrorDlg" => error_dialog(ctx, memory, p(0), h(1), p(2), p(3)) as u64, // guard: values (a window, the request whole, an error, flags)
         "InternetCloseHandle" => {
-            if with_handles(ctx, |handles| handles.close(p(0))) {
+            if with_handles(ctx, |handles| handles.close(h(0))) {
                 1
             } else {
                 fail(ctx, ERROR_INVALID_HANDLE)
@@ -904,7 +907,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (handle, callback): the one before; kept, not called.
         "InternetSetStatusCallback" | "InternetSetStatusCallbackW" | "InternetSetStatusCallbackA" => {
             let invalid = if memory.ptr_size() == 8 { u64::MAX } else { u64::from(u32::MAX) };
-            let handle = p(0);
+            let handle = h(0);
             let previous = with_handles(ctx, |handles| {
                 let entry = handles.get_mut(handle)?;
                 let previous = core::mem::replace(&mut entry.callback, a[1]);
@@ -930,10 +933,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // handle, such as INTERNET_OPTION_SETTINGS_CHANGED after a proxy
         // change) are taken, and a handle's are kept.
         "InternetSetOptionW" | "InternetSetOptionA" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(1);
             }
-            match set_option(ctx, memory, p(0), p(1), a[2], p(3), wide) {
+            match set_option(ctx, memory, h(0), p(1), a[2], p(3), wide) {
                 Ok(()) => 1,
                 Err(code) => fail(ctx, code),
             }
@@ -943,8 +946,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if a[3] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            if p(0) != 0 {
-                return Some(match query_handle_option(ctx, memory, p(0), p(1), a[2], a[3], wide) {
+            if a[0] != 0 {
+                return Some(match query_handle_option(ctx, memory, h(0), p(1), a[2], a[3], wide) {
                     Ok(()) => 1,
                     Err(code) => fail(ctx, code),
                 });

@@ -215,11 +215,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (records, free type): DnsFreeFlat 0, DnsFreeRecordList 1,
         // DnsFreeParsedMessageFields 2.
+        // OTW's records and blocks are below 4 GiB: a pointer above is
+        // none of them, though its low half may be one, which stays (OTW's
+        // choice: Windows documents only its own, #2028).
         "DnsRecordListFree" | "DnsFree" => {
+            let Ok(first) = u32::try_from(a[0]) else { return Some(0) };
             if p(1) == 1 || name == "DnsRecordListFree" {
-                free_records(ctx, memory, p(0));
-            } else if p(0) != 0 {
-                ctx.shared.borrow_mut().heap.free(p(0));
+                free_records(ctx, memory, first);
+            } else if first != 0 {
+                ctx.shared.borrow_mut().heap.free(first);
             }
             0
         }
@@ -566,7 +570,8 @@ fn free_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: u32) {
         if record == 0 {
             break;
         }
-        let next = memory.read_ptr(record).unwrap_or(0) as u32;
+        // (A next record above 4 GiB is none of OTW's: the walk ends.)
+        let next = u32::try_from(memory.read_ptr(record).unwrap_or(0)).unwrap_or(0);
         ctx.shared.borrow_mut().heap.free(record);
         record = next;
     }
