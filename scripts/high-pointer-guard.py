@@ -11,7 +11,9 @@ This script fails when one of their match arms uses a cut argument as an
 address again: `memory.read_u32(args[2])`, `write_wide(memory, p(1), ..)`,
 or hands one to a helper whose `u32` parameter there it uses as an
 address, itself or through the helpers it calls (`send_input(ctx, memory,
-args[0], args[1], args[2])`, #2084).
+args[0], args[1], args[2])`, #2084). It also fails on a handler table
+called directly with a list of OTW's own outside `x64::as_call`, which
+runs in the scope of the call it is made in (#2066).
 
 Usage:
   scripts/high-pointer-guard.py [--root DIR]   check the tree
@@ -1401,6 +1403,80 @@ def check_stack_tree(root):
     return problems
 
 
+# A handler OTW calls itself has a scope of its own (`x64::own_call`,
+# #2066): `dispatch_with_memory` and `dispatch_forwarded` give it one. A
+# handler table called directly with a list of OTW's own
+# (`kernel32::dispatch(ctx, memory, "GetFullPathNameA", &[..])`) runs in
+# the scope of the call it is made in, and `whole_arg` then takes the
+# program's argument for any value of its own with the same low half (its
+# own 0 for the program's pointer at 0x8_0000_0000). Such a call is made
+# inside `x64::as_call` (or `with_whole`, `as_call_in`) with its own whole
+# arguments, or through `dispatch_with_memory`. What the source cannot
+# show: a handler called by its Rust function's name, or a table called
+# with a list built elsewhere (a variable); those are not flagged.
+DIRECT_CALL = re.compile(r'(?<![\w.])(?:[a-z_]\w*::)*dispatch\w*\(\s*&?(?:self\.)?ctx\s*,\s*[^,()]+,\s*"[A-Za-z0-9_]+"\s*,\s*&\[')
+SCOPED = re.compile(r"\b(?:as_call|as_call_in|with_whole)\(")
+DIRECT_EXEMPT = "guard: own call"
+TEST_MODULE = re.compile(r"^#\[cfg\((?:[^\]]*\W)?test\b[^\]]*\)\]\s*\n\s*(?:#\[[^\]]*\]\s*\n\s*)*mod\s+\w+\s*\{", re.M)
+
+
+def check_direct_text(path, text):
+    """The handler tables a file calls directly with a list of its own
+    outside a scope of the call's own (#2066)."""
+    found = TEST_MODULE.search(text)
+    lines = (text[:found.start()] if found else text).splitlines()
+    problems = []
+    for number, line in enumerate(lines, 1):
+        code = line.split("//", 1)[0]
+        if not DIRECT_CALL.search(code) or DIRECT_EXEMPT in line:
+            continue
+        # The statement it is in: this line and the two before it.
+        context = "\n".join(l.split("//", 1)[0] for l in lines[max(0, number - 3):number])
+        if SCOPED.search(context):
+            continue
+        problems.append(f"{path}:{number}: a handler called directly with OTW's own arguments, in the scope of the "
+                        f"call it is made in: make it inside x64::as_call with its own whole arguments "
+                        f"(#2066): {line.strip()}")
+    return problems
+
+
+def check_direct_tree(root):
+    problems = []
+    for path, text in sources(root):
+        problems += check_direct_text(path, text)
+    return problems
+
+
+def self_test_direct():
+    """Handlers called directly (#2066)."""
+    bad = '''
+fn get_full_path_name_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
+    let value = crate::win32::kernel32::dispatch(ctx, memory, "GetFullPathNameA", &[path, room, block, 0]);
+    let other = dispatch(&ctx, memory, "IsBadReadPtr", &[0, 4]).map_or(0, |o| o.value);
+}
+'''
+    found = check_direct_text("x.rs", bad)
+    assert [p.split(":")[1] for p in found] == ["3", "4"], found
+    good = '''
+fn get_full_path_name_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
+    let value = crate::win32::x64::as_call(ctx, &whole, || {
+        crate::win32::kernel32::dispatch(ctx, memory, "GetFullPathNameA", &[path, room, block, 0])
+    });
+    let alias = security::api::dispatch(ctx, memory, "IsUserAnAdmin", args);
+    let own = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &name, &[0, 4], 0);
+    let values = kernel32::dispatch(ctx, memory, "CloseHandle", &[handle]); // guard: own call (a handle)
+    // kernel32::dispatch(ctx, memory, "GetFullPathNameA", &[path]) was the bug.
+}
+#[cfg(test)]
+mod tests {
+    fn t() {
+        dispatch(&ctx, &mut m, "IsBadReadPtr", &[0, 4]);
+    }
+}
+'''
+    assert check_direct_text("x.rs", good) == [], check_direct_text("x.rs", good)
+
+
 def self_test_stack():
     """The runners' stack pointers (#2059)."""
     bad = '''
@@ -1431,6 +1507,7 @@ fn hook(uc: &mut Unicorn<'_, ()>) {
 
 def self_test():
     self_test_stack()
+    self_test_direct()
     bad = '''
         "ReadFile" => {
             let _ = memory.write_u32(args[3], 1);
@@ -1810,11 +1887,12 @@ def main():
         print(f"high-pointer-guard --all: {len(reached)} cut pointer(s) in arms a 64-bit program reaches; "
               f"{len(x86)} more only a 32-bit program reaches (--x86 lists them)")
         return 0
-    problems = check_tree(options.root) + check_stack_tree(options.root)
+    problems = check_tree(options.root) + check_stack_tree(options.root) + check_direct_tree(options.root)
     for problem in problems:
         print(problem)
     if problems:
-        print(f"{len(problems)} cut pointer(s) in functions that take them whole (#1919): use x64::whole_arg / arg(N) and the *_at helpers")
+        print(f"{len(problems)} problem(s): cut pointers in functions that take them whole (#1919: use x64::whole_arg / arg(N) "
+              f"and the *_at helpers) or handlers called directly outside a scope of their own (#2066: x64::as_call)")
         return 1
     print(f"high-pointer-guard: {len(GUARDED | split_names(options.root))} functions take their pointers whole")
     return 0

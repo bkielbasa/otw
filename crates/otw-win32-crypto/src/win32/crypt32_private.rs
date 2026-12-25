@@ -648,8 +648,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             // As CryptAcquireContext(CRYPT_VERIFYCONTEXT) of the type.
             let out = crate::win32::nt6::alloc(ctx, 8);
-            let acquired = crate::win32::cryptapi::dispatch(ctx, memory, "CryptAcquireContextA", &[out, 0, 0, kind, 0xF000_0000])
-                .map_or(0, |outcome| outcome.value);
+            // (OTW's own call: its own whole arguments, #2066.)
+            let own = [u64::from(out), 0, 0, u64::from(kind), 0xF000_0000];
+            let acquired = crate::win32::x64::as_call(ctx, &own, || {
+                crate::win32::cryptapi::dispatch(ctx, memory, "CryptAcquireContextA", &[out, 0, 0, kind, 0xF000_0000])
+            })
+            .map_or(0, |outcome| outcome.value);
             let provider = if acquired != 0 { memory.read_u32(out).unwrap_or(0) } else { 0 };
             ctx.shared.borrow_mut().heap.free(out);
             if provider != 0 {

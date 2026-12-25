@@ -956,7 +956,12 @@ pub fn program_files(ctx: &ApiContext) -> &'static str {
 ///
 /// This is how OTW's own code calls a function: the paths it gives an A
 /// function, and those it gets back, are UTF-8 (`crt::PathText`, #706).
-/// A program's own call comes through [`dispatch_forwarded`].
+/// A program's own call comes through [`dispatch_program`].
+///
+/// The call has a scope of its own (`x64::own_call`, #2066): a 64-bit
+/// program's whole arguments reach it only when it passes on the very
+/// argument list of the call it is made in, or when it is made inside
+/// `x64::as_call` with whole arguments of its own; else it has none.
 pub fn dispatch_with_memory(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -969,11 +974,23 @@ pub fn dispatch_with_memory(
     dispatch_forwarded(ctx, memory, dll, name, args, caller)
 }
 
-/// [`dispatch_with_memory`] for a call made with the caller's own
-/// arguments: the program's call (its A functions' paths in the code
-/// page), or one OTW passes on for it unchanged. The paths are taken as
-/// the call that passes them on takes its own.
+/// [`dispatch_with_memory`] for a call OTW passes on for the program
+/// (the paths taken as the call that passes them on takes its own), in
+/// its own scope as that one's.
 pub fn dispatch_forwarded(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dll: &str,
+    name: &ImportName,
+    args: &[u32],
+    caller: u32,
+) -> Option<ApiOutcome> {
+    x64::own_call(ctx, args, || dispatch_program(ctx, memory, dll, name, args, caller))
+}
+
+/// The program's own call (its A functions' paths in the code page), in
+/// the scope its caller set (`x64::dispatch` for a 64-bit program's).
+pub(crate) fn dispatch_program(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,

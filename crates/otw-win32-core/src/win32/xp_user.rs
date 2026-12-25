@@ -781,7 +781,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 args[1]
             };
-            let result = call(ctx, memory, "USER32.dll", &name.replace('W', "A"), &[args[0], template, args[2], args[3], args[4]]);
+            // (The A call's own whole arguments: the program's passed on,
+            // the template's copy, #2066.)
+            let own = [whole(0), u64::from(template), whole(2), whole(3), whole(4)];
+            let result = crate::win32::x64::as_call(ctx, &own, || call(ctx, memory, "USER32.dll", &name.replace('W', "A"), &[args[0], template, args[2], args[3], args[4]]));
             if template != args[1] {
                 free(ctx, template);
             }

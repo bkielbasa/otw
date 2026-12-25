@@ -910,7 +910,7 @@ fn redraw_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32) {
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(frame) {
         w.nc_dirty = true;
     }
-    crate::win32::menu::dispatch(ctx, memory, "DrawMenuBar", &[frame], 1);
+    crate::win32::menu::dispatch(ctx, memory, "DrawMenuBar", &[frame], 1); // guard: own call (a window)
 }
 
 /// The maximized `child`'s system menu first in the frame's menu bar,

@@ -591,7 +591,7 @@ impl ApiContext {
         if let Some(text) = name.as_str().filter(|text| x86::serves(&dll, text) && own_arg_count(&dll, &name).is_none()) {
             return x86::call(self, memory, &dll, text, args);
         }
-        dispatch_forwarded(self, memory, &dll, &name, args, caller)
+        crate::win32::dispatch_program(self, memory, &dll, &name, args, caller)
     }
 }
 

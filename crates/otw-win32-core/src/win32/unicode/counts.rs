@@ -243,10 +243,12 @@ fn text_twice(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps,
 /// counted in its form, cut at the text's end.
 fn set_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, own_wide: bool, wparam: u32, lparam: u32, call: &mut FormCall) -> Option<u64> {
     let counted = |p: u32| p as i32 > 0;
-    if !counted(wparam) && !counted(lparam) {
-        return call(ctx, memory, own_wide, EM_SETSEL, wparam, lparam);
-    }
     let whole = crate::win32::x64::relayed_params(ctx, EM_SETSEL, wparam, lparam);
+    if !counted(wparam) && !counted(lparam) {
+        // (The sender's whole, carried: the call is OTW's own, #2066.)
+        let relayed = [u64::from(EM_SETSEL), whole.0, whole.1];
+        return crate::win32::x64::with_whole(ctx, &relayed, || call(ctx, memory, own_wide, EM_SETSEL, wparam, lparam));
+    }
     let text = text_twice(ctx, memory, temps, own_wide, call)?;
     let position = |p: u32| if counted(p) { text.own_count(p) } else { p };
     let (start, end) = (position(wparam), position(lparam));

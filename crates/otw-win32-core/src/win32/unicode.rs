@@ -530,7 +530,29 @@ fn wrap(
         // (A character message as UTF-16, #691: the A function takes it.)
         ctx.shared.borrow_mut().gui.fetching_wide = true;
     }
-    let outcome = dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller);
+    // The A call carries the W call's whole arguments where it passes them
+    // on, and its own (the copies, their sizes) where the W function's
+    // text is (#2066).
+    let a_args: &[u32] = a_args;
+    let outcome = if crate::win32::x64::carries_whole(ctx) {
+        let mut whole_a = crate::win32::x64::whole_args(ctx, args);
+        for param in params {
+            let (index, size, highest) = match *param {
+                P::In(index) | P::Path(index) => (index, None, index),
+                P::Counted(index, length) => (index, None, index.max(length)),
+                P::Out(index, size) => (index, Some(size), index.max(size)),
+            };
+            if highest >= args.len() {
+                continue;
+            }
+            for at in std::iter::once(index).chain(size) {
+                whole_a[at] = u64::from(a_args[at]);
+            }
+        }
+        crate::win32::x64::as_call(ctx, &whole_a, || dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller))
+    } else {
+        dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller)
+    };
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.creating_wide = false;
@@ -622,6 +644,9 @@ pub fn find_data_wide(head: &[u8], name: &[u16], short: &[u16]) -> Vec<u8> {
     data
 }
 
+/// The A function `a_name` called with `args`: OTW's own call, whose
+/// whole arguments are none (all narrow), or the W call's when `args` is
+/// the W call's own list (`x64::own_call`, #2066).
 fn call_a(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -633,6 +658,18 @@ fn call_a(
     dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), args, caller)
         .map(|outcome| outcome.value)
         .unwrap_or(0)
+}
+
+/// [`call_a`] with whole arguments: `whole` (the W call's passed on, or
+/// OTW's own), the A function's narrow ones their low halves.
+fn call_a_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, a_name: &'static str, whole: &[u64], caller: u32) -> u32 {
+    // (On the stack: a message's relay is made often, #390.)
+    let mut low = [0u32; 12];
+    for (slot, &value) in low.iter_mut().zip(whole) {
+        *slot = value as u32;
+    }
+    let narrow = &low[..whole.len().min(low.len())];
+    crate::win32::x64::as_call(ctx, whole, || call_a(ctx, memory, dll, a_name, narrow, caller))
 }
 
 fn set_last_error(ctx: &ApiContext, code: u32) {

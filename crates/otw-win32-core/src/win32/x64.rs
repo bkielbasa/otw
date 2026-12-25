@@ -19,6 +19,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use core::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::{
@@ -518,9 +519,19 @@ const IN_FLIGHT: usize = 64;
 /// through the subsystem.
 #[derive(Debug, Default)]
 pub struct WideData {
-    /// The whole arguments of the program's call in progress, when one of
-    /// them does not fit (else empty).
+    /// The whole arguments of the call in progress, when one of them does
+    /// not fit (else empty): the program's, or those of a call OTW makes
+    /// itself (`as_call`), never the program's in a call of OTW's own that
+    /// did not carry them on (#2066).
     args: Vec<u64>,
+    /// `args` were offered (`as_call`) for the call OTW makes next and no
+    /// handler took them yet: the first call OTW makes (`own_call`), or
+    /// the first handler that reads them (`whole_arg`), takes them.
+    offered: Cell<bool>,
+    /// The narrow argument list of the call `args` belong to (its address
+    /// and length): a call OTW makes with that very list passes the call's
+    /// arguments on unchanged, and keeps them.
+    list: (usize, usize),
     /// Messages posted or sent with such a parameter, not yet delivered:
     /// (window, message, wParam, lParam).
     in_flight: VecDeque<(u32, u32, u64, u64)>,
@@ -538,6 +549,7 @@ fn fits(value: u64) -> bool {
 /// bits (a sign-extended value included), else `narrow`.
 pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
     let shared = ctx.shared.borrow();
+    shared.wide_data.offered.set(false);
     shared.wide_data.args.iter().copied().find(|&value| !fits(value) && value as u32 == narrow).unwrap_or(u64::from(narrow))
 }
 
@@ -547,10 +559,11 @@ pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
 /// its two halves, where the narrow list has them, #2094). A 32-bit
 /// program's (and a call with every argument under 4 GiB) are only
 /// widened, and so are those of a call
-/// the subsystem makes itself with a count of its own (nested in the
-/// program's).
+/// the subsystem makes itself (nested in the program's) that does not
+/// carry the program's on (`scope`, #2066).
 pub fn whole_args(ctx: &ApiContext, narrow: &[u32]) -> Vec<u64> {
     let shared = ctx.shared.borrow();
+    shared.wide_data.offered.set(false);
     let wide = &shared.wide_data.args;
     let wide: &[u64] = if wide.len() == narrow.len() { wide } else { &[] };
     narrow
@@ -561,6 +574,13 @@ pub fn whole_args(ctx: &ApiContext, narrow: &[u32]) -> Vec<u64> {
             _ => u64::from(low),
         })
         .collect()
+}
+
+/// Whether the call in progress has whole arguments that do not fit 32
+/// bits (else every argument is its low half): what a call that hands
+/// them on to one of its own needs to carry (`as_call`, #2066).
+pub fn carries_whole(ctx: &ApiContext) -> bool {
+    !ctx.shared.borrow().wide_data.args.is_empty()
 }
 
 /// Argument `index` of `narrow` whole, as [`whole_args`] gives it, with
@@ -576,6 +596,7 @@ pub fn whole_arg_in(shared: &crate::win32::SharedState, narrow: &[u32], index: u
     let Some(&low) = narrow.get(index) else {
         return 0;
     };
+    shared.wide_data.offered.set(false);
     let wide = &shared.wide_data.args;
     match wide.get(index) {
         Some(&value) if wide.len() == narrow.len() && value as u32 == low => value,
@@ -605,35 +626,9 @@ fn laid_out_as_narrow(wide: Vec<u64>, splits: &[usize]) -> Vec<u64> {
     out
 }
 
-/// Run `f` as a call of OTW's own whose arguments are `values` (a method
-/// of one of OTW's objects that OTW itself calls in the middle of a
-/// program's call): [`whole_args`] finds these, never the program's call's.
-pub fn as_call<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R {
-    let saved = std::mem::replace(&mut ctx.shared.borrow_mut().wide_data.args, values.to_vec());
-    let result = f();
-    ctx.shared.borrow_mut().wide_data.args = saved;
-    result
-}
-
-/// [`as_call`] for a handler that holds the process's state borrowed.
-pub fn as_call_in<R>(shared: &mut crate::win32::SharedState, values: &[u64], f: impl FnOnce(&mut crate::win32::SharedState) -> R) -> R {
-    let saved = std::mem::replace(&mut shared.wide_data.args, values.to_vec());
-    let result = f(shared);
-    shared.wide_data.args = saved;
-    result
-}
-
-/// Run `f` as part of a call whose arguments include `values` (a 64-bit
-/// function of OTW's that hands its arguments on to the subsystem).
-pub fn with_whole<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R {
-    if values.iter().all(|&value| fits(value)) {
-        return f();
-    }
-    let saved = std::mem::replace(&mut ctx.shared.borrow_mut().wide_data.args, values.to_vec());
-    let result = f();
-    ctx.shared.borrow_mut().wide_data.args = saved;
-    result
-}
+mod scope;
+pub(crate) use scope::own_call;
+pub use scope::{as_call, as_call_in, with_whole};
 
 /// A value the subsystem returns whole: its low half, which the 64-bit
 /// call in progress widens back. A value that fits (or that the usual
@@ -1055,6 +1050,9 @@ fn dispatch(
     let name = crate::win32::ole::import_as_named(dll, name);
     let count = args.len();
     let args = args.all_wide();
+    // The call's own scope: no whole arguments of a call it is made in
+    // (a guest callback inside OTW's call, #2066) until its own are given.
+    let _scope = scope::program_call(ctx);
     // What confines the process (`sandbox`): checked before anything runs.
     if let Some(outcome) = by_name(name).and_then(|text| crate::win32::sandbox::call(ctx, memory, dll, text, &args[..count.min(args.len())])) {
         return Some(outcome);
@@ -1138,16 +1136,10 @@ fn dispatch(
     // Data above 4 GiB: the call's whole arguments, for the subsystem to
     // give back (#283).
     let wide = laid_out_as_narrow(wide_args(ctx, memory, x64_name, args), splits);
-    let saved = {
-        let mut shared = ctx.shared.borrow_mut();
-        let data = &mut shared.wide_data;
-        data.result = None;
-        (!wide.is_empty() || !data.args.is_empty()).then(|| std::mem::replace(&mut data.args, wide))
-    };
-    let outcome: Option<ApiOutcome> = crate::win32::dispatch_forwarded(ctx, memory, dll, name, narrow_args, caller);
-    if let Some(saved) = saved {
-        ctx.shared.borrow_mut().wide_data.args = saved;
-    }
+    ctx.shared.borrow_mut().wide_data.result = None;
+    scope::program_args(ctx, wide, narrow_args);
+    let outcome: Option<ApiOutcome> = crate::win32::dispatch_program(ctx, memory, dll, name, narrow_args, caller);
+    scope::program_args(ctx, Vec::new(), &[]);
     delivered(ctx, x64_name, args);
     let outcome = outcome?;
     if outcome.value != 0 {
@@ -2099,6 +2091,9 @@ mod split_high_tests;
 
 #[cfg(test)]
 mod nested_high_tests;
+
+#[cfg(test)]
+mod scope_tests;
 
 #[cfg(test)]
 mod heap_calls {

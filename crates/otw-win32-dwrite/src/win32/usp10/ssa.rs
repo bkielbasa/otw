@@ -817,7 +817,11 @@ fn write_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, 
         let width: i32 = widths.iter().sum();
         let left = part_left(attrs.mirrored(), x, total, offset, width);
         let args = [hdc, left as u32, y as u32, (options & (ETO_OPAQUE | ETO_CLIPPED)) | ETO_IGNORELANGUAGE, rect_at as u32, block, chars.len() as u32, dx_at];
-        let drawn = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName("ExtTextOutW".into()), &args, 0).is_some_and(|o| o.value != 0);
+        // (The program's rectangle whole: OTW's own call carries it, #2066.)
+        let mut whole = args.map(u64::from);
+        whole[4] = rect_at;
+        let drawn = crate::win32::x64::as_call(ctx, &whole, || crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName("ExtTextOutW".into()), &args, 0))
+            .is_some_and(|o| o.value != 0);
         free(ctx, block);
         ok &= drawn;
         offset += width;

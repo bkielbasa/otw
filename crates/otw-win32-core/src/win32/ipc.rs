@@ -2592,7 +2592,10 @@ fn named_file_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64],
     let me = pid(ctx);
     let arg = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
     // (Unnamed: a mapping of the process's own for a moment.)
-    let made = crate::win32::xp::dispatch(ctx, memory, "CreateFileMappingW", &[arg(0), arg(1), arg(2), arg(3), arg(4), 0]).map_or(0, |outcome| outcome.value);
+    // (OTW's own call: its own whole arguments, no name, #2066.)
+    let own = [a.first().copied().unwrap_or(0), a.get(1).copied().unwrap_or(0), u64::from(arg(2)), u64::from(arg(3)), u64::from(arg(4)), 0];
+    let made = crate::win32::x64::as_call(ctx, &own, || crate::win32::xp::dispatch(ctx, memory, "CreateFileMappingW", &[arg(0), arg(1), arg(2), arg(3), arg(4), 0]))
+        .map_or(0, |outcome| outcome.value);
     if made == 0 {
         let error = ctx.shared.borrow().last_error;
         return Err(if error == 0 { ERROR_INVALID_HANDLE } else { error });

@@ -1016,7 +1016,7 @@ fn dispatch_call(
         // _hwrite does): Windows 95 Notepad saves over a longer file by
         // OpenFile (no OF_CREATE), _lwrite of the text, then _lwrite of 0.
         "_lwrite" if args[2] == 0 => {
-            let ended = dispatch(ctx, memory, "SetEndOfFile", &[args[0]]).map_or(0, |r| r.value);
+            let ended = dispatch(ctx, memory, "SetEndOfFile", &[args[0]]).map_or(0, |r| r.value); // guard: own call (a handle, one argument of three)
             ok(if ended != 0 { 0 } else { u32::MAX })
         }
         "WriteFile" | "_lwrite" => {
@@ -1367,7 +1367,7 @@ fn dispatch_call(
                 // DUPLICATE_CLOSE_SOURCE: the source is closed (a file,
                 // or since #305 a process's or thread's handle).
                 if args[6] & 1 != 0 && args[1] < 0xFFFF_FFFE {
-                    let _ = dispatch(ctx, memory, "CloseHandle", &[args[1]]);
+                    let _ = dispatch(ctx, memory, "CloseHandle", &[args[1]]); // guard: own call (a handle, one argument of seven)
                 }
             }
             // (The new handle at its whole address: Chromium's is in its

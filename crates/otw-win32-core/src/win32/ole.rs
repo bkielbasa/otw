@@ -821,7 +821,7 @@ pub fn dispatch(
                 }
                 "IMalloc_Realloc" => {
                     let result =
-                        crate::win32::crt::dispatch(ctx, memory, "realloc", &[args[1], args[2]]);
+                        crate::win32::crt::dispatch(ctx, memory, "realloc", &[args[1], args[2]]); // guard: own call (OTW's block, two arguments of three)
                     ok(result.map(|r| r.value).unwrap_or(0))
                 }
                 "Rot_QueryInterface" => {
