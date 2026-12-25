@@ -35,7 +35,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{pid, refuse, with, Policy, ERROR_ACCESS_DENIED, ERROR_DYNAMIC_CODE_BLOCKED, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// What a process has that [`gate`] enforces.
 pub const ENFORCE_DYNAMIC_CODE: u32 = 0x1;
@@ -215,7 +215,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
-    let p = |i: usize| args.get(i).copied().unwrap_or(0) as u32;
+    // (The buffers whole: a 64-bit program's may be above 4 GiB, #2028.)
+    let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let fail = |code: u32| refuse(ctx, code, 0, count);
     let me = pid(ctx);
@@ -228,7 +230,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if p(2) < size {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            let flags = memory.read_u32(p(1)).unwrap_or(0);
+            let flags = memory.read_u32_at(arg(1)).unwrap_or(0);
             let set = with(|r| {
                 let entry = r.entry(me);
                 let mut policies = entry.mitigations;
@@ -259,7 +261,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if p(3) < wanted {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            let _ = memory.write_bytes(p(2), &bytes[..wanted as usize]);
+            let _ = memory.write_bytes_at(arg(2), &bytes[..wanted as usize]);
             ok(1)
         }
         _ => None,
@@ -420,3 +422,6 @@ pub fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, policy: Policy, dll:
     }
     None
 }
+
+#[cfg(test)]
+mod high_tests;

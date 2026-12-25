@@ -76,13 +76,15 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 /// SetThreadErrorMode(mode, &old) for the calling thread `thread`
 /// (`nt6::clr` serves the call).
-pub fn set_thread_error_mode(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u32, old: u32) -> u32 {
+pub fn set_thread_error_mode(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u32, old: u64) -> u32 {
     if mode & !THREAD_ERROR_MODES != 0 {
         return 0;
     }
     let previous = with(ctx, |s| s.thread_error_modes.insert(thread, mode)).unwrap_or(0);
+    // (The old mode's out whole: a 64-bit program's may be above 4 GiB,
+    // #2028.)
     if old != 0 {
-        let _ = memory.write_u32(old, previous);
+        let _ = memory.write_u32_at(old, previous);
     }
     1
 }

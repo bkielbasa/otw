@@ -13,7 +13,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{ApiContext, GuestMemory};
 
-use super::{api, forward, is_wide, release, scratch, set_error};
+use super::{api, forward_whole, is_wide, release, scratch, set_error, whole_all};
 
 const ADVAPI: &str = "ADVAPI32.dll";
 const KEY_SET_VALUE: u32 = 0x2;
@@ -29,35 +29,38 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// A SID's revision, authority and subauthorities, if it is one.
-fn sid(memory: &mut dyn GuestMemory, va: u32) -> Option<(u8, Vec<u8>, Vec<u32>)> {
-    let head = memory.read_bytes(va, 8)?;
+/// A SID's revision, authority and subauthorities, if it is one, at its
+/// whole address (a 64-bit program's may be above 4 GiB, #2028).
+fn sid(memory: &mut dyn GuestMemory, va: u64) -> Option<(u8, Vec<u8>, Vec<u32>)> {
+    let head = memory.read_bytes_at(va, 8)?;
     if va == 0 || head[0] != 1 || u32::from(head[1]) > MAX_SUBAUTHORITIES {
         return None;
     }
     let count = usize::from(head[1]);
-    let rest = memory.read_bytes(va + 8, count * 4)?;
+    let rest = memory.read_bytes_at(va + 8, count * 4)?;
     Some((head[1], head[2..8].to_vec(), rest.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
+    // The pointers whole (#2028); the key handles and counts are values.
+    let a = whole_all(ctx, args);
     Some(match name {
         // (key, subkey or NULL, value)
         "RegDeleteKeyValueA" | "RegDeleteKeyValueW" => {
             let wide = is_wide(name);
             let suffix = if wide { "W" } else { "A" };
-            let empty = args[1] == 0 || memory.read_bytes(args[1], if wide { 2 } else { 1 }).is_some_and(|b| b.iter().all(|&x| x == 0));
+            let empty = a[1] == 0 || memory.read_bytes_at(a[1], if wide { 2 } else { 1 }).is_some_and(|b| b.iter().all(|&x| x == 0));
             if empty {
-                return Some(forward(ctx, memory, ADVAPI, &format!("RegDeleteValue{suffix}"), &[args[0], args[2]]));
+                return Some(forward_whole(ctx, memory, ADVAPI, &format!("RegDeleteValue{suffix}"), &[a[0], a[2]]));
             }
             let slot = scratch(ctx, memory, 8);
-            let status = forward(ctx, memory, ADVAPI, &format!("RegOpenKeyEx{suffix}"), &[args[0], args[1], 0, KEY_SET_VALUE, slot]);
+            let status = forward_whole(ctx, memory, ADVAPI, &format!("RegOpenKeyEx{suffix}"), &[a[0], a[1], 0, u64::from(KEY_SET_VALUE), u64::from(slot)]);
             let key = memory.read_u32(slot).unwrap_or(0);
             release(ctx, slot);
             if status != 0 {
                 return Some(status);
             }
-            let status = forward(ctx, memory, ADVAPI, &format!("RegDeleteValue{suffix}"), &[key, args[2]]);
+            let status = forward_whole(ctx, memory, ADVAPI, &format!("RegDeleteValue{suffix}"), &[u64::from(key), a[2]]);
             api(ctx, memory, ADVAPI, "RegCloseKey", &[key]);
             status
         }
@@ -70,12 +73,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 set_error(ctx, ERROR_INVALID_PARAMETER);
                 return Some(0);
             }
-            let authority = memory.read_bytes(args[1], 6).unwrap_or_default();
-            let _ = memory.write_bytes(args[0], &[[1, count as u8].as_slice(), &authority].concat());
+            let authority = memory.read_bytes_at(a[1], 6).unwrap_or_default();
+            let _ = memory.write_bytes_at(a[0], &[[1, count as u8].as_slice(), &authority].concat());
             1
         }
         // The SIDs but for their last subauthority.
-        "EqualPrefixSid" => match (sid(memory, args[0]), sid(memory, args[1])) {
+        "EqualPrefixSid" => match (sid(memory, a[0]), sid(memory, a[1])) {
             (Some((n, a, sa)), Some((m, b, sb))) if n == m && a == b => {
                 let keep = sa.len().saturating_sub(1);
                 u32::from(sa[..keep] == sb[..keep])

@@ -70,3 +70,34 @@ fn lsa_calls_take_their_structures_above_4_gib_whole() {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
+
+/// LsaFreeMemory and NETAPI32's buffer calls given a pointer above 4 GiB
+/// whose low half is one of OTW's blocks (Round 18 of #2028): none of
+/// OTW's, so that block is not freed, sized or moved.
+#[test]
+fn a_buffer_above_4_gib_is_none_of_otws_blocks() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let netapi = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| {
+        let import = crate::win32::ImportName::ByName(name.into());
+        let outcome = SystemCalls::call(ctx, m, "NETAPI32.dll", &import, &Args::new(args.to_vec(), true), 0).unwrap_or_else(|| panic!("{name}"));
+        outcome.wide.unwrap_or(u64::from(outcome.value))
+    };
+    let out = HEAP + 0x100;
+    assert_eq!(netapi(&ctx, &mut m, "NetApiBufferAllocate", &[24, out]), 0);
+    let block = m.read_u64_at(out).unwrap();
+    assert!(block != 0 && block < 1 << 32);
+    let alias = (1 << 32) | block;
+    assert_eq!(netapi(&ctx, &mut m, "NetApiBufferFree", &[alias]), 0);
+    assert_eq!(call(&ctx, &mut m, "LsaFreeMemory", &[alias]), 0);
+    let size = HEAP + 0x200;
+    assert_eq!(netapi(&ctx, &mut m, "NetApiBufferSize", &[alias, size]), 87, "no buffer of OTW's");
+    m.write_u64_at(HEAP + 0x300, u64::MAX).unwrap();
+    assert_eq!(netapi(&ctx, &mut m, "NetApiBufferReallocate", &[alias, 64, HEAP + 0x300]), 87);
+    assert_eq!(m.read_u64_at(HEAP + 0x300), Some(u64::MAX), "no new buffer");
+    assert_eq!(netapi(&ctx, &mut m, "NetApiBufferSize", &[block, size]), 0, "OTW's block is still there");
+    assert_eq!(m.read_u32_at(size), Some(24));
+    assert_eq!(netapi(&ctx, &mut m, "NetApiBufferFree", &[block]), 0);
+    assert_eq!(netapi(&ctx, &mut m, "NetApiBufferSize", &[block, size]), 87, "freed");
+}

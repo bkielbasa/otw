@@ -46,6 +46,8 @@ mod kernel32_state_high_tests;
 #[cfg(test)]
 #[path = "shell32_high_tests.rs"]
 mod shell32_high_tests;
+#[cfg(test)]
+mod advapi32_high_tests;
 
 pub use kernel32_state::{dll_directory, inherit_dll_directory, set_dll_directory, set_thread_error_mode};
 

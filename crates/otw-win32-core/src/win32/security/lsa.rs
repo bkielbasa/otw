@@ -324,9 +324,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ctx.shared.borrow_mut().heap.free(args[0]);
             done(STATUS_SUCCESS)
         }
+        // (OTW's blocks are below 4 GiB: one above is none of them,
+        // though its low half may be another, #2028.)
         "LsaFreeMemory" => {
-            if args[0] != 0 {
-                ctx.shared.borrow_mut().heap.free(args[0]);
+            if let Ok(block @ 1..) = u32::try_from(crate::win32::x64::whole_arg(ctx, args, 0)) {
+                ctx.shared.borrow_mut().heap.free(block);
             }
             done(STATUS_SUCCESS)
         }

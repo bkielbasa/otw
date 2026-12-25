@@ -103,7 +103,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // Kept for the thread, for GetThreadErrorMode (#1941).
         "SetThreadErrorMode" => {
             let thread = memory.current_thread();
-            u64::from(crate::win32::smallapi::set_thread_error_mode(ctx, memory, thread, p(0), p(1)))
+            u64::from(crate::win32::smallapi::set_thread_error_mode(ctx, memory, thread, p(0), a[1]))
         }
         // ── Thread contexts: no extended state ──
         "GetEnabledXStateFeatures" => XSTATE_LEGACY,
@@ -169,7 +169,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let signalled = match kind {
                 Some(ObjectKind::Event) => win32(ctx, memory, "KERNEL32.dll", "SetEvent", &[p(0)]),
                 Some(ObjectKind::Mutex) => win32(ctx, memory, "KERNEL32.dll", "ReleaseMutex", &[p(0)]),
-                Some(ObjectKind::Semaphore) => win32(ctx, memory, "KERNEL32.dll", "ReleaseSemaphore", &[p(0), 1, 0]),
+                Some(ObjectKind::Semaphore) => win32(ctx, memory, "KERNEL32.dll", "ReleaseSemaphore", &[p(0), 1, 0]), // guard: values (a handle)
                 _ => 0,
             };
             if signalled == 0 {

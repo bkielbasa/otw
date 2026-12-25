@@ -395,7 +395,9 @@ fn dispatch_call(
         // The handle of the block at a pointer: a moveable block's for its
         // data, a fixed block's (its own) for it (or a pointer into it).
         "GlobalHandle" | "LocalHandle" => {
-            let pointer = args[0];
+            // (The heap's blocks are all below 4 GiB: a pointer above is in
+            // none of them, though its low half may be in one, #2028.)
+            let pointer = heap_arg(ctx, args, 0);
             if pointer == 0 {
                 set_error(ctx, 87);
                 return ok(0);

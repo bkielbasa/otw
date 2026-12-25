@@ -344,6 +344,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // The pointers whole: a 64-bit program's may be above 4 GiB.
     let whole: Vec<u64> = (0..args.len()).map(|i| crate::win32::x64::whole_arg(ctx, args, i)).collect();
     let w = |i: usize| whole.get(i).copied().unwrap_or(0);
+    // One of OTW's buffers, all below 4 GiB.
+    let own = |i: usize| u32::try_from(w(i)).ok();
     let status = match name {
         // (size, &buffer): a block of its own, 0 bytes too.
         "NetApiBufferAllocate" => match ctx.shared.borrow_mut().heap.alloc(args[0]) {
@@ -353,16 +355,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             None => ERROR_NOT_ENOUGH_MEMORY,
         },
-        // A NULL buffer is no error.
+        // A NULL buffer is no error. (OTW's buffers are below 4 GiB: one
+        // above is none of them, though its low half may be one, #2028.)
         "NetApiBufferFree" => {
-            if args[0] != 0 {
-                ctx.shared.borrow_mut().heap.free(args[0]);
+            if let Some(block @ 1..) = own(0) {
+                ctx.shared.borrow_mut().heap.free(block);
             }
             NERR_SUCCESS
         }
         // (buffer, &size): the size it was asked for; no buffer
         // ERROR_INVALID_PARAMETER, the size untouched.
-        "NetApiBufferSize" => match ctx.shared.borrow().heap.size_of(args[0]) {
+        "NetApiBufferSize" => match own(0).and_then(|block| ctx.shared.borrow().heap.size_of(block)) {
             Some(size) => {
                 let _ = memory.write_u32_at(w(1), size);
                 NERR_SUCCESS
@@ -372,7 +375,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (buffer, new size, &new buffer).
         "NetApiBufferReallocate" => {
             let heap = ctx.shared.borrow().heap.same();
-            let (old, size) = (args[0], args[1]);
+            // (A buffer above 4 GiB is none of OTW's: refused, OTW's
+            // choice, where Windows' heap would be corrupted, rather than
+            // moving the block at its low half.)
+            let (Some(old), size) = (own(0), args[1]) else {
+                return Some(ApiOutcome::new(ERROR_INVALID_PARAMETER, count));
+            };
             if old != 0 && heap.resize_in_place(old, size) {
                 let _ = memory.write_ptr_at(w(2), u64::from(old));
                 NERR_SUCCESS

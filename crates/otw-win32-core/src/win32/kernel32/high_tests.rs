@@ -158,3 +158,18 @@ fn a_pipe_is_made_written_and_read_through_structures_above_4_gib() {
     call(&ctx, &mut m, "CloseHandle", &[write]);
     low_half_untouched(&m);
 }
+
+/// GlobalHandle and LocalHandle of a pointer above 4 GiB whose low half
+/// is in one of the heap's blocks (Round 18 of #2028): in none of them,
+/// not that block's handle.
+#[test]
+fn a_pointer_above_4_gib_has_no_heap_blocks_handle() {
+    let (ctx, mut m) = x64();
+    let block = call(&ctx, &mut m, "GlobalAlloc", &[0, 32]); // GMEM_FIXED
+    assert!(block != 0 && block < 1 << 32);
+    for name in ["GlobalHandle", "LocalHandle"] {
+        assert_eq!(call(&ctx, &mut m, name, &[block + 4]), block, "{name}: its own block's");
+        assert_eq!(call(&ctx, &mut m, name, &[(1 << 32) | (block + 4)]), 0, "{name}: none");
+        assert_eq!(ctx.shared.borrow().last_error, 6, "ERROR_INVALID_HANDLE");
+    }
+}

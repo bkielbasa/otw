@@ -15,9 +15,9 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{security::profile, ApiContext, GuestMemory};
+use crate::win32::{security::profile, ApiContext, GuestMemory, GuestMemoryAt};
 
-use super::{api, is_wide, set_error, write_text};
+use super::{api, api_whole, is_wide, set_error, whole_all, write_text_at};
 
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
@@ -80,26 +80,29 @@ fn gp_notification(events: &mut Vec<(u32, u32)>, pid: u32, register: bool, handl
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
+    // The buffers and outs whole: a 64-bit program's may be above 4 GiB
+    // (#2028).
+    let a = whole_all(ctx, args);
     Some(match name {
         // (buffer, &size in characters)
         "GetProfilesDirectoryA" | "GetProfilesDirectoryW" | "GetAllUsersProfileDirectoryA" | "GetAllUsersProfileDirectoryW"
         | "GetDefaultUserProfileDirectoryA" | "GetDefaultUserProfileDirectoryW" => {
             let wide = is_wide(name);
             let path: Vec<u16> = folder(ctx, name).encode_utf16().collect();
-            let size = memory.read_u32(args[1]).unwrap_or(0) as usize;
-            let _ = memory.write_u32(args[1], path.len() as u32 + 1);
-            if args[0] != 0 && size > path.len() {
-                write_text(memory, args[0], &path, wide, true);
+            let size = memory.read_u32_at(a[1]).unwrap_or(0) as usize;
+            let _ = memory.write_u32_at(a[1], path.len() as u32 + 1);
+            if a[0] != 0 && size > path.len() {
+                write_text_at(memory, a[0], &path, wide, true);
                 return Some(1);
             }
-            if args[0] != 0 && size > 0 {
-                write_text(memory, args[0], &path[..size - 1], wide, true);
+            if a[0] != 0 && size > 0 {
+                write_text_at(memory, a[0], &path[..size - 1], wide, true);
             }
             set_error(ctx, ERROR_INSUFFICIENT_BUFFER);
             0
         }
         "GetProfileType" => {
-            let _ = memory.write_u32(args[0], 0);
+            let _ = memory.write_u32_at(a[0], 0);
             set_error(ctx, 0);
             1
         }
@@ -126,10 +129,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 return Some(0);
             }
             crate::win32::unicode::write_wide(memory, block, &units, false);
-            let _ = memory.write_ptr(args[0], u64::from(block));
+            let _ = memory.write_ptr_at(a[0], u64::from(block));
             1
         }
-        "DestroyEnvironmentBlock" => u32::from(api(ctx, memory, "KERNEL32.dll", "LocalFree", &[args[0]]) == 0),
+        // (The block whole: LocalFree is not to free another at its low
+        // half.)
+        "DestroyEnvironmentBlock" => u32::from(api_whole(ctx, memory, "KERNEL32.dll", "LocalFree", &[a[0]]) == 0),
         // (event, machine): OTW has no group policy to change, so the
         // event is never set; VS Code's start stopped on the failure
         // (#2046). As Windows answered `gp2046.c`: see `gp_notification`.
