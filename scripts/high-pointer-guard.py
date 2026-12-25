@@ -213,6 +213,9 @@ GUARDED = {
     # WS2_32: the HOSTENT, PROTOENT and SERVENT family's names, addresses and buffers (#2055).
     "gethostbyname", "gethostbyaddr", "gethostname", "getprotobyname", "getservbyname",
     "getservbyport", "inet_addr", "WSAAsyncGetHostByName", "WSAAsyncGetHostByAddr",
+    # WS2_32: WSAPoll's WSAPOLLFD array and the event calls' arrays and outs (#2055).
+    "WSAPoll", "WSAEventSelect", "WSAEnumNetworkEvents", "WSACreateEvent", "WSASetEvent",
+    "WSAResetEvent", "WSACloseEvent", "WSAWaitForMultipleEvents",
     # ntdll / KERNEL32: the exception dispatch's record, context and dispatcher
     # context, RtlUnwindEx's record, the C language handler's (#2006). (Not
     # RaiseException: its name is a 32-bit program's too, kernel32.rs.)

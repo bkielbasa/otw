@@ -693,6 +693,51 @@ fn the_hostent_family_takes_its_places_above_4_gib_whole() {
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
 
+/// WSAPoll's WSAPOLLFD array, WSAEventSelect's event, WSAWaitForMultipleEvents'
+/// array and WSAEnumNetworkEvents' out above 4 GiB (#2055). A 64-bit
+/// WSAPOLLFD is 16 bytes: the 8-byte SOCKET, events at 8, revents at 10.
+#[test]
+fn the_polls_and_events_take_their_places_above_4_gib_whole() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new();
+    let (a, b) = (p.socket(2), p.socket(2));
+    let (address_b, _) = (p.bind(b), p.bind(a));
+    let (fds, events, network) = (H + 0xD00, H + 0xE00, H + 0xF00);
+    // WSAEventSelect(b, event, FD_READ), the event's handle in an array.
+    let event = p.call("ws2_32.dll", "WSACreateEvent", &[]);
+    assert_ne!(event, 0);
+    assert_eq!(p.ws2("WSAEventSelect", &[b, event, 1]), 0);
+    p.put(events, &event.to_le_bytes());
+    assert_eq!(p.ws2("WSAWaitForMultipleEvents", &[1, events, 0, 0, 0]), 258, "WSA_WAIT_TIMEOUT: nothing yet");
+    p.sockaddr(NAME, address_b);
+    p.put(TEXT, b"hello");
+    assert_eq!(p.ws2("sendto", &[a, TEXT, 5, 0, NAME, 16]), 5);
+    // (The datagram's arrival is the host's: WSAPoll waits for it.)
+    p.put(fds, &[0xEE; 32]);
+    p.put(fds, &b.to_le_bytes());
+    p.put(fds + 8, &[0, 1, 0xEE, 0xEE]); // POLLRDNORM
+    p.put(fds + 16, &a.to_le_bytes());
+    p.put(fds + 24, &[0x10, 0, 0xEE, 0xEE]); // POLLWRNORM
+    assert_eq!(p.ws2("WSAPoll", &[fds, 2, 5000]), 2);
+    assert_eq!(p.m.read_u16_at(fds + 10).unwrap(), 0x0100, "b's revents: POLLRDNORM");
+    assert_eq!(p.m.read_u16_at(fds + 26).unwrap(), 0x0010, "a's revents: POLLWRNORM");
+    assert_eq!(p.m.read_bytes_at(fds + 12, 4).unwrap(), [0xEE; 4], "the padding is left");
+    // The event is set (WSA_WAIT_EVENT_0), the events as FD_READ with no error.
+    assert_eq!(p.ws2("WSAWaitForMultipleEvents", &[1, events, 0, 5000, 0]), 0);
+    p.put(network, &[0xEE; 44]);
+    assert_eq!(p.ws2("WSAEnumNetworkEvents", &[b, event, network]), 0);
+    assert_eq!((p.u32_at(network), p.u32_at(network + 4)), (1, 0), "lNetworkEvents FD_READ, iErrorCode[FD_READ_BIT]");
+    assert_eq!(p.u32_at(network + 8), 0xEEEE_EEEE, "the other codes are left");
+    assert_eq!(p.ws2("WSAWaitForMultipleEvents", &[1, events, 0, 0, 0]), 258, "the event is reset");
+    assert_eq!(p.ws2("WSACloseEvent", &[event]), 1);
+    for s in [a, b] {
+        p.ws2("closesocket", &[s]);
+    }
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}
+
 /// sendto and recvfrom of datagram sockets, the name, its length and the
 /// buffers above 4 GiB (#2021).
 #[test]

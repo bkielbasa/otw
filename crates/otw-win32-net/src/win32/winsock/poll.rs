@@ -75,14 +75,16 @@ pub(super) fn any_due(shared: &mut SharedState, sockets: &[(u32, u16)]) -> bool 
     sockets.iter().any(|&(handle, events)| !matches!(look_at(shared, u64::from(handle), events), 0 | POLLNVAL))
 }
 
-/// The WSAPOLLFDs at `fds`: each one's place, SOCKET and events.
-fn read_fds(memory: &mut dyn GuestMemory, fds: u32, count: u32) -> Vec<(u32, u64, u16)> {
-    let size = memory.ptr_size();
-    (0..count.min(4096))
+/// The WSAPOLLFDs at `fds` (whole: a 64-bit program's may be above 4 GiB,
+/// #2055): each one's revents' place, SOCKET and events. (A WSAPOLLFD is a
+/// SOCKET, events and revents: 8 bytes, 16 in a 64-bit process.)
+fn read_fds(memory: &mut dyn GuestMemory, fds: u64, count: u32) -> Vec<(u64, u64, u16)> {
+    let size = u64::from(memory.ptr_size());
+    (0..u64::from(count.min(4096)))
         .map(|i| {
             let at = fds.wrapping_add(i * 2 * size);
-            let fd = memory.read_ptr(at).unwrap_or(u64::MAX);
-            let events = memory.read_bytes(at + size, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+            let fd = memory.read_ptr_at(at).unwrap_or(u64::MAX);
+            let events = memory.read_bytes_at(at + size, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
             (at + size + 2, fd, events)
         })
         .collect()
@@ -94,9 +96,9 @@ fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usi
     if args[1] == 0 {
         return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count));
     }
-    let fds = read_fds(memory, args[0], args[1]);
+    let fds = read_fds(memory, whole_arg_in(&shared, args, 0), args[1]);
     for &(revents_at, _, _) in &fds {
-        let _ = memory.write_bytes(revents_at, &[0, 0]);
+        let _ = memory.write_bytes_at(revents_at, &[0, 0]);
     }
     if fds.iter().any(|&(_, _, events)| events & !ASKED != 0) {
         return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count));
@@ -108,7 +110,7 @@ fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usi
         return None;
     }
     for (&(revents_at, _, _), r) in fds.iter().zip(&got) {
-        let _ = memory.write_bytes(revents_at, &r.to_le_bytes());
+        let _ = memory.write_bytes_at(revents_at, &r.to_le_bytes());
     }
     if sockets == 0 {
         return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
@@ -136,12 +138,12 @@ fn ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: us
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEINTR, count);
     };
     let mut ready = 0;
-    for (revents_at, fd, events) in read_fds(memory, args[0], args[1]) {
+    for (revents_at, fd, events) in read_fds(memory, whole_arg_in(&shared, args, 0), args[1]) {
         let r = if fd == u64::from(closed) { POLLNVAL } else { look_at(&mut shared, fd, events) };
         if fd == u64::from(closed) || !matches!(r, 0 | POLLNVAL) {
             ready += 1;
         }
-        let _ = memory.write_bytes(revents_at, &r.to_le_bytes());
+        let _ = memory.write_bytes_at(revents_at, &r.to_le_bytes());
     }
     ok(shared.ext.get_mut::<WinSockState>(), ready, count)
 }
@@ -169,11 +171,11 @@ fn poll_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count
             return outcome;
         }
         if memory.suspend_thread() {
-            let sockets = read_fds(memory, args[0], args[1]).into_iter().filter_map(|(_, fd, events)| u32::try_from(fd).ok().map(|fd| (fd, events))).collect();
+            let sockets = read_fds(memory, crate::win32::x64::whole_arg(ctx, args, 0), args[1]).into_iter().filter_map(|(_, fd, events)| u32::try_from(fd).ok().map(|fd| (fd, events))).collect();
             ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, super::select::PendingSelect::poll(deadline, sockets));
             return ApiOutcome::new(0, count);
         }
-        for (_, fd, _) in read_fds(memory, args[0], args[1]) {
+        for (_, fd, _) in read_fds(memory, crate::win32::x64::whole_arg(ctx, args, 0), args[1]) {
             if let Ok(fd) = u32::try_from(fd) {
                 super::blocking::enter(ctx, memory, fd);
             }

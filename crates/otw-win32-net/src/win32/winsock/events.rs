@@ -429,7 +429,9 @@ fn select(ctx: &ApiContext, socket: u32, asked: u32, notify: Option<Notify>, eve
 
 /// WSAEnumNetworkEvents(s, event, &WSANETWORKEVENTS).
 fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
-    let (socket, event, out) = (args[0], args[1], args[2]);
+    // (The WSANETWORKEVENTS whole: a 64-bit program's may be above 4 GiB,
+    // #2055.)
+    let (socket, event, out) = (args[0], args[1], whole_arg(ctx, args, 2));
     if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
         return fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAENOTSOCK, count);
     }
@@ -443,11 +445,11 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count
         Some(sel) => (std::mem::take(&mut sel.recorded), sel.errors),
         None => (0, [0; EVENTS]),
     };
-    let _ = memory.write_u32(out, recorded);
+    let _ = memory.write_u32_at(out, recorded);
     for at in 0..EVENTS {
         // (The others' iErrorCode are left as they were.)
         if recorded & (1 << at) != 0 {
-            let _ = memory.write_u32(out + 4 + 4 * at as u32, errors[at]);
+            let _ = memory.write_u32_at(out + 4 + 4 * at as u64, errors[at]);
         }
     }
     if event != 0 {
