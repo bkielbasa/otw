@@ -1,3 +1,8 @@
+# Which DLL hosts each Windows API set, as Windows Server 2025 (10.0.26100)
+# reports it: read from the running system's own API set map by
+# scripts/windows-oracle/apiset2129.c on a GitHub Actions Windows runner
+# (#2129). Names of Microsoft Windows' API sets and DLLs; a mapping only,
+# no Microsoft file. Generated; do not edit.
 api-ms-onecoreuap-print-render-l1-1-0 printrenderapihost.dll
 api-ms-win-appmodel-advertisingid-l1-1-0 kernel.appcore.dll
 api-ms-win-appmodel-identity-l1-2-0 kernel.appcore.dll
