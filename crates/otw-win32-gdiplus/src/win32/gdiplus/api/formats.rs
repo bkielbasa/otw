@@ -20,7 +20,7 @@ fn edit_format(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut StringFormat))
 }
 
 pub(super) fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     Some(match name {
         // (flags, language, &format)
         "GdipCreateStringFormat" => {

@@ -435,6 +435,18 @@ impl Args {
     pub fn p(&self, i: usize) -> u64 {
         self.0.get(i).copied().unwrap_or(0)
     }
+
+    /// An object a program hands back, whole: OTW's are below 4 GiB
+    /// (`add`), so one above is none of them (u32::MAX, never one), though
+    /// its low half may be one, which it must not use or delete (#2028).
+    pub fn h(&self, i: usize) -> u32 {
+        own(self.p(i))
+    }
+}
+
+/// An object's value as a key of OTW's ([`Args::h`]).
+pub fn own(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
 }
 
 // ── Guest memory ─────────────────────────────────────────────────────────

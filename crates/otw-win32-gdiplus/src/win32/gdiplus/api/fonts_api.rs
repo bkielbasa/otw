@@ -96,7 +96,7 @@ fn installed_families() -> Vec<String> {
 }
 
 pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     let new_family = |memory: &mut dyn GuestMemory, out: u64, family: String| {
         let handle = add(ctx, Object::Family(family));
         write_handle(memory, out, handle)
@@ -119,8 +119,9 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
             _ => INVALID_PARAMETER,
         },
         "GdipDeleteFontFamily" | "GdipDeleteFont" | "GdipDeleteFontCollection" | "GdipDeletePrivateFontCollection" => {
-            // A private collection is deleted through a pointer to it.
-            let h = if name == "GdipDeletePrivateFontCollection" { read_pointer(memory, a.p(0)) as u32 } else { h };
+            // A private collection is deleted through a pointer to it
+            // (the collection whole too, `own`, #2028).
+            let h = if name == "GdipDeletePrivateFontCollection" { own(read_pointer(memory, a.p(0))) } else { h };
             status(remove(ctx, h).is_some())
         }
         "GdipGetFamilyName" => match get(ctx, h) {

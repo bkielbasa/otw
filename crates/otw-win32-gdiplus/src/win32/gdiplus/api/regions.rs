@@ -17,7 +17,7 @@ fn edit_region(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Region) -> boo
 }
 
 pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     let new_region = |memory: &mut dyn GuestMemory, out: u64, r: Region| {
         let handle = add(ctx, Object::Region(r));
         write_handle(memory, out, handle)

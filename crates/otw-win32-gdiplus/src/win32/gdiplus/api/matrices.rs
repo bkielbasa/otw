@@ -17,7 +17,7 @@ fn edit_matrix(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Matrix) -> boo
 }
 
 pub(super) fn matrices(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     let new_matrix = |memory: &mut dyn GuestMemory, out: u64, m: Matrix| {
         let handle = add(ctx, Object::Matrix(m));
         write_handle(memory, out, handle)

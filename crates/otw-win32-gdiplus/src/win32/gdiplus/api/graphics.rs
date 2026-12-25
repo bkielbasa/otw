@@ -20,7 +20,7 @@ fn space_to_device(g: &Graphics, space: u32) -> Matrix {
 }
 
 pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     Some(match name {
         "GdipCreateFromHDC" | "GdipCreateFromHDC2" => {
             if a.u(0) == 0 {

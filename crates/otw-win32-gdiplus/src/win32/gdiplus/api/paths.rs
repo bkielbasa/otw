@@ -21,7 +21,7 @@ fn edit_path(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Path)) -> u32 {
 
 pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let n = |i: usize| if int { a.i(i) as f32 } else { a.f(i) };
-    let h = a.u(0);
+    let h = a.h(0);
     Some(match name {
         "GdipCreatePath" => {
             let handle = add(ctx, Object::Path(Path::new(a.u(0) == 1)));

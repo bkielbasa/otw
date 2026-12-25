@@ -409,7 +409,8 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
                 None => INVALID_PARAMETER,
             }
         }
-        "GdipDisposeImage" => match remove(ctx, a.u(0)) {
+        // (The image whole: one above 4 GiB is none of OTW's, `Args::h`.)
+        "GdipDisposeImage" => match remove(ctx, a.h(0)) {
             Some(Object::Image(b)) => {
                 if let Some(lock) = b.lock.filter(|l| l.owned) {
                     ctx.shared.borrow_mut().heap.free(lock.buffer as u32);
@@ -417,7 +418,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
                 OK
             }
             Some(other) => {
-                ctx.shared.borrow_mut().ext.get_mut::<super::super::State>().objects.insert(a.u(0), other);
+                ctx.shared.borrow_mut().ext.get_mut::<super::super::State>().objects.insert(a.h(0), other);
                 INVALID_PARAMETER
             }
             None => INVALID_PARAMETER,
@@ -967,7 +968,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             }
             _ => INVALID_PARAMETER,
         },
-        "GdipDisposeImageAttributes" => status(matches!(remove(ctx, a.u(0)), Some(Object::Attributes(_)))),
+        "GdipDisposeImageAttributes" => status(matches!(remove(ctx, a.h(0)), Some(Object::Attributes(_)))),
         "GdipResetImageAttributes" | "GdipSetImageAttributesColorMatrix" | "GdipSetImageAttributesColorKeys"
         | "GdipSetImageAttributesWrapMode" | "GdipSetImageAttributesRemapTable" | "GdipSetImageAttributesNoOp"
         | "GdipSetImageAttributesGamma" | "GdipSetImageAttributesThreshold" | "GdipSetImageAttributesOutputChannel" => {

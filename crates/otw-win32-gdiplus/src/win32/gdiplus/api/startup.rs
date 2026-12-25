@@ -77,9 +77,12 @@ pub fn startup(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &A
                 .map_or(0, |outcome| outcome.value)
         }
         "GdipAlloc" => ctx.shared.borrow_mut().heap.alloc(a.u(0).max(1)).unwrap_or(0),
+        // GdipAlloc's blocks are below 4 GiB: a pointer above is none of
+        // them, though its low half may be one, which stays (OTW's choice:
+        // Windows documents only GdipAlloc's, #2028).
         "GdipFree" => {
-            if a.u(0) != 0 {
-                ctx.shared.borrow_mut().heap.free(a.u(0));
+            if let Some(block) = u32::try_from(a.p(0)).ok().filter(|&b| b != 0) {
+                ctx.shared.borrow_mut().heap.free(block);
             }
             OK
         }

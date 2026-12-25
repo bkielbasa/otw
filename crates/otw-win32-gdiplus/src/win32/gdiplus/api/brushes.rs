@@ -33,7 +33,7 @@ fn blend_pairs(memory: &mut dyn GuestMemory, values: u64, positions: u64, count:
 }
 
 pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     let new_brush = |memory: &mut dyn GuestMemory, out: u64, b: Brush| {
         let handle = add(ctx, Object::Brush(b));
         write_handle(memory, out, handle)

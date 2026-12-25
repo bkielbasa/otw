@@ -139,3 +139,41 @@ fn a_64_bit_programs_private_font_memory_above_4_gib_is_added_whole() {
     // Its low half holds no font: a cut address fails (GenericError).
     assert_eq!(gdip(&ctx, &mut m, "GdipPrivateAddMemoryFont", &[collection, font, caption.len() as u64]), OK);
 }
+
+/// An object or a block above 4 GiB whose low half is one of OTW's (Round
+/// 19 of #2028): none of OTW's, so InvalidParameter, and the brush,
+/// matrix and image at its low half are neither deleted nor read; GdipFree
+/// of it frees none of GdipAlloc's blocks.
+#[test]
+fn an_object_above_4_gib_is_none_of_otws() {
+    let (ctx, mut m) = (x64(), High::new());
+    let alias = |handle: u64| (1 << 32) | handle;
+    assert_eq!(gdip(&ctx, &mut m, "GdipCreateSolidFill", &[0xFF00_FF00, HEAP]), OK);
+    let brush = read_pointer(&mut m, HEAP);
+    assert_eq!(gdip(&ctx, &mut m, "GdipCreateMatrix", &[HEAP + 8]), OK);
+    let matrix = read_pointer(&mut m, HEAP + 8);
+    assert_eq!(gdip(&ctx, &mut m, "GdipCreateBitmapFromScan0", &[4, 3, 0, 0x26_200A, 0, HEAP + 0x10]), OK);
+    let image = read_pointer(&mut m, HEAP + 0x10);
+    for (name, object) in [("GdipDeleteBrush", brush), ("GdipDeleteMatrix", matrix), ("GdipDisposeImage", image)] {
+        assert_eq!(gdip(&ctx, &mut m, name, &[alias(object)]), INVALID_PARAMETER, "{name}");
+    }
+    assert_eq!(gdip(&ctx, &mut m, "GdipGetBrushType", &[alias(brush), HEAP + 0x20]), INVALID_PARAMETER);
+    // Still there.
+    assert_eq!(gdip(&ctx, &mut m, "GdipGetBrushType", &[brush, HEAP + 0x20]), OK);
+    assert_eq!(dword(&mut m, HEAP + 0x20), 0, "BrushTypeSolidColor");
+    assert_eq!(gdip(&ctx, &mut m, "GdipIsMatrixIdentity", &[matrix, HEAP + 0x24]), OK);
+    assert_eq!(gdip(&ctx, &mut m, "GdipGetImageWidth", &[image, HEAP + 0x28]), OK);
+    assert_eq!(dword(&mut m, HEAP + 0x28), 4);
+    for (name, object) in [("GdipDeleteBrush", brush), ("GdipDeleteMatrix", matrix), ("GdipDisposeImage", image)] {
+        assert_eq!(gdip(&ctx, &mut m, name, &[object]), OK, "{name}");
+    }
+    // GdipAlloc's block.
+    let block = gdip(&ctx, &mut m, "GdipAlloc", &[64]);
+    assert_ne!(block, 0);
+    gdip(&ctx, &mut m, "GdipFree", &[alias(u64::from(block))]);
+    assert!(ctx.shared.borrow().heap.size_of(block).is_some(), "GdipAlloc's block is still there");
+    gdip(&ctx, &mut m, "GdipFree", &[u64::from(block)]);
+    assert!(ctx.shared.borrow().heap.size_of(block).is_none(), "freed");
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}

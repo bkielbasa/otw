@@ -17,14 +17,14 @@ fn edit_pen(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Pen) -> bool) -> 
 }
 
 pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     Some(match name {
         // (colour or brush, width, unit, &pen)
         "GdipCreatePen1" | "GdipCreatePen2" => {
             let brush = if name == "GdipCreatePen1" {
                 Brush::Solid(a.u(0))
             } else {
-                match brush_of(ctx, a.u(0)) {
+                match brush_of(ctx, a.h(0)) {
                     Some(b) => b,
                     None => return Some(INVALID_PARAMETER),
                 }
@@ -275,7 +275,7 @@ fn edit_cap(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut geom::CustomCap) 
 }
 
 pub(super) fn line_caps(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
-    let h = a.u(0);
+    let h = a.h(0);
     let new_cap = |memory: &mut dyn GuestMemory, out: u64, c: geom::CustomCap| {
         if out == 0 {
             return INVALID_PARAMETER;
