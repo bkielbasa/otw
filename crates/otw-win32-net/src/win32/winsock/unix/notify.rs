@@ -171,6 +171,8 @@ pub(super) fn select(ctx: &ApiContext, handle: u32, notify: Option<Notify>, even
             closed: false,
             connected: None,
         });
+        // (What its peer does from now wakes the process: `conn::wake`.)
+        socket.watch();
     }
     check_now(ctx, handle);
     Ok(0)
@@ -223,6 +225,7 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, handle: u32, result: &Res
                     socket.nonblocking = true;
                     let look = socket.look();
                     socket.selection = Some(Selection { armed: u32::MAX, recorded: 0, errors: [0; EVENTS], bytes: look.bytes, pending: 0, closed: false, connected: None, ..inherited });
+                    socket.watch();
                 }
                 Some(*accepted)
             }
@@ -235,7 +238,9 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, handle: u32, result: &Res
     }
 }
 
-/// The leaf's poll: the selected sockets looked at.
+/// The leaf's poll: the selected sockets looked at. (A peer's acts wake
+/// the process for it, `conn::wake`: its waits do not come back on a
+/// timer for a selection, #2199.)
 pub(super) fn poll(ctx: &ApiContext) {
     let handles: Vec<u32> = match ctx.shared.borrow().ext.find::<Sockets>() {
         Some(sockets) => sockets.sockets.iter().filter(|(_, s)| selected(s)).map(|(&h, _)| h).collect(),
@@ -244,9 +249,4 @@ pub(super) fn poll(ctx: &ApiContext) {
     for handle in handles {
         check_now(ctx, handle);
     }
-}
-
-/// Whether sockets are selected (the process's waits come back for them).
-pub(super) fn busy(ctx: &ApiContext) -> bool {
-    ctx.shared.borrow().ext.find::<Sockets>().is_some_and(|s| s.sockets.values().any(selected))
 }

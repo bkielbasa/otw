@@ -364,10 +364,14 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
     if count != 0 {
         let _ = memory.write_u32_at(count, 0);
     }
-    if !synchronous && overlapped == 0 {
+    // (An AF_UNIX socket's are done in the call without an OVERLAPPED,
+    // overlapped I/O or not: `afunix2199.c` `ov-writefile-none`,
+    // `ov-readfile-none`, #2199.)
+    let waits = synchronous || (overlapped == 0 && super::unix::is_unix(&ctx.shared.borrow(), socket));
+    if !waits && overlapped == 0 {
         return failed(ctx, ERROR_INVALID_PARAMETER, 5);
     }
-    let outcome = if synchronous {
+    let outcome = if waits {
         // A connection reset stays so (the host's socket says it once).
         if ctx.shared.borrow().ext.find::<Handles>().is_some_and(|handles| handles.reset.contains(&socket)) {
             return failed(ctx, ERROR_NETNAME_DELETED, 5);
@@ -500,6 +504,10 @@ pub(super) fn stream_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Optio
 /// `socket`'s non-blocking mode set to `nonblocking`: what it was.
 fn blocking(ctx: &ApiContext, socket: u32, nonblocking: bool) -> bool {
     let mut shared = ctx.shared.borrow_mut();
+    // (An AF_UNIX socket's mode is its own, #2199.)
+    if let Some(was) = super::unix::set_nonblocking(&mut shared, socket, nonblocking) {
+        return was;
+    }
     let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
         return nonblocking;
     };

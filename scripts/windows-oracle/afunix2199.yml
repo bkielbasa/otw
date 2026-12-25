@@ -1,0 +1,41 @@
+name: afunix2199
+on:
+  push:
+    branches: [ci-2199]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: AF_UNIX sockets with overlapped I/O (#2199)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 4
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          New-Item -ItemType Directory -Force work | Out-Null
+          cl /nologo /W3 afunix2199.c ws2_32.lib ntdll.lib
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location work
+          cmd /c "..\afunix2199.exe > ..\out\afunix2199.txt 2>&1"
+          $code = $LASTEXITCODE
+          Pop-Location
+          Get-Content out\afunix2199.txt | Select-Object -Last 40
+          Write-Host "afunix2199.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: afunix2199-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

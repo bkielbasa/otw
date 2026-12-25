@@ -186,7 +186,7 @@ impl GuestSocket {
             GuestSocket::TcpListener { listener, .. } => Some((&listener.inner.live, listener.shared())),
             GuestSocket::TcpStream(stream) => Some((&stream.inner.live, stream.shared())),
             GuestSocket::Udp(socket) => Some((&socket.inner.live, socket.shared())),
-            GuestSocket::Unbound { .. } => None,
+            GuestSocket::Unbound { .. } | GuestSocket::Unix => None,
         }
     }
 }
@@ -233,6 +233,8 @@ pub(super) fn share(ctx: &ApiContext, handle: u32) -> Option<(&'static str, Leaf
         GuestSocket::TcpListener { listener, .. } => GivenKind::Listener(listener.inner.clone()),
         GuestSocket::TcpStream(stream) => GivenKind::Stream(stream.inner.clone()),
         GuestSocket::Udp(socket) => GivenKind::Udp(socket.inner.clone()),
+        // (An AF_UNIX socket is not handed to another process yet.)
+        GuestSocket::Unix => return None,
     };
     if let Some((live, _)) = entry.kind.live() {
         live.nonblocking.store(entry.nonblocking, Relaxed);

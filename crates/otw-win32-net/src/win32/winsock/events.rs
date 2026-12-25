@@ -179,6 +179,8 @@ pub(super) fn ready(entry: &mut SocketEntry, program: &str, deep: bool) -> Ready
             r.read = r.pending > 0 || failed;
         }
         GuestSocket::Unbound { kind, .. } => r.write = *kind == SOCK_DGRAM,
+        // (An AF_UNIX socket's readiness is `unix::look`'s.)
+        GuestSocket::Unix => {}
     }
     r
 }

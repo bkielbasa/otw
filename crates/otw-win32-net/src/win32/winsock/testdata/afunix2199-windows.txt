@@ -1,0 +1,257 @@
+ext-acceptex ret=0 err=0 got=8
+ext-getacceptexsockaddrs ret=0 err=0
+ext-connectex ret=0 err=0
+ext-disconnectex ret=0 err=0
+ext-transmitfile ret=0 err=0
+ext-wsarecvmsg ret=0 err=0
+ext-wsasendmsg ret=0 err=0
+ext-transmitpackets ret=0 err=0
+ax-port-listener ok=1 err=0
+ax-empty ok=0 err=997 got=57005 st=0x103
+ax-empty-packet-before ok=0 gle=258 got=57005 key=57005 ov=none
+ax-before-connect-sockname ret=-1 err=10022
+ax-before-connect-peername ret=-1 err=10057
+ax-connect ret=0 err=0
+ax-empty-packet ok=1 gle=0 got=0 key=11 ov=A
+ax-empty-result ok=1 err=0 got=0 flags=0x0 st=0x0 n=0
+ax-empty-local at=0 len=110 fam=1 path="ax" +106x00
+ax-empty-remote at=126 len=110 fam=1 path="\0" +107x00
+ax-empty-raw-local 01 00 61 78 00 00 00 00 00 00 00 00 .. cc cc 6e 00
+ax-empty-raw-remote 01 00 00 00 00 00 00 00 00 00 00 00 .. cc cc 6e 00
+ax-before-update-sockname ret=-1 err=10022
+ax-before-update-peername ret=-1 err=10057
+ax-send-before-update ret=3 err=0
+ax-recv-before-update ret=3 err=0
+ax-update ret=0 err=0
+ax-after-update-sockname ret=0 err=0 len=5 fam=1 path="ax\0"
+ax-after-update-peername ret=0 err=0 len=110 fam=0 path="\0" +107x00
+ax-update-short ret=-1 err=10014
+ax-update-null ret=-1 err=10014
+ax-peerpid ret=0 err=0 same=1
+ax-port-accepted ok=1 err=0
+ax-waiting ok=0 err=997 got=57005 st=0x0
+ax-waiting-event wait=0 st=0x0 n=0
+ax-waiting-packet ok=1 gle=0 got=0 key=11 ov=B
+ax-named-packet ok=1 gle=0 got=0 key=11 ov=A
+ax-named-local at=0 len=110 fam=1 path="ax" +106x00
+ax-named-remote at=126 len=110 fam=1 path="ax-cli" +102x00
+ax-named-raw-local 01 00 61 78 00 00 00 00 00 00 00 00 .. cc cc 6e 00
+ax-named-raw-remote 01 00 61 78 2d 63 6c 69 00 00 00 00 .. cc cc 6e 00
+ax-named-sockname ret=0 err=0 len=5 fam=1 path="ax\0"
+ax-named-peername ret=0 err=0 len=110 fam=1 path="ax-cli" +102x00
+ax-cli-file attrs=0x420
+ax-abstract-bind ret=0 err=0
+ax-abstract-packet ok=1 gle=0 got=0 key=11 ov=A
+ax-abstract-local at=0 len=110 fam=1 path="ax" +106x00
+ax-abstract-remote at=126 len=110 fam=1 path="\0abs" +104x00
+ax-abstract-raw-local 01 00 61 78 00 00 00 00 00 00 00 00 .. cc cc 6e 00
+ax-abstract-raw-remote 01 00 00 61 62 73 00 00 00 00 00 00 .. cc cc 6e 00
+ax-data ok=0 err=997
+ax-data-packet-connected ok=0 gle=258 got=57005 key=57005 ov=none
+ax-data-packet ok=1 gle=0 got=5 key=11 ov=A
+ax-data-bytes "hello\xcc\xcc\xcc"
+ax-data-local at=16 len=110 fam=1 path="ax" +106x00
+ax-data-remote at=142 len=110 fam=1 path="\0" +107x00
+ax-data-raw-local 01 00 61 78 00 00 00 00 00 00 00 00 .. cc cc 6e 00
+ax-data-raw-remote 01 00 00 00 00 00 00 00 00 00 00 00 .. cc cc 6e 00
+ax-data-closed-packet ok=1 gle=0 got=0 key=11 ov=A
+ax-data-closed st=0x0 n=0
+ax-room32 ok=0 err=997
+ax-room32-connect ret=0 err=0
+ax-room32-packet ok=0 gle=122 got=0 key=11 ov=A
+ax-room32 st=0xc0000023 n=0
+ax-room110 ok=0 err=997
+ax-room110-packet ok=0 gle=122 got=0 key=11 ov=A
+ax-room110 st=0xc0000023 n=0
+ax-cancel ok=1 err=0
+ax-cancel-packet ok=0 gle=995 got=0 key=11 ov=A
+ax-cancel-result ok=0 err=995 got=0 flags=0xdead st=0xc0000120 n=0
+ax-cancel-again ok=0 err=1168
+ax-again ok=0 err=997
+ax-cancel-accept-socket ok=0 err=1168
+ax-cancel-accept-socket-packet ok=0 gle=258 got=57005 key=57005 ov=none
+ax-accept-closed-packet ok=0 gle=995 got=0 key=11 ov=A
+ax-accept-closed st=0xc0000120 n=0
+ax-bound-accept-socket ok=0 err=10022 st=0x103
+ax-not-listening ok=0 err=10022
+ax-tcp-accept-socket ok=0 err=10022
+ax-two-first ok=0 gle=122 got=0 key=11 ov=B
+ax-listener-closed-packet ok=1 gle=0 got=0 key=11 ov=A
+ax-listener-closed st=0xc0000023 n=0
+cx-unbound ok=0 err=10022 st=0x103
+cx-bind ret=0 err=0
+cx-bound ok=0 err=997 got=57005 st=0x103
+cx-bound-packet ok=1 gle=0 got=0 key=21 ov=A
+cx-bound-result ok=1 err=0 got=0 flags=0x0 st=0x0 n=0
+cx-before-update-sockname ret=0 err=0 len=9 fam=1 path="cx-cli\0"
+cx-before-update-peername ret=-1 err=10057
+cx-send-before-update ret=3 err=0
+cx-update ret=0 err=0
+cx-after-update-sockname ret=0 err=0 len=9 fam=1 path="cx-cli\0"
+cx-after-update-peername ret=0 err=0 len=110 fam=1 path="cx" +106x00
+cx-accepted ok=1 len=110 fam=1 path="cx-cli" +102x00
+cx-connected-again ok=0 err=10022
+cx-bind-unnamed ret=0 err=0
+cx-unnamed ok=0 err=997 st=0x103
+cx-unnamed-packet ok=1 gle=0 got=5 key=22 ov=A
+cx-first-data ret=5 err=0 data=first
+cx-missing ok=0 err=10061 st=0x103
+cx-missing-packet ok=0 gle=258 got=57005 key=57005 ov=none
+cx-missing-result ok=0 err=996 got=57005 flags=0xdead st=0x103 n=0
+cx-after-missing ok=0 err=997
+cx-after-missing-packet ok=1 gle=0 got=0 key=23 ov=A
+dx ok=0 err=997 st=0x0
+dx-event wait=0 st=0x0 n=0
+dx-peer-recv ret=0 err=0
+dx-send-after ret=-1 err=10058
+rv-pend ret=-1 err=997 got=57005 st=0x103 n=0
+rv-pend-second ret=-1 err=997 got=57005 st=0x103 n=0
+rv-pend-result ok=0 err=996 got=57005 flags=0xdead st=0x103 n=0
+rv-first-packet ok=1 gle=0 got=4 key=31 ov=A
+rv-second-packet ok=1 gle=0 got=4 key=31 ov=B
+rv-order first=abcd second=efgh
+rv-done-result ok=1 err=0 got=4 flags=0x0 st=0x0 n=4
+rv-ready ret=0 err=0 got=5 st=0x0 n=5
+rv-ready-packet ok=1 gle=0 got=5 key=31 ov=A
+rv-ready-after-packet st=0x0 n=5
+rv-zero-pend ret=-1 err=997 got=57005 st=0x103 n=0
+rv-zero-packet-before ok=0 gle=258 got=57005 key=57005 ov=none
+rv-zero-packet ok=1 gle=0 got=0 key=31 ov=A
+rv-zero-ready ret=0 err=0 got=0 st=0x0 n=0
+rv-zero-ready-packet ok=1 gle=0 got=0 key=31 ov=A
+rv-after-zero ret=0 err=0 got=2 st=0x0 n=2
+rv-after-zero-packet ok=1 gle=0 got=2 key=31 ov=A
+rv-cancel-pend ret=-1 err=997 got=57005 st=0x103 n=0
+rv-cancel ok=1 err=0
+rv-cancel-packet ok=0 gle=995 got=0 key=31 ov=A
+rv-cancel-result ok=0 err=995 got=0 flags=0xdead st=0xc0000120 n=0
+rv-cancel-nothing ok=0 err=1168
+rv-cancelio-pend ret=-1 err=997 got=57005 st=0x103 n=0
+rv-cancelio ok=1 err=0
+rv-cancelio-packet ok=0 gle=995 got=0 key=31 ov=A
+skip-set ok=1 err=0
+skip-send ret=0 err=0 got=1 st=0x0 n=1
+skip-send-packet ok=0 gle=258 got=57005 key=57005 ov=none
+skip-recv-ready ret=0 err=0 got=1 st=0x0 n=1
+skip-recv-ready-packet ok=0 gle=258 got=57005 key=57005 ov=none
+skip-recv-pend ret=-1 err=997 got=57005 st=0x103 n=0
+skip-recv-pend-packet ok=1 gle=0 got=1 key=31 ov=A
+fin-pend ret=-1 err=997 got=57005 st=0x103 n=0
+fin-packet ok=1 gle=0 got=0 key=31 ov=A
+fin-result ok=1 err=0 got=0 flags=0x0 st=0x0 n=0
+fin-after ret=0 err=0 got=0 st=0x0 n=0
+fin-after-packet ok=0 gle=258 got=57005 key=57005 ov=none
+fin-after-zero ret=0 err=0 got=0 st=0x0 n=0
+fin-after-zero-packet ok=0 gle=258 got=57005 key=57005 ov=none
+fin-send-to-shut-peer ret=0 err=0 got=2 st=0x0 n=2
+fin-send-packet ok=0 gle=258 got=57005 key=57005 ov=none
+closed-idle-packet ok=0 gle=258 got=57005 key=57005 ov=none
+reset-pend ret=-1 err=997 got=57005 st=0x103 n=0
+reset-packet ok=0 gle=64 got=0 key=32 ov=A
+reset-result ok=0 err=10054 got=0 flags=0xdead st=0xc000020d n=0
+reset-recv-after ret=-1 err=10054 got=57005 st=0x103 n=0
+reset-recv-after-packet ok=0 gle=258 got=57005 key=57005 ov=none
+reset-send-after ret=-1 err=10054 got=57005 st=0x103 n=0
+reset-send-after-packet ok=0 gle=258 got=57005 key=57005 ov=none
+close-pend ret=-1 err=997 got=57005 st=0x103 n=0
+close-packet ok=1 gle=0 got=0 key=33 ov=A
+close-send-after ret=0 err=0 got=1 st=0x0 n=1
+close-send-after-packet ok=1 gle=0 got=1 key=33 ov=A
+close-send-again ret=-1 err=10054 got=57005 st=0x103 n=0
+close-send-again-packet ok=0 gle=258 got=57005 key=57005 ov=none
+close-recv-after-send ret=-1 err=10054 got=57005 st=0x103 n=0
+close-recv-after-send-packet ok=0 gle=258 got=57005 key=57005 ov=none
+own-close-pend ret=-1 err=997 got=57005 st=0x103 n=0
+own-close-packet ok=0 gle=1236 got=0 key=34 ov=A
+own-close st=0xc0000241 n=0
+shut-recv-pend ret=-1 err=997 got=57005 st=0x103 n=0
+shut-receive ret=0 err=0
+shut-recv-packet ok=0 gle=258 got=57005 key=57005 ov=none
+shut-recv st=0x103 n=0
+shut-recv-after ret=-1 err=10058 got=57005 st=0x103 n=0
+shut-recv-after-packet ok=0 gle=258 got=57005 key=57005 ov=none
+shut-send ret=0 err=0
+shut-send-after ret=-1 err=10058 got=57005 st=0x103 n=0
+shut-send-after-packet ok=0 gle=258 got=57005 key=57005 ov=none
+shut-closed-packet ok=0 gle=995 got=0 key=35 ov=A
+fill-send-0 ret=0 err=0 got=65536 st=0x0 n=65536
+fill-send-1 ret=0 err=0 got=65536 st=0x0 n=65536
+fill-send-2 ret=-1 err=997 got=57005 st=0x103 n=0
+fill-send-3 ret=-1 err=997 got=57005 st=0x103 n=0
+fill-packet-before ok=1 gle=0 got=65536 key=36 ov=A
+fill-packet-before ok=1 gle=0 got=65536 key=36 ov=B
+fill-packet-before ok=0 gle=258 got=57005 key=57005 ov=none
+fill-packet-before ok=0 gle=258 got=57005 key=57005 ov=none
+fill-read total=262144
+fill-packet-after ok=1 gle=0 got=65536 key=36 ov=C
+fill-packet-after ok=1 gle=0 got=65536 key=36 ov=D
+fill-packet-after ok=0 gle=258 got=57005 key=57005 ov=none
+fill-packet-after ok=0 gle=258 got=57005 key=57005 ov=none
+fill-third st=0x103 n=0
+fill-cancel ok=1 err=0
+fill-cancel-packet ok=1 gle=0 got=65536 key=36 ov=A
+fill-cancel-packet ok=1 gle=0 got=65536 key=36 ov=B
+fill-cancel-packet ok=0 gle=995 got=0 key=36 ov=D
+fill-cancel-packet ok=0 gle=258 got=57005 key=57005 ov=none
+fill-closed-packet ok=0 gle=64 got=0 key=36 ov=C
+fill-closed-packet ok=0 gle=258 got=57005 key=57005 ov=none
+fill-closed-packet ok=0 gle=258 got=57005 key=57005 ov=none
+fill-closed-packet ok=0 gle=258 got=57005 key=57005 ov=none
+routine-recv-pend ret=-1 err=997
+routine-sleep-before ret=0 calls=0
+routine error=0 bytes=3 flags=0x0 st=0x0
+routine-sleep ret=192 calls=1
+routine-send ret=0 err=0
+routine error=0 bytes=1 flags=0x0 st=0x0
+routine-send-sleep ret=192 calls=2
+routine-recv-close-pend ret=-1 err=997
+routine error=10054 bytes=0 flags=0x0 st=0xc000020d
+routine-close-sleep ret=192 calls=3
+ev-pend ret=-1 err=997 got=57005 st=0x103 n=0
+ev-result ok=1 gle=0 n=3
+ev-wait-handle wait=258
+sync-socket ok=1
+sync-wsarecv-ov ret=0 err=0 got=2 st=0x0 n=2
+sync-port ok=0 err=87
+ov-writefile-none ok=1 gle=0 n=1
+ov-readfile-none ok=1 gle=0 n=1
+ov-writefile ok=1 gle=0 n=4 st=0x0 high=4
+ov-readfile-ready ok=1 gle=0 n=4 st=0x0 high=4
+ov-readfile-pend ok=0 gle=997 n=0 st=0x103
+ov-readfile-incomplete ok=0 gle=996 n=57005
+ov-readfile-eof wait=0 ok=1 gle=0 n=0 st=0x0
+ov-readfile-after-eof ok=1 gle=0 n=0 st=0x0
+filetype=3
+filesize=4294967295 gle=1
+flush ok=0 err=1
+duplicate ok=1 err=0
+duplicate-send ret=1 err=0
+duplicate-close ok=1 err=0
+send-after-duplicate-closed ret=1 err=0
+closehandle ok=1 err=0
+send-after-closehandle ret=-1 err=10038
+closesocket-after-closehandle ret=0 err=0
+ov-readfile-reset wait=0 ok=0 gle=64 n=0 st=0xc000020d
+ov-readfile-after-reset ok=0 gle=64 n=0
+ov-writefile-after-reset ok=0 gle=64 n=0
+sync-writefile ok=1 gle=0 n=4
+sync-readfile ok=1 gle=0 n=4 data=back
+sync-readfile-ov ok=1 gle=0 n=4 st=0x0 high=4 event=0
+sync-readfile-eof ok=1 gle=0 n=0
+sync-filetype=3
+sync-writefile-closed-peer ok=0 gle=64 n=0
+sync-writefile-reset ok=0 gle=64 n=0
+sync-readfile-reset ok=0 gle=64 n=0
+afd-open st=0x0
+afd-listener-idle base-same=1 st=0x102 io=0x102 info=16
+afd-fresh base-same=1 st=0x102 io=0x102 info=16
+afd-listener-pending base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x80 status=0x0
+afd-connected base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x44 status=0x0
+afd-accepted base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x44 status=0x0
+afd-data base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x45 status=0x0
+afd-peer-fin base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x4c status=0x0
+afd-peer-closed base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x4c status=0x0
+afd-reset base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x54 status=0x0
+afd-connect-failed base-same=1 st=0x0 io=0x0 info=32 handles=1 events=0x100 status=0xc0000236
+afd-tcp-fresh base-same=1 st=0x102 io=0x102 info=16
+done

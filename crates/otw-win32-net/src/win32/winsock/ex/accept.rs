@@ -58,16 +58,70 @@ pub(super) fn accept_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[
             drop(shared);
             return error(ctx, WSAENOTSOCK, 0, count);
         }
-        let listening = matches!(sockets[&listener].kind, GuestSocket::TcpListener { .. })
-            && shared.ext.find::<Ex>().is_some_and(|ex| ex.listening.contains(&listener));
-        (listening, matches!(sockets[&accept].kind, GuestSocket::Unbound { kind: SOCK_STREAM, .. }) && sockets[&accept].local_addr.is_none())
+        // (An AF_UNIX listener's accept socket is an AF_UNIX one, neither
+        // bound nor connected: `ax-bound-accept-socket`,
+        // `ax-tcp-accept-socket`, #2199.)
+        if unix::is_unix(&shared, listener) {
+            unix::accept_ready(&shared, listener, accept)
+        } else {
+            let listening = matches!(sockets[&listener].kind, GuestSocket::TcpListener { .. })
+                && shared.ext.find::<Ex>().is_some_and(|ex| ex.listening.contains(&listener));
+            (listening, matches!(sockets[&accept].kind, GuestSocket::Unbound { kind: SOCK_STREAM, .. }) && sockets[&accept].local_addr.is_none())
+        }
     };
     crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
     if !listening || !fresh {
         return error(ctx, WSAEINVAL, 0, count);
     }
     let accept = Accept { accept, buffer: whole_arg(ctx, args, 2), data: args[3], local: args[4], remote: args[5], made: false };
-    pends(ctx, Op { socket: listener, overlapped, kind: Kind::Accept(accept) }, 0, count)
+    let outcome = pends(ctx, Op { socket: listener, overlapped, kind: Kind::Accept(accept) }, 0, count);
+    // (An AF_UNIX connection waiting already ends it at once, though the
+    // call pended: `ax-waiting`.)
+    if unix::is_unix(&ctx.shared.borrow(), listener) {
+        super::poll(ctx, memory);
+    }
+    outcome
+}
+
+/// The room an AF_UNIX address needs: sizeof(SOCKADDR_UN) + 16.
+const UNIX_ROOM: u32 = 126;
+
+/// An AF_UNIX listener's AcceptEx tried (#2199, `unix::transport`): the
+/// connection that waits taken, then its first data; the addresses the
+/// listener's name and the client's.
+fn unix_step(ctx: &ApiContext, memory: &mut dyn GuestMemory, listener: u32, accept: &mut Accept) -> Step {
+    if !accept.made {
+        if !unix::connection_waits(&ctx.shared.borrow(), listener) {
+            return Step::Waits;
+        }
+        // (The connection waits for the next accept.)
+        if accept.local < UNIX_ROOM || accept.remote < UNIX_ROOM {
+            return Step::Ends(STATUS_BUFFER_TOO_SMALL, 0);
+        }
+        match unix::accept_into(ctx, listener, accept.accept) {
+            None => return Step::Waits,
+            Some(false) => return Step::Ends(STATUS_CANCELLED, 0),
+            Some(true) => {}
+        }
+        connected(ctx, accept.accept, true);
+        accept.made = true;
+    }
+    let bytes = if accept.data == 0 {
+        Vec::new()
+    } else {
+        match unix::first_data(&ctx.shared.borrow(), accept.accept, accept.data.min(16 * 1024 * 1024) as usize) {
+            Ok(bytes) => bytes,
+            Err(WSAEWOULDBLOCK) => return Step::Waits,
+            Err(WSAENOTSOCK) => return Step::Ends(STATUS_CANCELLED, 0),
+            Err(code) => return Step::Ends(status_of(code), 0),
+        }
+    };
+    let _ = memory.write_bytes_at(accept.buffer, &bytes);
+    let (local, remote) = unix::addresses(&ctx.shared.borrow(), accept.accept);
+    let at = accept.buffer + u64::from(accept.data);
+    write_block(memory, at, accept.local, &local, true);
+    write_block(memory, at + u64::from(accept.local), accept.remote, &remote, false);
+    Step::Ends(0, bytes.len() as u32)
 }
 
 /// The next connection the listener has, if one came.
@@ -90,6 +144,9 @@ fn next_connection(ctx: &ApiContext, listener: u32) -> Option<io::Result<(TcpStr
 
 /// An AcceptEx tried: a connection taken, then its first data.
 pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, listener: u32, accept: &mut Accept) -> Step {
+    if unix::is_unix(&ctx.shared.borrow(), listener) {
+        return unix_step(ctx, memory, listener, accept);
+    }
     if !accept.made {
         let (stream, from) = match next_connection(ctx, listener) {
             None => return Step::Waits,
@@ -151,9 +208,24 @@ pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, listener: u32
 
 /// An address in its block of `length` bytes at `at` (`local`: the first).
 fn write_address(memory: &mut dyn GuestMemory, at: u64, length: u32, address: SocketAddrV4, local: bool) {
+    let mut sockaddr = [0u8; 16];
+    sockaddr[0..2].copy_from_slice(&AF_INET.to_le_bytes());
+    sockaddr[2..4].copy_from_slice(&address.port().to_be_bytes());
+    sockaddr[4..8].copy_from_slice(&address.ip().octets());
+    write_block(memory, at, length, &sockaddr, local);
+}
+
+/// A SOCKADDR (`sockaddr`: a SOCKADDR_IN's 16 bytes, a SOCKADDR_UN's 110)
+/// in its block of `length` bytes at `at` (`local`: the first): in a
+/// 64-bit process at the block's start, its length in the block's last
+/// two bytes; in a 32-bit one a TRANSPORT_ADDRESS (a count of 1, the
+/// 16-bit length of what follows the family, then the address from its
+/// family on), four zero bytes before it in the local block.
+fn write_block(memory: &mut dyn GuestMemory, at: u64, length: u32, sockaddr: &[u8], local: bool) {
+    let size = sockaddr.len() as u16;
     if memory.ptr_size() == 8 {
-        let _ = write_sockaddr(memory, at, address);
-        let _ = memory.write_bytes_at(at + u64::from(length) - 2, &16u16.to_le_bytes());
+        let _ = memory.write_bytes_at(at, sockaddr);
+        let _ = memory.write_bytes_at(at + u64::from(length) - 2, &size.to_le_bytes());
     } else {
         let start = if local {
             let _ = memory.write_u32_at(at, 0);
@@ -162,8 +234,8 @@ fn write_address(memory: &mut dyn GuestMemory, at: u64, length: u32, address: So
             at
         };
         let _ = memory.write_u32_at(start, 1);
-        let _ = memory.write_bytes_at(start + 4, &14u16.to_le_bytes());
-        let _ = write_sockaddr(memory, start + 6, address);
+        let _ = memory.write_bytes_at(start + 4, &(size - 2).to_le_bytes());
+        let _ = memory.write_bytes_at(start + 6, sockaddr);
     }
 }
 

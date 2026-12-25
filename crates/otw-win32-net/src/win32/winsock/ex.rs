@@ -305,8 +305,10 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 }
 
 /// Whether anything is under way (the process's waits come back for it).
+/// Not an AF_UNIX socket's: what its peer does wakes the process (#2199).
 pub(super) fn busy(ctx: &ApiContext) -> bool {
-    ctx.shared.borrow().ext.find::<Ex>().is_some_and(|ex| !ex.ops.is_empty())
+    let shared = ctx.shared.borrow();
+    shared.ext.find::<Ex>().is_some_and(|ex| ex.ops.iter().any(|op| !unix::is_unix(&shared, op.socket)))
 }
 
 /// Whether `overlapped`'s operation of `socket` (or with it as AcceptEx's

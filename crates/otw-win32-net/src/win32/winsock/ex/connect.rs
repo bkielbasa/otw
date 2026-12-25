@@ -99,6 +99,9 @@ pub(super) fn connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
 pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, clock: &dyn super::super::retry::Clock) -> ApiOutcome {
     // (The name, the data and the OVERLAPPED whole, #1979.)
     let (socket, overlapped, name) = (args[0], whole_arg(ctx, args, 6), whole_arg(ctx, args, 1));
+    if unix::is_unix(&ctx.shared.borrow(), socket) {
+        return unix_connect_ex(ctx, memory, args, count);
+    }
     let bound = {
         let shared = ctx.shared.borrow();
         let state = shared.ext.get::<WinSockState>();
@@ -155,8 +158,39 @@ pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     pends(ctx, Op { socket, overlapped, kind: Kind::Connect(connect) }, 0, count)
 }
 
+/// ConnectEx of an AF_UNIX socket (#2199, `unix::transport`): one not
+/// bound, connected or listening is WSAEINVAL; the connection is made in
+/// the call, or refused there (no packet); made, the call pends and ends
+/// with its first data sent.
+fn unix_connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+    let (socket, overlapped, name) = (args[0], whole_arg(ctx, args, 6), whole_arg(ctx, args, 1));
+    let ready = unix::connect_ex_ready(&ctx.shared.borrow(), socket);
+    crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
+    if !ready {
+        return error(ctx, WSAEINVAL, 0, count);
+    }
+    if let Err(code) = unix::connect_now(ctx, memory, socket, name, args[2]) {
+        return error(ctx, code, 0, count);
+    }
+    let connect = Connect { failed: None, data: (whole_arg(ctx, args, 3), args[4]) };
+    pends(ctx, Op { socket, overlapped, kind: Kind::Connect(connect) }, 0, count)
+}
+
 /// A ConnectEx tried: made, refused, or still under way.
 pub(super) fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, connect: &mut Connect) -> Step {
+    // (An AF_UNIX socket's connection is made: its first data goes.)
+    if unix::is_unix(&ctx.shared.borrow(), socket) {
+        let data = memory.read_bytes_at(connect.data.0, connect.data.1.min(16 * 1024 * 1024) as usize).unwrap_or_default();
+        let sent = unix::send_first(&ctx.shared.borrow(), socket, &data);
+        return match sent {
+            Ok(bytes) => {
+                connected(ctx, socket, false);
+                Step::Ends(0, bytes)
+            }
+            Err(WSAENOTSOCK) => Step::Ends(STATUS_CANCELLED, 0),
+            Err(code) => Step::Ends(status_of(code), 0),
+        };
+    }
     if let Some((code, when)) = connect.failed {
         return if when.elapsed() < ANSWER { Step::Waits } else { Step::Ends(connect_status(code), 0) };
     }
@@ -195,6 +229,17 @@ pub(super) fn disconnect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args
         return error(ctx, WSAEINVAL, 0, count);
     }
     crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
+    // (An AF_UNIX socket's sending side shut, and the call ended at once
+    // though it pended, `dx`; TF_REUSE_SOCKET of one not measured: its
+    // connection stays, #2199.)
+    if unix::is_unix(&ctx.shared.borrow(), socket) {
+        if !unix::shut_send(ctx, socket) {
+            return error(ctx, WSAENOTCONN, 0, count);
+        }
+        let outcome = pends(ctx, Op { socket, overlapped, kind: Kind::Disconnect(false) }, 0, count);
+        super::poll(ctx, memory);
+        return outcome;
+    }
     let shut = {
         let shared = ctx.shared.borrow();
         let entry = &shared.ext.get::<WinSockState>().sockets[&socket];

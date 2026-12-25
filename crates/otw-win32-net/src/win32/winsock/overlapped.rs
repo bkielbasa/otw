@@ -261,7 +261,12 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
         // Queued behind what the socket's sends took that has not gone
         // (`stream_send`, #1620).
         let bytes = gathered(memory, &buffers);
-        let Some(outcome) = super::stream_send::overlapped_send(&mut ctx.shared.borrow_mut(), socket, overlapped, bytes, count) else {
+        // (An AF_UNIX socket's: kept until its peer has room, #2199.)
+        let sent = match super::unix::overlapped_send(ctx, socket, overlapped, &bytes, count) {
+            Some(sent) => sent,
+            None => super::stream_send::overlapped_send(&mut ctx.shared.borrow_mut(), socket, overlapped, bytes, count),
+        };
+        let Some(outcome) = sent else {
             set_last_error(ctx, WSA_IO_PENDING);
             return ApiOutcome::new(SOCKET_ERROR, count);
         };
@@ -282,8 +287,18 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
     let mut receive = Receive { socket, overlapped, buffers, flags, overflow: None };
     // One made after another under way waits behind it.
     let behind = ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| r.socket == socket));
+    // (An AF_UNIX socket that shut its receiving side under one: the next
+    // fails at once, `afunix2199.c` `shut-recv-after`; and one of its
+    // receives done in the call says so at once, a port or not:
+    // `rv-zero-ready`, #2199.)
+    let unix = super::unix::is_unix(&ctx.shared.borrow(), socket);
+    let refused = if behind { super::unix::receive_refused(&ctx.shared.borrow(), socket) } else { None };
+    if let Some(error) = refused {
+        set_last_error(ctx, error);
+        return ApiOutcome::new(SOCKET_ERROR, count);
+    }
     if !behind {
-        match try_receive(ctx, memory, &receive) {
+        match try_receive(ctx, memory, &receive, false) {
             // A datagram longer than the buffers: it pends all the same,
             // and ends at the next poll (`ms1665 ov-wsarecv`, #1665).
             Tried::Overflow(bytes) => receive.overflow = Some(bytes),
@@ -291,7 +306,7 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
                 if counted != 0 {
                     let _ = memory.write_u32_at(counted, bytes);
                 }
-                crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, 0, bytes, true, bytes == 0);
+                crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, 0, bytes, true, bytes == 0 && !unix);
                 set_last_error(ctx, 0);
                 return ApiOutcome::new(0, count);
             }
@@ -311,8 +326,21 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
 /// buffers in order. A stream's receive of no bytes ends when there are
 /// some to read (or the connection ends); a datagram socket's takes the
 /// next datagram, cut to nothing unless it is empty (`ms1665
-/// ov-wsarecv-zero`).
-fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, receive: &Receive) -> Tried {
+/// ov-wsarecv-zero`). `under_way`: it pended before. An AF_UNIX socket's
+/// is its transport's (`unix::receive`, #2199).
+fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, receive: &Receive, under_way: bool) -> Tried {
+    if let Some(tried) = super::unix::receive(ctx, memory, receive.socket, &receive.buffers, receive.flags, under_way) {
+        return match tried {
+            Ok(bytes) => Tried::Done(bytes),
+            Err(WSAEWOULDBLOCK) => Tried::Waits,
+            Err(error) => {
+                if error == WSAECONNRESET {
+                    ctx.shared.borrow_mut().ext.get_mut::<Receives>().1.push(receive.socket);
+                }
+                Tried::Failed(error)
+            }
+        };
+    }
     let mut shared = ctx.shared.borrow_mut();
     let Some(entry) = shared.ext.get::<WinSockState>().sockets.get(&receive.socket) else {
         return Tried::Failed(WSAENOTSOCK);
@@ -369,7 +397,7 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         }
         let tried = match receive.overflow {
             Some(bytes) => Tried::Overflow(bytes),
-            None => try_receive(ctx, memory, &receive),
+            None => try_receive(ctx, memory, &receive, true),
         };
         match tried {
             Tried::Waits => waiting.push_back(receive),
@@ -387,9 +415,14 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 }
 
 /// Whether receives are under way (the process's waits come back for
-/// them).
+/// them). Not an AF_UNIX socket's: what its peer does wakes the process
+/// (`unix::conn::wake`, #2199).
 pub(super) fn busy(ctx: &ApiContext) -> bool {
-    ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| !receives.0.is_empty()) || super::ex::busy(ctx)
+    let host = {
+        let shared = ctx.shared.borrow();
+        shared.ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| !super::unix::is_unix(&shared, r.socket)))
+    };
+    host || super::ex::busy(ctx)
 }
 
 /// Whether `socket`'s receive of `overlapped` is under way.
@@ -397,6 +430,7 @@ pub(super) fn pending(ctx: &ApiContext, socket: u32, overlapped: u64) -> bool {
     ctx.shared.borrow().ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| r.socket == socket && r.overlapped == overlapped))
         || super::ex::pending(ctx, socket, overlapped)
         || super::stream_send::pending(ctx, socket, overlapped)
+        || super::unix::send_pending(ctx, socket, overlapped)
 }
 
 /// End `socket`'s receives under way (of `overlapped` only, if given)
@@ -422,7 +456,7 @@ pub(super) fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32
         return None;
     }
     let received = end_receives(ctx, memory, socket, overlapped, STATUS_CANCELLED);
-    let sent = super::stream_send::cancel(ctx, memory, socket, overlapped);
+    let sent = super::stream_send::cancel(ctx, memory, socket, overlapped) | super::unix::cancel_sends(ctx, memory, socket, overlapped);
     Some(super::ex::cancel(ctx, memory, socket, overlapped) || received || sent)
 }
 
@@ -471,17 +505,20 @@ fn result(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: u
     let (overlapped, counted, flags_at) = (whole_arg(ctx, args, 1), whole_arg(ctx, args, 2), whole_arg(ctx, args, 4));
     loop {
         poll(ctx, memory);
+        super::unix::poll(ctx, memory); // (an AF_UNIX socket's sends, #2199)
         let status = memory.read_ptr_at(overlapped).unwrap_or(0);
         if status != STATUS_PENDING {
             let bytes = memory.read_ptr_at(overlapped + size).unwrap_or(0) as u32;
             if counted != 0 {
                 let _ = memory.write_u32_at(counted, bytes);
             }
-            // (A datagram longer than the buffers leaves the flags: #1531.)
-            if flags_at != 0 && status != STATUS_BUFFER_OVERFLOW {
+            // (A datagram longer than the buffers leaves the flags: #1531;
+            // so does one that failed: `afunix2199.c` `rv-cancel-result`,
+            // `reset-result`, #2199.)
+            let error = wsa_error(status);
+            if flags_at != 0 && error == 0 {
                 let _ = memory.write_u32_at(flags_at, 0);
             }
-            let error = wsa_error(status);
             set_last_error(ctx, error);
             return ApiOutcome::new(u32::from(error == 0), count);
         }

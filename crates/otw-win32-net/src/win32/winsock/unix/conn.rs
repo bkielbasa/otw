@@ -103,6 +103,19 @@ pub(super) struct Conn {
     /// Each side's sends were refused for room: it is writable again once
     /// its peer has read everything.
     pub(super) filled: [bool; 2],
+    /// Each side has something that ends when its peer acts (overlapped
+    /// I/O under way, a selection, #2199): its process's waiting threads
+    /// are woken by what the peer does, and look again.
+    pub(super) watched: [bool; 2],
+}
+
+/// Wake process `pid`'s waiting threads: each looks again, and the
+/// leaf's poll its look makes ends what the change ended (#2199: no
+/// thread comes back on a timer for an AF_UNIX socket).
+pub(super) fn wake(pid: u32) {
+    if pid != 0 {
+        crate::win32::kobj::wake_process(pid);
+    }
 }
 
 pub(super) type Shared = Arc<Mutex<Conn>>;
@@ -118,6 +131,14 @@ impl Conn {
         Arc::new(Mutex::new(Conn { pids: [client_pid, 0], room, ..Conn::default() }))
     }
 
+    /// Side `side`'s process is woken, if it has something that ends
+    /// when its peer acts.
+    pub(super) fn wake(&self, side: usize) {
+        if self.watched[side] {
+            wake(self.pids[side]);
+        }
+    }
+
     /// Side `side` sends `bytes`: how many were taken, None when there is
     /// no room for them (the bytes the peer has not read fill its buffer).
     pub(super) fn send(&mut self, side: usize, bytes: &[u8]) -> Option<usize> {
@@ -127,6 +148,7 @@ impl Conn {
             // `send-to-receive-shut`.)
             if self.receive_shut[peer] && self.reset[peer] == 0 {
                 self.reset[peer] = WSAECONNABORTED;
+                self.wake(peer);
             }
             if self.reset[side] == 0 {
                 self.reset[side] = WSAECONNRESET;
@@ -138,6 +160,7 @@ impl Conn {
             return None;
         }
         self.waiting[peer].extend(bytes);
+        self.wake(peer);
         Some(bytes.len())
     }
 
@@ -147,8 +170,9 @@ impl Conn {
         let bytes: Vec<u8> = self.waiting[side].iter().take(n).copied().collect();
         if !peek {
             self.waiting[side].drain(..n);
-            if self.waiting[side].is_empty() {
-                self.filled[1 - side] = false;
+            if self.waiting[side].is_empty() && std::mem::take(&mut self.filled[1 - side]) {
+                // (Its sends under way go on.)
+                self.wake(1 - side);
             }
         }
         bytes
@@ -158,6 +182,19 @@ impl Conn {
     pub(super) fn abort(&mut self, side: usize) {
         self.reset[side] = WSAECONNABORTED;
         self.reset[1 - side] = WSAECONNRESET;
+        self.wake(1 - side);
+    }
+
+    /// Side `side` shuts its sending side (`send`), its receiving side
+    /// (`receive`) or both.
+    pub(super) fn shut(&mut self, side: usize, send: bool, receive: bool) {
+        if send {
+            self.fin[side] = true;
+        }
+        if receive {
+            self.receive_shut[side] = true;
+        }
+        self.wake(1 - side);
     }
 
     /// Side `side`'s socket is closed: gracefully, or resetting its peer
@@ -169,6 +206,7 @@ impl Conn {
         if abortive && self.reset[1 - side] == 0 && !self.closed[1 - side] {
             self.reset[1 - side] = WSAECONNRESET;
         }
+        self.wake(1 - side);
     }
 }
 
@@ -184,16 +222,35 @@ pub(super) struct Pending {
 pub(super) struct Queue {
     pub(super) open: bool,
     pub(super) pending: VecDeque<Pending>,
+    /// Its socket has something a connection ends (an AcceptEx under way,
+    /// a selection, #2199): its process is woken by a connect.
+    pub(super) watched: bool,
 }
 
 pub(super) struct Listener {
     pub(super) name: Name,
+    /// The process that listens.
+    pub(super) pid: u32,
     pub(super) queue: Mutex<Queue>,
 }
 
 impl Listener {
     pub(super) fn queue(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A connection waits from now: the listener's process is woken, if
+    /// its socket has something that ends with one.
+    pub(super) fn connected(&self, pending: Pending) -> Result<(), ()> {
+        let mut queue = self.queue();
+        if !queue.open {
+            return Err(());
+        }
+        queue.pending.push_back(pending);
+        if queue.watched {
+            wake(self.pid);
+        }
+        Ok(())
     }
 }
 
@@ -206,8 +263,8 @@ fn listeners() -> MutexGuard<'static, HashMap<String, Arc<Listener>>> {
 
 /// A socket listens at `key` from now (one listening there before is
 /// replaced: its file was deleted and bound again).
-pub(super) fn listen(key: &str, name: Name) -> Arc<Listener> {
-    let listener = Arc::new(Listener { name, queue: Mutex::new(Queue { open: true, pending: VecDeque::new() }) });
+pub(super) fn listen(key: &str, name: Name, pid: u32) -> Arc<Listener> {
+    let listener = Arc::new(Listener { name, pid, queue: Mutex::new(Queue { open: true, pending: VecDeque::new(), watched: false }) });
     listeners().insert(key.to_string(), listener.clone());
     listener
 }
@@ -232,6 +289,7 @@ pub(super) fn unlisten(key: &str, listener: &Arc<Listener>) {
         let mut conn = lock(&pending.conn);
         if conn.reset[0] == 0 {
             conn.reset[0] = WSAECONNRESET;
+            conn.wake(0);
         }
     }
 }

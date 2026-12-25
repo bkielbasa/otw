@@ -59,16 +59,24 @@
 //!   SO_BROADCAST WSAENOPROTOOPT. SIO_AF_UNIX_GETPEERPID gives the peer's
 //!   process id and 0 bytes returned (a listener: WSAEOPNOTSUPP).
 //!
-//! What OTW does not do yet (#2175's follow-ups): overlapped WSASend and
-//! WSARecv, completion ports, AcceptEx, ReadFile and WriteFile of an
-//! AF_UNIX socket (WSAEOPNOTSUPP); the socket file's reparse point
-//! (Windows' is FILE_ATTRIBUTE_REPARSE_POINT with IO_REPARSE_TAG_AF_UNIX,
-//! which CreateFile opens only with FILE_FLAG_OPEN_REPARSE_POINT; OTW's
-//! is a plain empty file).
+//! Overlapped I/O, completion ports, AcceptEx, ConnectEx, DisconnectEx,
+//! completion routines and the socket as a file handle (#2199) are the
+//! code a TCP socket has them by (`overlapped`, `ex`, `routines`,
+//! `file_handle`, the core's ports), with this transport under it:
+//! `transport` says what `afunix2199.c` measured of them.
 //!
-//! The sockets of a process are here, apart from `WinSockState`'s; the
-//! connections and listeners they share with other processes are
-//! `conn`'s.
+//! What OTW does not do yet: a poll of `\Device\Afd` (of no socket, a TCP
+//! one's neither); an AF_UNIX socket handed to another process; the socket
+//! file's reparse point (Windows' is FILE_ATTRIBUTE_REPARSE_POINT with
+//! IO_REPARSE_TAG_AF_UNIX, which CreateFile opens only with
+//! FILE_FLAG_OPEN_REPARSE_POINT; OTW's is a plain empty file).
+//!
+//! A socket is in `WinSockState`'s table as every socket is (its kind
+//! `GuestSocket::Unix`: whether it does overlapped I/O, its port), and
+//! what AF_UNIX keeps of it is here; the connections and listeners the
+//! machine's processes share are `conn`'s. What a peer does wakes the
+//! process whose socket has something that ends with it (`conn::wake`):
+//! no thread comes back on a timer for an AF_UNIX socket.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -79,6 +87,11 @@ use super::*;
 
 mod conn;
 mod notify;
+mod transport;
+
+pub(super) use transport::{
+    accept_into, accept_ready, addresses, cancel_sends, connect_ex_ready, connect_now, connection_waits, first_data, overlapped_send, receive, receive_refused, send_first, send_pending, shut_send,
+};
 
 use conn::Name;
 
@@ -101,6 +114,7 @@ const SO_ERROR: u32 = 0x1007;
 const SO_PROTOCOL_INFOA: u32 = 0x2004;
 const SO_PROTOCOL_INFOW: u32 = 0x2005;
 const SO_UPDATE_ACCEPT_CONTEXT: u32 = 0x700B;
+const SO_UPDATE_CONNECT_CONTEXT: u32 = 0x7010;
 const TCP_NODELAY: u32 = 1;
 const MSG_OOB: u32 = 0x1;
 const MSG_PEEK: u32 = 0x2;
@@ -108,6 +122,7 @@ const MSG_DONTROUTE: u32 = 0x4;
 const MSG_WAITALL: u32 = 0x8;
 const SIO_AF_UNIX_GETPEERPID: u32 = 0x5800_0100;
 const SIO_BASE_HANDLE: u32 = 0x4800_0022;
+const SIO_GET_EXTENSION_FUNCTION_POINTER: u32 = 0xC800_0006;
 /// A socket's receive and send buffers at first.
 const BUFFER: u32 = 131_072;
 
@@ -170,6 +185,9 @@ pub(super) struct Socket {
     /// Its last connect failed.
     failed: bool,
     selection: Option<notify::Selection>,
+    /// Its overlapped sends its peer has no room for yet, in the order
+    /// made: each one's OVERLAPPED and bytes (`transport`, #2199).
+    sends: VecDeque<(u64, Vec<u8>)>,
 }
 
 impl Socket {
@@ -189,7 +207,31 @@ impl Socket {
             shut_receive: false,
             failed: false,
             selection: None,
+            sends: VecDeque::new(),
         }
+    }
+
+    /// It has something that ends when its peer acts (a connection comes,
+    /// for a listener): the peer's acts wake this process from now.
+    fn watch(&self) {
+        match &self.state {
+            State::Fresh => {}
+            State::Listening(listener) => listener.queue().watched = true,
+            State::Connected { conn, side, .. } => conn::lock(conn).watched[*side] = true,
+        }
+    }
+
+    /// A connection of its listener's becomes its own (accept, AcceptEx):
+    /// it is the accepted side, its name the listener's, its peer's the
+    /// client's.
+    fn adopt(&mut self, pending: conn::Pending, listener: &conn::Listener, pid: u32) {
+        {
+            let mut c = conn::lock(&pending.conn);
+            c.pids[1] = pid;
+            c.room[1] = self.receive_buffer as usize;
+        }
+        self.local = Some(listener.name.clone());
+        self.state = State::Connected { conn: pending.conn, side: 1, peer: pending.client };
     }
 
     /// What it is ready for now.
@@ -268,6 +310,13 @@ pub(super) fn is_unix(shared: &SharedState, handle: u32) -> bool {
     shared.ext.find::<Sockets>().is_some_and(|s| s.sockets.contains_key(&handle))
 }
 
+/// `handle`'s non-blocking mode set (ReadFile and WriteFile wait whatever
+/// it is): what it was, if it is an AF_UNIX socket.
+pub(super) fn set_nonblocking(shared: &mut SharedState, handle: u32, nonblocking: bool) -> Option<bool> {
+    let socket = shared.ext.find_mut::<Sockets>()?.sockets.get_mut(&handle)?;
+    Some(std::mem::replace(&mut socket.nonblocking, nonblocking))
+}
+
 /// What `handle` is ready for, if it is an AF_UNIX socket (`select`).
 pub(super) fn look(shared: &SharedState, handle: u32) -> Option<Look> {
     shared.ext.find::<Sockets>()?.sockets.get(&handle).map(Socket::look)
@@ -292,38 +341,75 @@ pub(super) fn revents(shared: &SharedState, handle: u32, events: u16) -> Option<
     Some(out)
 }
 
-/// The leaf's poll and whether it is needed (selected sockets).
-pub(super) fn poll(ctx: &ApiContext) {
+/// The leaf's poll: the selected sockets looked at, the overlapped sends
+/// under way tried again. (No thread comes back for it on a timer: what
+/// a peer does wakes the process, `conn::wake`.)
+pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     notify::poll(ctx);
+    transport::poll(ctx, memory);
 }
 
-pub(super) fn busy(ctx: &ApiContext) -> bool {
-    notify::busy(ctx)
-}
-
-/// A WinSock call of an AF_UNIX socket, or one that makes one: None for
+/// socket and WSASocket of AF_UNIX, and WSACleanup's part here: None for
 /// the others.
 pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
     match name {
-        "socket" | "WSASocketW" | "WSASocketA" if args.first() == Some(&AF_UNIX) => return Some(finish(ctx, create(ctx, args), count)),
+        "socket" | "WSASocketW" | "WSASocketA" if args.first() == Some(&AF_UNIX) => {
+            let outcome = finish(ctx, create(ctx, name, args), count);
+            // (One made with WSA_FLAG_NO_HANDLE_INHERIT, as a TCP socket.)
+            file_handle::after(ctx, memory, name, args, Some(&outcome));
+            Some(outcome)
+        }
         "WSACleanup" => {
             let handles: Vec<u32> = ctx.shared.borrow().ext.find::<Sockets>().map(|s| s.sockets.keys().copied().collect()).unwrap_or_default();
             for handle in handles {
-                let _ = close(ctx, handle);
+                let _ = close(ctx, memory, handle);
+                file_handle::after(ctx, memory, "closesocket", &[handle], Some(&ApiOutcome::new(0, 1)));
             }
-            return None;
+            None
         }
-        _ => {}
+        _ => None,
     }
+}
+
+/// A WinSock call of the AF_UNIX socket `args[0]` (a copy's value its
+/// socket's already, `file_handle::enter`): None for another socket's.
+/// Its overlapped calls and the extension functions are the code every
+/// socket has them by.
+pub(super) fn socket_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
     let handle = *args.first()?;
     if !file_handle::SOCKET_FIRST.contains(&name) || !is_unix(&ctx.shared.borrow(), handle) {
         return None;
     }
+    // (The extension functions' pointers, as every socket's: `ext-*`.)
+    if name == "WSAIoctl" && args.get(1) == Some(&SIO_GET_EXTENSION_FUNCTION_POINTER) {
+        return Some(ex::lookup(ctx, memory, args));
+    }
     // (Its pointers whole: a 64-bit program's may be above 4 GiB, #1979.)
     let w = crate::win32::x64::whole_args(ctx, args);
+    let common = match name {
+        "AcceptEx" | "ConnectEx" | "DisconnectEx" | "WSAGetOverlappedResult" | "getpeername" | "getsockname" => true,
+        "WSASend" | "WSARecv" => w.get(5).is_some_and(|&overlapped| overlapped != 0),
+        "setsockopt" => args.get(1) == Some(&SOL_SOCKET) && matches!(args.get(2), Some(&SO_UPDATE_ACCEPT_CONTEXT | &SO_UPDATE_CONNECT_CONTEXT)),
+        _ => false,
+    };
+    if common {
+        if let Some(outcome) = overlapped::dispatch(ctx, memory, name, args, count) {
+            let failed = if matches!(name, "AcceptEx" | "ConnectEx" | "DisconnectEx" | "WSAGetOverlappedResult") { outcome.value == 0 } else { outcome.value == SOCKET_ERROR };
+            let result = if failed { Err(ctx.shared.borrow().ext.get::<WinSockState>().last_error) } else { Ok(outcome.value) };
+            notify::after_call(ctx, name, handle, &result);
+            file_object::after_call(ctx, name, args, Some(&outcome));
+            return Some(outcome);
+        }
+    }
     let result = call(ctx, memory, name, handle, &w);
     notify::after_call(ctx, name, handle, &result);
-    Some(finish(ctx, result, count))
+    let outcome = finish(ctx, result, count);
+    if name == "closesocket" {
+        // (Its I/O under way, its port, its value and its file object,
+        // as a TCP socket's.)
+        file_handle::after(ctx, memory, name, args, Some(&outcome));
+    }
+    Some(outcome)
 }
 
 fn finish(ctx: &ApiContext, result: Result<u32, u32>, count: usize) -> ApiOutcome {
@@ -338,7 +424,7 @@ fn finish(ctx: &ApiContext, result: Result<u32, u32>, count: usize) -> ApiOutcom
 fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, s: u32, w: &[u64]) -> Result<u32, u32> {
     let arg = |index: usize| w.get(index).copied().unwrap_or(0);
     match name {
-        "closesocket" => close(ctx, s),
+        "closesocket" => close(ctx, memory, s),
         "bind" => bind(ctx, memory, s, arg(1), arg(2) as u32),
         "listen" => listen(ctx, s),
         "connect" | "WSAConnect" => connect(ctx, memory, s, arg(1), arg(2) as u32),
@@ -364,13 +450,27 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, s: u32, w: &
         "WSAEventSelect" => notify::select(ctx, s, (arg(1) != 0).then_some(notify::Notify::Event(arg(1) as u32)), arg(2) as u32),
         "WSAAsyncSelect" => notify::select(ctx, s, Some(notify::Notify::Message { window: arg(1) as u32, message: arg(2) as u32 }), arg(3) as u32),
         "WSAEnumNetworkEvents" => notify::enumerate(ctx, memory, s, arg(1) as u32, arg(2)),
-        // (Overlapped I/O, AcceptEx, ConnectEx, TransmitFile: not yet.)
+        // (TransmitFile, the datagram calls, WSADuplicateSocket: not yet.)
         _ => Err(WSAEOPNOTSUPP),
     }
 }
 
-/// socket and WSASocket of AF_UNIX: the new socket's handle.
-fn create(ctx: &ApiContext, args: &[u32]) -> Result<u32, u32> {
+/// `handle` is an AF_UNIX socket of the process from now: in WinSock's
+/// table as every socket (`synchronous`: made without overlapped I/O),
+/// and here.
+fn insert(shared: &mut SharedState, handle: u32, socket: Socket, synchronous: bool) {
+    let state = shared.ext.get_mut::<WinSockState>();
+    state.insert(handle, GuestSocket::Unix, socket.nonblocking);
+    if let Some(entry) = state.entry(handle) {
+        entry.synchronous = synchronous;
+    }
+    shared.ext.get_mut::<Sockets>().sockets.insert(handle, socket);
+}
+
+/// socket and WSASocket (`name`) of AF_UNIX: the new socket's handle. One
+/// WSASocket makes without WSA_FLAG_OVERLAPPED does no overlapped I/O
+/// (`sync-wsarecv-ov`, `sync-port`).
+fn create(ctx: &ApiContext, name: &str, args: &[u32]) -> Result<u32, u32> {
     let mut shared = ctx.shared.borrow_mut();
     if !shared.ext.get_mut::<WinSockState>().started {
         return Err(WSANOTINITIALISED);
@@ -384,15 +484,23 @@ fn create(ctx: &ApiContext, args: &[u32]) -> Result<u32, u32> {
     }
     // (A kernel handle of the process's, as a TCP socket's, #1451.)
     let handle = shared.pinned_stand_in("socket").ok_or(WSAENOBUFS)?;
-    shared.ext.get_mut::<Sockets>().sockets.insert(handle, Socket::new(false));
+    let synchronous = name != "socket" && args.get(5).copied().unwrap_or(WSA_FLAG_OVERLAPPED) & WSA_FLAG_OVERLAPPED == 0;
+    insert(&mut shared, handle, Socket::new(false), synchronous);
     Ok(handle)
 }
 
-/// closesocket: the socket goes (its `Drop` ends what it had).
-fn close(ctx: &ApiContext, s: u32) -> Result<u32, u32> {
+/// closesocket: the socket goes (its `Drop` ends what it had), its sends
+/// under way ended first; its receives and the rest are the caller's to
+/// end (`file_handle::after`, as a TCP socket's).
+fn close(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32) -> Result<u32, u32> {
+    if !is_unix(&ctx.shared.borrow(), s) {
+        return Err(WSAENOTSOCK);
+    }
+    transport::closing(ctx, memory, s);
     let socket = {
         let mut shared = ctx.shared.borrow_mut();
         let socket = shared.ext.find_mut::<Sockets>().and_then(|sockets| sockets.sockets.remove(&s)).ok_or(WSAENOTSOCK)?;
+        shared.ext.get_mut::<WinSockState>().sockets.remove(&s);
         shared.stand_ins.remove(&s);
         shared.pinned.remove(&s);
         socket
@@ -465,6 +573,7 @@ fn bind(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, at: u64, len: u3
 
 fn listen(ctx: &ApiContext, s: u32) -> Result<u32, u32> {
     let mut shared = ctx.shared.borrow_mut();
+    let pid = shared.pid;
     let socket = socket_mut(&mut shared, s)?;
     match socket.state {
         State::Listening(_) => return Ok(0),
@@ -473,16 +582,34 @@ fn listen(ctx: &ApiContext, s: u32) -> Result<u32, u32> {
     }
     let Some(name) = socket.local.clone() else { return Err(WSAEINVAL) };
     let listener = match &socket.key {
-        Some(key) => conn::listen(key, name),
+        Some(key) => conn::listen(key, name, pid),
         // (A name that starts with a NUL: nobody can connect to it.)
-        None => Arc::new(conn::Listener { name, queue: std::sync::Mutex::new(conn::Queue::default()) }),
+        None => Arc::new(conn::Listener { name, pid, queue: std::sync::Mutex::new(conn::Queue::default()) }),
     };
     socket.state = State::Listening(listener);
+    // (Selected before it listened: its connections wake the process.)
+    if socket.selection.is_some() {
+        socket.watch();
+    }
     Ok(0)
 }
 
+/// connect: made at once; a non-blocking socket's says WSAEWOULDBLOCK
+/// all the same.
 fn connect(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, at: u64, len: u32) -> Result<u32, u32> {
-    let (pid, room, nonblocking, client) = {
+    let nonblocking = socket_mut(&mut ctx.shared.borrow_mut(), s)?.nonblocking;
+    connect_to(ctx, memory, s, at, len)?;
+    if nonblocking {
+        Err(WSAEWOULDBLOCK)
+    } else {
+        Ok(0)
+    }
+}
+
+/// The connection of `s` to the listener the SOCKADDR_UN at `at` names,
+/// made at once or refused (connect's, ConnectEx's).
+fn connect_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, at: u64, len: u32) -> Result<(), u32> {
+    let (pid, room, client) = {
         let mut shared = ctx.shared.borrow_mut();
         let pid = shared.pid;
         let socket = socket_mut(&mut shared, s)?;
@@ -491,15 +618,11 @@ fn connect(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, at: u64, len:
             State::Connected { .. } => return Err(WSAEISCONN),
             State::Fresh => {}
         }
-        (pid, socket.receive_buffer as usize, socket.nonblocking, socket.local.clone().unwrap_or_else(Name::unnamed))
+        (pid, socket.receive_buffer as usize, socket.local.clone().unwrap_or_else(Name::unnamed))
     };
     let made = find_listener(ctx, memory, at, len).and_then(|listener| {
         let conn = conn::Conn::new(pid, [room, BUFFER as usize]);
-        let mut queue = listener.queue();
-        if !queue.open {
-            return Err(WSAECONNREFUSED);
-        }
-        queue.pending.push_back(conn::Pending { conn: conn.clone(), client });
+        listener.connected(conn::Pending { conn: conn.clone(), client }).map_err(|()| WSAECONNREFUSED)?;
         Ok((conn, listener.name.clone()))
     });
     let mut shared = ctx.shared.borrow_mut();
@@ -510,12 +633,9 @@ fn connect(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, at: u64, len:
             socket.state = State::Connected { conn, side: 0, peer };
             if let Some(sel) = socket.selection.as_mut() {
                 sel.connected = Some(0);
+                socket.watch();
             }
-            if nonblocking {
-                Err(WSAEWOULDBLOCK)
-            } else {
-                Ok(0)
-            }
+            Ok(())
         }
         Err(code) => {
             if matches!(code, WSAECONNREFUSED | WSAENETDOWN) {
@@ -598,22 +718,19 @@ fn accept(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, address: u64, 
     let mut shared = ctx.shared.borrow_mut();
     let pid = shared.pid;
     let nonblocking = socket_mut(&mut shared, s)?.nonblocking;
+    // (Without overlapped I/O if its listener is, as a TCP socket.)
+    let synchronous = shared.ext.get::<WinSockState>().sockets.get(&s).is_some_and(|entry| entry.synchronous);
     let Some(handle) = shared.pinned_stand_in("socket") else {
         conn::lock(&pending.conn).close(1, true);
         return Err(WSAENOBUFS);
     };
+    let client = pending.client.clone();
     let mut socket = Socket::new(nonblocking);
-    {
-        let mut c = conn::lock(&pending.conn);
-        c.pids[1] = pid;
-        c.room[1] = socket.receive_buffer as usize;
-    }
-    socket.local = Some(listener.name.clone());
-    socket.state = State::Connected { conn: pending.conn, side: 1, peer: pending.client.clone() };
-    shared.ext.get_mut::<Sockets>().sockets.insert(handle, socket);
+    socket.adopt(pending, &listener, pid);
+    insert(&mut shared, handle, socket, synchronous);
     drop(shared);
     if address != 0 {
-        let whole = pending.client.whole();
+        let whole = client.whole();
         let _ = memory.write_bytes_at(address, &whole[..(room as usize).min(whole.len())]);
         let _ = memory.write_u32_at(length, whole.len() as u32);
     }
@@ -710,14 +827,15 @@ fn recv(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, buffers: &Buffer
     Ok(result)
 }
 
-/// WSASend and WSARecv without an OVERLAPPED or a completion routine:
-/// `send` and `recv` of their WSABUFs (a 64-bit one 16 bytes: the length,
-/// padding, the pointer), the count and WSARecv's flags written.
+/// WSASend and WSARecv done in the call: without an OVERLAPPED, or with
+/// one of a socket made without overlapped I/O, which waits all the same
+/// and whose OVERLAPPED then says the bytes (`sync-wsarecv-ov`; one of a
+/// socket with overlapped I/O is `overlapped`'s). `send` and `recv` of
+/// their WSABUFs (a 64-bit one 16 bytes: the length, padding, the
+/// pointer), the count and WSARecv's flags written.
 fn gathered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, s: u32, w: &[u64]) -> Result<u32, u32> {
     let arg = |index: usize| w.get(index).copied().unwrap_or(0);
-    if arg(5) != 0 || arg(6) != 0 {
-        return Err(WSAEOPNOTSUPP);
-    }
+    let overlapped = arg(5);
     let size = u64::from(memory.ptr_size());
     let mut buffers = Vec::new();
     for index in 0..arg(2).min(1024) {
@@ -738,6 +856,10 @@ fn gathered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, s: u32, 
     };
     if arg(3) != 0 {
         let _ = memory.write_u32_at(arg(3), n);
+    }
+    if overlapped != 0 {
+        crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
+        crate::win32::kernel32::end_handle_io(ctx, memory, s, overlapped, 0, n, true, false);
     }
     Ok(0)
 }
@@ -776,15 +898,9 @@ fn shutdown(ctx: &ApiContext, s: u32, how: u32) -> Result<u32, u32> {
     if how > 2 {
         return Err(WSAEINVAL);
     }
-    let mut c = conn::lock(conn);
-    if how != 0 {
-        c.fin[*side] = true;
-        socket.shut_send = true;
-    }
-    if how != 1 {
-        c.receive_shut[*side] = true;
-        socket.shut_receive = true;
-    }
+    conn::lock(conn).shut(*side, how != 0, how != 1);
+    socket.shut_send |= how != 0;
+    socket.shut_receive |= how != 1;
     Ok(0)
 }
 

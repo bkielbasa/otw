@@ -62,12 +62,15 @@ fn revents(r: events::Ready, events: u16) -> u16 {
 fn look_at(shared: &mut SharedState, handle: u64, events: u16) -> u16 {
     let Ok(handle) = u32::try_from(handle) else { return POLLNVAL };
     let socket = file_handle::own(shared, handle);
+    // (An AF_UNIX socket's, #2175.)
+    if let Some(revents) = super::unix::revents(shared, socket, events) {
+        return revents;
+    }
     let state = shared.ext.get_mut::<WinSockState>();
     let program = state.program.clone();
     match state.sockets.get_mut(&socket) {
         Some(entry) => revents(events::ready(entry, &program, false), events),
-        // (An AF_UNIX socket's, #2175.)
-        None => super::unix::revents(shared, socket, events).unwrap_or(POLLNVAL),
+        None => POLLNVAL,
     }
 }
 

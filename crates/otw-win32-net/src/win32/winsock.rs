@@ -477,6 +477,8 @@ enum GuestSocket {
     },
     TcpStream(Host<TcpStream>),
     Udp(Host<UdpSocket>),
+    /// An AF_UNIX socket (#2199): what it is and has is `unix`'s.
+    Unix,
 }
 
 /// WinSock state attached to [`crate::win32::SharedState`]. Host sockets are not
@@ -762,6 +764,10 @@ pub fn dispatch(
     let asked = args.first().copied().unwrap_or(0);
     let own = match file_handle::enter(ctx, memory, name, args, count) { Ok(own) => own, Err(outcome) => return Some(outcome) };
     let args = own.as_deref().unwrap_or(args); // (a copy of a socket is the socket, #1529)
+    // An AF_UNIX socket's calls (#2175, #2199).
+    if let Some(outcome) = unix::socket_call(ctx, memory, name, args, count) {
+        return Some(outcome);
+    }
     // WSADuplicateSocket, and WSASocket of a WSAPROTOCOL_INFO (#1551).
     let from_info = match share::dispatch(ctx, memory, name, args, count) {
         Some(Ok(outcome)) => return Some(outcome),
@@ -908,7 +914,7 @@ fn set_system_nonblocking(entry: &SocketEntry, on: bool) {
         GuestSocket::TcpListener { listener, .. } => listener.set_nonblocking(on),
         GuestSocket::TcpStream(stream) => stream.set_nonblocking(on),
         GuestSocket::Udp(socket) => socket.set_nonblocking(on),
-        GuestSocket::Unbound { .. } => Ok(()),
+        GuestSocket::Unbound { .. } | GuestSocket::Unix => Ok(()),
     };
 }
 
@@ -1755,7 +1761,8 @@ fn connect(
             *protocol,
             shared.ext.get_mut::<WinSockState>().sockets[&args[0]].nonblocking,
         ),
-        GuestSocket::TcpStream(_) => return fail(shared.ext.get_mut::<WinSockState>(), WSAEISCONN, count),
+        // (An AF_UNIX socket's connect is `unix`'s, before this.)
+        GuestSocket::TcpStream(_) | GuestSocket::Unix => return fail(shared.ext.get_mut::<WinSockState>(), WSAEISCONN, count),
         GuestSocket::Udp(socket) => {
             // A bound datagram socket gets a default peer.
             let result = socket.connect(address);
@@ -2187,7 +2194,7 @@ fn ioctlsocket(
                 GuestSocket::TcpListener { listener, .. } => listener.set_nonblocking(enabled),
                 GuestSocket::TcpStream(stream) => stream.set_nonblocking(enabled),
                 GuestSocket::Udp(socket) => socket.set_nonblocking(enabled),
-                GuestSocket::Unbound { .. } => Ok(()),
+                GuestSocket::Unbound { .. } | GuestSocket::Unix => Ok(()),
             };
             shared
                 .ext
@@ -2257,7 +2264,7 @@ pub fn socket(ctx: &ApiContext, handle: u32) -> Option<super::ws2::Socket> {
     let entry = shared.ext.get::<WinSockState>().sockets.get(&handle)?;
     let kind = match &entry.kind {
         GuestSocket::Unbound { kind, .. } => *kind,
-        GuestSocket::TcpListener { .. } | GuestSocket::TcpStream(_) => SOCK_STREAM,
+        GuestSocket::TcpListener { .. } | GuestSocket::TcpStream(_) | GuestSocket::Unix => SOCK_STREAM,
         GuestSocket::Udp(_) => SOCK_DGRAM,
     };
     Some(super::ws2::Socket { kind })
@@ -2391,11 +2398,12 @@ impl crate::win32::dlls::Dll for Network {
         overlapped::poll(ctx, memory);
         stream_send::poll(ctx, memory); // (what sends took, #1620)
         events::poll(ctx); // (selected sockets, #1594)
-        unix::poll(ctx); // (selected AF_UNIX sockets, #2175)
+        unix::poll(ctx, memory); // (AF_UNIX sockets' selections and sends, #2175, #2199)
     }
 
+    // (Not for AF_UNIX sockets: a peer's acts wake the process, #2199.)
     fn busy(&self, ctx: &ApiContext) -> bool {
-        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx) || unix::busy(ctx)
+        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx)
     }
 
     fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u64) -> bool {
@@ -2407,6 +2415,14 @@ impl crate::win32::dlls::Dll for Network {
         let cancelled = overlapped::cancel(ctx, memory, socket, overlapped)?;
         // (And its blocking calls, #1579.)
         let blocked = overlapped.is_none() && (blocking::cancel_socket(ctx, socket) | select::cancel(ctx, socket));
+        // (An AF_UNIX socket's CancelIoEx with nothing under way says
+        // ERROR_NOT_FOUND without an OVERLAPPED too, where a TCP socket's
+        // leaves the last error: `afunix2199.c` `rv-cancel-nothing`,
+        // `ax-cancel-accept-socket`, #2199. CancelIo's TRUE was not
+        // measured with it.)
+        if !(cancelled | blocked) && overlapped.is_none() && unix::is_unix(&ctx.shared.borrow(), socket) {
+            ctx.shared.borrow_mut().last_error = 1168;
+        }
         Some(cancelled | blocked)
     }
 
