@@ -28,7 +28,7 @@ fn gdi_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 
 /// A 13x13 32-bit top-down DIB section selected into a memory DC, every
 /// pixel `fill`: (dc, bits).
-fn section(ctx: &ApiContext, memory: &mut Sparse, fill: u32) -> (u32, u32) {
+pub(super) fn section(ctx: &ApiContext, memory: &mut Sparse, fill: u32) -> (u32, u32) {
     let header: Vec<u8> = [40u32, 13, (-13i32) as u32]
         .iter()
         .flat_map(|v| v.to_le_bytes())
@@ -58,7 +58,7 @@ fn drawn(ctx: &ApiContext, memory: &mut Sparse, part: u32, state: u32, fill: u32
     (0..169).map(|i| memory.read_u32(bits + 4 * i).unwrap()).collect()
 }
 
-fn themed() -> ApiContext {
+pub(super) fn themed() -> ApiContext {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().uxtheme.themed = true;
     ctx

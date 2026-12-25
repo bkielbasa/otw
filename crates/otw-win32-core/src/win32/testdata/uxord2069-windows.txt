@@ -1,0 +1,82 @@
+UxTheme imports of a program linked with uxtheme.lib (#2069)
+import IsThemeActive by-name
+import GetThemeBool by-name
+import GetThemeFont by-name
+import OpenThemeDataForDpi by-name
+import GetThemePosition by-name
+import EndPanningFeedback by-name
+import BufferedPaintSetAlpha by-name
+import GetThemeBackgroundContentRect by-name
+import IsThemePartDefined by-name
+import GetThemeMetric by-name
+import DrawThemeBackgroundEx ordinal 47
+import BeginPanningFeedback by-name
+import GetThemeSysColorBrush by-name
+import OpenThemeDataEx ordinal 61
+import GetThemeAppProperties by-name
+import DrawThemeEdge by-name
+import EnableThemeDialogTexture by-name
+import GetThemeStream by-name
+import GetThemeTextExtent by-name
+import SetWindowThemeAttribute by-name
+import BeginBufferedPaint by-name
+import GetThemeString by-name
+import DrawThemeTextEx by-name
+import IsThemeDialogTextureEnabled by-name
+import HitTestThemeBackground by-name
+import DrawThemeIcon by-name
+import BufferedPaintStopAllAnimations by-name
+import GetThemeTextMetrics by-name
+import GetThemeBitmap by-name
+import EnableTheming by-name
+import GetThemeSysBool by-name
+import GetBufferedPaintTargetDC by-name
+import DrawThemeText by-name
+import BeginBufferedAnimation by-name
+import GetThemeMargins by-name
+import GetThemeInt by-name
+import GetBufferedPaintDC by-name
+import BufferedPaintRenderAnimation by-name
+import BufferedPaintInit by-name
+import OpenThemeData by-name
+import GetThemeBackgroundExtent by-name
+import GetThemeSysString by-name
+import DrawThemeBackground by-name
+import GetThemeColor by-name
+import DrawThemeParentBackgroundEx by-name
+import BufferedPaintClear by-name
+import IsCompositionActive by-name
+import GetThemePartSize by-name
+import BufferedPaintUnInit by-name
+import GetThemeSysColor by-name
+import GetThemeEnumValue by-name
+import CloseThemeData by-name
+import GetThemeSysFont by-name
+import IsThemeBackgroundPartiallyTransparent by-name
+import DrawThemeParentBackground by-name
+import SetThemeAppProperties by-name
+import EndBufferedPaint by-name
+import GetWindowTheme by-name
+import GetBufferedPaintTargetRect by-name
+import GetThemeTransitionDuration by-name
+import IsAppThemed by-name
+import GetThemeSysInt by-name
+import UpdatePanningFeedback by-name
+import GetThemeDocumentationProperty by-name
+import GetThemeFilename by-name
+import SetWindowTheme by-name
+import GetThemePropertyOrigin by-name
+import EndBufferedAnimation by-name
+import GetThemeRect by-name
+import GetBufferedPaintBits by-name
+import GetThemeBackgroundRegion by-name
+import GetThemeIntList by-name
+import GetCurrentThemeName by-name
+import GetThemeSysSize by-name
+export ordinal 47 name DrawThemeBackgroundEx; GetProcAddress by ordinal == by name of DrawThemeBackgroundEx; rva set
+export ordinal 61 name OpenThemeDataEx; GetProcAddress by ordinal == by name of OpenThemeDataEx; rva set
+exports Base 1 NumberOfFunctions 199 NumberOfNames 85
+exit=0
+lib members imported by ordinal (18640 bytes):
+lib DrawThemeBackgroundEx ordinal 47
+lib OpenThemeDataEx ordinal 61

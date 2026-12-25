@@ -244,6 +244,10 @@ pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
         if let Some(named) = crate::win32::shell::named_export(dll, *ordinal) {
             return ImportName::named(named);
         }
+        // UxTheme's named functions uxtheme.lib imports by ordinal (#2069).
+        if let Some(named) = crate::win32::uxtheme::named_ordinal(dll, *ordinal) {
+            return ImportName::named(named);
+        }
     }
     match name {
         ImportName::Ordinal(ordinal) if dll.eq_ignore_ascii_case("oleaut32.dll") => {

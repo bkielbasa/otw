@@ -371,6 +371,23 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
     })
 }
 
+/// The named functions the Windows SDK's uxtheme.lib imports by ordinal
+/// (uxord2069, runs 51708923441 on Server 2025 and 2022: its only two
+/// ordinal members; uxtheme.dll has these names at these ordinals and
+/// GetProcAddress by either gives the same function). Qt 6.11's
+/// windowsvista style draws every theme part through #47, so without it
+/// OBS Studio's radio buttons had no circles (#2069).
+pub fn named_ordinal(dll: &str, ordinal: u16) -> Option<&'static str> {
+    if !dll.eq_ignore_ascii_case("uxtheme.dll") {
+        return None;
+    }
+    Some(match ordinal {
+        47 => "DrawThemeBackgroundEx",
+        61 => "OpenThemeDataEx",
+        _ => return None,
+    })
+}
+
 /// The argument count of an [`ordinal_name`] function.
 pub fn ordinal_arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -1346,3 +1363,6 @@ mod tests;
 
 #[cfg(test)]
 mod radio_tests;
+
+#[cfg(test)]
+mod ordinal_tests;

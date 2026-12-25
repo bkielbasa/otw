@@ -1,0 +1,44 @@
+# Which UxTheme functions the SDK's uxtheme.lib imports by ordinal, and what uxtheme.dll has there (#2069), uxord2069.c.
+name: uxord2069
+on:
+  push:
+    branches: [ci-2069]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: uxord2069
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 uxord2069.c uxtheme.lib user32.lib gdi32.lib /Febin/uxord2069.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\uxord2069.exe > out\uxord2069.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\uxord2069.txt
+          # Every member of uxtheme.lib imported by ordinal: its symbol and ordinal only.
+          $lib = $env:LIB -split ';' | Where-Object { $_ -and (Test-Path (Join-Path $_ 'uxtheme.lib')) } | Select-Object -First 1
+          "lib members imported by ordinal ($((Get-Item (Join-Path $lib 'uxtheme.lib')).Length) bytes):" | Add-Content out\uxord2069.txt
+          $symbol = ''; $type = ''
+          dumpbin /nologo /headers (Join-Path $lib 'uxtheme.lib') | ForEach-Object {
+            if ($_ -match '^\s*Symbol name\s*:\s*(\S+)') { $symbol = $Matches[1] }
+            elseif ($_ -match '^\s*Name type\s*:\s*(\S+)') { $type = $Matches[1] }
+            elseif ($_ -match '^\s*Ordinal\s*:\s*(\d+)' -and $type -eq 'ordinal') { "lib $symbol ordinal $($Matches[1])" }
+          } | Sort-Object -Unique | Add-Content out\uxord2069.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uxord2069-${{ matrix.os }}
+          path: scripts/windows-oracle/out
