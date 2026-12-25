@@ -172,11 +172,11 @@ fn a_negative_or_too_deep_level_is_invalid_value_and_writes_nothing() {
     let mut gl = Gl::new();
     gl.tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0);
     // log2(GL_MAX_TEXTURE_SIZE) is the deepest level; 3D: log2(256).
-    for (target, level) in [(GL_TEXTURE_2D, -1), (GL_TEXTURE_2D, 13), (GL_TEXTURE_3D, 9), (GL_PROXY_TEXTURE_2D, 13), (GL_PROXY_TEXTURE_2D, -1)] {
+    for (target, level) in [(GL_TEXTURE_2D, -1), (GL_TEXTURE_2D, 14), (GL_TEXTURE_3D, 9), (GL_PROXY_TEXTURE_2D, 14), (GL_PROXY_TEXTURE_2D, -1)] {
         assert_eq!(gl.level(target, level, GL_TEXTURE_WIDTH), 0xDEAD_BEEF, "{target:#x} level {level}");
         assert_eq!(gl.error(), GL_INVALID_VALUE);
     }
-    assert_eq!(gl.level(GL_TEXTURE_2D, 12, GL_TEXTURE_WIDTH), 0);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 13, GL_TEXTURE_WIDTH), 0);
     assert_eq!(gl.level(GL_TEXTURE_3D, 8, GL_TEXTURE_WIDTH), 0);
     assert_eq!(gl.error(), 0);
 }
@@ -275,7 +275,7 @@ fn a_new_image_of_another_kind_takes_the_place_of_the_old_format() {
     assert_eq!(gl.error(), 0);
     assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT), GL_RGB8);
     assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_ALPHA_SIZE), 0);
-    let too_big = [GL_TEXTURE_2D, 0, GL_RGB8, 0, 0, 5000, 4, 0].map(u64::from);
+    let too_big = [GL_TEXTURE_2D, 0, GL_RGB8, 0, 0, 9000, 4, 0].map(u64::from);
     gl.call("glCopyTexImage2D", &too_big);
     assert_eq!(gl.error(), GL_INVALID_VALUE);
     assert_eq!(gl.stored(), (4, 4));
@@ -322,12 +322,12 @@ fn a_compressed_image_past_the_limits_is_an_error_not_a_decode() {
     };
     let dxt1 = GL_COMPRESSED_RGB_S3TC_DXT1;
     assert_eq!(image(&mut gl, "glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, dxt1, 8, 8, 0, 32, data]), 0);
-    assert_eq!(image(&mut gl, "glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, dxt1, 8192, 8192, 0, 32, data]), GL_INVALID_VALUE);
+    assert_eq!(image(&mut gl, "glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, dxt1, 8193, 8192, 0, 32, data]), GL_INVALID_VALUE);
     assert_eq!(image(&mut gl, "glCompressedTexImage2D", &[GL_TEXTURE_2D, 0xFFFF_FF00, dxt1, 8, 8, 0, 32, data]), GL_INVALID_VALUE);
     assert_eq!(image(&mut gl, "glCompressedTexImage3D", &[0x8C1A, 0, dxt1, 4096, 4096, 256, 0, 32, data]), GL_OUT_OF_MEMORY);
-    // A 2D array at the advertised limits is 4 Gi texels.
-    assert_eq!(image(&mut gl, "glTexImage3D", &[0x8C1A, 0, GL_RGBA8, 4096, 4096, 256, 0, 0x1908, 0x1401, 0]), GL_OUT_OF_MEMORY);
-    assert!(super::api::too_many_texels([4097, 4096, 1]) && !super::api::too_many_texels([4096, 4096, 1]));
+    // A 2D array at the advertised limits is 16 Gi texels.
+    assert_eq!(image(&mut gl, "glTexImage3D", &[0x8C1A, 0, GL_RGBA8, 8192, 8192, 256, 0, 0x1908, 0x1401, 0]), GL_OUT_OF_MEMORY);
+    assert!(super::api::too_many_texels([8193, 8192, 1]) && !super::api::too_many_texels([8192, 8192, 1]));
     assert!(super::api::too_many_texels([u32::MAX, u32::MAX, u32::MAX]));
     // glReadPixels of 64 Ki x 64 Ki made every pixel's value first.
     assert_eq!(image(&mut gl, "glReadPixels", &[0, 0, 0x1_0000, 0x1_0000, 0x1908, 0x1401, data]), GL_OUT_OF_MEMORY);

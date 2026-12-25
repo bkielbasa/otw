@@ -104,7 +104,7 @@ const UNLOCKED_UPLOAD_BYTES: usize = 64 * 1024;
 /// Windows.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::win32::opengl) fn unpack_texels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, pixels: u32, unpack: &super::super::packing::Unpack, internal: u32, unlocked: bool) -> Result<Vec<u32>, u32> {
-    if too_many_texels(unpack.size) {
+    if too_many_texels(unpack.size) || !texels_available(unpack.size.iter().map(|&v| v.max(1) as usize).product()) {
         return Err(gl::GL_OUT_OF_MEMORY);
     }
     let span = unpack.span();
@@ -127,11 +127,19 @@ pub(in crate::win32::opengl) fn unpack_texels(ctx: &ApiContext, memory: &mut dyn
 /// swapped; None: no data, white) as 0xAARRGGBB, x fastest, then rows,
 /// then images; each group where `packing::Layout::offset` puts it, so
 /// every unpack mode counts (section 3.6.4, the mirror of the pack path).
-/// The most texels an image a program uploads or draws may have: 16 Mi,
-/// GL_MAX_TEXTURE_SIZE squared. A 2D array at the advertised limits is
-/// 4096 x 4096 x 256, 4 Gi texels made several times over (their count
-/// wrapped in u32 too, #351); past it is GL_OUT_OF_MEMORY.
-pub const TEXELS_LARGEST: usize = 1 << 24;
+/// The most texels an image a program uploads or draws may have: 64 Mi,
+/// GL_MAX_TEXTURE_SIZE squared (256 MiB of texels). A 2D array at the
+/// advertised limits is 8192 x 8192 x 256, 16 Gi texels made several
+/// times over (their count wrapped in u32 too, #351); past it is
+/// GL_OUT_OF_MEMORY.
+pub const TEXELS_LARGEST: usize = (super::super::proxy::MAX_TEXTURE_SIZE as usize).pow(2);
+
+/// Whether memory for `count` texels is to be had: a failed allocation
+/// is GL_OUT_OF_MEMORY, not a panic or an abort. (The reservation is
+/// untouched address space, handed back at once.)
+pub(in crate::win32::opengl) fn texels_available(count: usize) -> bool {
+    Vec::<u32>::new().try_reserve_exact(count).is_ok()
+}
 
 pub(in crate::win32::opengl) fn too_many_texels(size: [u32; 3]) -> bool {
     size.iter().fold(1usize, |n, &v| n.saturating_mul(v.max(1) as usize)) > TEXELS_LARGEST
@@ -573,7 +581,9 @@ pub(in crate::win32::opengl) fn tex_upload(
     // GL_TEXTURE_3D and GL_TEXTURE_2D_ARRAY (and their proxies): the
     // image modes count.
     let three_d = matches!(target, 0x806F | 0x8070 | 0x8C1A | 0x8C1B);
-    if too_many_texels(size) {
+    // (A float or depth level keeps four floats a texel beside the texels.)
+    let wide = if depth_texture || super::super::textures::is_float_format(internal) || super::super::textures::is_integer_format(internal) { 5 } else { 1 };
+    if too_many_texels(size) || !texels_available(size.iter().map(|&v| v.max(1) as usize).product::<usize>().saturating_mul(wide)) {
         return Cmd::Error(gl::GL_OUT_OF_MEMORY);
     }
     let unpack = Unpack { store: &store, size, format, kind, three_d };

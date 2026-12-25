@@ -1463,7 +1463,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             let v: u64 = match pname {
                 0x9111 => u64::MAX, // GL_MAX_SERVER_WAIT_TIMEOUT
                 0x8A30 => 65536,    // GL_MAX_UNIFORM_BLOCK_SIZE
-                _ => 0,
+                _ => cur(ctx, thread, |c, client| super::api::integer64(c, client, pname)),
             };
             let _ = memory.write_u64(out, v);
             0
@@ -2128,7 +2128,7 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x8B4B => one(64),                          // GL_MAX_VARYING_FLOATS
         0x8DDD => one(16),                          // GL_MAX_VARYING_VECTORS
         0x8824 | 0x8CDF => one(8),                  // MAX_DRAW_BUFFERS, MAX_COLOR_ATTACHMENTS
-        0x84E8 => one(16384),                       // GL_MAX_RENDERBUFFER_SIZE
+        0x84E8 => one(super::proxy::MAX_RENDERBUFFER_SIZE), // GL_MAX_RENDERBUFFER_SIZE
         0x8A2F | 0x8A2B | 0x8A2D | 0x8A2E => one(16), // uniform buffer bindings and blocks
         0x8A30 => one(65536),                       // GL_MAX_UNIFORM_BLOCK_SIZE
         0x8A34 => one(16),                          // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT

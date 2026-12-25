@@ -128,6 +128,12 @@ pub(super) fn colour_state(pname: u32) -> bool {
     matches!(pname, 0x0B00 | 0x0B53 | 0x0B66 | 0x0B80 | 0x0C22 | 0x8005)
 }
 
+/// glGetInteger64v's value for `pname`: what glGetIntegerv gives (the
+/// first of its values), 0 for a state it has none of.
+pub(in crate::win32::opengl) fn integer64(context: &Context, client: &Client, pname: u32) -> u64 {
+    get_values(context, client, pname).and_then(|v| v.first().copied()).map_or(0, |v| v as i64 as u64)
+}
+
 /// GL queries' values (glGet*), as doubles.
 pub(super) fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>> {
     if let Some(values) = super::super::modern::get_values(context, pname) {
@@ -139,7 +145,7 @@ pub(super) fn get_values(context: &Context, client: &Client, pname: u32) -> Opti
         0x0BA2 => context.viewport.iter().map(|&v| v as f64).collect(), // GL_VIEWPORT
         0x0C10 => context.scissor.iter().map(|&v| v as f64).collect(), // GL_SCISSOR_BOX
         0x0D33 => vec![f64::from(super::super::proxy::MAX_TEXTURE_SIZE)],     // GL_MAX_TEXTURE_SIZE
-        0x0D3A => vec![16384.0, 16384.0],                              // GL_MAX_VIEWPORT_DIMS
+        0x0D3A => vec![f64::from(super::super::proxy::MAX_RENDERBUFFER_SIZE); 2],                             // GL_MAX_VIEWPORT_DIMS
         0x0D31 => vec![8.0],                                           // GL_MAX_LIGHTS
         0x0D32 => vec![super::super::clip::MAX_CLIP_PLANES as f64],          // GL_MAX_CLIP_PLANES
         0x0D36 => vec![32.0],                                          // GL_MAX_MODELVIEW_STACK_DEPTH

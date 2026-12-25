@@ -68,6 +68,8 @@ mod tests_proxy;
 #[cfg(test)]
 mod tests_levels;
 #[cfg(test)]
+mod tests_limits;
+#[cfg(test)]
 mod tests_borders;
 #[cfg(test)]
 mod tests_fixed;

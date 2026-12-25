@@ -30,11 +30,14 @@ pub const GL_PROXY_TEXTURE_2D_MULTISAMPLE: u32 = 0x9101;
 pub const GL_PROXY_TEXTURE_2D_MULTISAMPLE_ARRAY: u32 = 0x9103;
 
 /// GL_MAX_TEXTURE_SIZE (1D and 2D textures, and rectangles).
-pub const MAX_TEXTURE_SIZE: u32 = 4096;
+/// 8192 is what wgpu (Rust egui apps) requires at least.
+pub const MAX_TEXTURE_SIZE: u32 = 8192;
+/// GL_MAX_RENDERBUFFER_SIZE and each of GL_MAX_VIEWPORT_DIMS.
+pub const MAX_RENDERBUFFER_SIZE: u32 = 8192;
 /// GL_MAX_3D_TEXTURE_SIZE.
 pub const MAX_3D_TEXTURE_SIZE: u32 = 256;
 /// GL_MAX_CUBE_MAP_TEXTURE_SIZE.
-pub const MAX_CUBE_MAP_TEXTURE_SIZE: u32 = 4096;
+pub const MAX_CUBE_MAP_TEXTURE_SIZE: u32 = 8192;
 /// GL_MAX_ARRAY_TEXTURE_LAYERS.
 pub const MAX_ARRAY_TEXTURE_LAYERS: u32 = 256;
 

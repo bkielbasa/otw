@@ -522,8 +522,11 @@ impl Context {
     /// glRenderbufferStorageMultisample (`samples` 0: one).
     pub fn renderbuffer_storage_multisample(&mut self, samples: u32, format: u32, width: u32, height: u32) {
         let name = self.renderbuffer;
-        if name == 0 || width > 16384 || height > 16384 {
+        if name == 0 {
             return;
+        }
+        if width > super::proxy::MAX_RENDERBUFFER_SIZE || height > super::proxy::MAX_RENDERBUFFER_SIZE {
+            return self.set_error(GL_INVALID_VALUE);
         }
         if samples > super::textures::MAX_SAMPLES {
             return self.set_error(GL_INVALID_VALUE);

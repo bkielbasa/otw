@@ -134,11 +134,11 @@ fn separate_stencil_state_sets_one_face() {
 
 #[test]
 fn buffers_larger_than_may_be_made_are_refused() {
-    // #351: a renderbuffer of 16384 x 16384 at the most samples, and a window
+    // #351: a renderbuffer of 8192 x 8192 at the most samples, and a window
     // resized to 64 Ki a side.
     let mut c = context(4, 4);
     c.renderbuffer = 2;
-    c.renderbuffer_storage_multisample(super::textures::MAX_SAMPLES, 0x8058, 16384, 16384);
+    c.renderbuffer_storage_multisample(super::textures::MAX_SAMPLES, 0x8058, 8192, 8192);
     assert_eq!(c.error, 0x0505); // GL_OUT_OF_MEMORY
     assert!(c.objects.renderbuffers.get(&2).is_none_or(|rb| rb.color.is_empty()));
     c.resize(0x1_0000, 0x1_0000);
