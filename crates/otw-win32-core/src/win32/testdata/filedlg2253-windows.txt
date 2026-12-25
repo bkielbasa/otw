@@ -1,0 +1,192 @@
+# scripts/windows-oracle/filedlg2253.c, run 51858480066 (2026-12-25), Windows Server 2025, 64-bit.
+# Lines of the probe's output, whole: each first-time round's owner, place and size at the
+# runner's display mode and at 1920x1080; the Explorer-style dialog's controls; the hook that
+# makes the dialog a row taller. (Left out: the item dialogs' child windows, the rounds with a
+# placement left behind, the toolbars.)
+screen 1024x768 dpi 96 frame 3,3 sizeframe 4,4 padded 4 caption 23 message font Segoe UI -12
+round save-none: IFileSaveDialog, no owner
+  at the first OnFolderChange: window 0,0 664x510 client 648x471 visible=0
+  shown: window 0,0 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+  owner made: window 60,80 300x200 client 284x161 visible=1
+round save-small: IFileSaveDialog, owner
+  at the first OnFolderChange: window 68,111 664x510 client 648x471 visible=0
+  shown: window 68,111 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+  owner made: window 80,40 924x668 client 908x629 visible=1
+round save-mid: IFileSaveDialog, owner
+  at the first OnFolderChange: window 88,71 664x510 client 648x471 visible=0
+  shown: window 88,71 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+  owner made: window 20,10 874x648 client 858x609 visible=1
+round save-big: IFileSaveDialog, owner
+  at the first OnFolderChange: window 28,41 664x510 client 648x471 visible=0
+  shown: window 28,41 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+  owner made: window 604,408 400x300 client 384x261 visible=1
+round save-corner: IFileSaveDialog, owner
+  at the first OnFolderChange: window 360,206 664x510 client 648x471 visible=0
+  shown: window 360,206 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+round open-none: IFileOpenDialog, no owner
+  at the first OnFolderChange: window 0,0 664x510 client 648x471 visible=0
+  shown: window 0,0 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x306 max track 1024x720 max size 0x0
+  owner made: window 20,10 874x648 client 858x609 visible=1
+round open-big: IFileOpenDialog, owner
+  at the first OnFolderChange: window 28,41 664x510 client 648x471 visible=0
+  shown: window 28,41 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x306 max track 1024x720 max size 0x0
+round classic-hook-none: GetSaveFileNameW, no owner, flags 00080024
+  shown: window 0,0 571x424 client 555x385 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 571x424 max track 1024x720 max size 0x0
+  owner made: window 80,40 924x668 client 908x629 visible=1
+round classic-hook-mid: GetSaveFileNameW, owner, flags 00080024
+  WM_INITDIALOG: the file dialog there screen 88,71 571x424 visible=0
+  WM_INITDIALOG: the hook's dialog there screen 96,102 0x0 visible=0
+  WM_INITDIALOG: cmb1 there screen 291,458 246x21 visible=0
+  WM_INITDIALOG: cmb13 there screen 291,430 246x22 visible=0
+  WM_INITDIALOG: edt1 absent screen -1,-1 0x0 visible=0
+  WM_INITDIALOG: stc2 there screen 197,461 87x13 visible=0
+  WM_INITDIALOG: stc3 there screen 197,435 87x13 visible=0
+  WM_INITDIALOG: lst1 there screen 195,138 450x283 visible=0
+  WM_INITDIALOG: IDOK there screen 570,430 75x23 visible=0
+  shown: window 88,71 571x424 client 555x385 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 571x424 max track 1024x720 max size 0x0
+    child depth=0 class=Static id=1091 visible=1 at 6,11 86x13 style=50020102 text="Save &in:"
+    child depth=0 class=ComboBox id=1137 visible=1 at 99,7 261x22 style=50010213 text="Documents"
+    child depth=0 class=Static id=1088 visible=0 at 372,7 120x23 style=40000000 text=""
+    child depth=0 class=ListBox id=1120 visible=0 at 99,36 450x283 style=40000303 text=""
+    child depth=0 class=SHELLDLL_DefView id=1121 visible=1 at 99,36 450x283 style=56010000 text=""
+    child depth=1 class=SysListView32 id=1 visible=1 at 99,36 450x283 style=5610134c text="FolderView"
+    child depth=0 class=Static id=1090 visible=1 at 101,333 87x13 style=50020100 text="File &name:"
+    child depth=0 class=ComboBoxEx32 id=1148 visible=1 at 195,328 246x22 style=50010042 text=""
+    child depth=1 class=ComboBox id=1148 visible=1 at 195,328 246x22 style=56000413 text=""
+    child depth=2 class=Edit id=1148 visible=1 at 198,333 224x14 style=54000080 text=""
+    child depth=0 class=Static id=1089 visible=1 at 101,359 87x13 style=50020100 text="Save as &type:"
+    child depth=0 class=ComboBox id=1136 visible=1 at 195,356 246x21 style=50010203 text="Text (*.txt)"
+    child depth=0 class=Button id=1040 visible=0 at 195,353 240x13 style=48010003 text="Open as &read-only"
+    child depth=0 class=Button id=1 visible=1 at 474,328 75x23 style=50030001 text="&Save"
+    child depth=0 class=Button id=2 visible=1 at 474,354 75x23 style=50030000 text="Cancel"
+    child depth=0 class=Button id=1038 visible=0 at 474,354 75x23 style=48030000 text="&Help"
+    child depth=0 class=#32770 id=0 visible=1 at 0,0 0x385 style=5000044c text=""
+round classic-hook-save-readonly-mid: GetSaveFileNameW, owner, flags 00080020
+  shown: window 88,71 571x424 client 555x385 visible=1
+    child depth=0 class=ComboBox id=1136 visible=1 at 195,356 246x21 style=50010203 text="Text (*.txt)"
+    child depth=0 class=Button id=1040 visible=0 at 195,353 240x13 style=48010003 text="Open as &read-only"
+round classic-hook-open-mid: GetOpenFileNameW, owner, flags 00080020
+  shown: window 88,71 571x421 client 555x382 visible=1
+    child depth=0 class=ComboBox id=1136 visible=1 at 195,327 246x21 style=50010203 text="Text (*.txt)"
+    child depth=0 class=Button id=1040 visible=1 at 195,353 240x13 style=50010003 text="Open as &read-only"
+round classic-grow-sizing-mid: GetSaveFileNameW, owner, flags 00881820
+  WM_INITDIALOG: the file dialog there screen 88,71 571x424 visible=0
+  WM_INITDIALOG: the hook's dialog there screen 96,102 0x0 visible=0
+  WM_INITDIALOG: cmb1 there screen 291,458 246x21 visible=0
+  WM_INITDIALOG: cmb13 there screen 291,430 246x22 visible=0
+  WM_INITDIALOG: edt1 absent screen -1,-1 0x0 visible=0
+  WM_INITDIALOG: stc2 there screen 197,461 87x13 visible=0
+  WM_INITDIALOG: stc3 there screen 197,435 87x13 visible=0
+  WM_INITDIALOG: lst1 there screen 195,138 450x283 visible=0
+  WM_INITDIALOG: IDOK there screen 570,430 75x23 visible=0
+  WM_INITDIALOG: the row is 28; MoveWindow to 572x452
+  WM_INITDIALOG: the file dialog after MoveWindow there screen 88,71 572x452 visible=0
+  WM_INITDIALOG: cmb1 after MoveWindow there screen 291,458 246x21 visible=0
+  at CDN_INITDONE: window 88,71 572x452 client 556x413 visible=0
+  shown: window 88,71 572x452 client 556x413 visible=1
+  class=#32770 style=96cc00c4 exstyle=00010101 owner=yes
+  WM_GETMINMAXINFO (from zeroes): min track 572x452 max track 1024x720 max size 0x0
+    child depth=0 class=ComboBoxEx32 id=1148 visible=1 at 195,328 246x22 style=50010042 text=""
+    child depth=0 class=Static id=1089 visible=1 at 101,359 87x13 style=50020100 text="Save as &type:"
+    child depth=0 class=ComboBox id=1136 visible=1 at 195,356 246x21 style=50010203 text="Text (*.txt)"
+    child depth=0 class=Button id=1040 visible=0 at 195,353 240x13 style=48010003 text="Open as &read-only"
+    child depth=0 class=Button id=1 visible=1 at 474,328 75x23 style=50030001 text="&Save"
+    child depth=0 class=Button id=2 visible=1 at 474,354 75x23 style=50030000 text="Cancel"
+    child depth=0 class=Static id=0 visible=1 at 101,387 94x13 style=50000000 text="Added:"
+    child depth=0 class=Edit id=0 visible=1 at 195,384 246x21 style=50010080 text="added"
+    child depth=0 class=#32770 id=0 visible=1 at 0,0 0x413 style=5000044c text=""
+  after 100 wider and 50 taller: window 88,71 672x502 client 656x463 visible=1
+    child depth=0 class=SHELLDLL_DefView id=1121 visible=1 at 99,36 550x333 style=56010000 text=""
+    child depth=0 class=ComboBoxEx32 id=1148 visible=1 at 195,378 346x22 style=50010042 text=""
+    child depth=0 class=Static id=1089 visible=1 at 101,409 87x13 style=50020100 text="Save as &type:"
+    child depth=0 class=ComboBox id=1136 visible=1 at 195,406 346x21 style=50010203 text="Text (*.txt)"
+    child depth=0 class=Button id=1 visible=1 at 574,378 75x23 style=50030001 text="&Save"
+    child depth=0 class=Button id=2 visible=1 at 574,404 75x23 style=50030000 text="Cancel"
+    child depth=0 class=Static id=0 visible=1 at 101,437 94x13 style=50000000 text="Added:"
+    child depth=0 class=Edit id=0 visible=1 at 195,434 246x21 style=50010080 text="added"
+    child depth=0 class=#32770 id=0 visible=1 at 0,0 0x413 style=5000044c text=""
+  owner made: window 60,80 300x200 client 284x161 visible=1
+round classic-hook-small: GetSaveFileNameW, owner, flags 00080024
+  shown: window 68,111 571x424 client 555x385 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 571x424 max track 1024x720 max size 0x0
+  owner made: window 604,408 400x300 client 384x261 visible=1
+round classic-hook-corner: GetSaveFileNameW, owner, flags 00080024
+  shown: window 453,292 571x424 client 555x385 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 571x424 max track 1024x720 max size 0x0
+ChangeDisplaySettings 1920x1080 = 0; screen now 1920x1080
+screen 1920x1080 dpi 96 frame 3,3 sizeframe 4,4 padded 4 caption 23 message font Segoe UI -12
+round save-none: IFileSaveDialog, no owner
+  at the first OnFolderChange: window 0,0 664x510 client 648x471 visible=0
+  shown: window 0,0 960x540 client 944x501 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1920x1032 max size 0x0
+  owner made: window 60,80 300x200 client 284x161 visible=1
+round save-small: IFileSaveDialog, owner
+  at the first OnFolderChange: window 68,111 664x510 client 648x471 visible=0
+  shown: window 68,111 960x540 client 944x501 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1920x1032 max size 0x0
+  owner made: window 700,320 1200x700 client 1184x661 visible=1
+round save-mid: IFileSaveDialog, owner
+  at the first OnFolderChange: window 708,351 664x510 client 648x471 visible=0
+  shown: window 708,351 960x540 client 944x501 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1920x1032 max size 0x0
+  owner made: window 20,10 1770x960 client 1754x921 visible=1
+round save-big: IFileSaveDialog, owner
+  at the first OnFolderChange: window 28,41 664x510 client 648x471 visible=0
+  shown: window 28,41 960x540 client 944x501 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1920x1032 max size 0x0
+  owner made: window 1500,720 400x300 client 384x261 visible=1
+round save-corner: IFileSaveDialog, owner
+  at the first OnFolderChange: window 1256,518 664x510 client 648x471 visible=0
+  shown: window 960,492 960x540 client 944x501 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1920x1032 max size 0x0
+round open-none: IFileOpenDialog, no owner
+  at the first OnFolderChange: window 0,0 664x510 client 648x471 visible=0
+  shown: window 0,0 960x540 client 944x501 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  WM_GETMINMAXINFO (from zeroes): min track 625x306 max track 1920x1032 max size 0x0
+  owner made: window 20,10 1770x960 client 1754x921 visible=1
+round open-big: IFileOpenDialog, owner
+  at the first OnFolderChange: window 28,41 664x510 client 648x471 visible=0
+  shown: window 28,41 960x540 client 944x501 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  WM_GETMINMAXINFO (from zeroes): min track 625x306 max track 1920x1032 max size 0x0
+round classic-hook-none: GetSaveFileNameW, no owner, flags 00080024
+  shown: window 0,0 571x424 client 555x385 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  owner made: window 700,320 1200x700 client 1184x661 visible=1
+round classic-hook-mid: GetSaveFileNameW, owner, flags 00080024
+  shown: window 708,351 571x424 client 555x385 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  owner made: window 60,80 300x200 client 284x161 visible=1
+round classic-hook-small: GetSaveFileNameW, owner, flags 00080024
+  shown: window 68,111 571x424 client 555x385 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032
+  owner made: window 1500,720 400x300 client 384x261 visible=1
+round classic-hook-corner: GetSaveFileNameW, owner, flags 00080024
+  shown: window 1349,604 571x424 client 555x385 visible=1
+  monitor 0,0 1920x1080 work 0,0 1920x1032

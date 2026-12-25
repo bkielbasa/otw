@@ -1,0 +1,48 @@
+# Where and how big the common item dialog (IFileSaveDialog, IFileOpenDialog) and the Explorer-style GetSaveFileNameW dialog come up: no owner, owners of several sizes, a saved placement, the smallest size, the controls' places; at the runner's display mode and at 1920x1080 (#2253).
+name: filedlg2253
+on:
+  push:
+    branches: [ci-2253]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT filedlg2253.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib advapi32.lib /Febin/filedlg2253.exe
+          if ($LASTEXITCODE) { exit 1 }
+          # A saved placement belongs to the program's name: each
+          # first-time round runs from a copy with a name of its own.
+          $rounds = 'save-none', 'save-small', 'save-mid', 'save-big', 'save-corner', 'open-none', 'open-big', 'seq', 'classic'
+          foreach ($mode in 'native', 'hd') {
+            $log = "out\filedlg2253-$mode.txt"
+            if ($mode -eq 'hd') {
+              cmd /c "bin\filedlg2253.exe setmode 1920 1080 > $log 2>&1"
+            }
+            foreach ($round in $rounds) {
+              $exe = "bin\fd2253-$mode-$round.exe"
+              Copy-Item bin\filedlg2253.exe $exe
+              cmd /c "$exe $round >> $log 2>&1"
+              "exit=$LASTEXITCODE" | Add-Content $log
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filedlg2253-${{ matrix.os }}
+          path: scripts/windows-oracle/out

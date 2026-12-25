@@ -112,21 +112,21 @@ fn look_in_shows_the_folders_down_to_the_current_one() {
 
 /// What a hook procedure of the test's does (it stands for the
 /// program's): told each call, its answer.
-type Hook = Box<dyn FnMut(&mut Memory, [u32; 4]) -> u32>;
+pub(super) type Hook = Box<dyn FnMut(&mut Memory, [u32; 4]) -> u32>;
 
 /// A hook procedure's address, called through `Memory::call_guest_ex`.
-const HOOK: u32 = 0x5000_0000;
+pub(super) const HOOK: u32 = 0x5000_0000;
 
 /// Memory anywhere, made as it is written, of a 32- or 64-bit process;
 /// a call of HOOK goes to `hook`.
-struct Memory {
+pub(super) struct Memory {
     bytes: std::collections::BTreeMap<u32, u8>,
-    ptr: u32,
-    hook: Option<Hook>,
+    pub(super) ptr: u32,
+    pub(super) hook: Option<Hook>,
 }
 
 impl Memory {
-    fn new(ptr: u32) -> Self {
+    pub(super) fn new(ptr: u32) -> Self {
         Memory { bytes: Default::default(), ptr, hook: None }
     }
 }
@@ -160,7 +160,7 @@ impl GuestMemory for Memory {
 
 /// The built-in window procedures and classes, a screen, and drive
 /// C: a folder of the test's own.
-fn context() -> (ApiContext, crate::win32::crt::TestDir) {
+pub(super) fn context() -> (ApiContext, crate::win32::crt::TestDir) {
     let drive = crate::win32::crt::TestDir::drive("filedlg");
     let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
     let ctx = ApiContext {
@@ -177,7 +177,7 @@ fn context() -> (ApiContext, crate::win32::crt::TestDir) {
     (ctx, drive)
 }
 
-const OFN: u32 = 0x1_0000;
+pub(super) const OFN: u32 = 0x1_0000;
 const FILE: u32 = 0x2_0000;
 const TITLE: u32 = 0x2_1000;
 const STRINGS: u32 = 0x3_0000;
@@ -197,7 +197,7 @@ fn encoded(text: &str, wide: bool) -> Vec<u8> {
 /// files, the type `index`, lpstrFile holding `file` (room for 260
 /// characters), lpstrFileTitle (room for 64), `folder` as
 /// lpstrInitialDir, "txt" as lpstrDefExt.
-fn ofn(memory: &mut Memory, wide: bool, file: &str, folder: &str, index: u32) {
+pub(super) fn ofn(memory: &mut Memory, wide: bool, file: &str, folder: &str, index: u32) {
     let view = View::new(memory, &OPENFILENAME, OFN);
     let size = OPENFILENAME.size(memory.ptr == 8);
     memory.write_bytes(OFN, &vec![0; size as usize]);
@@ -224,7 +224,7 @@ fn ofn(memory: &mut Memory, wide: bool, file: &str, folder: &str, index: u32) {
     view.set(memory, 16, ext);
 }
 
-fn set_flags(memory: &mut Memory, flags: u32) {
+pub(super) fn set_flags(memory: &mut Memory, flags: u32) {
     View::new(memory, &OPENFILENAME, OFN).set(memory, 13, flags);
 }
 
@@ -1038,7 +1038,7 @@ fn a_template_goes_below_the_standard_controls_or_around_stc32() {
     };
     let plain = open(&ctx, &mut memory, &Request { flags: OFN_EXPLORER | OFN_HIDEREADONLY, ..request.clone() }, 0).unwrap().0;
     let (plain_w, plain_h) = client(&ctx, plain);
-    let plain_edit = place(&ctx, controls::dialog_item_of(&ctx, plain, FILE_EDIT_ID));
+    let plain_edit = place(&ctx, controls::dialog_item_of(&ctx, plain, FILE_COMBO_ID));
 
     template(&mut memory, (100, 40), 10, 5, None);
     let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
@@ -1048,7 +1048,7 @@ fn a_template_goes_below_the_standard_controls_or_around_stc32() {
     let ours = place(&ctx, controls::dialog_item_of(&ctx, custom, 0x500));
     let (x, y) = px(10, 5);
     assert_eq!((ours.0, ours.1), (x, y + plain_h), "below the standard controls");
-    assert_eq!(place(&ctx, controls::dialog_item_of(&ctx, dialog, FILE_EDIT_ID)), plain_edit, "the standard controls stay");
+    assert_eq!(place(&ctx, controls::dialog_item_of(&ctx, dialog, FILE_COMBO_ID)), plain_edit, "the standard controls stay");
     assert_eq!(client(&ctx, custom), client(&ctx, dialog), "the template's dialog covers it");
     assert_eq!(user::children(&ctx.shared.borrow().gui, dialog).first(), Some(&custom), "under the standard controls");
     assert!(ctx.shared.borrow().gui.window(custom).unwrap().visible);
@@ -1060,7 +1060,7 @@ fn a_template_goes_below_the_standard_controls_or_around_stc32() {
     let (sx, sy) = px(8, 4);
     let (sw, sh) = px(20, 10);
     let (tw, th) = px(300, 200);
-    let edit = place(&ctx, controls::dialog_item_of(&ctx, dialog, FILE_EDIT_ID));
+    let edit = place(&ctx, controls::dialog_item_of(&ctx, dialog, FILE_COMBO_ID));
     assert_eq!((edit.0, edit.1), (plain_edit.0 + sx, plain_edit.1 + sy), "the standard controls where stc32 is");
     let ours = place(&ctx, controls::dialog_item_of(&ctx, custom, 0x500));
     let (x, _) = px(40, 5);
@@ -1090,12 +1090,12 @@ fn a_sizable_dialog_places_its_controls_for_its_new_size() {
     assert_ne!(ctx.shared.borrow().gui.window(dialog).unwrap().style & user::WS_THICKFRAME, 0);
     let custom = with_state(&ctx, dialog, |s| s.custom).unwrap();
     let item = |id: u32| place(&ctx, controls::dialog_item_of(&ctx, dialog, id));
-    let (list, edit, ok) = (item(FILE_LIST_ID), item(FILE_EDIT_ID), item(1));
+    let (list, edit, ok) = (item(FILE_LIST_ID), item(FILE_COMBO_ID), item(1));
     let ours = place(&ctx, controls::dialog_item_of(&ctx, custom, 0x500));
     let (x, y, w, h) = place(&ctx, dialog);
     user::set_window_pos(&ctx, &mut memory, dialog, 0, x, y, w + 100, h + 60, SWP_NOZORDER | SWP_NOACTIVATE);
     assert_eq!(item(FILE_LIST_ID), (list.0, list.1, list.2 + 100, list.3 + 60), "the list grows");
-    assert_eq!(item(FILE_EDIT_ID), (edit.0, edit.1 + 60, edit.2 + 100, edit.3), "File name widens");
+    assert_eq!(item(FILE_COMBO_ID), (edit.0, edit.1 + 60, edit.2 + 100, edit.3), "File name widens");
     assert_eq!(item(1), (ok.0 + 100, ok.1 + 60, ok.2, ok.3), "Open moves out of the way");
     let moved = place(&ctx, controls::dialog_item_of(&ctx, custom, 0x500));
     assert_eq!((moved.0, moved.1), (ours.0, ours.1 + 60), "the template's control below moves down");

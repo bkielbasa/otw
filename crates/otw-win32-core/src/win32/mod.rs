@@ -84,6 +84,7 @@ pub mod com;
 pub mod console;
 pub mod controls;
 pub mod filedlg;
+pub mod filedlg_place;
 pub mod fileattr;
 pub mod crt;
 /// A 64-bit program's C heap calls, the short way (#2196).

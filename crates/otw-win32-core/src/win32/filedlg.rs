@@ -41,8 +41,14 @@ use crate::win32::{read_cstr_at, ApiContext, GuestMemory};
 
 // ── Windows' control ids (dlgs.h) ────────────────────────────────────────
 
-/// The File name edit (edt1).
+/// The File name edit of an old-style dialog (edt1). An Explorer-style
+/// one has none: its File name is cmb13 (`FILE_COMBO_ID`), and a program
+/// that says edt1 to CDM_SETCONTROLTEXT or CDM_HIDECONTROL means that.
 pub const FILE_EDIT_ID: u32 = 0x480;
+/// File name in an Explorer-style dialog (cmb13; a combo box on Windows,
+/// an edit here). Windows has no edt1 there (filedlg2253.c, #2253): a
+/// hook that measures the dialog's rows takes cmb13's place.
+pub const FILE_COMBO_ID: u32 = 0x47C;
 /// The file list (lst1).
 pub const FILE_LIST_ID: u32 = 0x460;
 /// An old-style template's folder list (lst2) and the folder's name (stc1).
@@ -1000,6 +1006,13 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     let flags = request.flags;
     let split = !request.explorer() && flags & (OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
     let listener = (request.ofn != 0).then(|| ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&request.ofn)).flatten();
+    // An item dialog (the shell's, heard by a listener) can be sized and
+    // comes up at its own size (`filedlg_place`).
+    let item = listener.is_some() && request.explorer();
+    let flags = if item { flags | OFN_ENABLESIZING } else { flags };
+    // Whose client area the dialog comes up at: the owner the program
+    // named, none when it named none.
+    let placed_by = if request.owner != 0 { owner_top } else { 0 };
 
     let (filter, custom_filter) = match &request.custom_filter {
         Some(custom) => ([vec![custom.clone()], request.filter.clone()].concat(), true),
@@ -1041,13 +1054,13 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
             }
         }
     } else {
-        standard_dialog(ctx, memory, request, owner_top, &caption)
+        standard_dialog(ctx, memory, request, owner_top, &caption, flags)
     };
     if dialog == 0 {
         return None;
     }
     ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.insert(dialog, state);
-    let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
+    let edit = name_edit(ctx, dialog);
     set_file_name(ctx, dialog, &name);
     let check = controls::dialog_item_of(ctx, dialog, READ_ONLY_ID);
     if check != 0 {
@@ -1077,7 +1090,8 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         controls::use_shell_font(ctx, dialog);
     }
 
-    if request.explorer() && flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0 {
+    let custom = request.explorer() && flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
+    if custom {
         match custom_dialog(ctx, memory, request, dialog) {
             Ok(custom) => {
                 with_state(ctx, dialog, |s| s.custom = custom);
@@ -1089,8 +1103,17 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
                 return None;
             }
         }
+    }
+    if !split && user::is_window(ctx, dialog) {
+        // Its size from here on is what `resized` places the controls
+        // by (a hook's WM_INITDIALOG that made the dialog larger before
+        // this left them where they were, as on Windows); then its
+        // place, and an item dialog's size.
         let (_, _, w, h) = place(ctx, dialog);
         with_state(ctx, dialog, |s| s.size = (w, h));
+        crate::win32::filedlg_place::settle(ctx, memory, dialog, placed_by, item);
+    }
+    if custom {
         notify(ctx, memory, dialog, CDN_INITDONE);
         notify(ctx, memory, dialog, CDN_FOLDERCHANGE);
         notify(ctx, memory, dialog, CDN_SELCHANGE);
@@ -1121,17 +1144,19 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
 
 /// OTW's own dialog: Look in, the list (folders and files), File name,
 /// the types, Open and Cancel, Read only and Help.
-fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32, caption: &str) -> u32 {
-    let flags = request.flags;
+fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32, caption: &str, flags: u32) -> u32 {
     // Rows: Look in; the list; File name and Open; the type and Cancel;
-    // Read only and Help when either is shown.
-    let third_row = flags & OFN_HIDEREADONLY == 0 || flags & OFN_SHOWHELP != 0;
+    // Read only and Help when either is shown. An Explorer-style Save As
+    // has the Read only box but never shows it, whatever
+    // OFN_HIDEREADONLY says (filedlg2253.c, #2253): a hook that adds a
+    // row of its own below the types has the place free.
+    let read_only_shown = flags & OFN_HIDEREADONLY == 0 && !(request.save && request.explorer());
+    let third_row = read_only_shown || flags & OFN_SHOWHELP != 0;
     // OFN_ENABLESIZING (an Explorer-style dialog's): a sizing border.
     let sizing = if request.explorer() && flags & OFN_ENABLESIZING != 0 { user::WS_THICKFRAME } else { 0 };
     let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME | sizing;
     let (cw, ch) = (346, if third_row { 290 } else { 264 });
     let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
-    let (sw, sh) = ctx.shared.borrow().gui.screen;
     let (w, h) = (cw + l + r, ch + t + b);
     let (title, title_wide) = titled(caption);
     let dialog = user::create_window(
@@ -1143,8 +1168,9 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
             title,
             title_wide,
             style,
-            x: ((sw - w) / 2).max(0),
-            y: ((sh - h) / 2).max(0),
+            // (Its place comes once it is whole: `filedlg_place::settle`.)
+            x: 0,
+            y: 0,
             width: w,
             height: h,
             parent: owner_top,
@@ -1188,7 +1214,7 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
     let several = if flags & OFN_ALLOWMULTISELECT != 0 { LBS_EXTENDEDSEL } else { 0 };
     child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, (8, 36, 330, 156), FILE_LIST_ID);
     child(memory, "Static", "File &name:", 0, (8, 204, 86, 16), FILE_LABEL_ID);
-    child(memory, "Edit", "", WS_TABSTOP | 0x80, (98, 200, 158, 22), FILE_EDIT_ID);
+    child(memory, "Edit", "", WS_TABSTOP | 0x80, (98, 200, 158, 22), if request.explorer() { FILE_COMBO_ID } else { FILE_EDIT_ID });
     child(memory, "Button", if request.save { "&Save" } else { "&Open" }, WS_TABSTOP | 1, (263, 199, 75, 23), 1);
     let label = if request.save { "Save as &type:" } else { "Files of &type:" };
     child(memory, "Static", label, 0, (8, 234, 86, 16), TYPE_LABEL_ID);
@@ -1196,7 +1222,10 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
     child(memory, "Button", "Cancel", WS_TABSTOP, (263, 229, 75, 23), 2);
     if flags & OFN_HIDEREADONLY == 0 {
         // BS_AUTOCHECKBOX, ticked with OFN_READONLY.
-        child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, (98, 260, 158, 18), READ_ONLY_ID);
+        let check = child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, (98, 260, 158, 18), READ_ONLY_ID);
+        if !read_only_shown {
+            user::show_window(ctx, memory, check, 0);
+        }
     }
     if flags & OFN_SHOWHELP != 0 {
         child(memory, "Button", "&Help", WS_TABSTOP, (263, 259, 75, 23), HELP_ID);
@@ -1371,8 +1400,8 @@ fn arrange(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, custom: 
     };
     let (_, _, w, h) = place(ctx, dialog);
     let (w, h) = (w + grow_x.max(0), h + grow_y.max(0));
-    let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
-    user::set_window_pos(ctx, memory, dialog, 0, ((screen_w - w) / 2).max(0), ((screen_h - h) / 2).max(0), w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    // (Where it comes up: `filedlg_place::settle`, once it is whole.)
+    user::set_window_pos(ctx, memory, dialog, 0, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     let (pw, ph) = client(ctx, dialog);
     let (cw, ch) = if template { (pw, ph) } else { (place(ctx, custom).2, place(ctx, custom).3) };
     user::set_window_pos(ctx, memory, custom, HWND_BOTTOM, 0, 0, cw, ch, SWP_NOACTIVATE);
@@ -1413,7 +1442,7 @@ pub fn resized(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wpar
         let (x, y, cw, ch) = place(ctx, control);
         if y > view_bottom {
             match id {
-                FILE_EDIT_ID | TYPE_ID => resize(ctx, memory, control, x, y + dy, cw + dx, ch),
+                FILE_EDIT_ID | FILE_COMBO_ID | TYPE_ID => resize(ctx, memory, control, x, y + dy, cw + dx, ch),
                 1 | 2 | HELP_ID => move_to(ctx, memory, control, x + dx, y + dy),
                 _ => move_to(ctx, memory, control, x, y + dy),
             }
@@ -1611,9 +1640,28 @@ pub fn type_index(ctx: &ApiContext, dialog: u32) -> Option<u32> {
     with_state(ctx, dialog, |s| filter_index_out(s)).flatten()
 }
 
+/// A dialog's File name: cmb13 in an Explorer-style one, edt1 in an
+/// old-style one (a template's too).
+pub fn name_edit(ctx: &ApiContext, dialog: u32) -> u32 {
+    match controls::dialog_item_of(ctx, dialog, FILE_COMBO_ID) {
+        0 => controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID),
+        combo => combo,
+    }
+}
+
+/// The control a hook means by `id` in CDM_SETCONTROLTEXT and
+/// CDM_HIDECONTROL: File name for edt1 where the dialog has cmb13.
+fn named_control(ctx: &ApiContext, dialog: u32, id: u32) -> u32 {
+    if id == FILE_EDIT_ID && controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID) == 0 && controls::dialog_item_of(ctx, dialog, FILE_COMBO_ID) != 0 {
+        FILE_COMBO_ID
+    } else {
+        id
+    }
+}
+
 /// What File name holds, as text.
 pub fn file_name(ctx: &ApiContext, dialog: u32) -> String {
-    let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
+    let edit = name_edit(ctx, dialog);
     ctx.shared.borrow().gui.window(edit).map(|w| String::from_utf16_lossy(&controls::edit_units(w))).unwrap_or_default()
 }
 
@@ -1623,12 +1671,12 @@ pub fn file_name(ctx: &ApiContext, dialog: u32) -> String {
 /// IFileDialog::SetFileName from an event sink. Typing replaces it.
 pub fn name_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, text: &str) {
     set_file_name(ctx, dialog, text);
-    let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
+    let edit = name_edit(ctx, dialog);
     user::send(ctx, memory, edit, EM_SETSEL, 0, u32::MAX);
 }
 
 pub fn set_file_name(ctx: &ApiContext, dialog: u32, text: &str) {
-    let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
+    let edit = name_edit(ctx, dialog);
     controls::edit_set_text(ctx, edit, text.encode_utf16().collect());
     user::invalidate(&mut ctx.shared.borrow_mut().gui, edit, None, true, false);
 }
@@ -1752,7 +1800,7 @@ fn ask(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, text: &str, 
     let text: Vec<u16> = text.encode_utf16().collect();
     let caption: Vec<u16> = caption.encode_utf16().collect();
     let answer = controls::message_box_wide(ctx, memory, dialog, &text, &caption, kind, wide);
-    let edit = controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID);
+    let edit = name_edit(ctx, dialog);
     if edit != 0 && user::is_window(ctx, dialog) {
         user::set_focus(ctx, memory, edit);
         user::send(ctx, memory, edit, EM_SETSEL, 0, u32::MAX);
@@ -2012,14 +2060,15 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         }
         CDM_SETCONTROLTEXT => {
             let name = crate::kernel::pe::ImportName::ByName(if state.wide { "SetDlgItemTextW" } else { "SetDlgItemTextA" }.into());
-            let whole = [u64::from(dialog), u64::from(wparam), lparam];
+            let id = named_control(ctx, dialog, wparam);
+            let whole = [u64::from(dialog), u64::from(id), lparam];
             let _ = crate::win32::x64::as_call(ctx, &whole, || {
-                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, &[dialog, wparam, lparam as u32], 0)
+                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, &[dialog, id, lparam as u32], 0)
             });
             1
         }
         CDM_HIDECONTROL if explorer(state.flags) => {
-            let control = controls::dialog_item_of(ctx, dialog, wparam);
+            let control = controls::dialog_item_of(ctx, dialog, named_control(ctx, dialog, wparam));
             if control != 0 {
                 user::show_window(ctx, memory, control, 0);
             }
@@ -2068,3 +2117,7 @@ mod tests;
 #[cfg(test)]
 #[path = "filedlg_high_tests.rs"]
 mod high_tests;
+
+#[cfg(test)]
+#[path = "filedlg_item_tests.rs"]
+mod item_tests;
