@@ -59,6 +59,24 @@ fn a_picture_opens_in_the_viewer_which_goes_through_its_folder_copies_edits_and_
     assert!(f.shell.viewer().is_none() && !f.shell.viewer_focused());
 }
 
+/// #2058: the viewer in use over a program's window closed (its window on
+/// Windows is its own process's): that window gets the foreground back,
+/// as Task Manager's does; one not in use when it closes hands nothing on.
+#[test]
+fn the_viewer_closed_over_the_program_in_use_hands_the_keyboard_back() {
+    let mut f = fixture("viewer-hand-on");
+    picture_file(&f, "My Documents/a.png", 4, 4, 0);
+    f.shell.focus_program();
+    f.shell.open_path(parse_path("\\My Documents\\a.png"), 0);
+    assert!(f.shell.viewer_focused() && f.shell.has_focus());
+    f.shell.close_viewer();
+    assert!(!f.shell.has_focus() && f.shell.take_hand_on());
+    f.shell.open_path(parse_path("\\My Documents\\a.png"), 0);
+    f.shell.focus_program();
+    f.shell.close_viewer();
+    assert!(!f.shell.take_hand_on(), "the program had it already");
+}
+
 #[test]
 fn a_program_registered_for_pictures_keeps_them_and_paint_keeps_bmp() {
     let mut f = fixture("viewer-assoc");

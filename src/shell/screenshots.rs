@@ -614,10 +614,12 @@ impl Shell {
     /// Close the markup window (what was not saved is gone).
     pub fn close_markup(&mut self) {
         self.markup_follow(crate::shell::now(), true);
+        let open = self.screenshots.markup.is_some();
         if let Some(editor) = self.screenshots.markup.take() {
             self.save_markup_prefs(editor.prefs);
         }
-        self.screenshots.markup_focus = false;
+        let had_keyboard = core::mem::take(&mut self.screenshots.markup_focus) && open;
+        self.shell_window_closed(had_keyboard);
     }
 
     /// The clipboard takes the markup's picture while it still holds this

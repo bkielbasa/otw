@@ -266,6 +266,19 @@ pub fn window_gone(pid: u32, hwnd: u32) -> bool {
     kobj::with(|k| k.foreground_window_gone(pid, hwnd))
 }
 
+/// A window of OTW's own shell that had the keyboard (Task Manager, the
+/// screenshot markup, the picture viewer: windows of their own processes
+/// on Windows, the foreground one while in use) closed, and none of the
+/// shell's takes it: as when any foreground window is destroyed (measured,
+/// sendmsg.c `after`, notes/sendmsg-1812.md), the window that had the
+/// foreground before it and still can have it gets it, of whichever
+/// program (its process asked, `HAND_ON`: one hidden, disabled or
+/// minimized meanwhile hands on to the one before, #2058). Nothing when a
+/// program took the foreground meanwhile. Whether one was asked.
+pub fn shell_window_gone() -> bool {
+    kobj::with(|k| k.foreground.pid == 0 && k.hand_on(0, 0))
+}
+
 /// `(pid, hwnd)` had the foreground just now: the last of `recent`.
 fn remember(recent: &mut [(u32, u32); RECENT], pid: u32, hwnd: u32) {
     let mut kept: Vec<(u32, u32)> = recent.iter().copied().filter(|&e| e != (0, 0) && e != (pid, hwnd)).collect();

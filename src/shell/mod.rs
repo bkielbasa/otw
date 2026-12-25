@@ -605,6 +605,11 @@ pub struct Shell {
     /// of the desktop's Z order when the folder window is minimized,
     /// #1846), for the desktop to activate ([`Shell::take_handoff`]).
     handoff: Option<(u32, u32)>,
+    /// The shell's window that had the keyboard over a program's (Task
+    /// Manager, the markup, the viewer) closed: the desktop hands the
+    /// foreground on to the window that had it before (#2058,
+    /// [`Shell::take_hand_on`]).
+    hand_on: bool,
     menu: Option<OpenMenu>,
     dialog: Option<Dialog>,
     rename: Option<Rename>,
@@ -1029,6 +1034,7 @@ impl Shell {
             settings_over_explorer: true,
             over_program: false,
             handoff: None,
+            hand_on: false,
             menu: None,
             dialog: None,
             rename: None,
@@ -1184,6 +1190,25 @@ impl Shell {
     /// keyboard to, for the desktop to activate and give the foreground.
     pub fn take_handoff(&mut self) -> Option<(u32, u32)> {
         self.handoff.take()
+    }
+
+    /// Whether the shell's window in use over the programs closed and left
+    /// the keyboard to them (#2058): the desktop hands the foreground on
+    /// (`foreground::shell_window_gone`), as Windows does when the
+    /// foreground window is destroyed. Once.
+    pub fn take_hand_on(&mut self) -> bool {
+        core::mem::take(&mut self.hand_on)
+    }
+
+    /// The shell's window that had the keyboard (`had_keyboard`) or not
+    /// closed: when nothing of the shell's has it now (the window under it
+    /// was a program's), the program's window that had the foreground
+    /// before gets it back. (A dialog, the folder window or the desktop in
+    /// use under it keeps it, as the window active before it on Windows.)
+    fn shell_window_closed(&mut self, had_keyboard: bool) {
+        if had_keyboard && !self.has_focus() {
+            self.hand_on = true;
+        }
     }
 
     /// A program window was activated by the window system.

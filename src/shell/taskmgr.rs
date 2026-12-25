@@ -714,8 +714,9 @@ impl Shell {
     }
 
     pub(super) fn close_task_manager(&mut self) {
-        self.taskmgr = None;
-        self.taskmgr_focus = false;
+        let open = self.taskmgr.take().is_some();
+        let had_keyboard = core::mem::take(&mut self.taskmgr_focus) && open;
+        self.shell_window_closed(had_keyboard);
     }
 
     /// Read the processes and the machine again.

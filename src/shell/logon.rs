@@ -247,6 +247,8 @@ impl Shell {
         self.close_task_manager();
         self.close_markup();
         self.close_viewer();
+        // (Their programs end with the session: nothing is handed on.)
+        self.hand_on = false;
         self.closing.clear();
         self.waited.clear();
         self.cancel_job();

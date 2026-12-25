@@ -846,6 +846,50 @@ fn the_foreground_process_ending_hands_the_foreground_back() {
     assert_eq!(crate::win32::foreground::current().hwnd, 0x10);
 }
 
+/// #2058: a window of OTW's shell (Task Manager) had the foreground over
+/// a program's (Firefox) and closed: as when any foreground window is
+/// destroyed (measured: sendmsg.c `after`), the window that had it before
+/// gets it, its process asked; one minimized (or hidden, disabled)
+/// meanwhile hands on to the one before it. Nothing when a program took
+/// the foreground meanwhile, or none that had it still runs.
+#[test]
+fn a_shell_window_closing_hands_the_foreground_back_to_the_program_under_it() {
+    let _ctx = ApiContext::default();
+    let other = super::screen_tests::another_process();
+    let them = other.shared.borrow().pid;
+    let (earlier, theirs) = (0x50, 0x60);
+    {
+        let mut shared = other.shared.borrow_mut();
+        for hwnd in [earlier, theirs] {
+            shared.gui.windows.push(GuestWindow { hwnd, class: "MozillaWindowClass".into(), style: WS_POPUP | WS_CAPTION, visible: true, width: 300, height: 200, ..Default::default() });
+        }
+    }
+    crate::win32::kobj::with(|k| {
+        k.set_foreground(them, earlier);
+        k.set_foreground(them, theirs);
+    });
+    // Ctrl+Shift+Esc: the shell has the foreground, then Alt+F4.
+    crate::win32::foreground::set_by_user(0, 0);
+    assert!(crate::win32::foreground::shell_window_gone());
+    assert!(crate::win32::xmsg::take(&other));
+    assert_eq!(other.shared.borrow().gui.pending_activate, Some(theirs), "the window in use before it");
+    // Its window minimized while the shell's was up: the one before it.
+    other.shared.borrow_mut().gui.pending_activate = None;
+    other.shared.borrow_mut().gui.window_mut(theirs).unwrap().minimized = true;
+    assert!(crate::win32::foreground::shell_window_gone());
+    crate::win32::xmsg::take(&other);
+    crate::win32::xmsg::take(&other);
+    assert_eq!(other.shared.borrow().gui.pending_activate, Some(earlier));
+    // A program took the foreground meanwhile: it keeps it.
+    other.shared.borrow_mut().gui.pending_activate = None;
+    crate::win32::foreground::set_by_user(them, earlier);
+    assert!(!crate::win32::foreground::shell_window_gone());
+    // None of those that had it runs: nothing (the desktop keeps it).
+    crate::win32::foreground::set_by_user(0, 0);
+    super::screen_tests::end_process(&other);
+    assert!(!crate::win32::foreground::shell_window_gone());
+}
+
 /// The Z order of this program's windows set to `top_first` (the first
 /// on top), as the probe's `arrange` does.
 fn stack(ctx: &ApiContext, top_first: &[u32]) {

@@ -57,6 +57,50 @@ fn ctrl_shift_escape_and_the_menu_open_task_manager_over_the_other_windows() {
     crate::win32::procs::terminate(info.pid, 0);
 }
 
+/// #2058: Task Manager (its own process's window on Windows) closed while
+/// it has the keyboard over the program in use: the program's window
+/// that had the foreground before it gets it back (the desktop asks,
+/// `take_hand_on`), as when any foreground window is destroyed (measured:
+/// sendmsg.c `after`). Opened over the desktop or the folder window in
+/// use, those keep the keyboard; with the program picked meanwhile (a
+/// click into it), nothing is handed on.
+#[test]
+fn task_manager_closed_over_the_program_in_use_hands_the_keyboard_back_to_it() {
+    let alt_f4 = |shell: &mut Shell| shell.key(Key::F4, Mods { alt: true, ..Mods::default() });
+    let mut f = fixture("taskmgr-hand-on");
+    // Over the program in use, closed by Alt+F4.
+    f.shell.focus_program();
+    assert!(!f.shell.has_focus());
+    f.shell.key(Key::Escape, Mods { ctrl: true, shift: true, ..Mods::default() });
+    assert!(f.shell.task_manager().is_some() && f.shell.has_focus());
+    assert!(!f.shell.take_hand_on(), "not while it is open");
+    assert!(alt_f4(&mut f.shell));
+    assert!(f.shell.task_manager().is_none() && !f.shell.has_focus());
+    assert!(f.shell.take_hand_on(), "the program's window gets the foreground back");
+    assert!(!f.shell.take_hand_on(), "once");
+    // Over the desktop: the desktop keeps it.
+    f.shell.focus_desktop();
+    f.shell.open_task_manager();
+    assert!(alt_f4(&mut f.shell));
+    assert!(f.shell.has_focus() && !f.shell.take_hand_on());
+    // Over the folder window in use: it keeps it.
+    f.shell.focus_program();
+    assert!(f.shell.key(Key::Char('e'), Mods { logo: true, ..Mods::default() }));
+    f.shell.open_task_manager();
+    assert!(alt_f4(&mut f.shell));
+    assert!(f.shell.foreground_explorer() && !f.shell.take_hand_on());
+    f.shell.explorer = None;
+    // The program picked while it is open: it has the keyboard already.
+    f.shell.focus_program();
+    f.shell.open_task_manager();
+    f.shell.focus_program();
+    f.shell.close_task_manager();
+    assert!(!f.shell.take_hand_on());
+    // Closed when it is not open: nothing.
+    f.shell.close_task_manager();
+    assert!(!f.shell.take_hand_on());
+}
+
 #[test]
 fn end_task_asks_the_program_to_close_and_ends_it_if_it_does_not() {
     let mut f = fixture("taskmgr-end");

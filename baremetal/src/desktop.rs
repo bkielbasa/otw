@@ -1048,6 +1048,11 @@ impl Desktop {
         if let Some((pid, hwnd)) = self.shell.take_handoff() {
             self.give_back(pid, hwnd);
         }
+        // (Task Manager in use over a program closed: the window that had
+        // the foreground before it gets it, #2058.)
+        if self.shell.take_hand_on() {
+            otw_vm::win32::foreground::shell_window_gone();
+        }
         // What the shell changed (rather than the programs) repaints the
         // background.
         if self.dirty && !dirty_before && !self.shell.capturing() {

@@ -877,8 +877,9 @@ impl Shell {
     }
 
     pub fn close_viewer(&mut self) {
-        self.viewer.window = None;
-        self.viewer.focus = false;
+        let open = self.viewer.window.take().is_some();
+        let had_keyboard = core::mem::take(&mut self.viewer.focus) && open;
+        self.shell_window_closed(had_keyboard);
     }
 
     /// The file the viewer shows was deleted (or moved): it goes on to
