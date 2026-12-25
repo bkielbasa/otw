@@ -626,10 +626,6 @@ fn u32_at(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     memory.read_u32(at).unwrap_or(0)
 }
 
-fn f32_at(memory: &mut dyn GuestMemory, at: u32) -> f32 {
-    f32::from_bits(u32_at(memory, at))
-}
-
 fn bytes(memory: &mut dyn GuestMemory, at: u32, size: usize) -> Vec<u8> {
     bytes_at(memory, u64::from(at), size)
 }
@@ -819,7 +815,7 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             query_at(ctx, memory, factory, iid, out)
         }
         "DXGIGetDebugInterface1" => {
-            put_ptr(memory, p(2), 0);
+            put_ptr_at(memory, w(2), 0);
             E_NOINTERFACE
         }
         "D3D11CreateDevice" | "D3D11CreateDeviceAndSwapChain" => {
@@ -884,8 +880,8 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             S_OK
         }
         _ if com::COMPILER_EXPORTS.contains(&name) => compiler_export(ctx, memory, name, a),
-        "DCompositionCreateSurfaceHandle" => composition::create_surface_handle(ctx, memory, p(2)),
-        _ if com::DCOMP_EXPORTS.contains(&name) => composition::create_device(ctx, memory, p(0), p(1), p(2)),
+        "DCompositionCreateSurfaceHandle" => composition::create_surface_handle(ctx, memory, w(2)),
+        _ if com::DCOMP_EXPORTS.contains(&name) => composition::create_device(ctx, memory, p(0), w(1), w(2)),
         _ => E_NOTIMPL,
     }
 }

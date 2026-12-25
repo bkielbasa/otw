@@ -67,8 +67,9 @@ fn surface_format(format: u32) -> bool {
 
 /// DCompositionCreateDevice(2, 3)(rendering device, iid, &device). The
 /// rendering device (an IDXGIDevice or ID3D11Device, or none) is not
-/// needed: composition reads the swap chains' pictures on the CPU.
-pub(super) fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, rendering: u32, iid: u32, out: u32) -> u64 {
+/// needed: composition reads the swap chains' pictures on the CPU. The
+/// IID and the out at whole addresses (#2028).
+pub(super) fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, rendering: u32, iid: u64, out: u64) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
@@ -76,7 +77,7 @@ pub(super) fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, rend
     // only its own device's (EGL_D3D_TEXTURE_ANGLE).
     let rendering = if rendering == 0 { 0 } else { device_of(ctx, rendering).unwrap_or(0) };
     let va = new_object(ctx, memory, Object::DcompDevice { rendering });
-    let hr = query(ctx, memory, va, iid, out);
+    let hr = query_at(ctx, memory, va, iid, out);
     release(ctx, va);
     hr
 }
@@ -85,7 +86,7 @@ pub(super) fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, rend
 /// &handle): an NT handle the program closes with CloseHandle, for
 /// IDXGIFactoryMedia to make a swap chain for and
 /// CreateSurfaceFromHandle to make a surface showing it (#379).
-pub(super) fn create_surface_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32) -> u64 {
+pub(super) fn create_surface_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
@@ -101,7 +102,7 @@ pub(super) fn create_surface_handle(ctx: &ApiContext, memory: &mut dyn GuestMemo
         let id = state.next_surface_handle;
         state.surface_handles.insert(handle, id);
     }
-    put_ptr(memory, out, handle);
+    put_ptr_at(memory, out, handle);
     S_OK
 }
 
@@ -246,8 +247,10 @@ pub(super) fn arguments(memory: &mut dyn GuestMemory, a: &[u64], signature: &[Ar
         .collect()
 }
 
-fn floats(memory: &mut dyn GuestMemory, at: u32, n: usize) -> Vec<f32> {
-    (0..n).map(|i| f32_at(memory, at + 4 * i as u32)).collect()
+/// `n` FLOATs (a matrix, a rectangle) at a whole address: a 64-bit
+/// program's may be above 4 GiB (#2028).
+fn floats(memory: &mut dyn GuestMemory, at: u64, n: usize) -> Vec<f32> {
+    (0..n).map(|i| f32::from_bits(memory.read_u32_at(at + 4 * i as u64).unwrap_or(0))).collect()
 }
 
 fn with_visual<R>(ctx: &ApiContext, va: u32, f: impl FnOnce(&mut Visual) -> R) -> Option<R> {
@@ -436,6 +439,8 @@ fn animation_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, 
 
 fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (a 64-bit program's may be above 4 GiB, #2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     match method {
         "Commit" => {
             let targets: Vec<u32> = ctx
@@ -462,22 +467,22 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         "WaitForCommitCompletion" => S_OK,
         // DCOMPOSITION_FRAME_STATISTICS: five 8-byte fields.
         "GetFrameStatistics" => {
-            let _ = memory.write_bytes(p(1), &[0; 40]);
+            let _ = memory.write_bytes_at(w(1), &[0; 40]);
             S_OK
         }
         "CreateVisual" => {
             let va = new_object(ctx, memory, Object::DcompVisual(Visual::default()));
-            put_ptr(memory, p(1), va);
+            put_ptr_at(memory, w(1), va);
             S_OK
         }
         "CreateRectangleClip" => {
             let va = new_object(ctx, memory, Object::DcompClip(RectClip::default()));
-            put_ptr(memory, p(1), va);
+            put_ptr_at(memory, w(1), va);
             S_OK
         }
         // (&effect group): opacity 1, no transform (#378).
         "CreateEffectGroup" | "CreateAnimation" => {
-            if p(1) == 0 {
+            if w(1) == 0 {
                 return E_POINTER;
             }
             let made = if method == "CreateEffectGroup" {
@@ -486,7 +491,7 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
                 Object::DcompAnimation(Animation::default())
             };
             let va = new_object(ctx, memory, made);
-            put_ptr(memory, p(1), va);
+            put_ptr_at(memory, w(1), va);
             S_OK
         }
         // (&transform): each one that changes nothing until its
@@ -494,7 +499,7 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         "CreateTranslateTransform" | "CreateScaleTransform" | "CreateRotateTransform" | "CreateSkewTransform"
         | "CreateMatrixTransform" | "CreateTranslateTransform3D" | "CreateScaleTransform3D" | "CreateRotateTransform3D"
         | "CreateMatrixTransform3D" => {
-            if p(1) == 0 {
+            if w(1) == 0 {
                 return E_POINTER;
             }
             let transform = match method {
@@ -509,23 +514,23 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
                 _ => Transform::matrix_3d(),
             };
             let va = new_object(ctx, memory, Object::DcompTransform(transform));
-            put_ptr(memory, p(1), va);
+            put_ptr_at(memory, w(1), va);
             S_OK
         }
         // (transforms, count, &group): the transforms applied first to
         // last; the group holds them, and sees later changes to them.
         "CreateTransformGroup" | "CreateTransform3DGroup" => {
-            let (list, count, out) = (p(1), p(2), p(3));
+            let (list, count, out) = (w(1), p(2), w(3));
             if out == 0 {
                 return E_POINTER;
             }
-            put_ptr(memory, out, 0);
+            put_ptr_at(memory, out, 0);
             if list == 0 || count == 0 || count > 4096 {
                 return E_INVALIDARG;
             }
             let two_d = method == "CreateTransformGroup";
-            let size = ptr(memory);
-            let members: Vec<u32> = (0..count).map(|i| get_ptr(memory, list + i * size)).collect();
+            let size = u64::from(ptr(memory));
+            let members: Vec<u32> = (0..u64::from(count)).map(|i| memory.read_ptr_at(list + i * size).unwrap_or(0) as u32).collect();
             let fits = |va: &u32| match object(ctx, *va) {
                 Some(Object::DcompTransform(t)) => !two_d || t.is_2d(),
                 _ => false,
@@ -538,7 +543,7 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             }
             let group = if two_d { Transform::Group(members) } else { Transform::Group3D(members) };
             let va = new_object(ctx, memory, Object::DcompTransform(group));
-            put_ptr(memory, out, va);
+            put_ptr_at(memory, out, va);
             S_OK
         }
         "CreateSurface" | "CreateVirtualSurface" => {
@@ -551,8 +556,8 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         // (rendering device, &factory): surfaces whose draw textures are
         // that device's, not the composition device's (#379).
         "CreateSurfaceFactory" => {
-            put_ptr(memory, p(2), 0);
-            if p(2) == 0 {
+            put_ptr_at(memory, w(2), 0);
+            if w(2) == 0 {
                 return E_POINTER;
             }
             if p(1) == 0 {
@@ -560,43 +565,43 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             }
             let rendering = device_of(ctx, p(1)).unwrap_or(0);
             let va = new_object(ctx, memory, Object::DcompSurfaceFactory { rendering });
-            put_ptr(memory, p(2), va);
+            put_ptr_at(memory, w(2), va);
             S_OK
         }
         // (composition surface handle, &surface): shows the swap chain
         // made for the handle, from its next Present on (#379).
         "CreateSurfaceFromHandle" => {
-            put_ptr(memory, p(2), 0);
-            if p(2) == 0 {
+            put_ptr_at(memory, w(2), 0);
+            if w(2) == 0 {
                 return E_POINTER;
             }
             let Some(id) = surface_handle(ctx, p(1)) else { return E_INVALIDARG };
             let va = new_object(ctx, memory, Object::DcompSource(Source::Handle(id)));
-            put_ptr(memory, p(2), va);
+            put_ptr_at(memory, w(2), va);
             S_OK
         }
         // (window, &surface): shows what the window shows, as of each
         // Commit (#379).
         "CreateSurfaceFromHwnd" => {
-            put_ptr(memory, p(2), 0);
-            if p(2) == 0 {
+            put_ptr_at(memory, w(2), 0);
+            if w(2) == 0 {
                 return E_POINTER;
             }
-            if !ctx.shared.borrow().gui.windows.iter().any(|w| w.hwnd == p(1)) {
+            if !ctx.shared.borrow().gui.windows.iter().any(|window| window.hwnd == p(1)) {
                 return E_INVALIDARG;
             }
             let va = new_object(ctx, memory, Object::DcompSource(Source::Window(p(1))));
-            put_ptr(memory, p(2), va);
+            put_ptr_at(memory, w(2), va);
             S_OK
         }
         // (window, topmost, &target)
         "CreateTargetForHwnd" => {
             let va = new_object(ctx, memory, Object::DcompTarget { device: this, hwnd: p(1), root: 0 });
-            put_ptr(memory, p(3), va);
+            put_ptr_at(memory, w(3), va);
             S_OK
         }
         _ => {
-            put_ptr(memory, p(1), 0);
+            put_ptr_at(memory, w(1), 0);
             E_NOTIMPL
         }
     }
@@ -607,8 +612,9 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
 /// format, alpha mode, &surface), drawn in with textures of `rendering`.
 fn create_surface(ctx: &ApiContext, memory: &mut dyn GuestMemory, rendering: u32, virtual_: bool, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
-    let (width, height, format, alpha, out) = (p(1), p(2), p(3), p(4), p(5));
-    put_ptr(memory, out, 0);
+    // The out whole (#2028).
+    let (width, height, format, alpha, out) = (p(1), p(2), p(3), p(4), a.get(5).copied().unwrap_or(0));
+    put_ptr_at(memory, out, 0);
     if out == 0 {
         return E_POINTER;
     }
@@ -622,7 +628,7 @@ fn create_surface(ctx: &ApiContext, memory: &mut dyn GuestMemory, rendering: u32
     }
     let surface = Surface { virtual_, format, alpha, rendering, pixels: Pixels::new(width, height), drawing: None, suspended: false };
     let va = new_object(ctx, memory, Object::DcompSurface(surface));
-    put_ptr(memory, out, va);
+    put_ptr_at(memory, out, va);
     S_OK
 }
 
@@ -715,7 +721,7 @@ fn visual_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         }
         // (const D2D_MATRIX_3X2_F&): in place of a transform object.
         "SetTransform" => {
-            let m = floats(memory, p(1), 6);
+            let m = floats(memory, a.get(1).copied().unwrap_or(0), 6);
             set_transform_object(ctx, this, 0);
             with_visual(ctx, this, |v| v.transform.copy_from_slice(&m));
             S_OK
@@ -736,7 +742,7 @@ fn visual_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         }
         // (const D2D_RECT_F&)
         "SetClip" => {
-            let r = floats(memory, p(1), 4);
+            let r = floats(memory, a.get(1).copied().unwrap_or(0), 4);
             set_clip(ctx, this, Clip::Rect([r[0], r[1], r[2], r[3]]));
             S_OK
         }
@@ -809,12 +815,13 @@ fn with_surface<R>(ctx: &ApiContext, va: u32, f: impl FnOnce(&mut Surface) -> R)
 }
 
 /// A RECT at `at` as whole pixels; `whole` where there is none. None
-/// for an empty one or one with a negative side.
-fn rect_at(memory: &mut dyn GuestMemory, at: u32, whole: Rect) -> Option<Rect> {
+/// for an empty one or one with a negative side. At a whole address
+/// (#2028).
+fn rect_at(memory: &mut dyn GuestMemory, at: u64, whole: Rect) -> Option<Rect> {
     if at == 0 {
         return Some(whole);
     }
-    let r: Vec<i32> = (0..4).map(|i| u32_at(memory, at + 4 * i) as i32).collect();
+    let r: Vec<i32> = (0..4).map(|i| memory.read_u32_at(at + 4 * i).unwrap_or(0) as i32).collect();
     if r.iter().any(|v| *v < 0) || r[2] <= r[0] || r[3] <= r[1] {
         return None;
     }
@@ -842,16 +849,18 @@ fn fill_texture(texture: &mut Texture, argb: &[u32]) {
 /// surface shows changes at the device's next Commit.
 fn surface_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (#2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let Some(Object::DcompSurface(surface)) = object(ctx, this) else { return E_INVALIDARG };
     let whole = [0, 0, surface.pixels.width, surface.pixels.height];
     match method {
         // (update rect, iid, &object, &offset)
         "BeginDraw" => {
-            put_ptr(memory, p(3), 0);
+            put_ptr_at(memory, w(3), 0);
             if surface.drawing.is_some() {
                 return DCOMPOSITION_ERROR_SURFACE_BEING_RENDERED;
             }
-            let Some(rect) = rect_at(memory, p(1), whole) else { return E_INVALIDARG };
+            let Some(rect) = rect_at(memory, w(1), whole) else { return E_INVALIDARG };
             // Inside the surface, and not empty (no rectangle on an empty
             // virtual surface is).
             if rect[2] > whole[2] || rect[3] > whole[3] || rect[2] <= rect[0] || rect[3] <= rect[1] {
@@ -869,13 +878,13 @@ fn surface_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
                     fill_texture(t, &old);
                 }
             }
-            let hr = query(ctx, memory, texture, p(2), p(3));
+            let hr = query_at(ctx, memory, texture, w(2), w(3));
             if hr != S_OK {
                 release(ctx, texture);
                 return hr;
             }
-            if p(4) != 0 {
-                let _ = memory.write_bytes(p(4), &[0; 8]);
+            if w(4) != 0 {
+                let _ = memory.write_bytes_at(w(4), &[0; 8]);
             }
             with_surface(ctx, this, |s| {
                 s.drawing = Some((texture, rect));
@@ -913,7 +922,7 @@ fn surface_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
         }
         // (scroll rect, clip rect, dx, dy)
         "Scroll" => {
-            let (Some(scroll), Some(clip)) = (rect_at(memory, p(1), whole), rect_at(memory, p(2), whole)) else { return E_INVALIDARG };
+            let (Some(scroll), Some(clip)) = (rect_at(memory, w(1), whole), rect_at(memory, w(2), whole)) else { return E_INVALIDARG };
             with_surface(ctx, this, |s| s.pixels.scroll(&scroll, &clip, p(3) as i32, p(4) as i32));
             S_OK
         }
@@ -927,11 +936,11 @@ fn surface_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
         }
         // (rects, count)
         "Trim" => {
-            let (at, count) = (p(1), p(2).min(65536));
+            let (at, count) = (w(1), p(2).min(65536));
             if at == 0 && count != 0 {
                 return E_INVALIDARG;
             }
-            let rects: Vec<Rect> = (0..count).filter_map(|i| rect_at(memory, at + 16 * i, whole)).collect();
+            let rects: Vec<Rect> = (0..u64::from(count)).filter_map(|i| rect_at(memory, at + 16 * i, whole)).collect();
             with_surface(ctx, this, |s| s.pixels.trim(&rects));
             S_OK
         }
@@ -960,10 +969,11 @@ fn transform_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, me
     match method {
         // (const D2D_MATRIX_3X2_F& or const D3DMATRIX&)
         "SetMatrix" => {
-            if p(1) == 0 {
+            let at = a.get(1).copied().unwrap_or(0);
+            if at == 0 {
                 return E_INVALIDARG;
             }
-            let m = floats(memory, p(1), if three_d { 16 } else { 6 });
+            let m = floats(memory, at, if three_d { 16 } else { 6 });
             ctx.shared.borrow_mut().ext.get_mut::<State>().animated.retain(|(va, _), _| *va != this);
             update(&mut |t| t.properties().copy_from_slice(&m));
             S_OK
@@ -1263,6 +1273,9 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     }
     show(ctx, memory, hwnd, width as i32, height as i32, &picture, true);
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

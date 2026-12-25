@@ -636,6 +636,15 @@ GUARDED = {
     "GetDevice", "GetParent", "GetDesc", "GetSharedHandle", "GetUsage", "GetEvictionPriority",
     "CreateSharedHandle", "GetType", "GetResource", "GetClassInstance", "CreateClassInstance",
     "GetClassLinkage", "GetInstanceName", "GetTypeName",
+    # DirectComposition (d3d11/api/composition.rs) and DXGI's debug export (#2028).
+    "GetFrameStatistics", "CreateVisual", "CreateRectangleClip", "CreateEffectGroup",
+    "CreateAnimation", "CreateTranslateTransform", "CreateScaleTransform", "CreateRotateTransform",
+    "CreateSkewTransform", "CreateMatrixTransform", "CreateTranslateTransform3D",
+    "CreateScaleTransform3D", "CreateRotateTransform3D", "CreateMatrixTransform3D",
+    "CreateTransformGroup", "CreateTransform3DGroup", "CreateSurfaceFactory",
+    "CreateSurfaceFromHandle", "CreateSurfaceFromHwnd", "CreateTargetForHwnd", "BeginDraw",
+    "Scroll", "Trim", "SetTransform", "SetClip", "SetMatrix", "DCompositionCreateSurfaceHandle",
+    "DXGIGetDebugInterface1",
     # Windows Error Reporting (nt6/wer.rs, #2028).
     "WerGetFlags", "WerReportCreate", "WerReportSubmit", "WerRegisterFile",
     "WerUnregisterFile", "WerRegisterCustomMetadata", "WerUnregisterCustomMetadata",
