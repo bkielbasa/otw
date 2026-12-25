@@ -134,6 +134,18 @@ pub fn persist(ctx: &ApiContext, object: usize) {
     super::set_error(ctx, 0);
 }
 
+/// CertControlStore's resynchronisation of a system store kept in the
+/// registry (#2132): it holds what its key holds now. (ROOT, which takes
+/// in the roots and the machine's, stays as it is.)
+pub fn resync(ctx: &ApiContext, store: u32) {
+    let Some(key) = kept_key(ctx, store) else { return };
+    if ctx.shared.borrow().ext.get::<State>().root_stores.contains(&store) {
+        return;
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<State>().stores.insert(store, Vec::new());
+    keep_in(ctx, store, Some(key.clone()), super::certreg::entries(&key));
+}
+
 fn kept_key(ctx: &ApiContext, store: u32) -> Option<String> {
     ctx.shared.borrow().ext.get::<State>().kept.get(&store).cloned()
 }
@@ -644,6 +656,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                     list.push(object);
                 }
             }
+            drop(shared); super::certctl::added(ctx, a[0], a[1]);
             1
         }
         "CertSaveStore" => save(ctx, memory, &a),

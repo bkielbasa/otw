@@ -40,6 +40,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
                 .or_else(|| super::certkeys::arg_count(name))
                 .or_else(|| super::cryptmsg::arg_count(name))
                 .or_else(|| super::schannel::arg_count(name))
+                .or_else(|| super::certctl::arg_count(name))
         }
     })
 }
@@ -183,6 +184,7 @@ fn open_system(ctx: &ApiContext, name: &str, registry: bool, flags: u32) -> u64 
     if name.eq_ignore_ascii_case("root") && !registry && location == CURRENT_USER {
         held.extend(certreg::key(LOCAL_MACHINE, name).map(|k| certreg::entries(&k)).unwrap_or_default());
     }
+    super::certctl::opened_system(ctx, store, key.clone());
     super::certstore::keep_in(ctx, store, key, held);
     u64::from(store)
 }
@@ -214,7 +216,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 Provider::Empty => match system_store_name(memory, number, &text, p(3), p(4)) {
                     Some((store, registry)) => open_system(ctx, &store, registry, p(3)),
-                    None => open_empty(ctx),
+                    None => super::certctl::opened(ctx, open_empty(ctx), number, &text),
                 },
                 Provider::Decoded => fail(ctx, ERROR_CALL_NOT_IMPLEMENTED),
                 Provider::Unknown => fail(ctx, ERROR_FILE_NOT_FOUND),
@@ -245,6 +247,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CertCloseStore" => {
             ctx.shared.borrow_mut().nt6.stores.remove(&p(0));
             super::certstore::close(ctx, p(0));
+            super::certctl::closed(ctx, p(0));
             1
         }
         // (store, previous): what was added to it (#1610).
@@ -260,6 +263,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .or_else(|| super::certkeys::call(ctx, memory, name, a))
                 .or_else(|| super::cryptmsg::call(ctx, memory, name, a))
                 .or_else(|| super::schannel::call(ctx, memory, name, a))
+                .or_else(|| super::certctl::call(ctx, memory, name, a))
         }
     })
 }
