@@ -292,6 +292,11 @@ GUARDED = {
     "DrawTextW", "DrawTextExW", "MessageBoxIndirectA", "MessageBoxIndirectW", "MessageBoxW",
     # USER32: wsprintf's 64-bit argument slots and strings (#2063).
     "wsprintfW", "wvsprintfW",
+    # USER32: messages converted between ANSI and Unicode with their text
+    # and structures whole, the class names of RegisterClassW (#2076).
+    "SendMessageW", "CallWindowProcW", "DefWindowProcW", "DefDlgProcW",
+    "DefMDIChildProcW", "DefFrameProcW", "SendDlgItemMessageW",
+    "RegisterClassW", "RegisterClassExW", "GetClassInfoW", "GetClassInfoExW",
     # GDI32: DCs by name, pens, brushes, fonts, bitmaps and DIBs, regions,
     # palettes, points, text and its metrics (#2028).
     "CreateDCA", "CreateICA", "CreatePenIndirect", "CreateBrushIndirect", "CreateFontIndirectA",

@@ -629,25 +629,33 @@ pub(super) fn native(
             }
             call_a(ctx, memory, dll, "SetWindowLongA", args, caller)
         }
+        // (The message's wParam and lParam whole, as the call's arguments
+        // or a call further out that relays them give them: a 64-bit
+        // program's text may be above 4 GiB, #2076. What is handed on is
+        // the low half or OTW's copy, which the A function takes whole the
+        // same way.)
         "CallWindowProcW" => {
             let (proc_va, hwnd, msg) = (args[0], args[1], args[2]);
+            let (wparam, lparam) = crate::win32::x64::relayed_params(ctx, msg, args[3], args[4]);
             if proc_va != 0 && passes_wide(ctx, proc_va) {
-                return ok(call_proc_as_is(ctx, memory, proc_va, hwnd, msg, args[3], args[4]).unwrap_or(0));
+                return ok(call_proc_as_is(ctx, memory, proc_va, hwnd, msg, wparam, lparam).unwrap_or(0));
             }
-            convert_message(ctx, memory, false, hwnd, msg, args[3], args[4], |memory, wparam, lparam| {
-                call_a(ctx, memory, dll, "CallWindowProcA", &[proc_va, hwnd, msg, wparam, lparam], caller)
+            convert_message(ctx, memory, false, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, "CallWindowProcA", &[proc_va, hwnd, msg, wparam as u32, lparam as u32], caller)
             })
         }
         "DefMDIChildProcW" => {
             let (hwnd, msg) = (args[0], args[1]);
-            convert_message(ctx, memory, false, hwnd, msg, args[2], args[3], |memory, wparam, lparam| {
-                call_a(ctx, memory, dll, "DefMDIChildProcA", &[hwnd, msg, wparam, lparam], caller)
+            let (wparam, lparam) = crate::win32::x64::relayed_params(ctx, msg, args[2], args[3]);
+            convert_message(ctx, memory, false, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, "DefMDIChildProcA", &[hwnd, msg, wparam as u32, lparam as u32], caller)
             })
         }
         "DefFrameProcW" => {
             let (hwnd, client, msg) = (args[0], args[1], args[2]);
-            convert_message(ctx, memory, false, hwnd, msg, args[3], args[4], |memory, wparam, lparam| {
-                call_a(ctx, memory, dll, "DefFrameProcA", &[hwnd, client, msg, wparam, lparam], caller)
+            let (wparam, lparam) = crate::win32::x64::relayed_params(ctx, msg, args[3], args[4]);
+            convert_message(ctx, memory, false, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, "DefFrameProcA", &[hwnd, client, msg, wparam as u32, lparam as u32], caller)
             })
         }
         "DefWindowProcW" | "SendMessageW" | "DefDlgProcW" => {
@@ -657,17 +665,19 @@ pub(super) fn native(
                 _ => "DefDlgProcA",
             };
             let (hwnd, msg) = (args[0], args[1]);
-            convert_message(ctx, memory, false, hwnd, msg, args[2], args[3], |memory, wparam, lparam| {
+            let (wparam, lparam) = crate::win32::x64::relayed_params(ctx, msg, args[2], args[3]);
+            convert_message(ctx, memory, false, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
                 // (A W sender's length or selection, #1588.)
-                let mut send = || call_a(ctx, memory, dll, a_name, &[hwnd, msg, wparam, lparam], caller);
+                let mut send = || call_a(ctx, memory, dll, a_name, &[hwnd, msg, wparam as u32, lparam as u32], caller);
                 if a_name == "SendMessageA" { as_wide_sender(ctx, msg, send) } else { send() }
             })
         }
         "SendDlgItemMessageW" => {
             let (dialog, id, msg) = (args[0], args[1], args[2]);
+            let (wparam, lparam) = crate::win32::x64::relayed_params(ctx, msg, args[3], args[4]);
             let control = call_a(ctx, memory, dll, "GetDlgItem", &[dialog, id], caller);
-            convert_message(ctx, memory, false, control, msg, args[3], args[4], |memory, wparam, lparam| {
-                as_wide_sender(ctx, msg, || call_a(ctx, memory, dll, "SendDlgItemMessageA", &[dialog, id, msg, wparam, lparam], caller))
+            convert_message(ctx, memory, false, control, msg, wparam, lparam, |memory, wparam, lparam| {
+                as_wide_sender(ctx, msg, || call_a(ctx, memory, dll, "SendDlgItemMessageA", &[dialog, id, msg, wparam as u32, lparam as u32], caller))
             })
         }
         "RegisterClassW" | "RegisterClassExW" => {
@@ -682,23 +692,27 @@ pub(super) fn native(
             let procedure = view.get_code(ctx, memory, first + 1);
             mark_unicode(ctx, procedure);
             for index in [first + 8, first + 9] {
-                let va = view.get32(memory, index);
-                let converted = ansi_arg(ctx, memory, &mut temps, va);
-                view.set(memory, index, converted);
+                // (Whole: a 64-bit program's names may be above 4 GiB;
+                // they were read at their low halves, #2076. An atom is
+                // under 0x10000 whole.)
+                let va = view.get(memory, index);
+                let converted = ansi_arg_at(ctx, memory, &mut temps, va);
+                view.set_wide(memory, index, u64::from(converted));
             }
             call_a(ctx, memory, dll, if ex { "RegisterClassExA" } else { "RegisterClassA" }, &[copy], caller)
         }
         "GetClassInfoW" | "GetClassInfoExW" => {
-            let class_name = ansi_arg(ctx, memory, &mut temps, args[1]);
+            // (The name and the WNDCLASS whole, #2076.)
+            let class_name = ansi_arg_at(ctx, memory, &mut temps, w(1));
             let ex = name == "GetClassInfoExW";
             let a_name = if ex { "GetClassInfoExA" } else { "GetClassInfoA" };
             let result = call_a(ctx, memory, dll, a_name, &[args[0], class_name, args[2]], caller);
             if result != 0 {
                 // Point the names back at the caller's string; no menu name.
                 let (layout, first) = crate::win32::x64::window_class(ex);
-                let view = crate::win32::x64::View::new(memory, &layout, args[2]);
-                view.set(memory, first + 8, 0);
-                view.set(memory, first + 9, args[1]);
+                let view = crate::win32::x64::View::new_at(memory, &layout, w(2));
+                view.set_wide(memory, first + 8, 0);
+                view.set_wide(memory, first + 9, w(1));
             }
             result
         }

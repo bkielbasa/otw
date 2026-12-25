@@ -154,9 +154,8 @@ pub(crate) fn call_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i
 /// when `done`) at `cwp`, in the process's layout: handed as it is when
 /// the hook's form of the message is the same, else a copy with the
 /// message's text converted (`unicode::hook_message`). A message whose
-/// wParam or lParam does not fit 32 bits (a 64-bit program's text above
-/// 4 GiB) is handed as it is, whole (#2062): the text conversion takes
-/// 32-bit addresses.
+/// wParam or lParam does not fit 32 bits is handed as it is, whole
+/// (#2062).
 fn message_hook(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -168,11 +167,11 @@ fn message_hook(
     let layout = if done { crate::win32::x64::CWPRETSTRUCT } else { crate::win32::x64::CWPSTRUCT };
     let first = usize::from(done);
     let view = crate::win32::x64::View::new_at(memory, &layout, cwp);
-    let (whole_l, whole_w) = (view.get(memory, first), view.get(memory, first + 1));
-    if u32::try_from(whole_l).is_err() || u32::try_from(whole_w).is_err() {
+    let (lparam, wparam) = (view.get(memory, first), view.get(memory, first + 1));
+    if u32::try_from(lparam).is_err() || u32::try_from(wparam).is_err() {
         return call(memory, cwp);
     }
-    let (lparam, wparam, msg, hwnd) = (whole_l as u32, whole_w as u32, view.get32(memory, first + 2), view.get32(memory, first + 3));
+    let (msg, hwnd) = (view.get32(memory, first + 2), view.get32(memory, first + 3));
     let mut result = None;
     let mut call = Some(call);
     crate::win32::unicode::hook_message(ctx, memory, unicode, done, hwnd, msg, wparam, lparam, |memory, w, l| {
@@ -192,10 +191,10 @@ fn message_hook(
         // (The copy is in OTW's scratch memory, below 4 GiB.)
         let copied = crate::win32::x64::View::new(memory, &layout, copy);
         if l != lparam {
-            copied.set(memory, first, l);
+            copied.set_wide(memory, first, l);
         }
         if w != wparam {
-            copied.set(memory, first + 1, w);
+            copied.set_wide(memory, first + 1, w);
         }
         result = call(memory, u64::from(copy));
         free_scratch(ctx, copy);

@@ -349,8 +349,8 @@ pub(super) fn store_wide_at(memory: &mut dyn GuestMemory, va: u64, ansi: &[u8], 
     write_wide_at(memory, va, &ansi_to_wide(&ansi[..count]), true);
 }
 
-/// `ansi_arg` of a string at a whole address (a resource or atom name
-/// passes through).
+/// A string argument (`LPCWSTR`) at its whole address converted to an
+/// ANSI copy; resource and atom names (`MAKEINTRESOURCE`) pass through.
 pub(super) fn ansi_arg_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u64) -> u32 {
     if va < 0x10000 {
         return va as u32;
@@ -408,16 +408,6 @@ impl Temps {
             shared.heap.free(block);
         }
     }
-}
-
-/// A string argument (`LPCWSTR`) converted to an ANSI copy; resource and
-/// atom names (`MAKEINTRESOURCE`) pass through.
-pub(super) fn ansi_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u32) -> u32 {
-    if va < 0x10000 {
-        return va;
-    }
-    let text = wide_to_ansi(&read_wstr(memory, va));
-    temps.bytes(ctx, memory, &text)
 }
 
 /// A path argument (`LPCWSTR`) as a copy in UTF-8, OTW's form of a

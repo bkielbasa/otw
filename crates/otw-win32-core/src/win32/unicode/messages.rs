@@ -55,6 +55,10 @@ fn holds_strings(ctx: &ApiContext, hwnd: u32, msg: u32) -> bool {
 
 /// Call `call` with a message's text converted: to UTF-16 when `to_wide`
 /// (an ANSI message reaching a Unicode procedure), to ANSI otherwise.
+/// `wparam` and `lparam` whole, as the program gave them: a 64-bit
+/// program's text, buffer or structure may be above 4 GiB, read and
+/// written there (#2076). `call` gets them whole when they are handed on
+/// as they are, else the copies (in OTW's scratch memory, below 4 GiB).
 #[allow(clippy::too_many_arguments)]
 pub fn convert_message(
     ctx: &ApiContext,
@@ -62,9 +66,9 @@ pub fn convert_message(
     to_wide: bool,
     hwnd: u32,
     msg: u32,
-    wparam: u32,
-    lparam: u32,
-    call: impl FnOnce(&mut dyn GuestMemory, u32, u32) -> u32,
+    wparam: u64,
+    lparam: u64,
+    call: impl FnOnce(&mut dyn GuestMemory, u64, u64) -> u32,
 ) -> u32 {
     let mut temps = Temps::default();
     // (At a whole address: a 64-bit program's names in a CREATESTRUCT or
@@ -80,9 +84,9 @@ pub fn convert_message(
         // A character an ANSI caller gave in the code page reaches a
         // Unicode procedure as UTF-16 (#676), in the input code page
         // (#696); OTW's own are UTF-16 already.
-        call(memory, u32::from(char_unit_in(wparam, input_code_page(ctx))), lparam)
+        call(memory, u64::from(char_unit_in(wparam as u32, input_code_page(ctx))), lparam)
     } else if to_wide && msg == WM_MENUCHAR {
-        call(memory, menuchar_wparam(wparam, true), lparam)
+        call(memory, u64::from(menuchar_wparam(wparam as u32, true)), lparam)
     } else if lparam >= 0x10000
         && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL | CB_DIR | LB_DIR | LB_ADDFILE)
             || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
@@ -90,23 +94,23 @@ pub fn convert_message(
         let mut offered = None;
         let converted = if to_wide {
             // (The text's UTF-16 form, if a W caller further out gave it.)
-            let ansi = read_cstr(memory, lparam);
+            let ansi = crate::win32::read_cstr_at(memory, lparam);
             let units = wide_arg(ctx, &ansi).unwrap_or_else(|| ansi_to_wide(&ansi));
             temps.wide(ctx, memory, &units)
         } else {
-            let units = read_wstr(memory, lparam);
+            let units = read_wstr_at(memory, lparam);
             let ansi = wide_to_ansi(&units);
             offered = offer_wide_arg(ctx, &ansi, &units);
             temps.bytes(ctx, memory, &ansi)
         };
-        let result = call(memory, wparam, converted);
+        let result = call(memory, wparam, u64::from(converted));
         restore_wide_arg(ctx, offered);
         result
     } else if lparam != 0 && matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT) {
         let capacity = match msg {
             // (As many characters as a text may have here, #348.)
-            WM_GETTEXT => wparam.min(TEXT_LARGEST),
-            EM_GETLINE => memory.read_bytes(lparam, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0),
+            WM_GETTEXT => (wparam.min(u64::from(TEXT_LARGEST))) as u32,
+            EM_GETLINE => memory.read_bytes_at(lparam, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0),
             _ => 1024,
         };
         let unit = if to_wide { 2 } else { 1 };
@@ -116,7 +120,7 @@ pub fn convert_message(
         }
         // (WM_GETTEXT: the count the copy has room for.)
         ctx.shared.borrow_mut().gui.wide_reply = None;
-        let copied = call(memory, if msg == WM_GETTEXT { capacity } else { wparam }, temp);
+        let copied = call(memory, if msg == WM_GETTEXT { u64::from(capacity) } else { wparam }, u64::from(temp));
         if to_wide {
             let units = read_wide_n(memory, temp, copied.min(capacity.max(1)) as usize);
             // (Best fit for what the code page lacks, #707.)
@@ -125,14 +129,14 @@ pub fn convert_message(
             if msg != EM_GETLINE {
                 out.push(0);
             }
-            let _ = memory.write_bytes(lparam, &out);
+            let _ = memory.write_bytes_at(lparam, &out);
             // (A W caller further out gets the UTF-16 text whole.)
             wide_reply(ctx, &bytes, &units);
         } else {
             let bytes = memory.read_bytes(temp, copied.min(capacity.max(1)) as usize).unwrap_or_default();
             // (The UTF-16 text the window gave, #668, #677.)
             let units = reply_units(ctx, &bytes);
-            write_wide(memory, lparam, &units, msg != EM_GETLINE);
+            write_wide_at(memory, lparam, &units, msg != EM_GETLINE);
         }
         copied
     } else if lparam != 0 && msg == crate::win32::user::mdi::WM_MDICREATE {
@@ -140,7 +144,7 @@ pub fn convert_message(
         // Unicode caller's child is a Unicode window.
         let layout = crate::win32::user::mdi::MDICREATESTRUCT;
         let size = layout.size(memory.ptr_size() == 8) as usize;
-        let block = memory.read_bytes(lparam, size).unwrap_or_else(|| vec![0; size]);
+        let block = memory.read_bytes_at(lparam, size).unwrap_or_else(|| vec![0; size]);
         let copy = temps.bytes(ctx, memory, &block);
         let view = crate::win32::x64::View::new(memory, &layout, copy);
         for index in [0, 1] {
@@ -155,7 +159,7 @@ pub fn convert_message(
         if !to_wide {
             ctx.shared.borrow_mut().gui.creating_wide = true;
         }
-        let result = call(memory, wparam, copy);
+        let result = call(memory, wparam, u64::from(copy));
         ctx.shared.borrow_mut().gui.creating_wide = false;
         result
     } else if lparam != 0 && matches!(msg, WM_CREATE | WM_NCCREATE) {
@@ -163,7 +167,7 @@ pub fn convert_message(
         // fields 9 and 10.
         let layout = crate::win32::x64::CREATESTRUCT;
         let size = layout.size(memory.ptr_size() == 8) as usize;
-        let block = memory.read_bytes(lparam, size).unwrap_or_else(|| vec![0; size]);
+        let block = memory.read_bytes_at(lparam, size).unwrap_or_else(|| vec![0; size]);
         let copy = temps.bytes(ctx, memory, &block);
         let view = crate::win32::x64::View::new(memory, &layout, copy);
         for index in [9, 10] {
@@ -177,7 +181,7 @@ pub fn convert_message(
                 view.set_wide(memory, index, u64::from(converted));
             }
         }
-        call(memory, wparam, copy)
+        call(memory, wparam, u64::from(copy))
     } else {
         call(memory, wparam, lparam)
     };
@@ -186,7 +190,10 @@ pub fn convert_message(
 }
 
 /// Call a guest window or dialog procedure, giving a Unicode procedure its
-/// messages' text as UTF-16.
+/// messages' text as UTF-16. A 64-bit program's wParam and lParam are
+/// taken whole (`x64::message_params`: the call in progress relays them,
+/// or the message is in flight), so that its text is converted where it
+/// is, above 4 GiB too (#2076).
 pub fn call_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -196,13 +203,14 @@ pub fn call_proc(
     wparam: u32,
     lparam: u32,
 ) -> Option<u32> {
+    let (wparam, lparam) = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam);
     if !is_unicode_proc(ctx, proc_va) {
         // (A character in the input code page, #676, #696; WM_MENUCHAR's
         // in its low word, #771.)
         let wparam = if is_char_message(msg) {
-            ansi_char_in(wparam, input_code_page(ctx))
+            u64::from(ansi_char_in(wparam as u32, input_code_page(ctx)))
         } else if msg == WM_MENUCHAR {
-            menuchar_wparam(wparam, false)
+            u64::from(menuchar_wparam(wparam as u32, false))
         } else {
             wparam
         };
@@ -290,15 +298,12 @@ pub fn with_program_names<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cs:
 /// call_hook_AtoW). What the hook changes in the copy (place, size,
 /// style, hwndInsertAfter) goes back to the window's own. `cbt` whole: a
 /// 64-bit program may hand CallNextHookEx one of its own above 4 GiB
-/// (#2062); one whose CREATESTRUCT is above 4 GiB is handed as it is (the
-/// conversion takes 32-bit addresses). The copies are in OTW's scratch
-/// memory below 4 GiB, their pointers zero-extended.
+/// (#2062), and its CREATESTRUCT and names may be there too (#2076). The
+/// copies are in OTW's scratch memory below 4 GiB, their pointers
+/// zero-extended.
 pub fn with_wide_create<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cbt: u64, call: impl FnOnce(&mut dyn GuestMemory, u64) -> R) -> R {
     let layout = crate::win32::x64::CBT_CREATEWND;
     let cs = crate::win32::x64::View::new_at(memory, &layout, cbt).get(memory, 0);
-    let Ok(cs) = u32::try_from(cs) else {
-        return call(memory, cbt);
-    };
     let mut temps = Temps::default();
     let size = layout.size(memory.ptr_size() == 8);
     let copy = if cs < 0x10000 { 0 } else { temps.zeroed(ctx, memory, size) };
@@ -310,7 +315,7 @@ pub fn with_wide_create<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cbt: 
     convert_message(ctx, memory, true, 0, WM_CREATE, 0, cs, |memory, _, wide_cs| {
         let original = crate::win32::x64::View::new_at(memory, &layout, cbt);
         let view = crate::win32::x64::View::new(memory, &layout, copy);
-        view.set_wide(memory, 0, u64::from(wide_cs));
+        view.set_wide(memory, 0, wide_cs);
         let after = original.get(memory, 1);
         view.set_wide(memory, 1, after);
         result = Some(call(memory, u64::from(copy)));
@@ -362,7 +367,8 @@ pub fn with_text_alone<R>(ctx: &ApiContext, call: impl FnOnce() -> R) -> R {
 /// form for an ANSI one (a W caller's text as its best fit, #788). `done`:
 /// after the window procedure, when the text it answered (WM_GETTEXT,
 /// LB_GETTEXT, CB_GETLBTEXT) is in the buffer: a Unicode hook gets it in
-/// UTF-16, in a copy. Nothing a hook is handed is copied back.
+/// UTF-16, in a copy. Nothing a hook is handed is copied back. `wparam`
+/// and `lparam` whole: a 64-bit program's text may be above 4 GiB (#2076).
 #[allow(clippy::too_many_arguments)]
 pub fn hook_message(
     ctx: &ApiContext,
@@ -371,16 +377,16 @@ pub fn hook_message(
     done: bool,
     hwnd: u32,
     msg: u32,
-    wparam: u32,
-    lparam: u32,
-    call: impl FnOnce(&mut dyn GuestMemory, u32, u32) -> u32,
+    wparam: u64,
+    lparam: u64,
+    call: impl FnOnce(&mut dyn GuestMemory, u64, u64) -> u32,
 ) -> u32 {
     let answers = matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT);
     if !unicode {
         let wparam = if is_char_message(msg) {
-            ansi_char_in(wparam, input_code_page(ctx))
+            u64::from(ansi_char_in(wparam as u32, input_code_page(ctx)))
         } else if msg == WM_MENUCHAR {
-            menuchar_wparam(wparam, false)
+            u64::from(menuchar_wparam(wparam as u32, false))
         } else {
             wparam
         };
@@ -395,7 +401,7 @@ pub fn hook_message(
     if !done || lparam < 0x10000 || msg == EM_GETLINE {
         return call(memory, wparam, lparam);
     }
-    let ansi = read_cstr(memory, lparam);
+    let ansi = crate::win32::read_cstr_at(memory, lparam);
     // (The UTF-16 text the window gave, if a W window answered.)
     let units = {
         let shared = ctx.shared.borrow();
@@ -404,7 +410,7 @@ pub fn hook_message(
     let units = units.unwrap_or_else(|| cp_to_wide(ACP, &ansi));
     let mut temps = Temps::default();
     let copy = temps.wide(ctx, memory, &units);
-    let result = call(memory, wparam, copy);
+    let result = call(memory, wparam, u64::from(copy));
     temps.free(ctx);
     result
 }
@@ -413,33 +419,34 @@ pub fn hook_message(
 /// pass) with a message's text as Windows gives an ANSI procedure a W
 /// caller's (#788): best fit for what the code page lacks (WM_SETTEXT,
 /// the list and combo box strings, CREATESTRUCT's names); the text it
-/// answers (WM_GETTEXT, ...) is the program's, in the code page.
+/// answers (WM_GETTEXT, ...) is the program's, in the code page. `lparam`
+/// whole: a 64-bit program's may be above 4 GiB (#2076).
 fn program_text(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
-    lparam: u32,
-    call: impl FnOnce(&mut dyn GuestMemory, u32) -> Option<u32>,
+    lparam: u64,
+    call: impl FnOnce(&mut dyn GuestMemory, u64) -> Option<u32>,
 ) -> Option<u32> {
     if lparam >= 0x10000
         && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL | CB_DIR | LB_DIR | LB_ADDFILE) || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
         let mut temps = Temps::default();
-        let Some((copy, previous)) = program_copy(ctx, memory, &mut temps, u64::from(lparam)) else {
+        let Some((copy, previous)) = program_copy(ctx, memory, &mut temps, lparam) else {
             return call(memory, lparam);
         };
-        let result = call(memory, copy);
+        let result = call(memory, u64::from(copy));
         ctx.shared.borrow_mut().gui.wide_arg = previous;
         temps.free(ctx);
         result
     } else if lparam != 0 && matches!(msg, WM_CREATE | WM_NCCREATE) {
-        with_program_names(ctx, memory, u64::from(lparam), |memory| call(memory, lparam))
+        with_program_names(ctx, memory, lparam, |memory| call(memory, lparam))
     } else if lparam != 0 && matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT) {
         ctx.shared.borrow_mut().gui.wide_reply = None;
         let result = call(memory, lparam);
         if let Some(copied) = result.filter(|&copied| copied as i32 > 0) {
-            program_reply(ctx, &memory.read_bytes(lparam, copied.min(TEXT_LARGEST) as usize).unwrap_or_default());
+            program_reply(ctx, &memory.read_bytes_at(lparam, copied.min(TEXT_LARGEST) as usize).unwrap_or_default());
         }
         result
     } else {
@@ -460,12 +467,13 @@ fn program_reply(ctx: &ApiContext, ansi: &[u8]) {
     shared.gui.wide_reply = (units != ansi_to_wide(ansi)).then(|| (ansi.to_vec(), units));
 }
 
-/// Call a guest window procedure with the message as it is.
-pub(super) fn call_proc_as_is(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_va: u32, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+/// Call a guest window procedure with the message as it is: `wparam` and
+/// `lparam` whole (a 32-bit process's fit).
+pub(super) fn call_proc_as_is(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_va: u32, hwnd: u32, msg: u32, wparam: u64, lparam: u64) -> Option<u32> {
     if ctx.shared.borrow().x64 {
         crate::win32::x64::call_proc(ctx, memory, proc_va, hwnd, msg, wparam, lparam)
     } else {
-        memory.call_guest(proc_va, &[hwnd, msg, wparam, lparam])
+        memory.call_guest(proc_va, &[hwnd, msg, wparam as u32, lparam as u32])
     }
 }
 

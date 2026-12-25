@@ -158,7 +158,9 @@ pub fn send_in_form(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
     };
     let mut call = |ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, message: u32, wparam: u32, lparam: u32| {
         Some(u64::from(if wide {
-            convert_message(ctx, memory, false, hwnd, message, wparam, lparam, |memory, wparam, lparam| send(ctx, memory, hwnd, message, wparam, lparam))
+            // (Whole as the sender's call gives them, #2076.)
+            let (wparam, lparam) = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
+            convert_message(ctx, memory, false, hwnd, message, wparam, lparam, |memory, wparam, lparam| send(ctx, memory, hwnd, message, wparam as u32, lparam as u32))
         } else {
             send(ctx, memory, hwnd, message, wparam, lparam)
         }))

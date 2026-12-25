@@ -58,9 +58,10 @@ fn call_level(
     }
     // Subclass procedures of Unicode windows receive Unicode messages.
     let wide = unicode::is_unicode_proc(ctx, original);
-    let call = |memory: &mut dyn GuestMemory, wparam: u32, lparam: u32| {
-        // A 64-bit program's wParam and lParam whole (#283).
-        let (wparam, lparam) = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam);
+    // A 64-bit program's wParam and lParam whole (#283), its text
+    // converted where it is (#2076).
+    let (wparam, lparam) = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam);
+    let call = |memory: &mut dyn GuestMemory, wparam: u64, lparam: u64| {
         let result = memory.call_guest_wide(proc_va, &[u64::from(hwnd), u64::from(msg), wparam, lparam, id, data]).unwrap_or(0);
         crate::win32::x64::give_back(ctx, result)
     };
@@ -95,8 +96,10 @@ pub fn def_subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     // The caller speaks Unicode if the window does; the next level expects
     // the system's ANSI form.
     if unicode::is_unicode_proc(ctx, original) {
+        // (Whole as DefSubclassProc's arguments give them, #2076.)
+        let (wparam, lparam) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
         unicode::convert_message(ctx, memory, false, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
-            call_level(ctx, memory, hwnd, next, msg, wparam, lparam)
+            call_level(ctx, memory, hwnd, next, msg, wparam as u32, lparam as u32)
         })
     } else {
         call_level(ctx, memory, hwnd, next, msg, wparam, lparam)

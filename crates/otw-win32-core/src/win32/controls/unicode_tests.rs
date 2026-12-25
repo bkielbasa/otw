@@ -72,8 +72,8 @@ fn text_passes_whole_through_a_unicode_procedure_to_the_edit_and_back() {
     let mut seen = String::new();
     convert_message(&ctx, &mut memory, false, hwnd, WM_SETTEXT, 0, 0x2_3000, |memory, wparam, ansi| {
         convert_message(&ctx, memory, true, hwnd, WM_SETTEXT, wparam, ansi, |memory, wparam, wide| {
-            seen = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, wide));
-            convert_message(&ctx, memory, false, hwnd, WM_SETTEXT, wparam, wide, |memory, wparam, ansi| edit_proc(&ctx, memory, hwnd, WM_SETTEXT, wparam, ansi))
+            seen = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, wide as u32));
+            convert_message(&ctx, memory, false, hwnd, WM_SETTEXT, wparam, wide, |memory, wparam, ansi| edit_proc(&ctx, memory, hwnd, WM_SETTEXT, wparam as u32, ansi as u32))
         })
     });
     assert_eq!(seen, POLISH, "the program's procedure sees the text whole");
@@ -83,7 +83,7 @@ fn text_passes_whole_through_a_unicode_procedure_to_the_edit_and_back() {
     // GetWindowTextW -> (ANSI) -> W procedure -> CallWindowProcW -> (ANSI) -> EDIT, and back.
     let got = convert_message(&ctx, &mut memory, false, hwnd, WM_GETTEXT, 64, 0x2_4000, |memory, wparam, ansi| {
         convert_message(&ctx, memory, true, hwnd, WM_GETTEXT, wparam, ansi, |memory, wparam, wide| {
-            convert_message(&ctx, memory, false, hwnd, WM_GETTEXT, wparam, wide, |memory, wparam, ansi| edit_proc(&ctx, memory, hwnd, WM_GETTEXT, wparam, ansi))
+            convert_message(&ctx, memory, false, hwnd, WM_GETTEXT, wparam, wide, |memory, wparam, ansi| edit_proc(&ctx, memory, hwnd, WM_GETTEXT, wparam as u32, ansi as u32))
         })
     });
     assert_eq!(got, 9);

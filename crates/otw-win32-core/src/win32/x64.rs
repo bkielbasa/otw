@@ -1268,17 +1268,17 @@ fn module_base(ctx: &ApiContext, address: u32) -> u32 {
 
 /// Call a 64-bit window procedure with a message from the subsystem (its
 /// structures are already in the process's layout): its wParam and lParam
-/// whole as the program gave them, and its LRESULT given back whole (#283).
+/// whole as the program gave them (the caller took them whole with
+/// `message_params`, #2076), and its LRESULT given back whole (#283).
 pub fn call_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     proc_va: u32,
     hwnd: u32,
     msg: u32,
-    wparam: u32,
-    lparam: u32,
+    wparam: u64,
+    lparam: u64,
 ) -> Option<u32> {
-    let (wparam, lparam) = message_params(ctx, hwnd, msg, wparam, lparam);
     let result = memory.call_guest_wide(proc_va, &[u64::from(hwnd), u64::from(msg), wparam, lparam])?;
     Some(give_back(ctx, result))
 }
