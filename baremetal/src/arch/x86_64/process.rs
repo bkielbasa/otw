@@ -479,7 +479,14 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
         runner.end(Ended::Exited(eh::STATUS_STACK_BUFFER_OVERRUN));
         return UserStep::Ended;
     }
+    // A read or write of a guard page (#2073): the stack grows (the
+    // access again), or the guard page's own exception.
+    let guard = if vector == 14 && regs.error & 0x10 == 0 { runner.guard_page(regs, regs.fault_address) } else { None };
+    if guard == Some(0) {
+        return UserStep::Resume;
+    }
     let (code, params) = abi32::exception_for(vector, regs.error, regs.fault_address);
+    let code = guard.unwrap_or(code);
     // The trap flag's single step (#DB after the instruction): the
     // dispatcher runs without it, and the context says it was off, as on
     // Windows (`rtl1445.c` round 3, #1562).

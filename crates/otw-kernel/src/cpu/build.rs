@@ -178,6 +178,8 @@ pub(super) fn build<'a>(
             // GS:[0x16]. Point GS at the synthetic state page, whose flags stay
             // zero so the simple (non-thunking) allocation path is used.
             (0x0c, GS_SELECTOR),
+            // DeallocationStack: the stack's bottom (#2073).
+            (super::layout::TIB32_DEALLOCATION_STACK as u32, STACK_BASE),
         ];
         // NT's ClientId at 0x20/0x24 for a program told it runs on NT (#112).
         let nt = syscalls.windows_version().0 >= 5;

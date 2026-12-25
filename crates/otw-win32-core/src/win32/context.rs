@@ -832,6 +832,10 @@ impl SystemCalls for ApiContext {
         vmem::executable(self, memory, va)
     }
 
+    fn guard_page(&self, memory: &mut dyn GuestMemory, va: u64) -> Option<u32> {
+        vmem::guard::fault(self, memory, va)
+    }
+
     fn describe(&self, dll: &str, name: &ImportName) -> String {
         match self.resolve(dll, name) {
             Some(resolved) => format!("{}!{}", resolved.dll(), resolved.name().display()),

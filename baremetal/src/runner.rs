@@ -871,6 +871,16 @@ impl Runner {
         }
     }
 
+    /// The program's read or write of `address` faulted on a page it may
+    /// not touch: a guard page is taken as Windows takes it (the
+    /// subsystem decides, `SystemCalls::guard_page`, #2073). Some(0): the
+    /// stack grew, the access is made again; Some(code): the exception to
+    /// raise instead of the access violation. None: not a guard page.
+    pub(crate) fn guard_page(&self, regs: &mut UserRegs, address: u64) -> Option<u32> {
+        let mut memory = NativeMemory { runner: self, regs };
+        self.syscalls.guard_page(&mut memory, address)
+    }
+
     /// Code was to run in a page that keeps data from running (DEP): let
     /// it if the page is code (the kernel's thunks, an image's code
     /// section, memory the program made executable), as the subsystem

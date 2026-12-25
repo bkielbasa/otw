@@ -62,9 +62,14 @@ pub struct State {
     pub executable_heap: bool,
     /// Views of sections, as Windows reports them (#1378).
     pub views: views::Views,
+    /// Guard pages (PAGE_GUARD) not yet touched, kept from the program
+    /// (#2073, `guard`).
+    guards: std::collections::BTreeSet<u64>,
 }
 
 pub mod views;
+
+pub mod guard;
 
 pub mod images;
 
@@ -208,6 +213,7 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     if address != 0 && kind & MEM_COMMIT != 0 && kind & MEM_RESERVE == 0 {
         if let Some((_, base)) = thread_stack(ctx, memory, address) {
             if address as u64 + size as u64 <= base.next_multiple_of(PAGE) as u64 {
+                guard::mark(ctx, memory, u64::from(address), u64::from(address) + u64::from(size), protect);
                 return Ok(address & !(PAGE - 1));
             }
         }
@@ -241,6 +247,7 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
             }
             drop(shared);
             memory.protection_changed(start as u64, (end - start) as u64);
+            guard::mark(ctx, memory, u64::from(start), u64::from(end), protect);
             return Ok(start);
         }
     }
@@ -259,6 +266,9 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     let committed = if kind & MEM_COMMIT != 0 { protect.max(1) } else { 0 };
     let region = Region { size: length, protect, pages: vec![committed; (length / PAGE) as usize] };
     ctx.shared.borrow_mut().vmem.regions.insert(base, region);
+    if committed & guard::PAGE_GUARD != 0 {
+        guard::mark(ctx, memory, u64::from(base), u64::from(base) + u64::from(length), committed);
+    }
     Ok(if address != 0 && kind & MEM_COMMIT != 0 { address & !(PAGE - 1) } else { base })
 }
 
@@ -363,6 +373,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         let length = region.size;
         shared.vmem.regions.remove(&base);
         drop(shared);
+        guard::forget(ctx, memory, u64::from(base), u64::from(base) + u64::from(length));
         memory.unmap(base, length);
         return Ok(());
     }
@@ -386,6 +397,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
             *page = 0;
         }
         drop(shared);
+        guard::forget(ctx, memory, u64::from(start), u64::from(start) + (last - first) as u64 * u64::from(PAGE));
         for (from, to) in runs {
             let _ = memory.fill_bytes(start + from as u32 * PAGE, 0, (to - from) * PAGE as usize);
         }
@@ -418,6 +430,7 @@ pub fn protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, siz
     let end = ((address as u64 + size.max(1) as u64 + PAGE as u64 - 1) & !(PAGE as u64 - 1)).min(u32::MAX as u64) as u32;
     let old = protect_pages(ctx, memory, address, first, end, protect);
     memory.protection_changed(first as u64, (end - first) as u64);
+    guard::mark(ctx, memory, u64::from(first), u64::from(end), protect);
     old
 }
 
@@ -788,6 +801,7 @@ pub fn release_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
     let region = ctx.shared.borrow_mut().vmem.high.remove(&address).ok_or(487u32)?;
     // (The low halves mirrored past the window go with the pieces.)
     ctx.shared.borrow_mut().vmem.extra_alias -= region.extra_alias;
+    guard::forget(ctx, memory, address, address + region.size);
     for (&chunk, &length) in &region.chunks {
         memory.unmap_shared(chunk);
         if let Some(low) = region.alias.filter(|_| chunk + length <= address + ALIAS_SIZE as u64) {
@@ -817,7 +831,14 @@ pub fn query_high(ctx: &ApiContext, address: u64) -> Option<[u64; 7]> {
             while let Some(&next) = region.chunks.get(&end) {
                 end += next;
             }
-            (end - page, MEM_COMMIT, 4)
+            // Guard pages (#2073) are a run of their own.
+            let guard = shared.vmem.guards.contains(&page);
+            let other = if guard {
+                (page..end).step_by(PAGE as usize).find(|p| !shared.vmem.guards.contains(p))
+            } else {
+                shared.vmem.guards.range(page..end).next().copied()
+            };
+            (other.unwrap_or(end) - page, MEM_COMMIT, if guard { 4 | guard::PAGE_GUARD as u64 } else { 4 })
         }
         None => {
             let next = region.chunks.range(page..).next().map(|(&c, _)| c).unwrap_or(base + region.size);

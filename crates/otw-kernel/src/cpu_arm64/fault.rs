@@ -43,6 +43,28 @@ pub(super) fn fault_frame_arm64(sp: u64) -> (u64, u64, u64) {
     (base, record, context)
 }
 
+/// A read or write that faulted on a guard page (#2073), taken as the
+/// subsystem says Windows takes it (`SystemCalls::guard_page`): None when
+/// the stack grew (PC back at the access, to make it again), else the
+/// fault to raise (a guard page's own code).
+fn guard_page(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, fault: Fault) -> Option<Fault> {
+    let access = fault.code == crate::eh::STATUS_ACCESS_VIOLATION && fault.param_count == 2 && fault.params[0] != 8;
+    let syscalls = if access { state.borrow().subsystem.clone() } else { None };
+    let Some(calls) = syscalls else { return Some(fault) };
+    let answer = {
+        let mut memory = Arm64GuestMemory { uc, run: Some(state) };
+        calls.guard_page(&mut memory, fault.params[1])
+    };
+    match answer {
+        None => Some(fault),
+        Some(0) => {
+            let _ = uc.reg_write(Reg::PC, fault.pc);
+            None
+        }
+        Some(code) => Some(Fault { code, ..fault }),
+    }
+}
+
 pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) -> bool {
     let (fault, dispatcher) = {
         let mut run = state.borrow_mut();
@@ -53,6 +75,10 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
             Some(fault) => (fault, run.dispatcher),
             None => return false,
         }
+    };
+    let Some(fault) = guard_page(uc, state, fault) else {
+        // The stack grew: the access again.
+        return true;
     };
     {
         let sp = uc.reg_read(Reg::SP).unwrap_or(0);

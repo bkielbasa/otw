@@ -82,6 +82,7 @@ pub(super) fn init_teb64(uc: &mut Unicorn<'_, ()>, teb: u32, top: u32, bottom: u
         (0x00u32, u64::MAX),       // ExceptionList (unused on x64)
         (0x08, top as u64),        // StackBase
         (0x10, bottom as u64),     // StackLimit
+        (crate::layout::TEB64_DEALLOCATION_STACK, bottom as u64),
         (0x30, teb as u64),        // Self
         (0x40, pid as u64),        // ClientId.UniqueProcess
         (0x48, thread as u64),     // ClientId.UniqueThread

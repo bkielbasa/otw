@@ -84,7 +84,8 @@ impl Runner {
     pub(super) fn init_teb64(&self, teb: u64, top: u64, bottom: u64, thread: u32) {
         let peb = TIB_BASE as u64 + 0x2000;
         let pid = self.syscalls.process_id() as u64;
-        for (offset, value) in [(0x00u64, u64::MAX), (0x08, top), (0x10, bottom), (0x30, teb), (0x40, pid), (0x48, thread as u64), (0x60, peb)] {
+        let deallocation = u64::from(layout::TEB64_DEALLOCATION_STACK);
+        for (offset, value) in [(0x00u64, u64::MAX), (0x08, top), (0x10, bottom), (deallocation, bottom), (0x30, teb), (0x40, pid), (0x48, thread as u64), (0x60, peb)] {
             self.write(teb + offset, &value.to_le_bytes());
         }
     }

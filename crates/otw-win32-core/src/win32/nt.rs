@@ -1790,7 +1790,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = write_random(memory, arg(1), arg(2) as u32 as u64);
             ok(STATUS_SUCCESS)
         }
-        "SetThreadStackGuarantee" => ok(1),
+        "SetThreadStackGuarantee" => ok(vmem::guard::set_stack_guarantee(ctx, memory, arg(0))),
         // (file, buffer, length, flags): \\?\C:\... for a file OTW opened.
         "GetFinalPathNameByHandleW" => {
             let Some(path) = ctx.shared.borrow().file_paths.get(&p(0)).cloned() else {
@@ -2386,6 +2386,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // as below 4 GiB (vmem::alloc).
                 if let (true, Ok(address)) = (committing, &result) {
                     high_protection_changed(memory, *address, arg(1));
+                    // (A stack's guard pages, #2073.)
+                    vmem::guard::mark(ctx, memory, *address, arg(0).saturating_add(arg(1)), p(3) as u32);
                 }
                 return match result {
                     Ok(address) => ok(address),
@@ -2436,6 +2438,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(2) & 0x4000 != 0 {
                 vmem::decommit_high(ctx, memory, arg(0), arg(1));
                 high_protection_changed(memory, arg(0), arg(1));
+                vmem::guard::forget(ctx, memory, arg(0) & !0xFFF, arg(0).saturating_add(arg(1)));
             }
             if std::env::var_os("OTW_TRACE_VMEM").is_some() {
                 eprintln!("[vmem] high free {:#x} size {:#x} type {:#x}", arg(0), arg(1), p(2));
@@ -2468,6 +2471,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // what it translated of the old code.
         "VirtualProtect" if vmem::owns_high(ctx, arg(0)) => {
             high_protection_changed(memory, arg(0), arg(1));
+            vmem::guard::mark(ctx, memory, arg(0), arg(0).saturating_add(arg(1)), p(2) as u32);
             let _ = memory.write_u32_at(arg(3), 4);
             ok(1)
         }

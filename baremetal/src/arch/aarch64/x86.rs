@@ -337,7 +337,13 @@ fn page_fault(runner: &Runner, regs: &mut UserRegs, fault: Fault) -> UserStep {
             return UserStep::Resume;
         }
     }
-    raise(runner, regs, vector::PAGE, abi32::page_error(fault.access), address)
+    // A guard page (#2073): the stack grows (the access again), or the
+    // guard page's own exception.
+    let guard = if execute { None } else { runner.guard_page(regs, address) };
+    if guard == Some(0) {
+        return UserStep::Resume;
+    }
+    raise_as(runner, regs, vector::PAGE, abi32::page_error(fault.access), address, guard)
 }
 
 /// A fault the program's exception handlers get: the dispatcher runs
@@ -345,7 +351,14 @@ fn page_fault(runner: &Runner, regs: &mut UserRegs, fault: Fault) -> UserStep {
 /// x86_64 kernel (`abi32::dispatch_frame`; an x64 thread's,
 /// `abi64::dispatch_frame` with RCX and RDX at them).
 fn raise(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_address: u64) -> UserStep {
+    raise_as(runner, regs, vector, error, fault_address, None)
+}
+
+/// [`raise`], with another exception code than the vector's (a guard
+/// page's, #2073) when `code_as` says one.
+fn raise_as(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_address: u64, code_as: Option<u32>) -> UserStep {
     let (code, params) = abi32::exception_for(vector, error, fault_address);
+    let code = code_as.unwrap_or(code);
     // The dispatcher runs without the trap flag, and the context says it
     // was off, as Windows reports a single step (`rtl1445.c` round 3, #1562).
     thread_mut(regs).cpu.eflags &= !memory::EFLAGS_TF;

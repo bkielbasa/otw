@@ -18,6 +18,7 @@ pub(super) fn init_teb64(uc: &mut Unicorn<'_, ()>, teb: u32, top: u32, bottom: u
         (0x00u32, u64::MAX),
         (0x08, top as u64),
         (0x10, bottom as u64),
+        (crate::layout::TEB64_DEALLOCATION_STACK, bottom as u64),
         (0x30, teb as u64),
         (0x40, pid as u64),
         (0x48, thread as u64),

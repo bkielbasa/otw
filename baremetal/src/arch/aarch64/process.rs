@@ -213,7 +213,15 @@ impl ArchProcess for Arch {
                 {
                     return UserStep::Resume;
                 }
-                raise_fault(runner, regs, eh::STATUS_ACCESS_VIOLATION, &[u64::from(wnr), regs.far])
+                // A guard page (#2073): the stack grows (the access
+                // again), or the guard page's own exception.
+                let far = regs.far;
+                let code = match runner.guard_page(regs, far) {
+                    Some(0) => return UserStep::Resume,
+                    Some(code) => code,
+                    None => eh::STATUS_ACCESS_VIOLATION,
+                };
+                raise_fault(runner, regs, code, &[u64::from(wnr), far])
             }
             0x3C if (iss & 0xFFFF) == eh::FAST_FAIL_BRK_ARM64 => {
                 crate::log!("OTW kernel: {}", eh::fast_fail_message(regs.x[0], regs.pc));

@@ -1,0 +1,36 @@
+name: stack2073
+on:
+  push:
+    branches: [ci-2073]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: How a thread's stack grows through its guard page (#2073)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /GS- stack2073.c kernel32.lib user32.lib /link /ENTRY:start /SUBSYSTEM:CONSOLE /NODEFAULTLIB
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($round in @("", "made1", "made2", "made3", "made4", "made5", "made6", "overflow", "guarantee")) {
+            cmd /c "stack2073.exe $round >> out\stack2073.txt 2>&1"
+            "exit $LASTEXITCODE" | Out-File -Append -Encoding ascii out\stack2073.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack2073-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

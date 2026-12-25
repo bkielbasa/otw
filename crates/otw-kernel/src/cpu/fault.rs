@@ -88,6 +88,29 @@ pub(super) fn fault_frame64(fault: &Fault, mut full: memory::FullRegisters) -> F
     FaultFrame64 { base, record, context, writes }
 }
 
+/// A read or write that faulted on a guard page (#2073), taken as the
+/// subsystem says Windows takes it (`SystemCalls::guard_page`): None when
+/// the stack grew (the instruction pointer back at the access, to make it
+/// again), else the fault to raise (a guard page's own code).
+fn guard_page(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, fault: Fault) -> Option<Fault> {
+    let access = fault.code == crate::eh::STATUS_ACCESS_VIOLATION && fault.param_count == 2 && fault.params[0] != 8;
+    let syscalls = if access { state.borrow().subsystem.clone() } else { None };
+    let Some(calls) = syscalls else { return Some(fault) };
+    let answer = {
+        let mut memory = UnicornGuestMemory { uc, run: Some(state) };
+        calls.guard_page(&mut memory, fault.params[1])
+    };
+    match answer {
+        None => Some(fault),
+        Some(0) => {
+            let reg = if state.borrow().x64 { Reg::RIP } else { Reg::EIP };
+            let _ = uc.reg_write(reg, fault.pc);
+            None
+        }
+        Some(code) => Some(Fault { code, ..fault }),
+    }
+}
+
 /// Raise the pending fault in the guest, as Windows does: push an
 /// EXCEPTION_RECORD and CONTEXT for the faulting instruction onto the
 /// thread's stack and continue in the exception dispatcher, which walks the
@@ -103,6 +126,10 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
             Some(fault) => (fault, run.dispatcher),
             None => return false,
         }
+    };
+    let Some(fault) = guard_page(uc, state, fault) else {
+        // The stack grew: the access again.
+        return true;
     };
     // The dispatcher runs without the trap flag, and the context says it
     // was off, as Windows reports a single step (`rtl1445.c` round 3,

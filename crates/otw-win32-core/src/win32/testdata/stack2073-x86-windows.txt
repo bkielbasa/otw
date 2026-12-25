@@ -1,0 +1,203 @@
+round stack2073.exe
+image stack reserve 0x100000 commit 0x1000
+first thread: limit base-0x3000 dealloc base-0x100000 guarantee 0x0 allocation-of-sp base-0x100000 base-mod-page 0x0
+  regions of the first thread's stack:
+    [base-0x100000, base-0x5000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x5000, base-0x3000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x3000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+thread (size 0): limit base-0x1000 dealloc base-0x100000 guarantee 0x0 allocation-of-sp base-0x100000 base-mod-page 0x0
+  regions of the stack:
+    [base-0x100000, base-0x3000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x3000, base-0x1000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x1000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+thread (0x10000 commit): limit base-0x10000 dealloc base-0x100000 guarantee 0x0 allocation-of-sp base-0x100000 base-mod-page 0x0
+  regions of the stack:
+    [base-0x100000, base-0x12000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x12000, base-0x10000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x10000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+thread (0x20000 commit): limit base-0x20000 dealloc base-0x100000 guarantee 0x0 allocation-of-sp base-0x100000 base-mod-page 0x0
+  regions of the stack:
+    [base-0x100000, base-0x22000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x22000, base-0x20000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x20000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+thread (0x40000 reservation): limit base-0x1000 dealloc base-0x40000 guarantee 0x0 allocation-of-sp base-0x40000 base-mod-page 0x0
+  regions of the stack:
+    [base-0x40000, base-0x3000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x3000, base-0x1000) commit protect 0x104 allocation base-0x40000 allocprotect 0x4
+    [base-0x1000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+thread (0x200000 reservation): limit base-0x1000 dealloc base-0x200000 guarantee 0x0 allocation-of-sp base-0x200000 base-mod-page 0x0
+  regions of the stack:
+    [base-0x200000, base-0x3000) reserve protect 0x0 allocation base-0x200000 allocprotect 0x4
+    [base-0x3000, base-0x1000) commit protect 0x104 allocation base-0x200000 allocprotect 0x4
+    [base-0x1000, base) commit protect 0x4 allocation base-0x200000 allocprotect 0x4
+growing a thread's own stack
+thread (0x40000 reservation) before growing: limit base-0x1000 dealloc base-0x40000 guarantee 0x0 allocation-of-sp base-0x40000 base-mod-page 0x0
+  read below limit at base-0x1008: no exception; limit after base-0x2000
+  read below limit at base-0x2008: no exception; limit after base-0x3000
+  read below limit at base-0x3008: no exception; limit after base-0x4000
+  read below limit at base-0x4008: no exception; limit after base-0x5000
+  regions after growing:
+    [base-0x9000, base-0x7000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x7000, base-0x5000) commit protect 0x104 allocation base-0x40000 allocprotect 0x4
+    [base-0x5000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+  read past the guard page at base-0x6008: no exception; limit after base-0x7000
+  regions after reading past:
+    [base-0xb000, base-0x9000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x9000, base-0x7000) commit protect 0x104 allocation base-0x40000 allocprotect 0x4
+    [base-0x7000, base-0x6000) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+    [base-0x6000, base-0x5000) commit protect 0x104 allocation base-0x40000 allocprotect 0x4
+    [base-0x5000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+  read past the guard pages at base-0xc008: exception 0xc0000005 [0x0, base-0xc008] limit-in-handler base-0x7000; ; limit after base-0x7000
+  regions after reading past them:
+    [base-0xf000, base-0x9000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x9000, base-0x7000) commit protect 0x104 allocation base-0x40000 allocprotect 0x4
+    [base-0x7000, base-0x6000) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+guard pages elsewhere in a thread's stack
+thread (0x20000 commit) for guard pages in its stack: limit base-0x20000 dealloc base-0x100000 guarantee 0x0 allocation-of-sp base-0x100000 base-mod-page 0x0
+  a guard page above the limit (VirtualProtect):
+  regions before:
+    [base-0x20000, base-0x1e000) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+    [base-0x1e000, base-0x1d000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x1d000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  read the page at base-0x1dff8: no exception; limit after base-0x1e000
+  read the page again at base-0x1dff8: no exception; limit after base-0x1e000
+  regions after:
+    [base-0x20000, base-0x1e000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x1e000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  a guard page committed near the bottom:
+  regions before:
+    [base-0x100000, base-0xf8000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0xf8000, base-0xf7000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0xf7000, base-0x22000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+  read the page at base-0xf7ff8: no exception; limit after base-0xf8000
+  read the page again at base-0xf7ff8: no exception; limit after base-0xf8000
+  regions after:
+    [base-0x100000, base-0xfa000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0xfa000, base-0xf8000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0xf8000, base-0xf7000) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+    [base-0xf7000, base-0x22000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+a guard page outside the stack (VirtualProtect)
+  regions before:
+    [base-0x10000, base-0xe000) commit protect 0x4 allocation base-0x10000 allocprotect 0x4
+    [base-0xe000, base-0xd000) commit protect 0x104 allocation base-0x10000 allocprotect 0x4
+    [base-0xd000, base) commit protect 0x4 allocation base-0x10000 allocprotect 0x4
+  read the page at base-0xdff0: exception 0x80000001 [0x0, base-0xdff0] limit-in-handler base-0x223000; ; limit after base-0x223000
+  read the page again at base-0xdff0: no exception; limit after base-0x223000
+  regions after:
+    [base-0x10000, base) commit protect 0x4 allocation base-0x10000 allocprotect 0x4
+a guard page outside the stack (VirtualAlloc MEM_COMMIT)
+  regions before:
+    [base-0x10000, base-0x9000) reserve protect 0x0 allocation base-0x10000 allocprotect 0x4
+    [base-0x9000, base-0x8000) commit protect 0x104 allocation base-0x10000 allocprotect 0x4
+    [base-0x8000, base) commit protect 0x4 allocation base-0x10000 allocprotect 0x4
+  read the page at base-0x8008: exception 0x80000001 [0x0, base-0x8008] limit-in-handler base-0x223000; ; limit after base-0x223000
+  read the page again at base-0x8008: no exception; limit after base-0x223000
+  read below it at base-0x9008: exception 0xc0000005 [0x0, base-0x9008] limit-in-handler base-0x223000; ; limit after base-0x223000
+  regions after:
+    [base-0x10000, base-0x9000) reserve protect 0x0 allocation base-0x10000 allocprotect 0x4
+    [base-0x9000, base) commit protect 0x4 allocation base-0x10000 allocprotect 0x4
+done
+exit 0
+round made1
+described whole, run on: reserved at 0xde0000
+  regions made:
+    [base-0x100000, base-0x11000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x11000, base-0x10000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x10000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  running at sp base-0x54 teb base base limit base-0x10000 dealloc base-0x100000
+  read below the committed part (the guard page) at base-0x10008: no exception; limit after base-0x11000
+  read below limit at base-0x11008: no exception; limit after base-0x12000
+  read below limit at base-0x12008: no exception; limit after base-0x13000
+  regions after:
+    [base-0x15000, base-0x13000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x13000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  read past the guard page at base-0x14008: no exception; limit after base-0x15000
+exit 0
+round made2
+described whole, not run on: reserved at 0xa60000
+  regions made:
+    [base-0x100000, base-0x11000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x11000, base-0x10000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x10000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  running at sp base-0x5f0408 teb base base limit base-0x10000 dealloc base-0x100000
+  read below the committed part (the guard page) at base-0x10008: no exception; limit after base-0x11000
+  read below limit at base-0x11008: no exception; limit after base-0x12000
+  read below limit at base-0x12008: no exception; limit after base-0x13000
+  regions after:
+    [base-0x15000, base-0x13000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x13000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  read past the guard page at base-0x14008: no exception; limit after base-0x15000
+exit 0
+round made3
+base and limit described, run on: reserved at 0xfc0000
+  regions made:
+    [base-0x100000, base-0x11000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x11000, base-0x10000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x10000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  running at sp base-0x54 teb base base limit base-0x10000 dealloc base-0x6c0000
+  read below the committed part (the guard page) at base-0x10008: no exception; limit after base-0x11000
+  read below limit at base-0x11008: no exception; limit after base-0x12000
+  read below limit at base-0x12008: no exception; limit after base-0x13000
+  regions after:
+    [base-0x15000, base-0x13000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x13000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  read past the guard page at base-0x14008: no exception; limit after base-0x15000
+exit 0
+round made4
+not described, run on: reserved at 0xe20000
+  regions made:
+    [base-0x100000, base-0x11000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x11000, base-0x10000) commit protect 0x104 allocation base-0x100000 allocprotect 0x4
+    [base-0x10000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  running at sp base-0x54 teb base base-0x5e0000 limit base-0x5e3000 dealloc base-0x6e0000
+  read below the committed part (the guard page) at base-0x10008: exception 0x80000001 [0x0, base-0x10008] limit-in-handler base-0x5e3000; ; limit after base-0x5e3000
+  read below limit at base-0x5e3008: no exception; limit after base-0x5e4000
+  read below limit at base-0x5e4008: no exception; limit after base-0x5e5000
+  regions after:
+    [base-0x15000, base-0x11000) reserve protect 0x0 allocation base-0x100000 allocprotect 0x4
+    [base-0x11000, base) commit protect 0x4 allocation base-0x100000 allocprotect 0x4
+  read past the guard page at base-0x5e6008: no exception; limit after base-0x5e7000
+exit 0
+round overflow
+reading to the end of a thread's stack
+thread (0x40000 reservation) to its end: limit base-0x1000 dealloc base-0x40000 guarantee 0x0 allocation-of-sp base-0x40000 base-mod-page 0x0
+  read below limit: 0x3c silent growths, then the next read at limit base-0x3f000 (dealloc+0x1000)
+    exception 0xc00000fd [0x0, dealloc+0x2ff8] limit after dealloc+0x1000
+  regions at the end:
+    [base-0x40000, base-0x3f000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x3f000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+  read below limit again at base-0x3f008: exception 0xc0000005 [0x0, base-0x3f008] limit-in-handler base-0x3f000; ; limit after base-0x3f000
+  read below limit again at base-0x3f008: exception 0xc0000005 [0x0, base-0x3f008] limit-in-handler base-0x3f000; ; limit after base-0x3f000
+  read the bottom page at base-0x3fff8: exception 0xc0000005 [0x0, base-0x3fff8] limit-in-handler base-0x3f000; ; limit after base-0x3f000
+  regions at the end after:
+    [base-0x40000, base-0x3f000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x3f000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+exit 0
+round guarantee
+with SetThreadStackGuarantee
+thread (0x40000 reservation) for SetThreadStackGuarantee: limit base-0x1000 dealloc base-0x40000 guarantee 0x0 allocation-of-sp base-0x40000 base-mod-page 0x0
+  SetThreadStackGuarantee(0): 0x1 size 0x0
+  SetThreadStackGuarantee(0x5000): 0x1 previous 0x0 error 0x0
+  SetThreadStackGuarantee(0x3000): 0x1 previous 0x5000
+  after: limit base-0x1000 dealloc base-0x40000 guarantee 0x5000 allocation-of-sp base-0x40000 base-mod-page 0x0
+  regions after the guarantee:
+    [base-0x9000, base-0x7000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x7000, base-0x1000) commit protect 0x104 allocation base-0x40000 allocprotect 0x4
+    [base-0x1000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+  read below limit at base-0x1008: no exception; limit after base-0x2000
+  regions after growing:
+    [base-0xa000, base-0x8000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x8000, base-0x2000) commit protect 0x104 allocation base-0x40000 allocprotect 0x4
+    [base-0x2000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+  read below limit: 0x37 silent growths, then the next read at limit base-0x3f000 (dealloc+0x1000)
+    exception 0xc00000fd [0x0, dealloc+0x6ff8] limit after dealloc+0x1000
+  regions at the end:
+    [base-0x40000, base-0x3f000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x3f000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+  read below limit again at base-0x3f008: exception 0xc0000005 [0x0, base-0x3f008] limit-in-handler base-0x3f000; ; limit after base-0x3f000
+  read below limit again at base-0x3f008: exception 0xc0000005 [0x0, base-0x3f008] limit-in-handler base-0x3f000; ; limit after base-0x3f000
+  read the bottom page at base-0x3fff8: exception 0xc0000005 [0x0, base-0x3fff8] limit-in-handler base-0x3f000; ; limit after base-0x3f000
+  regions at the end after:
+    [base-0x40000, base-0x3f000) reserve protect 0x0 allocation base-0x40000 allocprotect 0x4
+    [base-0x3f000, base) commit protect 0x4 allocation base-0x40000 allocprotect 0x4
+exit 0

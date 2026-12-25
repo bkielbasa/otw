@@ -49,7 +49,7 @@ pub fn tib32_client_id(nt: bool, pid: u32, thread: u32) -> Option<[(usize, u32);
 /// do on Windows: the first thread's values are its own (#444).
 pub fn thread_tib32(first: &[u8], top: u32, bottom: u32, tib: u32, client_id: Option<[(usize, u32); 2]>) -> Vec<u8> {
     let mut page = first.to_vec();
-    let fields = [(0usize, u32::MAX), (4, top), (8, bottom), (0x18, tib)];
+    let fields = [(0usize, u32::MAX), (4, top), (8, bottom), (0x18, tib), (TIB32_DEALLOCATION_STACK, bottom)];
     for (offset, value) in fields.into_iter().chain(client_id.into_iter().flatten()) {
         if let Some(slot) = page.get_mut(offset..offset + 4) {
             slot.copy_from_slice(&value.to_le_bytes());
@@ -60,6 +60,14 @@ pub fn thread_tib32(first: &[u8], top: u32, bottom: u32, tib: u32, client_id: Op
     }
     page
 }
+
+/// Where a TEB keeps DeallocationStack: the allocation base of the
+/// thread's stack, which Windows fills for every thread (`stack2073.c`,
+/// #2073; OTW's stacks are mapped whole, from StackLimit). The MSYS2
+/// runtime releases the stack it moves its first thread off through it,
+/// and a guard page counts as the stack's from there up (`vmem::guard`).
+pub const TIB32_DEALLOCATION_STACK: usize = 0xE0C;
+pub const TEB64_DEALLOCATION_STACK: u32 = 0x1478;
 
 /// Where a 32-bit TEB keeps its first 64 TLS slots (fs:[0xE10]).
 pub const TIB32_TLS_SLOTS: usize = 0xE10;
@@ -113,6 +121,9 @@ mod tests {
         let page = thread_tib32(&first, 0x2001_0000, 0x2000_0000, 0x1000_0000, tib32_client_id(true, 0x1008, 0x1010));
         assert_eq!(word(&page, 0), u32::MAX, "no exception handler yet");
         assert_eq!((word(&page, 4), word(&page, 8)), (0x2001_0000, 0x2000_0000));
+        // DeallocationStack: the stack's allocation base, as Windows
+        // fills it for every thread (#2073).
+        assert_eq!(word(&page, TIB32_DEALLOCATION_STACK), 0x2000_0000);
         assert_eq!(word(&page, 0x18), 0x1000_0000, "its own self pointer");
         assert_eq!((word(&page, 0x20), word(&page, 0x24)), (0x1008, 0x1010), "its process, and its own id");
         assert_eq!((word(&page, 0x2C), word(&page, 0x30)), (0x1234, 0x7FFF_0800), "the rest copied");

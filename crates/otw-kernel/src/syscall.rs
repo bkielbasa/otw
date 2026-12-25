@@ -87,6 +87,17 @@ pub trait SystemCalls {
         None
     }
 
+    /// The program's own read or write of `va` faulted on a page it may
+    /// not touch (#2073): a guard page (PAGE_GUARD) is taken as Windows
+    /// takes it, deciding by the running thread's TEB. `Some(0)`: the
+    /// thread's stack grew, the access is made again; `Some(code)`: the
+    /// exception to raise instead of the access violation
+    /// (STATUS_GUARD_PAGE_VIOLATION, STATUS_STACK_OVERFLOW; the same
+    /// parameters). `None`: not a guard page.
+    fn guard_page(&self, _memory: &mut dyn GuestMemory, _va: u64) -> Option<u32> {
+        None
+    }
+
     /// The code an import of a process runs as, if any.
     fn native(&self, x64: bool, dll: &str, name: &ImportName) -> Option<Native> {
         if x64 {

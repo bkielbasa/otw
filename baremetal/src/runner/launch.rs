@@ -257,7 +257,8 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         // The PEB in the TIB's page, its ProcessParameters an all-zero
         // RTL_USER_PROCESS_PARAMETERS after it (the UCRT reads its flags as
         // a program ends).
-        for (offset, value) in [(0u64, u32::MAX), (4, layout::STACK_END), (8, STACK_BASE), (0x18, TIB_BASE), (0x30, TIB_BASE + 0x800), (0x810, TIB_BASE + 0xC00)] {
+        let deallocation = layout::TIB32_DEALLOCATION_STACK as u64;
+        for (offset, value) in [(0u64, u32::MAX), (4, layout::STACK_END), (8, STACK_BASE), (0x18, TIB_BASE), (0x30, TIB_BASE + 0x800), (0x810, TIB_BASE + 0xC00), (deallocation, STACK_BASE)] {
             runner.write(tib + offset, &value.to_le_bytes());
         }
         // NT's ClientId for a program told it runs on NT (#112).
