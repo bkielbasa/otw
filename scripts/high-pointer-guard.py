@@ -777,6 +777,10 @@ GUARDED = {
     "RegisterPointerDeviceNotifications",
     "WSALookupServiceBeginW", "WSALookupServiceBeginA", "WSALookupServiceNextW", "WSALookupServiceNextA",
     "WSALookupServiceEnd", "CertControlStore",
+    # UxTheme's last ones (#2085): the DPI class list, the parent's
+    # rectangle, the typed properties' and the animation's outs.
+    "OpenThemeDataForDpi", "DrawThemeParentBackgroundEx", "GetThemeRect", "GetThemeIntList",
+    "GetThemeString", "GetThemeFilename", "GetThemeStream", "GetThemeBitmap", "BeginBufferedAnimation",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

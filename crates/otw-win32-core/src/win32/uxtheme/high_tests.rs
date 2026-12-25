@@ -2,14 +2,16 @@
 //! options, texts and outs are above 4 GiB (#2085): read and written at
 //! their whole addresses, the same as at a low address, and nothing
 //! written in the low 64 KiB. DrawThemeBackgroundEx and OpenThemeDataEx
-//! by their ordinals (47, 61) too.
+//! by their ordinals (47, 61) too, OpenThemeDataForDpi, the typed
+//! properties OTW's style has none of, BeginBufferedAnimation and
+//! DrawThemeParentBackgroundEx's clip rectangle.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::look::Class;
-use super::{handle, tmt, ACTIVATION_CONTEXT, DISPLAY_NAME, E_PROP_ID_UNSUPPORTED, S_OK, THEME_FILE};
+use super::{handle, tmt, ACTIVATION_CONTEXT, DISPLAY_NAME, E_INVALIDARG, E_PROP_ID_UNSUPPORTED, S_OK, THEME_FILE};
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::gfx::Rect;
 use crate::win32::{gdi, nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
@@ -70,6 +72,7 @@ fn theme_queries_of_a_64_bit_program_above_4_gib_are_whole() {
     assert_eq!(ux(&ctx, &mut m, "OpenThemeData", &[0, list]), button);
     assert_eq!(ux(&ctx, &mut m, "OpenThemeDataEx", &[0, list, 0]), button);
     assert_eq!(call(&ctx, &mut m, "UxTheme.dll", &ImportName::Ordinal(61), &[0, list, 0]) as u32, button);
+    assert_eq!(ux(&ctx, &mut m, "OpenThemeDataForDpi", &[0, list, 144]), button);
     low_half_untouched_by(&m, "OpenThemeData");
     let text_style = handle(Class::TextStyle);
     // Each query at `base`: (its answer, the bytes it wrote).
@@ -100,6 +103,13 @@ fn theme_queries_of_a_64_bit_program_above_4_gib_are_whole() {
         query(m, "GetThemeSysInt", &[u64::from(button), 1301, out], 4);
         query(m, "GetThemeSysString", &[u64::from(button), 1401, out, 64], 2);
         query(m, "GetThemeTransitionDuration", &[u64::from(button), 1, 1, 2, 6000, out], 4);
+        // The typed properties OTW's style has none of: nothing written.
+        query(m, "GetThemeRect", &[u64::from(button), 1, 1, 3601, out], 16);
+        query(m, "GetThemeIntList", &[u64::from(button), 1, 1, 6000, out], 16);
+        query(m, "GetThemeString", &[u64::from(button), 1, 1, 201, out, 32], 16);
+        query(m, "GetThemeFilename", &[u64::from(button), 1, 1, 3001, out, 32], 16);
+        query(m, "GetThemeStream", &[u64::from(button), 1, 1, 213, out, out + 8, 0], 16);
+        query(m, "GetThemeBitmap", &[u64::from(button), 1, 1, 2, 0, out], 16);
         got
     };
     let high = queries(&mut m, HEAP);
@@ -112,6 +122,9 @@ fn theme_queries_of_a_64_bit_program_above_4_gib_are_whole() {
     }
     assert_ne!(high[11].0, E_PROP_ID_UNSUPPORTED);
     assert_eq!(high[3], (S_OK, vec![1, 0]), "HTCLIENT: the point is inside");
+    for (i, hr) in [(16, E_PROP_ID_UNSUPPORTED), (17, E_PROP_ID_UNSUPPORTED), (18, E_PROP_ID_UNSUPPORTED), (19, E_PROP_ID_UNSUPPORTED), (20, E_PROP_ID_UNSUPPORTED), (21, E_INVALIDARG)] {
+        assert_eq!(high[i], (hr, vec![0xEE; 16]), "typed property {i}");
+    }
     // GetCurrentThemeName's three buffers, GetThemeDocumentationProperty's
     // name and buffer.
     let (file, color, size) = (HEAP + 0x1000, HEAP + 0x2000, HEAP + 0x3000);
@@ -143,10 +156,11 @@ fn theme_drawing_of_a_64_bit_program_above_4_gib_is_whole() {
     assert_eq!(ux(&ctx, &mut m, "DrawThemeBackground", &[button, dc, 1, 1, rect, rect]), S_OK);
     assert_eq!(ux(&ctx, &mut m, "DrawThemeBackgroundEx", &[button, dc, 1, 1, rect, options]), S_OK);
     assert_eq!(call(&ctx, &mut m, "UxTheme.dll", &ImportName::Ordinal(47), &[button, dc, 1, 1, rect, options]) as u32, S_OK);
-    // DTTOPTS (80 bytes in the 64-bit layout), no flags.
+    // DTTOPTS (72 bytes in the 64-bit layout: pfnDrawTextCallback at 56,
+    // lParam at 64; 64 in the 32-bit one), no flags.
     let text_options = HEAP + 0x400;
-    m.write_bytes_at(text_options, &[0; 80]).unwrap();
-    m.write_u32_at(text_options, 80).unwrap();
+    m.write_bytes_at(text_options, &[0; 72]).unwrap();
+    m.write_u32_at(text_options, 72).unwrap();
     assert_eq!(ux(&ctx, &mut m, "DrawThemeText", &[button, dc, 1, 1, words, u64::MAX, 0x25, 0, rect]), S_OK);
     assert_eq!(ux(&ctx, &mut m, "DrawThemeTextEx", &[button, dc, 1, 1, words, u64::MAX, 0x25, rect, text_options]), S_OK);
     // GetThemeTextExtent: the same extent as DrawTextW's DT_CALCRECT of
@@ -181,7 +195,76 @@ fn theme_drawing_of_a_64_bit_program_above_4_gib_is_whole() {
     assert_eq!(ux(&ctx, &mut m, "BufferedPaintSetAlpha", &[u64::from(paint), area, 255]), S_OK);
     assert_eq!(m.read_u32_at(pixels).map(|p| p >> 24), Some(255));
     assert_eq!(ux(&ctx, &mut m, "EndBufferedPaint", &[u64::from(paint), 0]), S_OK);
+    // BeginBufferedAnimation (hwnd, dc, &rect, format, &params,
+    // &animation params, &from, &to): none begun, nothing written.
+    let (from, to) = (HEAP + 0xB00, HEAP + 0xB08);
+    m.write_bytes_at(from, &[0xEE; 16]).unwrap();
+    assert_eq!(ux(&ctx, &mut m, "BeginBufferedAnimation", &[0, dc, area, 2, HEAP + 0xC00, HEAP + 0xD00, from, to]), 0);
+    assert_eq!(bytes(&mut m, from, 16), vec![0xEE; 16]);
     low_half_untouched(&m);
+}
+
+/// DrawThemeParentBackgroundEx(child, dc, flags, &rect) of a rectangle
+/// above 4 GiB: the parent's picture clipped to it, the same as with the
+/// rectangle at a low address, and not the whole picture none gives.
+#[test]
+fn a_parent_background_above_4_gib_is_clipped_to_its_whole_rectangle() {
+    // The built-in button's procedure and class, and a button window
+    // (0x20, 80 by 40) to be the parent.
+    const BUTTON_PROC: u32 = 0x7000_0200;
+    let ctx = ApiContext {
+        procs: std::rc::Rc::new([(BUTTON_PROC, "OTW_ButtonProc".to_string())].into_iter().collect()),
+        builtin: std::rc::Rc::new([("OTW_ButtonProc".to_string(), BUTTON_PROC)].into_iter().collect()),
+        ..ApiContext::default()
+    };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = true;
+        shared.uxtheme.themed = true;
+        shared.gui.classes.push(crate::win32::GuestClass { name: "Button".into(), wndproc: BUTTON_PROC, ..Default::default() });
+        let parent = crate::win32::GuestWindow { hwnd: 0x20, class: "Button".into(), wndproc: BUTTON_PROC, visible: true, width: 80, height: 40, ..Default::default() };
+        shared.gui.windows.push(parent);
+    }
+    let mut m = High::new();
+    let user = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, "USER32.dll", &ImportName::ByName(name.into()), args);
+    let gdi_call = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, "GDI32.dll", &ImportName::ByName(name.into()), args);
+    let class = put(&mut m, HEAP + 0x10, "Button");
+    // A child button over the parent's top-left corner: the parent's
+    // edge is under the child's top row and left column.
+    let child = user(&mut m, "CreateWindowExW", &[0, class, 0, 0x5000_0000, 0, 0, 40, 20, 0x20, 1, 0, 0]);
+    assert_ne!(child, 0, "error {}", ctx.shared.borrow().last_error);
+    let dc = gdi_call(&mut m, "CreateCompatibleDC", &[0]);
+    let bitmap = gdi_call(&mut m, "CreateCompatibleBitmap", &[dc, 40, 20]);
+    gdi_call(&mut m, "SelectObject", &[dc, bitmap]);
+    const WHITE: u32 = 0x00FF_FFFF;
+    let picture = |m: &mut High, rect: u64| -> Vec<u32> {
+        gdi_call(m, "PatBlt", &[dc, 0, 0, 40, 20, 0x00FF_0062]); // WHITENESS
+        assert_eq!(ux(&ctx, m, "DrawThemeParentBackgroundEx", &[child, dc, 0, rect]), S_OK);
+        let mut pixels = Vec::new();
+        for y in 0..20 {
+            for x in 0..40 {
+                pixels.push(gdi_call(m, "GetPixel", &[dc, x, y]) as u32);
+            }
+        }
+        pixels
+    };
+    // The child's left quarter.
+    let (high_rect, low_rect) = (HEAP + 0x100, LOW + 0x100);
+    gdi::write_rect_at(&mut m, high_rect, Rect::new(0, 0, 10, 20)).unwrap();
+    gdi::write_rect_at(&mut m, low_rect, Rect::new(0, 0, 10, 20)).unwrap();
+    let high = picture(&mut m, high_rect);
+    low_half_untouched(&m);
+    assert_eq!(high, picture(&mut m, low_rect));
+    let whole = picture(&mut m, 0);
+    assert_ne!(high, whole, "the parent painted nothing to clip");
+    for (i, &pixel) in high.iter().enumerate() {
+        let x = i % 40;
+        if x >= 10 {
+            assert_eq!(pixel, WHITE, "({x}, {}) outside the rectangle", i / 40);
+        } else {
+            assert_eq!(pixel, whole[i], "({x}, {}) inside the rectangle", i / 40);
+        }
+    }
 }
 
 /// CreateActCtxW of a 64-bit ACTCTX above 4 GiB naming the module's
