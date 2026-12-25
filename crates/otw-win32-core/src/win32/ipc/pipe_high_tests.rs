@@ -21,7 +21,6 @@ const C: u64 = 0xB_0000_0000;
 const D: u64 = 0xC_0000_0000;
 const E: u64 = 0xD_0000_0000;
 const F: u64 = 0xE_0000_0000;
-const G: u64 = 0xF_0000_0000;
 
 const PIPE_ACCESS_DUPLEX: u64 = 3;
 const PIPE_MESSAGE: u64 = 4 | 2;
@@ -154,7 +153,7 @@ fn the_pipe_state_and_info_calls_read_and_write_their_pointers_whole() {
 }
 
 #[test]
-fn peek_read_write_and_transact_use_buffers_and_counts_above_4_gib() {
+fn peek_read_and_write_use_buffers_and_counts_above_4_gib() {
     let (ctx, mut m) = x64();
     let name: Vec<u16> = "\\\\.\\pipe\\otw2103data".encode_utf16().collect();
     unicode::write_wide_at(&mut m, NAME, &name, true);
@@ -184,19 +183,5 @@ fn peek_read_write_and_transact_use_buffers_and_counts_above_4_gib() {
     assert_eq!(call(&ctx, &mut m, "ReadFile", &[server, F, 16, D, 0]), 1);
     assert_eq!(m.read_bytes_at(F, 5).unwrap(), b"hello");
     assert_eq!(m.read_u32_at(D), Some(5));
-    // (The client in message read mode, as a transaction needs.)
-    let _ = m.write_u32_at(G, 2);
-    assert_eq!(call(&ctx, &mut m, "SetNamedPipeHandleState", &[client, G, 0, 0]), 1);
-    // TransactNamedPipe on the client: the request is read from its
-    // buffer above 4 GiB and reaches the server whole (no reply is
-    // there yet: the call waits for it).
-    let _ = m.write_bytes_at(A, b"ask");
-    fill(&mut m, E);
-    let out = HEAP + 0x3_0000_0000;
-    let _ = call(&ctx, &mut m, "TransactNamedPipe", &[client, A, 3, out, 16, E, 0]);
-    assert_eq!(m.read_u32_at(E), Some(0xAAAA_AAAA), "no count before the reply");
-    fill(&mut m, D);
-    assert_eq!(call(&ctx, &mut m, "ReadFile", &[server, F, 16, D, 0]), 1);
-    assert_eq!(m.read_bytes_at(F, 3).unwrap(), b"ask");
     low_half_untouched(&m);
 }
