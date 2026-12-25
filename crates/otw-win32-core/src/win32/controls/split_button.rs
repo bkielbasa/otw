@@ -35,7 +35,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::{GuestWindow, SplitInfo};
+use crate::win32::{GuestMemoryAt, GuestWindow, SplitInfo};
 
 pub(super) const BCM_SETDROPDOWNSTATE: u32 = 0x1606;
 pub(super) const BCM_SETSPLITINFO: u32 = 0x1607;
@@ -138,22 +138,25 @@ pub(super) fn paint_parts(p: &mut Painter<'_>, layout: &Layout, themed: bool, fa
 pub(super) fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
     let x64 = memory.ptr_size() == 8;
     // BUTTON_SPLITINFO: mask, himlGlyph (a pointer), uSplitStyle, size.
-    let (glyph_at, style_at, size_at) = if x64 { (8, 16, 20) } else { (4, 8, 12) };
+    let (glyph_at, style_at, size_at): (u64, u64, u64) = if x64 { (8, 16, 20) } else { (4, 8, 12) };
+    // (The BUTTON_SPLITINFO whole: a 64-bit program's may be above
+    // 4 GiB, #2082.)
+    let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         BCM_SETSPLITINFO => {
             if lparam == 0 {
                 return Some(0);
             }
-            let mask = memory.read_u32(lparam).unwrap_or(0);
+            let mask = memory.read_u32_at(lparam).unwrap_or(0);
             let mut info = ctx.shared.borrow().gui.window(hwnd).map(info)?;
             if mask & (BCSIF_GLYPH | BCSIF_IMAGE) != 0 {
-                info.glyph = memory.read_u32(lparam + glyph_at).unwrap_or(0);
+                info.glyph = memory.read_u32_at(lparam + glyph_at).unwrap_or(0);
             }
             if mask & BCSIF_STYLE != 0 {
-                info.style = memory.read_u32(lparam + style_at).unwrap_or(0);
+                info.style = memory.read_u32_at(lparam + style_at).unwrap_or(0);
             }
             if mask & BCSIF_SIZE != 0 {
-                info.size = (memory.read_u32(lparam + size_at).unwrap_or(0) as i32, memory.read_u32(lparam + size_at + 4).unwrap_or(0) as i32);
+                info.size = (memory.read_u32_at(lparam + size_at).unwrap_or(0) as i32, memory.read_u32_at(lparam + size_at + 4).unwrap_or(0) as i32);
             }
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.button.split = Some(info);
@@ -165,17 +168,17 @@ pub(super) fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             if lparam == 0 {
                 return Some(0);
             }
-            let mask = memory.read_u32(lparam).unwrap_or(0);
+            let mask = memory.read_u32_at(lparam).unwrap_or(0);
             let info = ctx.shared.borrow().gui.window(hwnd).map(info)?;
             if mask & (BCSIF_GLYPH | BCSIF_IMAGE) != 0 {
-                let _ = memory.write_ptr(lparam + glyph_at, u64::from(info.glyph));
+                let _ = memory.write_ptr_at(lparam + glyph_at, u64::from(info.glyph));
             }
             if mask & BCSIF_STYLE != 0 {
-                let _ = memory.write_u32(lparam + style_at, info.style);
+                let _ = memory.write_u32_at(lparam + style_at, info.style);
             }
             if mask & BCSIF_SIZE != 0 {
-                let _ = memory.write_u32(lparam + size_at, info.size.0 as u32);
-                let _ = memory.write_u32(lparam + size_at + 4, info.size.1 as u32);
+                let _ = memory.write_u32_at(lparam + size_at, info.size.0 as u32);
+                let _ = memory.write_u32_at(lparam + size_at + 4, info.size.1 as u32);
             }
             Some(1)
         }

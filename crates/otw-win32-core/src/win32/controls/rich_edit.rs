@@ -6,6 +6,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+#[allow(unused_imports)]
+use crate::win32::GuestMemoryAt;
 
 /// The rich edit control (RICHED32's `RICHEDIT` class) as a plain edit
 /// control: text streamed in (plain or RTF) shows as plain text, and
@@ -21,6 +23,9 @@ pub(crate) fn rich_edit_proc(
     const EM_EXGETSEL: u32 = 0x434;
     const EM_STREAMIN: u32 = 0x449;
     const EM_SETBKGNDCOLOR: u32 = 0x443;
+    // (A CHARRANGE or POINTL pointer whole: a 64-bit program's may be
+    // above 4 GiB, #2082.)
+    let (wide_w, wide_l) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
     match msg {
         EM_STREAMIN => {
             // EDITSTREAM { DWORD_PTR cookie, DWORD error, callback(cookie,
@@ -55,7 +60,9 @@ pub(crate) fn rich_edit_proc(
             text.len() as u32
         }
         EM_EXGETSEL => {
-            let _ = memory.write_bytes(lparam, &[0; 8]);
+            if wide_l != 0 {
+                let _ = memory.write_bytes_at(wide_l, &[0; 8]);
+            }
             0
         }
         // A rich edit's EM_POSFROMCHAR (POINTL* in wParam, the index in
@@ -66,13 +73,13 @@ pub(crate) fn rich_edit_proc(
                 let shared = ctx.shared.borrow();
                 shared.gui.window(hwnd).map(|w| EditLayout::of(&shared, w).position(lparam as usize))
             };
-            if let (Some((x, y)), true) = (at, wparam != 0) {
-                let _ = memory.write_bytes(wparam, &[x.to_le_bytes(), y.to_le_bytes()].concat());
+            if let (Some((x, y)), true) = (at, wide_w != 0) {
+                let _ = memory.write_bytes_at(wide_w, &[x.to_le_bytes(), y.to_le_bytes()].concat());
             }
             0
         }
         0x00D7 => {
-            let point = memory.read_bytes(lparam, 8).unwrap_or_default();
+            let point = memory.read_bytes_at(wide_l, 8).unwrap_or_default();
             let coordinate = |at: usize| point.get(at..at + 4).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
             let shared = ctx.shared.borrow();
             shared.gui.window(hwnd).map_or(0, |w| EditLayout::of(&shared, w).hit(coordinate(0), coordinate(4)).0 as u32)

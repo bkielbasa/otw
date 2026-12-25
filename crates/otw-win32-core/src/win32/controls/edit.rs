@@ -1040,6 +1040,8 @@ fn edit_window_proc(
         // changes nothing there. Delphi's TUpDownEdit (WinSCP's Port
         // number field) ends its right-aligned text left of its arrows so.
         0x00B3 | 0x00B4 => {
+            // (The RECT whole, #2082.)
+            let given = crate::win32::x64::whole(ctx, lparam);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window(hwnd) else {
@@ -1050,7 +1052,7 @@ fn edit_window_proc(
                 }
                 let inset = edit_inset(w);
                 let height = edit_font(&shared, w).height;
-                let rect = if lparam != 0 { gdi::read_rect(memory, lparam) } else { None };
+                let rect = gdi::read_rect_at(memory, given);
                 let rect = rect.map(|r| {
                     let down = if r.bottom - r.top >= height + 2 * inset { inset } else { 0 };
                     Rect::new(r.left + inset, r.top + down, r.right - inset, r.bottom - down)
@@ -1076,9 +1078,8 @@ fn edit_window_proc(
                 let ch = client_size(w).1;
                 let (left, right) = edit_rect_x(w);
                 if let Some(rect) = w.control.format_rect.filter(|_| layout.multiline) {
-                    if lparam != 0 {
-                        let _ = gdi::write_rect(memory, lparam, rect);
-                    }
+                    // (The RECT whole, #2082.)
+                    let _ = gdi::write_rect_at(memory, crate::win32::x64::whole(ctx, lparam), rect);
                     return 0;
                 }
                 // (A multiline one's ends with its last whole line; a
@@ -1086,9 +1087,7 @@ fn edit_window_proc(
                 let lines = if layout.multiline { ((ch - 2 * layout.y) / layout.font.height.max(1)).max(1) } else { 1 };
                 Rect::new(left, layout.y, right, (layout.y + lines * layout.font.height).min((ch - layout.y).max(layout.y)))
             };
-            if lparam != 0 {
-                let _ = gdi::write_rect(memory, lparam, rect);
-            }
+            let _ = gdi::write_rect_at(memory, crate::win32::x64::whole(ctx, lparam), rect);
             0
         }
         0x00CE => ctx

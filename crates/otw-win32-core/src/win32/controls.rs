@@ -613,6 +613,9 @@ mod text_high_tests;
 mod item_data_high_tests;
 
 #[cfg(test)]
+mod rect_high_tests;
+
+#[cfg(test)]
 mod dir_list_tests;
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's

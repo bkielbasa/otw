@@ -6,6 +6,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+#[allow(unused_imports)]
+use crate::win32::GuestMemoryAt;
 
 // ── DefWindowProc ────────────────────────────────────────────────────────
 
@@ -58,11 +60,14 @@ pub fn def_window_proc(
             // The standard frame: the proposed window rectangle less the
             // borders, caption and menu bar (wParam FALSE: lParam is that
             // rectangle; TRUE: an NCCALCSIZE_PARAMS that starts with it).
+            // (The RECT or NCCALCSIZE_PARAMS whole: a 64-bit program's
+            // own SendMessage may give one above 4 GiB, #2082.)
+            let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             if lparam != 0 {
                 // Fitted to the proposed rectangle's size, its right and
                 // bottom not before its left and top (#1018).
                 let window = ctx.shared.borrow().gui.window(hwnd).cloned();
-                if let (Some(window), Some(rect)) = (window, memory.read_bytes(lparam, 16)) {
+                if let (Some(window), Some(rect)) = (window, memory.read_bytes_at(lparam, 16)) {
                     let v: Vec<i32> = rect.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
                     let (l, t, r, b) = window_fit(&GuestWindow { width: v[2] - v[0], height: v[3] - v[1], ..window }).insets;
                     let (left, top) = (v[0] + l, v[1] + t);
@@ -70,7 +75,7 @@ pub fn def_window_proc(
                     for value in [left, top, (v[2] - r).max(left), (v[3] - b).max(top)] {
                         out.extend_from_slice(&value.to_le_bytes());
                     }
-                    let _ = memory.write_bytes(lparam, &out);
+                    let _ = memory.write_bytes_at(lparam, &out);
                 }
             }
             0
@@ -251,8 +256,10 @@ pub fn def_window_proc(
         // The size asked for, held between the window's track sizes
         // (#925, above).
         WM_WINDOWPOSCHANGING => {
+            // (The WINDOWPOS whole, #2082.)
+            let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             if lparam != 0 {
-                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam);
+                let view = crate::win32::x64::View::new_at(memory, &crate::win32::x64::WINDOWPOS, lparam);
                 if view.get32(memory, 6) & 0x1 == 0 {
                     let least = ctx.shared.borrow().gui.window(hwnd).map(least_size_of);
                     // (An MDI child's icon is asked, but keeps its size,
@@ -269,8 +276,10 @@ pub fn def_window_proc(
             0
         }
         WM_WINDOWPOSCHANGED => {
-            if lparam != 0 {
-                let flags = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam).get32(memory, 6);
+            // (The WINDOWPOS whole, #2082.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if at != 0 {
+                let flags = crate::win32::x64::View::new_at(memory, &crate::win32::x64::WINDOWPOS, at).get32(memory, 6);
                 let (cw, ch, x, y, width_moves) = {
                     let shared = ctx.shared.borrow();
                     match shared.gui.window(hwnd) {

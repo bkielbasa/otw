@@ -6,6 +6,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+#[allow(unused_imports)]
+use crate::win32::GuestMemoryAt;
 
 // ── Button ───────────────────────────────────────────────────────────────
 
@@ -1021,6 +1023,10 @@ fn button_extras_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
         }
     };
     let x64 = memory.ptr_size() == 8;
+    // (The BUTTON_IMAGELIST, the note and its size's DWORD whole: a 64-bit
+    // program's may be above 4 GiB, #2082. BUTTON_IMAGELIST on x64:
+    // himl 0, margin 8, uAlign 24; 32 bytes.)
+    let (wide_w, wide_l) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
     let answer = match msg {
         BM_SETIMAGE if wparam <= IMAGE_ICON => {
             set(&|b| b.image = (wparam, lparam));
@@ -1029,13 +1035,13 @@ fn button_extras_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
         BM_SETIMAGE => return 0,
         BM_GETIMAGE => return extras.image.1,
         BCM_SETIMAGELIST => {
-            if lparam == 0 {
+            if wide_l == 0 {
                 return 0;
             }
             let at = if x64 { 8 } else { 4 };
-            let list = memory.read_u32(lparam).unwrap_or(0);
-            let margins = [0, 1, 2, 3].map(|i| memory.read_u32(lparam + at + 4 * i).unwrap_or(0) as i32);
-            let align = memory.read_u32(lparam + at + 16).unwrap_or(0);
+            let list = memory.read_u32_at(wide_l).unwrap_or(0);
+            let margins = [0, 1, 2, 3].map(|i| memory.read_u32_at(wide_l + at + 4 * i).unwrap_or(0) as i32);
+            let align = memory.read_u32_at(wide_l + at + 16).unwrap_or(0);
             // The images' size, from the list (COMCTL32's).
             let out = user::scratch(ctx, 8);
             let _ = memory.write_u32(out, 0);
@@ -1047,23 +1053,20 @@ fn button_extras_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             1
         }
         BCM_GETIMAGELIST => {
-            if lparam == 0 {
+            if wide_l == 0 {
                 return 0;
             }
             let list = extras.list.unwrap_or_default();
             let at = if x64 { 8 } else { 4 };
-            let _ = memory.write_u32(lparam, list.list);
-            if x64 {
-                let _ = memory.write_u32(lparam + 4, 0);
-            }
+            let _ = memory.write_ptr_at(wide_l, u64::from(list.list));
             for (i, margin) in list.margins.iter().enumerate() {
-                let _ = memory.write_u32(lparam + at + 4 * i as u32, *margin as u32);
+                let _ = memory.write_u32_at(wide_l + at + 4 * i as u64, *margin as u32);
             }
-            let _ = memory.write_u32(lparam + at + 16, list.align);
+            let _ = memory.write_u32_at(wide_l + at + 16, list.align);
             return 1;
         }
         BCM_SETNOTE if matches!(kind, 0xE | 0xF) => {
-            let note = if lparam == 0 { Vec::new() } else { crate::win32::unicode::read_wstr(memory, lparam) };
+            let note = if wide_l == 0 { Vec::new() } else { crate::win32::unicode::read_wstr_at(memory, wide_l) };
             set(&|b| b.note = note.clone());
             1
         }
@@ -1073,8 +1076,8 @@ fn button_extras_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
         }
         BCM_GETNOTELENGTH => return extras.note.len() as u32,
         BCM_GETNOTE => {
-            let size = if wparam == 0 { 0 } else { memory.read_u32(wparam).unwrap_or(0) };
-            if extras.note.is_empty() || wparam == 0 || lparam == 0 {
+            let size = if wide_w == 0 { 0 } else { memory.read_u32_at(wide_w).unwrap_or(0) };
+            if extras.note.is_empty() || wide_w == 0 || wide_l == 0 {
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                 return 0;
             }
@@ -1082,10 +1085,10 @@ fn button_extras_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             let fits = size.min(needed);
             if fits > 0 {
                 let bytes: Vec<u8> = extras.note.iter().take(fits as usize - 1).chain(core::iter::once(&0)).flat_map(|u| u.to_le_bytes()).collect();
-                let _ = memory.write_bytes(lparam, &bytes);
+                let _ = memory.write_bytes_at(wide_l, &bytes);
             }
             if size < needed {
-                let _ = memory.write_u32(wparam, needed);
+                let _ = memory.write_u32_at(wide_w, needed);
                 ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
                 return 0;
             }
@@ -1116,14 +1119,18 @@ pub(super) fn button_proc(
 ) -> u32 {
     let kind = window_style(ctx, hwnd) & 0xF;
     match msg {
-        BCM_GETIDEALSIZE => match (lparam != 0).then(|| (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32)).and_then(|given| button_ideal_size_given(ctx, hwnd, given)) {
-            Some((cx, cy)) => {
-                let _ = memory.write_u32(lparam, cx as u32);
-                let _ = memory.write_u32(lparam + 4, cy as u32);
-                1
+        // (The SIZE whole: a 64-bit program's may be above 4 GiB, #2082.)
+        BCM_GETIDEALSIZE => {
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            match (at != 0).then(|| (memory.read_u32_at(at).unwrap_or(0) as i32, memory.read_u32_at(at + 4).unwrap_or(0) as i32)).and_then(|given| button_ideal_size_given(ctx, hwnd, given)) {
+                Some((cx, cy)) => {
+                    let _ = memory.write_u32_at(at, cx as u32);
+                    let _ = memory.write_u32_at(at + 4, cy as u32);
+                    1
+                }
+                None => 0,
             }
-            None => 0,
-        },
+        }
         BM_SETIMAGE | BM_GETIMAGE | BCM_SETIMAGELIST | BCM_GETIMAGELIST | BCM_SETNOTE | BCM_GETNOTE | BCM_GETNOTELENGTH | BCM_SETSHIELD => button_extras_message(ctx, memory, hwnd, msg, wparam, lparam),
         split_button::BCM_SETDROPDOWNSTATE | split_button::BCM_SETSPLITINFO | split_button::BCM_GETSPLITINFO => {
             split_button::message(ctx, memory, hwnd, msg, wparam, lparam).unwrap_or(0)

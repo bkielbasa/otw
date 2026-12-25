@@ -1267,10 +1267,13 @@ pub fn child_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
                 let insets = shared.gui.window(hwnd).map_or((0, 0, 0, 0), nc_insets);
                 (insets, shared.gui.window(client_hwnd).map_or((0, 0), client_size))
             };
-            if lparam != 0 {
+            // (The MINMAXINFO whole: a 64-bit program's may be above
+            // 4 GiB, #2082.)
+            let mmi = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if mmi != 0 {
                 let (l, t, r, b) = insets;
                 for (at, value) in [(8, cw + l + r), (12, ch + t + b), (16, -l), (20, -t)] {
-                    let _ = memory.write_u32(lparam + at, value as u32);
+                    let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, mmi + at, value as u32);
                 }
             }
             0
