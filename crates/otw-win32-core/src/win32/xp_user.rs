@@ -158,7 +158,7 @@ pub fn is_system_image_list(ctx: &ApiContext, list: u32) -> bool {
 /// (comctl32's image list is its IImageList object, #1865); another
 /// interface is E_NOINTERFACE and a list past SHIL_LAST E_INVALIDARG,
 /// `ppv` NULL.
-fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, riid: u32, out: u32) -> u32 {
+fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, riid: u64, out: u64) -> u32 {
     const E_INVALIDARG: u32 = 0x8007_0057;
     const E_NOINTERFACE: u32 = 0x8000_4002;
     const IIDS: [[u8; 16]; 3] = [
@@ -174,7 +174,7 @@ fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, ri
     }
     let (result, list) = if which as usize >= SYSTEM_LIST_SIZES.len() {
         (E_INVALIDARG, 0)
-    } else if !memory.read_bytes(riid, 16).is_some_and(|iid| IIDS.iter().any(|known| iid == known)) {
+    } else if !memory.read_bytes_at(riid, 16).is_some_and(|iid| IIDS.iter().any(|known| iid == known)) {
         (E_NOINTERFACE, 0)
     } else {
         let list = system_image_list(ctx, memory, which);
@@ -183,7 +183,7 @@ fn get_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, ri
         }
         (0, list)
     };
-    let _ = memory.write_ptr(out, u64::from(list));
+    let _ = memory.write_ptr_at(out, u64::from(list));
     result
 }
 
@@ -506,7 +506,7 @@ pub(crate) fn file_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[
 /// `count` icons from group `index` on, each at `cx` (a second size in
 /// the high word: two handles a group, the second at that size). With no
 /// `icons`, how many groups the file has. Missing: 0xFFFFFFFF.
-fn private_extract_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u8], index: i32, cx: u32, icons: u32, ids: u32, count: u32) -> u32 {
+fn private_extract_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u8], index: i32, cx: u32, icons: u64, ids: u64, count: u32) -> u32 {
     let source = match icon_file(ctx, memory, file) {
         Ok(source) => source,
         Err(NoIcons::Missing) => return u32::MAX,
@@ -525,9 +525,9 @@ fn private_extract_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &
         for (n, &size) in sizes.iter().enumerate() {
             let Some((handle, id)) = source.handle(ctx, memory, first + group as usize, if size == 0 { 32 } else { size }) else { return made };
             let slot = group * per_group + n as u32;
-            let _ = memory.write_ptr(icons + slot * ptr, u64::from(handle));
+            let _ = memory.write_ptr_at(icons + u64::from(slot * ptr), u64::from(handle));
             if ids != 0 {
-                let _ = memory.write_u32(ids + slot * 4, id);
+                let _ = memory.write_u32_at(ids + u64::from(slot) * 4, id);
             }
             made += 1;
         }
@@ -1143,7 +1143,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             op.set(memory, 5, 0);
             ok(result)
         }
-        "SHGetImageList" => ok(get_image_list(ctx, memory, args[0], args[1], args[2])),
+        "SHGetImageList" => ok(get_image_list(ctx, memory, args[0], whole(1), whole(2))),
         "SHGetFileInfoW" | "SHGetFileInfoA" => {
             // SHGetFileInfo(path, attributes, SHFILEINFO*, size, flags):
             // `shfileinfo` (#1920, #1921).
@@ -1235,21 +1235,23 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // icons SHGetStockIconInfo names (imageres.dll, -IDI_*) are
             // the system's; any other file's are its own (#523). S_FALSE
             // when it has no such icon, E_FAIL when it is not there.
+            // (The name and the outs whole, #2085.)
             let wide = name == "SHDefExtractIconW";
-            let file = if wide { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
+            let file = if wide { wide_text_at(memory, whole(0)) } else { read_cstr_at(memory, whole(0)) };
             let index = args[1] as i32;
+            let (large, small) = (whole(3), whole(4));
             let base = file.rsplit(|&c| c == b'\\' || c == b'/').next().unwrap_or(&file);
             let stock = base.eq_ignore_ascii_case(STOCK_ICON_FILE.as_bytes()) && (32512..=32518).contains(&-index);
-            for out in [args[3], args[4]] {
+            for out in [large, small] {
                 if out != 0 {
-                    let _ = memory.write_ptr(out, 0);
+                    let _ = memory.write_ptr_at(out, 0);
                 }
             }
             if stock {
-                for out in [args[3], args[4]] {
+                for out in [large, small] {
                     if out != 0 {
                         let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[0, -index as u32]);
-                        let _ = memory.write_ptr(out, icon as u64);
+                        let _ = memory.write_ptr_at(out, icon as u64);
                     }
                 }
                 return ok(0);
@@ -1260,12 +1262,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 Err(NoIcons::NotIconFile) => return ok(1),       // S_FALSE
             };
             let Some(place) = source.position(index) else { return ok(1) };
-            let sizes = [(args[3], args[5] & 0xFFFF), (args[4], args[5] >> 16)];
+            let sizes = [(large, args[5] & 0xFFFF), (small, args[5] >> 16)];
             for (out, size) in sizes {
                 if out != 0 {
                     let size = if size == 0 { 32 } else { size as i32 };
                     let handle = source.handle(ctx, memory, place, size).map_or(0, |(handle, _)| handle);
-                    let _ = memory.write_ptr(out, u64::from(handle));
+                    let _ = memory.write_ptr_at(out, u64::from(handle));
                 }
             }
             ok(0)
@@ -1275,7 +1277,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // -1: how many the file has. A file with none: NULL; one that is
         // no program or icon file: 1, as on Windows.
         "ExtractIconW" | "ExtractIconA" => {
-            let file = if name.ends_with('W') { wide_text(memory, args[1]) } else { read_cstr(memory, args[1]) };
+            let file = if name.ends_with('W') { wide_text_at(memory, whole(1)) } else { read_cstr_at(memory, whole(1)) };
             let index = args[2] as i32;
             ok(match icon_file(ctx, memory, &file) {
                 Ok(source) if index == -1 => source.count(),
@@ -1290,9 +1292,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // #523; WPF gives a window without an icon its program's,
             // #58), or of an .ico file; index -1 with no outputs counts
             // them, a negative index names a group by resource id.
+            // (The name and the arrays whole, #2085.)
             let wide = name.ends_with('W');
-            let file = if wide { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
-            let (index, large, small, count) = (args[1] as i32, args[2], args[3], args[4]);
+            let file = if wide { wide_text_at(memory, whole(0)) } else { read_cstr_at(memory, whole(0)) };
+            let (index, large, small, count) = (args[1] as i32, whole(2), whole(3), args[4]);
             let source = icon_file(ctx, memory, &file);
             if index == -1 && large == 0 && small == 0 {
                 return ok(source.map_or(0, |source| source.count()));
@@ -1309,7 +1312,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     if out != 0 {
                         let handle = found.and_then(|(source, first)| source.handle(ctx, memory, first + i as usize, size)).map_or(0, |(handle, _)| handle);
                         any |= handle != 0;
-                        let _ = memory.write_ptr(out + i * ptr, u64::from(handle));
+                        let _ = memory.write_ptr_at(out + u64::from(i * ptr), u64::from(handle));
                     }
                 }
                 made += any as u32;
@@ -1317,17 +1320,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(made)
         }
         "PrivateExtractIconsW" | "PrivateExtractIconsA" => {
-            let file = if name.ends_with('W') { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
-            ok(private_extract_icons(ctx, memory, &file, args[1] as i32, args[2], args[4], args[5], args[6]))
+            // (The name and the arrays whole, #2085.)
+            let file = if name.ends_with('W') { wide_text_at(memory, whole(0)) } else { read_cstr_at(memory, whole(0)) };
+            ok(private_extract_icons(ctx, memory, &file, args[1] as i32, args[2], whole(4), whole(5), args[6]))
         }
         // (instance, path, &index[, &id]): the file's own icon, else the
         // icon of the program that opens it (its first), else the
         // system's application icon; Windows writes where the icon came
         // from back into the path and index.
         "ExtractAssociatedIconW" | "ExtractAssociatedIconA" | "ExtractAssociatedIconExW" | "ExtractAssociatedIconExA" => {
+            // (The path and the index whole, #2085.)
             let wide = name.ends_with('W');
-            let path = if wide { wide_text(memory, args[1]) } else { read_cstr(memory, args[1]) };
-            let index = if args[2] != 0 { memory.read_u32(args[2]).unwrap_or(0) as i32 } else { 0 };
+            let (path_at, index_at) = (whole(1), whole(2));
+            let path = if wide { wide_text_at(memory, path_at) } else { read_cstr_at(memory, path_at) };
+            let index = if index_at != 0 { memory.read_u32_at(index_at).unwrap_or(0) as i32 } else { 0 };
             let own = icon_file(ctx, memory, &path).ok().and_then(|source| source.position(index).and_then(|place| source.handle(ctx, memory, place, 32)));
             if let Some((handle, _)) = own {
                 return ok(handle);
@@ -1341,12 +1347,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let handle = icon_file(ctx, memory, program.as_bytes()).ok().and_then(|source| source.handle(ctx, memory, 0, 32));
                 if let Some((handle, _)) = handle {
                     if wide {
-                        unicode::write_wide(memory, args[1], &unicode::ansi_to_wide(program.as_bytes()), true);
+                        unicode::write_wide_at(memory, path_at, &unicode::ansi_to_wide(program.as_bytes()), true);
                     } else {
-                        let _ = memory.write_bytes(args[1], &[program.as_bytes(), b"\0"].concat());
+                        let _ = memory.write_bytes_at(path_at, &[program.as_bytes(), b"\0"].concat());
                     }
-                    if args[2] != 0 {
-                        let _ = memory.write_u32(args[2], 0);
+                    if index_at != 0 {
+                        let _ = memory.write_u32_at(index_at, 0);
                     }
                     return ok(handle);
                 }
@@ -1558,7 +1564,7 @@ mod tests {
     /// group 1 with 16 (8-bit), 32 (32-bit), 32 (8-bit) and 48 (32-bit)
     /// pixel images, group 7 with one 16-pixel image. Each image is one
     /// colour: 0x0000II for RT_ICON id II.
-    fn program_with_icons(is64: bool) -> Vec<u8> {
+    pub(super) fn program_with_icons(is64: bool) -> Vec<u8> {
         let images = [(16, 8u16, 1u16), (32, 32, 2), (32, 8, 3), (48, 32, 4), (16, 32, 5)];
         let mut resources: Vec<(u32, u32, Vec<u8>)> = images.iter().map(|&(side, bits, id)| (3, id as u32, icon_dib(side, bits, id as u32))).collect();
         let entry = |index: usize| (images[index].0, images[index].1, images[index].2, resources[index].2.len());
@@ -1570,7 +1576,7 @@ mod tests {
     }
 
     /// The colour an icon handle shows at `size` (all its pixels are one).
-    fn icon_colour(ctx: &ApiContext, handle: u32, size: i32) -> (i32, Option<u32>) {
+    pub(super) fn icon_colour(ctx: &ApiContext, handle: u32, size: i32) -> (i32, Option<u32>) {
         let icon = ctx.shared.borrow().gui.icons.get(&handle).cloned().expect("an icon handle");
         let image = if size > 16 { icon.large } else { icon.small };
         let first = image.pixels[0];
@@ -1798,3 +1804,6 @@ mod open_icon_tests;
 #[cfg(test)]
 #[path = "xp_user_high_tests.rs"]
 mod high_tests;
+#[cfg(test)]
+#[path = "xp_user_icon_high_tests.rs"]
+mod icon_high_tests;

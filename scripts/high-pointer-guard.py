@@ -289,6 +289,10 @@ GUARDED = {
     "wvsprintfA", "UnpackDDElParam", "GetMessageA", "PeekMessageA", "TranslateMessage",
     "DispatchMessageA", "BeginPaint", "EndPaint", "GetScrollRange", "GetScrollInfo", "SetScrollInfo",
     "CharPrevW",
+    # USER32 and SHELL32: the icon files' names, arrays and outs (#2085).
+    "ExtractIconW", "ExtractIconA", "ExtractIconExW", "ExtractIconExA", "PrivateExtractIconsW",
+    "PrivateExtractIconsA", "SHDefExtractIconW", "SHDefExtractIconA", "ExtractAssociatedIconW",
+    "ExtractAssociatedIconA", "ExtractAssociatedIconExW", "ExtractAssociatedIconExA", "SHGetImageList",
     # USER32: the hooks' MSGs and CallNextHookEx's values (#2062).
     "CallNextHookEx", "CallMsgFilterA", "CallMsgFilterW", "IsDialogMessageA",
     # USER32: DrawText's RECT, MSGBOXPARAMS, MessageBoxW's strings (#2063).
