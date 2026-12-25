@@ -2242,6 +2242,11 @@ pub fn set_last_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().last_error = code;
 }
 
+/// Whether the program called WSAStartup (and not WSACleanup since).
+pub fn started(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().started
+}
+
 /// A socket of the program's, and its type.
 pub fn socket(ctx: &ApiContext, handle: u32) -> Option<super::ws2::Socket> {
     let shared = ctx.shared.borrow();
