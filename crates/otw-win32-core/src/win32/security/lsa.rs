@@ -19,7 +19,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::sid::{self, Sid};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
 const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
@@ -119,27 +119,28 @@ fn keep(sid: &str, rights: &[String]) {
     }
 }
 
-fn read_sid(memory: &mut dyn GuestMemory, va: u32) -> Option<Sid> {
+/// A SID at `va`, whole: a 64-bit program's may be above 4 GiB (#2028).
+fn read_sid(memory: &mut dyn GuestMemory, va: u64) -> Option<Sid> {
     if va == 0 {
         return None;
     }
-    let head = memory.read_bytes(va, 8)?;
-    let bytes = memory.read_bytes(va, Sid::length(head[1].min(15) as usize))?;
+    let head = memory.read_bytes_at(va, 8)?;
+    let bytes = memory.read_bytes_at(va, Sid::length(head[1].min(15) as usize))?;
     Sid::from_bytes(&bytes)
 }
 
 /// An array of `count` LSA_UNICODE_STRINGs at `va` (Length, MaximumLength,
-/// Buffer at the pointer's size).
-fn read_strings(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Option<Vec<String>> {
+/// Buffer at the pointer's size), the array and each Buffer whole (#2028).
+fn read_strings(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Option<Vec<String>> {
     let ptr = memory.ptr_size();
     let entry = 2 * ptr;
     (0..count)
         .map(|i| {
-            let at = va.checked_add(i * entry)?;
-            let head = memory.read_bytes(at, 2)?;
+            let at = va.checked_add(u64::from(i) * u64::from(entry))?;
+            let head = memory.read_bytes_at(at, 2)?;
             let length = u16::from_le_bytes([head[0], head[1]]) as usize;
-            let buffer = memory.read_ptr(at + ptr)? as u32;
-            let bytes = memory.read_bytes(buffer, length)?;
+            let buffer = memory.read_ptr_at(at + u64::from(ptr))?;
+            let bytes = memory.read_bytes_at(buffer, length)?;
             let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             Some(String::from_utf16_lossy(&units))
         })
@@ -281,17 +282,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let done = |status: u32| Some(ApiOutcome::new(status, count));
+    // An argument whole: a 64-bit program's pointers may be above 4 GiB
+    // (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         "LsaNtStatusToWinError" => done(crate::win32::nt::dos_error(args[0])),
         // (system name, &object attributes, access, &handle): the local
         // policy; a handle of OTW's own (a block of the heap, as
         // Windows' is memory of the process).
         "LsaOpenPolicy" => {
-            if args[1] == 0 || args[3] == 0 {
+            if arg(1) == 0 || arg(3) == 0 {
                 return done(STATUS_INVALID_PARAMETER);
             }
             let Some(access) = granted(args[2], administrator(ctx)) else {
-                let _ = memory.write_ptr(args[3], 0);
+                let _ = memory.write_ptr_at(arg(3), 0);
                 return done(STATUS_ACCESS_DENIED);
             };
             let block = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
@@ -299,7 +303,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return done(STATUS_NO_MEMORY);
             }
             ctx.shared.borrow_mut().ext.get_mut::<Handles>().0.insert(block, access);
-            let _ = memory.write_ptr(args[3], u64::from(block));
+            let _ = memory.write_ptr_at(arg(3), u64::from(block));
             done(STATUS_SUCCESS)
         }
         "LsaClose" => {
@@ -323,8 +327,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let answer = match policy(ctx, args[1], access) {
                 Ok(answer) => answer,
                 Err((status, cleared)) => {
-                    if cleared && args[2] != 0 {
-                        let _ = memory.write_ptr(args[2], 0);
+                    if cleared && arg(2) != 0 {
+                        let _ = memory.write_ptr_at(arg(2), 0);
                     }
                     return done(status);
                 }
@@ -335,7 +339,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return done(STATUS_NO_MEMORY);
             }
             let _ = memory.write_bytes(block, &policy_bytes(&answer, block, memory.ptr_size()));
-            let _ = memory.write_ptr(args[2], u64::from(block));
+            let _ = memory.write_ptr_at(arg(2), u64::from(block));
             done(STATUS_SUCCESS)
         }
         // (policy, sid, rights, count): all given or none (a name that is
@@ -343,8 +347,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // already, or none given, is no error.
         "LsaAddAccountRights" => {
             let Some(access) = handle_access(ctx, args[0]) else { return done(STATUS_INVALID_HANDLE) };
-            let Some(sid) = read_sid(memory, args[1]) else { return done(STATUS_INVALID_PARAMETER) };
-            let Some(names) = read_strings(memory, args[2], args[3]) else { return done(STATUS_INVALID_PARAMETER) };
+            let Some(sid) = read_sid(memory, arg(1)) else { return done(STATUS_INVALID_PARAMETER) };
+            let Some(names) = read_strings(memory, arg(2), args[3]) else { return done(STATUS_INVALID_PARAMETER) };
             if access & POLICY_CREATE_ACCOUNT == 0 {
                 return done(STATUS_ACCESS_DENIED);
             }
@@ -366,7 +370,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // a right it does not hold is no error.
         "LsaRemoveAccountRights" => {
             let Some(access) = handle_access(ctx, args[0]) else { return done(STATUS_INVALID_HANDLE) };
-            let Some(sid) = read_sid(memory, args[1]) else { return done(STATUS_INVALID_PARAMETER) };
+            let Some(sid) = read_sid(memory, arg(1)) else { return done(STATUS_INVALID_PARAMETER) };
             // (An account's rights are an administrator's to change: the
             // handle of one that may make accounts.)
             if access & POLICY_CREATE_ACCOUNT == 0 {
@@ -380,7 +384,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[2] != 0 {
                 rights.clear();
             } else {
-                let Some(names) = read_strings(memory, args[3], args[4]) else { return done(STATUS_INVALID_PARAMETER) };
+                let Some(names) = read_strings(memory, arg(3), args[4]) else { return done(STATUS_INVALID_PARAMETER) };
                 let Some(taken) = names.iter().map(|n| canonical(n)).collect::<Option<Vec<_>>>() else {
                     return done(STATUS_NO_SUCH_PRIVILEGE);
                 };
@@ -397,10 +401,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if handle_access(ctx, args[0]).is_none() {
                 return done(STATUS_INVALID_HANDLE);
             }
-            let Some(sid) = read_sid(memory, args[1]) else { return done(STATUS_INVALID_PARAMETER) };
+            let Some(sid) = read_sid(memory, arg(1)) else { return done(STATUS_INVALID_PARAMETER) };
             let rights = rights_of(&sid.to_string());
             if rights.is_empty() {
-                let _ = memory.write_u32(args[3], 0);
+                let _ = memory.write_u32_at(arg(3), 0);
                 return done(STATUS_OBJECT_NAME_NOT_FOUND);
             }
             let ptr = memory.ptr_size();
@@ -423,8 +427,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let _ = memory.write_bytes(text_at, text);
                 text_at += text.len() as u32;
             }
-            let _ = memory.write_ptr(args[2], u64::from(block));
-            let _ = memory.write_u32(args[3], rights.len() as u32);
+            let _ = memory.write_ptr_at(arg(2), u64::from(block));
+            let _ = memory.write_u32_at(arg(3), rights.len() as u32);
             done(STATUS_SUCCESS)
         }
         _ => None,
@@ -438,3 +442,7 @@ mod tests;
 #[cfg(test)]
 #[path = "lsa_query_tests.rs"]
 mod query_tests;
+
+#[cfg(test)]
+#[path = "lsa_high_tests.rs"]
+mod high_tests;

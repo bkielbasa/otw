@@ -330,6 +330,9 @@ GUARDED = {
     "lstrlenA", "lstrlenW", "lstrcpyA", "lstrcatA", "lstrcpynA", "lstrcmpA", "lstrcmpiA",
     "GetDriveTypeA", "GetVolumeInformationA", "GetProcAddress", "GetTimeFormatA",
     "GetDateFormatA",  # (GetLocalTime: clock/api.rs's arm still cuts)
+    # ADVAPI32's LSA policy calls (#2028).
+    "LsaOpenPolicy", "LsaQueryInformationPolicy", "LsaAddAccountRights",
+    "LsaRemoveAccountRights", "LsaEnumerateAccountRights",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
