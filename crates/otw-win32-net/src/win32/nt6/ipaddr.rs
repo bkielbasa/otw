@@ -33,7 +33,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::GuestMemory;
+use crate::win32::{GuestMemory, GuestMemoryAt};
 
 pub const STATUS_SUCCESS: u64 = 0;
 pub const STATUS_INVALID_PARAMETER: u64 = 0xC000_000D;
@@ -398,43 +398,44 @@ pub fn parse_ipv6_ex(s: &[u16]) -> (bool, Option<[u8; 16]>, u32, u16) {
     (true, Some(address), scope, 0)
 }
 
-/// The characters of the string at `va` (to its zero), as units.
-fn units(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+/// The characters of the string at `va` (to its zero), as units. Every
+/// address here is whole: a 64-bit program's may be above 4 GiB (#2028).
+fn units(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if va == 0 {
         return Vec::new();
     }
     if wide {
-        crate::win32::unicode::read_wstr(memory, va)
+        crate::win32::unicode::read_wstr_at(memory, va)
     } else {
-        crate::win32::read_cstr(memory, va).into_iter().map(u16::from).collect()
+        crate::win32::read_cstr_at(memory, va).into_iter().map(u16::from).collect()
     }
 }
 
-fn write_text(memory: &mut dyn GuestMemory, va: u32, text: &str, wide: bool) {
+fn write_text(memory: &mut dyn GuestMemory, va: u64, text: &str, wide: bool) {
     let mut bytes: Vec<u8> = if wide { text.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { text.as_bytes().to_vec() };
     bytes.extend(core::iter::repeat_n(0, if wide { 2 } else { 1 }));
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
 /// An Ex form's answer: `text` and its zero into a buffer of `*len`
 /// characters.
-fn give(memory: &mut dyn GuestMemory, buffer: u32, len: u32, text: &str, wide: bool) -> u64 {
+fn give(memory: &mut dyn GuestMemory, buffer: u64, len: u64, text: &str, wide: bool) -> u64 {
     let needed = text.len() as u32 + 1;
-    let room = memory.read_u32(len).unwrap_or(0);
+    let room = memory.read_u32_at(len).unwrap_or(0);
     if room < needed {
-        let _ = memory.write_u32(len, needed);
+        let _ = memory.write_u32_at(len, needed);
         return STATUS_INVALID_PARAMETER;
     }
     if buffer == 0 {
         return STATUS_INVALID_PARAMETER;
     }
     write_text(memory, buffer, text, wide);
-    let _ = memory.write_u32(len, needed);
+    let _ = memory.write_u32_at(len, needed);
     STATUS_SUCCESS
 }
 
-fn read<const N: usize>(memory: &mut dyn GuestMemory, va: u32) -> [u8; N] {
-    let bytes = memory.read_bytes(va, N).unwrap_or_default();
+fn read<const N: usize>(memory: &mut dyn GuestMemory, va: u64) -> [u8; N] {
+    let bytes = memory.read_bytes_at(va, N).unwrap_or_default();
     core::array::from_fn(|i| bytes.get(i).copied().unwrap_or(0))
 }
 
@@ -445,53 +446,54 @@ fn host_port(arg: u64) -> u16 {
 
 pub fn call(memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
+    let w = |i: usize| a[i];
     let wide = name.ends_with('W');
     let unit = if wide { 2 } else { 1 };
     Some(match name {
         // (address, buffer): the end of the text written (its zero).
         "RtlIpv4AddressToStringA" | "RtlIpv4AddressToStringW" | "RtlIpv6AddressToStringA" | "RtlIpv6AddressToStringW" => {
-            let text = if name.starts_with("RtlIpv4") { ipv4_text(read(memory, p(0))) } else { ipv6_text(read(memory, p(0))) };
-            write_text(memory, p(1), &text, wide);
+            let text = if name.starts_with("RtlIpv4") { ipv4_text(read(memory, w(0))) } else { ipv6_text(read(memory, w(0))) };
+            write_text(memory, w(1), &text, wide);
             a[1] + (text.len() * unit) as u64
         }
         // (address, port, buffer, &length)
         "RtlIpv4AddressToStringExA" | "RtlIpv4AddressToStringExW" => {
-            if p(0) == 0 || p(3) == 0 {
+            if w(0) == 0 || w(3) == 0 {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let text = ipv4_text_ex(read(memory, p(0)), host_port(a[1]));
-            give(memory, p(2), p(3), &text, wide)
+            let text = ipv4_text_ex(read(memory, w(0)), host_port(a[1]));
+            give(memory, w(2), w(3), &text, wide)
         }
         // (address, scope id, port, buffer, &length)
         "RtlIpv6AddressToStringExA" | "RtlIpv6AddressToStringExW" => {
-            if p(0) == 0 || p(4) == 0 {
+            if w(0) == 0 || w(4) == 0 {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let text = ipv6_text_ex(read(memory, p(0)), p(1), host_port(a[2]));
-            give(memory, p(3), p(4), &text, wide)
+            let text = ipv6_text_ex(read(memory, w(0)), p(1), host_port(a[2]));
+            give(memory, w(3), w(4), &text, wide)
         }
         // (string, strict, &terminator, &address)
         "RtlIpv4StringToAddressA" | "RtlIpv4StringToAddressW" => {
-            let parsed = parse_ipv4(&units(memory, p(0), wide), p(1) & 0xFF != 0);
-            finish(memory, &parsed, a[0], unit, p(2), p(3))
+            let parsed = parse_ipv4(&units(memory, w(0), wide), p(1) & 0xFF != 0);
+            finish(memory, &parsed, a[0], unit, w(2), w(3))
         }
         // (string, &terminator, &address)
         "RtlIpv6StringToAddressA" | "RtlIpv6StringToAddressW" => {
-            let parsed = parse_ipv6(&units(memory, p(0), wide));
-            finish(memory, &parsed, a[0], unit, p(1), p(2))
+            let parsed = parse_ipv6(&units(memory, w(0), wide));
+            finish(memory, &parsed, a[0], unit, w(1), w(2))
         }
         // (string, strict, &address, &port)
         "RtlIpv4StringToAddressExA" | "RtlIpv4StringToAddressExW" => {
-            if p(0) == 0 || p(2) == 0 || p(3) == 0 {
+            if w(0) == 0 || w(2) == 0 || w(3) == 0 {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let (ok, address, port) = parse_ipv4_ex(&units(memory, p(0), wide), p(1) & 0xFF != 0);
+            let (ok, address, port) = parse_ipv4_ex(&units(memory, w(0), wide), p(1) & 0xFF != 0);
             if let Some(address) = address {
-                let _ = memory.write_bytes(p(2), &address);
+                let _ = memory.write_bytes_at(w(2), &address);
             }
             match (ok, port) {
                 (true, Some(port)) => {
-                    let _ = memory.write_bytes(p(3), &port.to_be_bytes());
+                    let _ = memory.write_bytes_at(w(3), &port.to_be_bytes());
                     STATUS_SUCCESS
                 }
                 _ => STATUS_INVALID_PARAMETER,
@@ -499,18 +501,18 @@ pub fn call(memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> 
         }
         // (string, &address, &scope id, &port)
         "RtlIpv6StringToAddressExA" | "RtlIpv6StringToAddressExW" => {
-            if p(0) == 0 || p(1) == 0 || p(2) == 0 || p(3) == 0 {
+            if w(0) == 0 || w(1) == 0 || w(2) == 0 || w(3) == 0 {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let (ok, address, scope, port) = parse_ipv6_ex(&units(memory, p(0), wide));
+            let (ok, address, scope, port) = parse_ipv6_ex(&units(memory, w(0), wide));
             if let Some(address) = address {
-                let _ = memory.write_bytes(p(1), &address);
+                let _ = memory.write_bytes_at(w(1), &address);
             }
             if !ok {
                 return Some(STATUS_INVALID_PARAMETER);
             }
-            let _ = memory.write_u32(p(2), scope);
-            let _ = memory.write_bytes(p(3), &port.to_be_bytes());
+            let _ = memory.write_u32_at(w(2), scope);
+            let _ = memory.write_bytes_at(w(3), &port.to_be_bytes());
             STATUS_SUCCESS
         }
         _ => return None,
@@ -518,13 +520,13 @@ pub fn call(memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> 
 }
 
 /// A parse's terminator (a pointer into the string) and address.
-fn finish<const N: usize>(memory: &mut dyn GuestMemory, parsed: &Parsed<N>, string: u64, unit: usize, term: u32, address: u32) -> u64 {
+fn finish<const N: usize>(memory: &mut dyn GuestMemory, parsed: &Parsed<N>, string: u64, unit: usize, term: u64, address: u64) -> u64 {
     if let (Some(at), true) = (parsed.term, term != 0) {
-        let _ = memory.write_ptr(term, string + (at * unit) as u64);
+        let _ = memory.write_ptr_at(term, string + (at * unit) as u64);
     }
     match parsed.address {
         Some(bytes) if parsed.ok && address != 0 => {
-            let _ = memory.write_bytes(address, &bytes);
+            let _ = memory.write_bytes_at(address, &bytes);
             STATUS_SUCCESS
         }
         _ => STATUS_INVALID_PARAMETER,
@@ -534,3 +536,7 @@ fn finish<const N: usize>(memory: &mut dyn GuestMemory, parsed: &Parsed<N>, stri
 #[cfg(test)]
 #[path = "ipaddr_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ipaddr_high_tests.rs"]
+mod high_tests;

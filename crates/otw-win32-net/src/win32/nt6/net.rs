@@ -65,12 +65,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     Some(match name {
         // (family, callback, context, initial notification, &handle)
         "NotifyIpInterfaceChange" | "NotifyUnicastIpAddressChange" | "NotifyRouteChange2" => {
-            if !matches!(p(0), AF_UNSPEC | AF_INET | AF_INET6) || a[1] == 0 || p(4) == 0 {
+            // (&handle whole: a 64-bit program's may be above 4 GiB, #2028.)
+            if !matches!(p(0), AF_UNSPEC | AF_INET | AF_INET6) || a[1] == 0 || a[4] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().nt6.ip_changes.insert(handle, (a[1], a[2]));
-            let _ = memory.write_ptr(p(4), handle as u64);
+            let _ = memory.write_ptr_at(a[4], handle as u64);
             // Later changes (a cable out or in, a new lease): the callback
             // with a row naming the first card, MibParameterNotification,
             // on the process's network thread (#577). Firefox looks at
@@ -120,24 +121,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&hint): NL_NETWORK_CONNECTIVITY_HINT, the network as the
         // internet check found it, and its cost (#577, #574).
         "GetNetworkConnectivityHint" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
-            let _ = memory.write_bytes(p(0), &status::now().hint().bytes());
+            let _ = memory.write_bytes_at(a[0], &status::now().hint().bytes());
             NO_ERROR
         }
         // (callback, context, initial notification, &handle): the
         // callback gets (context, the hint by value) at each change, on
         // the process's network thread (`netcfg::watch`).
         "NotifyNetworkConnectivityHintChange" => {
-            if a[0] == 0 || p(3) == 0 {
+            if a[0] == 0 || a[3] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let handle = new_handle(ctx);
             let copy = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
             let target = Target::Hint { callback: a[0], context: a[1], copy };
             watch::add(ctx, memory, Topic::Hint, target, u64::from(handle), p(2) & 0xFF != 0);
-            let _ = memory.write_ptr(p(3), u64::from(handle));
+            let _ = memory.write_ptr_at(a[3], u64::from(handle));
             NO_ERROR
         }
         // (&handle, overlapped): with an OVERLAPPED, its event is set at
@@ -162,7 +163,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (family, flags, reserved, buffer, &size)
         "GetAdaptersAddresses" => {
-            if !matches!(p(0), AF_UNSPEC | AF_INET | AF_INET6) || p(4) == 0 {
+            if !matches!(p(0), AF_UNSPEC | AF_INET | AF_INET6) || a[4] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             // OTW's network is IPv4: no adapter has an IPv6 address.
@@ -171,28 +172,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let adapters = adapters();
             let size = memory.ptr_size();
-            let needed = adapter_addresses(&adapters, 0, size, p(1)).len() as u32;
-            let room = memory.read_u32(p(4)).unwrap_or(0);
-            let _ = memory.write_u32(p(4), needed);
-            if p(3) == 0 || room < needed {
+            let needed = adapter_addresses(&adapters, 0u32, size, p(1)).len() as u32;
+            let room = memory.read_u32_at(a[4]).unwrap_or(0);
+            let _ = memory.write_u32_at(a[4], needed);
+            if a[3] == 0 || room < needed {
                 return Some(ERROR_BUFFER_OVERFLOW);
             }
-            let bytes = adapter_addresses(&adapters, p(3), size, p(1));
-            let _ = memory.write_bytes(p(3), &bytes);
+            // (The buffer whole, and the entries' pointers into it.)
+            let bytes = adapter_addresses(&adapters, a[3], size, p(1));
+            let _ = memory.write_bytes_at(a[3], &bytes);
             NO_ERROR
         }
         // (name, type, options, servers, &results, reserved)
         "DnsQuery_A" | "DnsQuery_W" | "DnsQuery_UTF8" => {
             let wide = name == "DnsQuery_W";
             let query = if wide {
-                super::read_text(memory, p(0), true)
+                super::read_text_at(memory, a[0], true)
             } else {
-                String::from_utf8_lossy(&crate::win32::read_cstr(memory, p(0))).into_owned()
+                String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, a[0])).into_owned()
             };
-            if query.is_empty() || p(4) == 0 {
+            if query.is_empty() || a[4] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
-            let _ = memory.write_ptr(p(4), 0);
+            let _ = memory.write_ptr_at(a[4], 0);
             if p(1) & 0xFFFF != DNS_TYPE_A {
                 return Some(DNS_ERROR_RCODE_NOT_IMPLEMENTED);
             }
@@ -208,7 +210,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(DNS_ERROR_RCODE_NAME_ERROR);
             }
             let first = address_records(ctx, memory, &query, &addresses, charset(name));
-            let _ = memory.write_ptr(p(4), first as u64);
+            let _ = memory.write_ptr_at(a[4], first as u64);
             NO_ERROR
         }
         // (records, free type): DnsFreeFlat 0, DnsFreeRecordList 1,
@@ -327,14 +329,18 @@ pub fn adapters() -> Vec<Adapter> {
 /// unicast address (unless GAA_FLAG_SKIP_UNICAST), name servers (unless
 /// GAA_FLAG_SKIP_DNS_SERVER), gateway (with GAA_FLAG_INCLUDE_GATEWAYS) and
 /// its strings, in the process's layout (`size`: pointer size).
-pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32) -> Vec<u8> {
+/// (`base` whole: a 64-bit program's buffer may be above 4 GiB, and the
+/// pointers inside it are, #2028.)
+pub fn adapter_addresses(adapters: &[Adapter], base: impl Into<u64>, size: u32, flags: u32) -> Vec<u8> {
+    let base: u64 = base.into();
     let wide = size == 8;
     let (entry, unicast) = if wide { (448u32, 64u32) } else { (376, 48) };
     // IP_ADAPTER_DNS_SERVER_ADDRESS and IP_ADAPTER_GATEWAY_ADDRESS.
     let listed = if wide { 32u32 } else { 24 };
     let mut out: Vec<u8> = Vec::new();
     let put = |out: &mut Vec<u8>, at: usize, bytes: &[u8]| out[at..at + bytes.len()].copy_from_slice(bytes);
-    let ptr = |value: u32| -> Vec<u8> { (value as u64).to_le_bytes()[..size as usize].to_vec() };
+    // (An offset in the entries, as the pointer at `base` it is.)
+    let ptr = |offset: u32| -> Vec<u8> { (base + u64::from(offset)).to_le_bytes()[..size as usize].to_vec() };
     // Offsets of the fields, 64-bit then 32-bit.
     let o = |x64: usize, x86: usize| if wide { x64 } else { x86 };
     // A SOCKADDR_IN of `address`, at the end; its offset.
@@ -351,7 +357,7 @@ pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32)
         out.resize(start + entry as usize, 0);
         let at = |offset: usize| start + offset;
         if let Some(next) = previous_next {
-            put(&mut out, next, &ptr(base + start as u32));
+            put(&mut out, next, &ptr(start as u32));
         }
         previous_next = Some(at(o(8, 8)));
         put(&mut out, at(0), &entry.to_le_bytes());
@@ -376,11 +382,11 @@ pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32)
         if let (0, Some((address, prefix))) = (flags & 1, adapter.address) {
             let item = ((out.len() + 7) & !7) as u32;
             out.resize((item + unicast) as usize, 0);
-            put(&mut out, at(o(24, 16)), &ptr(base + item));
+            put(&mut out, at(o(24, 16)), &ptr(item));
             let a = item as usize;
             put(&mut out, a, &unicast.to_le_bytes());
             let socket = sockaddr(&mut out, address);
-            put(&mut out, a + o(16, 12), &ptr(base + socket));
+            put(&mut out, a + o(16, 12), &ptr(socket));
             put(&mut out, a + o(24, 16), &16u32.to_le_bytes());
             // IpPrefixOriginManual 1 / Dhcp 3 (loopback: WellKnown 2),
             // the suffix's likewise, IpDadStatePreferred.
@@ -399,11 +405,11 @@ pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32)
             for address in addresses {
                 let item = ((out.len() + 7) & !7) as u32;
                 out.resize((item + listed) as usize, 0);
-                put(out, link, &ptr(base + item));
+                put(out, link, &ptr(item));
                 let a = item as usize;
                 put(out, a, &listed.to_le_bytes());
                 let socket = sockaddr(out, *address);
-                put(out, a + o(16, 12), &ptr(base + socket));
+                put(out, a + o(16, 12), &ptr(socket));
                 put(out, a + o(24, 16), &16u32.to_le_bytes());
                 link = a + 8;
             }
@@ -416,7 +422,7 @@ pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32)
         }
         if let Some(server) = adapter.dhcp_server.filter(|_| adapter.dhcp) {
             let socket = sockaddr(&mut out, server);
-            put(&mut out, at(o(232, 184)), &ptr(base + socket));
+            put(&mut out, at(o(232, 184)), &ptr(socket));
             put(&mut out, at(o(240, 188)), &16u32.to_le_bytes());
         }
         // The strings: the adapter's name (ANSI), DNS suffix, description and
@@ -425,7 +431,7 @@ pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32)
             let at_text = (out.len() + 1) & !1;
             out.resize(at_text, 0);
             out.extend_from_slice(&bytes);
-            put(out, field, &ptr(base + at_text as u32));
+            put(out, field, &ptr(at_text as u32));
         };
         text(&mut out, at(o(16, 12)), [adapter.guid.as_bytes(), &[0]].concat());
         let utf16 = |t: &str| t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
@@ -565,6 +571,10 @@ fn free_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: u32) {
         record = next;
     }
 }
+
+#[cfg(test)]
+#[path = "net_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
