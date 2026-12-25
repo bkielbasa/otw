@@ -29,6 +29,7 @@ pub(crate) mod apartment_world;
 pub mod clr;
 mod com;
 pub mod display;
+pub mod dispconfig;
 mod geo;
 pub mod git;
 mod guidstr;
@@ -136,6 +137,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| working_set::arg_count(name))
         .or_else(|| geo::arg_count(name))
         .or_else(|| display::arg_count(name))
+        .or_else(|| dispconfig::arg_count(name))
         // The leaves' (WinINet, IP Helper, DNS, WinHTTP, URLMON;
         // WinTrust, CryptoAPI's newer functions).
         .or_else(|| crate::win32::dlls::registry::nt6_arg_count(name))
@@ -194,6 +196,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| working_set::call(ctx, memory, name, &a))
         .or_else(|| geo::call(ctx, memory, name, &a))
         .or_else(|| display::call(ctx, memory, name, &a))
+        .or_else(|| dispconfig::call(ctx, memory, name, &a))
         .or_else(|| crate::win32::dlls::registry::nt6_call(ctx, memory, name, &a))
         .or_else(|| com::call(ctx, memory, name, &a))
         .or_else(|| path::call(ctx, memory, name, &a))

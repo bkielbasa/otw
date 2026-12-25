@@ -1,0 +1,209 @@
+# Measured by scripts/windows-oracle/disp2159.c on GitHub's windows-2025 runner, run 51785653498 (#2159, #2160).
+# x86 printed the same lines (but arch); windows-2022 the same but qdc.0x52 (87 there) and di.target_badadapter (31 there).
+# The runner's video key GUID is left out ({GUID}).
+arch=x64
+setup.monitor_path=1 edid_len=128
+setup.adapter.0=\\?\vmbus...#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+setup.adapter.1=\\?\root...#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+sizeof.DISPLAY_DEVICEW=840 sizeof.DISPLAY_DEVICEA=424
+edd.null.0=1 err=57005 cb=840 name=\\.\DISPLAY1 string=Microsoft Hyper-V Video flags=0x5 id_shape=AAAAA\{aa9a9999-a999-9aaa-9a99-9999aa9999a9} key=\Registry\Machine\System\CurrentControlSet\Control\Video\{GUID}\0000 written_end=840 id_is_monitor_path_icase=0 id_is_monitor_path=0
+edd.null.1=0 err=57005 written_end=840
+edd.d1.0.flags0=1 err=57005 cb=840 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=AAAAAAA\AAA999A\{9a99a99a-a999-99aa-aaa9-99999aa99999}\9999 key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 written_end=840 id_is_monitor_path_icase=0 id_is_monitor_path=0
+edd.d1.0.flags1=1 err=57005 cb=840 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=\\?\AAAAAAA#AAA999A#9&9a999aa9&9&AAA9999999#{a9a99a9a-aa99-9a99-a999-99a99aa9aaa9} key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 written_end=840 id_is_monitor_path_icase=1 id_is_monitor_path=0
+edd.d1.0.flags2=1 err=57005 cb=840 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=AAAAAAA\AAA999A\{9a99a99a-a999-99aa-aaa9-99999aa99999}\9999 key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 written_end=840 id_is_monitor_path_icase=0 id_is_monitor_path=0
+edd.d1.0.flags80000000=1 err=57005 cb=840 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=AAAAAAA\AAA999A\{9a99a99a-a999-99aa-aaa9-99999aa99999}\9999 key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 written_end=840 id_is_monitor_path_icase=0 id_is_monitor_path=0
+edd.d1.1.flags0=0 err=57005 written_end=840
+edd.d1.1.flags1=0 err=57005 written_end=840
+edd.d1.1.flags2=0 err=57005 written_end=840
+edd.d1.1.flags80000000=0 err=57005 written_end=840
+edd.d1.2.flags0=0 err=57005 written_end=840
+edd.d1.2.flags1=0 err=57005 written_end=840
+edd.d1.2.flags2=0 err=57005 written_end=840
+edd.d1.2.flags80000000=0 err=57005 written_end=840
+edd.name0=1 err=57005 cb=840 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=AAAAAAA\AAA999A\{9a99a99a-a999-99aa-aaa9-99999aa99999}\9999 key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 written_end=840 id_is_monitor_path_icase=0 id_is_monitor_path=0
+edd.name1=1 err=57005 cb=840 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=AAAAAAA\AAA999A\{9a99a99a-a999-99aa-aaa9-99999aa99999}\9999 key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 written_end=840 id_is_monitor_path_icase=0 id_is_monitor_path=0
+edd.name2=0 err=57005 written_end=840
+edd.name3=0 err=57005 written_end=840
+edd.name4=0 err=57005 written_end=840
+edd.name5=0 err=57005 written_end=840
+edd.name6=0 err=57005 written_end=840
+edd.cb0.null=1 err=57005 written_end=4 cb_after=0
+edd.cb0.mon=1 err=57005 written_end=4 cb_after=0
+edd.cb4.null=1 err=57005 written_end=4 cb_after=4
+edd.cb4.mon=1 err=57005 written_end=4 cb_after=4
+edd.cb100.null=1 err=57005 written_end=100 cb_after=100
+edd.cb100.mon=1 err=57005 written_end=100 cb_after=100
+edd.cb328.null=1 err=57005 written_end=328 cb_after=328
+edd.cb328.mon=1 err=57005 written_end=328 cb_after=328
+edd.cb584.null=1 err=57005 written_end=584 cb_after=584
+edd.cb584.mon=1 err=57005 written_end=584 cb_after=584
+edd.cb839.null=1 err=57005 written_end=839 cb_after=839
+edd.cb839.mon=1 err=57005 written_end=839 cb_after=839
+edd.cb940.null=1 err=57005 written_end=940 cb_after=940
+edd.cb940.mon=1 err=57005 written_end=940 cb_after=940
+edd.cb424.null=1 err=57005 written_end=424 cb_after=424
+edd.cb424.mon=1 err=57005 written_end=424 cb_after=424
+edd.nullbuf=fault
+edda.null.0=1 err=57005 name=\\.\DISPLAY1 string=Microsoft Hyper-V Video flags=0x5 written_end=424
+edda.d1.0.flags0=1 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=AAAAAAA\AAA999A\{9a99a99a-a999-99aa-aaa9-99999aa99999}\9999 key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 id_is_monitor_path_icase=0 written_end=424
+edda.d1.0.flags1=1 name=\\.\DISPLAY1\Monitor0 string=Generic PnP Monitor flags=0x3 id_shape=\\?\AAAAAAA#AAA999A#9&9a999aa9&9&AAA9999999#{a9a99a9a-aa99-9a99-a999-99a99aa9aaa9} key=\Registry\Machine\System\CurrentControlSet\Control\Class\{4d36e96e-e325-11ce-bfc1-08002be10318}\0000 id_is_monitor_path_icase=1 written_end=424
+edda.d1.1.flags0=0 err=57005
+edda.d1.1.flags1=0 err=57005
+edda.cbW=1 err=57005 written_end=840
+gdcbs.0x0=87 paths=0 modes=52428
+gdcbs.0x1=0 paths=1 modes=2
+gdcbs.0x2=0 paths=1 modes=2
+gdcbs.0x4=0 paths=1 modes=2
+gdcbs.0x3=87 paths=0 modes=52428
+gdcbs.0x8=87 paths=0 modes=52428
+gdcbs.0x10=87 paths=0 modes=52428
+gdcbs.0x12=0 paths=1 modes=3
+gdcbs.0x11=0 paths=1 modes=3
+gdcbs.0x14=0 paths=1 modes=3
+gdcbs.0x20=87 paths=0 modes=52428
+gdcbs.0x22=0 paths=1 modes=2
+gdcbs.0x40=87 paths=0 modes=52428
+gdcbs.0x42=0 paths=1 modes=2
+gdcbs.0x52=0 paths=1 modes=3
+gdcbs.0x80=87 paths=0 modes=52428
+gdcbs.0x100=87 paths=0 modes=52428
+gdcbs.0x200=87 paths=0 modes=52428
+gdcbs.0x1000=87 paths=0 modes=52428
+gdcbs.0x80000002=0 paths=1 modes=2
+gdcbs.nullpaths=87
+gdcbs.nullmodes=87 paths=52428
+sizeof.PATH_INFO=72 sizeof.MODE_INFO=64 sizeof.PATH_SOURCE=20 sizeof.PATH_TARGET=48 sizeof.TARGET_NAME=420 sizeof.SOURCE_NAME=84 sizeof.ADAPTER_NAME=276 sizeof.PREFERRED=80 sizeof.ACI=32 sizeof.SDR=24 sizeof.BASE=24
+qdc.0x2=0 paths=1 modes=2 path_after_end_untouched=1 mode_after_end_untouched=1
+qdc.0x2.active=1 available=1
+qdc.0x2.path0.flags=0x1 src.adapter_high=0 src.adapter_low_nonzero=1 src.adapter_eq_tgt=1 src.id=0 src.modeidx=0x1 src.status=0x1 tgt.id=0x545648 tgt.modeidx=0x0 tgt.tech=-1 tgt.rot=1 tgt.scaling=1 tgt.refresh=64/1 tgt.scan=1 tgt.available=1 tgt.status=0x1
+qdc.0x2.mode0.type=2 id=0x545648 adapter_same=1 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=1024x768 std=0xff scan=1
+qdc.0x2.mode1.type=1 id=0x0 adapter_same=1 w=1024 h=768 fmt=4 pos=0,0
+qdc.0x1=0 paths=1 modes=2 path_after_end_untouched=1 mode_after_end_untouched=1
+qdc.0x1.active=1 available=1
+qdc.0x1.path0.flags=0x1 src.adapter_high=0 src.adapter_low_nonzero=1 src.adapter_eq_tgt=1 src.id=0 src.modeidx=0x1 src.status=0x1 tgt.id=0x545648 tgt.modeidx=0x0 tgt.tech=-1 tgt.rot=1 tgt.scaling=1 tgt.refresh=64/1 tgt.scan=1 tgt.available=1 tgt.status=0x1
+qdc.0x1.mode0.type=2 id=0x545648 adapter_same=1 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=1024x768 std=0xff scan=1
+qdc.0x1.mode1.type=1 id=0x0 adapter_same=1 w=1024 h=768 fmt=4 pos=0,0
+qdc.0x12=0 paths=1 modes=2 path_after_end_untouched=1 mode_after_end_untouched=1
+qdc.0x12.active=1 available=1
+qdc.0x12.path0.flags=0x1 src.adapter_high=0 src.adapter_low_nonzero=1 src.adapter_eq_tgt=1 src.id=0 src.modeidx=0x1ffff src.status=0x1 tgt.id=0x545648 tgt.modeidx=0xffff tgt.tech=-1 tgt.rot=1 tgt.scaling=1 tgt.refresh=64/1 tgt.scan=1 tgt.available=1 tgt.status=0x1
+qdc.0x12.mode0.type=2 id=0x545648 adapter_same=1 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=1024x768 std=0xff scan=1
+qdc.0x12.mode1.type=1 id=0x0 adapter_same=1 w=1024 h=768 fmt=4 pos=0,0
+qdc.0x11=0 paths=1 modes=2 path_after_end_untouched=1 mode_after_end_untouched=1
+qdc.0x11.active=1 available=1
+qdc.0x11.path0.flags=0x1 src.adapter_high=0 src.adapter_low_nonzero=1 src.adapter_eq_tgt=1 src.id=0 src.modeidx=0x1ffff src.status=0x1 tgt.id=0x545648 tgt.modeidx=0xffff tgt.tech=-1 tgt.rot=1 tgt.scaling=1 tgt.refresh=64/1 tgt.scan=1 tgt.available=1 tgt.status=0x1
+qdc.0x11.mode0.type=2 id=0x545648 adapter_same=1 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=1024x768 std=0xff scan=1
+qdc.0x11.mode1.type=1 id=0x0 adapter_same=1 w=1024 h=768 fmt=4 pos=0,0
+qdc.0x52=0 paths=1 modes=2 path_after_end_untouched=1 mode_after_end_untouched=1
+qdc.0x52.active=1 available=1
+qdc.0x52.path0.flags=0x1 src.adapter_high=0 src.adapter_low_nonzero=1 src.adapter_eq_tgt=1 src.id=0 src.modeidx=0x1ffff src.status=0x1 tgt.id=0x545648 tgt.modeidx=0xffff tgt.tech=-1 tgt.rot=1 tgt.scaling=1 tgt.refresh=64/1 tgt.scan=1 tgt.available=1 tgt.status=0x1
+qdc.0x52.mode0.type=2 id=0x545648 adapter_same=1 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=1024x768 std=0xff scan=1
+qdc.0x52.mode1.type=1 id=0x0 adapter_same=1 w=1024 h=768 fmt=4 pos=0,0
+qdc.0x22=0 paths=1 modes=2 path_after_end_untouched=1 mode_after_end_untouched=1
+qdc.0x22.active=1 available=1
+qdc.0x22.path0.flags=0x1 src.adapter_high=0 src.adapter_low_nonzero=1 src.adapter_eq_tgt=1 src.id=0 src.modeidx=0x1 src.status=0x1 tgt.id=0x545648 tgt.modeidx=0x0 tgt.tech=-1 tgt.rot=1 tgt.scaling=1 tgt.refresh=64/1 tgt.scan=1 tgt.available=1 tgt.status=0x1
+qdc.0x22.mode0.type=2 id=0x545648 adapter_same=1 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=1024x768 std=0xff scan=1
+qdc.0x22.mode1.type=1 id=0x0 adapter_same=1 w=1024 h=768 fmt=4 pos=0,0
+qdc.again=0 luid_same=1
+qdc.db=0 paths=1 modes=2 topology=0x1
+qdc.db.path0.flags=0x1 src.adapter_high=0 src.adapter_low_nonzero=1 src.adapter_eq_tgt=1 src.id=0 src.modeidx=0x1 src.status=0x1 tgt.id=0x545648 tgt.modeidx=0x0 tgt.tech=-1 tgt.rot=1 tgt.scaling=4 tgt.refresh=64/1 tgt.scan=1 tgt.available=1 tgt.status=0x1
+qdc.db.mode0.type=2 id=0x545648 adapter_same=1 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=0x0 std=0xff scan=1
+qdc.db.mode1.type=1 id=0x0 adapter_same=1 w=1024 h=768 fmt=4 pos=0,0
+qdc.db_nulltopo=87
+qdc.active_topo=87 topology=0xcc
+qdc.db_active=87
+qdc.flags0=87
+qdc.flags3=87
+qdc.flags_high=87
+qdc.paths0=87 paths=0 modes=128 touched=0
+qdc.modes1=122 paths=1 modes=1
+qdc.modes0=122 paths=1 modes=0
+qdc.nullpaths=87
+qdc.nullmodes=122
+qdc.null=fault
+di.source=0 name=\\.\DISPLAY1 written_end=84 header_after=1,84
+di.source_is_monitorinfo=1
+di.source_badid=31
+di.source_badadapter=31
+di.source_small=87
+di.source_big=87
+di.source_size0=31
+di.source_with_target_id=31
+di.target=0 flags=0x5 tech=-1 mfg_eq_edid_le=1 mfg_eq_edid_be=0 product_eq_edid=1 connector=0 name_len=13 name_is_edid=1 path=\\?\DISPLAY...#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7} path_is_setup=0 path_is_setup_icase=1 written_end=420
+di.target.path_shape=\\?\AAAAAAA#AAA999A#9&9a999aa9&9&AAA9999999#{a9a99a9a-aa99-9a99-a999-99a99aa9aaa9}
+di.target_with_source_id=87
+di.target_badadapter=87
+di.target_small=87
+di.adapter=0 match=0 exact=0 path=\\?\VMBUS...#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+di.adapter_anyid=0
+di.adapter_badadapter=87
+di.preferred=0 w=1024 h=768 pixelrate=4294967294 hsync=4294967294/4294967294 vsync=4294967294/4294967294 active=1024x768 total=1024x768 std=0xff scan=1
+di.aci=0 value=0xccccccc0 encoding=0 bpc=8 written_end=32
+di.aci_source_id=31
+di.sdr=0 level=1000
+di.base=0 tech=-1
+di.virtres=50 value=0xcccccccc size=24
+di.type0=87 header_only=87
+di.type1=87 header_only=87
+di.type2=87 header_only=87
+di.type3=87 header_only=87
+di.type4=87 header_only=87
+di.type5=87 header_only=87
+di.type6=87 header_only=87
+di.type7=87 header_only=87
+di.type8=87 header_only=87
+di.type9=87 header_only=87
+di.type10=87 header_only=87
+di.type11=87 header_only=87
+di.type12=87 header_only=87
+di.type13=87 header_only=87
+di.type14=87 header_only=87
+di.type15=87 header_only=87
+di.type16=87 header_only=87
+di.type17=87 header_only=87
+di.type18=87 header_only=87
+di.type19=87 header_only=87
+di.type20=87 header_only=87
+di.type_max=87
+di.null=31
+dset.type0=87
+dset.type1=87
+dset.type2=87
+dset.type3=87
+dset.type4=87
+dset.type5=87
+dset.type6=87
+dset.type7=87
+dset.type8=87
+dset.type9=87
+dset.type10=87
+dset.type11=87
+dset.type12=87
+dset.type13=87
+dset.type14=87
+dset.type15=87
+dset.type16=87
+dset.type17=87
+dset.type18=87
+dset.type19=87
+dset.type20=87
+dset.aci_off=50 size=24
+dset.aci_on=50
+dset.aci_big=87
+dset.aci_badadapter=87
+dset.persist_off=87 size=24
+dset.virtres_off=50
+dset.null=31
+sdc.validate_supplied=0
+sdc.validate_supplied_nomodes=87
+sdc.validate_internal=0
+sdc.validate_extend=31
+sdc.validate_clone=31
+sdc.validate_external=31
+sdc.validate_supplied_topo=87
+sdc.flags0=87
+sdc.validate_only=87
+sdc.validate_both=87
+sdc.supplied_nullpaths=87
+sdc.apply_same=0
+sdc.validate_badmode=1610
+done=1

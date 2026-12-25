@@ -188,6 +188,12 @@ fn chromaticity() -> [u8; 10] {
     ]
 }
 
+/// The blanking of OTW's timings (reduced blanking): pixels across and
+/// lines down beyond the visible ones. The display configuration's
+/// target modes (`nt6::dispconfig`) total the same.
+pub const H_BLANK: u32 = 160;
+pub const V_BLANK: u32 = 30;
+
 /// A detailed timing descriptor for the mode at 60 Hz with reduced
 /// blanking (160 pixels across: 48 front porch, 32 sync; 30 lines down: 3
 /// front porch, 6 sync), its size in millimetres, digital separate sync.
@@ -195,8 +201,8 @@ fn chromaticity() -> [u8; 10] {
 /// modes are cut to them.
 fn detailed_timing(width: u32, height: u32, mm_w: u32, mm_h: u32) -> [u8; 18] {
     let (h, v) = (width.clamp(1, 4095), height.clamp(1, 4095));
-    let (h_blank, h_front, h_sync) = (160u32, 48u32, 32u32);
-    let (v_blank, v_front, v_sync) = (30u32, 3u32, 6u32);
+    let (h_blank, h_front, h_sync) = (H_BLANK, 48u32, 32u32);
+    let (v_blank, v_front, v_sync) = (V_BLANK, 3u32, 6u32);
     let clock = ((u64::from(h + h_blank) * u64::from(v + v_blank) * 60) / 10_000).clamp(1, 0xFFFF) as u16;
     let (mm_w, mm_h) = (mm_w.min(4095), mm_h.min(4095));
     let mut d = [0u8; 18];

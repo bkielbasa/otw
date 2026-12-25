@@ -827,6 +827,9 @@ GUARDED = {
     "LoadMenuIndirectW", "LoadMenuA", "LoadMenuW", "LoadAcceleratorsA", "LoadAcceleratorsW",
     "PropertySheetA", "PropertySheetW", "PropertySheet", "CreatePropertySheetPageA",
     "CreatePropertySheetPageW", "CreatePropertySheetPage",
+    # #2159: the display configuration (nt6/dispconfig.rs).
+    "GetDisplayConfigBufferSizes", "QueryDisplayConfig", "DisplayConfigGetDeviceInfo",
+    "DisplayConfigSetDeviceInfo", "SetDisplayConfig",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

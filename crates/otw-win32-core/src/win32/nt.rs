@@ -382,7 +382,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetSystemCpuSetInformation" => 5,
         "LCIDToLocaleName" => 4,
         "LocaleNameToLCID" => 2,
-        "GetDisplayConfigBufferSizes" => 3,
         "RoActivateInstance" => 2,
         "VirtualAlloc" | "VirtualProtect" => 4,
         "VirtualFree" | "VirtualQuery" => 3,
@@ -2492,7 +2491,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "IsValidSecurityDescriptor" => ok(1),
-        "GetDisplayConfigBufferSizes" => ok(50), // ERROR_NOT_SUPPORTED
         "GetSystemCpuSetInformation" => {
             // (buffer, length, &returned, process, flags): a CPU set for
             // each processor OTW reports (#468; SYSTEM_CPU_SET_INFORMATION,

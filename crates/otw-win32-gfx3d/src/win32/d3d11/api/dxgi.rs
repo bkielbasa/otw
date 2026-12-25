@@ -32,9 +32,10 @@ fn put_word(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     }
 }
 
-/// The adapters' LUIDs: distinct and the same for the whole run.
+/// The adapters' LUIDs: distinct and the same for the whole run; the
+/// display one's is the display configuration's adapter (`gpu`).
 pub(super) fn adapter_luid(index: u32) -> u64 {
-    0x4F_5457 + u64::from(index)
+    crate::win32::gpu::DISPLAY_LUID + u64::from(index)
 }
 
 /// The adapters' shared system memory: half the memory, as Windows

@@ -67,6 +67,9 @@ impl Proc {
             "CFGMGR32.dll"
         } else if name.starts_with("Reg") {
             "ADVAPI32.dll"
+        } else if name.contains("Display") || name.starts_with("GetMonitorInfo") || name.starts_with("MonitorFrom") {
+            // (The display configuration's tests, `nt6::dispconfig`.)
+            "USER32.dll"
         } else {
             "SETUPAPI.dll"
         };

@@ -53,6 +53,12 @@ pub const DESCRIPTION: &str = "Microsoft Basic Render Driver";
 /// The display device's name, `DISPLAY_DEVICE.DeviceString` (its driver
 /// key's `DriverDesc`).
 pub const DISPLAY_DESCRIPTION: &str = "Microsoft Basic Display Driver";
+/// The display adapter's LUID, the same for the whole run: DXGI's adapter
+/// 0 and the display configuration's paths (`nt6::dispconfig`) carry it,
+/// so a program matching the two (Chromium's colour spaces) finds one
+/// adapter. (Windows hands its adapters LUIDs at boot; its
+/// AllocateLocallyUniqueId's, from 0x10000 in OTW, never meet it.)
+pub const DISPLAY_LUID: u64 = 0x4F_5457;
 /// The display device's ID, as `DISPLAY_DEVICE.DeviceID` gives it: its
 /// first hardware ID.
 pub const DEVICE_ID: &str = r"ROOT\BasicDisplay";
