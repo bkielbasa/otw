@@ -61,7 +61,8 @@ impl Desktop {
                 }
                 // (What the user's choice to show its icons is kept by, #500.)
                 let exe = alloc::string::String::from_utf8_lossy(&shared.program_path).into_owned();
-                self.tray.add(r.id, &r.name, &mut shared.gui, pid, &exe);
+                // (With the planes OTW keeps of its icons, #2141.)
+                self.tray.add_state(r.id, &r.name, &mut shared, pid, &exe);
             }
         }
         for pid in told {

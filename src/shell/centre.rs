@@ -417,7 +417,7 @@ impl Centre {
                         theme::rounded(p, r, s.px(4), theme::menu_hot());
                     }
                     let Some((app, list)) = view.groups.get(g as usize) else { continue };
-                    let icon = list.first().and_then(|n| n.icon.clone()).map_or_else(|| icons::Picture::Art(list.first().map_or(icons::Art::Program, |n| n.glyph)), icons::Picture::Bitmap);
+                    let icon = list.first().map_or(icons::Picture::Art(icons::Art::Program), |n| n.icon_picture());
                     icon.draw(p, r.left + s.px(4), r.top + (r.height() - s.px(ICON)) / 2, s.px(ICON));
                     let label = format!("{} ({})", app.name, list.len());
                     let left = r.left + s.px(4 + ICON + 8);

@@ -1,0 +1,107 @@
+comctl32 6
+SM_CXCURSOR 32 SM_CYCURSOR 32 SM_CXICON 32
+IDC_ARROW 32512: handle made
+  GetIconInfo 1 fIcon 0 hot 0,0 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 0,0 wResID 32512 mod "USER32" res ""
+IDC_IBEAM 32513: handle made
+  GetIconInfo 1 fIcon 0 hot 8,9 mask 32x64 1bpp colour none
+  ExW 1 fIcon 0 hot 8,9 wResID 32513 mod "USER32" res ""
+IDC_WAIT 32514: handle made
+  GetIconInfo 1 fIcon 0 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 16,16 wResID 0 mod "" res ""
+IDC_CROSS 32515: handle made
+  GetIconInfo 1 fIcon 0 hot 16,16 mask 32x64 1bpp colour none
+  ExW 1 fIcon 0 hot 16,16 wResID 32515 mod "USER32" res ""
+IDC_UPARROW 32516: handle made
+  GetIconInfo 1 fIcon 0 hot 4,0 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 4,0 wResID 32516 mod "USER32" res ""
+IDC_SIZE 32640: handle NULL
+IDC_ICON 32641: handle NULL
+IDC_SIZENWSE 32642: handle made
+  GetIconInfo 1 fIcon 0 hot 8,8 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 8,8 wResID 32642 mod "USER32" res ""
+IDC_SIZENESW 32643: handle made
+  GetIconInfo 1 fIcon 0 hot 8,8 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 8,8 wResID 32643 mod "USER32" res ""
+IDC_SIZEWE 32644: handle made
+  GetIconInfo 1 fIcon 0 hot 11,4 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 11,4 wResID 32644 mod "USER32" res ""
+IDC_SIZENS 32645: handle made
+  GetIconInfo 1 fIcon 0 hot 4,11 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 4,11 wResID 32645 mod "USER32" res ""
+IDC_SIZEALL 32646: handle made
+  GetIconInfo 1 fIcon 0 hot 11,11 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 11,11 wResID 32646 mod "USER32" res ""
+IDC_NO 32648: handle made
+  GetIconInfo 1 fIcon 0 hot 8,8 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 8,8 wResID 32648 mod "USER32" res ""
+IDC_HAND 32649: handle made
+  GetIconInfo 1 fIcon 0 hot 6,0 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 6,0 wResID 32649 mod "USER32" res ""
+IDC_APPSTARTING 32650: handle made
+  GetIconInfo 1 fIcon 0 hot 0,8 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 0,8 wResID 0 mod "" res ""
+IDC_HELP 32651: handle made
+  GetIconInfo 1 fIcon 0 hot 0,0 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 0,0 wResID 32651 mod "USER32" res ""
+IDC_PIN 32671: handle made
+  GetIconInfo 1 fIcon 0 hot 6,0 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 6,0 wResID 32671 mod "USER32" res ""
+IDC_PERSON 32672: handle made
+  GetIconInfo 1 fIcon 0 hot 6,0 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 0 hot 6,0 wResID 32672 mod "USER32" res ""
+copycursor-IDC_IBEAM 32513: handle made
+  GetIconInfo 1 fIcon 0 hot 8,9 mask 32x64 1bpp colour none
+  ExW 1 fIcon 0 hot 8,9 wResID 0 mod "" res ""
+IDI_APPLICATION 32512: handle made
+  GetIconInfo 1 fIcon 1 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 1 hot 16,16 wResID 32512 mod "USER32" res ""
+IDI_HAND 32513: handle made
+  GetIconInfo 1 fIcon 1 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 1 hot 16,16 wResID 32513 mod "USER32" res ""
+IDI_QUESTION 32514: handle made
+  GetIconInfo 1 fIcon 1 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 1 hot 16,16 wResID 32514 mod "USER32" res ""
+IDI_EXCLAMATION 32515: handle made
+  GetIconInfo 1 fIcon 1 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 1 hot 16,16 wResID 32515 mod "USER32" res ""
+IDI_ASTERISK 32516: handle made
+  GetIconInfo 1 fIcon 1 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 1 hot 16,16 wResID 32516 mod "USER32" res ""
+IDI_WINLOGO 32517: handle made
+  GetIconInfo 1 fIcon 1 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 1 hot 16,16 wResID 32517 mod "USER32" res ""
+IDI_SHIELD 32518: handle made
+  GetIconInfo 1 fIcon 1 hot 16,16 mask 32x32 1bpp colour 32x32 32bpp
+  ExW 1 fIcon 1 hot 16,16 wResID 32518 mod "USER32" res ""
+sheet: made
+  tab image list made, 2 images image 16x256 4bpp mask 16x256 1bpp
+  image 0 ILD_NORMAL 1: (2,2) 00000080 (12,2) 0000FF00
+  image 0 ILD_TRANSPARENT 1: (2,2) 00000080 (12,2) 0000FF00
+  image 0 ILD_IMAGE 1: (2,2) 00000080 (12,2) 00000080
+  image 0 ILD_MASK 1: (2,2) 00000000 (12,2) 0000FF00
+  image 1 ILD_NORMAL 1: (2,2) 00000000 (12,2) 00000000
+  image 1 ILD_TRANSPARENT 1: (2,2) 00000000 (12,2) 00000000
+  image 1 ILD_IMAGE 1: (2,2) 00000000 (12,2) 00000000
+  image 1 ILD_MASK 1: (2,2) 00000000 (12,2) 00000000
+  tab client 0,0,326,212 item 0 2,2,52,21 item 1 52,2,113,21 (selected 0)
+  tab 0: no 0x123456
+status bar: made
+  part 0 0,2,200,23 icon at 2,4; row 6 from 1: 00FF00 123456 123456 123456 123456 123456 123456 123456 123456 12CB56 12CB56 12CB56 12CB56 12CB56 12CB56 12CB56 12CB56 00FF00
+  part 1 202,2,468,23 icon at 204,4; row 6 from 203: 00FF00 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 00FF00
+comctl32 5
+sheet: made
+  tab image list made, 2 images image 64x48 4bpp mask 64x48 1bpp
+  image 0 ILD_NORMAL 1: (2,2) 00000080 (12,2) 0000FF80
+  image 0 ILD_TRANSPARENT 1: (2,2) 00000080 (12,2) 0000FF80
+  image 0 ILD_IMAGE 1: (2,2) 00000080 (12,2) 00000080
+  image 0 ILD_MASK 1: (2,2) 00000000 (12,2) 0000FF00
+  image 1 ILD_NORMAL 1: (2,2) 00000000 (12,2) 00000000
+  image 1 ILD_TRANSPARENT 1: (2,2) 00000000 (12,2) 00000000
+  image 1 ILD_IMAGE 1: (2,2) 00000000 (12,2) 00000000
+  image 1 ILD_MASK 1: (2,2) 00000000 (12,2) 00000000
+  tab client 0,0,326,212 item 0 2,2,52,21 item 1 52,2,113,21 (selected 0)
+  tab 0: no 0x123456
+status bar: made
+  part 0 0,2,200,22 icon at 2,4; row 6 from 1: 00FF00 123456 123456 123456 123456 123456 123456 123456 123456 12CB56 12CB56 12CB56 12CB56 12CB56 12CB56 12CB56 12CB56 00FF00
+  part 1 202,2,466,22 icon at 204,4; row 6 from 203: 00FF00 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 09992B 00FF00

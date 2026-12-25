@@ -1,0 +1,37 @@
+name: icon2141
+on:
+  push:
+    branches: [ci-2141]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: System cursors' and icons' GetIconInfo, property sheet tab icons (#2141, #2142)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /DV6 icon2141.c /Fe:icon2141.exe user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 icon2141.c /Fe:icon2141v5.exe user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "icon2141.exe > out\icon2141.txt 2>&1"
+          cmd /c "icon2141v5.exe >> out\icon2141.txt 2>&1"
+          Get-Content out\icon2141.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: icon2141-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

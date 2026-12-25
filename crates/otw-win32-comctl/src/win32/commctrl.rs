@@ -50,6 +50,8 @@ mod statusbar_tests;
 #[cfg(test)]
 mod statusbar_icon_tests;
 #[cfg(test)]
+mod statusbar_icon_planes_tests;
+#[cfg(test)]
 mod statusbar_owner_tests;
 #[cfg(test)]
 mod statusbar_grip_tests;

@@ -69,6 +69,29 @@ pub fn draw(p: &mut Painter<'_>, bitmap: &Bitmap, x: i32, y: i32, size: i32, sel
     }
 }
 
+/// [`draw`] of an icon with the planes OTW keeps of it (a notification-area
+/// icon, #2141): the same place and size (nearest neighbour), each pixel
+/// what its planes draw over what is under it, as DrawIconEx's DI_NORMAL
+/// (where the AND mask is 1 what is under XOR its colour; a 32-bit icon's
+/// alpha blended). Without planes, [`draw`].
+pub fn draw_with_planes(p: &mut Painter<'_>, bitmap: &Bitmap, planes: Option<&crate::win32::user::icon_planes::IconPlanes>, x: i32, y: i32, size: i32) {
+    let Some(planes) = planes.filter(|planes| planes.width > 0 && planes.height > 0) else {
+        return draw(p, bitmap, x, y, size, false);
+    };
+    if p.zoom.active() {
+        let (zoom, side) = (p.zoom, p.zoom.size(size));
+        return p.unzoomed(|p| draw_with_planes(p, bitmap, Some(planes), zoom.map_x(x), zoom.map_y(y), side));
+    }
+    for dy in 0..size {
+        let sy = dy * planes.height / size;
+        for dx in 0..size {
+            let sx = dx * planes.width / size;
+            let under = p.under(x + dx, y + dy);
+            p.pixel(x + dx, y + dy, planes.pixel(sx, sy, under, crate::win32::user::icon_planes::DI_NORMAL));
+        }
+    }
+}
+
 /// Draw the shortcut arrow over an icon drawn at (x, y) with `size`, in
 /// its lower left corner.
 pub fn draw_shortcut_overlay(p: &mut Painter<'_>, x: i32, y: i32, size: i32) {

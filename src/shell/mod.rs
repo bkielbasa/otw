@@ -312,6 +312,9 @@ impl TrayEvent {
 #[derive(Clone, Debug, Default)]
 pub struct TrayItem {
     pub icon: Option<Bitmap>,
+    /// The planes OTW keeps of its icon's handle, if any: `icon` is drawn
+    /// by them, as DrawIconEx draws it (#2141).
+    pub planes: Option<std::sync::Arc<crate::win32::user::icon_planes::IconPlanes>>,
     pub tip: String,
     /// The program draws its own tip (version 4 without `NIF_SHOWTIP`):
     /// the shell shows none and says `PopupOpen`/`PopupClose` instead.

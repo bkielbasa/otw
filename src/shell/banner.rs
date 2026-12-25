@@ -205,7 +205,7 @@ pub fn paint(p: &mut Painter<'_>, banners: &[Banner], layout: &Layout, hot: Opti
         let Some(notice) = banners.iter().map(|b| &b.notice).find(|n| n.id == *id) else { continue };
         let hot_card = hot.is_some_and(|h| h.notice() == *id);
         theme::rounded_box(p, *card, s.px(8), if hot_card { theme::raised() } else { theme::surface() }, theme::border());
-        let icon = notice.icon.clone().map_or(icons::Picture::Art(notice.glyph), icons::Picture::Bitmap);
+        let icon = notice.icon_picture();
         icon.draw(p, card.left + s.px(PAD), card.top + s.px(PAD), s.px(ICON));
         let (left, width) = text_box(*card, s);
         let close_w = s.px(CLOSE + PAD / 2);

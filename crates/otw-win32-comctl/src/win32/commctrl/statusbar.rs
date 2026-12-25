@@ -216,6 +216,7 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     let ink = if themed { crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Status, 0, 1).map_or(sys_color(18), |l| l.text) } else { sys_color(18) };
     let clip = if status.printing { None } else { update.as_ref() };
+    let planes = part_icon_planes(ctx, &status, parts.len());
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
         use crate::win32::uxtheme::{draw, look::Class};
@@ -224,7 +225,7 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
         if themed {
             draw::part(p, Class::Status, 0, 1, Rect::new(0, 0, width, height));
         }
-        for (rect, part) in rects.iter().zip(&parts) {
+        for ((rect, part), planes) in rects.iter().zip(&parts).zip(&planes) {
             let flags = part.flags;
             if themed {
                 if flags & SBT_NOBORDERS == 0 {
@@ -237,15 +238,10 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 p.vline(rect.right - 1, rect.top, rect.bottom, sys_color(20));
             }
             // Its icon (#1291), an owner-drawn part's too, drawn whole
-            // where it falls, above and below the part as well.
+            // where it falls, above and below the part as well; by its
+            // planes where OTW keeps them, as DrawIconEx draws it (#2141).
             if let Some((ix, iy, image)) = &part.icon {
-                for row in 0..image.height {
-                    for column in 0..image.width {
-                        if let Some(colour) = image.pixels[(row * image.width + column) as usize] {
-                            p.pixel(ix + column, iy + row, colour);
-                        }
-                    }
-                }
+                user::icon_shown::paint(p, &user::icon_shown::Shown::with_planes(image.clone(), planes.clone()), *ix, *iy);
             }
             if flags & SBT_OWNERDRAW != 0 {
                 continue;
@@ -429,6 +425,18 @@ pub(super) struct StatusText {
 fn part_icon(ctx: &ApiContext, status: &StatusBar, part: u32) -> Option<crate::win32::icon::IconImage> {
     let handle = if part == 255 { status.simple_icon } else { status.icons.get(&part).copied()? };
     ctx.shared.borrow().gui.icons.get(&handle).map(|icon| icon.large.clone())
+}
+
+/// The planes OTW keeps of each of `count` parts' icons (#2141; simple
+/// mode's own in simple mode), [`part_icon`]'s order.
+fn part_icon_planes(ctx: &ApiContext, status: &StatusBar, count: usize) -> Vec<Option<std::sync::Arc<crate::win32::user::icon_planes::IconPlanes>>> {
+    let shared = ctx.shared.borrow();
+    (0..count as u32)
+        .map(|index| {
+            let handle = if status.simple { status.simple_icon } else { status.icons.get(&index).copied().unwrap_or(0) };
+            crate::win32::user::icon_planes::planes_in(&shared, handle, false)
+        })
+        .collect()
 }
 
 /// Each part's text in the bar's font, where it is drawn in its part's

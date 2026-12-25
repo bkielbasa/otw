@@ -326,6 +326,7 @@ mod task_manager;
 mod taskbar_buttons;
 mod test_bridge;
 mod text_boxes;
+mod tray_icon_planes;
 mod tray_icons;
 mod wifi_and_internet;
 mod zip_folders;

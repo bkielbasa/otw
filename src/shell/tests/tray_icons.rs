@@ -154,7 +154,7 @@ fn the_program_icons_slots_say_where_each_icon_is_and_a_new_one_goes_beside_the_
 
 /// The tests of the bridge publish where the icons are (one list for
 /// the process): one at a time.
-static TRAY_PLACED: ::std::sync::Mutex<()> = ::std::sync::Mutex::new(());
+pub(super) static TRAY_PLACED: ::std::sync::Mutex<()> = ::std::sync::Mutex::new(());
 
 #[test]
 fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {

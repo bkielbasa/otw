@@ -161,6 +161,9 @@ pub struct Notice {
     pub app: App,
     /// Its program's icon, else `glyph`.
     pub icon: Option<Bitmap>,
+    /// The planes OTW keeps of `icon`'s handle (a balloon's program icon,
+    /// #2141): it is drawn by them, as DrawIconEx draws it.
+    pub icon_planes: Option<std::sync::Arc<crate::win32::user::icon_planes::IconPlanes>>,
     /// A picture under the text (a screenshot's thumbnail); not kept in
     /// the list across restarts, but made again from its file (#617).
     pub picture: Option<Bitmap>,
@@ -194,6 +197,7 @@ impl Notice {
             id: 0,
             app,
             icon: None,
+            icon_planes: None,
             picture: None,
             glyph: Art::Program,
             title: title.into(),
@@ -218,6 +222,24 @@ impl Notice {
     pub fn icon(mut self, icon: Option<Bitmap>) -> Self {
         self.icon = icon;
         self
+    }
+
+    /// Its icon as a program's icon is shown (#2141): the image with the
+    /// planes it was made of.
+    pub fn shown_icon(mut self, icon: Option<crate::shell::icons::Shown>) -> Self {
+        self.icon_planes = icon.as_ref().and_then(|shown| shown.planes.clone());
+        self.icon = icon.map(|shown| shown.image);
+        self
+    }
+
+    /// What it shows as its icon: its icon (by its planes where it has
+    /// them), else its glyph.
+    pub fn icon_picture(&self) -> crate::shell::icons::Picture {
+        use crate::shell::icons::{Picture, Shown};
+        match &self.icon {
+            Some(image) => Picture::of_shown(Shown { image: image.clone(), planes: self.icon_planes.clone() }),
+            None => Picture::Art(self.glyph),
+        }
     }
 
     pub fn picture(mut self, picture: Bitmap) -> Self {

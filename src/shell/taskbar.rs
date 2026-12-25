@@ -18,7 +18,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::Draw;
 
-use super::icons::{self, Bitmap, Art};
+use super::icons::{self, Art};
 use super::notify_settings::{file_name, Store};
 use super::panel::{self, Scale};
 use super::{fit, Key, Mods, Shell};
@@ -42,8 +42,8 @@ pub struct Row {
     /// Its tip (now, or when first seen) and where the program is.
     pub detail: String,
     pub promoted: bool,
-    /// Its picture, while it runs.
-    pub icon: Option<Bitmap>,
+    /// Its picture, while it runs (with its planes, #2141).
+    pub icon: Option<icons::Shown>,
 }
 
 /// What the page asked for.
@@ -234,7 +234,7 @@ impl Page {
         }
         for (index, row) in self.rows.iter().enumerate() {
             let (Some(rect), Some(switch)) = (self.row_rect(index), self.switch_rect(index)) else { continue };
-            let icon = row.icon.clone().map_or(icons::Picture::Art(Art::Program), icons::Picture::Bitmap);
+            let icon = row.icon.clone().map_or(icons::Picture::Art(Art::Program), icons::Picture::of_shown);
             icon.draw(p, rect.left + 4, rect.top + (rect.height() - 16) / 2, 16);
             let text_w = switch.left - 10 - (rect.left + 30);
             let color = if self.show_all { theme::text_dim() } else { theme::text() };
@@ -279,7 +279,7 @@ impl Shell {
                     Some(guid) => format!("{}, icon {}", file_name(&s.exe), &super::notify_settings::guid_text(&guid)[1..9]),
                     None => format!("{}, icon {}", file_name(&s.exe), s.id),
                 };
-                Row { key: s.key, name, detail, promoted: s.promoted, icon: running.and_then(|i| self.tray[i].icon.clone()) }
+                Row { key: s.key, name, detail, promoted: s.promoted, icon: running.and_then(|i| Some(icons::Shown { image: self.tray[i].icon.clone()?, planes: self.tray[i].planes.clone() })) }
             })
             .collect();
         // By name, as Windows lists them; a program with several icons

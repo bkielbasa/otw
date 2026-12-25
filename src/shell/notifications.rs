@@ -116,10 +116,11 @@ fn string(path: &str, value: &str) -> Option<String> {
 }
 
 /// A program's notice from its balloon (`NIF_INFO`): its program's name
-/// and icon, `NIIF_NOSOUND`, and the click going back to it.
-pub fn balloon_notice(program: &str, token: u64, title: &str, text: &str, flags: u32, icon: Option<icons::Bitmap>) -> Notice {
+/// and icon (with its planes, #2141), `NIIF_NOSOUND`, and the click going
+/// back to it.
+pub fn balloon_notice(program: &str, token: u64, title: &str, text: &str, flags: u32, icon: Option<icons::Shown>) -> Notice {
     const NIIF_NOSOUND: u32 = 0x10;
-    let mut notice = Notice::new(App::program(program), title, text).icon(icon).token(token).action(Action::Program);
+    let mut notice = Notice::new(App::program(program), title, text).shown_icon(icon).token(token).action(Action::Program);
     if flags & NIIF_NOSOUND != 0 {
         notice = notice.silent();
     }

@@ -19,7 +19,10 @@ use super::notifications::{balloon_notice, toast_notice};
 use super::{Shell, TrayEvent, TrayItem};
 use crate::win32::notifyicon::{self, Placed, TrayInput};
 use crate::win32::toasts::{self, Request};
-use crate::win32::GuiState;
+use crate::win32::user::icon_planes::{self, IconPlanes};
+use crate::win32::user::icon_shown::Shown;
+use crate::win32::{GuiState, SharedState};
+use std::sync::Arc;
 
 /// A program's icon: which program (the desktop's id for it), its
 /// process, and the icon's window and id.
@@ -180,7 +183,7 @@ struct Gathered {
     items: Vec<TrayItem>,
     owners: Vec<Owner>,
     guids: Vec<Option<[u8; 16]>>,
-    balloons: Vec<(Owner, String, notifyicon::Balloon, Option<super::icons::Bitmap>)>,
+    balloons: Vec<(Owner, String, notifyicon::Balloon, Option<Shown>)>,
     focus: Option<Owner>,
     /// Toasts shown and taken back: (program, pid, its file name, what).
     toasts: Vec<(u64, u32, String, Request)>,
@@ -298,15 +301,41 @@ impl Bridge {
     /// which the user's choice to show its icons on the taskbar or behind
     /// ^ is kept by (#500).
     pub fn add(&mut self, program: u64, name: &str, gui: &mut GuiState, pid: u32, exe: &str) {
+        self.add_with_planes(program, name, gui, pid, exe, &[]);
+    }
+
+    /// [`Bridge::add`] of a program's whole state: its icons come with the
+    /// planes OTW keeps of their handles (#2141), which draw them as
+    /// DrawIconEx does (a mask-1 pixel what is under XOR its colour, a
+    /// 32-bit icon's alpha blended).
+    pub fn add_state(&mut self, program: u64, name: &str, shared: &mut SharedState, pid: u32, exe: &str) {
+        let planes: Vec<(u32, Arc<IconPlanes>)> = shared.gui.tray.iter().filter_map(|t| Some((t.icon, icon_planes::planes_in(shared, t.icon, true)?))).collect();
+        self.add_with_planes(program, name, &mut shared.gui, pid, exe, &planes);
+    }
+
+    fn add_with_planes(&mut self, program: u64, name: &str, gui: &mut GuiState, pid: u32, exe: &str, planes: &[(u32, Arc<IconPlanes>)]) {
         let Some(g) = &mut self.gathering else { return };
+        let planes_of = |handle: u32| planes.iter().find(|(h, _)| *h == handle).map(|(_, p)| p.clone());
         for icon in gui.tray.iter().filter(|t| !t.hidden) {
-            g.items.push(TrayItem { icon: gui.small_icon(icon.icon).cloned(), tip: icon.tip.clone(), own_tip: !icon.shell_tip(), exe: exe.to_owned(), id: icon.id, guid: icon.guid });
+            g.items.push(TrayItem {
+                icon: gui.small_icon(icon.icon).cloned(),
+                planes: planes_of(icon.icon),
+                tip: icon.tip.clone(),
+                own_tip: !icon.shell_tip(),
+                exe: exe.to_owned(),
+                id: icon.id,
+                guid: icon.guid,
+            });
             g.owners.push(Owner { program, pid, hwnd: icon.hwnd, id: icon.id });
             g.guids.push(icon.guid);
         }
         let requests = gui.take_tray_requests();
         for balloon in requests.balloons {
-            let image = gui.tray.iter().find(|t| (t.hwnd, t.id) == (balloon.hwnd, balloon.id)).and_then(|t| gui.small_icon(t.icon).cloned());
+            let image = gui
+                .tray
+                .iter()
+                .find(|t| (t.hwnd, t.id) == (balloon.hwnd, balloon.id))
+                .and_then(|t| Some(Shown { image: gui.small_icon(t.icon)?.clone(), planes: planes_of(t.icon) }));
             g.balloons.push((Owner { program, pid, hwnd: balloon.hwnd, id: balloon.id }, name.to_owned(), balloon, image));
         }
         if let Some((hwnd, id)) = requests.focus {
