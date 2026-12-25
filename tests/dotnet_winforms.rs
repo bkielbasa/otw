@@ -102,9 +102,13 @@ fn form_client() -> (i32, i32) {
     (FORM_AT.0 + left, FORM_AT.1 + top)
 }
 
-/// An input script whose `m x y` steps are written in the form's client
-/// area, as the runner wants it: on the screen. (Its other steps, and an
-/// `m #id x y`, are as they were.)
+/// What a selected row of a list with the focus is drawn on
+/// (COLOR_HIGHLIGHT): the script waits for it after its clicks.
+const HIGHLIGHT: u32 = 0x0078D7;
+
+/// An input script whose `m x y`, `p x y ...` and `c x y ...` steps are
+/// written in the form's client area, as the runner wants it: on the
+/// screen. (Its other steps, and an `m #id x y`, are as they were.)
 fn on_screen(script: &str, (left, top): (i32, i32)) -> String {
     let steps: Vec<String> = script
         .split(';')
@@ -112,6 +116,9 @@ fn on_screen(script: &str, (left, top): (i32, i32)) -> String {
             let words: Vec<&str> = step.split_whitespace().collect();
             match words[..] {
                 ["m", x, y] => format!("m {} {}", x.parse::<i32>().expect("m x y") + left, y.parse::<i32>().expect("m x y") + top),
+                [wait @ ("p" | "c"), x, y, ref rest @ ..] => {
+                    format!("{wait} {} {} {}", x.parse::<i32>().expect("x") + left, y.parse::<i32>().expect("y") + top, rest.join(" "))
+                }
                 _ => step.trim().to_string(),
             }
         })
@@ -140,6 +147,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "120");
     let shot = drive.join("shot.ppm");
+    let selected_shot = drive.join("selected.ppm");
     let list_shot = drive.join("list.ppm");
     let header_shot = drive.join("header.ppm");
     let edit_shot = drive.join("edit.ppm");
@@ -156,14 +164,21 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // Location and its border, 2); `on_screen` and `form` add where that
     // is on the screen, which follows the frame's metrics (#883).
     // The button at (10, 240), 100 x 30, the ListView's first item at
-    // (92, 12). Two clicks on the button, one on the first item, then
-    // Escape. Then a click on the ComboBox at (250, 470) opens its list,
+    // (92, 12). Two clicks on the button, the first screenshot (the
+    // squares unselected), one click on the first item and a screenshot
+    // of it selected. Then a click on the ComboBox at (250, 470) opens its list,
     // a second screenshot, a press outside the list (on the label) closes
     // it and goes no further (#861: the list is a window with the mouse,
     // and Escape is the form's, which closes on it: KeyPreview). The
-    // screenshot waits for the form's red, lime and blue
+    // first screenshot waits for the form's red, lime and blue
     // (the picture, the list's squares, the swatches, the panel's star)
-    // to be drawn, not a fixed time (#476).
+    // to be drawn, not a fixed time (#476). A screenshot checked
+    // for what a click did waits for something only its result shows, never for a colour
+    // already there or a time (#2294: a busy host's program handles the
+    // click before the screenshot or after it): the highlight behind the
+    // selected item, the open list's highlighted item, the label's edit
+    // (its border), the reordered rows, the highlighted full row, the
+    // calendar's border, the accent round the edit with the focus.
     // Then the details view's header (#534; the list's client area at
     // (12, 382), its first column 120 wide): a click on the second
     // column's title, its first divider dragged 30 to the right, a
@@ -189,22 +204,28 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // dragged 25 to the right.
     let origin = form_client();
     let form = |x: i32, y: i32| (origin.0 + x, origin.1 + y);
-    // (The `p` steps wait for a colour in the form's window's upper left
-    // 500 x 330, frame and all.)
-    let (window_x, window_y) = FORM_AT;
+    // (The `p` steps wait for a colour in a part of the form's client
+    // area, the `c` steps for a part to differ from the last screenshot:
+    // the reordered list's rows, and the sortable list's, sorted before
+    // its title is clicked again, so that is no double click.)
+    let accent = otw_vm::win32::theme::accent();
     let script = format!(
-        "f OTW 300; t 2; m 60 255; d; u; t 1; m 60 255; d; u; t 1; m 106 18; d; u; \
-         p {window_x} {window_y} 500 330 FF0000 1500 300; p {window_x} {window_y} 500 330 00FF00 2000 300; p {window_x} {window_y} 500 330 0000FF 1500 300; s {}; m 336 480; d; u; t 2; s {}; m 256 255; d; u; t 1; \
+        "f OTW 300; t 2; m 60 255; d; u; t 1; m 60 255; d; u; t 1; \
+         p 0 0 492 299 FF0000 1500 300; p 0 0 492 299 00FF00 2000 300; p 0 0 492 299 0000FF 1500 300; s {}; \
+         m 106 18; d; u; p 92 12 136 18 {HIGHLIGHT:06X} 200 300; s {}; \
+         m 336 480; d; u; p 250 484 190 60 {HIGHLIGHT:06X} 2500 300; s {}; m 256 255; d; u; t 1; \
          m 152 388; d; u; t 1; m 131 388; d; m 141 388; m 161 388; u; t 1; s {}; \
-         m 22 {LABEL_CLICK_Y}; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
-         m 522 20; d; m 532 20; m 606 20; m 682 20; u; t 2; s {}; m 672 {FULLROW_CLICK_Y}; d; u; t 2; s {}; \
-         m 870 21; d; u; t 2; s {}; m 843 133; d; u; t 2; m 870 46; d; u; t 1; m 740 51; d; u; t 1; \
-         m 802 268; d; u; t 1; m 802 268; d; u; t 1; m 802 280; d; u; t 1; s {}; \
-         m 772 430; d; u; t 2; m 772 430; d; u; t 2; m 892 430; d; u; t 2; s {}; \
+         m 22 {LABEL_CLICK_Y}; d; u; p 12 400 120 20 {HIGHLIGHT:06X} 200 300; t 1; d; u; p 12 400 120 20 646464 100 300; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
+         m 522 20; d; m 532 20; m 606 20; m 682 20; u; c 492 34 200 40 1000 300; s {}; \
+         m 672 {FULLROW_CLICK_Y}; d; u; p 492 412 210 16 {HIGHLIGHT:06X} 1500 300; s {}; \
+         m 870 21; d; u; p 732 38 150 150 646464 200 300; s {}; m 843 133; d; u; t 2; m 870 46; d; u; t 1; m 740 51; d; u; t 1; \
+         m 802 268; d; u; t 1; m 802 268; d; u; t 1; m 802 280; d; u; t 1; p 730 260 80 1 {accent:06X} 80 300; s {}; \
+         m 772 430; d; u; c 732 442 200 56 1000 300; t 2; m 772 430; d; u; t 2; m 892 430; d; u; t 2; s {}; \
          m 286 529; d; u; t 2; s {}; \
          m 843 180; d; u; t 2; s {}; k 39; t 1; \
          m 106 18; d; u; t 1; kd 16; k 35; ku 16; t 1; m 106 18; d; m 112 18; m 131 24; t 1; u; t 1; k 27; t 30",
         shot.display(),
+        selected_shot.display(),
         list_shot.display(),
         header_shot.display(),
         edit_shot.display(),
@@ -234,7 +255,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // folder.
     if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
         let _ = fs::create_dir_all(&keep);
-        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot, &date_shot, &month_shot, &updown_shot, &sort_shot, &tree_shot] {
+        for file in [&shot, &selected_shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot, &date_shot, &month_shot, &updown_shot, &sort_shot, &tree_shot] {
             let _ = fs::copy(file, Path::new(&keep).join(file.file_name().unwrap()));
         }
         let _ = fs::write(Path::new(&keep).join("report.txt"), &report);
@@ -312,6 +333,15 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     assert!(rows[0] < ly + 6 && rows[0] + 12 <= rows[1] && rows[1] + 12 <= rows[2], "the squares one to a row, red at the top: {rows:?}");
     for (y, colour) in rows.into_iter().zip([0xFF0000, 0x00FF00, 0x0000FF]) {
         assert_eq!(at(lx + 1, y + 1), colour, "the {colour:06x} square at the list's left");
+    }
+    // Its first item clicked: selected, its square blended with the
+    // highlight (half of each), the others' as they were.
+    {
+        let (width, pixels) = read_ppm(&selected_shot);
+        let at = |y: i32| pixels[(y + 1) as usize * width + (lx + 1) as usize];
+        let blended = (0..3).all(|i| ((at(rows[0]) >> (8 * i) & 0xFF) as i32 - ((0xFF0000 >> (8 * i) & 0xFF) + (HIGHLIGHT >> (8 * i) & 0xFF)) as i32 / 2).abs() <= 2);
+        assert!(blended, "the selected item's square is {:06x}, not red blended with the highlight", at(rows[0]));
+        assert_eq!((at(rows[1]), at(rows[2])), (0x00FF00, 0x0000FF), "the other items' squares");
     }
     // The owner-drawn ListBox: each item's swatch, drawn by the program.
     let [cx, cy, ..] = places["colours"];
