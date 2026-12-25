@@ -46,6 +46,7 @@ impl Registry {
         }
         registry.seed_nt();
         registry.seed_watched_keys();
+        registry.seed_time_zone();
         registry
     }
 

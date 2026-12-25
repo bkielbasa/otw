@@ -53,6 +53,10 @@ pub mod notify;
 #[cfg(test)]
 mod notify_tests;
 mod seeded;
+/// The machine's time zone on a drive that never had one set (#2196).
+mod zone_seed;
+#[cfg(test)]
+mod zone_seed_tests;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
