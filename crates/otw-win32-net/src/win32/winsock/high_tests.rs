@@ -163,6 +163,22 @@ impl P {
         assert_eq!(self.ws2("WSAPoll", &[POLLFD, 1, 5000]), 1);
     }
 
+    /// The text (a C string) at `at`.
+    fn cstr(&mut self, at: u64) -> String {
+        String::from_utf8_lossy(&crate::win32::read_cstr_at(&mut self.m, at)).into_owned()
+    }
+
+    /// The text of `s` as UTF-16 with its end, at `at`.
+    fn put_wide(&mut self, at: u64, s: &str) {
+        let units: Vec<u8> = format!("{s}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
+        self.put(at, &units);
+    }
+
+    /// The UTF-16 text at `at`.
+    fn wide(&mut self, at: u64) -> String {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(&mut self.m, at))
+    }
+
     /// The low 64 KiB written to.
     fn written_low(&self) -> Vec<u32> {
         (0..0x1_0000u32).filter(|a| self.m.low.memory.0.contains_key(a)).take(4).collect()
@@ -536,6 +552,75 @@ fn getaddrinfoex_with_an_overlapped_above_4_gib_is_whole() {
     p.put(OV + 24, &[0; 8]);
     assert_eq!(p.ws2("GetAddrInfoExW", &[NAME, 0, 0, 0, BUF, OUT, 0, OV, 0x40_1100, 0]), 0, "an address, a routine");
     assert_eq!(p.u64_at(OV), 10036, "WSAEINPROGRESS written at the whole OVERLAPPED");
+}
+
+/// getaddrinfo, GetAddrInfoW, freeaddrinfo, getnameinfo and GetNameInfoW
+/// with the names, the hints, the result's place and the buffers above 4
+/// GiB (#2055), and the ADDRINFO chain in its 64-bit layout: 48 bytes,
+/// ai_addrlen a size_t at 16, ai_canonname at 24, ai_addr at 32, ai_next
+/// at 40.
+#[test]
+fn the_lookups_take_their_places_above_4_gib_whole() {
+    let mut p = P::new();
+    // The hints (AF_INET, SOCK_STREAM, IPPROTO_TCP), the service "80".
+    p.put(BUF, &[0; 48]);
+    p.put(BUF + 4, &2u32.to_le_bytes());
+    p.put(BUF + 8, &1u32.to_le_bytes());
+    p.put(BUF + 12, &6u32.to_le_bytes());
+    p.put(NAME, b"localhost\0");
+    p.put(TEXT, b"80\0");
+    p.put(OUT, &[0xAA; 8]);
+    assert_eq!(p.ws2("getaddrinfo", &[NAME, TEXT, BUF, OUT]), 0);
+    let first = p.u64_at(OUT);
+    assert!(first != 0 && first != 0xAAAA_AAAA_AAAA_AAAA, "the chain's head, all 8 bytes: {first:#x}");
+    let check_chain = |p: &mut P, first: u64| {
+        let (mut info, mut seen) = (first, 0);
+        while info != 0 {
+            assert_eq!((p.u32_at(info + 4), p.u32_at(info + 8), p.u32_at(info + 12)), (2, 1, 6), "family, type, protocol");
+            assert_eq!(p.u64_at(info + 16), 16, "ai_addrlen, a size_t");
+            assert_eq!(p.u64_at(info + 24), 0, "ai_canonname");
+            let addr = p.u64_at(info + 32);
+            assert_ne!(addr, 0, "ai_addr");
+            assert_eq!(p.read_sockaddr(addr), SocketAddrV4::new([127, 0, 0, 1].into(), 80));
+            info = p.u64_at(info + 40);
+            seen += 1;
+        }
+        assert!(seen >= 1);
+    };
+    check_chain(&mut p, first);
+    assert_eq!(p.ws2("freeaddrinfo", &[first]), 0);
+
+    // GetAddrInfoW, its names in UTF-16 above 4 GiB.
+    p.put_wide(NAME, "localhost");
+    p.put_wide(TEXT, "80");
+    p.put(OUT, &[0xAA; 8]);
+    assert_eq!(p.ws2("GetAddrInfoW", &[NAME, TEXT, BUF, OUT]), 0);
+    let first = p.u64_at(OUT);
+    check_chain(&mut p, first);
+    assert_eq!(p.ws2("FreeAddrInfoW", &[first]), 0);
+    // No hints and no service: port 0, the socket type 0.
+    p.put(OUT, &[0xAA; 8]);
+    assert_eq!(p.ws2("GetAddrInfoW", &[NAME, 0, 0, OUT]), 0);
+    let first = p.u64_at(OUT);
+    let addr = p.u64_at(first + 32);
+    assert_eq!((p.u32_at(first + 8), p.read_sockaddr(addr).port()), (0, 0));
+    assert_eq!(p.ws2("FreeAddrInfoW", &[first]), 0);
+
+    // getnameinfo: the address at NAME, the host and the service into
+    // buffers above 4 GiB (NI_NUMERICHOST | NI_NUMERICSERV).
+    p.sockaddr(NAME, SocketAddrV4::new([127, 0, 0, 1].into(), 80));
+    p.put(BUF, &[0xEE; 64]);
+    p.put(TEXT, &[0xEE; 16]);
+    assert_eq!(p.ws2("getnameinfo", &[NAME, 16, BUF, 64, TEXT, 16, 0x2 | 0x8]), 0);
+    assert_eq!((p.cstr(BUF), p.cstr(TEXT)), ("127.0.0.1".to_owned(), "80".to_owned()));
+    p.put(BUF, &[0xEE; 64]);
+    assert_eq!(p.ws2("GetNameInfoW", &[NAME, 16, BUF, 32, 0, 0, 0x2]), 0);
+    assert_eq!(p.wide(BUF), "127.0.0.1");
+    p.put(BUF, &[0xEE; 64]);
+    p.put(TEXT, &[0xEE; 16]);
+    assert_eq!(p.ws2("getnameinfo", &[NAME, 16, BUF, 64, TEXT, 16, 0x2]), 0);
+    assert_eq!(p.cstr(TEXT), "http", "the service's name");
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
 
 /// sendto and recvfrom of datagram sockets, the name, its length and the

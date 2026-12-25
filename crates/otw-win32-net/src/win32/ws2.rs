@@ -244,10 +244,16 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
         // length, flags): 0, or the error (also the last error).
         "getnameinfo" | "GetNameInfoW" => {
             let wide = name == "GetNameInfoW";
-            let address = memory.read_bytes(args[0], (args[1] as usize).min(128)).filter(|_| args[0] != 0).unwrap_or_default();
+            // (The address and the two buffers whole: a 64-bit program's
+            // may be above 4 GiB, #2055.)
+            let (address_at, host_at, service_at) = {
+                let whole = |index| crate::win32::x64::whole_arg(ctx, args, index);
+                (whole(0), whole(2), whole(4))
+            };
+            let address = memory.read_bytes_at(address_at, (args[1] as usize).min(128)).filter(|_| address_at != 0).unwrap_or_default();
             let result = name_info(&address, args[6], &crate::win32::netcfg::host_name()).and_then(|(host, service)| {
-                let wanted_host = args[2] != 0 && args[3] != 0;
-                let wanted_service = args[4] != 0 && args[5] != 0;
+                let wanted_host = host_at != 0 && args[3] != 0;
+                let wanted_service = service_at != 0 && args[5] != 0;
                 if !wanted_host && !wanted_service {
                     return Err(WSAHOST_NOT_FOUND);
                 }
@@ -255,15 +261,15 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
                 if (wanted_host && !fits(&host, args[3])) || (wanted_service && !fits(&service, args[5])) {
                     return Err(WSAEFAULT);
                 }
-                for (wanted, at, text) in [(wanted_host, args[2], &host), (wanted_service, args[4], &service)] {
+                for (wanted, at, text) in [(wanted_host, host_at, &host), (wanted_service, service_at, &service)] {
                     if !wanted {
                         continue;
                     }
                     if wide {
                         let units: Vec<u16> = text.encode_utf16().collect();
-                        crate::win32::unicode::write_wide(memory, at, &units, true);
+                        crate::win32::unicode::write_wide_at(memory, at, &units, true);
                     } else {
-                        let _ = memory.write_bytes(at, &[text.as_bytes(), &[0]].concat());
+                        let _ = memory.write_bytes_at(at, &[text.as_bytes(), &[0]].concat());
                     }
                 }
                 Ok(())

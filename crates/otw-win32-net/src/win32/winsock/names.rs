@@ -176,9 +176,10 @@ pub(super) fn write_hostent_into_buffer(
 
 /// The host name a lookup call asks for (None: not a lookup, or none).
 pub(super) fn looked_up(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<String> {
+    // (The names whole: a 64-bit program's may be above 4 GiB, #2055.)
     let host = match name {
-        "gethostbyname" => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
-        "getaddrinfo" if args[0] != 0 => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
+        "gethostbyname" => ansi_name(memory, crate::win32::x64::whole_arg(ctx, args, 0)),
+        "getaddrinfo" if args[0] != 0 => ansi_name(memory, crate::win32::x64::whole_arg(ctx, args, 0)),
         // (GetAddrInfoEx's name whole: a 64-bit program's may be above
         // 4 GiB, #2024.)
         "GetAddrInfoExA" if args[0] != 0 => {
@@ -186,12 +187,19 @@ pub(super) fn looked_up(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
             bytes.truncate(256);
             String::from_utf8_lossy(&bytes).into_owned()
         }
-        "GetAddrInfoW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[0])),
+        "GetAddrInfoW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 0))),
         "GetAddrInfoExW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 0))),
-        "WSAAsyncGetHostByName" => String::from_utf8_lossy(&read_cstr_limited(memory, args[2], 256)).into_owned(),
+        "WSAAsyncGetHostByName" => ansi_name(memory, crate::win32::x64::whole_arg(ctx, args, 2)),
         _ => return None,
     };
     (!host.is_empty()).then_some(host)
+}
+
+/// The host name (at most 256 bytes) at `at`, whole.
+pub(super) fn ansi_name(memory: &mut dyn GuestMemory, at: u64) -> String {
+    let mut bytes = crate::win32::read_cstr_at(memory, at);
+    bytes.truncate(256);
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// What a lookup call's name was found to be, asked without the

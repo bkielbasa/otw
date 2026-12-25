@@ -208,6 +208,8 @@ GUARDED = {
     # WS2_32 / IPHLPAPI: GetAddrInfoEx's and NotifyAddrChange's OVERLAPPEDs (#2024).
     "GetAddrInfoExW", "GetAddrInfoExA", "GetAddrInfoExOverlappedResult",
     "NotifyAddrChange", "CancelIPChangeNotify",
+    # WS2_32: the name lookups' names, hints, ADDRINFO chains and buffers (#2055).
+    "getaddrinfo", "GetAddrInfoW", "freeaddrinfo", "FreeAddrInfoW", "getnameinfo", "GetNameInfoW",
     # ntdll / KERNEL32: the exception dispatch's record, context and dispatcher
     # context, RtlUnwindEx's record, the C language handler's (#2006). (Not
     # RaiseException: its name is a 32-bit program's too, kernel32.rs.)

@@ -1278,17 +1278,21 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         // one ADDRINFO per IPv4 address; the error is the value.
         "getaddrinfo" | "GetAddrInfoW" => {
             let wide = name == "GetAddrInfoW";
-            let text = |memory: &mut dyn GuestMemory, va: u32| -> String {
+            // (The node, the service, the hints and the result's place
+            // whole: a 64-bit program's may be above 4 GiB, #2055.)
+            let (node_at, service_at, hints_at, result_at) =
+                (whole_arg_in(&shared, args, 0), whole_arg_in(&shared, args, 1), whole_arg_in(&shared, args, 2), whole_arg_in(&shared, args, 3));
+            let text = |memory: &mut dyn GuestMemory, va: u64| -> String {
                 if va == 0 {
                     String::new()
                 } else if wide {
-                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
                 } else {
-                    String::from_utf8_lossy(&read_cstr_limited(memory, va, 256)).into_owned()
+                    names::ansi_name(memory, va)
                 }
             };
-            let (node, service) = (text(memory, args[0]), text(memory, args[1]));
-            let hints = (args[2] != 0).then(|| (0..4).map(|i| memory.read_u32(args[2] + 4 * i).unwrap_or(0)).collect::<Vec<_>>());
+            let (node, service) = (text(memory, node_at), text(memory, service_at));
+            let hints = (hints_at != 0).then(|| (0..4).map(|i| memory.read_u32_at(hints_at + 4 * i).unwrap_or(0)).collect::<Vec<_>>());
             let (family, socktype, protocol) = hints.map_or((0, 0, 0), |h| (h[1], h[2], h[3]));
             let Some(port) = addrinfo_port(&service) else {
                 return Some(ApiOutcome::new(WSATYPE_NOT_FOUND, count));
@@ -1311,18 +1315,20 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                 return Some(ApiOutcome::new(WSAHOST_NOT_FOUND, count));
             }
             let first = build_addrinfo(&mut shared, memory, &addresses, port, socktype, protocol);
-            let _ = memory.write_ptr(args[3], u64::from(first));
+            let _ = memory.write_ptr_at(result_at, u64::from(first));
             ApiOutcome::new(0, count)
         }
         "freeaddrinfo" | "FreeAddrInfoW" => {
             let size = memory.ptr_size();
-            let mut info = args[0];
+            let mut info = whole_arg_in(&shared, args, 0);
             for _ in 0..256 {
-                if info == 0 {
+                // (A block OTW built is below 4 GiB: another is none of its.)
+                let Ok(block) = u32::try_from(info) else { break };
+                if block == 0 {
                     break;
                 }
-                let next = memory.read_ptr(info + if size == 8 { 40 } else { 28 }).unwrap_or(0) as u32;
-                shared.heap.free(info);
+                let next = memory.read_ptr_at(info + if size == 8 { 40 } else { 28 }).unwrap_or(0);
+                shared.heap.free(block);
                 info = next;
             }
             ApiOutcome::new(0, count)
