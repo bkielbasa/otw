@@ -31,6 +31,10 @@ const KEY_READ: u64 = 0x2_0019;
 /// calls for the ones QueryDisplayConfig gave, and so do the tests.
 type Path = (u64, u32, u32);
 
+/// The runners' adapter's name, which OTW's Basic Display Driver's
+/// stands for in their lines.
+const RUNNER_ADAPTER: &str = "Microsoft Hyper-V Video";
+
 /// A process of each kind, on a drive of its own (the monitor's keys
 /// are in its registry), its screen 1280 x 800.
 fn procs(tag: &str) -> (std::path::PathBuf, [Proc; 2]) {
@@ -144,6 +148,7 @@ fn the_structures_are_windows_size_for_both_widths() {
             PATH_INFO, MODE_INFO, get_size(GET_TARGET_NAME).unwrap(), get_size(GET_SOURCE_NAME).unwrap(), get_size(GET_ADAPTER_NAME).unwrap(), get_size(GET_TARGET_PREFERRED_MODE).unwrap(),
             get_size(GET_ADVANCED_COLOR_INFO).unwrap(), get_size(GET_SDR_WHITE_LEVEL).unwrap(), get_size(GET_TARGET_BASE_TYPE).unwrap());
         assert_eq!(sizes, line);
+        assert_eq!(format!("{DISPLAY_DEVICEW} sizeof.DISPLAY_DEVICEA={DISPLAY_DEVICEA}"), proc.line("sizeof.DISPLAY_DEVICEW"));
         // The path's parts: source 20 bytes, target 48, the flags last.
         assert_eq!(20 + 48 + 4, PATH_INFO);
         assert_eq!(get_size(GET_SUPPORT_VIRTUAL_RESOLUTION), Some(24));
@@ -461,6 +466,151 @@ fn set_display_config_keeps_what_is_in_use_as_the_runners() {
         // The screen kept its mode.
         assert_eq!(active_path(&mut proc), (gpu::DISPLAY_LUID, 0, TARGET_ID));
         assert_eq!(displays(&proc.ctx)[0].mode, adapter::Mode::new(1280, 800));
+    }
+}
+
+/// EnumDisplayDevices(device, index, &DISPLAY_DEVICE of `cb` in 2000
+/// bytes of 0xCC, flags) as the probe prints it.
+fn edd(proc: &mut Proc, wide: bool, device: Option<&str>, index: u32, cb: u32, flags: u32) -> (u64, u32, usize) {
+    let out = proc.at(0x5000);
+    fill(proc, out, 2000);
+    let _ = proc.m.write_u32_at(out, cb);
+    let device = device.map_or(0, |text| proc.text(0x5800, text, wide));
+    let function = if wide { "EnumDisplayDevicesW" } else { "EnumDisplayDevicesA" };
+    let (r, error) = proc.call(function, &[device, u64::from(index), out, u64::from(flags)]);
+    (r, error, written_end(proc, out, 2000))
+}
+
+/// A DISPLAY_DEVICE's line as the probe's `edd_print` (W) prints it.
+fn edd_line(proc: &mut Proc, (r, error, end): (u64, u32, usize)) -> String {
+    if r == 0 {
+        return format!("0 err={error} written_end={end}");
+    }
+    let out = proc.at(0x5000);
+    let id = wide_at(proc, out + 328);
+    format!(
+        "1 err={error} cb={} name={} string={} flags={:#x} id_shape={} key={} written_end={end} id_is_monitor_path_icase={} id_is_monitor_path={}",
+        u32_at(proc, out),
+        wide_at(proc, out + 4),
+        wide_at(proc, out + 68),
+        u32_at(proc, out + 324),
+        shape(&id),
+        wide_at(proc, out + 584),
+        id.eq_ignore_ascii_case(monitor::INTERFACE_PATH) as u8,
+        (id == monitor::INTERFACE_PATH) as u8
+    )
+}
+
+/// A monitor's line with its PnP ID's and instance's own characters
+/// normalized.
+fn monitor_line(line: &str) -> String {
+    // (The last error is left out: OTW's 32-bit calls may clear it.)
+    let line = &mask(line, &["err"]);
+    match line.split(' ').find_map(|token| token.strip_prefix("id_shape=")) {
+        Some(shape) => line.replace(shape, &normalized(shape)),
+        None => line.to_string(),
+    }
+}
+
+/// An adapter's line with its name left out.
+fn adapter_line(line: &str) -> String {
+    mask(&line.replace(gpu::DISPLAY_DESCRIPTION, "S").replace(RUNNER_ADAPTER, "S"), &["id_shape", "key", "err"])
+}
+
+#[test]
+fn enum_display_devices_lists_the_adapter_and_its_monitor_as_the_runners() {
+    let (_root, procs) = procs("edd");
+    for mut proc in procs {
+        // The adapters: one, the Basic Display Driver where the runners
+        // have Hyper-V's.
+        let adapter = edd(&mut proc, true, None, 0, 840, 0);
+        let line = edd_line(&mut proc, adapter);
+        assert_eq!(adapter_line(&line), adapter_line(&proc.line("edd.null.0")));
+        let out = proc.at(0x5000);
+        assert_eq!(wide_at(&mut proc, out + 68), gpu::DISPLAY_DESCRIPTION);
+        let got = edd(&mut proc, true, None, 1, 840, 0);
+        assert_eq!(monitor_line(&edd_line(&mut proc, got)), monitor_line(&proc.line("edd.null.1")));
+        // The display's monitor, with each flag; no second one.
+        for index in 0..3 {
+            for flags in [0u32, 1, 2, 0x8000_0000] {
+                let got = edd(&mut proc, true, Some(r"\\.\DISPLAY1"), index, 840, flags);
+                let line = edd_line(&mut proc, got);
+                let key = format!("edd.d1.{index}.flags{flags:x}");
+                assert_eq!(monitor_line(&line), monitor_line(&proc.line(&key)), "{key}, 64-bit {}", proc.x64);
+            }
+        }
+        // The names the monitor is found by.
+        for (i, name) in [r"\\.\DISPLAY1", r"\\.\display1", "DISPLAY1", "", r"\\.\DISPLAY9", r"\\.\DISPLAY1\Monitor0", r"\\.\DISPLAY1 "].iter().enumerate() {
+            let got = edd(&mut proc, true, Some(name), 0, 840, 0);
+            let line = edd_line(&mut proc, got);
+            let key = format!("edd.name{i}");
+            assert_eq!(monitor_line(&line), monitor_line(&proc.line(&key)), "{key}");
+        }
+        // Any cb: written as far as it says.
+        for cb in [0u32, 4, 100, 328, 584, 839, 940, 424] {
+            for (tag, device, flags) in [("null", None, 0), ("mon", Some(r"\\.\DISPLAY1"), 1)] {
+                let (r, error, _) = edd(&mut proc, true, device, 0, cb, flags);
+                let out = proc.at(0x5000);
+                let end = written_end(&mut proc, out + 4, 1996) + 4;
+                let got = format!("{r} err={error} written_end={end} cb_after={}", u32_at(&mut proc, out));
+                assert_eq!(monitor_line(&got), monitor_line(&proc.line(&format!("edd.cb{cb}.{tag}"))), "cb {cb} {tag}");
+            }
+        }
+        // The ANSI forms.
+        let (r, error, end) = edd(&mut proc, false, None, 0, 424, 0);
+        let out = proc.at(0x5000);
+        let ansi = |proc: &mut Proc, at: u64| String::from_utf8(crate::win32::read_cstr_at(proc.m.as_mut(), at)).unwrap();
+        let line = format!("{r} err={error} name={} string={} flags={:#x} written_end={end}", ansi(&mut proc, out + 4), ansi(&mut proc, out + 36), u32_at(&mut proc, out + 164));
+        assert_eq!(adapter_line(&line), adapter_line(&proc.line("edda.null.0")));
+        for index in 0..2 {
+            for flags in 0..2 {
+                let (r, error, end) = edd(&mut proc, false, Some(r"\\.\DISPLAY1"), index, 424, flags);
+                let key = format!("edda.d1.{index}.flags{flags}");
+                let line = if r == 0 {
+                    format!("0 err={error}")
+                } else {
+                    let id = ansi(&mut proc, out + 168);
+                    format!(
+                        "1 name={} string={} flags={:#x} id_shape={} key={} id_is_monitor_path_icase={} written_end={end}",
+                        ansi(&mut proc, out + 4),
+                        ansi(&mut proc, out + 36),
+                        u32_at(&mut proc, out + 164),
+                        shape(&id),
+                        ansi(&mut proc, out + 296),
+                        id.eq_ignore_ascii_case(monitor::INTERFACE_PATH) as u8
+                    )
+                };
+                assert_eq!(monitor_line(&line), monitor_line(&proc.line(&key)), "{key}");
+            }
+        }
+        let (r, error, _) = edd(&mut proc, false, None, 0, 840, 0);
+        let end = written_end(&mut proc, out + 4, 1996) + 4;
+        assert_eq!(monitor_line(&format!("{r} err={error} written_end={end}")), monitor_line(&proc.line("edda.cbW")));
+    }
+}
+
+#[test]
+fn the_monitor_s_device_id_is_setupapi_s_and_its_driver_key() {
+    let (_root, procs) = procs("eddids");
+    for mut proc in procs {
+        let out = proc.at(0x5000);
+        assert_eq!(edd(&mut proc, true, Some(r"\\.\DISPLAY1"), 0, 840, 0).0, 1);
+        assert_eq!(wide_at(&mut proc, out + 4), r"\\.\DISPLAY1\Monitor0");
+        assert_eq!(wide_at(&mut proc, out + 68), monitor::DESCRIPTION);
+        assert_eq!(wide_at(&mut proc, out + 328), format!(r"MONITOR\OTW0001\{}", monitor::DRIVER));
+        assert_eq!(wide_at(&mut proc, out + 584), format!(r"\Registry\Machine\System\CurrentControlSet\Control\Class\{}", monitor::DRIVER));
+        assert_eq!(edd(&mut proc, true, Some(r"\\.\DISPLAY1"), 0, 840, 1).0, 1);
+        assert_eq!(wide_at(&mut proc, out + 328), monitor::LISTED_INTERFACE_PATH);
+        // The ID with the interface name is SETUPAPI's monitor interface.
+        let class = proc.guid(0x100, MONITOR_IF);
+        let (set, _) = proc.call("SetupDiGetClassDevsW", &[class, 0, 0, DIGCF_DEVICEINTERFACE | DIGCF_PRESENT]);
+        let size = proc.data_size();
+        let interface = proc.data(0x300, size);
+        assert_eq!(proc.call("SetupDiEnumDeviceInterfaces", &[set, 0, class, 0, interface]), (1, 0));
+        let detail = proc.at(0x1000);
+        let _ = proc.m.write_u32_at(detail, if proc.x64 { 8 } else { 6 });
+        assert_eq!(proc.call("SetupDiGetDeviceInterfaceDetailW", &[set, interface, detail, 1024, 0, 0]), (1, 0));
+        assert!(wide_at(&mut proc, detail + 4).eq_ignore_ascii_case(monitor::LISTED_INTERFACE_PATH));
     }
 }
 

@@ -2223,32 +2223,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "IsWinEventHookInstalled" => ok(0),
         "UnhookWinEvent" | "UnregisterDeviceNotification" => ok(1),
         "RegisterDeviceNotificationW" => ok(0xDE70),
-        "EnumDisplayDevicesW" => {
-            // (device, index, DISPLAY_DEVICEW, flags): one display.
-            if arg(0) != 0 || p(1) != 0 {
-                return ok(0);
-            }
-            // (The DISPLAY_DEVICEW whole, #2007.)
-            let info = arg(2);
-            let size = memory.read_u32_at(info).unwrap_or(840);
-            let _ = memory.write_bytes_at(info + 4, &vec![0u8; size.saturating_sub(4).min(836) as usize]);
-            let name: Vec<u16> = r"\\.\DISPLAY1".encode_utf16().collect();
-            unicode::write_wide_at(memory, info + 4, &name, true);
-            // The screen's adapter the device manager describes (`gpu`):
-            // the Basic Display Driver's description, hardware ID and
-            // video key (DXGI's renderer, the Basic Render Driver, is no
-            // display device, as on Windows).
-            let string: Vec<u16> = crate::win32::gpu::DISPLAY_DESCRIPTION.encode_utf16().collect();
-            unicode::write_wide_at(memory, info + 68, &string, true);
-            let _ = memory.write_u32_at(info + 324, 0x5); // ATTACHED_TO_DESKTOP | PRIMARY_DEVICE
-            if size >= 840 {
-                let id: Vec<u16> = crate::win32::gpu::DEVICE_ID.encode_utf16().collect();
-                unicode::write_wide_at(memory, info + 328, &id, true);
-                let key: Vec<u16> = crate::win32::gpu::DEVICE_KEY.encode_utf16().collect();
-                unicode::write_wide_at(memory, info + 584, &key, true);
-            }
-            ok(1)
-        }
+        // (device, index, DISPLAY_DEVICEW, flags): the display adapter, a
+        // display's monitor (`nt6::dispconfig`, #2160). (The structure
+        // and the name whole, #2007.) DXGI's renderer, the Basic Render
+        // Driver, is no display device, as on Windows.
+        "EnumDisplayDevicesW" => ok(crate::win32::nt6::dispconfig::enum_display_devices(ctx, memory, true, arg(0), p(1), arg(2), p(3))),
         "SHGetPropertyStoreForWindow" => {
             let _ = memory.write_ptr_at(arg(2), 0);
             ok(0x8000_4001)

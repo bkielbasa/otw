@@ -827,9 +827,10 @@ GUARDED = {
     "LoadMenuIndirectW", "LoadMenuA", "LoadMenuW", "LoadAcceleratorsA", "LoadAcceleratorsW",
     "PropertySheetA", "PropertySheetW", "PropertySheet", "CreatePropertySheetPageA",
     "CreatePropertySheetPageW", "CreatePropertySheetPage",
-    # #2159: the display configuration (nt6/dispconfig.rs).
+    # #2159: the display configuration and EnumDisplayDevices' monitors
+    # (nt6/dispconfig.rs, #2160).
     "GetDisplayConfigBufferSizes", "QueryDisplayConfig", "DisplayConfigGetDeviceInfo",
-    "DisplayConfigSetDeviceInfo", "SetDisplayConfig",
+    "DisplayConfigSetDeviceInfo", "SetDisplayConfig", "EnumDisplayDevicesA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

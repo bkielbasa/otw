@@ -99,6 +99,8 @@ const SDC_APPLY: u32 = 0x80;
 /// The structures' sizes (the same for 32- and 64-bit programs).
 pub const PATH_INFO: u64 = 72;
 pub const MODE_INFO: u64 = 64;
+pub const DISPLAY_DEVICEW: usize = 840;
+pub const DISPLAY_DEVICEA: usize = 424;
 
 /// DISPLAYCONFIG_DEVICE_INFO_TYPE.
 pub const GET_SOURCE_NAME: u32 = 1;
@@ -148,6 +150,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "DisplayConfigGetDeviceInfo" | "DisplayConfigSetDeviceInfo" => 1,
         "GetDisplayConfigBufferSizes" => 3,
+        "EnumDisplayDevicesW" | "EnumDisplayDevicesA" => 4,
         "SetDisplayConfig" => 5,
         "QueryDisplayConfig" => 6,
         _ => return None,
@@ -161,6 +164,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "DisplayConfigGetDeviceInfo" => get_device_info(ctx, memory, a[0]),
         "DisplayConfigSetDeviceInfo" => set_device_info(ctx, memory, a[0]),
         "SetDisplayConfig" => set_config(ctx, memory, (a[0] as u32, a[1]), (a[2] as u32, a[3]), a[4] as u32),
+        "EnumDisplayDevicesW" | "EnumDisplayDevicesA" => enum_display_devices(ctx, memory, name.ends_with('W'), a[0], a[1] as u32, a[2], a[3] as u32),
         _ => return None,
     })
 }
@@ -532,6 +536,82 @@ fn in_use(ctx: &ApiContext, memory: &mut dyn GuestMemory, (path_count, paths): (
         }
     }
     true
+}
+
+/// A DISPLAY_DEVICE (W: 840 bytes, A: 424) of the given strings.
+fn display_device(wide: bool, cb: u32, [name, string, id, key]: [&str; 4], state: u32) -> Vec<u8> {
+    let (units, len) = if wide { (2, DISPLAY_DEVICEW) } else { (1, DISPLAY_DEVICEA) };
+    let mut bytes = vec![0u8; len];
+    put(&mut bytes, 0, cb);
+    let mut field = |at: usize, chars: usize, text: &str| {
+        let data: Vec<u8> = if wide { wide_field(text, chars) } else {
+            let mut ansi: Vec<u8> = text.bytes().take(chars - 1).collect();
+            ansi.resize(chars, 0);
+            ansi
+        };
+        bytes[at..at + chars * units].copy_from_slice(&data);
+    };
+    field(4, 32, name);
+    field(4 + 32 * units, 128, string);
+    let flags_at = 4 + 160 * units;
+    field(flags_at + 4, 128, id);
+    field(flags_at + 4 + 128 * units, 128, key);
+    put(&mut bytes, flags_at, state);
+    bytes
+}
+
+/// EnumDisplayDevices(device, index, &DISPLAY_DEVICE, flags): with no
+/// device the display adapters, with a display's name its monitor.
+#[allow(clippy::too_many_arguments)]
+pub fn enum_display_devices(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, device: u64, index: u32, out: u64, flags: u32) -> u64 {
+    // (Windows faults on a NULL structure.)
+    if out == 0 {
+        return 0;
+    }
+    let all = displays(ctx);
+    let class_key = |driver: &str| format!(r"\Registry\Machine\System\CurrentControlSet\Control\Class\{driver}");
+    let cb = memory.read_u32_at(out).unwrap_or(0);
+    let len = if wide { DISPLAY_DEVICEW } else { DISPLAY_DEVICEA };
+    // As far as `cb` says (beyond the structure zeros, up to a page);
+    // a failure leaves it zeros, without a last error.
+    let end = (cb as usize).min(len + 4096);
+    let write = |memory: &mut dyn GuestMemory, mut bytes: Vec<u8>| {
+        bytes.resize(end.max(4), 0);
+        if end > 4 {
+            let _ = memory.write_bytes_at(out + 4, &bytes[4..end]);
+        }
+    };
+    let none = |memory: &mut dyn GuestMemory| {
+        write(memory, Vec::new());
+        0
+    };
+    let (strings, state): ([String; 4], u32) = if device == 0 {
+        let Some(display) = all.get(index as usize) else {
+            return none(memory);
+        };
+        // The Basic Display Driver (`gpu`): its description, hardware ID
+        // and video key; ATTACHED_TO_DESKTOP | PRIMARY_DEVICE.
+        ([display.name.into(), gpu::DISPLAY_DESCRIPTION.into(), gpu::DEVICE_ID.into(), gpu::DEVICE_KEY.into()], 0x5)
+    } else {
+        let name = if wide {
+            String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, device))
+        } else {
+            crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr_at(memory, device))
+        };
+        let Some(display) = all.iter().find(|d| d.name.eq_ignore_ascii_case(&name)) else {
+            return none(memory);
+        };
+        if index != 0 {
+            return none(memory);
+        }
+        // EDD_GET_DEVICE_INTERFACE_NAME: the monitor interface's path.
+        let id = if flags & 1 != 0 { monitor::LISTED_INTERFACE_PATH.to_string() } else { format!(r"{}\{}", monitor::HARDWARE_ID, monitor::DRIVER) };
+        // DISPLAY_DEVICE_ACTIVE | DISPLAY_DEVICE_ATTACHED.
+        ([format!(r"{}\Monitor0", display.name), monitor::DESCRIPTION.into(), id, class_key(monitor::DRIVER)], 0x3)
+    };
+    let [name, string, id, key] = &strings;
+    write(memory, display_device(wide, cb, [name, string, id, key], state));
+    1
 }
 
 #[cfg(test)]
