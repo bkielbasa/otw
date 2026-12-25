@@ -421,16 +421,20 @@ pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         // takes the tip off.
         SB_SETTIPTEXTA | SB_SETTIPTEXTW => {
             let part = wparam & 0xFFFF;
+            // (The text whole, as the program's SendMessage gives it: a
+            // 64-bit program's may be above 4 GiB, its low half under
+            // 0x10000, #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             if (part as usize) < status_part_count(ctx, hwnd) {
-                if lparam == 0 {
+                if at == 0 {
                     with_control_tip(ctx, hwnd, |c| c.texts.remove(&part));
                 } else {
-                    let text = if lparam < 0x10000 {
+                    let text = if at < 0x10000 {
                         Vec::new()
                     } else if msg == SB_SETTIPTEXTW {
-                        unicode::read_wstr(memory, lparam)
+                        unicode::read_wstr_at(memory, at)
                     } else {
-                        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, lparam))
+                        unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, at))
                     };
                     with_control_tip(ctx, hwnd, |c| c.texts.insert(part, text));
                 }
@@ -444,17 +448,19 @@ pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         SB_GETTIPTEXTA | SB_GETTIPTEXTW => {
             let (part, size) = (wparam & 0xFFFF, (wparam >> 16) as usize);
             let text = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned());
-            if let (Some(text), true) = (text, lparam != 0) {
+            // (The buffer whole, #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if let (Some(text), true) = (text, at != 0) {
                 if msg == SB_GETTIPTEXTW {
                     if size >= 2 {
                         let n = text.len().min(size / 2 - 1);
-                        unicode::write_wide(memory, lparam, &text[..n], true);
+                        unicode::write_wide_at(memory, at, &text[..n], true);
                     }
                 } else {
                     let mut bytes = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &text);
                     bytes.push(0);
                     bytes.truncate(size);
-                    let _ = memory.write_bytes(lparam, &bytes);
+                    let _ = memory.write_bytes_at(at, &bytes);
                 }
             }
             Some(0)

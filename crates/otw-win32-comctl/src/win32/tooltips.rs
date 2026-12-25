@@ -38,7 +38,7 @@ use crate::win32::{
     ttfont::FaceLine,
     unicode, user,
     x64::{Layout, View, F},
-    ApiContext, GuestMemory,
+    ApiContext, GuestMemory, GuestMemoryAt,
 };
 
 mod layout;
@@ -46,6 +46,8 @@ mod paint;
 mod control_tips;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod tools_high_tests;
 #[cfg(test)]
 mod tools_tests;
 #[cfg(test)]
@@ -578,15 +580,17 @@ pub fn max_size(ctx: &ApiContext, x64: bool) -> u32 {
 }
 
 /// A TTTOOLINFO's cbSize.
-fn size_of(memory: &mut dyn GuestMemory, va: u32) -> u32 {
-    memory.read_u32(va).unwrap_or(0)
+/// (Every TTTOOLINFO, TTHITTESTINFO and text buffer here at its whole
+/// address: a 64-bit program's may be above 4 GiB, #2028.)
+fn size_of(memory: &mut dyn GuestMemory, va: u64) -> u32 {
+    memory.read_u32_at(va).unwrap_or(0)
 }
 
 /// `width` bytes at `at`, the `offset`th of a TTTOOLINFO of which the
 /// program gave `given`: those past it as `base` has them.
-fn bytes_given(memory: &mut dyn GuestMemory, at: u32, offset: u32, width: u32, given: u32, base: u64) -> u64 {
+fn bytes_given(memory: &mut dyn GuestMemory, at: u64, offset: u32, width: u32, given: u32, base: u64) -> u64 {
     let mut bytes = base.to_le_bytes();
-    if let Some(read) = memory.read_bytes(at, width as usize) {
+    if let Some(read) = memory.read_bytes_at(at, width as usize) {
         for (i, byte) in read.iter().enumerate() {
             if offset + (i as u32) < given {
                 bytes[i] = *byte;
@@ -604,14 +608,14 @@ fn bytes_given(memory: &mut dyn GuestMemory, at: u32, offset: u32, width: u32, g
 /// cbSize of 0 adds a tool of window 0 and id 0, 12 of 64-bit hwnd's low
 /// half); an A one whole but for lParam, taken past the V1 size. Either
 /// way lpszText is read whole, whatever the size.
-fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Option<&Tool>) -> (u32, Tool) {
+fn read_tool(memory: &mut dyn GuestMemory, va: u64, wide: bool, base: Option<&Tool>) -> (u32, Tool) {
     let x64 = memory.ptr_size() == 8;
-    let view = View::new(memory, &TOOLINFO, va);
+    let view = View::new_at(memory, &TOOLINFO, va);
     let size = view.get32(memory, TI_SIZE);
     let raw = view.get(memory, TI_TEXT);
     let text = text_of(memory, raw, wide);
     let Some(base) = base else {
-        let rect = crate::win32::gdi::read_rect(memory, view.at(TI_RECT)).unwrap_or_default();
+        let rect = crate::win32::gdi::read_rect_at(memory, view.at_whole(TI_RECT)).unwrap_or_default();
         let tool = Tool {
             flags: view.get32(memory, TI_FLAGS),
             hwnd: view.get32(memory, TI_HWND),
@@ -627,7 +631,7 @@ fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Option<&To
     };
     let given = if wide { size } else { u32::MAX };
     let ptr = if x64 { 8 } else { 4 };
-    let field = |memory: &mut dyn GuestMemory, index: usize, width: u32, base: u64| bytes_given(memory, view.at(index), view.at(index) - va, width, given, base);
+    let field = |memory: &mut dyn GuestMemory, index: usize, width: u32, base: u64| bytes_given(memory, view.at_whole(index), (view.at_whole(index) - va) as u32, width, given, base);
     let flags = field(memory, TI_FLAGS, 4, u64::from(base.flags)) as u32;
     let hwnd = field(memory, TI_HWND, ptr, u64::from(base.hwnd)) as u32;
     let id = field(memory, TI_ID, ptr, base.id);
@@ -641,11 +645,11 @@ fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Option<&To
     };
     let reserved = if wide { field(memory, TI_RESERVED, ptr, base.reserved) } else { base.reserved };
     let edges = [base.rect.left, base.rect.top, base.rect.right, base.rect.bottom];
-    let at = view.at(TI_RECT);
+    let at = view.at_whole(TI_RECT);
     let mut rect = [0i32; 4];
     for (k, edge) in edges.into_iter().enumerate() {
         let k32 = k as u32 * 4;
-        rect[k] = bytes_given(memory, at + k32, at - va + k32, 4, given, u64::from(edge as u32)) as u32 as i32;
+        rect[k] = bytes_given(memory, at + u64::from(k32), (at - va) as u32 + k32, 4, given, u64::from(edge as u32)) as u32 as i32;
     }
     let tool = Tool { flags, hwnd, id, rect: Rect::new(rect[0], rect[1], rect[2], rect[3]), hinst, text, lparam, reserved, ..base.clone() };
     (size, tool)
@@ -661,15 +665,15 @@ fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Option<&To
 /// 5 and 6 (tip1310.c, run 50978874038, #1310): with lpszText NULL "getW
 /// 1 101" for a resource, "getW 1 NULL" for a string; a toolbar's own
 /// tools' callback (#1211; tip1211.c, run 50837291482).
-fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, ids: bool, lparam: bool, own: Option<u32>) {
+fn write_tool(memory: &mut dyn GuestMemory, va: u64, tool: &Tool, wide: bool, ids: bool, lparam: bool, own: Option<u32>) {
     let x64 = memory.ptr_size() == 8;
-    let view = View::new(memory, &TOOLINFO, va);
+    let view = View::new_at(memory, &TOOLINFO, va);
     view.set(memory, TI_FLAGS, tool.flags);
     if ids {
         view.set(memory, TI_HWND, tool.hwnd);
         view.set_wide(memory, TI_ID, tool.id);
     }
-    let _ = crate::win32::gdi::write_rect(memory, view.at(TI_RECT), tool.rect);
+    let _ = crate::win32::gdi::write_rect_at(memory, view.at_whole(TI_RECT), tool.rect);
     view.set(memory, TI_HINST, tool.hinst);
     let buffer = view.get(memory, TI_TEXT);
     match &tool.text {
@@ -678,7 +682,8 @@ fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, id
         TipText::Resource(id) => view.set(memory, TI_TEXT, *id),
         TipText::Units(units) => match own {
             Some(copy) => view.set(memory, TI_TEXT, copy),
-            None if buffer != 0 => write_text(memory, buffer as u32, units, wide),
+            // (The program's buffer whole.)
+            None if buffer != 0 => write_text(memory, buffer, units, wide),
             None => {}
         },
     }
@@ -733,7 +738,7 @@ fn tool_record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index:
     }
     let view = View::new(memory, &TOOLINFO, record);
     view.set(memory, TI_SIZE, if tool.size == 0 { max_size(ctx, x64) } else { tool.size });
-    write_tool(memory, record, &tool, true, true, true, Some(copy));
+    write_tool(memory, u64::from(record), &tool, true, true, true, Some(copy));
     if ctx.shared.borrow().uxtheme.themed {
         view.set_wide(memory, TI_RESERVED, tool.reserved);
     }
@@ -745,7 +750,7 @@ fn tool_record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index:
 /// #1292): a TTTOOLINFO past the largest size refused (0), but version
 /// 5's A messages fill it in anyway; one below the V1 size taken (1)
 /// and left alone; lParam given past the V1 size.
-fn give_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, ids: bool) -> u32 {
+fn give_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, tool: &Tool, wide: bool, ids: bool) -> u32 {
     let x64 = memory.ptr_size() == 8;
     let size = size_of(memory, va);
     let over = size > max_size(ctx, x64);
@@ -760,14 +765,14 @@ fn give_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, tool: &Too
 
 /// Text into a TTTOOLINFO's buffer: a W one whole, an A one through the
 /// code page, 80 bytes at most (no terminator when it is cut there).
-fn write_text(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool) {
+fn write_text(memory: &mut dyn GuestMemory, va: u64, units: &[u16], wide: bool) {
     if wide {
-        unicode::write_wide(memory, va, units, true);
+        unicode::write_wide_at(memory, va, units, true);
     } else {
         let mut bytes = unicode::wide_to_ansi(units);
         bytes.push(0);
         bytes.truncate(MAX_TEXT_SIZE_A);
-        let _ = memory.write_bytes(va, &bytes);
+        let _ = memory.write_bytes_at(va, &bytes);
     }
 }
 
@@ -1258,7 +1263,7 @@ fn unsubclass(ctx: &ApiContext, tool: &Tool) {
 /// subclassed with TTF_SUBCLASS; asked WM_NOTIFYFORMAT for the character
 /// set of its TTN_GETDISPINFO (no answer: as the window takes its text),
 /// TTF_UNICODE in its flags for W.
-pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> u32 {
+pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u64, wide: bool) -> u32 {
     if va == 0 {
         return 0;
     }
@@ -1304,7 +1309,7 @@ pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u
 /// [show 6] on6->1 shown; [pop 6] del6->0 hidden; on5->1 hidden; offN->1
 /// hidden; [show 5] on5->1 shown"), the subclass undone; a W TTTOOLINFO
 /// past the largest size refused.
-fn del_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> u32 {
+fn del_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u64, wide: bool) -> u32 {
     let Some((index, _)) = named(ctx, memory, hwnd, va, wide, wide) else { return 0 };
     hide(ctx, memory, hwnd);
     if with_tip(ctx, hwnd, |t| t.track_tool == Some(index)) {
@@ -1319,7 +1324,7 @@ fn del_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, 
 /// whole, whatever its size) and what it says; with `checked`, none past
 /// the largest size (the W messages and TTM_TRACKACTIVATE, tip1292.c,
 /// #1292).
-fn named(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool, checked: bool) -> Option<(usize, Tool)> {
+fn named(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u64, wide: bool, checked: bool) -> Option<(usize, Tool)> {
     if va == 0 {
         return None;
     }
@@ -1344,6 +1349,11 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
 
 fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let wide = matches!(msg, TTM_ADDTOOLW..=TTM_GETCURRENTTOOLW | TTM_SETTITLEW);
+    // A TTTOOLINFO, TTHITTESTINFO, MSG, POINT, RECT, title or TTGETTITLE
+    // lParam whole, as the program's SendMessage gives it: a 64-bit
+    // program's may be above 4 GiB, its low half anything (#2028). OTW's
+    // own are below.
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         // WM_NCCREATE: a popup with a border (none as a balloon), a tool
         // window.
@@ -1407,12 +1417,12 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         0x0031 => with_tip(ctx, hwnd, |t| t.font),
         // WM_GETTEXT, WM_GETTEXTLENGTH: the text shown.
         0x000D => {
-            if wparam == 0 || lparam == 0 {
+            if wparam == 0 || at == 0 {
                 return 0;
             }
             let bytes = unicode::wide_to_ansi(&with_tip(ctx, hwnd, |t| t.text.clone()));
             let n = bytes.len().min(wparam as usize - 1);
-            let _ = memory.write_bytes(lparam, &[&bytes[..n], b"\0"].concat());
+            let _ = memory.write_bytes_at(at, &[&bytes[..n], b"\0"].concat());
             n as u32
         }
         0x000E => unicode::wide_to_ansi(&with_tip(ctx, hwnd, |t| t.text.clone())).len() as u32,
@@ -1465,14 +1475,14 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             }
             0
         }
-        TTM_ADDTOOLA | TTM_ADDTOOLW => add_tool(ctx, memory, hwnd, lparam, wide),
-        TTM_DELTOOLA | TTM_DELTOOLW => del_tool(ctx, memory, hwnd, lparam, wide),
+        TTM_ADDTOOLA | TTM_ADDTOOLW => add_tool(ctx, memory, hwnd, at, wide),
+        TTM_DELTOOLA | TTM_DELTOOLW => del_tool(ctx, memory, hwnd, at, wide),
         TTM_ENUMTOOLSA | TTM_ENUMTOOLSW => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             match with_tip(ctx, hwnd, |t| t.tools.get(wparam as usize).cloned()) {
-                Some(tool) => give_tool(ctx, memory, lparam, &tool, wide, true),
+                Some(tool) => give_tool(ctx, memory, at, &tool, wide, true),
                 None => 0,
             }
         }
@@ -1485,18 +1495,18 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         // #1311).
         TTM_GETCURRENTTOOLA | TTM_GETCURRENTTOOLW => {
             let Some((index, tool)) = with_tip(ctx, hwnd, |t| t.tool.and_then(|i| Some((i, t.tools.get(i)?.clone())))) else { return 0 };
-            if lparam != 0 {
-                give_tool(ctx, memory, lparam, &tool, wide, true)
+            if at != 0 {
+                give_tool(ctx, memory, at, &tool, wide, true)
             } else if memory.ptr_size() == 8 {
                 1
             } else {
                 tool_record(ctx, memory, hwnd, index)
             }
         }
-        TTM_GETTOOLINFOA | TTM_GETTOOLINFOW => match named(ctx, memory, hwnd, lparam, wide, wide) {
+        TTM_GETTOOLINFOA | TTM_GETTOOLINFOW => match named(ctx, memory, hwnd, at, wide, wide) {
             Some((index, _)) => {
                 let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
-                give_tool(ctx, memory, lparam, &tool, wide, false)
+                give_tool(ctx, memory, at, &tool, wide, false)
             }
             None => 0,
         },
@@ -1504,9 +1514,9 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         // the tool's as they are; an A one's lParam taken past V1, a
         // string with TTF_ANSI_STRING. The text's copy is a new one.
         TTM_SETTOOLINFOA | TTM_SETTOOLINFOW => {
-            let Some((index, _)) = named(ctx, memory, hwnd, lparam, wide, wide) else { return 0 };
+            let Some((index, _)) = named(ctx, memory, hwnd, at, wide, wide) else { return 0 };
             let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
-            let (_, mut info) = read_tool(memory, lparam, wide, Some(&tool));
+            let (_, mut info) = read_tool(memory, at, wide, Some(&tool));
             if !wide && matches!(info.text, TipText::Units(_)) {
                 info.flags |= TTF_ANSI_STRING;
             }
@@ -1532,11 +1542,12 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         // TTM_GETTEXT: no tool (or a W TTTOOLINFO past the largest size)
         // gives an empty text (tip1292.c, #1292).
         TTM_GETTEXTA | TTM_GETTEXTW => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
-            let buffer = View::new(memory, &TOOLINFO, lparam).get32(memory, TI_TEXT);
-            let Some((index, _)) = named(ctx, memory, hwnd, lparam, wide, wide) else {
+            // (lpszText's buffer whole.)
+            let buffer = View::new_at(memory, &TOOLINFO, at).get(memory, TI_TEXT);
+            let Some((index, _)) = named(ctx, memory, hwnd, at, wide, wide) else {
                 if buffer != 0 {
                     write_text(memory, buffer, &[], wide);
                 }
@@ -1550,7 +1561,7 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             0
         }
         TTM_UPDATETIPTEXTA | TTM_UPDATETIPTEXTW => {
-            let Some((index, info)) = named(ctx, memory, hwnd, lparam, wide, wide) else { return 0 };
+            let Some((index, info)) = named(ctx, memory, hwnd, at, wide, wide) else { return 0 };
             let (current, active, tracking) = with_tip(ctx, hwnd, |t| {
                 t.drop_copy(index);
                 let tool = &mut t.tools[index];
@@ -1569,7 +1580,7 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             0
         }
         TTM_NEWTOOLRECTA | TTM_NEWTOOLRECTW => {
-            if let Some((index, info)) = named(ctx, memory, hwnd, lparam, wide, wide) {
+            if let Some((index, info)) = named(ctx, memory, hwnd, at, wide, wide) {
                 with_tip(ctx, hwnd, |t| t.tools[index].rect = info.rect);
             }
             0
@@ -1587,11 +1598,11 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         // W'wide'; again 1 own(same) W'wide'; NULL 1 own(same) W'wide'",
         // "hitA buffer 1 buffer A'wide'; NULL 1 NULL").
         TTM_HITTESTA | TTM_HITTESTW => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
-            let view = View::new(memory, &HITTESTINFO, lparam);
-            let (target, x, y, ti) = (view.get32(memory, 0), view.get32(memory, 1) as i32, view.get32(memory, 2) as i32, view.at(4));
+            let view = View::new_at(memory, &HITTESTINFO, at);
+            let (target, x, y, ti) = (view.get32(memory, 0), view.get32(memory, 1) as i32, view.get32(memory, 2) as i32, view.at_whole(4));
             let Some(index) = hit_test(ctx, memory, hwnd, target, x, y) else { return 0 };
             let x64 = memory.ptr_size() == 8;
             let themed = ctx.shared.borrow().uxtheme.themed;
@@ -1605,7 +1616,7 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             };
             let copy = wide.then(|| text_copy(ctx, memory, hwnd, index));
             write_tool(memory, ti, &tool, wide, true, lparam_too, copy);
-            let view = View::new(memory, &TOOLINFO, ti);
+            let view = View::new_at(memory, &TOOLINFO, ti);
             view.set(memory, TI_SIZE, size);
             if wide && themed && given == v3_size(x64) {
                 view.set_wide(memory, TI_RESERVED, tool.reserved);
@@ -1613,18 +1624,18 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             1
         }
         TTM_RELAYEVENT => {
-            if lparam != 0 {
-                let view = View::new(memory, &crate::win32::x64::MSG, lparam);
+            if at != 0 {
+                let view = View::new_at(memory, &crate::win32::x64::MSG, at);
                 let (from, message, l) = (view.get32(memory, 0), view.get32(memory, 1), view.get32(memory, 3));
                 relay(ctx, memory, hwnd, from, message, l);
             }
             0
         }
         TTM_WINDOWFROMPOINT => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
-            let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
+            let (x, y) = (memory.read_u32_at(at).unwrap_or(0) as i32, memory.read_u32_at(at + 4).unwrap_or(0) as i32);
             window_from_point(ctx, x, y)
         }
         // TTM_TRACKACTIVATE: 1 whatever it did; a TTTOOLINFO past the
@@ -1641,10 +1652,10 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         // shown".
         TTM_TRACKACTIVATE => {
             if wparam != 0 {
-                if lparam == 0 || with_tip(ctx, hwnd, |t| t.tracking || !t.active) {
+                if at == 0 || with_tip(ctx, hwnd, |t| t.tracking || !t.active) {
                     return 1;
                 }
-                let index = named(ctx, memory, hwnd, lparam, false, true).map(|(index, _)| index);
+                let index = named(ctx, memory, hwnd, at, false, true).map(|(index, _)| index);
                 with_tip(ctx, hwnd, |t| {
                     t.track_tool = index;
                     t.tracking = true;
@@ -1689,15 +1700,15 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         TTM_GETTIPBKCOLOR => with_tip(ctx, hwnd, |t| t.back),
         TTM_GETTIPTEXTCOLOR => with_tip(ctx, hwnd, |t| t.fore),
         TTM_SETMARGIN => {
-            if let Some(rect) = (lparam != 0).then(|| crate::win32::gdi::read_rect(memory, lparam)).flatten() {
+            if let Some(rect) = (at != 0).then(|| crate::win32::gdi::read_rect_at(memory, at)).flatten() {
                 with_tip(ctx, hwnd, |t| t.margin = rect);
             }
             0
         }
         TTM_GETMARGIN => {
-            if lparam != 0 {
+            if at != 0 {
                 let margin = with_tip(ctx, hwnd, |t| t.margin);
-                let _ = crate::win32::gdi::write_rect(memory, lparam, margin);
+                let _ = crate::win32::gdi::write_rect_at(memory, at, margin);
             }
             0
         }
@@ -1721,7 +1732,7 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             0
         }
         TTM_GETBUBBLESIZE => {
-            if lparam == 0 || size_of(memory, lparam) < v1_size(memory.ptr_size() == 8) || named(ctx, memory, hwnd, lparam, false, false).is_none() {
+            if at == 0 || size_of(memory, at) < v1_size(memory.ptr_size() == 8) || named(ctx, memory, hwnd, at, false, false).is_none() {
                 return 0;
             }
             // The tip's window (Windows, LABELS guests, run 50394543470:
@@ -1733,7 +1744,7 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         }
         // TTM_ADJUSTRECT(text rect to window rect, or back).
         TTM_ADJUSTRECT => {
-            let Some(mut rect) = (lparam != 0).then(|| crate::win32::gdi::read_rect(memory, lparam)).flatten() else { return 0 };
+            let Some(mut rect) = (at != 0).then(|| crate::win32::gdi::read_rect_at(memory, at)).flatten() else { return 0 };
             let sign = if wparam != 0 { 1 } else { -1 };
             let (balloon, margin, titled) = (style_of(ctx, hwnd) & TTS_BALLOON != 0, with_tip(ctx, hwnd, |t| t.margin), with_tip(ctx, hwnd, |t| !t.title.is_empty()));
             let m = BALLOON_TEXT_MARGIN;
@@ -1750,16 +1761,18 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             rect.top -= sign * (top + margin.top);
             rect.right += sign * (right + margin.right);
             rect.bottom += sign * (bottom + margin.bottom);
-            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
             1
         }
+        // (A title above 4 GiB whose low half is under 0x10000 is a
+        // string, no number.)
         TTM_SETTITLEA | TTM_SETTITLEW => {
-            let title = if lparam < 0x10000 {
+            let title = if at < 0x10000 {
                 Vec::new()
             } else if wide {
-                unicode::read_wstr(memory, lparam)
+                unicode::read_wstr_at(memory, at)
             } else {
-                unicode::ansi_to_wide(&crate::win32::read_cstr(memory, lparam))
+                unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, at))
             };
             with_tip(ctx, hwnd, |t| {
                 t.title = title;
@@ -1769,17 +1782,18 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         }
         // TTM_GETTITLE(0, TTGETTITLE { dwSize, uTitleBitmap, cch, pszTitle }).
         TTM_GETTITLE => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let layout = Layout::new(&[F::D, F::D, F::D, F::P]);
-            let view = View::new(memory, &layout, lparam);
+            let view = View::new_at(memory, &layout, at);
             let (title, icon) = with_tip(ctx, hwnd, |t| (t.title.clone(), t.title_icon));
             view.set(memory, 1, icon);
-            let (cch, at) = (view.get32(memory, 2) as usize, view.get32(memory, 3));
-            if at != 0 && cch > 0 {
+            // (pszTitle whole.)
+            let (cch, buffer) = (view.get32(memory, 2) as usize, view.get(memory, 3));
+            if buffer != 0 && cch > 0 {
                 let n = title.len().min(cch - 1);
-                unicode::write_wide(memory, at, &title[..n], true);
+                unicode::write_wide_at(memory, buffer, &title[..n], true);
             }
             0
         }
