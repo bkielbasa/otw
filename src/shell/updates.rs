@@ -45,6 +45,7 @@ use super::icons::{self, Art};
 use super::volume::{join, parse_path, VolPath, Volume};
 use super::{fit, form, wrap, Edit, Key, Mods};
 use crate::update::boot::{self, Notice};
+use crate::update::failed;
 use super::update_repos::{self, AddForm, Focus, Outcome, RepoRow};
 use crate::update::check::{self, Installed, Looked, Offer, Saved};
 use crate::update::manifest::{self, Manifest, Part};
@@ -104,6 +105,11 @@ pub trait Host {
     fn esp(&self) -> Option<crate::fat32::Fat32FileSystem>;
     /// The file names of the programs running.
     fn running(&self) -> Vec<String>;
+    /// Why this kernel's update did not finish, as the kernel kept it in
+    /// memory (#2189: also when the boot partition took no record).
+    fn update_failure(&self) -> Option<failed::Failed> {
+        failed::remembered()
+    }
 }
 
 /// A notification about updates: a notice (`notice`) from "OTW
@@ -188,6 +194,58 @@ impl Failure {
     }
 }
 
+/// `text` with its first letter a capital (a reason that starts a toast).
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// The page's words when this kernel, on trial, recorded why it could not
+/// make itself the installed version (#2189).
+pub fn trial_failure_text(record: &failed::Failed) -> String {
+    format!(
+        "OTW {} runs on trial, but it could not be made the installed version: {}. The next start tries it again; after {} starts that do not finish it, OTW goes back to the version installed before.",
+        record.version,
+        record.reason(),
+        boot::MAX_ATTEMPTS
+    )
+}
+
+/// Its toast: (title, text).
+pub fn trial_failure_toast(record: &failed::Failed) -> (String, String) {
+    (format!("OTW {} could not be installed", record.version), format!("{}. Click for details.", capital(&record.reason())))
+}
+
+/// The page's words and the toast's (title, text) after the start that
+/// went back from `version` to `own` (`why`: what was recorded about it).
+pub fn rolled_back_texts(version: &str, own: &str, why: Option<&failed::Failed>) -> (String, (String, String)) {
+    match why {
+        Some(record) => (
+            format!("OTW {version} did not become the installed version on this computer, so OTW went back to {own}: {}. That version will not be offered again.", record.reason()),
+            (format!("OTW {version} was not installed"), format!("{}. OTW went back to {own}.", capital(&record.reason()))),
+        ),
+        None => (
+            format!("OTW {version} did not start on this computer, so OTW went back to {own}. That version will not be offered again."),
+            (format!("OTW {version} did not start"), format!("OTW went back to {own} and will not offer {version} again.")),
+        ),
+    }
+}
+
+/// The same for a staged kernel no start tried.
+pub fn not_tried_texts(version: &str, own: &str, why: Option<&failed::Failed>) -> (String, (String, String)) {
+    let title = format!("OTW {version} was not installed");
+    match why {
+        Some(record) => (
+            format!("OTW {version} was downloaded and staged, but this computer's start did not try it: {}. OTW {own} is still the version installed, and {version} will not be offered again.", record.reason()),
+            (title, format!("This computer's start did not try it: {}. OTW {own} stays.", record.reason())),
+        ),
+        None => (
+            format!("OTW {version} was downloaded and staged, but this computer's start did not try it: its firmware did not let OTW read or change EFI\\OTW on the boot partition before starting. OTW {own} is still the version installed, and {version} will not be offered again."),
+            (title, format!("This computer's start did not try it; OTW {own} stays. Click for details.")),
+        ),
+    }
+}
+
 /// A repository's latest manifest, its signature checked against the
 /// repository's key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -245,6 +303,11 @@ pub struct Updates {
     pub installing: Option<(String, Instant)>,
     /// When the boot partition was last looked at for `installing`.
     staging_read: Option<Instant>,
+    /// Why this kernel, on trial, could not make itself the installed
+    /// version, as it recorded it (#2189); and whether that is still to be
+    /// told in a toast.
+    pub trial_failed: Option<failed::Failed>,
+    trial_failed_untold: bool,
     /// The App Center's checked files and version, waiting for it to
     /// close; kept in [`PENDING`] too, for the next logon (#2178).
     pub waiting: Option<(String, Vec<(String, Vec<u8>)>)>,
@@ -453,6 +516,8 @@ impl Updates {
             staged: None,
             installing: None,
             staging_read: None,
+            trial_failed: None,
+            trial_failed_untold: false,
             waiting: None,
             announced: None,
             whats_new: None,
@@ -491,7 +556,15 @@ impl Updates {
     fn read_staging(&mut self, esp: &crate::fat32::Fat32FileSystem, now: Instant) {
         self.staging_read = Some(now);
         self.staged = None;
-        match boot::staging(esp, releases::VERSION) {
+        let staging = boot::staging(esp, releases::VERSION);
+        // Why this kernel on trial could not install itself, as it
+        // recorded it (#2189; a staging installed is not that).
+        if !matches!(staging, boot::Staging::Installed(_)) {
+            if let Some(record) = failed::recorded(esp, releases::VERSION) {
+                self.note_trial_failure(record);
+            }
+        }
+        match staging {
             boot::Staging::Nothing => {
                 if self.installing.take().is_some() {
                     // Installed: the notice it left is read now.
@@ -515,6 +588,18 @@ impl Updates {
                 }
             }
         }
+    }
+
+    /// This kernel, on trial, recorded why it could not make itself the
+    /// installed version: the page says it (not the guess from the time
+    /// passed), and a toast once.
+    fn note_trial_failure(&mut self, record: failed::Failed) {
+        if self.trial_failed.as_ref() == Some(&record) {
+            return;
+        }
+        self.message = Some(trial_failure_text(&record));
+        self.trial_failed = Some(record);
+        self.trial_failed_untold = true;
     }
 
     /// Nobody is logged on: no looking.
@@ -711,11 +796,26 @@ impl Updates {
                     changed |= self.installing.is_none();
                 }
             }
-            if self.installing.is_some() && self.message.is_none() && now.saturating_duration_since(since) >= INSTALL_OVERDUE {
+            // The guess from the time passed only when nothing was recorded.
+            if self.installing.is_some() && self.trial_failed.is_none() && self.message.is_none() && now.saturating_duration_since(since) >= INSTALL_OVERDUE {
                 self.message = Some(format!(
                     "OTW {version} runs on trial, but it could not be made the installed version: the boot partition could not be changed. The next start tries it again; after {} starts that do not finish it, OTW goes back to the version installed before.",
                     boot::MAX_ATTEMPTS
                 ));
+                changed = true;
+            }
+        }
+        // What the kernel kept in memory: a boot partition that took no
+        // record, or none found (then nothing was ever staged to read).
+        if self.trial_failed.is_none() {
+            if let Some(record) = host.update_failure().filter(|r| r.version == releases::VERSION && r.step.on_trial()) {
+                self.note_trial_failure(record);
+            }
+        }
+        if self.logon.is_some() && core::mem::take(&mut self.trial_failed_untold) {
+            if let Some(record) = &self.trial_failed {
+                let (title, text) = trial_failure_toast(record);
+                events.push(Event::Toast(Toast::new(&title, &text)));
                 changed = true;
             }
         }
@@ -798,8 +898,15 @@ impl Updates {
     /// What the last start left to say (updated, or went back).
     fn read_notice(&mut self, volume: &Volume, host: &dyn Host) -> Option<Event> {
         let esp = host.esp()?;
+        // Why an update did not finish, if that was recorded (#2189).
+        let why = |version: &str| failed::recorded(&esp, version).or_else(|| host.update_failure().filter(|r| r.version == version));
         match Notice::take(&esp, releases::VERSION)? {
             Notice::Updated(version) => {
+                // Installed: an earlier start's reason is past.
+                let _ = failed::clear(&esp);
+                if self.trial_failed.take().is_some() {
+                    self.message = None;
+                }
                 let notes = volume.read(&join(&dir(), "notes.txt")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
                 let (head, body) = notes.split_once("\n\n").unwrap_or(("", &notes));
                 let url = head.lines().find_map(|l| l.strip_prefix("url=")).unwrap_or("").to_string();
@@ -810,16 +917,15 @@ impl Updates {
             }
             Notice::RolledBack(version) => {
                 self.staged = None;
-                self.message = Some(format!("OTW {version} did not start on this computer, so OTW went back to {}. That version will not be offered again.", releases::VERSION));
-                Some(Event::Toast(Toast::new(&format!("OTW {version} did not start"), &format!("OTW went back to {} and will not offer {version} again.", releases::VERSION))))
+                let (message, (title, text)) = rolled_back_texts(&version, releases::VERSION, why(&version).as_ref());
+                self.message = Some(message);
+                Some(Event::Toast(Toast::new(&title, &text)))
             }
             Notice::NotTried(version) => {
                 self.staged = None;
-                self.message = Some(format!(
-                    "OTW {version} was downloaded and staged, but this computer's start did not try it: its firmware did not let OTW read or change EFI\\OTW on the boot partition before starting. OTW {} is still the version installed, and {version} will not be offered again.",
-                    releases::VERSION
-                ));
-                Some(Event::Toast(Toast::new(&format!("OTW {version} was not installed"), &format!("This computer's start did not try it; OTW {} stays. Click for details.", releases::VERSION))))
+                let (message, (title, text)) = not_tried_texts(&version, releases::VERSION, why(&version).as_ref());
+                self.message = Some(message);
+                Some(Event::Toast(Toast::new(&title, &text)))
             }
         }
     }
@@ -1098,6 +1204,7 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
         (Some(Busy::Probing { base }), _) => format!("Asking {base} for its key..."),
         (Some(Busy::Downloading { done, total, .. }), _) => format!("Downloading updates: {} of {}", size_text(*done), size_text(*total)),
         (None, Some(version)) => format!("Restart to finish installing OTW {version}."),
+        (None, None) if updates.installing.is_some() && updates.trial_failed.is_some() => format!("OTW {} runs on trial: it could not be made the installed version.", releases::VERSION),
         (None, None) if updates.installing.is_some() => format!("Finishing the update to OTW {}...", releases::VERSION),
         (None, None) if !updates.offers.is_empty() => format!("An update for {} is available.", offered_parts(&updates.offers)),
         (None, None) if updates.waiting.is_some() => String::from("The App Center is updated when it closes."),
@@ -1708,6 +1815,8 @@ mod tests {
         pub(super) started: RefCell<Vec<String>>,
         pub(super) running: RefCell<Vec<String>>,
         pub(super) esp: crate::fat32::Fat32FileSystem,
+        /// What the kernel kept in memory ([`failed::remember`]).
+        pub(super) remembered: RefCell<Option<failed::Failed>>,
     }
 
     impl Host for Fake {
@@ -1739,6 +1848,9 @@ mod tests {
         }
         fn running(&self) -> Vec<String> {
             self.running.borrow().clone()
+        }
+        fn update_failure(&self) -> Option<failed::Failed> {
+            self.remembered.borrow().clone()
         }
     }
 
@@ -1773,7 +1885,7 @@ mod tests {
         esp.create_dir("EFI").unwrap();
         esp.create_dir("EFI/BOOT").unwrap();
         esp.write_file(boot::BOOT_FILE, b"the kernel installed").unwrap();
-        let fake = Fake { volume: volume.clone(), served: RefCell::new(HashMap::new()), started: RefCell::new(Vec::new()), running: RefCell::new(Vec::new()), esp };
+        let fake = Fake { volume: volume.clone(), served: RefCell::new(HashMap::new()), started: RefCell::new(Vec::new()), running: RefCell::new(Vec::new()), esp, remembered: RefCell::new(None) };
         let mut updates = Updates::new();
         let start = crate::shell::now();
         updates.logged_on(Some(&volume), Some(&fake), start);

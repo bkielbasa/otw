@@ -33,6 +33,7 @@ use crate::platform::prelude::*;
 pub mod boot;
 pub mod check;
 pub mod describe;
+pub mod failed;
 pub mod json;
 pub mod manifest;
 #[cfg(feature = "std")]

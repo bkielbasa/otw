@@ -60,6 +60,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::failed;
 use super::sha256;
 use super::version::Version;
 
@@ -545,6 +546,7 @@ pub fn finish(files: &dyn Files, own: &str) -> Result<(), String> {
             if files.size(NOTICE).is_none() {
                 files.write(NOTICE, Notice::Updated(own.into()).text().as_bytes())?;
             }
+            let _ = failed::clear(files);
         }
     }
     clean_up(files)
@@ -636,33 +638,65 @@ pub fn refuse_untried(files: &dyn Files, own: &str) -> Result<Option<String>, St
 /// no free space, and a cut at any step leaves either kernel whole in
 /// `BOOTX64.EFI`.
 pub fn install(files: &dyn Files, own: &str) -> Result<(), String> {
-    let marker = staged(files).ok_or("nothing is staged")?;
+    install_steps(files, own).map_err(|(_, why)| why)
+}
+
+/// [`install`], and when it fails, why kept for the desktop (#2189):
+/// written to [`failed::FILE`] when the boot partition takes it, and
+/// returned (for the kernel to keep in memory as well:
+/// [`failed::remember`]).
+pub fn install_or_record(files: &dyn Files, own: &str) -> Result<(), failed::Failed> {
+    let Err((step, why)) = install_steps(files, own) else {
+        return Ok(());
+    };
+    let record = failed::Failed::new(own, step, &why, files.free_bytes());
+    let _ = failed::record(files, &record);
+    Err(record)
+}
+
+/// Why a staged kernel of `size` bytes is not the one its marker (of
+/// `expected` bytes) names, in words.
+pub fn checksum_mismatch(size: u64, expected: u64) -> String {
+    let what = if size == expected { String::from("its SHA-256 is not the one in EFI\\OTW\\STAGED.TXT") } else { format!("it is {size} bytes, EFI\\OTW\\STAGED.TXT says {expected}") };
+    format!("{what} (it was changed or damaged on the boot partition)")
+}
+
+/// [`install`], each failure with the step it is of.
+fn install_steps(files: &dyn Files, own: &str) -> Result<(), (failed::Step, String)> {
+    use failed::Step;
+    let at = |step: Step| move |why: String| (step, why);
+    let marker = staged(files).ok_or_else(|| (Step::Marker, String::from(if files.size(MARKER).is_some() { "it is not a marker OTW understands" } else { "nothing is staged" })))?;
     if marker.version != own {
-        return Err(format!("the staged kernel is {}, this is {own}", marker.version));
+        return Err((Step::Marker, format!("the staged kernel is {}, this is {own}", marker.version)));
     }
-    let new = files.read(STAGED).filter(|bytes| marker.matches(bytes)).ok_or("the staged kernel is not the one checked")?;
+    let new = files.read(STAGED).ok_or((Step::Staged, String::from("the file is missing or cannot be read")))?;
+    if !marker.matches(&new) {
+        return Err((Step::Check, checksum_mismatch(new.len() as u64, marker.size)));
+    }
     let symbols = staged_symbols(files, &marker, &new).is_some();
     if let Some(old) = files.read(BOOT_FILE).filter(|old| !marker.matches(old)) {
         // The kernel before the old one goes (its clusters back, unless
         // PREVIOUS.EFI is a link of the old one's already: a cut).
-        files.remove(PREVIOUS)?;
-        files.link(BOOT_FILE, PREVIOUS)?;
+        files.remove(PREVIOUS).map_err(at(Step::Previous))?;
+        files.link(BOOT_FILE, PREVIOUS).map_err(at(Step::Previous))?;
         // The old kernel's names go with it; a KERNEL.SYM of yet another
         // kernel goes nowhere.
-        files.remove(PREVIOUS_SYM)?;
+        files.remove(PREVIOUS_SYM).map_err(at(Step::Previous))?;
         if files.read(KERNEL_SYM).is_some_and(|s| pairs(&old, &s)) {
-            files.link(KERNEL_SYM, PREVIOUS_SYM)?;
+            files.link(KERNEL_SYM, PREVIOUS_SYM).map_err(at(Step::Previous))?;
         }
     }
     // The old kernel's clusters are PREVIOUS.EFI's now: pointing
     // BOOTX64.EFI at the new one's gives none back.
-    files.link(STAGED, BOOT_FILE)?;
+    files.link(STAGED, BOOT_FILE).map_err(at(Step::Install))?;
     if !files.read(BOOT_FILE).is_some_and(|written| marker.matches(&written)) {
-        return Err(String::from("the new kernel did not read back as written"));
+        return Err((Step::ReadBack, String::from("the new kernel did not read back as written")));
     }
-    install_symbols(files, symbols)?;
-    files.write(NOTICE, Notice::Updated(own.into()).text().as_bytes())?;
-    clean_up(files)
+    install_symbols(files, symbols).map_err(at(Step::Symbols))?;
+    files.write(NOTICE, Notice::Updated(own.into()).text().as_bytes()).map_err(at(Step::Confirm))?;
+    // Installed: why an earlier start could not is past.
+    let _ = failed::clear(files);
+    clean_up(files).map_err(at(Step::CleanUp))
 }
 
 /// What the next desktop says about an update, once.
@@ -1029,7 +1063,7 @@ pub(crate) mod tests {
 
     /// A PE image of build `timestamp` (what [`pe_timestamp`] reads), and
     /// `tag` to tell images apart.
-    fn kernel(timestamp: u32, tag: &[u8]) -> Vec<u8> {
+    pub(crate) fn kernel(timestamp: u32, tag: &[u8]) -> Vec<u8> {
         let mut image = vec![0u8; 0x60];
         image[..2].copy_from_slice(b"MZ");
         image[0x3C..0x40].copy_from_slice(&0x40u32.to_le_bytes());
@@ -1040,7 +1074,7 @@ pub(crate) mod tests {
     }
 
     /// A symbol file of build `timestamp`.
-    fn symbols(timestamp: u32) -> Vec<u8> {
+    pub(crate) fn symbols(timestamp: u32) -> Vec<u8> {
         format!("OTW-SYMBOLS {timestamp:08x}\n1000 efi_main\n2000 otw_baremetal::fatal\n").into_bytes()
     }
 

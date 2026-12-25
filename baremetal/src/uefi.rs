@@ -216,6 +216,18 @@ unsafe fn boot_root(image: Handle, system: *mut SystemTable) -> Option<*mut File
     Some(root)
 }
 
+/// Whether the firmware gives file access to the partition the kernel
+/// was loaded from (a file that cannot be read is then one of its own).
+pub unsafe fn boot_files_open(image: Handle, system: *mut SystemTable) -> bool {
+    match boot_root(image, system) {
+        Some(root) => {
+            ((*root).close)(root);
+            true
+        }
+        None => false,
+    }
+}
+
 /// `path` in UTF-16 with a NUL, for the firmware.
 fn wide_path(path: &str) -> [u16; 64] {
     let mut name = [0u16; 64];
