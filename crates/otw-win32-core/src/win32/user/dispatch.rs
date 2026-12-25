@@ -1312,7 +1312,7 @@ pub(super) fn dispatch_call(
             let result = crate::win32::unicode::send_in_form(ctx, memory, args[0], args[1], args[2], args[3], send);
             if let Ok(target) = std::env::var("OTW_DEBUG_SEND") {
                 if u32::from_str_radix(target.trim_start_matches("0x"), 16).ok() == Some(args[0]) {
-                    let after: Vec<u32> = (0..4).map(|i| memory.read_u32(args[3].wrapping_add(i * 4)).unwrap_or(0)).collect();
+                    let after: Vec<u32> = (0..4).map(|i| memory.read_u32_at(arg(3).wrapping_add(i * 4)).unwrap_or(0)).collect();
                     eprintln!("[send] {:#x} msg={:#x} w={:#x} l={:#x} -> {:#x} l*={:x?}", args[0], args[1], args[2], args[3], result, after);
                 }
             }

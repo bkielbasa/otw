@@ -169,3 +169,26 @@ fn message_text_above_4_gib_is_converted_where_it_is() {
     assert_eq!(ctx.shared.borrow().gui.window(a as u32).map(|w| w.title.clone()).as_deref(), Some("Default"));
     nothing_low(&m);
 }
+
+/// SendMessageA of a message OTW does not convert (a control's, as
+/// WinForms sends LVM_GETCOLUMNORDERARRAY with an int array in its GC
+/// heap, #2047): the procedure of either form gets the lParam whole, one
+/// at 0x8_0000_0000 too (its low half 0 is no NULL), as it gets a low one.
+#[test]
+fn send_message_a_hands_an_unconverted_lparam_on_whole() {
+    const LVM_GETCOLUMNORDERARRAY: u64 = 0x103B;
+    let (ctx, mut m) = x64();
+    let a = window(&ctx, &mut m, HEAP + 0x1_0000, "OtwHighA2", A_PROC, false);
+    let w = window(&ctx, &mut m, HEAP + 0x2_0000, "OtwHighW2", W_PROC, true);
+    for (hwnd, proc) in [(a, A_PROC), (w, W_PROC)] {
+        for lparam in [0x2_0000, HEAP, HEAP + 0x1234] {
+            m.low.result = 1;
+            assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[hwnd, LVM_GETCOLUMNORDERARRAY, 3, lparam]), 1);
+            let calls = m.take_calls();
+            let call = calls.iter().rev().find(|c| c.0 == proc && c.1.get(1) == Some(&LVM_GETCOLUMNORDERARRAY));
+            let args = &call.unwrap_or_else(|| panic!("{proc:#x} not called: {calls:x?}")).1;
+            assert_eq!((args[2], args[3]), (3, lparam), "{proc:#x}");
+        }
+    }
+    nothing_low(&m);
+}

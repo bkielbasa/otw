@@ -768,7 +768,7 @@ GUARDED = {
     "GetSystemDirectoryA", "EnumResourceNamesW",
     # #2047: what a 64-bit .NET program (WinForms, ILSpy's WPF) passes
     # from its GC heap above 4 GiB, by OTW_TRACE_HIGH runs of both.
-    "FindMimeFromData",
+    "FindMimeFromData", "SendMessageA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
