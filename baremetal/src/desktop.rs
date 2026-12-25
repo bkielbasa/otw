@@ -1746,8 +1746,16 @@ impl Desktop {
     /// Alt alone does not open its menu bar) and, when the shell keeps the
     /// keyboard, the modifiers come up for it (`keys_after_shortcut`).
     fn shell_shortcut(&mut self, key: Key, mods: Mods) -> bool {
+        self.shell_takes(mods, |shell| shell.key(key, mods))
+    }
+
+    /// What the shell does with a shortcut (`open`), the program that had
+    /// the keyboard told as for one: Ctrl+Shift+Esc's Ctrl and Shift came
+    /// up for nobody once Task Manager had the keyboard, and the program
+    /// it handed back to held them, so its Alt+F4 was a WM_KEYDOWN (#2058).
+    fn shell_takes(&mut self, mods: Mods, open: impl FnOnce(&mut Shell) -> bool) -> bool {
         let program_had_it = self.has_programs() && !self.shell.wants_keyboard();
-        let handled = self.shell.key(key, mods);
+        let handled = open(&mut self.shell);
         if program_had_it {
             for (vk, down) in otw_vm::shell::launcher::keys_after_shortcut(mods, self.shell.wants_keyboard()) {
                 self.to_program(RawInput::Key { vk, down, ch: None, origin: None, given: None });
@@ -2209,7 +2217,11 @@ impl Desktop {
         let scan = code & 0x7F;
         if self.input.secure.key(scan, extended, released) {
             if !released {
-                self.shell.security_options();
+                let mods = self.input.keyboard.mods;
+                self.shell_takes(mods, |shell| {
+                    shell.security_options();
+                    true
+                });
             }
             return !released;
         }
@@ -2325,7 +2337,10 @@ impl Desktop {
         // screen (lock, log off, restart, shut down).
         if scan == 0x53 && mods.ctrl && mods.alt {
             if !released {
-                self.shell.security_options();
+                self.shell_takes(mods, |shell| {
+                    shell.security_options();
+                    true
+                });
             }
             return !released;
         }
@@ -2352,7 +2367,7 @@ impl Desktop {
         }
         // Ctrl+Shift+Esc opens Task Manager, whoever has the keyboard.
         if scan == 0x01 && mods.ctrl && mods.shift {
-            return !released && self.shell.key(Key::Escape, mods);
+            return !released && self.shell_shortcut(Key::Escape, mods);
         }
         // Alt+Tab is the system's, whoever has the keyboard (#841): the
         // switcher shows while Alt is held and takes every key; letting

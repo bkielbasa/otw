@@ -101,6 +101,30 @@ fn task_manager_closed_over_the_program_in_use_hands_the_keyboard_back_to_it() {
     assert!(!f.shell.take_hand_on());
 }
 
+/// #2058: Ctrl+Shift+Esc and Ctrl+Alt+Del over the program in use: the
+/// program saw the modifiers go down, the shell's window keeps the
+/// keyboard and their releases, so the desktop lets them go for the
+/// program at once (`keys_after_shortcut` as for any shortcut of the
+/// shell's): a key between, then each held one up. Else the program held
+/// Ctrl when it got the keyboard back, and its Alt+F4 was no system key.
+#[test]
+fn the_modifiers_task_manager_and_the_security_screen_take_come_up_for_the_program() {
+    let mut f = fixture("taskmgr-mods");
+    let ctrl_shift = Mods { ctrl: true, shift: true, ..Mods::default() };
+    f.shell.focus_program();
+    assert!(!f.shell.wants_keyboard(), "the program has it");
+    f.shell.key(Key::Escape, ctrl_shift);
+    assert!(f.shell.task_manager().is_some() && f.shell.wants_keyboard());
+    assert_eq!(crate::shell::launcher::keys_after_shortcut(ctrl_shift, f.shell.wants_keyboard()), [(0xE8, true), (0xE8, false), (0x11, false), (0x10, false)]);
+    assert!(f.shell.key(Key::F4, Mods { alt: true, ..Mods::default() }));
+    assert!(!f.shell.wants_keyboard() && f.shell.take_hand_on(), "back to the program");
+    // Ctrl+Alt+Del: the security screen keeps them.
+    let ctrl_alt = Mods { ctrl: true, alt: true, ..Mods::default() };
+    f.shell.security_options();
+    assert!(f.shell.wants_keyboard());
+    assert_eq!(crate::shell::launcher::keys_after_shortcut(ctrl_alt, f.shell.wants_keyboard()), [(0xE8, true), (0xE8, false), (0x12, false), (0x11, false)]);
+}
+
 #[test]
 fn end_task_asks_the_program_to_close_and_ends_it_if_it_does_not() {
     let mut f = fixture("taskmgr-end");

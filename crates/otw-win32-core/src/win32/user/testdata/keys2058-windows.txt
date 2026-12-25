@@ -1,0 +1,53 @@
+B: WM_ACTIVATE 0001 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0
+B: WM_SETFOCUS 0000 00000000 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0
+== A made: foreground A, A's active A, focus A; A's keys ctrl 0 shift 0 alt 0
+## Ctrl and Shift down over A
+-- SendInput A2 down: 1
+-- SendInput A0 down: 1
+A: WM_KEYDOWN 0011 001d0001 keys ctrl 1 shift 0 alt 0 async ctrl 1 shift 1 alt 0
+A: WM_KEYDOWN 0010 002a0001 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0
+== Ctrl and Shift down: foreground A, A's active A, focus A; A's keys ctrl 1 shift 1 alt 0
+## B made the foreground window
+A: WM_ACTIVATE 0000 00000000 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0
+A: WM_KILLFOCUS 0000 00000000 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0
+B: WM_ACTIVATE 0001 00000000 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0
+B: WM_SETFOCUS 0000 00000000 keys ctrl 1 shift 1 alt 0 async ctrl 1 shift 1 alt 0
+== B made: SetForegroundWindow 1, foreground is B 1
+== B in front: foreground B, A's active none, focus none; A's keys ctrl 1 shift 1 alt 0
+## Ctrl and Shift up over B
+-- SendInput A0 up: 1
+-- SendInput A2 up: 1
+B: WM_KEYUP 0010 c02a0001 keys ctrl 1 shift 0 alt 0 async ctrl 0 shift 0 alt 0
+B: WM_KEYUP 0011 c01d0001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0
+== Ctrl and Shift up: foreground B, A's active none, focus none; A's keys ctrl 0 shift 0 alt 0
+## Alt and F4 down over B
+-- SendInput A4 down: 1
+-- SendInput 73 down: 1
+B: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+B: WM_SYSKEYDOWN 0073 203e0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+B: WM_SYSCOMMAND f060 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+B: WM_CLOSE 0000 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+B: WM_ACTIVATE 0000 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+B: WM_KILLFOCUS 0000 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+B: WM_DESTROY 0000 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+== B's thread ends
+A: WM_ACTIVATE 0001 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+A: WM_SETFOCUS 0000 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 1
+== B closed: foreground A, A's active A, focus A; A's keys ctrl 0 shift 0 alt 1
+## F4 and Alt up
+-- SendInput 73 up: 1
+-- SendInput A4 up: 1
+A: WM_SYSKEYUP 0073 e03e0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0
+== Alt+F4 let go: foreground A, A's active A, focus A; A's keys ctrl 0 shift 0 alt 0
+## Alt+F4 again
+-- SendInput A4 down: 1
+-- SendInput 73 down: 1
+-- SendInput 73 up: 1
+-- SendInput A4 up: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0
+A: WM_SYSKEYDOWN 0073 203e0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0
+A: WM_SYSCOMMAND f060 00000000 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0
+A: WM_SYSKEYUP 0073 e03e0001 keys ctrl 0 shift 0 alt 1 async ctrl 0 shift 0 alt 0
+A: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 async ctrl 0 shift 0 alt 0
+== end: foreground A, A's active A, focus A; A's keys ctrl 0 shift 0 alt 0

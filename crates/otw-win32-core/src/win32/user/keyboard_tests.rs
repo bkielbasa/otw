@@ -77,6 +77,105 @@ fn alt_f4_does_not_close_a_window_whose_class_has_no_close() {
     assert!(program.sent.is_empty());
 }
 
+/// `keys` from the keyboard, each key message the program takes handed
+/// to DefWindowProc (as Firefox's windows do): the key messages and the
+/// WM_SYSCOMMANDs it took, with the window each was for.
+fn type_keys(ctx: &ApiContext, program: &mut Program, keys: &[(u32, bool)]) -> Vec<(u32, u32, u32)> {
+    for &(vk, down) in keys {
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None, given: None });
+    }
+    let mut seen = Vec::new();
+    while let Some(m) = fetch_message(ctx, program, 0, 0, 0, true, false) {
+        if matches!(m.message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP | WM_SYSCOMMAND) {
+            seen.push((m.message, m.wparam, m.hwnd));
+        }
+        if m.message != WM_SYSCOMMAND {
+            def_window_proc(ctx, program, m.hwnd, m.message, m.wparam, m.lparam);
+        }
+    }
+    seen
+}
+
+/// The key messages and WM_SYSCOMMANDs window A got in the section
+/// `title` of keys2058.c's output on Windows (`testdata`), in order.
+fn keys2058_section(title: &str) -> Vec<(u32, u32)> {
+    const ORACLE: &str = include_str!("testdata/keys2058-windows.txt");
+    let mut lines = ORACLE.lines().skip_while(|l| *l != title);
+    assert!(lines.next().is_some(), "no section {title:?}");
+    lines
+        .take_while(|l| !l.starts_with("## "))
+        .filter_map(|l| {
+            let mut words = l.strip_prefix("A: ")?.split(' ');
+            let message = match words.next()? {
+                "WM_KEYDOWN" => WM_KEYDOWN,
+                "WM_KEYUP" => WM_KEYUP,
+                "WM_SYSKEYDOWN" => WM_SYSKEYDOWN,
+                "WM_SYSKEYUP" => WM_SYSKEYUP,
+                "WM_SYSCOMMAND" => WM_SYSCOMMAND,
+                _ => return None,
+            };
+            Some((message, u32::from_str_radix(words.next()?, 16).ok()?))
+        })
+        .collect()
+}
+
+/// #2058: Ctrl+Shift+Esc over Firefox. Ctrl and Shift go down for it
+/// (it has the keyboard), Task Manager takes the Esc and the keyboard,
+/// and Ctrl and Shift come up for Task Manager. Alt+F4 closes Task
+/// Manager (its Alt and F4 go down for it), the foreground is handed back
+/// to Firefox's window (activated as by a click), F4 and Alt come up for
+/// it, and a second Alt+F4 must be WM_SYSKEYDOWN with Alt's bit, which
+/// DefWindowProc turns into SC_CLOSE for the top-level window. The
+/// desktop types the program a key between and Ctrl and Shift up when a
+/// shortcut of the shell's takes the keyboard (`keys_after_shortcut`;
+/// Windows types it none, measured: the thread's key state follows the
+/// keyboard, and is the keyboard's when its window is activated again);
+/// Ctrl+Shift+Esc was not one, and Firefox held Ctrl ever after: Ctrl+Alt
+/// and a key is an ordinary key (WM_KEYDOWN), and nothing closed.
+#[test]
+fn a_shell_window_closed_by_alt_f4_leaves_the_program_handed_the_keyboard_its_next_alt_f4() {
+    // How Task Manager (the markup, the viewer) closed: Alt+F4, Esc (its
+    // Esc comes up for the program), its close button (no key).
+    let alt_f4: &[(u32, bool)] = &[(0x73, false), (0xA4, false)];
+    let close_by = |lifted: &[(u32, bool)], closing: &[(u32, bool)]| {
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        type_keys(&ctx, &mut program, &[(0xA2, true), (0xA0, true)]);
+        type_keys(&ctx, &mut program, lifted);
+        // Task Manager in front: Firefox inactive, without the focus.
+        deactivate_program(&ctx, &mut program);
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0);
+        // Closed: the hand-on activates the window that had it.
+        activate(&ctx, &mut program, 0x10, 1);
+        assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x10);
+        let ups = type_keys(&ctx, &mut program, closing);
+        assert!(ups.iter().all(|&(message, _, _)| matches!(message, WM_KEYUP | WM_SYSKEYUP)), "{ups:x?}");
+        // Alt+F4 again, 3 s later.
+        type_keys(&ctx, &mut program, &[(0xA4, true), (0x73, true)])
+    };
+    // What Windows gives the window handed the foreground for the second
+    // Alt+F4 (measured, keys2058.c: the same on Server 2025 and 2022),
+    // to its WM_SYSCOMMAND.
+    let windows: Vec<(u32, u32)> = keys2058_section("## Alt+F4 again")
+        .into_iter()
+        .take_while(|&(message, _)| message != WM_SYSKEYUP && message != WM_KEYUP)
+        .collect();
+    assert_eq!(windows, [(WM_SYSKEYDOWN, 0x12), (WM_SYSKEYDOWN, 0x73), (WM_SYSCOMMAND, SC_CLOSE)]);
+    let lifted: &[(u32, bool)] = &[(0xE8, true), (0xE8, false), (0x11, false), (0x10, false)];
+    let focus = |seen: &[(u32, u32, u32)]| seen.first().map_or(0, |&(_, _, hwnd)| hwnd);
+    let closings: [&[(u32, bool)]; 3] = [alt_f4, &[(0x1B, false)], &[]];
+    for closing in closings {
+        let seen = close_by(lifted, closing);
+        assert_eq!(seen.iter().map(|&(message, vk, _)| (message, vk)).collect::<Vec<_>>(), windows, "closed by {closing:x?}: {seen:x?}");
+        assert_ne!(focus(&seen), 0);
+        assert_eq!(seen.last().map(|&(_, _, hwnd)| hwnd), Some(0x10), "SC_CLOSE for the top-level window");
+    }
+    // Ctrl and Shift never up for it: the bug's F4.
+    let seen = close_by(&[], alt_f4);
+    assert_eq!(seen.iter().map(|&(message, vk, _)| (message, vk)).collect::<Vec<_>>(), [(WM_SYSKEYDOWN, 0x12), (WM_KEYDOWN, 0x73)]);
+}
+
 #[test]
 fn key_messages_carry_the_scan_code_and_ctrl_letters_their_control_character() {
     // #34: Qt looks its key map up by the scan code in lParam and asks
