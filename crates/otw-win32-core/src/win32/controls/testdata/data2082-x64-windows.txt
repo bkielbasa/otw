@@ -1,0 +1,27 @@
+# data2082-x64.exe (scripts/windows-oracle/data2082.c), run 51792404655 (2026-12-25): x64, Windows Server 2025 (Server 2022's lines the same)
+pointer=8
+draw-measure type=2 item=0 data=0x123456789abcdef0
+lb-addstring -> 0 le=48879
+lb-getitemdata -> 0x123456789abcdef0 le=48879
+lb-gettext -> 0x8 le=48879
+lb-gettext bytes=f0debc9a78563412aaaaaaaaaaaaaaaa
+lb-gettextlen -> 0x8 le=48879
+lb-setitemdata ffffffff -> 0x1 le=48879
+lb-getitemdata ffffffff -> 0xffffffff le=48879
+lb-setitemdata -1 -> 0x1 le=48879
+lb-getitemdata -1 -> 0xffffffffffffffff le=48879
+lb-setitemdata big -> 0x1 le=48879
+draw-item type=2 item=0 data=0x123456789abcdef0
+draw-measure type=3 item=-1 data=0
+draw-measure type=3 item=0 data=0x123456789abcdef0
+cb-addstring -> 0 le=48879
+cb-getitemdata -> 0x123456789abcdef0 le=48879
+cb-getlbtext -> 0x8 le=48879
+cb-getlbtext bytes=f0debc9a78563412aaaaaaaaaaaaaaaa
+cb-getlbtextlen -> 0x8 le=48879
+cb-setitemdata ffffffff -> 0x1 le=48879
+cb-getitemdata ffffffff -> 0xffffffff le=48879
+cb-setitemdata big -> 0x1 le=48879
+cb-setcursel -> 0 le=48879
+draw-item type=3 item=0 data=0x123456789abcdef0
+exit=0

@@ -53,6 +53,18 @@ fn holds_strings(ctx: &ApiContext, hwnd: u32, msg: u32) -> bool {
     }
 }
 
+/// A message the window answers with text in the caller's buffer:
+/// WM_GETTEXT, EM_GETLINE, and LB_GETTEXT / CB_GETLBTEXT of a list that
+/// holds strings; one without copies its item's data, 4 or 8 bytes, as
+/// they are to a W caller too (data2082, run 51792404655).
+fn answers_text(ctx: &ApiContext, hwnd: u32, msg: u32) -> bool {
+    match msg {
+        WM_GETTEXT | EM_GETLINE => true,
+        LB_GETTEXT | CB_GETLBTEXT => holds_strings(ctx, hwnd, msg),
+        _ => false,
+    }
+}
+
 /// Call `call` with a message's text converted: to UTF-16 when `to_wide`
 /// (an ANSI message reaching a Unicode procedure), to ANSI otherwise.
 /// `wparam` and `lparam` whole, as the program gave them: a 64-bit
@@ -106,7 +118,7 @@ pub fn convert_message(
         let result = call(memory, wparam, u64::from(converted));
         restore_wide_arg(ctx, offered);
         result
-    } else if lparam != 0 && matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT) {
+    } else if lparam != 0 && answers_text(ctx, hwnd, msg) {
         let capacity = match msg {
             // (As many characters as a text may have here, #348.)
             WM_GETTEXT => (wparam.min(u64::from(TEXT_LARGEST))) as u32,
@@ -381,7 +393,7 @@ pub fn hook_message(
     lparam: u64,
     call: impl FnOnce(&mut dyn GuestMemory, u64, u64) -> u32,
 ) -> u32 {
-    let answers = matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT);
+    let answers = answers_text(ctx, hwnd, msg);
     if !unicode {
         let wparam = if is_char_message(msg) {
             u64::from(ansi_char_in(wparam as u32, input_code_page(ctx)))

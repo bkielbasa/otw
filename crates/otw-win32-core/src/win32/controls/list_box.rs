@@ -807,6 +807,8 @@ fn list_message_rest(
                 None => err,
             }
         }
+        // LB_GETTEXTLEN; without strings the size of the item's data
+        // LB_GETTEXT copies, 4 or 8 (data2082, run 51792404655).
         0x018A => ctx
             .shared
             .borrow()
@@ -816,7 +818,7 @@ fn list_message_rest(
                 w.control
                     .items
                     .get(wparam as usize)
-                    .map(|(t, _, _)| t.len() as u32)
+                    .map(|(t, _, _)| if has_strings { t.len() as u32 } else { memory.ptr_size() })
             })
             .unwrap_or(err),
         0x018B => ctx
@@ -878,9 +880,11 @@ fn list_message_rest(
             let mut shared = ctx.shared.borrow_mut();
             let w = shared.gui.window_mut(hwnd)?;
             match w.control.items.get_mut(wparam as usize) {
+                // (Windows answers 1, a combo's CB_SETITEMDATA too:
+                // data2082, run 51792404655.)
                 Some(item) => {
                     item.1 = data;
-                    0
+                    1
                 }
                 None => err,
             }

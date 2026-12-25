@@ -641,6 +641,9 @@ mod text_high_tests;
 mod item_data_high_tests;
 
 #[cfg(test)]
+mod item_data_windows_tests;
+
+#[cfg(test)]
 mod rect_high_tests;
 
 #[cfg(test)]

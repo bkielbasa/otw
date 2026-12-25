@@ -90,7 +90,7 @@ fn list_and_combo_item_data_is_kept_whole() {
     // Set as they are, given back as they are: no sign extension added
     // to 0xFFFFFFFF, -1 whole.
     for data in [0xFFFF_FFFF, u64::MAX, 0x1_0000_0000, DATA] {
-        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[list, 0x019A, 0, data]), 0, "LB_SETITEMDATA {data:#x}");
+        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[list, 0x019A, 0, data]), 1, "LB_SETITEMDATA {data:#x}");
         assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[list, 0x0199, 0, 0]), data, "LB_GETITEMDATA {data:#x}");
     }
     // The parent draws the item with its data whole.
@@ -110,7 +110,7 @@ fn list_and_combo_item_data_is_kept_whole() {
     m.write_bytes_at(buffer, &[0xAA; 16]).unwrap();
     assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[combo, 0x0148, 0, buffer]), 8, "CB_GETLBTEXT");
     assert_eq!(m.read_bytes_at(buffer, 9).unwrap(), [&DATA.to_le_bytes()[..], &[0xAA]].concat());
-    assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[combo, 0x0151, 0, u64::MAX]), 0, "CB_SETITEMDATA -1");
+    assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[combo, 0x0151, 0, u64::MAX]), 1, "CB_SETITEMDATA -1");
     assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[combo, 0x0150, 0, 0]), u64::MAX);
     nothing_low(&m);
 }
