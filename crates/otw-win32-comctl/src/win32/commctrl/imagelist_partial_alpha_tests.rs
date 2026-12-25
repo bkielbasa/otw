@@ -375,6 +375,27 @@ fn get_icon_gives_an_alpha_images_own_colours_and_its_lists_mask() {
     }
 }
 
+/// #2112: DrawIconEx(DI_NORMAL) of that icon over 0xF0F0F0 draws as
+/// Windows does (il2105.c, geticon-drawiconex): its straight colours
+/// premultiplied rounded down, plus what their alpha leaves of the
+/// destination (0x803F1F0F: 0x97877F; 0x40BF7F3F: 0xE3D3C3), as the
+/// planes say their colours are straight (75e17d370).
+#[test]
+fn draw_icon_ex_of_get_icons_icon_premultiplies_its_straight_colours() {
+    for name in ["color32", "color32-mask"] {
+        let (flags, alpha, how) = made(name).unwrap();
+        let mut bench = Bench::new(true, 8);
+        let bitmap = bench.image(alpha);
+        let list = bench.list_of(flags, bitmap, how);
+        let icon = bench.api("ImageList_GetIcon", &[list, 0, 0]);
+        bench.fill();
+        let dc = bench.dc;
+        assert_eq!(bench.api("DrawIconEx", &[dc, 0, 0, icon, W, H, 0, 0, 3]), 1, "{name}");
+        let colours = |row: Vec<u32>| row.into_iter().map(|v| v & 0xFF_FFFF).collect::<Vec<_>>();
+        assert_eq!(colours(bench.pixels(1..2)), colours(pixels_of(&lines(V6, name), "geticon-drawiconex")), "{name}");
+    }
+}
+
 /// ImageList_Write and ImageList_Read keep an image's alpha: the images'
 /// bitmap has the kept (premultiplied) pixels as Windows' stream has them,
 /// and the list read back draws as Windows' does.
