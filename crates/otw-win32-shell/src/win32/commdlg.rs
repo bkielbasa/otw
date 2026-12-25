@@ -12,7 +12,8 @@ use crate::{
     win32::gdi::sys_color,
     win32::gfx::{colorref_to_rgb, rgb_to_colorref, Rect, Rgb},
     win32::user::{self, hi, lo, make_long, CreateParams, Painter, WS_CHILD, WS_VISIBLE},
-    win32::{write_cstr, ApiContext, GuestMemory},
+    win32::x64::{Layout, View, F},
+    win32::{write_cstr, ApiContext, GuestMemory, GuestMemoryAt},
 };
 
 const CC_RGBINIT: u32 = 0x1;
@@ -610,13 +611,21 @@ pub fn is_color_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
         .is_some_and(|s| s.dialog == hwnd)
 }
 
-/// `ChooseColorA(CHOOSECOLORA*)`.
-pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u32) -> u32 {
-    let field = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(cc + offset).unwrap_or(0);
-    let owner = field(memory, 4);
-    let initial = field(memory, 12);
-    let custom_va = field(memory, 16);
-    let flags = field(memory, 20);
+/// CHOOSECOLOR: lStructSize, hwndOwner, hInstance, rgbResult,
+/// lpCustColors, Flags, lCustData, lpfnHook, lpTemplateName (36 bytes in
+/// a 32-bit process, 72 in a 64-bit one).
+pub const CHOOSECOLOR: Layout = Layout::sized(&[F::D, F::P, F::P, F::D, F::P, F::D, F::P, F::P, F::P]);
+
+/// `ChooseColorA(CHOOSECOLORA*)` (and ChooseColorW, the same structure):
+/// the structure in the process's layout at its whole address, and its
+/// custom colours at theirs (a 64-bit program's may be above 4 GiB,
+/// #2143).
+pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u64) -> u32 {
+    let view = View::new_at(memory, &CHOOSECOLOR, cc);
+    let owner = view.get32(memory, 1);
+    let initial = view.get32(memory, 3);
+    let custom_va = view.get(memory, 4);
+    let flags = view.get32(memory, 5);
     if !user::interactive(ctx, memory) {
         return 0;
     }
@@ -625,7 +634,7 @@ pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u32) -> 
         for (index, slot) in custom.iter_mut().enumerate() {
             *slot = colorref_to_rgb(
                 memory
-                    .read_u32(custom_va + index as u32 * 4)
+                    .read_u32_at(custom_va + index as u64 * 4)
                     .unwrap_or(0xFFFFFF)
                     & 0xFF_FFFF,
             );
@@ -937,15 +946,19 @@ pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u32) -> 
     };
     if custom_va != 0 {
         for (index, color) in state.custom.iter().enumerate() {
-            let _ = memory.write_u32(custom_va + index as u32 * 4, rgb_to_colorref(*color));
+            let _ = memory.write_u32_at(custom_va + index as u64 * 4, rgb_to_colorref(*color));
         }
     }
     if result != ID_OK {
         return 0;
     }
-    let _ = memory.write_u32(cc + 12, rgb_to_colorref(state.color));
+    view.set(memory, 3, rgb_to_colorref(state.color));
     1
 }
+
+#[cfg(test)]
+#[path = "commdlg_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

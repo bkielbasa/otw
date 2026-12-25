@@ -30,8 +30,9 @@ pub(super) fn dispatch(
         return None;
     }
     let outcome = match name {
+        // (The OPENFILENAME whole, #2143.)
         "GetSaveFileNameA" | "GetOpenFileNameA" => ApiOutcome::new(
-            crate::win32::filedlg::get_file_name(_ctx, memory, args[0], name == "GetSaveFileNameA", false),
+            crate::win32::filedlg::get_file_name_at(_ctx, memory, crate::win32::x64::whole_arg(_ctx, args, 0), name == "GetSaveFileNameA", false),
             count,
         ),
         "PageSetupDlgA" | "FindTextA" => ApiOutcome::new(0, count),
@@ -53,3 +54,7 @@ pub(super) fn dispatch(
     };
     Some(outcome)
 }
+
+#[cfg(test)]
+#[path = "comdlg32_high_tests.rs"]
+mod high_tests;

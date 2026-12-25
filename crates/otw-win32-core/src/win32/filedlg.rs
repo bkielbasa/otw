@@ -35,7 +35,9 @@ use crate::win32::controls::{self, DialogTemplate};
 use crate::win32::unicode;
 use crate::win32::user::{self, CreateParams, WS_CHILD, WS_VISIBLE};
 use crate::win32::x64::{View, OPENFILENAME};
-use crate::win32::{read_cstr, ApiContext, GuestMemory};
+#[cfg(test)]
+use crate::win32::read_cstr;
+use crate::win32::{read_cstr_at, ApiContext, GuestMemory};
 
 // ── Windows' control ids (dlgs.h) ────────────────────────────────────────
 
@@ -169,12 +171,15 @@ pub struct Request {
     pub flags: u32,
     /// The OPENFILENAME itself (0: none): a hook's WM_INITDIALOG and
     /// notifications point to it, and the choice is written there before
-    /// CDN_FILEOK.
-    pub ofn: u32,
-    /// lpfnHook, hInstance and lpTemplateName.
+    /// CDN_FILEOK. Whole: a 64-bit program's may be above 4 GiB (#2143).
+    pub ofn: u64,
+    /// lpfnHook as the subsystem calls it (a 64-bit program's above 4 GiB
+    /// through a thunk, `x64::code`), hInstance as the subsystem knows
+    /// the module (`images::internal_address`), lpTemplateName whole (an
+    /// ID under 0x10000, else a name anywhere).
     pub hook: u32,
     pub instance: u32,
-    pub template: u32,
+    pub template: u64,
 }
 
 impl Request {
@@ -244,17 +249,17 @@ pub type Listener = fn(&ApiContext, &mut dyn GuestMemory, u32, u32, &Event<'_>) 
 
 /// Listeners for the dialogs to come, by their OPENFILENAME.
 #[derive(Debug, Default)]
-struct Listeners(std::collections::HashMap<u32, (Listener, u32)>);
+struct Listeners(std::collections::HashMap<u64, (Listener, u32)>);
 
 /// Have `listener` (with `key`) hear the dialog the OPENFILENAME at `ofn`
 /// is shown for, the next GetOpenFileName / GetSaveFileName of it.
 pub fn listen(ctx: &ApiContext, ofn: u32, listener: Listener, key: u32) {
-    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.insert(ofn, (listener, key));
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.insert(u64::from(ofn), (listener, key));
 }
 
 /// No one to hear the dialog of `ofn` any more (it was not shown).
 pub fn unlisten(ctx: &ApiContext, ofn: u32) {
-    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&ofn);
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&u64::from(ofn));
 }
 
 /// A dialog's state while it is up.
@@ -279,7 +284,7 @@ struct State {
     flags: u32,
     save: bool,
     wide: bool,
-    ofn: u32,
+    ofn: u64,
     owner: u32,
     caption: String,
     /// The program's dialog inside this one (Explorer-style hook or
@@ -337,8 +342,16 @@ pub fn set_extended_error(ctx: &ApiContext, code: u32) {
 /// shown as a dialog; TRUE and the chosen path written back, or FALSE
 /// (CommDlgExtendedError says why, 0 when the user cancelled).
 pub fn get_file_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, save: bool, wide: bool) -> u32 {
+    get_file_name_at(ctx, memory, u64::from(ofn), save, wide)
+}
+
+/// [`get_file_name`] of an OPENFILENAME at a whole address: a 64-bit
+/// program's, and the strings and buffers it points to, may be above
+/// 4 GiB (#2143). Its fields are read in the process's layout (152
+/// bytes, pointers 8 bytes each, in a 64-bit one).
+pub fn get_file_name_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u64, save: bool, wide: bool) -> u32 {
     set_extended_error(ctx, 0);
-    let view = View::new(memory, &OPENFILENAME, ofn);
+    let view = View::new_at(memory, &OPENFILENAME, ofn);
     // OPENFILENAME_SIZE_VERSION_400 or the whole structure.
     let sizes = if memory.ptr_size() == 8 { [136, 152] } else { [76, 88] };
     if !sizes.contains(&view.get32(memory, 0)) {
@@ -350,7 +363,7 @@ pub fn get_file_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, s
     if flags & OFN_FILEMUSTEXIST != 0 {
         view.set(memory, 13, flags | OFN_PATHMUSTEXIST);
     }
-    let request = read_request(ctx, memory, ofn, save, wide);
+    let request = read_request_at(ctx, memory, ofn, save, wide);
     if std::env::var_os("OTW_TRACE_DIALOGS").is_some() {
         eprintln!("[comdlg] {} flags={:#x} {request:?}", if save { "Save As" } else { "Open" }, request.flags);
     }
@@ -365,43 +378,55 @@ pub fn get_file_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, s
     u32::from(choice.is_some())
 }
 
-/// A string field of an OPENFILENAME: ANSI through the code page, or
-/// UTF-16 whole.
+/// [`read_text_at`] below 4 GiB (the tests' buffers).
+#[cfg(test)]
 fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+    read_text_at(memory, u64::from(va), wide)
+}
+
+/// A string field of an OPENFILENAME: ANSI through the code page, or
+/// UTF-16 whole, at a whole address (#2143).
+fn read_text_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         String::new()
     } else if wide {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))
     } else {
-        unicode::ansi_to_string(&read_cstr(memory, va))
+        unicode::ansi_to_string(&read_cstr_at(memory, va))
     }
 }
 
 /// A path field of an OPENFILENAME: UTF-16 whole, or an A caller's as
 /// its A file functions take it (`crt::read_path`: the code page for the
-/// program's call, UTF-8 for OTW's own, #706).
-fn read_path_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// program's call, UTF-8 for OTW's own, #706). At a whole address (#2143).
+fn read_path_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         String::new()
     } else if wide {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))
     } else {
-        String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, va)).into_owned()
+        String::from_utf8_lossy(&crate::win32::crt::read_path_at(ctx, memory, va)).into_owned()
     }
 }
 
-/// NUL-terminated strings one after another, up to an empty one (or
-/// `most` of them).
+/// [`read_strings_at`] below 4 GiB (the tests' buffers).
+#[cfg(test)]
 fn read_strings(memory: &mut dyn GuestMemory, va: u32, wide: bool, most: usize) -> Vec<String> {
+    read_strings_at(memory, u64::from(va), wide, most)
+}
+
+/// NUL-terminated strings one after another, up to an empty one (or
+/// `most` of them), at a whole address (#2143).
+fn read_strings_at(memory: &mut dyn GuestMemory, va: u64, wide: bool, most: usize) -> Vec<String> {
     let mut strings = Vec::new();
     let mut cursor = va;
     while cursor != 0 && strings.len() < most {
         let (text, size) = if wide {
-            let units = unicode::read_wstr(memory, cursor);
-            (String::from_utf16_lossy(&units), units.len() as u32 * 2 + 2)
+            let units = unicode::read_wstr_at(memory, cursor);
+            (String::from_utf16_lossy(&units), units.len() as u64 * 2 + 2)
         } else {
-            let bytes = read_cstr(memory, cursor);
-            (unicode::ansi_to_string(&bytes), bytes.len() as u32 + 1)
+            let bytes = read_cstr_at(memory, cursor);
+            (unicode::ansi_to_string(&bytes), bytes.len() as u64 + 1)
         };
         if text.is_empty() {
             break;
@@ -414,35 +439,47 @@ fn read_strings(memory: &mut dyn GuestMemory, va: u32, wide: bool, most: usize) 
 
 /// lpstrFilter: NUL-terminated strings ending with an empty one, read in
 /// (description, patterns) pairs.
-fn read_filter(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<(String, String)> {
-    let strings = read_strings(memory, va, wide, 64);
+fn read_filter(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<(String, String)> {
+    let strings = read_strings_at(memory, va, wide, 64);
     strings.chunks(2).map(|pair| (pair[0].clone(), pair.get(1).cloned().unwrap_or_default())).collect()
 }
 
 /// lpstrCustomFilter: a description (perhaps empty) and patterns.
-fn read_custom_filter(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<(String, String)> {
+fn read_custom_filter(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<(String, String)> {
     if va == 0 {
         return None;
     }
-    let description = read_text(memory, va, wide);
-    let skip = if wide { description.encode_utf16().count() as u32 * 2 + 2 } else { unicode::string_to_ansi(&description).len() as u32 + 1 };
-    let patterns = read_text(memory, va + skip, wide);
+    let description = read_text_at(memory, va, wide);
+    let skip = if wide { description.encode_utf16().count() as u64 * 2 + 2 } else { unicode::string_to_ansi(&description).len() as u64 + 1 };
+    let patterns = read_text_at(memory, va + skip, wide);
     (!patterns.is_empty()).then_some((description, patterns))
 }
 
 /// The request an OPENFILENAME(A or W) makes.
 pub fn read_request(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, save: bool, wide: bool) -> Request {
-    let view = View::new(memory, &OPENFILENAME, ofn);
+    read_request_at(ctx, memory, u64::from(ofn), save, wide)
+}
+
+/// [`read_request`] of an OPENFILENAME at a whole address, its pointers
+/// whole (#2143): the strings read where they are, the hook a thunk
+/// when it is above 4 GiB, hInstance the module as the subsystem knows
+/// it (a 64-bit program's image at its high view, #1470).
+pub fn read_request_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u64, save: bool, wide: bool) -> Request {
+    let view = View::new_at(memory, &OPENFILENAME, ofn);
     let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, index);
-    let (owner, instance, filter, custom, filter_index, file) =
-        (field(memory, 1), field(memory, 2), field(memory, 3), field(memory, 4), field(memory, 6), field(memory, 7));
-    let (initial_dir, title, flags, default_ext, hook, template) =
-        (field(memory, 11), field(memory, 12), field(memory, 13), field(memory, 16), field(memory, 18), field(memory, 19));
+    let whole = |memory: &mut dyn GuestMemory, index: usize| view.get(memory, index);
+    let (owner, filter_index, flags) = (field(memory, 1), field(memory, 6), field(memory, 13));
+    let instance = view.get(memory, 2);
+    let instance = crate::win32::vmem::images::internal_address(ctx, memory, instance);
+    let (filter, custom, file) = (whole(memory, 3), whole(memory, 4), whole(memory, 7));
+    let (initial_dir, title, default_ext, template) = (whole(memory, 11), whole(memory, 12), whole(memory, 16), whole(memory, 19));
+    // (Only a hook asked for is made a thunk.)
+    let hook = if flags & OFN_ENABLEHOOK != 0 { view.get_code(ctx, memory, 18) } else { field(memory, 18) };
     Request {
         owner,
         save,
         wide,
-        caption: (title != 0).then(|| read_text(memory, title, wide)).filter(|t| !t.is_empty()),
+        caption: (title != 0).then(|| read_text_at(memory, title, wide)).filter(|t| !t.is_empty()),
         filter: if filter != 0 { read_filter(memory, filter, wide) } else { Vec::new() },
         custom_filter: read_custom_filter(memory, custom, wide),
         filter_index,
@@ -494,8 +531,14 @@ fn file_text(choice: &Choice, flags: u32) -> String {
 /// `crt::path_out`, #706; the offsets in its bytes). Err with the size lpstrFile needs (in its characters)
 /// when it is too small: nothing else is written.
 pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wide: bool, choice: &Choice) -> Result<(), u32> {
-    let view = View::new(memory, &OPENFILENAME, ofn);
-    let (file, max_file, title, max_title) = (view.get32(memory, 7), view.get32(memory, 8), view.get32(memory, 9), view.get32(memory, 10));
+    write_choice_at(ctx, memory, u64::from(ofn), wide, choice)
+}
+
+/// [`write_choice`] into an OPENFILENAME at a whole address, through its
+/// whole pointers (lpstrFile, lpstrFileTitle, lpstrCustomFilter, #2143).
+pub fn write_choice_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u64, wide: bool, choice: &Choice) -> Result<(), u32> {
+    let view = View::new_at(memory, &OPENFILENAME, ofn);
+    let (file, max_file, title, max_title) = (view.get(memory, 7), view.get32(memory, 8), view.get(memory, 9), view.get32(memory, 10));
     let flags = view.get32(memory, 13);
     // Several files in the old style: a name (or folder) with a space is
     // given as its 8.3 name, as Windows gives it, so that spaces only
@@ -518,12 +561,12 @@ pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wi
             return Err(units.len() as u32);
         }
         if file != 0 {
-            unicode::write_wide(memory, file, &units, false);
+            unicode::write_wide_at(memory, file, &units, false);
         }
         let path: Vec<u16> = choice.paths.first().map(|p| p.encode_utf16().collect()).unwrap_or_default();
         if title != 0 && max_title > 0 && !several {
             let name = &path[name_offsets(&path).0..];
-            unicode::write_wide(memory, title, &name[..name.len().min(max_title as usize - 1)], true);
+            unicode::write_wide_at(memory, title, &name[..name.len().min(max_title as usize - 1)], true);
         }
         if several {
             folder_len(folder_of(&choice.paths[0]).unwrap_or("").encode_utf16().count())
@@ -536,12 +579,12 @@ pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wi
             return Err(bytes.len() as u32);
         }
         if file != 0 {
-            let _ = memory.write_bytes(file, &bytes);
+            let _ = memory.write_bytes_at(file, &bytes);
         }
         let path = choice.paths.first().map(|p| crate::win32::crt::path_out(ctx, memory, p.as_bytes())).unwrap_or_default();
         if title != 0 && max_title > 0 && !several {
             let name = &path[name_offsets(&path).0..];
-            let _ = crate::win32::write_cstr(memory, title, &name[..name.len().min(max_title as usize - 1)]);
+            let _ = crate::win32::write_cstr_at(memory, title, &name[..name.len().min(max_title as usize - 1)]);
         }
         if several {
             folder_len(crate::win32::crt::path_out(ctx, memory, folder_of(&choice.paths[0]).unwrap_or("").as_bytes()).len())
@@ -563,18 +606,18 @@ pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wi
     }
     view.set(memory, 13, flags);
     // The patterns in effect, after the custom filter's description.
-    let (custom, max_custom) = (view.get32(memory, 4), view.get32(memory, 5));
+    let (custom, max_custom) = (view.get(memory, 4), view.get32(memory, 5));
     if custom != 0 && !choice.patterns.is_empty() {
-        let description = read_text(memory, custom, wide);
+        let description = read_text_at(memory, custom, wide);
         if wide {
             let units: Vec<u16> = description.encode_utf16().chain([0]).chain(choice.patterns.encode_utf16()).chain([0]).collect();
             if units.len() <= max_custom as usize {
-                unicode::write_wide(memory, custom, &units, false);
+                unicode::write_wide_at(memory, custom, &units, false);
             }
         } else {
             let bytes = [unicode::string_to_cp(&description), vec![0], unicode::string_to_cp(&choice.patterns), vec![0]].concat();
             if bytes.len() <= max_custom as usize {
-                let _ = memory.write_bytes(custom, &bytes);
+                let _ = memory.write_bytes_at(custom, &bytes);
             }
         }
     }
@@ -583,11 +626,24 @@ pub fn write_choice(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, wi
 
 /// lpstrFile too small: the size it needs in its first two bytes, as
 /// Windows leaves it with FNERR_BUFFERTOOSMALL.
-fn write_needed(memory: &mut dyn GuestMemory, ofn: u32, needed: u32) {
-    let file = View::new(memory, &OPENFILENAME, ofn).get32(memory, 7);
+fn write_needed(memory: &mut dyn GuestMemory, ofn: u64, needed: u32) {
+    let file = View::new_at(memory, &OPENFILENAME, ofn).get(memory, 7);
     if file != 0 {
-        let _ = memory.write_bytes(file, &(needed.min(0xFFFF) as u16).to_le_bytes());
+        let _ = memory.write_bytes_at(file, &(needed.min(0xFFFF) as u16).to_le_bytes());
     }
+}
+
+/// Send `msg` with an lParam OTW holds whole (the OPENFILENAME): a 64-bit
+/// program's procedure gets it whole (`x64::message_params` finds the
+/// message relayed), a 32-bit one's as it is (#2143).
+fn send_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u64) -> u32 {
+    crate::win32::x64::as_call(ctx, &[u64::from(msg), u64::from(wparam), lparam], || user::send(ctx, memory, hwnd, msg, wparam, lparam as u32))
+}
+
+/// Call an old-style hook (the dialog's own procedure) with an lParam OTW
+/// holds whole, as [`send_whole`] sends one.
+fn call_hook_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, hook: u32, dialog: u32, msg: u32, wparam: u32, lparam: u64) -> Option<u32> {
+    crate::win32::x64::as_call(ctx, &[u64::from(msg), u64::from(wparam), lparam], || unicode::call_proc(ctx, memory, hook, dialog, msg, wparam, lparam as u32))
 }
 
 // ── Paths ────────────────────────────────────────────────────────────────
@@ -1050,7 +1106,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
             }
         }
         with_state(ctx, dialog, |s| s.old_hook = request.hook);
-        user::send(ctx, memory, dialog, user::WM_INITDIALOG, edit, request.ofn);
+        send_whole(ctx, memory, dialog, user::WM_INITDIALOG, edit, request.ofn);
     }
     if !user::is_window(ctx, dialog) {
         return None;
@@ -1154,16 +1210,17 @@ fn program_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Re
     if flags & OFN_ENABLETEMPLATE == 0 {
         return Ok(None);
     }
+    // (A name whole: a 64-bit program's may be above 4 GiB, #2143.)
     let name = if request.template < 0x10000 {
-        user::ResName::Id(request.template)
+        user::ResName::Id(request.template as u32)
     } else if request.wide {
-        let text = String::from_utf16_lossy(&unicode::read_wstr(memory, request.template));
+        let text = String::from_utf16_lossy(&unicode::read_wstr_at(memory, request.template));
         match text.strip_prefix('#').and_then(|id| id.parse().ok()) {
             Some(id) => user::ResName::Id(id),
             None => user::ResName::Name(text.to_ascii_uppercase()),
         }
     } else {
-        user::res_name(memory, request.template)
+        user::res_name_at(memory, request.template)
     };
     let (va, _) = user::find_resource_any(ctx, memory, request.instance, &user::ResName::Id(5), &name).ok_or(CDERR_FINDRESFAILURE)?;
     controls::parse_template(memory, va).map(Some).ok_or(CDERR_LOADRESFAILURE)
@@ -1195,7 +1252,7 @@ fn template_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
     let (title, title_wide) = titled(caption);
     template.title = title;
     template.title_wide = title_wide.unwrap_or_default();
-    let dialog = controls::create_dialog_from(ctx, memory, request.instance, &template, owner_top, 0, request.ofn);
+    let dialog = create_dialog_whole(ctx, memory, request, &template, owner_top, 0);
     if dialog != 0 && request.wide {
         // (Made with no procedure of the program's yet: a W caller's
         // windows are Unicode ones.)
@@ -1239,13 +1296,20 @@ fn custom_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Reque
     // Below the standard controls, it does not paint over them
     // (IrfanView's covers the whole dialog, #740).
     template.style = (template.style | WS_CHILD | WS_CLIPSIBLINGS) & !(WS_POPUP | WS_VISIBLE | user::WS_CAPTION);
-    let custom = controls::create_dialog_from(ctx, memory, request.instance, &template, dialog, hook, request.ofn);
+    let custom = create_dialog_whole(ctx, memory, request, &template, dialog, hook);
     if custom == 0 {
         return Ok(0);
     }
     arrange(ctx, memory, dialog, custom, given);
     user::show_window(ctx, memory, custom, 5);
     Ok(custom)
+}
+
+/// A dialog from `template` whose WM_INITDIALOG's lParam is the
+/// OPENFILENAME, whole for a 64-bit program's procedure (#2143:
+/// `x64::message_params` takes WM_INITDIALOG's from the call's).
+fn create_dialog_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, template: &DialogTemplate, owner: u32, hook: u32) -> u32 {
+    crate::win32::x64::as_call(ctx, &[request.ofn], || controls::create_dialog_from(ctx, memory, request.instance, template, owner, hook, request.ofn as u32))
 }
 
 /// A window's place in its parent's client area and its size.
@@ -1406,7 +1470,8 @@ fn notify_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, code
     let _ = memory.write_bytes(block, &vec![0; size as usize]);
     let _ = memory.write_ptr(block, u64::from(dialog));
     let _ = memory.write_u32(block + 2 * ptr, code);
-    let _ = memory.write_ptr(block + ofn_at, u64::from(ofn));
+    // (lpOFN whole: a 64-bit program's may be above 4 GiB, #2143.)
+    let _ = memory.write_ptr(block + ofn_at, ofn);
     if !text.is_empty() {
         let _ = memory.write_bytes(block + size, &text);
         let _ = memory.write_ptr(block + ofn_at + ptr, u64::from(block + size));
@@ -1594,7 +1659,7 @@ fn selection_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32
         [one] => set_file_name(ctx, dialog, one),
         several => set_file_name(ctx, dialog, &several.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(" ")),
     }
-    let Some((old_hook, ofn)) = with_state(ctx, dialog, |s| (s.old_hook, s.ofn)) else {
+    let Some(old_hook) = with_state(ctx, dialog, |s| s.old_hook) else {
         return;
     };
     if old_hook != 0 {
@@ -1603,7 +1668,6 @@ fn selection_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32
         let index = ctx.shared.borrow().gui.window(list).map_or(0, |w| w.control.selected.max(0) as u32);
         let message = registered(ctx, LBSELCHSTRING);
         let _ = unicode::call_proc(ctx, memory, old_hook, dialog, message, FILE_LIST_ID, index & 0xFFFF);
-        let _ = ofn;
     } else {
         notify(ctx, memory, dialog, CDN_SELCHANGE);
     }
@@ -1648,7 +1712,7 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: 
                 fill_list(ctx, memory, dialog);
                 // The hook reads the new type in nFilterIndex.
                 if let (true, Some(out)) = (ofn != 0, out) {
-                    View::new(memory, &OPENFILENAME, ofn).set(memory, 6, out);
+                    View::new_at(memory, &OPENFILENAME, ofn).set(memory, 6, out);
                 }
                 notify(ctx, memory, dialog, CDN_TYPECHANGE);
             }
@@ -1666,7 +1730,7 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: 
             if let Some((owner, ofn)) = with_state(ctx, dialog, |s| (s.owner, s.ofn)) {
                 if owner != 0 {
                     let message = registered(ctx, HELPMSGSTRING);
-                    user::send(ctx, memory, owner, message, dialog, ofn);
+                    send_whole(ctx, memory, owner, message, dialog, ofn);
                 }
             }
         }
@@ -1848,10 +1912,10 @@ fn may_take(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, state: 
     } else if state.old_hook != 0 {
         // (lpstrFile names the file.)
         if state.ofn != 0 {
-            let _ = write_choice(ctx, memory, state.ofn, state.wide, &Choice::one(path, None));
+            let _ = write_choice_at(ctx, memory, state.ofn, state.wide, &Choice::one(path, None));
         }
         let message = registered(ctx, SHAREVISTRING);
-        unicode::call_proc(ctx, memory, state.old_hook, dialog, message, 0, state.ofn).unwrap_or(0)
+        call_hook_whole(ctx, memory, state.old_hook, dialog, message, 0, state.ofn).unwrap_or(0)
     } else {
         OFN_SHAREWARN
     };
@@ -1882,7 +1946,7 @@ fn conclude(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, paths: 
         patterns: state.typed_patterns.clone().unwrap_or_else(|| type_patterns(&state)),
     };
     if state.ofn != 0 {
-        if let Err(needed) = write_choice(ctx, memory, state.ofn, state.wide, &choice) {
+        if let Err(needed) = write_choice_at(ctx, memory, state.ofn, state.wide, &choice) {
             write_needed(memory, state.ofn, needed);
             set_extended_error(ctx, FNERR_BUFFERTOOSMALL);
             controls::end_dialog_with(ctx, dialog, 0);
@@ -1897,10 +1961,10 @@ fn conclude(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, paths: 
         return;
     }
     let file_ok = registered(ctx, FILEOKSTRING);
-    if state.custom != 0 && state.flags & OFN_ENABLEHOOK != 0 && user::send(ctx, memory, state.custom, file_ok, 0, state.ofn) != 0 {
+    if state.custom != 0 && state.flags & OFN_ENABLEHOOK != 0 && send_whole(ctx, memory, state.custom, file_ok, 0, state.ofn) != 0 {
         return;
     }
-    if state.old_hook != 0 && unicode::call_proc(ctx, memory, state.old_hook, dialog, file_ok, 0, state.ofn).unwrap_or(0) != 0 {
+    if state.old_hook != 0 && call_hook_whole(ctx, memory, state.old_hook, dialog, file_ok, 0, state.ofn).unwrap_or(0) != 0 {
         return;
     }
     if let Some(folder) = choice.paths.first().and_then(|p| folder_of(p)) {
@@ -1919,6 +1983,8 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         return None;
     }
     let state = state(ctx, dialog)?;
+    // (A 64-bit hook's buffer whole, as its SendMessage gave it, #2143.)
+    let lparam = crate::win32::x64::message_params(ctx, dialog, msg, wparam, lparam).1;
     let put = |memory: &mut dyn GuestMemory, text: &str| put_text(memory, state.wide, text, wparam, lparam);
     Some(match msg {
         CDM_GETSPEC => put(memory, &file_name(ctx, dialog)),
@@ -1934,13 +2000,16 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         CDM_GETFOLDERIDLIST => {
             let list = [crate::win32::shellfolder::path_items("", &state.folder).unwrap_or_default(), vec![0, 0]].concat();
             if lparam != 0 && list.len() as u32 <= wparam {
-                let _ = memory.write_bytes(lparam, &list);
+                let _ = memory.write_bytes_at(lparam, &list);
             }
             list.len() as u32
         }
         CDM_SETCONTROLTEXT => {
             let name = crate::kernel::pe::ImportName::ByName(if state.wide { "SetDlgItemTextW" } else { "SetDlgItemTextA" }.into());
-            let _ = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, &[dialog, wparam, lparam], 0);
+            let whole = [u64::from(dialog), u64::from(wparam), lparam];
+            let _ = crate::win32::x64::as_call(ctx, &whole, || {
+                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, &[dialog, wparam, lparam as u32], 0)
+            });
             1
         }
         CDM_HIDECONTROL if explorer(state.flags) => {
@@ -1951,7 +2020,7 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
             1
         }
         CDM_SETDEFEXT => {
-            let ext = read_text(memory, lparam, state.wide);
+            let ext = read_text_at(memory, lparam, state.wide);
             with_state(ctx, dialog, |s| s.default_ext = Some(ext.trim_start_matches('.').to_string()));
             1
         }
@@ -1964,17 +2033,17 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
 
 /// `text` into a buffer of `size` characters at `va` (as much as fits,
 /// NUL-terminated): its size with the NUL.
-fn put_text(memory: &mut dyn GuestMemory, wide: bool, text: &str, size: u32, va: u32) -> u32 {
+fn put_text(memory: &mut dyn GuestMemory, wide: bool, text: &str, size: u32, va: u64) -> u32 {
     if wide {
         let units: Vec<u16> = text.encode_utf16().collect();
         if va != 0 && size > 0 {
-            unicode::write_wide(memory, va, &units[..units.len().min(size as usize - 1)], true);
+            unicode::write_wide_at(memory, va, &units[..units.len().min(size as usize - 1)], true);
         }
         units.len() as u32 + 1
     } else {
         let bytes = unicode::string_to_cp(text);
         if va != 0 && size > 0 {
-            let _ = memory.write_bytes(va, &[&bytes[..bytes.len().min(size as usize - 1)], b"\0"].concat());
+            let _ = memory.write_bytes_at(va, &[&bytes[..bytes.len().min(size as usize - 1)], b"\0"].concat());
         }
         bytes.len() as u32 + 1
     }
@@ -1989,3 +2058,7 @@ pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
 #[cfg(test)]
 #[path = "filedlg_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "filedlg_high_tests.rs"]
+mod high_tests;

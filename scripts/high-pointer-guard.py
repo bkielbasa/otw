@@ -781,6 +781,10 @@ GUARDED = {
     # rectangle, the typed properties' and the animation's outs.
     "OpenThemeDataForDpi", "DrawThemeParentBackgroundEx", "GetThemeRect", "GetThemeIntList",
     "GetThemeString", "GetThemeFilename", "GetThemeStream", "GetThemeBitmap", "BeginBufferedAnimation",
+    # #2143: the common dialogs' OPENFILENAME (its strings, buffers, hook
+    # and lParam), CHOOSECOLOR and GetFileTitleA.
+    "GetOpenFileNameA", "GetOpenFileNameW", "GetSaveFileNameA", "GetSaveFileNameW",
+    "ChooseColorA", "ChooseColorW", "GetFileTitleA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

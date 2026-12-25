@@ -756,8 +756,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             unicode::write_wide_at(memory, arg(0), &units, true);
             Some(ApiOutcome::new(units.len() as u32, if name == "wvsprintfW" { 3 } else { 0 }))
         }
-        // The dialog is Unicode: the path comes back whole (#714).
-        "GetOpenFileNameW" | "GetSaveFileNameW" => ok(crate::win32::filedlg::get_file_name(ctx, memory, args[0], name == "GetSaveFileNameW", true)),
+        // The dialog is Unicode: the path comes back whole (#714), the
+        // OPENFILENAME at its whole address (#2143).
+        "GetOpenFileNameW" | "GetSaveFileNameW" => {
+            ok(crate::win32::filedlg::get_file_name_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), name == "GetSaveFileNameW", true))
+        }
         // The text and caption whole (#714), not through the code page, at
         // their whole addresses (a .NET program's strings are in its GC
         // heap above 4 GiB, #1995).

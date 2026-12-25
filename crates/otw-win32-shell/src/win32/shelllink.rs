@@ -425,7 +425,10 @@ impl crate::win32::dlls::Dll for Shell {
             "ole32.dll" if filedialog::arg_count(name).is_some() => Some(filedialog::dispatch(ctx, memory, name, args)),
             "ole32.dll" if webbrowser::arg_count(name).is_some() => Some(webbrowser::dispatch(ctx, memory, name, args)),
             "ole32.dll" if appassoc::arg_count(name).is_some() => Some(appassoc::dispatch(ctx, memory, name, args)),
-            "comdlg32.dll" if name == "ChooseColorA" => Some(Some(ApiOutcome::new(commdlg::choose_color(ctx, memory, args[0]), count))),
+            // (The CHOOSECOLOR whole, #2143.)
+            "comdlg32.dll" if name == "ChooseColorA" => {
+                Some(Some(ApiOutcome::new(commdlg::choose_color(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0)), count)))
+            }
             _ => None,
         }
     }
