@@ -20,7 +20,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::netcfg::{self, CardStatus};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const NO_ERROR: u64 = 0;
 const ERROR_FILE_NOT_FOUND: u64 = 2;
@@ -67,7 +67,7 @@ fn card_named(cards: Vec<CardStatus>, name: &str) -> Option<CardStatus> {
 /// One entry asked for: where it is, its option, and whether it is a
 /// vendor-specific one (inside option 43, which OTW does not split).
 struct Asked {
-    at: u32,
+    at: u64,
     option: u8,
     vendor: bool,
 }
@@ -83,12 +83,14 @@ fn answers<'a>(card: &'a CardStatus, asked: &[Asked]) -> Vec<Option<&'a [u8]>> {
 /// (count, pointer): each RecdParams entry gets its option's bytes in
 /// `Buffer` (Data pointing at them, nBytesData their length; NULL and 0
 /// when the server sent none); ERROR_MORE_DATA with the size needed in
-/// *pSize when they do not fit.
-fn request_params(memory: &mut dyn GuestMemory, adapter: u32, recd: (u32, u32), buffer: u32, size_ptr: u32) -> u64 {
+/// *pSize when they do not fit. Every address whole: a 64-bit program's
+/// name, array, entries, buffer and size may be above 4 GiB, and the Data
+/// pointers into its buffer are written whole (#2028).
+fn request_params(memory: &mut dyn GuestMemory, adapter: u64, recd: (u32, u64), buffer: u64, size_ptr: u64) -> u64 {
     if adapter == 0 || size_ptr == 0 || (recd.0 != 0 && recd.1 == 0) {
         return ERROR_INVALID_PARAMETER;
     }
-    let name = super::read_text(memory, adapter, true);
+    let name = super::read_text_at(memory, adapter, true);
     let Some(card) = card_named(netcfg::cards(), &name) else {
         return ERROR_FILE_NOT_FOUND;
     };
@@ -96,47 +98,45 @@ fn request_params(memory: &mut dyn GuestMemory, adapter: u32, recd: (u32, u32), 
     let (entry_size, data_at, length_at) = params_layout(ptr_size);
     let asked: Vec<Asked> = (0..recd.0.min(256))
         .map(|i| {
-            let at = recd.1 + i * entry_size;
-            let option = memory.read_u32(at + 4).unwrap_or(0);
-            let vendor = memory.read_u32(at + 8).unwrap_or(0) != 0;
+            let at = recd.1 + u64::from(i * entry_size);
+            let option = memory.read_u32_at(at + 4).unwrap_or(0);
+            let vendor = memory.read_u32_at(at + 8).unwrap_or(0) != 0;
             Asked { at, option: option as u8, vendor: vendor || option > 255 }
         })
         .collect();
     let found = answers(&card, &asked);
     let needed: u32 = found.iter().flatten().map(|data| data.len() as u32).sum();
-    let room = memory.read_u32(size_ptr).unwrap_or(0);
+    let room = memory.read_u32_at(size_ptr).unwrap_or(0);
     if needed > room || (needed > 0 && buffer == 0) {
-        let _ = memory.write_u32(size_ptr, needed);
+        let _ = memory.write_u32_at(size_ptr, needed);
         return ERROR_MORE_DATA;
     }
     let mut next = buffer;
     for (entry, data) in asked.iter().zip(&found) {
         let (pointer, length) = match data {
             Some(data) => {
-                let _ = memory.write_bytes(next, data);
+                let _ = memory.write_bytes_at(next, data);
                 let at = next;
-                next += data.len() as u32;
+                next += data.len() as u64;
                 (at, data.len() as u32)
             }
             None => (0, 0),
         };
-        let _ = if ptr_size == 8 {
-            memory.write_bytes(entry.at + data_at, &u64::from(pointer).to_le_bytes())
-        } else {
-            memory.write_u32(entry.at + data_at, pointer)
-        };
-        let _ = memory.write_u32(entry.at + length_at, length);
+        let _ = memory.write_ptr_at(entry.at + u64::from(data_at), pointer);
+        let _ = memory.write_u32_at(entry.at + u64::from(length_at), length);
     }
-    let _ = memory.write_u32(size_ptr, needed);
+    let _ = memory.write_u32_at(size_ptr, needed);
     NO_ERROR
 }
 
 pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // An address argument whole (#2028).
+    let at = |i: usize| a.get(i).copied().unwrap_or(0);
     Some(match name {
         "DhcpCApiInitialize" => {
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), DHCPCAPI_VERSION);
+            if at(0) != 0 {
+                let _ = memory.write_u32_at(at(0), DHCPCAPI_VERSION);
             }
             NO_ERROR
         }
@@ -144,22 +144,27 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
         "DhcpRequestParams" => {
             if memory.ptr_size() == 8 {
                 // SendParams and RecdParams by reference: { ULONG
-                // nParams; LPDHCPCAPI_PARAMS Params; } (16 bytes).
-                let array = |memory: &mut dyn GuestMemory, at: u32| {
-                    if at == 0 {
+                // nParams; LPDHCPCAPI_PARAMS Params; } (16 bytes), the
+                // pointer whole.
+                let array = |memory: &mut dyn GuestMemory, va: u64| {
+                    if va == 0 {
                         return (0, 0);
                     }
-                    (memory.read_u32(at).unwrap_or(0), memory.read_u64(at + 8).unwrap_or(0) as u32)
+                    (memory.read_u32_at(va).unwrap_or(0), memory.read_u64_at(va + 8).unwrap_or(0))
                 };
-                let recd = array(memory, p(5));
-                request_params(memory, p(2), recd, p(6), p(7))
+                let recd = array(memory, at(5));
+                request_params(memory, at(2), recd, at(6), at(7))
             } else {
-                request_params(memory, p(2), (p(6), p(7)), p(8), p(9))
+                request_params(memory, at(2), (p(6), at(7)), at(8), at(9))
             }
         }
         _ => return None,
     })
 }
+
+#[cfg(test)]
+#[path = "dhcpcsvc_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
