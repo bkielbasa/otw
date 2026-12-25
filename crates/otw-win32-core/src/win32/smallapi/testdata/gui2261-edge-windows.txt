@@ -1,0 +1,48 @@
+# gui2261.c (scripts/windows-oracle), run 51863797407: its edge section; Windows Server 2025 and 2022, 32- and 64-bit alike (#2261).
+edge SetParent child-to-itself: null error=87 parent-now=top ancestor=top
+edge SetParent top-to-itself: null error=87 parent-now=null ancestor=desktop
+edge SetParent child-to-its-child: null error=87 parent-now=top ancestor=top
+edge SetParent top-to-its-child: null error=87 parent-now=null ancestor=desktop
+edge SetParent top-to-its-grandchild: null error=87 parent-now=null ancestor=desktop
+edge SetParent grandchild-to-top: child error=48879 parent-now=top ancestor=top
+edge SetParent grandchild-back: top error=48879 parent-now=child ancestor=child
+edge SetParent child-to-null: top error=48879 parent-now=desktop ancestor=desktop
+edge SetParent child-back: desktop error=48879 parent-now=top ancestor=top
+edge SetParent null-window: null error=1400 parent-now=null ancestor=null
+edge SetParent child-to-unknown: null error=1400 parent-now=top ancestor=top
+edge SetParent child-to-desktop: top error=48879 parent-now=desktop ancestor=desktop
+edge SetParent child-back-again: desktop error=48879 parent-now=top ancestor=top
+edge SetParent desktop-to-top: null error=48879 parent-now=null ancestor=null
+edge SetParent top-to-other: desktop error=0 parent-now=null ancestor=other
+edge polygon rectangle height=100000: kind=2 box=0,0,10,100000 data=48 error=48879
+edge polygon triangle height=100000: kind=3 box=0,0,10,90001 data=192 error=48879
+edge polygon two rectangle height=100000: kind=3 box=0,0,30,100000 data=80 error=48879
+edge polygon rectangle height=1048576: kind=2 box=0,0,10,1048576 data=48 error=48879
+edge polygon triangle height=1048576: kind=3 box=0,0,10,943719 data=192 error=48879
+edge polygon two rectangle height=1048576: kind=3 box=0,0,30,1048576 data=80 error=48879
+edge polygon rectangle height=134217727: null error=48879
+edge polygon triangle height=134217727: null error=48879
+edge polygon two rectangle height=134217727: null error=48879
+edge polygon rectangle height=134217728: null error=48879
+edge polygon triangle height=134217728: null error=48879
+edge polygon two rectangle height=134217728: null error=48879
+edge polygon rectangle height=134217729: null error=48879
+edge polygon triangle height=134217729: null error=48879
+edge polygon two rectangle height=134217729: null error=48879
+edge polygon rectangle height=268435456: kind=1 box=0,0,0,0 data=32 error=48879
+edge polygon triangle height=268435456: kind=1 box=0,0,0,0 data=32 error=48879
+edge polygon two rectangle height=268435456: kind=2 box=20,0,30,5 data=48 error=48879
+edge polygon rectangle height=2147483647: kind=2 box=0,-1,10,0 data=48 error=48879
+edge polygon triangle height=2147483647: kind=1 box=0,0,0,0 data=32 error=48879
+edge polygon two rectangle height=2147483647: kind=3 box=0,-1,30,5 data=64 error=48879
+edge polygon rectangle height=-100000: kind=2 box=0,-100000,10,0 data=48 error=48879
+edge polygon triangle height=-100000: kind=3 box=1,-90000,10,0 data=176 error=48879
+edge polygon two rectangle height=-100000: kind=3 box=0,-100000,30,5 data=64 error=48879
+edge polygon rectangle height=-134217728: null error=48879
+edge polygon triangle height=-134217728: null error=48879
+edge polygon two rectangle height=-134217728: null error=48879
+edge polygon rectangle height=-134217729: null error=48879
+edge polygon triangle height=-134217729: null error=48879
+edge polygon two rectangle height=-134217729: null error=48879
+edge rect-region tallest: null kind=-1 box=-1,-1,-1,-1 error=87
+edge rect-region widest: null kind=-1 box=-1,-1,-1,-1 error=87

@@ -1635,6 +1635,107 @@ static void monitors(void)
     }
 }
 
+/* ── A window made its own parent or its descendant's child, and
+ *    regions of very tall polygons ──────────────────────────────────── */
+
+static const char *which_window(HWND w, HWND top, HWND child, HWND grand)
+{
+    return !w ? "null" : w == top ? "top" : w == child ? "child" : w == grand ? "grandchild" : w == GetDesktopWindow() ? "desktop" : "other";
+}
+
+static void tall_polygon(const char *what, int height, int triangle, int polygons)
+{
+    POINT p[8];
+    INT counts[2] = {4, 4};
+    HRGN r;
+    RECT b = {-1, -1, -1, -1};
+    DWORD need;
+    int kind;
+    p[0].x = 0, p[0].y = 0;
+    p[1].x = 10, p[1].y = 0;
+    p[2].x = 10, p[2].y = height;
+    p[3].x = triangle ? 10 : 0, p[3].y = triangle ? height : height;
+    if (triangle) p[3] = p[0];
+    p[4].x = 20, p[4].y = 0;
+    p[5].x = 30, p[5].y = 0;
+    p[6].x = 30, p[6].y = 5;
+    p[7].x = 20, p[7].y = 5;
+    SetLastError(0xBEEF);
+    r = polygons ? CreatePolyPolygonRgn(p, counts, polygons, ALTERNATE) : CreatePolygonRgn(p, 4, ALTERNATE);
+    if (!r) {
+        printf("edge polygon %s: null error=%lu\n", what, GetLastError());
+        return;
+    }
+    kind = GetRgnBox(r, &b);
+    need = GetRegionData(r, 0, NULL);
+    printf("edge polygon %s: kind=%d box=%ld,%ld,%ld,%ld data=%lu error=%lu\n", what, kind, b.left, b.top, b.right, b.bottom, need, GetLastError());
+    DeleteObject(r);
+}
+
+static void edge(void)
+{
+    WNDCLASSA wc = {0};
+    HWND top, child, grand, other, was;
+    static const int heights[] = {100000, 1 << 20, (1 << 27) - 1, 1 << 27, (1 << 27) + 1, 1 << 28, 0x7FFFFFFF, -100000, -(1 << 27), -(1 << 27) - 1};
+    char name[64];
+    int i;
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "gui2261edge";
+    RegisterClassA(&wc);
+    top = CreateWindowA("gui2261edge", "top", WS_OVERLAPPEDWINDOW, 10, 10, 200, 200, NULL, NULL, wc.hInstance, NULL);
+    other = CreateWindowA("gui2261edge", "other", WS_OVERLAPPEDWINDOW, 10, 10, 200, 200, NULL, NULL, wc.hInstance, NULL);
+    child = CreateWindowA("gui2261edge", "child", WS_CHILD, 0, 0, 100, 100, top, NULL, wc.hInstance, NULL);
+    grand = CreateWindowA("gui2261edge", "grand", WS_CHILD, 0, 0, 50, 50, child, NULL, wc.hInstance, NULL);
+#define PARENT_CASE(what, w, to) \
+    SetLastError(0xBEEF); \
+    was = SetParent(w, to); \
+    printf("edge SetParent %s: %s error=%lu", what, which_window(was, top, child, grand), GetLastError()); \
+    printf(" parent-now=%s", which_window(GetParent(w), top, child, grand)); \
+    printf(" ancestor=%s\n", which_window(GetAncestor(w, GA_PARENT), top, child, grand));
+    PARENT_CASE("child-to-itself", child, child)
+    PARENT_CASE("top-to-itself", top, top)
+    PARENT_CASE("child-to-its-child", child, grand)
+    PARENT_CASE("top-to-its-child", top, child)
+    PARENT_CASE("top-to-its-grandchild", top, grand)
+    PARENT_CASE("grandchild-to-top", grand, top)
+    PARENT_CASE("grandchild-back", grand, child)
+    PARENT_CASE("child-to-null", child, NULL)
+    PARENT_CASE("child-back", child, top)
+    PARENT_CASE("null-window", NULL, top)
+    PARENT_CASE("child-to-unknown", child, (HWND)(ULONG_PTR)0x7FFF1234)
+    PARENT_CASE("child-to-desktop", child, GetDesktopWindow())
+    PARENT_CASE("child-back-again", child, top)
+    PARENT_CASE("desktop-to-top", GetDesktopWindow(), top)
+    PARENT_CASE("top-to-other", top, other)
+#undef PARENT_CASE
+    DestroyWindow(top);
+    DestroyWindow(other);
+    for (i = 0; i < (int)(sizeof heights / sizeof heights[0]); i++) {
+        sprintf(name, "rectangle height=%d", heights[i]);
+        tall_polygon(name, heights[i], 0, 0);
+        sprintf(name, "triangle height=%d", heights[i]);
+        tall_polygon(name, heights[i], 1, 0);
+        sprintf(name, "two rectangle height=%d", heights[i]);
+        tall_polygon(name, heights[i], 0, 2);
+    }
+    {
+        HRGN r;
+        RECT b = {-1, -1, -1, -1};
+        int kind;
+        SetLastError(0xBEEF);
+        r = CreateRectRgn(0, 0, 10, 0x7FFFFFFF);
+        kind = r ? GetRgnBox(r, &b) : -1;
+        printf("edge rect-region tallest: %s kind=%d box=%ld,%ld,%ld,%ld error=%lu\n", r ? "made" : "null", kind, b.left, b.top, b.right, b.bottom, GetLastError());
+        if (r) DeleteObject(r);
+        SetLastError(0xBEEF);
+        r = CreateRectRgn(-0x7FFFFFFF - 1, -0x7FFFFFFF - 1, 0x7FFFFFFF, 0x7FFFFFFF);
+        kind = r ? GetRgnBox(r, &b) : -1;
+        printf("edge rect-region widest: %s kind=%d box=%ld,%ld,%ld,%ld error=%lu\n", r ? "made" : "null", kind, b.left, b.top, b.right, b.bottom, GetLastError());
+        if (r) DeleteObject(r);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *s = argc > 1 ? argv[1] : "";
@@ -1657,6 +1758,7 @@ int main(int argc, char **argv)
     else if (!strncmp(s, "imm", 3)) imm(s);
     else if (!strcmp(s, "objects")) objects();
     else if (!strcmp(s, "monitors")) monitors();
+    else if (!strcmp(s, "edge")) edge();
     else {
         printf("unknown section\n");
         return 2;

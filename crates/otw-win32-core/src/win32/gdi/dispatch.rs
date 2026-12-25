@@ -479,6 +479,8 @@ pub fn dispatch(
         }
         "CreatePolygonRgn" => {
             let points = read_points(memory, arg(0), args[1]);
+            // (Coordinates GDI makes no region of: NULL, #2261.)
+            let Some(points) = super::more::region_points(&points) else { return ok(0) };
             let spans = gfx::polygon_spans(&points, args[2] == 2);
             let handle = ctx
                 .shared

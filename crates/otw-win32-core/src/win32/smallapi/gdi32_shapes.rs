@@ -94,6 +94,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let total = counts.iter().fold(0usize, |sum, &count| sum.saturating_add(count as usize)).min(MOST_POINTS);
             let flat = read_i32s(memory, points_at, total * 2);
             let points: Vec<(i32, i32)> = flat.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+            // (Coordinates GDI makes no region of: NULL, the last error
+            // left.)
+            let Some(points) = crate::win32::gdi::more::region_points(&points) else { return Some(0) };
             let mut each: Vec<&[(i32, i32)]> = Vec::new();
             let mut at = 0usize;
             for &count in &counts {

@@ -45,6 +45,9 @@ mod user32_state;
 mod user32_more;
 mod user32_monitor;
 #[cfg(test)]
+#[path = "gui2261_edge_tests.rs"]
+mod gui2261_edge_tests;
+#[cfg(test)]
 #[path = "shlwapi_high_tests.rs"]
 mod shlwapi_high_tests;
 #[cfg(test)]

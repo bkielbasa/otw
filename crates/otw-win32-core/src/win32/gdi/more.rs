@@ -94,6 +94,27 @@ pub struct GdiMore {
     pub adapters_made: u32,
 }
 
+/// The most rows OTW makes a polygon's region of (Windows made one of
+/// 1,048,576 rows; OTW keeps a span for every row while it builds one).
+pub const MOST_POLYGON_ROWS: i64 = 1 << 21;
+
+/// A polygon's points as CreatePolygonRgn and CreatePolyPolygonRgn take
+/// them (gui2261.c "edge", #2261): GDI keeps 28 bits of a coordinate, so
+/// 1 << 28 is 0 and 0x7FFFFFFF is -1; a coordinate at or past the 27th
+/// bit either way makes no region (None), nor does a polygon taller than
+/// OTW's [`MOST_POLYGON_ROWS`].
+pub fn region_points(points: &[(i32, i32)]) -> Option<Vec<(i32, i32)>> {
+    const EDGE: i32 = (1 << 27) - 1;
+    let kept = |v: i32| v.wrapping_shl(4) >> 4;
+    let points: Vec<(i32, i32)> = points.iter().map(|&(x, y)| (kept(x), kept(y))).collect();
+    if points.iter().any(|&(x, y)| x.abs() >= EDGE || y.abs() >= EDGE) {
+        return None;
+    }
+    let rows = points.iter().map(|p| i64::from(p.1));
+    let tall = rows.clone().max().unwrap_or(0) - rows.min().unwrap_or(0);
+    (tall <= MOST_POLYGON_ROWS).then_some(points)
+}
+
 impl GdiState {
     /// A new colour space's handle.
     pub fn insert_color_space(&mut self, space: ColorSpace) -> u32 {

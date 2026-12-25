@@ -334,6 +334,14 @@ pub(super) fn dispatch_call(
             let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == args[0]) else {
                 return ok(0);
             };
+            // A window is not made a child of itself or of a window
+            // under it: NULL, ERROR_INVALID_PARAMETER, nothing changed
+            // (gui2261.c "edge", #2261). A program walking up from such
+            // a window never ended.
+            if args[1] == args[0] || is_descendant(&shared.gui, args[1], args[0]) {
+                shared.last_error = 87;
+                return ok(0);
+            }
             // (#1957) The window goes to the top of its new parent's Z
             // order, even its own parent's, shown or hidden: Windows,
             // notes/zorder1957.md. Total Commander makes its file lists
