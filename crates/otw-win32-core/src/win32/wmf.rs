@@ -214,17 +214,18 @@ fn bits_of(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
     }
 }
 
-/// A file name argument, as the program's ANSI bytes.
-fn guest_path(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
+/// A file name argument, as the program's ANSI bytes (`va` whole: a
+/// 64-bit program's may be above 4 GiB, #2028).
+fn guest_path(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u8> {
     if wide {
-        unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+        unicode::wide_to_ansi(&unicode::read_wstr_at(memory, va))
     } else {
-        crate::win32::read_cstr(memory, va)
+        crate::win32::read_cstr_at(memory, va)
     }
 }
 
 /// The host file a program's name for one to write is.
-fn file_to_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<std::path::PathBuf> {
+fn file_to_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<std::path::PathBuf> {
     let path = guest_path(memory, va, wide);
     crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write).ok()
 }
@@ -236,11 +237,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let ok = |v: u32| Some(ApiOutcome::new(v, count));
     let wide = name.ends_with('W');
+    // A 64-bit program's pointers whole: above 4 GiB with a low half of 0
+    // is no NULL (#2028).
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     match name {
         // (file name or NULL): a metafile DC.
         "CreateMetaFileA" | "CreateMetaFileW" => {
-            let file = if args[0] != 0 {
-                match file_to_write(ctx, memory, args[0], wide) {
+            let file = if w(0) != 0 {
+                match file_to_write(ctx, memory, w(0), wide) {
                     Some(path) => Some(path),
                     None => return ok(0),
                 }
@@ -255,10 +259,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (file name): a .wmf file's metafile (not a placeable one).
         "GetMetaFileA" | "GetMetaFileW" => {
-            if args[0] == 0 {
+            if w(0) == 0 {
                 return ok(0);
             }
-            let path = guest_path(memory, args[0], wide);
+            let path = guest_path(memory, w(0), wide);
             let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::read(host).ok());
             ok(bytes.and_then(|b| from_file(ctx, &b)).unwrap_or(0))
         }
@@ -267,26 +271,26 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[0] & 1 != 0 || (args[0] as usize) < HEADER || args[0] > 64 << 20 {
                 return ok(0);
             }
-            let bits = memory.read_bytes(args[1], args[0] as usize).unwrap_or_default();
+            let bits = memory.read_bytes_at(w(1), args[0] as usize).unwrap_or_default();
             ok(from_bits(ctx, &bits).unwrap_or(0))
         }
         // (metafile, size of the buffer, buffer): the bytes copied, or
         // needed when there is no buffer.
         "GetMetaFileBitsEx" => {
             let Some(bits) = bits_of(ctx, args[0]) else { return ok(0) };
-            if args[2] == 0 {
+            if w(2) == 0 {
                 return ok(bits.len() as u32);
             }
             let n = bits.len().min(args[1] as usize);
-            let _ = memory.write_bytes(args[2], &bits[..n]);
+            let _ = memory.write_bytes_at(w(2), &bits[..n]);
             ok(n as u32)
         }
         // (metafile, file name): a copy in memory, also written to the
         // file when there is one.
         "CopyMetaFileA" | "CopyMetaFileW" => {
             let Some(bits) = bits_of(ctx, args[0]) else { return ok(0) };
-            if args[1] != 0 {
-                let written = file_to_write(ctx, memory, args[1], wide).is_some_and(|host| std::fs::write(host, &bits).is_ok());
+            if w(1) != 0 {
+                let written = file_to_write(ctx, memory, w(1), wide).is_some_and(|host| std::fs::write(host, &bits).is_ok());
                 if !written {
                     return ok(0);
                 }
@@ -305,16 +309,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (DC, metafile, MFENUMPROC, data)
         "EnumMetaFile" => {
             let Some(bits) = bits_of(ctx, args[1]) else { return ok(0) };
-            ok(u32::from(enumerate(ctx, memory, args[0], &bits, args[2], args[3])))
+            // (The callback a thunk below 4 GiB; its data, an LPARAM, whole.)
+            ok(u32::from(enumerate(ctx, memory, args[0], &bits, args[2], w(3))))
         }
         // (DC, HANDLETABLE, record, handles)
         "PlayMetaFileRecord" => {
-            let size = memory.read_u32(args[2]).unwrap_or(0).min(32 << 20) as usize * 2;
+            use crate::win32::GuestMemoryAt;
+            let size = memory.read_u32_at(w(2)).unwrap_or(0).min(32 << 20) as usize * 2;
             if size < 6 {
                 return ok(0);
             }
-            let Some(rec) = memory.read_bytes(args[2], size) else { return ok(0) };
-            let mut table = GuestTable::read(memory, args[1], args[3]);
+            let Some(rec) = memory.read_bytes_at(w(2), size) else { return ok(0) };
+            let mut table = GuestTable::read(memory, w(1), args[3]);
             let function = u16_at(&rec, 4);
             if function != meta::EOF {
                 self::record(ctx, memory, args[0], &mut table.slots, function, &rec[6..]);
@@ -324,19 +330,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (size, bits, reference DC, METAFILEPICT)
         "SetWinMetaFileBits" => {
-            let bits = memory.read_bytes(args[1], (args[0] as usize).min(64 << 20)).unwrap_or_default();
-            let picture = (args[3] != 0).then(|| memory.read_bytes(args[3], 12)).flatten().map(|b| (u32_at(&b, 0) as i32, u32_at(&b, 4) as i32, u32_at(&b, 8) as i32));
+            let bits = memory.read_bytes_at(w(1), (args[0] as usize).min(64 << 20)).unwrap_or_default();
+            let picture = (w(3) != 0).then(|| memory.read_bytes_at(w(3), 12)).flatten().map(|b| (u32_at(&b, 0) as i32, u32_at(&b, 4) as i32, u32_at(&b, 8) as i32));
             ok(to_enhanced(ctx, memory, &bits, args[2], picture).unwrap_or(0))
         }
         // (enhanced metafile, buffer size, buffer, map mode, reference
         // DC): the bytes, or their size without a buffer.
         "GetWinMetaFileBits" => {
             let Some(bits) = from_enhanced(ctx, memory, args[0], args[3]) else { return ok(0) };
-            if args[2] == 0 {
+            if w(2) == 0 {
                 return ok(bits.len() as u32);
             }
             let n = bits.len().min(args[1] as usize);
-            let _ = memory.write_bytes(args[2], &bits[..n]);
+            let _ = memory.write_bytes_at(w(2), &bits[..n]);
             ok(n as u32)
         }
         _ => None,
@@ -700,21 +706,24 @@ pub fn play(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8
 /// A program's HANDLETABLE (pointer-sized handles), read for a record
 /// and written back after it.
 struct GuestTable {
-    at: u32,
+    /// Whole: a 64-bit program's HANDLETABLE may be above 4 GiB (#2028).
+    at: u64,
     slots: Vec<Option<u32>>,
 }
 
 impl GuestTable {
-    fn read(memory: &mut dyn GuestMemory, at: u32, handles: u32) -> GuestTable {
-        let ptr = memory.ptr_size();
-        let slots = (0..handles.min(0xFFFF)).map(|i| memory.read_ptr(at + ptr * i).map(|h| h as u32).filter(|&h| h != 0)).collect();
+    fn read(memory: &mut dyn GuestMemory, at: u64, handles: u32) -> GuestTable {
+        use crate::win32::GuestMemoryAt;
+        let ptr = u64::from(memory.ptr_size());
+        let slots = (0..handles.min(0xFFFF)).map(|i| memory.read_ptr_at(at + ptr * u64::from(i)).map(|h| h as u32).filter(|&h| h != 0)).collect();
         GuestTable { at, slots }
     }
 
     fn write(&self, memory: &mut dyn GuestMemory) {
-        let ptr = memory.ptr_size();
+        use crate::win32::GuestMemoryAt;
+        let ptr = u64::from(memory.ptr_size());
         for (i, slot) in self.slots.iter().enumerate() {
-            let _ = memory.write_ptr(self.at + ptr * i as u32, u64::from(slot.unwrap_or(0)));
+            let _ = memory.write_ptr_at(self.at + ptr * i as u64, u64::from(slot.unwrap_or(0)));
         }
     }
 }
@@ -723,7 +732,8 @@ impl GuestTable {
 /// MFENUMPROC (DC, handle table, record, handles, data) until it returns
 /// 0; the DC's pen, brush and font put back and the table's objects
 /// deleted after, as Windows does.
-fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8], callback: u32, data: u32) -> bool {
+/// `data` whole: a 64-bit program's LPARAM (#2028).
+fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8], callback: u32, data: u64) -> bool {
     if !is_metafile(bits) || callback == 0 {
         return false;
     }
@@ -735,7 +745,8 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u
     let mut result = true;
     for (_, rec) in records(bits) {
         let at = scratch.put(ctx, memory, rec);
-        if memory.call_guest(callback, &[hdc, table, at, handles, data]).unwrap_or(0) == 0 {
+        let args = [u64::from(hdc), u64::from(table), u64::from(at), u64::from(handles), data];
+        if memory.call_guest_wide(callback, &args).map_or(0, |value| value as u32) == 0 {
             result = false;
             break;
         }
@@ -1174,6 +1185,10 @@ fn stretch_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, scratch: &mut Scr
     let u = |v: i32| v as u32;
     gdi(ctx, memory, "StretchDIBits", &[hdc, u(dst[0]), u(dst[1]), u(dst[2]), u(dst[3]), u(src[0]), u(src[1]), u(src[2]), u(src[3]), bits, bmi, usage, rop]);
 }
+
+#[cfg(test)]
+#[path = "wmf_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
