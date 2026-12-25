@@ -25,6 +25,13 @@ Results are for diagnosis only. They say nothing about what OTW supports.
   runtime (msvcrt, ucrtbase, msvcp_win) and API set names (`api-ms-*`,
   `ext-ms-*`) always stay OTW's own. If you name one, the runner says it is
   not overridden and goes on without it.
+- An API set that Windows hosts in a DLL you name (for example
+  `ext-ms-win-uxtheme-themes-l1-1-0` in uxtheme, which a Windows 11
+  comctl32 imports) goes to that native DLL, for imports, `LoadLibrary`
+  and delay loads alike (#2129); the table of which DLL hosts which set
+  was measured on Windows Server 2025
+  (`crates/otw-win32-core/src/win32/native_api_sets.txt`). Sets of the
+  DLLs above, and every set whose DLL is not named, stay OTW's.
 
 ## Filling the folder
 

@@ -26,6 +26,11 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "dl2128.exe > out\dl2128.txt 2>&1"
           Write-Host "dl2128.exe exited with $LASTEXITCODE"
+          # The API set map (#2129).
+          cl /nologo /W3 apiset2129.c
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "apiset2129.exe > out\apiset2129.txt 2>&1"
+          Write-Host "apiset2129.exe exited with $LASTEXITCODE"
           [System.Environment]::OSVersion.VersionString | Out-File out\os.txt
           exit 0
       - uses: actions/upload-artifact@v4

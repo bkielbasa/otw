@@ -139,6 +139,51 @@ impl Natives {
     }
 }
 
+/// The API sets Windows resolves to a DLL that may be overridden: one
+/// line per set, its name and the DLL its loader gives for it, as Windows
+/// Server 2025 (10.0.26100) resolves it, measured (`apiset2129.c`, run
+/// 51753617944, #2129): the process's API set map, each set whose host is
+/// a DLL outside [`PROTECTED`] (the sets of the protected DLLs, of
+/// drivers and of no DLL left out). Only the diagnostic mode reads it.
+#[cfg(any(feature = "emulator", test, feature = "testing"))]
+const API_SET_HOSTS: &str = include_str!("native_api_sets.txt");
+
+/// The DLL Windows' loader gives for the API set `dll` (`api-ms-*`,
+/// `ext-ms-*`), when it is one [`API_SET_HOSTS`] has: matched as
+/// Windows matches it, in any case, with or without `.dll`, the last
+/// number of its version left out (`-l1-1-0` and `-l1-1-9` are the
+/// `-l1-1-3` the map has; `-l1-2-0` is another set).
+pub fn windows_api_set_host(dll: &str) -> Option<&'static str> {
+    #[cfg(any(feature = "emulator", test, feature = "testing"))]
+    {
+        let stem = stem(dll);
+        if !(stem.starts_with("api-ms-") || stem.starts_with("ext-ms-")) {
+            return None;
+        }
+        let key = stem.rsplit_once('-')?.0;
+        API_SET_HOSTS.lines().find_map(|line| {
+            let (set, host) = line.split_once(' ')?;
+            (set.rsplit_once('-')?.0 == key).then_some(host)
+        })
+    }
+    #[cfg(not(any(feature = "emulator", test, feature = "testing")))]
+    {
+        let _ = dll;
+        None
+    }
+}
+
+/// The native override an import or a load of the API set `dll` goes to
+/// (#2129): the DLL Windows hosts the set in, when it is named and the
+/// folder has it for a process of this width (`common_controls_6`: as
+/// [`Natives::file`]). None when the mode is off, and for every set
+/// whose host stays OTW's: those keep OTW's own host.
+pub fn api_set_native(dll: &str, x64: bool, common_controls_6: bool) -> Option<&'static str> {
+    let natives = active()?;
+    let host = windows_api_set_host(dll)?;
+    (!protected(host) && natives.file(host, x64, common_controls_6).is_some()).then_some(host)
+}
+
 /// The overrides in force: the variables' (read once), or a test thread's
 /// own ([`for_this_thread`]). None on the bare-metal kernel and in any
 /// build without the headless runner.

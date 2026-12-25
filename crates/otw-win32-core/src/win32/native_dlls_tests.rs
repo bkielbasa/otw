@@ -260,3 +260,79 @@ fn the_summary_says_what_was_loaded_missing_and_called() {
         "[native] summary: loaded comctl32.dll (x64), riched20.dll (x64); 3 of their imports OTW lacks; 1 of those called"
     );
 }
+
+/// The API sets' hosts as Windows resolves them (`apiset2129.c`, #2129):
+/// any case, with or without `.dll`, the last version number left out.
+#[test]
+fn an_api_set_is_the_dll_windows_hosts_it_in() {
+    for (set, host) in [
+        ("ext-ms-win-uxtheme-themes-l1-1-0.dll", Some("uxtheme.dll")),
+        ("ext-ms-win-uxtheme-themes-l1-1-9.dll", Some("uxtheme.dll")),
+        ("EXT-MS-WIN-UXTHEME-THEMES-L1-1-0", Some("uxtheme.dll")),
+        ("ext-ms-win-uxtheme-themes-l1-2-0.dll", None),
+        ("ext-ms-win-uxtheme-themes.dll", None),
+        ("ext-ms-win-shell-comctl32-init-l1-1-0.dll", Some("comctl32.dll")),
+        ("ext-ms-win-gdi-gdiplus-l1-1-7.dll", Some("gdiplus.dll")),
+        ("ext-ms-win-shell-shlwapi-l1-2-1.dll", Some("shlwapi.dll")),
+        // Hosted in a protected DLL: not in the table.
+        ("api-ms-win-core-synch-l1-2-0.dll", None),
+        ("ext-ms-win-ntuser-window-l1-1-0.dll", None),
+        ("uxtheme.dll", None),
+    ] {
+        assert_eq!(windows_api_set_host(set), host, "{set}");
+    }
+    let hosts: Vec<&str> = API_SET_HOSTS.lines().map(|line| line.split_once(' ').unwrap().1).collect();
+    assert!(hosts.len() > 400, "{}", hosts.len());
+    assert!(hosts.iter().all(|host| !protected(host) && (host.ends_with(".dll") || host.ends_with(".drv"))), "no protected host, no driver");
+    // Off: no set goes to a native.
+    if active().is_none() {
+        assert_eq!(api_set_native("ext-ms-win-uxtheme-themes-l1-1-0.dll", true, false), None);
+    }
+}
+
+/// A native comctl32's import through an API set (as a Windows 11
+/// comctl32 imports uxtheme) binds to the native uxtheme when uxtheme is
+/// named, and to OTW's when not; a set of a protected DLL stays OTW's
+/// whatever is named.
+#[test]
+fn an_api_set_import_binds_to_the_native_dll_that_hosts_it() {
+    let _drive = TestDir::drive("natives-api-set-drive");
+    for x64 in [false, true] {
+        let width = if x64 { "x64" } else { "x86" };
+        let comctl32 = pe(x64, true, &[("ext-ms-win-uxtheme-themes-l1-1-0.dll", &["OpenThemeData"])], &["InitCommonControlsEx"]);
+        let files = [
+            (format!("{width}/comctl32.dll"), comctl32.clone()),
+            (format!("{width}/uxtheme.dll"), rebased(pe(x64, true, &[], &["OpenThemeData"]), x64, 0x1100_0000)),
+            (format!("{width}/user32.dll"), rebased(pe(x64, true, &[], &["GetDC"]), x64, 0x1200_0000)),
+        ];
+        let files: Vec<(&str, Vec<u8>)> = files.iter().map(|(path, bytes)| (path.as_str(), bytes.clone())).collect();
+        let image = PeImage::parse(comctl32).unwrap();
+        let slot = image.imports[0].first_thunk_rva;
+        for (names, native_theme) in [("comctl32,uxtheme", true), ("comctl32", false)] {
+            let _on = for_this_thread(folder(&format!("natives-api-set-{width}-{native_theme}"), &files, names));
+            let ctx = ApiContext::default();
+            let mut memory = Roomy::new(x64);
+            let handle = module::load_library(&ctx, &mut memory, "comctl32.dll", 0).expect("the native comctl32");
+            let bound = memory.read_ptr(handle + slot).unwrap();
+            let modules: Vec<String> = ctx.modules.borrow().iter().map(|m| m.name.to_ascii_lowercase()).collect();
+            if native_theme {
+                assert_eq!(bound, 0x1100_1000, "{width}: the native uxtheme's export");
+                assert_eq!(modules, ["comctl32.dll", "uxtheme.dll"], "{width}");
+                // LoadLibrary of the set's name is that DLL too.
+                assert_eq!(module::load_library(&ctx, &mut memory, "EXT-MS-WIN-UXTHEME-THEMES-L1-1-0.DLL", 0), Ok(0x1100_0000));
+            } else {
+                assert!(!(0x1100_0000..0x1200_0000).contains(&bound), "{width}: OTW's, {bound:#x}");
+                assert_eq!(modules, ["comctl32.dll"], "{width}: no uxtheme mapped");
+            }
+        }
+        // A protected host named anyway (as `parse` never lets it be):
+        // its sets stay OTW's own.
+        let natives = folder(&format!("natives-api-set-{width}-user32"), &files, "comctl32");
+        let _on = for_this_thread(Natives { names: vec!["user32".into()], ..natives });
+        let ctx = ApiContext::default();
+        let mut memory = Roomy::new(x64);
+        let own = crate::win32::kernel32::process_module_handle(&ctx, "USER32.dll");
+        assert_eq!(module::load_library(&ctx, &mut memory, "ext-ms-win-ntuser-window-l1-1-0.dll", 0).ok(), own);
+        assert!(ctx.modules.borrow().is_empty());
+    }
+}

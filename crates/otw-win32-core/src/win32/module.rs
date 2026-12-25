@@ -155,6 +155,10 @@ fn load_library_from(
     flags: u32,
 ) -> Result<u32, u32> {
     let requested = requested.trim();
+    // An API set Windows hosts in a native DLL override (#2129): that DLL.
+    if let Some(host) = crate::win32::native_dlls::api_set_native(&file_name(requested), memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx)) {
+        return load_library_from(ctx, memory, host, flags);
+    }
     // An API set name (api-ms-win-*) is its host DLL.
     if let Some(host) = kernel32::api_set_module(&file_name(requested)) {
         if let Some(handle) = kernel32::process_module_handle(ctx, host) {
