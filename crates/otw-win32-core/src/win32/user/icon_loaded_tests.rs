@@ -25,21 +25,21 @@ const BACKGROUND: u32 = 0x00_FF00;
 const LIT: u32 = 0x12_3456;
 /// The probe's sample points, in the icon's pixels.
 const AT: [(u32, u32); 10] = [(2, 2), (10, 2), (2, 10), (10, 10), (6, 6), (14, 6), (6, 14), (14, 14), (2, 4), (10, 4)];
-const BYTES: u32 = 0x2_0000;
-const INFO: u32 = 0x3_0000;
+pub(super) const BYTES: u32 = 0x2_0000;
+pub(super) const INFO: u32 = 0x3_0000;
 const SECTION_BMI: u32 = 0x3_1000;
 const SECTION_BITS_AT: u32 = 0x3_2000;
-const MODULE: u32 = 0x40_0000;
+pub(super) const MODULE: u32 = 0x40_0000;
 const OPS: [&str; 4] = ["DrawIcon", "DI_NORMAL", "DI_MASK", "DI_IMAGE"];
 
-fn call(ctx: &ApiContext, memory: &mut Sparse, dll: &str, name: &str, args: &[u32]) -> u32 {
+pub(super) fn call(ctx: &ApiContext, memory: &mut Sparse, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
         .unwrap_or_else(|| panic!("{name} not handled"))
         .value
 }
 
 /// A process of `ptr` bytes a pointer (4 or 8) and its memory.
-fn process(ptr: u32) -> (ApiContext, Sparse) {
+pub(super) fn process(ptr: u32) -> (ApiContext, Sparse) {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = ptr == 8;
     (ctx, Sparse::new(ptr))
@@ -106,7 +106,7 @@ fn image(bits: u32, lit: u32, alpha: bool) -> Vec<u8> {
 }
 
 /// Case `name`'s image: its depth, colour and alpha.
-fn image_of(name: &str) -> Vec<u8> {
+pub(super) fn image_of(name: &str) -> Vec<u8> {
     match name {
         "mono" => image(1, 0xFF_FFFF, false),
         "pal1" => image(1, LIT, false),
@@ -271,7 +271,7 @@ fn get_icon_info_ex_lays_the_same_out_after_its_size() {
 
 /// A module at MODULE whose resources are `resources` (type, id, bytes),
 /// one language each.
-fn module_with(memory: &mut Sparse, resources: &[(u32, u32, Vec<u8>)]) {
+pub(super) fn module_with(memory: &mut Sparse, resources: &[(u32, u32, Vec<u8>)]) {
     let base = MODULE;
     memory.write_u32(base + 0x3c, 0x80);
     memory.write_bytes(base + 0x80, b"PE\0\0");
@@ -305,7 +305,7 @@ fn module_with(memory: &mut Sparse, resources: &[(u32, u32, Vec<u8>)]) {
 
 /// An icon group (RT_GROUP_ICON, 14) of one 16 x 16 image, `RT_ICON` 1,
 /// or a cursor group (RT_GROUP_CURSOR, 12) of `RT_CURSOR` 1.
-fn group(bits: u16, bytes: u32, cursor: bool) -> Vec<u8> {
+pub(super) fn group(bits: u16, bytes: u32, cursor: bool) -> Vec<u8> {
     let mut group: Vec<u8> = [0u16, if cursor { 2 } else { 1 }, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
     if cursor {
         group.extend([16u16, 32, 1, bits].iter().flat_map(|v| v.to_le_bytes()));

@@ -1,0 +1,5 @@
+/* icon2111.c's resources: an icon by number and by name and a cursor,
+ * of the images `icon2111.exe write` makes. */
+1 ICON "res2111.ico"
+Named2111 ICON "res2111.ico"
+7 CURSOR "res2111.cur"

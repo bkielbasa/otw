@@ -494,8 +494,19 @@ impl PointerImage {
     /// The first image of a `.cur` file, or of an animated cursor's
     /// (`.ani`, RIFF `ACON`) first frame (#709).
     pub fn from_cursor_file(bytes: &[u8]) -> Option<PointerImage> {
+        let (image, hot) = cursor_file_image(bytes)?;
+        PointerImage::from_cursor_dib(image, hot)
+    }
+}
+
+/// The image [`PointerImage::from_cursor_file`] shows of a `.cur` file
+/// (or an `.ani` file's first frame): its bytes (a DIB twice as tall, or
+/// a PNG) and its hot spot (an `.ico` file's: its centre). What
+/// GetIconInfo and DrawIconEx of the cursor give too (#2111).
+pub fn cursor_file_image(bytes: &[u8]) -> Option<(&[u8], (i32, i32))> {
+    {
         if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"ACON") {
-            return first_ani_frame(bytes.get(12..)?).and_then(PointerImage::from_cursor_file);
+            return first_ani_frame(bytes.get(12..)?).and_then(cursor_file_image);
         }
         let u16_at = |at: usize| bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
         let u32_at = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
@@ -518,7 +529,7 @@ impl PointerImage {
         let hot = if kind == 2 { (u16_at(entry + 4)? as i32, u16_at(entry + 6)? as i32) } else { (bytes[entry] as i32 / 2, bytes[entry + 1] as i32 / 2) };
         let (size, offset) = (u32_at(entry + 8)?, u32_at(entry + 12)?);
         let image = bytes.get(offset..offset.checked_add(size)?.min(bytes.len()))?;
-        PointerImage::from_cursor_dib(image, hot)
+        Some((image, hot))
     }
 }
 

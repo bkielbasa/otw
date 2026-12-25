@@ -1,0 +1,41 @@
+name: icon2111
+on:
+  push:
+    branches: [ci-2111]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: PNG icons, .cur and .ani cursors, where icons came from (#2111)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 icon2111.c user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          .\icon2111.exe write
+          rc /nologo icon2111.rc
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 icon2111.c icon2111.res user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "icon2111.exe > out\icon2111.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\icon2111.txt
+          Write-Host "icon2111.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: icon2111-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

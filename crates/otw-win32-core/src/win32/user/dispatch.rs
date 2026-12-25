@@ -1976,7 +1976,7 @@ pub(super) fn dispatch_call(
             // IMAGE_CURSOR from a .cur or .ani file, or the program's
             // resources (#709).
             if args[2] == 2 && args[5] & 0x10 != 0 {
-                return ok(load_cursor_file(ctx, memory, args[1]));
+                return ok(load_cursor_file(ctx, memory, args[1], (args[3] as i32, args[4] as i32)));
             }
             if args[2] == 2 && args[0] != 0 {
                 let name = res_name(memory, args[1]);
@@ -1999,7 +1999,7 @@ pub(super) fn dispatch_call(
             super::icon_planes::forget_icon_planes(ctx, args[0]);
             ok(1)
         }
-        "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, args[0])),
+        "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, args[0], (0, 0))),
         "CreateCursor" => {
             // (instance, x hot spot, y, width, height, AND plane, XOR
             // plane): monochrome, rows padded to a WORD (#709).

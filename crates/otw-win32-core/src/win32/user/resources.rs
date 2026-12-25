@@ -459,8 +459,11 @@ pub(super) fn cursor_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, in
 
 /// LoadCursorFromFile, LoadImage(IMAGE_CURSOR, LR_LOADFROMFILE): a
 /// `.cur` or `.ani` file's cursor (an animated one's first frame); 0 when
-/// there is no such file or it is not a cursor (#709).
-pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u32) -> u32 {
+/// there is no such file or it is not a cursor (#709). Its planes and hot
+/// spot kept for GetIconInfo and DrawIconEx, `size` (0: its own) scaled
+/// to, the hot spot with it (#2111, measured: `icon2111.c`, 3, 5 of 32
+/// at 16 is 2, 3).
+pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u32, (cx, cy): (i32, i32)) -> u32 {
     let path = read_cstr(memory, path_va);
     let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok());
     let Some(bytes) = bytes else {
@@ -468,7 +471,17 @@ pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, p
         return 0;
     };
     match crate::win32::cursor::PointerImage::from_cursor_file(&bytes) {
-        Some(image) => new_cursor(ctx, Some(image)),
+        Some(image) => {
+            let handle = new_cursor(ctx, Some(image));
+            if let Some(mut planes) = crate::win32::cursor::cursor_file_image(&bytes).and_then(|(dib, hot)| super::icon_planes::IconPlanes::of_dib(dib).map(|planes| super::icon_planes::IconPlanes { hot: Some(hot), ..planes })) {
+                if cx > 0 || cy > 0 {
+                    let side = |given: i32, own: i32| if given > 0 { given } else { own };
+                    planes = planes.scaled(side(cx, planes.width), side(cy, planes.height));
+                }
+                super::icon_planes::remember_icon_planes(ctx, handle, planes);
+            }
+            handle
+        }
         None => {
             ctx.shared.borrow_mut().last_error = 13; // ERROR_INVALID_DATA
             0

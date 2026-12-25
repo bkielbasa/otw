@@ -132,6 +132,8 @@ pub mod icon_shown;
 #[cfg(test)]
 mod icon_shown_tests;
 #[cfg(test)]
+mod icon_files_tests;
+#[cfg(test)]
 mod icon_loaded_tests;
 #[cfg(test)]
 mod icon_high_tests;

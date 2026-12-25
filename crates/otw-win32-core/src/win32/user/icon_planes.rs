@@ -83,13 +83,15 @@ impl IconPlanes {
     /// colours of 1, 4, 8, 24 or 32 bits bottom-up, then its AND mask
     /// (#2106, measured: `icon2106.c`). A 32-bit one with any alpha set
     /// is drawn by its alpha (straight), one with all 0 by its mask; a
-    /// 1-bit one of black and white is monochrome. None for a PNG and
-    /// what is no such DIB.
+    /// 1-bit one of black and white is monochrome. A PNG image (Vista's
+    /// 256-pixel ones) is a 32-bit one of its straight colours and alpha,
+    /// its mask 1 where the alpha is 0 (#2111, measured: `icon2111.c`).
+    /// None for what is no such image.
     pub fn of_dib(dib: &[u8]) -> Option<IconPlanes> {
         let u16_at = |at: usize| Some(u16::from_le_bytes(dib.get(at..at + 2)?.try_into().ok()?) as usize);
         let u32_at = |at: usize| Some(u32::from_le_bytes(dib.get(at..at + 4)?.try_into().ok()?) as usize);
         if crate::win32::png::is_png(dib) {
-            return None;
+            return IconPlanes::of_png(dib);
         }
         let header = u32_at(0)?;
         let (width, height, bits) = (u32_at(4)? as i32, u32_at(8)? as i32 / 2, u16_at(14)?);
@@ -139,6 +141,21 @@ impl IconPlanes {
         Some(IconPlanes { width, height, and: mask, image, alpha, premultiplied: false, mono, hot: None })
     }
 
+    /// A PNG icon image's: drawn by its alpha, its colours straight as
+    /// the file has them (GetIconInfo gives 0x80123456 back of 0x123456 at
+    /// 0x80), the mask 1 only where the alpha is 0 (0x40 is still 0).
+    fn of_png(png: &[u8]) -> Option<IconPlanes> {
+        let decoded = crate::win32::png::decode(png)?;
+        let (width, height) = (decoded.width as i32, decoded.height as i32);
+        if !(1..=256).contains(&width) || !(1..=256).contains(&height) {
+            return None;
+        }
+        let image: Vec<u32> = decoded.pixels.iter().map(|&[r, g, b, a]| (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32).collect();
+        let and = decoded.pixels.iter().map(|&[.., a]| a == 0).collect();
+        let alpha = image.iter().any(|p| p >> 24 != 0);
+        Some(IconPlanes { width, height, and, image, alpha, premultiplied: false, mono: false, hot: None })
+    }
+
     /// These planes `width` x `height` (nearest neighbour), a hot spot
     /// moved with them.
     pub fn scaled(&self, width: i32, height: i32) -> IconPlanes {
@@ -152,7 +169,8 @@ impl IconPlanes {
             height,
             and: points().map(|(x, y)| self.and[at(x, y)]).collect(),
             image: points().map(|(x, y)| self.image[at(x, y)]).collect(),
-            hot: self.hot.map(|(x, y)| (x * width / self.width, y * height / self.height)),
+            // (Rounded: a 32-pixel cursor's 3, 5 at 16 is 2, 3, icon2111.c.)
+            hot: self.hot.map(|(x, y)| ((x * width + self.width / 2) / self.width, (y * height + self.height / 2) / self.height)),
             ..self.clone()
         }
     }
