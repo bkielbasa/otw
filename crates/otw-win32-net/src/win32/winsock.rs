@@ -1126,6 +1126,14 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                 }
                 entry.end.shut_sending = true;
             }
+            // The receive side (#2033): FIONREAD says 0 and a recv fails
+            // from now on; the host's read side stays open (what came is
+            // told from none by `stream_end::receive_shut`). Windows
+            // shuts a connected datagram socket's too.
+            let connected = matches!(entry.kind, GuestSocket::TcpStream(_)) || (matches!(entry.kind, GuestSocket::Udp(_)) && entry.remote_addr.is_some());
+            if matches!(args[1], 0 | 2) && connected {
+                entry.end.shut_receiving = true;
+            }
             // After what its sends took and its host socket not yet (#1620).
             let later = match args[1] {
                 1 => stream_send::shut_after(entry, std::net::Shutdown::Write),
@@ -1137,11 +1145,11 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             }
             let result = match &mut entry.kind {
                 GuestSocket::TcpStream(stream) => match args[1] {
-                    0 => stream.shutdown(std::net::Shutdown::Read),
-                    1 => stream.shutdown(std::net::Shutdown::Write),
-                    2 => stream.shutdown(std::net::Shutdown::Both),
+                    0 => Ok(()),
+                    1 | 2 => stream.shutdown(std::net::Shutdown::Write),
                     _ => return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count)),
                 },
+                GuestSocket::Udp(_) if connected && args[1] <= 2 => Ok(()),
                 _ => Err(io::Error::from(io::ErrorKind::NotConnected)),
             };
             match result {
@@ -1931,8 +1939,9 @@ fn recv(
     if still_connecting(entry) {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
     }
-    // (A reset a look at it saw, #1594; one under it, #1649.)
-    if let Some(code) = stream_end::failed(entry) {
+    // (A reset a look at it saw, #1594; one under it, #1649; its receive
+    // side shut, #2033.)
+    if let Some(code) = stream_end::failed(entry).or_else(|| stream_end::receive_shut(entry)) {
         return fail(shared.ext.get_mut::<WinSockState>(), code, count);
     }
     let mut buffer = vec![0u8; bounded_length(args[2])];
@@ -2067,7 +2076,7 @@ fn recvfrom(
     let (into, from, from_length) = (whole_arg_in(shared, args, 1), whole_arg_in(shared, args, 4), whole_arg_in(shared, args, 5));
     let state = shared.ext.get_mut::<WinSockState>();
     let entry = state.sockets.get_mut(&args[0]).unwrap();
-    if let Some(code) = stream_end::failed(entry) {
+    if let Some(code) = stream_end::failed(entry).or_else(|| stream_end::receive_shut(entry)) {
         return fail(shared.ext.get_mut::<WinSockState>(), code, count);
     }
     let view = entry_view(entry);
@@ -2149,7 +2158,11 @@ fn ioctlsocket(
             let state = shared.ext.get_mut::<WinSockState>();
             let entry = state.sockets.get_mut(&args[0]).unwrap();
             let (view, nonblocking) = (entry_view(entry), entry.nonblocking);
+            let shut = entry.end.shut_receiving;
             let available = match &mut entry.kind {
+                // Its receive side shut by the program: 0, the data waiting
+                // or not (`fion2022.c sd2033`, #2033).
+                _ if shut => 0,
                 // Never waits, whatever the socket's mode (`fion2022`): a
                 // peek of what is there, as much as the host holds (20000
                 // bytes on Windows), and 0 where there is nothing.

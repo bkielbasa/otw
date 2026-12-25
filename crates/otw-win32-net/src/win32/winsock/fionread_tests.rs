@@ -22,6 +22,8 @@ use crate::win32::own_code::testing::Noting;
 use crate::win32::{ApiContext, GuestMemory};
 
 const WINDOWS: &str = include_str!("testdata/fion2022-windows.txt");
+/// `fion2022.exe sd2033` (#2033): the same after a local shutdown.
+const SHUTDOWN: &str = include_str!("testdata/fion2033-windows.txt");
 
 const A: u32 = 0x6300;
 const B: u32 = 0x6304;
@@ -34,6 +36,12 @@ const BIG: u32 = 0x10000;
 const FIONREAD: u32 = 0x4004_667F;
 const POLLHUP: u16 = 0x0002;
 const SENTINEL: u32 = 0xDEAD_BEEF;
+
+/// What Windows printed for `label` of the shutdown round (`sd2033`).
+fn after_shutdown_windows(label: &str) -> &'static str {
+    let prefix = format!("sd2033 {label} ");
+    SHUTDOWN.lines().find(|line| line.starts_with(&prefix)).unwrap_or_else(|| panic!("{label}"))
+}
 
 /// What Windows printed for `label`.
 fn windows(label: &str) -> &'static str {
@@ -179,6 +187,41 @@ impl Probe {
         self.ws2("recv", &[s, BIG + 0x8000, bytes, flags]);
     }
 
+    /// `s` has something to read (WSAPoll's POLLRDNORM).
+    fn readable(&mut self, s: u32) {
+        self.until("readable", |p| p.revents(s) & 0x0100 != 0);
+    }
+
+    /// recv's answer: the return and the last error (0 on success).
+    fn recv_answer(&mut self, s: u32) -> (i32, u32) {
+        // (As the probe: a 1 s receive timeout, so a recv that would wait ends.)
+        self.m.write_u32(A, 1000).unwrap();
+        assert_eq!(self.ws2("setsockopt", &[s, 0xFFFF, 0x1006, A, 4]), 0);
+        let got = self.ws2("recv", &[s, BIG + 0x8000, 100, 0]) as i32;
+        (got, if got < 0 { self.error() } else { 0 })
+    }
+
+    /// The probe's `after_shutdown` (`sd2033`): shutdown(`how`), FIONREAD,
+    /// recv, FIONREAD.
+    fn after_shutdown(&mut self, label: &str, s: u32, how: u32) -> String {
+        let shut = self.ws2("shutdown", &[s, how]) as i32;
+        let e_shut = if shut != 0 { self.error() } else { 0 };
+        let (r1, e1, n1) = self.ioctl(s);
+        let (got, e_got) = self.recv_answer(s);
+        let (r2, e2, n2) = self.ioctl(s);
+        format!("sd2033 {label} shut={shut}/{e_shut} ioctl={r1}/{e1} n={n1} recv={}/{e_got} len={got} ioctl2={r2}/{e2} n={n2}", if got < 0 { -1 } else { 0 })
+    }
+
+    /// The probe's data that comes after the shutdown (`sd2033`).
+    fn data_after_shutdown(&mut self, label: &str, c: u32, a: u32, how: u32) -> String {
+        assert_eq!(self.ws2("shutdown", &[a, how]), 0);
+        self.send(c, b"xyz");
+        self.readable(a);
+        let (_, _, n) = self.ioctl(a);
+        let (got, e_got) = self.recv_answer(a);
+        format!("sd2033 {label} ioctl_n={n} recv={}/{e_got} len={got}", if got < 0 { -1 } else { 0 })
+    }
+
     fn close(&mut self, sockets: &[u32]) {
         for &s in sockets {
             assert_eq!(self.ws2("closesocket", &[s]), 0);
@@ -312,6 +355,56 @@ fn a_datagram_socket_counts_every_waiting_datagrams_bytes() {
         p.address(port);
         assert_eq!(p.ws2("connect", &[v, ADDRESS, 16]), 0);
         p.both("udp-connected-empty", v);
+        p.close(&[u, v]);
+    });
+}
+
+/// A local shutdown (#2033, `fion2022.exe sd2033`): the receive side shut
+/// (SD_RECEIVE, SD_BOTH) counts 0 though data is waiting, with data
+/// waiting, with none and with data that comes after, and its recv fails
+/// (WSAECONNABORTED with data, WSAESHUTDOWN without); a send side shut
+/// still counts and reads what is there.
+#[test]
+fn a_socket_shut_for_receiving_counts_nothing_and_fails_its_receives() {
+    both_widths(|p| {
+        for (name, how) in [("receive", 0), ("send", 1), ("both", 2)] {
+            let (l, c, a) = p.pair();
+            p.send(c, b"xy");
+            p.arrived(a, 2);
+            let label = format!("tcp-{name}-data-before");
+            assert_eq!(p.after_shutdown(&label, a, how), after_shutdown_windows(&label), "{label}");
+            p.close(&[a, c]);
+
+            // (Shut for sending with nothing: its recv waits out the
+            // timeout, which is not what is pinned here.)
+            let (_, c, a) = p.pair();
+            if how != 1 {
+                let label = format!("tcp-{name}-empty");
+                assert_eq!(p.after_shutdown(&label, a, how), after_shutdown_windows(&label), "{label}");
+            }
+            p.close(&[a, c]);
+
+            let (_, c, a) = p.pair();
+            let label = format!("tcp-{name}-data-after");
+            assert_eq!(p.data_after_shutdown(&label, c, a, how), after_shutdown_windows(&label), "{label}");
+            p.close(&[a, c, l]);
+        }
+
+        // A connected datagram socket shut for receiving, a datagram waiting.
+        let u = p.socket(2);
+        let port = p.bind(u);
+        let v = p.socket(2);
+        p.address(port);
+        assert_eq!(p.ws2("connect", &[v, ADDRESS, 16]), 0);
+        p.m.write_u32(LEN, 16).unwrap();
+        assert_eq!(p.ws2("getsockname", &[v, ADDRESS, LEN]), 0);
+        let b = p.m.read_bytes(ADDRESS + 2, 2).unwrap();
+        p.address(u16::from_be_bytes([b[0], b[1]]));
+        assert_eq!(p.ws2("connect", &[u, ADDRESS, 16]), 0);
+        p.send(u, b"abc");
+        p.readable(v);
+        let label = "udp-receive-data-before";
+        assert_eq!(p.after_shutdown(label, v, 0), after_shutdown_windows(label), "{label}");
         p.close(&[u, v]);
     });
 }

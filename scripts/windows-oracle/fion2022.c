@@ -5,10 +5,18 @@
  * Prints one line per state: `LABEL ioctl=R/E n=N wsaioctl=R/E n=N ret=B`
  * (R the return, E WSAGetLastError, N the value, B the bytes returned).
  * Data sent is waited for with select (a probe-side wait only).
+ *
+ * `fion2022.exe sd2033` (#2033): the same after a local shutdown, the
+ * receive side shut with data waiting, with none, with data that comes
+ * after, and both sides; then what recv says and FIONREAD again. One line
+ * per state: `sd2033 LABEL shut=R/E ioctl=R/E n=N recv=R/E len=L ioctl2=R/E n=N`
+ * (recv with a 1 s receive timeout, so a recv that would wait ends with
+ * WSAETIMEDOUT).
  */
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <stdio.h>
+#include <string.h>
 
 static void wait_readable(SOCKET s)
 {
@@ -58,12 +66,87 @@ static void pair(SOCKET *c, SOCKET *a)
 
 static char big[20000];
 
-int main(void)
+/* #2033: shutdown(how) of `a`, FIONREAD, recv, FIONREAD. */
+static void after_shutdown(const char *label, SOCKET a, int how, int shut_after_data)
+{
+    u_long n1 = 0xDEADBEEF, n2 = 0xDEADBEEF;
+    char buf[100];
+    int shut, e_shut, r1, e1, got, e_got, r2, e2, timeout = 1000;
+    (void)shut_after_data;
+    WSASetLastError(0);
+    shut = shutdown(a, how); e_shut = WSAGetLastError();
+    Sleep(200);
+    WSASetLastError(0);
+    r1 = ioctlsocket(a, FIONREAD, &n1); e1 = WSAGetLastError();
+    setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof timeout);
+    WSASetLastError(0);
+    got = recv(a, buf, sizeof buf, 0); e_got = WSAGetLastError();
+    WSASetLastError(0);
+    r2 = ioctlsocket(a, FIONREAD, &n2); e2 = WSAGetLastError();
+    printf("sd2033 %s shut=%d/%d ioctl=%d/%d n=%lu recv=%d/%d len=%d ioctl2=%d/%d n=%lu\n",
+           label, shut, e_shut, r1, e1, n1, got < 0 ? -1 : 0, got < 0 ? e_got : 0, got, r2, e2, n2);
+}
+
+static void round_2033(void)
+{
+    struct sockaddr_in addr; int len = sizeof addr;
+    SOCKET c, a, u, v;
+    int how;
+    static const char *names[] = { "receive", "send", "both" };
+
+    for (how = 0; how < 3; how++) {
+        char label[64];
+        /* data waiting before the shutdown */
+        pair(&c, &a);
+        send(c, "xy", 2, 0); Sleep(200);
+        sprintf(label, "tcp-%s-data-before", names[how]);
+        after_shutdown(label, a, how, 1);
+        closesocket(a); closesocket(c);
+        /* nothing waiting */
+        pair(&c, &a);
+        sprintf(label, "tcp-%s-empty", names[how]);
+        after_shutdown(label, a, how, 0);
+        closesocket(a); closesocket(c);
+        /* data that comes after the shutdown */
+        pair(&c, &a);
+        {
+            u_long n = 0xDEADBEEF; char buf[100]; int got, e, timeout = 1000;
+            shutdown(a, how);
+            send(c, "xyz", 3, 0); Sleep(300);
+            ioctlsocket(a, FIONREAD, &n);
+            setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof timeout);
+            WSASetLastError(0);
+            got = recv(a, buf, sizeof buf, 0); e = WSAGetLastError();
+            printf("sd2033 tcp-%s-data-after ioctl_n=%lu recv=%d/%d len=%d\n", names[how], n, got < 0 ? -1 : 0, got < 0 ? e : 0, got);
+        }
+        closesocket(a); closesocket(c);
+    }
+
+    /* UDP: a connected socket shut for receiving with a datagram waiting. */
+    u = udp(); v = udp();
+    loopback(&addr, 0); bind(u, (struct sockaddr *)&addr, sizeof addr);
+    getsockname(u, (struct sockaddr *)&addr, &len);
+    connect(v, (struct sockaddr *)&addr, sizeof addr);
+    len = sizeof addr;
+    getsockname(v, (struct sockaddr *)&addr, &len);
+    loopback(&addr, ntohs(addr.sin_port));
+    connect(u, (struct sockaddr *)&addr, sizeof addr);
+    send(u, "abc", 3, 0); Sleep(200);
+    after_shutdown("udp-receive-data-before", v, 0, 1);
+    closesocket(u); closesocket(v);
+}
+
+int main(int argc, char **argv)
 {
     WSADATA wd; struct sockaddr_in addr; int len = sizeof addr;
     SOCKET c, a, s, u, v;
     WSAStartup(MAKEWORD(2, 2), &wd);
     memset(big, 'x', sizeof big);
+    if (argc > 1 && !strcmp(argv[1], "sd2033")) {
+        round_2033();
+        WSACleanup();
+        return 0;
+    }
 
     s = tcp(); both("tcp-unconnected", s);
     loopback(&addr, 0); bind(s, (struct sockaddr *)&addr, sizeof addr);

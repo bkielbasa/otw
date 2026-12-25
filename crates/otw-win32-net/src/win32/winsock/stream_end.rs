@@ -44,6 +44,10 @@ pub(super) struct End {
     pub(super) linger: u16,
     /// shutdown for sending asked (a FIN sent or to be).
     pub(super) shut_sending: bool,
+    /// shutdown for receiving asked (SD_RECEIVE, SD_BOTH; #2033): FIONREAD
+    /// says 0, a recv fails (`receive_shut`). The host's read side is left
+    /// open, so the data that came stays there to be told from none.
+    pub(super) shut_receiving: bool,
     /// Reset under it (a cancelled synchronous TransmitFile): its calls
     /// fail with WSAECONNABORTED.
     pub(super) aborted: bool,
@@ -123,6 +127,18 @@ pub(super) fn failed(entry: &mut SocketEntry) -> Option<u32> {
         return Some(WSAECONNABORTED);
     }
     reset_seen(entry).then_some(WSAECONNRESET)
+}
+
+/// The error a receive of `entry` fails with once its receive side was
+/// shut down locally (`fion2022.c sd2033`, #2033): WSAECONNABORTED when
+/// data was waiting or came after (Windows resets the connection), else
+/// WSAESHUTDOWN; a datagram socket's always WSAESHUTDOWN.
+pub(super) fn receive_shut(entry: &SocketEntry) -> Option<u32> {
+    if !entry.end.shut_receiving {
+        return None;
+    }
+    let data = matches!(&entry.kind, GuestSocket::TcpStream(stream) if unread(stream, entry.nonblocking));
+    Some(if data { WSAECONNABORTED } else { WSAESHUTDOWN })
 }
 
 /// Whether the host says `entry`'s connection was reset (the peer's RST):

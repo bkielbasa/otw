@@ -1,7 +1,7 @@
 name: fion2022
 on:
   push:
-    branches: [ci-2022]
+    branches: [ci-2022, ci-2033]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [windows-2025, windows-2022]
         arch: [x86, x64]
     runs-on: ${{ matrix.os }}
     steps:
@@ -28,6 +28,9 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content out\fion2022.txt | Select-Object -Last 40
           Write-Host "fion2022.exe exited with $code"
+          # (#2033: the same after a local shutdown, `sd2033`)
+          cmd /c "fion2022.exe sd2033 > out\fion2033.txt 2>&1"
+          Get-Content out\fion2033.txt
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
