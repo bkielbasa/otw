@@ -1244,8 +1244,11 @@ pub fn child_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         WM_WINDOWPOSCHANGED => {
             // (Moved, sized or shown: the MDICLIENT's bars are worked out
             // again, #1555.)
-            if lparam != 0 {
-                let flags = View::new(memory, &crate::win32::x64::WINDOWPOS, lparam).get32(memory, 6);
+            // (The WINDOWPOS whole: a 64-bit program sending it its own
+            // may have it above 4 GiB, Round 20 of #2028.)
+            let pos = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if pos != 0 {
+                let flags = View::new_at(memory, &crate::win32::x64::WINDOWPOS, pos).get32(memory, 6);
                 super::mdi_scroll::child_placed(ctx, client_hwnd, flags);
             }
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)

@@ -1362,6 +1362,8 @@ pub(super) fn combo_proc(
         // (its field and the room under it); with comctl32 6 and items,
         // its field and the list it drops (#938, run 50496517569).
         0x0152 => {
+            // (The RECT whole, before the list is asked, Round 20 of #2028.)
+            let out = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             let mut rect = user::window_screen_rect(&ctx.shared.borrow().gui, hwnd);
             let (style, room) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.style, w.control.drop_height));
             let count = if list != hwnd { part_send(ctx, memory, list, 0x018B, 0, 0) as i32 } else { 0 };
@@ -1370,7 +1372,7 @@ pub(super) fn combo_proc(
                 Some(_) if integral && count > 0 && style & 3 != CBS_SIMPLE => combo_drop_height(room, count, combo_list_item_height(ctx, hwnd), integral, combo_min_visible(ctx, hwnd)),
                 _ => room,
             };
-            let _ = gdi::write_rect(memory, lparam, rect);
+            let _ = gdi::write_rect_at(memory, out, rect);
             1
         }
         // CB_SETMINVISIBLE, CB_GETMINVISIBLE: comctl32 6's (#938); its

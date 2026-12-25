@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 // ── Scroll bar control ───────────────────────────────────────────────────
 
@@ -66,8 +67,15 @@ pub(super) fn scrollbar_proc(
                 _ => {
                     let (min, max) = (entry.0, entry.1);
                     drop(shared);
-                    let _ = memory.write_u32(wparam, min as u32);
-                    let _ = memory.write_u32(lparam, max as u32);
+                    // SBM_GETRANGE: the two LPINTs whole (a 64-bit
+                    // program's may be above 4 GiB, Round 20 of #2028).
+                    let (low, high) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
+                    if low != 0 {
+                        let _ = memory.write_u32_at(low, min as u32);
+                    }
+                    if high != 0 {
+                        let _ = memory.write_u32_at(high, max as u32);
+                    }
                     return 0;
                 }
             };

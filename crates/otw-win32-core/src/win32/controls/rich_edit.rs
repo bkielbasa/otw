@@ -33,7 +33,8 @@ pub(crate) fn rich_edit_proc(
             // it: a 64-bit program's callback at 12, not 16 (20 bytes in
             // all, run 51533913322; Git for Windows' setup jumped to
             // garbage, #1865). Cookie and callback whole (#280).
-            let (cookie, callback) = edit_stream(memory, lparam);
+            // (At its whole address, Round 20 of #2028.)
+            let (cookie, callback) = edit_stream(memory, wide_l);
             let x64 = memory.ptr_size() == 8;
             let buffer = ctx.shared.borrow_mut().heap.alloc(4096 + 4).unwrap_or(0);
             let read_va = buffer + 4096;
@@ -108,11 +109,13 @@ pub(crate) fn rich_edit_proc(
 }
 
 /// An EDITSTREAM's cookie and callback, whole: pointer-sized each, the
-/// callback after the cookie and the 32-bit error with no padding.
-pub(crate) fn edit_stream(memory: &mut dyn GuestMemory, at: u32) -> (u64, u64) {
-    let p = memory.ptr_size();
-    let read = |memory: &mut dyn GuestMemory, va: u32| {
-        let bytes = memory.read_bytes(va, p as usize).unwrap_or_default();
+/// callback after the cookie and the 32-bit error with no padding. At its
+/// whole address: a 64-bit program's may be above 4 GiB (Round 20 of
+/// #2028).
+pub(crate) fn edit_stream(memory: &mut dyn GuestMemory, at: u64) -> (u64, u64) {
+    let p = u64::from(memory.ptr_size());
+    let read = |memory: &mut dyn GuestMemory, va: u64| {
+        let bytes = memory.read_bytes_at(va, p as usize).unwrap_or_default();
         bytes.iter().rev().fold(0u64, |value, &b| value << 8 | u64::from(b))
     };
     (read(memory, at), read(memory, at + p + 4))
@@ -265,7 +268,7 @@ mod tests {
             let _ = memory.write_bytes(at, &[0xEE; 32]);
             let _ = memory.write_bytes(at, &cookie.to_le_bytes()[..pointer as usize]);
             let _ = memory.write_bytes(at + callback_at, &callback.to_le_bytes()[..pointer as usize]);
-            assert_eq!(edit_stream(&mut memory, at), (cookie, callback), "{line}");
+            assert_eq!(edit_stream(&mut memory, u64::from(at)), (cookie, callback), "{line}");
             seen += 1;
         }
         assert_eq!(seen, 2);

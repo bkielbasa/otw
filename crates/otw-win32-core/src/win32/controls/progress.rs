@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 // ── Progress bar ─────────────────────────────────────────────────────────
 
@@ -87,9 +88,12 @@ pub fn progress_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // PBM_GETRANGE(low wanted?, PBRANGE*), PBM_GETPOS
         0x0407 => {
-            if lparam != 0 {
-                let _ = memory.write_u32(lparam, min as u32);
-                let _ = memory.write_u32(lparam + 4, max as u32);
+            // (The PBRANGE whole: a 64-bit program's may be above 4 GiB,
+            // its low half anything, Round 20 of #2028.)
+            let range = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if range != 0 {
+                let _ = memory.write_u32_at(range, min as u32);
+                let _ = memory.write_u32_at(range + 4, max as u32);
             }
             (if wparam != 0 { min } else { max }) as u32
         }
