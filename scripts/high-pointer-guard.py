@@ -918,6 +918,23 @@ GUARDED = {
     "GlobalHandle", "LocalHandle", "NetApiBufferFree", "NetApiBufferSize", "NetApiBufferReallocate",
     "LsaFreeMemory", "GetHGlobalFromStream", "GetHGlobalFromILockBytes", "FDICreate", "FDIIsCabinet",
     "FDIDestroy", "NdrDllRegisterProxy", "NdrDllUnregisterProxy",
+    # Round 19 (#2028): what frees, closes or destroys a block, handle or
+    # object of OTW's takes it whole, and one above 4 GiB is none of OTW's
+    # (its low half's is left alone): IP Helper's tables, DNSAPI's
+    # records, the HINTERNETs of WinHTTP and WININET (winhttp_requests/,
+    # winhttp.rs, inet.rs), WinHTTP's proxy result, a socket's copy's out
+    # (winsock/file_handle.rs), the Credential Manager's buffers, CryptoAPI's
+    # and BCRYPT's handles (cryptapi.rs), D3D11CreateDevice's adapter, GDI+'s
+    # objects and GdipAlloc's blocks, Uniscribe's caches and analyses,
+    # WM_NEXTMENU's and WM_NCCREATE's structures (user/mdi_keys.rs,
+    # user/defwndproc.rs) (High tests in their high_tests.rs).
+    "FreeMibTable", "DnsFree", "DnsRecordListFree", "WinHttpFreeProxyResult", "WinHttpCloseHandle",
+    "WinHttpReceiveResponse", "WinHttpSetStatusCallback", "WinHttpSetTimeouts", "WinHttpResetAutoProxy",
+    "WinHttpWebSocketCompleteUpgrade", "InternetCloseHandle", "InternetErrorDlg", "HttpEndRequestA",
+    "HttpEndRequestW", "CredFree", "CryptReleaseContext", "CryptDestroyKey", "CryptDestroyHash",
+    "BCryptDestroyHash", "BCryptCloseAlgorithmProvider", "BCryptDestroyKey", "BCryptDestroySecret",
+    "D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain", "GdipFree", "GdipDeleteBrush", "GdipDeleteMatrix",
+    "GdipDisposeImage", "GdipDisposeImageAttributes", "ScriptFreeCache", "ScriptStringFree", "DefFrameProcA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
@@ -1370,9 +1387,23 @@ def helper_index(texts):
     return {key: p for key, p in index.items() if p}
 
 
+# The message structures OTW itself makes and sends a window procedure
+# (Round 19, #2028): CreateWindowEx's CREATESTRUCT (WM_NCCREATE,
+# WM_CREATE), the menu loop's MDINEXTMENU (WM_NEXTMENU) and the
+# notifications OTW's own controls send their parents (WM_NOTIFY's NMHDR,
+# NMUPDOWN, NMSELCHANGE, a tooltip's NMTTDISPINFO). Blocks of OTW's, below
+# 4 GiB: a procedure's u32 lParam read through `View::new` of one of
+# these layouts is no cut of a program's pointer. Any other layout, or a
+# program's structure read through the u32 lParam, still is.
+OWN_MESSAGE_LAYOUTS = ("CREATESTRUCT", "MDINEXTMENU", "NMHDR", "NMUPDOWN", "NMSELCHANGE", "DISPINFO_W")
+OWN_MESSAGE_VIEW = re.compile(r"\s*&\s*(?:\w+::)*(?:%s)\s*" % "|".join(OWN_MESSAGE_LAYOUTS))
+
+
 def helper_takes(index, callee, args):
     """The positions of `args` the helper `callee` uses as an address,
     for a call that passes it guest memory where it takes it."""
+    if callee == "new" and len(args) == 3 and OWN_MESSAGE_VIEW.fullmatch(args[1]):
+        return set()
     out = set()
     for at, arg in enumerate(args):
         if re.fullmatch(r"\s*(?:&\s*(?:mut\s+)?\*?)?(?:[a-z_]\w*\.)*(?:memory|m|mem)\s*", arg):
@@ -2062,6 +2093,34 @@ fn object(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     found = check_text("x.rs", arms, True, helpers)
     assert [f.split(":")[1] for f in found] == ["2", "5", "7", "12", "13"], found
     assert "hands a cut argument to send_input, which uses it as an address" in found[0], found
+    # A window procedure's u32 lParam viewed as a message structure OTW
+    # itself makes (CreateWindowEx's CREATESTRUCT, its controls' NMHDR,
+    # by any path) is OTW's block (Round 19, #2028); one viewed as another
+    # layout, read raw, or handed to a helper that reads it, still a cut.
+    helpers = helper_index(['''
+pub fn new(memory: &dyn GuestMemory, layout: &Layout, va: u32) -> Self {
+    let _ = memory.read_u32(va);
+}
+fn own_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let create = View::new(memory, &CREATESTRUCT, lparam).get(memory, 9);
+    let from = View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 0);
+}
+fn program_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let rect = View::new(memory, &RECT, lparam).get32(memory, 0);
+}
+fn raw_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let _ = View::new(memory, &NMHDR, lparam);
+    let _ = memory.write_u32(lparam + 4, 0);
+}
+'''])
+    assert ("own_proc", 6, 1) not in helpers, helpers
+    assert helpers[("program_proc", 6, 1)] == {5} and helpers[("raw_proc", 6, 1)] == {5}, helpers
+    found = check_text("x.rs", '''
+        "OTW_OwnProc" => own_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_ProgramProc" => program_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_RawProc" => raw_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+''', True, helpers)
+    assert [f.split(":")[1] for f in found] == ["3", "4"], found
 
 
 def self_test_reach():
