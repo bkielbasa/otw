@@ -1050,6 +1050,10 @@ GUARDED = {
     "glCompressedTexImage3D", "glCompressedTexImage1D", "glCompressedTexSubImage2D",
     "glCompressedTexSubImage1D", "glCompressedTexSubImage3D", "glGetCompressedTexImage",
     "glGetCompressedTexImageARB", "glGetMultisamplefv",
+    # What a run of the conformance tests found missing in KERNEL32 (#2260).
+    "_hread", "EnumDateFormatsExEx", "QueryIdleProcessorCycleTime", "QueryIdleProcessorCycleTimeEx",
+    "ReplaceFileA", "SetLocaleInfoA", "SetLocaleInfoW", "FindActCtxSectionGuid", "DeleteVolumeMountPointA",
+    "GetThreadSelectorEntry",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

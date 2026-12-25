@@ -36,6 +36,7 @@ mod ntdll_image;
 mod user32_info;
 mod gdi32_state;
 mod kernel32_thread;
+mod kernel32_conf;
 #[cfg(test)]
 #[path = "shlwapi_high_tests.rs"]
 mod shlwapi_high_tests;
@@ -78,6 +79,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| user32_info::arg_count(name))
         .or_else(|| gdi32_state::arg_count(name))
         .or_else(|| kernel32_thread::arg_count(name))
+        .or_else(|| kernel32_conf::arg_count(name))
 }
 
 /// [`dispatch`] of the functions #2229 added.
@@ -87,6 +89,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| user32_info::call(ctx, memory, name, args))
         .or_else(|| gdi32_state::call(ctx, memory, name, args))
         .or_else(|| kernel32_thread::call(ctx, memory, name, args))
+        .or_else(|| kernel32_conf::call(ctx, memory, name, args))
 }
 
 /// SHLWAPI's exports by ordinal only, or imported so, that are here.
