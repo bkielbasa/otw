@@ -361,17 +361,23 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         log!("OTW kernel: cannot write the DllMains' context");
     }
     let caller = Arch::dll_init_caller(&runner, tib, (attach - 0x100) & !0xF);
-    for module in otw_vm::kernel::loader::init_order(&image.modules).into_iter().map(|index| &image.modules[index]) {
-        if module.image.entry_rva == 0 || runner.has_ended() || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
+    // (Each DLL's TLS callbacks first, then its DllMain, #2003.)
+    'modules: for module in otw_vm::kernel::loader::init_order(&image.modules).into_iter().map(|index| &image.modules[index]) {
+        if runner.has_ended() || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
             continue;
         }
         let base = module.image.image_base as u64;
-        let result = runner.call(&caller, module.image.entry_va() as u64, &[base, 1, attach], None, None);
-        if runner.has_ended() {
-            break;
-        }
-        if result.is_some_and(|r| r as u32 == 0) {
-            log!("OTW kernel: {}'s DllMain reported failure", module.name);
+        let calls = otw_vm::kernel::loader::attach_calls(module);
+        for (index, &call) in calls.iter().enumerate() {
+            let result = runner.call(&caller, call, &[base, 1, attach], None, None);
+            if runner.has_ended() {
+                break 'modules;
+            }
+            // (The entry point is the last, if it has one.)
+            let dll_main = module.image.entry_rva != 0 && index + 1 == calls.len();
+            if dll_main && result.is_some_and(|r| r as u32 == 0) {
+                log!("OTW kernel: {}'s DllMain reported failure", module.name);
+            }
         }
     }
     // The user APCs the DllMains queued to the thread, before its entry

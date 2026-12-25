@@ -217,6 +217,43 @@ pub fn place(images: &[Placement], limit: u32) -> Result<Vec<u32>, (usize, usize
     Ok(bases)
 }
 
+/// What a DLL loaded with the program is called at for
+/// DLL_PROCESS_ATTACH, in order: its TLS callbacks
+/// (IMAGE_TLS_DIRECTORY.AddressOfCallBacks, up to the NULL that ends the
+/// list), then its entry point, as LoadLibrary's DLLs are (`module.rs`).
+/// Each gets the same arguments as the DllMain (the module, 1, the
+/// first thread's CONTEXT of [`attach_context`]). GLib checks that its
+/// TLS callback ran and stops when it did not (#2003, GIMP 3: "TLS
+/// callback not invoked").
+pub fn attach_calls(module: &MappedModule) -> Vec<u64> {
+    let memory = &module.memory;
+    let image = &module.image;
+    let base = image.high_base().unwrap_or(u64::from(image.image_base));
+    let width = if image.is64 { 8 } else { 4 };
+    let read = |at: u64, size: usize| -> u64 {
+        let Some(bytes) = usize::try_from(at).ok().and_then(|at| memory.get(at..at.checked_add(size)?)) else { return 0 };
+        bytes.iter().rev().fold(0, |value, &byte| value << 8 | u64::from(byte))
+    };
+    let mut calls = Vec::new();
+    let pe = read(0x3C, 4);
+    let directory = pe + 24 + if image.is64 { 112 } else { 96 } + 9 * 8;
+    let rva = read(directory, 4);
+    let list = if rva == 0 { 0 } else { read(rva + 3 * width as u64, width) };
+    if list > base {
+        for slot in 0..64u64 {
+            let callback = read(list - base + slot * width as u64, width);
+            if callback == 0 {
+                break;
+            }
+            calls.push(callback);
+        }
+    }
+    if image.entry_rva != 0 {
+        calls.push(base + u64::from(image.entry_rva));
+    }
+    calls
+}
+
 /// The order the DLLs of a process (modules after the first, the
 /// program) initialise in, as Windows runs their DllMains: a DLL after
 /// the DLLs it imports (MSVCP140 after VCRUNTIME140, whose C++ runtime it
@@ -285,6 +322,10 @@ pub fn attach_context(x64: bool, entry: u64) -> Vec<u8> {
 #[cfg(test)]
 #[path = "loader_attach_tests.rs"]
 mod attach_tests;
+
+#[cfg(test)]
+#[path = "loader_tls_attach_tests.rs"]
+mod tls_attach_tests;
 
 #[cfg(test)]
 mod tests {

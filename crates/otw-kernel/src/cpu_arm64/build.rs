@@ -175,11 +175,13 @@ pub(super) fn build<'a>(
     // (Changed meanwhile by another process's SetThreadContext, #1108.)
     let first_entry = syscalls.first_entry(u64::from(image.entry_va())) as u32;
 
-    for module in crate::loader::init_order(&process.modules)
+    // (Each DLL's TLS callbacks first, then its DllMain, #2003.)
+    for (module, call) in crate::loader::init_order(&process.modules)
         .into_iter()
         .map(|index| &process.modules[index])
+        .flat_map(|module| crate::loader::attach_calls(module).into_iter().map(move |call| (module, call)))
     {
-        if module.image.entry_rva == 0 || state.borrow().exit_code.is_some() {
+        if state.borrow().exit_code.is_some() {
             continue;
         }
         const SYSTEM_DLLS: &[&str] = &[
@@ -206,7 +208,7 @@ pub(super) fn build<'a>(
         if let Err(error) = emulate(
             &mut uc,
             &state,
-            module.image.entry_va().into(),
+            call,
             SENTINEL_BASE,
             TIMEOUT_SECONDS * SECOND_SCALE,
             MAX_INSTRUCTIONS,

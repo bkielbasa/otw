@@ -326,8 +326,13 @@ pub(super) fn build<'a>(
     uc.mem_write(attach, &crate::loader::attach_context(x64, u64::from(image.start_va())))
         .map_err(|error| RunError::Unicorn("writing DllMain context", error))?;
     let frame = attach - if x64 { 0x48 } else { 0x40 };
-    for module in crate::loader::init_order(&process.modules).into_iter().map(|index| &process.modules[index]) {
-        if module.image.entry_rva == 0 || state.borrow().exit_code.is_some() {
+    // (Each DLL's TLS callbacks first, then its DllMain, #2003.)
+    for (module, call) in crate::loader::init_order(&process.modules)
+        .into_iter()
+        .map(|index| &process.modules[index])
+        .flat_map(|module| crate::loader::attach_calls(module).into_iter().map(move |call| (module, call)))
+    {
+        if state.borrow().exit_code.is_some() {
             continue;
         }
         // Win95 system DLL PE entry points are not ordinary DllMains: KERNEL32
@@ -369,14 +374,7 @@ pub(super) fn build<'a>(
         if let Err(error) = uc.reg_write(Reg::ESP, frame) {
             return Err(RunError::Unicorn("setting DllMain stack", error));
         }
-        if let Err(error) = emulate(
-            &mut uc,
-            &state,
-            module.image.entry_va().into(),
-            SENTINEL_BASE,
-            TIMEOUT_SECONDS * SECOND_SCALE,
-            MAX_INSTRUCTIONS,
-        ) {
+        if let Err(error) = emulate(&mut uc, &state, call, SENTINEL_BASE, TIMEOUT_SECONDS * SECOND_SCALE, MAX_INSTRUCTIONS) {
             if let Some(error) = &state.borrow().error {
                 return Err(RunError::Guest(error.clone()));
             }
