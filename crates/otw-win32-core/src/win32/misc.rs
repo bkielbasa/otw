@@ -12,7 +12,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 /// The path of a known folder (`FOLDERID_*`, as its 16 bytes) for the
@@ -232,9 +232,9 @@ pub fn key_char(vk: u8, state: &[u8]) -> Option<u16> {
 /// System.Drawing's `Icon` makes every icon so, WinForms' default form
 /// icon first: a 0 there was a Win32Exception before the first window
 /// (#171).
-fn icon_from_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: u32, size: u32, (cx, cy): (i32, i32), flags: u32) -> u32 {
+fn icon_from_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: u64, size: u32, (cx, cy): (i32, i32), flags: u32) -> u32 {
     const LR_DEFAULTSIZE: u32 = 0x40;
-    let image = memory.read_bytes(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::icon::decode_dib(&dib));
+    let image = memory.read_bytes_at(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::icon::decode_dib(&dib));
     let Some(image) = image else {
         ctx.shared.borrow_mut().last_error = 13; // ERROR_INVALID_DATA
         return 0;
@@ -279,6 +279,9 @@ pub fn dispatch(
     if args.len() < count {
         return None;
     }
+    // An argument whole: a 64-bit program's pointers may be above 4 GiB
+    // (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let value = match name {
         // ── KERNEL32 ──
         // The Windows 95 link to a DLL's 16-bit half; nothing calls through it.
@@ -293,8 +296,8 @@ pub fn dispatch(
         }
         "ReleaseMutex" => 1,
         "ReleaseSemaphore" => {
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], 0);
+            if arg(2) != 0 {
+                let _ = memory.write_u32_at(arg(2), 0);
             }
             1
         }
@@ -305,7 +308,7 @@ pub fn dispatch(
             for value in [32u32, 50, 64 << 20, 32 << 20, 128 << 20, 96 << 20, 0x7FFE_0000, 0x7000_0000] {
                 status.extend_from_slice(&value.to_le_bytes());
             }
-            let _ = memory.write_bytes(args[0], &status);
+            let _ = memory.write_bytes_at(arg(0), &status);
             0
         }
         // (code page, byte): a lead byte of a double-byte code page (#934).
@@ -326,7 +329,7 @@ pub fn dispatch(
             crate::win32::ipc::adopt_files(ctx, &[u64::from(args[0])]);
             match crate::win32::crt::file_size(ctx, args[0]) {
                 Some(size) => {
-                    let _ = memory.write_bytes(args[1], &size.to_le_bytes());
+                    let _ = memory.write_bytes_at(arg(1), &size.to_le_bytes());
                     1
                 }
                 None => {
@@ -359,7 +362,7 @@ pub fn dispatch(
         // SHGetKnownFolderPath(folder id, flags, token, &path): the folders
         // that have a CSIDL, and Downloads, as a CoTaskMemAlloc'd string.
         "SHGetKnownFolderPath" => {
-            let id = memory.read_bytes(args[0], 16).unwrap_or_default();
+            let id = memory.read_bytes_at(arg(0), 16).unwrap_or_default();
             let token = ctx.shared.borrow().token.clone();
             let folder = known_folder(&token, &id, crate::win32::wow64(ctx));
             match folder {
@@ -375,11 +378,11 @@ pub fn dispatch(
                     if let Some(host) = host {
                         let _ = std::fs::create_dir_all(host);
                     }
-                    let _ = memory.write_ptr(args[3], u64::from(block));
+                    let _ = memory.write_ptr_at(arg(3), u64::from(block));
                     0
                 }
                 None => {
-                    let _ = memory.write_ptr(args[3], 0);
+                    let _ = memory.write_ptr_at(arg(3), 0);
                     0x8000_4005 // E_FAIL
                 }
             }
@@ -401,9 +404,9 @@ pub fn dispatch(
             }
         }
         "ActivateActCtx" | "GetCurrentActCtx" => {
-            let out = if name == "ActivateActCtx" { args[1] } else { args[0] };
+            let out = if name == "ActivateActCtx" { arg(1) } else { arg(0) };
             if out != 0 {
-                let _ = memory.write_ptr(out, 0);
+                let _ = memory.write_ptr_at(out, 0);
             }
             1
         }
@@ -413,11 +416,11 @@ pub fn dispatch(
         // &needed): a module has no activation context of its own.
         "QueryActCtxW" => {
             let size = args[5].min(64);
-            if args[4] != 0 && size > 0 {
-                let _ = memory.write_bytes(args[4], &vec![0u8; size as usize]);
+            if arg(4) != 0 && size > 0 {
+                let _ = memory.write_bytes_at(arg(4), &vec![0u8; size as usize]);
             }
-            if args[6] != 0 {
-                let _ = memory.write_u32(args[6], size);
+            if arg(6) != 0 {
+                let _ = memory.write_u32_at(arg(6), size);
             }
             1
         }
@@ -451,7 +454,7 @@ pub fn dispatch(
             use crate::win32::security::api;
             let key = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY);
             // (The descriptor whole: a 64-bit program's may be above 4 GiB, #2028.)
-            api::set_from_descriptor(ctx, memory, key, args[1], crate::win32::x64::whole_arg(ctx, args, 2))
+            api::set_from_descriptor(ctx, memory, key, args[1], arg(2))
         }
         // (key, information, descriptor buffer, &its length): the
         // self-relative descriptor GetSecurityInfo would give (#452); too
@@ -463,14 +466,12 @@ pub fn dispatch(
             };
             let bytes = api::shown_descriptor(ctx, Some(&key), args[1]);
             // (The buffer and its length whole, #2028.)
-            use crate::win32::GuestMemoryAt;
-            let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
-            let room = memory.read_u32_at(w(3)).unwrap_or(0);
-            let _ = memory.write_u32_at(w(3), bytes.len() as u32);
-            if room < bytes.len() as u32 || w(2) == 0 {
+            let room = memory.read_u32_at(arg(3)).unwrap_or(0);
+            let _ = memory.write_u32_at(arg(3), bytes.len() as u32);
+            if room < bytes.len() as u32 || arg(2) == 0 {
                 122 // ERROR_INSUFFICIENT_BUFFER
             } else {
-                let _ = memory.write_bytes_at(w(2), &bytes);
+                let _ = memory.write_bytes_at(arg(2), &bytes);
                 0
             }
         }
@@ -483,7 +484,7 @@ pub fn dispatch(
         "GetLogicalDriveStringsA" => {
             let list = crate::win32::crt::drive_strings();
             if args[0] as usize >= list.len() {
-                let _ = memory.write_bytes(args[1], &list);
+                let _ = memory.write_bytes_at(arg(1), &list);
             }
             (list.len() - 1) as u32
         }
@@ -491,7 +492,7 @@ pub fn dispatch(
         // (name, buffer, characters): a drive's volume device (#1410).
         "QueryDosDeviceA" | "QueryDosDeviceW" => crate::win32::crt::query_dos_device(ctx, memory, args[0], args[1], args[2], name.ends_with('W')),
         "GetExitCodeThread" => {
-            let _ = memory.write_u32(args[1], 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             1
         }
         "OpenFileMappingA" | "OpenFileMappingW" => {
@@ -505,14 +506,14 @@ pub fn dispatch(
             const OF_CREATE: u32 = 0x1000;
             let path = crate::win32::crt::read_path(ctx, memory, args[0]);
             let full = crate::win32::crt::absolute(ctx, &path);
-            if args[1] != 0 {
+            if arg(1) != 0 {
                 let mut record = vec![0u8; 136];
                 record[0] = 136;
                 record[1] = 1;
                 let full = crate::win32::crt::path_out(ctx, memory, &full);
                 let length = full.len().min(127);
                 record[8..8 + length].copy_from_slice(&full[..length]);
-                let _ = memory.write_bytes(args[1], &record);
+                let _ = memory.write_bytes_at(arg(1), &record);
             }
             let exists = crate::win32::crt::host_path_in(ctx, &path).is_some_and(|host| host.exists());
             if args[2] & OF_EXIST != 0 {
@@ -537,24 +538,24 @@ pub fn dispatch(
             // (A W caller's text whole: a path under a user's folder
             // keeps its name, #706.)
             if wide {
-                let source = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+                let source = String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(0)));
                 let mut units: Vec<u16> = crate::win32::env::expand(ctx, &source).encode_utf16().collect();
                 units.push(0);
                 let needed = units.len() as u32;
-                if args[1] != 0 && args[2] >= needed {
-                    unicode::write_wide(memory, args[1], &units, false);
+                if arg(1) != 0 && args[2] >= needed {
+                    unicode::write_wide_at(memory, arg(1), &units, false);
                 }
                 return Some(ApiOutcome::new(needed, count));
             }
-            let source = crate::win32::read_cstr(memory, args[0]);
+            let source = crate::win32::read_cstr_at(memory, arg(0));
             let mut text = expand_environment(ctx, memory, &source);
             text.push(0);
             let needed = text.len() as u32;
-            if args[1] != 0 && args[2] >= needed {
+            if arg(1) != 0 && args[2] >= needed {
                 if wide {
                     unreachable!("a W caller's text is expanded above");
                 } else {
-                    let _ = memory.write_bytes(args[1], &text);
+                    let _ = memory.write_bytes_at(arg(1), &text);
                 }
             }
             needed
@@ -588,8 +589,8 @@ pub fn dispatch(
         }
         "FileTimeToDosDateTime" => {
             // (FILETIME*, &date, &time)
-            let low = memory.read_u32(args[0]).unwrap_or(0) as u64;
-            let high = memory.read_u32(args[0] + 4).unwrap_or(0) as u64;
+            let low = memory.read_u32_at(arg(0)).unwrap_or(0) as u64;
+            let high = memory.read_u32_at(arg(0) + 4).unwrap_or(0) as u64;
             let seconds = ((high << 32 | low) / 10_000_000).saturating_sub(11_644_473_600) as i64;
             let days = seconds.div_euclid(86_400);
             let rest = seconds.rem_euclid(86_400);
@@ -608,8 +609,8 @@ pub fn dispatch(
             }
             let date = ((year - 1980) << 9 | month << 5 | day) as u32;
             let time = ((rest / 3600) << 11 | (rest / 60 % 60) << 5 | (rest % 60) / 2) as u32;
-            let _ = memory.write_bytes(args[1], &(date as u16).to_le_bytes());
-            let _ = memory.write_bytes(args[2], &(time as u16).to_le_bytes());
+            let _ = memory.write_bytes_at(arg(1), &(date as u16).to_le_bytes());
+            let _ = memory.write_bytes_at(arg(2), &(time as u16).to_le_bytes());
             1
         }
         // (address, bytes): a view of a file's writes, to it (#1369).
@@ -622,14 +623,14 @@ pub fn dispatch(
         },
         "GetComputerNameA" => {
             let name = crate::win32::netcfg::computer_name();
-            let capacity = memory.read_u32(args[1]).unwrap_or(0) as usize;
+            let capacity = memory.read_u32_at(arg(1)).unwrap_or(0) as usize;
             if capacity <= name.len() {
-                let _ = memory.write_u32(args[1], name.len() as u32 + 1);
+                let _ = memory.write_u32_at(arg(1), name.len() as u32 + 1);
                 ctx.shared.borrow_mut().last_error = 111; // ERROR_BUFFER_OVERFLOW
                 0
             } else {
-                let _ = memory.write_bytes(args[0], &[name.as_bytes(), &[0]].concat());
-                let _ = memory.write_u32(args[1], name.len() as u32);
+                let _ = memory.write_bytes_at(arg(0), &[name.as_bytes(), &[0]].concat());
+                let _ = memory.write_u32_at(arg(1), name.len() as u32);
                 1
             }
         }
@@ -637,7 +638,8 @@ pub fn dispatch(
         "CryptReleaseContext" => 1,
         "EnumServicesStatusA" | "CryptGetProvParam" | "CryptSetProvParam" => 0,
         "CryptAcquireContextA" => {
-            let _ = memory.write_u32(args[0], 0);
+            // (HCRYPTPROV is a ULONG_PTR: 8 bytes in a 64-bit program.)
+            let _ = memory.write_ptr_at(arg(0), 0);
             ctx.shared.borrow_mut().last_error = 0x8009_0016; // NTE_BAD_KEYSET
             0
         }
@@ -654,13 +656,13 @@ pub fn dispatch(
             let size = if memory.ptr_size() == 8 { 40 } else { 20 };
             let mut bytes = vec![0u8; size];
             bytes[0] = 1;
-            let _ = memory.write_bytes(args[0], &bytes);
+            let _ = memory.write_bytes_at(arg(0), &bytes);
             1
         }
         // (descriptor, present, DACL, defaulted)
         "SetSecurityDescriptorDacl" => {
             let ptr64 = memory.ptr_size() == 8;
-            let head = memory.read_bytes(args[0], 4).unwrap_or_default();
+            let head = memory.read_bytes_at(arg(0), 4).unwrap_or_default();
             if head.first() != Some(&1) || head[3] & 0x80 != 0 {
                 // Not initialised, or self-relative.
                 ctx.shared.borrow_mut().last_error = 1338;
@@ -672,12 +674,14 @@ pub fn dispatch(
                 if args[3] != 0 {
                     control |= 0x0008; // SE_DACL_DEFAULTED
                 }
-                args[2]
+                // (The ACL's address whole: a 64-bit program's may be
+                // above 4 GiB.)
+                arg(2)
             } else {
                 0
             };
-            let _ = memory.write_bytes(args[0] + 2, &control.to_le_bytes());
-            let _ = memory.write_ptr(args[0] + if ptr64 { 32 } else { 16 }, u64::from(dacl));
+            let _ = memory.write_bytes_at(arg(0) + 2, &control.to_le_bytes());
+            let _ = memory.write_ptr_at(arg(0) + if ptr64 { 32 } else { 16 }, dacl);
             1
         }
         "FormatMessageA" => format_message(ctx, memory, args, false),
@@ -707,10 +711,10 @@ pub fn dispatch(
             let processors = crate::win32::processor_count(ctx, memory.ptr_size() == 8);
             let mask = crate::win32::processor_mask(processors);
             let values = [architecture, 0, 0x1000, 0x1_0000, top, mask as u32, processors, kind, 0x1_0000, level, revision];
-            crate::win32::x64::write_struct(memory, &crate::win32::x64::SYSTEM_INFO, args[0], &values);
-            if memory.ptr_size() == 8 && args[0] != 0 {
+            crate::win32::x64::write_struct_at(memory, &crate::win32::x64::SYSTEM_INFO, arg(0), &values);
+            if memory.ptr_size() == 8 && arg(0) != 0 {
                 // dwActiveProcessorMask is a DWORD_PTR: all 64 bits.
-                let _ = memory.write_bytes(args[0] + 24, &mask.to_le_bytes());
+                let _ = memory.write_bytes_at(arg(0) + 24, &mask.to_le_bytes());
             }
             0
         }
@@ -721,11 +725,12 @@ pub fn dispatch(
 
         // ── USER32 ──
         "CharNextExA" => {
-            let byte = memory.read_bytes(args[1], 1).unwrap_or_default();
-            if byte.first().copied().unwrap_or(0) == 0 { args[1] } else { args[1] + 1 }
+            // (The pointer in and back whole, #2028.)
+            let byte = memory.read_bytes_at(arg(1), 1).unwrap_or_default();
+            crate::win32::x64::give_back(ctx, if byte.first().copied().unwrap_or(0) == 0 { arg(1) } else { arg(1) + 1 })
         }
         // CharPrevExA(code page, start, current, flags): single-byte text.
-        "CharPrevExA" => if args[2] > args[1] { args[2] - 1 } else { args[1] },
+        "CharPrevExA" => crate::win32::x64::give_back(ctx, if arg(2) > arg(1) { arg(2) - 1 } else { arg(1) }),
         "UnhookWindowsHook" => 1,
         // An enhanced 101/102-key keyboard with 12 function keys.
         "GetKeyboardType" => match args[0] {
@@ -754,12 +759,12 @@ pub fn dispatch(
             let mut total = 0u32;
             loop {
                 let _ = memory.write_u32(read, 0);
-                call(ctx, memory, "KERNEL32.dll", "ReadFile", &[args[0], buffer, 0x10000, read, 0]);
+                call(ctx, memory, "KERNEL32.dll", "ReadFile", &[args[0], buffer, 0x10000, read, 0]); // guard: values (the file handle; OTW's buffer)
                 let count = memory.read_u32(read).unwrap_or(0);
                 if count == 0 {
                     break;
                 }
-                call(ctx, memory, "KERNEL32.dll", "WriteFile", &[args[1], buffer, count, read, 0]);
+                call(ctx, memory, "KERNEL32.dll", "WriteFile", &[args[1], buffer, count, read, 0]); // guard: values (the file handle; OTW's buffer)
                 total += count;
             }
             ctx.shared.borrow_mut().heap.free(buffer);
@@ -769,10 +774,10 @@ pub fn dispatch(
         // Qt's OpenGL setup asks for the window of the DC GetDC gave it
         // and gives up on NULL (Audacity 4, #1851).
         "WindowFromDC" => crate::win32::gdi::window_from_dc(&ctx.shared.borrow(), args[0]),
-        "ValidateRgn" => call(ctx, memory, "USER32.dll", "ValidateRect", &[args[0], 0]),
+        "ValidateRgn" => call(ctx, memory, "USER32.dll", "ValidateRect", &[args[0], 0]), // guard: values (the window)
         "ScrollDC" => {
-            if args[6] != 0 {
-                let _ = memory.write_bytes(args[6], &[0; 16]);
+            if arg(6) != 0 {
+                let _ = memory.write_bytes_at(arg(6), &[0; 16]);
             }
             1
         }
@@ -782,17 +787,17 @@ pub fn dispatch(
         // converts it; -1 for a dead key, its accent written, and the
         // next key composed with it (#694).
         "ToAscii" | "ToAsciiEx" => {
-            let Some(state) = (args[2] != 0).then(|| memory.read_bytes(args[2], 256)).flatten() else {
+            let Some(state) = (arg(2) != 0).then(|| memory.read_bytes_at(arg(2), 256)).flatten() else {
                 return Some(ApiOutcome::new(0, count));
             };
             let hkl = if name == "ToAsciiEx" && args[5] != 0 { args[5] } else { crate::win32::kbdapi::layout(ctx) };
             let (units, result) = crate::win32::kbdapi::translate_for(ctx, hkl, args[0], args[1], &state, args[4]);
-            if !units.is_empty() && args[3] != 0 {
+            if !units.is_empty() && arg(3) != 0 {
                 let mut bytes: Vec<u8> = units.iter().take(2).map(|&u| unicode::wide_to_ansi(&[u]).first().copied().unwrap_or(b'?')).collect();
                 if bytes.len() < 2 {
                     bytes.push(0);
                 }
-                let _ = memory.write_bytes(args[3], &bytes);
+                let _ = memory.write_bytes_at(arg(3), &bytes);
             }
             result as u32
         }
@@ -802,10 +807,10 @@ pub fn dispatch(
         // In the program's layout (ToUnicodeEx: the one given): -1 for a
         // dead key, its accent written; the next key composed with it.
         "ToUnicode" | "ToUnicodeEx" => {
-            let Some(state) = (args[2] != 0).then(|| memory.read_bytes(args[2], 256)).flatten() else {
+            let Some(state) = (arg(2) != 0).then(|| memory.read_bytes_at(arg(2), 256)).flatten() else {
                 return Some(ApiOutcome::new(0, count));
             };
-            if args[4] == 0 || args[3] == 0 {
+            if args[4] == 0 || arg(3) == 0 {
                 return Some(ApiOutcome::new(0, count));
             }
             let hkl = if name == "ToUnicodeEx" && args[6] != 0 { args[6] } else { crate::win32::kbdapi::layout(ctx) };
@@ -815,27 +820,29 @@ pub fn dispatch(
                 units.push(0);
             }
             let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-            let _ = memory.write_bytes(args[3], &bytes);
+            let _ = memory.write_bytes_at(arg(3), &bytes);
             result as u32
         }
         "BroadcastSystemMessage" => 1,
         "CharToOemW" => {
             // In the OEM code page, best fits and '_' as Windows (#787, #781).
-            let text = unicode::wide_to_oem(&unicode::read_wstr(memory, args[0]));
-            let _ = memory.write_bytes(args[1], &[text.as_slice(), &[0]].concat());
+            let text = unicode::wide_to_oem(&unicode::read_wstr_at(memory, arg(0)));
+            let _ = memory.write_bytes_at(arg(1), &[text.as_slice(), &[0]].concat());
             1
         }
         "OemToCharW" => {
-            let text = crate::win32::read_cstr(memory, args[0]);
+            let text = crate::win32::read_cstr_at(memory, arg(0));
             // (The control bytes as the characters they are drawn as, #826.)
-            unicode::write_wide(memory, args[1], &unicode::oem_to_wide(&text), true);
+            unicode::write_wide_at(memory, arg(1), &unicode::oem_to_wide(&text), true);
             1
         }
         "RegisterClipboardFormatW" => {
-            let text = unicode::wide_to_ansi(&unicode::read_wstr(memory, args[0]));
+            let text = unicode::wide_to_ansi(&unicode::read_wstr_at(memory, arg(0)));
             let temp = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
             let _ = memory.write_bytes(temp, &[text.as_slice(), &[0]].concat());
-            let format = call(ctx, memory, "USER32.dll", "RegisterClipboardFormatA", &[temp]);
+            // (As a call of OTW's own: the A handler takes its one argument
+            // whole, and the program's has as many.)
+            let format = crate::win32::x64::as_call(ctx, &[u64::from(temp)], || call(ctx, memory, "USER32.dll", "RegisterClipboardFormatA", &[temp]));
             ctx.shared.borrow_mut().heap.free(temp);
             format
         }
@@ -859,9 +866,9 @@ pub fn dispatch(
         "LookupIconIdFromDirectoryEx" => {
             // (GRPICONDIR*, icon, cx, cy, flags): the entry Windows draws
             // at that size (`icon::best_image`); 0 asks for the system's.
-            let count = u16::from_le_bytes(memory.read_bytes(args[0] + 4, 2).map(|b| [b[0], b[1]]).unwrap_or([0, 0])) as u32;
+            let count = u16::from_le_bytes(memory.read_bytes_at(arg(0) + 4, 2).map(|b| [b[0], b[1]]).unwrap_or([0, 0])) as u32;
             let (cx, cy) = (if args[2] == 0 { 32 } else { args[2] as i32 }, if args[3] == 0 { 32 } else { args[3] as i32 });
-            let entries: Vec<[u8; 14]> = (0..count.min(256)).map(|index| memory.read_bytes(args[0] + 6 + index * 14, 14).and_then(|b| b.try_into().ok()).unwrap_or([0; 14])).collect();
+            let entries: Vec<[u8; 14]> = (0..count.min(256)).map(|index| memory.read_bytes_at(arg(0) + 6 + u64::from(index) * 14, 14).and_then(|b| b.try_into().ok()).unwrap_or([0; 14])).collect();
             let side = |n: u8| if n == 0 { 256 } else { n as i32 };
             let sizes: Vec<(i32, i32, u32)> = entries.iter().map(|e| (side(e[0]), side(e[1]), u16::from_le_bytes([e[6], e[7]]) as u32)).collect();
             crate::win32::icon::best_image(&sizes, cx, cy).map_or(0, |best| u16::from_le_bytes([entries[best][12], entries[best][13]]) as u32)
@@ -871,12 +878,12 @@ pub fn dispatch(
             let flags = if name == "CreateIconFromResourceEx" { args[6] } else { 0 };
             // A cursor's image (fIcon FALSE) has its hotspot, two WORDs,
             // in front of the DIB.
-            let (bits, size) = if args[2] == 0 { (args[0].wrapping_add(4), args[1].saturating_sub(4)) } else { (args[0], args[1]) };
+            let (bits, size) = if args[2] == 0 { (arg(0).wrapping_add(4), args[1].saturating_sub(4)) } else { (arg(0), args[1]) };
             let handle = icon_from_resource(ctx, memory, bits, size, (cx, cy), flags);
             // A cursor shows its image with its hot spot when set (#709).
             if handle != 0 && args[2] == 0 {
-                let hot = memory.read_bytes(args[0], 4).map_or((0, 0), |h| (u16::from_le_bytes([h[0], h[1]]) as i32, u16::from_le_bytes([h[2], h[3]]) as i32));
-                let image = memory.read_bytes(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::cursor::PointerImage::from_cursor_dib(&dib, hot));
+                let hot = memory.read_bytes_at(arg(0), 4).map_or((0, 0), |h| (u16::from_le_bytes([h[0], h[1]]) as i32, u16::from_le_bytes([h[2], h[3]]) as i32));
+                let image = memory.read_bytes_at(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::cursor::PointerImage::from_cursor_dib(&dib, hot));
                 if let Some(image) = image {
                     crate::win32::user::remember_cursor_image(ctx, handle, image);
                 }
@@ -885,7 +892,7 @@ pub fn dispatch(
         }
         "WaitForInputIdle" => 0,
         "DdeInitializeA" | "DdeInitializeW" => {
-            let _ = memory.write_u32(args[0], 1);
+            let _ = memory.write_u32_at(arg(0), 1);
             0 // DMLERR_NO_ERROR
         }
         "DdeCreateStringHandleA" | "DdeCreateStringHandleW" => 1,
@@ -899,7 +906,7 @@ pub fn dispatch(
             // No such window: 0, ERROR_INVALID_WINDOW_HANDLE and a
             // result of 0, as on Windows (#846).
             if args[0] != 0xFFFF && !crate::win32::user::is_window(ctx, args[0]) {
-                crate::win32::user::write_send_result(memory, args[6], 0);
+                crate::win32::user::write_send_result_at(memory, arg(6), 0);
                 ctx.shared.borrow_mut().last_error = 1400;
                 return Some(ApiOutcome::new(0, 7));
             }
@@ -917,13 +924,13 @@ pub fn dispatch(
             };
             // A DWORD_PTR: the procedure's result whole (#839).
             let whole = if memory.ptr_size() == 8 { crate::win32::x64::result_whole(ctx, result) } else { u64::from(result) };
-            crate::win32::user::write_send_result(memory, args[6], whole);
+            crate::win32::user::write_send_result_at(memory, arg(6), whole);
             1
         }
         "ShowWindowAsync" => call(ctx, memory, "USER32.dll", "ShowWindow", &args[..2]),
         // ChildWindowFromPointEx(parent, POINT, flags)
         "ChildWindowFromPointEx" => crate::win32::user::child_window_from_point(&ctx.shared.borrow().gui, args[0], args[1] as i32, args[2] as i32, args[3]),
-        "InvalidateRgn" => call(ctx, memory, "USER32.dll", "InvalidateRect", &[args[0], 0, args[2]]),
+        "InvalidateRgn" => call(ctx, memory, "USER32.dll", "InvalidateRect", &[args[0], 0, args[2]]), // guard: values (the window, erase)
         "GetUpdateRgn" => crate::win32::user::get_update_rgn(ctx, memory, args[0], args[1], args[2] != 0),
         "SetMenuDefaultItem" | "SetKeyboardState" => 1,
         // CopyImage(image, type, cx, cy, flags): the same image.
@@ -932,16 +939,29 @@ pub fn dispatch(
         // ── GDI32 ──
         "CreateBitmapIndirect" => {
             // BITMAP { type, width, height, widthBytes, planes:16, bitsPixel:16, bits }
-            let data = memory.read_bytes(args[0], 24).unwrap_or_else(|| vec![0; 24]);
+            // (The BITMAP whole. A 64-bit program's bmBits is a pointer at
+            // 24, 8-aligned after bmBitsPixel, not at 20: #2028.)
+            let ptr64 = memory.ptr_size() == 8;
+            let mut data = memory.read_bytes_at(arg(0), if ptr64 { 32 } else { 24 }).unwrap_or_default();
+            data.resize(32, 0);
             let u32_at = |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
             let planes = u16::from_le_bytes([data[16], data[17]]) as u32;
             let bits = u16::from_le_bytes([data[18], data[19]]) as u32;
-            call(ctx, memory, "GDI32.dll", "CreateBitmap", &[u32_at(4), u32_at(8), planes, bits, u32_at(20)])
+            if ptr64 {
+                // CreateBitmap takes the bits whole too, as a call of
+                // OTW's own with these arguments.
+                let pixels = u64::from_le_bytes(data[24..32].try_into().unwrap_or([0; 8]));
+                let values = [u32_at(4), u32_at(8), planes, bits, pixels as u32];
+                let whole = [u64::from(values[0]), u64::from(values[1]), u64::from(planes), u64::from(bits), pixels];
+                crate::win32::x64::as_call(ctx, &whole, || call(ctx, memory, "GDI32.dll", "CreateBitmap", &values))
+            } else {
+                call(ctx, memory, "GDI32.dll", "CreateBitmap", &[u32_at(4), u32_at(8), planes, bits, u32_at(20)])
+            }
         }
         "GetCharWidthW" | "GetCharWidth32W" | "GetCharWidth32A" => call(ctx, memory, "GDI32.dll", "GetCharWidthA", args),
         "GetTextCharsetInfo" => {
-            if args[1] != 0 {
-                let _ = memory.write_bytes(args[1], &[0; 24]);
+            if arg(1) != 0 {
+                let _ = memory.write_bytes_at(arg(1), &[0; 24]);
             }
             0 // ANSI_CHARSET
         }
@@ -952,7 +972,7 @@ pub fn dispatch(
             info.extend_from_slice(&1252u32.to_le_bytes()); // ciACP
             info.extend_from_slice(&[0; 24]);
             info[8] = 1; // FONTSIGNATURE: Latin 1
-            let _ = memory.write_bytes(args[1], &info);
+            let _ = memory.write_bytes_at(arg(1), &info);
             1
         }
         "SetObjectOwner" => 1,
@@ -960,7 +980,7 @@ pub fn dispatch(
         "CreateScalableFontResourceA" => 0,
         "EnumObjects" => 0,
         "EnumFontsW" => {
-            let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));
+            let filter = (arg(1) != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr_at(memory, arg(1))));
             let request = crate::win32::gdi::EnumRequest::new(crate::win32::gdi::EnumCall::Fonts, filter, 1);
             crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], args[3], true)
         }
@@ -970,38 +990,45 @@ pub fn dispatch(
             let (first, last) = (args[1], args[2].min(args[1] + 0xFFFF));
             let shear = crate::win32::gdi::dc_shear(ctx, args[0]) as u32;
             let widths = ctx.shared.borrow_mut().heap.alloc((last - first + 1) * 4).unwrap_or(0);
-            call(ctx, memory, "GDI32.dll", "GetCharWidthA", &[args[0], first.min(255), last.min(255), widths]);
+            let out = arg(3);
+            let values = [args[0], first.min(255), last.min(255), widths];
+            let whole: Vec<u64> = values.iter().map(|&v| u64::from(v)).collect();
+            crate::win32::x64::as_call(ctx, &whole, || call(ctx, memory, "GDI32.dll", "GetCharWidthA", &values));
             for index in 0..=(last - first) {
                 let width = if first + index <= 255 { memory.read_u32(widths + index * 4).unwrap_or(0) } else { 8 };
                 let abc = [0u32, width + shear, shear.wrapping_neg()];
                 let bytes: Vec<u8> = abc.iter().flat_map(|v| v.to_le_bytes()).collect();
-                let _ = memory.write_bytes(args[3] + index * 12, &bytes);
+                let _ = memory.write_bytes_at(out + u64::from(index) * 12, &bytes);
             }
             ctx.shared.borrow_mut().heap.free(widths);
             1
         }
         "CreateFontW" => {
-            let face = unicode::wide_to_ansi(&unicode::read_wstr(memory, args[13]));
+            let face_at = arg(13);
+            let face = unicode::wide_to_ansi(&unicode::read_wstr_at(memory, face_at));
             let temp = ctx.shared.borrow_mut().heap.alloc(face.len() as u32 + 1).unwrap_or(0);
             let _ = memory.write_bytes(temp, &[face.as_slice(), &[0]].concat());
             let mut font_args = args[..14].to_vec();
-            font_args[13] = if args[13] == 0 { 0 } else { temp };
-            let font = call(ctx, memory, "GDI32.dll", "CreateFontA", &font_args);
+            font_args[13] = if face_at == 0 { 0 } else { temp };
+            // (CreateFontA's arguments are OTW's own now: the face its temp.)
+            let whole: Vec<u64> = font_args.iter().map(|&v| u64::from(v)).collect();
+            let font = crate::win32::x64::as_call(ctx, &whole, || call(ctx, memory, "GDI32.dll", "CreateFontA", &font_args));
             ctx.shared.borrow_mut().heap.free(temp);
             font
         }
         "GetTextFaceW" => {
             let temp = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
-            let length = call(ctx, memory, "GDI32.dll", "GetTextFaceA", &[args[0], 64, temp]);
+            let values = [args[0], 64, temp];
+            let length = crate::win32::x64::as_call(ctx, &[u64::from(args[0]), 64, u64::from(temp)], || call(ctx, memory, "GDI32.dll", "GetTextFaceA", &values));
             let face = crate::win32::read_cstr(memory, temp);
             ctx.shared.borrow_mut().heap.free(temp);
-            if args[2] != 0 && args[1] > face.len() as u32 {
-                unicode::write_wide(memory, args[2], &unicode::ansi_to_wide(&face), true);
+            if arg(2) != 0 && args[1] > face.len() as u32 {
+                unicode::write_wide_at(memory, arg(2), &unicode::ansi_to_wide(&face), true);
             }
             length
         }
         "EnumFontFamiliesW" => {
-            let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));
+            let filter = (arg(1) != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr_at(memory, arg(1))));
             let request = crate::win32::gdi::EnumRequest::new(crate::win32::gdi::EnumCall::Families, filter, 1);
             crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], args[3], true)
         }
@@ -1013,9 +1040,9 @@ pub fn dispatch(
             let wide = name.ends_with('W');
             let length = args[2].min(8192);
             let units: Vec<u16> = if wide {
-                memory.read_bytes(args[1], length as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+                memory.read_bytes_at(arg(1), length as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
             } else {
-                unicode::ansi_to_wide(&memory.read_bytes(args[1], length as usize).unwrap_or_default())
+                unicode::ansi_to_wide(&memory.read_bytes_at(arg(1), length as usize).unwrap_or_default())
             };
             // A line of a TrueType font, or one with a complex script (or
             // preset classes that make some of it right to left): as the
@@ -1036,7 +1063,7 @@ pub fn dispatch(
                     let mut height = 0;
                     for &byte in &text {
                         let _ = memory.write_bytes(temp, &[byte]);
-                        call(ctx, memory, "GDI32.dll", "GetTextExtentPoint32A", &[args[0], temp, 1, size]);
+                        call(ctx, memory, "GDI32.dll", "GetTextExtentPoint32A", &[args[0], temp, 1, size]); // guard: values (the DC; OTW's temps)
                         advances.push(memory.read_u32(size).unwrap_or(0) as i32);
                         height = memory.read_u32(size + 4).unwrap_or(0) as i32;
                     }
@@ -2127,6 +2154,10 @@ pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, to: 
 #[cfg(test)]
 #[path = "device_io_tests.rs"]
 mod device_io_tests;
+
+#[cfg(test)]
+#[path = "misc_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

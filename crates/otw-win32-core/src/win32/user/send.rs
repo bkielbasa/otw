@@ -470,13 +470,20 @@ pub fn send_timeout_across_threads(ctx: &ApiContext, memory: &mut dyn GuestMemor
 /// SendMessageTimeout's `*lpdwResult`, a DWORD_PTR: all eight bytes of a
 /// 64-bit program's (#839).
 pub fn write_send_result(memory: &mut dyn GuestMemory, at: u32, result: u64) {
+    write_send_result_at(memory, u64::from(at), result);
+}
+
+/// `write_send_result` at a whole address: a 64-bit program's may be
+/// above 4 GiB (#2028).
+pub fn write_send_result_at(memory: &mut dyn GuestMemory, at: u64, result: u64) {
+    use crate::win32::GuestMemoryAt;
     if at == 0 {
         return;
     }
     if memory.ptr_size() == 8 {
-        let _ = memory.write_bytes(at, &result.to_le_bytes());
+        let _ = memory.write_bytes_at(at, &result.to_le_bytes());
     } else {
-        let _ = memory.write_u32(at, result as u32);
+        let _ = memory.write_u32_at(at, result as u32);
     }
 }
 

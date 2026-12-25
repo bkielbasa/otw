@@ -309,6 +309,22 @@ GUARDED = {
     "SetConsoleTitleW", "GetCurrentConsoleFont", "GetCurrentConsoleFontEx", "GetConsoleDisplayMode",
     "GetConsoleSelectionInfo", "GetConsoleHistoryInfo", "GetConsoleKeyboardLayoutNameA",
     "GetConsoleKeyboardLayoutNameW", "CreatePseudoConsole",
+    # misc: the KERNEL32, ADVAPI32, USER32 and GDI32 calls first needed by
+    # Internet Explorer's DLLs (#2028).
+    # (ReleaseSemaphore, GetExitCodeThread and CryptAcquireContextA are
+    # answered in sync/dispatch.rs and cryptapi.rs too, still cut there.)
+    "GlobalMemoryStatus", "GetFileSizeEx", "SHGetKnownFolderPath",
+    "ActivateActCtx", "GetCurrentActCtx", "QueryActCtxW", "GetLogicalDriveStringsA",
+    "OpenFile", "ExpandEnvironmentStringsA", "ExpandEnvironmentStringsW",
+    "FileTimeToDosDateTime", "GetComputerNameA",
+    "InitializeSecurityDescriptor", "SetSecurityDescriptorDacl", "GetSystemInfo",
+    "GetNativeSystemInfo", "CharNextExA", "CharPrevExA", "LZCopy", "ValidateRgn", "ScrollDC",
+    "ToAscii", "ToAsciiEx", "ToUnicode", "ToUnicodeEx", "CharToOemW", "OemToCharW",
+    "RegisterClipboardFormatW", "LookupIconIdFromDirectoryEx", "CreateIconFromResource",
+    "CreateIconFromResourceEx", "DdeInitializeA", "DdeInitializeW", "InvalidateRgn",
+    "CreateBitmapIndirect", "GetTextCharsetInfo", "TranslateCharsetInfo", "EnumFontsW",
+    "GetCharABCWidthsA", "GetCharABCWidthsW", "CreateFontW", "GetTextFaceW", "EnumFontFamiliesW",
+    "SendMessageTimeoutA", "SendMessageTimeoutW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
