@@ -397,14 +397,17 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // The terminator counts as part of the string: looking for 0 finds it.
         "strchr" | "strrchr" | "wcschr" | "wcsrchr" => {
             let wide = name.starts_with('w');
-            let text = units_at(memory, arg(0), wide);
             let unit = if wide { arg(1) as u16 } else { u16::from(arg(1) as u8) };
             let found = if unit == 0 {
-                Some(text.len())
+                Some(scan_units(memory, arg(0), wide, usize::MAX, |_| false).0)
             } else if name == "strrchr" || name == "wcsrchr" {
-                text.iter().rposition(|&u| u == unit)
+                units_at(memory, arg(0), wide).iter().rposition(|&u| u == unit)
             } else {
-                text.iter().position(|&u| u == unit)
+                // The text only as far as the unit (#2196).
+                match scan_units(memory, arg(0), wide, usize::MAX, |u| u == unit) {
+                    (at, Some(_)) => Some(at),
+                    _ => None,
+                }
             };
             ok(found.map_or(0, |i| arg(0) + (i as u64) * if wide { 2 } else { 1 }))
         }
@@ -482,14 +485,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "strcspn" | "strspn" | "strpbrk" | "wcspbrk" | "wcscspn" | "wcsspn" => {
             let wide = name.starts_with("wcs");
-            let (text, set) = (units_at(memory, arg(0), wide), units_at(memory, arg(1), wide));
-            let position = match name {
-                "strspn" | "wcsspn" => text.iter().position(|u| !set.contains(u)).unwrap_or(text.len()),
-                _ => text.iter().position(|u| set.contains(u)).unwrap_or(text.len()),
-            };
+            let set = units_at(memory, arg(1), wide);
+            // The text only as far as the answer (#2196).
+            let accept = matches!(name, "strspn" | "wcsspn");
+            let (position, found) = scan_units(memory, arg(0), wide, usize::MAX, |u| set.contains(&u) != accept);
             match name {
                 "strcspn" | "strspn" | "wcscspn" | "wcsspn" => ok(position as u64),
-                _ => ok(if position < text.len() { arg(0) + position as u64 * if wide { 2 } else { 1 } } else { 0 }),
+                _ => ok(if found.is_some() { arg(0) + position as u64 * if wide { 2 } else { 1 } } else { 0 }),
             }
         }
         "wcstok_s" => {

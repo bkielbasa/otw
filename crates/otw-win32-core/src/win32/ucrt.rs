@@ -86,6 +86,9 @@ mod gimp2146_tests;
 mod frexp;
 #[cfg(test)]
 mod frexp_tests;
+// GIMP 3's start (#2196).
+#[cfg(test)]
+mod scan_tests;
 
 pub use args::*;
 pub use callbacks::*;
