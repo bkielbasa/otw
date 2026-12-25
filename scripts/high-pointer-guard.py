@@ -495,6 +495,15 @@ GUARDED = {
     "CryptInitOIDFunctionSet", "CryptInstallOIDFunctionAddress", "CryptGetOIDFunctionAddress",
     "CryptGetDefaultOIDDllList", "CryptGetDefaultOIDFunctionAddress", "CryptEnumOIDFunction",
     "CryptSIPLoad", "CryptSIPRetrieveSubjectGuid",
+    # SHELL32's ordinal exports: ID lists, paths, folders, outs (shell.rs, #2028).
+    "ILGetSize", "ILGetNext", "ILFindLastID", "ILRemoveLastID", "ILClone", "ILCloneFirst", "ILCombine",
+    "ILIsEqual", "ILIsParent", "ILFindChild", "ILCreateFromPath", "SHSimpleIDListFromPath",
+    "ILCreateFromPathA", "ILCreateFromPathW", "SHGetSpecialFolderPath", "SHGetSpecialFolderPathA",
+    "SHGetFolderPathA", "SHCreateDirectory", "SHCreateDirectoryExW", "SHCreateDirectoryExA",
+    "SHCLSIDFromString", "SHCoCreateInstance", "SHILCreateFromPath", "SHGetPathFromIDListA",
+    "SHGetPathFromIDList", "SHGetRealIDL", "ILAppendID", "PathIsExe", "SHGetSetSettings",
+    "CIDLData_CreateFromIDArray", "SHAppBarMessage", "Shell_GetImageLists",
+    "SHMapPIDLToSystemImageListIndex", "SHCreateStdEnumFmtEtc", "SHCreateShellFolderViewEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

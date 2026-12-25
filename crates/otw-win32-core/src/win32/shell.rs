@@ -13,7 +13,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{read_cstr_at, unicode, write_cstr_at, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 const S_OK: u32 = 0;
@@ -173,15 +173,19 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn u16_at(memory: &mut dyn GuestMemory, va: u32) -> u16 {
+// The program's ID lists, strings and outs are at their whole addresses
+// (a 64-bit program's may be above 4 GiB, #2028); the lists made here are
+// OTW's, below 4 GiB.
+
+fn u16_at(memory: &mut dyn GuestMemory, va: u64) -> u16 {
     memory
-        .read_bytes(va, 2)
+        .read_bytes_at(va, 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .unwrap_or(0)
 }
 
 /// The items of an ID list, as (address, size).
-fn items(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<(u32, u32)> {
+fn items(memory: &mut dyn GuestMemory, pidl: u64) -> Vec<(u64, u32)> {
     let mut list = Vec::new();
     if pidl == 0 {
         return list;
@@ -193,18 +197,18 @@ fn items(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<(u32, u32)> {
             break;
         }
         list.push((at, size));
-        at += size;
+        at += u64::from(size);
     }
     list
 }
 
 /// Bytes of an ID list without its terminator.
-fn bytes_of(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<u8> {
+fn bytes_of(memory: &mut dyn GuestMemory, pidl: u64) -> Vec<u8> {
     let size: u32 = items(memory, pidl).iter().map(|(_, size)| size).sum();
     if size == 0 {
         Vec::new()
     } else {
-        memory.read_bytes(pidl, size as usize).unwrap_or_default()
+        memory.read_bytes_at(pidl, size as usize).unwrap_or_default()
     }
 }
 
@@ -253,12 +257,12 @@ pub fn guid_text(guid: &[u8]) -> String {
 
 /// Read a string that is ANSI on Windows 95 but may be UTF-16 (the `AW`
 /// exports take either; UTF-16 shows as a second byte of zero).
-fn read_aw(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
-    let probe = memory.read_bytes(va, 2).unwrap_or_default();
+fn read_aw(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+    let probe = memory.read_bytes_at(va, 2).unwrap_or_default();
     if probe.len() == 2 && probe[0] != 0 && probe[1] == 0 {
         let mut out = Vec::new();
         let mut at = va;
-        while let Some(unit) = memory.read_bytes(at, 2) {
+        while let Some(unit) = memory.read_bytes_at(at, 2) {
             if unit == [0, 0] || out.len() > 4096 {
                 break;
             }
@@ -267,19 +271,19 @@ fn read_aw(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
         }
         out
     } else {
-        read_cstr(memory, va)
+        read_cstr_at(memory, va)
     }
 }
 
 /// A string an `AW` export takes ([`read_aw`]) as text: UTF-16 as it
 /// is, ANSI through the code page (#703: a path's non-ASCII letters
 /// were lost either way).
-fn text_aw(memory: &mut dyn GuestMemory, va: u32) -> String {
-    let probe = memory.read_bytes(va, 2).unwrap_or_default();
+fn text_aw(memory: &mut dyn GuestMemory, va: u64) -> String {
+    let probe = memory.read_bytes_at(va, 2).unwrap_or_default();
     if probe.len() == 2 && probe[0] != 0 && probe[1] == 0 {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))
     } else {
-        unicode::ansi_to_string(&read_cstr(memory, va))
+        unicode::ansi_to_string(&read_cstr_at(memory, va))
     }
 }
 
@@ -377,6 +381,9 @@ pub fn dispatch(
     if args.len() < count {
         return None;
     }
+    // The program's lists, strings and outs whole; a pointer into its own
+    // list given back whole (`x64::give_back`).
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let value = match name {
         "SHAlloc" => ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0),
         "SHFree" | "ILFree" => {
@@ -386,47 +393,47 @@ pub fn dispatch(
             0
         }
         "ILGetSize" => {
-            let size: u32 = items(memory, args[0]).iter().map(|(_, size)| size).sum();
-            if args[0] == 0 {
+            let size: u32 = items(memory, w(0)).iter().map(|(_, size)| size).sum();
+            if w(0) == 0 {
                 0
             } else {
                 size + 2
             }
         }
-        "ILGetNext" => match items(memory, args[0]).first() {
-            Some((at, size)) => at + size,
+        "ILGetNext" => match items(memory, w(0)).first() {
+            Some((at, size)) => crate::win32::x64::give_back(ctx, at + u64::from(*size)),
             None => 0,
         },
-        "ILFindLastID" => items(memory, args[0]).last().map(|(at, _)| *at).unwrap_or(args[0]),
-        "ILRemoveLastID" => match items(memory, args[0]).last() {
+        "ILFindLastID" => crate::win32::x64::give_back(ctx, items(memory, w(0)).last().map(|(at, _)| *at).unwrap_or(w(0))),
+        "ILRemoveLastID" => match items(memory, w(0)).last() {
             Some((at, _)) => {
-                let _ = memory.write_bytes(*at, &[0, 0]);
+                let _ = memory.write_bytes_at(*at, &[0, 0]);
                 1
             }
             None => 0,
         },
         "ILClone" => {
-            if args[0] == 0 {
+            if w(0) == 0 {
                 0
             } else {
-                let bytes = bytes_of(memory, args[0]);
+                let bytes = bytes_of(memory, w(0));
                 alloc_list(ctx, memory, &bytes)
             }
         }
-        "ILCloneFirst" => match items(memory, args[0]).first() {
+        "ILCloneFirst" => match items(memory, w(0)).first() {
             Some(&(at, size)) => {
-                let bytes = memory.read_bytes(at, size as usize).unwrap_or_default();
+                let bytes = memory.read_bytes_at(at, size as usize).unwrap_or_default();
                 alloc_list(ctx, memory, &bytes)
             }
-            None if args[0] != 0 => alloc_list(ctx, memory, &[]),
+            None if w(0) != 0 => alloc_list(ctx, memory, &[]),
             None => 0,
         },
         "ILCombine" => {
-            if args[0] == 0 && args[1] == 0 {
+            if w(0) == 0 && w(1) == 0 {
                 0
             } else {
-                let mut bytes = bytes_of(memory, args[0]);
-                bytes.extend(bytes_of(memory, args[1]));
+                let mut bytes = bytes_of(memory, w(0));
+                bytes.extend(bytes_of(memory, w(1)));
                 alloc_list(ctx, memory, &bytes)
             }
         }
@@ -437,32 +444,32 @@ pub fn dispatch(
             w.resize(4, 0);
             crate::win32::shellfolder::bind_to_parent_at(ctx, memory, w[0], w[1], w[2], w[3])
         }
-        "ILIsEqual" => u32::from(bytes_of(memory, args[0]) == bytes_of(memory, args[1])),
+        "ILIsEqual" => u32::from(bytes_of(memory, w(0)) == bytes_of(memory, w(1))),
         "ILIsParent" => {
             // (parent, child, immediate)
-            let parent = items(memory, args[0]);
-            let child = items(memory, args[1]);
-            let prefix = bytes_of(memory, args[0]);
-            let whole = bytes_of(memory, args[1]);
+            let parent = items(memory, w(0));
+            let child = items(memory, w(1));
+            let prefix = bytes_of(memory, w(0));
+            let whole = bytes_of(memory, w(1));
             let is_prefix = child.len() > parent.len() && whole.starts_with(&prefix);
             u32::from(is_prefix && (args[2] == 0 || child.len() == parent.len() + 1))
         }
         "ILFindChild" => {
-            let prefix = bytes_of(memory, args[0]);
-            let whole = bytes_of(memory, args[1]);
+            let prefix = bytes_of(memory, w(0));
+            let whole = bytes_of(memory, w(1));
             if whole.starts_with(&prefix) {
-                args[1] + prefix.len() as u32
+                crate::win32::x64::give_back(ctx, w(1) + prefix.len() as u64)
             } else {
                 0
             }
         }
         "ILLoadFromStream" | "ILSaveToStream" => E_NOTIMPL,
         "ILCreateFromPath" | "SHSimpleIDListFromPath" | "ILCreateFromPathA" => {
-            let path = text_aw(memory, args[0]);
+            let path = text_aw(memory, w(0));
             unicode::make_pidl(ctx, memory, &path)
         }
         "ILCreateFromPathW" => {
-            let path = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+            let path = String::from_utf16_lossy(&unicode::read_wstr_at(memory, w(0)));
             unicode::make_pidl(ctx, memory, &path)
         }
         "SHCloneSpecialIDList" => match unicode::special_folder(ctx, args[1]) {
@@ -476,14 +483,14 @@ pub fn dispatch(
         // 1252), as Windows gives it (#716).
         "SHGetSpecialFolderPath" | "SHGetSpecialFolderPathA" | "SHGetFolderPathA" => {
             let folder_path = name == "SHGetFolderPathA";
-            let (csidl, out) = if folder_path { (args[1], args[4]) } else { (args[2], args[1]) };
+            let (csidl, out) = if folder_path { (args[1], w(4)) } else { (args[2], w(1)) };
             match unicode::special_folder(ctx, csidl) {
                 Some(path) => {
                     if let Ok(host) = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write) {
                         let _ = std::fs::create_dir_all(host);
                     }
                     let path = crate::win32::crt::path_out(ctx, memory, path.as_bytes());
-                    let _ = crate::win32::write_cstr(memory, out, &path);
+                    let _ = write_cstr_at(memory, out, &path);
                     if folder_path { S_OK } else { 1 }
                 }
                 None if folder_path => E_FAIL,
@@ -494,92 +501,95 @@ pub fn dispatch(
         // Windows 95, which `text_aw` tells apart.
         "SHCreateDirectory" | "SHCreateDirectoryExW" | "SHCreateDirectoryExA" => {
             let path: Vec<u16> = match name {
-                "SHCreateDirectoryExW" => unicode::read_wstr(memory, args[1]),
-                "SHCreateDirectoryExA" => unicode::ansi_to_wide(&read_cstr(memory, args[1])),
-                _ => text_aw(memory, args[1]).encode_utf16().collect(),
+                "SHCreateDirectoryExW" => unicode::read_wstr_at(memory, w(1)),
+                "SHCreateDirectoryExA" => unicode::ansi_to_wide(&read_cstr_at(memory, w(1))),
+                _ => text_aw(memory, w(1)).encode_utf16().collect(),
             };
             create_directory_ex(ctx, memory, &path)
         }
         "SHCLSIDFromString" => {
-            let text = String::from_utf8_lossy(&read_aw(memory, args[0])).into_owned();
+            let text = String::from_utf8_lossy(&read_aw(memory, w(0))).into_owned();
             match parse_guid(&text) {
                 Some(guid) => {
-                    let _ = memory.write_bytes(args[1], &guid);
+                    let _ = memory.write_bytes_at(w(1), &guid);
                     S_OK
                 }
                 None => 0x8004_01F3, // CO_E_CLASSSTRING
             }
         }
         "SHCoCreateInstance" => {
-            // (clsid text, &clsid, outer, iid, out)
-            let mut clsid = args[1];
+            // (clsid text, &clsid, outer, iid, out): the out a pointer (8
+            // bytes in a 64-bit program; 4 were written), and
+            // CoCreateInstance given the program's pointers whole.
+            let mut clsid = w(1);
             if clsid == 0 {
-                let text = String::from_utf8_lossy(&read_aw(memory, args[0])).into_owned();
+                let text = String::from_utf8_lossy(&read_aw(memory, w(0))).into_owned();
                 let Some(guid) = parse_guid(&text) else {
-                    let _ = memory.write_u32(args[4], 0);
+                    let _ = memory.write_ptr_at(w(4), 0);
                     return Some(ApiOutcome::new(0x8004_01F3, count));
                 };
-                clsid = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-                let _ = memory.write_bytes(clsid, &guid);
+                clsid = u64::from(ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0));
+                let _ = memory.write_bytes_at(clsid, &guid);
             }
-            crate::win32::dispatch_with_memory(
-                ctx,
-                memory,
-                "OLE32.dll",
-                &ImportName::ByName("CoCreateInstance".into()),
-                &[clsid, args[2], 1, args[3], args[4]],
-                0,
-            )
+            let whole = [clsid, w(2), 1, w(3), w(4)];
+            let narrow = whole.map(|value| value as u32);
+            crate::win32::x64::with_whole(ctx, &whole, || {
+                crate::win32::dispatch_with_memory(ctx, memory, "OLE32.dll", &ImportName::ByName("CoCreateInstance".into()), &narrow, 0)
+            })
             .map(|outcome| outcome.value)
             .unwrap_or(E_FAIL)
         }
         "SHRestricted" => 0,
         "SHILCreateFromPath" => {
-            // (path, &pidl, &attributes)
-            let path = text_aw(memory, args[0]);
+            // (path, &pidl, &attributes): the list's pointer, 8 bytes in a
+            // 64-bit program (4 were written).
+            let path = text_aw(memory, w(0));
             let pidl = unicode::make_pidl(ctx, memory, &path);
-            let _ = memory.write_u32(args[1], pidl);
+            let _ = memory.write_ptr_at(w(1), u64::from(pidl));
             S_OK
         }
         // The export without a suffix is the ANSI one, the same address
         // (sgp2015.c, #2015: Total Commander 64-bit imports it).
-        "SHGetPathFromIDListA" | "SHGetPathFromIDList" => match unicode::pidl_path(memory, args[0]) {
+        "SHGetPathFromIDListA" | "SHGetPathFromIDList" => match crate::win32::shellfolder::pidl_path_at(memory, w(0)) {
             Some(path) => {
                 // (In the code page, a best fit or '?' for what it lacks, #703, #707.)
                 let path = crate::win32::crt::path_out(ctx, memory, path.as_bytes());
-                let _ = crate::win32::write_cstr(memory, args[1], &path);
+                let _ = write_cstr_at(memory, w(1), &path);
                 1
             }
             // A list with no path (My Computer) leaves an empty string.
             None => {
-                let _ = memory.write_bytes(args[1], &[0]);
+                let _ = memory.write_bytes_at(w(1), &[0]);
                 0
             }
         },
         "SHGetRealIDL" => {
-            // (folder, pidl, &real): the same list.
-            let bytes = bytes_of(memory, args[1]);
+            // (folder, pidl, &real): the same list, its pointer 8 bytes
+            // in a 64-bit program (4 were written).
+            let bytes = bytes_of(memory, w(1));
             let copy = alloc_list(ctx, memory, &bytes);
-            let _ = memory.write_u32(args[2], copy);
+            let _ = memory.write_ptr_at(w(2), u64::from(copy));
             S_OK
         }
         "ILAppendID" => {
-            // (pidl, item, append at end): a new list; the old one is freed.
-            let mut bytes = bytes_of(memory, args[0]);
-            let size = u16_at(memory, args[1]) as usize;
-            let item = memory.read_bytes(args[1], size).unwrap_or_default();
+            // (pidl, item, append at end): a new list; the old one is
+            // freed (OTW's, below 4 GiB, only).
+            let (pidl, item_at) = (w(0), w(1));
+            let mut bytes = bytes_of(memory, pidl);
+            let size = u16_at(memory, item_at) as usize;
+            let item = memory.read_bytes_at(item_at, size).unwrap_or_default();
             if args[2] != 0 {
                 bytes.extend(item);
             } else {
                 bytes.splice(0..0, item);
             }
-            if args[0] != 0 {
-                ctx.shared.borrow_mut().heap.free(args[0]);
+            if let Some(own) = u32::try_from(pidl).ok().filter(|&own| own != 0) {
+                ctx.shared.borrow_mut().heap.free(own);
             }
             alloc_list(ctx, memory, &bytes)
         }
         "PathIsExe" => {
-            let path = read_aw(memory, args[0]).to_ascii_lowercase();
+            let path = read_aw(memory, w(0)).to_ascii_lowercase();
             u32::from([".exe", ".com", ".bat", ".pif", ".cmd"].iter().any(|e| path.ends_with(e.as_bytes())))
         }
         "ParseField" => 0,
@@ -599,15 +609,17 @@ pub fn dispatch(
             // is common to all. fShowExtensions (its second bit) is the
             // user's "Hide extensions" setting (`names2067`: 0 while
             // HideFileExt was 1, #2067).
-            if args[2] == 0 && args[0] != 0 {
+            if args[2] == 0 && w(0) != 0 {
                 let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
                 let flags = if crate::win32::shfileinfo::user_shows_extensions(&hkcu) { 0x2 } else { 0 };
-                let _ = memory.write_u32(args[0], flags);
+                let _ = memory.write_u32_at(w(0), flags);
             }
             0
         }
+        // (folder, count, lists, &data object): the out a pointer (8
+        // bytes in a 64-bit program; 4 were written).
         "CIDLData_CreateFromIDArray" => {
-            let _ = memory.write_u32(args[3], 0);
+            let _ = memory.write_ptr_at(w(3), 0);
             E_NOTIMPL
         }
         "SHChangeNotifyRegister" => 1,
@@ -619,33 +631,35 @@ pub fn dispatch(
         "SHFlushClipboard" | "SHFreeUnusedLibraries" | "SHSetInstanceExplorer"
         | "SHFind_InitMenuPopup" => 0,
         // (App bars and the work area they leave, #1540.)
-        "SHAppBarMessage" => crate::win32::user::sh_app_bar_message(ctx, memory, args[0], args[1]),
+        "SHAppBarMessage" => crate::win32::user::sh_app_bar_message(ctx, memory, args[0], w(1)),
         "ShellAboutW" => 1,
         "SHGetDataFromIDListA" => E_NOTIMPL,
         "SHLoadOLE" | "SHLoadInProc" => S_OK,
         "SHChangeNotifyDeregister" => 1,
         "Shell_GetImageLists" => {
-            for out in [args[0], args[1]] {
+            for out in [w(0), w(1)] {
                 if out != 0 {
-                    let _ = memory.write_ptr(out, 0);
+                    let _ = memory.write_ptr_at(out, 0);
                 }
             }
             0
         }
         "Shell_GetCachedImageIndex" => 0,
         "SHMapPIDLToSystemImageListIndex" => {
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], 0);
+            if w(2) != 0 {
+                let _ = memory.write_u32_at(w(2), 0);
             }
             0
         }
         "SHShellFolderView_Message" | "Shell_MergeMenus" | "PathCleanupSpec" => 0,
+        // (count, formats, &enumerator) and (view, &view): the outs are
+        // pointers (8 bytes in a 64-bit program; 4 were written).
         "SHCreateStdEnumFmtEtc" => {
-            let _ = memory.write_u32(args[2], 0);
+            let _ = memory.write_ptr_at(w(2), 0);
             E_NOTIMPL
         }
         "SHCreateShellFolderViewEx" => {
-            let _ = memory.write_u32(args[1], 0);
+            let _ = memory.write_ptr_at(w(1), 0);
             E_NOTIMPL
         }
         "OpenRegStream" => 0,
@@ -805,3 +819,6 @@ mod dir_tests;
 #[cfg(test)]
 #[path = "shell_plain_tests.rs"]
 mod plain_tests;
+
+#[cfg(test)]
+mod high_tests;

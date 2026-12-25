@@ -107,7 +107,7 @@ pub fn bars_work_area(bars: &[AppBar], screen: (i32, i32)) -> Option<Rect> {
 
 /// APPBARDATA's fields' offsets (hWnd, uCallbackMessage, uEdge, rc) in a
 /// 32-bit and a 64-bit process.
-fn offsets(ctx: &ApiContext) -> (u32, u32, u32, u32) {
+fn offsets(ctx: &ApiContext) -> (u64, u64, u64, u64) {
     if crate::win32::ptr_size(ctx) == 8 {
         (8, 16, 20, 24)
     } else {
@@ -115,15 +115,18 @@ fn offsets(ctx: &ApiContext) -> (u32, u32, u32, u32) {
     }
 }
 
-/// SHAppBarMessage(dwMessage, pData).
-pub fn sh_app_bar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u32, data: u32) -> u32 {
+/// SHAppBarMessage(dwMessage, pData), APPBARDATA at its whole address (a
+/// 64-bit program's may be above 4 GiB, #2028).
+pub fn sh_app_bar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u32, data: u64) -> u32 {
+    use crate::win32::gdi::{read_rect_at, write_rect_at};
+    use crate::win32::GuestMemoryAt;
     follow_session(ctx);
     if data == 0 {
         return 0;
     }
     let (at_hwnd, at_callback, at_edge, at_rect) = offsets(ctx);
-    let hwnd = memory.read_u32(data + at_hwnd).unwrap_or(0);
-    let edge = memory.read_u32(data + at_edge).unwrap_or(0);
+    let hwnd = memory.read_u32_at(data + at_hwnd).unwrap_or(0);
+    let edge = memory.read_u32_at(data + at_edge).unwrap_or(0);
     let (bars, screen, me) = {
         let shared = ctx.shared.borrow();
         let bars = shared.gui.ext.find::<KeptParameters>().map(|kept| kept.app_bars.clone()).unwrap_or_default();
@@ -136,15 +139,15 @@ pub fn sh_app_bar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, messag
                 return 0;
             }
             if hwnd != 0 {
-                let callback = memory.read_u32(data + at_callback).unwrap_or(0);
+                let callback = memory.read_u32_at(data + at_callback).unwrap_or(0);
                 keep(ctx, |kept| kept.app_bars.push(AppBar { hwnd, pid: me, callback, edge: 0, rect: None }));
             }
             1
         }
         ABM_QUERYPOS | ABM_SETPOS => {
-            let (Some(index), Some(asked)) = (index, read_rect(memory, data + at_rect)) else { return 1 };
+            let (Some(index), Some(asked)) = (index, read_rect_at(memory, data + at_rect)) else { return 1 };
             let rect = query_pos(&bars, index, edge, asked, screen);
-            let _ = write_rect(memory, data + at_rect, rect);
+            let _ = write_rect_at(memory, data + at_rect, rect);
             if message == ABM_SETPOS && edge <= ABE_BOTTOM {
                 bars_changed(ctx, memory, hwnd, |bars| {
                     bars[index].edge = edge;
@@ -162,8 +165,8 @@ pub fn sh_app_bar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, messag
             1
         }
         ABM_GETTASKBARPOS => {
-            let _ = memory.write_u32(data + at_edge, ABE_BOTTOM);
-            let _ = write_rect(memory, data + at_rect, taskbar_rect(screen));
+            let _ = memory.write_u32_at(data + at_edge, ABE_BOTTOM);
+            let _ = write_rect_at(memory, data + at_rect, taskbar_rect(screen));
             1
         }
         ABM_GETSTATE | ABM_GETAUTOHIDEBAR => 0,
