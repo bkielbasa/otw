@@ -34,8 +34,8 @@ use crate::platform::prelude::*;
 use std::collections::BTreeMap;
 
 use crate::win32::netfs::errors;
-use crate::win32::nt6::read_text;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::nt6::read_text_at;
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const INVALID_HANDLE: u32 = 6;
 const NO_MORE_ITEMS: u32 = 259;
@@ -122,19 +122,21 @@ fn entry_size(r: &Resource, ptr: u32) -> u32 {
 
 /// Write `entries` into the buffer at `buffer` (`size` bytes): the
 /// structures from its start, each one's strings from its end down
-/// (remote name, then provider, local name and comment).
-fn write_entries(memory: &mut dyn GuestMemory, buffer: u32, size: u32, entries: &[Resource], wide: bool) {
-    let ptr = memory.ptr_size() as u32;
-    let mut top = buffer + size;
+/// (remote name, then provider, local name and comment). The buffer
+/// whole, and the strings' pointers into it: a 64-bit program's may be
+/// above 4 GiB (#2028).
+fn write_entries(memory: &mut dyn GuestMemory, buffer: u64, size: u32, entries: &[Resource], wide: bool) {
+    let ptr = u64::from(memory.ptr_size());
+    let mut top = buffer + u64::from(size);
     for (i, r) in entries.iter().enumerate() {
-        let at = buffer + i as u32 * (16 + 4 * ptr);
+        let at = buffer + i as u64 * (16 + 4 * ptr);
         for (k, value) in [r.scope, r.kind, r.display, r.usage].into_iter().enumerate() {
-            let _ = memory.write_u32(at + 4 * k as u32, value);
+            let _ = memory.write_u32_at(at + 4 * k as u64, value);
         }
-        let mut place = |memory: &mut dyn GuestMemory, text: &Option<String>| -> u32 {
+        let mut place = |memory: &mut dyn GuestMemory, text: &Option<String>| -> u64 {
             let Some(text) = text else { return 0 };
-            top -= (text.encode_utf16().count() as u32 + 1) * 2;
-            crate::win32::nt6::write_text(memory, top, text, wide);
+            top -= (text.encode_utf16().count() as u64 + 1) * 2;
+            crate::win32::nt6::write_text_at(memory, top, text, wide);
             top
         };
         let remote = place(memory, &r.remote);
@@ -142,24 +144,21 @@ fn write_entries(memory: &mut dyn GuestMemory, buffer: u32, size: u32, entries: 
         let local = place(memory, &r.local);
         let comment = place(memory, &r.comment);
         for (k, value) in [local, remote, comment, provider].into_iter().enumerate() {
-            let field = at + 16 + ptr * k as u32;
-            let _ = if ptr == 8 { memory.write_u64(field, u64::from(value)) } else { memory.write_u32(field, value) };
+            let _ = memory.write_ptr_at(at + 16 + ptr * k as u64, value);
         }
     }
 }
 
-/// The NETRESOURCE a program starts from: its remote name and provider.
-fn start_of(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<(String, String)> {
+/// The NETRESOURCE a program starts from: its remote name and provider,
+/// it and its strings whole (#2028).
+fn start_of(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<(String, String)> {
     if va == 0 {
         return None;
     }
-    let ptr = memory.ptr_size() as u32;
-    let pointer = |memory: &mut dyn GuestMemory, at: u32| -> u32 {
-        if ptr == 8 { memory.read_u64(at).unwrap_or(0) as u32 } else { memory.read_u32(at).unwrap_or(0) }
-    };
-    let remote = pointer(memory, va + 16 + ptr);
-    let provider = pointer(memory, va + 16 + 3 * ptr);
-    Some((read_text(memory, remote, wide), read_text(memory, provider, wide)))
+    let ptr = u64::from(memory.ptr_size());
+    let remote = memory.read_ptr_at(va + 16 + ptr).unwrap_or(0);
+    let provider = memory.read_ptr_at(va + 16 + 3 * ptr).unwrap_or(0);
+    Some((read_text_at(memory, remote, wide), read_text_at(memory, provider, wide)))
 }
 
 fn fail(ctx: &ApiContext, code: u32) -> u32 {
@@ -167,10 +166,11 @@ fn fail(ctx: &ApiContext, code: u32) -> u32 {
     code
 }
 
-/// WNetOpenEnum(scope, type, usage, &NETRESOURCE or NULL, &handle).
-pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: bool) -> u32 {
+/// WNetOpenEnum(scope, type, usage, &NETRESOURCE or NULL, &handle), the
+/// two addresses whole.
+pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], wide: bool) -> u32 {
     let start = start_of(memory, a[3], wide);
-    let entries = match listing(a[0], a[1], a[2], start) {
+    let entries = match listing(a[0] as u32, a[1] as u32, a[2] as u32, start) {
         Ok(entries) => entries,
         Err(code) => return fail(ctx, code),
     };
@@ -182,25 +182,26 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: boo
         return fail(ctx, 8);
     }
     ctx.shared.borrow_mut().ext.get_mut::<Enumerations>().open.insert(handle, entries);
-    let _ = if memory.ptr_size() == 8 { memory.write_u64(a[4], u64::from(handle)) } else { memory.write_u32(a[4], handle) };
+    let _ = memory.write_ptr_at(a[4], u64::from(handle));
     0
 }
 
-/// WNetEnumResource(handle, &count, buffer, &size).
-pub fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: bool) -> u32 {
-    let (handle, count_at, buffer, size_at) = (a[0], a[1], a[2], a[3]);
+/// WNetEnumResource(handle, &count, buffer, &size): the handle OTW's, the
+/// three addresses whole.
+pub fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], wide: bool) -> u32 {
+    let (handle, count_at, buffer, size_at) = (a[0] as u32, a[1], a[2], a[3]);
     if handle == 0 {
         return fail(ctx, INVALID_HANDLE);
     }
     if count_at == 0 || buffer == 0 || size_at == 0 {
         return fail(ctx, INVALID_ADDRESS);
     }
-    let wanted = memory.read_u32(count_at).unwrap_or(0);
-    let size = memory.read_u32(size_at).unwrap_or(0);
-    let ptr = memory.ptr_size() as u32;
+    let wanted = memory.read_u32_at(count_at).unwrap_or(0);
+    let size = memory.read_u32_at(size_at).unwrap_or(0);
+    let ptr = memory.ptr_size();
     let left = ctx.shared.borrow().ext.get::<Enumerations>().open.get(&handle).cloned().unwrap_or_default();
     if left.is_empty() {
-        let _ = memory.write_u32(count_at, 0);
+        let _ = memory.write_u32_at(count_at, 0);
         return fail(ctx, NO_MORE_ITEMS);
     }
     if wanted == 0 {
@@ -217,12 +218,12 @@ pub fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: boo
         taken += 1;
     }
     if taken == 0 {
-        let _ = memory.write_u32(count_at, 0);
-        let _ = memory.write_u32(size_at, entry_size(&left[0], ptr));
+        let _ = memory.write_u32_at(count_at, 0);
+        let _ = memory.write_u32_at(size_at, entry_size(&left[0], ptr));
         return fail(ctx, errors::MORE_DATA);
     }
     write_entries(memory, buffer, size, &left[..taken], wide);
-    let _ = memory.write_u32(count_at, taken as u32);
+    let _ = memory.write_u32_at(count_at, taken as u32);
     if let Some(list) = ctx.shared.borrow_mut().ext.get_mut::<Enumerations>().open.get_mut(&handle) {
         list.drain(..taken);
     }

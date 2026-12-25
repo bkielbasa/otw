@@ -29,8 +29,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::netfs::{errors, Caller};
-use crate::win32::nt6::{read_text, write_text};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::nt6::{read_text_at, write_text_at};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub const FUNCTIONS: &[(&str, usize)] = &[
     ("WNetAddConnection2A", 4),
@@ -64,21 +64,21 @@ pub const FUNCTIONS: &[(&str, usize)] = &[
 /// too small or none; ERROR_NOT_CONNECTED, the length untouched, for any
 /// other name (OTW maps no drive with other credentials); a NULL length
 /// ERROR_INVALID_ADDRESS.
-fn get_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: [u32; 3], wide: bool) -> u32 {
+fn get_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: [u64; 3], wide: bool) -> u32 {
     let [name, buffer, length] = a;
     if length == 0 {
         return finish(ctx, Err(487));
     }
-    if name != 0 && !read_text(memory, name, wide).is_empty() {
+    if name != 0 && !read_text_at(memory, name, wide).is_empty() {
         return finish(ctx, Err(errors::NOT_CONNECTED));
     }
     let user = ctx.shared.borrow().token.user.name.clone();
     let need = crate::win32::nt6::text_units(&user, wide) + 1;
-    if buffer == 0 || memory.read_u32(length).unwrap_or(0) < need {
-        let _ = memory.write_u32(length, need);
+    if buffer == 0 || memory.read_u32_at(length).unwrap_or(0) < need {
+        let _ = memory.write_u32_at(length, need);
         return finish(ctx, Err(errors::MORE_DATA));
     }
-    write_text(memory, buffer, &user, wide);
+    write_text_at(memory, buffer, &user, wide);
     0
 }
 
@@ -160,69 +160,66 @@ fn finish(ctx: &ApiContext, result: Result<(), u32>) -> u32 {
 }
 
 /// A NETRESOURCE at `va`: its lpLocalName and lpRemoteName, in the
-/// process's layout (four DWORDs, then the pointers).
-fn net_resource(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (String, String) {
-    let ptr = memory.ptr_size() as u32;
-    let read = |memory: &mut dyn GuestMemory, at: u32| -> u32 {
-        if ptr == 8 {
-            memory.read_u64(at).unwrap_or(0) as u32
-        } else {
-            memory.read_u32(at).unwrap_or(0)
-        }
-    };
-    let local = read(memory, va + 16);
-    let remote = read(memory, va + 16 + ptr);
-    (read_text(memory, local, wide), read_text(memory, remote, wide))
+/// process's layout (four DWORDs, then the pointers); it and its strings
+/// whole (#2028).
+fn net_resource(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> (String, String) {
+    let ptr = u64::from(memory.ptr_size());
+    let local = memory.read_ptr_at(va + 16).unwrap_or(0);
+    let remote = memory.read_ptr_at(va + 16 + ptr).unwrap_or(0);
+    (read_text_at(memory, local, wide), read_text_at(memory, remote, wide))
 }
 
-fn optional(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
-    (va != 0).then(|| read_text(memory, va, wide))
+fn optional(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
+    (va != 0).then(|| read_text_at(memory, va, wide))
 }
 
+/// Every address argument here whole: a 64-bit program's names, buffers
+/// and outs may be above 4 GiB (#2028).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     arg_count(name)?;
     let wide = name.ends_with('W');
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let at = |i: usize| a.get(i).copied().unwrap_or(0);
     let value = match name.trim_end_matches(['A', 'W']) {
         "WNetAddConnection2" | "WNetAddConnection3" => {
             // (WNetAddConnection3 has the owner window first.)
             let first = if name.starts_with("WNetAddConnection3") { 1 } else { 0 };
-            if p(first) == 0 {
+            if at(first) == 0 {
                 finish(ctx, Err(errors::INVALID_PARAMETER))
             } else {
-                let (local, remote) = net_resource(memory, p(first), wide);
-                let password = optional(memory, p(first + 1), wide);
-                let user = optional(memory, p(first + 2), wide).filter(|u| !u.is_empty());
+                let (local, remote) = net_resource(memory, at(first), wide);
+                let password = optional(memory, at(first + 1), wide);
+                let user = optional(memory, at(first + 2), wide).filter(|u| !u.is_empty());
                 add_connection(ctx, &local, &remote, user, password)
             }
         }
         "WNetAddConnection" => {
-            let remote = read_text(memory, p(0), wide);
-            let password = optional(memory, p(1), wide);
-            let local = read_text(memory, p(2), wide);
+            let remote = read_text_at(memory, at(0), wide);
+            let password = optional(memory, at(1), wide);
+            let local = read_text_at(memory, at(2), wide);
             add_connection(ctx, &local, &remote, None, password)
         }
         "WNetCancelConnection2" => {
-            let text = read_text(memory, p(0), wide);
+            let text = read_text_at(memory, at(0), wide);
             cancel_connection(ctx, &text, p(2) != 0)
         }
         "WNetCancelConnection" => {
-            let text = read_text(memory, p(0), wide);
+            let text = read_text_at(memory, at(0), wide);
             cancel_connection(ctx, &text, p(1) != 0)
         }
         "WNetGetConnection" => {
-            let local = read_text(memory, p(0), wide);
+            let local = read_text_at(memory, at(0), wide);
             match connection(&local) {
                 Ok(remote) => {
                     let need = crate::win32::nt6::text_units(&remote, wide) + 1;
-                    let room = if p(2) == 0 { 0 } else { memory.read_u32(p(2)).unwrap_or(0) };
-                    if p(1) == 0 || room < need {
-                        if p(2) != 0 {
-                            let _ = memory.write_u32(p(2), need);
+                    let room = if at(2) == 0 { 0 } else { memory.read_u32_at(at(2)).unwrap_or(0) };
+                    if at(1) == 0 || room < need {
+                        if at(2) != 0 {
+                            let _ = memory.write_u32_at(at(2), need);
                         }
                         finish(ctx, Err(errors::MORE_DATA))
                     } else {
-                        write_text(memory, p(1), &remote, wide);
+                        write_text_at(memory, at(1), &remote, wide);
                         0
                     }
                 }
@@ -231,23 +228,27 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "WNetGetLastError" => {
             // No provider's error: none, and empty texts (measured).
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), 0);
+            if at(0) != 0 {
+                let _ = memory.write_u32_at(at(0), 0);
             }
-            if p(1) != 0 && p(2) > 0 {
-                write_text(memory, p(1), "", wide);
+            if at(1) != 0 && p(2) > 0 {
+                write_text_at(memory, at(1), "", wide);
             }
-            if p(3) != 0 && p(4) > 0 {
-                write_text(memory, p(3), "", wide);
+            if at(3) != 0 && p(4) > 0 {
+                write_text_at(memory, at(3), "", wide);
             }
             0
         }
-        "WNetOpenEnum" => super::wnet_enum::open(ctx, memory, &[p(0), p(1), p(2), p(3), p(4)], wide),
-        "WNetEnumResource" => super::wnet_enum::next(ctx, memory, &[p(0), p(1), p(2), p(3)], wide),
+        "WNetOpenEnum" => super::wnet_enum::open(ctx, memory, &[at(0), at(1), at(2), at(3), at(4)], wide),
+        "WNetEnumResource" => super::wnet_enum::next(ctx, memory, &[at(0), at(1), at(2), at(3)], wide),
         "WNetCloseEnum" => super::wnet_enum::close(ctx, p(0)),
-        "WNetGetUser" => get_user(ctx, memory, [p(0), p(1), p(2)], wide),
+        "WNetGetUser" => get_user(ctx, memory, [at(0), at(1), at(2)], wide),
         "WNetDisconnectDialog" => disconnect_dialog(p(1)),
         _ => return None,
     };
     Some(u64::from(value))
 }
+
+#[cfg(test)]
+#[path = "wnet_high_tests.rs"]
+mod high_tests;
