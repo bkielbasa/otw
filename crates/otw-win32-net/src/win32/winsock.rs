@@ -1334,7 +1334,9 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             ApiOutcome::new(0, count)
         }
         "gethostbyname" => {
-            let name = read_cstr_limited(memory, args[0], 256);
+            // (The name, the address and the buffers of this family whole:
+            // a 64-bit program's may be above 4 GiB, #2055.)
+            let name = read_cstr_limited(memory, whole_arg_in(&shared, args, 0), 256);
             let name = String::from_utf8_lossy(&name);
             if name.is_empty() {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
@@ -1354,7 +1356,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         }
         "gethostbyaddr" => {
             let bytes = if args[1] == 4 && args[2] == AF_INET as u32 {
-                memory.read_bytes(args[0], 4)
+                memory.read_bytes_at(whole_arg_in(&shared, args, 0), 4)
             } else {
                 None
             };
@@ -1375,14 +1377,15 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             // The computer's DNS host name (Settings' Network page).
             let name = crate::win32::netcfg::host_name();
             let capacity = args[1] as usize;
-            if args[0] == 0 || capacity <= name.len() {
+            let buffer = whole_arg_in(&shared, args, 0);
+            if buffer == 0 || capacity <= name.len() {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
             }
             let bytes = name.as_bytes();
             let length = bytes.len();
             if memory
-                .write_bytes(args[0], &bytes[..length])
-                .and_then(|()| memory.write_bytes(args[0].wrapping_add(length as u32), b"\0"))
+                .write_bytes_at(buffer, &bytes[..length])
+                .and_then(|()| memory.write_bytes_at(buffer.wrapping_add(length as u64), b"\0"))
                 .is_none()
             {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
@@ -1390,7 +1393,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
         "getprotobyname" => {
-            let name = read_cstr_limited(memory, args[0], 32);
+            let name = read_cstr_limited(memory, whole_arg_in(&shared, args, 0), 32);
             let text = String::from_utf8_lossy(&name);
             match protocol_number(&name) {
                 Some(number) => match write_protoent(&mut shared, memory, &text, number) {
@@ -1413,8 +1416,8 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             }
         }
         "getservbyname" => {
-            let name = read_cstr_limited(memory, args[0], 32);
-            let protocol = read_cstr_limited(memory, args[1], 16);
+            let name = read_cstr_limited(memory, whole_arg_in(&shared, args, 0), 32);
+            let protocol = read_cstr_limited(memory, whole_arg_in(&shared, args, 1), 16);
             let text = String::from_utf8_lossy(&name);
             match service_port(&name, &protocol) {
                 Some((port, proto)) => {
@@ -1428,7 +1431,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         }
         "getservbyport" => {
             let port = (args[0] as u16).swap_bytes();
-            let protocol = read_cstr_limited(memory, args[1], 16);
+            let protocol = read_cstr_limited(memory, whole_arg_in(&shared, args, 1), 16);
             match service_name(port, &protocol) {
                 Some((name, proto)) => {
                     match write_servent(&mut shared, memory, name, port, proto) {
@@ -1440,7 +1443,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             }
         }
         "inet_addr" => {
-            let text = read_cstr_limited(memory, args[0], 16);
+            let text = read_cstr_limited(memory, whole_arg_in(&shared, args, 0), 16);
             match parse_ipv4(&text) {
                 // An in_addr: the octets in network order in memory.
                 Some(address) => ok(
@@ -1471,10 +1474,11 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             ApiOutcome::new(((args[0] & 0xffff) as u16).swap_bytes() as u32, count)
         }
         "WSAAsyncGetHostByName" => {
-            let name = read_cstr_limited(memory, args[2], 256);
+            let name = read_cstr_limited(memory, whole_arg_in(&shared, args, 2), 256);
             let name = String::from_utf8_lossy(&name).into_owned();
             let addresses = resolve_handed(looked, &name);
-            match write_hostent_into_buffer(memory, args[3], args[4] as usize, &name, &addresses) {
+            let buffer = whole_arg_in(&shared, args, 3);
+            match write_hostent_into_buffer(memory, buffer, args[4] as usize, &name, &addresses) {
                 Some(()) => {
                     post_async_message(&mut shared, args[0], args[1], 1, 0);
                     ok(shared.ext.get_mut::<WinSockState>(), 1, count)
@@ -1484,17 +1488,18 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         }
         "WSAAsyncGetHostByAddr" => {
             let bytes = if args[3] == 4 && args[4] == AF_INET as u32 {
-                memory.read_bytes(args[2], 4)
+                memory.read_bytes_at(whole_arg_in(&shared, args, 2), 4)
             } else {
                 None
             };
+            let buffer = whole_arg_in(&shared, args, 5);
             match bytes {
                 Some(bytes) if bytes.len() == 4 => {
                     let address = Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]);
                     let name = address.to_string();
                     match write_hostent_into_buffer(
                         memory,
-                        args[5],
+                        buffer,
                         args[6] as usize,
                         &name,
                         &[address],
@@ -1518,11 +1523,11 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
     Some(outcome)
 }
 
-fn read_cstr_limited(memory: &mut dyn GuestMemory, va: u32, max: usize) -> Vec<u8> {
+fn read_cstr_limited(memory: &mut dyn GuestMemory, va: u64, max: usize) -> Vec<u8> {
     if va == 0 {
         return Vec::new();
     }
-    let bytes = memory.read_bytes(va, max).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, max).unwrap_or_default();
     match bytes.iter().position(|byte| *byte == 0) {
         Some(index) => bytes[..index].to_vec(),
         None => bytes,

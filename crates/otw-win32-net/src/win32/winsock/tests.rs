@@ -135,7 +135,7 @@ fn call(name: &str, args: &[u32], memory: &mut TestMemory) -> (ApiOutcome, u32) 
 }
 
 fn cstr(memory: &mut TestMemory, va: u32) -> String {
-    let bytes = read_cstr_limited(memory, va, 64);
+    let bytes = read_cstr_limited(memory, u64::from(va), 64);
     String::from_utf8(bytes).expect("guest string must be ASCII")
 }
 

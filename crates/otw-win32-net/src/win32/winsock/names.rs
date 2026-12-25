@@ -122,7 +122,7 @@ pub(super) fn write_servent(
 
 pub(super) fn write_hostent_into_buffer(
     memory: &mut dyn GuestMemory,
-    buffer: u32,
+    buffer: u64,
     capacity: usize,
     name: &str,
     addresses: &[Ipv4Addr],
@@ -130,46 +130,35 @@ pub(super) fn write_hostent_into_buffer(
     if buffer == 0 || addresses.is_empty() {
         return None;
     }
-    let align4 = |value: usize| (value + 3) & !3;
-    let name_off = 16;
-    let aliases_off = align4(name_off + name.len() + 1);
-    let address_list_off = aliases_off + 4;
-    let address_data_off = address_list_off + (addresses.len() + 1) * 4;
+    // The HOSTENT's pointers are the process's size (8 bytes in a 64-bit
+    // one: the name at 0, the aliases at 8, the type at 16, the length at
+    // 18, the list at 24, 32 bytes); the buffer may be above 4 GiB, whole.
+    let size = memory.ptr_size() as usize;
+    let align = |value: usize| (value + size - 1) & !(size - 1);
+    let name_off = 4 * size;
+    let aliases_off = align(name_off + name.len() + 1);
+    let address_list_off = aliases_off + size;
+    let address_data_off = address_list_off + (addresses.len() + 1) * size;
     let total = address_data_off + addresses.len() * 4;
     if total > capacity {
         return None;
     }
+    let at = |offset: usize| buffer.wrapping_add(offset as u64);
 
-    let hostent = buffer;
-    memory.write_u32(hostent, buffer.wrapping_add(name_off as u32))?;
-    memory.write_u32(
-        hostent.wrapping_add(4),
-        buffer.wrapping_add(aliases_off as u32),
-    )?;
-    memory.write_bytes(hostent.wrapping_add(8), &AF_INET.to_le_bytes())?;
-    memory.write_bytes(hostent.wrapping_add(10), &4u16.to_le_bytes())?;
-    memory.write_u32(
-        hostent.wrapping_add(12),
-        buffer.wrapping_add(address_list_off as u32),
-    )?;
+    memory.write_ptr_at(buffer, at(name_off))?;
+    memory.write_ptr_at(at(size), at(aliases_off))?;
+    memory.write_bytes_at(at(2 * size), &AF_INET.to_le_bytes())?;
+    memory.write_bytes_at(at(2 * size + 2), &4u16.to_le_bytes())?;
+    memory.write_ptr_at(at(3 * size), at(address_list_off))?;
 
-    memory.write_bytes(
-        buffer.wrapping_add(name_off as u32),
-        format!("{name}\0").as_bytes(),
-    )?;
-    memory.write_u32(buffer.wrapping_add(aliases_off as u32), 0)?;
+    memory.write_bytes_at(at(name_off), format!("{name}\0").as_bytes())?;
+    memory.write_ptr_at(at(aliases_off), 0)?;
     for (index, address) in addresses.iter().enumerate() {
-        let entry_va = buffer.wrapping_add((address_data_off + index * 4) as u32);
-        memory.write_bytes(entry_va, &address.octets())?;
-        memory.write_u32(
-            buffer.wrapping_add((address_list_off + index * 4) as u32),
-            entry_va,
-        )?;
+        let entry = at(address_data_off + index * 4);
+        memory.write_bytes_at(entry, &address.octets())?;
+        memory.write_ptr_at(at(address_list_off + index * size), entry)?;
     }
-    memory.write_u32(
-        buffer.wrapping_add((address_list_off + addresses.len() * 4) as u32),
-        0,
-    )?;
+    memory.write_ptr_at(at(address_list_off + addresses.len() * size), 0)?;
     Some(())
 }
 

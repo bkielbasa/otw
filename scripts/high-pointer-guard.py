@@ -210,6 +210,9 @@ GUARDED = {
     "NotifyAddrChange", "CancelIPChangeNotify",
     # WS2_32: the name lookups' names, hints, ADDRINFO chains and buffers (#2055).
     "getaddrinfo", "GetAddrInfoW", "freeaddrinfo", "FreeAddrInfoW", "getnameinfo", "GetNameInfoW",
+    # WS2_32: the HOSTENT, PROTOENT and SERVENT family's names, addresses and buffers (#2055).
+    "gethostbyname", "gethostbyaddr", "gethostname", "getprotobyname", "getservbyname",
+    "getservbyport", "inet_addr", "WSAAsyncGetHostByName", "WSAAsyncGetHostByAddr",
     # ntdll / KERNEL32: the exception dispatch's record, context and dispatcher
     # context, RtlUnwindEx's record, the C language handler's (#2006). (Not
     # RaiseException: its name is a 32-bit program's too, kernel32.rs.)

@@ -623,6 +623,76 @@ fn the_lookups_take_their_places_above_4_gib_whole() {
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
 
+/// The HOSTENT (and PROTOENT, SERVENT) family with the names, addresses and
+/// buffers above 4 GiB (#2055), the structures in their 64-bit layouts:
+/// HOSTENT h_name 0, h_aliases 8, h_addrtype 16, h_length 18, h_addr_list
+/// 24; PROTOENT p_proto at 16; SERVENT s_proto at 16 and s_port at 24.
+#[test]
+fn the_hostent_family_takes_its_places_above_4_gib_whole() {
+    let mut p = P::new();
+    // A HOSTENT at `at`: the name, the type and length, the addresses.
+    let hostent = |p: &mut P, at: u64, name: &str| {
+        let name_at = p.u64_at(at);
+        assert_eq!(p.cstr(name_at), name, "h_name");
+        let aliases = p.u64_at(at + 8);
+        assert_eq!(p.u64_at(aliases), 0, "an empty list of aliases, 8 bytes");
+        assert_eq!((p.m.read_u16_at(at + 16).unwrap(), p.m.read_u16_at(at + 18).unwrap()), (2, 4), "h_addrtype, h_length");
+        let list = p.u64_at(at + 24);
+        let first = p.u64_at(list);
+        assert_eq!(p.m.read_bytes_at(first, 4).unwrap(), [127, 0, 0, 1]);
+        assert_eq!(p.u64_at(list + 8), 0, "the list's end, 8 bytes");
+    };
+    p.put(NAME, b"localhost\0");
+    let at = p.ws2("gethostbyname", &[NAME]);
+    assert_ne!(at, 0);
+    hostent(&mut p, at, "localhost");
+    p.put(BUF, &[127, 0, 0, 1]);
+    let at = p.ws2("gethostbyaddr", &[BUF, 4, 2]);
+    assert_ne!(at, 0);
+    hostent(&mut p, at, "127.0.0.1");
+
+    // WSAAsyncGetHostByName and ...ByAddr: the HOSTENT in the program's
+    // buffer, its pointers into the buffer, whole.
+    let buffer = H + 0xC00;
+    p.put(buffer, &[0xEE; 1024]);
+    assert_eq!(p.ws2("WSAAsyncGetHostByName", &[0, 0, NAME, buffer, 1024]), 1);
+    assert_eq!(p.u64_at(buffer), buffer + 32, "h_name follows the 32-byte HOSTENT");
+    hostent(&mut p, buffer, "localhost");
+    let list = p.u64_at(buffer + 24);
+    for pointer in [p.u64_at(buffer + 8), list, p.u64_at(list)] {
+        assert!((buffer..buffer + 1024).contains(&pointer), "inside the buffer: {pointer:#x}");
+    }
+    p.put(buffer, &[0xEE; 1024]);
+    assert_eq!(p.ws2("WSAAsyncGetHostByAddr", &[0, 0, BUF, 4, 2, buffer, 1024]), 1);
+    hostent(&mut p, buffer, "127.0.0.1");
+    assert_eq!(p.ws2("WSAAsyncGetHostByName", &[0, 0, NAME, buffer, 40]), 0, "no room");
+
+    // getprotobyname: PROTOENT (p_name, p_aliases, p_proto).
+    p.put(NAME, b"tcp\0");
+    let at = p.ws2("getprotobyname", &[NAME]);
+    assert_ne!(at, 0);
+    let name_at = p.u64_at(at);
+    assert_eq!((p.cstr(name_at), p.m.read_u16_at(at + 16).unwrap()), ("tcp".to_owned(), 6));
+    // getservbyname("http", "tcp") and getservbyport(80, "tcp"): SERVENT
+    // (s_name, s_aliases, s_proto, s_port in network order).
+    p.put(NAME, b"http\0");
+    p.put(TEXT, b"tcp\0");
+    for at in [p.ws2("getservbyname", &[NAME, TEXT]), p.ws2("getservbyport", &[0x5000, TEXT])] {
+        assert_ne!(at, 0);
+        let (name_at, proto_at) = (p.u64_at(at), p.u64_at(at + 16));
+        assert_eq!((p.cstr(name_at), p.cstr(proto_at)), ("http".to_owned(), "tcp".to_owned()));
+        assert_eq!(p.m.read_bytes_at(at + 24, 2).unwrap(), 80u16.to_be_bytes(), "s_port");
+    }
+    // gethostname into a buffer above 4 GiB; inet_addr of a name above 4 GiB.
+    p.put(BUF, &[0xEE; 64]);
+    assert_eq!(p.ws2("gethostname", &[BUF, 64]), 0);
+    let host = p.cstr(BUF);
+    assert_eq!(host, crate::win32::netcfg::host_name());
+    p.put(NAME, b"127.0.0.1\0");
+    assert_eq!(p.ws2("inet_addr", &[NAME]), 0x0100_007F);
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}
+
 /// sendto and recvfrom of datagram sockets, the name, its length and the
 /// buffers above 4 GiB (#2021).
 #[test]
