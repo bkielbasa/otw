@@ -8,7 +8,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{crt, read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{crt, read_cstr_at, unicode, ApiContext, ApiOutcome, GuestMemory};
 
 pub fn arg_count(name: &str) -> Option<usize> {
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W'))?;
@@ -280,18 +280,19 @@ impl Text {
     }
 }
 
-/// Read a string argument (NULL stays `None`), whole.
-fn arg(memory: &mut dyn GuestMemory, va: u32, form: Text) -> Option<String> {
+/// Read a string argument (NULL stays `None`), whole, at its whole
+/// address (a 64-bit program's may be above 4 GiB, #2028).
+fn arg(memory: &mut dyn GuestMemory, va: u64, form: Text) -> Option<String> {
     (va != 0).then(|| match form {
-        Text::Wide => String::from_utf16_lossy(&unicode::read_wstr(memory, va)),
-        Text::CodePage => String::from_utf16_lossy(&unicode::cp_to_wide(unicode::ACP, &read_cstr(memory, va))),
-        Text::Utf8 => String::from_utf8_lossy(&read_cstr(memory, va)).into_owned(),
+        Text::Wide => String::from_utf16_lossy(&unicode::read_wstr_at(memory, va)),
+        Text::CodePage => String::from_utf16_lossy(&unicode::cp_to_wide(unicode::ACP, &read_cstr_at(memory, va))),
+        Text::Utf8 => String::from_utf8_lossy(&read_cstr_at(memory, va)).into_owned(),
     })
 }
 
 /// Copy `text` to a buffer of `capacity` characters with one NUL, truncating
 /// like Win32; the result is the number of characters copied.
-fn put_string(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str, form: Text) -> u32 {
+fn put_string(memory: &mut dyn GuestMemory, va: u64, capacity: u32, text: &str, form: Text) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
@@ -305,23 +306,23 @@ fn put_string(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str, 
 /// a buffer of `capacity` characters, unconverted, without trailing spaces
 /// (only spaces: NSIS's marker is a line feed), truncated with one NUL;
 /// the characters copied.
-fn put_default_wide(memory: &mut dyn GuestMemory, va: u32, capacity: u32, default: u32) -> u32 {
+fn put_default_wide(memory: &mut dyn GuestMemory, va: u64, capacity: u32, default: u64) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
-    let units = if default == 0 { Vec::new() } else { unicode::read_wstr(memory, default) };
+    let units = if default == 0 { Vec::new() } else { unicode::read_wstr_at(memory, default) };
     let end = units.iter().rposition(|&u| u != 0x20).map_or(0, |i| i + 1);
     let mut text = units[..end].to_vec();
     text.truncate(capacity as usize - 1);
     let count = text.len() as u32;
     text.push(0);
-    unicode::write_wide(memory, va, &text, false);
+    unicode::write_wide_at(memory, va, &text, false);
     count
 }
 
 /// Copy a list of strings as NUL-separated items ending with an extra NUL.
 /// A list that does not fit is cut and the result is `capacity - 2`.
-fn put_list(memory: &mut dyn GuestMemory, va: u32, capacity: u32, items: &[String], form: Text) -> u32 {
+fn put_list(memory: &mut dyn GuestMemory, va: u64, capacity: u32, items: &[String], form: Text) -> u32 {
     if va == 0 || capacity < 2 {
         return 0;
     }
@@ -347,11 +348,11 @@ fn put_list(memory: &mut dyn GuestMemory, va: u32, capacity: u32, items: &[Strin
 }
 
 /// Characters as [`Text::encode`] gives them, written in the caller's width.
-fn put_raw(memory: &mut dyn GuestMemory, va: u32, units: &[u16], form: Text) {
+fn put_raw(memory: &mut dyn GuestMemory, va: u64, units: &[u16], form: Text) {
     if form == Text::Wide {
-        unicode::write_wide(memory, va, units, false);
+        unicode::write_wide_at(memory, va, units, false);
     } else {
-        let _ = memory.write_bytes(va, &units.iter().map(|&u| u as u8).collect::<Vec<u8>>());
+        let _ = memory.write_bytes_at(va, &units.iter().map(|&u| u as u8).collect::<Vec<u8>>());
     }
 }
 
@@ -407,22 +408,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let form = Text::of(ctx, memory, wide);
     let base = &name[..name.len() - 1];
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // The strings and buffers at their whole addresses: a 64-bit program's
+    // may be above 4 GiB (#2028). (Sizes and numbers are the low halves.)
+    let a = crate::win32::x64::whole_args(ctx, args);
     // The file argument's position; the plain Profile functions use WIN.INI.
     // (The file's path in UTF-8, whole from a W caller, from the code page
     // from an A one, #706.)
-    let file_arg = |index: usize, memory: &mut dyn GuestMemory| match (args[index], wide) {
+    let file_arg = |index: usize, memory: &mut dyn GuestMemory| match (a[index], wide) {
         (0, _) => b"WIN.INI".to_vec(),
-        (va, true) => crt::wide_path(&unicode::read_wstr(memory, va)),
-        (va, false) => crt::read_path(ctx, memory, va),
+        (va, true) => crt::wide_path(&unicode::read_wstr_at(memory, va)),
+        (va, false) => crt::read_path_at(ctx, memory, va),
     };
     let win_ini = || b"WIN.INI".to_vec();
     match base {
         "GetPrivateProfileString" | "GetProfileString" => {
             let file = if base == "GetProfileString" { win_ini() } else { file_arg(5, memory) };
             let ini = load(ctx, &file);
-            let section = arg(memory, args[0], form);
-            let key = arg(memory, args[1], form);
-            let (buffer, size) = (args[3], args[4]);
+            let section = arg(memory, a[0], form);
+            let key = arg(memory, a[1], form);
+            let (buffer, size) = (a[3], args[4]);
             match (section, key) {
                 (None, _) => ok(put_list(memory, buffer, size, &ini.sections(), form)),
                 (Some(section), None) => {
@@ -440,9 +444,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         // The default, character for character, without
                         // trailing spaces: NSIS's ReadINIStr passes "\n"
                         // and checks it came back to see a missing key.
-                        None if wide => return ok(put_default_wide(memory, buffer, size, args[2])),
+                        None if wide => return ok(put_default_wide(memory, buffer, size, a[2])),
                         None => {
-                            let default = arg(memory, args[2], form).unwrap_or_default();
+                            let default = arg(memory, a[2], form).unwrap_or_default();
                             default.trim_end_matches(' ').to_string()
                         }
                     };
@@ -455,31 +459,31 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetPrivateProfileInt" | "GetProfileInt" => {
             let file = if base == "GetProfileInt" { win_ini() } else { file_arg(3, memory) };
-            let (Some(section), Some(key)) = (arg(memory, args[0], form), arg(memory, args[1], form)) else {
+            let (Some(section), Some(key)) = (arg(memory, a[0], form), arg(memory, a[1], form)) else {
                 return ok(args[2]);
             };
             ok(int_value(load(ctx, &file).get(&section, &key), args[2]))
         }
         "GetPrivateProfileSectionNames" => {
             let ini = load(ctx, &file_arg(2, memory));
-            ok(put_list(memory, args[0], args[1], &ini.sections(), form))
+            ok(put_list(memory, a[0], args[1], &ini.sections(), form))
         }
         "GetPrivateProfileSection" | "GetProfileSection" => {
             let file = if base == "GetProfileSection" { win_ini() } else { file_arg(3, memory) };
-            let section = arg(memory, args[0], form).unwrap_or_default();
+            let section = arg(memory, a[0], form).unwrap_or_default();
             let lines = load(ctx, &file).section_lines(&section);
-            ok(put_list(memory, args[1], args[2], &lines, form))
+            ok(put_list(memory, a[1], args[2], &lines, form))
         }
         "WritePrivateProfileString" | "WriteProfileString" => {
             let file = if base == "WriteProfileString" { win_ini() } else { file_arg(3, memory) };
-            let Some(section) = arg(memory, args[0], form) else {
+            let Some(section) = arg(memory, a[0], form) else {
                 return ok(1); // flush the cache: nothing is cached
             };
             let mut ini = load(ctx, &file);
-            match arg(memory, args[1], form) {
+            match arg(memory, a[1], form) {
                 None => ini.remove_section(&section),
                 Some(key) => {
-                    let value = arg(memory, args[2], form);
+                    let value = arg(memory, a[2], form);
                     ini.set(&section, &key, value.as_deref());
                 }
             }
@@ -487,12 +491,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "WritePrivateProfileSection" | "WriteProfileSection" => {
             let file = if base == "WriteProfileSection" { win_ini() } else { file_arg(2, memory) };
-            let Some(section) = arg(memory, args[0], form) else {
+            let Some(section) = arg(memory, a[0], form) else {
                 return ok(0);
             };
             let mut ini = load(ctx, &file);
             ini.remove_section(&section);
-            match args[1] {
+            match a[1] {
                 0 => {}
                 mut va => loop {
                     let Some(line) = arg(memory, va, form) else { break };
@@ -504,7 +508,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         break;
                     }
                     // (Past the line as the caller wrote it, in its units.)
-                    va += (form.encode(&line).len() as u32 + 1) * form.unit();
+                    va += u64::from((form.encode(&line).len() as u32 + 1) * form.unit());
                     // Each line as given: a bare file name stays bare
                     // (IE5's setup keeps its bind list so, #431).
                     let at = match ini.section(&section) {
@@ -525,7 +529,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetPrivateProfileStruct" => {
             // Stored as hex digits followed by a checksum byte (sum mod 256).
             let file = file_arg(4, memory);
-            let (Some(section), Some(key)) = (arg(memory, args[0], form), arg(memory, args[1], form)) else {
+            let (Some(section), Some(key)) = (arg(memory, a[0], form), arg(memory, a[1], form)) else {
                 return ok(0);
             };
             let Some(hex) = load(ctx, &file).get(&section, &key) else {
@@ -542,7 +546,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     if bytes.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) != checksum {
                         return ok(0);
                     }
-                    let _ = memory.write_bytes(args[2], &bytes);
+                    let _ = memory.write_bytes_at(a[2], &bytes);
                     ok(1)
                 }
                 _ => ok(0),
@@ -550,14 +554,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "WritePrivateProfileStruct" => {
             let file = file_arg(4, memory);
-            let Some(section) = arg(memory, args[0], form) else {
+            let Some(section) = arg(memory, a[0], form) else {
                 return ok(0);
             };
             let mut ini = load(ctx, &file);
-            match (arg(memory, args[1], form), args[2]) {
+            match (arg(memory, a[1], form), a[2]) {
                 (Some(key), 0) => ini.set(&section, &key, None),
                 (Some(key), data) => {
-                    let bytes = memory.read_bytes(data, args[3] as usize).unwrap_or_default();
+                    let bytes = memory.read_bytes_at(data, args[3] as usize).unwrap_or_default();
                     let checksum = bytes.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
                     let hex: String = bytes.iter().chain([&checksum]).map(|b| format!("{b:02X}")).collect();
                     ini.set(&section, &key, Some(&hex));
@@ -569,6 +573,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
