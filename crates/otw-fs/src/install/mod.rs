@@ -1,18 +1,27 @@
 //! Installing OTW onto a computer's disk from the system that runs (a USB
 //! stick's), #15: what a disk holds ([`gpt`]) and what an install would
-//! do to it ([`plan`]), decided before anything is written.
+//! do to it ([`plan`]), decided before anything is written; then the
+//! install itself ([`run`]): the new partitions formatted ([`mkfs`]), the
+//! running system copied and read back ([`copy`]), the partition table
+//! last — every write through the guards of [`volume`].
 //!
 //! Everything here is plain logic over a [`device::BlockDevice`]: the
 //! kernel's disks on a computer, disks in memory in the tests.
 //! `docs/install.md` says what the user sees and what is guarded.
 
+pub mod copy;
 pub mod device;
 pub mod gpt;
+pub mod mkfs;
 pub mod plan;
+pub mod run;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod volume;
 
 #[cfg(test)]
 mod gpt_tests;
 #[cfg(test)]
 mod plan_tests;
+#[cfg(test)]
+mod run_tests;
