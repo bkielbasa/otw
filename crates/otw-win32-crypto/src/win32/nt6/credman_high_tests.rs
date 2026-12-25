@@ -130,3 +130,17 @@ fn a_64_bit_programs_credentials_and_outs_above_4_gib_are_whole() {
     assert_eq!(advapi(&ctx, &mut m, "CredGetSessionTypes", &[8, 0]), 0, "NULL is NULL; a low half of 0 is not");
     low_half_untouched(&m);
 }
+
+/// CredFree of a pointer above 4 GiB whose low half is one of OTW's blocks
+/// (Round 19 of #2028): none of OTW's buffers, so that block stays; the
+/// block itself is freed.
+#[test]
+fn cred_free_above_4_gib_frees_none_of_otws_blocks() {
+    let (ctx, mut m) = x64();
+    let block = ctx.shared.borrow().heap.alloc(64).unwrap();
+    advapi(&ctx, &mut m, "CredFree", &[(1 << 32) | u64::from(block)]);
+    assert!(ctx.shared.borrow().heap.size_of(block).is_some(), "OTW's block is still there");
+    advapi(&ctx, &mut m, "CredFree", &[u64::from(block)]);
+    assert!(ctx.shared.borrow().heap.size_of(block).is_none(), "freed");
+    low_half_untouched(&m);
+}

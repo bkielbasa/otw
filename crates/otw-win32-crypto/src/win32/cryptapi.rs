@@ -246,6 +246,13 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
     if let Some(status) = crate::win32::cng_context::call(ctx, memory, name, args) {
         return status;
     }
+    // The rest take a provider, hash, key or secret first: OTW's are
+    // below 4 GiB, so one above is none of them, though its low half may
+    // be one, which it must not use or destroy (STATUS_INVALID_HANDLE, as
+    // BCRYPT documents for a handle that is not valid, #2028).
+    if !matches!(name, "BCryptOpenAlgorithmProvider" | "BCryptGetFipsAlgorithmMode") && crate::win32::x64::whole_arg(ctx, args, 0) > u64::from(u32::MAX) {
+        return STATUS_INVALID_HANDLE;
+    }
     if let Some(status) = crate::win32::cng_keys::call(ctx, memory, name, args) {
         return status;
     }
@@ -595,6 +602,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // A 64-bit program's buffers and outs whole: they may be above 4 GiB
     // (#2065).
     let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    // The rest take a provider, hash or key first: OTW's are below 4 GiB,
+    // so one above is none of them, though its low half may be one, which
+    // it must not use, release or destroy (ERROR_INVALID_HANDLE, as for
+    // any handle it never gave, #2028).
+    if !matches!(name, "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptGetDefaultProviderW" | "CryptGetDefaultProviderA") && arg(0) > u64::from(u32::MAX) {
+        return fail(ERROR_INVALID_HANDLE);
+    }
     match name {
         // (&provider, container, provider name, type, flags): any type of
         // provider hashes; CRYPT_DELETEKEYSET (0x10) deletes nothing.

@@ -187,3 +187,53 @@ fn a_hashs_value_signatures_and_validity_above_4_gib_are_whole() {
     assert_eq!(call(&ctx, &mut m, "CRYPT32.dll", "CertVerifyTimeValidity", &[time, info]) as u32, u32::MAX, "before NotBefore");
     low_half_untouched(&m);
 }
+
+/// A provider, hash or key above 4 GiB whose low half is one of OTW's
+/// (Round 19 of #2028): none of OTW's, so ERROR_INVALID_HANDLE (6) or
+/// STATUS_INVALID_HANDLE, and the one at its low half is neither used,
+/// released nor destroyed.
+#[test]
+fn a_crypto_handle_above_4_gib_is_none_of_otws() {
+    let (ctx, mut m) = x64();
+    let advapi = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| call(ctx, m, "ADVAPI32.dll", name, args);
+    let bcrypt = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| call(ctx, m, "bcrypt.dll", name, args) as u32;
+    let alias = |handle: u64| (1 << 32) | handle;
+    let last_error = |ctx: &ApiContext| ctx.shared.borrow().last_error;
+    assert_eq!(advapi(&ctx, &mut m, "CryptAcquireContextA", &[HEAP, 0, 0, 24, 0xF000_0000]), 1);
+    let provider = m.read_u64_at(HEAP).unwrap();
+    assert_eq!(advapi(&ctx, &mut m, "CryptCreateHash", &[provider, 0x800C, 0, 0, HEAP + 8]), 1);
+    let hash = m.read_u64_at(HEAP + 8).unwrap();
+    let data = HEAP + 0x20;
+    m.write_bytes_at(data, b"abc").unwrap();
+    assert_eq!(advapi(&ctx, &mut m, "CryptHashData", &[alias(hash), data, 3, 0]), 0);
+    assert_eq!(last_error(&ctx), 6, "CryptHashData");
+    assert_eq!(advapi(&ctx, &mut m, "CryptDestroyHash", &[alias(hash)]), 0);
+    assert_eq!(advapi(&ctx, &mut m, "CryptReleaseContext", &[alias(provider), 0]), 0);
+    assert_eq!(last_error(&ctx), 6, "CryptReleaseContext");
+    // Still there: the hash takes "abc" and gives SHA-256's value.
+    assert_eq!(advapi(&ctx, &mut m, "CryptHashData", &[hash, data, 3, 0]), 1);
+    let (value, length) = (HEAP + 0x40, HEAP + 0x80);
+    m.write_u32_at(length, 32).unwrap();
+    assert_eq!(advapi(&ctx, &mut m, "CryptGetHashParam", &[hash, 2, value, length, 0]), 1);
+    assert_eq!(m.read_bytes_at(value, 4), Some(ABC.to_vec()));
+    assert_eq!(advapi(&ctx, &mut m, "CryptDestroyHash", &[hash]), 1);
+    assert_eq!(advapi(&ctx, &mut m, "CryptReleaseContext", &[provider, 0]), 1);
+    // BCRYPT's algorithm and hash.
+    let id = HEAP + 0x100;
+    m.write_bytes_at(id, &wide("SHA256")).unwrap();
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptOpenAlgorithmProvider", &[HEAP + 0x140, id, 0, 0]), 0);
+    let algorithm = m.read_u64_at(HEAP + 0x140).unwrap();
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptCreateHash", &[algorithm, HEAP + 0x150, 0, 0, 0, 0, 0]), 0);
+    let bhash = m.read_u64_at(HEAP + 0x150).unwrap();
+    const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptHashData", &[alias(bhash), data, 3, 0]), STATUS_INVALID_HANDLE);
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptDestroyHash", &[alias(bhash)]), STATUS_INVALID_HANDLE);
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptCloseAlgorithmProvider", &[alias(algorithm), 0]), STATUS_INVALID_HANDLE);
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptHashData", &[bhash, data, 3, 0]), 0);
+    let finished = HEAP + 0x180;
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptFinishHash", &[bhash, finished, 32, 0]), 0);
+    assert_eq!(m.read_bytes_at(finished, 4), Some(ABC.to_vec()));
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptDestroyHash", &[bhash]), 0);
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptCloseAlgorithmProvider", &[algorithm, 0]), 0);
+    low_half_untouched(&m);
+}

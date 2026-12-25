@@ -366,10 +366,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let target = read_string(memory, a[0], wide).unwrap_or_default();
             done(credman::delete(&token(), &target, p(1)))
         }
-        // (buffer): nothing for NULL.
+        // (buffer): nothing for NULL. OTW's blocks are below 4 GiB: a
+        // pointer above is none of them, though its low half may be one,
+        // which stays (OTW's choice: Windows documents only its own
+        // buffers, #2028).
         "CredFree" => {
-            if p(0) != 0 {
-                ctx.shared.borrow().heap.free(p(0));
+            if let Some(block) = u32::try_from(a[0]).ok().filter(|&b| b != 0) {
+                ctx.shared.borrow().heap.free(block);
             }
             0
         }
