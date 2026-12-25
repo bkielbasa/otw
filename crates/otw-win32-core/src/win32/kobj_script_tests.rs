@@ -44,6 +44,43 @@ fn an_orphans_input_goes_on_to_the_first_program() {
     assert!(!k.scripts.contains_key(&child));
 }
 
+/// #87 with #1786: the first program lent its input to a program it
+/// started (and that one to its own), then ended, and is among the
+/// processes as one that ended (`spawn::top_program_ended`). They still
+/// hold the input, so the headless runner waits for them; once they have
+/// ended, nobody does. (The walk up to the first program went past its
+/// entry to its parent, 0: nobody held the input and the run ended with
+/// the script unplayed.)
+#[test]
+fn the_first_program_ended_and_the_one_it_lent_the_input_still_holds_it() {
+    let first = crate::win32::tid::first_program();
+    let mut k = Kernel::default();
+    let child = k.new_pid(first, false);
+    let grandchild = k.new_pid(child, false);
+    k.script_holders.insert(child);
+    assert!(k.script_held(), "held while the first program runs (no entry of its own)");
+    // The first program ended: what `top_program_ended` leaves of it.
+    // (Not `end`: that lets go of what other tests' process 1 has.)
+    let entry = k.processes.entry(first).or_default();
+    entry.exit = Some(0);
+    entry.released = true;
+    assert!(!k.running(first));
+    assert!(k.script_held(), "the child still holds it");
+    // Handed on to the grandchild, whose parent then ends.
+    k.script_holders.remove(&child);
+    k.script_holders.insert(grandchild);
+    k.end(child, 0);
+    assert!(k.script_held(), "the grandchild holds it");
+    k.end(grandchild, 0);
+    assert!(!k.script_held(), "nobody is left to play it");
+    // The first program is no holder of what it lent, nor is a program
+    // nobody of its family started.
+    k.script_holders.insert(first);
+    let stranger = k.new_pid(0, false);
+    k.script_holders.insert(stranger);
+    assert!(!k.script_held());
+}
+
 /// A process whose parent no table has and which is not the first
 /// program (process 1 among them, or the first program's id with its low
 /// bits set) drops it.

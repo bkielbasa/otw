@@ -1487,18 +1487,17 @@ impl Kernel {
     /// Whether a program the first one started (or one of theirs) still
     /// runs with the scripted input it was lent (see `spawn`).
     pub fn script_held(&self) -> bool {
+        self.script_held_under(crate::win32::tid::first_program())
+    }
+
+    /// [`script_held`](Self::script_held), of the programs `root` started
+    /// (directly or not). `root` itself may have ended and be among the
+    /// processes by then (`spawn::top_program_ended`, #1786): the walk up
+    /// stops at it, not at the first process no table has.
+    pub fn script_held_under(&self, root: u32) -> bool {
         self.script_holders.iter().any(|&pid| {
             let running = self.processes.get(&pid).is_some_and(|p| p.exit.is_none());
-            // Started (directly or not) by the headless runner's first
-            // program, process 1.
-            let mut ancestor = pid;
-            for _ in 0..64 {
-                match self.processes.get(&ancestor) {
-                    Some(process) => ancestor = process.parent,
-                    None => break,
-                }
-            }
-            running && ancestor == crate::win32::tid::first_program()
+            running && pid != root && crate::win32::foreground::descends(self, pid, root)
         })
     }
 

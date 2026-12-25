@@ -74,6 +74,33 @@ fn the_runners_first_program_ending_breaks_the_pipes_it_held() {
     assert!(call(&helper, &mut hm, "CloseHandle", &[passed as u64]).is_some());
 }
 
+/// The first program lent the scripted input to a program it started and
+/// ended (a launcher that starts the real program and exits, #87): ended
+/// as any process is, it is still the one that program descends from,
+/// and the program still holds the input, so the run waits for it. (With
+/// an entry of its own, process 1 was walked past to its parent, 0:
+/// `otw-vm --first-only` ended with the script unplayed.)
+#[test]
+fn the_program_the_first_one_lent_the_input_holds_it_after_the_first_ended() {
+    // (A process of no entry stands in as process 1, as above.)
+    let top = crate::win32::tid::next_id();
+    let child = kobj::with(|k| {
+        let child = k.new_pid(top, false);
+        k.script_holders.insert(child);
+        child
+    });
+    assert!(kobj::with(|k| k.script_held_under(top)));
+    top_program_ended(top, 0);
+    assert_eq!(kobj::with(|k| k.processes.get(&top).and_then(|p| p.exit)), Some(0), "the first program ended");
+    assert!(kobj::with(|k| k.script_held_under(top)), "the child still holds the input");
+    assert_eq!(parent_of(child), Some(top), "and is still its child");
+    assert_eq!(kobj::with(|k| k.descendants_running(top)), [child]);
+    // The child ends: nobody holds it.
+    ended_pid(child, 0, None);
+    assert!(!kobj::with(|k| k.script_held_under(top)));
+    kobj::with(|k| k.script_holders.remove(&child));
+}
+
 /// A started program's own basic information names the process that
 /// started it (InheritedFromUniqueProcessId), as on Windows: Firefox's
 /// browser opens it to know its launcher started it, and with 0 turned
