@@ -54,10 +54,11 @@ pub(crate) fn dot_entries(dir: &[u8]) -> Vec<&'static [u8]> {
 /// Fill a WIN32_FIND_DATAA for a host directory entry: its attributes,
 /// 8.3 name (cAlternateFileName, empty for a name that is one) and
 /// reparse tag (dwReserved0; a link is 0 bytes, #1680) as
-/// `fileattr::details` found them.
+/// `fileattr::details` found them. At `va` whole: a 64-bit program's may
+/// be above 4 GiB (#2028); the structure is the same 320 bytes there.
 pub(super) fn write_find_data(
     memory: &mut dyn GuestMemory,
-    va: u32,
+    va: u64,
     name: &[u8],
     metadata: &std::fs::Metadata,
     (attributes, short, tag): (u32, &str, u32),
@@ -77,7 +78,7 @@ pub(super) fn write_find_data(
     let short = short.as_bytes();
     let n = short.len().min(13);
     bytes[304..304 + n].copy_from_slice(&short[..n]);
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
 /// ReadFile and WriteFile with an OVERLAPPED: its offset says where in the

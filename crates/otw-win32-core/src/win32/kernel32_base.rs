@@ -349,7 +349,7 @@ pub(super) fn dispatch(
             }
         }
         "LoadLibraryA" => {
-            let name = String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, args[0])).into_owned();
+            let name = String::from_utf8_lossy(&crate::win32::crt::read_path_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0))).into_owned();
             if let Some(module) = ctx
                 .modules
                 .borrow().iter()

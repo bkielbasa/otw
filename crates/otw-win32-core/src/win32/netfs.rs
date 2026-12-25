@@ -614,8 +614,9 @@ pub fn move_or_copy(ctx: &ApiContext, from: &[u8], to: &[u8], moving: bool, repl
 }
 
 /// FindFirstFileA of `path` (a folder and a pattern): the search's
-/// handle, the first entry at `out`.
-pub fn find_first(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, path: &[u8], out: u32) -> Option<u32> {
+/// handle, the first entry at `out` (whole: a 64-bit program's may be
+/// above 4 GiB, #2028).
+pub fn find_first(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, path: &[u8], out: u64) -> Option<u32> {
     // (A drive's root keeps its `\`: `Z:` alone is its own folder, #1586.)
     let (dir, pattern) = match crate::win32::crt::split_folder(path) {
         Some((dir, name)) => (dir.to_vec(), name.to_vec()),
@@ -638,7 +639,7 @@ pub fn find_first(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, 
     Some(match found {
         Ok(entries) => {
             let name = crate::win32::crt::path_out(ctx, memory, entries[0].name.as_bytes());
-            let _ = memory.write_bytes(out, &find_data(&entries[0], &name));
+            let _ = memory.write_bytes_at(out, &find_data(&entries[0], &name));
             let mut shared = ctx.shared.borrow_mut();
             let Some(handle) = shared.alloc_kernel_handle() else { return Some(INVALID) };
             shared.ext.get_mut::<Handles>().finds.insert(handle, (entries, 1));
@@ -653,7 +654,7 @@ pub fn find_first(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, 
 }
 
 /// FindNextFileA of a search of a share (None: not one).
-pub fn find_next(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, handle: u32, out: u32) -> Option<u32> {
+pub fn find_next(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, handle: u32, out: u64) -> Option<u32> {
     let entry = {
         let mut shared = ctx.shared.borrow_mut();
         let (entries, next) = shared.ext.get_mut::<Handles>().finds.get_mut(&handle)?;
@@ -666,7 +667,7 @@ pub fn find_next(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, h
     Some(match entry {
         Some(entry) => {
             let name = crate::win32::crt::path_out(ctx, memory, entry.name.as_bytes());
-            let _ = memory.write_bytes(out, &find_data(&entry, &name));
+            let _ = memory.write_bytes_at(out, &find_data(&entry, &name));
             1
         }
         None => {

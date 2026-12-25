@@ -521,6 +521,22 @@ GUARDED = {
     "GetColorValue", "UIElementColor", "TextScaleFactor", "AddTextScaleFactorChanged",
     "AddColorValuesChanged", "AnimationsEnabled", "CaretBrowsingEnabled", "CaretBlinkRate",
     "DoubleClickTime", "MouseHoverTime", "CaretWidth", "MessageDuration", "HandPreference",
+    # KERNEL32's ANSI file, find, path, time, atom and memory functions (kernel32.rs, #2028).
+    "RtlMoveMemory", "RtlFillMemory", "RtlZeroMemory", "InterlockedIncrement",
+    "InterlockedDecrement", "InterlockedExchange", "InterlockedCompareExchange",
+    "InterlockedExchangeAdd", "IsBadReadPtr", "IsBadWritePtr", "IsBadStringPtrA",
+    "IsBadStringPtrW", "OutputDebugStringA", "LocalLock", "GlobalLock", "LocalUnlock",
+    "GlobalUnlock", "LocalReAlloc", "GlobalReAlloc", "HeapReAlloc", "HeapFree", "HeapSize",
+    "GetModuleHandleA", "LoadLibraryA", "LoadLibraryExA", "GetModuleFileNameA", "FindResourceA",
+    "GlobalAddAtomA", "AddAtomA", "GlobalFindAtomA", "FindAtomA", "GlobalGetAtomNameA",
+    "GetAtomNameA", "_lopen", "_lcreat", "SetFilePointer", "_llseek",
+    "GetFileSize", "SetFileTime", "GetFileTime", "GetFileAttributesA", "SetFileAttributesA",
+    "DeleteFileA", "MoveFileA", "MoveFileExA", "MoveFileWithProgressA", "CopyFileA",
+    "CreateDirectoryA", "RemoveDirectoryA", "FindFirstFileA", "FindNextFileA",
+    "GetCurrentDirectoryA", "SetCurrentDirectoryA", "GetTempPathA", "GetTempFileNameA",
+    "GetFullPathNameA", "SearchPathA", "GetDiskFreeSpaceA", "GetDiskFreeSpaceW",
+    "CompareFileTime", "FileTimeToSystemTime", "SystemTimeToFileTime", "GetSystemTime",
+    "GetLocalTime",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

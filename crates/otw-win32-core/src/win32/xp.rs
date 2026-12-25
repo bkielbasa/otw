@@ -561,7 +561,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             // The volume's own numbers (#482); a drive whose volume does
             // not say, 8 GB free of 16.
-            let letter = crate::win32::crt::root_letter(memory, args[0], name.ends_with('W'));
+            let letter = crate::win32::crt::root_letter(memory, crate::win32::x64::whole_arg(ctx, args, 0), name.ends_with('W'));
             let (free, total) = crate::win32::crt::drive_space(letter).map_or((8u64 << 30, 16u64 << 30), |(free, total, _)| (free, total));
             for (index, value) in [(1, free), (2, total), (3, free)] {
                 if args[index] != 0 {
@@ -613,7 +613,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SetDllDirectoryW" | "SetDllDirectoryA" => ok(crate::win32::smallapi::set_dll_directory(ctx, memory, args[0], name.ends_with('W'))),
         "InterlockedExchangeAdd" => {
             let add = args[1];
-            ok(crate::win32::kernel32::interlocked_update(memory, args[0], |value| value.wrapping_add(add)))
+            ok(crate::win32::kernel32::interlocked_update(memory, crate::win32::x64::whole_arg(ctx, args, 0), |value| value.wrapping_add(add)))
         }
         "GetEnvironmentStrings" | "GetEnvironmentStringsA" => {
             let mut bytes: Vec<u8> = Vec::new();

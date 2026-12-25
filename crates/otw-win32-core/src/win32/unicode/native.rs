@@ -454,7 +454,7 @@ pub(super) fn native(
             if value == 0 { 0 } else { give_path(memory, w(1), args[0], &path) }
         }
         "GetModuleFileNameW" => {
-            let (value, path) = a_path_out(ctx, memory, dll, "GetModuleFileNameA", &[args[0], 0, 0], 1, Some(2), caller);
+            let (value, path) = a_path_out(ctx, memory, dll, "GetModuleFileNameA", &[args[0], 0, 0], 1, Some(2), caller); // guard: values (the module's handle)
             if value == 0 {
                 0
             } else if args[2] == 0 {
@@ -473,7 +473,7 @@ pub(super) fn native(
         // (directory, prefix, unique, buffer of MAX_PATH characters)
         "GetTempFileNameW" => {
             let (directory, prefix) = (path_arg_at(ctx, memory, &mut temps, w(0)), path_arg_at(ctx, memory, &mut temps, w(1)));
-            let (value, path) = a_path_out(ctx, memory, dll, "GetTempFileNameA", &[directory, prefix, args[2], 0], 3, None, caller);
+            let (value, path) = a_path_out(ctx, memory, dll, "GetTempFileNameA", &[directory, prefix, args[2], 0], 3, None, caller); // guard: values (the number)
             if value != 0 && w(3) != 0 {
                 write_wide_at(memory, w(3), &path[..path.len().min(259)], true);
             }

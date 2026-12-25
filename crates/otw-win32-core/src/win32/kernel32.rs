@@ -9,7 +9,7 @@ use crate::{
     win32::crt,
     win32::security::FileOp,
     win32::user::{self, ResName},
-    win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
+    win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 mod modules;
@@ -149,14 +149,21 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// Change the 32-bit value at `va` with `change` at once, as a `lock`
 /// instruction would (the program's other threads may change it on other
 /// CPUs meanwhile); the old value. Memory that cannot do that (an address
-/// not aligned) is read and written.
-pub fn interlocked_update(memory: &mut dyn GuestMemory, va: u32, mut change: impl FnMut(u32) -> u32) -> u32 {
-    if let Some(old) = memory.update_u32(va, &mut change) {
+/// not aligned) is read and written. `va` whole: a 64-bit program's may
+/// be above 4 GiB (#2028).
+pub fn interlocked_update(memory: &mut dyn GuestMemory, va: u64, mut change: impl FnMut(u32) -> u32) -> u32 {
+    if let Some(old) = memory.update_u32_at(va, &mut change) {
         return old;
     }
-    let old = memory.read_u32(va).unwrap_or(0);
-    let _ = memory.write_u32(va, change(old));
+    let old = memory.read_u32_at(va).unwrap_or(0);
+    let _ = memory.write_u32_at(va, change(old));
     old
+}
+
+/// Argument `index` whole (`x64::whole_arg`): a 64-bit program's pointer
+/// may be above 4 GiB with a low half of 0 (#2028).
+fn whole(ctx: &ApiContext, args: &[u32], index: usize) -> u64 {
+    crate::win32::x64::whole_arg(ctx, args, index)
 }
 
 pub fn dispatch(
@@ -247,30 +254,31 @@ fn dispatch_call(
         }
         "IsDBCSLeadByte" => ok(0),
         "OutputDebugStringA" => {
-            let text = read_cstr(memory, args[0]);
+            let text = crate::win32::read_cstr_at(memory, whole(ctx, args, 0));
             if std::env::var_os("OTW_DEBUG_STRINGS").is_some() {
                 eprint!("[debug] {}", String::from_utf8_lossy(&text));
             }
             ok(0)
         }
-        "IsBadReadPtr" | "IsBadWritePtr" => ok((args[0] == 0 && args[1] != 0) as u32),
-        "IsBadStringPtrA" | "IsBadStringPtrW" => ok((args[0] == 0) as u32),
+        // (A pointer whose low half is 0 is no NULL: the pointers whole.)
+        "IsBadReadPtr" | "IsBadWritePtr" => ok((whole(ctx, args, 0) == 0 && whole(ctx, args, 1) != 0) as u32),
+        "IsBadStringPtrA" | "IsBadStringPtrW" => ok((whole(ctx, args, 0) == 0) as u32),
         // At once for the program's other threads too, which may run on
         // other CPUs and change the value with their own `lock` instructions
         // (a 32-bit process's threads have tasks of their own, #373).
         "InterlockedIncrement" | "InterlockedDecrement" => {
             let step = if name == "InterlockedIncrement" { 1u32 } else { u32::MAX };
-            let old = interlocked_update(memory, args[0], |value| value.wrapping_add(step));
+            let old = interlocked_update(memory, whole(ctx, args, 0), |value| value.wrapping_add(step));
             ok(old.wrapping_add(step))
         }
         "InterlockedExchange" => {
             let new = args[1];
-            ok(interlocked_update(memory, args[0], |_| new))
+            ok(interlocked_update(memory, whole(ctx, args, 0), |_| new))
         }
         "InterlockedCompareExchange" => {
             // (destination, exchange, comparand): the value found.
-            let (va, exchange, comparand) = (args[0], args[1], args[2]);
-            match memory.compare_exchange_u32(va, comparand, exchange) {
+            let (va, exchange, comparand) = (whole(ctx, args, 0), args[1], args[2]);
+            match memory.compare_exchange_u32_at(va, comparand, exchange) {
                 Some(Ok(found) | Err(found)) => ok(found),
                 None => ok(interlocked_update(memory, va, |value| if value == comparand { exchange } else { value })),
             }
@@ -293,18 +301,19 @@ fn dispatch_call(
             };
             ok(result as i32 as u32)
         }
+        // (The pointers and the SIZE_T lengths whole.)
         "RtlMoveMemory" => {
-            if let Some(bytes) = memory.read_bytes(args[1], args[2] as usize) {
-                let _ = memory.write_bytes(args[0], &bytes);
+            if let Some(bytes) = memory.read_bytes_at(whole(ctx, args, 1), whole(ctx, args, 2) as usize) {
+                let _ = memory.write_bytes_at(whole(ctx, args, 0), &bytes);
             }
             ok(0)
         }
         "RtlFillMemory" => {
-            let _ = memory.fill_bytes(args[0], args[2] as u8, args[1] as usize);
+            let _ = memory.fill_bytes_at(whole(ctx, args, 0), args[2] as u8, whole(ctx, args, 1) as usize);
             ok(0)
         }
         "RtlZeroMemory" => {
-            let _ = memory.fill_bytes(args[0], 0, args[1] as usize);
+            let _ = memory.fill_bytes_at(whole(ctx, args, 0), 0, whole(ctx, args, 1) as usize);
             ok(0)
         }
 
@@ -336,7 +345,7 @@ fn dispatch_call(
                 Some(mut m) => {
                     m.lock = m.lock.saturating_add(1);
                     heap.set_moveable(handle, m);
-                    write_handle_slot(memory, handle, m);
+                    write_handle_slot(memory, handle, m); // guard: values (a moveable handle of OTW's heap, below 4 GiB)
                     ok(m.data)
                 }
             }
@@ -360,7 +369,7 @@ fn dispatch_call(
             }
             m.lock -= 1;
             heap.set_moveable(handle, m);
-            write_handle_slot(memory, handle, m);
+            write_handle_slot(memory, handle, m); // guard: values (a moveable handle of OTW's heap, below 4 GiB)
             if m.lock == 0 {
                 set_error(ctx, 0);
             }
@@ -405,7 +414,7 @@ fn dispatch_call(
         }
         "GlobalCompact" => ok(0x0100_0000),
         "HeapFree" => {
-            let address = args[2];
+            let address = heap_arg(ctx, args, 2);
             let heap = ctx.shared.borrow().heap.same();
             // (A moveable block's data is not a block of the heap's on
             // Windows: GlobalFree of its handle frees it.)
@@ -428,7 +437,7 @@ fn dispatch_call(
         // bytes the heap rounds it to: CreateStreamOnHGlobal makes its
         // stream this long, #656). HeapSize of what is no block is
         // (SIZE_T)-1; GlobalSize of one, or of a discarded block, 0.
-        "HeapSize" => ok(ctx.shared.borrow().heap.size_of(args[2]).unwrap_or(u32::MAX)),
+        "HeapSize" => ok(ctx.shared.borrow().heap.size_of(heap_arg(ctx, args, 2)).unwrap_or(u32::MAX)),
         "LocalSize" | "GlobalSize" => {
             let handle = args[0];
             let heap = ctx.shared.borrow().heap.same();
@@ -446,11 +455,11 @@ fn dispatch_call(
             }
         }
         "LocalReAlloc" | "GlobalReAlloc" => {
-            ok(global_realloc(ctx, memory, name == "GlobalReAlloc", args[0], args[1], args[2]))
+            ok(global_realloc(ctx, memory, name == "GlobalReAlloc", heap_arg(ctx, args, 0), args[1], args[2]))
         }
         "HeapReAlloc" => {
             // (HEAP_ZERO_MEMORY and HEAP_REALLOC_IN_PLACE_ONLY.)
-            let (handle, size, zero, in_place) = (args[2], args[3], args[1] & 0x8 != 0, args[1] & 0x10 != 0);
+            let (handle, size, zero, in_place) = (heap_arg(ctx, args, 2), args[3], args[1] & 0x8 != 0, args[1] & 0x10 != 0);
             match resize_block(ctx, memory, handle, size, zero, !in_place) {
                 Some(address) => ok(address),
                 None => {
@@ -462,11 +471,11 @@ fn dispatch_call(
 
         // ── Modules ──
         "GetModuleHandleA" => {
-            if args[0] == 0 {
+            if whole(ctx, args, 0) == 0 {
                 return ok(ctx.image_base);
             }
             let requested =
-                String::from_utf8_lossy(&crt::read_path(ctx, memory, args[0])).to_lowercase();
+                String::from_utf8_lossy(&crt::read_path_at(ctx, memory, whole(ctx, args, 0))).to_lowercase();
             // A full path names the module by its file name (hostfxr pins
             // itself by its path).
             let requested = requested.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
@@ -506,7 +515,7 @@ fn dispatch_call(
             }
         }
         "LoadLibraryA" | "LoadLibraryExA" => {
-            let requested = String::from_utf8_lossy(&crt::read_path(ctx, memory, args[0])).into_owned();
+            let requested = String::from_utf8_lossy(&crt::read_path_at(ctx, memory, whole(ctx, args, 0))).into_owned();
             let flags = if name == "LoadLibraryExA" { args[2] } else { 0 };
             match crate::win32::module::load_library(ctx, memory, &requested, flags) {
                 Ok(handle) => {
@@ -528,7 +537,7 @@ fn dispatch_call(
             let path = crt::path_out(ctx, memory, &module_path(ctx, args[0]));
             let (bytes, length, truncated) = module_file_name(&path, args[2]);
             if !bytes.is_empty() {
-                let _ = memory.write_bytes(args[1], &bytes);
+                let _ = memory.write_bytes_at(whole(ctx, args, 1), &bytes);
             }
             if truncated {
                 set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
@@ -538,8 +547,8 @@ fn dispatch_call(
 
         // ── Resources ──
         "FindResourceA" => {
-            let name_id = user::res_name(memory, args[1]);
-            let kind = user::res_name(memory, args[2]);
+            let name_id = user::res_name_at(memory, whole(ctx, args, 1));
+            let kind = user::res_name_at(memory, whole(ctx, args, 2));
             match user::find_resource_any(ctx, memory, args[0], &kind, &name_id) {
                 Some((va, size)) => {
                     ctx.shared.borrow_mut().resource_sizes.insert(va, size);
@@ -564,10 +573,13 @@ fn dispatch_call(
 
         // ── Atoms ──
         "GlobalAddAtomA" | "AddAtomA" | "GlobalFindAtomA" | "FindAtomA" => {
-            if args[0] < 0x10000 {
-                return ok(args[0]);
+            // (An integer atom by the whole pointer: a 64-bit program's
+            // text may be above 4 GiB with a low half under 0x10000.)
+            let at = whole(ctx, args, 0);
+            if at < 0x10000 {
+                return ok(at as u32);
             }
-            let text = String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned();
+            let text = String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, at)).into_owned();
             if let Some(number) = text.strip_prefix('#').and_then(|n| n.parse::<u32>().ok()) {
                 return ok(number);
             }
@@ -600,7 +612,7 @@ fn dispatch_call(
                 Some(text) => {
                     let mut bytes = text.into_bytes();
                     bytes.truncate(args[2].saturating_sub(1) as usize);
-                    let _ = write_cstr(memory, args[1], &bytes);
+                    let _ = crate::win32::write_cstr_at(memory, whole(ctx, args, 1), &bytes);
                     ok(bytes.len() as u32)
                 }
                 None => ok(0),
@@ -610,7 +622,7 @@ fn dispatch_call(
 
         // ── Files ──
         "CreateFileA" => {
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             let access = args[1];
             let disposition = args[4];
             // A file on a share (#479).
@@ -732,7 +744,7 @@ fn dispatch_call(
                     // A new file: its creator owns it, and it has the DACL
                     // its SECURITY_ATTRIBUTES give, if any (#530).
                     if made && !null_device {
-                        crate::win32::security::api::secure_new_file(ctx, memory, &path, args[3]);
+                        crate::win32::security::api::secure_new_file(ctx, memory, &path, whole(ctx, args, 3));
                     }
                     let handle = file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file));
                     // (A folder opened to write, held to read: #1854.)
@@ -784,7 +796,7 @@ fn dispatch_call(
                         crate::win32::sync::access::set_file(ctx, handle, Some(granted));
                     }
                     // Inheritable when its SECURITY_ATTRIBUTES says (#298).
-                    crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, args[3]));
+                    crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, whole(ctx, args, 3)));
                     // FILE_FLAG_OVERLAPPED: its reads and writes pend (#1206).
                     if !null_device {
                         set_overlapped_file(ctx, handle, args[5] & 0x4000_0000 != 0);
@@ -809,7 +821,7 @@ fn dispatch_call(
             }
         }
         "_lopen" | "_lcreat" => {
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             let result = if name == "_lcreat" {
                 crt::open_file(ctx, &path, true, true, true, true, false)
             } else {
@@ -1108,11 +1120,14 @@ fn dispatch_call(
             }
         }
         "SetFilePointer" | "_llseek" => {
+            // (lpDistanceToMoveHigh whole: a 64-bit program's may be above
+            // 4 GiB with a low half of 0, no NULL.)
+            let high_at = if name == "SetFilePointer" { whole(ctx, args, 2) } else { 0 };
             let (offset, method) = if name == "_llseek" {
                 (args[1] as i32 as i64, args[2])
             } else {
-                let high = if args[2] != 0 {
-                    memory.read_u32(args[2]).unwrap_or(0) as i32 as i64
+                let high = if high_at != 0 {
+                    memory.read_u32_at(high_at).unwrap_or(0) as i32 as i64
                 } else {
                     if (args[1] as i32) < 0 {
                         -1
@@ -1124,8 +1139,8 @@ fn dispatch_call(
             };
             match crt::seek_file(ctx, args[0], offset, method) {
                 Some(position) => {
-                    if name == "SetFilePointer" && args[2] != 0 {
-                        let _ = memory.write_u32(args[2], (position >> 32) as u32);
+                    if high_at != 0 {
+                        let _ = memory.write_u32_at(high_at, (position >> 32) as u32);
                     }
                     // NO_ERROR: a low part of 0xFFFFFFFF is a position.
                     set_error(ctx, 0);
@@ -1145,8 +1160,9 @@ fn dispatch_call(
         }
         "GetFileSize" => match crt::file_size(ctx, args[0]) {
             Some(size) => {
-                if args[1] != 0 {
-                    let _ = memory.write_u32(args[1], (size >> 32) as u32);
+                let high_at = whole(ctx, args, 1);
+                if high_at != 0 {
+                    let _ = memory.write_u32_at(high_at, (size >> 32) as u32);
                 }
                 ok(size as u32)
             }
@@ -1204,8 +1220,8 @@ fn dispatch_call(
         // (file, &creation, &access, &write): NULL or a zero time leaves
         // one, as FILE_BASIC_INFORMATION's 0 (`time_to_set`, #738).
         "SetFileTime" => {
-            let time = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { 0 } else { read_filetime(memory, va) };
-            let (created, accessed, written) = (time(memory, args[1]), time(memory, args[2]), time(memory, args[3]));
+            let time = |memory: &mut dyn GuestMemory, va: u64| if va == 0 { 0 } else { read_filetime(memory, va) };
+            let (created, accessed, written) = (time(memory, whole(ctx, args, 1)), time(memory, whole(ctx, args, 2)), time(memory, whole(ctx, args, 3)));
             match set_handle_times(ctx, args[0], created, accessed, written) {
                 Ok(()) => ok(1),
                 Err(code) => {
@@ -1225,9 +1241,9 @@ fn dispatch_call(
                 return ok(0);
             };
             let (created, accessed, written) = handle_times(ctx, args[0], &metadata);
-            write_filetime(memory, args[1], created);
-            write_filetime(memory, args[2], accessed);
-            write_filetime(memory, args[3], written);
+            write_filetime(memory, whole(ctx, args, 1), created);
+            write_filetime(memory, whole(ctx, args, 2), accessed);
+            write_filetime(memory, whole(ctx, args, 3), written);
             ok(1)
         }
         "DuplicateHandle" => {
@@ -1363,7 +1379,7 @@ fn dispatch_call(
             ok(1)
         }
         "GetFileAttributesA" => {
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             // A file's default stream (`name::$DATA`) has the file's
             // attributes; a folder's is denied (#2036).
             let (path, stream) = match crt::default_stream(&path) {
@@ -1408,7 +1424,7 @@ fn dispatch_call(
         // #773); changing them is a change the process must be allowed to
         // make.
         "SetFileAttributesA" => {
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             if let Some(done) = crate::win32::netfs::set_file_attributes(ctx, &path, args[1]) {
                 return ok(done);
             }
@@ -1430,7 +1446,7 @@ fn dispatch_call(
             }
         }
         "DeleteFileA" => {
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             if let Some(done) = crate::win32::netfs::delete_file(ctx, &path) {
                 return ok(done);
             }
@@ -1486,10 +1502,10 @@ fn dispatch_call(
             }
         }
         // MoveFile is MoveFileEx without flags (#1199).
-        "MoveFileA" => ok(crate::win32::misc::move_file(ctx, memory, args[0], args[1], 0)),
+        "MoveFileA" => ok(crate::win32::misc::move_file(ctx, memory, whole(ctx, args, 0), whole(ctx, args, 1), 0)),
         "CopyFileA" => {
-            let from = crt::read_path(ctx, memory, args[0]);
-            let to = crt::read_path(ctx, memory, args[1]);
+            let from = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
+            let to = crt::read_path_at(ctx, memory, whole(ctx, args, 1));
             let fail_if_exists = args.get(2).is_some_and(|&a| a != 0);
             // On a share, or between a share and a drive (#479).
             if let Some(done) = crate::win32::netfs::move_or_copy(ctx, &from, &to, false, !fail_if_exists) {
@@ -1536,7 +1552,7 @@ fn dispatch_call(
             ok(done as u32)
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             if let Some(done) = crate::win32::netfs::directory(ctx, &path, name == "CreateDirectoryA") {
                 return ok(done);
             }
@@ -1606,7 +1622,7 @@ fn dispatch_call(
                     // A new folder: its creator owns it, and it has the
                     // DACL its SECURITY_ATTRIBUTES give, if any (#530).
                     if creating {
-                        crate::win32::security::api::secure_new_file(ctx, memory, &path, args[1]);
+                        crate::win32::security::api::secure_new_file(ctx, memory, &path, whole(ctx, args, 1));
                     }
                     ok(1)
                 }
@@ -1627,9 +1643,12 @@ fn dispatch_call(
             }
         }
         "FindFirstFileA" | "FindNextFileA" => {
+            // (The WIN32_FIND_DATAA whole: a 64-bit program's may be above
+            // 4 GiB.)
+            let out = whole(ctx, args, 1);
             if name == "FindNextFileA" {
                 // A search of a folder on a share (#479).
-                if let Some(found) = crate::win32::netfs::find_next(ctx, memory, args[0], args[1]) {
+                if let Some(found) = crate::win32::netfs::find_next(ctx, memory, args[0], out) {
                     return ok(found);
                 }
                 let mut shared = ctx.shared.borrow_mut();
@@ -1647,16 +1666,16 @@ fn dispatch_call(
                 search.next += 1;
                 drop(shared);
                 let entry_name = crt::path_out(ctx, memory, &entry_name);
-                write_find_data(memory, args[1], &entry_name, &metadata, (attributes, &short, tag));
+                write_find_data(memory, out, &entry_name, &metadata, (attributes, &short, tag));
                 return ok(1);
             }
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             // (`\\.\C:\*` lists C:\: #2014.)
             let path = crt::without_device_prefix(&path).to_vec();
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] FindFirstFile {:?}", String::from_utf8_lossy(&path));
             }
-            if let Some(handle) = crate::win32::netfs::find_first(ctx, memory, &path, args[1]) {
+            if let Some(handle) = crate::win32::netfs::find_first(ctx, memory, &path, out) {
                 return ok(handle);
             }
             // An empty path names no folder: ERROR_PATH_NOT_FOUND, as on
@@ -1747,7 +1766,7 @@ fn dispatch_call(
             match entries.first() {
                 Some((entry_name, metadata)) => {
                     let entry_name = crt::path_out(ctx, memory, entry_name);
-                    write_find_data(memory, args[1], &entry_name, metadata, (details[0].0, &details[0].1, details[0].2));
+                    write_find_data(memory, out, &entry_name, metadata, (details[0].0, &details[0].1, details[0].2));
                     let mut shared = ctx.shared.borrow_mut();
                     let Some(handle) = shared.alloc_kernel_handle() else { return ok(INVALID) };
                     shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1, details });
@@ -1770,10 +1789,10 @@ fn dispatch_call(
         "GetCurrentDirectoryA" => {
             let current = ctx.shared.borrow().current_dir.clone();
             let current = crt::path_out(ctx, memory, &current);
-            ok(crate::win32::copy_path(memory, args[1], args[0], &current))
+            ok(crate::win32::copy_path_at(memory, whole(ctx, args, 1), args[0], &current))
         }
         "SetCurrentDirectoryA" => {
-            let given = crt::read_path(ctx, memory, args[0]);
+            let given = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             // An empty path: ERROR_INVALID_NAME, as on Windows (#1566,
             // lbdir1566.c round 3, run 51291839655).
             if given.is_empty() {
@@ -1825,15 +1844,15 @@ fn dispatch_call(
                 let _ = std::fs::create_dir_all(path);
             }
             let temp = crt::path_out(ctx, memory, format!("{temp}\\").as_bytes());
-            ok(crate::win32::copy_path(memory, args[1], args[0], &temp))
+            ok(crate::win32::copy_path_at(memory, whole(ctx, args, 1), args[0], &temp))
         }
         "GetTempFileNameA" => {
-            let mut directory = crt::read_path(ctx, memory, args[0]);
+            let mut directory = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             if !directory.ends_with(b"\\") {
                 directory.push(b'\\');
             }
             // (Three characters: a W function's may be any.)
-            let prefix = crt::read_path(ctx, memory, args[1]);
+            let prefix = crt::read_path_at(ctx, memory, whole(ctx, args, 1));
             let prefix: Vec<u8> = String::from_utf8_lossy(&prefix).chars().take(3).collect::<String>().into_bytes();
             let mut unique = args[2];
             if unique == 0 {
@@ -1857,29 +1876,33 @@ fn dispatch_call(
                 }
             }
             let path = crt::path_out(ctx, memory, &path);
-            let _ = write_cstr(memory, args[3], &path);
+            let _ = crate::win32::write_cstr_at(memory, whole(ctx, args, 3), &path);
             ok(unique)
         }
         "GetFullPathNameA" => {
-            let path = crt::read_path(ctx, memory, args[0]);
+            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
             // (A drive-relative path in its drive's folder, #1586.)
             let full = crt::path_out(ctx, memory, &crt::full_path_name_for(ctx, &path));
-            let length = crate::win32::copy_path(memory, args[2], args[1], &full);
-            if args[3] != 0 && args[2] != 0 && length < args[1] {
+            let (buffer, file_part_at) = (whole(ctx, args, 2), whole(ctx, args, 3));
+            let length = crate::win32::copy_path_at(memory, buffer, args[1], &full);
+            if file_part_at != 0 && buffer != 0 && length < args[1] {
                 let file_part = full
                     .iter()
                     .rposition(|b| *b == b'\\')
                     .map(|p| p + 1)
                     .unwrap_or(0);
-                let _ = memory.write_u32(args[3], args[2] + file_part as u32);
+                // (*lpFilePart is a pointer: 8 bytes in a 64-bit program,
+                // into the buffer where it is.)
+                let _ = memory.write_ptr_at(file_part_at, buffer + file_part as u64);
             }
             ok(length)
         }
         "SearchPathA" => {
-            let file = crt::read_path(ctx, memory, args[1]);
+            let file = crt::read_path_at(ctx, memory, whole(ctx, args, 1));
             let mut extended = file.clone();
-            if args[2] != 0 && !file.contains(&b'.') {
-                extended.extend_from_slice(&crt::read_path(ctx, memory, args[2]));
+            let extension = whole(ctx, args, 2);
+            if extension != 0 && !file.contains(&b'.') {
+                extended.extend_from_slice(&crt::read_path_at(ctx, memory, extension));
             }
             for directory in [
                 b"C:\\".as_slice(),
@@ -1892,9 +1915,15 @@ fn dispatch_call(
                     .unwrap_or(false)
                 {
                     let candidate = crt::path_out(ctx, memory, &candidate);
-                    return ok(crate::win32::copy_path(
-                        memory, args[4], args[3], &candidate,
-                    ));
+                    let (buffer, file_part_at) = (whole(ctx, args, 4), whole(ctx, args, 5));
+                    let length = crate::win32::copy_path_at(memory, buffer, args[3], &candidate);
+                    // *lpFilePart: where in the buffer the file's name
+                    // starts, a pointer (it was left unwritten).
+                    if file_part_at != 0 && buffer != 0 && length < args[3] {
+                        let file_part = candidate.iter().rposition(|b| *b == b'\\').map_or(0, |p| p + 1);
+                        let _ = memory.write_ptr_at(file_part_at, buffer + file_part as u64);
+                    }
+                    return ok(length);
                 }
             }
             set_error(ctx, 2);
@@ -1904,14 +1933,15 @@ fn dispatch_call(
         // sectors (#482); a drive whose volume does not say, 800 MB free
         // of 1 GB in clusters of 4 KiB.
         "GetDiskFreeSpaceA" | "GetDiskFreeSpaceW" => {
-            let letter = crate::win32::crt::root_letter(memory, args[0], name.ends_with('W'));
+            let letter = crate::win32::crt::root_letter(memory, whole(ctx, args, 0), name.ends_with('W'));
             let clusters = |bytes: u64, cluster: u32| (bytes / cluster.max(512) as u64).min(u32::MAX as u64) as u32;
             let (sectors, free, total) = crate::win32::crt::drive_space(letter)
                 .map(|(free, total, cluster)| (cluster.max(512) / 512, clusters(free, cluster), clusters(total, cluster)))
                 .unwrap_or((8, 200_000, 250_000));
             for (index, value) in [sectors, 512, free, total].iter().enumerate() {
-                if args[index + 1] != 0 {
-                    let _ = memory.write_u32(args[index + 1], *value);
+                let out = whole(ctx, args, index + 1);
+                if out != 0 {
+                    let _ = memory.write_u32_at(out, *value);
                 }
             }
             ok(1)
@@ -1919,16 +1949,25 @@ fn dispatch_call(
 
         // ── Time ──
         "CompareFileTime" => {
-            let a = read_filetime(memory, args[0]);
-            let b = read_filetime(memory, args[1]);
+            let a = read_filetime(memory, whole(ctx, args, 0));
+            let b = read_filetime(memory, whole(ctx, args, 1));
             ok(match a.cmp(&b) {
                 std::cmp::Ordering::Less => u32::MAX,
                 std::cmp::Ordering::Equal => 0,
                 std::cmp::Ordering::Greater => 1,
             })
         }
-        "FileTimeToSystemTime" => {
-            let value = read_filetime(memory, args[0]);
+        // GetSystemTime and GetLocalTime: now's (local time is UTC, OTW's
+        // time zone), into the SYSTEMTIME where it is (it was handed on
+        // to FileTimeToSystemTime as a call of its own, whose arguments
+        // were no longer the program's: cut, #2028).
+        "FileTimeToSystemTime" | "GetSystemTime" | "GetLocalTime" => {
+            let (value, out) = if name == "FileTimeToSystemTime" {
+                (read_filetime(memory, whole(ctx, args, 0)), whole(ctx, args, 1))
+            } else {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                (filetime_from_unix(now.as_secs(), now.subsec_nanos()), whole(ctx, args, 0))
+            };
             let secs = (value / 10_000_000) as i64 - 11_644_473_600;
             let millis = ((value / 10_000) % 1000) as u16;
             let days = secs.div_euclid(86400);
@@ -1955,31 +1994,19 @@ fn dispatch_call(
                 millis,
             ];
             let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
-            let _ = memory.write_bytes(args[1], &bytes);
-            ok(1)
+            let _ = memory.write_bytes_at(out, &bytes);
+            ok(u32::from(name == "FileTimeToSystemTime"))
         }
         "SystemTimeToFileTime" => {
             let bytes = memory
-                .read_bytes(args[0], 16)
+                .read_bytes_at(whole(ctx, args, 0), 16)
                 .unwrap_or_else(|| vec![0; 16]);
             let Some(value) = crate::win32::lockless::system_time_to_filetime(&bytes) else {
                 set_error(ctx, 87);
                 return ok(0);
             };
-            write_filetime(memory, args[1], value);
+            write_filetime(memory, whole(ctx, args, 1), value);
             ok(1)
-        }
-        // Local time is UTC (OTW's time zone).
-        "GetSystemTime" | "GetLocalTime" => {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default();
-            let filetime = filetime_from_unix(now.as_secs(), now.subsec_nanos());
-            let scratch = user::scratch(ctx, 8);
-            write_filetime(memory, scratch, filetime);
-            let result = dispatch(ctx, memory, "FileTimeToSystemTime", &[scratch, args[0]]);
-            user::free_scratch(ctx, scratch);
-            result.map(|_| ApiOutcome::new(0, count))
         }
 
         // ── Strings ──
@@ -2090,3 +2117,5 @@ mod shown_tests;
 mod common_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod ansi_high_tests;

@@ -47,10 +47,16 @@ pub enum ResName {
 }
 
 pub fn res_name(memory: &mut dyn GuestMemory, va: u32) -> ResName {
+    res_name_at(memory, u64::from(va))
+}
+
+/// [`res_name`] of a whole pointer: a 64-bit program's name may be above
+/// 4 GiB with a low half under 0x10000, no ID (#2028).
+pub fn res_name_at(memory: &mut dyn GuestMemory, va: u64) -> ResName {
     if va < 0x10000 {
-        return ResName::Id(va);
+        return ResName::Id(va as u32);
     }
-    let text = read_cstr(memory, va);
+    let text = crate::win32::read_cstr_at(memory, va);
     if text.first() == Some(&b'#') {
         if let Ok(id) = String::from_utf8_lossy(&text[1..]).parse::<u32>() {
             return ResName::Id(id);

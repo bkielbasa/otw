@@ -12,16 +12,18 @@ pub(super) fn filetime_from_unix(secs: u64, nanos: u32) -> u64 {
     (secs + 11_644_473_600) * 10_000_000 + nanos as u64 / 100
 }
 
-pub(super) fn write_filetime(memory: &mut dyn GuestMemory, va: u32, value: u64) {
+/// A FILETIME at a whole address (a 64-bit program's may be above 4 GiB
+/// with a low half of 0, no NULL, #2028): its two DWORDs.
+pub(super) fn write_filetime(memory: &mut dyn GuestMemory, va: u64, value: u64) {
     if va != 0 {
-        let _ = memory.write_u32(va, value as u32);
-        let _ = memory.write_u32(va + 4, (value >> 32) as u32);
+        let _ = memory.write_u32_at(va, value as u32);
+        let _ = memory.write_u32_at(va + 4, (value >> 32) as u32);
     }
 }
 
-pub(super) fn read_filetime(memory: &mut dyn GuestMemory, va: u32) -> u64 {
-    let lo = memory.read_u32(va).unwrap_or(0) as u64;
-    let hi = memory.read_u32(va + 4).unwrap_or(0) as u64;
+pub(super) fn read_filetime(memory: &mut dyn GuestMemory, va: u64) -> u64 {
+    let lo = memory.read_u32_at(va).unwrap_or(0) as u64;
+    let hi = memory.read_u32_at(va + 4).unwrap_or(0) as u64;
     lo | (hi << 32)
 }
 

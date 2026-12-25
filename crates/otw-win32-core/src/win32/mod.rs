@@ -1237,6 +1237,12 @@ pub(crate) fn copy_path(
     size: u32,
     path: &[u8],
 ) -> u32 {
+    copy_path_at(memory, u64::from(buffer), size, path)
+}
+
+/// [`copy_path`] into a buffer at a whole address: a 64-bit program's may
+/// be above 4 GiB with a low half of 0, no NULL (#2028).
+pub(crate) fn copy_path_at(memory: &mut dyn GuestMemory, buffer: u64, size: u32, path: &[u8]) -> u32 {
     let required = path.len() as u32 + 1;
     if buffer == 0 || size < required {
         return required;
@@ -1244,7 +1250,7 @@ pub(crate) fn copy_path(
     let mut bytes = Vec::with_capacity(required as usize);
     bytes.extend_from_slice(path);
     bytes.push(0);
-    if memory.write_bytes(buffer, &bytes).is_some() {
+    if memory.write_bytes_at(buffer, &bytes).is_some() {
         path.len() as u32
     } else {
         required

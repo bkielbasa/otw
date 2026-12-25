@@ -502,7 +502,10 @@ pub fn dispatch(
         // Registry hives cannot be loaded or saved.
         "RegLoadKeyA" | "RegUnLoadKeyA" | "RegSaveKeyA" => 120,
         // (from, to, flags) and (from, to, progress routine, its data, flags).
-        "MoveFileExA" | "MoveFileWithProgressA" => move_file(ctx, memory, args[0], args[1], if name == "MoveFileExA" { args[2] } else { args[4] }),
+        "MoveFileExA" | "MoveFileWithProgressA" => {
+            let (from, to) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1));
+            move_file(ctx, memory, from, to, if name == "MoveFileExA" { args[2] } else { args[4] })
+        }
         "EnumResourceTypesA" => 1,
         // Drive C: (and D:).
         "GetLogicalDriveStringsA" => {
@@ -2093,12 +2096,13 @@ pub fn vxd_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
 /// is ERROR_ALREADY_EXISTS without MOVEFILE_REPLACE_EXISTING, whatever is
 /// there and whoever has it open; with it, a directory, a read-only file
 /// or a file with any handle open there is ERROR_ACCESS_DENIED. The
-/// file's own name (in any case) is not taken.
-pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, to: u32, flags: u32) -> u32 {
+/// file's own name (in any case) is not taken. The paths' pointers whole:
+/// a 64-bit program's may be above 4 GiB with a low half of 0 (#2028).
+pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u64, to: u64, flags: u32) -> u32 {
     use crate::win32::pending_moves::{MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING};
     if flags & MOVEFILE_DELAY_UNTIL_REBOOT != 0 {
-        let from = crate::win32::crt::absolute(ctx, &crate::win32::crt::read_path(ctx, memory, from));
-        let to = if to == 0 { Vec::new() } else { crate::win32::crt::read_path(ctx, memory, to) };
+        let from = crate::win32::crt::absolute(ctx, &crate::win32::crt::read_path_at(ctx, memory, from));
+        let to = if to == 0 { Vec::new() } else { crate::win32::crt::read_path_at(ctx, memory, to) };
         let to = (!to.is_empty()).then(|| crate::win32::crt::absolute(ctx, &to));
         let token = crate::win32::security::handles::effective(ctx);
         return match crate::win32::pending_moves::record(&token, &from, to.as_deref(), flags) {
@@ -2109,8 +2113,8 @@ pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, to: 
             }
         };
     }
-    let from = crate::win32::crt::read_path(ctx, memory, from);
-    let to = if to == 0 { Vec::new() } else { crate::win32::crt::read_path(ctx, memory, to) };
+    let from = crate::win32::crt::read_path_at(ctx, memory, from);
+    let to = if to == 0 { Vec::new() } else { crate::win32::crt::read_path_at(ctx, memory, to) };
     let replace = flags & MOVEFILE_REPLACE_EXISTING != 0;
     // On a share (#479).
     let remote = if to.is_empty() {

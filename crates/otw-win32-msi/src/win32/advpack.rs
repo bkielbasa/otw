@@ -349,7 +349,7 @@ pub fn dispatch(
                 }
             }
             let path_va = ctx.shared.borrow_mut().heap.alloc(260).unwrap_or(0);
-            call(ctx, memory, "KERNEL32.dll", "GetModuleFileNameA", &[args[0], path_va, 260]);
+            call(ctx, memory, "KERNEL32.dll", "GetModuleFileNameA", &[args[0], path_va, 260]); // guard: values (the module's handle)
             let path = text(memory, path_va);
             ctx.shared.borrow_mut().heap.free(path_va);
             inf.define("_SYS_MOD_PATH", &path);

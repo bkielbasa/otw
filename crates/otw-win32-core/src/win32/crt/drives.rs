@@ -318,12 +318,13 @@ pub fn volume_device(letter: u8) -> String {
 }
 
 /// The drive letter a root path names (`C:\`, `d:`), its first byte (a
-/// unit, wide); C: for none or a path without one.
-pub fn root_letter(memory: &mut dyn crate::win32::GuestMemory, va: u32, wide: bool) -> u8 {
+/// unit, wide); C: for none or a path without one. `va` whole: a 64-bit
+/// program's may be above 4 GiB with a low half of 0, no NULL (#2028).
+pub fn root_letter(memory: &mut dyn crate::win32::GuestMemory, va: u64, wide: bool) -> u8 {
     if va == 0 {
         return b'C';
     }
-    let bytes = memory.read_bytes(va, if wide { 4 } else { 2 }).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, if wide { 4 } else { 2 }).unwrap_or_default();
     let (first, second) = if wide { (bytes.first().copied(), bytes.get(2).copied()) } else { (bytes.first().copied(), bytes.get(1).copied()) };
     match (first, second) {
         (Some(letter), Some(b':')) if letter.is_ascii_alphabetic() => letter.to_ascii_uppercase(),

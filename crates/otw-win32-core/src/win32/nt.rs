@@ -2040,14 +2040,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // where the file's position is.)
                 let high = alloc(ctx, 4);
                 let _ = memory.write_u32(high, 0);
-                win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), 0, high, 2]);
+                win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), 0, high, 2]); // guard: values (the file's handle; `high` is OTW's)
                 ctx.shared.borrow_mut().heap.free(high);
             } else if offset >= 0 && (write || p(6) != 0) {
                 // (A read of no bytes leaves the position where it was,
                 // whatever the offset: eof1191.c, #1191.)
                 let high = alloc(ctx, 4);
                 let _ = memory.write_u32(high, (offset >> 32) as u32);
-                win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), offset as u32, high, 0]);
+                win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), offset as u32, high, 0]); // guard: values (the file's handle; `high` is OTW's)
                 ctx.shared.borrow_mut().heap.free(high);
             }
             let done = alloc(ctx, 4);

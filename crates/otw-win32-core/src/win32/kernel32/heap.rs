@@ -15,6 +15,13 @@ pub(super) const LMEM_DISCARDABLE: u32 = 0xF00;
 pub(super) const GMEM_DDESHARE: u32 = 0x2000;
 pub(super) const GMEM_DISCARDED: u32 = 0x4000;
 
+/// The block or handle of OTW's heap that argument `index` names: they
+/// are all below 4 GiB, so a 64-bit program's pointer above names none of
+/// them (u32::MAX, no block), not the block at its low half (#2028).
+pub(super) fn heap_arg(ctx: &ApiContext, args: &[u32], index: usize) -> u32 {
+    u32::try_from(crate::win32::x64::whole_arg(ctx, args, index)).unwrap_or(u32::MAX)
+}
+
 /// Write a moveable block's handle slot as Windows NT keeps it (Wine's
 /// `struct mem_entry`): at the handle the data's address, before it the
 /// flags (used, moveable, discardable, discarded) and the lock count, so
