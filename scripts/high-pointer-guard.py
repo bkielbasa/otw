@@ -948,6 +948,25 @@ GUARDED = {
     "StrChrNW", "StrChrNIW", "StrPBrkA", "StrPBrkW", "RtlImageNtHeader", "RtlImageDirectoryEntryToData",
     "InternalGetWindowText", "GetWindowInfo", "GetBrushOrgEx", "_hwrite", "_makepath", "_wmakepath",
     "_memicmp",
+    # Round 20 (#2028): the built-in controls' procedures, followed into
+    # `builtin_proc` (the scroll bar's SBM_GETRANGE, the progress bar's
+    # PBM_GETRANGE, the combo box's CB_GETDROPPEDCONTROLRECT, the rich
+    # edit's EM_STREAMIN, DefMDIChildProc's WINDOWPOS, controls/
+    # range_high_tests.rs), the common controls' (the list view's drag
+    # images, the RECT it hands its header and its header's notifications,
+    # the property sheet's titles and PSM_ISDIALOGMESSAGE, the STYLESTRUCTs,
+    # the task dialog's and SysLink's structures), DestroyPropertySheetPage
+    # and the HIMAGELISTs (comctl32/tests/lparam_high.rs).
+    "DefWindowProcA", "DefMDIChildProcA", "DefDlgProcA", "OTW_ButtonProc", "OTW_EditProc",
+    "OTW_StaticProc", "OTW_ListBoxProc", "OTW_ComboBoxProc", "OTW_ScrollBarProc", "OTW_MDIClientProc",
+    "OTW_MenuProc", "OTW_ColorPanelProc", "OTW_RichEditProc", "OTW_ConsoleProc", "OTW_OleClipboardProc",
+    "OTW_TaskDialogProc", "OTW_PropSheetProc", "OTW_ListViewProc", "OTW_LabelEditProc", "OTW_DateTimeProc",
+    "OTW_UpDownProc", "OTW_TrackbarProc", "OTW_SysLinkProc", "DestroyPropertySheetPage", "ImageList_Destroy",
+    "ImageList_GetImageCount", "ImageList_SetImageCount", "ImageList_Remove", "ImageList_GetIconSize",
+    "ImageList_SetIconSize", "ImageList_GetBkColor", "ImageList_SetBkColor", "ImageList_Add",
+    "ImageList_AddMasked", "ImageList_Replace", "ImageList_ReplaceIcon", "ImageList_GetIcon",
+    "ImageList_Duplicate", "ImageList_Copy", "ImageList_Merge", "ImageList_SetOverlayImage",
+    "ImageList_GetImageInfo", "ImageList_Draw", "ImageList_DrawEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
@@ -1035,6 +1054,9 @@ ARM = re.compile(r'^(\s*)((?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+"'
                  r'|\((?:_|[A-Z][\w:]*(?:\s*\|\s*[A-Z][\w:]*)*)\s*,\s*(?:"[A-Za-z0-9_]+"\s*\|\s*)*"[A-Za-z0-9_]+"\s*\))'
                  r'\s*(?:if\b.*)?=>')
 NAME = re.compile(r'"([A-Za-z0-9_]+)"')
+# The first line of an arm's names that go on, and a line going on.
+NAMES_ONLY = re.compile(r'^\s*"[A-Za-z0-9_]+"(?:\s*\|\s*"[A-Za-z0-9_]+")*\s*\|?\s*$')
+NAMES_MORE = re.compile(r'^\s*\|?\s*"[A-Za-z0-9_]+"(?:\s*\|\s*"[A-Za-z0-9_]+")*\s*(?:\|\s*$|=>.*$|$)')
 
 
 def indent(line):
@@ -1046,13 +1068,26 @@ def arms(lines):
     i = 0
     while i < len(lines):
         m = ARM.match(lines[i])
+        # Names on more lines than one (`"A" | "B"\n | "C" => ..`, Round
+        # 20): read as the line of their `=>`.
+        last = i
+        if not m and NAMES_ONLY.match(lines[i]):
+            joined = lines[i]
+            while last + 1 < len(lines) and NAMES_MORE.match(lines[last + 1]):
+                last += 1
+                joined += " " + lines[last].strip()
+                if "=>" in lines[last]:
+                    m = ARM.match(joined)
+                    break
+            if not m:
+                last = i
         if not m:
             i += 1
             continue
         depth = len(m.group(1))
         names = NAME.findall(m.group(2))
-        body = [lines[i]]
-        j = i + 1
+        body = lines[i:last + 1]
+        j = last + 1
         while j < len(lines):
             line = lines[j]
             stripped = line.strip()
@@ -1328,7 +1363,10 @@ def is_name_plus(text, name):
 
 def helper_functions(text):
     """(name, [u32 parameter name or None by position], body) of each free
-    function in `text` that takes guest memory (a `memory` parameter)."""
+    function in `text` that takes guest memory (a `memory` parameter). A
+    `&[u32]` parameter, a call's narrow arguments handed on whole as the
+    slice (`builtin_proc(ctx, memory, name, args)`, Round 20), is named
+    with SLICE before it."""
     for m in FN.finditer(text):
         end = closing(text, m.end() - 1)
         if end is None:
@@ -1342,7 +1380,8 @@ def helper_functions(text):
         names = []
         for p in params:
             pm = re.fullmatch(r"\s*(?:mut\s+)?([a-z_]\w*)\s*:\s*u32\s*", p)
-            names.append(pm.group(1) if pm else None)
+            sm = re.fullmatch(r"\s*(?:mut\s+)?([a-z_]\w*)\s*:\s*&\s*\[\s*u32\s*\]\s*", p)
+            names.append(pm.group(1) if pm else SLICE + sm.group(1) if sm else None)
         brace = text.find("{", end)
         if brace < 0 or ";" in text[end:brace]:
             continue
@@ -1379,25 +1418,98 @@ def helper_index(texts):
         for i, param in enumerate(params):
             if param is None:
                 continue
+            if param.startswith(SLICE):
+                if any(p.search(body) for p in slice_patterns(slice_bound(body, param))):
+                    positions.add(SLICE_AT + i)
+                continue
             cut = r"\b" + re.escape(param) + r"\b"
             uses = [re.compile(t.replace("{cut}", cut)) for t in HELPER_TEMPLATES]
             if any(u.search(body) for u in uses):
                 positions.add(i)
         index.setdefault((name, len(params), memory), set()).update(positions)
     # Through the helpers a parameter is passed to.
-    for _ in range(4):
+    slices = {}
+    for _ in range(12):
         changed = False
         for name, (memory, params), body in found:
             have = index[(name, len(params), memory)]
+            for i, param in enumerate(params):
+                if param is None or not param.startswith(SLICE) or SLICE_AT + i in have:
+                    continue
+                key = (name, len(params), memory, i, body)
+                if key not in slices:
+                    slices[key] = (slice_bound(body, param), outside_arms(body))
+                bound, top = slices[key]
+                if bound and cut_to_helper(body, bound, index, cuts=False) is not None:
+                    have.add(SLICE_AT + i)
+                    changed = True
+                # (The slice handed on whole outside its own arms.)
+                elif any(is_slice(args[at], param[len(SLICE):])
+                         for callee, args in body_calls(top) for at in helper_takes(index, callee, args)):
+                    have.add(SLICE_AT + i)
+                    changed = True
             for callee, args in body_calls(body):
                 for at in helper_takes(index, callee, args):
                     for i, param in enumerate(params):
-                        if param is not None and i not in have and is_name_plus(args[at], param):
+                        if param is None or param.startswith(SLICE):
+                            continue
+                        if i not in have and is_name_plus(args[at], param):
                             have.add(i)
                             changed = True
         if not changed:
             break
     return {key: p for key, p in index.items() if p}
+
+
+# A `&[u32]` parameter's name in `helper_functions`, and its position in
+# `helper_index`'s from this on (Round 20, #2028).
+SLICE = "[]"
+SLICE_AT = 1000
+
+
+def is_slice(text, name="args"):
+    """`text` is the slice `name` handed on as it is (`args`, `&args[..]`)."""
+    return re.fullmatch(r"\s*&?\s*" + re.escape(name) + r"\s*(?:\[\s*\.\.\s*\])?\s*", text) is not None
+
+
+def slice_bound(body, param):
+    """The locals a helper binds to elements of its `&[u32]` parameter
+    outside its own arms on names (`let (hwnd, msg, wparam, lparam) =
+    (args[0], args[1], args[2], args[3]);` in `builtin_proc`, Round 20):
+    what its arms hand on is the caller's cut argument. A slice element
+    used inside such an arm is that arm's, which is checked itself (the
+    tables a dispatch hands its `args` on to)."""
+    name = param[len(SLICE):]
+    top = outside_arms(body)
+    if name != "args":
+        top = re.sub(r"\b" + re.escape(name) + r"\s*\[", "args[", top)
+    # Only a window procedure's: the slice a message (hwnd, msg, wParam,
+    # lParam). The other helpers given `args` whole are #2246's.
+    if not WINDOW_MESSAGE.search(top):
+        return set()
+    return bound_names(top)
+
+
+def outside_arms(body):
+    """`body`'s lines that are in none of its arms on names."""
+    lines = body.splitlines()
+    inside = set()
+    for _, first, arm_lines in arms(lines):
+        inside.update(range(first, first + len(arm_lines)))
+    return "\n".join(line for i, line in enumerate(lines) if i not in inside)
+
+
+# A window procedure's slice taken as its message.
+WINDOW_MESSAGE = re.compile(r"\blet\s*\(\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*\)\s*=\s*"
+                            r"\(\s*args\[0\]\s*,\s*args\[1\]\s*,\s*args\[2\]\s*,\s*args\[3\]\s*\)")
+
+
+def slice_patterns(bound):
+    """TEMPLATES with `{cut}` one of the names `bound` alone."""
+    if not bound:
+        return []
+    cut = r"(?:" + "|".join(r"\b" + re.escape(n) + r"\b" for n in sorted(bound)) + r")"
+    return [re.compile(t.replace("{cut}", cut)) for t in TEMPLATES]
 
 
 # The message structures OTW itself makes and sends a window procedure
@@ -1421,18 +1533,23 @@ def helper_takes(index, callee, args):
     for at, arg in enumerate(args):
         if re.fullmatch(r"\s*(?:&\s*(?:mut\s+)?\*?)?(?:[a-z_]\w*\.)*(?:memory|m|mem)\s*", arg):
             out |= index.get((callee, len(args), at), set())
-    return out
+    # (A `&[u32]` parameter's position is SLICE_AT on: an element of the
+    # slice handed on is the address, not the slice; Round 20.)
+    return {at - SLICE_AT if at >= SLICE_AT else at for at in out
+            if at < SLICE_AT or re.fullmatch(r"\s*&?\s*[a-z_]\w*\s*(?:\[\s*\.\.\s*\])?\s*", args[at - SLICE_AT])}
 
 
-def cut_to_helper(code, bound, helpers):
+def cut_to_helper(code, bound, helpers, cuts=True):
     """The helper a cut argument (or a local bound to one) is passed to as
-    a `u32` it uses as an address (#2084), or None."""
+    a `u32` it uses as an address (#2084), or None. The narrow `args`
+    handed on as the slice to one that uses its elements so is a cut too
+    (Round 20). With `cuts` off only the locals `bound` count."""
     if not helpers:
         return None
     for callee, args in body_calls(code):
         for at in sorted(helper_takes(helpers, callee, args)):
             arg = args[at]
-            if is_cut(arg) or any(is_name_plus(arg, name) for name in bound):
+            if (cuts and (is_cut(arg) or is_slice(arg))) or any(is_name_plus(arg, name) for name in bound):
                 return callee
     return None
 
@@ -2134,6 +2251,54 @@ fn raw_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32,
         "OTW_RawProc" => raw_proc(ctx, memory, args[0], args[1], args[2], args[3]),
 ''', True, helpers)
     assert [f.split(":")[1] for f in found] == ["3", "4"], found
+    # Round 20: a window procedure given the narrow `args` as its slice
+    # (`builtin_proc`) is followed, through the message it binds outside
+    # its arms, to a control's procedure using lParam cut; one whose
+    # lParam is whole is clean. A dispatch handing `args` on inside an
+    # arm is that arm's (checked itself), not followed. An arm's names on
+    # more lines than one are read as one arm.
+    helpers = helper_index(['''
+pub(super) fn builtin_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+    match name {
+        "OTW_CutProc" => cut_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        _ => whole_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+fn cut_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let _ = memory.write_u32(lparam, 1);
+}
+fn whole_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+    let _ = memory.write_u32_at(at, 1);
+}
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    match name {
+        "Foo" => {
+            let out = args[1];
+            let _ = memory.write_u32(out, 0);
+        }
+        _ => 0,
+    }
+}
+pub fn clean(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+    whole_proc(ctx, memory, hwnd, msg, wparam, lparam)
+}
+'''])
+    assert helpers.get(("builtin_proc", 4, 1)) == {SLICE_AT + 3}, helpers
+    assert ("dispatch", 4, 1) not in helpers and ("clean", 4, 1) not in helpers, helpers
+    assert ("whole_proc", 6, 1) not in helpers, helpers
+    found = check_text("x.rs", '''
+        "DefWindowProcA" | "OTW_EditProc"
+        | "OTW_CutProc" => {
+            ok(builtin_proc(ctx, memory, name, args))
+        }
+        "Sleep" => crate::win32::sync::dispatch(ctx, memory, "Sleep", args),
+        "OTW_Clean" => clean(ctx, memory, name, args),
+''', True, helpers)
+    assert [f.split(":")[1] for f in found] == ["4"], found
+    assert "DefWindowProcA/OTW_EditProc/OTW_CutProc hands a cut argument to builtin_proc" in found[0], found
 
 
 def self_test_reach():
