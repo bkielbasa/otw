@@ -254,7 +254,7 @@ fn a_second_process_reads_the_keyboard_as_keys2088_did() {
             Step::Key(vk, down) => pressed(vk, down),
             Step::Button(down) => buttons(u8::from(down)),
             Step::Read('C', line) => {
-                assert_eq!(before_reading(&mut gui, 2, 1), now().is_some());
+                before_reading(&mut gui, 2, 1);
                 let (ks, kb, _) = reading(line);
                 let state = READ.map(|vk| super::super::side_state(&gui.keys, vk).unwrap_or(gui.keys[vk]));
                 let value = state.map(|s| (if s & 0x80 != 0 { 0xFF80 } else { 0 }) | u16::from(s & 1));
@@ -265,6 +265,158 @@ fn a_second_process_reads_the_keyboard_as_keys2088_did() {
         }
     }
     assert!(reads > 20, "{reads}");
+}
+
+/// keys2088.c's round 2097, run right after the first round on the same
+/// desktop (Server 2025's; 2022's the same keys).
+const KEYS2097: &str = include_str!("../user/testdata/keys2097-windows.txt");
+
+/// The keys a read of either round names, and their virtual keys.
+const NAMED: [(&str, usize); 14] = [
+    ("ctrl", 0x11),
+    ("lctrl", 0xA2),
+    ("shift", 0x10),
+    ("k", 0x4B),
+    ("a", 0x41),
+    ("1", 0x31),
+    ("f5", 0x74),
+    ("space", 0x20),
+    ("caps", 0x14),
+    ("num", 0x90),
+    ("scroll", 0x91),
+    ("lbutton", 0x01),
+    ("rbutton", 0x02),
+    ("xbutton1", 0x05),
+];
+
+/// A read's GetKeyState values: each key's virtual key and value.
+fn key_states(line: &str) -> Vec<(usize, u16)> {
+    let ks = line.split(" | ").next().unwrap();
+    let words: Vec<&str> = ks.split(' ').skip_while(|w| *w != "ks").skip(1).collect();
+    words.chunks(2).map(|c| (NAMED.iter().find(|n| n.0 == c[0]).unwrap().1, u16::from_str_radix(c[1], 16).unwrap())).collect()
+}
+
+/// The mouse's buttons as `buttons` takes them, after a SendInput line of
+/// either round (`sent`: what follows "-- SendInput ").
+fn button_sent(flags: &mut u8, sent: &str) -> bool {
+    let bit = if sent.starts_with("left button") {
+        1
+    } else if sent.starts_with("right button") {
+        2
+    } else if sent.starts_with("X button 1") {
+        8
+    } else {
+        return false;
+    };
+    if sent.contains(" down") {
+        *flags |= bit;
+    } else {
+        *flags &= !bit;
+    }
+    true
+}
+
+/// #2097, #2088: every read of the threads that are not the foreground
+/// and get no input (Q, a queue and no window; T and T2, a GetKeyState
+/// their only USER32 call before; F, a new thread for each read; C, the
+/// second process), both rounds in turn against the keyboard told of the
+/// keys and buttons SendInput typed: the same values, down and toggle
+/// bits. A new one (F each time, and each of them at its first read)
+/// starts with the toggles of Ctrl, Shift, the locks and the buttons
+/// only: F's K, A, 1, F5 and Space 0 whatever the keyboard's, and at the
+/// second round's start everybody's K 0, the keyboard's toggled by the
+/// first round's five presses. One made before the last key went down
+/// reads the keyboard's from the next change on.
+#[test]
+fn threads_not_in_front_read_as_both_rounds_did_new_ones_their_first_toggles() {
+    let _keyboard = keyboard();
+    let mut reads = 0;
+    let mut flags = 0u8;
+    for run in [KEYS2088, KEYS2097] {
+        // (Each round a process of its own: its threads new.)
+        let mut threads: Vec<(&str, GuiState)> = Vec::new();
+        for line in run.lines() {
+            if let Some(sent) = line.strip_prefix("-- SendInput ") {
+                if button_sent(&mut flags, sent) {
+                    buttons(flags);
+                } else {
+                    let words: Vec<&str> = sent.split(' ').collect();
+                    pressed(u32::from_str_radix(words[0], 16).unwrap(), words[1] == "down:");
+                }
+                continue;
+            }
+            let Some(read) = line.strip_prefix("R ").filter(|l| !l.contains("timed out")) else { continue };
+            let who = read.split(' ').next().unwrap();
+            if !["F", "Q", "T", "T2", "C"].contains(&who) {
+                continue;
+            }
+            let at = match threads.iter().position(|t| t.0 == who) {
+                Some(at) if who != "F" => at,
+                _ => {
+                    threads.retain(|t| t.0 != who);
+                    threads.push((who, GuiState::default()));
+                    threads.len() - 1
+                }
+            };
+            let gui = &mut threads[at].1;
+            before_reading(gui, 2, 1);
+            for (vk, windows) in key_states(line) {
+                let state = super::super::side_state(&gui.keys, vk).unwrap_or(gui.keys[vk]);
+                let ours = (if state & 0x80 != 0 { 0xFF80 } else { 0 }) | u16::from(state & 1);
+                assert_eq!(ours, windows, "vk {vk:#x}: {line}");
+            }
+            reads += 1;
+        }
+    }
+    assert!(reads > 50, "{reads}");
+}
+
+/// What a new thread's state starts with, key by key (round 2097): the
+/// keyboard's down bits, and its toggle bits for the modifiers, the
+/// locks and the mouse's buttons only; once taken, every key's.
+#[test]
+fn a_process_never_given_the_keys_takes_only_some_toggles_first() {
+    let mut held = Held::new();
+    for vk in [0x4B, 0x41, 0xA2, 0x14, 0x90] {
+        held.key(vk, true);
+        held.key(vk, false);
+    }
+    held.key(0x41, true);
+    held.button(0x02, true);
+    let mut gui = GuiState::default();
+    take(&mut gui, &held);
+    assert_eq!((gui.keys[0x4B], gui.keys[0x41]), (0, 0x80), "K's toggle 0; A held (toggled twice)");
+    assert_eq!((gui.keys[0x11], gui.keys[0xA2], gui.keys[0x14], gui.keys[0x90], gui.keys[0x02]), (0x01, 0x01, 0x01, 0x01, 0x81));
+    assert_eq!(gui.keyboard_seen, Some(held.changes));
+    take(&mut gui, &held);
+    assert_eq!(gui.keys[0x4B], 0x01, "the second time, the keyboard's");
+}
+
+/// A process not in front takes the keyboard's keys only once a key or
+/// button changed since it last did (round 2097's start: T, B, Q and C,
+/// made before it, read K's toggle 0 though the keyboard's was on), and
+/// not while a button's input or message waits for it (B, pressed over:
+/// its own state, the button up).
+#[test]
+fn a_process_not_in_front_takes_the_keys_after_a_change_and_not_with_a_button_waiting() {
+    let _keyboard = keyboard();
+    let mut gui = GuiState::default();
+    pressed(0x4B, true);
+    pressed(0x4B, false);
+    assert!(before_reading(&mut gui, 2, 1), "the first time");
+    assert_eq!(gui.keys[0x4B], 0, "a new thread's: K's toggle 0");
+    assert!(!before_reading(&mut gui, 2, 1), "nothing changed since");
+    assert_eq!(gui.keys[0x4B], 0);
+    buttons(1);
+    gui.input.push_back(RawInput::Button { x: 0, y: 0, button: 0, down: true });
+    assert!(!before_reading(&mut gui, 2, 1), "the button's input waits");
+    gui.input.clear();
+    gui.queue.push_back(crate::win32::GuestMessage { hwnd: 0x10, message: 0x0201, wparam: 1, lparam: 0 });
+    assert!(!before_reading(&mut gui, 2, 1), "its message waits");
+    assert_eq!(gui.keys[0x01], 0);
+    gui.queue.clear();
+    assert!(before_reading(&mut gui, 2, 1));
+    assert_eq!((gui.keys[0x4B], gui.keys[0x01]), (0x01, 0x81), "the keyboard's, every toggle");
 }
 
 #[test]

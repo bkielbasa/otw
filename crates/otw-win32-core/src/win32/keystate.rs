@@ -65,13 +65,47 @@ pub fn routed(gui: &mut GuiState, vk: u32, down: bool) {
     change(&mut gui.async_keys, vk, down, true);
 }
 
-/// A mouse button went down or up (its message's place in the queue does
-/// not change what GetKeyState says of it), or a modal loop took a key
-/// from the input (no message comes of it): both states follow at once.
+/// A modal loop took a key or a mouse button from the input (no message
+/// comes of it): both states follow at once, each press toggling.
 pub fn at_once(gui: &mut GuiState, vk: u32, down: bool) {
     for keys in [&mut gui.keys, &mut gui.async_keys] {
-        change(keys, vk, down, false);
+        change(keys, vk, down, true);
     }
+}
+
+/// A mouse button `routed` became no message to take (RIDEV_NOLEGACY, a
+/// pointer message in its place): GetKeyState's state follows it at once.
+pub fn no_message(gui: &mut GuiState, vk: u32, down: bool) {
+    change(&mut gui.keys, vk, down, true);
+}
+
+/// The virtual key of a mouse button message (VK_LBUTTON, VK_RBUTTON,
+/// VK_MBUTTON, VK_XBUTTON1 or 2 by the high word of its wParam), the
+/// client area's or the frame's, and whether it presses (a double click
+/// too). None for another message.
+pub fn button_of(message: &GuestMessage) -> Option<(u32, bool)> {
+    let x = || if message.wparam >> 16 == 2 { 0x06 } else { 0x05 };
+    Some(match message.message {
+        0x0201 | 0x0203 | 0x00A1 | 0x00A3 => (0x01, true),
+        0x0202 | 0x00A2 => (0x01, false),
+        0x0204 | 0x0206 | 0x00A4 | 0x00A6 => (0x02, true),
+        0x0205 | 0x00A5 => (0x02, false),
+        0x0207 | 0x0209 | 0x00A7 | 0x00A9 => (0x04, true),
+        0x0208 | 0x00A8 => (0x04, false),
+        0x020B | 0x020D | 0x00AB | 0x00AD => (x(), true),
+        0x020C | 0x00AC => (x(), false),
+        _ => return None,
+    })
+}
+
+/// Whether button `vk` is held for a modal loop of OTW's own (a caption
+/// dragged, a scroll bar or a menu followed): down as of the messages
+/// taken, and its release not waiting in the queue already (made a
+/// message by a PeekMessage meanwhile, which the loop's raw input never
+/// sees again: 9ca84f039, Firefox's windows followed the pointer until
+/// the next click).
+pub fn button_held(gui: &GuiState, vk: u32) -> bool {
+    gui.keys[vk as usize & 0xFF] & 0x80 != 0 && !gui.queue.iter().any(|m| button_of(m) == Some((vk, false)))
 }
 
 /// The Shift, Ctrl or Alt GetKeyState takes a key a program typed for
@@ -109,9 +143,15 @@ pub fn queued(gui: &mut GuiState, message: &GuestMessage, side: Option<u32>, pre
 /// The key-downs taken whose characters may still be asked for.
 const TAKEN_PRESSES: usize = 32;
 
-/// A message was taken from the queue: a key message changes the state
-/// GetKeyState gives.
+/// A message was taken from the queue: a key or mouse button message
+/// changes the state GetKeyState gives (keys2088.c, #2097: the left, right
+/// and first X button pressed over the foreground window are up for it
+/// until it takes their message, each press toggling).
 pub fn taken(gui: &mut GuiState, message: &GuestMessage) {
+    if let Some((vk, down)) = button_of(message) {
+        change(&mut gui.keys, vk, down, true);
+        return;
+    }
     let down = match message.message {
         WM_KEYDOWN | WM_SYSKEYDOWN => true,
         WM_KEYUP | WM_SYSKEYUP => false,
@@ -257,12 +297,63 @@ mod tests {
     }
 
     #[test]
-    fn mouse_buttons_change_both_at_once() {
+    fn input_a_modal_loop_takes_changes_both_at_once() {
         let mut gui = GuiState::default();
         at_once(&mut gui, 0x01, true);
-        assert_eq!((gui.keys[0x01], gui.async_keys[0x01]), (0x80, 0x80));
+        assert_eq!((gui.keys[0x01], gui.async_keys[0x01]), (0x81, 0x81), "pressed: toggled");
         at_once(&mut gui, 0x01, false);
-        assert_eq!((gui.keys[0x01], gui.async_keys[0x01]), (0, 0));
+        assert_eq!((gui.keys[0x01], gui.async_keys[0x01]), (0x01, 0x01));
+    }
+
+    /// #2097: each button's message, the client area's and the frame's,
+    /// presses or lets go its button; GetKeyState follows as it is taken,
+    /// each press toggling (keys2088.c round 2097: the right button
+    /// FF81 once its WM_RBUTTONDOWN is taken, 0001 after its up).
+    #[test]
+    fn a_button_message_taken_changes_its_buttons_state() {
+        let cases = [
+            (0x0201, 0, (0x01, true)),
+            (0x0203, 0, (0x01, true)),
+            (0x0202, 0, (0x01, false)),
+            (0x00A1, 2, (0x01, true)),
+            (0x00A2, 2, (0x01, false)),
+            (0x0204, 0, (0x02, true)),
+            (0x00A5, 2, (0x02, false)),
+            (0x0208, 0, (0x04, false)),
+            (0x020B, 0x0001_0020, (0x05, true)),
+            (0x020C, 0x0002_0000, (0x06, false)),
+            (0x00AB, 0x0002_0002, (0x06, true)),
+        ];
+        for (message, wparam, expected) in cases {
+            assert_eq!(button_of(&GuestMessage { hwnd: 1, message, wparam, lparam: 0 }), Some(expected), "{message:#x}");
+        }
+        assert_eq!(button_of(&key(0x0200, 0)), None, "a move");
+        let mut gui = GuiState::default();
+        let rbutton = |message| GuestMessage { hwnd: 1, message, wparam: 2, lparam: 0 };
+        routed(&mut gui, 0x02, true);
+        assert_eq!((gui.keys[0x02], gui.async_keys[0x02]), (0, 0x81), "routed: the keyboard's only");
+        gui.queue.push_back(rbutton(0x0204));
+        taken(&mut gui, &rbutton(0x0204));
+        assert_eq!(gui.keys[0x02], 0x81, "A P: rbutton FF81");
+        taken(&mut gui, &rbutton(0x0205));
+        assert_eq!(gui.keys[0x02], 0x01, "A P: rbutton 0001");
+    }
+
+    /// A modal loop of OTW's own holds a button while it is down for the
+    /// messages taken and its release is not queued already.
+    #[test]
+    fn a_button_is_held_until_its_release_is_taken_or_queued() {
+        let mut gui = GuiState::default();
+        assert!(!button_held(&gui, 0x01));
+        taken(&mut gui, &key(0x0201, 1));
+        assert!(button_held(&gui, 0x01));
+        gui.queue.push_back(key(0x0205, 0));
+        assert!(button_held(&gui, 0x01), "another button's release");
+        gui.queue.push_back(key(0x00A2, 2));
+        assert!(!button_held(&gui, 0x01), "its release waits");
+        gui.queue.clear();
+        taken(&mut gui, &key(0x0202, 0));
+        assert!(!button_held(&gui, 0x01));
     }
 
     fn key_at(message: u32, vk: u32, scan: u32, extended: bool) -> GuestMessage {

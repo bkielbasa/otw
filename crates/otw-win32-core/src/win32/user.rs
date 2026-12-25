@@ -149,6 +149,8 @@ mod keyboard2077_tests;
 #[cfg(test)]
 mod keyboard2088_tests;
 #[cfg(test)]
+mod keyboard2097_tests;
+#[cfg(test)]
 mod script_tests;
 #[cfg(test)]
 mod deadqueue_tests;
@@ -267,28 +269,6 @@ pub const WM_MOVING: u32 = 0x0216;
 pub const WM_ENTERSIZEMOVE: u32 = 0x0231;
 pub const WM_EXITSIZEMOVE: u32 = 0x0232;
 
-/// Caps Lock (bit 0), Num Lock (1), Scroll Lock (2) on: the session's, as
-/// the desktop follows the keyboards; GetKeyState's toggle bits for
-/// VK_CAPITAL, VK_NUMLOCK and VK_SCROLL.
-static LOCK_TOGGLES: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
-
-pub fn set_lock_toggles(caps: bool, num: bool, scroll: bool) {
-    LOCK_TOGGLES.store(caps as u8 | (num as u8) << 1 | (scroll as u8) << 2, core::sync::atomic::Ordering::Release);
-}
-
-/// A key's state as GetKeyState gives it: the lock keys' toggle bits are
-/// the session's.
-fn key_state(keys: &[u8], vk: usize) -> u8 {
-    let state = keys.get(vk).copied().unwrap_or(0);
-    let lock = match vk {
-        0x14 => 0,
-        0x90 => 1,
-        0x91 => 2,
-        _ => return state,
-    };
-    let on = LOCK_TOGGLES.load(core::sync::atomic::Ordering::Acquire) & 1 << lock != 0;
-    (state & !1) | on as u8
-}
 const SPI_GETWHEELSCROLLLINES: u32 = 0x68;
 const SPI_GETWHEELSCROLLCHARS: u32 = 0x6C;
 pub const WM_MOUSEHWHEEL: u32 = 0x020E;

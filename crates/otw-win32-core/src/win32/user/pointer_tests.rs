@@ -60,23 +60,30 @@ fn the_wheel_goes_to_the_window_under_the_pointer() {
     assert!(ctx.shared.borrow().gui.queue.is_empty());
 }
 
+/// #2097: the lock keys' toggle bits are as of the key messages taken,
+/// like every key's (keys2088.c's A: Caps Lock pressed and let go, caps
+/// 0000 until it took the WM_KEYDOWN, 0001 after), GetKeyboardState's
+/// bytes too; GetAsyncKeyState tells nothing of them.
 #[test]
-fn the_lock_keys_toggle_bits_are_the_sessions() {
+fn the_lock_keys_toggle_bits_follow_the_messages_taken() {
     let ctx = ApiContext::default();
     let mut memory = crate::win32::nt6::testing::Sparse::new(4);
     let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
-    assert_eq!(call("GetKeyState", &[0x14]), 0);
-    set_lock_toggles(true, false, true);
+    let messages = [0x14, 0x91].map(|vk| [(WM_KEYDOWN, vk, true), (WM_KEYUP, vk, false)]).concat();
+    for &(_, vk, down) in &messages {
+        crate::win32::keystate::routed(&mut ctx.shared.borrow_mut().gui, vk, down);
+    }
+    assert_eq!(call("GetKeyState", &[0x14]), 0, "not taken: as it was");
+    for &(message, vk, _) in &messages {
+        crate::win32::keystate::taken(&mut ctx.shared.borrow_mut().gui, &GuestMessage { hwnd: 1, message, wparam: vk, lparam: 1 });
+    }
     assert_eq!(call("GetKeyState", &[0x14]), 1, "VK_CAPITAL toggled");
     assert_eq!(call("GetKeyState", &[0x90]), 0);
     assert_eq!(call("GetKeyState", &[0x91]), 1);
     assert_eq!(call("GetAsyncKeyState", &[0x14]), 0, "not held");
     assert_eq!(call("GetKeyboardState", &[0x2000]), 1);
-    set_lock_toggles(false, false, false);
     let keys = memory.read_bytes(0x2000, 256).unwrap();
     assert_eq!((keys[0x14], keys[0x90], keys[0x91]), (1, 0, 1));
-    assert_eq!(key_state(&[0x80; 256], 0x14), 0x80, "held, not toggled");
-    assert_eq!(key_state(&[0x81; 256], 0x41), 0x81, "other keys as they are");
 }
 
 /// A process with top-level popup windows (no frame: all client)

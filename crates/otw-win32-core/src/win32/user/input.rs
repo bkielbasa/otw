@@ -92,12 +92,19 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 RawInput::Button { button, down, .. } => (Some(button), down),
                 _ => (None, false),
             };
-            if let Some(button) = button {
-                let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
-                crate::win32::keystate::at_once(&mut ctx.shared.borrow_mut().gui, vk, down);
+            // The keyboard's state now; GetKeyState's follows when the
+            // program takes the button's message (`keystate::taken`,
+            // keys2088.c, #2097).
+            let vk = button.map(|button| [0x01u32, 0x02, 0x04][button.min(2) as usize]);
+            if let Some(vk) = vk {
+                crate::win32::keystate::routed(&mut ctx.shared.borrow_mut().gui, vk, down);
             }
-            // RIDEV_NOLEGACY: the mouse's raw input alone (#1612).
+            // RIDEV_NOLEGACY: the mouse's raw input alone (#1612); no
+            // message to take, GetKeyState follows at once.
             if crate::win32::rawinput::no_legacy(ctx, true) {
+                if let Some(vk) = vk {
+                    crate::win32::keystate::no_message(&mut ctx.shared.borrow_mut().gui, vk, down);
+                }
                 return false;
             }
             let capture = ctx.shared.borrow().gui.capture;
@@ -302,9 +309,11 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             }
             shared.gui.message_pos = (x, y);
             // (EnableMouseInPointer: a pointer message in its place, #1612.)
-            for message in crate::win32::rawinput::pointer::messages(&mut shared, message, (x, y), hit == HTCLIENT) {
-                shared.gui.queue.push_back(message);
+            let messages = crate::win32::rawinput::pointer::messages(&mut shared, message, (x, y), hit == HTCLIENT);
+            if let Some(vk) = vk.filter(|_| !messages.iter().any(|m| crate::win32::keystate::button_of(m).is_some())) {
+                crate::win32::keystate::no_message(&mut shared.gui, vk, down);
             }
+            shared.gui.queue.extend(messages);
             true
         }
         RawInput::Wheel { x, y, delta, horizontal } => {

@@ -2535,12 +2535,11 @@ impl Desktop {
     }
 }
 
-/// The lock keys changed: every keyboard's lights, and what programs see
-/// (GetKeyState's toggle bits).
+/// The lock keys changed: every keyboard's lights (programs see the
+/// toggle bits of the key messages they take, #2097).
 fn set_lights(locks: crate::keymap::Locks) {
     io::ps2_set_lights(locks.ps2_lights());
     crate::usb::hid::set_lights(locks.usb_lights());
-    otw_vm::win32::user::set_lock_toggles(locks.caps, locks.num, locks.scroll);
 }
 
 /// Make every program's active window inactive (each program's own thread

@@ -33,14 +33,13 @@ fn call(ctx: &ApiContext, program: &mut Program, name: &str, args: &[u32]) -> u3
 /// foreground, never a key for it): each of its reads, GetKeyState's
 /// value and GetKeyboardState's byte of Ctrl, the left Ctrl, Shift, K and
 /// the left button, is the keyboard's as SendInput left it, read at once
-/// (no message), toggle bits too. (Caps Lock's toggle is the session's
-/// lights, `set_lock_toggles`, not replayed here.)
+/// (no message), toggle bits too, Caps Lock's among them.
 #[test]
 fn a_program_not_in_front_reads_the_keyboard_in_get_key_state_as_on_windows() {
     let _keyboard = Keyboard::new();
     let (ctx, mut program) = program();
     crate::win32::foreground::set_by_user(0, 0);
-    let read: [(usize, u32); 5] = [(0, 0x11), (1, 0xA2), (2, 0x10), (3, 0x4B), (5, 0x01)];
+    let read: [(usize, u32); 6] = [(0, 0x11), (1, 0xA2), (2, 0x10), (3, 0x4B), (4, 0x14), (5, 0x01)];
     let mut reads = 0;
     for line in ORACLE.lines() {
         if let Some(sent) = line.strip_prefix("-- SendInput left button ") {

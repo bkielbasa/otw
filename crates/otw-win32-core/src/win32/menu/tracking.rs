@@ -1526,7 +1526,7 @@ pub fn mouse_system_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 /// WM_INITMENU of the bar, WM_CAPTURECHANGED, WM_MENUSELECT's end,
 /// WM_EXITMENULOOP), leaving the release to the window.
 pub fn mouse_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) {
-    let held = ctx.shared.borrow().gui.keys[0x01] & 0x80 != 0;
+    let held = crate::win32::keystate::button_held(&ctx.shared.borrow().gui, 0x01);
     if !held {
         send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
         send(ctx, memory, hwnd, WM_EXITMENULOOP, 0, 0);
@@ -1763,7 +1763,7 @@ pub(super) fn track_popup(
         close_to(ctx, memory, &mut tracker, 0);
         return 0;
     }
-    let right_drag = ctx.shared.borrow().gui.keys[0x02] & 0x80 != 0;
+    let right_drag = crate::win32::keystate::button_held(&ctx.shared.borrow().gui, 0x02);
     let (command, _) = run_loop(ctx, memory, &mut tracker, right_drag);
     tracked_result(ctx, owner, flags, command)
 }

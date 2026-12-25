@@ -230,6 +230,7 @@ pub(super) fn forget_messages(gui: &mut GuiState, hwnd: u32) {
     let keys_to = [gui.focus_hwnd, gui.active_hwnd]
         .into_iter()
         .find(|&h| h != 0 && h != hwnd && gui.window(h).is_some() && !is_descendant(gui, h, hwnd));
+    let mut buttons = Vec::new();
     gui.queue.retain_mut(|m| {
         if m.hwnd != hwnd {
             return true;
@@ -239,9 +240,17 @@ pub(super) fn forget_messages(gui: &mut GuiState, hwnd: u32) {
                 m.hwnd = to;
                 true
             }
-            _ => false,
+            _ => {
+                buttons.extend(crate::win32::keystate::button_of(m).map(|_| *m));
+                false
+            }
         }
     });
+    // (A button's message gone with its window still presses or lets go
+    // the button for GetKeyState: no button stays down for the program.)
+    for message in buttons {
+        crate::win32::keystate::taken(gui, &message);
+    }
 }
 
 pub fn destroy_window(

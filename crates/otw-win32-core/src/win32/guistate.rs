@@ -958,6 +958,10 @@ pub struct GuiState {
     /// The foreground's count of changes when this process's keys were
     /// last made the keyboard's (`keystate::held::foreground_taken`).
     pub keyboard_generation: u64,
+    /// The keyboard's count of changes (`keystate::held::Held::changes`)
+    /// when this process's keys were last made the keyboard's; None:
+    /// never yet (its first take is a new thread's, `held::take`, #2097).
+    pub keyboard_seen: Option<u64>,
     /// The program's keyboard layout (an HKL; 0: the system's), as it
     /// took it (`kbdapi`).
     pub keyboard_layout: u32,
@@ -1078,6 +1082,7 @@ impl Default for GuiState {
             alt_alone: false,
             alt_with_key: false,
             keyboard_generation: 0,
+            keyboard_seen: None,
             keyboard_layout: 0,
             dead_key: 0,
             retyped_dead: 0,

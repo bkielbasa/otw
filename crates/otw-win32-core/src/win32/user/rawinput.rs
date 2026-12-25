@@ -100,7 +100,7 @@ pub fn next_raw_input_held_answering(ctx: &ApiContext, memory: &mut dyn GuestMem
 }
 
 pub(super) fn left_button_up(gui: &GuiState) -> bool {
-    gui.keys[0x01] & 0x80 == 0
+    !crate::win32::keystate::button_held(gui, 0x01)
 }
 
 /// What a modal loop's wait for input with a timer ended with.
@@ -151,7 +151,7 @@ pub(super) fn next_raw_input_held_until(ctx: &ApiContext, memory: &mut dyn Guest
 }
 
 fn right_button_up(gui: &GuiState) -> bool {
-    gui.keys[0x02] & 0x80 == 0
+    !crate::win32::keystate::button_held(gui, 0x02)
 }
 
 /// How far (each way, SM_CXDRAG and SM_CYDRAG) the pointer goes with a
@@ -189,7 +189,11 @@ fn drag_detect_by(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32)
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
             let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
-            position.and_then(|p| gui.queue.remove(p)).map(|m| (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam))))
+            position.and_then(|p| gui.queue.remove(p)).map(|m| {
+                // Taken: GetKeyState follows a button's.
+                crate::win32::keystate::taken(gui, &m);
+                (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam)))
+            })
         };
         let Some((message, point)) = queued else { break };
         match message {
@@ -239,7 +243,11 @@ pub fn next_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
             let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
-            position.and_then(|p| gui.queue.remove(p)).map(|m| (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam))))
+            position.and_then(|p| gui.queue.remove(p)).map(|m| {
+                // Taken: GetKeyState follows a button's.
+                crate::win32::keystate::taken(gui, &m);
+                (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam)))
+            })
         };
         match queued {
             Some((WM_MOUSEMOVE, (x, y))) => return Held::Move(x, y),

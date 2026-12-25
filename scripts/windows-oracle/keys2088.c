@@ -14,6 +14,15 @@
    the keys. What A does between (not taking its messages, SetForeground-
    Window, AttachThreadInput) is printed with "--".
 
+   Round 2097 ("keys2088.exe 2097", #2097): the same readers, and T, a
+   thread whose only USER32 call before it reads was a GetKeyState (no
+   PeekMessage), read the wide set of keys (an upper-case R, N or P: Ctrl,
+   the left Ctrl, Shift, K, A, 1, F5, Space, Caps Lock, Num Lock, Scroll
+   Lock and the left, right and first X button): each key pressed once,
+   then again; a new thread T2 reading before and after another K; the
+   right and the first X button over A not taken; the left button pressed
+   over B's window while A has the foreground and its queue nothing.
+
    cl /MT keys2088.c user32.lib */
 #include <windows.h>
 #include <stdio.h>
@@ -49,6 +58,11 @@ static const char *name(UINT msg) {
     case WM_KILLFOCUS: return "KILLF";
     case WM_LBUTTONDOWN: return "LBD";
     case WM_LBUTTONUP: return "LBU";
+    case WM_RBUTTONDOWN: return "RBD";
+    case WM_RBUTTONUP: return "RBU";
+    case WM_XBUTTONDOWN: return "XBD";
+    case WM_XBUTTONUP: return "XBU";
+    case WM_MOUSEACTIVATE: return "MACT";
     default: return NULL;
     }
 }
@@ -65,36 +79,46 @@ static const int vks[] = {VK_CONTROL, VK_LCONTROL, VK_SHIFT, 'K', VK_CAPITAL, VK
 static const char *const vk_names[] = {"ctrl", "lctrl", "shift", "k", "caps", "lbutton"};
 #define NVK 6
 
+/* Round 2097's wide set. */
+static const int wide_vks[] = {VK_CONTROL, VK_LCONTROL, VK_SHIFT, 'K', 'A', '1', VK_F5, VK_SPACE, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL, VK_LBUTTON, VK_RBUTTON, VK_XBUTTON1};
+static const char *const wide_names[] = {"ctrl", "lctrl", "shift", "k", "a", "1", "f5", "space", "caps", "num", "scroll", "lbutton", "rbutton", "xbutton1"};
+#define NWIDE 14
+
 /* how: 'r' at once, 'n' after PeekMessage PM_NOREMOVE, 'p' after taking
-   all messages. */
+   all messages; upper case: the same, of the wide set. */
 static void read_state(char how, char *out, size_t size) {
     MSG m;
+    const int wide = how >= 'A' && how <= 'Z';
+    const int *keys = wide ? wide_vks : vks;
+    const char *const *names = wide ? wide_names : vk_names;
+    const int count = wide ? NWIDE : NVK;
+    const char what = wide ? (char)(how - 'A' + 'a') : how;
     seen[0] = 0;
-    if (how == 'n')
+    if (what == 'n')
         PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE);
-    if (how == 'p')
+    if (what == 'p')
         while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
             if (!m.hwnd && name(m.message))
                 note("q.%s:%IX", name(m.message), m.wParam);
             TranslateMessage(&m);
             DispatchMessageA(&m);
         }
-    SHORT ks[NVK], as[NVK];
+    SHORT ks[NWIDE], as[NWIDE];
     BYTE kb[256];
-    for (int i = 0; i < NVK; i++)
-        ks[i] = GetKeyState(vks[i]);
+    for (int i = 0; i < count; i++)
+        ks[i] = GetKeyState(keys[i]);
     BOOL got = GetKeyboardState(kb);
-    for (int i = 0; i < NVK; i++)
-        as[i] = GetAsyncKeyState(vks[i]);
+    for (int i = 0; i < count; i++)
+        as[i] = GetAsyncKeyState(keys[i]);
     int at = snprintf(out, size, "%c ks", how);
-    for (int i = 0; i < NVK; i++)
-        at += snprintf(out + at, size - at, " %s %04hX", vk_names[i], ks[i]);
+    for (int i = 0; i < count; i++)
+        at += snprintf(out + at, size - at, " %s %04hX", names[i], ks[i]);
     at += snprintf(out + at, size - at, " | kb(%d)", got);
-    for (int i = 0; i < NVK; i++)
-        at += snprintf(out + at, size - at, " %s %02X", vk_names[i], kb[vks[i]]);
+    for (int i = 0; i < count; i++)
+        at += snprintf(out + at, size - at, " %s %02X", names[i], kb[keys[i]]);
     at += snprintf(out + at, size - at, " | as");
-    for (int i = 0; i < NVK; i++)
-        at += snprintf(out + at, size - at, " %s %04hX", vk_names[i], as[i]);
+    for (int i = 0; i < count; i++)
+        at += snprintf(out + at, size - at, " %s %04hX", names[i], as[i]);
     snprintf(out + at, size - at, " | msgs%s", seen[0] ? seen : " none");
 }
 
@@ -102,6 +126,8 @@ static void read_state(char how, char *out, size_t size) {
 typedef struct {
     const char *who;
     int window;
+    /* No PeekMessage: a GetKeyState its only USER32 call before (T). */
+    int bare;
     HANDLE go, done;
     char cmd;
     char out[2048];
@@ -109,7 +135,7 @@ typedef struct {
     DWORD tid;
 } reader;
 
-static reader rb = {"B", 1}, rq = {"Q", 0};
+static reader rb = {"B", 1}, rq = {"Q", 0}, rt = {"T", 0, 1}, rt2 = {"T2", 0, 1};
 
 static DWORD WINAPI reader_main(void *p) {
     reader *r = p;
@@ -119,7 +145,10 @@ static DWORD WINAPI reader_main(void *p) {
         r->hwnd = CreateWindowExA(0, "keys2088", r->who, WS_OVERLAPPEDWINDOW, 600, 100, 300, 200, NULL, NULL, GetModuleHandleA(NULL), NULL);
         ShowWindow(r->hwnd, SW_SHOWNOACTIVATE);
     }
-    PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE);
+    if (r->bare)
+        GetKeyState(VK_SHIFT);
+    else
+        PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE);
     SetEvent(r->done);
     for (;;) {
         WaitForSingleObject(r->go, INFINITE);
@@ -145,8 +174,10 @@ static void ask(reader *r, char cmd) {
     fflush(stdout);
 }
 
+static char fresh_how = 'r';
+
 static DWORD WINAPI fresh_main(void *p) {
-    read_state('r', p, 2048);
+    read_state(fresh_how, p, 2048);
     return 0;
 }
 
@@ -231,6 +262,17 @@ static void button(int up) {
     Sleep(150);
 }
 
+static void mouse(DWORD flags, DWORD data, const char *what) {
+    INPUT in = {0};
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = flags;
+    in.mi.mouseData = data;
+    UINT sent = SendInput(1, &in, sizeof in);
+    printf("-- SendInput %s: %u\n", what, sent);
+    fflush(stdout);
+    Sleep(150);
+}
+
 static void fg(const char *when) {
     HWND f = GetForegroundWindow();
     printf("== %s: foreground %s\n", when, f == a ? "A" : f == b ? "B" : f ? "other" : "none");
@@ -291,6 +333,97 @@ static void start(reader *r) {
     WaitForSingleObject(r->done, 5000);
 }
 
+/* The readers that are not A, of the wide set at once (F a new thread). */
+static void others_wide(void) {
+    fresh_how = 'R';
+    ask_fresh();
+    ask(&rt, 'R');
+    ask(&rb, 'R');
+    ask(&rq, 'R');
+    ask_child('R');
+}
+
+static const WORD typed_2097[] = {'K', 'A', '1', VK_F5, VK_SPACE, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL, VK_LCONTROL, VK_LSHIFT};
+
+static void round_2097(void) {
+    printf("## 2097 start\n");
+    others_wide();
+    ask_a('R');
+    for (int pass = 1; pass <= 2; pass++) {
+        printf("## 2097 each key pressed and let go over A, A takes them (pass %d)\n", pass);
+        for (int i = 0; i < (int)(sizeof typed_2097 / sizeof typed_2097[0]); i++) {
+            key(typed_2097[i], 0);
+            key(typed_2097[i], 1);
+        }
+        pump_a();
+        others_wide();
+        ask_a('R');
+    }
+
+    printf("## 2097 T2 made, reads; K pressed and let go over A, A takes it; T2 reads again\n");
+    start(&rt2);
+    ask(&rt2, 'R');
+    key('K', 0);
+    key('K', 1);
+    pump_a();
+    ask(&rt2, 'R');
+    ask(&rt2, 'R');
+    fresh_how = 'R';
+    ask_fresh();
+    ask(&rt, 'R');
+
+    SetCursorPos(300, 250);
+    Sleep(150);
+    printf("## 2097 right button down over A, A not taking its messages\n");
+    mouse(MOUSEEVENTF_RIGHTDOWN, 0, "right button down");
+    ask_a('R');
+    ask_a('N');
+    ask(&rb, 'R');
+    ask_a('P');
+    printf("## 2097 right button up over A\n");
+    mouse(MOUSEEVENTF_RIGHTUP, 0, "right button up");
+    ask_a('R');
+    ask(&rb, 'R');
+    ask_a('P');
+    printf("## 2097 X button 1 down over A, A not taking its messages\n");
+    mouse(MOUSEEVENTF_XDOWN, XBUTTON1, "X button 1 down");
+    ask_a('R');
+    ask_a('N');
+    ask(&rb, 'R');
+    ask_a('P');
+    printf("## 2097 X button 1 up over A\n");
+    mouse(MOUSEEVENTF_XUP, XBUTTON1, "X button 1 up");
+    ask_a('R');
+    ask_a('P');
+
+    printf("## 2097 left button down over B's window, A the foreground, B not taking its messages\n");
+    SetCursorPos(750, 200);
+    Sleep(150);
+    mouse(MOUSEEVENTF_LEFTDOWN, 0, "left button down");
+    fg("left button down over B");
+    ask_a('R');
+    ask_a('N');
+    ask_a('P');
+    ask(&rq, 'R');
+    ask(&rt, 'R');
+    ask_child('R');
+    ask(&rb, 'R');
+    printf("## 2097 left button up over B, B not taking its messages\n");
+    mouse(MOUSEEVENTF_LEFTUP, 0, "left button up");
+    ask_a('R');
+    ask_a('P');
+    ask(&rb, 'R');
+    printf("## 2097 B takes its messages\n");
+    ask(&rb, 'P');
+    fg("B took the click");
+    ask_a('R');
+    ask(&rb, 'R');
+    printf("-- SetForegroundWindow A from A: %d\n", SetForegroundWindow(a));
+    Sleep(150);
+    pump_a();
+    fg("2097 end");
+}
+
 int main(int argc, char **argv) {
     WNDCLASSA wc = {0};
     wc.lpfnWndProc = proc;
@@ -300,9 +433,12 @@ int main(int argc, char **argv) {
     RegisterClassA(&wc);
     if (argc > 1 && !strcmp(argv[1], "child"))
         return child();
+    const int round2097 = argc > 1 && !strcmp(argv[1], "2097");
     a_tid = GetCurrentThreadId();
     start(&rb);
     start(&rq);
+    if (round2097)
+        start(&rt);
     b = rb.hwnd;
     b_tid = rb.tid;
     start_child();
@@ -312,6 +448,14 @@ int main(int argc, char **argv) {
     Sleep(300);
     pump_a();
     fg("start");
+    if (round2097) {
+        round_2097();
+        DWORD n;
+        WriteFile(child_in, "q", 1, &n, NULL);
+        printf("== done\n");
+        fflush(stdout);
+        ExitProcess(0);
+    }
     printf("## start\n");
     everyone(0);
 

@@ -2,7 +2,7 @@
 name: keys2088
 on:
   push:
-    branches: [ci-2088]
+    branches: [ci-2088, ci-2097]
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\keys2088-x64.exe > out\keys2088-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\keys2088-x64.txt
+          cmd /c "bin\keys2088-x64.exe 2097 > out\keys2088-2097-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\keys2088-2097-x64.txt
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

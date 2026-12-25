@@ -1547,10 +1547,11 @@ pub(super) fn dispatch_call(
                 keys_before_reading(ctx);
             }
             let shared = ctx.shared.borrow();
-            // GetKeyState: as of the key messages taken; GetAsyncKeyState:
-            // the keyboard now (`keystate`).
+            // GetKeyState: as of the key and button messages taken, toggle
+            // bits too (the lock keys', #2097); GetAsyncKeyState: the
+            // keyboard now (`keystate`).
             let keys = if name == "GetKeyState" { &shared.gui.keys } else { &shared.gui.async_keys };
-            let state = side_state(keys, vk).unwrap_or_else(|| key_state(keys, vk));
+            let state = side_state(keys, vk).unwrap_or_else(|| keys.get(vk).copied().unwrap_or(0));
             ok(if name == "GetKeyState" {
                 key_state_value(state)
             } else if state & 0x80 != 0 {
@@ -1562,11 +1563,6 @@ pub(super) fn dispatch_call(
         "GetKeyboardState" => {
             keys_before_reading(ctx);
             let mut keys = ctx.shared.borrow().gui.keys.clone();
-            for vk in [0x14, 0x90, 0x91] {
-                if vk < keys.len() {
-                    keys[vk] = key_state(&keys, vk);
-                }
-            }
             for vk in 0xA0..=0xA5 {
                 if let Some(state) = side_state(&keys, vk) {
                     keys[vk] = state;

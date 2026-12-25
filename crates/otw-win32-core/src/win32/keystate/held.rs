@@ -26,6 +26,18 @@
 //! caller after the press gets it, of whatever thread or process, and a
 //! change of foreground window clears it.
 //!
+//! And (round 2097, run 51731182485, `testdata/keys2097-windows.txt`,
+//! #2097): the foreground thread's mouse buttons (left, right, the first
+//! X button) and toggle bits (each key's, the locks' too) follow the
+//! messages it takes like its keys; it reads its own state even with
+//! nothing waiting in its queue (the left button pressed over another
+//! thread's window: its own, the button up, until the deactivation that
+//! click brought was taken). A thread reads the keyboard's only once a
+//! key or button changed since it last did; a new thread starts with the
+//! keyboard's toggle bits of the modifiers, the locks and the buttons
+//! only (`take`; its down bits are taken as the keyboard's, no key was
+//! held when one read).
+//!
 //! OTW's processes each keep their own state of the keys
 //! (`GuiState::keys`, `GuiState::async_keys`), made of the keys routed to
 //! them. The desktop tells this module of every key of the keyboard
@@ -61,11 +73,14 @@ pub struct Held {
     pub mouse: bool,
     /// Each key pressed since GetAsyncKeyState last asked of it.
     pub recent: [bool; 256],
+    /// How many times a key or button went down or up: a process that
+    /// took the keys at this count has nothing new to take (`before_reading`).
+    pub changes: u64,
 }
 
 impl Held {
     const fn new() -> Self {
-        Self { keys: [0; 256], alt_with_key: false, mouse: false, recent: [false; 256] }
+        Self { keys: [0; 256], alt_with_key: false, mouse: false, recent: [false; 256], changes: 0 }
     }
 
     /// `vk` (a side's, or the one without a side) went down or up.
@@ -83,6 +98,7 @@ impl Held {
 
     fn change(&mut self, vk: u32, down: bool) {
         let before = self.keys;
+        self.changes += 1;
         super::change(&mut self.keys, vk, down, true);
         if down {
             self.recent[vk as usize & 0xFF] = true;
@@ -168,13 +184,13 @@ pub fn pressed(vk: u32, down: bool) {
     });
 }
 
-/// The mouse's buttons now (bit 0 the left, 1 the right, 2 the middle):
-/// told by the desktop.
+/// The mouse's buttons now (bit 0 the left, 1 the right, 2 the middle,
+/// 3 and 4 the X buttons): told by the desktop.
 pub fn buttons(flags: u8) {
     with(|k| {
         k.desktop = true;
         let held = k.held.get_or_insert_with(Held::new);
-        for (bit, vk) in [(1u8, 0x01u32), (2, 0x02), (4, 0x04)] {
+        for (bit, vk) in [(1u8, 0x01u32), (2, 0x02), (4, 0x04), (8, 0x05), (16, 0x06)] {
             let down = flags & bit != 0;
             if !held.mouse || (held.keys[vk as usize] & 0x80 != 0) != down {
                 held.button(vk, down);
@@ -241,19 +257,36 @@ pub fn forget() {
 /// The keys of the mouse (its buttons, VK_LBUTTON..VK_XBUTTON2).
 const MOUSE_KEYS: core::ops::RangeInclusive<usize> = 0x01..=0x06;
 
+/// The keys whose toggle bit a new thread's state starts with
+/// (`take`): Shift, Ctrl, Alt (each side too), Caps Lock, Num Lock,
+/// Scroll Lock and the mouse's buttons. Measured (keys2088.c, runs
+/// 51724123457 and 51731182485, round 2097): Ctrl, the left Ctrl, Shift,
+/// the three locks and the left button as the keyboard's; K, A, 1, F5 and
+/// Space 0 whatever the keyboard's. Alt and the other buttons were not
+/// read by a new thread with their toggle on: taken as the modifiers' and
+/// the left button's.
+fn toggle_kept_new(vk: usize) -> bool {
+    matches!(vk, 0x01 | 0x02 | 0x04 | 0x05 | 0x06 | 0x10 | 0x11 | 0x12 | 0x14 | 0x90 | 0x91 | 0xA0..=0xA5)
+}
+
 /// `gui`'s keys become the keyboard's (`held`): each key's down bit and
-/// toggle bit, both the state GetKeyState gives and GetAsyncKeyState's
-/// (the lock keys' toggles are the keyboard's lights anyway,
-/// `user::set_lock_toggles`); the mouse's buttons too when they are told,
-/// else they stay the process's.
+/// toggle bit, both the state GetKeyState gives and GetAsyncKeyState's;
+/// the mouse's buttons too when they are told, else they stay the
+/// process's. The first time (a process that never had them: on Windows
+/// a new thread, keys2088.c's F and T2) the toggle bits are the
+/// keyboard's only for the modifiers, the locks and the buttons
+/// (`toggle_kept_new`), every other key's 0.
 pub fn take(gui: &mut GuiState, held: &Held) {
+    let new = gui.keyboard_seen.is_none();
+    gui.keyboard_seen = Some(held.changes);
     for vk in 0..256 {
         if MOUSE_KEYS.contains(&vk) && !held.mouse {
             continue;
         }
+        let from = if new && !toggle_kept_new(vk) { held.keys[vk] & 0x80 } else { held.keys[vk] & 0x81 };
         for keys in [&mut gui.keys, &mut gui.async_keys] {
             if let Some(state) = keys.get_mut(vk) {
-                *state = *state & !0x81 | held.keys[vk] & 0x81;
+                *state = *state & !0x81 | from;
             }
         }
     }
@@ -266,6 +299,7 @@ pub fn take(gui: &mut GuiState, held: &Held) {
 /// keys were last the keyboard's, they become the keyboard's now (`take`),
 /// as on Windows. Whether they did.
 pub fn foreground_taken(gui: &mut GuiState, generation: u64) -> bool {
+    // (The first time, a new thread's: `take`.)
     if gui.keyboard_generation == generation {
         return false;
     }
@@ -279,28 +313,34 @@ pub fn foreground_taken(gui: &mut GuiState, generation: u64) -> bool {
     }
 }
 
-/// Key input waits for the process: a key that has not become a message
-/// yet, or a key message not taken.
+/// Key or button input waits for the process: a key or button that has
+/// not become a message yet, or a key or button message not taken
+/// (keys2088.c round 2097: B, the left button pressed over its window
+/// and not taken, read its own state, the button up).
 fn key_input_waits(gui: &GuiState) -> bool {
     use crate::win32::user::{WM_KEYDOWN, WM_SYSKEYUP};
-    gui.input.iter().any(|e| matches!(e, RawInput::Key { .. })) || gui.queue.iter().any(|m| (WM_KEYDOWN..=WM_SYSKEYUP).contains(&m.message))
+    gui.input.iter().any(|e| matches!(e, RawInput::Key { .. } | RawInput::Button { .. }))
+        || gui.queue.iter().any(|m| (WM_KEYDOWN..=WM_SYSKEYUP).contains(&m.message) || super::button_of(m).is_some())
 }
 
 /// Process `pid` (whose state `gui` is) reads its key state (GetKeyState,
 /// GetKeyboardState), the foreground's process being `foreground`: one
 /// that is not the foreground and has no key input waiting reads the
 /// keyboard's (`take`), as a Windows thread whose window is not the
-/// foreground does. Whether its keys became the keyboard's.
+/// foreground does, when a key or button changed since it last took them
+/// (keys2088.c round 2097: threads made before any key went down read
+/// their first state, K's toggle 0 though the keyboard's was on, until
+/// one did). Whether its keys became the keyboard's.
 pub fn before_reading(gui: &mut GuiState, pid: u32, foreground: u32) -> bool {
     if foreground == pid || key_input_waits(gui) {
         return false;
     }
     match now() {
-        Some(held) => {
+        Some(held) if gui.keyboard_seen != Some(held.changes) => {
             take(gui, &held);
             true
         }
-        None => false,
+        _ => false,
     }
 }
 
