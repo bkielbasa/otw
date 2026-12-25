@@ -168,3 +168,19 @@ fn a_64_bit_programs_lock_bytes_above_4_gib_are_kept_and_called_whole() {
     assert_eq!(called(&m.take_calls(), THEIRS, 2).len(), 1, "Release");
     assert_eq!(m.read_bytes(H as u32, 0x6000), Some(vec![0; 0x6000]), "nothing at the low halves");
 }
+
+/// GetHGlobalFromStream of a program's own stream above 4 GiB whose low
+/// half is one of OTW's streams (Round 18 of #2028): none of OTW's, so
+/// E_INVALIDARG, not that stream's HGLOBAL.
+#[test]
+fn a_stream_above_4_gib_has_no_hglobal_of_otws() {
+    let (ctx, mut m) = program();
+    assert_eq!(ole(&ctx, &mut m, "CreateStreamOnHGlobal", &[0, 1, OUT]), 0);
+    let stream = read_ptr(&mut m, OUT);
+    assert!(stream != 0 && stream < 1 << 32);
+    assert_eq!(ole(&ctx, &mut m, "GetHGlobalFromStream", &[stream, OUT + 8]), 0);
+    assert_ne!(read_ptr(&mut m, OUT + 8), 0, "its own HGLOBAL");
+    let _ = m.write_bytes_at(OUT + 16, &[0xAA; 8]);
+    assert_eq!(ole(&ctx, &mut m, "GetHGlobalFromStream", &[(1 << 32) | stream, OUT + 16]), 0x8007_0057);
+    assert_eq!(read_ptr(&mut m, OUT + 16), 0, "no HGLOBAL");
+}

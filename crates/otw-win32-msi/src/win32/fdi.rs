@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use crate::win32::{
     cab::{self, CabError, CabSet},
     jobs::{self, Action},
-    ApiContext, ApiOutcome, GuestMemory,
+    ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
 
 /// FDIERROR codes.
@@ -47,7 +47,7 @@ pub struct Context {
     write: u32,
     close: u32,
     seek: u32,
-    erf: u32,
+    erf: u64,
 }
 
 #[derive(Debug, Default)]
@@ -206,11 +206,7 @@ impl Job {
     }
 
     fn fail(&self, memory: &mut dyn GuestMemory, code: u32) -> Action {
-        if self.context.erf != 0 {
-            let _ = memory.write_u32(self.context.erf, code);
-            let _ = memory.write_u32(self.context.erf + 4, 0);
-            let _ = memory.write_u32(self.context.erf + 8, 1);
-        }
+        write_erf(memory, self.context.erf, code);
         Action::Finish(0)
     }
 
@@ -415,16 +411,23 @@ impl Job {
 }
 
 /// FDIIsCabinet(context, handle, &FDICABINETINFO): the header's facts.
-fn is_cabinet(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: &Context, handle: u32, info: u32) -> u32 {
+/// The program's ERF (`erfOper`, `erfType`, `fError`), whole: a 64-bit
+/// program's may be above 4 GiB (#2028).
+fn write_erf(memory: &mut dyn GuestMemory, erf: u64, code: u32) {
+    if erf != 0 {
+        let _ = memory.write_u32_at(erf, code);
+        let _ = memory.write_u32_at(erf + 4, 0);
+        let _ = memory.write_u32_at(erf + 8, 1);
+    }
+}
+
+fn is_cabinet(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: &Context, handle: u32, info: u64) -> u32 {
     let buffer = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
     let got = memory.call_guest(context.read, &[handle, buffer, 36]).unwrap_or(0);
     let header = memory.read_bytes(buffer, 36).unwrap_or_default();
     free(ctx, buffer);
     if got != 36 || header.get(0..4) != Some(b"MSCF") {
-        if context.erf != 0 {
-            let _ = memory.write_u32(context.erf, NOT_A_CABINET);
-            let _ = memory.write_u32(context.erf + 8, 1);
-        }
+        write_erf(memory, context.erf, NOT_A_CABINET);
         return 0;
     }
     let u16_at = |at: usize| u16::from_le_bytes([header[at], header[at + 1]]);
@@ -437,7 +440,7 @@ fn is_cabinet(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: &Context,
     for bit in [4, 1, 2] {
         bytes.extend_from_slice(&u32::from(flags & bit != 0).to_le_bytes());
     }
-    let _ = memory.write_bytes(info, &bytes);
+    let _ = memory.write_bytes_at(info, &bytes);
     1
 }
 
@@ -463,26 +466,32 @@ pub fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> (O
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     arg_count(name)?;
+    // An FDI context is OTW's block below 4 GiB: a value above is none,
+    // though its low half may be one (#2028).
+    let own = u32::try_from(crate::win32::x64::whole_arg(ctx, args, 0)).unwrap_or(0);
     let value = match name {
         // (alloc, free, open, read, write, close, seek, cpu, &erf)
         "FDICreate" => {
             let handle = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-            let context = Context { open: args[2], read: args[3], write: args[4], close: args[5], seek: args[6], erf: args[8] };
+            // (The callbacks are thunks below 4 GiB; the ERF is the
+            // program's, whole, #2028.)
+            let erf = crate::win32::x64::whole_arg(ctx, args, 8);
+            let context = Context { open: args[2], read: args[3], write: args[4], close: args[5], seek: args[6], erf };
             ctx.shared.borrow_mut().ext.get_mut::<FdiState>().contexts.insert(handle, context);
             handle
         }
         "FDIDestroy" => {
-            let known = ctx.shared.borrow_mut().ext.get_mut::<FdiState>().contexts.remove(&args[0]).is_some();
+            let known = ctx.shared.borrow_mut().ext.get_mut::<FdiState>().contexts.remove(&own).is_some();
             if known {
-                free(ctx, args[0]);
+                free(ctx, own);
             }
             u32::from(known)
         }
         "FDIIsCabinet" => {
-            let Some(context) = ctx.shared.borrow().ext.get::<FdiState>().contexts.get(&args[0]).copied() else {
+            let Some(context) = ctx.shared.borrow().ext.get::<FdiState>().contexts.get(&own).copied() else {
                 return Some(ApiOutcome::cdecl(0));
             };
-            is_cabinet(ctx, memory, &context, args[1], args[2])
+            is_cabinet(ctx, memory, &context, args[1], crate::win32::x64::whole_arg(ctx, args, 2))
         }
         // Called as an import: each callback made from inside the call.
         "FDICopy" => jobs::call_directly(ctx, memory, "FDICopy", args),
@@ -490,6 +499,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     };
     Some(ApiOutcome::cdecl(value))
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

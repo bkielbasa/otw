@@ -859,13 +859,16 @@ pub fn dispatch(
             if name == "GetHGlobalFromILockBytes" {
                 sync_lockbytes(ctx, memory, w[0]);
             }
+            // (OTW's objects are below 4 GiB: a program's own above is
+            // none of them, though its low half may be one, #2028.)
+            let own = own_object(w[0]);
             let handle = {
                 let shared = ctx.shared.borrow();
-                let state = shared.ext.find::<StorageState>();
+                let state = shared.ext.find::<StorageState>().zip(own);
                 if name == "GetHGlobalFromStream" {
-                    state.and_then(|state| state.streams.get(&args[0])).and_then(|s| s.data.hglobal())
+                    state.and_then(|(state, own)| state.streams.get(&own)).and_then(|s| s.data.hglobal())
                 } else {
-                    state.and_then(|state| state.lockbytes.get(&args[0])).and_then(|l| l.data.hglobal())
+                    state.and_then(|(state, own)| state.lockbytes.get(&own)).and_then(|l| l.data.hglobal())
                 }
             };
             if w[1] == 0 {

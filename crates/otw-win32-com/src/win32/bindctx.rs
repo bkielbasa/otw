@@ -196,7 +196,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (The out pointer carried whole: OTW's own call, #2066.)
         "GetRunningObjectTable" => crate::win32::x64::as_call(ctx, &[0, a[1]], || {
-            crate::win32::dispatch_with_memory(ctx, memory, "OLE32.dll", &ImportName::ByName("GetRunningObjectTable".into()), &[0, args[1]], 0)
+            crate::win32::dispatch_with_memory(ctx, memory, "OLE32.dll", &ImportName::ByName("GetRunningObjectTable".into()), &[0, args[1]], 0) // guard: values (whole in the scope)
         })
         .map(|o| o.value)
         .unwrap_or(E_FAIL),

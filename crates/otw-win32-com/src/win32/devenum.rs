@@ -122,7 +122,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let (method, _) = parse(name)?;
     let count = arg_count(name)?;
     let this = a.first().copied().unwrap_or(0) as u32;
-    let p = |i: usize| a.get(i + 1).copied().unwrap_or(0);
+    // (The arguments after `this`, whole: `w`, so that no check takes them
+    // for cut ones, #2028.)
+    let w = |i: usize| a.get(i + 1).copied().unwrap_or(0);
     if std::env::var_os("OTW_TRACE_COM").is_some() {
         eprintln!("[devenum] ICreateDevEnum.{method}");
     }
@@ -135,15 +137,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     };
     let value = match method {
         "QueryInterface" => {
-            let wanted = memory.read_bytes_at(p(0), 16).unwrap_or_default();
-            if p(1) == 0 {
+            let wanted = memory.read_bytes_at(w(0), 16).unwrap_or_default();
+            if w(1) == 0 {
                 E_POINTER
             } else if answers(&wanted) {
-                put_ptr(memory, p(1), u64::from(this));
+                put_ptr(memory, w(1), u64::from(this));
                 set_refs(refs + 1);
                 S_OK
             } else {
-                put_ptr(memory, p(1), 0);
+                put_ptr(memory, w(1), 0);
                 E_NOINTERFACE
             }
         }
@@ -153,10 +155,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "Release" => set_refs(refs.saturating_sub(1)),
         // (category, &enumerator, flags): no category has a device.
         "CreateClassEnumerator" => {
-            if p(1) == 0 {
+            if w(1) == 0 {
                 E_POINTER
             } else {
-                put_ptr(memory, p(1), 0);
+                put_ptr(memory, w(1), 0);
                 S_FALSE
             }
         }

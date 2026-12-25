@@ -888,6 +888,36 @@ GUARDED = {
     "RegSaveKeyExA", "RegLoadKeyW", "RegLoadKeyA",
     # #2180: GrayString's lpData and DrawState's text (user/painting.rs).
     "GrayStringA", "GrayStringW", "DrawStateA", "DrawStateW",
+    # Round 18 (#2028): the profile files (profile.rs), SHELL32's path
+    # helpers (shellpath.rs) and ShellExecuteA, MSVCRT's and UCRT's
+    # arguments, locale, onexit tables and heap calls (msvcrt64.rs,
+    # ucrt/), ADVAPI32's SIDs and RegDeleteKeyValue, USERENV, OLE32's
+    # GUID text and task memory, ntdll's heap and keyed events, the window
+    # arrangement, the mitigation policies, the WinRT parameterized IIDs,
+    # NETAPI32's and LSA's buffers, the storage's HGLOBAL, FDI's ERF and
+    # cabinet info, RPCRT4's proxy list (High tests in their high_tests.rs).
+    "GetPrivateProfileString", "GetPrivateProfileInt", "GetPrivateProfileSection",
+    "GetPrivateProfileSectionNames", "WritePrivateProfileString", "WritePrivateProfileSection",
+    "GetPrivateProfileStruct", "WritePrivateProfileStruct", "GetProfileString", "GetProfileInt",
+    "GetProfileSection", "WriteProfileString", "WriteProfileSection",
+    "GetProfilesDirectoryA", "GetProfilesDirectoryW", "GetAllUsersProfileDirectoryA",
+    "GetAllUsersProfileDirectoryW", "GetDefaultUserProfileDirectoryA",
+    "GetDefaultUserProfileDirectoryW",
+    "StrToOleStrN", "OleStrToStrN", "StrToOleStrAW", "PathQualifyAW", "PathFileExistsAW",
+    "PathAppendAW", "PathCombineAW", "PathFindExtensionAW", "ShellExecuteA",
+    "__getmainargs", "__wgetmainargs", "setlocale", "_create_locale", "_assert", "_flsbuf",
+    "_filbuf", "_register_onexit_function", "_execute_onexit_table", "realloc", "_recalloc",
+    "_aligned_realloc", "_aligned_free", "_msize", "_time32", "_beginthreadex",
+    "RegDeleteKeyValueA", "RegDeleteKeyValueW", "InitializeSid", "EqualPrefixSid",
+    "GetProfileType", "CreateEnvironmentBlock", "DestroyEnvironmentBlock", "StringFromGUID2",
+    "CoTaskMemFree", "CoTaskMemRealloc", "RtlFreeHeap", "RtlReAllocateHeap", "NtCreateKeyedEvent",
+    "NtOpenKeyedEvent", "TileWindows", "CascadeWindows", "SetProcessMitigationPolicy",
+    "GetProcessMitigationPolicy", "RoGetParameterizedTypeInstanceIID",
+    "RoFreeParameterizedTypeExtra", "UrlIsA", "UrlIsW", "SetThreadErrorMode", "SetInputScopes",
+    "D3DKMTQueryStatistics", "CoIncrementMTAUsage", "WTSFreeMemory", "AddDllDirectory",
+    "GlobalHandle", "LocalHandle", "NetApiBufferFree", "NetApiBufferSize", "NetApiBufferReallocate",
+    "LsaFreeMemory", "GetHGlobalFromStream", "GetHGlobalFromILockBytes", "FDICreate", "FDIIsCabinet",
+    "FDIDestroy", "NdrDllRegisterProxy", "NdrDllUnregisterProxy",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

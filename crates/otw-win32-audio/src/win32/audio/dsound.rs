@@ -503,24 +503,23 @@ pub fn dll_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // (The arguments whole: a 64-bit program's GUIDs and out pointers may
     // be above 4 GiB, #1689.)
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
-    let p = arg;
     let value = match name {
-        "DirectSoundCreate" | "DirectSoundCreate8" => create_device(ctx, memory, p(0), p(1), p(2), true),
+        "DirectSoundCreate" | "DirectSoundCreate8" => create_device(ctx, memory, arg(0), arg(1), arg(2), true),
         "DirectSoundEnumerateA" | "DirectSoundEnumerateW" => enumerate(ctx, memory, arg(0), arg(1), false, name.ends_with('W')),
         "DirectSoundCaptureEnumerateA" | "DirectSoundCaptureEnumerateW" => enumerate(ctx, memory, arg(0), arg(1), true, name.ends_with('W')),
         // Programs record with waveIn or WASAPI here.
         "DirectSoundCaptureCreate" | "DirectSoundCaptureCreate8" => {
-            if p(1) != 0 {
-                write_ptr(memory, p(1), 0);
+            if arg(1) != 0 {
+                write_ptr(memory, arg(1), 0);
             }
             DSERR_NODRIVER
         }
         "GetDeviceID" => {
             // (source, &destination): a default stands for the device.
-            if p(0) == 0 || p(1) == 0 {
+            if arg(0) == 0 || arg(1) == 0 {
                 DSERR_INVALIDPARAM
             } else {
-                let source = memory.read_bytes_at(p(0), 16).unwrap_or_default();
+                let source = memory.read_bytes_at(arg(0), 16).unwrap_or_default();
                 let is = |text: &str| guid(text) == source.as_slice();
                 let found = if is(DEFAULT_PLAYBACK) || is(DEFAULT_VOICE_PLAYBACK) || is(DEVICE_GUID) {
                     Some(DEVICE_GUID)
@@ -531,7 +530,7 @@ pub fn dll_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 };
                 match found {
                     Some(id) => {
-                        let _ = memory.write_bytes_at(p(1), &guid(id));
+                        let _ = memory.write_bytes_at(arg(1), &guid(id));
                         DS_OK
                     }
                     None => DSERR_INVALIDPARAM,
@@ -540,8 +539,8 @@ pub fn dll_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "DllCanUnloadNow" => 1,
         "DllGetClassObject" => {
-            if p(2) != 0 {
-                write_ptr(memory, p(2), 0);
+            if arg(2) != 0 {
+                write_ptr(memory, arg(2), 0);
             }
             CLASS_E_CLASSNOTAVAILABLE
         }
