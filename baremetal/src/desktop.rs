@@ -1371,7 +1371,7 @@ impl Desktop {
                             flashing: shared.gui.flashing.contains(&w.hwnd),
                             program: r.name.clone(),
                             path: path.clone(),
-                            icon: otw_vm::win32::icon::of_window(&shared.gui, w),
+                            icon: otw_vm::win32::user::icon_shown::of_window(&shared, w),
                             window: (shared.pid, w.hwnd),
                             minimized: w.minimized,
                         }

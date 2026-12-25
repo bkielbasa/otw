@@ -251,8 +251,8 @@ pub struct Task {
     pub path: String,
     /// The window's own icon, 16 pixels and 32 (`icon::of_window`: the
     /// one it set with WM_SETICON, or its class's). None: its program's
-    /// file's shows.
-    pub icon: Option<(Bitmap, Bitmap)>,
+    /// file's shows. (With its planes where OTW keeps them, #2111.)
+    pub icon: Option<(icons::Shown, icons::Shown)>,
     /// Its process and window, which Alt+Tab's switcher knows it by
     /// (`switcher`, #841).
     pub window: (u32, u32),

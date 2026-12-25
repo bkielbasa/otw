@@ -108,6 +108,19 @@ impl Painter<'_> {
         self.target().plot(x + ox, y + oy, color, gfx::R2_COPYPEN);
     }
 
+    /// What the surface has where [`pixel`](Self::pixel) would draw (x, y)
+    /// (0x00RRGGBB; black off the surface): what an icon's XOR and alpha
+    /// pixels draw over (#2111).
+    pub fn under(&self, x: i32, y: i32) -> Rgb {
+        let (x, y) = if self.zoom.active() {
+            let rect = self.device(Rect::sized(x, y, 1, 1));
+            (rect.left, rect.top)
+        } else {
+            (self.place(x, 1) + self.ox, y + self.oy)
+        };
+        self.surface.get(x, y).unwrap_or(0) & 0xFF_FFFF
+    }
+
     pub fn hline(&mut self, x0: i32, x1: i32, y: i32, color: Rgb) {
         self.fill(Rect::new(x0, y, x1, y + 1), color);
     }
@@ -426,7 +439,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     };
     // A maximized MDI child's system menu and buttons in the bar.
     let glyphs: Vec<Option<super::mdi::BarGlyph>> = menu_items.iter().map(|item| super::mdi::bar_glyph(shared, hwnd, item)).collect();
-    let child_icon = super::mdi::merged_child(shared, hwnd).and_then(|child| shared.gui.window(child).and_then(|w| crate::win32::icon::of_window(&shared.gui, w)).map(|(small, _)| small));
+    let child_icon = super::mdi::merged_child(shared, hwnd).and_then(|child| shared.gui.window(child).and_then(|w| super::icon_shown::of_window(shared, w)).map(|(small, _)| small));
     // The menu bar's labels, laid out before painting: whole, what the
     // menu's face lacks in linked fonts (#771).
     let menu_lines = crate::win32::menu::bar_lines(shared, &menu_items);
@@ -438,7 +451,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         .map(|(_, i)| i);
     // The caption shows the window's own icon (#875): the one WM_SETICON
     // gave it, else its class's, 16 pixels; else the generic one.
-    let own_icon = crate::win32::icon::of_window(&shared.gui, &window);
+    let own_icon = super::icon_shown::of_window(shared, &window);
     if window.nc_override.is_some() {
         // The program draws its own frame.
         return;
@@ -491,17 +504,10 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 let size = window.metrics.caption_icon();
                 let icon_x = near(frame + 2, size);
                 let icon_y = y + (caption - size) / 2;
-                let own_icon = own_icon.as_ref().map(|(small, large)| if size == small.width { small.clone() } else { crate::win32::icon::scale(if size > small.width { large } else { small }, size) });
+                let own_icon = own_icon.as_ref().map(|(small, large)| if size == small.image.width { small.clone() } else { (if size > small.image.width { large } else { small }).scaled(size) });
                 match &own_icon {
-                    Some(icon) => {
-                        for (index, pixel) in icon.pixels.iter().enumerate() {
-                            if let Some(rgb) = pixel {
-                                let (ix, iy) =
-                                    (index as i32 % icon.width, index as i32 / icon.width);
-                                p.pixel(icon_x + ix, icon_y + iy, *rgb);
-                            }
-                        }
-                    }
+                    // (By its planes where it has them, #2111.)
+                    Some(icon) => super::icon_shown::paint(p, icon, icon_x, icon_y),
                     None => draw_small_icon(p, icon_x, icon_y),
                 }
                 text_x = frame + window.metrics.caption_icon_width() + 1;
@@ -570,13 +576,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                     Some(super::mdi::BarGlyph::SystemMenu) => {
                         let (ix, iy) = (item_rect.left + (item_rect.width() - 16) / 2, item_rect.top + (item_rect.height() - 16) / 2);
                         match &child_icon {
-                            Some(icon) => {
-                                for (at, pixel) in icon.pixels.iter().enumerate() {
-                                    if let Some(rgb) = pixel {
-                                        p.pixel(ix + at as i32 % icon.width, iy + at as i32 / icon.width, *rgb);
-                                    }
-                                }
-                            }
+                            Some(icon) => super::icon_shown::paint(p, icon, ix, iy),
                             None => draw_small_icon(p, ix, iy),
                         }
                         continue;

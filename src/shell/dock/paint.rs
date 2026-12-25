@@ -166,6 +166,45 @@ pub fn draw_icon(p: &mut Painter<'_>, bitmap: &Bitmap, x: i32, y: i32, size: i32
     }
 }
 
+/// [`draw_icon`] of a window's icon with planes (#2111): the same place
+/// and size, each pixel what its planes draw over what is under it (a
+/// mask-1 pixel the screen XOR its colour, alpha blended), averaged over
+/// what it covers where it is made smaller.
+pub fn draw_shown(p: &mut Painter<'_>, shown: &icons::Shown, x: i32, y: i32, size: i32) {
+    let bitmap = &shown.image;
+    if shown.planes.is_none() || bitmap.width <= 0 || bitmap.height <= 0 || size <= 0 {
+        return draw_icon(p, bitmap, x, y, size);
+    }
+    let (x, y, side) = if bitmap.width == bitmap.height && bitmap.width <= size {
+        let drawn = bitmap.width * (size / bitmap.width);
+        (x + (size - drawn) / 2, y + (size - drawn) / 2, drawn)
+    } else {
+        (x, y, size)
+    };
+    let (w, h) = (bitmap.width, bitmap.height);
+    for dy in 0..side {
+        let (y0, y1) = (dy * h / side, ((dy + 1) * h / side).max(dy * h / side + 1).min(h));
+        for dx in 0..side {
+            let (x0, x1) = (dx * w / side, ((dx + 1) * w / side).max(dx * w / side + 1).min(w));
+            let under = p.under(x + dx, y + dy);
+            let (mut count, mut sum) = (0u32, [0u32; 3]);
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let rgb = shown.over(sx, sy, under).unwrap_or(under);
+                    count += 1;
+                    sum[0] += (rgb >> 16) & 0xFF;
+                    sum[1] += (rgb >> 8) & 0xFF;
+                    sum[2] += rgb & 0xFF;
+                }
+            }
+            if count > 0 {
+                let avg = |c: u32| (c + count / 2) / count;
+                p.pixel(x + dx, y + dy, (avg(sum[0]) << 16) | (avg(sum[1]) << 8) | avg(sum[2]));
+            }
+        }
+    }
+}
+
 /// The pixels of `bitmap` made `size` square by averaging ([`draw_icon`]):
 /// (row, column, colour) of each that shows.
 pub fn smooth(bitmap: &Bitmap, size: i32) -> Vec<(i32, i32, Rgb)> {

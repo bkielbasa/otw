@@ -687,21 +687,27 @@ pub fn def_window_proc(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lpara
 /// likewise). None: it has none (the caption shows the generic icon, the
 /// taskbar the program's file's).
 pub fn of_window(gui: &crate::win32::GuiState, window: &crate::win32::GuestWindow) -> Option<(IconImage, IconImage)> {
-    let image = |handle: u32| gui.icons.get(&handle).filter(|_| handle != 0);
-    let (small, big) = (image(window.icon_small), image(window.icon_big));
-    let (small, large) = match (small.or(big), big.or(small)) {
-        (Some(small), Some(large)) => (small, large),
-        _ => {
-            let class = gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class))?;
-            let (small, large) = (image(class.icon_small), image(class.icon));
-            (small.or(large)?, large.or(small)?)
-        }
-    };
+    let (small, large) = window_icon_handles(gui, window)?;
+    let (small, large) = (gui.icons.get(&small)?, gui.icons.get(&large)?);
     let sized = |image: &IconImage, other: &IconImage, size: i32| {
         let image = if image.width > 0 && image.height > 0 { image } else { other };
         (image.width > 0 && image.height > 0 && image.pixels.len() >= (image.width * image.height) as usize).then(|| if image.width == size && image.height == size { image.clone() } else { scale(image, size) })
     };
     Some((sized(&small.small, &small.large, 16)?, sized(&large.large, &large.small, 32)?))
+}
+
+/// The icon handles [`of_window`] shows the small and the large image of.
+pub fn window_icon_handles(gui: &crate::win32::GuiState, window: &crate::win32::GuestWindow) -> Option<(u32, u32)> {
+    let known = |handle: u32| (handle != 0 && gui.icons.contains_key(&handle)).then_some(handle);
+    let (small, big) = (known(window.icon_small), known(window.icon_big));
+    match (small.or(big), big.or(small)) {
+        (Some(small), Some(large)) => Some((small, large)),
+        _ => {
+            let class = gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class))?;
+            let (small, large) = (known(class.icon_small), known(class.icon));
+            Some((small.or(large)?, large.or(small)?))
+        }
+    }
 }
 
 /// Draw an image at (x, y) of a DC, scaled to `size` when given.

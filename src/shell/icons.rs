@@ -14,6 +14,10 @@ use crate::{win32::icon, win32::user::Painter};
 /// A decoded icon; `None` pixels are transparent.
 pub use crate::win32::icon::IconImage as Bitmap;
 
+/// A window's own icon image with the planes it was made of, which say
+/// what its pixels draw over what is under them (#2111).
+pub use crate::win32::user::icon_shown::Shown;
+
 /// OTW's own icons, drawn from shapes (`icon_art`, #1815, #1822): the
 /// shell draws these wherever it shows one of its own.
 pub use crate::shell::icon_art::{Art, Badge, Page, Picture};

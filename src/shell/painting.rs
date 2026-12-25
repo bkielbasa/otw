@@ -610,9 +610,10 @@ impl Shell {
     /// the small one and the large one), else its program's file's
     /// (`program`: its file name; `path`: its whole path), else the one
     /// every program without an icon has.
-    pub(super) fn window_icon(&self, icon: Option<&(Bitmap, Bitmap)>, program: &str, path: &str, size: i32) -> Picture {
+    pub(super) fn window_icon(&self, icon: Option<&(icons::Shown, icons::Shown)>, program: &str, path: &str, size: i32) -> Picture {
         match icon {
-            Some((small, large)) => Picture::Bitmap(if size <= 16 { small.clone() } else { large.clone() }),
+            // (By its planes where it has them, #2111.)
+            Some((small, large)) => Picture::of_shown(if size <= 16 { small.clone() } else { large.clone() }),
             None if program.is_empty() && path.is_empty() => Picture::Art(Art::Program),
             None => self.program_icon_sized(program, path, size),
         }

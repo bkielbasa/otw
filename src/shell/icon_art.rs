@@ -556,6 +556,9 @@ pub fn bitmap(art: Art, size: i32, ink: Rgb) -> Bitmap {
 pub enum Picture {
     Bitmap(Bitmap),
     Art(Art),
+    /// A window's own icon with its planes: drawn over what is under it
+    /// as DrawIconEx draws it (#2111).
+    Shown(crate::shell::icons::Shown),
 }
 
 impl From<Bitmap> for Picture {
@@ -576,10 +579,19 @@ impl Picture {
         Picture::Bitmap(bitmap)
     }
 
+    /// A window's icon: by its planes when it has them, else its bitmap.
+    pub fn of_shown(shown: crate::shell::icons::Shown) -> Picture {
+        match shown.planes {
+            Some(_) => Picture::Shown(shown),
+            None => Picture::Bitmap(shown.image),
+        }
+    }
+
     /// The program's bitmap it is, if it is one.
     pub fn bitmap(&self) -> Option<&Bitmap> {
         match self {
             Picture::Bitmap(bitmap) => Some(bitmap),
+            Picture::Shown(shown) => Some(&shown.image),
             Picture::Art(_) => None,
         }
     }
@@ -592,6 +604,7 @@ impl Picture {
         }
         match self {
             Picture::Bitmap(bitmap) => crate::shell::dock::paint::draw_icon(p, bitmap, x, y, size),
+            Picture::Shown(shown) => crate::shell::dock::paint::draw_shown(p, shown, x, y, size),
             Picture::Art(art) => draw(p, *art, x, y, size, crate::win32::theme::text()),
         }
     }

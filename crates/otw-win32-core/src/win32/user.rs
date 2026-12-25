@@ -126,6 +126,11 @@ mod icon_indirect_tests;
 pub mod icon_planes;
 #[cfg(test)]
 mod icon_planes_tests;
+/// Icons as captions, the taskbar and controls show them, by their
+/// planes where OTW keeps them (#2111).
+pub mod icon_shown;
+#[cfg(test)]
+mod icon_shown_tests;
 #[cfg(test)]
 mod icon_loaded_tests;
 #[cfg(test)]

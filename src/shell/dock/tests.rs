@@ -196,6 +196,38 @@ fn icons_made_smaller_are_averaged_and_larger_ones_stay_sharp() {
     assert_eq!(small.iter().filter(|(y, ..)| *y == 0).count(), 9);
 }
 
+/// #2111: a window's icon with planes is drawn at the place and size a
+/// bitmap is (a 16-pixel one in a 24-pixel place stays 16, centred; a
+/// 32-pixel one at 24 averaged), each pixel what its planes draw over the
+/// button: where the AND mask is 1 the button's colour XOR the icon's
+/// (as DrawIconEx draws it, icon2081.c).
+#[test]
+fn window_icons_with_planes_draw_their_xor_pixels_over_the_button() {
+    use crate::shell::icons::{Bitmap, Shown};
+    use crate::win32::user::icon_planes::IconPlanes;
+    const LIT: u32 = 0x12_3456;
+    const BUTTON: u32 = 0x00_FF00;
+    let icon = |side: i32| {
+        let points = || (0..side * side).map(move |at| at % side);
+        let image = Bitmap { width: side, height: side, pixels: points().map(|x| (x < side / 2).then_some(LIT)).collect() };
+        let planes = IconPlanes { width: side, height: side, and: points().map(|x| x >= side / 2).collect(), image: vec![LIT; (side * side) as usize], alpha: false, premultiplied: false, mono: false, hot: None };
+        Shown::with_planes(image, Some(std::sync::Arc::new(planes)))
+    };
+    let drawn = |shown: &Shown| {
+        let mut surface = crate::win32::gfx::Surface::new(40, 40, 32);
+        surface.pixels.iter_mut().for_each(|p| *p = BUTTON);
+        let mut p = crate::win32::user::Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
+        super::paint::draw_shown(&mut p, shown, 8, 8, 24);
+        move |x: i32, y: i32| surface.get(x, y).map(|p| p & 0xFF_FFFF)
+    };
+    // 16 in 24: at (12, 12), its own pixels.
+    let at = drawn(&icon(16));
+    assert_eq!([at(11, 12), at(12, 12), at(20, 12), at(27, 12), at(28, 12)], [Some(BUTTON), Some(LIT), Some(LIT ^ BUTTON), Some(LIT ^ BUTTON), Some(BUTTON)]);
+    // 32 at 24: averaged, the XOR half too.
+    let at = drawn(&icon(32));
+    assert_eq!([at(8, 8), at(31, 8), at(32, 8)], [Some(LIT), Some(LIT ^ BUTTON), Some(BUTTON)]);
+}
+
 #[test]
 fn the_bar_is_48_high_with_40_pixel_buttons_4_apart_and_24_pixel_icons_at_every_scale() {
     // (#1816: Windows 11's taskbar height at 96 DPI.)

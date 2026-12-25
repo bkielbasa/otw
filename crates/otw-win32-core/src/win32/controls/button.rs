@@ -50,7 +50,10 @@ fn draw_button_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, w
     if kind == IMAGE_ICON {
         let image = ctx.shared.borrow().gui.icons.get(&handle).map(|i| i.large.clone());
         if let Some(image) = image {
-            crate::win32::icon::draw_image(ctx, memory, hdc, x, y, &image, None, disabled);
+            // By its planes where it has them (#2111).
+            if !crate::win32::user::icon_shown::draw_by_planes(ctx, memory, hdc, x, y, handle, (image.width, image.height), disabled) {
+                crate::win32::icon::draw_image(ctx, memory, hdc, x, y, &image, None, disabled);
+            }
         }
         return;
     }

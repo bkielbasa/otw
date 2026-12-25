@@ -302,5 +302,9 @@ pub(super) fn paint_static_icon(
     } else {
         (0, 0)
     };
+    // By its planes where it has them: XOR pixels and alpha (#2111).
+    if crate::win32::user::icon_shown::draw_by_planes(ctx, memory, hdc, x, y, window.control.check, (w, h), window.disabled) {
+        return;
+    }
     crate::win32::icon::draw_image(ctx, memory, hdc, x, y, &image, Some((w, h)), window.disabled);
 }

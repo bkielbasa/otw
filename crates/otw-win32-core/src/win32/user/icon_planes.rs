@@ -249,6 +249,14 @@ pub fn icon_planes(ctx: &ApiContext, handle: u32) -> Option<Arc<IconPlanes>> {
     ctx.shared.borrow_mut().ext.get_mut::<KeptIconPlanes>().0.get(&handle).cloned()
 }
 
+/// The planes of `handle` kept in `shared` (nothing made, for what only
+/// reads it): with `small` its 16-pixel image's when it has one.
+pub fn planes_in(shared: &crate::win32::SharedState, handle: u32, small: bool) -> Option<Arc<IconPlanes>> {
+    let large = shared.ext.find::<KeptIconPlanes>()?.0.get(&handle).cloned()?;
+    let small = small.then(|| shared.ext.find::<KeptSmallIconPlanes>().and_then(|kept| kept.0.get(&handle).cloned())).flatten();
+    Some(small.unwrap_or(large))
+}
+
 /// The planes of `handle` to draw `width` pixels wide: its small image's
 /// for 16 or less when it has one.
 pub fn icon_planes_at(ctx: &ApiContext, handle: u32, width: i32) -> Option<Arc<IconPlanes>> {

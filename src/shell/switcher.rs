@@ -34,7 +34,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::icons::{self, Bitmap, Art};
+use super::icons::{self, Art};
 use super::panel::{self, Scale};
 use super::{Focus, Key, Shell, Task};
 use crate::win32::gfx::{Rect, Rgb};
@@ -60,7 +60,7 @@ pub struct Item {
     /// The program's whole path (`Task::path`).
     pub path: String,
     /// The window's own icon, small and large (`Task::icon`).
-    pub icon: Option<(Bitmap, Bitmap)>,
+    pub icon: Option<(icons::Shown, icons::Shown)>,
     pub minimized: bool,
 }
 

@@ -266,7 +266,7 @@ fn a_shell_window_shows_on_its_pinned_button_and_closes_from_its_menu() {
 fn a_pinned_button_keeps_its_pins_icon_and_the_window_list_shows_each_windows() {
     let mut f = fixture("dock-icons");
     let solid = |size: i32, color: u32| Bitmap { width: size, height: size, pixels: vec![Some(color); (size * size) as usize] };
-    let own = Some((solid(16, 0xFF0000), solid(32, 0x00FF00)));
+    let own = Some((solid(16, 0xFF0000).into(), solid(32, 0x00FF00).into()));
     let tasks = [Task { icon: own.clone(), ..task(FOX, "Home", 0x10, false) }, Task { icon: own, ..task(FOX, "News", 0x30, false) }];
     f.shell.observe_tasks(&tasks);
     let fox = |shell: &Shell| shell.dock_groups(&tasks).into_iter().find(|g| g.key == FOX.to_uppercase()).unwrap();

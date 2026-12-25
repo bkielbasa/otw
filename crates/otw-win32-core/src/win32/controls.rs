@@ -589,6 +589,9 @@ mod dialog_tests;
 mod tests;
 
 #[cfg(test)]
+mod static_icon_tests;
+
+#[cfg(test)]
 mod edit_tests;
 
 #[cfg(test)]
