@@ -275,7 +275,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "GetHandleInformation" => {
             let private = ctx.shared.borrow().ext.find::<Handles>().is_some_and(|handles| handles.private.contains(&handle));
             if arg(1) != 0 {
-                let _ = memory.write_u32(arg(1) as u32, u32::from(!private));
+                // (The out whole: a 64-bit program's may be above 4 GiB.)
+                let _ = memory.write_u32_at(arg(1), u32::from(!private));
             }
             ok(1, 2)
         }

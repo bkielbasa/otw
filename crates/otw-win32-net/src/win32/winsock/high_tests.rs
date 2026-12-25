@@ -888,6 +888,11 @@ fn a_sockets_information_calls_take_their_places_above_4_gib_whole() {
     assert_eq!(p.u32_at(returned), 16 + 2 * 12);
     assert_eq!(p.u64_at(H + 8), H + 16);
     assert_eq!(p.wide(H + 16), "\\Device\\Afd");
+    // GetHandleInformation: HANDLE_FLAG_INHERIT at the out's whole
+    // address (it was written at the low half, 0, #2028).
+    p.put(H, &[0xEE; 4]);
+    assert_eq!(k32(&mut p, "GetHandleInformation", &[s, H]), 1);
+    assert_eq!(p.u32_at(H), 1);
     p.ws2("closesocket", &[s]);
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
