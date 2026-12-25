@@ -1,0 +1,52 @@
+# A BUTTON's text margins (#2091): btn2091.c built x86 and x64, with a
+# comctl32 6 manifest and without one (-DNOMANIFEST), on Server 2025.
+name: btn2091
+on:
+  push:
+    branches: [ci-2091]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT btn2091.c comctl32.lib user32.lib gdi32.lib /Febin/btn2091-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DNOMANIFEST btn2091.c comctl32.lib user32.lib gdi32.lib /Febin/btn2091v5-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT btn2091.c comctl32.lib user32.lib gdi32.lib /Febin/btn2091-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DNOMANIFEST btn2091.c comctl32.lib user32.lib gdi32.lib /Febin/btn2091v5-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($m in 'btn2091-x86', 'btn2091-x64', 'btn2091v5-x86', 'btn2091v5-x64') {
+            cmd /c "bin\$m.exe defaults ideal place place2 dpi > out\$m.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\$m.txt"
+          }
+          Get-Content out\btn2091-x86.txt | Select-Object -First 80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: btn2091
+          path: scripts/windows-oracle/out

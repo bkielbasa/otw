@@ -247,6 +247,9 @@ pub struct ButtonExtras {
     /// BCM_SETDROPDOWNSTATE, or the drop-down part held down
     /// (BST_DROPDOWNPUSHED).
     pub dropdown: bool,
+    /// BCM_SETTEXTMARGIN's RECT, as given (None: Windows' default,
+    /// 1 on each side, #2091).
+    pub text_margin: Option<[i32; 4]>,
 }
 
 /// A split button's BUTTON_SPLITINFO: the glyph's image list, its

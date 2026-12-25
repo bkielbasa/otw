@@ -1,0 +1,511 @@
+# btn2091.c on Windows Server 2025, comctl32 6, x86 (x64 printed the same), run 51727201657; the v5 build answers 0 to both messages and leaves the RECT as it was
+push get ret=1 rect=1,1,1,1
+push get wparam5 ret=1 rect=1,1,1,1
+push get null ret=0
+push set null ret=0
+push set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+push set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+push after text and size change rect=-4,-6,0,100000
+defpush get ret=1 rect=1,1,1,1
+defpush get wparam5 ret=1 rect=1,1,1,1
+defpush get null ret=0
+defpush set null ret=0
+defpush set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+defpush set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+defpush after text and size change rect=-4,-6,0,100000
+check get ret=1 rect=1,1,1,1
+check get wparam5 ret=1 rect=1,1,1,1
+check get null ret=0
+check set null ret=0
+check set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+check set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+check after text and size change rect=-4,-6,0,100000
+radio get ret=1 rect=1,1,1,1
+radio get wparam5 ret=1 rect=1,1,1,1
+radio get null ret=0
+radio set null ret=0
+radio set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+radio set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+radio after text and size change rect=-4,-6,0,100000
+3state get ret=1 rect=1,1,1,1
+3state get wparam5 ret=1 rect=1,1,1,1
+3state get null ret=0
+3state set null ret=0
+3state set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+3state set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+3state after text and size change rect=-4,-6,0,100000
+group get ret=1 rect=1,1,1,1
+group get wparam5 ret=1 rect=1,1,1,1
+group get null ret=0
+group set null ret=0
+group set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+group set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+group after text and size change rect=-4,-6,0,100000
+split get ret=1 rect=1,1,1,1
+split get wparam5 ret=1 rect=1,1,1,1
+split get null ret=0
+split set null ret=0
+split set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+split set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+split after text and size change rect=-4,-6,0,100000
+defsplit get ret=1 rect=1,1,1,1
+defsplit get wparam5 ret=1 rect=1,1,1,1
+defsplit get null ret=0
+defsplit set null ret=0
+defsplit set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+defsplit set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+defsplit after text and size change rect=-4,-6,0,100000
+link get ret=1 rect=1,1,1,1
+link get wparam5 ret=1 rect=1,1,1,1
+link get null ret=0
+link set null ret=0
+link set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+link set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+link after text and size change rect=-4,-6,0,100000
+deflink get ret=1 rect=1,1,1,1
+deflink get wparam5 ret=1 rect=1,1,1,1
+deflink get null ret=0
+deflink set null ret=0
+deflink set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+deflink set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+deflink after text and size change rect=-4,-6,0,100000
+pushlike get ret=1 rect=1,1,1,1
+pushlike get wparam5 ret=1 rect=1,1,1,1
+pushlike get null ret=0
+pushlike set null ret=0
+pushlike set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+pushlike set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+pushlike after text and size change rect=-4,-6,0,100000
+owner get ret=1 rect=1,1,1,1
+owner get wparam5 ret=1 rect=1,1,1,1
+owner get null ret=0
+owner set null ret=0
+owner set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+owner set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+owner after text and size change rect=-4,-6,0,100000
+icon get ret=1 rect=1,1,1,1
+icon get wparam5 ret=1 rect=1,1,1,1
+icon get null ret=0
+icon set null ret=0
+icon set 3,5,11,13 ret=1 get ret=1 rect=3,5,11,13
+icon set -4,-6,0,100000 wparam9 ret=1 get ret=1 rect=-4,-6,0,100000
+icon after text and size change rect=-4,-6,0,100000
+push-text margins=0,0,0,0 ideal(0,0) ret=1 size=32,21
+push-text margins=10,20,30,40 ideal(0,0) ret=1 size=70,79
+push-text margins=-5,0,0,0 ideal(0,0) ret=1 size=25,19
+push-text margins=10,0,0,0 ideal(0,0) ret=1 size=40,19
+push-text margins=0,10,0,0 ideal(0,0) ret=1 size=30,29
+push-text margins=0,0,10,0 ideal(0,0) ret=1 size=40,19
+push-text margins=0,0,0,10 ideal(0,0) ret=1 size=30,29
+push-text margins=50,50,50,50 ideal(0,0) ret=1 size=130,119
+push-2lines margins=0,0,0,0 ideal(0,0) ret=1 size=36,34
+push-2lines margins=10,20,30,40 ideal(0,0) ret=1 size=74,92
+push-2lines margins=-5,0,0,0 ideal(0,0) ret=1 size=29,32
+push-2lines margins=10,0,0,0 ideal(0,0) ret=1 size=44,32
+push-2lines margins=0,10,0,0 ideal(0,0) ret=1 size=34,42
+push-2lines margins=0,0,10,0 ideal(0,0) ret=1 size=44,32
+push-2lines margins=0,0,0,10 ideal(0,0) ret=1 size=34,42
+push-2lines margins=50,50,50,50 ideal(0,0) ret=1 size=134,132
+push-wrap60 margins=0,0,0,0 ideal(60,0) ret=1 size=60,47
+push-wrap60 margins=10,20,30,40 ideal(60,0) ret=1 size=60,183
+push-wrap60 margins=-5,0,0,0 ideal(60,0) ret=1 size=58,32
+push-wrap60 margins=10,0,0,0 ideal(60,0) ret=1 size=56,58
+push-wrap60 margins=0,10,0,0 ideal(60,0) ret=1 size=58,55
+push-wrap60 margins=0,0,10,0 ideal(60,0) ret=1 size=56,58
+push-wrap60 margins=0,0,0,10 ideal(60,0) ret=1 size=58,55
+push-wrap60 margins=50,50,50,50 ideal(60,0) ret=1 size=60,6
+push-image margins=0,0,0,0 ideal(0,0) ret=1 size=48,22
+push-image margins=10,20,30,40 ideal(0,0) ret=1 size=86,79
+push-image margins=-5,0,0,0 ideal(0,0) ret=1 size=41,22
+push-image margins=10,0,0,0 ideal(0,0) ret=1 size=56,22
+push-image margins=0,10,0,0 ideal(0,0) ret=1 size=46,29
+push-image margins=0,0,10,0 ideal(0,0) ret=1 size=56,22
+push-image margins=0,0,0,10 ideal(0,0) ret=1 size=46,29
+push-image margins=50,50,50,50 ideal(0,0) ret=1 size=146,119
+check margins=0,0,0,0 ideal(0,0) ret=1 size=42,15
+check margins=10,20,30,40 ideal(0,0) ret=1 size=80,73
+check margins=-5,0,0,0 ideal(0,0) ret=1 size=35,13
+check margins=10,0,0,0 ideal(0,0) ret=1 size=50,13
+check margins=0,10,0,0 ideal(0,0) ret=1 size=40,23
+check margins=0,0,10,0 ideal(0,0) ret=1 size=50,13
+check margins=0,0,0,10 ideal(0,0) ret=1 size=40,23
+check margins=50,50,50,50 ideal(0,0) ret=1 size=140,113
+radio margins=0,0,0,0 ideal(0,0) ret=1 size=42,15
+radio margins=10,20,30,40 ideal(0,0) ret=1 size=80,73
+radio margins=-5,0,0,0 ideal(0,0) ret=1 size=35,13
+radio margins=10,0,0,0 ideal(0,0) ret=1 size=50,13
+radio margins=0,10,0,0 ideal(0,0) ret=1 size=40,23
+radio margins=0,0,10,0 ideal(0,0) ret=1 size=50,13
+radio margins=0,0,0,10 ideal(0,0) ret=1 size=40,23
+radio margins=50,50,50,50 ideal(0,0) ret=1 size=140,113
+group margins=0,0,0,0 ideal(0,0) ret=1 size=150,40
+group margins=10,20,30,40 ideal(0,0) ret=1 size=150,40
+group margins=-5,0,0,0 ideal(0,0) ret=1 size=150,40
+group margins=10,0,0,0 ideal(0,0) ret=1 size=150,40
+group margins=0,10,0,0 ideal(0,0) ret=1 size=150,40
+group margins=0,0,10,0 ideal(0,0) ret=1 size=150,40
+group margins=0,0,0,10 ideal(0,0) ret=1 size=150,40
+group margins=50,50,50,50 ideal(0,0) ret=1 size=150,40
+split margins=0,0,0,0 ideal(0,0) ret=1 size=64,21
+split margins=10,20,30,40 ideal(0,0) ret=1 size=102,79
+split margins=-5,0,0,0 ideal(0,0) ret=1 size=57,19
+split margins=10,0,0,0 ideal(0,0) ret=1 size=72,19
+split margins=0,10,0,0 ideal(0,0) ret=1 size=62,29
+split margins=0,0,10,0 ideal(0,0) ret=1 size=72,19
+split margins=0,0,0,10 ideal(0,0) ret=1 size=62,29
+split margins=50,50,50,50 ideal(0,0) ret=1 size=162,119
+link margins=0,0,0,0 ideal(0,0) ret=1 size=0,41
+link margins=10,20,30,40 ideal(0,0) ret=1 size=0,41
+link margins=-5,0,0,0 ideal(0,0) ret=1 size=0,41
+link margins=10,0,0,0 ideal(0,0) ret=1 size=0,41
+link margins=0,10,0,0 ideal(0,0) ret=1 size=0,41
+link margins=0,0,10,0 ideal(0,0) ret=1 size=0,41
+link margins=0,0,0,10 ideal(0,0) ret=1 size=0,41
+link margins=50,50,50,50 ideal(0,0) ret=1 size=0,41
+notext margins=0,0,0,0 ideal(0,0) ret=1 size=150,40
+notext margins=10,20,30,40 ideal(0,0) ret=1 size=150,40
+notext margins=-5,0,0,0 ideal(0,0) ret=1 size=150,40
+notext margins=10,0,0,0 ideal(0,0) ret=1 size=150,40
+notext margins=0,10,0,0 ideal(0,0) ret=1 size=150,40
+notext margins=0,0,10,0 ideal(0,0) ret=1 size=150,40
+notext margins=0,0,0,10 ideal(0,0) ret=1 size=150,40
+notext margins=50,50,50,50 ideal(0,0) ret=1 size=150,40
+push left top client=200x80 margins=0,0,0,0 ink=3,5,27,14
+push left top client=200x80 margins=5,10,20,30 ink=3,5,27,14
+push left top client=200x80 margins=30,0,0,0 ink=3,5,27,14
+push left top client=200x80 margins=0,20,0,0 ink=3,5,27,14
+push left top client=200x80 margins=0,0,30,0 ink=3,5,27,14
+push left top client=200x80 margins=0,0,0,20 ink=3,5,27,14
+push left vcenter client=200x80 margins=0,0,0,0 ink=3,35,27,44
+push left vcenter client=200x80 margins=5,10,20,30 ink=3,35,27,44
+push left vcenter client=200x80 margins=30,0,0,0 ink=3,35,27,44
+push left vcenter client=200x80 margins=0,20,0,0 ink=3,35,27,44
+push left vcenter client=200x80 margins=0,0,30,0 ink=3,35,27,44
+push left vcenter client=200x80 margins=0,0,0,20 ink=3,35,27,44
+push left bottom client=200x80 margins=0,0,0,0 ink=3,66,27,75
+push left bottom client=200x80 margins=5,10,20,30 ink=3,66,27,75
+push left bottom client=200x80 margins=30,0,0,0 ink=3,66,27,75
+push left bottom client=200x80 margins=0,20,0,0 ink=3,66,27,75
+push left bottom client=200x80 margins=0,0,30,0 ink=3,66,27,75
+push left bottom client=200x80 margins=0,0,0,20 ink=3,66,27,75
+push center top client=200x80 margins=0,0,0,0 ink=88,5,112,14
+push center top client=200x80 margins=5,10,20,30 ink=88,5,112,14
+push center top client=200x80 margins=30,0,0,0 ink=88,5,112,14
+push center top client=200x80 margins=0,20,0,0 ink=88,5,112,14
+push center top client=200x80 margins=0,0,30,0 ink=88,5,112,14
+push center top client=200x80 margins=0,0,0,20 ink=88,5,112,14
+push center vcenter client=200x80 margins=0,0,0,0 ink=88,35,112,44
+push center vcenter client=200x80 margins=5,10,20,30 ink=88,35,112,44
+push center vcenter client=200x80 margins=30,0,0,0 ink=88,35,112,44
+push center vcenter client=200x80 margins=0,20,0,0 ink=88,35,112,44
+push center vcenter client=200x80 margins=0,0,30,0 ink=88,35,112,44
+push center vcenter client=200x80 margins=0,0,0,20 ink=88,35,112,44
+push center bottom client=200x80 margins=0,0,0,0 ink=88,66,112,75
+push center bottom client=200x80 margins=5,10,20,30 ink=88,66,112,75
+push center bottom client=200x80 margins=30,0,0,0 ink=88,66,112,75
+push center bottom client=200x80 margins=0,20,0,0 ink=88,66,112,75
+push center bottom client=200x80 margins=0,0,30,0 ink=88,66,112,75
+push center bottom client=200x80 margins=0,0,0,20 ink=88,66,112,75
+push right top client=200x80 margins=0,0,0,0 ink=173,5,197,14
+push right top client=200x80 margins=5,10,20,30 ink=173,5,197,14
+push right top client=200x80 margins=30,0,0,0 ink=173,5,197,14
+push right top client=200x80 margins=0,20,0,0 ink=173,5,197,14
+push right top client=200x80 margins=0,0,30,0 ink=173,5,197,14
+push right top client=200x80 margins=0,0,0,20 ink=173,5,197,14
+push right vcenter client=200x80 margins=0,0,0,0 ink=173,35,197,44
+push right vcenter client=200x80 margins=5,10,20,30 ink=173,35,197,44
+push right vcenter client=200x80 margins=30,0,0,0 ink=173,35,197,44
+push right vcenter client=200x80 margins=0,20,0,0 ink=173,35,197,44
+push right vcenter client=200x80 margins=0,0,30,0 ink=173,35,197,44
+push right vcenter client=200x80 margins=0,0,0,20 ink=173,35,197,44
+push right bottom client=200x80 margins=0,0,0,0 ink=173,66,197,75
+push right bottom client=200x80 margins=5,10,20,30 ink=173,66,197,75
+push right bottom client=200x80 margins=30,0,0,0 ink=173,66,197,75
+push right bottom client=200x80 margins=0,20,0,0 ink=173,66,197,75
+push right bottom client=200x80 margins=0,0,30,0 ink=173,66,197,75
+push right bottom client=200x80 margins=0,0,0,20 ink=173,66,197,75
+check left top client=200x80 margins=0,0,0,0 ink=16,2,40,11
+check left top client=200x80 margins=5,10,20,30 ink=16,2,40,11
+check left top client=200x80 margins=30,0,0,0 ink=16,2,40,11
+check left top client=200x80 margins=0,20,0,0 ink=16,2,40,11
+check left top client=200x80 margins=0,0,30,0 ink=16,2,40,11
+check left top client=200x80 margins=0,0,0,20 ink=16,2,40,11
+check left vcenter client=200x80 margins=0,0,0,0 ink=16,35,40,44
+check left vcenter client=200x80 margins=5,10,20,30 ink=16,35,40,44
+check left vcenter client=200x80 margins=30,0,0,0 ink=16,35,40,44
+check left vcenter client=200x80 margins=0,20,0,0 ink=16,35,40,44
+check left vcenter client=200x80 margins=0,0,30,0 ink=16,35,40,44
+check left vcenter client=200x80 margins=0,0,0,20 ink=16,35,40,44
+check left bottom client=200x80 margins=0,0,0,0 ink=16,69,40,78
+check left bottom client=200x80 margins=5,10,20,30 ink=16,69,40,78
+check left bottom client=200x80 margins=30,0,0,0 ink=16,69,40,78
+check left bottom client=200x80 margins=0,20,0,0 ink=16,69,40,78
+check left bottom client=200x80 margins=0,0,30,0 ink=16,69,40,78
+check left bottom client=200x80 margins=0,0,0,20 ink=16,69,40,78
+check center top client=200x80 margins=0,0,0,0 ink=96,2,120,11
+check center top client=200x80 margins=5,10,20,30 ink=96,2,120,11
+check center top client=200x80 margins=30,0,0,0 ink=96,2,120,11
+check center top client=200x80 margins=0,20,0,0 ink=96,2,120,11
+check center top client=200x80 margins=0,0,30,0 ink=96,2,120,11
+check center top client=200x80 margins=0,0,0,20 ink=96,2,120,11
+check center vcenter client=200x80 margins=0,0,0,0 ink=96,35,120,44
+check center vcenter client=200x80 margins=5,10,20,30 ink=96,35,120,44
+check center vcenter client=200x80 margins=30,0,0,0 ink=96,35,120,44
+check center vcenter client=200x80 margins=0,20,0,0 ink=96,35,120,44
+check center vcenter client=200x80 margins=0,0,30,0 ink=96,35,120,44
+check center vcenter client=200x80 margins=0,0,0,20 ink=96,35,120,44
+check center bottom client=200x80 margins=0,0,0,0 ink=96,69,120,78
+check center bottom client=200x80 margins=5,10,20,30 ink=96,69,120,78
+check center bottom client=200x80 margins=30,0,0,0 ink=96,69,120,78
+check center bottom client=200x80 margins=0,20,0,0 ink=96,69,120,78
+check center bottom client=200x80 margins=0,0,30,0 ink=96,69,120,78
+check center bottom client=200x80 margins=0,0,0,20 ink=96,69,120,78
+check right top client=200x80 margins=0,0,0,0 ink=176,2,200,11
+check right top client=200x80 margins=5,10,20,30 ink=176,2,200,11
+check right top client=200x80 margins=30,0,0,0 ink=176,2,200,11
+check right top client=200x80 margins=0,20,0,0 ink=176,2,200,11
+check right top client=200x80 margins=0,0,30,0 ink=176,2,200,11
+check right top client=200x80 margins=0,0,0,20 ink=176,2,200,11
+check right vcenter client=200x80 margins=0,0,0,0 ink=176,35,200,44
+check right vcenter client=200x80 margins=5,10,20,30 ink=176,35,200,44
+check right vcenter client=200x80 margins=30,0,0,0 ink=176,35,200,44
+check right vcenter client=200x80 margins=0,20,0,0 ink=176,35,200,44
+check right vcenter client=200x80 margins=0,0,30,0 ink=176,35,200,44
+check right vcenter client=200x80 margins=0,0,0,20 ink=176,35,200,44
+check right bottom client=200x80 margins=0,0,0,0 ink=176,69,200,78
+check right bottom client=200x80 margins=5,10,20,30 ink=176,69,200,78
+check right bottom client=200x80 margins=30,0,0,0 ink=176,69,200,78
+check right bottom client=200x80 margins=0,20,0,0 ink=176,69,200,78
+check right bottom client=200x80 margins=0,0,30,0 ink=176,69,200,78
+check right bottom client=200x80 margins=0,0,0,20 ink=176,69,200,78
+radio left top client=200x80 margins=0,0,0,0 ink=16,2,40,11
+radio left top client=200x80 margins=5,10,20,30 ink=16,2,40,11
+radio left top client=200x80 margins=30,0,0,0 ink=16,2,40,11
+radio left top client=200x80 margins=0,20,0,0 ink=16,2,40,11
+radio left top client=200x80 margins=0,0,30,0 ink=16,2,40,11
+radio left top client=200x80 margins=0,0,0,20 ink=16,2,40,11
+radio left vcenter client=200x80 margins=0,0,0,0 ink=16,35,40,44
+radio left vcenter client=200x80 margins=5,10,20,30 ink=16,35,40,44
+radio left vcenter client=200x80 margins=30,0,0,0 ink=16,35,40,44
+radio left vcenter client=200x80 margins=0,20,0,0 ink=16,35,40,44
+radio left vcenter client=200x80 margins=0,0,30,0 ink=16,35,40,44
+radio left vcenter client=200x80 margins=0,0,0,20 ink=16,35,40,44
+radio left bottom client=200x80 margins=0,0,0,0 ink=16,69,40,78
+radio left bottom client=200x80 margins=5,10,20,30 ink=16,69,40,78
+radio left bottom client=200x80 margins=30,0,0,0 ink=16,69,40,78
+radio left bottom client=200x80 margins=0,20,0,0 ink=16,69,40,78
+radio left bottom client=200x80 margins=0,0,30,0 ink=16,69,40,78
+radio left bottom client=200x80 margins=0,0,0,20 ink=16,69,40,78
+radio center top client=200x80 margins=0,0,0,0 ink=96,2,120,11
+radio center top client=200x80 margins=5,10,20,30 ink=96,2,120,11
+radio center top client=200x80 margins=30,0,0,0 ink=96,2,120,11
+radio center top client=200x80 margins=0,20,0,0 ink=96,2,120,11
+radio center top client=200x80 margins=0,0,30,0 ink=96,2,120,11
+radio center top client=200x80 margins=0,0,0,20 ink=96,2,120,11
+radio center vcenter client=200x80 margins=0,0,0,0 ink=96,35,120,44
+radio center vcenter client=200x80 margins=5,10,20,30 ink=96,35,120,44
+radio center vcenter client=200x80 margins=30,0,0,0 ink=96,35,120,44
+radio center vcenter client=200x80 margins=0,20,0,0 ink=96,35,120,44
+radio center vcenter client=200x80 margins=0,0,30,0 ink=96,35,120,44
+radio center vcenter client=200x80 margins=0,0,0,20 ink=96,35,120,44
+radio center bottom client=200x80 margins=0,0,0,0 ink=96,69,120,78
+radio center bottom client=200x80 margins=5,10,20,30 ink=96,69,120,78
+radio center bottom client=200x80 margins=30,0,0,0 ink=96,69,120,78
+radio center bottom client=200x80 margins=0,20,0,0 ink=96,69,120,78
+radio center bottom client=200x80 margins=0,0,30,0 ink=96,69,120,78
+radio center bottom client=200x80 margins=0,0,0,20 ink=96,69,120,78
+radio right top client=200x80 margins=0,0,0,0 ink=176,2,200,11
+radio right top client=200x80 margins=5,10,20,30 ink=176,2,200,11
+radio right top client=200x80 margins=30,0,0,0 ink=176,2,200,11
+radio right top client=200x80 margins=0,20,0,0 ink=176,2,200,11
+radio right top client=200x80 margins=0,0,30,0 ink=176,2,200,11
+radio right top client=200x80 margins=0,0,0,20 ink=176,2,200,11
+radio right vcenter client=200x80 margins=0,0,0,0 ink=176,35,200,44
+radio right vcenter client=200x80 margins=5,10,20,30 ink=176,35,200,44
+radio right vcenter client=200x80 margins=30,0,0,0 ink=176,35,200,44
+radio right vcenter client=200x80 margins=0,20,0,0 ink=176,35,200,44
+radio right vcenter client=200x80 margins=0,0,30,0 ink=176,35,200,44
+radio right vcenter client=200x80 margins=0,0,0,20 ink=176,35,200,44
+radio right bottom client=200x80 margins=0,0,0,0 ink=176,69,200,78
+radio right bottom client=200x80 margins=5,10,20,30 ink=176,69,200,78
+radio right bottom client=200x80 margins=30,0,0,0 ink=176,69,200,78
+radio right bottom client=200x80 margins=0,20,0,0 ink=176,69,200,78
+radio right bottom client=200x80 margins=0,0,30,0 ink=176,69,200,78
+radio right bottom client=200x80 margins=0,0,0,20 ink=176,69,200,78
+pushlike left top client=200x80 margins=0,0,0,0 ink=3,5,27,14
+pushlike left top client=200x80 margins=5,10,20,30 ink=3,5,27,14
+pushlike left top client=200x80 margins=30,0,0,0 ink=3,5,27,14
+pushlike left top client=200x80 margins=0,20,0,0 ink=3,5,27,14
+pushlike left top client=200x80 margins=0,0,30,0 ink=3,5,27,14
+pushlike left top client=200x80 margins=0,0,0,20 ink=3,5,27,14
+pushlike left vcenter client=200x80 margins=0,0,0,0 ink=3,35,27,44
+pushlike left vcenter client=200x80 margins=5,10,20,30 ink=3,35,27,44
+pushlike left vcenter client=200x80 margins=30,0,0,0 ink=3,35,27,44
+pushlike left vcenter client=200x80 margins=0,20,0,0 ink=3,35,27,44
+pushlike left vcenter client=200x80 margins=0,0,30,0 ink=3,35,27,44
+pushlike left vcenter client=200x80 margins=0,0,0,20 ink=3,35,27,44
+pushlike left bottom client=200x80 margins=0,0,0,0 ink=3,66,27,75
+pushlike left bottom client=200x80 margins=5,10,20,30 ink=3,66,27,75
+pushlike left bottom client=200x80 margins=30,0,0,0 ink=3,66,27,75
+pushlike left bottom client=200x80 margins=0,20,0,0 ink=3,66,27,75
+pushlike left bottom client=200x80 margins=0,0,30,0 ink=3,66,27,75
+pushlike left bottom client=200x80 margins=0,0,0,20 ink=3,66,27,75
+pushlike center top client=200x80 margins=0,0,0,0 ink=88,5,112,14
+pushlike center top client=200x80 margins=5,10,20,30 ink=88,5,112,14
+pushlike center top client=200x80 margins=30,0,0,0 ink=88,5,112,14
+pushlike center top client=200x80 margins=0,20,0,0 ink=88,5,112,14
+pushlike center top client=200x80 margins=0,0,30,0 ink=88,5,112,14
+pushlike center top client=200x80 margins=0,0,0,20 ink=88,5,112,14
+pushlike center vcenter client=200x80 margins=0,0,0,0 ink=88,35,112,44
+pushlike center vcenter client=200x80 margins=5,10,20,30 ink=88,35,112,44
+pushlike center vcenter client=200x80 margins=30,0,0,0 ink=88,35,112,44
+pushlike center vcenter client=200x80 margins=0,20,0,0 ink=88,35,112,44
+pushlike center vcenter client=200x80 margins=0,0,30,0 ink=88,35,112,44
+pushlike center vcenter client=200x80 margins=0,0,0,20 ink=88,35,112,44
+pushlike center bottom client=200x80 margins=0,0,0,0 ink=88,66,112,75
+pushlike center bottom client=200x80 margins=5,10,20,30 ink=88,66,112,75
+pushlike center bottom client=200x80 margins=30,0,0,0 ink=88,66,112,75
+pushlike center bottom client=200x80 margins=0,20,0,0 ink=88,66,112,75
+pushlike center bottom client=200x80 margins=0,0,30,0 ink=88,66,112,75
+pushlike center bottom client=200x80 margins=0,0,0,20 ink=88,66,112,75
+pushlike right top client=200x80 margins=0,0,0,0 ink=173,5,197,14
+pushlike right top client=200x80 margins=5,10,20,30 ink=173,5,197,14
+pushlike right top client=200x80 margins=30,0,0,0 ink=173,5,197,14
+pushlike right top client=200x80 margins=0,20,0,0 ink=173,5,197,14
+pushlike right top client=200x80 margins=0,0,30,0 ink=173,5,197,14
+pushlike right top client=200x80 margins=0,0,0,20 ink=173,5,197,14
+pushlike right vcenter client=200x80 margins=0,0,0,0 ink=173,35,197,44
+pushlike right vcenter client=200x80 margins=5,10,20,30 ink=173,35,197,44
+pushlike right vcenter client=200x80 margins=30,0,0,0 ink=173,35,197,44
+pushlike right vcenter client=200x80 margins=0,20,0,0 ink=173,35,197,44
+pushlike right vcenter client=200x80 margins=0,0,30,0 ink=173,35,197,44
+pushlike right vcenter client=200x80 margins=0,0,0,20 ink=173,35,197,44
+pushlike right bottom client=200x80 margins=0,0,0,0 ink=173,66,197,75
+pushlike right bottom client=200x80 margins=5,10,20,30 ink=173,66,197,75
+pushlike right bottom client=200x80 margins=30,0,0,0 ink=173,66,197,75
+pushlike right bottom client=200x80 margins=0,20,0,0 ink=173,66,197,75
+pushlike right bottom client=200x80 margins=0,0,30,0 ink=173,66,197,75
+pushlike right bottom client=200x80 margins=0,0,0,20 ink=173,66,197,75
+split left top client=200x80 margins=0,0,0,0 ink=3,5,27,14
+split left top client=200x80 margins=5,10,20,30 ink=3,5,27,14
+split left top client=200x80 margins=30,0,0,0 ink=3,5,27,14
+split left top client=200x80 margins=0,20,0,0 ink=3,5,27,14
+split left top client=200x80 margins=0,0,30,0 ink=3,5,27,14
+split left top client=200x80 margins=0,0,0,20 ink=3,5,27,14
+split left vcenter client=200x80 margins=0,0,0,0 ink=3,35,27,44
+split left vcenter client=200x80 margins=5,10,20,30 ink=3,35,27,44
+split left vcenter client=200x80 margins=30,0,0,0 ink=3,35,27,44
+split left vcenter client=200x80 margins=0,20,0,0 ink=3,35,27,44
+split left vcenter client=200x80 margins=0,0,30,0 ink=3,35,27,44
+split left vcenter client=200x80 margins=0,0,0,20 ink=3,35,27,44
+split left bottom client=200x80 margins=0,0,0,0 ink=3,66,27,75
+split left bottom client=200x80 margins=5,10,20,30 ink=3,66,27,75
+split left bottom client=200x80 margins=30,0,0,0 ink=3,66,27,75
+split left bottom client=200x80 margins=0,20,0,0 ink=3,66,27,75
+split left bottom client=200x80 margins=0,0,30,0 ink=3,66,27,75
+split left bottom client=200x80 margins=0,0,0,20 ink=3,66,27,75
+split center top client=200x80 margins=0,0,0,0 ink=80,5,104,14
+split center top client=200x80 margins=5,10,20,30 ink=80,5,104,14
+split center top client=200x80 margins=30,0,0,0 ink=80,5,104,14
+split center top client=200x80 margins=0,20,0,0 ink=80,5,104,14
+split center top client=200x80 margins=0,0,30,0 ink=80,5,104,14
+split center top client=200x80 margins=0,0,0,20 ink=80,5,104,14
+split center vcenter client=200x80 margins=0,0,0,0 ink=80,35,104,44
+split center vcenter client=200x80 margins=5,10,20,30 ink=80,35,104,44
+split center vcenter client=200x80 margins=30,0,0,0 ink=80,35,104,44
+split center vcenter client=200x80 margins=0,20,0,0 ink=80,35,104,44
+split center vcenter client=200x80 margins=0,0,30,0 ink=80,35,104,44
+split center vcenter client=200x80 margins=0,0,0,20 ink=80,35,104,44
+split center bottom client=200x80 margins=0,0,0,0 ink=80,66,104,75
+split center bottom client=200x80 margins=5,10,20,30 ink=80,66,104,75
+split center bottom client=200x80 margins=30,0,0,0 ink=80,66,104,75
+split center bottom client=200x80 margins=0,20,0,0 ink=80,66,104,75
+split center bottom client=200x80 margins=0,0,30,0 ink=80,66,104,75
+split center bottom client=200x80 margins=0,0,0,20 ink=80,66,104,75
+split right top client=200x80 margins=0,0,0,0 ink=158,5,182,14
+split right top client=200x80 margins=5,10,20,30 ink=158,5,182,14
+split right top client=200x80 margins=30,0,0,0 ink=158,5,182,14
+split right top client=200x80 margins=0,20,0,0 ink=158,5,182,14
+split right top client=200x80 margins=0,0,30,0 ink=158,5,182,14
+split right top client=200x80 margins=0,0,0,20 ink=158,5,182,14
+split right vcenter client=200x80 margins=0,0,0,0 ink=158,35,182,44
+split right vcenter client=200x80 margins=5,10,20,30 ink=158,35,182,44
+split right vcenter client=200x80 margins=30,0,0,0 ink=158,35,182,44
+split right vcenter client=200x80 margins=0,20,0,0 ink=158,35,182,44
+split right vcenter client=200x80 margins=0,0,30,0 ink=158,35,182,44
+split right vcenter client=200x80 margins=0,0,0,20 ink=158,35,182,44
+split right bottom client=200x80 margins=0,0,0,0 ink=158,66,182,75
+split right bottom client=200x80 margins=5,10,20,30 ink=158,66,182,75
+split right bottom client=200x80 margins=30,0,0,0 ink=158,66,182,75
+split right bottom client=200x80 margins=0,20,0,0 ink=158,66,182,75
+split right bottom client=200x80 margins=0,0,30,0 ink=158,66,182,75
+split right bottom client=200x80 margins=0,0,0,20 ink=158,66,182,75
+link left top client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link left top client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link left top client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link left top client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link left top client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link left top client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link left vcenter client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link left vcenter client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link left vcenter client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link left vcenter client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link left vcenter client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link left vcenter client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link left bottom client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link left bottom client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link left bottom client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link left bottom client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link left bottom client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link left bottom client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link center top client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link center top client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link center top client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link center top client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link center top client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link center top client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link center vcenter client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link center vcenter client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link center vcenter client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link center vcenter client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link center vcenter client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link center vcenter client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link center bottom client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link center bottom client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link center bottom client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link center bottom client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link center bottom client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link center bottom client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link right top client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link right top client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link right top client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link right top client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link right top client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link right top client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link right vcenter client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link right vcenter client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link right vcenter client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link right vcenter client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link right vcenter client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link right vcenter client=200x80 margins=0,0,0,20 ink=34,15,69,27
+link right bottom client=200x80 margins=0,0,0,0 ink=34,15,69,27
+link right bottom client=200x80 margins=5,10,20,30 ink=34,15,69,27
+link right bottom client=200x80 margins=30,0,0,0 ink=34,15,69,27
+link right bottom client=200x80 margins=0,20,0,0 ink=34,15,69,27
+link right bottom client=200x80 margins=0,0,30,0 ink=34,15,69,27
+link right bottom client=200x80 margins=0,0,0,20 ink=34,15,69,27
+mode0 push-left-top margins=0,0,0,0 ink=3,5,27,14
+mode0 push-left-top margins=30,0,0,0 ink=3,5,27,14
+mode0 push-left-top margins=0,20,0,0 ink=3,5,27,14
+mode0 push-left-top margins=0,0,30,0 ink=3,5,27,14
+mode0 push-left-top margins=0,0,0,20 ink=3,5,27,14
+mode0 push-left-top margins=40,0,40,0 ink=3,5,27,14
+mode0 push-center margins=0,0,0,0 ink=38,35,62,44
+mode0 push-center margins=30,0,0,0 ink=38,35,62,44
+mode0 push-center margins=0,20,0,0 ink=38,35,62,44
+mode0 push-center margins=0,0,30,0 ink=38,35,62,44
+mode0 push-center margins=0,0,0,20 ink=38,35,62,44
+mode0 push-center margins=40,0,40,0 ink=38,35,62,44
+window dpi=96
+v5 push get ret=0 rect=-1,-2,-3,-4
+v5 push set 3,5,11,13 ret=0 get ret=0 rect=0,0,0,0

@@ -670,6 +670,9 @@ pub(super) fn radio_group(ctx: &ApiContext, parent: u32, hwnd: u32) -> Vec<u32> 
 
 /// BCM_GETIDEALSIZE.
 pub(super) const BCM_GETIDEALSIZE: u32 = 0x1601;
+/// BCM_SETTEXTMARGIN and BCM_GETTEXTMARGIN (#2091).
+pub(super) const BCM_SETTEXTMARGIN: u32 = 0x1604;
+pub(super) const BCM_GETTEXTMARGIN: u32 = 0x1605;
 
 /// The lines DrawText breaks `text` into in `room` pixels with
 /// DT_WORDBREAK | DT_EDITCONTROL, as DT_CALCRECT measures them: the
@@ -893,6 +896,14 @@ pub(super) const BS_ICON: u32 = 0x40;
 pub(super) const BS_BITMAP: u32 = 0x80;
 pub(super) const IMAGE_ICON: u32 = 1;
 
+/// What BCM_GETTEXTMARGIN answers before any BCM_SETTEXTMARGIN: 1 on
+/// each side, for every style (#2091, `btn2091.c`).
+const DEFAULT_TEXT_MARGIN: [i32; 4] = [1; 4];
+
+fn text_margin(window: &crate::win32::GuestWindow) -> [i32; 4] {
+    window.control.button.text_margin.unwrap_or(DEFAULT_TEXT_MARGIN)
+}
+
 /// BCM_GETIDEALSIZE's answer (#887, #908): the size a button fits its
 /// label in, of comctl32 version 6's button only (version 5's answers 0
 /// and leaves the SIZE alone). `given` is the SIZE the program passed.
@@ -947,6 +958,9 @@ pub fn button_ideal_size_given(ctx: &ApiContext, hwnd: u32, given: (i32, i32)) -
         (true, true, _) => (8 + beside, 8, 19),
         (true, false, _) => (2 + beside, 2, 13),
     };
+    // The text margins stand where the default 1 on each side was (#2091).
+    let margin = text_margin(&window);
+    let (around, above) = (around + margin[0] + margin[2] - 2, above + margin[1] + margin[3] - 2);
     let wrapping = window.style & BS_MULTILINE != 0 && given != (0, 0);
     let size = if wrapping && given.0 <= around {
         (given.0, given.1.max(least))
@@ -1130,6 +1144,28 @@ pub(super) fn button_proc(
                 }
                 None => 0,
             }
+        }
+        // The margins' RECT whole (a 64-bit program's may be above 4 GiB,
+        // #2082); comctl32 6's button only, and not without a RECT. Set
+        // keeps the four values as they are (negative and huge ones
+        // too, wParam unused) and answers 1; get writes them, 1 by
+        // default (#2091, `btn2091.c`). The label's place ignores them.
+        BCM_SETTEXTMARGIN | BCM_GETTEXTMARGIN => {
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if at == 0 || !crate::win32::uxtheme::themed(ctx) {
+                return 0;
+            }
+            if msg == BCM_SETTEXTMARGIN {
+                let margins = [0, 1, 2, 3].map(|i| memory.read_u32_at(at + 4 * i).unwrap_or(0) as i32);
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.button.text_margin = Some(margins);
+                }
+            } else if let Some(margins) = ctx.shared.borrow().gui.window(hwnd).map(text_margin) {
+                for (i, m) in margins.iter().enumerate() {
+                    let _ = memory.write_u32_at(at + 4 * i as u64, *m as u32);
+                }
+            }
+            1
         }
         BM_SETIMAGE | BM_GETIMAGE | BCM_SETIMAGELIST | BCM_GETIMAGELIST | BCM_SETNOTE | BCM_GETNOTE | BCM_GETNOTELENGTH | BCM_SETSHIELD => button_extras_message(ctx, memory, hwnd, msg, wparam, lparam),
         split_button::BCM_SETDROPDOWNSTATE | split_button::BCM_SETSPLITINFO | split_button::BCM_GETSPLITINFO => {
