@@ -1509,3 +1509,5 @@ mod machine_tests;
 
 #[cfg(test)]
 mod arg_counts_tests;
+#[cfg(test)]
+mod struct_offsets_tests;

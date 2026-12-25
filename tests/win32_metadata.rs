@@ -1,5 +1,5 @@
 //! The checks against the Win32 metadata's tables (scripts/win32-metadata,
-//! #2127): the generator's and the checkers' self-tests, then
+//! #2125, #2127): the generator's and the checkers' self-tests, then
 //! the checks themselves (each well under a second, no build). Skipped
 //! where python3 is missing. The argument counts' own test, which asks
 //! OTW's real chains, is `src/leaves/arg_counts_tests.rs`.
@@ -27,4 +27,10 @@ fn the_generator_reads_metadata_it_wrote() {
 fn every_argument_count_difference_is_allowed_or_an_issues() {
     script("arg-counts.py", &["--self-test"]);
     script("arg-counts.py", &["--check"]);
+}
+
+#[test]
+fn every_layout_is_the_metadatas_or_allowed() {
+    script("struct-offsets.py", &["--self-test"]);
+    script("struct-offsets.py", &["--check"]);
 }

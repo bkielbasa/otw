@@ -241,8 +241,13 @@ pub const SHELLEXECUTEINFO: Layout = Layout::sized(&[D, D, P, P, P, P, P, D, P, 
 pub const OPENFILENAME: Layout = Layout::sized(&[
     D, P, P, P, P, D, D, P, D, P, D, P, P, D, W, W, P, P, P, P, P, D, D,
 ]);
+/// SHFILEOPSTRUCT; a 32-bit program's is packed to bytes (shellapi.h),
+/// its fields after fFlags not where this puts them:
+/// fAnyOperationsAborted is at `SHFILEOPSTRUCT32_ABORTED` (#2125).
 pub const SHFILEOPSTRUCT: Layout = Layout::new(&[P, D, P, P, W, D, P, P]);
-pub const LVITEM: Layout = Layout::new(&[D, D, D, D, D, P, D, D, P, D, D, D, P, D, D]);
+pub const SHFILEOPSTRUCT32_ABORTED: u64 = 18;
+/// LVITEM: ..., cColumns, puColumns, piColFmt (a pointer, #2125), iGroup.
+pub const LVITEM: Layout = Layout::new(&[D, D, D, D, D, P, D, D, P, D, D, D, P, P, D]);
 pub const LVCOLUMN: Layout = Layout::new(&[D, D, D, P, D, D, D, D, D, D, D]);
 /// NMLISTVIEW: its NMHDR a structure of its own (iItem after its 24
 /// bytes on 64-bit, #532), iItem, iSubItem, uNewState, uOldState,

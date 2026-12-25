@@ -1,0 +1,8 @@
+# OTW's layouts that are not the Win32 metadata's and stay (#2125):
+# LAYOUT ARCH FIELD-INDEX REASON (`size` for the size). Checked by
+# scripts/struct-offsets.py --check.
+SHFILEOPSTRUCT x86 5 a 32-bit SHFILEOPSTRUCT is packed to bytes; its handler writes fAnyOperationsAborted at SHFILEOPSTRUCT32_ABORTED and reads no field after it
+SHFILEOPSTRUCT x86 6 packed on x86 (hNameMappings): not read
+SHFILEOPSTRUCT x86 7 packed on x86 (lpszProgressTitle): not read
+SHFILEOPSTRUCT x86 size packed on x86: the size is not used
+CONTEXT_SIZE any size eh.rs: an x86 CONTEXT as far as SegSs (0xCC), its ContextFlags CONTEXT_FULL without CONTEXT_EXTENDED_REGISTERS; context_arm64.rs: ARM64's CONTEXT (0x390), which the table has not

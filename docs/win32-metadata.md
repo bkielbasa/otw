@@ -51,7 +51,7 @@ Download the `.nupkg` of a release from
     scripts/win32-pointers.py PATH/Windows.Win32.winmd --version VERSION
 
 It writes only the DLLs `scripts/api-inventory.py builtin-dlls` lists,
-and with the table one more, from the same winmd:
+and with the table two more, from the same winmd:
 
 - `x86-args.txt` (#2127): how many stack dwords each function's
   arguments take on x86 and who pops them (`s` stdcall, `c` cdecl, `v`
@@ -59,6 +59,12 @@ and with the table one more, from the same winmd:
   `x64-args.txt` (a double, a 64-bit integer or an 8-byte structure by
   value takes two, a larger structure by value all of its own; `- -` a
   function x86 does not have).
+- `x64-structs.txt` (#2125): the x64 and x86 sizes and field offsets of
+  the structures the functions OTW implements take by pointer and of
+  those OTW's layouts name (`x64::MSG`), a structure or union held
+  inside another as `NAME.FIELD.INNER`. A structure the metadata has one
+  of per architecture (TBBUTTON, SHELLEXECUTEINFOW, whose x86 form is
+  packed to bytes) is each architecture's own.
 
 ## Argument counts (#2127)
 
@@ -78,8 +84,23 @@ counts, and
 reason (a 64-bit catch-all that reads more slots than a call has) or the
 issue that is to fix it.
 
-`tests/win32_metadata.rs` runs the scripts' self-tests and the
-`--check` with the workspace's tests.
+## Structure layouts (#2125)
+
+    scripts/struct-offsets.py               # the differences, what was compared
+    scripts/struct-offsets.py --check
+    scripts/struct-offsets.py --uncompared  # the structures read by literal offsets
+
+compares the layouts OTW's sources state mechanically with the table:
+x64.rs's `const NAME: Layout = Layout::new(&[P, D, ...])` helpers (each
+field has to start where one of the metadata's does and end where one
+ends, in both processes) and the `NAME_SIZE`/`NAME_SIZE64` constants.
+The handlers' literal offsets (`va + 24`, `if x64 { 48 } else { 28 }`)
+cannot be read so; `--uncompared` lists the structures that have only
+those. `struct-offsets-allowed.txt` has the differences where OTW is
+right.
+
+`tests/win32_metadata.rs` runs the scripts' self-tests and both
+`--check`s with the workspace's tests.
 
 ## Using it
 

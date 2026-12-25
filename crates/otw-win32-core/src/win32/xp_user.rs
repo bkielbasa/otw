@@ -1151,7 +1151,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let from = file_list(ctx, memory, from_va, wide);
             let to = file_list(ctx, memory, to_va, wide);
             let result = file_operation(ctx, function, &from, &to);
-            op.set(memory, 5, 0);
+            // fAnyOperationsAborted: at 36 in a 64-bit program's, at 18 in
+            // a 32-bit one's, which shellapi.h packs to bytes (#2125).
+            let aborted = if memory.ptr_size() == 8 { op.at_whole(5) } else { whole(0) + crate::win32::x64::SHFILEOPSTRUCT32_ABORTED };
+            let _ = memory.write_u32_at(aborted, 0);
             ok(result)
         }
         "SHGetImageList" => ok(get_image_list(ctx, memory, args[0], whole(1), whole(2))),
