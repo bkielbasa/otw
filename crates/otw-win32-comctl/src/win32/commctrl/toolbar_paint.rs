@@ -314,20 +314,43 @@ pub(super) fn tracks_hot(ctx: &ApiContext, hwnd: u32) -> bool {
     style_of(ctx, hwnd) & TBSTYLE_FLAT != 0 || ctx.shared.borrow().uxtheme.themed
 }
 
-/// Draw a button's face and frame (Wine's TOOLBAR_DrawButton and
-/// TOOLBAR_DrawFrame): the checked pattern (the face colour) when not
-/// hot; TBCDRF_HILITEHOTTRACK's hot colour; then, themed, the theme's
-/// button in its state, else a sunken edge when pressed or checked and a
-/// raised one (BDR_RAISEDINNER) when hot in a flat toolbar; the
-/// drop-down arrow.
+/// The pattern of a checked button without a theme: every other pixel
+/// the highlight colour on the face. Windows Server 2022 and 2025,
+/// comctl32 version 5 (#2236; tb2222.c, run 51854970594, "frames" and
+/// "frames flat"): in a checked button at 46 2 69 24 the pixel at 51 6 is
+/// white and the one at 50 6 the face, at 66 21 white, at 48 4 the face;
+/// a flat one's at 46 0: 51 4 and 66 19 white, 50 4 and 47 1 the face.
+fn checked_pattern(p: &mut user::Painter<'_>, rect: Rect) {
+    for y in rect.top..rect.bottom {
+        for x in (rect.left..rect.right).filter(|x| (x + y) % 2 != 0) {
+            p.hline(x, x + 1, y, sys_color(20));
+        }
+    }
+}
+
+/// Draw a button's face and frame: the checked pattern when not hot;
+/// TBCDRF_HILITEHOTTRACK's hot colour; then, themed, the theme's button
+/// in its state; else, in a toolbar that is not flat, an edge two pixels
+/// wide, raised (the highlight and the light colour above and left, the
+/// dark shadow and the shadow below and right) or, pressed or checked,
+/// sunken (the dark shadow and the shadow, then the highlight and the
+/// light); in a flat one a line of the shadow above and left and of the
+/// highlight below and right when pressed or checked, and a raised one
+/// when hot; the drop-down arrow. Windows Server 2022 and 2025, comctl32
+/// version 5 (#2236; tb2222.c, run 51854970594, "frames" and "frames
+/// flat": the three pixels in from each corner of a button as it is,
+/// pressed and checked, `testdata/tb2236-windows.txt`).
 #[allow(clippy::too_many_arguments)]
 fn draw_face(p: &mut user::Painter<'_>, toolbar: &Toolbar, button: &Button, rect: Rect, state: u32, flags: u32, colours: &ItemColours, look: (bool, bool)) {
     let (flat, themed) = look;
     let hot = state & CDIS_HOT != 0;
     if state & (CDIS_CHECKED | CDIS_INDETERMINATE) != 0 && !hot && !themed {
         // The face colour the parent gave, else the light pattern.
-        let face = crate::win32::gfx::colorref_to_rgb(colours.face);
-        p.fill(rect.inflate(-1, -1), if colours.face == ItemColours::default().face { 0xE0E0E0 } else { face });
+        if colours.face == ItemColours::default().face {
+            checked_pattern(p, rect.inflate(-2, -2));
+        } else {
+            p.fill(rect.inflate(-1, -1), crate::win32::gfx::colorref_to_rgb(colours.face));
+        }
     }
     if hot && flags & TBCDRF_HILITEHOTTRACK != 0 {
         p.fill(rect, crate::win32::gfx::colorref_to_rgb(colours.hot_track));
@@ -341,9 +364,17 @@ fn draw_face(p: &mut user::Painter<'_>, toolbar: &Toolbar, button: &Button, rect
             }
         }
     } else if flags & TBCDRF_NOEDGES == 0 {
-        if state & (CDIS_SELECTED | CDIS_CHECKED) != 0 {
-            p.edge(rect, sys_color(16), sys_color(16), sys_color(20), sys_color(20));
-        } else if hot && flat {
+        let down = state & (CDIS_SELECTED | CDIS_CHECKED) != 0;
+        if down && flat {
+            p.hline(rect.left, rect.right - 1, rect.top, sys_color(16));
+            p.vline(rect.left, rect.top, rect.bottom - 1, sys_color(16));
+            p.hline(rect.left, rect.right, rect.bottom - 1, sys_color(20));
+            p.vline(rect.right - 1, rect.top, rect.bottom, sys_color(20));
+        } else if down {
+            p.edge(rect, sys_color(21), sys_color(16), sys_color(20), sys_color(22));
+        } else if !flat {
+            p.edge(rect, sys_color(20), sys_color(22), sys_color(21), sys_color(16));
+        } else if hot {
             let (white, shadow) = (crate::win32::gfx::colorref_to_rgb(colours.highlight), sys_color(16));
             p.hline(rect.left, rect.right - 1, rect.top, white);
             p.vline(rect.left, rect.top, rect.bottom - 1, white);
@@ -403,7 +434,14 @@ pub(super) fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
                 continue;
             }
             if button.style & BTNS_SEP != 0 {
-                // Separators are not custom-drawn.
+                // Separators are not custom-drawn, and only a flat
+                // toolbar draws them: Windows Server 2022 and 2025, both
+                // versions (#2236; tb2222.c, run 51851142525: a
+                // separator's area is the face alone in "plain", and has
+                // the line in "flat").
+                if !flat {
+                    continue;
+                }
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
                     let x = rect.left + rect.width() / 2 - 1;

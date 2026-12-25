@@ -105,7 +105,11 @@ pub(super) const CCS_NOMOVEY: u32 = 0x2;
 pub(super) const CCS_NORESIZE: u32 = 0x4;
 pub(super) const CCS_NOPARENTALIGN: u32 = 0x8;
 pub(super) const CCS_NODIVIDER: u32 = 0x40;
-pub(super) const DROPDOWN_ARROW: i32 = 12;
+/// What a BTNS_DROPDOWN button's arrow adds to its width with
+/// TBSTYLE_EX_DRAWDDARROWS: Windows Server 2022 and 2025, comctl32
+/// versions 5 and 6 (#2236; tb2222.c, run 51851142525: buttons of 23,
+/// 41 and 80 are 38, 56 and 95 wide, a TBSTYLE_LIST toolbar's of 43 58).
+pub(super) const DROPDOWN_ARROW: i32 = 15;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Button {
@@ -122,6 +126,9 @@ pub(super) struct Button {
     /// Its label's width as drawn (its `&` prefixes taken out), in the
     /// toolbar's face (`label_face`).
     pub(super) label_width: i32,
+    /// Its label's width with its `&` prefixes counted as characters:
+    /// what version 5 sizes the buttons by (`calc_strings`).
+    pub(super) raw_width: i32,
     /// A BTNS_AUTOSIZE button's width as it was last measured
     /// (`measure_autosize`): kept until something measures it again.
     pub(super) auto_cx: i32,
@@ -301,11 +308,13 @@ pub(super) struct Metrics {
     pub(super) text_height: i32,
     /// TB_SETPADDING's room around the image and label (`PAD` at first).
     pub(super) pad: (i32, i32),
+    /// Comctl32 version 6 (a program with the manifest for it).
+    pub(super) themed: bool,
 }
 
 impl Default for Metrics {
     fn default() -> Self {
-        Self { list: false, bitmap: (16, 16), images: 0, font: LabelFont::default(), text_height: label_face().height, pad: PAD }
+        Self { list: false, bitmap: (16, 16), images: 0, font: LabelFont::default(), text_height: label_face().height, pad: PAD, themed: false }
     }
 }
 
@@ -480,7 +489,17 @@ pub(super) fn has_labels(toolbar: &Toolbar) -> bool {
 
 /// A button's label size as measured, (0, 0) when it shows none.
 fn string_size(toolbar: &Toolbar, button: &Button, m: &Metrics) -> (i32, i32) {
-    if shows_label(toolbar, m, button) { (button.label_width, m.text_height) } else { (0, 0) }
+    if shows_label(toolbar, m, button) { (sizing_width(button, m), m.text_height) } else { (0, 0) }
+}
+
+/// A label's width as the buttons' common size counts it: as drawn in
+/// version 6, with its `&` prefixes as characters in version 5. Windows
+/// Server 2022 and 2025 (#2236; tb2222.c, run 51851142525, Segoe UI 9):
+/// "&Save", 34 wide whole and 24 drawn, makes the buttons 41 wide in
+/// version 5 (a TBSTYLE_LIST toolbar's 61) and 31 (51) in version 6; a
+/// BTNS_AUTOSIZE button of it is 35 wide in both.
+fn sizing_width(button: &Button, m: &Metrics) -> i32 {
+    if m.themed { button.label_width } else { button.raw_width.max(button.label_width) }
 }
 
 /// The widest and tallest label (TOOLBAR_CalcStrings): a toolbar with
@@ -497,7 +516,7 @@ fn calc_strings(toolbar: &Toolbar, m: &Metrics) -> (i32, i32) {
         // (#1086; tb1086.c, run 50801590477): a TBSTYLE_LIST toolbar's
         // buttons, 85 x 25 for "Second", are 85 x 22 with the style.
         let hidden_by_style = button.state & TBSTATE_HIDDEN == 0 && !button.text.is_empty() && !shows_label(toolbar, m, button);
-        size = (size.0.max(if hidden_by_style { button.label_width } else { w }), size.1.max(h));
+        size = (size.0.max(if hidden_by_style { sizing_width(button, m) } else { w }), size.1.max(h));
     }
     size
 }
@@ -542,12 +561,20 @@ pub(super) fn calc_size(toolbar: &Toolbar, m: &Metrics, rows: i32) -> (i32, i32)
     if string.1 > 0 {
         string.1 = m.text_height * rows.max(1);
     }
-    if m.list && string.0 == 0 {
+    // (And a label narrower than the images counts as wide as they are:
+    // #2236; tb2222.c, run 51851142525: "i", 3 wide, and "W", 11, make a
+    // TBSTYLE_LIST toolbar's buttons 43 wide under images of 16, "Wh",
+    // 18, 45.)
+    if m.list && string.0 < m.bitmap.0 {
         string.0 = m.bitmap.0;
     }
     let (mut cx, cy) = measure_button_with(m, string, true, m.images > 0, Some(0));
     if !has_labels(toolbar) {
         return (cx, cy);
+    }
+    // (`whole_arrow`: room for a BTNS_WHOLEDROPDOWN button's arrow.)
+    if !m.list && toolbar.buttons.iter().any(|b| b.style & BTNS_WHOLEDROPDOWN != 0 && b.style & BTNS_SEP == 0) {
+        cx = cx.max(m.bitmap.0 + WHOLE_ROOM);
     }
     if toolbar.cx_min >= 0 && cx < toolbar.cx_min {
         cx = toolbar.cx_min;
@@ -694,10 +721,75 @@ fn button_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
         width
     } else if button.style & BTNS_AUTOSIZE != 0 {
         button.auto_cx
+    } else if m.list && toolbar.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 {
+        // A TBSTYLE_LIST toolbar with TBSTYLE_EX_MIXEDBUTTONS sizes each
+        // button by its own label, BTNS_AUTOSIZE or not (#2236;
+        // tb2222.c, run 51851142525, "widths list mixed show text": the
+        // buttons' size is 43 for "i", 3 wide, but the BTNS_SHOWTEXT
+        // button of it is 34 wide and one without a label 27).
+        autosize_width(toolbar, m, button)
     } else {
-        toolbar.button_size.0
+        toolbar.button_size.0 + arrow_room(toolbar, m).0
     };
-    width + if has_arrow(toolbar, button) { DROPDOWN_ARROW } else { 0 }
+    width + if has_arrow(toolbar, button) { DROPDOWN_ARROW } else { 0 } + if whole_arrow(toolbar, m, button) { WHOLE_ARROW } else { 0 }
+}
+
+/// What a BTNS_WHOLEDROPDOWN button's arrow adds to its width.
+const WHOLE_ARROW: i32 = 9;
+/// What a labelled toolbar's buttons are wide at least, past their
+/// images, when one of them is a BTNS_WHOLEDROPDOWN button.
+const WHOLE_ROOM: i32 = 26;
+
+/// Whether a BTNS_WHOLEDROPDOWN button is `WHOLE_ARROW` wider for its
+/// arrow: always in a TBSTYLE_LIST toolbar; else when it shows no label,
+/// and a BTNS_AUTOSIZE one also when its label is narrower than its
+/// image and the arrow. One with a label and the buttons' common width
+/// is no wider, but the common width is the images' and `WHOLE_ROOM` at
+/// least (`calc_size`).
+///
+/// Windows Server 2022 and 2025, comctl32 versions 5 and 6 (#2236;
+/// tb2222.c, runs 51851142525 and 51854970594, two buttons in Segoe UI
+/// 9, `testdata/tb2236*-windows.txt`). Images of 16: labelled "i", both
+/// are 42 wide, "Second" (39) 46; the second without a label 51 and 55;
+/// neither labelled 32, a TBSTYLE_LIST toolbar's 36 (their size 23 and
+/// 27); a TBSTYLE_LIST toolbar's 52 for "i" where plain buttons are 43,
+/// 33 where TBSTYLE_EX_MIXEDBUTTONS hides the label (24). BTNS_AUTOSIZE:
+/// "Wh" (18) 38, "First" (22) 42, "&Save" (24) 44, but "Who" (25) 36 and
+/// "Whole" (34) 45, as without the style; after a button labelled "A
+/// longer label" the same. Images of 24: 50 wide at least; BTNS_AUTOSIZE
+/// "Open" (29) 49, "Whole" (34) 45. Images of 32: 58.
+fn whole_arrow(toolbar: &Toolbar, m: &Metrics, button: &Button) -> bool {
+    if button.style & BTNS_WHOLEDROPDOWN == 0 {
+        return false;
+    }
+    if m.list || !may_show_label(toolbar, m, button) {
+        return true;
+    }
+    button.style & BTNS_AUTOSIZE != 0 && button.label_width < m.bitmap.0 + WHOLE_ARROW
+}
+
+/// What comctl32 version 6 adds to the buttons' size in a toolbar with
+/// labels and TBSTYLE_EX_DRAWDDARROWS that has a BTNS_DROPDOWN button:
+/// 6 across and 8 down, TB_GETBUTTONSIZE's too. Windows Server 2022 and
+/// 2025 (#2236; tb2222.c, run 51851142525): "i" under images of 16 makes
+/// such buttons 29 x 46 (23 x 38 in version 5 and without the arrows),
+/// 44 wide with the arrow; a TBSTYLE_LIST toolbar's 49 x 30 (43 x 22);
+/// under images of 24 37 x 54 (31 x 46); TB_SETBUTTONSIZE's 40 x 30 reads
+/// 46 x 38.
+pub(super) fn arrow_room(toolbar: &Toolbar, m: &Metrics) -> (i32, i32) {
+    let arrows = m.themed && toolbar.ex_style & TBSTYLE_EX_DRAWDDARROWS != 0 && has_labels(toolbar);
+    if arrows && toolbar.buttons.iter().any(|b| b.style & BTNS_DROPDOWN != 0 && b.style & BTNS_SEP == 0) { (6, 8) } else { (0, 0) }
+}
+
+/// TB_GETMAXSIZE's size for buttons laid out at `rects` (its handler
+/// has what Windows gives).
+pub(super) fn max_size(toolbar: &Toolbar, m: &Metrics, rects: &[Rect]) -> (i32, i32) {
+    let right = if m.themed {
+        rects.iter().map(|r| r.right).max().unwrap_or(0)
+    } else {
+        toolbar.buttons.iter().filter(|b| b.state & TBSTATE_HIDDEN == 0).map(|b| if b.style & BTNS_SEP != 0 { 8 } else { toolbar.button_size.0 }).sum()
+    };
+    (right, rects.iter().map(|r| r.bottom).max().unwrap_or(0) - rects.iter().map(|r| r.top).min().unwrap_or(0))
 }
 
 /// Button rectangles in client coordinates (hidden buttons are empty),
@@ -705,7 +797,7 @@ fn button_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
 pub(super) fn layout(toolbar: &Toolbar, m: &Metrics, width: i32, top: i32) -> Vec<Rect> {
     let mut x = toolbar.indent;
     let mut y = top;
-    let (_, h) = toolbar.button_size;
+    let h = toolbar.button_size.1 + arrow_room(toolbar, m).1;
     toolbar
         .buttons
         .iter()
@@ -741,7 +833,8 @@ pub(super) fn metrics(ctx: &ApiContext, hwnd: u32) -> Metrics {
     drop(shared);
     let font = LabelFont::of_window(ctx, hwnd).drawn();
     let (pad, line) = with_toolbar(ctx, hwnd, |t| (t.padding, t.line));
-    Metrics { list, bitmap, images, font, text_height: if line > 0 { line } else { font.height() }, pad }
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    Metrics { list, bitmap, images, font, text_height: if line > 0 { line } else { font.height() }, pad, themed }
 }
 
 /// Measure the labels of the buttons from `from` on, `count` of them,
@@ -749,10 +842,17 @@ pub(super) fn metrics(ctx: &ApiContext, hwnd: u32) -> Metrics {
 pub(super) fn measure_labels(ctx: &ApiContext, hwnd: u32, from: usize, count: usize) {
     let font = LabelFont::of_window(ctx, hwnd).drawn();
     let texts: Vec<(Vec<u16>, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().skip(from).take(count).map(|b| (b.text.clone(), b.style & BTNS_NOPREFIX != 0)).collect());
-    let widths: Vec<i32> = texts.iter().map(|(text, no_prefix)| if text.is_empty() { 0 } else { label_width(ctx, &font, text, *no_prefix) }).collect();
+    let widths: Vec<(i32, i32)> = texts
+        .iter()
+        .map(|(text, no_prefix)| {
+            let drawn = if text.is_empty() { 0 } else { label_width(ctx, &font, text, *no_prefix) };
+            (drawn, if *no_prefix || !text.contains(&u16::from(b'&')) { drawn } else { font.width(ctx, text) })
+        })
+        .collect();
     with_toolbar(ctx, hwnd, |t| {
-        for (index, width) in widths.into_iter().enumerate() {
-            t.buttons[from + index].label_width = width;
+        for (index, (drawn, raw)) in widths.into_iter().enumerate() {
+            t.buttons[from + index].label_width = drawn;
+            t.buttons[from + index].raw_width = raw;
         }
     });
 }

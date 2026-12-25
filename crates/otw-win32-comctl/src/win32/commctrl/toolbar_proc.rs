@@ -706,7 +706,13 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // versions (#2222; tb2222.c, run 51827440447: 50000001, 50008801).
         0x439 => style_of(ctx, hwnd),
         // TB_GETBUTTONSIZE
-        0x43A => with_toolbar(ctx, hwnd, |t| (t.button_size.0 as u32 & 0xFFFF) | ((t.button_size.1 as u32) << 16)),
+        0x43A => {
+            let m = metrics(ctx, hwnd);
+            with_toolbar(ctx, hwnd, |t| {
+                let room = arrow_room(t, &m);
+                ((t.button_size.0 + room.0) as u32 & 0xFFFF) | (((t.button_size.1 + room.1) as u32) << 16)
+            })
+        }
         // TB_SETBUTTONWIDTH(MAKELPARAM(min, max)), TB_SETMAXTEXTROWS(rows):
         // the buttons measured again; TB_GETTEXTROWS.
         // (The same limits again measure nothing: #1028, nc1018.c, run
@@ -879,6 +885,13 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // previous hot button's index (-1: none); an index past the
         // buttons changes nothing, a negative one makes none hot.
         0x448 | 0x45E => {
+            // A toolbar neither flat nor themed has no hot button: -1,
+            // and nothing told (#2236; tb2222.c, run 51851142525,
+            // version 5's "plain": "tb TB_SETHOTITEM 2 0 -> -1", "tb
+            // TB_SETHOTITEM -1 0 -> -1", no TBN_HOTITEMCHANGE).
+            if !tracks_hot(ctx, hwnd) {
+                return u32::MAX;
+            }
             let (old, count) = with_toolbar(ctx, hwnd, |t| (t.hot, t.buttons.len()));
             let index = wparam as i32;
             if index >= 0 && index as usize >= count {
@@ -893,9 +906,18 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         0x44A => u32::from(with_toolbar(ctx, hwnd, |t| t.anchor)),
         // TB_GETMAXSIZE
         0x453 => {
+            // Version 6: where the buttons end. Version 5: the buttons'
+            // common width for each and 8 for a separator, whatever
+            // their own widths are. The height is the rows', without
+            // the room above them. Windows Server 2022 and 2025 (#2236;
+            // tb2222.c, run 51851142525): six buttons of 42 x 38 and a
+            // separator 6 wide, ending at 258 and 40, give 260 x 38 in
+            // version 5 and 258 x 38 in version 6; two of 42, the second
+            // 51 wide for its arrow, 84 and 93; BTNS_AUTOSIZE ones 45
+            // wide where the size is 41, 82 and 90.
             let rects = rects(ctx, hwnd);
-            let right = rects.iter().map(|r| r.right).max().unwrap_or(0);
-            let bottom = rects.iter().map(|r| r.bottom).max().unwrap_or(0);
+            let m = metrics(ctx, hwnd);
+            let (right, bottom) = with_toolbar(ctx, hwnd, |t| max_size(t, &m, &rects));
             use crate::win32::GuestMemoryAt;
             let _ = memory.write_u32_at(at, right as u32);
             let _ = memory.write_u32_at(at + 4, bottom as u32);

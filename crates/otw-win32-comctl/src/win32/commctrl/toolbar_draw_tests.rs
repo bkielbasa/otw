@@ -207,7 +207,7 @@ fn custom_draw_answers_change_how_buttons_are_drawn() {
     let (open, save) = (program.rect_of(&ctx, 0), program.rect_of(&ctx, 1));
     let s = program.paint(&ctx);
     assert!(count(&s, open, sys_color(18)) > 10, "its label in button text");
-    assert!(count(&s, save, 0xE0E0E0) > 50, "the checked one's pattern");
+    assert!(count(&s, save, sys_color(20)) > 50, "the checked one's pattern");
     program.answers.insert(CDDS_PREPAINT, CDRF_SKIPDEFAULT | CDRF_NOTIFYITEMDRAW);
     let s = program.paint(&ctx);
     assert_eq!((count(&s, open, sys_color(18)), count(&s, save, 0xE0E0E0)), (0, 0), "no buttons drawn");

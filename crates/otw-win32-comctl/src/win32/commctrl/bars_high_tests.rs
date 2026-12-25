@@ -221,7 +221,7 @@ fn toolbar_buttons_dwdata_and_rectangles_above_4_gib_are_whole() {
     assert_eq!(send(&ctx, &mut m, tb, toolbar, 0x445, 0, point), 1, "TB_HITTEST: button 1");
     let size = structure(&mut m, HEAP + 0x600, 8, &[]);
     assert_eq!(send(&ctx, &mut m, tb, toolbar, 0x453, 0, size), 1, "TB_GETMAXSIZE");
-    assert_eq!(ints(&mut m, size, 2), [ints(&mut m, rect + 8, 1)[0], ints(&mut m, rect + 12, 1)[0]], "the last button's right and bottom");
+    assert_eq!(ints(&mut m, size, 2), [ints(&mut m, rect + 8, 1)[0], ints(&mut m, rect + 12, 1)[0] - ints(&mut m, rect + 4, 1)[0]], "the last button's right and the row's height (#2236)");
     nothing_low(&m);
 }
 

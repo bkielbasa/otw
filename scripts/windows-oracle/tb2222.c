@@ -203,12 +203,172 @@ static void one(const char *name, DWORD style, DWORD ex) {
     cp_destroy(tb);
 }
 
+/* ---- Round 2236: what a label's width makes of the buttons ---- */
+
+/* The font a control answers WM_GETFONT with, and a text's width in it
+   as GetTextExtentPoint32 and DrawText (DT_CALCRECT) measure it. */
+static void font_line(HWND h) {
+    HFONT f = (HFONT)SendMessageA(h, WM_GETFONT, 0, 0);
+    LOGFONTA lf;
+    memset(&lf, 0, sizeof lf);
+    if (f && GetObjectA(f, sizeof lf, &lf)) printf("    font '%s' height %ld weight %ld\n", lf.lfFaceName, lf.lfHeight, lf.lfWeight);
+    else printf("    font %s\n", f ? "not a font" : "none");
+}
+
+static void extent(HWND h, const char *text, int *extent, int *drawn) {
+    HDC dc = GetDC(h);
+    HFONT f = (HFONT)SendMessageA(h, WM_GETFONT, 0, 0);
+    HGDIOBJ old = SelectObject(dc, f ? f : GetStockObject(SYSTEM_FONT));
+    SIZE s = {0, 0};
+    RECT r = {0, 0, 0, 0};
+    GetTextExtentPoint32A(dc, text, (int)strlen(text), &s);
+    DrawTextA(dc, text, -1, &r, DT_CALCRECT | DT_SINGLELINE);
+    SelectObject(dc, old);
+    ReleaseDC(h, dc);
+    *extent = s.cx;
+    *drawn = r.right;
+}
+
+static int images_size = 16;
+
+/* A toolbar of two buttons of `button` style labelled `text` (the second
+   without a label when `one_label` is 1, the first labelled "A longer
+   label" when 2, neither labelled when 3): the buttons' size and
+   rectangles. */
+static void width_of(const char *text, DWORD style, DWORD ex, BYTE button, int one_label) {
+    TBBUTTON b[2];
+    RECT r0, r1;
+    LRESULT size;
+    SIZE max;
+    int e, d;
+    tb = CreateWindowExA(0, TOOLBARCLASSNAMEA, "", WS_CHILD | WS_VISIBLE | CCS_TOP | style, 0, 0, 0, 0, cp_parent, (HMENU)301, GetModuleHandleA(NULL), NULL);
+    SendMessageA(tb, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    SendMessageA(tb, TB_SETIMAGELIST, 0, (LPARAM)ImageList_Create(images_size, images_size, ILC_COLOR24, 1, 1));
+    if (ex) SendMessageA(tb, TB_SETEXTENDEDSTYLE, 0, ex);
+    memset(b, 0, sizeof b);
+    b[0].idCommand = 20;
+    b[0].fsState = TBSTATE_ENABLED;
+    b[0].fsStyle = button;
+    b[0].iString = (INT_PTR)text;
+    b[1] = b[0];
+    b[1].idCommand = 21;
+    if (one_label == 1 || one_label == 3) b[1].iString = -1;
+    if (one_label == 2) b[0].iString = (INT_PTR) "A longer label";
+    if (one_label == 3) b[0].iString = -1;
+    SendMessageA(tb, TB_ADDBUTTONSA, 2, (LPARAM)b);
+    SendMessageA(tb, TB_AUTOSIZE, 0, 0);
+    size = SendMessageA(tb, TB_GETBUTTONSIZE, 0, 0);
+    memset(&r0, 0, sizeof r0);
+    memset(&r1, 0, sizeof r1);
+    memset(&max, 0, sizeof max);
+    SendMessageA(tb, TB_GETITEMRECT, 0, (LPARAM)&r0);
+    SendMessageA(tb, TB_GETITEMRECT, 1, (LPARAM)&r1);
+    SendMessageA(tb, TB_GETMAXSIZE, 0, (LPARAM)&max);
+    extent(tb, text, &e, &d);
+    printf("    \"%s\" extent %d drawn %d: size %d x %d rects %ld %ld %ld %ld, %ld %ld %ld %ld max %ld x %ld\n", text, e, d, LOWORD(size),
+           HIWORD(size), r0.left, r0.top, r0.right, r0.bottom, r1.left, r1.top, r1.right, r1.bottom, max.cx, max.cy);
+    DestroyWindow(tb);
+}
+
+static void widths(const char *name, DWORD style, DWORD ex, BYTE button, int one_label) {
+    static const char *labels[] = {"i", "W", "Wh", "Who", "Whol", "Whole", "Drop", "Open", "First", "Second", "A longer label", "&Save", "AV"};
+    int i;
+    cp_section(name);
+    tb = CreateWindowExA(0, TOOLBARCLASSNAMEA, "", WS_CHILD | CCS_TOP | style, 0, 0, 0, 0, cp_parent, (HMENU)301, GetModuleHandleA(NULL), NULL);
+    font_line(tb);
+    DestroyWindow(tb);
+    for (i = 0; i < (int)(sizeof labels / sizeof labels[0]); i++) width_of(labels[i], style, ex, button, one_label);
+    cp_flush();
+}
+
+/* The frame of a button as it is, pressed and checked: the three pixels
+   in from each button's top left and bottom right corners. */
+static void frames(const char *name, DWORD style) {
+    TBBUTTON b[3];
+    int i, k;
+    char point[24];
+    cp_section(name);
+    tb = cp_create("tb", 0, TOOLBARCLASSNAMEA, "", WS_CHILD | WS_VISIBLE | CCS_TOP | style, 0, 0, 0, 0, 302);
+    SEND(tb, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    SENDPH(tb, TB_SETIMAGELIST, 0, cp_imagelist(16, 16, "images"));
+    memset(b, 0, sizeof b);
+    for (i = 0; i < 3; i++) {
+        b[i].idCommand = 30 + i;
+        b[i].fsState = TBSTATE_ENABLED;
+        b[i].fsStyle = BTNS_BUTTON;
+        b[i].iBitmap = I_IMAGENONE;
+        b[i].iString = -1;
+    }
+    b[1].fsState |= TBSTATE_PRESSED;
+    b[2].fsStyle = BTNS_CHECK;
+    b[2].fsState |= TBSTATE_CHECKED;
+    SENDP(tb, TB_ADDBUTTONSA, 3, b);
+    SEND(tb, TB_AUTOSIZE, 0, 0);
+    cp_flush();
+    for (i = 0; i < 3; i++) {
+        RECT r;
+        if (!SendMessageA(tb, TB_GETITEMRECT, i, (LPARAM)&r)) continue;
+        printf("    button %d rect %ld %ld %ld %ld\n", i, r.left, r.top, r.right, r.bottom);
+        for (k = 0; k < 3; k++) {
+            sprintf(point, "b%d tl%d", i, k);
+            cp_point(point, r.left + k, r.top + k);
+            sprintf(point, "b%d br%d", i, k);
+            cp_point(point, r.right - 1 - k, r.bottom - 1 - k);
+        }
+        sprintf(point, "b%d top", i);
+        cp_point(point, (r.left + r.right) / 2, r.top);
+        sprintf(point, "b%d left", i);
+        cp_point(point, r.left, (r.top + r.bottom) / 2);
+        sprintf(point, "b%d in", i);
+        cp_point(point, r.left + 4, r.top + 4);
+        sprintf(point, "b%d in2", i);
+        cp_point(point, r.left + 5, r.top + 4);
+    }
+    cp_paint(tb, name);
+    cp_destroy(tb);
+    cp_flush();
+}
+
 int main(void) {
     cp_init("tb2222");
     one("plain", 0, 0);
     one("flat", TBSTYLE_FLAT, 0);
     one("flat list", TBSTYLE_FLAT | TBSTYLE_LIST, 0);
     one("flat with arrows", TBSTYLE_FLAT, TBSTYLE_EX_DRAWDDARROWS);
+    widths("widths", 0, 0, BTNS_BUTTON, 0);
+    widths("widths flat", TBSTYLE_FLAT, 0, BTNS_BUTTON, 0);
+    widths("widths one label", 0, 0, BTNS_BUTTON, 1);
+    widths("widths drop-down", 0, 0, BTNS_DROPDOWN, 0);
+    widths("widths whole drop-down", 0, 0, BTNS_WHOLEDROPDOWN, 0);
+    widths("widths whole drop-down one label", 0, 0, BTNS_WHOLEDROPDOWN, 1);
+    widths("widths drop-down with arrows", 0, TBSTYLE_EX_DRAWDDARROWS, BTNS_DROPDOWN, 0);
+    widths("widths whole drop-down with arrows", 0, TBSTYLE_EX_DRAWDDARROWS, BTNS_WHOLEDROPDOWN, 0);
+    widths("widths autosize", 0, 0, BTNS_BUTTON | BTNS_AUTOSIZE, 0);
+    widths("widths autosize whole drop-down", 0, 0, BTNS_WHOLEDROPDOWN | BTNS_AUTOSIZE, 0);
+    widths("widths list", TBSTYLE_LIST, 0, BTNS_BUTTON, 0);
+    widths("widths list whole drop-down", TBSTYLE_LIST, 0, BTNS_WHOLEDROPDOWN, 0);
+    widths("widths list mixed show text", TBSTYLE_LIST, TBSTYLE_EX_MIXEDBUTTONS, BTNS_BUTTON | BTNS_SHOWTEXT, 1);
+    widths("widths list mixed whole drop-down", TBSTYLE_LIST, TBSTYLE_EX_MIXEDBUTTONS, BTNS_WHOLEDROPDOWN, 0);
+    widths("widths list mixed whole drop-down show text", TBSTYLE_LIST, TBSTYLE_EX_MIXEDBUTTONS, BTNS_WHOLEDROPDOWN | BTNS_SHOWTEXT, 1);
+    widths("widths list drop-down with arrows", TBSTYLE_LIST, TBSTYLE_EX_DRAWDDARROWS, BTNS_DROPDOWN, 0);
+    images_size = 24;
+    widths("widths, images of 24", 0, 0, BTNS_BUTTON, 0);
+    widths("widths whole drop-down, images of 24", 0, 0, BTNS_WHOLEDROPDOWN, 0);
+    widths("widths whole drop-down one label, images of 24", 0, 0, BTNS_WHOLEDROPDOWN, 1);
+    widths("widths autosize whole drop-down, images of 24", 0, 0, BTNS_WHOLEDROPDOWN | BTNS_AUTOSIZE, 0);
+    widths("widths drop-down with arrows, images of 24", 0, TBSTYLE_EX_DRAWDDARROWS, BTNS_DROPDOWN, 0);
+    images_size = 32;
+    widths("widths whole drop-down, images of 32", 0, 0, BTNS_WHOLEDROPDOWN, 0);
+    images_size = 16;
+    widths("widths autosize whole drop-down after a long label", 0, 0, BTNS_WHOLEDROPDOWN | BTNS_AUTOSIZE, 2);
+    widths("widths whole drop-down, no labels", 0, 0, BTNS_WHOLEDROPDOWN, 3);
+    widths("widths autosize whole drop-down, no labels", 0, 0, BTNS_WHOLEDROPDOWN | BTNS_AUTOSIZE, 3);
+    widths("widths list whole drop-down, no labels", TBSTYLE_LIST, 0, BTNS_WHOLEDROPDOWN, 3);
+    images_size = 24;
+    widths("widths autosize whole drop-down after a long label, images of 24", 0, 0, BTNS_WHOLEDROPDOWN | BTNS_AUTOSIZE, 2);
+    images_size = 16;
+    frames("frames", 0);
+    frames("frames flat", TBSTYLE_FLAT);
     cp_done();
     return 0;
 }
