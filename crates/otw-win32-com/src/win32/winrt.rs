@@ -24,7 +24,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const E_NOINTERFACE: u64 = 0x8000_4002;
@@ -255,14 +255,18 @@ fn interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: 
     va
 }
 
-fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u64) {
+/// A pointer out at its whole address (a 64-bit program's may be above
+/// 4 GiB, #2028); NULL skipped.
+fn put_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
     if at != 0 {
-        let _ = memory.write_ptr(at, value);
+        let _ = memory.write_ptr_at(at, value);
     }
 }
 
 /// RoGetActivationFactory(class, iid, &factory).
 pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u32, out: u32) -> u64 {
+    // (The IID and out are staged below 4 GiB, `registry::activation_factory`.)
+    let out = u64::from(out);
     let wanted = memory.read_bytes(iid, 16).unwrap_or_default();
     if class == KEY_CREDENTIAL_MANAGER {
         let Some(kind) = cred_interface(&wanted) else {
@@ -307,7 +311,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     match method {
         "QueryInterface" => {
-            let wanted = memory.read_bytes(p(1), 16).unwrap_or_default();
+            let wanted = memory.read_bytes_at(arg(1), 16).unwrap_or_default();
             let found = match kind {
                 Kind::Factory => [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::Factory)].iter().any(|g| wanted == guid_bytes(g)).then_some(Kind::Factory),
                 Kind::CredFactory | Kind::CredStatics => cred_interface(&wanted),
@@ -317,11 +321,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             match found {
                 Some(found) => {
                     let va = interface(ctx, memory, object, found);
-                    put_ptr(memory, p(2), va as u64);
+                    put_ptr(memory, arg(2), va as u64);
                     ok(S_OK)
                 }
                 None => {
-                    put_ptr(memory, p(2), 0);
+                    put_ptr(memory, arg(2), 0);
                     ok(E_NOINTERFACE)
                 }
             }
@@ -329,26 +333,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // Objects live as long as the process (there are few).
         "AddRef" | "Release" => ok(1),
         "GetIids" => {
-            let _ = memory.write_u32(p(1), 0);
-            put_ptr(memory, p(2), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
+            put_ptr(memory, arg(2), 0);
             ok(S_OK)
         }
         "GetRuntimeClassName" => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             ok(S_OK)
         }
         "GetTrustLevel" => {
-            let _ = memory.write_u32(p(1), 0); // BaseTrust
+            let _ = memory.write_u32_at(arg(1), 0); // BaseTrust
             ok(S_OK)
         }
         "ActivateInstance" => {
             let settings = interface(ctx, memory, 0, Kind::Settings);
-            put_ptr(memory, p(1), settings as u64);
+            put_ptr(memory, arg(1), settings as u64);
             ok(S_OK)
         }
         "GetColorValue" => {
             // (this, UIColorType, &Color)
-            let _ = memory.write_bytes(p(2), &color_value(p(1)));
+            let _ = memory.write_bytes_at(arg(2), &color_value(p(1)));
             ok(S_OK)
         }
         "UIElementColor" => {
@@ -359,11 +363,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 4 | 5 => color_value(5),
                 _ => [0xFF, 0xFF, 0xFF, 0xFF],
             };
-            let _ = memory.write_bytes(p(2), &color);
+            let _ = memory.write_bytes_at(arg(2), &color);
             ok(S_OK)
         }
         "TextScaleFactor" => {
-            let _ = memory.write_u64(p(1), 1.0f64.to_bits());
+            let _ = memory.write_u64_at(arg(1), 1.0f64.to_bits());
             ok(S_OK)
         }
         "AddTextScaleFactorChanged" | "AddColorValuesChanged" => {
@@ -372,52 +376,55 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 shared.ext.get_mut::<State>().next_token += 1;
                 shared.ext.get_mut::<State>().next_token
             };
-            let _ = memory.write_u64(p(2), token);
+            let _ = memory.write_u64_at(arg(2), token);
             ok(S_OK)
         }
         "RemoveTextScaleFactorChanged" | "RemoveColorValuesChanged" => ok(S_OK),
         "AnimationsEnabled" => {
-            let _ = memory.write_u32(p(1), u32::from(crate::win32::access::animation()));
+            let _ = memory.write_u32_at(arg(1), u32::from(crate::win32::access::animation()));
             ok(S_OK)
         }
         "CaretBrowsingEnabled" => {
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             ok(S_OK)
         }
         "CaretBlinkRate" => {
-            let _ = memory.write_u32(p(1), 530);
+            let _ = memory.write_u32_at(arg(1), 530);
             ok(S_OK)
         }
         "DoubleClickTime" => {
-            let _ = memory.write_u32(p(1), 500);
+            let _ = memory.write_u32_at(arg(1), 500);
             ok(S_OK)
         }
         "MouseHoverTime" => {
-            let _ = memory.write_u32(p(1), 400);
+            let _ = memory.write_u32_at(arg(1), 400);
             ok(S_OK)
         }
         "CaretWidth" => {
-            let _ = memory.write_u32(p(1), 1);
+            let _ = memory.write_u32_at(arg(1), 1);
             ok(S_OK)
         }
         // The accessibility settings (#553), as SystemParametersInfo
         // answers them.
         "MessageDuration" => {
-            let _ = memory.write_u32(p(1), crate::win32::access::current().message_seconds);
+            let _ = memory.write_u32_at(arg(1), crate::win32::access::current().message_seconds);
             ok(S_OK)
         }
         // HandPreference_RightHanded (an enum: 32 bits).
         "HandPreference" => {
-            let _ = memory.write_u32(p(1), 1);
+            let _ = memory.write_u32_at(arg(1), 1);
             ok(S_OK)
         }
         // Sizes (two floats).
         _ => {
-            let _ = memory.write_u64(p(1), 0);
+            let _ = memory.write_u64_at(arg(1), 0);
             ok(S_OK)
         }
     }
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

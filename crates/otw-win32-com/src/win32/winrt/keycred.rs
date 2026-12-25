@@ -21,7 +21,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{interface, put_ptr, Kind, State, S_OK};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The class's name.
 pub const CLASS: &str = "Windows.Security.Credentials.KeyCredentialManager";
@@ -70,14 +70,17 @@ pub fn arg_count32(method: &str) -> Option<usize> {
     })
 }
 
-/// The `index`th method of a program's object.
+/// The `index`th method of a program's object. The object and its vtable
+/// whole: a 64-bit program's completion handler may be above 4 GiB, and
+/// cut, its AddRef, Release and Invoke were read from the wrong place
+/// (#2028).
 fn guest_method(memory: &mut dyn GuestMemory, object: u64, index: u32) -> u64 {
     let size = u64::from(memory.ptr_size());
-    let vtable = memory.read_ptr(object as u32).unwrap_or(0);
+    let vtable = memory.read_ptr_at(object).unwrap_or(0);
     if vtable == 0 {
         return 0;
     }
-    memory.read_ptr((vtable + u64::from(index) * size) as u32).unwrap_or(0)
+    memory.read_ptr_at(vtable + u64::from(index) * size).unwrap_or(0)
 }
 
 fn operation(ctx: &ApiContext, object: u32) -> Option<Operation> {
@@ -103,38 +106,39 @@ fn new_operation(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: bool) ->
 /// A method of the class's objects (None: IUnknown's and IInspectable's
 /// shared answers, or not one of these objects).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: Kind, method: &str, a: &[u64]) -> Option<u64> {
+    // The program's outs whole (a 64-bit program's may be above 4 GiB, and
+    // one at a multiple of 4 GiB is not NULL, #2028).
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
-    let p = |i: usize| arg(i) as u32;
     match (kind, method) {
         (Kind::CredFactory, "ActivateInstance") => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             Some(E_NOTIMPL)
         }
         (Kind::CredStatics, "IsSupportedAsync") => {
-            if p(1) == 0 {
+            if arg(1) == 0 {
                 return Some(E_POINTER);
             }
             let op = new_operation(ctx, memory, false);
-            put_ptr(memory, p(1), u64::from(op));
+            put_ptr(memory, arg(1), u64::from(op));
             Some(S_OK)
         }
         // Creating, opening or deleting a key needs Windows Hello, which
         // IsSupportedAsync said is not there.
         (Kind::CredStatics, "RenewAttestationAsync") => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             Some(E_NOTIMPL)
         }
         (Kind::CredStatics, "RequestCreateAsync") => {
-            put_ptr(memory, p(3), 0);
+            put_ptr(memory, arg(3), 0);
             Some(E_NOTIMPL)
         }
         (Kind::CredStatics, "OpenAsync" | "DeleteAsync") => {
-            put_ptr(memory, p(2), 0);
+            put_ptr(memory, arg(2), 0);
             Some(E_NOTIMPL)
         }
         (Kind::AsyncBool | Kind::AsyncInfo, "GetRuntimeClassName") => {
             let name = crate::win32::nt::new_hstring(ctx, memory, OPERATION_CLASS);
-            put_ptr(memory, p(1), u64::from(name));
+            put_ptr(memory, arg(1), u64::from(name));
             Some(S_OK)
         }
         (Kind::AsyncBool, "put_Completed") => Some(put_completed(ctx, memory, object, arg(1))),
@@ -143,7 +147,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: K
             if handler != 0 {
                 hold(memory, handler);
             }
-            put_ptr(memory, p(1), handler);
+            put_ptr(memory, arg(1), handler);
             Some(S_OK)
         }
         (Kind::AsyncBool, "GetResults") => {
@@ -151,25 +155,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: K
             if op.closed || op.status != COMPLETED {
                 return Some(E_ILLEGAL_METHOD_CALL);
             }
-            if p(1) != 0 {
-                let _ = memory.write_bytes(p(1), &[u8::from(op.value)]);
+            if arg(1) != 0 {
+                let _ = memory.write_bytes_at(arg(1), &[u8::from(op.value)]);
             }
             Some(S_OK)
         }
         (Kind::AsyncInfo, "get_Id") => {
             let op = operation(ctx, object)?;
-            let _ = memory.write_u32(p(1), op.id);
+            let _ = memory.write_u32_at(arg(1), op.id);
             Some(S_OK)
         }
         (Kind::AsyncInfo, "get_Status") => {
             let op = operation(ctx, object)?;
-            let _ = memory.write_u32(p(1), op.status);
+            let _ = memory.write_u32_at(arg(1), op.status);
             // Looked at once, it has finished by the next look.
             update(ctx, object, |op| op.status = COMPLETED);
             Some(S_OK)
         }
         (Kind::AsyncInfo, "get_ErrorCode") => {
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             Some(S_OK)
         }
         (Kind::AsyncInfo, "Cancel") => Some(S_OK),

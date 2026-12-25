@@ -515,6 +515,12 @@ GUARDED = {
     "GetString", "get_Current", "get_HasCurrent", "MoveNext", "get_Length", "get_NodeType",
     "get_NodeName", "get_TagName", "get_Name", "HasChildNodes", "GetXml", "get_InnerText",
     "GetAttribute", "get_Specified", "get_Value", "get_Data", "SubstringData",
+    # UISettings: the colours, sizes and accessibility answers (winrt.rs, #2028). (Its
+    # IUnknown and IInspectable arms are whole too, but those names stay out: in
+    # devenum.rs and netlistmgr.rs `p(N)` is a whole argument the guard would read as cut.)
+    "GetColorValue", "UIElementColor", "TextScaleFactor", "AddTextScaleFactorChanged",
+    "AddColorValuesChanged", "AnimationsEnabled", "CaretBrowsingEnabled", "CaretBlinkRate",
+    "DoubleClickTime", "MouseHoverTime", "CaretWidth", "MessageDuration", "HandPreference",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
