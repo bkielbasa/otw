@@ -1852,7 +1852,8 @@ pub(super) fn dispatch_call(
         }
         "GrayStringA" => {
             // GrayString(hdc, hbr, proc, data, count, x, y, cx, cy)
-            let (hdc, brush, output_proc, data, length) = (args[0], args[1], args[2], args[3], a(4));
+            // (lpData whole: the text or the procedure's lParam, #2180.)
+            let (hdc, brush, output_proc, data, length) = (args[0], args[1], args[2], arg(3), a(4));
             let at = (a(5), a(6), a(7), a(8));
             ok(gray_string(ctx, memory, hdc, brush, output_proc, data, length, at))
         }
@@ -1862,10 +1863,11 @@ pub(super) fn dispatch_call(
             if kind != painting::DST_TEXT && kind != painting::DST_PREFIXTEXT {
                 return ok(0);
             }
+            // (lData, the text, whole, #2180.)
             let bytes = match a(4) {
                 -1 => Vec::new(),
-                0 => read_cstr(memory, args[3]),
-                length => memory.read_bytes(args[3], length.max(0) as usize).unwrap_or_default(),
+                0 => crate::win32::read_cstr_at(memory, arg(3)),
+                length => memory.read_bytes_at(arg(3), length.max(0) as usize).unwrap_or_default(),
             };
             let text = crate::win32::unicode::ansi_to_wide(&bytes);
             ok(painting::draw_state_text(ctx, memory, args[0], &text, a(5), a(6), args[9]))

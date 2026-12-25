@@ -886,6 +886,8 @@ GUARDED = {
     # RegConnectRegistry and the hive files (registry/connect.rs).
     "RegConnectRegistryW", "RegConnectRegistryA", "RegSaveKeyW", "RegSaveKeyA", "RegSaveKeyExW",
     "RegSaveKeyExA", "RegLoadKeyW", "RegLoadKeyA",
+    # #2180: GrayString's lpData and DrawState's text (user/painting.rs).
+    "GrayStringA", "GrayStringW", "DrawStateA", "DrawStateW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

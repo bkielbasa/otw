@@ -913,18 +913,19 @@ pub fn draw_state_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32,
 /// were. `at` is x, y, cx, cy; a size of 0 is the text's. Without a
 /// brush, the window text's (COLOR_WINDOWTEXT), as the documentation says.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: u32, output_proc: u32, data: u32, length: i32, at: (i32, i32, i32, i32)) -> u32 {
+pub(super) fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: u32, output_proc: u32, data: u64, length: i32, at: (i32, i32, i32, i32)) -> u32 {
     let gdi_call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| -> u32 {
         crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
     };
     let (x, y, mut cx, mut cy) = at;
-    // lpData is the string without an output procedure, and for the size.
+    // lpData is the string without an output procedure, and for the size
+    // (a 64-bit program's whole, above 4 GiB too, #2180).
     let text = if output_proc != 0 && (length == -1 || (cx != 0 && cy != 0)) {
         Vec::new()
     } else if length <= 0 {
-        read_cstr(memory, data)
+        crate::win32::read_cstr_at(memory, data)
     } else {
-        memory.read_bytes(data, length as usize).unwrap_or_default()
+        memory.read_bytes_at(data, length as usize).unwrap_or_default()
     };
     if cx == 0 || cy == 0 {
         let (w, h) = gdi::text_extent(ctx, hdc, &text);
@@ -952,7 +953,6 @@ pub(super) fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u
     let font = gdi_call(memory, "GetCurrentObject", &[hdc, 6]); // OBJ_FONT
     let old_font = if font != 0 { gdi_call(memory, "SelectObject", &[memdc, font]) } else { 0 };
     let result = if output_proc != 0 {
-        let data = crate::win32::x64::whole(ctx, data);
         memory.call_guest_wide(output_proc, &[u64::from(memdc), data, u64::from(length.max(0) as u32)]).unwrap_or(0) as u32
     } else {
         let va = scratch(ctx, text.len() as u32 + 1);
