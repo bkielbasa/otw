@@ -935,6 +935,14 @@ GUARDED = {
     "BCryptDestroyHash", "BCryptCloseAlgorithmProvider", "BCryptDestroyKey", "BCryptDestroySecret",
     "D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain", "GdipFree", "GdipDeleteBrush", "GdipDeleteMatrix",
     "GdipDisposeImage", "GdipDisposeImageAttributes", "ScriptFreeCache", "ScriptStringFree", "DefFrameProcA",
+    # What VS Code's processes imported and OTW lacked (#2197).
+    "VirtualLock", "VirtualUnlock", "K32QueryWorkingSetEx", "QueryWorkingSetEx", "GetProcessIoCounters",
+    "PowerCreateRequest", "PowerRegisterSuspendResumeNotification", "HeapWalk", "LdrLockLoaderLock",
+    "GetCurrencyFormatEx", "GetCurrencyFormatW", "GetCurrencyFormatA", "GetPackagePathByFullName",
+    "GetPackagesByPackageFamily", "CreateRemoteThreadEx", "WSASetServiceW", "WSASetServiceA",
+    "CertCompareCertificateName", "CertGetIntendedKeyUsage", "CryptVerifyCertificateSignatureEx",
+    "midiInOpen", "midiOutOpen", "midiInGetDevCapsW", "midiOutGetDevCapsW", "midiInPrepareHeader",
+    "midiInUnprepareHeader", "midiInAddBuffer", "midiOutLongMsg",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

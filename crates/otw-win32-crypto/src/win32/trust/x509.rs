@@ -160,7 +160,7 @@ pub fn authority(certificate: &[u8]) -> Authority {
 
 /// A certificate's to-be-signed bytes, its signature algorithm (the
 /// AlgorithmIdentifier's contents) and its signature.
-fn signed_parts(certificate: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+pub fn signed_parts(certificate: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     let mut outer = der::parse(certificate)?.children();
     let tbs = outer.next(der::SEQUENCE)?.raw;
     let algorithm = outer.next(der::SEQUENCE)?.value;

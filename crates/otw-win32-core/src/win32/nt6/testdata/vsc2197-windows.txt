@@ -1,0 +1,1584 @@
+2025 x64 export kernel32.dll!HeapLock: yes
+2025 x64 export kernel32.dll!HeapWalk: yes
+2025 x64 export kernel32.dll!VirtualLock: yes
+2025 x64 export kernel32.dll!GetProcessIoCounters: yes
+2025 x64 export kernel32.dll!K32QueryWorkingSetEx: yes
+2025 x64 export kernel32.dll!PowerCreateRequest: yes
+2025 x64 export kernel32.dll!GetPackagePathByFullName: yes
+2025 x64 export kernel32.dll!GetPackagesByPackageFamily: yes
+2025 x64 export kernel32.dll!GetCurrencyFormatEx: yes
+2025 x64 export kernel32.dll!CreateRemoteThreadEx: yes
+2025 x64 export kernelbase.dll!CreateRemoteThreadEx: yes
+2025 x64 export kernelbase.dll!GetFileInformationByName: yes
+2025 x64 export kernel32.dll!GetFileInformationByName: yes
+2025 x64 export kernelbase.dll!MapViewOfFile3: yes
+2025 x64 export ntdll.dll!LdrLockLoaderLock: yes
+2025 x64 export ntdll.dll!NtDeleteKey: yes
+2025 x64 export ntdll.dll!ZwDeleteKey: yes
+2025 x64 export ws2_32.dll!WSASetServiceW: yes
+2025 x64 export ws2_32.dll!WSASetServiceA: yes
+2025 x64 export crypt32.dll!CertCompareCertificateName: yes
+2025 x64 export crypt32.dll!CertGetIntendedKeyUsage: yes
+2025 x64 export crypt32.dll!CryptVerifyCertificateSignatureEx: yes
+2025 x64 export powrprof.dll!PowerRegisterSuspendResumeNotification: yes
+2025 x64 export powrprof.dll!PowerUnregisterSuspendResumeNotification: yes
+2025 x64 export winmm.dll!midiInOpen: yes
+2025 x64 exit exports=0
+2025 x64 heap lock-process: ret 1 err 0
+2025 x64 heap unlock-process: ret 1 err 0
+2025 x64 heap unlock-unlocked: ret 1 err 0
+2025 x64 heap lock-twice-1: ret 1 err 0
+2025 x64 heap lock-twice-2: ret 1 err 0
+2025 x64 heap unlock-twice-1: ret 1 err 0
+2025 x64 heap unlock-twice-2: ret 1 err 0
+2025 x64 heap lock-noserialize: ret 1 err 0
+2025 x64 heap unlock-noserialize: ret 1 err 0
+2025 x64 heap three entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2025 x64 heap three entry 1: flags 0x4 cbData 16 overhead 16 region 0 block 0
+2025 x64 heap three entry 2: flags 0x4 cbData 100 overhead 12 region 0 block 1
+2025 x64 heap three entry 3: flags 0x4 cbData 4000 overhead 16 region 0 block 2
+2025 x64 heap three entry 4: flags 0 cbData 1808 overhead 32 region 0 block -1
+2025 x64 heap three entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2025 x64 heap three end: entries 6 region 1 uncommitted 1 busy 3 free 1 found 3/3 err 259
+2025 x64 heap three past-end: ret 0 err 259
+2025 x64 heap freed-middle entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2025 x64 heap freed-middle entry 1: flags 0x4 cbData 16 overhead 16 region 0 block 0
+2025 x64 heap freed-middle entry 2: flags 0 cbData 80 overhead 32 region 0 block -1
+2025 x64 heap freed-middle entry 3: flags 0x4 cbData 4000 overhead 16 region 0 block 2
+2025 x64 heap freed-middle entry 4: flags 0 cbData 1808 overhead 32 region 0 block -1
+2025 x64 heap freed-middle entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2025 x64 heap freed-middle end: entries 6 region 1 uncommitted 1 busy 2 free 2 found 2/3 err 259
+2025 x64 heap freed-middle past-end: ret 0 err 259
+2025 x64 heap empty entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2025 x64 heap empty entry 1: flags 0 cbData 5968 overhead 32 region 0 block -1
+2025 x64 heap empty entry 2: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2025 x64 heap empty end: entries 3 region 1 uncommitted 1 busy 0 free 1 found 0/0 err 259
+2025 x64 heap empty past-end: ret 0 err 259
+2025 x64 heap big entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2025 x64 heap big entry 1: flags 0x4 cbData 16 overhead 16 region 0 block -1
+2025 x64 heap big entry 2: flags 0 cbData 80 overhead 32 region 0 block -1
+2025 x64 heap big entry 3: flags 0x4 cbData 4000 overhead 16 region 0 block -1
+2025 x64 heap big entry 4: flags 0 cbData 1808 overhead 32 region 0 block -1
+2025 x64 heap big entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2025 x64 heap big entry 6: flags 0x4 cbData 2097152 overhead 0 region 64 block 0
+2025 x64 heap big end: entries 7 region 1 uncommitted 1 busy 3 free 2 found 1/1 err 259
+2025 x64 heap big past-end: ret 0 err 259
+2025 x64 (fault 0xc0000005) heap walk-null-heap: ret 1024023 err 0
+2025 x64 (fault 0xc0000005) heap walk-bad-start: ret 1024023 err 0
+2025 x64 heap process-heap: entries-nonzero 1 err 259
+2025 x64 exit heap=0
+2025 x64 vlock ws: min-pages 50 max-pages 345
+2025 x64 vlock unlock-never-locked: ret 0 err 158
+2025 x64 vlock lock-page: ret 1 err 0
+2025 x64 vlock lock-again: ret 1 err 0
+2025 x64 vlock unlock: ret 1 err 0
+2025 x64 vlock unlock-again: ret 0 err 158
+2025 x64 vlock lock-unaligned: ret 1 err 0
+2025 x64 vlock unlock-unaligned-other: ret 1 err 0
+2025 x64 vlock lock-two-pages: ret 1 err 0
+2025 x64 vlock unlock-first-of-two: ret 1 err 0
+2025 x64 vlock unlock-second-of-two: ret 1 err 0
+2025 x64 vlock unlock-span-partly-locked: ret 0 err 158
+2025 x64 vlock unlock-after-span: ret 1 err 0
+2025 x64 vlock lock-size0: ret 0 err 87
+2025 x64 vlock unlock-size0: ret 0 err 87
+2025 x64 vlock lock-reserved: ret 0 err 998
+2025 x64 vlock lock-readonly: ret 1 err 0
+2025 x64 vlock unlock-readonly: ret 1 err 0
+2025 x64 vlock lock-noaccess: ret 0 err 998
+2025 x64 vlock lock-guard: ret 0 err 2147483649
+2025 x64 vlock lock-null: ret 0 err 998
+2025 x64 vlock lock-past-commit: ret 0 err 998
+2025 x64 vlock lock-64mib: ret 0 err 1453
+2025 x64 vlock decommit-locked: ret 1 err 0
+2025 x64 vlock unlock-decommitted: ret 0 err 158
+2025 x64 vlock query-locked: state 0x1000 protect 0x4 type 0x20000
+2025 x64 exit vlock=0
+2025 x64 ioc self: ret 1 err 0
+2025 x64 ioc self-fields: reads 0 writes 0 others 1 readbytes 0 writebytes 0 otherbytes 1
+2025 x64 ioc after-file: reads +2 writes +105 readbytes +4196 writebytes +4301 others-grew 1
+2025 x64 ioc twice: reads +0 writes +0 others +0
+2025 x64 ioc event: ret 0 err 6
+2025 x64 ioc null-handle: ret 0 err 6
+2025 x64 ioc limited: ret 1 err 0
+2025 x64 ioc synchronize-only: ret 0 err 5
+2025 x64 ioc size: 48
+2025 x64 exit ioc=0
+2025 x64 qws call: ret 1 err 0
+2025 x64 qws entry 0: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 0 raw-low32: 0x2000041
+2025 x64 qws entry 1: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 1 raw-low32: 0
+2025 x64 qws entry 2: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 1 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 2 raw-low32: 0x2400041
+2025 x64 qws entry 3: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 3 raw-low32: 0
+2025 x64 qws entry 4: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 4 raw-low32: 0
+2025 x64 qws entry 5: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 5 raw-low32: 0
+2025 x64 qws entry 6: valid 1 sharecount 0 protect 0x40 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 6 raw-low32: 0x2000401
+2025 x64 qws entry 7: valid 1 sharecount 1 protect 0x2 shared 1 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x64 qws entry 7 raw-low32: 0x42008023
+2025 x64 qws unaligned: valid 1 addr-kept 1
+2025 x64 qws size-small: ret 0 err 24
+2025 x64 qws size-0: ret 0 err 24
+2025 x64 qws size-one-and-half: ret 1 err 0
+2025 x64 qws null-handle: ret 0 err 6
+2025 x64 qws limited: ret 1 err 0
+2025 x64 qws entry-size: 16
+2025 x64 exit qws=0
+2025 x64 power create: ret handle err 0 aligned4 1
+2025 x64 power handle-info: ret 1 err 0
+2025 x64 power handle-flags: 0
+2025 x64 power wait: ret 0xffffffff err 5
+2025 x64 power clear-unset: ret 0 err 50
+2025 x64 power set-display: ret 1 err 0
+2025 x64 power set-display-again: ret 1 err 0
+2025 x64 power clear-display: ret 1 err 0
+2025 x64 power clear-display-2: ret 1 err 0
+2025 x64 power clear-display-3: ret 0 err 50
+2025 x64 power set-system: ret 1 err 0
+2025 x64 power set-awaymode: ret 1 err 0
+2025 x64 power set-execution: ret 1 err 0
+2025 x64 power set-4: ret 0 err 50
+2025 x64 power set-5: ret 0 err 50
+2025 x64 power clear-4: ret 0 err 50
+2025 x64 power set-null: ret 0 err 6
+2025 x64 power clear-null: ret 0 err 6
+2025 x64 power set-event: ret 0 err 6
+2025 x64 power dup: ret 0 err 5
+2025 x64 power set-dup: ret 0 err 6
+2025 x64 power close: ret 1 err 0
+2025 x64 power set-closed: ret 0 err 6
+2025 x64 power create-version1: ret invalid err 87
+2025 x64 power create-flags0: ret invalid err 87
+2025 x64 power create-flags-both: ret invalid err 87
+2025 x64 power create-flags-high: ret handle err 0
+2025 x64 power create-null-string: ret invalid err 87
+2025 x64 power create-empty-string: ret invalid err 87
+2025 x64 power create-null: ret handle err 0
+2025 x64 exit power=0
+2025 x64 ppow exports: reg 1 unreg 1
+2025 x64 ppow callback: ret 0 handle-set 1 aligned8 1 err 0
+2025 x64 ppow callback-2: ret 0 differs 1 err 0
+2025 x64 ppow unreg: ret 0 err 0
+2025 x64 ppow unreg-again: ret 87 err 0
+2025 x64 ppow unreg-null: ret 87 err 0
+2025 x64 ppow unreg-2: ret 0 err 0
+2025 x64 ppow window: ret 87 handle-set 0 err 0
+2025 x64 ppow flags-1: ret 87 handle-kept 1 err 0
+2025 x64 ppow flags-4: ret 87 handle-kept 1 err 0
+2025 x64 (fault 0xc0000005) ppow null-params: ret 1024023 handle-kept 1 err 0
+2025 x64 (fault 0xc0000005) ppow null-out: ret 1024023 err 0
+2025 x64 ppow null-callback: ret 0 handle-set 1 err 0
+2025 x64 ppow unreg-user32-handle: ret 0 err 0
+2025 x64 ppow user32-unreg-powrprof-handle: ret 1 err 0
+2025 x64 ppow unreg-after-user32: ret 87 err 0
+2025 x64 exit ppow=0
+2025 x64 pkg path-absent: ret 1168 len 512 err 0
+2025 x64 pkg path-malformed: ret 87 len 512 err 0
+2025 x64 pkg path-empty: ret 234 len 512 err 0
+2025 x64 pkg path-null: ret 87 len 512 err 0
+2025 x64 pkg path-null-len: ret 87 err 0
+2025 x64 pkg path-len0: ret 1168 len 0 err 0
+2025 x64 pkg family-absent-size: ret 87 count 99 blen 99 err 0
+2025 x64 pkg family-absent: ret 0 count 0 blen 0 err 0
+2025 x64 pkg family-malformed: ret 87 count 16 blen 4096 err 0
+2025 x64 pkg family-empty: ret 234 count 16 blen 4096 err 0
+2025 x64 pkg family-null: ret 87 count 16 blen 4096 err 0
+2025 x64 pkg family-null-count: ret 87 err 0
+2025 x64 pkg family-null-blen: ret 87 count 16 err 0
+2025 x64 pkg family-appinstaller: ret 0 count 1 err 0
+2025 x64 pkg path-appinstaller: ret 0 len-is-wcslen+1 1
+2025 x64 pkg path-short: ret 122 len-grew 1
+2025 x64 exit pkg=0
+2025 x64 cur en-us: ret 10 err 0 out [$1,234.50]
+2025 x64 cur en-us-neg: ret 12 err 0 out [($1,234.50)]
+2025 x64 cur en-us-zero: ret 6 err 0 out [$0.00]
+2025 x64 cur en-us-neg-zero: ret 6 err 0 out [$0.00]
+2025 x64 cur en-us-round-down: ret 6 err 0 out [$0.01]
+2025 x64 cur en-us-round-up: ret 6 err 0 out [$1.00]
+2025 x64 cur en-us-long: ret 22 err 0 out [$1,234,567,890,123.46]
+2025 x64 cur en-us-leading-dot: ret 6 err 0 out [$0.50]
+2025 x64 cur en-us-trailing-dot: ret 6 err 0 out [$5.00]
+2025 x64 cur en-us-leading-zeros: ret 7 err 0 out [$12.00]
+2025 x64 cur en-us-bad: ret 0 err 87 out []
+2025 x64 cur en-us-comma: ret 0 err 87 out []
+2025 x64 cur en-us-space: ret 0 err 87 out []
+2025 x64 cur en-us-plus: ret 0 err 87 out []
+2025 x64 cur en-us-exp: ret 0 err 87 out []
+2025 x64 cur en-us-empty: ret 6 err 0 out [$0.00]
+2025 x64 cur en-us-size0: ret 10 err 0 out []
+2025 x64 cur en-us-short: ret 0 err 122 out []
+2025 x64 cur en-us-exact-no-nul: ret 0 err 122 out []
+2025 x64 cur en-us-exact: ret 10 err 0 out [$1,234.50]
+2025 x64 cur en-us-nouseroverride: ret 10 err 0 out [$1,234.50]
+2025 x64 cur en-us-flag10: ret 0 err 1004 out []
+2025 x64 cur en-gb-neg: ret 11 err 0 out [-£1,234.50]
+2025 x64 cur pl-pl-neg: ret 13 err 0 out [-1 234,50 zł]
+2025 x64 cur de-de-neg: ret 12 err 0 out [-1.234,50 €]
+2025 x64 cur fr-fr: ret 11 err 0 out [1 234,50 €]
+2025 x64 cur ja-jp: ret 7 err 0 out [¥1,235]
+2025 x64 cur bad-locale: ret 10 err 0 out [¤1,234.50]
+2025 x64 cur null-locale: ret 10 err 0 out [$1,234.50]
+2025 x64 cur invariant-neg: ret 12 err 0 out [(¤1,234.50)]
+2025 x64 cur null-value: ret 0 err 87 out []
+2025 x64 cur fmt-neg8-grp32: ret 19 err 0 out [-12,34,567.500 EUR]
+2025 x64 cur fmt-noleadingzero: ret 9 err 0 out [.250 EUR]
+2025 x64 cur fmt-neg15-grp0: ret 18 err 0 out [(1234567.500 EUR)]
+2025 x64 cur fmt-pos2: ret 16 err 0 out [EUR 1234567.500]
+2025 x64 cur fmt-neg16: ret 0 err 87 out []
+2025 x64 cur fmt-pos4: ret 0 err 87 out []
+2025 x64 cur fmt-digits10: ret 0 err 87 out []
+2025 x64 cur fmt-digits0: ret 11 err 0 out [(EUR1,235)]
+2025 x64 cur fmt-digits0-down: ret 11 err 0 out [(EUR1,234)]
+2025 x64 cur fmt-grp30: ret 12 err 0 out [EUR1234,567]
+2025 x64 cur fmt-grp321: ret 20 err 0 out [EUR1,2,3,4,5,67,890]
+2025 x64 cur fmt-with-flags: ret 0 err 1004 out []
+2025 x64 cur fmt-null-sep: ret 0 err 87 out []
+2025 x64 cur fmt-neg0: ret 14 err 0 out [(EUR1,234.50)]
+2025 x64 cur fmt-neg1: ret 13 err 0 out [-EUR1,234.50]
+2025 x64 cur fmt-neg2: ret 13 err 0 out [EUR-1,234.50]
+2025 x64 cur fmt-neg3: ret 13 err 0 out [EUR1,234.50-]
+2025 x64 cur fmt-neg4: ret 14 err 0 out [(1,234.50EUR)]
+2025 x64 cur fmt-neg5: ret 13 err 0 out [-1,234.50EUR]
+2025 x64 cur fmt-neg6: ret 13 err 0 out [1,234.50-EUR]
+2025 x64 cur fmt-neg7: ret 13 err 0 out [1,234.50EUR-]
+2025 x64 cur fmt-neg8: ret 14 err 0 out [-1,234.50 EUR]
+2025 x64 cur fmt-neg9: ret 14 err 0 out [-EUR 1,234.50]
+2025 x64 cur fmt-neg10: ret 14 err 0 out [1,234.50 EUR-]
+2025 x64 cur fmt-neg11: ret 14 err 0 out [EUR 1,234.50-]
+2025 x64 cur fmt-neg12: ret 14 err 0 out [EUR -1,234.50]
+2025 x64 cur fmt-neg13: ret 14 err 0 out [1,234.50- EUR]
+2025 x64 cur fmt-neg14: ret 15 err 0 out [(EUR 1,234.50)]
+2025 x64 cur fmt-neg15: ret 15 err 0 out [(1,234.50 EUR)]
+2025 x64 cur fmt-pos0: ret 12 err 0 out [EUR1,234.50]
+2025 x64 cur fmt-pos1: ret 12 err 0 out [1,234.50EUR]
+2025 x64 cur fmt-pos2: ret 13 err 0 out [EUR 1,234.50]
+2025 x64 cur fmt-pos3: ret 13 err 0 out [1,234.50 EUR]
+2025 x64 cur a-0409: ret 12 err 0 out [($1,234.50)]
+2025 x64 cur w-0409-size: ret 12 err 0
+2025 x64 exit cur=0
+2025 x64 ldr lock: status 0 state 1 cookie-nonzero 1 tid-bits 0 low16 0x1
+2025 x64 ldr cookie-high: 0
+2025 x64 ldr lock-nested-no-state: status 0 differs 1 low16 0x3
+2025 x64 ldr lock-try-owned: status 0 state 1 low16 0x3
+2025 x64 ldr unlock-bad-cookie: status 0
+2025 x64 ldr unlock-zero-cookie: status 0
+2025 x64 ldr unlock-out-of-order: status 0
+2025 x64 ldr other-thread-try: status 0 state 1 cookie-zero 0
+2025 x64 ldr unlock-inner: status 0
+2025 x64 ldr unlock-again: status 0
+2025 x64 ldr unlock-bad-flags: status 0xc00000ef
+2025 x64 ldr lock-bad-flags: status 0xc00000ef state 0
+2025 x64 ldr lock-try-null-state: status 0xc00000f0
+2025 x64 ldr lock-null-cookie: status 0xc00000f1 state 0
+2025 x64 ldr lock-raise: status 0 state 1
+2025 x64 ldr successive: low16-step 0
+2025 x64 exit ldr=0
+2025 x64 ntdel with-subkey: status 0xc0000121
+2025 x64 ntdel subkey: status 0
+2025 x64 ntdel query-deleted: ret 1018
+2025 x64 ntdel subkey-again: status 0
+2025 x64 ntdel set-value-deleted: ret 1018
+2025 x64 ntdel create-under-deleted: ret 1018
+2025 x64 ntdel open-deleted-by-name: ret 2
+2025 x64 ntdel no-delete-access: status 0xc0000022
+2025 x64 ntdel delete-access-only: status 0
+2025 x64 ntdel other-handle-after: ret 1018
+2025 x64 ntdel parent-subkeys: ret 0 subkeys 0
+2025 x64 ntdel parent-with-value: status 0
+2025 x64 ntdel null: status 0xc0000008
+2025 x64 ntdel predefined-hkcu: status 0xc0000008
+2025 x64 ntdel event: status 0xc0000024
+2025 x64 ntdel hklm-open: ret 0
+2025 x64 exit ntdel=0
+2025 x64 wsasvc before-startup: ret -1 err 10093
+2025 x64 wsasvc register-dns: ret -1 err 50
+2025 x64 wsasvc deregister-dns: ret -1 err 50
+2025 x64 wsasvc delete-dns: ret -1 err 50
+2025 x64 wsasvc op7: ret -1 err 50
+2025 x64 wsasvc register-all: ret -1 err 10065
+2025 x64 wsasvc register-nla: ret -1 err 10108
+2025 x64 wsasvc register-ns9999: ret -1 err 11004
+2025 x64 wsasvc size8: ret -1 err 50
+2025 x64 wsasvc no-class: ret -1 err 50
+2025 x64 wsasvc null: ret -1 err 10014
+2025 x64 exit wsasvc=0
+2025 x64 cert compare-same: ret 1 err 4660
+2025 x64 cert compare-other: ret 0 err 4660
+2025 x64 cert compare-printable-vs-utf8: ret 0 err 4660
+2025 x64 cert compare-case: ret 0 err 4660
+2025 x64 cert compare-shorter: ret 0 err 4660
+2025 x64 cert compare-empty: ret 1 err 4660
+2025 x64 cert compare-not-der: ret 1 err 4660
+2025 x64 cert compare-enc0: ret 1 err 4660
+2025 x64 cert usage none: ret 0 err 0 out 0000cccccccccccc
+2025 x64 cert usage none-other-ext: ret 0 err 0 out 0000cccccccccccc
+2025 x64 cert usage a0: ret 1 err 0 out a000cccccccccccc
+2025 x64 cert usage a0-after-other: ret 1 err 0 out a000cccccccccccc
+2025 x64 cert usage a0-cb1: ret 1 err 0 out a0cccccccccccccc
+2025 x64 cert usage a0-cb8: ret 1 err 0 out a000000000000000
+2025 x64 cert usage a0-cb0: ret 0 err 0 out cccccccccccccccc
+2025 x64 cert usage 8680: ret 1 err 0 out 8680cccccccccccc
+2025 x64 cert usage 8680-cb1: ret 1 err 0 out 86cccccccccccccc
+2025 x64 cert usage zero: ret 0 err 0 out 0000cccccccccccc
+2025 x64 cert usage bad-encoding: ret 0 err 0 out 0000
+2025 x64 cert roots: rsa-sha256 1 ec 1
+2025 x64 cert verify-rsa-blob-pubkey: ret 1 err 0
+2025 x64 cert verify-rsa-cert-cert: ret 1 err 0
+2025 x64 cert verify-rsa-issuer-null: ret 0 err 2147942487
+2025 x64 cert verify-rsa-bad-signature: ret 0 err 3221266432
+2025 x64 cert verify-rsa-bad-tbs: ret 0 err 3221266432
+2025 x64 cert verify-garbage: ret 0 err 2148086018
+2025 x64 cert verify-subject-type9: ret 0 err 2147942487
+2025 x64 cert verify-issuer-type9: ret 0 err 2147942487
+2025 x64 cert verify-encoding0: ret 0 err 2
+2025 x64 cert verify-flags80: ret 1 err 0
+2025 x64 cert verify-rsa-with-ec-key: ret 0 err 3221225485
+2025 x64 cert verify-rsa-other-key: ret 0 err 3221225485
+2025 x64 cert rsa-root: 1076 bytes, b64 follows
+2025 x64 cert rsa-root-b64: MIIEMDCCAxigAwIBAgIJANqb7HHzA7AZMA0GCSqGSIb3DQEBCwUAMIGkMQswCQYDVQQGEwJQQTEPMA0GA1UECAwGUGFuYW1hMRQwEgYDVQQHDAtQYW5hbWEgQ2l0eTEkMCIGA1UECgwbVHJ1c3RDb3IgU3lzdGVtcyBTLiBkZSBSLkwuMScwJQYDVQQLDB5UcnVzdENvciBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkxHzAdBgNVBAMMFlRydXN0Q29yIFJvb3RDZXJ0IENBLTEwHhcNMTYwMjA0MTIzMjE2WhcNMjkxMjMxMTcyMzE2WjCBpDELMAkGA1UEBhMCUEExDzANBgNVBAgMBlBhbmFtYTEUMBIGA1UEBwwLUGFuYW1hIENpdHkxJDAiBgNVBAoMG1RydXN0Q29yIFN5c3RlbXMgUy4gZGUgUi5MLjEnMCUGA1UECwweVHJ1c3RDb3IgQ2VydGlmaWNhdGUgQXV0aG9yaXR5MR8wHQYDVQQDDBZUcnVzdENvciBSb290Q2VydCBDQS0xMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv463leLCJhJrMxnHQFgKq1mqjQCj/IDHUHuO1CAmujIS2CNUSSUQIpidRtLByZ5OGy4sDjjzGiVoHKZaBeYei0i/mJZ0PmnK6bV4pQa81QBeCQryJ3pS/C3Vseq0iWEk8xoT26nPUu0MJLq5nux+AHT6k61sKZKuUbS701e/s/OojZz0JEsq1pme9J7+wH5COucLlVPat2gOkEz7cD+PSiyU8ybdY2mplNgQTsVHCJCZGxdNuWxu72CVEY4hgLW9oHPY0LJ3xEXqWib7ZnZ2+AYfYW0PVcWDtxBWcgYHpfOxGgMFZA6dWorWhnAbJN7+KIor0Gqw/Hqi3LJ5DotlDwIDAQABo2MwYTAdBgNVHQ4EFgQU7mtJPHo/DeOxCbeKyKsZn3MzUOcwHwYDVR0jBBgwFoAU7mtJPHo/DeOxCbeKyKsZn3MzUOcwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggEBACUY1JGPE+6PHh0RU9otRCkZoB5rMZ5NDp6tPVxBb5UrJKF5mDo4Nvu7Zp5I/5CQ7z3UuJu0h3U/IJvOcs+hVcFNZKIZBqEHMwwLKeXx6quj7LUKdJDHfXLy11yfke+Ri7fc7Waiz45mO7yfOgLgJ90WmMCV1Aqk5IGadZQ1nJBfiDcGrVmVCrDRZ9MZyonnMlo2HD6CqFqTvsbQZJG2z9m2GM/bftJlo6bEjhcxwft+dtvTheNYsnd6djtsL1Ac59v2Z3kf9YKVmgenFK+P3CghZwnS1k1aHBkcjndcw5QkPTJrS37UeJSDvjdNzl/HHk484IkzlQsPpTLWPFp5LBk=
+2025 x64 cert verify-ec-blob-pubkey: ret 1 err 0
+2025 x64 cert ec-sigalg: 1.2.840.10045.4.3.3
+2025 x64 cert ec-root-b64: MIICNjCCAb2gAwIBAgIUNdzqqPFud6Xd/BatNpw0vRVFzikwCgYIKoZIzj0EAwMwWzELMAkGA1UEBhMCTkwxIDAeBgNVBAoMF1F1b1ZhZGlzIFRydXN0bGluayBCLlYuMSowKAYDVQQDDCFRdW9WYWRpcyBTaWduaW5nIEVDQyBQMzg0IFJvb3QgRzQwHhcNMjMwMzE2MTUzNjAyWhcNNDgwMzA5MTUzNjAxWjBbMQswCQYDVQQGEwJOTDEgMB4GA1UECgwXUXVvVmFkaXMgVHJ1c3RsaW5rIEIuVi4xKjAoBgNVBAMMIVF1b1ZhZGlzIFNpZ25pbmcgRUNDIFAzODQgUm9vdCBHNDB2MBAGByqGSM49AgEGBSuBBAAiA2IABFI7CA12eXWd/JJ/J6R9xlocD5E82+Q5+IKq2PzmYohXxrVz2z72REWsGaRBYykLliyHxKYC012KoqjnXjbs38WhRVVKDFRRkBCcHpoM+PM0sJSy54NIx1jKetHHJGgFLKNCMEAwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQUWRZsDiAtkUp02ppPs/4pUbnpynwwDgYDVR0PAQH/BAQDAgGGMAoGCCqGSM49BAMDA2cAMGQCMBZ8eADXpJ2W4XVLDPFJMoABShYkMQVq5PHCRA1/t5l5Lgkw15p6O0DmoSYM500L/QIwRmBoIwwushW7GPd4iqd4bGvn1U+4UL+binQ0f4vyuAw62hoABxh7IH+mdNN+g6gT
+2025 x64 exit cert=0
+2025 x64 midi devices: in 0 out 1
+2025 x64 midi in-open-bad-id: ret 2 handle null
+2025 x64 midi in-open-numdevs: ret 2 handle null
+2025 x64 midi in-open-mapper: ret 2 handle null
+2025 x64 midi in-open-bad-flags: ret 2
+2025 x64 midi in-open-null-out: ret 11
+2025 x64 midi in-caps-bad-id: ret 2
+2025 x64 midi in-caps-numdevs: ret 2
+2025 x64 midi in-caps-size0: ret 0
+2025 x64 midi in-caps-null: ret 11
+2025 x64 midi in-caps-mapper: ret 2
+2025 x64 midi in-caps-bad-id-size0: ret 0
+2025 x64 midi in-close-null: ret 5
+2025 x64 midi in-close-bad: ret 5
+2025 x64 midi in-start-null: ret 5
+2025 x64 midi in-reset-null: ret 5
+2025 x64 midi in-prepare-null: ret 5
+2025 x64 midi in-unprepare-null: ret 0
+2025 x64 midi in-addbuffer-null: ret 64
+2025 x64 midi in-prepare-null-hdr: ret 11
+2025 x64 midi in-prepare-small: ret 11
+2025 x64 midi out-close-null: ret 5
+2025 x64 midi out-close-bad: ret 5
+2025 x64 midi out-reset-null: ret 5
+2025 x64 midi out-shortmsg-null: ret 5
+2025 x64 midi out-longmsg-null: ret 64
+2025 x64 midi out-prepare-null: ret 5
+2025 x64 midi out-unprepare-null: ret 5
+2025 x64 midi out-prepare-null-hdr: ret 5
+2025 x64 midi hdr-flags-after: 0
+2025 x64 midi out-open-bad-id: ret 2 handle null
+2025 x64 midi out-caps-bad-id: ret 0
+2025 x64 midi in-num-again: 0
+2025 x64 midi out-open-0: ret 1
+2025 x64 exit midi=0
+2025 x64 crt self: handle 1 tid-set 1 err 0
+2025 x64 crt self-exit: 42 same-tid 1
+2025 x64 crt group-affinity: handle 1 tid-set 1 err 0
+2025 x64 crt group-affinity-exit: 2
+2025 x64 crt suspended: handle 1 err 0
+2025 x64 crt suspended-wait: 0x102
+2025 x64 crt resume: 1
+2025 x64 crt null-tid: handle 1 err 0
+2025 x64 crt null-process: handle 0 err 6
+2025 x64 crt query-only-handle: handle 1 err 0
+2025 x64 crt opened-self: handle 1 err 0
+2025 x64 crt bad-flags: handle 0 err 87
+2025 x64 crt plain-self: handle 1 err 0
+2025 x64 crt plain-self-exit: 7
+2025 x64 exit crt=0
+2025 x86 export kernel32.dll!HeapLock: yes
+2025 x86 export kernel32.dll!HeapWalk: yes
+2025 x86 export kernel32.dll!VirtualLock: yes
+2025 x86 export kernel32.dll!GetProcessIoCounters: yes
+2025 x86 export kernel32.dll!K32QueryWorkingSetEx: yes
+2025 x86 export kernel32.dll!PowerCreateRequest: yes
+2025 x86 export kernel32.dll!GetPackagePathByFullName: yes
+2025 x86 export kernel32.dll!GetPackagesByPackageFamily: yes
+2025 x86 export kernel32.dll!GetCurrencyFormatEx: yes
+2025 x86 export kernel32.dll!CreateRemoteThreadEx: yes
+2025 x86 export kernelbase.dll!CreateRemoteThreadEx: yes
+2025 x86 export kernelbase.dll!GetFileInformationByName: yes
+2025 x86 export kernel32.dll!GetFileInformationByName: yes
+2025 x86 export kernelbase.dll!MapViewOfFile3: yes
+2025 x86 export ntdll.dll!LdrLockLoaderLock: yes
+2025 x86 export ntdll.dll!NtDeleteKey: yes
+2025 x86 export ntdll.dll!ZwDeleteKey: yes
+2025 x86 export ws2_32.dll!WSASetServiceW: yes
+2025 x86 export ws2_32.dll!WSASetServiceA: yes
+2025 x86 export crypt32.dll!CertCompareCertificateName: yes
+2025 x86 export crypt32.dll!CertGetIntendedKeyUsage: yes
+2025 x86 export crypt32.dll!CryptVerifyCertificateSignatureEx: yes
+2025 x86 export powrprof.dll!PowerRegisterSuspendResumeNotification: yes
+2025 x86 export powrprof.dll!PowerUnregisterSuspendResumeNotification: yes
+2025 x86 export winmm.dll!midiInOpen: yes
+2025 x86 exit exports=0
+2025 x86 heap lock-process: ret 1 err 0
+2025 x86 heap unlock-process: ret 1 err 0
+2025 x86 heap unlock-unlocked: ret 1 err 0
+2025 x86 heap lock-twice-1: ret 1 err 0
+2025 x86 heap lock-twice-2: ret 1 err 0
+2025 x86 heap unlock-twice-1: ret 1 err 0
+2025 x86 heap unlock-twice-2: ret 1 err 0
+2025 x86 heap lock-noserialize: ret 1 err 0
+2025 x86 heap unlock-noserialize: ret 1 err 0
+2025 x86 heap three entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2025 x86 heap three entry 1: flags 0x4 cbData 16 overhead 8 region 0 block 0
+2025 x86 heap three entry 2: flags 0x4 cbData 100 overhead 12 region 0 block 1
+2025 x86 heap three entry 3: flags 0x4 cbData 4000 overhead 8 region 0 block 2
+2025 x86 heap three entry 4: flags 0 cbData 2544 overhead 16 region 0 block -1
+2025 x86 heap three entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2025 x86 heap three end: entries 6 region 1 uncommitted 1 busy 3 free 1 found 3/3 err 259
+2025 x86 heap three past-end: ret 0 err 259
+2025 x86 heap freed-middle entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2025 x86 heap freed-middle entry 1: flags 0x4 cbData 16 overhead 8 region 0 block 0
+2025 x86 heap freed-middle entry 2: flags 0 cbData 96 overhead 16 region 0 block -1
+2025 x86 heap freed-middle entry 3: flags 0x4 cbData 4000 overhead 8 region 0 block 2
+2025 x86 heap freed-middle entry 4: flags 0 cbData 2544 overhead 16 region 0 block -1
+2025 x86 heap freed-middle entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2025 x86 heap freed-middle end: entries 6 region 1 uncommitted 1 busy 2 free 2 found 2/3 err 259
+2025 x86 heap freed-middle past-end: ret 0 err 259
+2025 x86 heap empty entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 4096 uncommitted 61440 first-is-data 0
+2025 x86 heap empty entry 1: flags 0 cbData 2592 overhead 16 region 0 block -1
+2025 x86 heap empty entry 2: flags 0x2 cbData 57344 overhead 0 region 0 block -1
+2025 x86 heap empty end: entries 3 region 1 uncommitted 1 busy 0 free 1 found 0/0 err 259
+2025 x86 heap empty past-end: ret 0 err 259
+2025 x86 heap big entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2025 x86 heap big entry 1: flags 0x4 cbData 16 overhead 8 region 0 block -1
+2025 x86 heap big entry 2: flags 0 cbData 96 overhead 16 region 0 block -1
+2025 x86 heap big entry 3: flags 0x4 cbData 4000 overhead 8 region 0 block -1
+2025 x86 heap big entry 4: flags 0 cbData 2544 overhead 16 region 0 block -1
+2025 x86 heap big entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2025 x86 heap big entry 6: flags 0x4 cbData 2097152 overhead 0 region 64 block 0
+2025 x86 heap big end: entries 7 region 1 uncommitted 1 busy 3 free 2 found 1/1 err 259
+2025 x86 heap big past-end: ret 0 err 259
+2025 x86 (fault 0xc0000005) heap walk-null-heap: ret 1024023 err 0
+2025 x86 (fault 0xc0000005) heap walk-bad-start: ret 1024023 err 0
+2025 x86 heap process-heap: entries-nonzero 1 err 259
+2025 x86 exit heap=0
+2025 x86 vlock ws: min-pages 50 max-pages 345
+2025 x86 vlock unlock-never-locked: ret 0 err 158
+2025 x86 vlock lock-page: ret 1 err 0
+2025 x86 vlock lock-again: ret 1 err 0
+2025 x86 vlock unlock: ret 1 err 0
+2025 x86 vlock unlock-again: ret 0 err 158
+2025 x86 vlock lock-unaligned: ret 1 err 0
+2025 x86 vlock unlock-unaligned-other: ret 1 err 0
+2025 x86 vlock lock-two-pages: ret 1 err 0
+2025 x86 vlock unlock-first-of-two: ret 1 err 0
+2025 x86 vlock unlock-second-of-two: ret 1 err 0
+2025 x86 vlock unlock-span-partly-locked: ret 0 err 158
+2025 x86 vlock unlock-after-span: ret 1 err 0
+2025 x86 vlock lock-size0: ret 0 err 87
+2025 x86 vlock unlock-size0: ret 0 err 87
+2025 x86 vlock lock-reserved: ret 0 err 998
+2025 x86 vlock lock-readonly: ret 1 err 0
+2025 x86 vlock unlock-readonly: ret 1 err 0
+2025 x86 vlock lock-noaccess: ret 0 err 998
+2025 x86 vlock lock-guard: ret 0 err 2147483649
+2025 x86 vlock lock-null: ret 0 err 998
+2025 x86 vlock lock-past-commit: ret 0 err 998
+2025 x86 vlock lock-64mib: ret 0 err 1453
+2025 x86 vlock decommit-locked: ret 1 err 0
+2025 x86 vlock unlock-decommitted: ret 0 err 158
+2025 x86 vlock query-locked: state 0x1000 protect 0x4 type 0x20000
+2025 x86 exit vlock=0
+2025 x86 ioc self: ret 1 err 0
+2025 x86 ioc self-fields: reads 0 writes 0 others 1 readbytes 0 writebytes 0 otherbytes 1
+2025 x86 ioc after-file: reads +2 writes +105 readbytes +4196 writebytes +4301 others-grew 1
+2025 x86 ioc twice: reads +0 writes +0 others +0
+2025 x86 ioc event: ret 0 err 6
+2025 x86 ioc null-handle: ret 0 err 6
+2025 x86 ioc limited: ret 1 err 0
+2025 x86 ioc synchronize-only: ret 0 err 5
+2025 x86 ioc size: 48
+2025 x86 exit ioc=0
+2025 x86 qws call: ret 1 err 0
+2025 x86 qws entry 0: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 0 raw-low32: 0x2000041
+2025 x86 qws entry 1: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 1 raw-low32: 0
+2025 x86 qws entry 2: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 1 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 2 raw-low32: 0x2400041
+2025 x86 qws entry 3: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 3 raw-low32: 0
+2025 x86 qws entry 4: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 4 raw-low32: 0
+2025 x86 qws entry 5: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 5 raw-low32: 0
+2025 x86 qws entry 6: valid 1 sharecount 0 protect 0x40 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 6 raw-low32: 0x2000401
+2025 x86 qws entry 7: valid 1 sharecount 1 protect 0x2 shared 1 node 0 locked 0 large 0 bad 0 addr-kept 1
+2025 x86 qws entry 7 raw-low32: 0x42008023
+2025 x86 qws unaligned: valid 1 addr-kept 1
+2025 x86 qws size-small: ret 0 err 24
+2025 x86 qws size-0: ret 0 err 24
+2025 x86 qws size-one-and-half: ret 1 err 0
+2025 x86 qws null-handle: ret 0 err 6
+2025 x86 qws limited: ret 1 err 0
+2025 x86 qws entry-size: 8
+2025 x86 exit qws=0
+2025 x86 power create: ret handle err 0 aligned4 1
+2025 x86 power handle-info: ret 1 err 0
+2025 x86 power handle-flags: 0
+2025 x86 power wait: ret 0xffffffff err 5
+2025 x86 power clear-unset: ret 0 err 50
+2025 x86 power set-display: ret 1 err 0
+2025 x86 power set-display-again: ret 1 err 0
+2025 x86 power clear-display: ret 1 err 0
+2025 x86 power clear-display-2: ret 1 err 0
+2025 x86 power clear-display-3: ret 0 err 50
+2025 x86 power set-system: ret 1 err 0
+2025 x86 power set-awaymode: ret 1 err 0
+2025 x86 power set-execution: ret 1 err 0
+2025 x86 power set-4: ret 0 err 50
+2025 x86 power set-5: ret 0 err 50
+2025 x86 power clear-4: ret 0 err 50
+2025 x86 power set-null: ret 0 err 6
+2025 x86 power clear-null: ret 0 err 6
+2025 x86 power set-event: ret 0 err 6
+2025 x86 power dup: ret 0 err 5
+2025 x86 power set-dup: ret 0 err 6
+2025 x86 power close: ret 1 err 0
+2025 x86 power set-closed: ret 0 err 6
+2025 x86 power create-version1: ret invalid err 87
+2025 x86 power create-flags0: ret invalid err 87
+2025 x86 power create-flags-both: ret invalid err 87
+2025 x86 power create-flags-high: ret handle err 0
+2025 x86 power create-null-string: ret invalid err 87
+2025 x86 power create-empty-string: ret invalid err 87
+2025 x86 power create-null: ret handle err 0
+2025 x86 exit power=0
+2025 x86 ppow exports: reg 1 unreg 1
+2025 x86 ppow callback: ret 0 handle-set 1 aligned8 1 err 0
+2025 x86 ppow callback-2: ret 0 differs 1 err 0
+2025 x86 ppow unreg: ret 0 err 0
+2025 x86 ppow unreg-again: ret 87 err 0
+2025 x86 ppow unreg-null: ret 87 err 0
+2025 x86 ppow unreg-2: ret 0 err 0
+2025 x86 ppow window: ret 87 handle-set 0 err 0
+2025 x86 ppow flags-1: ret 87 handle-kept 1 err 0
+2025 x86 ppow flags-4: ret 87 handle-kept 1 err 0
+2025 x86 (fault 0xc0000005) ppow null-params: ret 1024023 handle-kept 1 err 0
+2025 x86 (fault 0xc0000005) ppow null-out: ret 1024023 err 0
+2025 x86 ppow null-callback: ret 0 handle-set 1 err 0
+2025 x86 ppow unreg-user32-handle: ret 0 err 0
+2025 x86 ppow user32-unreg-powrprof-handle: ret 1 err 0
+2025 x86 ppow unreg-after-user32: ret 87 err 0
+2025 x86 exit ppow=0
+2025 x86 pkg path-absent: ret 1168 len 512 err 0
+2025 x86 pkg path-malformed: ret 87 len 512 err 0
+2025 x86 pkg path-empty: ret 234 len 512 err 0
+2025 x86 pkg path-null: ret 87 len 512 err 0
+2025 x86 pkg path-null-len: ret 87 err 0
+2025 x86 pkg path-len0: ret 1168 len 0 err 0
+2025 x86 pkg family-absent-size: ret 87 count 99 blen 99 err 0
+2025 x86 pkg family-absent: ret 0 count 0 blen 0 err 0
+2025 x86 pkg family-malformed: ret 87 count 16 blen 4096 err 0
+2025 x86 pkg family-empty: ret 234 count 16 blen 4096 err 0
+2025 x86 pkg family-null: ret 87 count 16 blen 4096 err 0
+2025 x86 pkg family-null-count: ret 87 err 0
+2025 x86 pkg family-null-blen: ret 87 count 16 err 0
+2025 x86 pkg family-appinstaller: ret 0 count 1 err 0
+2025 x86 pkg path-appinstaller: ret 0 len-is-wcslen+1 1
+2025 x86 pkg path-short: ret 122 len-grew 1
+2025 x86 exit pkg=0
+2025 x86 cur en-us: ret 10 err 0 out [$1,234.50]
+2025 x86 cur en-us-neg: ret 12 err 0 out [($1,234.50)]
+2025 x86 cur en-us-zero: ret 6 err 0 out [$0.00]
+2025 x86 cur en-us-neg-zero: ret 6 err 0 out [$0.00]
+2025 x86 cur en-us-round-down: ret 6 err 0 out [$0.01]
+2025 x86 cur en-us-round-up: ret 6 err 0 out [$1.00]
+2025 x86 cur en-us-long: ret 22 err 0 out [$1,234,567,890,123.46]
+2025 x86 cur en-us-leading-dot: ret 6 err 0 out [$0.50]
+2025 x86 cur en-us-trailing-dot: ret 6 err 0 out [$5.00]
+2025 x86 cur en-us-leading-zeros: ret 7 err 0 out [$12.00]
+2025 x86 cur en-us-bad: ret 0 err 87 out []
+2025 x86 cur en-us-comma: ret 0 err 87 out []
+2025 x86 cur en-us-space: ret 0 err 87 out []
+2025 x86 cur en-us-plus: ret 0 err 87 out []
+2025 x86 cur en-us-exp: ret 0 err 87 out []
+2025 x86 cur en-us-empty: ret 6 err 0 out [$0.00]
+2025 x86 cur en-us-size0: ret 10 err 0 out []
+2025 x86 cur en-us-short: ret 0 err 122 out []
+2025 x86 cur en-us-exact-no-nul: ret 0 err 122 out []
+2025 x86 cur en-us-exact: ret 10 err 0 out [$1,234.50]
+2025 x86 cur en-us-nouseroverride: ret 10 err 0 out [$1,234.50]
+2025 x86 cur en-us-flag10: ret 0 err 1004 out []
+2025 x86 cur en-gb-neg: ret 11 err 0 out [-£1,234.50]
+2025 x86 cur pl-pl-neg: ret 13 err 0 out [-1 234,50 zł]
+2025 x86 cur de-de-neg: ret 12 err 0 out [-1.234,50 €]
+2025 x86 cur fr-fr: ret 11 err 0 out [1 234,50 €]
+2025 x86 cur ja-jp: ret 7 err 0 out [¥1,235]
+2025 x86 cur bad-locale: ret 10 err 0 out [¤1,234.50]
+2025 x86 cur null-locale: ret 10 err 0 out [$1,234.50]
+2025 x86 cur invariant-neg: ret 12 err 0 out [(¤1,234.50)]
+2025 x86 cur null-value: ret 0 err 87 out []
+2025 x86 cur fmt-neg8-grp32: ret 19 err 0 out [-12,34,567.500 EUR]
+2025 x86 cur fmt-noleadingzero: ret 9 err 0 out [.250 EUR]
+2025 x86 cur fmt-neg15-grp0: ret 18 err 0 out [(1234567.500 EUR)]
+2025 x86 cur fmt-pos2: ret 16 err 0 out [EUR 1234567.500]
+2025 x86 cur fmt-neg16: ret 0 err 87 out []
+2025 x86 cur fmt-pos4: ret 0 err 87 out []
+2025 x86 cur fmt-digits10: ret 0 err 87 out []
+2025 x86 cur fmt-digits0: ret 11 err 0 out [(EUR1,235)]
+2025 x86 cur fmt-digits0-down: ret 11 err 0 out [(EUR1,234)]
+2025 x86 cur fmt-grp30: ret 12 err 0 out [EUR1234,567]
+2025 x86 cur fmt-grp321: ret 20 err 0 out [EUR1,2,3,4,5,67,890]
+2025 x86 cur fmt-with-flags: ret 0 err 1004 out []
+2025 x86 cur fmt-null-sep: ret 0 err 87 out []
+2025 x86 cur fmt-neg0: ret 14 err 0 out [(EUR1,234.50)]
+2025 x86 cur fmt-neg1: ret 13 err 0 out [-EUR1,234.50]
+2025 x86 cur fmt-neg2: ret 13 err 0 out [EUR-1,234.50]
+2025 x86 cur fmt-neg3: ret 13 err 0 out [EUR1,234.50-]
+2025 x86 cur fmt-neg4: ret 14 err 0 out [(1,234.50EUR)]
+2025 x86 cur fmt-neg5: ret 13 err 0 out [-1,234.50EUR]
+2025 x86 cur fmt-neg6: ret 13 err 0 out [1,234.50-EUR]
+2025 x86 cur fmt-neg7: ret 13 err 0 out [1,234.50EUR-]
+2025 x86 cur fmt-neg8: ret 14 err 0 out [-1,234.50 EUR]
+2025 x86 cur fmt-neg9: ret 14 err 0 out [-EUR 1,234.50]
+2025 x86 cur fmt-neg10: ret 14 err 0 out [1,234.50 EUR-]
+2025 x86 cur fmt-neg11: ret 14 err 0 out [EUR 1,234.50-]
+2025 x86 cur fmt-neg12: ret 14 err 0 out [EUR -1,234.50]
+2025 x86 cur fmt-neg13: ret 14 err 0 out [1,234.50- EUR]
+2025 x86 cur fmt-neg14: ret 15 err 0 out [(EUR 1,234.50)]
+2025 x86 cur fmt-neg15: ret 15 err 0 out [(1,234.50 EUR)]
+2025 x86 cur fmt-pos0: ret 12 err 0 out [EUR1,234.50]
+2025 x86 cur fmt-pos1: ret 12 err 0 out [1,234.50EUR]
+2025 x86 cur fmt-pos2: ret 13 err 0 out [EUR 1,234.50]
+2025 x86 cur fmt-pos3: ret 13 err 0 out [1,234.50 EUR]
+2025 x86 cur a-0409: ret 12 err 0 out [($1,234.50)]
+2025 x86 cur w-0409-size: ret 12 err 0
+2025 x86 exit cur=0
+2025 x86 ldr lock: status 0 state 1 cookie-nonzero 1 tid-bits 1 low16 0x1
+2025 x86 ldr cookie-high: 0
+2025 x86 ldr lock-nested-no-state: status 0 differs 1 low16 0x3
+2025 x86 ldr lock-try-owned: status 0 state 1 low16 0x3
+2025 x86 ldr unlock-bad-cookie: status 0xc00000f0
+2025 x86 ldr unlock-zero-cookie: status 0
+2025 x86 ldr unlock-out-of-order: status 0
+2025 x86 ldr unlock-inner: status 0
+2025 x86 ldr other-thread-try: status 0 state 1 cookie-zero 0
+2025 x86 ldr unlock-again: status 0
+2025 x86 ldr unlock-bad-flags: status 0xc00000ef
+2025 x86 ldr lock-bad-flags: status 0xc00000ef state 0
+2025 x86 ldr lock-try-null-state: status 0xc00000f0
+2025 x86 ldr lock-null-cookie: status 0xc00000f1 state 0
+2025 x86 ldr lock-raise: status 0 state 1
+2025 x86 ldr successive: low16-step 0
+2025 x86 exit ldr=0
+2025 x86 ntdel with-subkey: status 0xc0000121
+2025 x86 ntdel subkey: status 0
+2025 x86 ntdel query-deleted: ret 1018
+2025 x86 ntdel subkey-again: status 0
+2025 x86 ntdel set-value-deleted: ret 1018
+2025 x86 ntdel create-under-deleted: ret 1018
+2025 x86 ntdel open-deleted-by-name: ret 2
+2025 x86 ntdel no-delete-access: status 0xc0000022
+2025 x86 ntdel delete-access-only: status 0
+2025 x86 ntdel other-handle-after: ret 1018
+2025 x86 ntdel parent-subkeys: ret 0 subkeys 0
+2025 x86 ntdel parent-with-value: status 0
+2025 x86 ntdel null: status 0xc0000008
+2025 x86 ntdel predefined-hkcu: status 0xc0000008
+2025 x86 ntdel event: status 0xc0000024
+2025 x86 ntdel hklm-open: ret 0
+2025 x86 exit ntdel=0
+2025 x86 wsasvc before-startup: ret -1 err 10093
+2025 x86 wsasvc register-dns: ret -1 err 50
+2025 x86 wsasvc deregister-dns: ret -1 err 50
+2025 x86 wsasvc delete-dns: ret -1 err 50
+2025 x86 wsasvc op7: ret -1 err 50
+2025 x86 wsasvc register-all: ret -1 err 10065
+2025 x86 wsasvc register-nla: ret -1 err 10108
+2025 x86 wsasvc register-ns9999: ret -1 err 11004
+2025 x86 wsasvc size8: ret -1 err 50
+2025 x86 wsasvc no-class: ret -1 err 50
+2025 x86 wsasvc null: ret -1 err 10014
+2025 x86 exit wsasvc=0
+2025 x86 cert compare-same: ret 1 err 4660
+2025 x86 cert compare-other: ret 0 err 4660
+2025 x86 cert compare-printable-vs-utf8: ret 0 err 4660
+2025 x86 cert compare-case: ret 0 err 4660
+2025 x86 cert compare-shorter: ret 0 err 4660
+2025 x86 cert compare-empty: ret 1 err 4660
+2025 x86 cert compare-not-der: ret 1 err 4660
+2025 x86 cert compare-enc0: ret 1 err 4660
+2025 x86 cert usage none: ret 0 err 0 out 0000cccccccccccc
+2025 x86 cert usage none-other-ext: ret 0 err 0 out 0000cccccccccccc
+2025 x86 cert usage a0: ret 1 err 0 out a000cccccccccccc
+2025 x86 cert usage a0-after-other: ret 1 err 0 out a000cccccccccccc
+2025 x86 cert usage a0-cb1: ret 1 err 0 out a0cccccccccccccc
+2025 x86 cert usage a0-cb8: ret 1 err 0 out a000000000000000
+2025 x86 cert usage a0-cb0: ret 0 err 0 out cccccccccccccccc
+2025 x86 cert usage 8680: ret 1 err 0 out 8680cccccccccccc
+2025 x86 cert usage 8680-cb1: ret 1 err 0 out 86cccccccccccccc
+2025 x86 cert usage zero: ret 0 err 0 out 0000cccccccccccc
+2025 x86 cert usage bad-encoding: ret 0 err 0 out 0000
+2025 x86 cert roots: rsa-sha256 1 ec 1
+2025 x86 cert verify-rsa-blob-pubkey: ret 1 err 0
+2025 x86 cert verify-rsa-cert-cert: ret 1 err 0
+2025 x86 cert verify-rsa-issuer-null: ret 0 err 2147942487
+2025 x86 cert verify-rsa-bad-signature: ret 0 err 3221266432
+2025 x86 cert verify-rsa-bad-tbs: ret 0 err 3221266432
+2025 x86 cert verify-garbage: ret 0 err 2148086018
+2025 x86 cert verify-subject-type9: ret 0 err 2147942487
+2025 x86 cert verify-issuer-type9: ret 0 err 2147942487
+2025 x86 cert verify-encoding0: ret 0 err 2
+2025 x86 cert verify-flags80: ret 1 err 0
+2025 x86 cert verify-rsa-with-ec-key: ret 0 err 3221225485
+2025 x86 cert verify-rsa-other-key: ret 0 err 3221225485
+2025 x86 cert rsa-root: 1076 bytes, b64 follows
+2025 x86 cert rsa-root-b64: MIIEMDCCAxigAwIBAgIJANqb7HHzA7AZMA0GCSqGSIb3DQEBCwUAMIGkMQswCQYDVQQGEwJQQTEPMA0GA1UECAwGUGFuYW1hMRQwEgYDVQQHDAtQYW5hbWEgQ2l0eTEkMCIGA1UECgwbVHJ1c3RDb3IgU3lzdGVtcyBTLiBkZSBSLkwuMScwJQYDVQQLDB5UcnVzdENvciBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkxHzAdBgNVBAMMFlRydXN0Q29yIFJvb3RDZXJ0IENBLTEwHhcNMTYwMjA0MTIzMjE2WhcNMjkxMjMxMTcyMzE2WjCBpDELMAkGA1UEBhMCUEExDzANBgNVBAgMBlBhbmFtYTEUMBIGA1UEBwwLUGFuYW1hIENpdHkxJDAiBgNVBAoMG1RydXN0Q29yIFN5c3RlbXMgUy4gZGUgUi5MLjEnMCUGA1UECwweVHJ1c3RDb3IgQ2VydGlmaWNhdGUgQXV0aG9yaXR5MR8wHQYDVQQDDBZUcnVzdENvciBSb290Q2VydCBDQS0xMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv463leLCJhJrMxnHQFgKq1mqjQCj/IDHUHuO1CAmujIS2CNUSSUQIpidRtLByZ5OGy4sDjjzGiVoHKZaBeYei0i/mJZ0PmnK6bV4pQa81QBeCQryJ3pS/C3Vseq0iWEk8xoT26nPUu0MJLq5nux+AHT6k61sKZKuUbS701e/s/OojZz0JEsq1pme9J7+wH5COucLlVPat2gOkEz7cD+PSiyU8ybdY2mplNgQTsVHCJCZGxdNuWxu72CVEY4hgLW9oHPY0LJ3xEXqWib7ZnZ2+AYfYW0PVcWDtxBWcgYHpfOxGgMFZA6dWorWhnAbJN7+KIor0Gqw/Hqi3LJ5DotlDwIDAQABo2MwYTAdBgNVHQ4EFgQU7mtJPHo/DeOxCbeKyKsZn3MzUOcwHwYDVR0jBBgwFoAU7mtJPHo/DeOxCbeKyKsZn3MzUOcwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggEBACUY1JGPE+6PHh0RU9otRCkZoB5rMZ5NDp6tPVxBb5UrJKF5mDo4Nvu7Zp5I/5CQ7z3UuJu0h3U/IJvOcs+hVcFNZKIZBqEHMwwLKeXx6quj7LUKdJDHfXLy11yfke+Ri7fc7Waiz45mO7yfOgLgJ90WmMCV1Aqk5IGadZQ1nJBfiDcGrVmVCrDRZ9MZyonnMlo2HD6CqFqTvsbQZJG2z9m2GM/bftJlo6bEjhcxwft+dtvTheNYsnd6djtsL1Ac59v2Z3kf9YKVmgenFK+P3CghZwnS1k1aHBkcjndcw5QkPTJrS37UeJSDvjdNzl/HHk484IkzlQsPpTLWPFp5LBk=
+2025 x86 cert verify-ec-blob-pubkey: ret 1 err 0
+2025 x86 cert ec-sigalg: 1.2.840.10045.4.3.3
+2025 x86 cert ec-root-b64: MIICNjCCAb2gAwIBAgIUNdzqqPFud6Xd/BatNpw0vRVFzikwCgYIKoZIzj0EAwMwWzELMAkGA1UEBhMCTkwxIDAeBgNVBAoMF1F1b1ZhZGlzIFRydXN0bGluayBCLlYuMSowKAYDVQQDDCFRdW9WYWRpcyBTaWduaW5nIEVDQyBQMzg0IFJvb3QgRzQwHhcNMjMwMzE2MTUzNjAyWhcNNDgwMzA5MTUzNjAxWjBbMQswCQYDVQQGEwJOTDEgMB4GA1UECgwXUXVvVmFkaXMgVHJ1c3RsaW5rIEIuVi4xKjAoBgNVBAMMIVF1b1ZhZGlzIFNpZ25pbmcgRUNDIFAzODQgUm9vdCBHNDB2MBAGByqGSM49AgEGBSuBBAAiA2IABFI7CA12eXWd/JJ/J6R9xlocD5E82+Q5+IKq2PzmYohXxrVz2z72REWsGaRBYykLliyHxKYC012KoqjnXjbs38WhRVVKDFRRkBCcHpoM+PM0sJSy54NIx1jKetHHJGgFLKNCMEAwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQUWRZsDiAtkUp02ppPs/4pUbnpynwwDgYDVR0PAQH/BAQDAgGGMAoGCCqGSM49BAMDA2cAMGQCMBZ8eADXpJ2W4XVLDPFJMoABShYkMQVq5PHCRA1/t5l5Lgkw15p6O0DmoSYM500L/QIwRmBoIwwushW7GPd4iqd4bGvn1U+4UL+binQ0f4vyuAw62hoABxh7IH+mdNN+g6gT
+2025 x86 exit cert=0
+2025 x86 midi devices: in 0 out 1
+2025 x86 midi in-open-bad-id: ret 2 handle null
+2025 x86 midi in-open-numdevs: ret 2 handle null
+2025 x86 midi in-open-mapper: ret 2 handle null
+2025 x86 midi in-open-bad-flags: ret 2
+2025 x86 midi in-open-null-out: ret 11
+2025 x86 midi in-caps-bad-id: ret 2
+2025 x86 midi in-caps-numdevs: ret 2
+2025 x86 midi in-caps-size0: ret 0
+2025 x86 midi in-caps-null: ret 11
+2025 x86 midi in-caps-mapper: ret 2
+2025 x86 midi in-caps-bad-id-size0: ret 0
+2025 x86 midi in-close-null: ret 5
+2025 x86 midi in-close-bad: ret 5
+2025 x86 midi in-start-null: ret 5
+2025 x86 midi in-reset-null: ret 5
+2025 x86 midi in-prepare-null: ret 5
+2025 x86 midi in-unprepare-null: ret 0
+2025 x86 midi in-addbuffer-null: ret 64
+2025 x86 midi in-prepare-null-hdr: ret 11
+2025 x86 midi in-prepare-small: ret 11
+2025 x86 midi out-close-null: ret 5
+2025 x86 midi out-close-bad: ret 5
+2025 x86 midi out-reset-null: ret 5
+2025 x86 midi out-shortmsg-null: ret 5
+2025 x86 midi out-longmsg-null: ret 64
+2025 x86 midi out-prepare-null: ret 5
+2025 x86 midi out-unprepare-null: ret 5
+2025 x86 midi out-prepare-null-hdr: ret 5
+2025 x86 midi hdr-flags-after: 0
+2025 x86 midi out-open-bad-id: ret 2 handle null
+2025 x86 midi out-caps-bad-id: ret 0
+2025 x86 midi in-num-again: 0
+2025 x86 midi out-open-0: ret 1
+2025 x86 exit midi=0
+2025 x86 crt self: handle 1 tid-set 1 err 0
+2025 x86 crt self-exit: 42 same-tid 1
+2025 x86 crt group-affinity: handle 1 tid-set 1 err 0
+2025 x86 crt group-affinity-exit: 2
+2025 x86 crt suspended: handle 1 err 0
+2025 x86 crt suspended-wait: 0x102
+2025 x86 crt resume: 1
+2025 x86 crt null-tid: handle 1 err 0
+2025 x86 crt null-process: handle 0 err 6
+2025 x86 crt query-only-handle: handle 1 err 0
+2025 x86 crt opened-self: handle 1 err 0
+2025 x86 crt bad-flags: handle 0 err 87
+2025 x86 crt plain-self: handle 1 err 0
+2025 x86 crt plain-self-exit: 7
+2025 x86 exit crt=0
+2022 x64 export kernel32.dll!HeapLock: yes
+2022 x64 export kernel32.dll!HeapWalk: yes
+2022 x64 export kernel32.dll!VirtualLock: yes
+2022 x64 export kernel32.dll!GetProcessIoCounters: yes
+2022 x64 export kernel32.dll!K32QueryWorkingSetEx: yes
+2022 x64 export kernel32.dll!PowerCreateRequest: yes
+2022 x64 export kernel32.dll!GetPackagePathByFullName: yes
+2022 x64 export kernel32.dll!GetPackagesByPackageFamily: yes
+2022 x64 export kernel32.dll!GetCurrencyFormatEx: yes
+2022 x64 export kernel32.dll!CreateRemoteThreadEx: yes
+2022 x64 export kernelbase.dll!CreateRemoteThreadEx: yes
+2022 x64 export kernelbase.dll!GetFileInformationByName: no
+2022 x64 export kernel32.dll!GetFileInformationByName: no
+2022 x64 export kernelbase.dll!MapViewOfFile3: yes
+2022 x64 export ntdll.dll!LdrLockLoaderLock: yes
+2022 x64 export ntdll.dll!NtDeleteKey: yes
+2022 x64 export ntdll.dll!ZwDeleteKey: yes
+2022 x64 export ws2_32.dll!WSASetServiceW: yes
+2022 x64 export ws2_32.dll!WSASetServiceA: yes
+2022 x64 export crypt32.dll!CertCompareCertificateName: yes
+2022 x64 export crypt32.dll!CertGetIntendedKeyUsage: yes
+2022 x64 export crypt32.dll!CryptVerifyCertificateSignatureEx: yes
+2022 x64 export powrprof.dll!PowerRegisterSuspendResumeNotification: yes
+2022 x64 export powrprof.dll!PowerUnregisterSuspendResumeNotification: yes
+2022 x64 export winmm.dll!midiInOpen: yes
+2022 x64 exit exports=0
+2022 x64 heap lock-process: ret 1 err 0
+2022 x64 heap unlock-process: ret 1 err 0
+2022 x64 heap unlock-unlocked: ret 1 err 0
+2022 x64 heap lock-twice-1: ret 1 err 0
+2022 x64 heap lock-twice-2: ret 1 err 0
+2022 x64 heap unlock-twice-1: ret 1 err 0
+2022 x64 heap unlock-twice-2: ret 1 err 0
+2022 x64 heap lock-noserialize: ret 1 err 0
+2022 x64 heap unlock-noserialize: ret 1 err 0
+2022 x64 heap three entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2022 x64 heap three entry 1: flags 0x4 cbData 16 overhead 16 region 0 block 0
+2022 x64 heap three entry 2: flags 0x4 cbData 100 overhead 12 region 0 block 1
+2022 x64 heap three entry 3: flags 0x4 cbData 4000 overhead 16 region 0 block 2
+2022 x64 heap three entry 4: flags 0 cbData 1808 overhead 32 region 0 block -1
+2022 x64 heap three entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2022 x64 heap three end: entries 6 region 1 uncommitted 1 busy 3 free 1 found 3/3 err 259
+2022 x64 heap three past-end: ret 0 err 259
+2022 x64 heap freed-middle entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2022 x64 heap freed-middle entry 1: flags 0x4 cbData 16 overhead 16 region 0 block 0
+2022 x64 heap freed-middle entry 2: flags 0 cbData 80 overhead 32 region 0 block -1
+2022 x64 heap freed-middle entry 3: flags 0x4 cbData 4000 overhead 16 region 0 block 2
+2022 x64 heap freed-middle entry 4: flags 0 cbData 1808 overhead 32 region 0 block -1
+2022 x64 heap freed-middle entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2022 x64 heap freed-middle end: entries 6 region 1 uncommitted 1 busy 2 free 2 found 2/3 err 259
+2022 x64 heap freed-middle past-end: ret 0 err 259
+2022 x64 heap empty entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2022 x64 heap empty entry 1: flags 0 cbData 5968 overhead 32 region 0 block -1
+2022 x64 heap empty entry 2: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2022 x64 heap empty end: entries 3 region 1 uncommitted 1 busy 0 free 1 found 0/0 err 259
+2022 x64 heap empty past-end: ret 0 err 259
+2022 x64 heap big entry 0: flags 0x1 cbData 1856 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2022 x64 heap big entry 1: flags 0x4 cbData 16 overhead 16 region 0 block -1
+2022 x64 heap big entry 2: flags 0 cbData 80 overhead 32 region 0 block -1
+2022 x64 heap big entry 3: flags 0x4 cbData 4000 overhead 16 region 0 block -1
+2022 x64 heap big entry 4: flags 0 cbData 1808 overhead 32 region 0 block -1
+2022 x64 heap big entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2022 x64 heap big entry 6: flags 0x4 cbData 2097152 overhead 0 region 64 block 0
+2022 x64 heap big end: entries 7 region 1 uncommitted 1 busy 3 free 2 found 1/1 err 259
+2022 x64 heap big past-end: ret 0 err 259
+2022 x64 (fault 0xc0000005) heap walk-null-heap: ret 1024023 err 0
+2022 x64 (fault 0xc0000005) heap walk-bad-start: ret 1024023 err 0
+2022 x64 heap process-heap: entries-nonzero 1 err 259
+2022 x64 exit heap=0
+2022 x64 vlock ws: min-pages 50 max-pages 345
+2022 x64 vlock unlock-never-locked: ret 0 err 158
+2022 x64 vlock lock-page: ret 1 err 0
+2022 x64 vlock lock-again: ret 1 err 0
+2022 x64 vlock unlock: ret 1 err 0
+2022 x64 vlock unlock-again: ret 0 err 158
+2022 x64 vlock lock-unaligned: ret 1 err 0
+2022 x64 vlock unlock-unaligned-other: ret 1 err 0
+2022 x64 vlock lock-two-pages: ret 1 err 0
+2022 x64 vlock unlock-first-of-two: ret 1 err 0
+2022 x64 vlock unlock-second-of-two: ret 1 err 0
+2022 x64 vlock unlock-span-partly-locked: ret 0 err 158
+2022 x64 vlock unlock-after-span: ret 1 err 0
+2022 x64 vlock lock-size0: ret 0 err 87
+2022 x64 vlock unlock-size0: ret 0 err 87
+2022 x64 vlock lock-reserved: ret 0 err 998
+2022 x64 vlock lock-readonly: ret 1 err 0
+2022 x64 vlock unlock-readonly: ret 1 err 0
+2022 x64 vlock lock-noaccess: ret 0 err 998
+2022 x64 vlock lock-guard: ret 0 err 2147483649
+2022 x64 vlock lock-null: ret 0 err 998
+2022 x64 vlock lock-past-commit: ret 0 err 998
+2022 x64 vlock lock-64mib: ret 0 err 1453
+2022 x64 vlock decommit-locked: ret 1 err 0
+2022 x64 vlock unlock-decommitted: ret 0 err 158
+2022 x64 vlock query-locked: state 0x1000 protect 0x4 type 0x20000
+2022 x64 exit vlock=0
+2022 x64 ioc self: ret 1 err 0
+2022 x64 ioc self-fields: reads 0 writes 0 others 1 readbytes 0 writebytes 0 otherbytes 1
+2022 x64 ioc after-file: reads +2 writes +105 readbytes +4196 writebytes +4301 others-grew 1
+2022 x64 ioc twice: reads +0 writes +0 others +0
+2022 x64 ioc event: ret 0 err 6
+2022 x64 ioc null-handle: ret 0 err 6
+2022 x64 ioc limited: ret 1 err 0
+2022 x64 ioc synchronize-only: ret 0 err 5
+2022 x64 ioc size: 48
+2022 x64 exit ioc=0
+2022 x64 qws call: ret 1 err 0
+2022 x64 qws entry 0: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 0 raw-low32: 0x2000041
+2022 x64 qws entry 1: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 1 raw-low32: 0
+2022 x64 qws entry 2: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 1 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 2 raw-low32: 0x2400041
+2022 x64 qws entry 3: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 3 raw-low32: 0
+2022 x64 qws entry 4: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 4 raw-low32: 0
+2022 x64 qws entry 5: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 5 raw-low32: 0
+2022 x64 qws entry 6: valid 1 sharecount 0 protect 0x40 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 6 raw-low32: 0x2000401
+2022 x64 qws entry 7: valid 1 sharecount 1 protect 0x2 shared 1 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x64 qws entry 7 raw-low32: 0x42008023
+2022 x64 qws unaligned: valid 1 addr-kept 1
+2022 x64 qws size-small: ret 0 err 24
+2022 x64 qws size-0: ret 0 err 24
+2022 x64 qws size-one-and-half: ret 1 err 0
+2022 x64 qws null-handle: ret 0 err 6
+2022 x64 qws limited: ret 1 err 0
+2022 x64 qws entry-size: 16
+2022 x64 exit qws=0
+2022 x64 power create: ret handle err 0 aligned4 1
+2022 x64 power handle-info: ret 1 err 0
+2022 x64 power handle-flags: 0
+2022 x64 power wait: ret 0xffffffff err 5
+2022 x64 power clear-unset: ret 0 err 50
+2022 x64 power set-display: ret 1 err 0
+2022 x64 power set-display-again: ret 1 err 0
+2022 x64 power clear-display: ret 1 err 0
+2022 x64 power clear-display-2: ret 1 err 0
+2022 x64 power clear-display-3: ret 0 err 50
+2022 x64 power set-system: ret 1 err 0
+2022 x64 power set-awaymode: ret 1 err 0
+2022 x64 power set-execution: ret 1 err 0
+2022 x64 power set-4: ret 0 err 50
+2022 x64 power set-5: ret 0 err 50
+2022 x64 power clear-4: ret 0 err 50
+2022 x64 power set-null: ret 0 err 6
+2022 x64 power clear-null: ret 0 err 6
+2022 x64 power set-event: ret 0 err 6
+2022 x64 power dup: ret 0 err 5
+2022 x64 power set-dup: ret 0 err 6
+2022 x64 power close: ret 1 err 0
+2022 x64 power set-closed: ret 0 err 6
+2022 x64 power create-version1: ret invalid err 87
+2022 x64 power create-flags0: ret invalid err 87
+2022 x64 power create-flags-both: ret invalid err 87
+2022 x64 power create-flags-high: ret handle err 0
+2022 x64 power create-null-string: ret invalid err 87
+2022 x64 power create-empty-string: ret invalid err 87
+2022 x64 power create-null: ret handle err 0
+2022 x64 exit power=0
+2022 x64 ppow exports: reg 1 unreg 1
+2022 x64 ppow callback: ret 0 handle-set 1 aligned8 1 err 0
+2022 x64 ppow callback-2: ret 0 differs 1 err 0
+2022 x64 ppow unreg: ret 0 err 0
+2022 x64 ppow unreg-again: ret 87 err 0
+2022 x64 ppow unreg-null: ret 87 err 0
+2022 x64 ppow unreg-2: ret 0 err 0
+2022 x64 ppow window: ret 87 handle-set 0 err 0
+2022 x64 ppow flags-1: ret 87 handle-kept 1 err 0
+2022 x64 ppow flags-4: ret 87 handle-kept 1 err 0
+2022 x64 (fault 0xc0000005) ppow null-params: ret 1024023 handle-kept 1 err 0
+2022 x64 (fault 0xc0000005) ppow null-out: ret 1024023 err 0
+2022 x64 ppow null-callback: ret 0 handle-set 1 err 0
+2022 x64 ppow unreg-user32-handle: ret 0 err 0
+2022 x64 ppow user32-unreg-powrprof-handle: ret 1 err 0
+2022 x64 ppow unreg-after-user32: ret 87 err 0
+2022 x64 exit ppow=0
+2022 x64 pkg path-absent: ret 1168 len 512 err 0
+2022 x64 pkg path-malformed: ret 87 len 512 err 0
+2022 x64 pkg path-empty: ret 234 len 512 err 298
+2022 x64 pkg path-null: ret 87 len 512 err 0
+2022 x64 pkg path-null-len: ret 87 err 0
+2022 x64 pkg path-len0: ret 1168 len 0 err 0
+2022 x64 pkg family-absent-size: ret 87 count 99 blen 99 err 0
+2022 x64 pkg family-absent: ret 0 count 0 blen 0 err 0
+2022 x64 pkg family-malformed: ret 87 count 16 blen 4096 err 0
+2022 x64 pkg family-empty: ret 234 count 16 blen 4096 err 0
+2022 x64 pkg family-null: ret 87 count 16 blen 4096 err 0
+2022 x64 pkg family-null-count: ret 87 err 0
+2022 x64 pkg family-null-blen: ret 87 count 16 err 0
+2022 x64 pkg family-appinstaller: ret 0 count 0 err 0
+2022 x64 exit pkg=0
+2022 x64 cur en-us: ret 10 err 0 out [$1,234.50]
+2022 x64 cur en-us-neg: ret 12 err 0 out [($1,234.50)]
+2022 x64 cur en-us-zero: ret 6 err 0 out [$0.00]
+2022 x64 cur en-us-neg-zero: ret 6 err 0 out [$0.00]
+2022 x64 cur en-us-round-down: ret 6 err 0 out [$0.01]
+2022 x64 cur en-us-round-up: ret 6 err 0 out [$1.00]
+2022 x64 cur en-us-long: ret 22 err 0 out [$1,234,567,890,123.46]
+2022 x64 cur en-us-leading-dot: ret 6 err 0 out [$0.50]
+2022 x64 cur en-us-trailing-dot: ret 6 err 0 out [$5.00]
+2022 x64 cur en-us-leading-zeros: ret 7 err 0 out [$12.00]
+2022 x64 cur en-us-bad: ret 0 err 87 out []
+2022 x64 cur en-us-comma: ret 0 err 87 out []
+2022 x64 cur en-us-space: ret 0 err 87 out []
+2022 x64 cur en-us-plus: ret 0 err 87 out []
+2022 x64 cur en-us-exp: ret 0 err 87 out []
+2022 x64 cur en-us-empty: ret 6 err 0 out [$0.00]
+2022 x64 cur en-us-size0: ret 10 err 0 out []
+2022 x64 cur en-us-short: ret 0 err 122 out []
+2022 x64 cur en-us-exact-no-nul: ret 0 err 122 out []
+2022 x64 cur en-us-exact: ret 10 err 0 out [$1,234.50]
+2022 x64 cur en-us-nouseroverride: ret 10 err 0 out [$1,234.50]
+2022 x64 cur en-us-flag10: ret 0 err 1004 out []
+2022 x64 cur en-gb-neg: ret 11 err 0 out [-£1,234.50]
+2022 x64 cur pl-pl-neg: ret 13 err 0 out [-1 234,50 zł]
+2022 x64 cur de-de-neg: ret 12 err 0 out [-1.234,50 €]
+2022 x64 cur fr-fr: ret 11 err 0 out [1 234,50 €]
+2022 x64 cur ja-jp: ret 7 err 0 out [¥1,235]
+2022 x64 cur bad-locale: ret 10 err 0 out [¤1,234.50]
+2022 x64 cur null-locale: ret 10 err 0 out [$1,234.50]
+2022 x64 cur invariant-neg: ret 12 err 0 out [(¤1,234.50)]
+2022 x64 cur null-value: ret 0 err 87 out []
+2022 x64 cur fmt-neg8-grp32: ret 19 err 0 out [-12,34,567.500 EUR]
+2022 x64 cur fmt-noleadingzero: ret 9 err 0 out [.250 EUR]
+2022 x64 cur fmt-neg15-grp0: ret 18 err 0 out [(1234567.500 EUR)]
+2022 x64 cur fmt-pos2: ret 16 err 0 out [EUR 1234567.500]
+2022 x64 cur fmt-neg16: ret 0 err 87 out []
+2022 x64 cur fmt-pos4: ret 0 err 87 out []
+2022 x64 cur fmt-digits10: ret 0 err 87 out []
+2022 x64 cur fmt-digits0: ret 11 err 0 out [(EUR1,235)]
+2022 x64 cur fmt-digits0-down: ret 11 err 0 out [(EUR1,234)]
+2022 x64 cur fmt-grp30: ret 12 err 0 out [EUR1234,567]
+2022 x64 cur fmt-grp321: ret 20 err 0 out [EUR1,2,3,4,5,67,890]
+2022 x64 cur fmt-with-flags: ret 0 err 1004 out []
+2022 x64 cur fmt-null-sep: ret 0 err 87 out []
+2022 x64 cur fmt-neg0: ret 14 err 0 out [(EUR1,234.50)]
+2022 x64 cur fmt-neg1: ret 13 err 0 out [-EUR1,234.50]
+2022 x64 cur fmt-neg2: ret 13 err 0 out [EUR-1,234.50]
+2022 x64 cur fmt-neg3: ret 13 err 0 out [EUR1,234.50-]
+2022 x64 cur fmt-neg4: ret 14 err 0 out [(1,234.50EUR)]
+2022 x64 cur fmt-neg5: ret 13 err 0 out [-1,234.50EUR]
+2022 x64 cur fmt-neg6: ret 13 err 0 out [1,234.50-EUR]
+2022 x64 cur fmt-neg7: ret 13 err 0 out [1,234.50EUR-]
+2022 x64 cur fmt-neg8: ret 14 err 0 out [-1,234.50 EUR]
+2022 x64 cur fmt-neg9: ret 14 err 0 out [-EUR 1,234.50]
+2022 x64 cur fmt-neg10: ret 14 err 0 out [1,234.50 EUR-]
+2022 x64 cur fmt-neg11: ret 14 err 0 out [EUR 1,234.50-]
+2022 x64 cur fmt-neg12: ret 14 err 0 out [EUR -1,234.50]
+2022 x64 cur fmt-neg13: ret 14 err 0 out [1,234.50- EUR]
+2022 x64 cur fmt-neg14: ret 15 err 0 out [(EUR 1,234.50)]
+2022 x64 cur fmt-neg15: ret 15 err 0 out [(1,234.50 EUR)]
+2022 x64 cur fmt-pos0: ret 12 err 0 out [EUR1,234.50]
+2022 x64 cur fmt-pos1: ret 12 err 0 out [1,234.50EUR]
+2022 x64 cur fmt-pos2: ret 13 err 0 out [EUR 1,234.50]
+2022 x64 cur fmt-pos3: ret 13 err 0 out [1,234.50 EUR]
+2022 x64 cur a-0409: ret 12 err 0 out [($1,234.50)]
+2022 x64 cur w-0409-size: ret 12 err 0
+2022 x64 exit cur=0
+2022 x64 ldr lock: status 0 state 1 cookie-nonzero 1 tid-bits 0 low16 0x1
+2022 x64 ldr cookie-high: 0
+2022 x64 ldr lock-nested-no-state: status 0 differs 1 low16 0x3
+2022 x64 ldr lock-try-owned: status 0 state 1 low16 0x3
+2022 x64 ldr unlock-bad-cookie: status 0
+2022 x64 ldr unlock-zero-cookie: status 0
+2022 x64 ldr unlock-out-of-order: status 0
+2022 x64 ldr unlock-inner: status 0
+2022 x64 ldr unlock-again: status 0
+2022 x64 ldr unlock-bad-flags: status 0xc00000ef
+2022 x64 ldr lock-bad-flags: status 0xc00000ef state 0
+2022 x64 ldr lock-try-null-state: status 0xc00000f0
+2022 x64 ldr other-thread-try: status 0 state 1 cookie-zero 0
+2022 x64 ldr lock-null-cookie: status 0xc00000f1 state 0
+2022 x64 ldr lock-raise: status 0 state 1
+2022 x64 ldr successive: low16-step 0
+2022 x64 exit ldr=0
+2022 x64 ntdel with-subkey: status 0xc0000121
+2022 x64 ntdel subkey: status 0
+2022 x64 ntdel query-deleted: ret 1018
+2022 x64 ntdel subkey-again: status 0
+2022 x64 ntdel set-value-deleted: ret 1018
+2022 x64 ntdel create-under-deleted: ret 1018
+2022 x64 ntdel open-deleted-by-name: ret 2
+2022 x64 ntdel no-delete-access: status 0xc0000022
+2022 x64 ntdel delete-access-only: status 0
+2022 x64 ntdel other-handle-after: ret 1018
+2022 x64 ntdel parent-subkeys: ret 0 subkeys 0
+2022 x64 ntdel parent-with-value: status 0
+2022 x64 ntdel null: status 0xc0000008
+2022 x64 ntdel predefined-hkcu: status 0xc0000008
+2022 x64 ntdel event: status 0xc0000024
+2022 x64 ntdel hklm-open: ret 0
+2022 x64 exit ntdel=0
+2022 x64 wsasvc before-startup: ret -1 err 10093
+2022 x64 wsasvc register-dns: ret -1 err 50
+2022 x64 wsasvc deregister-dns: ret -1 err 50
+2022 x64 wsasvc delete-dns: ret -1 err 50
+2022 x64 wsasvc op7: ret -1 err 50
+2022 x64 wsasvc register-all: ret -1 err 10022
+2022 x64 wsasvc register-nla: ret -1 err 10108
+2022 x64 wsasvc register-ns9999: ret -1 err 11004
+2022 x64 wsasvc size8: ret -1 err 50
+2022 x64 wsasvc no-class: ret -1 err 50
+2022 x64 wsasvc null: ret -1 err 10014
+2022 x64 exit wsasvc=0
+2022 x64 cert compare-same: ret 1 err 4660
+2022 x64 cert compare-other: ret 0 err 4660
+2022 x64 cert compare-printable-vs-utf8: ret 0 err 4660
+2022 x64 cert compare-case: ret 0 err 4660
+2022 x64 cert compare-shorter: ret 0 err 4660
+2022 x64 cert compare-empty: ret 1 err 4660
+2022 x64 cert compare-not-der: ret 1 err 4660
+2022 x64 cert compare-enc0: ret 1 err 4660
+2022 x64 cert usage none: ret 0 err 0 out 0000cccccccccccc
+2022 x64 cert usage none-other-ext: ret 0 err 0 out 0000cccccccccccc
+2022 x64 cert usage a0: ret 1 err 0 out a000cccccccccccc
+2022 x64 cert usage a0-after-other: ret 1 err 0 out a000cccccccccccc
+2022 x64 cert usage a0-cb1: ret 1 err 0 out a0cccccccccccccc
+2022 x64 cert usage a0-cb8: ret 1 err 0 out a000000000000000
+2022 x64 cert usage a0-cb0: ret 0 err 0 out cccccccccccccccc
+2022 x64 cert usage 8680: ret 1 err 0 out 8680cccccccccccc
+2022 x64 cert usage 8680-cb1: ret 1 err 0 out 86cccccccccccccc
+2022 x64 cert usage zero: ret 0 err 0 out 0000cccccccccccc
+2022 x64 cert usage bad-encoding: ret 0 err 0 out 0000
+2022 x64 cert roots: rsa-sha256 1 ec 1
+2022 x64 cert verify-rsa-blob-pubkey: ret 1 err 0
+2022 x64 cert verify-rsa-cert-cert: ret 1 err 0
+2022 x64 cert verify-rsa-issuer-null: ret 0 err 2147942487
+2022 x64 cert verify-rsa-bad-signature: ret 0 err 3221266432
+2022 x64 cert verify-rsa-bad-tbs: ret 0 err 3221266432
+2022 x64 cert verify-garbage: ret 0 err 2148086018
+2022 x64 cert verify-subject-type9: ret 0 err 2147942487
+2022 x64 cert verify-issuer-type9: ret 0 err 2147942487
+2022 x64 cert verify-encoding0: ret 0 err 2
+2022 x64 cert verify-flags80: ret 1 err 0
+2022 x64 cert verify-rsa-with-ec-key: ret 0 err 3221225485
+2022 x64 cert verify-rsa-other-key: ret 0 err 3221225485
+2022 x64 cert rsa-root: 1076 bytes, b64 follows
+2022 x64 cert rsa-root-b64: MIIEMDCCAxigAwIBAgIJANqb7HHzA7AZMA0GCSqGSIb3DQEBCwUAMIGkMQswCQYDVQQGEwJQQTEPMA0GA1UECAwGUGFuYW1hMRQwEgYDVQQHDAtQYW5hbWEgQ2l0eTEkMCIGA1UECgwbVHJ1c3RDb3IgU3lzdGVtcyBTLiBkZSBSLkwuMScwJQYDVQQLDB5UcnVzdENvciBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkxHzAdBgNVBAMMFlRydXN0Q29yIFJvb3RDZXJ0IENBLTEwHhcNMTYwMjA0MTIzMjE2WhcNMjkxMjMxMTcyMzE2WjCBpDELMAkGA1UEBhMCUEExDzANBgNVBAgMBlBhbmFtYTEUMBIGA1UEBwwLUGFuYW1hIENpdHkxJDAiBgNVBAoMG1RydXN0Q29yIFN5c3RlbXMgUy4gZGUgUi5MLjEnMCUGA1UECwweVHJ1c3RDb3IgQ2VydGlmaWNhdGUgQXV0aG9yaXR5MR8wHQYDVQQDDBZUcnVzdENvciBSb290Q2VydCBDQS0xMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv463leLCJhJrMxnHQFgKq1mqjQCj/IDHUHuO1CAmujIS2CNUSSUQIpidRtLByZ5OGy4sDjjzGiVoHKZaBeYei0i/mJZ0PmnK6bV4pQa81QBeCQryJ3pS/C3Vseq0iWEk8xoT26nPUu0MJLq5nux+AHT6k61sKZKuUbS701e/s/OojZz0JEsq1pme9J7+wH5COucLlVPat2gOkEz7cD+PSiyU8ybdY2mplNgQTsVHCJCZGxdNuWxu72CVEY4hgLW9oHPY0LJ3xEXqWib7ZnZ2+AYfYW0PVcWDtxBWcgYHpfOxGgMFZA6dWorWhnAbJN7+KIor0Gqw/Hqi3LJ5DotlDwIDAQABo2MwYTAdBgNVHQ4EFgQU7mtJPHo/DeOxCbeKyKsZn3MzUOcwHwYDVR0jBBgwFoAU7mtJPHo/DeOxCbeKyKsZn3MzUOcwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggEBACUY1JGPE+6PHh0RU9otRCkZoB5rMZ5NDp6tPVxBb5UrJKF5mDo4Nvu7Zp5I/5CQ7z3UuJu0h3U/IJvOcs+hVcFNZKIZBqEHMwwLKeXx6quj7LUKdJDHfXLy11yfke+Ri7fc7Waiz45mO7yfOgLgJ90WmMCV1Aqk5IGadZQ1nJBfiDcGrVmVCrDRZ9MZyonnMlo2HD6CqFqTvsbQZJG2z9m2GM/bftJlo6bEjhcxwft+dtvTheNYsnd6djtsL1Ac59v2Z3kf9YKVmgenFK+P3CghZwnS1k1aHBkcjndcw5QkPTJrS37UeJSDvjdNzl/HHk484IkzlQsPpTLWPFp5LBk=
+2022 x64 cert verify-ec-blob-pubkey: ret 1 err 0
+2022 x64 cert ec-sigalg: 1.2.840.10045.4.3.3
+2022 x64 cert ec-root-b64: MIICNjCCAb2gAwIBAgIUNdzqqPFud6Xd/BatNpw0vRVFzikwCgYIKoZIzj0EAwMwWzELMAkGA1UEBhMCTkwxIDAeBgNVBAoMF1F1b1ZhZGlzIFRydXN0bGluayBCLlYuMSowKAYDVQQDDCFRdW9WYWRpcyBTaWduaW5nIEVDQyBQMzg0IFJvb3QgRzQwHhcNMjMwMzE2MTUzNjAyWhcNNDgwMzA5MTUzNjAxWjBbMQswCQYDVQQGEwJOTDEgMB4GA1UECgwXUXVvVmFkaXMgVHJ1c3RsaW5rIEIuVi4xKjAoBgNVBAMMIVF1b1ZhZGlzIFNpZ25pbmcgRUNDIFAzODQgUm9vdCBHNDB2MBAGByqGSM49AgEGBSuBBAAiA2IABFI7CA12eXWd/JJ/J6R9xlocD5E82+Q5+IKq2PzmYohXxrVz2z72REWsGaRBYykLliyHxKYC012KoqjnXjbs38WhRVVKDFRRkBCcHpoM+PM0sJSy54NIx1jKetHHJGgFLKNCMEAwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQUWRZsDiAtkUp02ppPs/4pUbnpynwwDgYDVR0PAQH/BAQDAgGGMAoGCCqGSM49BAMDA2cAMGQCMBZ8eADXpJ2W4XVLDPFJMoABShYkMQVq5PHCRA1/t5l5Lgkw15p6O0DmoSYM500L/QIwRmBoIwwushW7GPd4iqd4bGvn1U+4UL+binQ0f4vyuAw62hoABxh7IH+mdNN+g6gT
+2022 x64 exit cert=0
+2022 x64 midi devices: in 0 out 1
+2022 x64 midi in-open-bad-id: ret 2 handle null
+2022 x64 midi in-open-numdevs: ret 2 handle null
+2022 x64 midi in-open-mapper: ret 2 handle null
+2022 x64 midi in-open-bad-flags: ret 2
+2022 x64 midi in-open-null-out: ret 11
+2022 x64 midi in-caps-bad-id: ret 2
+2022 x64 midi in-caps-numdevs: ret 2
+2022 x64 midi in-caps-size0: ret 0
+2022 x64 midi in-caps-null: ret 11
+2022 x64 midi in-caps-mapper: ret 2
+2022 x64 midi in-caps-bad-id-size0: ret 0
+2022 x64 midi in-close-null: ret 5
+2022 x64 midi in-close-bad: ret 5
+2022 x64 midi in-start-null: ret 5
+2022 x64 midi in-reset-null: ret 5
+2022 x64 midi in-prepare-null: ret 5
+2022 x64 midi in-unprepare-null: ret 0
+2022 x64 midi in-addbuffer-null: ret 64
+2022 x64 midi in-prepare-null-hdr: ret 11
+2022 x64 midi in-prepare-small: ret 11
+2022 x64 midi out-close-null: ret 5
+2022 x64 midi out-close-bad: ret 5
+2022 x64 midi out-reset-null: ret 5
+2022 x64 midi out-shortmsg-null: ret 5
+2022 x64 midi out-longmsg-null: ret 64
+2022 x64 midi out-prepare-null: ret 5
+2022 x64 midi out-unprepare-null: ret 5
+2022 x64 midi out-prepare-null-hdr: ret 5
+2022 x64 midi hdr-flags-after: 0
+2022 x64 midi out-open-bad-id: ret 2 handle null
+2022 x64 midi out-caps-bad-id: ret 0
+2022 x64 midi in-num-again: 0
+2022 x64 midi out-open-0: ret 1
+2022 x64 exit midi=0
+2022 x64 crt self: handle 1 tid-set 1 err 0
+2022 x64 crt self-exit: 42 same-tid 1
+2022 x64 crt group-affinity: handle 1 tid-set 1 err 0
+2022 x64 crt group-affinity-exit: 2
+2022 x64 crt suspended: handle 1 err 0
+2022 x64 crt suspended-wait: 0x102
+2022 x64 crt resume: 1
+2022 x64 crt null-tid: handle 1 err 0
+2022 x64 crt null-process: handle 0 err 6
+2022 x64 crt query-only-handle: handle 1 err 0
+2022 x64 crt opened-self: handle 1 err 0
+2022 x64 crt bad-flags: handle 0 err 87
+2022 x64 crt plain-self: handle 1 err 0
+2022 x64 crt plain-self-exit: 7
+2022 x64 exit crt=0
+2022 x86 export kernel32.dll!HeapLock: yes
+2022 x86 export kernel32.dll!HeapWalk: yes
+2022 x86 export kernel32.dll!VirtualLock: yes
+2022 x86 export kernel32.dll!GetProcessIoCounters: yes
+2022 x86 export kernel32.dll!K32QueryWorkingSetEx: yes
+2022 x86 export kernel32.dll!PowerCreateRequest: yes
+2022 x86 export kernel32.dll!GetPackagePathByFullName: yes
+2022 x86 export kernel32.dll!GetPackagesByPackageFamily: yes
+2022 x86 export kernel32.dll!GetCurrencyFormatEx: yes
+2022 x86 export kernel32.dll!CreateRemoteThreadEx: yes
+2022 x86 export kernelbase.dll!CreateRemoteThreadEx: yes
+2022 x86 export kernelbase.dll!GetFileInformationByName: no
+2022 x86 export kernel32.dll!GetFileInformationByName: no
+2022 x86 export kernelbase.dll!MapViewOfFile3: yes
+2022 x86 export ntdll.dll!LdrLockLoaderLock: yes
+2022 x86 export ntdll.dll!NtDeleteKey: yes
+2022 x86 export ntdll.dll!ZwDeleteKey: yes
+2022 x86 export ws2_32.dll!WSASetServiceW: yes
+2022 x86 export ws2_32.dll!WSASetServiceA: yes
+2022 x86 export crypt32.dll!CertCompareCertificateName: yes
+2022 x86 export crypt32.dll!CertGetIntendedKeyUsage: yes
+2022 x86 export crypt32.dll!CryptVerifyCertificateSignatureEx: yes
+2022 x86 export powrprof.dll!PowerRegisterSuspendResumeNotification: yes
+2022 x86 export powrprof.dll!PowerUnregisterSuspendResumeNotification: yes
+2022 x86 export winmm.dll!midiInOpen: yes
+2022 x86 exit exports=0
+2022 x86 heap lock-process: ret 1 err 0
+2022 x86 heap unlock-process: ret 1 err 0
+2022 x86 heap unlock-unlocked: ret 1 err 0
+2022 x86 heap lock-twice-1: ret 1 err 0
+2022 x86 heap lock-twice-2: ret 1 err 0
+2022 x86 heap unlock-twice-1: ret 1 err 0
+2022 x86 heap unlock-twice-2: ret 1 err 0
+2022 x86 heap lock-noserialize: ret 1 err 0
+2022 x86 heap unlock-noserialize: ret 1 err 0
+2022 x86 heap three entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2022 x86 heap three entry 1: flags 0x4 cbData 16 overhead 8 region 0 block 0
+2022 x86 heap three entry 2: flags 0x4 cbData 100 overhead 12 region 0 block 1
+2022 x86 heap three entry 3: flags 0x4 cbData 4000 overhead 8 region 0 block 2
+2022 x86 heap three entry 4: flags 0 cbData 2544 overhead 16 region 0 block -1
+2022 x86 heap three entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2022 x86 heap three end: entries 6 region 1 uncommitted 1 busy 3 free 1 found 3/3 err 259
+2022 x86 heap three past-end: ret 0 err 259
+2022 x86 heap freed-middle entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2022 x86 heap freed-middle entry 1: flags 0x4 cbData 16 overhead 8 region 0 block 0
+2022 x86 heap freed-middle entry 2: flags 0 cbData 96 overhead 16 region 0 block -1
+2022 x86 heap freed-middle entry 3: flags 0x4 cbData 4000 overhead 8 region 0 block 2
+2022 x86 heap freed-middle entry 4: flags 0 cbData 2544 overhead 16 region 0 block -1
+2022 x86 heap freed-middle entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2022 x86 heap freed-middle end: entries 6 region 1 uncommitted 1 busy 2 free 2 found 2/3 err 259
+2022 x86 heap freed-middle past-end: ret 0 err 259
+2022 x86 heap empty entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 4096 uncommitted 61440 first-is-data 0
+2022 x86 heap empty entry 1: flags 0 cbData 2592 overhead 16 region 0 block -1
+2022 x86 heap empty entry 2: flags 0x2 cbData 57344 overhead 0 region 0 block -1
+2022 x86 heap empty end: entries 3 region 1 uncommitted 1 busy 0 free 1 found 0/0 err 259
+2022 x86 heap empty past-end: ret 0 err 259
+2022 x86 heap big entry 0: flags 0x1 cbData 1192 overhead 0 region 0 block -1 committed 8192 uncommitted 57344 first-is-data 0
+2022 x86 heap big entry 1: flags 0x4 cbData 16 overhead 8 region 0 block -1
+2022 x86 heap big entry 2: flags 0 cbData 96 overhead 16 region 0 block -1
+2022 x86 heap big entry 3: flags 0x4 cbData 4000 overhead 8 region 0 block -1
+2022 x86 heap big entry 4: flags 0 cbData 2544 overhead 16 region 0 block -1
+2022 x86 heap big entry 5: flags 0x2 cbData 53248 overhead 0 region 0 block -1
+2022 x86 heap big entry 6: flags 0x4 cbData 2097152 overhead 0 region 64 block 0
+2022 x86 heap big end: entries 7 region 1 uncommitted 1 busy 3 free 2 found 1/1 err 259
+2022 x86 heap big past-end: ret 0 err 259
+2022 x86 (fault 0xc0000005) heap walk-null-heap: ret 1024023 err 0
+2022 x86 (fault 0xc0000005) heap walk-bad-start: ret 1024023 err 0
+2022 x86 heap process-heap: entries-nonzero 1 err 259
+2022 x86 exit heap=0
+2022 x86 vlock ws: min-pages 50 max-pages 345
+2022 x86 vlock unlock-never-locked: ret 0 err 158
+2022 x86 vlock lock-page: ret 1 err 0
+2022 x86 vlock lock-again: ret 1 err 0
+2022 x86 vlock unlock: ret 1 err 0
+2022 x86 vlock unlock-again: ret 0 err 158
+2022 x86 vlock lock-unaligned: ret 1 err 0
+2022 x86 vlock unlock-unaligned-other: ret 1 err 0
+2022 x86 vlock lock-two-pages: ret 1 err 0
+2022 x86 vlock unlock-first-of-two: ret 1 err 0
+2022 x86 vlock unlock-second-of-two: ret 1 err 0
+2022 x86 vlock unlock-span-partly-locked: ret 0 err 158
+2022 x86 vlock unlock-after-span: ret 1 err 0
+2022 x86 vlock lock-size0: ret 0 err 87
+2022 x86 vlock unlock-size0: ret 0 err 87
+2022 x86 vlock lock-reserved: ret 0 err 998
+2022 x86 vlock lock-readonly: ret 1 err 0
+2022 x86 vlock unlock-readonly: ret 1 err 0
+2022 x86 vlock lock-noaccess: ret 0 err 998
+2022 x86 vlock lock-guard: ret 0 err 2147483649
+2022 x86 vlock lock-null: ret 0 err 998
+2022 x86 vlock lock-past-commit: ret 1 err 0
+2022 x86 vlock lock-64mib: ret 0 err 1453
+2022 x86 vlock decommit-locked: ret 1 err 0
+2022 x86 vlock unlock-decommitted: ret 0 err 158
+2022 x86 vlock query-locked: state 0x1000 protect 0x4 type 0x20000
+2022 x86 exit vlock=0
+2022 x86 ioc self: ret 1 err 0
+2022 x86 ioc self-fields: reads 0 writes 0 others 1 readbytes 0 writebytes 0 otherbytes 1
+2022 x86 ioc after-file: reads +2 writes +105 readbytes +4196 writebytes +4301 others-grew 1
+2022 x86 ioc twice: reads +0 writes +0 others +0
+2022 x86 ioc event: ret 0 err 6
+2022 x86 ioc null-handle: ret 0 err 6
+2022 x86 ioc limited: ret 1 err 0
+2022 x86 ioc synchronize-only: ret 0 err 5
+2022 x86 ioc size: 48
+2022 x86 exit ioc=0
+2022 x86 qws call: ret 1 err 0
+2022 x86 qws entry 0: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 0 raw-low32: 0x2000041
+2022 x86 qws entry 1: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 1 raw-low32: 0
+2022 x86 qws entry 2: valid 1 sharecount 0 protect 0x4 shared 0 node 0 locked 1 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 2 raw-low32: 0x2400041
+2022 x86 qws entry 3: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 3 raw-low32: 0
+2022 x86 qws entry 4: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 4 raw-low32: 0
+2022 x86 qws entry 5: valid 0 sharecount 0 protect 0 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 5 raw-low32: 0
+2022 x86 qws entry 6: valid 1 sharecount 0 protect 0x40 shared 0 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 6 raw-low32: 0x2000401
+2022 x86 qws entry 7: valid 1 sharecount 1 protect 0x2 shared 1 node 0 locked 0 large 0 bad 0 addr-kept 1
+2022 x86 qws entry 7 raw-low32: 0x42008023
+2022 x86 qws unaligned: valid 1 addr-kept 1
+2022 x86 qws size-small: ret 0 err 24
+2022 x86 qws size-0: ret 0 err 24
+2022 x86 qws size-one-and-half: ret 1 err 0
+2022 x86 qws null-handle: ret 0 err 6
+2022 x86 qws limited: ret 1 err 0
+2022 x86 qws entry-size: 8
+2022 x86 exit qws=0
+2022 x86 power create: ret handle err 0 aligned4 1
+2022 x86 power handle-info: ret 1 err 0
+2022 x86 power handle-flags: 0
+2022 x86 power wait: ret 0xffffffff err 5
+2022 x86 power clear-unset: ret 0 err 50
+2022 x86 power set-display: ret 1 err 0
+2022 x86 power set-display-again: ret 1 err 0
+2022 x86 power clear-display: ret 1 err 0
+2022 x86 power clear-display-2: ret 1 err 0
+2022 x86 power clear-display-3: ret 0 err 50
+2022 x86 power set-system: ret 1 err 0
+2022 x86 power set-awaymode: ret 1 err 0
+2022 x86 power set-execution: ret 1 err 0
+2022 x86 power set-4: ret 0 err 50
+2022 x86 power set-5: ret 0 err 50
+2022 x86 power clear-4: ret 0 err 50
+2022 x86 power set-null: ret 0 err 6
+2022 x86 power clear-null: ret 0 err 6
+2022 x86 power set-event: ret 0 err 6
+2022 x86 power dup: ret 0 err 5
+2022 x86 power set-dup: ret 0 err 6
+2022 x86 power close: ret 1 err 0
+2022 x86 power set-closed: ret 0 err 6
+2022 x86 power create-version1: ret invalid err 87
+2022 x86 power create-flags0: ret invalid err 87
+2022 x86 power create-flags-both: ret invalid err 87
+2022 x86 power create-flags-high: ret handle err 0
+2022 x86 power create-null-string: ret invalid err 87
+2022 x86 power create-empty-string: ret invalid err 87
+2022 x86 power create-null: ret handle err 0
+2022 x86 exit power=0
+2022 x86 ppow exports: reg 1 unreg 1
+2022 x86 ppow callback: ret 0 handle-set 1 aligned8 1 err 0
+2022 x86 ppow callback-2: ret 0 differs 1 err 0
+2022 x86 ppow unreg: ret 0 err 0
+2022 x86 ppow unreg-again: ret 87 err 0
+2022 x86 ppow unreg-null: ret 87 err 0
+2022 x86 ppow unreg-2: ret 0 err 0
+2022 x86 ppow window: ret 87 handle-set 0 err 0
+2022 x86 ppow flags-1: ret 87 handle-kept 1 err 0
+2022 x86 ppow flags-4: ret 87 handle-kept 1 err 0
+2022 x86 (fault 0xc0000005) ppow null-params: ret 1024023 handle-kept 1 err 0
+2022 x86 (fault 0xc0000005) ppow null-out: ret 1024023 err 0
+2022 x86 ppow null-callback: ret 0 handle-set 1 err 0
+2022 x86 ppow unreg-user32-handle: ret 0 err 0
+2022 x86 ppow user32-unreg-powrprof-handle: ret 1 err 0
+2022 x86 ppow unreg-after-user32: ret 87 err 0
+2022 x86 exit ppow=0
+2022 x86 pkg path-absent: ret 1168 len 512 err 0
+2022 x86 pkg path-malformed: ret 87 len 512 err 0
+2022 x86 pkg path-empty: ret 234 len 512 err 298
+2022 x86 pkg path-null: ret 87 len 512 err 0
+2022 x86 pkg path-null-len: ret 87 err 0
+2022 x86 pkg path-len0: ret 1168 len 0 err 0
+2022 x86 pkg family-absent-size: ret 87 count 99 blen 99 err 0
+2022 x86 pkg family-absent: ret 0 count 0 blen 0 err 0
+2022 x86 pkg family-malformed: ret 87 count 16 blen 4096 err 0
+2022 x86 pkg family-empty: ret 234 count 16 blen 4096 err 0
+2022 x86 pkg family-null: ret 87 count 16 blen 4096 err 0
+2022 x86 pkg family-null-count: ret 87 err 0
+2022 x86 pkg family-null-blen: ret 87 count 16 err 0
+2022 x86 pkg family-appinstaller: ret 0 count 0 err 0
+2022 x86 exit pkg=0
+2022 x86 cur en-us: ret 10 err 0 out [$1,234.50]
+2022 x86 cur en-us-neg: ret 12 err 0 out [($1,234.50)]
+2022 x86 cur en-us-zero: ret 6 err 0 out [$0.00]
+2022 x86 cur en-us-neg-zero: ret 6 err 0 out [$0.00]
+2022 x86 cur en-us-round-down: ret 6 err 0 out [$0.01]
+2022 x86 cur en-us-round-up: ret 6 err 0 out [$1.00]
+2022 x86 cur en-us-long: ret 22 err 0 out [$1,234,567,890,123.46]
+2022 x86 cur en-us-leading-dot: ret 6 err 0 out [$0.50]
+2022 x86 cur en-us-trailing-dot: ret 6 err 0 out [$5.00]
+2022 x86 cur en-us-leading-zeros: ret 7 err 0 out [$12.00]
+2022 x86 cur en-us-bad: ret 0 err 87 out []
+2022 x86 cur en-us-comma: ret 0 err 87 out []
+2022 x86 cur en-us-space: ret 0 err 87 out []
+2022 x86 cur en-us-plus: ret 0 err 87 out []
+2022 x86 cur en-us-exp: ret 0 err 87 out []
+2022 x86 cur en-us-empty: ret 6 err 0 out [$0.00]
+2022 x86 cur en-us-size0: ret 10 err 0 out []
+2022 x86 cur en-us-short: ret 0 err 122 out []
+2022 x86 cur en-us-exact-no-nul: ret 0 err 122 out []
+2022 x86 cur en-us-exact: ret 10 err 0 out [$1,234.50]
+2022 x86 cur en-us-nouseroverride: ret 10 err 0 out [$1,234.50]
+2022 x86 cur en-us-flag10: ret 0 err 1004 out []
+2022 x86 cur en-gb-neg: ret 11 err 0 out [-£1,234.50]
+2022 x86 cur pl-pl-neg: ret 13 err 0 out [-1 234,50 zł]
+2022 x86 cur de-de-neg: ret 12 err 0 out [-1.234,50 €]
+2022 x86 cur fr-fr: ret 11 err 0 out [1 234,50 €]
+2022 x86 cur ja-jp: ret 7 err 0 out [¥1,235]
+2022 x86 cur bad-locale: ret 10 err 0 out [¤1,234.50]
+2022 x86 cur null-locale: ret 10 err 0 out [$1,234.50]
+2022 x86 cur invariant-neg: ret 12 err 0 out [(¤1,234.50)]
+2022 x86 cur null-value: ret 0 err 87 out []
+2022 x86 cur fmt-neg8-grp32: ret 19 err 0 out [-12,34,567.500 EUR]
+2022 x86 cur fmt-noleadingzero: ret 9 err 0 out [.250 EUR]
+2022 x86 cur fmt-neg15-grp0: ret 18 err 0 out [(1234567.500 EUR)]
+2022 x86 cur fmt-pos2: ret 16 err 0 out [EUR 1234567.500]
+2022 x86 cur fmt-neg16: ret 0 err 87 out []
+2022 x86 cur fmt-pos4: ret 0 err 87 out []
+2022 x86 cur fmt-digits10: ret 0 err 87 out []
+2022 x86 cur fmt-digits0: ret 11 err 0 out [(EUR1,235)]
+2022 x86 cur fmt-digits0-down: ret 11 err 0 out [(EUR1,234)]
+2022 x86 cur fmt-grp30: ret 12 err 0 out [EUR1234,567]
+2022 x86 cur fmt-grp321: ret 20 err 0 out [EUR1,2,3,4,5,67,890]
+2022 x86 cur fmt-with-flags: ret 0 err 1004 out []
+2022 x86 cur fmt-null-sep: ret 0 err 87 out []
+2022 x86 cur fmt-neg0: ret 14 err 0 out [(EUR1,234.50)]
+2022 x86 cur fmt-neg1: ret 13 err 0 out [-EUR1,234.50]
+2022 x86 cur fmt-neg2: ret 13 err 0 out [EUR-1,234.50]
+2022 x86 cur fmt-neg3: ret 13 err 0 out [EUR1,234.50-]
+2022 x86 cur fmt-neg4: ret 14 err 0 out [(1,234.50EUR)]
+2022 x86 cur fmt-neg5: ret 13 err 0 out [-1,234.50EUR]
+2022 x86 cur fmt-neg6: ret 13 err 0 out [1,234.50-EUR]
+2022 x86 cur fmt-neg7: ret 13 err 0 out [1,234.50EUR-]
+2022 x86 cur fmt-neg8: ret 14 err 0 out [-1,234.50 EUR]
+2022 x86 cur fmt-neg9: ret 14 err 0 out [-EUR 1,234.50]
+2022 x86 cur fmt-neg10: ret 14 err 0 out [1,234.50 EUR-]
+2022 x86 cur fmt-neg11: ret 14 err 0 out [EUR 1,234.50-]
+2022 x86 cur fmt-neg12: ret 14 err 0 out [EUR -1,234.50]
+2022 x86 cur fmt-neg13: ret 14 err 0 out [1,234.50- EUR]
+2022 x86 cur fmt-neg14: ret 15 err 0 out [(EUR 1,234.50)]
+2022 x86 cur fmt-neg15: ret 15 err 0 out [(1,234.50 EUR)]
+2022 x86 cur fmt-pos0: ret 12 err 0 out [EUR1,234.50]
+2022 x86 cur fmt-pos1: ret 12 err 0 out [1,234.50EUR]
+2022 x86 cur fmt-pos2: ret 13 err 0 out [EUR 1,234.50]
+2022 x86 cur fmt-pos3: ret 13 err 0 out [1,234.50 EUR]
+2022 x86 cur a-0409: ret 12 err 0 out [($1,234.50)]
+2022 x86 cur w-0409-size: ret 12 err 0
+2022 x86 exit cur=0
+2022 x86 ldr lock: status 0 state 1 cookie-nonzero 1 tid-bits 1 low16 0x1
+2022 x86 ldr cookie-high: 0
+2022 x86 ldr lock-nested-no-state: status 0 differs 1 low16 0x3
+2022 x86 ldr lock-try-owned: status 0 state 1 low16 0x3
+2022 x86 ldr unlock-bad-cookie: status 0xc00000f0
+2022 x86 ldr unlock-zero-cookie: status 0
+2022 x86 ldr unlock-out-of-order: status 0
+2022 x86 ldr unlock-inner: status 0
+2022 x86 ldr unlock-again: status 0
+2022 x86 ldr unlock-bad-flags: status 0xc00000ef
+2022 x86 ldr other-thread-try: status 0 state 1 cookie-zero 0
+2022 x86 ldr lock-bad-flags: status 0xc00000ef state 0
+2022 x86 ldr lock-try-null-state: status 0xc00000f0
+2022 x86 ldr lock-null-cookie: status 0xc00000f1 state 0
+2022 x86 ldr lock-raise: status 0 state 1
+2022 x86 ldr successive: low16-step 0
+2022 x86 exit ldr=0
+2022 x86 ntdel with-subkey: status 0xc0000121
+2022 x86 ntdel subkey: status 0
+2022 x86 ntdel query-deleted: ret 1018
+2022 x86 ntdel subkey-again: status 0
+2022 x86 ntdel set-value-deleted: ret 1018
+2022 x86 ntdel create-under-deleted: ret 1018
+2022 x86 ntdel open-deleted-by-name: ret 2
+2022 x86 ntdel no-delete-access: status 0xc0000022
+2022 x86 ntdel delete-access-only: status 0
+2022 x86 ntdel other-handle-after: ret 1018
+2022 x86 ntdel parent-subkeys: ret 0 subkeys 0
+2022 x86 ntdel parent-with-value: status 0
+2022 x86 ntdel null: status 0xc0000008
+2022 x86 ntdel predefined-hkcu: status 0xc0000008
+2022 x86 ntdel event: status 0xc0000024
+2022 x86 ntdel hklm-open: ret 0
+2022 x86 exit ntdel=0
+2022 x86 wsasvc before-startup: ret -1 err 10093
+2022 x86 wsasvc register-dns: ret -1 err 50
+2022 x86 wsasvc deregister-dns: ret -1 err 50
+2022 x86 wsasvc delete-dns: ret -1 err 50
+2022 x86 wsasvc op7: ret -1 err 50
+2022 x86 wsasvc register-all: ret -1 err 10022
+2022 x86 wsasvc register-nla: ret -1 err 10108
+2022 x86 wsasvc register-ns9999: ret -1 err 11004
+2022 x86 wsasvc size8: ret -1 err 50
+2022 x86 wsasvc no-class: ret -1 err 50
+2022 x86 wsasvc null: ret -1 err 10014
+2022 x86 exit wsasvc=0
+2022 x86 cert compare-same: ret 1 err 4660
+2022 x86 cert compare-other: ret 0 err 4660
+2022 x86 cert compare-printable-vs-utf8: ret 0 err 4660
+2022 x86 cert compare-case: ret 0 err 4660
+2022 x86 cert compare-shorter: ret 0 err 4660
+2022 x86 cert compare-empty: ret 1 err 4660
+2022 x86 cert compare-not-der: ret 1 err 4660
+2022 x86 cert compare-enc0: ret 1 err 4660
+2022 x86 cert usage none: ret 0 err 0 out 0000cccccccccccc
+2022 x86 cert usage none-other-ext: ret 0 err 0 out 0000cccccccccccc
+2022 x86 cert usage a0: ret 1 err 0 out a000cccccccccccc
+2022 x86 cert usage a0-after-other: ret 1 err 0 out a000cccccccccccc
+2022 x86 cert usage a0-cb1: ret 1 err 0 out a0cccccccccccccc
+2022 x86 cert usage a0-cb8: ret 1 err 0 out a000000000000000
+2022 x86 cert usage a0-cb0: ret 0 err 0 out cccccccccccccccc
+2022 x86 cert usage 8680: ret 1 err 0 out 8680cccccccccccc
+2022 x86 cert usage 8680-cb1: ret 1 err 0 out 86cccccccccccccc
+2022 x86 cert usage zero: ret 0 err 0 out 0000cccccccccccc
+2022 x86 cert usage bad-encoding: ret 0 err 0 out 0000
+2022 x86 cert roots: rsa-sha256 1 ec 1
+2022 x86 cert verify-rsa-blob-pubkey: ret 1 err 0
+2022 x86 cert verify-rsa-cert-cert: ret 1 err 0
+2022 x86 cert verify-rsa-issuer-null: ret 0 err 2147942487
+2022 x86 cert verify-rsa-bad-signature: ret 0 err 3221266432
+2022 x86 cert verify-rsa-bad-tbs: ret 0 err 3221266432
+2022 x86 cert verify-garbage: ret 0 err 2148086018
+2022 x86 cert verify-subject-type9: ret 0 err 2147942487
+2022 x86 cert verify-issuer-type9: ret 0 err 2147942487
+2022 x86 cert verify-encoding0: ret 0 err 2
+2022 x86 cert verify-flags80: ret 1 err 0
+2022 x86 cert verify-rsa-with-ec-key: ret 0 err 3221225485
+2022 x86 cert verify-rsa-other-key: ret 0 err 3221225485
+2022 x86 cert rsa-root: 1076 bytes, b64 follows
+2022 x86 cert rsa-root-b64: MIIEMDCCAxigAwIBAgIJANqb7HHzA7AZMA0GCSqGSIb3DQEBCwUAMIGkMQswCQYDVQQGEwJQQTEPMA0GA1UECAwGUGFuYW1hMRQwEgYDVQQHDAtQYW5hbWEgQ2l0eTEkMCIGA1UECgwbVHJ1c3RDb3IgU3lzdGVtcyBTLiBkZSBSLkwuMScwJQYDVQQLDB5UcnVzdENvciBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkxHzAdBgNVBAMMFlRydXN0Q29yIFJvb3RDZXJ0IENBLTEwHhcNMTYwMjA0MTIzMjE2WhcNMjkxMjMxMTcyMzE2WjCBpDELMAkGA1UEBhMCUEExDzANBgNVBAgMBlBhbmFtYTEUMBIGA1UEBwwLUGFuYW1hIENpdHkxJDAiBgNVBAoMG1RydXN0Q29yIFN5c3RlbXMgUy4gZGUgUi5MLjEnMCUGA1UECwweVHJ1c3RDb3IgQ2VydGlmaWNhdGUgQXV0aG9yaXR5MR8wHQYDVQQDDBZUcnVzdENvciBSb290Q2VydCBDQS0xMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv463leLCJhJrMxnHQFgKq1mqjQCj/IDHUHuO1CAmujIS2CNUSSUQIpidRtLByZ5OGy4sDjjzGiVoHKZaBeYei0i/mJZ0PmnK6bV4pQa81QBeCQryJ3pS/C3Vseq0iWEk8xoT26nPUu0MJLq5nux+AHT6k61sKZKuUbS701e/s/OojZz0JEsq1pme9J7+wH5COucLlVPat2gOkEz7cD+PSiyU8ybdY2mplNgQTsVHCJCZGxdNuWxu72CVEY4hgLW9oHPY0LJ3xEXqWib7ZnZ2+AYfYW0PVcWDtxBWcgYHpfOxGgMFZA6dWorWhnAbJN7+KIor0Gqw/Hqi3LJ5DotlDwIDAQABo2MwYTAdBgNVHQ4EFgQU7mtJPHo/DeOxCbeKyKsZn3MzUOcwHwYDVR0jBBgwFoAU7mtJPHo/DeOxCbeKyKsZn3MzUOcwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAYYwDQYJKoZIhvcNAQELBQADggEBACUY1JGPE+6PHh0RU9otRCkZoB5rMZ5NDp6tPVxBb5UrJKF5mDo4Nvu7Zp5I/5CQ7z3UuJu0h3U/IJvOcs+hVcFNZKIZBqEHMwwLKeXx6quj7LUKdJDHfXLy11yfke+Ri7fc7Waiz45mO7yfOgLgJ90WmMCV1Aqk5IGadZQ1nJBfiDcGrVmVCrDRZ9MZyonnMlo2HD6CqFqTvsbQZJG2z9m2GM/bftJlo6bEjhcxwft+dtvTheNYsnd6djtsL1Ac59v2Z3kf9YKVmgenFK+P3CghZwnS1k1aHBkcjndcw5QkPTJrS37UeJSDvjdNzl/HHk484IkzlQsPpTLWPFp5LBk=
+2022 x86 cert verify-ec-blob-pubkey: ret 1 err 0
+2022 x86 cert ec-sigalg: 1.2.840.10045.4.3.3
+2022 x86 cert ec-root-b64: MIICNjCCAb2gAwIBAgIUNdzqqPFud6Xd/BatNpw0vRVFzikwCgYIKoZIzj0EAwMwWzELMAkGA1UEBhMCTkwxIDAeBgNVBAoMF1F1b1ZhZGlzIFRydXN0bGluayBCLlYuMSowKAYDVQQDDCFRdW9WYWRpcyBTaWduaW5nIEVDQyBQMzg0IFJvb3QgRzQwHhcNMjMwMzE2MTUzNjAyWhcNNDgwMzA5MTUzNjAxWjBbMQswCQYDVQQGEwJOTDEgMB4GA1UECgwXUXVvVmFkaXMgVHJ1c3RsaW5rIEIuVi4xKjAoBgNVBAMMIVF1b1ZhZGlzIFNpZ25pbmcgRUNDIFAzODQgUm9vdCBHNDB2MBAGByqGSM49AgEGBSuBBAAiA2IABFI7CA12eXWd/JJ/J6R9xlocD5E82+Q5+IKq2PzmYohXxrVz2z72REWsGaRBYykLliyHxKYC012KoqjnXjbs38WhRVVKDFRRkBCcHpoM+PM0sJSy54NIx1jKetHHJGgFLKNCMEAwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQUWRZsDiAtkUp02ppPs/4pUbnpynwwDgYDVR0PAQH/BAQDAgGGMAoGCCqGSM49BAMDA2cAMGQCMBZ8eADXpJ2W4XVLDPFJMoABShYkMQVq5PHCRA1/t5l5Lgkw15p6O0DmoSYM500L/QIwRmBoIwwushW7GPd4iqd4bGvn1U+4UL+binQ0f4vyuAw62hoABxh7IH+mdNN+g6gT
+2022 x86 exit cert=0
+2022 x86 midi devices: in 0 out 1
+2022 x86 midi in-open-bad-id: ret 2 handle null
+2022 x86 midi in-open-numdevs: ret 2 handle null
+2022 x86 midi in-open-mapper: ret 2 handle null
+2022 x86 midi in-open-bad-flags: ret 2
+2022 x86 midi in-open-null-out: ret 11
+2022 x86 midi in-caps-bad-id: ret 2
+2022 x86 midi in-caps-numdevs: ret 2
+2022 x86 midi in-caps-size0: ret 0
+2022 x86 midi in-caps-null: ret 11
+2022 x86 midi in-caps-mapper: ret 2
+2022 x86 midi in-caps-bad-id-size0: ret 0
+2022 x86 midi in-close-null: ret 5
+2022 x86 midi in-close-bad: ret 5
+2022 x86 midi in-start-null: ret 5
+2022 x86 midi in-reset-null: ret 5
+2022 x86 midi in-prepare-null: ret 5
+2022 x86 midi in-unprepare-null: ret 0
+2022 x86 midi in-addbuffer-null: ret 64
+2022 x86 midi in-prepare-null-hdr: ret 11
+2022 x86 midi in-prepare-small: ret 11
+2022 x86 midi out-close-null: ret 5
+2022 x86 midi out-close-bad: ret 5
+2022 x86 midi out-reset-null: ret 5
+2022 x86 midi out-shortmsg-null: ret 5
+2022 x86 midi out-longmsg-null: ret 64
+2022 x86 midi out-prepare-null: ret 5
+2022 x86 midi out-unprepare-null: ret 5
+2022 x86 midi out-prepare-null-hdr: ret 5
+2022 x86 midi hdr-flags-after: 0
+2022 x86 midi out-open-bad-id: ret 2 handle null
+2022 x86 midi out-caps-bad-id: ret 0
+2022 x86 midi in-num-again: 0
+2022 x86 midi out-open-0: ret 1
+2022 x86 exit midi=0
+2022 x86 crt self: handle 1 tid-set 1 err 0
+2022 x86 crt self-exit: 42 same-tid 1
+2022 x86 crt group-affinity: handle 1 tid-set 1 err 0
+2022 x86 crt group-affinity-exit: 2
+2022 x86 crt suspended: handle 1 err 0
+2022 x86 crt suspended-wait: 0x102
+2022 x86 crt resume: 1
+2022 x86 crt null-tid: handle 1 err 0
+2022 x86 crt null-process: handle 0 err 6
+2022 x86 crt query-only-handle: handle 1 err 0
+2022 x86 crt opened-self: handle 1 err 0
+2022 x86 crt bad-flags: handle 0 err 87
+2022 x86 crt plain-self: handle 1 err 0
+2022 x86 crt plain-self-exit: 7
+2022 x86 exit crt=0

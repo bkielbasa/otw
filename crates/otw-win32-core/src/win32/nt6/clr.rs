@@ -34,7 +34,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SetXStateFeaturesMask" => 3,
         "GetThreadGroupAffinity" | "GetThreadIdealProcessorEx" | "GetNumaProcessorNodeEx" | "SetThreadErrorMode"
         | "CoRegisterInitializeSpy"
-        | "QueryThreadCycleTime" | "QueryProcessCycleTime" | "VirtualUnlock" => 2,
+        | "QueryThreadCycleTime" | "QueryProcessCycleTime" => 2,
         "GetProcessGroupAffinity" | "SetThreadGroupAffinity" | "SetThreadIdealProcessorEx" | "LocateXStateFeature"
         | "CopyContext" | "RaiseFailFastException" => 3,
         "InitializeContext" | "SignalObjectAndWait" => 4,
@@ -94,7 +94,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // memory, node 0 being all there is.
             return crate::win32::nt::call(ctx, memory, "VirtualAlloc", &a[1..5]).and_then(|o| o.wide);
         }
-        "VirtualUnlock" => 1,
         "QueryThreadCycleTime" | "QueryProcessCycleTime" => {
             // (thread or process, &cycles): the time since start-up in
             // nanoseconds stands in for the CPU's cycles (the JIT times

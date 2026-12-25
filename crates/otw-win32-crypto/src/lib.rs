@@ -79,6 +79,8 @@ pub mod win32 {
         pub mod certtime;
         pub mod ncrypt;
         pub mod schannel;
+        // VS Code's certificate calls (#2197).
+        pub mod certverify;
 
         // What the core's `nt6` imports for its children (`super::...`).
         #[allow(unused_imports)]

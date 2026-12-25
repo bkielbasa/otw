@@ -181,6 +181,17 @@ impl GuestHeap {
         self.blocks_now().free.insert(start, length);
     }
 
+    /// Every block, in use or free, in address order: its address, how
+    /// much of the heap it takes and, in use, the size asked for
+    /// (HeapWalk, #2197).
+    pub fn entries(&self) -> Vec<(u32, u32, Option<u32>)> {
+        let blocks = self.blocks_now();
+        let mut all: Vec<(u32, u32, Option<u32>)> = blocks.used.iter().map(|(&a, &(extent, size))| (a, extent, Some(size))).collect();
+        all.extend(blocks.free.iter().map(|(&a, &length)| (a, length, None)));
+        all.sort_unstable_by_key(|&(a, _, _)| a);
+        all
+    }
+
     /// The size a block was asked for (`HeapSize`, `GlobalSize`,
     /// `_msize`: 42 for a block of 42 bytes, not the 48 it takes).
     pub fn size_of(&self, address: u32) -> Option<u32> {

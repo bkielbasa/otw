@@ -65,6 +65,7 @@ pub fn known(ctx: &ApiContext, handle: u32) -> bool {
             || shared.procs.snapshots.contains_key(&handle)
             || crate::win32::keyed::is_event(&shared.keyed, handle)
             || shared.nt6.pipe_fs.contains(&handle)
+            || crate::win32::nt6::powerreq::is_request(&shared, handle)
         {
             return true;
         }

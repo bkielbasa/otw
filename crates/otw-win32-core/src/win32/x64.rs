@@ -1068,6 +1068,8 @@ pub fn call(
             }
         }
     }
+    // The process's I/O counts (GetProcessIoCounters, #2197).
+    crate::win32::nt6::iocount::note(ctx, memory, name, &wide[..args.len().min(wide.len())], &outcome);
     Some(whole_invalid_handle(name, outcome))
 }
 

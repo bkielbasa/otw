@@ -57,6 +57,23 @@ struct Registered {
     pointers: BTreeSet<u32>,
 }
 
+/// A new suspend and resume registration's handle (USER32's and
+/// POWRPROF's are the same kind: each one's Unregister takes the other's,
+/// `vsc2197.c ppow`, #2197).
+pub fn register_suspend(ctx: &ApiContext) -> u64 {
+    let mut shared = ctx.shared.borrow_mut();
+    let registered = shared.ext.get_mut::<Registered>();
+    registered.made += 1;
+    let handle = 0x0E13_2000 + 0x10 * registered.made;
+    registered.suspend.insert(handle);
+    handle
+}
+
+/// Unregister the registration `handle`: false if it is none.
+pub fn unregister_suspend(ctx: &ApiContext, handle: u64) -> bool {
+    ctx.shared.borrow_mut().ext.get_mut::<Registered>().suspend.remove(&handle)
+}
+
 fn fail(ctx: &ApiContext, code: u32) -> u64 {
     ctx.shared.borrow_mut().last_error = code;
     0
@@ -70,18 +87,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RegisterSuspendResumeNotification" => match arg(1) {
             DEVICE_NOTIFY_CALLBACK if arg(0) == 0 => fail(ctx, ERROR_INVALID_PARAMETER),
             DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_CALLBACK => {
-                let mut shared = ctx.shared.borrow_mut();
-                let registered = shared.ext.get_mut::<Registered>();
-                registered.made += 1;
-                let handle = 0x0E13_2000 + 0x10 * registered.made;
-                registered.suspend.insert(handle);
-                shared.last_error = 0;
+                let handle = register_suspend(ctx);
+                ctx.shared.borrow_mut().last_error = 0;
                 handle
             }
             _ => fail(ctx, ERROR_INVALID_PARAMETER),
         },
         "UnregisterSuspendResumeNotification" => {
-            if ctx.shared.borrow_mut().ext.get_mut::<Registered>().suspend.remove(&arg(0)) {
+            if unregister_suspend(ctx, arg(0)) {
                 1
             } else {
                 fail(ctx, ERROR_INVALID_PARAMETER)

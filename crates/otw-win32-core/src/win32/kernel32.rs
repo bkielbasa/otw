@@ -853,7 +853,13 @@ fn dispatch_call(
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             crate::win32::shares::release(pid, Some(args[0]));
             crate::win32::registry::transaction_closed(pid, args[0]);
-            if name == "CloseHandle" && (crate::win32::keyed::close(ctx, args[0]) || crate::win32::procs::api::close_snapshot(ctx, args[0]) || ctx.shared.borrow_mut().nt6.pipe_fs.remove(&args[0])) {
+            if name == "CloseHandle"
+                && (crate::win32::keyed::close(ctx, args[0])
+                    || crate::win32::procs::api::close_snapshot(ctx, args[0])
+                    || ctx.shared.borrow_mut().nt6.pipe_fs.remove(&args[0])
+                    // A power request (#2197).
+                    || crate::win32::nt6::powerreq::close(ctx, args[0]))
+            {
                 // A keyed event's, a toolhelp snapshot's or the named
                 // pipe file system's handle (#335, #2152); its value goes
                 // back (#1490).

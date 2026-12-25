@@ -245,7 +245,7 @@ pub(crate) fn little_endian(big: &[u8]) -> Vec<u8> {
 }
 
 /// CERT_INFO's fields.
-const CERT_INFO: &[F] = &[
+pub(crate) const CERT_INFO: &[F] = &[
     F::D, // dwVersion
     F::Align, F::D, F::P, // SerialNumber
     F::P, F::D, F::P, // SignatureAlgorithm

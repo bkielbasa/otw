@@ -884,10 +884,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)
         }
-        "CreateRemoteThread" => {
-            set_error(ctx, 5);
-            ok(0)
-        }
+        // A thread in the calling process; another's stays refused
+        // (`nt6::remotethread`, #2197).
+        "CreateRemoteThread" => ok(crate::win32::nt6::remotethread::create(ctx, memory, a, false)),
         "GetCurrentPackageFullName" => ok(15700), // APPMODEL_ERROR_NO_PACKAGE
         // (&length, id): a program not run as a packaged app has no
         // application user model ID of its own (Firefox's uninstall task).

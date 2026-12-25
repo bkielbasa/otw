@@ -39,9 +39,13 @@ const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
 const STATUS_NO_MEMORY: u32 = 0xC000_0017;
 const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
+const STATUS_OBJECT_TYPE_MISMATCH: u32 = 0xC000_0024;
+const STATUS_CANNOT_DELETE: u32 = 0xC000_0121;
+const STATUS_KEY_DELETED: u32 = 0xC000_017C;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
+        "NtDeleteKey" | "ZwDeleteKey" => 1,
         "NtQueryKey" | "ZwQueryKey" => 5,
         "NtQueryValueKey" | "ZwQueryValueKey" | "NtEnumerateValueKey" | "ZwEnumerateValueKey" | "NtEnumerateKey" | "ZwEnumerateKey"
         | "NtSetValueKey" | "ZwSetValueKey" => 6,
@@ -289,6 +293,33 @@ fn notify(ctx: &ApiContext, multiple: bool, a: &[u64], x86: bool) -> u32 {
     }
 }
 
+/// NtDeleteKey(key) (#2197: VS Code's Code.exe imports it), as measured
+/// (`vsc2197.c ntdel`, Server 2025 and 2022, x86 and x64 alike): a key
+/// without subkeys goes, its values with it, and its handles (this one
+/// and any other) answer ERROR_KEY_DELETED from then on; one with
+/// subkeys is STATUS_CANNOT_DELETE; a key deleted already, again
+/// STATUS_SUCCESS; no key or a predefined one (HKEY_CURRENT_USER)
+/// STATUS_INVALID_HANDLE; a handle of another kind (an event)
+/// STATUS_OBJECT_TYPE_MISMATCH. (Windows refuses a handle opened without
+/// DELETE access, STATUS_ACCESS_DENIED; OTW keeps no key handle's
+/// rights.)
+fn delete_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> u32 {
+    match native::open_key(ctx, handle, memory.ptr_size() == 4) {
+        Ok(key) if !key.subkeys.is_empty() => STATUS_CANNOT_DELETE,
+        // RegDeleteKeyW(key, NULL): the key itself, its arguments whole.
+        Ok(_) => match crate::win32::x64::as_call(ctx, &[u64::from(handle), 0], || {
+            crate::win32::registry::dispatch(ctx, memory, "RegDeleteKeyW", &[handle, 0]).map_or(1, |o| o.value)
+        }) {
+            0 | 2 => STATUS_SUCCESS,
+            5 => STATUS_ACCESS_DENIED,
+            _ => STATUS_CANNOT_DELETE,
+        },
+        Err(STATUS_KEY_DELETED) => STATUS_SUCCESS,
+        Err(_) if ctx.shared.borrow().sync.has(handle) => STATUS_OBJECT_TYPE_MISMATCH,
+        Err(status) => status,
+    }
+}
+
 /// The status of key call `name` (`a`: its arguments, whole).
 fn status(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> u32 {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -296,6 +327,9 @@ fn status(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
     let base = name.trim_start_matches("Nt").trim_start_matches("Zw");
     if base == "SetValueKey" {
         return set_value(ctx, memory, a);
+    }
+    if base == "DeleteKey" {
+        return delete_key(ctx, memory, arg(0) as u32);
     }
     if base.starts_with("NotifyChange") {
         return notify(ctx, base == "NotifyChangeMultipleKeys", a, x86);
@@ -376,3 +410,7 @@ mod set_tests;
 #[cfg(test)]
 #[path = "ntkey_notify_tests.rs"]
 mod notify_tests;
+
+#[cfg(test)]
+#[path = "ntkey_delete_tests.rs"]
+mod delete_tests;

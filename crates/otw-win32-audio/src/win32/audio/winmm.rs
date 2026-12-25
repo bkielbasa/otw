@@ -234,14 +234,14 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "waveOutPrepareHeader" | "waveOutUnprepareHeader" | "waveOutWrite" | "waveOutGetPosition"
         | "waveOutGetDevCapsA" | "waveOutGetDevCapsW" | "waveOutGetErrorTextA" | "waveOutGetErrorTextW"
         | "PlaySoundA" | "PlaySoundW" | "PlaySound" | "waveInGetDevCapsA" | "waveInGetDevCapsW"
-        | "midiOutGetDevCapsA" | "midiOutGetDevCapsW" | "auxGetDevCapsA" | "auxGetDevCapsW" | "waveInPrepareHeader"
+        | "auxGetDevCapsA" | "auxGetDevCapsW" | "waveInPrepareHeader"
         | "waveInUnprepareHeader" | "waveInAddBuffer" | "waveInGetPosition" | "waveInGetErrorTextA"
         | "waveInGetErrorTextW" => 3,
         // waveOutGetPitch(hwo, &pitch) and its three siblings.
         "waveOutGetPitch" | "waveOutSetPitch" | "waveOutGetPlaybackRate" | "waveOutSetPlaybackRate" => 2,
         "waveOutMessage" | "waveInMessage" => 4,
-        // midiOutOpen(&handle, device, callback, instance, flags)
-        "midiOutOpen" => 5,
+        // midiOutOpen(&handle, device, callback, instance, flags) is
+        // midi.rs's (five, #2197).
         "waveOutOpen" | "waveInOpen" => 6,
         _ => return None,
     })
@@ -294,7 +294,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "waveOutGetNumDevs" | "waveInGetNumDevs" => ok(1),
         // No MIDI, auxiliary devices or joysticks.
         "midiOutGetNumDevs" | "midiInGetNumDevs" | "auxGetNumDevs" | "mixerGetNumDevs" | "joyGetNumDevs" => ok(0),
-        "midiOutGetDevCapsA" | "midiOutGetDevCapsW" | "auxGetDevCapsA" | "auxGetDevCapsW" | "midiOutOpen" => {
+        "auxGetDevCapsA" | "auxGetDevCapsW" => {
             ok(MMSYSERR_BADDEVICEID)
         }
         "waveInGetDevCapsA" | "waveInGetDevCapsW" => {

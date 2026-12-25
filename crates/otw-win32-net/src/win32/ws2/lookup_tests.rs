@@ -480,3 +480,39 @@ fn a_lookup_takes_its_places_above_4_gib_whole() {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
+
+/// WSASetServiceW (#2197) against `vsc2197.c wsasvc`'s lines (the core's
+/// `nt6/testdata/vsc2197-windows.txt`, Server 2022's NS_ALL answer: Server
+/// 2025 says WSAEHOSTUNREACH there).
+#[test]
+fn set_service_registers_nothing_as_on_windows() {
+    const VSC2197: &str = include_str!("../../../../otw-win32-core/src/win32/nt6/testdata/vsc2197-windows.txt");
+    for (ctx, mut m) in [x86(), x64()] {
+        let bits = if m.1 == 8 { "x64" } else { "x86" };
+        let theirs = |case: &str| {
+            let prefix = format!("2022 {bits} wsasvc {case}: ");
+            VSC2197.lines().find_map(|l| l.strip_prefix(prefix.as_str())).unwrap_or_else(|| panic!("no {prefix}")).to_string()
+        };
+        let set = |ctx: &ApiContext, m: &mut Sparse, set: u64, op: u64| {
+            let r = ws2(ctx, m, "WSASetServiceW", &[set, op, 0]);
+            format!("ret {r} err {}", error(ctx, m))
+        };
+        query(&mut m, NS_DNS, Some([0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 0x34, 0x12, 1, 2, 3, 4, 5, 6, 7, 8]), Some("otw-vsc2197"));
+        assert_eq!(set(&ctx, &mut m, SET, 0), theirs("before-startup"));
+        assert_eq!(ws2(&ctx, &mut m, "WSAStartup", &[0x202, WSADATA]), 0);
+        for (op, case) in [(0, "register-dns"), (1, "deregister-dns"), (2, "delete-dns"), (7, "op7")] {
+            assert_eq!(set(&ctx, &mut m, SET, op), theirs(case), "{case}");
+        }
+        let namespace_at = SET + if bits == "x64" { 40 } else { 20 };
+        for (ns, case) in [(0, "register-all"), (NS_NLA, "register-nla"), (9999, "register-ns9999")] {
+            m.write_u32_at(namespace_at, ns).unwrap();
+            assert_eq!(set(&ctx, &mut m, SET, 0), theirs(case), "{case}");
+        }
+        m.write_u32_at(namespace_at, NS_DNS).unwrap();
+        m.write_u32_at(SET, 8).unwrap();
+        assert_eq!(set(&ctx, &mut m, SET, 0), theirs("size8"));
+        query(&mut m, NS_DNS, None, Some("otw-vsc2197"));
+        assert_eq!(set(&ctx, &mut m, SET, 0), theirs("no-class"));
+        assert_eq!(set(&ctx, &mut m, 0, 0), theirs("null"));
+    }
+}

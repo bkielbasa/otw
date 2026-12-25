@@ -24,6 +24,7 @@ use crate::{
 };
 
 pub mod dsound;
+pub mod midi;
 pub mod wasapi;
 pub mod winmm;
 
@@ -101,7 +102,7 @@ impl Stem {
 /// The functions here, by DLL: their argument counts.
 pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
     match stem(dll).as_str() {
-        "winmm" | "mmsystem" => winmm::arg_count(name),
+        "winmm" | "mmsystem" => winmm::arg_count(name).or_else(|| midi::arg_count(name)),
         "avrt" => wasapi::avrt_arg_count(name),
         "dsound" => dsound::dll_arg_count(name),
         "kernel32" if name == "Beep" => Some(2),
@@ -124,6 +125,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
             beep(ctx, memory, args.first().copied().unwrap_or(0) as u32, args.get(1).copied().unwrap_or(0) as u32);
             Some(ApiOutcome::wide(1, count))
         }
+        // MIDI: no devices (#2197).
+        _ if midi::arg_count(name).is_some() => midi::call(memory, name, args, count),
         _ => winmm::call(ctx, memory, name, args, count),
     };
     if tracing() {

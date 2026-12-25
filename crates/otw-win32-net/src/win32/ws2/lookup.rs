@@ -85,8 +85,36 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WSALookupServiceBeginW" | "WSALookupServiceBeginA" => 3,
         "WSALookupServiceNextW" | "WSALookupServiceNextA" => 4,
         "WSALookupServiceEnd" => 1,
+        "WSASetServiceW" | "WSASetServiceA" => 3,
         _ => return None,
     })
+}
+
+/// WSASetServiceW/A(query set, operation, flags) (#2197: VS Code's
+/// Code.exe imports it), as measured (windows-oracle `vsc2197.c`, section
+/// `wsasvc`, run 51809591962; Server 2025 and 2022, x86 and x64;
+/// otw-win32-core's `nt6/testdata/vsc2197-windows.txt`): it registers
+/// nothing anywhere. Before WSAStartup WSANOTINITIALISED; no query set
+/// WSAEFAULT; NS_DNS, whatever the operation, set size or class,
+/// ERROR_NOT_SUPPORTED; NS_NLA WSASERVICE_NOT_FOUND; NS_ALL WSAEINVAL
+/// (Server 2022's; Server 2025 answers WSAEHOSTUNREACH); a namespace
+/// there is none of WSANO_DATA. SOCKET_ERROR each time.
+fn set_service(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: u64) -> u32 {
+    const ERROR_NOT_SUPPORTED: u32 = 50;
+    const WSANO_DATA: u32 = 11004;
+    if !crate::win32::winsock::started(ctx) {
+        return WSANOTINITIALISED;
+    }
+    if set == 0 {
+        return WSAEFAULT;
+    }
+    let layout = Layout { ptr: memory.ptr_size() as usize };
+    match memory.read_u32_at(set + layout.at("namespace") as u64).unwrap_or(0) {
+        NS_DNS => ERROR_NOT_SUPPORTED,
+        NS_NLA => WSASERVICE_NOT_FOUND,
+        NS_ALL => WSAEINVAL,
+        _ => WSANO_DATA,
+    }
 }
 
 /// What a query asks.
@@ -342,6 +370,10 @@ pub(crate) fn dispatch_resolving(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let ptr = memory.ptr_size() as usize;
     let wide = name.ends_with('W');
+    if name.starts_with("WSASetService") {
+        let code = set_service(ctx, memory, w(0));
+        return fail(ctx, code, count);
+    }
     if !crate::win32::winsock::started(ctx) {
         return fail(ctx, WSANOTINITIALISED, count);
     }

@@ -83,6 +83,15 @@ mod ui10;
 pub mod wer;
 pub mod win10;
 pub mod xcall;
+// What VS Code's Code.exe imported and OTW lacked (#2197).
+mod currency;
+mod heapwalk;
+pub mod iocount;
+mod loaderlock;
+mod memlock;
+mod packages;
+pub mod powerreq;
+pub mod remotethread;
 
 pub use display::{message_taken, set_graphics_mode};
 pub use process::Counters;
@@ -195,6 +204,15 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| minidump::arg_count(name))
         .or_else(|| wer::arg_count(name))
         .or_else(|| crate::win32::dbghelp::arg_count(name))
+        // What VS Code's Code.exe imported and OTW lacked (#2197).
+        .or_else(|| memlock::arg_count(name))
+        .or_else(|| iocount::arg_count(name))
+        .or_else(|| powerreq::arg_count(name))
+        .or_else(|| heapwalk::arg_count(name))
+        .or_else(|| loaderlock::arg_count(name))
+        .or_else(|| currency::arg_count(name))
+        .or_else(|| packages::arg_count(name))
+        .or_else(|| remotethread::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
@@ -256,7 +274,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| ui10::call(ctx, memory, name, &a))
         .or_else(|| minidump::call(ctx, memory, name, &a))
         .or_else(|| wer::call(ctx, memory, name, &a))
-        .or_else(|| crate::win32::dbghelp::call(ctx, memory, name, &a))?;
+        .or_else(|| crate::win32::dbghelp::call(ctx, memory, name, &a))
+        // What VS Code's Code.exe imported and OTW lacked (#2197).
+        .or_else(|| memlock::call(ctx, memory, name, &a))
+        .or_else(|| iocount::call(ctx, memory, name, &a))
+        .or_else(|| powerreq::call(ctx, memory, name, &a))
+        .or_else(|| heapwalk::call(ctx, memory, name, &a))
+        .or_else(|| loaderlock::call(ctx, memory, name, &a))
+        .or_else(|| currency::call(ctx, memory, name, &a))
+        .or_else(|| packages::call(ctx, memory, name, &a))
+        .or_else(|| remotethread::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
