@@ -475,18 +475,22 @@ fn add_ref(ctx: &ApiContext, va: u32) {
     }
 }
 
+// The u32-address helpers below are the tests' own now: the methods take
+// a 64-bit program's pointers whole (#2028).
+#[cfg(test)]
 fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u32) {
     put_ptr_at(memory, u64::from(at), value);
 }
 
-/// [`put_ptr`] at a whole address: a 64-bit program's out may be above
-/// 4 GiB (#2084).
+/// A pointer-sized value written at a whole address: a 64-bit program's
+/// out may be above 4 GiB (#2084).
 fn put_ptr_at(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
         let _ = crate::win32::GuestMemoryAt::write_ptr_at(memory, at, u64::from(value));
     }
 }
 
+#[cfg(test)]
 fn get_ptr(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     memory.read_ptr(at).unwrap_or(0) as u32
 }
@@ -622,10 +626,12 @@ fn context_of(ctx: &ApiContext, device: u32) -> u32 {
 
 // ── Reading structures ──────────────────────────────────────────────────
 
+#[cfg(test)]
 fn u32_at(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     memory.read_u32(at).unwrap_or(0)
 }
 
+#[cfg(test)]
 fn bytes(memory: &mut dyn GuestMemory, at: u32, size: usize) -> Vec<u8> {
     bytes_at(memory, u64::from(at), size)
 }
