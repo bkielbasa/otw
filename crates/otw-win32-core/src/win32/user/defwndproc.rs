@@ -35,6 +35,8 @@ pub fn def_window_proc(
         return result;
     }
     match msg {
+        // WM_SETREDRAW: the style's WS_VISIBLE, taken or given (#2303).
+        WM_SETREDRAW => super::redraw::set_redraw(ctx, hwnd, wparam != 0),
         // WM_NOTIFYFORMAT: as the window takes its text (Wine's
         // DefWindowProc): a tooltip asks its tools' windows (#729).
         0x0055 => {

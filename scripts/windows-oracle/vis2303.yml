@@ -1,0 +1,61 @@
+# When a window's style has WS_VISIBLE (#2303): creation, ShowWindow, SetWindowPos, WM_SETREDRAW, SetWindowLong.
+name: vis2303
+on:
+  push:
+    branches: [ci-2303]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          rc /nologo /fo bin\ctl2222v6.res ctl2222v6.rc
+          cl /nologo /W3 /MT vis2303.c /Febin/vis2303-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT vis2303.c bin\ctl2222v6.res /Febin/vis2303-x86-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\vis2303-x86.exe > out\vis2303-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vis2303-x86.txt
+          cmd /c "bin\vis2303-x86.exe controls > out\vis2303-x86-controls.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vis2303-x86-controls.txt
+          cmd /c "bin\vis2303-x86-v6.exe controls > out\vis2303-x86-v6-controls.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vis2303-x86-v6-controls.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          rc /nologo /fo bin\ctl2222v6.res ctl2222v6.rc
+          cl /nologo /W3 /MT vis2303.c /Febin/vis2303-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT vis2303.c bin\ctl2222v6.res /Febin/vis2303-x64-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\vis2303-x64.exe > out\vis2303-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vis2303-x64.txt
+          cmd /c "bin\vis2303-x64.exe controls > out\vis2303-x64-controls.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vis2303-x64-controls.txt
+          cmd /c "bin\vis2303-x64-v6.exe controls > out\vis2303-x64-v6-controls.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vis2303-x64-v6-controls.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vis2303-${{ matrix.os }}
+          path: scripts/windows-oracle/out

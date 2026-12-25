@@ -1327,6 +1327,9 @@ pub(super) fn listbox_proc(
             0
         }
         WM_GETDLGCODE => 0x1 | 0x80,
+        // WM_SETREDRAW is the list box's own: its WS_VISIBLE stays, where
+        // DefWindowProc's takes it (#2303, vis2303.c `controls`).
+        crate::win32::user::WM_SETREDRAW => 0,
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

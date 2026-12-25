@@ -64,7 +64,9 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
             (
-                w.visible,
+                // (The style's bit: a window WM_SETREDRAW FALSE took it
+                // from is shown as a hidden one is, #2303.)
+                style_visible(w),
                 w.style,
                 w.parent,
                 Rect::sized(w.x, w.y, w.width, w.height),
@@ -161,6 +163,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 window.minimized = true;
                 window.visible = true;
+                window.redraw_off = false;
             }
             ctx.shared.borrow_mut().gui.mark_dirty();
             // Gone from under the pointer (#699).
@@ -213,6 +216,24 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
         }
         _ => {}
     }
+    // SW_SHOWNA of a window on show tells it all the same: WM_SHOWWINDOW 1
+    // and WM_WINDOWPOSCHANGING (a child's 0x0057, else 0x0053), and no
+    // WM_WINDOWPOSCHANGED, where SW_SHOW and SW_SHOWNORMAL send nothing
+    // (#2303: Windows Server 2025 and 2022, vis2303.c `show`, run
+    // 51860926788).
+    if cmd == 8 && tell && was_visible && !minimized && is_window_visible(&ctx.shared.borrow().gui, hwnd) {
+        send(ctx, memory, hwnd, WM_SHOWWINDOW, 1, 0);
+        if is_window(ctx, hwnd) {
+            let wp = scratch(ctx, 48);
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+            for (index, value) in [hwnd, 0, 0, 0, 0, 0, if child { 0x57 } else { 0x53 }].iter().enumerate() {
+                view.set(memory, index, *value);
+            }
+            send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+            free_scratch(ctx, wp);
+        }
+        return was_visible;
+    }
     // Shown and activated (not by SW_SHOWNA and its like).
     let already_active = !child && ctx.shared.borrow().gui.active_hwnd == hwnd;
     let activating = show && !child && !matches!(cmd, 4 | 7 | 8) && !(already_active && !was_visible);
@@ -242,6 +263,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             let mut shared = ctx.shared.borrow_mut();
             if let Some(window) = shared.gui.window_mut(hwnd) {
                 window.visible = show;
+                window.redraw_off = false;
             }
             if show {
                 invalidate_all(&mut shared.gui, hwnd);

@@ -796,6 +796,9 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
             let (parent, _) = notify_target(ctx, hwnd);
             if parent != 0 { user::send(ctx, memory, parent, msg, wparam, lparam) } else { 0 }
         }
+        // WM_SETREDRAW is the rebar's own: its WS_VISIBLE stays, where
+        // DefWindowProc's takes it (#2303, vis2303.c `controls`).
+        user::WM_SETREDRAW => 0,
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

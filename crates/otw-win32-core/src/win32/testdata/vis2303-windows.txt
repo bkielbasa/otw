@@ -1,0 +1,383 @@
+# scripts/windows-oracle/vis2303.c on Windows Server 2025 and Server 2022 (x64; x86 prints the same but sizeof(void*)=4), run 51860926788; Windows' output but its exit= line, kept for #2303
+vis2303 sizeof(void*)=8
+child made visible in a shown parent
+  create c 50000000
+    c WM_NCCREATE cs=50000000 style=40000000 visible=0
+    c WM_CREATE cs=50000000 style=40000000 visible=0
+    c WM_SIZE 0 style=40000000 visible=0
+    c WM_MOVE style=40000000 visible=0
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  created -> 1: c style=50000000 visible=1
+ destroyed
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+    c WM_DESTROY style=40000000 visible=0
+    c WM_NCDESTROY style=40000000 visible=0
+  DestroyWindow -> 1: c style=00000000 visible=0
+child made visible in a hidden parent
+  create c 50000000
+    c WM_NCCREATE cs=50000000 style=40000000 visible=0
+    c WM_CREATE cs=50000000 style=40000000 visible=0
+    c WM_SIZE 0 style=40000000 visible=0
+    c WM_MOVE style=40000000 visible=0
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+  created -> 1: c style=50000000 visible=0
+  create d 40000000
+    d WM_NCCREATE cs=40000000 style=40000000 visible=0
+    d WM_CREATE cs=40000000 style=40000000 visible=0
+    d WM_SIZE 0 style=40000000 visible=0
+    d WM_MOVE style=40000000 visible=0
+  created -> 1: d style=40000000 visible=0
+  parent shown -> 0: c style=50000000 visible=1
+  parent shown -> 0: d style=40000000 visible=0
+    d WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    d WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    d WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  ShowWindow SW_SHOW -> 0: d style=50000000 visible=1
+  parent hidden -> 0: c style=50000000 visible=0
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+  ShowWindow SW_SHOW -> 0: c style=50000000 visible=0
+  ShowWindow SW_SHOW -> 24: c style=50000000 visible=0
+    d WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=0
+    d WM_WINDOWPOSCHANGED flags=189f style=40000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: d style=40000000 visible=0
+    d WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    d WM_WINDOWPOSCHANGED flags=185f style=50000000 visible=0
+  SetWindowPos SWP_SHOWWINDOW -> 1: d style=50000000 visible=0
+    d WM_SETREDRAW 0 style=50000000 visible=0
+  WM_SETREDRAW 0 -> 0: d style=40000000 visible=0
+    d WM_SETREDRAW 1 style=40000000 visible=0
+  WM_SETREDRAW 1 -> 0: d style=50000000 visible=0
+ parent destroyed
+    hidden WM_DESTROY style=04cf0000 visible=0
+    c WM_DESTROY style=50000000 visible=0
+    d WM_DESTROY style=50000000 visible=0
+    c WM_NCDESTROY style=40000000 visible=0
+    d WM_NCDESTROY style=40000000 visible=0
+    hidden WM_NCDESTROY style=04cf0000 visible=0
+  DestroyWindow -> 1: hidden style=00000000 visible=0
+child made hidden in a shown parent
+  create c 40000000
+    c WM_NCCREATE cs=40000000 style=40000000 visible=0
+    c WM_CREATE cs=40000000 style=40000000 visible=0
+    c WM_SIZE 0 style=40000000 visible=0
+    c WM_MOVE style=40000000 visible=0
+  created -> 1: c style=40000000 visible=0
+ show
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  ShowWindow SW_SHOW -> 0: c style=50000000 visible=1
+  ShowWindow SW_SHOW -> 24: c style=50000000 visible=1
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+  ShowWindow SW_HIDE -> 0: c style=40000000 visible=0
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  ShowWindow SW_SHOWNA -> 0: c style=50000000 visible=1
+    c WM_SHOWWINDOW 1 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0057 style=50000000 visible=1
+  ShowWindow SW_SHOWNA -> 24: c style=50000000 visible=1
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  ShowWindow SW_SHOWNORMAL -> 0: c style=50000000 visible=1
+  ShowWindow SW_SHOWNORMAL -> 24: c style=50000000 visible=1
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  ShowWindow SW_SHOWNOACTIVATE -> 0: c style=50000000 visible=1
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+ setwindowpos
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW -> 1: c style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0057 style=50000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW -> 1: c style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: c style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0097 style=40000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: c style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=00d7 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW|SWP_HIDEWINDOW -> 1: c style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0057 style=50000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW -> 1: c style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=00d7 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  SetWindowPos SWP_SHOWWINDOW|SWP_HIDEWINDOW -> 1: c style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0097 style=40000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: c style=40000000 visible=0
+ setredraw hidden
+    c WM_SETREDRAW 0 style=40000000 visible=0
+  WM_SETREDRAW 0 -> 0: c style=40000000 visible=0
+    c WM_SETREDRAW 1 style=40000000 visible=0
+  WM_SETREDRAW 1 -> 0: c style=50000000 visible=1
+  ShowWindow SW_SHOW -> 24: c style=50000000 visible=1
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+ setredraw shown
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  ShowWindow SW_SHOW -> 0: c style=50000000 visible=1
+    c WM_SETREDRAW 1 style=50000000 visible=1
+  WM_SETREDRAW 1 -> 0: c style=50000000 visible=1
+    c WM_SETREDRAW 0 style=50000000 visible=1
+  WM_SETREDRAW 0 -> 0: c style=40000000 visible=0
+    c WM_SETREDRAW 0 style=40000000 visible=0
+  WM_SETREDRAW 0 -> 0: c style=40000000 visible=0
+    c WM_SHOWWINDOW 1 0 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGING flags=0057 style=40000000 visible=0
+    c WM_WINDOWPOSCHANGED flags=1857 style=50000000 visible=1
+  ShowWindow SW_SHOW -> 0: c style=50000000 visible=1
+    c WM_SETREDRAW 0 style=50000000 visible=1
+  WM_SETREDRAW 0 -> 0: c style=40000000 visible=0
+  ShowWindow SW_HIDE -> 0: c style=40000000 visible=0
+    c WM_SETREDRAW 1 style=40000000 visible=0
+  WM_SETREDRAW 1 -> 0: c style=50000000 visible=1
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+ setwindowlong
+    c WM_STYLECHANGING -16 old=40000000 new=50000000 style=40000000 visible=0
+    c WM_STYLECHANGED -16 old=40000000 new=50000000 style=50000000 visible=1
+  SetWindowLong 50000000 -> 40000000
+  styled visible -> 0: c style=50000000 visible=1
+    c WM_STYLECHANGING -16 old=50000000 new=50000000 style=50000000 visible=1
+    c WM_STYLECHANGED -16 old=50000000 new=50000000 style=50000000 visible=1
+  SetWindowLong 50000000 -> 50000000
+  styled visible -> 0: c style=50000000 visible=1
+  ShowWindow SW_SHOW -> 24: c style=50000000 visible=1
+    c WM_STYLECHANGING -16 old=50000000 new=40000000 style=50000000 visible=1
+    c WM_STYLECHANGED -16 old=50000000 new=40000000 style=40000000 visible=0
+  SetWindowLong 40000000 -> 50000000
+  styled hidden -> 0: c style=40000000 visible=0
+    c WM_STYLECHANGING -16 old=40000000 new=40000000 style=40000000 visible=0
+    c WM_STYLECHANGED -16 old=40000000 new=40000000 style=40000000 visible=0
+  SetWindowLong 40000000 -> 40000000
+  styled hidden -> 0: c style=40000000 visible=0
+  ShowWindow SW_HIDE -> 0: c style=40000000 visible=0
+    c WM_STYLECHANGING -16 old=40000000 new=50000000 style=40000000 visible=0
+    c WM_STYLECHANGED -16 old=40000000 new=50000000 style=50000000 visible=1
+  SetWindowLong 50000000 -> 40000000
+  styled visible -> 0: c style=50000000 visible=1
+    c WM_SHOWWINDOW 0 0 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  ShowWindow SW_HIDE -> 24: c style=40000000 visible=0
+    c WM_STYLECHANGING -16 old=40000000 new=50000000 style=40000000 visible=0
+    c WM_STYLECHANGED -16 old=40000000 new=50000000 style=50000000 visible=1
+  SetWindowLong 50000000 -> 40000000
+  styled visible -> 0: c style=50000000 visible=1
+    c WM_WINDOWPOSCHANGING flags=0097 style=50000000 visible=1
+    c WM_WINDOWPOSCHANGED flags=1897 style=40000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: c style=40000000 visible=0
+    c WM_DESTROY style=40000000 visible=0
+    c WM_NCDESTROY style=40000000 visible=0
+popup made visible
+  create p 90000000
+    p WM_NCCREATE cs=90000000 style=84000000 visible=0
+    p WM_CREATE cs=90000000 style=84000000 visible=0
+    p WM_SIZE 0 style=84000000 visible=0
+    p WM_MOVE style=84000000 visible=0
+    p WM_SHOWWINDOW 1 0 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0043 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0003 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=10001847 style=94000000 visible=1
+  created -> 1: p style=94000000 visible=1
+ destroyed
+    p WM_WINDOWPOSCHANGING flags=0097 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+    shown WM_WINDOWPOSCHANGING flags=0003 style=14cf0000 visible=1
+    shown WM_WINDOWPOSCHANGED flags=1803 style=14cf0000 visible=1
+    p WM_DESTROY style=84000000 visible=0
+    p WM_NCDESTROY style=84000000 visible=0
+  DestroyWindow -> 1: p style=00000000 visible=0
+popup made hidden
+  create p 80000000
+    p WM_NCCREATE cs=80000000 style=84000000 visible=0
+    p WM_CREATE cs=80000000 style=84000000 visible=0
+    p WM_SIZE 0 style=84000000 visible=0
+    p WM_MOVE style=84000000 visible=0
+  created -> 1: p style=84000000 visible=0
+ show
+    p WM_SHOWWINDOW 1 0 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0043 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0003 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=10001847 style=94000000 visible=1
+  ShowWindow SW_SHOW -> 0: p style=94000000 visible=1
+  ShowWindow SW_SHOW -> 24: p style=94000000 visible=1
+    p WM_SHOWWINDOW 0 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0083 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001887 style=84000000 visible=0
+    shown WM_WINDOWPOSCHANGING flags=0003 style=14cf0000 visible=1
+    shown WM_WINDOWPOSCHANGED flags=1803 style=14cf0000 visible=1
+  ShowWindow SW_HIDE -> 24: p style=84000000 visible=0
+  ShowWindow SW_HIDE -> 0: p style=84000000 visible=0
+    p WM_SHOWWINDOW 1 0 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0053 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGED flags=10001853 style=94000000 visible=1
+  ShowWindow SW_SHOWNA -> 0: p style=94000000 visible=1
+    p WM_SHOWWINDOW 1 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0053 style=94000000 visible=1
+  ShowWindow SW_SHOWNA -> 24: p style=94000000 visible=1
+    p WM_SHOWWINDOW 0 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0097 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+  ShowWindow SW_HIDE -> 24: p style=84000000 visible=0
+    p WM_SHOWWINDOW 1 0 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0043 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0003 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=10001847 style=94000000 visible=1
+  ShowWindow SW_SHOWNORMAL -> 0: p style=94000000 visible=1
+  ShowWindow SW_SHOWNORMAL -> 24: p style=94000000 visible=1
+    p WM_SHOWWINDOW 0 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0083 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001887 style=84000000 visible=0
+    shown WM_WINDOWPOSCHANGING flags=0003 style=14cf0000 visible=1
+    shown WM_WINDOWPOSCHANGED flags=1803 style=14cf0000 visible=1
+  ShowWindow SW_HIDE -> 24: p style=84000000 visible=0
+    p WM_SHOWWINDOW 1 0 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0057 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGED flags=10001857 style=94000000 visible=1
+  ShowWindow SW_SHOWNOACTIVATE -> 0: p style=94000000 visible=1
+    p WM_SHOWWINDOW 0 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0097 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+  ShowWindow SW_HIDE -> 24: p style=84000000 visible=0
+ setwindowpos
+    p WM_WINDOWPOSCHANGING flags=0057 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGED flags=10001857 style=94000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW -> 1: p style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0057 style=94000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW -> 1: p style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0097 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: p style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0097 style=84000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: p style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=00d7 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGED flags=10001857 style=94000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW|SWP_HIDEWINDOW -> 1: p style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0057 style=94000000 visible=1
+  SetWindowPos SWP_SHOWWINDOW -> 1: p style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=00d7 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+  SetWindowPos SWP_SHOWWINDOW|SWP_HIDEWINDOW -> 1: p style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0097 style=84000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: p style=84000000 visible=0
+ setredraw hidden
+    p WM_SETREDRAW 0 style=84000000 visible=0
+  WM_SETREDRAW 0 -> 0: p style=84000000 visible=0
+    p WM_SETREDRAW 1 style=84000000 visible=0
+  WM_SETREDRAW 1 -> 0: p style=94000000 visible=1
+  ShowWindow SW_SHOW -> 24: p style=94000000 visible=1
+    p WM_SHOWWINDOW 0 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0097 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+  ShowWindow SW_HIDE -> 24: p style=84000000 visible=0
+ setredraw shown
+    p WM_SHOWWINDOW 1 0 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0043 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0003 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=10001843 style=94000000 visible=1
+  ShowWindow SW_SHOW -> 0: p style=94000000 visible=1
+    p WM_SETREDRAW 1 style=94000000 visible=1
+  WM_SETREDRAW 1 -> 0: p style=94000000 visible=1
+    p WM_SETREDRAW 0 style=94000000 visible=1
+  WM_SETREDRAW 0 -> 0: p style=84000000 visible=0
+    p WM_SETREDRAW 0 style=84000000 visible=0
+  WM_SETREDRAW 0 -> 0: p style=84000000 visible=0
+    p WM_SHOWWINDOW 1 0 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0043 style=84000000 visible=0
+    p WM_WINDOWPOSCHANGED flags=50001847 style=94000000 visible=1
+  ShowWindow SW_SHOW -> 0: p style=94000000 visible=1
+    p WM_SETREDRAW 0 style=94000000 visible=1
+  WM_SETREDRAW 0 -> 0: p style=84000000 visible=0
+  ShowWindow SW_HIDE -> 0: p style=84000000 visible=0
+    p WM_SETREDRAW 1 style=84000000 visible=0
+  WM_SETREDRAW 1 -> 0: p style=94000000 visible=1
+    p WM_SHOWWINDOW 0 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0083 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001887 style=84000000 visible=0
+    shown WM_WINDOWPOSCHANGING flags=0003 style=14cf0000 visible=1
+    shown WM_WINDOWPOSCHANGED flags=1803 style=14cf0000 visible=1
+  ShowWindow SW_HIDE -> 24: p style=84000000 visible=0
+ setwindowlong
+    p WM_STYLECHANGING -16 old=84000000 new=94000000 style=84000000 visible=0
+    p WM_STYLECHANGED -16 old=84000000 new=94000000 style=94000000 visible=1
+  SetWindowLong 94000000 -> 84000000
+  styled visible -> 0: p style=94000000 visible=1
+    p WM_STYLECHANGING -16 old=94000000 new=94000000 style=94000000 visible=1
+    p WM_STYLECHANGED -16 old=94000000 new=94000000 style=94000000 visible=1
+  SetWindowLong 94000000 -> 94000000
+  styled visible -> 0: p style=94000000 visible=1
+  ShowWindow SW_SHOW -> 24: p style=94000000 visible=1
+    p WM_STYLECHANGING -16 old=94000000 new=84000000 style=94000000 visible=1
+    p WM_STYLECHANGED -16 old=94000000 new=84000000 style=84000000 visible=0
+  SetWindowLong 84000000 -> 94000000
+  styled hidden -> 0: p style=84000000 visible=0
+    p WM_STYLECHANGING -16 old=84000000 new=84000000 style=84000000 visible=0
+    p WM_STYLECHANGED -16 old=84000000 new=84000000 style=84000000 visible=0
+  SetWindowLong 84000000 -> 84000000
+  styled hidden -> 0: p style=84000000 visible=0
+  ShowWindow SW_HIDE -> 0: p style=84000000 visible=0
+    p WM_STYLECHANGING -16 old=84000000 new=94000000 style=84000000 visible=0
+    p WM_STYLECHANGED -16 old=84000000 new=94000000 style=94000000 visible=1
+  SetWindowLong 94000000 -> 84000000
+  styled visible -> 0: p style=94000000 visible=1
+    p WM_SHOWWINDOW 0 0 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0097 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+  ShowWindow SW_HIDE -> 24: p style=84000000 visible=0
+    p WM_STYLECHANGING -16 old=84000000 new=94000000 style=84000000 visible=0
+    p WM_STYLECHANGED -16 old=84000000 new=94000000 style=94000000 visible=1
+  SetWindowLong 94000000 -> 84000000
+  styled visible -> 0: p style=94000000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0097 style=94000000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=84000000 visible=0
+  SetWindowPos SWP_HIDEWINDOW -> 1: p style=84000000 visible=0
+    p WM_DESTROY style=84000000 visible=0
+    p WM_NCDESTROY style=84000000 visible=0
+overlapped made visible
+  create p 10cf0000
+    p WM_NCCREATE cs=10cf0000 style=04cf0000 visible=0
+    p WM_CREATE cs=10cf0000 style=04cf0000 visible=0
+    p WM_SHOWWINDOW 1 0 style=04cf0000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0043 style=04cf0000 visible=0
+    p WM_WINDOWPOSCHANGING flags=0003 style=14cf0000 visible=1
+    p WM_WINDOWPOSCHANGED flags=10001847 style=14cf0000 visible=1
+    p WM_SIZE 0 style=14cf0000 visible=1
+    p WM_MOVE style=14cf0000 visible=1
+  created -> 1: p style=14cf0000 visible=1
+    p WM_WINDOWPOSCHANGING flags=0097 style=14cf0000 visible=1
+    p WM_WINDOWPOSCHANGED flags=20001897 style=04cf0000 visible=0
+    shown WM_WINDOWPOSCHANGING flags=0003 style=14cf0000 visible=1
+    shown WM_WINDOWPOSCHANGED flags=1803 style=14cf0000 visible=1
+    p WM_DESTROY style=04cf0000 visible=0
+    p WM_NCDESTROY style=04cf0000 visible=0
+done

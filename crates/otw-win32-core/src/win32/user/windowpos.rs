@@ -619,13 +619,22 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
     let Placement { hwnd, after, flags, new, visible, moved, sized, wp, insets_before, frame_only, .. } = *p;
     let visible_chain_before = p.prior.visible_chain;
     // (Shown or hidden here: the one WM_WINDOWPOSCHANGED below says it.)
+    // (By the style's WS_VISIBLE, which WM_SETREDRAW FALSE takes from a
+    // window that stays on the screen: #2303.)
     let mut shown = false;
+    let visible = visible && ctx.shared.borrow().gui.window(hwnd).is_some_and(style_visible);
+    let mut flags = flags;
     if flags & SWP_SHOWWINDOW != 0 && !visible {
         show_window_quietly(ctx, memory, hwnd, if flags & SWP_NOACTIVATE != 0 { 8 } else { 5 });
         shown = true;
+        // (With both flags a hidden window is shown and a shown one
+        // hidden, and WM_WINDOWPOSCHANGED says the one done: 0x00d7, then
+        // 0x1857 or 0x1897. #2303, vis2303.c `setwindowpos`.)
+        flags &= !SWP_HIDEWINDOW;
     } else if flags & SWP_HIDEWINDOW != 0 && visible {
         show_window_quietly(ctx, memory, hwnd, 0);
         shown = true;
+        flags &= !SWP_SHOWWINDOW;
     }
     // (WM_WINDOWPOSCHANGED's x is in device units: a mirrored parent's
     // child's is not the x it was given, which WM_WINDOWPOSCHANGING still
@@ -636,8 +645,10 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
     };
     // (A window nobody sees, itself hidden or inside a hidden window, and
     // not shown by this: SWP_NOREDRAW is added, 0x001c for a MoveWindow.
-    // #882, run 50393678413.)
-    let unseen = !shown && !visible_chain_before && !is_visible_chain(&ctx.shared.borrow().gui, hwnd);
+    // #882, run 50393678413. A child shown or hidden inside a window
+    // that is not seen too: 0x185f and 0x189f, #2303, vis2303.c.)
+    let inside_unseen = p.style & WS_CHILD != 0 && !is_visible_chain(&ctx.shared.borrow().gui, p.parent);
+    let unseen = (!shown || inside_unseen) && !visible_chain_before && !is_visible_chain(&ctx.shared.borrow().gui, hwnd);
     // (A menu bar that wraps into more or fewer rows moves the client
     // area and changes its size, in a window that did neither: 0x0037
     // for DrawMenuBar's SWP_FRAMECHANGED, 0x0006 for a window made wider.

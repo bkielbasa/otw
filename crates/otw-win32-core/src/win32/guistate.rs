@@ -33,6 +33,11 @@ pub struct GuestWindow {
     pub wndproc: u32,
     pub text: Vec<u8>,
     pub visible: bool,
+    /// WM_SETREDRAW FALSE took WS_VISIBLE from a window that is shown
+    /// (`user::redraw`, #2303): it stays on the screen as it is, while its
+    /// style and IsWindowVisible say it is not visible, until WM_SETREDRAW
+    /// TRUE, ShowWindow or SetWindowLong gives the bit back.
+    pub redraw_off: bool,
     pub ex_style: u32,
     pub owner: u32,
     /// Control id for child windows.

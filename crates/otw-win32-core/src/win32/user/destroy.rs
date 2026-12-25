@@ -322,7 +322,12 @@ pub fn destroy_window(
         // and 2025, run 50366315121.)
         // (The children of a window being destroyed, which is hidden
         // by then, go with none of these.)
-        let told = is_visible_chain(&ctx.shared.borrow().gui, hwnd);
+        // (Nor does a window WM_SETREDRAW FALSE took WS_VISIBLE from: it
+        // is hidden already as far as its style says, #2303.)
+        let told = {
+            let shared = ctx.shared.borrow();
+            is_visible_chain(&shared.gui, hwnd) && shared.gui.window(hwnd).is_some_and(style_visible)
+        };
         if child && told {
             send(ctx, memory, hwnd, WM_SHOWWINDOW, 0, 0);
         }
@@ -448,6 +453,13 @@ fn finish_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let kids = children_front_to_back(&ctx.shared.borrow().gui, hwnd);
     for kid in kids {
         finish_destroy(ctx, memory, kid);
+    }
+    // Its style is without WS_VISIBLE by WM_NCDESTROY: the windows inside
+    // a destroyed window, which nothing hid, still have the bit in their
+    // WM_DESTROY (#2303, vis2303.c `parent destroyed`: 50000000, then
+    // 40000000).
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        (window.visible, window.redraw_off) = (false, false);
     }
     send(ctx, memory, hwnd, WM_NCDESTROY, 0, 0);
     let (was_active, was_focus, is_main, owner) = {

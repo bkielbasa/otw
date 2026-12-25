@@ -53,7 +53,7 @@ pub struct WholeCreate {
 /// `minmax1855.c`: `max=0` while minimized, `max=1` once restored).
 pub fn full_style(window: &GuestWindow) -> u32 {
     window.style
-        | if window.visible { WS_VISIBLE } else { 0 }
+        | if style_visible(window) { WS_VISIBLE } else { 0 }
         | if window.disabled { WS_DISABLED } else { 0 }
         | if window.maximized && !window.minimized { WS_MAXIMIZE } else { 0 }
         | if window.minimized { WS_MINIMIZE } else { 0 }
@@ -167,7 +167,9 @@ pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inde
             // (A combo's list kept a popup, as it said WS_CHILD, #995.)
             let kept = if desktop_child && new & (WS_CHILD | WS_POPUP) == WS_CHILD { (new & !WS_CHILD) | WS_POPUP } else { new };
             window.style = kept & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
-            window.visible = new & WS_VISIBLE != 0;
+            // (The bit as given, with no message of a show or a hide:
+            // #2303, vis2303.c `setwindowlong`.)
+            redraw::set_style_visible(window, new & WS_VISIBLE != 0);
             window.disabled = new & WS_DISABLED != 0;
         } else {
             new = (new & !WS_EX_TOPMOST) | (window.ex_style & WS_EX_TOPMOST);

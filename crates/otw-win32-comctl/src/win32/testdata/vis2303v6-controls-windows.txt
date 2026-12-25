@@ -1,0 +1,30 @@
+# scripts/windows-oracle/vis2303.c `controls`, built with ctl2222v6.rc's manifest (comctl32 version 6), on Windows Server 2025 and Server 2022 (x64; x86 prints the same but sizeof(void*)=4), run 51862200690; Windows' output but its exit= line, kept for #2303
+vis2303 sizeof(void*)=8
+InitCommonControlsEx -> 1
+  vis2303: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  #32770: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  BUTTON: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  STATIC: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  EDIT: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  LISTBOX: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  COMBOBOX: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  SCROLLBAR: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  SysListView32: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  SysTreeView32: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  SysTabControl32: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  ToolbarWindow32: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  msctls_statusbar32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  SysHeader32: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  ReBarWindow32: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  msctls_progress32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  msctls_trackbar32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  msctls_updown32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  ComboBoxEx32: made 1/1 off 1/1 on 1/1 hidden 0/0 on 0/0 off 0/0
+  SysAnimate32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  SysMonthCal32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  SysDateTimePick32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  SysIPAddress32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  SysPager: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  SysLink: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+  msctls_hotkey32: made 1/1 off 0/0 on 1/1 hidden 0/0 on 1/1 off 0/0
+done

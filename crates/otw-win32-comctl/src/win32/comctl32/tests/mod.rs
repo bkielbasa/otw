@@ -64,6 +64,7 @@ mod propsheet;
 mod labels_guest;
 mod guests_lists;
 mod list_loops;
+mod vis2303;
 mod list_paint_dc;
 mod paint_dc;
 // The three-way comparison's list view (#2222).

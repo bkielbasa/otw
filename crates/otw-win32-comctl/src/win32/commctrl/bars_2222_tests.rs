@@ -155,9 +155,19 @@ fn tb_getstyle_answers_the_whole_window_style_as_on_windows() {
     let windows = section(TB_V5, "plain").into_iter().find(|l| l.contains(" count 7 ")).unwrap();
     assert!(windows.contains(" style 50000001 "), "{windows}");
     let (ctx, mut program) = toolbar(false);
-    let style = ctx.shared.borrow().gui.window(TB_HWND).unwrap().style;
-    assert_eq!(program.send(&ctx, 0x439, 0, 0), style);
-    assert_eq!(style & 0x5000_0000, 0x5000_0000);
+    // The window as CreateWindowEx and ShowWindow leave it: OTW keeps
+    // WS_VISIBLE apart from the style (#2303: TB_GETSTYLE answered the
+    // style without it, 40000001).
+    let shown = |ctx: &ApiContext, visible: bool| {
+        let mut shared = ctx.shared.borrow_mut();
+        let window = shared.gui.window_mut(TB_HWND).unwrap();
+        (window.style, window.visible) = (0x4000_0001, visible);
+    };
+    shown(&ctx, true);
+    assert_eq!(format!(" style {:08x} ", program.send(&ctx, 0x439, 0, 0)), " style 50000001 ");
+    assert_eq!(ctx.shared.borrow().gui.window(TB_HWND).map(user::full_style), Some(0x5000_0001), "GetWindowLong(GWL_STYLE)'s");
+    shown(&ctx, false);
+    assert_eq!(program.send(&ctx, 0x439, 0, 0), 0x4000_0001, "hidden");
 }
 
 #[test]

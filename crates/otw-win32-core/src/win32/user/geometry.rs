@@ -381,7 +381,9 @@ pub fn is_window_visible(gui: &GuiState, hwnd: u32) -> bool {
         let Some(window) = gui.window(current) else {
             return false;
         };
-        if !window.visible {
+        // (The style's bit, which WM_SETREDRAW FALSE takes from a window
+        // that stays on the screen: #2303.)
+        if !style_visible(window) {
             return false;
         }
         if window.parent == 0 || window.style & WS_CHILD == 0 {

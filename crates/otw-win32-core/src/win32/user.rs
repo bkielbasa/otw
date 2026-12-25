@@ -77,6 +77,8 @@ mod classes;
 mod create;
 mod destroy;
 mod show;
+mod redraw;
+pub use redraw::{style_visible, WM_SETREDRAW};
 mod focus;
 mod windowpos;
 mod defwndproc;
@@ -173,6 +175,8 @@ mod activation_tests;
 mod minimize_tests;
 #[cfg(test)]
 mod minmax1855_tests;
+#[cfg(test)]
+mod vis2303_tests;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]

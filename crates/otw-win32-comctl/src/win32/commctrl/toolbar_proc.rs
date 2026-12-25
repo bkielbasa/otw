@@ -703,8 +703,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             0
         }
         // The whole window style, WS_CHILD and WS_VISIBLE with it, in both
-        // versions (#2222; tb2222.c, run 51827440447: 50000001, 50008801).
-        0x439 => style_of(ctx, hwnd),
+        // versions (#2222; tb2222.c, run 51827440447: 50000001, 50008801):
+        // what GetWindowLong(GWL_STYLE) answers, the bits OTW keeps apart
+        // from the window's style in it (#2303: 40000001 without them).
+        0x439 => ctx.shared.borrow().gui.window(hwnd).map_or(0, user::full_style),
         // TB_GETBUTTONSIZE
         0x43A => {
             let m = metrics(ctx, hwnd);
@@ -965,6 +967,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // CCM_SETVERSION, CCM_GETVERSION
         0x2007 | 0x2008 => 5,
         0x400..=0x4FF => 0,
+        // WM_SETREDRAW is the toolbar's own in comctl32 version 6: its
+        // WS_VISIBLE stays, where DefWindowProc's (version 5's toolbar)
+        // takes it (#2303, vis2303.c `controls`).
+        user::WM_SETREDRAW if ctx.shared.borrow().uxtheme.themed => 0,
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

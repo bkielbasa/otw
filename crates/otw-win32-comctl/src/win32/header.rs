@@ -1727,6 +1727,10 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().headers.remove(&hwnd);
             0
         }
+        // WM_SETREDRAW is the header's own in comctl32 version 6: its
+        // WS_VISIBLE stays, where DefWindowProc's (version 5's header)
+        // takes it (#2303, vis2303.c `controls`).
+        user::WM_SETREDRAW if ctx.shared.borrow().uxtheme.themed => 0,
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

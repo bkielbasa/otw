@@ -1408,6 +1408,10 @@ pub(super) fn combo_proc(
         }
         // (Enter and Escape are a dropped list's, not the dialog's.)
         WM_GETDLGCODE => 0x1 | 0x80 | if dropped && matches!(wparam, 0x0D | 0x1B) { 0x4 } else { 0 },
+        // WM_SETREDRAW is the combo box's own (ComboBoxEx32's too): its
+        // WS_VISIBLE stays, where DefWindowProc's takes it (#2303,
+        // vis2303.c `controls`).
+        crate::win32::user::WM_SETREDRAW => 0,
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

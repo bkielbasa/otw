@@ -1883,6 +1883,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
+        // WM_SETREDRAW is the list view's own: its WS_VISIBLE stays, where
+        // DefWindowProc's takes it (#2303, vis2303.c `controls`).
+        user::WM_SETREDRAW => 0,
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

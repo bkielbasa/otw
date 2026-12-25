@@ -976,6 +976,9 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.remove(&hwnd);
             0
         }
+        // WM_SETREDRAW is the tree view's own: its WS_VISIBLE stays, where
+        // DefWindowProc's takes it (#2303, vis2303.c `controls`).
+        user::WM_SETREDRAW => 0,
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }
