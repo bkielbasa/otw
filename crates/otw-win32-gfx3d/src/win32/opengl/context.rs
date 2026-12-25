@@ -2210,6 +2210,14 @@ pub(super) struct Pass {
     skip: bool,
 }
 
+#[cfg(test)]
+impl Pass {
+    /// Its vertices as the vertex stage left them.
+    pub(super) fn vertices(&self) -> &[Vertex] {
+        &self.transformed
+    }
+}
+
 impl Pass {
     /// Draw it.
     pub(super) fn run(&mut self) {

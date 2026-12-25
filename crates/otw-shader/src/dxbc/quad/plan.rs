@@ -37,6 +37,8 @@ use super::super::{
 use super::{Lanes, Machine};
 
 mod forward;
+mod trim;
+pub(super) use trim::trim;
 
 /// Where a source is read from, as planned (before the bank is laid out).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +72,57 @@ pub struct Step {
     from: [u32; 3],
     swizzle: [[u8; 4]; 3],
     modifier: [u8; 3],
+    /// A copy left out (`forward`): it runs nothing.
+    gone: bool,
+    /// Its instruction.
+    pc: u32,
+    /// Planned (its fields say what it reads and writes), or `other`.
+    planned: bool,
+}
+
+impl Step {
+    /// A step that runs `run` for instruction `pc`, which is not planned
+    /// (a straight run's other instructions: `run` decodes it).
+    pub(super) fn other(run: Run, pc: u32) -> Step {
+        Step { run, to: To::Temp(0), mask: 0, saturate: false, from: [0; 3], swizzle: [[0, 1, 2, 3]; 3], modifier: [0; 3], gone: false, pc, planned: false }
+    }
+
+    /// Its instruction.
+    pub(super) fn pc(&self) -> usize {
+        self.pc as usize
+    }
+
+    /// Whether it is a copy left out.
+    pub(super) fn left_out(&self) -> bool {
+        self.gone
+    }
+
+    /// The temporary it writes and the components it writes there (None
+    /// for an output).
+    pub(super) fn temporary(&self) -> Option<(usize, u8)> {
+        match self.to {
+            To::Temp(i) => Some((i, self.mask)),
+            To::Output(_) => None,
+        }
+    }
+
+    /// Whether what it writes to component `c` (of opcode `opcode`) is
+    /// read only from bank components `uniform` marks (a bit per
+    /// component of each bank register): the same in every lane.
+    pub(super) fn uniform_result(&self, opcode: u16, c: usize, uniform: &[u8]) -> bool {
+        let count = runner(opcode).map_or(3, |r| r.1);
+        let dot = match opcode {
+            op::DP2 => 2,
+            op::DP3 => 3,
+            op::DP4 => 4,
+            _ => 0,
+        };
+        (0..count).all(|k| {
+            let bits = uniform.get(self.from[k] as usize).copied().unwrap_or(0);
+            let read = |i: usize| bits & (1 << self.swizzle[k][i]) != 0;
+            if dot > 0 { (0..dot).all(read) } else { read(c) }
+        })
+    }
 }
 
 /// The plan of a program: each instruction's step, or None for one that
@@ -121,8 +174,11 @@ impl Plan {
         };
         plan.steps = planned
             .iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(pc, p)| {
                 p.map(|(run, to, mask, saturate, sources)| Step {
+                    pc: pc as u32,
+                    planned: true,
                     run,
                     to,
                     mask,
@@ -130,6 +186,7 @@ impl Plan {
                     from: sources.map(|s| place(s.0)),
                     swizzle: sources.map(|s| s.1),
                     modifier: sources.map(|s| s.2),
+                    gone: false,
                 })
             })
             .collect();
@@ -142,9 +199,29 @@ impl Plan {
         self.temps + self.inputs.len() + self.constants.len() + self.immediates.len()
     }
 
+    /// The bank's registers that are the same in every lane of every quad
+    /// of a draw before a run starts, a bit per component: its constants
+    /// and immediates (not its temporaries or inputs).
+    pub(super) fn uniform_bank(&self) -> Vec<u8> {
+        let varying = self.temps + self.inputs.len();
+        (0..self.bank()).map(|r| if r < varying { 0 } else { 0xF }).collect()
+    }
+
+    /// Whether it is a plan of `program` (made for it, of its length).
+    pub(super) fn fits(&self, program: &Program) -> bool {
+        self.steps.len() == program.instructions.len()
+    }
+
     /// A quad's inputs, the constants and the immediates into `bank`,
     /// before it runs.
     pub(super) fn fill(&self, bank: &mut [Lanes], inputs: &[Vec<[u32; 4]>; 4], bindings: &dyn super::Bindings) {
+        self.fill_inputs(bank, inputs);
+        self.fill_fixed(bank, bindings);
+    }
+
+    /// A quad's inputs into `bank` (`fill`'s first part).
+    #[inline]
+    pub(super) fn fill_inputs(&self, bank: &mut [Lanes], inputs: &[Vec<[u32; 4]>; 4]) {
         let at = self.temps;
         for (register, &(i, read)) in bank.iter_mut().skip(at).zip(&self.inputs) {
             for c in 0..4 {
@@ -153,7 +230,12 @@ impl Plan {
                 }
             }
         }
-        let at = at + self.inputs.len();
+    }
+
+    /// The constants and the immediates into `bank` (`fill`'s second
+    /// part: the same for every quad of a draw).
+    pub(super) fn fill_fixed(&self, bank: &mut [Lanes], bindings: &dyn super::Bindings) {
+        let at = self.temps + self.inputs.len();
         for (register, &(slot, index)) in bank.iter_mut().skip(at).zip(&self.constants) {
             *register = bindings.constant(slot, index).map(|x| [x; 4]);
         }

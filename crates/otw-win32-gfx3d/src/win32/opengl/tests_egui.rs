@@ -234,6 +234,99 @@ fn eguis_shaders_run_a_quad_at_a_time() {
 }
 
 #[test]
+fn eguis_draws_run_straight_and_draw_as_the_quads_runs_did() {
+    // #2202: the uniforms decide every branch of egui's shader, so each
+    // draw's quads run straight; the picture is the one the quads' runs
+    // drew, for each of its settings.
+    use super::shading::{NO_STRAIGHT, STRAIGHT_DRAWS};
+    let (w, h) = (96, 72);
+    let mut settings: Vec<Settings> = [true, false].map(|dithering| Settings { dithering, ..Settings::default() }).to_vec();
+    settings.extend((0..6).map(|flags| Settings { predictable: Some(flags), ..Settings::default() }));
+    settings.extend([(0x2600, 0x812F), (0x2601, 0x2901), (0x2601, 0x8370)].map(|(filter, wrap)| Settings { filter, wrap, ..Settings::default() }));
+    for fs in [EGUI_FS.to_string(), egui_linear_fs()] {
+        for &s in &settings {
+            STRAIGHT_DRAWS.with(|n| n.set(0));
+            let straight = egui_picture(&fs, s, w, h, 60, false);
+            assert_eq!(STRAIGHT_DRAWS.with(core::cell::Cell::get), 4, "{s:?}: the frame's four draws");
+            NO_STRAIGHT.with(|n| n.set(true));
+            let quads = egui_picture(&fs, s, w, h, 60, false);
+            NO_STRAIGHT.with(|n| n.set(false));
+            assert_eq!(STRAIGHT_DRAWS.with(core::cell::Cell::get), 4, "{s:?}");
+            assert_eq!(differ(&straight, &quads), 0, "{s:?}");
+        }
+    }
+}
+
+#[test]
+fn vertices_four_at_a_time_come_out_as_one_by_one() {
+    // #2202: the vertex stage's four lanes against a run a vertex, bit
+    // for bit: egui's shader, one whose flow each vertex decides (its
+    // lanes part), and one whose loop runs away for some vertices only
+    // (they alone get zeros), for counts that fill the last four or not.
+    use super::shading::lanes::VERTICES;
+    let parts = "#version 330
+        layout(location = 0) in vec2 a_pos;
+        layout(location = 1) in vec2 a_tc;
+        layout(location = 2) in uint a_color;
+        out vec4 v;
+        void main() {
+            float s = 0.0;
+            for (int i = 0; i < gl_VertexID % 5; i++) { s += a_pos.x / float(i + 1); }
+            if (a_pos.y > 20.0) { v = vec4(s, sqrt(-a_tc.x), a_tc.y / 0.0, 1.0); } else { v = vec4(a_color & 255u) * s; }
+            gl_Position = vec4(a_pos / 48.0 - 1.0, s * 0.01, 1.0 + a_tc.x);
+        }";
+    let runs_away = "#version 330
+        layout(location = 0) in vec2 a_pos;
+        out vec4 v;
+        void main() {
+            float s = 0.0;
+            while (gl_VertexID % 7 == 3) { s += 1.0; }
+            v = vec4(s, a_pos, 1.0);
+            gl_Position = vec4(a_pos, 0.0, 1.0);
+        }";
+    let plain_fs = "#version 330
+        in vec4 v;
+        out vec4 colour;
+        void main() { colour = v; }";
+    for (vs, fs) in [(EGUI_VS, EGUI_FS), (parts, plain_fs), (runs_away, plain_fs)] {
+        // (A run away takes millions of steps: one draw of it.)
+        let counts: &[u32] = if vs == runs_away { &[5] } else { &[1, 2, 3, 5, 23, 24, 30, 63] };
+        for &count in counts {
+            let mut c = egui_context(96, 72, EGUI_FS, false, Settings::default());
+            if vs != EGUI_VS {
+                let name = c.program;
+                c.objects.programs.insert(name, program(vs, fs));
+            }
+            let vertices: Vec<ShadedVertex> = (0..count)
+                .map(|i| {
+                    let special = [0.0, -0.0, f32::NAN, f32::from_bits(1), f32::INFINITY, 7.25];
+                    let at = i as f32;
+                    ShadedVertex { id: i, ..vertex(&c, (at * 3.7, 72.0 - at * 1.3), (special[i as usize % 6], at / 9.0), 0x8040_2010u32.wrapping_mul(i + 1)) }
+                })
+                .collect();
+            let mut stage = |one_by_one: bool| {
+                FRAGMENT_AT_A_TIME.with(|f| f.set(one_by_one));
+                VERTICES.with(|n| n.set(0));
+                let pass = c.begin_program(GL_TRIANGLES, &vertices).expect("a program");
+                FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+                let bits: Vec<(Vec<u32>, Vec<u32>)> =
+                    pass.vertices().iter().map(|v| (v.position.iter().map(|x| x.to_bits()).collect(), v.values.iter().map(|x| x.to_bits()).collect())).collect();
+                pass.finish(&mut c);
+                (bits, VERTICES.with(core::cell::Cell::get))
+            };
+            let (alone, none) = stage(true);
+            let (together, four) = stage(false);
+            assert_eq!(none, 0);
+            assert_eq!(alone.len(), count as usize);
+            assert_eq!(together, alone, "{count} vertices");
+            if vs != runs_away {
+                assert_eq!(four, if count > 1 { count } else { 0 }, "{count} vertices");
+            }
+        }
+    }
+}
+
+#[test]
 fn eguis_fragment_shader_leaves_its_copies_out() {
     // Most of what a quad ran of it were the compiler's copies.
     let p = program(EGUI_VS, EGUI_FS);

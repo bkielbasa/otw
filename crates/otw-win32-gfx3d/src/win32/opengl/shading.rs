@@ -13,6 +13,7 @@ use crate::platform::prelude::*;
 
 use std::{collections::HashMap, rc::Rc};
 
+pub(super) mod lanes;
 mod plain;
 pub(super) mod rect;
 
@@ -87,6 +88,9 @@ pub(super) struct FragmentProgram {
     /// Its fragments of triangles run a 2x2 quad at a time (#323), here:
     /// an interpreted program `dxbc::quad` takes.
     pub(super) quad: Option<dxbc::Quad>,
+    /// The instructions its quads run when the draw's uniforms decide
+    /// its flow (`dxbc::Straight`, #2202).
+    straight: Option<dxbc::Straight>,
     /// Its textures are all plain 2D ones, sampled by their own
     /// parameters (what `fill_rect` reads).
     pub(super) plain: bool,
@@ -107,6 +111,20 @@ thread_local! {
     pub(super) static QUADS: core::cell::Cell<(u32, u32, u32)> = const { core::cell::Cell::new((0, 0, 0)) };
     /// Tests: every sample through `Texture::sample` (`plain`, to compare).
     pub(super) static NO_PLAIN: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    /// Tests: no straight runs (`dxbc::Straight`, to compare).
+    pub(super) static NO_STRAIGHT: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    /// Tests: the draws whose quads had a straight run.
+    pub(super) static STRAIGHT_DRAWS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+}
+
+/// Whether quads run straight when they can (`dxbc::Straight`; tests:
+/// not with `NO_STRAIGHT`, to compare).
+fn straight_runs() -> bool {
+    #[cfg(test)]
+    if NO_STRAIGHT.with(core::cell::Cell::get) {
+        return false;
+    }
+    true
 }
 
 /// Whether interpreted programs run a quad at a time.
@@ -456,14 +474,26 @@ impl Context {
                 let mut out = Vec::with_capacity(vertices.len());
                 {
                     let bound = Bound::new(&constants, &textures, &units, &sampler_units);
-                    for v in vertices {
-                        for (reg, source) in &sources {
-                            if let Some(slot) = inv.inputs.get_mut(*reg) {
-                                *slot = vertex_input(v, *source);
-                            }
+                    let mut lanes = lanes::VertexLanes::of(&vs.shader, &bound, vertices.len());
+                    let mut ran = false;
+                    for (i, v) in vertices.iter().enumerate() {
+                        // Four vertices at a time, else one (`lanes`).
+                        if let (0, Some(lanes)) = (i % 4, lanes.as_mut()) {
+                            ran = lanes.run(&vs.shader, &bound, &sources, &vertices[i..(i + 4).min(vertices.len())]);
                         }
-                        if dxbc::execute(&vs.shader, &mut inv, &bound).is_err() {
-                            inv.outputs.iter_mut().for_each(|o| *o = [0; 4]);
+                        if let (true, Some(lanes)) = (ran, lanes.as_ref()) {
+                            for (o, given) in inv.outputs.iter_mut().zip(lanes.outputs(i % 4)) {
+                                *o = *given;
+                            }
+                        } else {
+                            for (reg, source) in &sources {
+                                if let Some(slot) = inv.inputs.get_mut(*reg) {
+                                    *slot = vertex_input(v, *source);
+                                }
+                            }
+                            if dxbc::execute(&vs.shader, &mut inv, &bound).is_err() {
+                                inv.outputs.iter_mut().for_each(|o| *o = [0; 4]);
+                            }
                         }
                         let position = floats(inv.outputs.first().copied().unwrap_or([0; 4]));
                         if planes != 0 {
@@ -584,9 +614,20 @@ impl Context {
             quad.y_up = true;
             quad
         });
+        // Recorded with the draw's uniforms (its samples, which it takes
+        // to vary anyway, read no texture).
+        let straight = quad.as_ref().filter(|_| straight_runs()).and_then(|_| {
+            let none = HashMap::new();
+            dxbc::Straight::of(&fs.shader, &Bound::new(&constants, &none, &units, &sampler_units))
+        });
+        #[cfg(test)]
+        if straight.is_some() {
+            STRAIGHT_DRAWS.with(|n| n.set(n.get() + 1));
+        }
         FragmentProgram {
             derivatives,
             quad,
+            straight,
             plain,
             invocation: Invocation::new(&fs.shader),
             inputs,
@@ -710,6 +751,8 @@ impl FragmentProgram {
             scratch: _,
             derivatives,
             quad,
+            // Made from the program and the constants.
+            straight: _,
             plain,
         } = self;
         h.u64(Rc::as_ptr(linked) as usize as u64);
@@ -841,13 +884,14 @@ impl FragmentProgram {
     /// What shading its quads reads (shared), and its quad's registers:
     /// None when it does not run quads.
     pub(super) fn quad_shading(&mut self) -> Option<(QuadShading<'_>, &mut dxbc::Quad)> {
-        let FragmentProgram { linked, quad, inputs, constants, sampler_units, units, textures, height, derivatives, .. } = self;
+        let FragmentProgram { linked, quad, straight, inputs, constants, sampler_units, units, textures, height, derivatives, .. } = self;
         let (fs, quad) = (linked.fragment.as_ref()?, quad.as_mut()?);
         #[cfg(test)]
         let plain = !NO_PLAIN.with(core::cell::Cell::get);
         #[cfg(not(test))]
         let plain = true;
-        Some((QuadShading { shader: &fs.shader, inputs, constants, sampler_units, units, textures, height: *height, derivatives: *derivatives, plain }, quad))
+        let straight = straight.as_ref();
+        Some((QuadShading { shader: &fs.shader, straight, inputs, constants, sampler_units, units, textures, height: *height, derivatives: *derivatives, plain }, quad))
     }
 }
 
@@ -869,6 +913,7 @@ pub(super) fn count_quads(quads: u32, helpers: bool, lanes: [u32; 4]) {
 /// nothing a thread owns: the program's `Rc` stays with the caller).
 pub(super) struct QuadShading<'a> {
     shader: &'a dxbc::Shader,
+    straight: Option<&'a dxbc::Straight>,
     inputs: &'a [(usize, Source)],
     constants: &'a [[u32; 4]],
     sampler_units: &'a [u32],
@@ -902,7 +947,7 @@ impl<'a> QuadShading<'a> {
     /// `shade` with what `bound` resolved (from this, for this draw).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn shade_with(&self, bound: &Bound, quad: &mut dxbc::Quad, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> (u8, bool) {
-        let QuadShading { shader, inputs, height, derivatives, .. } = *self;
+        let QuadShading { shader, straight, inputs, height, derivatives, .. } = *self;
         let Some(&first) = lanes.iter().find(|&&i| i != u32::MAX) else { return (0, false) };
         let first = pending.whole(first);
         let (x0, y0) = (first.x & !1, first.y & !1);
@@ -928,7 +973,12 @@ impl<'a> QuadShading<'a> {
                 fill(&raster::Fragment { x, y, values: scratch, ..first });
             }
         }
-        if dxbc::execute_quad(shader, quad, bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {
+        let lanes4 = dxbc::Lanes4 { pixels, derivatives: helpers.is_some() };
+        let ran = match straight {
+            Some(straight) => dxbc::execute_straight(shader, straight, quad, bound, lanes4),
+            None => dxbc::execute_quad(shader, quad, bound, lanes4),
+        };
+        if ran.is_err() {
             return (0, helpers.is_some());
         }
         (pixels & !quad.discarded, helpers.is_some())

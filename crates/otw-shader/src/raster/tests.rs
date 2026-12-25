@@ -428,3 +428,13 @@ fn a_triangle_rasterizes_without_allocating() {
     assert_eq!(last.len(), n);
     assert_eq!(last[1], a.values[1], "flat from the provoking vertex");
 }
+
+#[test]
+fn unpacked_bytes_are_their_quotients_by_255() {
+    // The table (#2202) holds what the division gives, bit for bit.
+    for byte in 0..=255u32 {
+        let c = byte << 24 | (255 - byte) << 16 | (byte ^ 0x5A) << 8 | byte;
+        let want = [(255 - byte) as f32 / 255.0, (byte ^ 0x5A) as f32 / 255.0, byte as f32 / 255.0, byte as f32 / 255.0];
+        assert_eq!(unpack_argb(c).map(f32::to_bits), want.map(f32::to_bits), "{byte}");
+    }
+}

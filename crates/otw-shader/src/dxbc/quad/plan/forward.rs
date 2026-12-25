@@ -20,7 +20,7 @@ use super::{runner, Step, To};
 
 /// Where a step reads: per source, the bank register and the components
 /// read (bit per component), for the sources the opcode has.
-fn reads(program: &Program, pc: usize, s: &Step) -> Vec<(usize, usize, u8)> {
+pub(super) fn reads(program: &Program, pc: usize, s: &Step) -> Vec<(usize, usize, u8)> {
     let opcode = program.instructions[pc].opcode;
     let count = runner(opcode).map_or(0, |r| r.1);
     let dot = match opcode {
@@ -120,6 +120,7 @@ pub(super) fn copies(program: &Program, steps: &mut [Option<Step>], temps: usize
         gone[m] = true;
         if let Some(s) = steps[m].as_mut() {
             s.run = skip;
+            s.gone = true;
         }
     }
     gone.iter().filter(|&&g| g).count()

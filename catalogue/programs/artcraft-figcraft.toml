@@ -12,4 +12,4 @@ upstream = "ArtCraft.FigCraft"
 architectures = ["x64"]
 kind = "msi"
 status = "untested"
-notes = "Installs and shows its home screen on OTW; clicking New design file opens a new design file (#2052). A frame takes about 0.15 to 0.25 seconds on OTW's software renderer with 4 processors."
+notes = "Installs and shows its home screen on OTW; clicking New design file opens a new design file (#2052). A frame takes about 0.1 seconds on OTW's software renderer with 4 processors (#2202)."

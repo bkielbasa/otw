@@ -933,9 +933,23 @@ pub fn pack_argb(c: [f32; 4]) -> u32 {
     (byte(c[3]) << 24) | (byte(c[0]) << 16) | (byte(c[1]) << 8) | byte(c[2])
 }
 
+/// `byte as f32 / 255.0` for each byte, computed when compiling (#2202:
+/// a bilinear sample unpacked 16 bytes, each a division): the same
+/// correctly rounded quotients.
+static UNORM8: [f32; 256] = {
+    let mut table = [0.0; 256];
+    let mut i = 0;
+    while i < 256 {
+        table[i] = i as f32 / 255.0;
+        i += 1;
+    }
+    table
+};
+
 /// 0xAARRGGBB as a colour.
+#[inline]
 pub fn unpack_argb(c: u32) -> [f32; 4] {
-    let ch = |shift: u32| ((c >> shift) & 0xFF) as f32 / 255.0;
+    let ch = |shift: u32| UNORM8[((c >> shift) & 0xFF) as usize];
     [ch(16), ch(8), ch(0), ch(24)]
 }
 

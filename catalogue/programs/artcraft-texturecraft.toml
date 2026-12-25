@@ -13,4 +13,4 @@ architectures = ["x64"]
 kind = "msi"
 status = "untested"
 checked_on = "0.6"
-notes = "Installs and shows its main window with its material library on OTW (#2010); its File menu opens and Ctrl+N opens the New Project dialog. A project needs a 3D mesh; the dialog takes clicks (its check boxes, and Select... opens the file dialog), with a frame of about half a second on OTW's software renderer with 4 processors (#2052)."
+notes = "Installs and shows its main window with its material library on OTW (#2010); its File menu opens and Ctrl+N opens the New Project dialog. A project needs a 3D mesh; the dialog takes clicks (its check boxes, and Select... opens the file dialog), with a frame of about 0.3 seconds on OTW's software renderer with 4 processors (#2202)."

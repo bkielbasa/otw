@@ -50,7 +50,7 @@ pub mod testing;
 
 pub use decode::{Access, Phase};
 pub use exec::{execute, execute_helper, resume, Run, STEP_LIMIT};
-pub use quad::{execute_quad, Lanes4, Quad};
+pub use quad::{execute_quad, execute_straight, Lanes4, Quad, Straight};
 /// The decoded form, for front ends that build programs themselves (the
 /// GLSL compiler of `opengl::glsl`).
 pub use decode::{file, op, Instruction, Operand, Program, Relative};
@@ -102,7 +102,8 @@ pub struct Shader {
     /// A pixel shader's helper program, for the runs that only record its
     /// derivative points (see `helper`).
     pub helper: Option<decode::Program>,
-    /// A pixel shader that runs a 2x2 quad at a time (see `quad`).
+    /// A pixel shader that runs a 2x2 quad at a time (see `quad`), or an
+    /// assembled vertex shader that runs four vertices at a time.
     pub quad: bool,
     /// Its arithmetic planned for those runs (see `quad::plan`).
     plan: quad::Plan,
@@ -194,7 +195,8 @@ impl Shader {
     pub fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
         program.link()?;
         let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
-        let quad = stage == Stage::Pixel && quad::supported(&program);
+        // (A vertex shader's four lanes are four vertices, #2202.)
+        let quad = matches!(stage, Stage::Pixel | Stage::Vertex) && quad::supported(&program);
         let plan = if quad { quad::Plan::of(&program) } else { quad::Plan::default() };
         Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program, helper, quad, plan })
     }
