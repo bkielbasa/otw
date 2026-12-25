@@ -804,7 +804,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "ldexp" | "scalbn" => {
             let exp = p(usize::from(!memory.is_arm64())) as i32;
-            let v = f64_arg(memory, 0) * 2f64.powi(exp);
+            let v = super::frexp::ldexp(f64_arg(memory, 0), exp);
             memory.set_xmm0(v.to_bits());
             ok(0)
         }
@@ -816,14 +816,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "frexp" => {
             let out = p(usize::from(!memory.is_arm64()));
-            let v = f64_arg(memory, 0);
-            let (mantissa, exponent) = if v == 0.0 || !v.is_finite() {
-                (v, 0)
-            } else {
-                let e = v.abs().log2().floor() as i32 + 1;
-                let m = v / 2f64.powi(e);
-                if m.abs() >= 1.0 { (m / 2.0, e + 1) } else if m.abs() < 0.5 { (m * 2.0, e - 1) } else { (m, e) }
-            };
+            let (mantissa, exponent) = super::frexp::frexp(f64_arg(memory, 0));
             let _ = memory.write_u32(out, exponent as u32);
             memory.set_xmm0(mantissa.to_bits());
             ok(0)

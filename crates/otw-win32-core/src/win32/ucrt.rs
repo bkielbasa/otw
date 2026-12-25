@@ -75,6 +75,10 @@ mod secure;
 pub mod wctype;
 #[cfg(test)]
 mod gimp2146_tests;
+// GIMP 3's pluginrc (#2176).
+mod frexp;
+#[cfg(test)]
+mod frexp_tests;
 
 pub use args::*;
 pub use callbacks::*;
