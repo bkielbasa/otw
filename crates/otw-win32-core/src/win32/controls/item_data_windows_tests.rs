@@ -6,8 +6,8 @@
 //! copy its 4 or 8 bytes and answer their size, as LB_GETTEXTLEN /
 //! CB_GETLBTEXTLEN do, LB_SETITEMDATA / CB_SETITEMDATA answer 1 and keep
 //! 0xFFFFFFFF and -1 apart, WM_MEASUREITEM and WM_DRAWITEM carry the data,
-//! and no call changes the last error. (The combo field's own
-//! WM_DRAWITEM is left out until OTW sends it, #2187.)
+//! and no call changes the last error. The combo field's own
+//! WM_DRAWITEM (#2187) is the output's last draw-item.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -228,11 +228,8 @@ fn replay<M: Parent>(m: &mut M, x64: bool, expected: &str) {
     let base = if x64 { 0x8_0000_0000 } else { 0x2_0000 };
     let mut run = Run { ctx, m, x64, base, logging: false, lines: Vec::new() };
     run.main();
-    // (The combo's field drawn by its parent, the last draw-item, is not
-    // sent by OTW yet: #2187.)
-    let field = if x64 { "draw-item type=3 item=0 data=0x123456789abcdef0" } else { "draw-item type=3 item=0 data=0x9abcdef0" };
-    let expected: Vec<&str> = expected.lines().filter(|line| !line.starts_with('#') && *line != field).collect();
-    assert!(!run.lines.iter().any(|line| line == field), "#2187 is done: replay the field's line");
+    // (The last draw-item is the combo's field, drawn by its parent: #2187.)
+    let expected: Vec<&str> = expected.lines().filter(|line| !line.starts_with('#')).collect();
     for (index, (got, want)) in run.lines.iter().zip(&expected).enumerate() {
         assert_eq!(got, want, "line {} (x64 {x64}); OTW's so far:\n{}", index + 1, run.lines[..=index].join("\n"));
     }
