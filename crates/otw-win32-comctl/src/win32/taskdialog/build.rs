@@ -49,14 +49,16 @@ pub fn place(work: Rect, over: Option<Rect>, size: (i32, i32), frame: (i32, i32)
 
 /// The icon `value` names, as pszMainIcon and pszFooterIcon do: an icon
 /// handle (`handle`: TDF_USE_HICON_*), a TD_*_ICON, or a resource of
-/// the program's; 0 without one.
-pub(super) fn icon_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: &Config, value: u32, handle: bool) -> u32 {
+/// the program's (its name whole: a 64-bit program's may be above 4 GiB,
+/// #2170); 0 without one.
+pub(super) fn icon_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: &Config, value: u64, handle: bool) -> u32 {
     if handle {
-        value
-    } else if let Some(id) = stock_icon(value) {
+        // (An HICON: OTW's handle.)
+        value as u32
+    } else if let Some(id) = u32::try_from(value).ok().and_then(stock_icon) {
         user::load_icon(ctx, memory, 0, id)
     } else if value != 0 && config.instance != 0 {
-        user::load_icon(ctx, memory, config.instance, value)
+        user::load_icon_at(ctx, memory, config.instance, value)
     } else {
         0
     }

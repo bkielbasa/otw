@@ -358,7 +358,9 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
             1
         }
         TDM_NAVIGATE_PAGE => {
-            if let Some(config) = read_config(ctx, memory, lparam) {
+            // (The TASKDIALOGCONFIG whole as the program sent it, #2170.)
+            let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if let Some(config) = read_config_at(ctx, memory, lparam) {
                 navigate(ctx, memory, hwnd, config);
             }
             answer(0)
@@ -414,7 +416,8 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
         // again for the new text, where it is; TDM_UPDATE_ELEMENT_TEXT
         // puts the text in the room the element has.
         TDM_SET_ELEMENT_TEXT | TDM_UPDATE_ELEMENT_TEXT if wparam < 4 => {
-            let units = text(ctx, memory, task.config.instance, u64::from(lparam));
+            // (The text whole as the program sent it, #2170.)
+            let units = text(ctx, memory, task.config.instance, crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1);
             let markup = task.config.flags & TDF_ENABLE_HYPERLINKS != 0 && wparam != 3;
             let changed = with_task(ctx, hwnd, |t| {
                 let element = [&mut t.config.content, &mut t.config.expanded, &mut t.config.footer, &mut t.config.main];
@@ -446,6 +449,8 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
             let main = wparam == 0;
             let flag = if main { TDF_USE_HICON_MAIN } else { TDF_USE_HICON_FOOTER };
             let handle = task.config.flags & flag != 0;
+            // (lParam whole as the program sent it, #2170.)
+            let lparam = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
             let icon = if !main && task.config.footer.is_empty() { 0 } else { icon_of(ctx, memory, &task.config, lparam, handle) };
             with_task(ctx, hwnd, |t| {
                 if main {

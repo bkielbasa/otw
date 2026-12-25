@@ -38,7 +38,7 @@ use crate::platform::prelude::*;
 use crate::win32::{
     controls,
     gfx::Rect,
-    unicode, user, ApiContext, ApiOutcome, GuestMemory,
+    unicode, user, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
 
 mod layout;
@@ -48,6 +48,8 @@ mod messages;
 mod test_support;
 #[cfg(test)]
 mod config_tests;
+#[cfg(test)]
+mod config_high_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
@@ -144,8 +146,9 @@ pub struct Config {
     pub common: u32,
     pub title: Vec<u16>,
     /// pszMainIcon as given: TD_*_ICON, a resource of `instance`, or an
-    /// icon handle with TDF_USE_HICON_MAIN.
-    pub icon: u32,
+    /// icon handle with TDF_USE_HICON_MAIN; whole, a 64-bit program's
+    /// resource name may be above 4 GiB (#2170).
+    pub icon: u64,
     pub main: Vec<u16>,
     pub content: Vec<u16>,
     pub buttons: Vec<(u32, Vec<u16>)>,
@@ -160,7 +163,7 @@ pub struct Config {
     pub collapsed_label: Vec<u16>,
     /// pszFooterIcon, as `icon` (an icon handle with
     /// TDF_USE_HICON_FOOTER).
-    pub footer_icon: u32,
+    pub footer_icon: u64,
     pub footer: Vec<u16>,
     pub callback: u64,
     pub data: u64,
@@ -322,43 +325,49 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     if args.len() < count {
         return None;
     }
+    // A 64-bit program's strings, structure and outs whole (they may be
+    // above 4 GiB), its module as the subsystem knows it (#2170).
+    let whole = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     let value = match name {
         // TaskDialog(owner, instance, title, main instruction, content,
         // common buttons, icon, &button).
         "TaskDialog" => {
-            let instance = args[1];
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, whole(1));
             let config = Config {
                 owner: args[0],
                 instance,
                 common: args[5],
-                title: text(ctx, memory, instance, u64::from(args[2])),
-                main: text(ctx, memory, instance, u64::from(args[3])),
-                content: text(ctx, memory, instance, u64::from(args[4])),
-                icon: args[6],
+                title: text(ctx, memory, instance, whole(2)),
+                main: text(ctx, memory, instance, whole(3)),
+                content: text(ctx, memory, instance, whole(4)),
+                icon: whole(6),
                 ..Config::default()
             };
             let (button, _, _) = run(ctx, memory, config);
-            if args[7] != 0 {
-                let _ = memory.write_u32(args[7], button);
+            let out = whole(7);
+            if out != 0 {
+                let _ = memory.write_u32_at(out, button);
             }
             S_OK
         }
         // TaskDialogIndirect(config, &button, &radio button, &verified).
-        "TaskDialogIndirect" => match read_config(ctx, memory, args[0]) {
+        "TaskDialogIndirect" => match read_config_at(ctx, memory, whole(0)) {
             Some(config) => {
                 let (button, radio, verified) = run(ctx, memory, config);
                 // (No radio button chosen: Windows leaves *pnRadioButton
                 // as it was, `taskdlg.c` run 50482663237.)
-                for (va, value) in [(args[1], button), (args[2], radio), (args[3], u32::from(verified))] {
-                    if va != 0 && (va != args[2] || radio != 0) {
-                        let _ = memory.write_u32(va, value);
+                for (index, value) in [(1, button), (2, radio), (3, u32::from(verified))] {
+                    let out = whole(index);
+                    if out != 0 && (index != 2 || radio != 0) {
+                        let _ = memory.write_u32_at(out, value);
                     }
                 }
                 S_OK
             }
             None => {
-                if args[1] != 0 {
-                    let _ = memory.write_u32(args[1], 0);
+                let out = whole(1);
+                if out != 0 {
+                    let _ = memory.write_u32_at(out, 0);
                 }
                 E_INVALIDARG
             }
@@ -370,7 +379,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 }
 
 /// A string a task dialog is given: text, or a string resource of
-/// `instance` (MAKEINTRESOURCE).
+/// `instance` (MAKEINTRESOURCE). `value` whole: a 64-bit program's text
+/// may be above 4 GiB, its low half under 0x10000 no ID (#2170).
 fn text(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, value: u64) -> Vec<u16> {
     match value {
         0 => Vec::new(),
@@ -378,7 +388,7 @@ fn text(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, value: u6
             let module = if instance != 0 { instance } else { ctx.image_base };
             user::resource_string_units(memory, module, value as u32).unwrap_or_default()
         }
-        _ => unicode::read_wstr(memory, value as u32),
+        _ => unicode::read_wstr_at(memory, value),
     }
 }
 
@@ -395,40 +405,49 @@ pub fn config_size(ptr_size: u32) -> u32 {
 /// The TASKDIALOGCONFIG at `va` in the process's layout; None without
 /// one or with another cbSize.
 pub fn read_config(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<Config> {
+    read_config_at(ctx, memory, u64::from(va))
+}
+
+/// [`read_config`] of a TASKDIALOGCONFIG at its whole address: a 64-bit
+/// program's (packed, 160 bytes), its strings and its button arrays may
+/// be above 4 GiB, and its module's high view is the one the subsystem
+/// knows at its low address (#2170).
+pub fn read_config_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> Option<Config> {
     let ptr_size = memory.ptr_size();
-    if va == 0 || memory.read_u32(va)? != config_size(ptr_size) {
+    if va == 0 || memory.read_u32_at(va)? != config_size(ptr_size) {
         return None;
     }
     let mut at = va + 4;
     let mut next = |memory: &mut dyn GuestMemory, pointer: bool| -> u64 {
-        let value = if pointer { memory.read_ptr(at).unwrap_or(0) } else { u64::from(memory.read_u32(at).unwrap_or(0)) };
-        at += if pointer { ptr_size } else { 4 };
+        let value = if pointer { memory.read_ptr_at(at).unwrap_or(0) } else { u64::from(memory.read_u32_at(at).unwrap_or(0)) };
+        at += u64::from(if pointer { ptr_size } else { 4 });
         value
     };
     let owner = next(memory, true) as u32;
-    let instance = next(memory, true) as u32;
+    let instance = next(memory, true);
+    let instance = crate::win32::vmem::images::internal_address(ctx, memory, instance);
     let flags = next(memory, false) as u32;
     let common = next(memory, false) as u32;
     let title = next(memory, true);
-    let icon = next(memory, true) as u32;
+    let icon = next(memory, true);
     let main = next(memory, true);
     let content = next(memory, true);
-    let (button_count, buttons, default_button) = (next(memory, false) as u32, next(memory, true) as u32, next(memory, false) as u32);
-    let (radio_count, radios, default_radio) = (next(memory, false) as u32, next(memory, true) as u32, next(memory, false) as u32);
+    let (button_count, buttons, default_button) = (next(memory, false) as u32, next(memory, true), next(memory, false) as u32);
+    let (radio_count, radios, default_radio) = (next(memory, false) as u32, next(memory, true), next(memory, false) as u32);
     let verification = next(memory, true);
     let expanded = next(memory, true);
-    let (expanded_label, collapsed_label, footer_icon) = (next(memory, true), next(memory, true), next(memory, true) as u32);
+    let (expanded_label, collapsed_label, footer_icon) = (next(memory, true), next(memory, true), next(memory, true));
     let footer = next(memory, true);
     let callback = next(memory, true);
     let data = next(memory, true);
     let width = next(memory, false) as u32;
     // TASKDIALOG_BUTTON: an id and its text, packed.
-    let list = |memory: &mut dyn GuestMemory, count: u32, array: u32| -> Vec<(u32, Vec<u16>)> {
+    let list = |memory: &mut dyn GuestMemory, count: u32, array: u64| -> Vec<(u32, Vec<u16>)> {
         (0..count.min(64))
             .filter(|_| array != 0)
             .map(|i| {
-                let entry = array + i * (4 + ptr_size);
-                let (id, label) = (memory.read_u32(entry).unwrap_or(0), memory.read_ptr(entry + 4).unwrap_or(0));
+                let entry = array + u64::from(i * (4 + ptr_size));
+                let (id, label) = (memory.read_u32_at(entry).unwrap_or(0), memory.read_ptr_at(entry + 4).unwrap_or(0));
                 (id, text(ctx, memory, instance, label))
             })
             .collect()

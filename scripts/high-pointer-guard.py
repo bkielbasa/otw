@@ -855,6 +855,8 @@ GUARDED = {
     # LoadStringW's buffer.
     "LoadIconA", "LoadIconW", "LoadImageA", "LoadImageW", "LoadCursorA", "LoadCursorW",
     "LoadBitmapA", "LoadBitmapW", "LoadCursorFromFileA", "LoadCursorFromFileW", "LoadStringW",
+    # #2170: the task dialog's TASKDIALOGCONFIG, strings and outs.
+    "TaskDialog", "TaskDialogIndirect",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
