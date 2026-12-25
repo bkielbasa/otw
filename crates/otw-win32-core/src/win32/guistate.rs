@@ -164,8 +164,9 @@ pub struct ControlState {
     pub border: bool,
     /// LISTBOX / COMBOBOX items with their item data, and their text as
     /// UTF-16 when it says more than its ANSI form (a unit for each of
-    /// its bytes; empty: the ANSI text is all), #677.
-    pub items: Vec<(Vec<u8>, u32, Vec<u16>)>,
+    /// its bytes; empty: the ANSI text is all), #677. The item data is
+    /// pointer-sized: a 64-bit program's is kept whole (#2082).
+    pub items: Vec<(Vec<u8>, u64, Vec<u16>)>,
     pub selected: i32,
     /// LISTBOX with LBS_MULTIPLESEL or LBS_EXTENDEDSEL: the items
     /// selected, in order (`selected` is then the caret item).

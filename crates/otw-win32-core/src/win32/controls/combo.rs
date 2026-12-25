@@ -418,7 +418,7 @@ pub(super) const CBS_OWNERDRAWVARIABLE: u32 = 0x20;
 /// it is added) and the height it would have (its field: the font's
 /// cell and 2, 18 in the System font; its rows: the font's cell, 16).
 /// The height the parent leaves.
-pub(super) fn combo_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, item: i32, height: i32, data: u32) -> i32 {
+pub(super) fn combo_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, item: i32, height: i32, data: u64) -> i32 {
     let Some((parent, id, width)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.parent, w.id, w.width)) else { return height };
     let at = user::scratch(ctx, 32);
     if at == 0 || parent == 0 {
@@ -426,9 +426,11 @@ pub(super) fn combo_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
         return height;
     }
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
-    for (index, value) in [3, id, item as u32, width as u32, height as u32, data].into_iter().enumerate() {
+    for (index, value) in [3, id, item as u32, width as u32, height as u32].into_iter().enumerate() {
         view.set(memory, index, value);
     }
+    // (itemData pointer-sized, whole, #2082.)
+    view.set_wide(memory, 5, data);
     send(ctx, memory, parent, WM_MEASUREITEM, id, at);
     let answered = view.get32(memory, 4) as i32;
     user::free_scratch(ctx, at);

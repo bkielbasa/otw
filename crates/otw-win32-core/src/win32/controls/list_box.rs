@@ -161,7 +161,7 @@ pub(super) fn lb_item_from_point(window: &crate::win32::GuestWindow, y: i32) -> 
 /// box's list's the combo's parent (ODT_COMBOBOX, the combo's id, its
 /// width), with the height of the font's row whatever the others were
 /// given (#997, run 50504955567); the height it leaves.
-fn lb_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32, data: u32) -> i32 {
+fn lb_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32, data: u64) -> i32 {
     let Some((combo, parent, id, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.control.combo_of, w.parent, w.id, client_size(w).0, lb_item_height(w))) else { return 0 };
     if combo != 0 {
         let font_row = combo_font_row_height(ctx, combo);
@@ -173,9 +173,11 @@ fn lb_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
         return height;
     }
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
-    for (field, value) in [ODT_LISTBOX, id, index as u32, width as u32, height as u32, data].into_iter().enumerate() {
+    for (field, value) in [ODT_LISTBOX, id, index as u32, width as u32, height as u32].into_iter().enumerate() {
         view.set(memory, field, value);
     }
+    // (itemData pointer-sized, whole, #2082.)
+    view.set_wide(memory, 5, data);
     send(ctx, memory, parent, WM_MEASUREITEM, id, at);
     let answered = view.get32(memory, 4) as i32;
     user::free_scratch(ctx, at);
@@ -391,7 +393,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
 
 /// A list item's text as UTF-16 (#677): what it was given whole, else
 /// its ANSI text through the code page.
-pub(crate) fn item_units(item: &(Vec<u8>, u32, Vec<u16>)) -> Vec<u16> {
+pub(crate) fn item_units(item: &(Vec<u8>, u64, Vec<u16>)) -> Vec<u16> {
     if !item.2.is_empty() && item.2.len() == item.0.len() {
         item.2.clone()
     } else {
@@ -401,7 +403,7 @@ pub(crate) fn item_units(item: &(Vec<u8>, u32, Vec<u16>)) -> Vec<u16> {
 
 /// A list item made of `units` (the text it was given): its ANSI text, a
 /// byte a unit, and the UTF-16 text when that says more (#677).
-pub(crate) fn list_item(units: Vec<u16>, data: u32) -> (Vec<u8>, u32, Vec<u16>) {
+pub(crate) fn list_item(units: Vec<u16>, data: u64) -> (Vec<u8>, u64, Vec<u16>) {
     let ansi = crate::win32::unicode::ansi_per_unit(&units);
     let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
     (ansi, data, wide)
@@ -411,7 +413,7 @@ pub(crate) fn list_item(units: Vec<u16>, data: u32) -> (Vec<u8>, u32, Vec<u16>) 
 /// `start` (round to it) that is `text` or starts with it, ignoring the
 /// case of ASCII letters; compared as UTF-16, so a Unicode program's
 /// Polish items are told apart (#677).
-fn find_item(items: &[(Vec<u8>, u32, Vec<u16>)], start: i32, text: &[u16], exact: bool) -> i32 {
+fn find_item(items: &[(Vec<u8>, u64, Vec<u16>)], start: i32, text: &[u16], exact: bool) -> i32 {
     let lower = |units: &[u16]| -> Vec<u16> { units.iter().map(|&u| if u < 0x80 { u16::from((u as u8).to_ascii_lowercase()) } else { u }).collect() };
     let text = lower(text);
     let n = items.len();
@@ -440,11 +442,14 @@ pub(super) fn list_message(
         0x0180 | 0x0181 => {
             // (A W caller's text whole, #677.)
             let units = if has_strings { read_text(ctx, memory, lparam) } else { Vec::new() };
-            let item = list_item(units, if has_strings { 0 } else { lparam });
+            // (Without LBS_HASSTRINGS the lParam is the item's data,
+            // pointer-sized: a 64-bit program's whole, #2082.)
+            let data = item_data(ctx, lparam);
+            let item = list_item(units, if has_strings { 0 } else { data });
             // (LBS_SORT: a combo box's list has it for CBS_SORT, #861.)
             let sorted = window_style(ctx, hwnd) & 0x2 != 0 && lb_msg == 0x0180;
             let at = (lb_msg == 0x0181 && wparam as i32 >= 0).then_some(wparam as usize);
-            add_item(ctx, memory, hwnd, item, at, sorted, lparam)? as u32
+            add_item(ctx, memory, hwnd, item, at, sorted, data)? as u32
         }
         // LB_DIR and LB_ADDFILE (#1566).
         0x018D => {
@@ -478,6 +483,23 @@ pub(super) fn sorts_before(new: &[u16], item: &[u16]) -> bool {
     key(new) < key(item)
 }
 
+/// An item's data a list box is given as `lparam` (LB_SETITEMDATA,
+/// LB_ADDSTRING without LBS_HASSTRINGS): a ULONG_PTR, a 64-bit
+/// program's whole (#2082).
+pub(super) fn item_data(ctx: &ApiContext, lparam: u32) -> u64 {
+    crate::win32::x64::whole(ctx, lparam)
+}
+
+/// An item's data as the LRESULT of LB_GETITEMDATA: a 64-bit program
+/// gets it exactly as it was set, no sign extension added (#2082).
+fn data_result(ctx: &ApiContext, memory: &dyn GuestMemory, data: u64) -> u32 {
+    if memory.ptr_size() == 8 {
+        crate::win32::x64::give_back_exact(ctx, data)
+    } else {
+        data as u32
+    }
+}
+
 /// The text at `va` a list box is given (a W caller's whole, #677).
 fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
     // (Whole: a 64-bit program's text may be above 4 GiB, its low half
@@ -496,10 +518,10 @@ pub(super) fn add_item(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hwnd: u32,
-    (text, data, wide): (Vec<u8>, u32, Vec<u16>),
+    (text, data, wide): (Vec<u8>, u64, Vec<u16>),
     at: Option<usize>,
     sorted: bool,
-    lparam: u32,
+    lparam: u64,
 ) -> Option<usize> {
     let mut shared = ctx.shared.borrow_mut();
     let w = shared.gui.window_mut(hwnd)?;
@@ -775,8 +797,11 @@ fn list_message_rest(
                         crate::win32::unicode::wide_reply(ctx, text, &item_units(&item));
                         text.len() as u32
                     } else {
-                        let _ = memory.write_u32_at(buffer, data);
-                        4
+                        // (The item's data, a ULONG_PTR: 8 bytes in a
+                        // 64-bit program, #2082.)
+                        let size = memory.ptr_size();
+                        let _ = memory.write_bytes_at(buffer, &data.to_le_bytes()[..size as usize]);
+                        size
                     }
                 }
                 None => err,
@@ -842,19 +867,19 @@ fn list_message_rest(
             .gui
             .window(hwnd)
             .map(|w| if lb_multi(w) { w.control.marked.len() as u32 } else { (w.control.selected >= 0) as u32 })?,
-        0x0199 => ctx
-            .shared
-            .borrow()
-            .gui
-            .window(hwnd)
-            .and_then(|w| w.control.items.get(wparam as usize).map(|(_, d, _)| *d))
-            .unwrap_or(err),
+        // LB_GETITEMDATA and LB_SETITEMDATA: the data pointer-sized, a
+        // 64-bit program's whole both ways (#2082).
+        0x0199 => {
+            let data = ctx.shared.borrow().gui.window(hwnd).and_then(|w| w.control.items.get(wparam as usize).map(|(_, d, _)| *d));
+            data.map_or(err, |data| data_result(ctx, memory, data))
+        }
         0x019A => {
+            let data = item_data(ctx, lparam);
             let mut shared = ctx.shared.borrow_mut();
             let w = shared.gui.window_mut(hwnd)?;
             match w.control.items.get_mut(wparam as usize) {
                 Some(item) => {
-                    item.1 = lparam;
+                    item.1 = data;
                     0
                 }
                 None => err,
@@ -1105,7 +1130,11 @@ pub(super) fn listbox_proc(
     wparam: u32,
     lparam: u32,
 ) -> u32 {
-    let has_strings = window_style(ctx, hwnd) & 0x30 != 0x10 || window_style(ctx, hwnd) & 0x40 != 0;
+    // (An owner-drawn list, LBS_OWNERDRAWFIXED or LBS_OWNERDRAWVARIABLE,
+    // keeps strings only with LBS_HASSTRINGS: a variable one without it
+    // took its items' data for text pointers, #2082; its combo box's
+    // list already so.)
+    let has_strings = window_style(ctx, hwnd) & 0x30 == 0 || window_style(ctx, hwnd) & 0x40 != 0;
     if let Some(result) = list_message(ctx, memory, hwnd, msg, wparam, lparam, has_strings) {
         // Items added, removed or made taller, or the list scrolled: the
         // scroll bar shows while they do not fit.

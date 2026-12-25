@@ -1442,7 +1442,7 @@ fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     }
     let list = controls::dialog_item_of(ctx, dialog, FILE_LIST_ID);
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(list) {
-        window.control.items = entries.iter().map(|e| controls::list_item(shown(e).encode_utf16().collect(), u32::from(e.1))).collect();
+        window.control.items = entries.iter().map(|e| controls::list_item(shown(e).encode_utf16().collect(), u64::from(e.1))).collect();
         window.control.selected = -1;
         window.control.marked.clear();
         window.control.top = 0;

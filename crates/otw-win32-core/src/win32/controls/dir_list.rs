@@ -128,7 +128,7 @@ pub(super) fn drive_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec
 /// A list item of a found name: its UTF-16 text, and as ANSI each
 /// character the code page lacks as its best fit, as an ANSI program
 /// reads a name from Windows' list (`z\xf3lw.dat` for `żółw.dat`).
-fn name_item(units: Vec<u16>) -> (Vec<u8>, u32, Vec<u16>) {
+fn name_item(units: Vec<u16>) -> (Vec<u8>, u64, Vec<u16>) {
     let ansi = crate::win32::unicode::fit_per_unit(&units);
     let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
     (ansi, 0, wide)

@@ -91,7 +91,12 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     ensure_combo_parts(ctx, memory, hwnd, msg);
     // (Its items are its list window's, #861.)
     let list = list_of(ctx, hwnd);
-    let field = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new(memory, &COMBOBOXEXITEM, lparam).get32(memory, index);
+    // (The COMBOBOXEXITEM whole, its pointer-sized fields whole: a 64-bit
+    // program's above 4 GiB, its lParam all of it, #2082. x64 offsets:
+    // mask 0, iItem 8, pszText 16, cchTextMax 24, lParam 48; 56 bytes.)
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+    let whole = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at).get(memory, index);
+    let field = |memory: &mut dyn GuestMemory, index: usize| whole(memory, index) as u32;
     match msg {
         // CBEM_GETCOMBOCONTROL: the control itself; CBEM_GETEDITCONTROL:
         // its edit (#861).
@@ -102,19 +107,20 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let wide = msg == 0x040B;
             // (CBEM_INSERTITEMW's text whole, #677.)
             let units = if field(memory, 0) & CBEIF_TEXT != 0 {
-                let va = field(memory, 2);
-                if va < 0x10000 || va == u32::MAX {
+                let va = whole(memory, 2);
+                // (LPSTR_TEXTCALLBACK: -1 whole, or its low half.)
+                if va < 0x10000 || va == u64::MAX || va == u64::from(u32::MAX) {
                     Vec::new()
                 } else if wide {
-                    crate::win32::unicode::read_wstr(memory, va)
+                    crate::win32::unicode::read_wstr_at(memory, va)
                 } else {
-                    crate::win32::unicode::ansi_to_wide(&read_cstr(memory, va))
+                    crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
                 }
             } else {
                 Vec::new()
             };
             let index = field(memory, 1) as i32;
-            let data = if field(memory, 0) & CBEIF_LPARAM != 0 { field(memory, 8) } else { 0 };
+            let data = if field(memory, 0) & CBEIF_LPARAM != 0 { whole(memory, 8) } else { 0 };
             let (text, data, wide_text) = list_item(units, data);
             let at = {
                 let mut shared = ctx.shared.borrow_mut();
@@ -130,10 +136,17 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // CBEM_GETITEMA/W: the text of iItem (-1: the edit field's).
         0x0404 | 0x040D => {
             let wide = msg == 0x040D;
+            let index = field(memory, 1) as i32;
+            // (CBEIF_LPARAM: the item's lParam, whole, #2082.)
+            if field(memory, 0) & CBEIF_LPARAM != 0 && index >= 0 {
+                let data = ctx.shared.borrow().gui.window(list).and_then(|w| w.control.items.get(index as usize).map(|item| item.1));
+                if let Some(data) = data {
+                    crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at).set_wide(memory, 8, data);
+                }
+            }
             if field(memory, 0) & CBEIF_TEXT == 0 {
                 return 1;
             }
-            let index = field(memory, 1) as i32;
             // (UTF-16 whole for CBEM_GETITEMW, #677.)
             let units = if index < 0 {
                 combo_field_text(ctx, memory, hwnd).1
@@ -145,23 +158,47 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     .and_then(|w| w.control.items.get(index as usize).map(item_units))
                     .unwrap_or_default()
             };
-            let (va, capacity) = (field(memory, 2), field(memory, 3));
+            let (va, capacity) = (whole(memory, 2), field(memory, 3));
             if va != 0 && capacity > 0 {
                 let mut units = units;
                 units.truncate(capacity as usize - 1);
                 if wide {
-                    crate::win32::unicode::write_wide(memory, va, &units, true);
+                    crate::win32::unicode::write_wide_at(memory, va, &units, true);
                 } else {
-                    let _ = write_cstr(memory, va, &crate::win32::unicode::ansi_per_unit(&units));
+                    let _ = crate::win32::write_cstr_at(memory, va, &crate::win32::unicode::ansi_per_unit(&units));
                 }
             }
             1
         }
-        // CBEM_SETITEMA/W, CBEM_SETIMAGELIST, CBEM_GETIMAGELIST,
+        // CBEM_SETITEMA/W: the item's lParam (CBEIF_LPARAM, whole,
+        // #2082) and its text (CBEIF_TEXT, not LPSTR_TEXTCALLBACK).
+        0x0405 | 0x040C => {
+            let (mask, index) = (field(memory, 0), field(memory, 1) as i32);
+            let data = (mask & CBEIF_LPARAM != 0).then(|| whole(memory, 8));
+            let va = whole(memory, 2);
+            let units = (mask & CBEIF_TEXT != 0 && va >= 0x10000 && va != u64::MAX && va != u64::from(u32::MAX)).then(|| {
+                if msg == 0x040C {
+                    crate::win32::unicode::read_wstr_at(memory, va)
+                } else {
+                    crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
+                }
+            });
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(item) = shared.gui.window_mut(list).and_then(|w| w.control.items.get_mut(usize::try_from(index).ok()?)) else { return 0 };
+            if let Some(units) = units {
+                *item = list_item(units, item.1);
+            }
+            if let Some(data) = data {
+                item.1 = data;
+            }
+            drop(shared);
+            redraw(ctx, hwnd);
+            1
+        }
+        // CBEM_SETIMAGELIST, CBEM_GETIMAGELIST,
         // CBEM_SETEXSTYLE/SETEXTENDEDSTYLE, CBEM_GETEXSTYLE,
         // CBEM_HASEDITCHANGED, CCM_SETUNICODEFORMAT, CCM_SETWINDOWTHEME:
         // accepted (nothing before).
-        0x0405 | 0x040C => 1,
         0x0402 | 0x0403 | 0x0408 | 0x040E | 0x0409 | 0x040A | 0x2005 | 0x200B => 0,
         // CCM_GETUNICODEFORMAT
         0x2006 => 1,

@@ -610,6 +610,9 @@ mod list_box_tests;
 mod text_high_tests;
 
 #[cfg(test)]
+mod item_data_high_tests;
+
+#[cfg(test)]
 mod dir_list_tests;
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
@@ -620,7 +623,8 @@ fn send_draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, f
 }
 
 /// [`send_draw_item`] of an item at `rect` with its item data.
-fn send_draw_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, fields: [u32; 7], rect: Rect, data: u32) {
+/// (`data`, the itemData, pointer-sized: a 64-bit program's whole, #2082.)
+fn send_draw_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, fields: [u32; 7], rect: Rect, data: u64) {
     let dis = user::scratch(ctx, 80);
     let _ = memory.write_bytes(dis, &[0u8; 80]);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::DRAWITEMSTRUCT, dis);
@@ -628,7 +632,7 @@ fn send_draw_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32
         view.set(memory, index, value);
     }
     let _ = gdi::write_rect(memory, view.at(7), rect);
-    view.set(memory, 8, data);
+    view.set_wide(memory, 8, data);
     send(ctx, memory, parent, 0x002B, fields[1], dis);
     user::free_scratch(ctx, dis);
 }
