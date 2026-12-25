@@ -536,7 +536,7 @@ pub mod frames {
                 let since = s.last.map_or(0, |l| now.duration_since(l).as_micros() as u64);
                 s.frame += 1;
                 let line = format!(
-                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last; picture {:016x}{}",
+                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last; picture {:016x}{}{}",
                     self.name,
                     s.frame,
                     s.us[0],
@@ -546,7 +546,8 @@ pub mod frames {
                     s.us[4],
                     since,
                     s.picture,
-                    if s.found > 0 { format!("; {} draws found there", s.found) } else { String::new() }
+                    if s.found > 0 { format!("; {} draws found there", s.found) } else { String::new() },
+                    crate::win32::opengl::profile::take()
                 );
                 s.found = 0;
                 s.us = [0; 5];

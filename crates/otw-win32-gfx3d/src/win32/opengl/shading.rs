@@ -13,6 +13,7 @@ use crate::platform::prelude::*;
 
 use std::{collections::HashMap, rc::Rc};
 
+mod plain;
 pub(super) mod rect;
 
 use super::{
@@ -104,6 +105,8 @@ thread_local! {
     pub(super) static FRAGMENT_AT_A_TIME: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     /// Tests: the quads shaded, their helper lanes and their pixel lanes.
     pub(super) static QUADS: core::cell::Cell<(u32, u32, u32)> = const { core::cell::Cell::new((0, 0, 0)) };
+    /// Tests: every sample through `Texture::sample` (`plain`, to compare).
+    pub(super) static NO_PLAIN: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
 /// Whether interpreted programs run a quad at a time.
@@ -139,10 +142,29 @@ struct Bound<'a> {
     textures: &'a HashMap<u32, Texture>,
     units: &'a [u32; 16],
     sampler_units: &'a [u32],
+    /// The first sampler slots' textures when they are plain 2D ones
+    /// (`plain::Plain`, `with_plain`).
+    plain: [Option<plain::Plain<'a>>; 4],
 }
 
-impl Bound<'_> {
-    fn texture(&self, slot: u32) -> Option<&Texture> {
+impl<'a> Bound<'a> {
+    fn new(constants: &'a [[u32; 4]], textures: &'a HashMap<u32, Texture>, units: &'a [u32; 16], sampler_units: &'a [u32]) -> Self {
+        Bound { constants, textures, units, sampler_units, plain: [None; 4] }
+    }
+
+    /// With its plain textures resolved (once for many samples: a quad's).
+    fn with_plain(mut self) -> Self {
+        #[cfg(test)]
+        if NO_PLAIN.with(core::cell::Cell::get) {
+            return self;
+        }
+        for slot in 0..self.plain.len().min(self.sampler_units.len()) {
+            self.plain[slot] = self.texture(slot as u32).and_then(plain::Plain::of);
+        }
+        self
+    }
+
+    fn texture(&self, slot: u32) -> Option<&'a Texture> {
         let unit = *self.sampler_units.get(slot as usize)?;
         let name = *self.units.get(unit as usize)?;
         self.textures.get(&name).filter(|t| t.width > 0 && t.height > 0)
@@ -155,6 +177,13 @@ impl Bindings for Bound<'_> {
     }
 
     fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        // A plain texture sampled without a level of detail (none known,
+        // no bias) or a comparison: its base level filtered, as below.
+        if let (Some(Some(p)), Lod::Gradient { ddx, ddy, bias }) = (self.plain.get(texture as usize), lod) {
+            if ddx == [0.0; 4] && ddy == [0.0; 4] && bias == 0.0 && (compare.is_none() || !p.compares) {
+                return p.sample(coord, offset);
+            }
+        }
         let Some(t) = self.texture(texture) else { return [0.0, 0.0, 0.0, 1.0] };
         // The level of detail: textureLod's, or from the derivatives
         // (when the neighbours ran, else 0: none known).
@@ -367,6 +396,9 @@ impl Context {
     /// Run the vertex stage of a draw with the current program, and take
     /// the rest of it out of the context (`begin_pass`).
     pub(super) fn begin_program(&mut self, mode: u32, vertices: &[ShadedVertex]) -> Option<Pass> {
+        let _timer = super::profile::Timer::start(super::profile::Counter::VertexUs);
+        super::profile::add(super::profile::Counter::Draws, 1);
+        super::profile::add(super::profile::Counter::Vertices, vertices.len() as u64);
         let program = self.objects.programs.get(&self.program)?;
         let linked = program.linked.clone()?;
         let constants = self.program_constants(&linked, program.constants.clone(), &program.block_bindings);
@@ -421,7 +453,7 @@ impl Context {
                 let textures = core::mem::take(&mut self.textures);
                 let mut out = Vec::with_capacity(vertices.len());
                 {
-                    let bound = Bound { constants: &constants, textures: &textures, units: &units, sampler_units: &sampler_units };
+                    let bound = Bound::new(&constants, &textures, &units, &sampler_units);
                     for v in vertices {
                         for (reg, source) in &sources {
                             if let Some(slot) = inv.inputs.get_mut(*reg) {
@@ -507,7 +539,7 @@ impl Context {
         // YUV to RGB): shaded by its affine forms, not interpreted.
         let mut affine = if fast_path() && !self.interpret {
             let none = HashMap::new();
-            let bound = Bound { constants: &constants, textures: &none, units: &units, sampler_units: &sampler_units };
+            let bound = Bound::new(&constants, &none, &units, &sampler_units);
             Affine::analyse(&fs.shader.program, &bound)
         } else {
             None
@@ -706,6 +738,32 @@ impl FragmentProgram {
         Some(linked.clone())
     }
 
+    /// What shading with it takes, for the frame trace (`profile`).
+    pub(super) fn describe(&self) -> String {
+        let textures: Vec<String> = self
+            .sampler_units
+            .iter()
+            .filter_map(|u| self.units.get(*u as usize))
+            .map(|n| match self.textures.get(n) {
+                Some(t) => format!("{n}: {}x{} fmt {:#x} min {:#x} mag {:#x} wrap {:#x}/{:#x} levels {} sampler {:?}", t.width, t.height, t.internal, t.min_filter, t.mag_filter, t.wrap_s, t.wrap_t, t.levels.len(), t.sampler_object),
+                None => format!("{n}: none"),
+            })
+            .collect();
+        let planned = self.linked.fragment.as_ref().map_or((0, 0, 0), |f| (f.shader.program.instructions.len(), f.shader.planned_instructions(), f.shader.copies_left_out()));
+        format!(
+            "affine {} quad {} derivatives {} plain {} early_depth {} instructions {} planned {} copies left out {} textures [{}]",
+            self.affine.is_some(),
+            self.quad.is_some(),
+            self.derivatives,
+            self.plain,
+            self.early_depth,
+            planned.0,
+            planned.1,
+            planned.2,
+            textures.join("; ")
+        )
+    }
+
     /// Take `context`'s textures for a draw, with the sampler objects
     /// bound to the units it reads.
     pub(super) fn take_textures(&mut self, context: &mut Context) {
@@ -731,7 +789,7 @@ impl FragmentProgram {
         };
         let FragmentProgram { linked, invocation, inputs, constants, sampler_units, units, textures, height, .. } = self;
         let fs = linked.fragment.as_ref()?;
-        let bound = Bound { constants, textures, units, sampler_units };
+        let bound = Bound::new(constants, textures, units, sampler_units);
         let mut recorded = [Vec::new(), Vec::new()];
         for (slot, (x, y)) in recorded.iter_mut().zip([(f.x ^ 1, f.y), (f.x, f.y ^ 1)]) {
             plane.values_at(x, y, flat, &[], f.values, scratch);
@@ -801,7 +859,7 @@ impl FragmentProgram {
             let (quads, helper_lanes, pixel_lanes) = n.get();
             n.set((quads + 1, helper_lanes + if helpers.is_some() { 4 - pixels.count_ones() } else { 0 }, pixel_lanes + pixels.count_ones()));
         });
-        let bound = Bound { constants, textures, units, sampler_units };
+        let bound = Bound::new(constants, textures, units, sampler_units).with_plain();
         if dxbc::execute_quad(&fs.shader, quad, &bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {
             return 0;
         }
@@ -822,7 +880,7 @@ impl FragmentProgram {
     pub(super) fn shade(&mut self, f: &raster::Fragment) -> Option<([f32; 4], Option<f32>)> {
         let FragmentProgram { linked, invocation, inputs, constants, sampler_units, units, textures, height, affine, scratch, .. } = self;
         let fs = linked.fragment.as_ref()?;
-        let bound = Bound { constants, textures, units, sampler_units };
+        let bound = Bound::new(constants, textures, units, sampler_units);
         if let Some(affine) = affine {
             let input = |reg: u32, c: u8| {
                 let source = inputs.iter().find(|(r, _)| *r == reg as usize).map_or(Source::Zero, |(_, s)| *s);

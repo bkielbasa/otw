@@ -299,6 +299,12 @@ impl Shader {
         self.plan.planned()
     }
 
+    /// How many of the planned copies its plan leaves out (their readers
+    /// read what they copied; see `quad::plan`).
+    pub fn copies_left_out(&self) -> usize {
+        self.plan.left_out()
+    }
+
     /// A geometry shader's input primitive (D3D10_SB_PRIMITIVE: 1 point,
     /// 2 line, 3 triangle, 6 line with adjacency, 7 triangle with
     /// adjacency); 0 for other stages.

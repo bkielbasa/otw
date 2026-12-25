@@ -36,6 +36,8 @@ use super::super::{
 };
 use super::{Lanes, Machine};
 
+mod forward;
+
 /// Where a source is read from, as planned (before the bank is laid out).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Register {
@@ -82,6 +84,8 @@ pub struct Plan {
     /// Constant buffer registers the steps read, cb<slot>[index].
     constants: Vec<(u32, u32)>,
     immediates: Vec<[u32; 4]>,
+    /// Copies left out (`forward`).
+    left_out: usize,
 }
 
 impl Plan {
@@ -129,6 +133,7 @@ impl Plan {
                 })
             })
             .collect();
+        plan.left_out = forward::copies(program, &mut plan.steps, plan.temps, skip);
         plan
     }
 
@@ -170,6 +175,12 @@ impl Plan {
     /// How many of the program's instructions are planned.
     pub fn planned(&self) -> usize {
         self.steps.iter().flatten().count()
+    }
+
+    /// How many of the planned copies are left out: their readers read
+    /// what they copied.
+    pub fn left_out(&self) -> usize {
+        self.left_out
     }
 }
 
@@ -305,6 +316,9 @@ fn modified(x: u32, modifier: u8, int: bool) -> u32 {
     }
     x
 }
+
+/// A copy left out (see `forward`): its readers read its source.
+fn skip(_: &mut Machine<'_>, _: &Step) {}
 
 fn mov(m: &mut Machine<'_>, s: &Step) {
     m.unary(s, false, s.saturate, |x| x)

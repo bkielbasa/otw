@@ -2214,10 +2214,17 @@ impl Pass {
         if self.skip {
             return;
         }
+        let _timer = super::profile::Timer::start(super::profile::Counter::RunUs);
+        if super::profile::on() {
+            super::profile::add(super::profile::Counter::Triangles, self.triangles.len() as u64);
+            let t = &self.target;
+            super::profile::describe(|| format!("clip {:?} extra {} samples {} depth {:?} blend {:?} {}", self.setup.clip, t.extra.is_some(), t.samples.is_some(), t.depth_test, t.blend, t.program.as_ref().map_or(String::new(), |p| p.describe())));
+        }
         // The whole-rectangle path draws plain draws only (no stencil,
         // fog, stipple, logic op, more draw buffers, special textures).
         let plain = self.target.extra.is_none() && self.target.samples.is_none() && self.target.program.as_ref().is_none_or(|p| p.plain);
         if plain && self.rect() {
+            super::profile::add(super::profile::Counter::Rects, 1);
             return;
         }
         let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, point_info, line_info, independent_lines, line_provoking, skip: _ } = self;
@@ -2659,10 +2666,12 @@ impl Target {
     /// `pending` (a program that runs quads), admitted and gathered into
     /// its quad, the quads waiting shaded first when it can't join them.
     fn gather(&mut self, pending: &mut Option<raster::quads::Quads>, f: &raster::Fragment, plane: Option<&raster::Plane>) {
+        super::profile::add(super::profile::Counter::Fragments, 1);
         let Some(quads) = pending.as_mut() else { return self.fragment_at(f, plane) };
         if !self.admits(f) {
             return;
         }
+        super::profile::add(super::profile::Counter::Admitted, 1);
         if !quads.takes(f) {
             self.shade_quads(quads, plane);
         }
@@ -2719,10 +2728,17 @@ impl Target {
     /// and put each fragment kept through the rest of the stage; `pending`
     /// is emptied.
     fn shade_quads(&mut self, pending: &mut raster::quads::Quads, plane: Option<&raster::Plane>) {
+        use super::profile::{add, Counter, Timer};
+        add(Counter::Quads, pending.quads.len() as u64);
         for k in 0..pending.quads.len() {
             let lanes = pending.quads[k].1;
             let Some(program) = self.program.as_mut() else { break };
+            let timer = Timer::start(Counter::ShadeUs);
             let kept = program.shade_quad(pending, lanes, plane, &self.flat, &mut self.scratch);
+            drop(timer);
+            let _timer = Timer::start(Counter::MergeUs);
+            add(Counter::PixelLanes, lanes.iter().filter(|&&i| i != u32::MAX).count() as u64);
+            add(Counter::Merged, u64::from(kept.count_ones()));
             for (l, &index) in lanes.iter().enumerate() {
                 if kept & (1 << l) != 0 {
                     let shaded = self.program.as_mut().map(|p| p.lane(l));

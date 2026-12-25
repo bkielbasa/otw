@@ -40,6 +40,7 @@ pub mod modern;
 pub mod objects;
 pub mod packing;
 pub mod pixels;
+pub mod profile;
 pub mod proxy;
 pub mod replay;
 pub mod select;
@@ -99,3 +100,9 @@ mod tests_timing;
 mod tests_video;
 #[cfg(test)]
 mod tests_replay;
+#[cfg(test)]
+mod tests_egui;
+#[cfg(test)]
+mod tests_calls;
+#[cfg(test)]
+mod tests_plain;

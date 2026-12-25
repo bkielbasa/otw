@@ -1042,10 +1042,16 @@ fn helper_lanes_run_for_derivatives_and_pixels_alone_do_not_need_them() {
 }
 
 #[test]
-fn programs_with_subroutines_run_a_pixel_at_a_time() {
-    // call l0; ret; label l0; ret.
+fn programs_with_subroutines_run_a_quad_at_a_time() {
+    // #2054: call l0; ret; label l0; ret. (GLSL functions with flow in
+    // them: opengl::tests_calls in otw-win32-gfx3d.)
     let shader = Shader::parse(&pixel_program(&[0x0300_0004, 0x0010_A000, 0, 0x0100_003E, 0x0300_002C, 0x0010_A000, 0, 0x0100_003E])).unwrap();
-    assert!(!shader.runs_quads());
+    assert!(shader.runs_quads());
+    quad_lanes_run_as_alone(&shader, "call and return");
+    // A call to a label the program does not have fails the draw.
+    let missing = Shader::parse(&pixel_program(&[0x0300_0004, 0x0010_A000, 1, 0x0100_003E, 0x0300_002C, 0x0010_A000, 0, 0x0100_003E])).unwrap();
+    let mut quad = Quad::new(&missing);
+    assert!(execute_quad(&missing, &mut quad, &LaneBindings, Lanes4 { pixels: ALL, derivatives: false }).is_err());
 }
 
 // ── UAVs a quad at a time (#322) ───────────────────────────────────────

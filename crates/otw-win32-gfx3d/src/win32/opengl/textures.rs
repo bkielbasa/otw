@@ -228,7 +228,7 @@ impl SamplerParams {
         })
     }
 
-    fn sampler(&self, linear: bool) -> Sampler {
+    pub(super) fn sampler(&self, linear: bool) -> Sampler {
         Sampler { linear, address_u: Address::from_gl(self.wrap[0]), address_v: Address::from_gl(self.wrap[1]), border: self.border }
     }
 

@@ -178,7 +178,7 @@ impl FragmentProgram {
         if affine.samples() > 4 || rect.x0 >= rect.x1 || rect.y0 >= rect.y1 || rect.x0 < 0 || rect.y0 < 0 || (rect.y1 as u32) * width > color.len() as u32 || rect.x1 as u32 > width {
             return false;
         }
-        let bound = Bound { constants: &self.constants, textures: &self.textures, units: &self.units, sampler_units: &self.sampler_units };
+        let bound = Bound::new(&self.constants, &self.textures, &self.units, &self.sampler_units);
         let input_plane = |reg: u32, comp: u8| -> Option<[f64; 3]> {
             let source = self.inputs.iter().find(|(r, _)| *r == reg as usize).map_or(Source::Zero, |(_, s)| *s);
             match source {

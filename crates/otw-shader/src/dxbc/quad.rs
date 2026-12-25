@@ -29,9 +29,12 @@
 //! have no side effects", D3D11), and a helper's `imm_atomic_*` result is
 //! undefined: 0 here.
 //!
-//! Programs with subroutines, interfaces, doubles, group-shared memory or
-//! other opcodes this does not take (see [`supported`]) run a pixel at a
-//! time through `exec` as before.
+//! Subroutines (`call`, `callc`, `label`: the GLSL compiler makes each
+//! user function one, #2054) run with the lanes that called them; a
+//! `ret` in one turns its lanes off until the subroutine is done, and
+//! all go on after the call. Programs with interfaces, doubles,
+//! group-shared memory or other opcodes this does not take (see
+//! [`supported`]) run a pixel at a time through `exec` as before.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -165,6 +168,7 @@ pub fn supported(program: &Program) -> bool {
                 | op::BFREV | op::UBFE | op::IBFE | op::BFI | op::FTOI | op::FTOU | op::ITOF | op::UTOF | op::F32TOF16 | op::F16TOF32
                 | op::IF | op::ELSE | op::ENDIF | op::LOOP | op::ENDLOOP | op::BREAK | op::BREAKC | op::CONTINUE | op::CONTINUEC
                 | op::SWITCH | op::CASE | op::DEFAULT | op::ENDSWITCH | op::NOP | op::RET | op::RETC | op::DISCARD
+                | op::CALL | op::CALLC | op::LABEL
                 | op::SAMPLE | op::SAMPLE_L | op::SAMPLE_B | op::SAMPLE_D | op::SAMPLE_C | op::SAMPLE_C_LZ
                 | op::GATHER4 | op::GATHER4_C | op::GATHER4_PO | op::GATHER4_PO_C | op::LD | op::LD_MS | op::RESINFO | op::BUFINFO
                 | op::SAMPLE_INFO | op::LOD | op::EVAL_SNAPPED | op::EVAL_SAMPLE_INDEX | op::EVAL_CENTROID
@@ -191,6 +195,7 @@ pub fn supported(program: &Program) -> bool {
                 | file::OUTPUT_DEPTH_GREATER_EQUAL
                 | file::OUTPUT_DEPTH_LESS_EQUAL
                 | file::INPUT_COVERAGE_MASK
+                | file::LABEL
         );
         let relative_ok = o.relative.iter().flatten().all(|r| matches!(r.file, file::TEMP | file::INPUT | file::INDEXABLE_TEMP | file::IMMEDIATE32));
         // v# of a pixel shader has one index.
@@ -212,6 +217,11 @@ enum Frame {
     /// The lanes in the switch, those that entered a case, those that
     /// broke out; each lane's value; the switch's table.
     Switch { lanes: u8, entered: u8, broken: u8, values: [u32; 4], table: u32 },
+    /// A subroutine called (`call`, `callc`; GLSL's functions, #2054): the
+    /// lanes at the call (back on when the subroutine is done) and the
+    /// instruction after it. A `ret` in the subroutine turns its lanes off
+    /// until then.
+    Call { saved: u8, back: u32 },
 }
 
 /// How a quad's run goes: which lanes run, which are pixels.
@@ -473,6 +483,7 @@ impl Machine<'_> {
                     *inside &= !lanes;
                     *broken &= !lanes;
                 }
+                Frame::Call { saved, .. } => *saved &= !lanes,
             }
         }
     }
@@ -488,6 +499,8 @@ impl Machine<'_> {
                 let next = table.cases.iter().map(|c| c.1).chain(table.default).filter(|&at| at as usize >= pc).min();
                 Some(next.unwrap_or(table.end - 1) as usize)
             }
+            // (Returned from by `settle!`, which restores its lanes.)
+            Frame::Call { back, .. } => Some(back as usize),
         }
     }
 }
@@ -521,13 +534,22 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
     let mut steps = 0u32;
     // Jump to where waiting lanes go on when the mask is empty; stop when
     // there are none.
+    // A subroutine all of whose lanes returned (or left) is done: its
+    // caller's lanes go on after the call.
     macro_rules! settle {
         () => {
-            if m.mask == 0 {
+            while m.mask == 0 {
+                if let Some(&Frame::Call { saved, back }) = m.q.frames.last() {
+                    m.q.frames.pop();
+                    m.mask = saved;
+                    pc = back as usize;
+                    continue;
+                }
                 match m.fall(pc) {
                     Some(at) => pc = at,
                     None => return Ok(()),
                 }
+                break;
             }
         };
     }
@@ -738,7 +760,7 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
                         m.leave(leaving, k + 1);
                         match &mut m.q.frames[k] {
                             Frame::Loop { broken, .. } | Frame::Switch { broken, .. } => *broken |= leaving,
-                            Frame::If { .. } => {}
+                            Frame::If { .. } | Frame::Call { .. } => {}
                         }
                     }
                     m.mask &= !leaving;
@@ -791,9 +813,29 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
             op::RET | op::RETC => {
                 let leaving = if opcode == op::RETC { m.test(&ops[0], ins.nonzero) } else { m.mask };
                 if leaving != 0 {
-                    m.leave(leaving, 0);
+                    // Out of the subroutine it is in (back on after its
+                    // call), or out of the program.
+                    let from = m.q.frames.iter().rposition(|fr| matches!(fr, Frame::Call { .. })).map_or(0, |k| k + 1);
+                    m.leave(leaving, from);
                     m.mask &= !leaving;
                     settle!();
+                }
+            }
+            // (As `exec` has it: the main part ends with its `ret`.)
+            op::LABEL => {}
+            op::CALL | op::CALLC => {
+                let (lanes, label) = if opcode == op::CALLC { (m.test(&ops[0], ins.nonzero), &ops[1]) } else { (m.mask, &ops[0]) };
+                if lanes != 0 {
+                    let at = program.labels.get(label.index[0] as usize).copied().unwrap_or(u32::MAX);
+                    if at == u32::MAX {
+                        return Err(format!("DXBC: call to missing label {}", label.index[0]));
+                    }
+                    if m.q.frames.iter().filter(|fr| matches!(fr, Frame::Call { .. })).count() >= 32 {
+                        return Err("DXBC: calls nest too deep".into());
+                    }
+                    m.q.frames.push(Frame::Call { saved: m.mask, back: pc as u32 });
+                    m.mask = lanes;
+                    pc = at as usize + 1;
                 }
             }
             op::DISCARD => {
