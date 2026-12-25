@@ -270,3 +270,6 @@ fn one_shot_mac(memory: &mut dyn GuestMemory, alg: MacAlg, args: &[u64]) -> u32 
 #[cfg(test)]
 #[path = "cng_hmac_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "cng_hmac/high_tests.rs"]
+mod high_tests;

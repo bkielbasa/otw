@@ -20,9 +20,15 @@ use std::collections::HashMap;
 
 use crate::win32::cng_curve::Curve;
 use crate::win32::cng_kdf::{self, HashAlg};
-use crate::win32::cng_keys::{bytes, dwords, new_handle, parameters, wide_bytes, wide_z};
+use crate::win32::cng_keys::{bytes_at, dwords, new_handle, parameters, wide_bytes, wide_z_at};
 use crate::win32::cng_keys::{STATUS_ACCESS_DENIED, STATUS_BUFFER_TOO_SMALL, STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER, STATUS_NOT_SUPPORTED, STATUS_SUCCESS};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
+
+/// Argument `index` whole (`x64::whole_arg`): the helpers here take the
+/// call's narrow list, and its pointers are a 64-bit program's (#2102).
+fn whole(ctx: &ApiContext, args: &[u32], index: usize) -> u64 {
+    crate::win32::x64::whole_arg(ctx, args, index)
+}
 
 /// BCRYPT_ECDH_PUBLIC_GENERIC_MAGIC ('ECKP') and the private ('ECKV').
 const GENERIC_PUBLIC: u32 = 0x504B_4345;
@@ -128,10 +134,11 @@ fn key(ctx: &ApiContext, handle: u32) -> Option<EcKey> {
     state(ctx, |s| s.keys.get(&handle).cloned())
 }
 
-fn store<T>(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, put: impl FnOnce(&mut AgreeState, u32, T), value: T) -> u32 {
+/// A new handle for `value`, written pointer-sized at the whole `out`.
+fn store<T>(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, put: impl FnOnce(&mut AgreeState, u32, T), value: T) -> u32 {
     let handle = new_handle(ctx);
     state(ctx, |s| put(s, handle, value));
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     STATUS_SUCCESS
 }
 
@@ -181,7 +188,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 /// (&algorithm, id, implementation, flags): the ECDH names, their case
 /// exact ("ecdh_p256", "Ecdh": STATUS_NOT_SUPPORTED), no flags.
 fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
-    let name = wide_z(memory, args[1]);
+    // (The name whole: one above 4 GiB was read at its low half, and an
+    // ECDH provider was not opened here, #2102.)
+    let (out, name) = (whole(ctx, args, 0), wide_z_at(memory, whole(ctx, args, 1)));
     let named = |n: &str| crate::win32::cng_curve::CURVES.into_iter().find(|c| c.algorithm() == n);
     let upper = name.to_ascii_uppercase();
     let p = match (named(&name), name.as_str()) {
@@ -190,12 +199,12 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<
         _ if named(&upper).is_some() || upper == "ECDH" => return Some(STATUS_NOT_SUPPORTED),
         _ => return None,
     };
-    if args[3] != 0 || args[0] == 0 {
+    if args[3] != 0 || out == 0 {
         return Some(STATUS_INVALID_PARAMETER);
     }
     let handle = new_handle(ctx);
     state(ctx, |s| s.providers.insert(handle, p));
-    let _ = memory.write_ptr(args[0], u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     Some(STATUS_SUCCESS)
 }
 
@@ -305,7 +314,8 @@ fn generate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32
     let Some(p) = provider(ctx, args[0]) else {
         return not_ecdh(ctx, args[0]);
     };
-    if args[3] != 0 || args[1] == 0 {
+    let out = whole(ctx, args, 1);
+    if args[3] != 0 || out == 0 {
         return STATUS_INVALID_PARAMETER;
     }
     let curve = p.curve.as_ref().map(|(c, _)| *c);
@@ -313,7 +323,7 @@ fn generate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32
         return STATUS_INVALID_PARAMETER;
     }
     let k = EcKey { named: p.named, curve, curve_name: p.curve.map(|(_, n)| n), finalized: false, d: None, x: Vec::new(), y: Vec::new() };
-    store(ctx, memory, args[1], |s, h, k| drop(s.keys.insert(h, k)), k)
+    store(ctx, memory, out, |s, h, k| drop(s.keys.insert(h, k)), k)
 }
 
 /// A random private key of `curve` (1..n).
@@ -406,14 +416,15 @@ fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some(p) = provider(ctx, args[0]) else {
         return not_ecdh(ctx, args[0]);
     };
-    if args[3] == 0 || args[6] & !NO_KEY_VALIDATION != 0 {
+    let out = whole(ctx, args, 3);
+    if out == 0 || args[6] & !NO_KEY_VALIDATION != 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    let Some((private, full)) = blob_kind(&wide_z(memory, args[2])) else {
+    let Some((private, full)) = blob_kind(&wide_z_at(memory, whole(ctx, args, 2))) else {
         return STATUS_NOT_SUPPORTED;
     };
     let validate = args[6] & NO_KEY_VALIDATION == 0;
-    let blob = bytes(memory, args[4], args[5]);
+    let blob = bytes_at(memory, whole(ctx, args, 4), args[5]);
     let (curve, curve_name, mut x, mut y, d) = match parse_blob(&p, &blob, private, full) {
         Ok(parts) => parts,
         Err(status) => return status,
@@ -435,7 +446,7 @@ fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
         None => {}
     }
     let k = EcKey { named: p.named, curve: Some(curve), curve_name, finalized: true, d, x, y };
-    store(ctx, memory, args[3], |s, h, k| drop(s.keys.insert(h, k)), k)
+    store(ctx, memory, out, |s, h, k| drop(s.keys.insert(h, k)), k)
 }
 
 /// A key's blob: the legacy or full form, private with its key.
@@ -470,25 +481,26 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     if args[6] != 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    let Some((private, full)) = blob_kind(&wide_z(memory, args[2])) else {
+    let Some((private, full)) = blob_kind(&wide_z_at(memory, whole(ctx, args, 2))) else {
         return STATUS_NOT_SUPPORTED;
     };
-    if args[5] == 0 {
+    let (out, size_at) = (whole(ctx, args, 3), whole(ctx, args, 5));
+    if size_at == 0 {
         return STATUS_INVALID_PARAMETER;
     }
     let missing = private && k.d.is_none();
     let blob = blob_of(&k, curve, private && !missing, full);
-    let _ = memory.write_u32(args[5], blob.len() as u32);
+    let _ = memory.write_u32_at(size_at, blob.len() as u32);
     if missing {
         return STATUS_INVALID_PARAMETER;
     }
-    if args[3] == 0 {
+    if out == 0 {
         return STATUS_SUCCESS;
     }
     if (args[4] as usize) < blob.len() {
         return STATUS_BUFFER_TOO_SMALL;
     }
-    let _ = memory.write_bytes(args[3], &blob);
+    let _ = memory.write_bytes_at(out, &blob);
     STATUS_SUCCESS
 }
 
@@ -501,7 +513,8 @@ fn agree(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some(b) = key(ctx, args[1]).filter(|k| k.finalized) else {
         return if crate::win32::cng_keys::key(ctx, args[1]).is_some() { STATUS_INVALID_PARAMETER } else { STATUS_INVALID_HANDLE };
     };
-    if args[3] != 0 || args[2] == 0 || a.curve != b.curve {
+    let out = whole(ctx, args, 2);
+    if args[3] != 0 || out == 0 || a.curve != b.curve {
         return STATUS_INVALID_PARAMETER;
     }
     // Two public keys (Windows faults) or a point off the curve imported
@@ -512,7 +525,7 @@ fn agree(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some(z) = curve.agree(d, &b.x, &b.y) else {
         return STATUS_INVALID_PARAMETER;
     };
-    store(ctx, memory, args[2], |s, h, v| drop(s.secrets.insert(h, v)), Secret { z, curve, used: false })
+    store(ctx, memory, out, |s, h, v| drop(s.secrets.insert(h, v)), Secret { z, curve, used: false })
 }
 
 /// KDF_HASH_ALGORITHM's hash: its NUL required (else
@@ -619,26 +632,30 @@ fn derive(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some(s) = state(ctx, |st| st.secrets.get(&args[0]).cloned()) else {
         return STATUS_INVALID_HANDLE;
     };
-    if args[1] == 0 || args[5] == 0 || args[6] & !SECRET_AS_HMAC_KEY != 0 || s.used {
+    let (kdf_at, at, size_at) = (whole(ctx, args, 1), whole(ctx, args, 3), whole(ctx, args, 5));
+    if kdf_at == 0 || size_at == 0 || args[6] & !SECRET_AS_HMAC_KEY != 0 || s.used {
         return STATUS_INVALID_PARAMETER;
     }
-    let kdf = wide_z(memory, args[1]);
-    let params = parameters(memory, crate::win32::x64::whole_arg(ctx, args, 2));
-    let cap = if args[3] == 0 { 0 } else { args[4] as usize };
-    let (out, uses_up) = match derived(&s, &kdf, &params, cap, args[6]) {
+    let kdf = wide_z_at(memory, kdf_at);
+    let params = parameters(memory, whole(ctx, args, 2));
+    let cap = if at == 0 { 0 } else { args[4] as usize };
+    let (derived_bytes, uses_up) = match derived(&s, &kdf, &params, cap, args[6]) {
         Ok(done) => done,
         Err(status) => return status,
     };
     if cap != 0 {
-        let _ = memory.write_bytes(args[3], &out);
+        let _ = memory.write_bytes_at(at, &derived_bytes);
     }
     if uses_up {
         state(ctx, |st| st.secrets.get_mut(&args[0]).map(|s| s.used = true));
     }
-    let _ = memory.write_u32(args[5], out.len() as u32);
+    let _ = memory.write_u32_at(size_at, derived_bytes.len() as u32);
     STATUS_SUCCESS
 }
 
 #[cfg(test)]
 #[path = "cng_agree_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "cng_agree/high_tests.rs"]
+mod high_tests;

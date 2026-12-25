@@ -500,15 +500,8 @@ pub fn bytes_at(memory: &mut dyn GuestMemory, va: u64, len: u32) -> Vec<u8> {
     memory.read_bytes_at(va, len as usize).unwrap_or_default()
 }
 
-pub(crate) fn wide_z(memory: &mut dyn GuestMemory, va: u32) -> String {
-    if va == 0 {
-        return String::new();
-    }
-    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
-}
-
-/// [`wide_z`] at a whole address (a 64-bit program's may be above 4 GiB
-/// with a low half of 0, no NULL, #2028).
+/// A NUL-ended UTF-16 string at a whole address (a 64-bit program's may
+/// be above 4 GiB with a low half of 0, no NULL, #2028); NULL: empty.
 pub(crate) fn wide_z_at(memory: &mut dyn GuestMemory, va: u64) -> String {
     if va == 0 {
         return String::new();

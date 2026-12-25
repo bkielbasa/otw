@@ -546,6 +546,10 @@ GUARDED = {
     # BCRYPT's symmetric keys (cng_keys.rs, its `args` slice helpers, #2028, #2099).
     "BCryptGetProperty", "BCryptSetProperty", "BCryptGenerateSymmetricKey", "BCryptImportKey",
     "BCryptExportKey", "BCryptDuplicateKey", "BCryptKeyDerivation",
+    # BCRYPT's key agreement and encryption (cng_agree.rs, cng_crypt.rs, #2102).
+    "BCryptGenerateKeyPair", "BCryptFinalizeKeyPair", "BCryptImportKeyPair",
+    "BCryptSecretAgreement", "BCryptDestroySecret", "BCryptDeriveKey", "BCryptEncrypt",
+    "BCryptDecrypt", "BCryptDestroyHash",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
