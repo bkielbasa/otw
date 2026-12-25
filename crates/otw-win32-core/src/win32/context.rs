@@ -697,6 +697,10 @@ impl SystemCalls for ApiContext {
         args: &crate::kernel::syscall::Args,
         caller: u32,
     ) -> Option<ApiOutcome> {
+        // A 64-bit program's C heap calls need none of what follows (#2196).
+        if let Some(outcome) = crt_heap64::call(self, memory, dll, name, args) {
+            return Some(outcome);
+        }
         let own = own_last_error(self, memory, args.x64());
         // The program's call: its A functions' paths are in the code page
         // (a call back into it from OTW's own call too, #706).

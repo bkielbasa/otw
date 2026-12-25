@@ -86,6 +86,10 @@ pub mod controls;
 pub mod filedlg;
 pub mod fileattr;
 pub mod crt;
+/// A 64-bit program's C heap calls, the short way (#2196).
+pub mod crt_heap64;
+#[cfg(test)]
+mod crt_heap64_tests;
 pub mod cursor;
 pub mod cxx;
 mod dbghelp;
