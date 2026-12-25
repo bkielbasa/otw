@@ -825,6 +825,11 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
             }
             None => (false, 0),
         };
+        // (Frames came: the threads asleep until something happens to a
+        // socket look, #2254. The stack's lock is given back by now.)
+        if busy {
+            tell();
+        }
         crate::nic_irq::sleep_after_poll(busy, busy_polls);
     });
     true
@@ -840,12 +845,28 @@ fn keep_status(stack: &mut Stack) -> CardStatus {
 
 /// Run `f` on the stack, polled before and after.
 fn with<T>(f: impl FnOnce(&mut Stack) -> Result<T, NetError>) -> Result<T, NetError> {
-    let mut guard = STACK.lock();
-    let stack = guard.as_mut().ok_or(NetError::Unreachable)?;
-    stack.poll();
-    let result = f(stack);
-    stack.poll();
+    let (result, frames) = {
+        let mut guard = STACK.lock();
+        let stack = guard.as_mut().ok_or(NetError::Unreachable)?;
+        let before = stack.stats.frames;
+        stack.poll();
+        let result = f(stack);
+        stack.poll();
+        (result, stack.stats.frames > before)
+    };
+    // (Frames these polls took, as the network task's, #2254.)
+    if frames {
+        tell();
+    }
     result
+}
+
+/// Something happened to a socket (frames came, or a program's call
+/// changed what a socket of this computer sees: a send or a receive over
+/// loopback, a connect, a close): the threads asleep until then look
+/// again (`kobj::socket_activity`, #2254). Never with the stack's lock.
+fn tell() {
+    otw_vm::win32::kobj::socket_activity();
 }
 
 fn endpoint(address: SocketAddr) -> Result<IpEndpoint, NetError> {
@@ -1001,11 +1022,15 @@ impl Network for Net {
     }
 
     fn tcp_connect(&self, to: SocketAddr) -> Result<SocketId, NetError> {
-        self.connect_port(to, 0)
+        let made = self.connect_port(to, 0);
+        tell(); // (A listener here has a connection to accept.)
+        made
     }
 
     fn tcp_connect_from(&self, from: SocketAddr, to: SocketAddr) -> Result<SocketId, NetError> {
-        self.connect_port(to, from.port())
+        let made = self.connect_port(to, from.port());
+        tell();
+        made
     }
 
 
@@ -1117,7 +1142,7 @@ impl Network for Net {
     }
 
     fn send(&self, socket: SocketId, data: &[u8], to: Option<SocketAddr>) -> Result<usize, NetError> {
-        with(|stack| {
+        let sent = with(|stack| {
             let local_ip = stack.local_ip();
             match stack.entries.get_mut(&socket) {
                 Some(Entry::Local(stream)) => {
@@ -1182,11 +1207,16 @@ impl Network for Net {
                 }
                 _ => Err(NetError::Invalid),
             }
-        })
+        });
+        // (What it sent may be a socket's here to read: loopback, #2254.)
+        if matches!(sent, Ok(count) if count > 0) {
+            tell();
+        }
+        sent
     }
 
     fn recv(&self, socket: SocketId, buffer: &mut [u8], peek: bool) -> Result<(usize, Option<SocketAddr>), NetError> {
-        with(|stack| match stack.entries.get_mut(&socket) {
+        let received = with(|stack| match stack.entries.get_mut(&socket) {
             Some(Entry::Local(stream)) => {
                 let mut pipe = stream.incoming.lock();
                 if pipe.reset {
@@ -1225,7 +1255,12 @@ impl Network for Net {
                 Received::Empty => Err(NetError::WouldBlock),
             },
             _ => Err(NetError::Invalid),
-        })
+        });
+        // (What it took makes room for the sender here: loopback, #2254.)
+        if !peek && matches!(received, Ok((count, _)) if count > 0) {
+            tell();
+        }
+        received
     }
 
     fn local_addr(&self, socket: SocketId) -> Result<SocketAddr, NetError> {
@@ -1273,6 +1308,7 @@ impl Network for Net {
             }
             Ok(())
         });
+        tell(); // (Its loopback peer reads the end, #2254.)
     }
 
     fn cards(&self) -> Vec<CardStatus> {
@@ -1364,6 +1400,7 @@ impl Network for Net {
             }
             Ok(())
         });
+        tell(); // (Its loopback peer sees the reset, #2254.)
     }
 
     fn close(&self, socket: SocketId) {
@@ -1396,5 +1433,6 @@ impl Network for Net {
             }
             Ok(())
         });
+        tell(); // (Its loopback peer reads the end, #2254.)
     }
 }

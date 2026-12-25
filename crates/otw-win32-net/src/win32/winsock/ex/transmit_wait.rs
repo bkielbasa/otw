@@ -58,6 +58,7 @@ pub(super) fn send_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u
 
 fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, transmit: &mut Transmit, id: u64) -> Result<(), u32> {
     loop {
+        let seen = crate::win32::kobj::socket_generation(); // (Before the look, #2254.)
         if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
             return Err(WSAEINTR);
         }
@@ -79,7 +80,7 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, transmit
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+        crate::win32::winsock::asleep::sleep(ctx, memory, seen, None);
     }
 }
 

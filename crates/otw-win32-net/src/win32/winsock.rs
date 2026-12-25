@@ -872,6 +872,7 @@ fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32],
 fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let started = Instant::now();
     loop {
+        let seen = asleep::seen(); // (Before the look, #2254.)
         // (Closed: its value may be a new socket's by now, #1715.)
         if let Some(end) = blocking::cancelled(ctx, memory) {
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), blocking::error(end, "connect"), count);
@@ -904,7 +905,7 @@ fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], co
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        crate::win32::slow::blocking(ctx, || std::thread::sleep(Duration::from_millis(1)));
+        asleep::sleep(ctx, memory, seen, Some(started + CONNECT_TIMEOUT));
     }
 }
 
@@ -940,6 +941,7 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u
     // those of a call another thread made while this one slept (#1979).
     let whole = crate::win32::x64::whole_args(ctx, args);
     loop {
+        let seen = asleep::seen(); // (Before the look, #2254.)
         // (Before the socket is looked at again: closed, its value may be
         // a new socket's, #1715.)
         if let Some(end) = blocking::cancelled(ctx, memory) {
@@ -979,7 +981,8 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+        // (SO_RCVTIMEO's end is a receive's deadline.)
+        asleep::sleep(ctx, memory, seen, timeout.filter(|_| name != "accept").map(|timeout| started + timeout));
     }
 }
 
@@ -2399,6 +2402,17 @@ impl crate::win32::dlls::Dll for Network {
         select_ready(shared, thread)
     }
 
+    fn wait_due(&self, shared: &mut SharedState, thread: u32) -> Option<Option<u64>> {
+        select::select_due(shared, thread)
+    }
+
+    // What socket activity ends (#2254): receives under way, selected
+    // sockets, a `select` or WSAPoll off the CPU, a poll of `\Device\Afd`
+    // of a host socket (#2313).
+    fn socket_waits(&self, ctx: &ApiContext) -> bool {
+        overlapped::receiving(ctx) || events::busy(ctx) || afd::host_polls(ctx) || ctx.shared.borrow().ext.find::<WinSockState>().is_some_and(|state| !state.selects.is_empty())
+    }
+
     // Overlapped receives under way (#1517).
     fn poll(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         overlapped::poll(ctx, memory);
@@ -2408,9 +2422,17 @@ impl crate::win32::dlls::Dll for Network {
         afd::poll(ctx, memory); // (the polls of `\Device\Afd` under way, #2289)
     }
 
-    // (Not for AF_UNIX sockets: a peer's acts wake the process, #2199.)
+    // What a waiting thread comes back for every few milliseconds. Not
+    // the receives under way and the selected sockets, which it did until
+    // #2254 (every waiting thread of a program with a selected socket
+    // looked 300 times a second): socket activity wakes one thread for
+    // them (`socket_waits`), where it is told. Still so: the extension
+    // functions' operations, bytes a send's host socket has not taken,
+    // and a poll of `\Device\Afd` with a Timeout. (Not for AF_UNIX
+    // sockets: a peer's acts wake the process, #2199.)
     fn busy(&self, ctx: &ApiContext) -> bool {
-        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx) || afd::busy(ctx)
+        let told = std::net_watch::told();
+        ex::busy(ctx) || stream_send::busy(ctx) || afd::busy(ctx) || (!told && (overlapped::receiving(ctx) || events::busy(ctx)))
     }
 
     fn open_device(&self, ctx: &ApiContext, native: &str, synchronous: bool) -> Option<Result<u32, u32>> {
@@ -2523,6 +2545,7 @@ impl crate::win32::dlls::Dll for Network {
     }
 }
 
+mod asleep; // (#2254)
 mod blocking; // (#1579)
 mod events;
 mod file_handle;

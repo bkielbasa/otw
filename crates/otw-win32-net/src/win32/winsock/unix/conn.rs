@@ -111,8 +111,11 @@ pub(super) struct Conn {
 
 /// Wake process `pid`'s waiting threads: each looks again, and the
 /// leaf's poll its look makes ends what the change ended (#2199: no
-/// thread comes back on a timer for an AF_UNIX socket).
+/// thread comes back on a timer for an AF_UNIX socket). It is socket
+/// activity too: a call that waits where it stands, and read the count
+/// before it looked, does not sleep past it (#2254).
 pub(super) fn wake(pid: u32) {
+    crate::win32::kobj::socket_activity();
     if pid != 0 {
         crate::win32::kobj::wake_process(pid);
     }

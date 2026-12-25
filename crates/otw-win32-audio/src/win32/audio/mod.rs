@@ -340,6 +340,15 @@ impl crate::win32::dlls::Dll for Audio {
         busy(ctx)
     }
 
+    // A callback thread with nothing to call (#2254).
+    fn wait_ready(&self, shared: &mut crate::win32::SharedState, thread: u32) -> Option<bool> {
+        winmm::callback_ready(shared, thread)
+    }
+
+    fn wait_due(&self, shared: &mut crate::win32::SharedState, thread: u32) -> Option<Option<u64>> {
+        winmm::callback_ready(shared, thread).map(|_| None)
+    }
+
     fn message_beep(&self, ctx: &ApiContext) -> bool {
         message_beep(ctx);
         true

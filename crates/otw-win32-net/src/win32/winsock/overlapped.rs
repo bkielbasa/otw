@@ -414,15 +414,13 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     *receives = waiting;
 }
 
-/// Whether receives are under way (the process's waits come back for
-/// them). Not an AF_UNIX socket's: what its peer does wakes the process
-/// (`unix::conn::wake`, #2199).
-pub(super) fn busy(ctx: &ApiContext) -> bool {
-    let host = {
-        let shared = ctx.shared.borrow();
-        shared.ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| !super::unix::is_unix(&shared, r.socket)))
-    };
-    host || super::ex::busy(ctx)
+/// Whether a host socket's receives are under way (socket activity wakes
+/// a waiting thread of the process for them, #2254). Not an AF_UNIX
+/// socket's: what its peer does wakes the process (`unix::conn::wake`,
+/// #2199).
+pub(super) fn receiving(ctx: &ApiContext) -> bool {
+    let shared = ctx.shared.borrow();
+    shared.ext.find::<Receives>().is_some_and(|receives| receives.0.iter().any(|r| !super::unix::is_unix(&shared, r.socket)))
 }
 
 /// Whether `socket`'s receive of `overlapped` is under way.
@@ -504,6 +502,7 @@ fn result(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: u
     // (The OVERLAPPED, the count and the flags whole, #1979.)
     let (overlapped, counted, flags_at) = (whole_arg(ctx, args, 1), whole_arg(ctx, args, 2), whole_arg(ctx, args, 4));
     loop {
+        let seen = super::asleep::seen(); // (Before the look, #2254.)
         poll(ctx, memory);
         super::unix::poll(ctx, memory); // (an AF_UNIX socket's sends, #2199)
         let status = memory.read_ptr_at(overlapped).unwrap_or(0);
@@ -533,6 +532,6 @@ fn result(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: u
         if crate::win32::sync::run_ready_threads(ctx, memory) {
             continue;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+        super::asleep::sleep(ctx, memory, seen, None);
     }
 }

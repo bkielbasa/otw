@@ -165,6 +165,7 @@ fn poll_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count
         None => Some(Instant::now() + Duration::from_millis(timeout as u64)),
     };
     loop {
+        let seen = super::asleep::seen(); // (Before the look, #2254.)
         // (Before the sockets are looked at again: one closed may be a new
         // socket by now, #1715.)
         if let Some(end) = super::blocking::cancelled(ctx, memory) {
@@ -194,6 +195,6 @@ fn poll_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+        super::asleep::sleep(ctx, memory, seen, deadline);
     }
 }

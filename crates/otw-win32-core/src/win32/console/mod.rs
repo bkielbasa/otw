@@ -1150,6 +1150,10 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
     }
 }
 
+/// At most this long between a waiting console read's looks, in case
+/// input came with no change noted.
+const READ_FALLBACK_MS: u64 = 1000;
+
 /// Read standard input from the console (the C library's `read` of
 /// descriptor 0): `None` when the process has no console to read. While
 /// it waits it serves what other processes ask of this one (`memory`: its
@@ -1160,13 +1164,19 @@ pub fn read_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, len: usize) -> O
     }
     let me = pid(ctx);
     let console = with(|s| s.console_of(me))?;
+    // Until the next change of the shared objects (what is typed is one,
+    // `kobj::notify`), counted from before the read's look at the input:
+    // a change between that look and the sleep is not slept through. It
+    // read the count after the look and so looked again every 20 ms in
+    // case (#2254).
+    let mut seen = crate::win32::kobj::generation();
     let bytes = read_narrow_with(ctx, console, len, true, &mut || {
         if crate::win32::kobj::terminated(me) {
             return false;
         }
         pseudo::show(ctx, memory);
-        let generation = crate::win32::kobj::generation();
-        crate::win32::remote::wait_change(ctx, memory, generation, std::time::Duration::from_millis(20));
+        crate::win32::remote::wait_change(ctx, memory, seen, std::time::Duration::from_millis(READ_FALLBACK_MS));
+        seen = crate::win32::kobj::generation();
         true
     });
     pseudo::show(ctx, memory);

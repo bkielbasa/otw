@@ -100,11 +100,18 @@ pub(super) struct Host<T> {
 /// The host sockets' non-blocking mode.
 pub(super) trait Mode {
     fn set_mode(&self, nonblocking: bool) -> io::Result<()>;
+    /// Put the socket under the system's watcher, which tells
+    /// `kobj::socket_activity` whenever something happens to it: what
+    /// wakes the threads waiting for sockets (#2254).
+    fn watch(&self);
 }
 
 impl Mode for TcpStream {
     fn set_mode(&self, nonblocking: bool) -> io::Result<()> {
         self.set_nonblocking(nonblocking)
+    }
+    fn watch(&self) {
+        crate::platform::net_watch::watch(self, crate::win32::kobj::socket_activity);
     }
 }
 
@@ -112,16 +119,23 @@ impl Mode for TcpListener {
     fn set_mode(&self, nonblocking: bool) -> io::Result<()> {
         self.set_nonblocking(nonblocking)
     }
+    fn watch(&self) {
+        crate::platform::net_watch::watch(self, crate::win32::kobj::socket_activity);
+    }
 }
 
 impl Mode for UdpSocket {
     fn set_mode(&self, nonblocking: bool) -> io::Result<()> {
         self.set_nonblocking(nonblocking)
     }
+    fn watch(&self) {
+        crate::platform::net_watch::watch(self, crate::win32::kobj::socket_activity);
+    }
 }
 
 impl<T: Mode> Host<T> {
     pub(super) fn new(socket: T) -> Self {
+        socket.watch();
         Self { inner: Arc::new(Inner { socket, live: Live::default() }), wanted: AtomicBool::new(false) }
     }
 

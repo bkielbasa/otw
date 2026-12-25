@@ -176,7 +176,7 @@ impl Probe {
         loop {
             std::thread::sleep(Duration::from_millis(5));
             crate::win32::dlls::registry::poll(&self.ctx, &mut self.m);
-            if !super::overlapped::busy(&self.ctx) || started.elapsed() > Duration::from_secs(2) {
+            if !(super::overlapped::receiving(&self.ctx) || super::ex::busy(&self.ctx)) || started.elapsed() > Duration::from_secs(2) {
                 return;
             }
         }

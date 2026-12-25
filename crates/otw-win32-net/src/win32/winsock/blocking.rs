@@ -159,6 +159,11 @@ fn mark(ctx: &ApiContext, end: End, which: impl Fn(&Note) -> bool) -> bool {
         b.4.get_or_insert(end);
         any = true;
     }
+    // (The call, asleep until something happens to a socket, looks
+    // again, #2254.)
+    if any {
+        super::asleep::tell();
+    }
     any
 }
 

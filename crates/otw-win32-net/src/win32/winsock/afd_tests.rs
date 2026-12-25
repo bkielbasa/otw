@@ -1650,3 +1650,104 @@ fn an_endless_wait_on_the_port_ends_when_a_peer_on_another_thread_sends() {
     server.close(a);
     server.close(l);
 }
+
+/// Until a thread of process `pid` sleeps waiting for `key`: looked for
+/// a bounded number of times (the bound of a test that fails; no clock
+/// is read).
+fn asleep(pid: u32, key: u64) {
+    for _ in 0..20_000 {
+        if kobj::waited_for(pid, key) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the thread sleeps");
+}
+
+const BOUND: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[test]
+fn an_endless_wait_on_the_port_for_a_poll_of_a_tcp_socket_sleeps_until_socket_activity() {
+    // (#2313: a poll of a host socket under way made every waiting thread
+    // of its process look every 3 ms.)
+    let drive = TestDir::drive("afdpoll2313-host");
+    let path = drive.to_path_buf();
+    let (tell, told) = std::sync::mpsc::channel();
+    let (say, said) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(path));
+        // (A wake that is missing leaves it asleep.)
+        crate::win32::sync::idle::no_slow_look_on_this_thread();
+        let mut p = P::new(true, false, Kind::Tcp);
+        let l = p.first_listener();
+        let port = p.port();
+        let afd = p.open(false);
+        p.bind(afd, port, 0x77);
+        let idle = (crate::win32::dlls::registry::socket_waits(&p.ctx), crate::win32::dlls::registry::busy(&p.ctx));
+        assert_eq!(p.start1("p-accept", 0, afd, l, ALL, FOREVER, 0), 0x103);
+        let polling = (crate::win32::dlls::registry::socket_waits(&p.ctx), crate::win32::dlls::registry::busy(&p.ctx));
+        tell.send((p.pid(), p.target.clone())).unwrap();
+        let before = kobj::parks_of_this_thread();
+        let (any, line) = p.take(port, u64::from(u32::MAX));
+        let ran_out = kobj::parks_of_this_thread().1 - before.1;
+        assert!(any, "{line}");
+        p.check(format!("p-accept-packet {line}"));
+        say.send((idle, polling, ran_out)).unwrap();
+    });
+    let (pid, target) = told.recv_timeout(BOUND).expect("the listener's address");
+    asleep(pid, kobj::KEY_SOCKET);
+    let _peer = ::std::net::TcpStream::connect(("127.0.0.1", u16::from_be_bytes([target[2], target[3]]))).unwrap();
+    let (idle, polling, ran_out) = said.recv_timeout(BOUND).expect("the connection ends the poll, and the wait on the port");
+    let told = std::net_watch::told();
+    assert_eq!(idle, (false, false), "nothing under way");
+    // Socket activity wakes one waiting thread for it; none comes back on
+    // a timer where the host tells of its sockets.
+    assert_eq!(polling, (true, !told));
+    if told {
+        assert_eq!(ran_out, 0, "no sleep of the wait ended by time");
+    }
+    server.join().unwrap();
+}
+
+#[test]
+fn a_blocking_accept_and_recv_of_an_af_unix_socket_sleep_until_the_peer_acts() {
+    // (#2320: each looked every millisecond.)
+    let drive = TestDir::drive("afunix2320-asleep");
+    let path = drive.to_path_buf();
+    let (tell, told) = std::sync::mpsc::channel();
+    let (step, stepped) = std::sync::mpsc::channel();
+    let (say, said) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(path));
+        // (A wake that is missing leaves it asleep.)
+        crate::win32::sync::idle::no_slow_look_on_this_thread();
+        let mut p = P::new(true, false, Kind::Unix);
+        let l = p.first_listener();
+        tell.send((p.pid(), p.target.clone())).unwrap();
+        let before = kobj::parks_of_this_thread();
+        let a = p.accept(l);
+        step.send(()).unwrap();
+        let first = p.recv(a);
+        step.send(()).unwrap();
+        // (The peer's close: a receive of nothing.)
+        let last = p.recv(a);
+        let ran_out = kobj::parks_of_this_thread().1 - before.1;
+        say.send((first, p.m.read_bytes(BUF, 6).unwrap(), last, ran_out)).unwrap();
+    });
+    let (pid, target) = told.recv_timeout(BOUND).expect("the listener's address");
+    let mut client = P::new(true, false, Kind::Unix);
+    client.target = target;
+    let c = client.stream();
+    asleep(pid, kobj::KEY_SOCKET_WAIT);
+    assert_eq!(client.connect(c), (0, 0));
+    stepped.recv_timeout(BOUND).expect("the connection ends the accept");
+    asleep(pid, kobj::KEY_SOCKET_WAIT);
+    client.send(c, b"across");
+    stepped.recv_timeout(BOUND).expect("the data ends the receive");
+    asleep(pid, kobj::KEY_SOCKET_WAIT);
+    client.close(c);
+    let (first, bytes, last, ran_out) = said.recv_timeout(BOUND).expect("the close ends the receive");
+    assert_eq!((first, &bytes[..], last), (6, &b"across"[..], 0));
+    assert_eq!(ran_out, 0, "no sleep of the calls ended by time");
+    server.join().unwrap();
+}

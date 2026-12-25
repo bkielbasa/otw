@@ -238,8 +238,10 @@ impl Socket {
 #[derive(Default)]
 pub(super) struct Selections {
     sockets: HashMap<u32, Socket>,
-    /// When the leaf's poll last looked.
+    /// When the leaf's poll last looked, and the count of socket activity
+    /// then.
     looked: Option<Instant>,
+    seen: u64,
 }
 
 /// An event told to the program.
@@ -554,9 +556,13 @@ pub(super) fn poll(ctx: &ApiContext) {
     let sockets: Vec<u32> = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(selections) = shared.ext.find_mut::<Selections>() else { return };
-        if selections.looked.is_some_and(|at| at.elapsed() < EVERY) {
+        // (Socket activity since the last look is looked at whenever it
+        // came: the thread it woke is the one looking, #2254.)
+        let activity = crate::win32::kobj::socket_generation();
+        if selections.seen == activity && selections.looked.is_some_and(|at| at.elapsed() < EVERY) {
             return;
         }
+        selections.seen = activity;
         selections.looked = Some(Instant::now());
         selections.sockets.iter().filter(|(_, sel)| sel.selected()).map(|(&socket, _)| socket).collect()
     };

@@ -174,6 +174,7 @@ pub mod int_float;
 pub mod lines;
 pub mod load;
 pub mod net_demux;
+pub mod net_watch;
 pub mod netcard;
 pub mod open_files;
 pub mod parallel;

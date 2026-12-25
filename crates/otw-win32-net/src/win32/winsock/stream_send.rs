@@ -383,6 +383,8 @@ fn wait_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> Wai
 fn waiting_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> Waited {
     let started = Instant::now();
     loop {
+        let seen = super::asleep::seen(); // (Before the look, #2254.)
+        let mut deadline = None;
         // (Looked at first: closed, its value may be a new socket's, #1715.)
         match super::blocking::cancelled(ctx, memory) {
             Some(super::blocking::End::Cancelled) => {
@@ -406,6 +408,7 @@ fn waiting_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> 
                 entry.unsent.force = true;
                 return Waited::TimedOut;
             }
+            deadline = deadline.or(entry.unsent.timeout.map(|timeout| started + timeout));
         }
         if memory.stopping() {
             return Waited::Failed(WSAEINTR);
@@ -416,7 +419,8 @@ fn waiting_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> 
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+        // (Room comes back when the host socket takes more: told.)
+        super::asleep::sleep(ctx, memory, seen, deadline);
     }
 }
 

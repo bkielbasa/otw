@@ -137,6 +137,43 @@ fn tell(notices: &mut Vec<Notice>, callbacks: &mut HashMap<u32, Callbacks>, devi
     notices.extend(notice(device, handle, message, parameter));
 }
 
+/// The callback threads off the CPU with nothing to call, and the token
+/// of the device each waits for (#2254). A thread that came off with no
+/// wait filed was ready at every look of the scheduler, and its call was
+/// made again each time, for as long as its device was open.
+#[derive(Default)]
+pub struct CallbackWaits(HashMap<u32, u32>);
+
+/// The calling callback thread comes off the CPU, if it can, until its
+/// device `token` has a callback queued for it or closes
+/// (`callback_ready`); its call is made again then.
+fn off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u32) -> bool {
+    let thread = memory.current_thread();
+    if !memory.suspend_thread() {
+        return false;
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<CallbackWaits>().0.insert(thread, token);
+    true
+}
+
+/// Callback thread `thread` runs again: it no longer waits.
+fn on_cpu(ctx: &ApiContext, thread: u32) {
+    if let Some(waits) = ctx.shared.borrow_mut().ext.find_mut::<CallbackWaits>() {
+        waits.0.remove(&thread);
+    }
+}
+
+/// Whether `thread`, a callback thread off the CPU, has something to do
+/// (a callback queued, its device closed or gone); None when it is not
+/// one waiting so. The scheduler's look (`Dll::wait_ready`): the thread
+/// that queues the callback is the one that looks (the sound's poll runs
+/// in its wait), so no wake is needed.
+pub fn callback_ready(shared: &crate::win32::SharedState, thread: u32) -> Option<bool> {
+    let token = *shared.ext.find::<CallbackWaits>()?.0.get(&thread)?;
+    let waits = shared.ext.find::<crate::win32::audio::State>().and_then(|state| state.callbacks.get(&token)).is_some_and(|c| c.queue.is_empty() && c.open);
+    Some(!waits)
+}
+
 /// A device's callback thread (`OTW_WaveCallbacks(token)`, its start, and
 /// where each callback returns): it goes on in the next queued callback as
 /// its own code, returning here, or waits a little, until the device
@@ -156,6 +193,7 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u3
     own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(token), 0] });
     let back = u64::from(ctx.builtin_proc("OTW_WaveCallbacks"));
     loop {
+        on_cpu(ctx, thread);
         super::poll(ctx, memory);
         let next = {
             let mut shared = ctx.shared.borrow_mut();
@@ -181,7 +219,7 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u3
         }
         // Off the CPU (this call is made again when the thread next runs),
         // or a short sleep while the program's other threads run.
-        if memory.suspend_thread() {
+        if off_cpu(ctx, memory, token) {
             return 0;
         }
         // (The process ending: a wait returns at once, and this loop
@@ -197,6 +235,7 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u3
 /// say where the thread is.
 fn callback_loop(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u32) -> u32 {
     loop {
+        on_cpu(ctx, memory.current_thread());
         super::poll(ctx, memory);
         let (calls, open) = {
             let mut shared = ctx.shared.borrow_mut();
@@ -212,7 +251,7 @@ fn callback_loop(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u32) -> 
         }
         // Off the CPU (this call is made again when the thread next runs),
         // or a short sleep while the program's other threads run.
-        if memory.suspend_thread() {
+        if off_cpu(ctx, memory, token) {
             return 0;
         }
         // (The process ending: a wait returns at once, and this loop
@@ -1508,3 +1547,6 @@ mod high_tests;
 #[cfg(test)]
 #[path = "winmm_arg_count_tests.rs"]
 mod arg_count_tests;
+#[cfg(test)]
+#[path = "winmm_wait_tests.rs"]
+mod wait_tests; // (#2254)

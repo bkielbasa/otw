@@ -95,6 +95,17 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
     Some(writable || read.iter().any(|h| state.entry(*h).is_some_and(|e| !still_connecting(e) && is_readable(e, &program))))
 }
 
+/// How long until a thread waiting in `select` or WSAPoll off the CPU
+/// goes on by time alone, in ms (`Some(None)`: it has no timeout); `None`
+/// when it is not in one (#2251).
+pub fn select_due(shared: &mut SharedState, thread: u32) -> Option<Option<u64>> {
+    let pending = shared.ext.find::<WinSockState>()?.selects.get(&thread)?;
+    if pending.ended.is_some() {
+        return Some(Some(0));
+    }
+    Some(pending.deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000) as u64))
+}
+
 /// Whether `select` sees `entry` writable: connected (or UDP), and a
 /// stream's sends would take more: nothing they took is kept (#1620;
 /// `rd-fdw-full-select`, #1618).
@@ -191,6 +202,7 @@ fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, whole: &[u64], co
         }
     };
     loop {
+        let seen = super::asleep::seen(); // (Before the look, #2254.)
         // (Before the sockets are looked at again: one closed may be a new
         // socket by now, #1715.)
         if let Some(end) = super::blocking::cancelled(ctx, memory) {
@@ -223,7 +235,7 @@ fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, whole: &[u64], co
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(2)));
+        super::asleep::sleep(ctx, memory, seen, deadline);
     }
 }
 

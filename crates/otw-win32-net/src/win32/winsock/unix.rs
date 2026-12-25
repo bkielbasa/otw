@@ -319,9 +319,13 @@ pub(super) fn set_nonblocking(shared: &mut SharedState, handle: u32, nonblocking
     Some(std::mem::replace(&mut socket.nonblocking, nonblocking))
 }
 
-/// What `handle` is ready for, if it is an AF_UNIX socket (`select`).
+/// What `handle` is ready for, if it is an AF_UNIX socket (`select`,
+/// WSAPoll). What its peer does wakes this process from now
+/// ([`Socket::watch`]): a `select` that waits sleeps until then (#2254).
 pub(super) fn look(shared: &SharedState, handle: u32) -> Option<Look> {
-    shared.ext.find::<Sockets>()?.sockets.get(&handle).map(Socket::look)
+    let socket = shared.ext.find::<Sockets>()?.sockets.get(&handle)?;
+    socket.watch();
+    Some(socket.look())
 }
 
 /// WSAPoll's revents of `handle` for `events`, if it is an AF_UNIX socket.
@@ -538,6 +542,8 @@ fn close_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32) -> Resul
         socket
     };
     drop(socket);
+    // (A call of another thread that waits in it ends, #2254.)
+    asleep::tell();
     Ok(0)
 }
 
@@ -700,13 +706,23 @@ fn find_listener(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, len: u
 /// none) ends it with WSAETIMEDOUT, closesocket with WSAEINTR.
 fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, timeout: u32, mut attempt: impl FnMut(&ApiContext, &mut dyn GuestMemory) -> Result<u32, u32>) -> Result<u32, u32> {
     let started = Instant::now();
+    let deadline = (timeout != 0).then(|| started + Duration::from_millis(u64::from(timeout)));
+    let mut watched = false;
     loop {
+        let seen = asleep::seen(); // (Before the look, #2254.)
         let result = attempt(ctx, memory);
         if result != Err(WSAEWOULDBLOCK) {
             return result;
         }
         match socket_mut(&mut ctx.shared.borrow_mut(), s) {
             Ok(socket) if socket.nonblocking => return result,
+            // (It waits: what its peer does wakes the process from now,
+            // and it looks once more, for what came before that, #2320.)
+            Ok(socket) if !watched => {
+                socket.watch();
+                watched = true;
+                continue;
+            }
             Ok(_) => {}
             Err(_) => return Err(WSAEINTR),
         }
@@ -723,7 +739,9 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, timeout: u32,
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+        // (Until its peer acts, `conn::wake`, its socket is closed or its
+        // timeout runs out: it looked every millisecond, #2320.)
+        asleep::sleep(ctx, memory, seen, deadline);
         // (The process's other sockets' selections meanwhile.)
         notify::poll(ctx);
     }

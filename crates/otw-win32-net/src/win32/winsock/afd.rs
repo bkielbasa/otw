@@ -76,8 +76,9 @@
 //!
 //! The polls under way are looked at in the leaf's poll, which every call
 //! and every wait of the process makes. An AF_UNIX socket's peer wakes
-//! the process (`unix::afd_watch`); for a host socket, and for a Timeout,
-//! a wait comes back (`busy`), as for a TCP socket's overlapped I/O.
+//! the process (`unix::afd_watch`); for a host socket, socket activity
+//! wakes one waiting thread of it (`host_polls`, #2254), as for a TCP
+//! socket's overlapped I/O; for a Timeout a wait comes back (`busy`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -689,12 +690,20 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 }
 
 /// Whether a wait of the process must come back for the polls under way:
-/// for one with a Timeout, and for one of a host socket (nothing wakes
-/// the process for those). Not for AF_UNIX sockets: their peers wake it.
+/// for one with a Timeout, and, where socket activity is not told, for
+/// one of a host socket. Not for AF_UNIX sockets: their peers wake it.
 pub(super) fn busy(ctx: &ApiContext) -> bool {
+    let timed = ctx.shared.borrow().ext.find::<Afd>().is_some_and(|afd| afd.polls.iter().any(|p| p.deadline.is_some()));
+    timed || (!std::net_watch::told() && host_polls(ctx))
+}
+
+/// Whether a poll of a host socket is under way: socket activity wakes a
+/// waiting thread of the process for it (`Dll::socket_waits`, #2254),
+/// which looked every few milliseconds (#2313).
+pub(super) fn host_polls(ctx: &ApiContext) -> bool {
     let shared = ctx.shared.borrow();
     let Some(afd) = shared.ext.find::<Afd>() else { return false };
-    afd.polls.iter().any(|p| p.deadline.is_some() || p.named.iter().any(|n| !n.dead && n.socket != 0 && !unix::is_unix(&shared, n.socket)))
+    afd.polls.iter().any(|p| p.named.iter().any(|n| !n.dead && n.socket != 0 && !unix::is_unix(&shared, n.socket)))
 }
 
 #[cfg(test)]
