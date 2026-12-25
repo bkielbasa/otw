@@ -23,8 +23,12 @@ pub mod embed;
 pub mod gpu;
 pub mod devinfo;
 pub mod cfgmgr;
+pub mod devnode;
+pub mod monitor;
 #[cfg(test)]
 mod devinfo_tests;
+#[cfg(test)]
+mod devinfo_open_tests;
 pub use otw_shader::raster;
 pub mod fontlink;
 pub mod fonts;

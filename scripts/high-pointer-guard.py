@@ -785,6 +785,9 @@ GUARDED = {
     # and lParam), CHOOSECOLOR and GetFileTitleA.
     "GetOpenFileNameA", "GetOpenFileNameW", "GetSaveFileNameA", "GetSaveFileNameW",
     "ChooseColorA", "ChooseColorW", "GetFileTitleA",
+    # A device's registry keys, SETUPAPI's and CFGMGR32's (devinfo.rs,
+    # cfgmgr.rs, #2118).
+    "SetupDiOpenDevRegKey", "CM_Open_DevNode_Key",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

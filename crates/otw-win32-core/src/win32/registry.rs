@@ -523,6 +523,25 @@ pub fn create_key(path: &str) {
     });
 }
 
+/// A handle of its own to the key at `path`, as RegOpenKeyEx gives one,
+/// for keys the subsystem opens for a program (SETUPAPI's and CFGMGR32's
+/// device keys, #2118); with `create` the key is made if it is not there.
+/// None: no such key.
+pub fn open_key(path: &str, create: bool) -> Option<u32> {
+    let path = canonical(path);
+    with(|r| {
+        if r.root.find(&path).is_none() {
+            if !create {
+                return None;
+            }
+            if !r.root.create(&path) {
+                r.changed(&path);
+            }
+        }
+        Some(r.open(path))
+    })
+}
+
 /// When the key at `path` last changed (a FILETIME), if it is there.
 pub fn last_write(path: &str) -> Option<u64> {
     let path = canonical(path);

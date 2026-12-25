@@ -1,0 +1,48 @@
+# A device's registry keys (SetupDiOpenDevRegKey, CM_Open_DevNode_Key),
+# the root by an empty instance ID and the monitors (#2118), 32- and 64-bit.
+name: dev2118
+on:
+  push:
+    branches: [ci-2118]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT dev2118.c setupapi.lib cfgmgr32.lib advapi32.lib user32.lib ole32.lib /Febin/dev2118-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\dev2118-x86.exe > out\dev2118-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dev2118-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT dev2118.c setupapi.lib cfgmgr32.lib advapi32.lib user32.lib ole32.lib /Febin/dev2118-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\dev2118-x64.exe > out\dev2118-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dev2118-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dev2118-${{ matrix.os }}
+          path: scripts/windows-oracle/out

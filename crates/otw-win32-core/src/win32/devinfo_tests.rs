@@ -36,20 +36,25 @@ fn lines(text: &str) -> HashMap<String, String> {
 
 /// A 32- or a 64-bit process calling SETUPAPI, with a scratch area (in
 /// a 64-bit one above 4 GiB, its low half 0).
-struct Proc {
-    ctx: ApiContext,
-    m: Box<dyn GuestMemory>,
-    x64: bool,
+pub(super) struct Proc {
+    pub(super) ctx: ApiContext,
+    pub(super) m: Box<dyn GuestMemory>,
+    pub(super) x64: bool,
     base: u64,
     expect: HashMap<String, String>,
 }
 
 impl Proc {
     fn new(x64: bool) -> Self {
+        Self::with(x64, X86, X64)
+    }
+
+    /// One whose probe's lines are `x86`'s or `x64`'s.
+    pub(super) fn with(x64: bool, x86: &str, x64_lines: &str) -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = x64;
         let (m, base): (Box<dyn GuestMemory>, u64) = if x64 { (Box::new(High::new()), 0x8_0000_0000) } else { (Box::new(Sparse::new(4)), 0x10_0000) };
-        Self { ctx, m, x64, base, expect: lines(if x64 { X64 } else { X86 }) }
+        Self { ctx, m, x64, base, expect: lines(if x64 { x64_lines } else { x86 }) }
     }
 
     fn both() -> [Self; 2] {
@@ -57,8 +62,14 @@ impl Proc {
     }
 
     /// `dll!name(args)`: the value as the program sees it, its last error.
-    fn call(&mut self, name: &str, args: &[u64]) -> (u64, u32) {
-        let dll = if name.starts_with("CM_") { "CFGMGR32.dll" } else { "SETUPAPI.dll" };
+    pub(super) fn call(&mut self, name: &str, args: &[u64]) -> (u64, u32) {
+        let dll = if name.starts_with("CM_") {
+            "CFGMGR32.dll"
+        } else if name.starts_with("Reg") {
+            "ADVAPI32.dll"
+        } else {
+            "SETUPAPI.dll"
+        };
         self.ctx.shared.borrow_mut().last_error = 0xDEAD;
         let import = ImportName::ByName(name.into());
         let args = if self.x64 {
@@ -73,11 +84,11 @@ impl Proc {
         (value, self.ctx.shared.borrow().last_error)
     }
 
-    fn at(&self, offset: u64) -> u64 {
+    pub(super) fn at(&self, offset: u64) -> u64 {
         self.base + offset
     }
 
-    fn invalid(&self) -> u64 {
+    pub(super) fn invalid(&self) -> u64 {
         if self.x64 { u64::MAX } else { u64::from(u32::MAX) }
     }
 
@@ -93,34 +104,52 @@ impl Proc {
     }
 
     /// A GUID in the scratch area at `offset`.
-    fn guid(&mut self, offset: u64, text: &str) -> u64 {
+    pub(super) fn guid(&mut self, offset: u64, text: &str) -> u64 {
         let at = self.at(offset);
         let _ = self.m.write_bytes_at(at, &guid_bytes(text));
         at
     }
 
     /// Text for an A or a W function at `offset`.
-    fn text(&mut self, offset: u64, text: &str, wide: bool) -> u64 {
+    pub(super) fn text(&mut self, offset: u64, text: &str, wide: bool) -> u64 {
         let at = self.at(offset);
         let bytes: Vec<u8> = if wide { text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() } else { text.bytes().chain([0]).collect() };
         let _ = self.m.write_bytes_at(at, &bytes);
         at
     }
 
-    fn data_size(&self) -> u32 {
+    pub(super) fn data_size(&self) -> u32 {
         if self.x64 { 32 } else { 28 }
     }
 
     /// An SP_DEVINFO_DATA or SP_DEVICE_INTERFACE_DATA at `offset`, its
     /// `cbSize` `size`.
-    fn data(&mut self, offset: u64, size: u32) -> u64 {
+    pub(super) fn data(&mut self, offset: u64, size: u32) -> u64 {
         let at = self.at(offset);
         let _ = self.m.write_bytes_at(at, &[0; 64]);
         let _ = self.m.write_u32_at(at, size);
         at
     }
 
-    fn line(&self, key: &str) -> String {
+    /// A line of the probe's, if it printed it.
+    pub(super) fn line_opt(&self, key: &str) -> Option<String> {
+        self.expect.get(key).cloned()
+    }
+
+    /// How many devices a set has (walked with SetupDiEnumDeviceInfo).
+    pub(super) fn count_devices(&mut self, set: u64) -> u32 {
+        let size = self.data_size();
+        let mut n = 0;
+        loop {
+            let data = self.data(0x880, size);
+            if self.call("SetupDiEnumDeviceInfo", &[set, u64::from(n), data]).0 == 0 {
+                return n;
+            }
+            n += 1;
+        }
+    }
+
+    pub(super) fn line(&self, key: &str) -> String {
         self.expect.get(key).unwrap_or_else(|| panic!("no {key} in the probe's output")).clone()
     }
 
@@ -562,9 +591,9 @@ fn interfaces_and_devices_open_into_a_set_by_path_and_id() {
         let (ok, error) = proc.call("SetupDiOpenDeviceInterfaceW", &[invalid, at, 0, interface]);
         assert_eq!(format!("{ok} err={error:#x}"), proc.line("open.if.invalid_set"));
 
-        // By instance ID. (The empty one, the root's on Windows, is the
-        // one OTW answers otherwise: its sets hold no root.)
-        let ids = [r"ROOT\BASICDISPLAY\0000", r"root\basicdisplay\0000", r"ROOT\NOSUCH\0000", "not an id"];
+        // By instance ID (the empty one, the root's, with dev2118's in
+        // `devinfo_open_tests`).
+        let ids = [r"ROOT\BASICDISPLAY\0000", r"root\basicdisplay\0000", r"ROOT\NOSUCH\0000", "not an id", ""];
         for (i, id) in ids.into_iter().enumerate() {
             let (set, _) = proc.call("SetupDiCreateDeviceInfoList", &[0, 0]);
             let at = proc.text(0x200, id, true);
@@ -648,7 +677,8 @@ fn cfgmgr_lists_are_empty_for_what_otw_lacks_and_check_their_room() {
         let ids: Vec<String> = String::from_utf16(&units[..units.len() - 1]).unwrap().split_terminator('\0').map(str::to_string).collect();
         assert_eq!(proc.line("tree.list.first_is_htree_root"), format!("{} has_basicdisplay=0 all_upper=0 size_is_sum_plus1=1", (ids[0] == r"HTREE\ROOT\0") as u8));
         let raw = if proc.x64 { X64 } else { X86 };
-        for id in &ids {
+        // (OTW's monitor is its own, #2118: not the runners'.)
+        for id in ids.iter().filter(|id| id.as_str() != crate::win32::monitor::LISTED_ID) {
             assert!(raw.contains(&format!("]={id}\n")), "{id} as the runners spell it");
         }
         let root = proc.text(0x200, "root", true);
@@ -750,7 +780,12 @@ fn cfgmgr_finds_the_root_and_the_display_device() {
         assert_eq!(cr(proc.call("CM_Get_Parent", &[out, u64::from(root), 0]).0), proc.line("cm.root.parent"));
         let (r, _) = proc.call("CM_Get_Parent", &[out, u64::from(display), 0]);
         assert_eq!(format!("{} is_root={}", cr(r), (proc.m.read_u32_at(out) == Some(root)) as u8), proc.line("tree.display.parent"));
-        assert_eq!(cr(proc.call("CM_Get_Child", &[out, u64::from(display), 0]).0), proc.line("tree.display.child"));
+        // The runners' Basic Display Driver has no child: their monitor is
+        // their Hyper-V screen adapter's. OTW's screen is the Basic
+        // Display Driver's, so its monitor is that device's child (#2118).
+        assert_eq!(proc.line("tree.display.child"), cr(0xD));
+        let (r, _) = proc.call("CM_Get_Child", &[out, u64::from(display), 0]);
+        assert_eq!((r, proc.m.read_u32_at(out)), (0, Some(crate::win32::devnode::MONITOR_DEVINST)));
         // The SetupDi DevInst is the same device's.
         let enumerator = proc.text(0x200, r"ROOT\BasicDisplay", true);
         let (set, _) = proc.call("SetupDiGetClassDevsW", &[0, enumerator, 0, DIGCF_ALLCLASSES]);

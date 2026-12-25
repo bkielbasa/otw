@@ -139,8 +139,8 @@ impl Registry {
         }
         // The graphics adapter's driver and video keys, as Windows' device
         // manager keeps them (Firefox's GfxInfo reads the driver version
-        // there, #192).
-        for (path, name, value) in crate::win32::gpu::registry() {
+        // there, #192), and the monitor's driver key (#2118).
+        for (path, name, value) in crate::win32::gpu::registry().into_iter().chain(crate::win32::monitor::registry()) {
             let path = split(path);
             self.root.create(&path);
             let key = self.root.find_mut(&path).expect("created");
