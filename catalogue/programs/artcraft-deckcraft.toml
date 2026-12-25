@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.DeckCraft"
+name = "DeckCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Presentations and slide shows, reading and writing PowerPoint files.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://github.com/storytold/deckcraft"
+license = "MIT OR Apache-2.0"
+tags = ["presentation", "slides", "office", "craft"]
+upstream = "ArtCraft.DeckCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Does not start on OTW yet: it draws only through Direct3D 12, which OTW does not have (#2050)."

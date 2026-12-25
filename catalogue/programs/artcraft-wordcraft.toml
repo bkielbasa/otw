@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.WordCraft"
+name = "WordCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """A word processor that reads and writes Word documents.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://github.com/storytold/wordcraft"
+license = "MIT OR Apache-2.0"
+tags = ["word-processor", "office", "docx", "craft"]
+upstream = "ArtCraft.WordCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Does not start on OTW yet: it asks for textures of 8192 pixels and OTW's OpenGL offers 4096 (#2051)."

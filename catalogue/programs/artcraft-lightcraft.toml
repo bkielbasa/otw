@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.LightCraft"
+name = "LightCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """A photo library and raw developer: import, sort, rate and adjust photos without changing the originals.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/lightcraft"
+license = "MIT OR Apache-2.0"
+tags = ["photo", "raw", "library", "craft"]
+upstream = "ArtCraft.LightCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Installs and starts on OTW (#2010), drawing on the processor because OTW offers it no graphics card it can use, which it says in a message first; slow. Importing and developing photos has not been tried."

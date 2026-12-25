@@ -74,6 +74,16 @@ winget id and, if tried, what happened on which OTW.
 | LibreOffice (x64 MSI) | works with notes, 0.5 | `tests/libreoffice_setup.rs` (the 26.8.3 MSI) |
 | Notepad++ (x86) | works, 0.5 | `tests/notepadpp_unicode.rs` (npp.8.9.9.1.Installer.exe) |
 | 7-Zip (x64) | untested | none yet (#613 dropped its VM check) |
+| PhotoCraft (x64 MSI) | works with notes, 0.6 | #2010 (photocraft-0.24.6: installs, new document, brush stroke; slow) |
+| ArtCraft's other Craft programs (x64 MSIs): FigCraft, PdfCraft, LightCraft, EffectCraft, TextureCraft, WordCraft, GridCraft, VectorCraft, DesignCraft, MaterialCraft, DeckCraft, CADCraft, SoundCraft, FilmCraft, Craft Anything | untested | #2010: what each does on OTW today is in its notes (some start, five need Direct3D 12, #2050) |
+
+ArtCraft publishes each Craft program with its own MSI on its GitHub
+releases (`storytold/<name>`) and its own winget manifest
+(`ArtCraft.<Name>`); none needs the ArtCraft Launcher to install. AniCraft,
+StencilCraft and FontCraft have releases but no winget manifest yet, so
+the catalogue cannot take them (#2039). The ArtCraft desktop app (a Tauri
+program on WebView2, a front end for online AI image and video services)
+is not listed.
 
 Not listed: ILSpy (works as its self-contained zip in `tests/dotnet_ilspy.rs`,
 but winget offers only the MSI that needs the .NET 8 Desktop Runtime);

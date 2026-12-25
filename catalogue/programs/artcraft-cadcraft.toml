@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.CadCraft"
+name = "CADCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Computer-aided design and drafting: 2D drawings with layers, blocks and dimensions, reading DWG and DXF.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://github.com/storytold/cadcraft"
+license = "MIT OR Apache-2.0"
+tags = ["cad", "drafting", "dwg", "dxf", "craft"]
+upstream = "ArtCraft.CadCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Does not start on OTW yet: it draws only through Direct3D 12, which OTW does not have (#2050)."

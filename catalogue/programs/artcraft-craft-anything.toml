@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.CraftAnything"
+name = "Craft Anything"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Looks at how a website, program or game is built and has an AI service make a version of your own.
+It needs an account with an AI service to do its job. One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/craft-anything"
+license = "MIT OR Apache-2.0"
+tags = ["ai", "development", "craft"]
+upstream = "ArtCraft.CraftAnything"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Does not start on OTW yet: it draws only through Direct3D 12, which OTW does not have (#2050)."

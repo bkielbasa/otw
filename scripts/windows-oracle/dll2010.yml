@@ -1,0 +1,36 @@
+name: dll2010
+on:
+  push:
+    branches: [ci-2010]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: The print ticket and PDF DLLs the Craft programs import (#2010)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 dll2010.c
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "dll2010.exe > out\dll2010.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\dll2010.txt
+          Write-Host "dll2010.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dll2010-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

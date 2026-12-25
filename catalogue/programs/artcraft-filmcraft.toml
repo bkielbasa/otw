@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.FilmCraft"
+name = "FilmCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """A video editor: a timeline of clips, cuts, titles, colour and sound.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/filmcraft"
+license = "MIT OR Apache-2.0"
+tags = ["video", "editor", "timeline", "craft"]
+upstream = "ArtCraft.FilmCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Does not start on OTW yet: it draws only through Direct3D 12, which OTW does not have (#2050)."

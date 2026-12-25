@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.DesignCraft"
+name = "DesignCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Page layout for print and screen: text frames, master pages, styles and PDF export.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/designcraft"
+license = "MIT OR Apache-2.0"
+tags = ["layout", "publishing", "print", "craft"]
+upstream = "ArtCraft.DesignCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Installs and shows its welcome page with its page sizes on OTW (#2010), after trying Direct3D 12 and starting again on OpenGL; slow. Laying out a document has not been tried."

@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.EffectCraft"
+name = "EffectCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Motion graphics and compositing: layers, keyframes and effects on a timeline.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/effectcraft"
+license = "MIT OR Apache-2.0"
+tags = ["motion-graphics", "video", "compositing", "craft"]
+upstream = "ArtCraft.EffectCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Installs and shows its welcome screen on OTW (#2010), slowly; making and playing a composition has not been tried."

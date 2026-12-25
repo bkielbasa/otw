@@ -481,3 +481,25 @@ fn the_polygon_stipple_reads_back_as_it_was_given() {
     assert_eq!(gl.memory.read_bytes(OUT, 128).unwrap(), pattern);
     assert_eq!(gl.error(), GL_NO_ERROR);
 }
+
+// ── glDepthRangef, glClearDepthf (#2010) ─────────────────────────────
+
+#[test]
+fn the_float_depth_range_and_clear_depth_are_the_double_ones() {
+    // wgpu's OpenGL backend calls the OpenGL 4.1 float forms whatever the
+    // version; wglGetProcAddress hands them out.
+    assert!(super::modern::known("glDepthRangef") && super::modern::known("glClearDepthf"));
+    let mut gl = Gl::new();
+    gl.call32("glDepthRangef", &[float_slot(0.25), float_slot(0.75)]);
+    gl.call32("glClearDepthf", &[float_slot(0.5)]);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    gl.memory.write_bytes(OUT, &[0xAB; 16]).unwrap();
+    gl.call("glGetFloatv", &[0x0B70, u64::from(OUT)]); // GL_DEPTH_RANGE
+    assert_eq!(gl.floats(2), [0.25, 0.75]);
+    gl.call("glGetFloatv", &[0x0B73, u64::from(OUT)]); // GL_DEPTH_CLEAR_VALUE
+    assert_eq!(gl.floats(1), [0.5]);
+    // Clamped to [0, 1] as glDepthRange is.
+    gl.call32("glDepthRangef", &[float_slot(-1.0), float_slot(2.0)]);
+    gl.call("glGetFloatv", &[0x0B70, u64::from(OUT)]);
+    assert_eq!(gl.floats(2), [0.0, 1.0]);
+}

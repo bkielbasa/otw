@@ -51,6 +51,9 @@ pub struct GuestWindow {
     pub erase: bool,
     /// Non-client area must be redrawn.
     pub nc_dirty: bool,
+    /// An internal WM_PAINT is pending (RedrawWindow's RDW_INTERNALPAINT):
+    /// one WM_PAINT however empty the update region is (#2010).
+    pub internal_paint: bool,
     /// The last WM_SIZE DefWindowProc sent it (wParam, lParam): a frame
     /// change that leaves the client area as it was says no other (#1080).
     pub size_told: Option<(u32, u32)>,

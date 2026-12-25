@@ -79,3 +79,31 @@ fn a_mirrored_windows_update_region_is_in_its_own_coordinates() {
     assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetUpdateRgn", &[MIRRORED, region, 0]), 2);
     assert_eq!(rects(&ctx, region), [(0, 0, 10, 10)]);
 }
+
+/// #2010: RedrawWindow with RDW_INTERNALPAINT and nothing invalid is one
+/// WM_PAINT (winit's request_redraw, how FigCraft and PhotoCraft ask for
+/// their next frame); handed out once, and RDW_NOINTERNALPAINT takes a
+/// pending one back.
+#[test]
+fn an_internal_paint_is_one_wm_paint_with_nothing_invalid() {
+    const RDW_INTERNALPAINT: u32 = 0x2;
+    const RDW_NOINTERNALPAINT: u32 = 0x10;
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    windows(&ctx);
+    let thread = memory.current_thread();
+    for hwnd in [PLAIN, MIRRORED] {
+        call(&ctx, &mut memory, "USER32.dll", "ValidateRect", &[hwnd, 0]);
+    }
+    assert_eq!(next_paint(&mut ctx.shared.borrow_mut(), 0, thread), None);
+    call(&ctx, &mut memory, "USER32.dll", "RedrawWindow", &[PLAIN, 0, 0, RDW_INTERNALPAINT]);
+    assert!(ctx.shared.borrow().gui.window(PLAIN).unwrap().update.is_empty(), "nothing is invalidated");
+    assert_eq!(next_paint(&mut ctx.shared.borrow_mut(), 0, thread), Some(PLAIN));
+    assert_eq!(next_paint(&mut ctx.shared.borrow_mut(), 0, thread), None, "only once");
+    // Asked for again, it comes again; taken back, it does not.
+    call(&ctx, &mut memory, "USER32.dll", "RedrawWindow", &[PLAIN, 0, 0, RDW_INTERNALPAINT]);
+    assert_eq!(next_paint(&mut ctx.shared.borrow_mut(), 0, thread), Some(PLAIN));
+    call(&ctx, &mut memory, "USER32.dll", "RedrawWindow", &[PLAIN, 0, 0, RDW_INTERNALPAINT]);
+    call(&ctx, &mut memory, "USER32.dll", "RedrawWindow", &[PLAIN, 0, 0, RDW_NOINTERNALPAINT]);
+    assert_eq!(next_paint(&mut ctx.shared.borrow_mut(), 0, thread), None);
+}

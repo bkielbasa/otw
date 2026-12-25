@@ -1,0 +1,17 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.PhotoCraft"
+name = "PhotoCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """An image editor with layers, brushes, selections and filters that opens and saves PSD files.
+One of ArtCraft's Craft programs, open source and written in Rust. On OTW it draws through OpenGL on OTW's software renderer and paints its canvas on the processor."""
+homepage = "https://getartcraft.com/apps/photocraft"
+license = "MIT OR Apache-2.0"
+tags = ["image", "photo", "editor", "psd", "painting", "craft"]
+upstream = "ArtCraft.PhotoCraft"
+architectures = ["x64"]
+kind = "msi"
+checked_on = "0.6"
+status = "works-with-notes"
+notes = "Slow: the window takes one to four seconds to redraw after each change. Its layer effects are drawn on the processor. Its update check cannot reach GitHub on OTW yet; that does not stop it."
+evidence = "#2010: photocraft-0.24.6-windows-x64.msi installed with msiexec /qn under otw-vm --run; PhotoCraft started on OTW's OpenGL 3.3, New... opened its New Document dialog, Create made a 1920x1080 document and a brush stroke drew on it (screenshots in the issue's run)."

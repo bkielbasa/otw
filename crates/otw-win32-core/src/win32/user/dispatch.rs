@@ -1029,8 +1029,10 @@ pub(super) fn dispatch_call(
         }
         "RedrawWindow" => {
             const RDW_INVALIDATE: u32 = 0x1;
+            const RDW_INTERNALPAINT: u32 = 0x2;
             const RDW_ERASE: u32 = 0x4;
             const RDW_VALIDATE: u32 = 0x8;
+            const RDW_NOINTERNALPAINT: u32 = 0x10;
             const RDW_FRAME: u32 = 0x400;
             const RDW_ALLCHILDREN: u32 = 0x80;
             const RDW_UPDATENOW: u32 = 0x100;
@@ -1068,6 +1070,16 @@ pub(super) fn dispatch_call(
                 }
                 if flags & RDW_VALIDATE != 0 {
                     validate(&mut shared.gui, hwnd, rect);
+                }
+                // One WM_PAINT even with nothing invalid (winit's
+                // request_redraw, #2010); RDW_NOINTERNALPAINT takes a pending
+                // one back.
+                if let Some(window) = shared.gui.window_mut(hwnd) {
+                    if flags & RDW_INTERNALPAINT != 0 {
+                        window.internal_paint = true;
+                    } else if flags & RDW_NOINTERNALPAINT != 0 {
+                        window.internal_paint = false;
+                    }
                 }
             }
             if flags & RDW_UPDATENOW != 0 {
@@ -1180,7 +1192,7 @@ pub(super) fn dispatch_call(
                                 && shared
                                     .gui
                                     .window(*h)
-                                    .map(|w| !w.update.is_empty() || w.nc_dirty)
+                                    .map(|w| !w.update.is_empty() || w.nc_dirty || w.internal_paint)
                                     .unwrap_or(false)
                         })
                         || {

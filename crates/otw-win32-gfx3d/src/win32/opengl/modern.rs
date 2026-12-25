@@ -145,8 +145,8 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glSampleCoverage" | "glSampleCoverageARB" => "fi",
         "glSecondaryColor3f" | "glWindowPos3f" => "fff",
         "glSecondaryColor3ub" => "iii",
-        "glWindowPos2f" => "ff",
-        "glFogCoordf" => "f",
+        "glWindowPos2f" | "glDepthRangef" => "ff",
+        "glFogCoordf" | "glClearDepthf" => "f",
         "glWindowPos2iv" | "glWindowPos2fv" | "glWindowPos2dv" | "glWindowPos3iv" | "glWindowPos3fv" | "glWindowPos3dv"
         | "glSecondaryColor3fv" | "glSecondaryColor3ubv" | "glFogCoordfv" => "i",
         "glWindowPos2i" | "glVertexAttribI1i" => "ii",
@@ -1266,6 +1266,17 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glFogCoordf" | "glFogCoordd" => {
             cur(ctx, thread, |c, _| c.command(Cmd::FogCoord(a.f(0))));
+            0
+        }
+        // OpenGL 4.1's (ARB_ES2_compatibility) float forms of glDepthRange
+        // and glClearDepth, which wgpu's OpenGL backend calls on any
+        // version (#2010).
+        "glDepthRangef" => {
+            cur(ctx, thread, |c, _| c.command(Cmd::DepthRange(a.f(0), a.f(1))));
+            0
+        }
+        "glClearDepthf" => {
+            cur(ctx, thread, |c, _| c.command(Cmd::ClearDepth(a.f(0))));
             0
         }
         "glFogCoordfv" | "glFogCoorddv" => {

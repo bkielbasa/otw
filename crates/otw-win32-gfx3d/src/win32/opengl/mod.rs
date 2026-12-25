@@ -8,7 +8,8 @@
 //! framebuffer of the window's client size; SwapBuffers (or,
 //! single-buffered, glFlush) draws it into the window like any GDI
 //! picture. A context reports OpenGL 2.1 (GLSL 1.20), and one made with
-//! wglCreateContextAttribsARB for 3.x reports 3.3 (GLSL 3.30); what is
+//! wglCreateContextAttribsARB for 3.x, or for no version, reports 3.3
+//! (GLSL 3.30); what is
 //! past 1.1 comes from wglGetProcAddress (`modern`): GLSL programs
 //! (`glsl`, translated to the Direct3D 11 shader interpreter's programs
 //! and run by `shading`), buffer, vertex array and framebuffer objects

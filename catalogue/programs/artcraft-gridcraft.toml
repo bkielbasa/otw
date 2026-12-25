@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.GridCraft"
+name = "GridCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """A spreadsheet with formulas, charts and Excel files.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://github.com/storytold/gridcraft"
+license = "MIT OR Apache-2.0"
+tags = ["spreadsheet", "office", "xlsx", "craft"]
+upstream = "ArtCraft.GridCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Does not start on OTW yet: it asks for textures of 8192 pixels and OTW's OpenGL offers 4096 (#2051), and its fallback needs Direct3D 12 (#2050)."

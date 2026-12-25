@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.FigCraft"
+name = "FigCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Interface design and prototyping: frames, components and auto layout on an endless canvas.
+One of ArtCraft's Craft programs, open source and written in Rust; on OTW it draws through OpenGL on OTW's software renderer."""
+homepage = "https://getartcraft.com/apps/figcraft"
+license = "MIT OR Apache-2.0"
+tags = ["design", "prototyping", "interface", "vector", "craft"]
+upstream = "ArtCraft.FigCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Installs and shows its home screen on OTW, slowly, but clicking New design file does not open a file yet (#2052)."

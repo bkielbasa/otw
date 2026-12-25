@@ -116,27 +116,20 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // Attributes: WGL_CONTEXT_MAJOR/MINOR_VERSION_ARB,
             // WGL_CONTEXT_PROFILE_MASK_ARB (core 1, compatibility 2).
             let (hdc, attribs) = (a.u(0), a.u(2));
-            let (mut major, mut minor, mut profile) = (1u32, 0u32, 1u32);
+            let mut pairs = Vec::new();
             let mut at = attribs;
-            while attribs != 0 {
+            while attribs != 0 && pairs.len() < 64 {
                 let key = memory.read_u32(at).unwrap_or(0);
                 if key == 0 {
                     break;
                 }
-                let value = memory.read_u32(at + 4).unwrap_or(0);
-                match key {
-                    0x2091 => major = value,
-                    0x2092 => minor = value,
-                    0x9126 => profile = value,
-                    _ => {}
-                }
+                pairs.push((key, memory.read_u32(at + 4).unwrap_or(0)));
                 at += 8;
             }
-            // Up to 3.3 (and 4.x asked for is not there).
-            if (major, minor) > (3, 3) {
+            let Some((version, core)) = context_version(&pairs) else {
                 ctx.shared.borrow_mut().last_error = 0x2095; // ERROR_INVALID_VERSION_ARB
                 return Some(0);
-            }
+            };
             let handle = create_context(ctx, hdc);
             if handle != 0 {
                 let mut shared = ctx.shared.borrow_mut();
@@ -144,12 +137,8 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                     shared.ext.get_mut::<State>().share(a.u(1), handle);
                 }
                 if let Some((c, _)) = shared.ext.get_mut::<State>().contexts.get_mut(&handle) {
-                    if major >= 3 {
-                        c.version = (3, 3);
-                        c.core = profile & 1 != 0 && (major, minor) >= (3, 2);
-                    } else {
-                        c.version = (2, 1);
-                    }
+                    c.version = version;
+                    c.core = core;
                 }
             }
             u64::from(handle)
@@ -298,6 +287,41 @@ pub(in crate::win32::opengl) fn glyph_bitmap(font: &crate::win32::ttfont::Font, 
     }
 }
 
+/// The version and profile (core or not) of the context
+/// wglCreateContextAttribsARB makes for its attributes (`(key, value)`
+/// pairs: WGL_CONTEXT_MAJOR/MINOR_VERSION_ARB, WGL_CONTEXT_PROFILE_MASK_ARB
+/// with core 1 and compatibility 2); `None` for a version OTW does not
+/// have (above 3.3: ERROR_INVALID_VERSION_ARB).
+///
+/// Without a version the request is for 1.0, which the WGL_ARB_create_context
+/// specification lets the driver answer with any version compatible with
+/// it, the profile mask counting only from 3.2: desktop drivers give their
+/// newest compatibility profile, and wgpu's OpenGL backend (wgpu 30, which
+/// asks for a core profile with no version) needs at least 3.3 (#2010). So
+/// a request without a version gets OTW's newest, 3.3, as a compatibility
+/// profile; a 1.x or 2.x asked for by number still gets 2.1.
+pub(super) fn context_version(attribs: &[(u32, u32)]) -> Option<((u32, u32), bool)> {
+    let (mut major, mut minor, mut profile, mut numbered) = (1u32, 0u32, 1u32, false);
+    for &(key, value) in attribs {
+        match key {
+            0x2091 => (major, numbered) = (value, true),
+            0x2092 => minor = value,
+            0x9126 => profile = value,
+            _ => {}
+        }
+    }
+    if (major, minor) > (3, 3) {
+        return None;
+    }
+    Some(if !numbered {
+        ((3, 3), false)
+    } else if major >= 3 {
+        ((3, 3), profile & 1 != 0 && (major, minor) >= (3, 2))
+    } else {
+        ((2, 1), false)
+    })
+}
+
 /// A new context for `hdc`'s pixel format: its handle (0 without a
 /// format).
 fn create_context(ctx: &ApiContext, hdc: u32) -> u32 {
@@ -428,3 +452,6 @@ pub(in crate::win32::opengl) fn with_current<R>(ctx: &ApiContext, thread: u32, f
 pub(super) fn current_dc(ctx: &ApiContext, thread: u32) -> Option<u32> {
     ctx.shared.borrow().ext.get::<State>().current.get(&thread).map(|c| c.1)
 }
+
+#[cfg(test)]
+mod tests;

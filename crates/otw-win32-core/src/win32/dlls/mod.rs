@@ -81,9 +81,9 @@ const WINDOWS_DLLS: &[&str] = &[
     "gdi32full", "glu32", "hlink", "httpapi", "icm32", "icmp", "ieframe", "iertutil", "imagehlp", "inetmib1", "ksuser",
     "mapi32", "mfplay", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
     "netutils", "newdev", "ninput", "normaliz", "ntdsapi", "odbc32", "olecli32", "oledlg", "olepro32", "olesvr32",
-    "olethk32", "opengl32", "pdh", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "samlib",
+    "olethk32", "opengl32", "pdh", "prntvpt", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "samlib",
     "schannel", "sechost", "sfc", "sfc_os", "shdocvw", "slc", "srvcli", "sxs", "tapi32", "tbs",
-    "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "windowscodecs", "winnsi", "winscard", "winsta",
+    "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "windows.data.pdf", "windowscodecs", "winnsi", "winscard", "winsta",
     "wintypes", "winusb", "wkscli", "wlanapi", "wldap32", "ws2help", "wsnmp32", "xaudio2_8", "xaudio2_9",
     "xinput9_1_0", "xmllite",
 ];
@@ -341,6 +341,21 @@ mod tests {
         }
         assert!(!builtin_dll("icu.dll"), ".NET would take a partial icu.dll for the whole of ICU");
         assert!(!builtin_dll("icuuc72.dll"), "a program's own ICU is its own");
+    }
+
+    /// #2010: WordCraft, VectorCraft and DesignCraft import seven
+    /// functions of prntvpt.dll (the print ticket API), GridCraft
+    /// PdfCreateRenderer of Windows.Data.Pdf.dll; both load by name on
+    /// Windows, 32- and 64-bit (scripts/windows-oracle/notes/dll2010.md),
+    /// so the programs start and only printing or a PDF would need them.
+    #[test]
+    fn the_print_ticket_and_pdf_dlls_are_the_systems() {
+        for dll in ["prntvpt.dll", "PRNTVPT.DLL", "Windows.Data.Pdf.dll", "C:\\WINDOWS\\SYSTEM32\\windows.data.pdf.dll"] {
+            assert!(builtin_dll(dll), "{dll}");
+        }
+        let program = image(&[("KERNEL32.dll", &["Sleep"]), ("prntvpt.dll", &["PTOpenProvider"]), ("Windows.Data.Pdf.dll", &["PdfCreateRenderer"])], &[]);
+        assert_eq!(missing_import(&[("wordcraft.exe", &program)]), None);
+        assert!(!builtin_dll("windows.data.pdfx.dll"));
     }
 
     #[test]

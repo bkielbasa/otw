@@ -1,0 +1,16 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.PdfCraft"
+name = "PdfCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Reads, edits, fills in, signs and combines PDF documents.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/pdfcraft"
+license = "MIT OR Apache-2.0"
+tags = ["pdf", "documents", "forms", "craft"]
+upstream = "ArtCraft.PdfCraft"
+architectures = ["x64"]
+kind = "msi"
+scope = "machine"
+status = "untested"
+notes = "Installs and shows its start page on OTW (#2010), drawing with its own OpenGL renderer, slowly; opening and editing a PDF has not been tried."

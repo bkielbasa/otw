@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.MaterialCraft"
+name = "MaterialCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Makes tileable materials for 3D work from a graph of nodes.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/materialcraft"
+license = "MIT OR Apache-2.0"
+tags = ["3d", "materials", "pbr", "textures", "craft"]
+upstream = "ArtCraft.MaterialCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Does not start on OTW yet: it asks for textures of 8192 pixels and OTW's OpenGL offers 4096 (#2051)."

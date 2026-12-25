@@ -1,0 +1,15 @@
+# OTW's catalogue (docs/app-catalogue.md). The version and installers are
+# in catalogue.lock.json (scripts/catalogue.py refresh).
+id = "ArtCraft.TextureCraft"
+name = "TextureCraft"
+publisher = "Learning Machines LLC (ArtCraft)"
+description = """Paints textures straight onto 3D models, with material layers and masks.
+One of ArtCraft's Craft programs, open source and written in Rust."""
+homepage = "https://getartcraft.com/apps/texturecraft"
+license = "MIT OR Apache-2.0"
+tags = ["3d", "texture", "painting", "craft"]
+upstream = "ArtCraft.TextureCraft"
+architectures = ["x64"]
+kind = "msi"
+status = "untested"
+notes = "Installs and shows its main window with its material library on OTW (#2010), slowly; loading a model and painting has not been tried."

@@ -149,8 +149,8 @@ pub(super) fn next_paint(shared: &mut SharedState, filter: u32, thread: u32) -> 
         if filter != 0 && hwnd != filter && !is_descendant(&shared.gui, hwnd, filter) {
             continue;
         }
-        let (nc_dirty, needs_paint) = match shared.gui.window(hwnd) {
-            Some(w) => (w.nc_dirty, !w.update.is_empty()),
+        let (nc_dirty, needs_paint, internal) = match shared.gui.window(hwnd) {
+            Some(w) => (w.nc_dirty, !w.update.is_empty(), w.internal_paint),
             None => continue,
         };
         if nc_dirty {
@@ -159,7 +159,14 @@ pub(super) fn next_paint(shared: &mut SharedState, filter: u32, thread: u32) -> 
             }
             paint_nc(shared, hwnd);
         }
-        if needs_paint {
+        if needs_paint || internal {
+            // An internal WM_PAINT is handed out once: after GetMessage or
+            // PeekMessage returned it, none comes again until the window is
+            // invalidated or RDW_INTERNALPAINT asks again (WM_PAINT's
+            // documentation). winit's request_redraw is only this (#2010).
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.internal_paint = false;
+            }
             return Some(hwnd);
         }
     }
