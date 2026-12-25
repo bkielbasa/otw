@@ -291,7 +291,7 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
     let ((dx, dy), (dw, dh)) = default_place(n, area(ctx, client_hwnd));
     let (x, y) = if made.x == CW_USEDEFAULT { (dx, dy) } else { (made.x, if made.y == CW_USEDEFAULT { dy } else { made.y }) };
     let (cx, cy) = if made.cx == CW_USEDEFAULT { (dw, dh) } else { (made.cx, if made.cy == CW_USEDEFAULT { dh } else { made.cy }) };
-    let class = class_name_from(ctx, memory, made.class_va);
+    let class = class_name_from(ctx, memory, u64::from(made.class_va));
     let title = if made.title_va >= 0x10000 { read_cstr(memory, made.title_va) } else { Vec::new() };
     state(ctx).making = true;
     let hwnd = create_window(

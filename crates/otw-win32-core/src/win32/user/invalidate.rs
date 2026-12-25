@@ -229,6 +229,12 @@ pub fn begin_paint(
     hwnd: u32,
     ps: u32,
 ) -> u32 {
+    begin_paint_at(ctx, memory, hwnd, u64::from(ps))
+}
+
+/// `begin_paint` with the PAINTSTRUCT at a whole address: a 64-bit
+/// program's may be above 4 GiB (#2028).
+pub fn begin_paint_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ps: u64) -> u32 {
     let (update, erase, top_offset) = {
         let mut shared = ctx.shared.borrow_mut();
         let shared = &mut *shared;
@@ -284,11 +290,11 @@ pub fn begin_paint(
         // the reserved rest zeroed. (rcPaint in a mirrored window's own
         // coordinates, #811.)
         let bounds = ctx.shared.borrow().gui.window(hwnd).map_or(update.bounds(), |w| rtl::client_rect_flip(w, update.bounds()));
-        let view = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, ps);
+        let view = crate::win32::x64::View::new_at(memory, &crate::win32::x64::PAINTSTRUCT, ps);
         view.set(memory, 0, hdc);
         view.set(memory, 1, (!erased) as u32);
-        let _ = write_rect(memory, view.at(2), bounds);
-        let _ = memory.write_bytes(view.at(3), &[0u8; 40]);
+        let _ = crate::win32::gdi::write_rect_at(memory, view.at_whole(2), bounds);
+        let _ = memory.write_bytes_at(view.at_whole(3), &[0u8; 40]);
     }
     hdc
 }

@@ -744,9 +744,10 @@ fn retrieves_msg(name: &str, args: &[u64]) -> Option<bool> {
 /// message posted or sent with a wide parameter is noted in flight.
 fn wide_args(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Vec<u64> {
     if let Some(index) = reads_msg(name) {
-        let msg = args.get(index).copied().unwrap_or(0) as u32;
+        // (The MSG whole: it may be above 4 GiB, #2028.)
+        let msg = args.get(index).copied().unwrap_or(0);
         if msg != 0 {
-            let view = View::new(memory, &MSG, msg);
+            let view = View::new_at(memory, &MSG, msg);
             let (wparam, lparam) = (view.get(memory, 2), view.get(memory, 3));
             if !fits(wparam) || !fits(lparam) {
                 return vec![view.get(memory, 0), view.get(memory, 1), wparam, lparam];
@@ -772,11 +773,11 @@ fn wide_args(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
 
 /// A MSG the subsystem filled for the program: a message that was posted
 /// with a wide parameter gets it back whole.
-fn widen_retrieved(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, removed: bool) {
+fn widen_retrieved(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u64, removed: bool) {
     if msg == 0 || ctx.shared.borrow().wide_data.in_flight.is_empty() {
         return;
     }
-    let view = View::new(memory, &MSG, msg);
+    let view = View::new_at(memory, &MSG, msg);
     let (hwnd, message) = (view.get32(memory, 0), view.get32(memory, 1));
     let (wparam, lparam) = (view.get32(memory, 2), view.get32(memory, 3));
     let found = {
@@ -1121,7 +1122,7 @@ fn dispatch(
     let outcome = outcome?;
     if outcome.value != 0 {
         if let Some(removed) = retrieves_msg(x64_name, args) {
-            widen_retrieved(ctx, memory, args[0] as u32, removed);
+            widen_retrieved(ctx, memory, args[0], removed);
         }
     }
     let given = ctx.shared.borrow_mut().wide_data.result.take();

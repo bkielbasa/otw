@@ -573,6 +573,12 @@ pub fn write_message(
     va: u32,
     message: GuestMessage,
 ) {
+    write_message_at(ctx, memory, u64::from(va), message);
+}
+
+/// `write_message` at a whole address: a 64-bit program's MSG may be
+/// above 4 GiB (#2028).
+pub fn write_message_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, message: GuestMessage) {
     if va == 0 {
         return;
     }
@@ -583,7 +589,7 @@ pub fn write_message(
         (time, shared.gui.cursor)
     };
     // MSG in the process's layout (pointer-sized hwnd, wParam, lParam).
-    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, va);
+    let view = crate::win32::x64::View::new_at(memory, &crate::win32::x64::MSG, va);
     let values = [message.hwnd, message.message, message.wparam, message.lparam, time, x as u32, y as u32];
     for (index, value) in values.into_iter().enumerate() {
         view.set(memory, index, value);
@@ -593,14 +599,19 @@ pub fn write_message(
 /// Write the MSG a message loop's GetMessage or PeekMessage fetched: a
 /// character message's wParam in the code page for the A function, as
 /// UTF-16 for the W one (`wide`), #691.
-pub(super) fn write_fetched(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, message: GuestMessage, wide: bool) {
+pub(super) fn write_fetched(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, message: GuestMessage, wide: bool) {
     let code_page = crate::win32::unicode::input_code_page(ctx);
     let wparam = crate::win32::unicode::fetched_wparam(message.message, message.wparam, wide, code_page);
-    write_message(ctx, memory, va, GuestMessage { wparam, ..message });
+    write_message_at(ctx, memory, va, GuestMessage { wparam, ..message });
 }
 
 pub fn read_message(memory: &mut dyn GuestMemory, va: u32) -> GuestMessage {
-    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, va);
+    read_message_at(memory, u64::from(va))
+}
+
+/// `read_message` at a whole address (#2028).
+pub fn read_message_at(memory: &mut dyn GuestMemory, va: u64) -> GuestMessage {
+    let view = crate::win32::x64::View::new_at(memory, &crate::win32::x64::MSG, va);
     GuestMessage {
         hwnd: view.get32(memory, 0),
         message: view.get32(memory, 1),

@@ -612,24 +612,16 @@ pub(super) fn native(
             } else {
                 let text: Vec<u16> = read_wstr_at(memory, w(0)).into_iter().map(|u| case_map(u, upper)).collect();
                 write_wide_at(memory, w(0), &text, true);
-                args[0]
+                crate::win32::x64::give_back(ctx, w(0))
             }
         }
+        // (The pointers they return whole: a 64-bit program's string may
+        // be above 4 GiB, #2028.)
         "CharNextW" => {
             let unit = read_wide_n_at(memory, w(0), 1);
-            if unit.first().copied().unwrap_or(0) == 0 {
-                args[0]
-            } else {
-                args[0] + 2
-            }
+            crate::win32::x64::give_back(ctx, if unit.first().copied().unwrap_or(0) == 0 { w(0) } else { w(0) + 2 })
         }
-        "CharPrevW" => {
-            if args[1] > args[0] {
-                args[1] - 2
-            } else {
-                args[0]
-            }
-        }
+        "CharPrevW" => crate::win32::x64::give_back(ctx, if w(1) > w(0) { w(1) - 2 } else { w(0) }),
         "SetWindowLongW" => {
             // GWL_WNDPROC (and DWL_DLGPROC on dialogs) set a Unicode procedure.
             if args[1] as i32 == -4 || (args[1] == 4 && !ctx.shared.borrow().x64) {

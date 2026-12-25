@@ -270,6 +270,18 @@ GUARDED = {
     "_get_daylight", "_get_dstbias", "_get_errno", "_get_doserrno", "_read", "_write", "_wchmod",
     "fwrite", "fread", "fgetpos", "fsetpos", "_umask_s", "_get_fmode", "_cwait",
     "__std_exception_copy", "__std_exception_destroy",
+    # USER32: classes, windows, properties, placements, messages, painting,
+    # scroll bars, the cursor, the keyboard, the A strings (#2028).
+    "RegisterClassA", "RegisterClassExA", "UnregisterClassA", "GetClassInfoA", "GetClassInfoExA",
+    "GetClassNameA", "CreateWindowExA", "GetWindowThreadProcessId", "FindWindowA", "GetPropA",
+    "RemovePropA", "SetPropA", "GetWindowPlacement", "SetWindowPlacement", "FlashWindowEx",
+    "GetKeyboardState", "GetCursorInfo", "GetProcessDefaultLayout", "DrawTextA", "DrawTextExA",
+    "TabbedTextOutA", "GetTabbedTextExtentA", "LoadStringA", "CreateCursor", "MessageBoxA",
+    "RegisterWindowMessageA", "RegisterClipboardFormatA", "CharNextA", "CharPrevA", "CharUpperA",
+    "CharLowerA", "CharLowerBuffA", "CharUpperBuffA", "OemToCharA", "CharToOemA", "wsprintfA",
+    "wvsprintfA", "UnpackDDElParam", "GetMessageA", "PeekMessageA", "TranslateMessage",
+    "DispatchMessageA", "BeginPaint", "EndPaint", "GetScrollRange", "GetScrollInfo", "SetScrollInfo",
+    "CharPrevW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

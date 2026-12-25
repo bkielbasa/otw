@@ -100,3 +100,169 @@ fn adjust_window_rect_and_points_reach_structures_above_4_gib_whole() {
     assert_eq!(rect(&mut m, points), [1, 2, 3, 4]);
     low_half_untouched(&m);
 }
+
+fn put(m: &mut High, at: u64, text: &str) -> u64 {
+    let mut bytes = text.as_bytes().to_vec();
+    bytes.push(0);
+    m.write_bytes_at(at, &bytes).unwrap();
+    at
+}
+
+fn text(m: &mut High, at: u64) -> String {
+    String::from_utf8_lossy(&crate::win32::read_cstr_at(m, at)).into_owned()
+}
+
+/// A window made by the A calls with every string above 4 GiB: the
+/// class registered from a WNDCLASSA up there, the window's class and
+/// title, and the window itself.
+fn high_window(ctx: &ApiContext, m: &mut High) -> u64 {
+    let class = put(m, HEAP + 0x100, "OtwHighClass");
+    // WNDCLASSA (64-bit): lpfnWndProc at 8, lpszClassName at 64.
+    m.write_bytes_at(HEAP, &[0; 72]).unwrap();
+    m.write_u64_at(HEAP + 8, 0x40_1000).unwrap();
+    m.write_u64_at(HEAP + 64, class).unwrap();
+    assert!(user32(ctx, m, "RegisterClassA", &[HEAP]) >= 0xC000);
+    // GetClassInfoA finds it by the name up there, and gives the name's
+    // pointer back whole.
+    let info = HEAP + 0x180;
+    assert_eq!(user32(ctx, m, "GetClassInfoA", &[0, class, info]), 1);
+    assert_eq!(m.read_u64_at(info + 64), Some(class));
+    // The class's name in a copy of its own up there.
+    let named = put(m, HEAP + 0x300, "OtwHighClass");
+    let title = put(m, HEAP + 0x340, "High title");
+    // (The program's window procedure answers 1: WM_NCCREATE goes on.)
+    m.low.result = 1;
+    let hwnd = user32(ctx, m, "CreateWindowExA", &[0, named, title, 0, 0, 0, 100, 50, 0, 0, 0, 0]);
+    assert_ne!(hwnd, 0, "error {}, windows {}", ctx.shared.borrow().last_error, ctx.shared.borrow().gui.windows.len());
+    m.take_calls();
+    hwnd
+}
+
+/// USER32's window, class, property, placement, cursor, keyboard and
+/// layout calls read and write a 64-bit program's strings and structures
+/// above 4 GiB whole (#2028).
+#[test]
+fn window_and_class_calls_take_their_strings_and_structures_above_4_gib_whole() {
+    let (ctx, mut m) = x64();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let hwnd = high_window(&ctx, &mut m);
+    let out = HEAP + 0x400;
+    assert_eq!(user32(&ctx, &mut m, "GetClassNameA", &[hwnd, out, 32]), 12);
+    assert_eq!(text(&mut m, out), "OtwHighClass");
+    let title = put(&mut m, HEAP + 0x440, "High title");
+    let class = put(&mut m, HEAP + 0x460, "OtwHighClass");
+    assert_eq!(user32(&ctx, &mut m, "FindWindowA", &[class, title]), hwnd);
+    // GetWindowThreadProcessId's process id out.
+    let pid_out = HEAP + 0x480;
+    m.write_u32_at(pid_out, 0xAAAA_AAAA).unwrap();
+    assert_ne!(user32(&ctx, &mut m, "GetWindowThreadProcessId", &[hwnd, pid_out]), 0);
+    assert_eq!(m.read_u32_at(pid_out), Some(pid));
+    // A property named by a string up there.
+    let prop = put(&mut m, HEAP + 0x4C0, "OtwProp");
+    assert_eq!(user32(&ctx, &mut m, "SetPropA", &[hwnd, prop, 0x55]), 1);
+    let again = put(&mut m, HEAP + 0x4E0, "otwprop");
+    assert_eq!(user32(&ctx, &mut m, "GetPropA", &[hwnd, again]), 0x55);
+    // WINDOWPLACEMENT: its length and showCmd (SW_SHOWNORMAL).
+    let placement = HEAP + 0x500;
+    assert_eq!(user32(&ctx, &mut m, "GetWindowPlacement", &[hwnd, placement]), 1);
+    assert_eq!((m.read_u32_at(placement), m.read_u32_at(placement + 8)), (Some(44), Some(1)));
+    // CURSORINFO (64-bit): flags at 4, hCursor at 8, the point at 16.
+    let cursor = HEAP + 0x580;
+    m.write_bytes_at(cursor, &[0xAA; 24]).unwrap();
+    m.write_u32_at(cursor, 24).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "GetCursorInfo", &[cursor]), 1);
+    let (x, y) = ctx.shared.borrow().gui.cursor;
+    assert_eq!((m.read_u32_at(cursor + 16), m.read_u32_at(cursor + 20)), (Some(x as u32), Some(y as u32)));
+    assert_ne!(m.read_u32_at(cursor + 4), Some(0xAAAA_AAAA));
+    // The 256 keys' states.
+    let keys = HEAP + 0x600;
+    m.write_bytes_at(keys, &[0xAA; 256]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "GetKeyboardState", &[keys]), 1);
+    assert_eq!(m.read_bytes_at(keys + 0x41, 1), Some(vec![0]));
+    let layout = HEAP + 0x700;
+    m.write_u32_at(layout, 0xAAAA_AAAA).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "GetProcessDefaultLayout", &[layout]), 1);
+    assert_eq!(m.read_u32_at(layout), Some(0));
+    // A registered message's name up there: the same message each time.
+    let message = put(&mut m, HEAP + 0x740, "OtwHighMessage");
+    let id = user32(&ctx, &mut m, "RegisterWindowMessageA", &[message]);
+    assert!(id >= 0xC000, "{id:#x}");
+    let same = put(&mut m, HEAP + 0x780, "OtwHighMessage");
+    assert_eq!(user32(&ctx, &mut m, "RegisterWindowMessageA", &[same]), id);
+    low_half_untouched(&m);
+}
+
+/// A message loop's MSG above 4 GiB: PeekMessage writes it whole,
+/// TranslateMessage and DispatchMessage read it there; BeginPaint's
+/// PAINTSTRUCT and the scroll calls' outs and SCROLLINFO too (#2028).
+#[test]
+fn message_paint_and_scroll_structures_above_4_gib_are_whole() {
+    let (ctx, mut m) = x64();
+    let hwnd = high_window(&ctx, &mut m);
+    assert_eq!(user32(&ctx, &mut m, "PostMessageA", &[hwnd, 0x0401, 7, 9]), 1);
+    let msg = HEAP + 0x800;
+    m.write_bytes_at(msg, &[0xAA; 48]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "PeekMessageA", &[msg, hwnd, 0x0401, 0x0401, 1]), 1);
+    // MSG (64-bit): hwnd at 0, message at 8, wParam at 16, lParam at 24.
+    assert_eq!(m.read_u64_at(msg), Some(hwnd));
+    assert_eq!(m.read_u32_at(msg + 8), Some(0x0401));
+    assert_eq!((m.read_u64_at(msg + 16), m.read_u64_at(msg + 24)), (Some(7), Some(9)));
+    assert_eq!(user32(&ctx, &mut m, "TranslateMessage", &[msg]), 0);
+    let _ = user32(&ctx, &mut m, "DispatchMessageA", &[msg]);
+    // PAINTSTRUCT (64-bit): hdc at 0.
+    let paint = HEAP + 0x880;
+    let hdc = user32(&ctx, &mut m, "BeginPaint", &[hwnd, paint]);
+    assert_ne!(hdc, 0);
+    assert_eq!(m.read_u32_at(paint), Some(hdc as u32));
+    assert_eq!(user32(&ctx, &mut m, "EndPaint", &[hwnd, paint]), 1);
+    // SCROLLINFO set and read back (SIF_RANGE | SIF_POS), GetScrollRange's outs.
+    let set_info = HEAP + 0x900;
+    for (offset, value) in [(0, 28u32), (4, 5), (8, 0), (12, 100), (16, 0), (20, 30)] {
+        m.write_u32_at(set_info + offset, value).unwrap();
+    }
+    let _ = user32(&ctx, &mut m, "SetScrollInfo", &[hwnd, 0, set_info, 0]);
+    let get_info = HEAP + 0x940;
+    m.write_u32_at(get_info, 28).unwrap();
+    m.write_u32_at(get_info + 4, 5).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "GetScrollInfo", &[hwnd, 0, get_info]), 1);
+    assert_eq!((m.read_u32_at(get_info + 12), m.read_u32_at(get_info + 20)), (Some(100), Some(30)));
+    let (min, max) = (HEAP + 0x980, HEAP + 0x984);
+    m.write_bytes_at(min, &[0xAA; 8]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "GetScrollRange", &[hwnd, 0, min, max]), 1);
+    assert_eq!((m.read_u32_at(min), m.read_u32_at(max)), (Some(0), Some(100)));
+    low_half_untouched(&m);
+}
+
+/// The A string calls on strings above 4 GiB, and the pointers they
+/// return, whole (#2028): CharNextA, CharPrevA, CharUpperA,
+/// CharLowerBuffA, OemToCharA, CharNextW, CharPrevW, CharUpperW;
+/// UnpackDDElParam's UINT_PTR outs.
+#[test]
+fn string_calls_read_write_and_return_pointers_above_4_gib_whole() {
+    let (ctx, mut m) = x64();
+    let s = put(&mut m, HEAP + 0x100, "ab");
+    assert_eq!(user32(&ctx, &mut m, "CharNextA", &[s]), s + 1);
+    assert_eq!(user32(&ctx, &mut m, "CharNextA", &[s + 2]), s + 2);
+    assert_eq!(user32(&ctx, &mut m, "CharPrevA", &[s, s + 2]), s + 1);
+    assert_eq!(user32(&ctx, &mut m, "CharUpperA", &[s]), s);
+    assert_eq!(text(&mut m, s), "AB");
+    assert_eq!(user32(&ctx, &mut m, "CharLowerBuffA", &[s, 1]), 1);
+    assert_eq!(text(&mut m, s), "aB");
+    let copy = HEAP + 0x140;
+    assert_eq!(user32(&ctx, &mut m, "OemToCharA", &[s, copy]), 1);
+    assert_eq!(text(&mut m, copy), "aB");
+    // The W forms (unicode/native.rs) give their pointers back whole.
+    let w = HEAP + 0x200;
+    m.write_bytes_at(w, &[b'q', 0, b'r', 0, 0, 0]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "CharNextW", &[w]), w + 2);
+    assert_eq!(user32(&ctx, &mut m, "CharPrevW", &[w, w + 4]), w + 2);
+    assert_eq!(user32(&ctx, &mut m, "CharUpperW", &[w]), w);
+    assert_eq!(m.read_bytes_at(w, 4), Some(vec![b'Q', 0, b'R', 0]));
+    // UnpackDDElParam(WM_DDE_ACK, lParam, &lo, &hi): UINT_PTRs.
+    let (lo, hi) = (HEAP + 0x240, HEAP + 0x248);
+    m.write_bytes_at(lo, &[0xAA; 16]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "UnpackDDElParam", &[0x3E4, 0x0002_0001, lo, hi]), 1);
+    assert_eq!((m.read_u64_at(lo), m.read_u64_at(hi)), (Some(1), Some(2)));
+    low_half_untouched(&m);
+}

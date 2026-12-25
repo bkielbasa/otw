@@ -669,7 +669,7 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             }
             let (text_va, length, count, tabs_va) = if out { (args[3], args[4], args[5], args[6]) } else { (args[1], args[2], args[3], args[4]) };
             let units = read_u16s(memory, text_va, (length as i32).clamp(0, 8192) as u32);
-            let tabs = crate::win32::user::tab_stops(memory, count, tabs_va);
+            let tabs = crate::win32::user::tab_stops(memory, count, u64::from(tabs_va));
             let at = out.then(|| (args[1] as i32, args[2] as i32));
             Some(ApiOutcome::new(if !out && text_va == 0 { 0 } else { tabbed_text(ctx, memory, hdc, &units, &tabs, at) }, if out { 8 } else { 5 }))
         }

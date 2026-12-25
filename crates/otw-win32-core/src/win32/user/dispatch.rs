@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::{read_cstr_at, write_cstr_at, GuestMemoryAt};
 
 pub(super) fn dispatch_call(
     ctx: &ApiContext,
@@ -60,7 +61,8 @@ pub(super) fn dispatch_call(
         "RegisterClassA" | "RegisterClassExA" => {
             // WNDCLASS, or WNDCLASSEX (cbSize first), in the process's layout.
             let (layout, first) = crate::win32::x64::window_class(name == "RegisterClassExA");
-            let view = crate::win32::x64::View::new(memory, &layout, args[0]);
+            // (The structure and its class name whole, #2028.)
+            let view = crate::win32::x64::View::new_at(memory, &layout, arg(0));
             let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, first + index);
             let style = field(memory, 0);
             // A 64-bit program's procedure above 4 GiB is kept as a thunk
@@ -73,7 +75,7 @@ pub(super) fn dispatch_call(
             let cursor = field(memory, 6);
             let background = field(memory, 7);
             let menu_name = field(memory, 8);
-            let class_va = field(memory, 9);
+            let class_va = view.get(memory, first + 9);
             // WNDCLASSEX's hIconSm (#875).
             let icon_small = if name == "RegisterClassExA" { field(memory, 10) } else { 0 };
             let class_name = class_name_from(ctx, memory, class_va);
@@ -116,7 +118,7 @@ pub(super) fn dispatch_call(
             ok(atom)
         }
         "UnregisterClassA" => {
-            let class_name = class_name_from(ctx, memory, args[0]);
+            let class_name = class_name_from(ctx, memory, arg(0));
             ctx.shared
                 .borrow_mut()
                 .gui
@@ -125,7 +127,7 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "GetClassInfoA" | "GetClassInfoExA" => {
-            let class_name = class_name_from(ctx, memory, args[1]);
+            let class_name = class_name_from(ctx, memory, arg(1));
             let class = ctx
                 .shared
                 .borrow()
@@ -137,7 +139,7 @@ pub(super) fn dispatch_call(
             match class {
                 Some(class) => {
                     let (layout, first) = crate::win32::x64::window_class(name == "GetClassInfoExA");
-                    let view = crate::win32::x64::View::new(memory, &layout, args[2]);
+                    let view = crate::win32::x64::View::new_at(memory, &layout, arg(2));
                     let values = [
                         class.style,
                         class.wndproc,
@@ -157,6 +159,8 @@ pub(super) fn dispatch_call(
                     for (index, value) in values.iter().enumerate() {
                         view.set(memory, first + index, *value);
                     }
+                    // lpszClassName as the program gave it, whole.
+                    view.set_wide(memory, first + 9, arg(1));
                     if name == "GetClassInfoExA" {
                         view.set(memory, first + 10, class.small_icon());
                     }
@@ -180,7 +184,7 @@ pub(super) fn dispatch_call(
                 .unwrap_or_default();
             let mut class = class;
             class.truncate(args[2].saturating_sub(1) as usize);
-            let _ = write_cstr(memory, args[1], &class);
+            let _ = write_cstr_at(memory, arg(1), &class);
             ok(class.len() as u32)
         }
 
@@ -188,9 +192,9 @@ pub(super) fn dispatch_call(
         "CreateWindowExA" => {
             // (Called by CreateWindowExW: a Unicode window, #675.)
             let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.creating_wide);
-            let class = class_name_from(ctx, memory, args[1]);
-            let title = if args[2] >= 0x10000 {
-                read_cstr(memory, args[2])
+            let class = class_name_from(ctx, memory, arg(1));
+            let title = if arg(2) >= 0x10000 {
+                read_cstr_at(memory, arg(2))
             } else {
                 Vec::new()
             };
@@ -393,8 +397,8 @@ pub(super) fn dispatch_call(
         // it; another process's window names that process.
         "GetWindowThreadProcessId" => {
             let (pid, thread) = window_owner(ctx, args[0]);
-            if args[1] != 0 && pid != 0 {
-                let _ = memory.write_u32(args[1], pid);
+            if arg(1) != 0 && pid != 0 {
+                let _ = memory.write_u32_at(arg(1), pid);
             }
             if pid == 0 {
                 ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
@@ -453,13 +457,13 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "FindWindowA" => {
-            let class = if args[0] != 0 {
-                Some(class_name_from(ctx, memory, args[0]))
+            let class = if arg(0) != 0 {
+                Some(class_name_from(ctx, memory, arg(0)))
             } else {
                 None
             };
-            let title = if args[1] != 0 {
-                Some(crate::win32::unicode::ansi_to_string(&read_cstr(memory, args[1])))
+            let title = if arg(1) != 0 {
+                Some(crate::win32::unicode::ansi_to_string(&read_cstr_at(memory, arg(1))))
             } else {
                 None
             };
@@ -549,7 +553,7 @@ pub(super) fn dispatch_call(
             ok(previous)
         }
         "GetPropA" | "RemovePropA" => {
-            let key = prop_key(ctx, memory, args[1]);
+            let key = prop_key(ctx, memory, arg(1));
             let mut shared = ctx.shared.borrow_mut();
             let Some(window) = shared.gui.window_mut(args[0]) else {
                 return ok(0);
@@ -577,7 +581,7 @@ pub(super) fn dispatch_call(
             })
         }
         "SetPropA" => {
-            let key = prop_key(ctx, memory, args[1]);
+            let key = prop_key(ctx, memory, arg(1));
             let mut shared = ctx.shared.borrow_mut();
             let Some(window) = shared.gui.window_mut(args[0]) else {
                 return ok(0);
@@ -585,11 +589,12 @@ pub(super) fn dispatch_call(
             window.wide_props.retain(|(k, _)| *k != key);
             drop(shared);
             let whole = crate::win32::x64::whole(ctx, args[2]);
+            let name_at = arg(1);
             let mut shared = ctx.shared.borrow_mut();
             // A property named by a string is a global atom on Windows:
             // its first spelling is the one EnumProps gives (#1913).
-            if args[1] >= 0x10000 && !shared.global_atoms.iter().any(|a| a.eq_ignore_ascii_case(&key)) {
-                let spelled = String::from_utf8_lossy(&read_cstr(memory, args[1])).into_owned();
+            if name_at >= 0x10000 && !shared.global_atoms.iter().any(|a| a.eq_ignore_ascii_case(&key)) {
+                let spelled = String::from_utf8_lossy(&read_cstr_at(memory, name_at)).into_owned();
                 shared.global_atoms.push(spelled);
             }
             let Some(window) = shared.gui.window_mut(args[0]) else {
@@ -896,13 +901,14 @@ pub(super) fn dispatch_call(
                 normal.bottom as u32,
             ];
             drop(shared);
+            // (At the WINDOWPLACEMENT's whole address, #2028.)
             for (index, value) in values.iter().enumerate() {
-                let _ = memory.write_u32(args[1] + index as u32 * 4, *value);
+                let _ = memory.write_u32_at(arg(1) + index as u64 * 4, *value);
             }
             ok(1)
         }
         "SetWindowPlacement" => {
-            let show = memory.read_u32(args[1] + 8).unwrap_or(1);
+            let show = memory.read_u32_at(arg(1) + 8).unwrap_or(1);
             let hidden = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| !w.visible);
             if placement_shows_first(hidden, show) {
                 show_window(ctx, memory, args[0], show);
@@ -964,9 +970,10 @@ pub(super) fn dispatch_call(
         "LockWindowUpdate" => ok(1),
 
         // ── Painting ──
-        "BeginPaint" => ok(begin_paint(ctx, memory, args[0], args[1])),
+        // (The PAINTSTRUCT whole, #2028.)
+        "BeginPaint" => ok(begin_paint_at(ctx, memory, args[0], arg(1))),
         "EndPaint" => {
-            let hdc = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, args[1]).get32(memory, 0);
+            let hdc = crate::win32::x64::View::new_at(memory, &crate::win32::x64::PAINTSTRUCT, arg(1)).get32(memory, 0);
             end_paint(ctx, args[0], hdc);
             ok(1)
         }
@@ -1118,14 +1125,16 @@ pub(super) fn dispatch_call(
         "GetMessageA" => {
             // (Through GetMessageW: characters as UTF-16, #691.)
             let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
+            // The MSG whole, taken before the wait runs other calls (#2028).
+            let msg = arg(0);
             // On a shared desktop, wait by yielding to the other programs:
             // the call is made again when this program next runs.
             if memory.can_yield() {
                 if let Some(message) =
                     fetch_message(ctx, memory, args[1], args[2], args[3], true, false)
                 {
-                    write_fetched(ctx, memory, args[0], message, wide);
-                    get_message_hooks(ctx, memory, args[0], true);
+                    write_fetched(ctx, memory, msg, message, wide);
+                    get_message_hooks(ctx, memory, msg, true);
                     return ok((message.message != WM_QUIT) as u32);
                 }
                 crate::win32::procs::waits(ctx, memory.current_thread());
@@ -1137,8 +1146,8 @@ pub(super) fn dispatch_call(
             // nothing (the one under it runs: WiX's Burn has its engine's
             // loop on the first thread, its user interface's on another).
             if let Some(message) = fetch_message(ctx, memory, args[1], args[2], args[3], true, false) {
-                write_fetched(ctx, memory, args[0], message, wide);
-                get_message_hooks(ctx, memory, args[0], true);
+                write_fetched(ctx, memory, msg, message, wide);
+                get_message_hooks(ctx, memory, msg, true);
                 return ok((message.message != WM_QUIT) as u32);
             }
             if crate::win32::sync::suspend_for_messages(ctx, memory, crate::win32::sync::asleep::GET_MESSAGE) {
@@ -1151,18 +1160,19 @@ pub(super) fn dispatch_call(
                 wparam: 0,
                 lparam: 0,
             });
-            write_fetched(ctx, memory, args[0], message, wide);
-            get_message_hooks(ctx, memory, args[0], true);
+            write_fetched(ctx, memory, msg, message, wide);
+            get_message_hooks(ctx, memory, msg, true);
             ok((message.message != WM_QUIT) as u32)
         }
         "PeekMessageA" => {
             let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
+            let msg = arg(0);
             let remove = args[4] & 1 != 0;
             // (PM_QS_*: only those kinds, #1687.)
             match fetch_filtered(ctx, memory, MessageFilter { hwnd: args[1], min: args[2], max: args[3] }, peek_kinds(args[4]), remove, false) {
                 Some(message) => {
-                    write_fetched(ctx, memory, args[0], message, wide);
-                    get_message_hooks(ctx, memory, args[0], remove);
+                    write_fetched(ctx, memory, msg, message, wide);
+                    get_message_hooks(ctx, memory, msg, remove);
                     ok(1)
                 }
                 None => {
@@ -1265,7 +1275,7 @@ pub(super) fn dispatch_call(
             ok(if messages { args[0] } else { 0x0102 })
         }
         "TranslateMessage" => {
-            let message = read_message(memory, args[0]);
+            let message = read_message_at(memory, arg(0));
             if message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN {
                 let mut shared = ctx.shared.borrow_mut();
                 if post_key_chars(&mut shared.gui, message.hwnd, Some(message.lparam)) {
@@ -1275,13 +1285,13 @@ pub(super) fn dispatch_call(
             ok(0)
         }
         "DispatchMessageA" => {
-            let message = read_message(memory, args[0]);
+            let message = read_message_at(memory, arg(0));
             ok(dispatch_message(ctx, memory, message))
         }
         "SendMessageA" => {
             let debug = std::env::var_os("OTW_DEBUG_REBAR").is_some() && matches!(args[1], 0x401 | 0x406 | 0x40A | 0x40B);
             if debug {
-                let words: Vec<u32> = (0..20).map(|i| memory.read_u32(args[3] + i * 4).unwrap_or(0)).collect();
+                let words: Vec<u32> = (0..20u64).map(|i| memory.read_u32_at(arg(3) + i * 4).unwrap_or(0)).collect();
                 eprintln!("[rebar] msg={:#x} band={} info={:x?}", args[1], args[2], words);
             }
             // (A W sender's or an A sender's, #1588.)
@@ -1478,8 +1488,8 @@ pub(super) fn dispatch_call(
         "FlashWindowEx" => {
             let x64 = memory.ptr_size() == 8;
             let (hwnd_at, flags_at) = if x64 { (8, 16) } else { (4, 8) };
-            let hwnd = memory.read_u32(args[0] + hwnd_at).unwrap_or(0);
-            let flags = memory.read_u32(args[0] + flags_at).unwrap_or(0);
+            let hwnd = memory.read_u32_at(arg(0) + hwnd_at).unwrap_or(0);
+            let flags = memory.read_u32_at(arg(0) + flags_at).unwrap_or(0);
             // FLASHW_CAPTION (1), FLASHW_TRAY (2); FLASHW_STOP is 0.
             ok(flash_window(ctx, hwnd, flags & 2 != 0))
         }
@@ -1544,7 +1554,7 @@ pub(super) fn dispatch_call(
                     keys[vk] = state;
                 }
             }
-            let _ = memory.write_bytes(args[0], &keys);
+            let _ = memory.write_bytes_at(arg(0), &keys);
             ok(1)
         }
         "GetCursorPos" => {
@@ -1562,11 +1572,13 @@ pub(super) fn dispatch_call(
             let handle = shared.gui.shown.cursor_handle();
             drop(shared);
             let wide = memory.ptr_size() == 8;
-            let point = if wide { args[0] + 16 } else { args[0] + 12 };
-            let _ = memory.write_u32(args[0] + 4, u32::from(handle != 0));
-            let _ = memory.write_ptr(args[0] + 8, u64::from(handle));
-            let _ = memory.write_u32(point, x as u32);
-            let _ = memory.write_u32(point + 4, y as u32);
+            // (At the CURSORINFO's whole address, #2028.)
+            let info = arg(0);
+            let point = if wide { info + 16 } else { info + 12 };
+            let _ = memory.write_u32_at(info + 4, u32::from(handle != 0));
+            let _ = memory.write_ptr_at(info + 8, u64::from(handle));
+            let _ = memory.write_u32_at(point, x as u32);
+            let _ = memory.write_u32_at(point + 4, y as u32);
             ok(1)
         }
         "SetCursorPos" => {
@@ -1600,12 +1612,12 @@ pub(super) fn dispatch_call(
             }
         }
         "GetProcessDefaultLayout" => {
-            if args[0] == 0 {
+            if arg(0) == 0 {
                 ctx.shared.borrow_mut().last_error = 998; // ERROR_NOACCESS
                 return ok(0);
             }
             let layout = ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default();
-            ok(u32::from(memory.write_u32(args[0], layout.0).is_some()))
+            ok(u32::from(memory.write_u32_at(arg(0), layout.0).is_some()))
         }
 
         // ── Caret ──
@@ -1794,10 +1806,10 @@ pub(super) fn dispatch_call(
         "DrawTextA" | "DrawTextExA" => {
             let length = a(2);
             let text = if length < 0 {
-                read_cstr(memory, args[1])
+                read_cstr_at(memory, arg(1))
             } else {
                 memory
-                    .read_bytes(args[1], length as usize)
+                    .read_bytes_at(arg(1), length as usize)
                     .unwrap_or_default()
             };
             // (A count of 0 draws and measures nothing: 0, the rectangle
@@ -1816,7 +1828,7 @@ pub(super) fn dispatch_call(
                 let mut bytes = crate::win32::unicode::wide_to_ansi(&cut);
                 bytes.push(0);
                 bytes.truncate(text.len().saturating_sub(at));
-                memory.write_bytes(args[1].wrapping_add(at as u32), &bytes);
+                memory.write_bytes_at(arg(1).wrapping_add(at as u64), &bytes);
             }
             ok(height as u32)
         }
@@ -1827,18 +1839,19 @@ pub(super) fn dispatch_call(
             ok(gray_string(ctx, memory, hdc, brush, output_proc, data, length, at))
         }
         "TabbedTextOutA" | "GetTabbedTextExtentA" => {
+            // (The text and the tab stops at their whole addresses, #2028.)
             let (hdc, text_va, length) = if name == "TabbedTextOutA" {
-                (args[0], args[3], a(4))
+                (args[0], arg(3), a(4))
             } else {
-                (args[0], args[1], a(2))
+                (args[0], arg(1), a(2))
             };
             let (tab_count, tabs_va) = if name == "TabbedTextOutA" {
-                (args[5], args[6])
+                (args[5], arg(6))
             } else {
-                (args[3], args[4])
+                (args[3], arg(4))
             };
             let text = memory
-                .read_bytes(text_va, length.max(0) as usize)
+                .read_bytes_at(text_va, length.max(0) as usize)
                 .unwrap_or_default();
             // (GetTabbedTextExtentA of no text is 0, where the W function
             // gives the line height, #1405.)
@@ -1881,11 +1894,11 @@ pub(super) fn dispatch_call(
             let text = load_string_entry(ctx, memory, args[0], args[1], caller)
                 .map(|(_, units)| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units))
                 .unwrap_or_default();
-            if args[2] == 0 || args[3] == 0 {
+            if arg(2) == 0 || args[3] == 0 {
                 return ok(0);
             }
             let copied = text.len().min(args[3] as usize - 1);
-            let _ = write_cstr(memory, args[2], &text[..copied]);
+            let _ = write_cstr_at(memory, arg(2), &text[..copied]);
             ok(copied as u32)
         }
         "LoadStringW" => ok(load_string_w(ctx, memory, args, caller)),
@@ -1951,8 +1964,8 @@ pub(super) fn dispatch_call(
             // plane): monochrome, rows padded to a WORD (#709).
             let (width, height) = (a(3), a(4));
             let plane = (width.clamp(0, 256) as usize).div_ceil(16) * 2 * height.clamp(0, 256) as usize;
-            let and = memory.read_bytes(args[5], plane).unwrap_or_default();
-            let xor = memory.read_bytes(args[6], plane).unwrap_or_default();
+            let and = memory.read_bytes_at(arg(5), plane).unwrap_or_default();
+            let xor = memory.read_bytes_at(arg(6), plane).unwrap_or_default();
             let image = crate::win32::cursor::PointerImage::from_planes(width, height, &and, &xor, (a(1), a(2)));
             if image.is_none() {
                 ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
@@ -1993,8 +2006,8 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "MessageBoxA" => {
-            let text = read_cstr(memory, args[1]);
-            let caption = read_cstr(memory, args[2]);
+            let text = read_cstr_at(memory, arg(1));
+            let caption = read_cstr_at(memory, arg(2));
             ok(crate::win32::controls::message_box(
                 ctx, memory, args[0], &text, &caption, args[3],
             ))
@@ -2004,22 +2017,25 @@ pub(super) fn dispatch_call(
         "WinHelpA" => ok(u32::from(args[2] == 2)),
         "GetShellWindow" => ok(0),
         "RegisterWindowMessageA" | "RegisterClipboardFormatA" => {
-            let text = String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned();
+            let text = String::from_utf8_lossy(&read_cstr_at(memory, arg(0))).into_owned();
             ok(register_message(ctx, &text))
         }
 
         // ── Strings ──
         "CharNextA" => {
-            let byte = memory.read_bytes(args[0], 1).map(|b| b[0]).unwrap_or(0);
-            ok(if byte == 0 { args[0] } else { args[0] + 1 })
+            // (The string and the pointer returned whole, #2028.)
+            let byte = memory.read_bytes_at(arg(0), 1).map(|b| b[0]).unwrap_or(0);
+            ok(crate::win32::x64::give_back(ctx, if byte == 0 { arg(0) } else { arg(0) + 1 }))
         }
-        "CharPrevA" => ok(if args[1] > args[0] {
-            args[1] - 1
+        "CharPrevA" => ok(crate::win32::x64::give_back(ctx, if arg(1) > arg(0) {
+            arg(1) - 1
         } else {
-            args[0]
-        }),
+            arg(0)
+        })),
         "CharUpperA" | "CharLowerA" => {
-            if args[0] < 0x10000 {
+            // (A character by value under 0x10000, else the string whole,
+            // and given back whole, #2028.)
+            if arg(0) < 0x10000 {
                 let ch = args[0] as u8;
                 return ok(if name == "CharUpperA" {
                     ch.to_ascii_uppercase()
@@ -2027,44 +2043,46 @@ pub(super) fn dispatch_call(
                     ch.to_ascii_lowercase()
                 } as u32);
             }
-            let text = read_cstr(memory, args[0]);
+            let text = read_cstr_at(memory, arg(0));
             let converted = if name == "CharUpperA" {
                 text.to_ascii_uppercase()
             } else {
                 text.to_ascii_lowercase()
             };
-            let _ = memory.write_bytes(args[0], &converted);
-            ok(args[0])
+            let _ = memory.write_bytes_at(arg(0), &converted);
+            ok(crate::win32::x64::give_back(ctx, arg(0)))
         }
         "CharLowerBuffA" | "CharUpperBuffA" => {
             let bytes = memory
-                .read_bytes(args[0], args[1] as usize)
+                .read_bytes_at(arg(0), args[1] as usize)
                 .unwrap_or_default();
             let converted = if name == "CharLowerBuffA" {
                 bytes.to_ascii_lowercase()
             } else {
                 bytes.to_ascii_uppercase()
             };
-            let _ = memory.write_bytes(args[0], &converted);
+            let _ = memory.write_bytes_at(arg(0), &converted);
             ok(args[1])
         }
         "OemToCharA" | "CharToOemA" => {
             // Between the code pages, as Windows converts (#787).
-            let text = read_cstr(memory, args[0]);
+            let text = read_cstr_at(memory, arg(0));
             let converted = if name == "CharToOemA" { crate::win32::unicode::ansi_to_oem(&text) } else { crate::win32::unicode::oem_to_ansi(&text) };
-            let _ = write_cstr(memory, args[1], &converted);
+            let _ = write_cstr_at(memory, arg(1), &converted);
             ok(1)
         }
+        // (The format and the buffer whole, #2028; the arguments are the
+        // 32-bit caller's.)
         "wsprintfA" => {
-            let format = read_cstr(memory, args[1]);
+            let format = read_cstr_at(memory, arg(1));
             let text = crate::win32::controls::format_printf(memory, &format, &args[2..], None);
-            let _ = write_cstr(memory, args[0], &text);
+            let _ = write_cstr_at(memory, arg(0), &text);
             Some(ApiOutcome::new(text.len() as u32, 0))
         }
         "wvsprintfA" => {
-            let format = read_cstr(memory, args[1]);
+            let format = read_cstr_at(memory, arg(1));
             let text = crate::win32::controls::format_printf(memory, &format, &[], Some(args[2]));
-            let _ = write_cstr(memory, args[0], &text);
+            let _ = write_cstr_at(memory, arg(0), &text);
             ok(text.len() as u32)
         }
 
@@ -2076,11 +2094,12 @@ pub(super) fn dispatch_call(
 
         // ── DDE / MDI ──
         "UnpackDDElParam" => {
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], args[1] & 0xFFFF);
-            }
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], args[1] >> 16);
+            // (The outs are UINT_PTRs, at their whole addresses, #2028.)
+            let ptr = memory.ptr_size() as u64;
+            for (at, value) in [(arg(2), args[1] & 0xFFFF), (arg(3), args[1] >> 16)] {
+                if at != 0 {
+                    let _ = if ptr == 8 { memory.write_u64_at(at, u64::from(value)) } else { memory.write_u32_at(at, value) };
+                }
             }
             ok(1)
         }

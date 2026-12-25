@@ -78,7 +78,11 @@ pub(super) fn scroll_api(
     args: &[u32],
     count: usize,
 ) -> Option<ApiOutcome> {
+    use crate::win32::GuestMemoryAt;
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // The outs and the SCROLLINFO whole: a 64-bit program's may be above
+    // 4 GiB (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let hwnd = args[0];
     let bar = args[1];
     let is_ctl = ctx
@@ -151,8 +155,8 @@ pub(super) fn scroll_api(
                 .window(hwnd)
                 .map(|w| (w.scroll[index].0, w.scroll[index].1))
                 .unwrap_or((0, 0));
-            let _ = memory.write_u32(args[2], min as u32);
-            let _ = memory.write_u32(args[3], max as u32);
+            let _ = memory.write_u32_at(arg(2), min as u32);
+            let _ = memory.write_u32_at(arg(3), max as u32);
             ok(1)
         }
         "ShowScrollBar" => {
@@ -198,11 +202,12 @@ pub(super) fn scroll_api(
             ok(if enable == Some(false) { 8 } else { changed as u32 })
         }
         "SetScrollInfo" => {
-            let mask = memory.read_u32(args[2] + 4).unwrap_or(0);
-            let min = memory.read_u32(args[2] + 8).unwrap_or(0) as i32;
-            let max = memory.read_u32(args[2] + 12).unwrap_or(0) as i32;
-            let page = memory.read_u32(args[2] + 16).unwrap_or(0);
-            let pos = memory.read_u32(args[2] + 20).unwrap_or(0) as i32;
+            let info = arg(2);
+            let mask = memory.read_u32_at(info + 4).unwrap_or(0);
+            let min = memory.read_u32_at(info + 8).unwrap_or(0) as i32;
+            let max = memory.read_u32_at(info + 12).unwrap_or(0) as i32;
+            let page = memory.read_u32_at(info + 16).unwrap_or(0);
+            let pos = memory.read_u32_at(info + 20).unwrap_or(0) as i32;
             let position = {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window_mut(hwnd) else {
@@ -264,7 +269,7 @@ pub(super) fn scroll_api(
                 .unwrap_or(((0, 0, 0, 0), None));
             let values = [min as u32, max as u32, page, pos as u32, track.unwrap_or(pos) as u32];
             for (offset, value) in values.iter().enumerate() {
-                let _ = memory.write_u32(args[2] + 8 + offset as u32 * 4, *value);
+                let _ = memory.write_u32_at(arg(2) + 8 + offset as u64 * 4, *value);
             }
             ok(1)
         }

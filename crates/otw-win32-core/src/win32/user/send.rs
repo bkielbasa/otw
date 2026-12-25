@@ -1190,17 +1190,20 @@ pub fn send_callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// where it lets itself be woken for posted events again (#126).
 /// A message taken off the queue also gives the thread its extra
 /// information (GetMessageExtraInfo), as on Windows.
-pub(super) fn get_message_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, remove: bool) {
+/// (`msg` whole: a 64-bit program's MSG may be above 4 GiB, #2028.)
+pub(super) fn get_message_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u64, remove: bool) {
     if remove {
         crate::win32::nt6::message_taken(ctx, memory.current_thread());
         // (A WM_INPUT's record and a pointer message's frame are the
         // thread's now, #1612.)
         if crate::win32::rawinput::watching(ctx) {
-            let message = read_message(memory, msg);
+            let message = read_message_at(memory, msg);
             crate::win32::rawinput::taken(ctx, memory.current_thread(), &message);
         }
     }
     if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
-        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, u32::from(remove), msg);
+        // (The hooks take a 32-bit lParam: a MSG above 4 GiB reaches a
+        // 64-bit hook cut, #2028's follow-up.)
+        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, u32::from(remove), msg as u32);
     }
 }

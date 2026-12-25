@@ -223,11 +223,13 @@ pub(super) fn find_class<'a>(gui: &'a GuiState, class_va_or_name: &str) -> Optio
         .find(|c| c.name.eq_ignore_ascii_case(class_va_or_name))
 }
 
-pub(super) fn class_name_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> String {
+/// A class named by an atom or by a string at `va`, whole (a 64-bit
+/// program's may be above 4 GiB, #2028).
+pub(super) fn class_name_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> String {
     if va < 0x10000 {
-        return class_name_of_atom(ctx, va);
+        return class_name_of_atom(ctx, va as u32);
     }
-    String::from_utf8_lossy(&read_cstr(memory, va)).into_owned()
+    String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, va)).into_owned()
 }
 
 /// The name of the class with atom `va` (the built-in ones included).

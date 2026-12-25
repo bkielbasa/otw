@@ -377,8 +377,9 @@ pub fn hi(value: u32) -> i32 {
 
 /// TabbedTextOut's and GetTabbedTextExtent's tab stops: `count` of them
 /// at `va`.
-pub fn tab_stops(memory: &mut dyn GuestMemory, count: u32, va: u32) -> Vec<i32> {
-    (0..count.min(64)).map(|i| memory.read_u32(va + i * 4).unwrap_or(0) as i32).collect()
+pub fn tab_stops(memory: &mut dyn GuestMemory, count: u32, va: u64) -> Vec<i32> {
+    use crate::win32::GuestMemoryAt;
+    (0..u64::from(count.min(64))).map(|i| memory.read_u32_at(va + i * 4).unwrap_or(0) as i32).collect()
 }
 
 /// How far apart the tab stops are when none are given: eight average

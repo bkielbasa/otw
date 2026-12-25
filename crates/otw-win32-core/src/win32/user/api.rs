@@ -336,8 +336,8 @@ fn changes_geometry(name: &str) -> bool {
 }
 
 /// A window property's name. A global atom names the same property as its
-/// string.
-pub(super) fn prop_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> String {
+/// string, read at its whole address (#2028).
+pub(super) fn prop_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> String {
     if va < 0x10000 {
         let atom = va.checked_sub(0xC000).and_then(|index| ctx.shared.borrow().global_atoms.get(index as usize).cloned());
         match atom {
@@ -345,6 +345,6 @@ pub(super) fn prop_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) 
             None => format!("#{va}"),
         }
     } else {
-        String::from_utf8_lossy(&read_cstr(memory, va)).to_ascii_lowercase()
+        String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, va)).to_ascii_lowercase()
     }
 }
