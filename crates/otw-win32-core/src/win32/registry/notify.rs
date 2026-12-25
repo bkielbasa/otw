@@ -41,7 +41,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -82,7 +82,12 @@ static WATCHES: Mutex<Vec<Watch>> = Mutex::new(Vec::new());
 static ARMED: AtomicUsize = AtomicUsize::new(0);
 /// Events to set that could not be while the system's objects were locked.
 static DUE: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
-static ANY_DUE: AtomicBool = AtomicBool::new(false);
+/// How many events are due and not set yet: in `DUE`, or taken from it by
+/// a `drain` that has yet to set them.
+static UNSET: AtomicUsize = AtomicUsize::new(0);
+/// Held by a `drain` from taking the events due until they are set: a
+/// call that finds events due waits for the one setting them (#2195).
+static DRAINING: Mutex<()> = Mutex::new(());
 
 fn watches() -> std::sync::MutexGuard<'static, Vec<Watch>> {
     WATCHES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -186,8 +191,58 @@ fn arm(file: &Path, root: &Key, pid: u32, owner: u64, path: Vec<String>, subtree
     (idle, true)
 }
 
+fn due() -> std::sync::MutexGuard<'static, Vec<(u32, u32)>> {
+    DUE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    DRAINING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `due`, taken from `DUE` by the holder of the turn: set, and no more
+/// unset.
+fn set_due(due: &[(u32, u32)]) {
+    crate::win32::kobj::with(|k| {
+        for &(pid, event) in due {
+            k.set_event(pid, event, Some(true));
+        }
+    });
+    UNSET.fetch_sub(due.len(), Ordering::SeqCst);
+    crate::win32::kobj::notify();
+}
+
+/// The threads in `drain` waiting for the turn.
+#[cfg(test)]
+static WAITING: Mutex<Vec<::std::thread::ThreadId>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(super) fn waits_its_turn(thread: ::std::thread::ThreadId) -> bool {
+    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&thread)
+}
+
+/// A test's drain by hand: the turn taken (`take_turn`), `pid`'s `event`
+/// taken out of `DUE`, then set and the turn given back (`set_taken`).
+#[cfg(test)]
+pub(super) fn take_turn() -> std::sync::MutexGuard<'static, ()> {
+    turn()
+}
+
+#[cfg(test)]
+pub(super) fn take(_turn: &std::sync::MutexGuard<'static, ()>, pid: u32, event: u32) -> bool {
+    let mut due = due();
+    let before = due.len();
+    due.retain(|&e| e != (pid, event));
+    due.len() < before
+}
+
+#[cfg(test)]
+pub(super) fn set_taken(turn: std::sync::MutexGuard<'static, ()>, pid: u32, event: u32) {
+    set_due(&[(pid, event)]);
+    drop(turn);
+}
+
 /// Set `events` of process `pid`, now if the system's objects can be had.
-fn signal(events: Vec<(u32, u32)>) {
+pub(super) fn signal(events: Vec<(u32, u32)>) {
     if events.is_empty() {
         return;
     }
@@ -197,8 +252,9 @@ fn signal(events: Vec<(u32, u32)>) {
         }
     });
     if set.is_none() {
-        DUE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(events);
-        ANY_DUE.store(true, Ordering::SeqCst);
+        let mut due = due();
+        UNSET.fetch_add(events.len(), Ordering::SeqCst);
+        due.extend(events);
     }
     crate::win32::kobj::notify();
 }
@@ -206,22 +262,25 @@ fn signal(events: Vec<(u32, u32)>) {
 /// The events of changes made while the system's objects were locked: set
 /// now (a call of any process, as it starts: it holds no lock of the
 /// system's objects, so it waits for another thread's to end and the
-/// change is seen by the next call, not by some later one).
+/// change is seen by the next call, not by some later one). Events another
+/// thread's drain took and has not set yet are waited for: that drain
+/// waits for the system's objects too, and a call that went on meanwhile
+/// read the event before the change set it (#2195: a change made while
+/// another test's thread held the system's objects set the program's
+/// event after its next wait looked, and after its reset).
 pub fn drain() {
-    if !ANY_DUE.load(Ordering::Relaxed) {
+    if UNSET.load(Ordering::SeqCst) == 0 {
         return;
     }
-    let due = std::mem::take(&mut *DUE.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-    ANY_DUE.store(false, Ordering::SeqCst);
-    if due.is_empty() {
-        return;
+    #[cfg(test)]
+    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(::std::thread::current().id());
+    let _turn = turn();
+    #[cfg(test)]
+    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|&t| t != ::std::thread::current().id());
+    let due = std::mem::take(&mut *due());
+    if !due.is_empty() {
+        set_due(&due);
     }
-    crate::win32::kobj::with(|k| {
-        for &(pid, event) in &due {
-            k.set_event(pid, event, Some(true));
-        }
-    });
-    crate::win32::kobj::notify();
 }
 
 /// The requests of `watch` answered: their events, the watch idle.

@@ -424,6 +424,54 @@ fn the_keys_chromium_and_vs_code_open_are_there() {
     }
 }
 
+/// #2195: a change made while another thread held the system's objects
+/// sets its event later (`drain`); a call that starts while another
+/// thread's drain has taken that event and waits for the system's objects
+/// to set it waits for that drain, so the event is set when it goes on.
+/// (Before, it went on at once and read the event unset; the event was
+/// set after its reset, and answered the next request in its place.)
+#[test]
+fn a_call_meeting_another_threads_drain_goes_on_once_the_event_is_set() {
+    use crate::win32::registry::notify;
+    let _drive = drive("regnotify-drain");
+    let mut p = Process::new(true);
+    let e = p.event();
+    crate::win32::sync::share(&p.ctx, e);
+    let pid = p.ctx.shared.borrow().pid;
+    let is_set = move |k: &mut kobj::Kernel| matches!(k.get(pid, e), Some(kobj::Object::Event { signaled: true, .. }));
+    // This thread plays a drain: it has the turn before anything waits for
+    // the system's objects (other tests' calls drain too).
+    let turn = notify::take_turn();
+    // Another thread holds the system's objects: the change's event is due.
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        kobj::with(|_| {
+            held_tx.send(()).unwrap();
+            let _ = go_rx.recv();
+        })
+    });
+    held_rx.recv().unwrap();
+    notify::signal(vec![(pid, e)]);
+    go_tx.send(()).unwrap();
+    holder.join().unwrap();
+    // The drain takes it; it is not set yet.
+    assert!(notify::take(&turn, pid, e), "due: the system's objects were held");
+    assert!(!kobj::with(is_set));
+    // Another call starts meanwhile.
+    let second = std::thread::spawn(move || {
+        notify::drain();
+        kobj::with(is_set)
+    });
+    let id = second.thread().id();
+    while !notify::waits_its_turn(id) && !second.is_finished() {
+        std::thread::yield_now();
+    }
+    // The drain sets it and is done.
+    notify::set_taken(turn, pid, e);
+    assert!(second.join().unwrap(), "the event set when the call went on");
+}
+
 #[test]
 fn a_machine_id_is_a_braced_upper_case_guid() {
     let bytes = [0x78, 0x56, 0x34, 0x12, 0xBC, 0x9A, 0xF0, 0x4E, 0x81, 0x02, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6];
