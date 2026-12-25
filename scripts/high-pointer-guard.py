@@ -461,12 +461,22 @@ GUARDED = {
     "GetThemeSysFont", "GetCurrentThemeName", "GetThemeDocumentationProperty",
     "BeginBufferedPaint", "GetBufferedPaintTargetRect", "GetBufferedPaintBits", "BufferedPaintClear",
     "BufferedPaintSetAlpha", "CreateActCtxW", "CreateActCtxA",
+    # WININET: strings, buffers, options, URL_COMPONENTS, INTERNET_BUFFERS.
+    "InternetGetConnectedState", "InternetGetConnectedStateExW", "InternetGetConnectedStateExA",
+    "InternetGetLastResponseInfoW", "InternetGetLastResponseInfoA", "InternetOpenW", "InternetOpenA",
+    "InternetConnectW", "InternetConnectA", "HttpOpenRequestW", "HttpOpenRequestA",
+    "HttpAddRequestHeadersW", "HttpAddRequestHeadersA", "HttpSendRequestW", "HttpSendRequestA",
+    "HttpSendRequestExW", "HttpSendRequestExA", "InternetWriteFile", "InternetOpenUrlW", "InternetOpenUrlA",
+    "InternetReadFile", "InternetReadFileExW", "InternetReadFileExA", "InternetQueryDataAvailable",
+    "HttpQueryInfoW", "HttpQueryInfoA", "InternetCrackUrlW", "InternetCrackUrlA",
+    "InternetSetOptionW", "InternetSetOptionA", "InternetQueryOptionW", "InternetQueryOptionA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
-# network leaf's WinSock).
+# network leaf's WinSock and WININET).
 ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-net/src/win32/winsock",
-         "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs"]
+         "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs",
+         "crates/otw-win32-net/src/win32/nt6/inet.rs"]
 
 # What a 64-bit program's call never reaches (#2028), which `--all` counts
 # apart. Whole files only a 32-bit program's calls get to:

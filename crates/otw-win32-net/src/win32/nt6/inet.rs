@@ -28,12 +28,14 @@ use crate::win32::inet::http::{self, Headers};
 use crate::win32::inet::tls::Lenience;
 use crate::win32::inet::url::{self, HttpUrl};
 use crate::win32::inet::errors;
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub mod alert;
 mod credentials;
 pub mod dialog;
 mod remember;
+#[cfg(test)]
+mod high_tests;
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -173,20 +175,21 @@ fn connected() -> bool {
 }
 
 /// Text of `length` units (or up to its NUL when the length is 0 or -1).
-fn read_counted(memory: &mut dyn GuestMemory, va: u32, length: u32, wide: bool) -> String {
+/// (`va` whole: a 64-bit program's may be above 4 GiB, #2028.)
+fn read_counted(memory: &mut dyn GuestMemory, va: u64, length: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
     if length == 0 || length == u32::MAX {
-        return super::read_text(memory, va, wide);
+        return super::read_text_at(memory, va, wide);
     }
     let length = length.min(1 << 20) as usize;
     if wide {
-        let bytes = memory.read_bytes(va, length * 2).unwrap_or_default();
+        let bytes = memory.read_bytes_at(va, length * 2).unwrap_or_default();
         let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
         String::from_utf16_lossy(&units)
     } else {
-        let bytes = memory.read_bytes(va, length).unwrap_or_default();
+        let bytes = memory.read_bytes_at(va, length).unwrap_or_default();
         let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
         String::from_utf8_lossy(&bytes[..end]).into_owned()
     }
@@ -565,6 +568,7 @@ fn session_headers(handles: &handles::Handles, session: u32, flags: u32) -> Head
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    // (Values and handles by `p`; a 64-bit program's pointers whole, `a`.)
     let p = |i: usize| a[i] as u32;
     let wide = name.ends_with('W');
     Some(match name {
@@ -575,14 +579,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "InternetGetConnectedState" | "InternetGetConnectedStateExW" | "InternetGetConnectedStateExA" => {
             let status = crate::win32::netcfg::status::now();
             let online = status.internet();
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), if status.on_network { 2 } else { 0x20 });
+            if a[0] != 0 {
+                let _ = memory.write_u32_at(a[0], if status.on_network { 2 } else { 0x20 });
             }
-            if name != "InternetGetConnectedState" && p(1) != 0 && p(2) != 0 {
+            if name != "InternetGetConnectedState" && a[1] != 0 && p(2) != 0 {
                 let text = "LAN Connection";
                 let room = p(2).saturating_sub(1).min(super::text_units(text, wide)) as usize;
                 let truncated: String = text.chars().take(room).collect();
-                super::write_text(memory, p(1), &truncated, wide);
+                super::write_text_at(memory, a[1], &truncated, wide);
             }
             u64::from(online)
         }
@@ -599,25 +603,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&error, buffer, &length): FTP's and Gopher's last answer; HTTP
         // has none.
         "InternetGetLastResponseInfoW" | "InternetGetLastResponseInfoA" => {
-            if p(0) != 0 {
-                let _ = memory.write_u32(p(0), 0);
+            if a[0] != 0 {
+                let _ = memory.write_u32_at(a[0], 0);
             }
-            if p(1) != 0 && p(2) != 0 && memory.read_u32(p(2)).unwrap_or(0) > 0 {
-                super::write_text(memory, p(1), "", wide);
+            if a[1] != 0 && a[2] != 0 && memory.read_u32_at(a[2]).unwrap_or(0) > 0 {
+                super::write_text_at(memory, a[1], "", wide);
             }
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), 0);
+            if a[2] != 0 {
+                let _ = memory.write_u32_at(a[2], 0);
             }
             1
         }
         // (agent, access type, proxy, bypass, flags)
         "InternetOpenW" | "InternetOpenA" => {
-            let agent = super::read_text(memory, p(0), wide);
+            let agent = super::read_text_at(memory, a[0], wide);
             let proxy = match p(1) {
                 // INTERNET_OPEN_TYPE_PROXY: the proxy named.
                 3 => {
-                    let list = super::read_text(memory, p(2), wide);
-                    let bypass = super::read_text(memory, p(3), wide);
+                    let list = super::read_text_at(memory, a[2], wide);
+                    let bypass = super::read_text_at(memory, a[3], wide);
                     if list.is_empty() { Proxy::Direct } else { Proxy::Named { list, bypass } }
                 }
                 // DIRECT.
@@ -643,7 +647,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(5) != 3 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let host = super::read_text(memory, p(1), wide);
+            let host = super::read_text_at(memory, a[1], wide);
             if host.is_empty() {
                 return Some(fail(ctx, errors::INVALID_URL));
             }
@@ -651,8 +655,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 session,
                 host,
                 port: p(2) as u16,
-                user: super::read_text(memory, p(3), wide),
-                password: super::read_text(memory, p(4), wide),
+                user: super::read_text_at(memory, a[3], wide),
+                password: super::read_text_at(memory, a[4], wide),
                 proxy_user: String::new(),
                 proxy_password: String::new(),
                 flags: p(6),
@@ -672,24 +676,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(found) => found,
                 Err(code) => return Some(fail(ctx, code)),
             };
-            let verb = super::read_text(memory, p(1), wide);
-            let mut object = super::read_text(memory, p(2), wide);
+            let verb = super::read_text_at(memory, a[1], wide);
+            let mut object = super::read_text_at(memory, a[2], wide);
             if object.is_empty() {
                 object = "/".into();
             } else if !object.starts_with('/') && !object.contains("://") {
                 object.insert(0, '/');
             }
-            let version = super::read_text(memory, p(3), wide);
-            let referrer = super::read_text(memory, p(4), wide);
+            let version = super::read_text_at(memory, a[3], wide);
+            let referrer = super::read_text_at(memory, a[4], wide);
             let mut accept = Vec::new();
-            if p(5) != 0 {
-                let size = memory.ptr_size();
+            if a[5] != 0 {
+                // (The accept types' array and its strings whole.)
+                let size = u64::from(memory.ptr_size());
                 for i in 0..64 {
-                    let item = memory.read_ptr(p(5) + i * size).unwrap_or(0) as u32;
+                    let item = memory.read_ptr_at(a[5] + i * size).unwrap_or(0);
                     if item == 0 {
                         break;
                     }
-                    accept.push(super::read_text(memory, item, wide));
+                    accept.push(super::read_text_at(memory, item, wide));
                 }
             }
             let flags = p(6) | connect_flags;
@@ -707,7 +712,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, headers, length, modifiers)
         "HttpAddRequestHeadersW" | "HttpAddRequestHeadersA" => {
-            let text = read_counted(memory, p(1), p(2), wide);
+            let text = read_counted(memory, a[1], p(2), wide);
             let handle = p(0);
             let result = with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
                 Some(Item::Request(request)) => request.headers.add_lines(&text, p(3)).map_err(|e| match e {
@@ -725,8 +730,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, headers, length, optional data, its length)
         "HttpSendRequestW" | "HttpSendRequestA" => {
-            let extra = read_counted(memory, p(1), p(2), wide);
-            let body = if p(3) != 0 && p(4) != 0 { memory.read_bytes(p(3), p(4).min(64 << 20) as usize).unwrap_or_default() } else { Vec::new() };
+            let extra = read_counted(memory, a[1], p(2), wide);
+            let body = if a[3] != 0 && p(4) != 0 { memory.read_bytes_at(a[3], p(4).min(64 << 20) as usize).unwrap_or_default() } else { Vec::new() };
             send(ctx, p(0), &extra, body)
         }
         // (request, INTERNET_BUFFERS in, out, flags, context): the body
@@ -734,15 +739,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "HttpSendRequestExW" | "HttpSendRequestExA" => {
             let handle = p(0);
             let (mut extra, mut first) = (String::new(), Vec::new());
-            if p(1) != 0 {
-                let size = memory.ptr_size();
-                let header = memory.read_ptr(p(1) + 2 * size).unwrap_or(0) as u32;
-                let header_length = memory.read_u32(p(1) + 3 * size).unwrap_or(0);
+            if a[1] != 0 {
+                // INTERNET_BUFFERS (dwStructSize, Next, lpcszHeader,
+                // dwHeadersLength, dwHeadersTotal, lpvBuffer,
+                // dwBufferLength, ...): its pointers whole.
+                let (buffers, size) = (a[1], u64::from(memory.ptr_size()));
+                let header = memory.read_ptr_at(buffers + 2 * size).unwrap_or(0);
+                let header_length = memory.read_u32_at(buffers + 3 * size).unwrap_or(0);
                 extra = read_counted(memory, header, header_length, wide);
-                let buffer = memory.read_ptr(p(1) + 3 * size + 8).unwrap_or(0) as u32;
-                let length = memory.read_u32(p(1) + 4 * size + 8).unwrap_or(0);
+                let buffer = memory.read_ptr_at(buffers + 3 * size + 8).unwrap_or(0);
+                let length = memory.read_u32_at(buffers + 4 * size + 8).unwrap_or(0);
                 if buffer != 0 && length != 0 {
-                    first = memory.read_bytes(buffer, length.min(64 << 20) as usize).unwrap_or_default();
+                    first = memory.read_bytes_at(buffer, length.min(64 << 20) as usize).unwrap_or_default();
                 }
             }
             let result = with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
@@ -763,7 +771,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, buffer, count, &written)
         "InternetWriteFile" => {
-            let data = memory.read_bytes(p(1), p(2).min(64 << 20) as usize).unwrap_or_default();
+            let data = memory.read_bytes_at(a[1], p(2).min(64 << 20) as usize).unwrap_or_default();
             let handle = p(0);
             let result = with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {
                 Some(Item::Request(Request { stage: Stage::Writing(body), .. })) => {
@@ -776,8 +784,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             });
             match result {
                 Ok(()) => {
-                    if p(3) != 0 {
-                        let _ = memory.write_u32(p(3), data.len() as u32);
+                    if a[3] != 0 {
+                        let _ = memory.write_u32_at(a[3], data.len() as u32);
                     }
                     1
                 }
@@ -815,13 +823,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(headers) => headers,
                 Err(code) => return Some(fail(ctx, code)),
             };
-            let text = super::read_text(memory, p(1), wide);
+            let text = super::read_text_at(memory, a[1], wide);
             let url = match HttpUrl::parse(&text) {
                 Ok(url) => url,
                 Err(url::SCHEME_UNKNOWN) => return Some(fail(ctx, errors::INVALID_URL)),
                 Err(_) => return Some(fail(ctx, errors::UNRECOGNIZED_SCHEME)),
             };
-            let extra = read_counted(memory, p(2), p(3), wide);
+            let extra = read_counted(memory, a[2], p(3), wide);
             if headers.add_lines(&extra, http::ADD).is_err() {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
@@ -835,16 +843,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (request, buffer, count, &read)
         "InternetReadFile" => {
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
+            if a[3] != 0 {
+                let _ = memory.write_u32_at(a[3], 0);
             }
             match read_body(ctx, p(0), p(2) as usize) {
                 Ok(bytes) => {
-                    if !bytes.is_empty() && memory.write_bytes(p(1), &bytes).is_none() {
+                    if !bytes.is_empty() && memory.write_bytes_at(a[1], &bytes).is_none() {
                         return Some(fail(ctx, ERROR_INVALID_PARAMETER));
                     }
-                    if p(3) != 0 {
-                        let _ = memory.write_u32(p(3), bytes.len() as u32);
+                    if a[3] != 0 {
+                        let _ = memory.write_u32_at(a[3], bytes.len() as u32);
                     }
                     1
                 }
@@ -854,15 +862,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, INTERNET_BUFFERS, flags, context): the buffer's length
         // in, what was read out.
         "InternetReadFileExW" | "InternetReadFileExA" => {
-            let size = memory.ptr_size();
-            let buffer_at = p(1) + 3 * size + 8;
-            let length_at = p(1) + 4 * size + 8;
-            let buffer = memory.read_ptr(buffer_at).unwrap_or(0) as u32;
-            let length = memory.read_u32(length_at).unwrap_or(0);
+            let size = u64::from(memory.ptr_size());
+            let buffer_at = a[1] + 3 * size + 8;
+            let length_at = a[1] + 4 * size + 8;
+            let buffer = memory.read_ptr_at(buffer_at).unwrap_or(0);
+            let length = memory.read_u32_at(length_at).unwrap_or(0);
             match read_body(ctx, p(0), length as usize) {
                 Ok(bytes) => {
-                    let _ = memory.write_bytes(buffer, &bytes);
-                    let _ = memory.write_u32(length_at, bytes.len() as u32);
+                    let _ = memory.write_bytes_at(buffer, &bytes);
+                    let _ = memory.write_u32_at(length_at, bytes.len() as u32);
                     1
                 }
                 Err(code) => fail(ctx, code),
@@ -871,15 +879,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, &available, flags, context)
         "InternetQueryDataAvailable" => match available(ctx, p(0)) {
             Ok(count) => {
-                if p(1) != 0 {
-                    let _ = memory.write_u32(p(1), count as u32);
+                if a[1] != 0 {
+                    let _ = memory.write_u32_at(a[1], count as u32);
                 }
                 1
             }
             Err(code) => fail(ctx, code),
         },
         // (request, info level and flags, buffer, &length, &index)
-        "HttpQueryInfoW" | "HttpQueryInfoA" => match query_info(ctx, memory, p(0), p(1), p(2), p(3), p(4), wide) {
+        "HttpQueryInfoW" | "HttpQueryInfoA" => match query_info(ctx, memory, p(0), p(1), a[2], a[3], a[4], wide) {
             Ok(()) => 1,
             Err(code) => fail(ctx, code),
         },
@@ -914,7 +922,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         // (url, length, flags, URL_COMPONENTS)
-        "InternetCrackUrlW" | "InternetCrackUrlA" => match crack_url(memory, p(0), p(1), p(2), p(3), wide) {
+        "InternetCrackUrlW" | "InternetCrackUrlA" => match crack_url(memory, a[0], p(1), p(2), a[3], wide) {
             Ok(()) => 1,
             Err(code) => fail(ctx, code),
         },
@@ -925,47 +933,47 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) == 0 {
                 return Some(1);
             }
-            match set_option(ctx, memory, p(0), p(1), p(2), p(3), wide) {
+            match set_option(ctx, memory, p(0), p(1), a[2], p(3), wide) {
                 Ok(()) => 1,
                 Err(code) => fail(ctx, code),
             }
         }
         // (handle, option, buffer, &length)
         "InternetQueryOptionW" | "InternetQueryOptionA" => {
-            if p(3) == 0 {
+            if a[3] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             if p(0) != 0 {
-                return Some(match query_handle_option(ctx, memory, p(0), p(1), p(2), p(3), wide) {
+                return Some(match query_handle_option(ctx, memory, p(0), p(1), a[2], a[3], wide) {
                     Ok(()) => 1,
                     Err(code) => fail(ctx, code),
                 });
             }
-            let room = memory.read_u32(p(3)).unwrap_or(0);
+            let room = memory.read_u32_at(a[3]).unwrap_or(0);
             let size = memory.ptr_size();
             match p(1) {
                 // INTERNET_OPTION_PER_CONNECTION_OPTION: a list of options.
                 OPTION_PER_CONNECTION => {
                     let list_size = if size == 8 { 32 } else { 20 };
-                    if room < list_size || p(2) == 0 {
-                        let _ = memory.write_u32(p(3), list_size);
+                    if room < list_size || a[2] == 0 {
+                        let _ = memory.write_u32_at(a[3], list_size);
                         return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
                     }
                     let settings = ProxySettings::load();
-                    match fill_option_list(ctx, memory, p(2), &settings, wide) {
+                    match fill_option_list(ctx, memory, a[2], &settings, wide) {
                         Ok(()) => 1,
                         Err(code) => fail(ctx, code),
                     }
                 }
                 // INTERNET_STATE_CONNECTED 1 or INTERNET_STATE_DISCONNECTED 2.
-                OPTION_CONNECTED_STATE => write_option(ctx, memory, p(2), p(3), &(if connected() { 1u32 } else { 2 }).to_le_bytes()),
+                OPTION_CONNECTED_STATE => write_option(ctx, memory, a[2], a[3], &(if connected() { 1u32 } else { 2 }).to_le_bytes()),
                 // 1.2.
-                OPTION_VERSION => write_option(ctx, memory, p(2), p(3), &[1, 0, 0, 0, 2, 0, 0, 0]),
+                OPTION_VERSION => write_option(ctx, memory, a[2], a[3], &[1, 0, 0, 0, 2, 0, 0, 0]),
                 OPTION_PROXY => {
                     let settings = ProxySettings::load();
                     match (&settings.server, settings.enabled) {
-                        (Some(server), true) => write_proxy_info(ctx, memory, p(2), p(3), 3, server, settings.bypass.as_deref().unwrap_or(""), wide),
-                        _ => write_proxy_info(ctx, memory, p(2), p(3), 1, "", settings.bypass.as_deref().unwrap_or(""), wide),
+                        (Some(server), true) => write_proxy_info(ctx, memory, a[2], a[3], 3, server, settings.bypass.as_deref().unwrap_or(""), wide),
+                        _ => write_proxy_info(ctx, memory, a[2], a[3], 1, "", settings.bypass.as_deref().unwrap_or(""), wide),
                     }
                 }
                 // The rest are options of sessions and requests, which need
@@ -979,8 +987,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 /// INTERNET_PROXY_INFO (access type, proxy, bypass) and its strings.
 #[allow(clippy::too_many_arguments)]
-fn write_proxy_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u32, length: u32, access: u32, proxy: &str, bypass: &str, wide: bool) -> u64 {
-    let room = memory.read_u32(length).unwrap_or(0);
+fn write_proxy_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u64, length: u64, access: u32, proxy: &str, bypass: &str, wide: bool) -> u64 {
+    let room = memory.read_u32_at(length).unwrap_or(0);
     let size = memory.ptr_size();
     let unit = if wide { 2 } else { 1 };
     let header = if size == 8 { 24 } else { 12 };
@@ -988,20 +996,22 @@ fn write_proxy_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u32,
     let bypass_at = proxy_at + (super::text_units(proxy, wide) + 1) * unit;
     let needed = bypass_at + (super::text_units(bypass, wide) + 1) * unit;
     if room < needed || buffer == 0 {
-        let _ = memory.write_u32(length, needed);
+        let _ = memory.write_u32_at(length, needed);
         return fail(ctx, ERROR_INSUFFICIENT_BUFFER);
     }
-    let _ = memory.write_u32(buffer, access);
-    let _ = memory.write_ptr(buffer + size, u64::from(buffer + proxy_at));
-    let _ = memory.write_ptr(buffer + 2 * size, u64::from(buffer + bypass_at));
-    super::write_text(memory, buffer + proxy_at, proxy, wide);
-    super::write_text(memory, buffer + bypass_at, bypass, wide);
-    let _ = memory.write_u32(length, needed);
+    // (The strings' pointers into the buffer, whole.)
+    let (size, proxy_at, bypass_at) = (u64::from(size), u64::from(proxy_at), u64::from(bypass_at));
+    let _ = memory.write_u32_at(buffer, access);
+    let _ = memory.write_ptr_at(buffer + size, buffer + proxy_at);
+    let _ = memory.write_ptr_at(buffer + 2 * size, buffer + bypass_at);
+    super::write_text_at(memory, buffer + proxy_at, proxy, wide);
+    super::write_text_at(memory, buffer + bypass_at, bypass, wide);
+    let _ = memory.write_u32_at(length, needed);
     1
 }
 
 /// InternetSetOption on a handle.
-fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u32, length: u32, wide: bool) -> Result<(), u32> {
+fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u64, length: u32, wide: bool) -> Result<(), u32> {
     let text = |memory: &mut dyn GuestMemory| read_counted(memory, buffer, length / if wide { 2 } else { 1 }, wide);
     // A name or password: its length counts characters (measured:
     // InternetSetOptionW(.., L"Domain\\User", 11) gives all of it, #1005).
@@ -1019,15 +1029,16 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
             })
         }
         OPTION_CONTEXT_VALUE => {
-            let value = memory.read_ptr(buffer).unwrap_or(0);
+            let value = memory.read_ptr_at(buffer).unwrap_or(0);
             with_handles(ctx, |handles| handles.get_mut(handle).map(|e| e.context = value).ok_or(ERROR_INVALID_HANDLE))
         }
         OPTION_PROXY => {
-            let size = memory.ptr_size();
-            let access = memory.read_u32(buffer).unwrap_or(1);
-            let list_at = memory.read_ptr(buffer + size).unwrap_or(0) as u32;
-            let bypass_at = memory.read_ptr(buffer + 2 * size).unwrap_or(0) as u32;
-            let (list, bypass) = (super::read_text(memory, list_at, wide), super::read_text(memory, bypass_at, wide));
+            // (INTERNET_PROXY_INFO's string pointers whole.)
+            let size = u64::from(memory.ptr_size());
+            let access = memory.read_u32_at(buffer).unwrap_or(1);
+            let list_at = memory.read_ptr_at(buffer + size).unwrap_or(0);
+            let bypass_at = memory.read_ptr_at(buffer + 2 * size).unwrap_or(0);
+            let (list, bypass) = (super::read_text_at(memory, list_at, wide), super::read_text_at(memory, bypass_at, wide));
             let proxy = match access {
                 3 if !list.is_empty() => Proxy::Named { list, bypass },
                 0 | 4 => Proxy::preconfigured(access == 0),
@@ -1080,7 +1091,7 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
         // A DWORD option (timeouts, buffer sizes, security flags, the
         // decoding and connection limits): kept, the ones OTW uses used.
         _ => {
-            let value = if buffer != 0 && length >= 4 { memory.read_u32(buffer).unwrap_or(0) } else { 0 };
+            let value = if buffer != 0 && length >= 4 { memory.read_u32_at(buffer).unwrap_or(0) } else { 0 };
             with_handles(ctx, |handles| {
                 let entry = handles.get_mut(handle).ok_or(ERROR_INVALID_HANDLE)?;
                 if length == 4 {
@@ -1095,7 +1106,7 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
 }
 
 /// InternetQueryOption on a handle.
-fn query_handle_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u32, length: u32, wide: bool) -> Result<(), u32> {
+fn query_handle_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u64, length: u64, wide: bool) -> Result<(), u32> {
     enum Value {
         Number(u32),
         Pointer(u64),
@@ -1159,39 +1170,45 @@ fn query_handle_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
         })
     })?;
     match value {
-        Value::Number(number) => write_option_checked(memory, buffer, length, &number.to_le_bytes()),
+        Value::Number(number) => write_option_checked_at(memory, buffer, length, &number.to_le_bytes()),
         Value::Pointer(pointer) => {
             let bytes = if memory.ptr_size() == 8 { pointer.to_le_bytes().to_vec() } else { (pointer as u32).to_le_bytes().to_vec() };
-            write_option_checked(memory, buffer, length, &bytes)
+            write_option_checked_at(memory, buffer, length, &bytes)
         }
         Value::Text(text) => {
             let unit = if wide { 2 } else { 1 };
             let units = super::text_units(&text, wide);
-            let room = memory.read_u32(length).unwrap_or(0);
+            let room = memory.read_u32_at(length).unwrap_or(0);
             if buffer == 0 || room < (units + 1) * unit {
-                let _ = memory.write_u32(length, (units + 1) * unit);
+                let _ = memory.write_u32_at(length, (units + 1) * unit);
                 return Err(ERROR_INSUFFICIENT_BUFFER);
             }
-            super::write_text(memory, buffer, &text, wide);
+            super::write_text_at(memory, buffer, &text, wide);
             // The length in characters, without the NUL.
-            let _ = memory.write_u32(length, units);
+            let _ = memory.write_u32_at(length, units);
             Ok(())
         }
     }
 }
 
 pub fn write_option_checked(memory: &mut dyn GuestMemory, buffer: u32, length: u32, bytes: &[u8]) -> Result<(), u32> {
-    let room = memory.read_u32(length).unwrap_or(0);
-    let _ = memory.write_u32(length, bytes.len() as u32);
+    write_option_checked_at(memory, u64::from(buffer), u64::from(length), bytes)
+}
+
+/// The option's bytes at `buffer` with `*length` bytes of room, and their
+/// length back in `*length`; both places whole.
+pub fn write_option_checked_at(memory: &mut dyn GuestMemory, buffer: u64, length: u64, bytes: &[u8]) -> Result<(), u32> {
+    let room = memory.read_u32_at(length).unwrap_or(0);
+    let _ = memory.write_u32_at(length, bytes.len() as u32);
     if buffer == 0 || (room as usize) < bytes.len() {
         return Err(ERROR_INSUFFICIENT_BUFFER);
     }
-    let _ = memory.write_bytes(buffer, bytes);
+    let _ = memory.write_bytes_at(buffer, bytes);
     Ok(())
 }
 
-fn write_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u32, length: u32, bytes: &[u8]) -> u64 {
-    match write_option_checked(memory, buffer, length, bytes) {
+fn write_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u64, length: u64, bytes: &[u8]) -> u64 {
+    match write_option_checked_at(memory, buffer, length, bytes) {
         Ok(()) => 1,
         Err(code) => fail(ctx, code),
     }
@@ -1201,13 +1218,13 @@ fn write_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u32, len
 /// HTTP_QUERY_FLAG_REQUEST_HEADERS, of the request) as text, a number or
 /// a SYSTEMTIME.
 #[allow(clippy::too_many_arguments)]
-fn query_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info: u32, buffer: u32, length: u32, index_at: u32, wide: bool) -> Result<(), u32> {
+fn query_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info: u32, buffer: u64, length: u64, index_at: u64, wide: bool) -> Result<(), u32> {
     if length == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
     let level = info & 0xFFFF;
-    let index = if index_at != 0 { memory.read_u32(index_at).unwrap_or(0) as usize } else { 0 };
-    let custom = if level == http::QUERY_CUSTOM { super::read_text(memory, buffer, wide) } else { String::new() };
+    let index = if index_at != 0 { memory.read_u32_at(index_at).unwrap_or(0) as usize } else { 0 };
+    let custom = if level == http::QUERY_CUSTOM { super::read_text_at(memory, buffer, wide) } else { String::new() };
     let found: Result<(String, bool), u32> = with_handles(ctx, |handles| {
         let entry = handles.get(handle).ok_or(ERROR_INVALID_HANDLE)?;
         let Item::Request(request) = &entry.item else {
@@ -1220,9 +1237,9 @@ fn query_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info:
         header_info(&HeaderSource { verb: &request.verb, url: &request.url, version: &request.version, headers: &request.headers, head }, info, &custom, index)
     });
     let (text, indexed) = found?;
-    write_header_info(memory, &text, info, buffer, length, wide)?;
+    write_header_info_at(memory, &text, info, buffer, length, wide)?;
     if indexed && index_at != 0 {
-        let _ = memory.write_u32(index_at, index as u32 + 1);
+        let _ = memory.write_u32_at(index_at, index as u32 + 1);
     }
     Ok(())
 }
@@ -1278,27 +1295,32 @@ pub fn header_info(source: &HeaderSource, info: u32, custom: &str, index: usize)
 /// `buffer` with `*length` bytes of room; the length written (or needed,
 /// with ERROR_INSUFFICIENT_BUFFER) back in `*length`, in bytes.
 pub fn write_header_info(memory: &mut dyn GuestMemory, text: &str, info: u32, buffer: u32, length: u32, wide: bool) -> Result<(), u32> {
-    let room = memory.read_u32(length).unwrap_or(0);
+    write_header_info_at(memory, text, info, u64::from(buffer), u64::from(length), wide)
+}
+
+/// [`write_header_info`] with the buffer and the length's places whole.
+pub fn write_header_info_at(memory: &mut dyn GuestMemory, text: &str, info: u32, buffer: u64, length: u64, wide: bool) -> Result<(), u32> {
+    let room = memory.read_u32_at(length).unwrap_or(0);
     if info & (QUERY_FLAG_NUMBER | QUERY_FLAG_NUMBER64) != 0 {
         let number: u64 = text.trim().parse().map_err(|_| errors::INVALID_SERVER_RESPONSE)?;
         let bytes = if info & QUERY_FLAG_NUMBER64 != 0 { number.to_le_bytes().to_vec() } else { (number as u32).to_le_bytes().to_vec() };
-        write_option_checked(memory, buffer, length, &bytes)?;
+        write_option_checked_at(memory, buffer, length, &bytes)?;
     } else if info & QUERY_FLAG_SYSTEMTIME != 0 {
         let [year, month, day, weekday, hour, minute, second] = http::parse_date(text).ok_or(errors::INVALID_SERVER_RESPONSE)?;
         let bytes: Vec<u8> = [year, month, weekday, day, hour, minute, second, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
-        write_option_checked(memory, buffer, length, &bytes)?;
+        write_option_checked_at(memory, buffer, length, &bytes)?;
     } else {
         let units: Vec<u16> = if wide { text.encode_utf16().collect() } else { crate::win32::unicode::string_to_cp(text).into_iter().map(u16::from).collect() };
         let unit = if wide { 2 } else { 1 };
         let needed = (units.len() as u32 + 1) * unit;
         if buffer == 0 || room < needed {
-            let _ = memory.write_u32(length, needed);
+            let _ = memory.write_u32_at(length, needed);
             return Err(ERROR_INSUFFICIENT_BUFFER);
         }
         let mut bytes: Vec<u8> = if wide { units.iter().flat_map(|u| u.to_le_bytes()).collect() } else { units.iter().map(|&u| u as u8).collect() };
         bytes.extend(core::iter::repeat_n(0, unit as usize));
-        let _ = memory.write_bytes(buffer, &bytes);
-        let _ = memory.write_u32(length, units.len() as u32 * unit);
+        let _ = memory.write_bytes_at(buffer, &bytes);
+        let _ = memory.write_u32_at(length, units.len() as u32 * unit);
     }
     Ok(())
 }
@@ -1306,8 +1328,8 @@ pub fn write_header_info(memory: &mut dyn GuestMemory, text: &str, info: u32, bu
 /// InternetCrackUrl: URL_COMPONENTS filled in, each part pointed at in
 /// the URL (a NULL pointer with a length) or copied into the caller's
 /// buffer.
-fn crack_url(memory: &mut dyn GuestMemory, url_at: u32, length: u32, flags: u32, components: u32, wide: bool) -> Result<(), u32> {
-    crack_url_as(memory, url_at, length, flags, components, wide, Some)
+fn crack_url(memory: &mut dyn GuestMemory, url_at: u64, length: u32, flags: u32, components: u64, wide: bool) -> Result<(), u32> {
+    crack_url_as_at(memory, url_at, length, flags, components, wide, Some)
 }
 
 /// InternetCrackUrl's work, for WinHttpCrackUrl too: `scheme` gives the
@@ -1323,21 +1345,36 @@ pub fn crack_url_as(
     wide: bool,
     scheme: impl Fn(i32) -> Option<i32>,
 ) -> Result<(), u32> {
+    crack_url_as_at(memory, u64::from(url_at), length, flags, u64::from(components), wide, scheme)
+}
+
+/// [`crack_url_as`] with the URL, URL_COMPONENTS and the pointers in it
+/// whole (a 64-bit program's may be above 4 GiB).
+#[allow(clippy::too_many_arguments)]
+pub fn crack_url_as_at(
+    memory: &mut dyn GuestMemory,
+    url_at: u64,
+    length: u32,
+    flags: u32,
+    components: u64,
+    wide: bool,
+    scheme: impl Fn(i32) -> Option<i32>,
+) -> Result<(), u32> {
     if url_at == 0 || components == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
     // The URL in the caller's units: UTF-16 units, or bytes.
     let units: Vec<u16> = if wide {
         if length == 0 {
-            crate::win32::unicode::read_wstr(memory, url_at)
+            crate::win32::unicode::read_wstr_at(memory, url_at)
         } else {
-            let bytes = memory.read_bytes(url_at, length.min(1 << 20) as usize * 2).unwrap_or_default();
+            let bytes = memory.read_bytes_at(url_at, length.min(1 << 20) as usize * 2).unwrap_or_default();
             bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
         }
     } else if length == 0 {
-        crate::win32::read_cstr(memory, url_at).into_iter().map(u16::from).collect()
+        crate::win32::read_cstr_at(memory, url_at).into_iter().map(u16::from).collect()
     } else {
-        memory.read_bytes(url_at, length.min(1 << 20) as usize).unwrap_or_default().into_iter().map(u16::from).collect()
+        memory.read_bytes_at(url_at, length.min(1 << 20) as usize).unwrap_or_default().into_iter().map(u16::from).collect()
     };
     let cracked = url::crack(&units).ok_or(errors::UNRECOGNIZED_SCHEME)?;
     let scheme_number = scheme(cracked.scheme_number).ok_or(errors::UNRECOGNIZED_SCHEME)?;
@@ -1346,7 +1383,7 @@ pub fn crack_url_as(
     // (pointer offset, length offset) of each part, in URL_COMPONENTS.
     // In a 32-bit one nScheme follows the scheme's length and nPort the
     // host's; in a 64-bit one they fill the pointers' alignment.
-    let field = |slot: u32| {
+    let field = |slot: u64| {
         if size == 8 {
             (8 + slot * 16, 16 + slot * 16)
         } else {
@@ -1356,46 +1393,48 @@ pub fn crack_url_as(
     };
     let decode = flags & (0x1000_0000 | 0x8000_0000) != 0; // ICU_DECODE, ICU_ESCAPE
     let mut result = Ok(());
-    let parts = [(0u32, cracked.scheme), (1, cracked.host), (2, cracked.user), (3, cracked.password), (4, cracked.path), (5, cracked.extra)];
+    let parts = [(0u64, cracked.scheme), (1, cracked.host), (2, cracked.user), (3, cracked.password), (4, cracked.path), (5, cracked.extra)];
     for (slot, span) in parts {
         let (pointer_at, length_at) = field(slot);
         let (pointer_at, length_at) = (components + pointer_at, components + length_at);
-        let pointer = memory.read_ptr(pointer_at).unwrap_or(0) as u32;
-        let room = memory.read_u32(length_at).unwrap_or(0);
+        // (The caller's buffer, and the parts pointed at in the URL, whole.)
+        let pointer = memory.read_ptr_at(pointer_at).unwrap_or(0);
+        let room = memory.read_u32_at(length_at).unwrap_or(0);
         let text = &units[span.start..span.start + span.len];
         if pointer == 0 {
             if room != 0 {
-                let at = if span.len == 0 { 0 } else { url_at + span.start as u32 * unit };
-                let _ = memory.write_ptr(pointer_at, u64::from(at));
-                let _ = memory.write_u32(length_at, span.len as u32);
+                let at = if span.len == 0 { 0 } else { url_at + span.start as u64 * unit };
+                let _ = memory.write_ptr_at(pointer_at, at);
+                let _ = memory.write_u32_at(length_at, span.len as u32);
             }
             continue;
         }
         let text: Vec<u16> = if decode && slot >= 4 { url::unescape(text) } else { text.to_vec() };
         if room <= text.len() as u32 {
-            let _ = memory.write_u32(length_at, text.len() as u32 + 1);
+            let _ = memory.write_u32_at(length_at, text.len() as u32 + 1);
             result = Err(ERROR_INSUFFICIENT_BUFFER);
             continue;
         }
         let mut bytes: Vec<u8> = if wide { text.iter().flat_map(|u| u.to_le_bytes()).collect() } else { text.iter().map(|&u| u as u8).collect() };
         bytes.extend(core::iter::repeat_n(0, unit as usize));
-        let _ = memory.write_bytes(pointer, &bytes);
-        let _ = memory.write_u32(length_at, text.len() as u32);
+        let _ = memory.write_bytes_at(pointer, &bytes);
+        let _ = memory.write_u32_at(length_at, text.len() as u32);
     }
     // nScheme after the scheme's length; nPort after the host's.
     let (scheme_number_at, port_at) = if size == 8 { (20, 36) } else { (12, 24) };
-    let _ = memory.write_u32(components + scheme_number_at, scheme_number as u32);
-    let _ = memory.write_bytes(components + port_at, &cracked.port.to_le_bytes());
+    let _ = memory.write_u32_at(components + scheme_number_at, scheme_number as u32);
+    let _ = memory.write_bytes_at(components + port_at, &cracked.port.to_le_bytes());
     result
 }
 
 /// Fill an INTERNET_PER_CONN_OPTION_LIST's options (dwSize, pszConnection,
 /// dwOptionCount, dwOptionError, pOptions). Strings are GlobalAlloc'd, for
 /// the program to free.
-fn fill_option_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, settings: &ProxySettings, wide: bool) -> Result<(), u32> {
-    let size = memory.ptr_size();
-    let count = memory.read_u32(list + 2 * size).unwrap_or(0);
-    let options = memory.read_ptr(list + 2 * size + 8).unwrap_or(0) as u32;
+fn fill_option_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u64, settings: &ProxySettings, wide: bool) -> Result<(), u32> {
+    // (The list and its pOptions whole.)
+    let size = u64::from(memory.ptr_size());
+    let count = memory.read_u32_at(list + 2 * size).unwrap_or(0);
+    let options = memory.read_ptr_at(list + 2 * size + 8).unwrap_or(0);
     if count == 0 || options == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
@@ -1404,18 +1443,18 @@ fn fill_option_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, s
     let entry = if size == 8 { 16 } else { 12 };
     let value_at = if size == 8 { 8 } else { 4 };
     for index in 0..count.min(64) {
-        let at = options + index * entry;
-        let option = memory.read_u32(at).unwrap_or(0);
+        let at = options + u64::from(index) * entry;
+        let option = memory.read_u32_at(at).unwrap_or(0);
         let Some(value) = per_connection(settings, option) else {
-            let _ = memory.write_u32(list + 2 * size + 4, index);
+            let _ = memory.write_u32_at(list + 2 * size + 4, index);
             return Err(ERROR_INVALID_PARAMETER);
         };
         match value {
             OptionValue::Number(number) => {
-                let _ = memory.write_u64(at + value_at, number as u64);
+                let _ = memory.write_u64_at(at + value_at, number as u64);
             }
             OptionValue::Time(time) => {
-                let _ = memory.write_u64(at + value_at, time);
+                let _ = memory.write_u64_at(at + value_at, time);
             }
             OptionValue::Text(text) => {
                 let pointer = match text {
@@ -1427,7 +1466,7 @@ fn fill_option_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, s
                     }
                     None => 0,
                 };
-                let _ = memory.write_ptr(at + value_at, pointer);
+                let _ = memory.write_ptr_at(at + value_at, pointer);
             }
         }
     }
@@ -1499,12 +1538,12 @@ mod tests {
         let _ = memory.write_u32(options, 1); // INTERNET_PER_CONN_FLAGS
         let _ = memory.write_u32(options + 16, 9); // AUTOCONFIG_LAST_DETECT_URL
         let _ = memory.write_ptr(options + 24, 0xDEAD);
-        fill_option_list(&ctx, &mut memory, list, &ProxySettings::default(), true).unwrap();
+        fill_option_list(&ctx, &mut memory, u64::from(list), &ProxySettings::default(), true).unwrap();
         assert_eq!(memory.read_u32(options + 8), Some(1)); // PROXY_TYPE_DIRECT
         assert_eq!(memory.read_ptr(options + 24), Some(0));
         // An option that is not one.
         let _ = memory.write_u32(options + 16, 77);
-        assert_eq!(fill_option_list(&ctx, &mut memory, list, &ProxySettings::default(), true), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(fill_option_list(&ctx, &mut memory, u64::from(list), &ProxySettings::default(), true), Err(ERROR_INVALID_PARAMETER));
         assert_eq!(memory.read_u32(list + 20), Some(1));
     }
 
