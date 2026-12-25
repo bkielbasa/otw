@@ -64,7 +64,13 @@ fn view_rect_answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -
     let v6 = ctx.shared.borrow().uxtheme.themed;
     let union = |a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
     match view {
-        LVS_REPORT | LVS_LIST if !v6 => (i32::MAX, 0, 0, 0),
+        // (Version 5's list view after an icon view still answers the
+        // icons' bounds as they were last taken, #2306; lv2222.c "list",
+        // five small icons then LVS_LIST: "view rect 1 0 0 154 87" in a
+        // client area 316 x 196. A list made in the list view, and the
+        // report view: lv2306.c "listview" and "reportview".)
+        LVS_LIST if !v6 => with_list(ctx, hwnd, |list| list.view_extent).unwrap_or((i32::MAX, 0, 0, 0)),
+        LVS_REPORT if !v6 => (i32::MAX, 0, 0, 0),
         LVS_REPORT => {
             let width = (listview_proc_inner(ctx, memory, hwnd, 0x1033, 1, 0) & 0xFFFF) as i32;
             let row = row_height(ctx, hwnd);
@@ -271,9 +277,23 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 invalidate_control(ctx, hwnd);
             } else {
                 let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { return 0 };
-                if mask & 1 != 0 {
+                // A list that asks its parent for its items asks for an
+                // item's text and image at once, and version 6 for its
+                // state with them, with the program's cchTextMax (#2306;
+                // lv2222.c "ownerdata", "get item 5 sub 0": "mask 3 max
+                // 64", version 6's "mask b max 64"; a kept item's text
+                // the parent keeps, "item 2 sub 0 mask 1 max 64").
+                let together = sub == 0 && mask & 3 == 3 && with_list(ctx, hwnd, |list| list.items.is_virtual());
+                if together {
                     let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
-                    let value = display_text(ctx, memory, hwnd, index, sub);
+                    let v6 = ctx.shared.borrow().uxtheme.themed;
+                    let asked = LVIF_TEXT | LVIF_IMAGE | if v6 { mask & LVIF_STATE } else { 0 };
+                    let (value, image) = ask_item(ctx, memory, hwnd, index, asked, capacity);
+                    put_text_at(memory, va, capacity, &value, wide);
+                    set_lvi_at(memory, at, 7, image as u32);
+                } else if mask & 1 != 0 {
+                    let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
+                    let value = display_text_of(ctx, memory, hwnd, index, sub, capacity);
                     put_text_at(memory, va, capacity, &value, wide);
                 }
                 if mask & 4 != 0 {
@@ -284,7 +304,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 // given for subitems 1 and 2 comes back, "-> 1 text
                 // "cb2.1" image 77", of a list that asks its parent for
                 // its items too).
-                if mask & LVIF_IMAGE != 0 && sub == 0 {
+                if mask & LVIF_IMAGE != 0 && sub == 0 && !together {
                     // (I_IMAGECALLBACK asked of the parent, #1920.)
                     let image = display_image(ctx, memory, hwnd, index);
                     set_lvi_at(memory, at, 7, image as u32);
@@ -702,7 +722,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // 64-bit program's may be above 4 GiB, #2082.)
         0x100E => {
             let code = memory.read_u32_at(at).unwrap_or(0);
-            let Some(rect) = item_rects(ctx, memory, hwnd, wparam as usize).and_then(|rects| rects.part(code)) else { return 0 };
+            let Some(rect) = item_part(ctx, memory, hwnd, wparam as usize, code, true).and_then(|rects| rects.part(code)) else { return 0 };
             let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
             1
         }
@@ -713,7 +733,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if view_of(ctx, hwnd) != LVS_REPORT || code > LVIR_SELECTBOUNDS {
                 return 0;
             }
-            let Some(rects) = item_rects(ctx, memory, hwnd, wparam as usize) else { return 0 };
+            let Some(rects) = item_part(ctx, memory, hwnd, wparam as usize, if sub == 0 { code } else { LVIR_BOUNDS }, sub == 0) else { return 0 };
             let rect = if sub == 0 {
                 rects.part(code)
             } else {
@@ -775,8 +795,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_GETITEMTEXTA/W, LVM_SETITEMTEXTA/W
         0x102D | 0x1073 => {
             let sub = lvi_at(memory, at, 2) as usize;
-            let value = display_text(ctx, memory, hwnd, wparam as usize, sub);
             let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
+            let value = display_text_of(ctx, memory, hwnd, wparam as usize, sub, capacity);
             put_text_at(memory, va, capacity, &value, msg == 0x1073)
         }
         0x102E | 0x1074 => {
@@ -866,6 +886,18 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // page 5" where the report and the list view have 10.)
         0x1028 => match view_of(ctx, hwnd) {
             LVS_ICON | LVS_SMALLICON => with_list(ctx, hwnd, |list| list.items.len() as u32),
+            // The list view: the rows of a column, above where its
+            // horizontal bar goes, times the whole columns across, in
+            // both versions (#2306; lv2306.c "listview", a client area
+            // 316 x 196: "per page 10" with rows of 17 in a column of
+            // 160, 40 in columns of 70, 22 and 44 with rows of 16 in
+            // columns of 144 and 70; 106 high, 10 and 20; 56 high, 4
+            // and 8).
+            LVS_LIST => {
+                let font = ListFont::of(ctx, hwnd);
+                let layout = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &icon_widths(ctx, hwnd, &font));
+                (layout.per_line.max(1) * (layout.size.0 / layout.cell.0.max(1)).max(1)) as u32
+            }
             _ => visible_rows(ctx, hwnd) as u32,
         },
         // LVM_SETITEMCOUNT: a list that asks its parent for its items

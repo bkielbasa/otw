@@ -913,29 +913,9 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
         (list.columns.clone(), list.top, shown, list.bk_colour)
     });
     let columns = columns_kept.len().max(1);
-    for (offset, item) in shown.iter_mut().enumerate() {
-        // The label and image the parent keeps, asked together (#1920).
-        if item.is_callback(0) || item.image == I_IMAGECALLBACK {
-            let (label, image) = display_label(ctx, memory, hwnd, top + offset);
-            if item.texts.is_empty() {
-                item.texts.push(Vec::new());
-            }
-            (item.texts[0], item.image) = (label, image);
-        }
-        for sub in 1..columns {
-            if item.is_callback(sub) {
-                let value = display_text(ctx, memory, hwnd, top + offset, sub);
-                if item.texts.len() <= sub {
-                    item.texts.resize(sub + 1, Vec::new());
-                }
-                item.texts[sub] = value;
-            }
-        }
-    }
+    let owner_data = with_list(ctx, hwnd, |list| list.items.is_virtual());
     let mut layout = report_layout(ctx, hwnd, &columns_kept);
-    // Each row's small image, when the list has a small image list.
-    let row_images: Vec<Option<crate::win32::commctrl::ListImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
-    // And its state image (a program's state list's, by its index).
+    // Each row's state image (a program's state list's, by its index).
     let state_images: Vec<Option<crate::win32::commctrl::ListImage>> = shown
         .iter()
         .map(|item| {
@@ -983,17 +963,33 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u64), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
     let cues = keyboard_cues(ctx, hwnd);
     let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
+    // A list that asks its parent for its items tells it the rows it is
+    // about to ask for: the top one to the one after the whole rows
+    // shown (`notify_cache_hint`), of the rows there are.
+    if owner_data && !shown.is_empty() {
+        let total = with_list(ctx, hwnd, |list| list.items.len());
+        notify_cache_hint(ctx, memory, hwnd, (top, (top + rows).min(total - 1)));
+    }
     // The rectangle the item stages carry (`report_draw_rect`).
     let mut last = Rect::new(0, 0, 0, 0);
     if flags & CDRF_SKIPDEFAULT == 0 {
-        for (row, item) in shown.iter().enumerate() {
+        for (row, item) in shown.iter_mut().enumerate() {
             let index = top + row;
-            let label = item.texts.first().map_or(&[][..], |t| t);
-            let rects = layout.item(row as i32, font.width(label));
-            let state = if item.state & LVIS_SELECTED != 0 { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
+            // What the parent keeps of a row is asked when the row is
+            // drawn, after the stage that announces it, and a subitem's
+            // text before its own stage (#2306; lv2222.c "custom draw
+            // every item": "stage 10001 item 2", "LVN_GETDISPINFOA item
+            // 2 sub 0 mask 1 max 260", "stage 30001 item 2 ... sub 0",
+            // "LVN_GETDISPINFOA item 2 sub 1", "stage 30001 ... sub 1").
+            // LVS_SHOWSELALWAYS: every item is drawn as CDIS_SELECTED,
+            // selected or not, in both versions (lv2222.c, no item
+            // selected: "state 211" of the focused one, "state 201" of
+            // the others).
+            let is_selected = item.state & LVIS_SELECTED != 0;
+            let state = if is_selected || show_always { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
             let mut spec = (index as u32, state, item.lparam);
             if themed {
-                last = rects.bounds;
+                last = layout.item(row as i32, 0).bounds;
             }
             let item_flags = match &draw {
                 Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => {
@@ -1010,10 +1006,33 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             if item_flags & CDRF_SKIPDEFAULT != 0 {
                 continue;
             }
+            // The label and image the parent keeps, asked together
+            // (#1920). A row of a list that asks for its items: its
+            // indent with them and again after, and version 6 its
+            // indent and its text to measure before and its state with
+            // them (lv2222.c "ownerdata": "mask 13 max 260", "mask 10
+            // max -1"; version 6 "mask 10 max -1", "mask 1 max 264",
+            // "mask 1b max 260", "mask 10 max -1").
+            if item.is_callback(0) || item.image == I_IMAGECALLBACK {
+                if owner_data && themed {
+                    ask_indent(ctx, memory, hwnd, index);
+                    ask_item(ctx, memory, hwnd, index, LVIF_TEXT, MEASURED_TEXT);
+                }
+                let (label, image) = display_label(ctx, memory, hwnd, index, LVIF_INDENT | if themed { LVIF_STATE } else { 0 });
+                ask_indent(ctx, memory, hwnd, index);
+                if item.texts.is_empty() {
+                    item.texts.push(Vec::new());
+                }
+                (item.texts[0], item.image) = (label, image);
+            }
+            let row_image = list_image(ctx, small_images, item.image).1;
+            let label_text = item.texts.first().cloned().unwrap_or_default();
+            let label = &label_text[..];
+            let rects = layout.item(row as i32, font.width(label));
             let mut cell_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0).like(&font) } else { ListFont::of(ctx, hwnd) };
             // Version 6's Explorer theme's selection, once over the row's
             // part before its cells (#1284).
-            let theme_selection = (layout.explorer && spec.1 & CDIS_SELECTED != 0).then(|| explorer_selection(focused, show_always));
+            let theme_selection = (layout.explorer && is_selected && spec.1 & CDIS_SELECTED != 0).then(|| explorer_selection(focused, show_always));
             if let Some(look) = theme_selection {
                 let at = report_selection_rect(&layout.item(row as i32, cell_font.width(label)), layout.first_end(), full_row);
                 let mut shared = ctx.shared.borrow_mut();
@@ -1031,6 +1050,13 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             for &sub in &layout.order {
                 let cell = layout.cell(row as i32, sub).unwrap_or(rects.bounds);
                 let cd_cell = report_draw_rect(themed, layout.explorer, cell, (sub == 0).then_some(rects.icon.left));
+                if sub != 0 && sub < columns && item.is_callback(sub) {
+                    let value = display_text_of(ctx, memory, hwnd, index, sub, DRAWN_TEXT);
+                    if item.texts.len() <= sub {
+                        item.texts.resize(sub + 1, Vec::new());
+                    }
+                    item.texts[sub] = value;
+                }
                 let sub_flags = match &draw {
                     Some(d) if item_flags & CDRF_NOTIFYSUBITEMDRAW != 0 => {
                         last = cd_cell;
@@ -1059,7 +1085,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 // LVS_EX_FULLROWSELECT the rest of the row too, #620).
                 let first = sub == 0;
                 let rects = layout.item(row as i32, cell_font.width(label));
-                let selected = spec.1 & CDIS_SELECTED != 0;
+                let selected = is_selected && spec.1 & CDIS_SELECTED != 0;
                 // (The Explorer theme's selection drawn already, the
                 // label in the text colour on it.)
                 // Its subitems are not filled with the text background
@@ -1104,7 +1130,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                                 paint_image(p, x, y + (row_height - height) / 2, image);
                             }
                         }
-                        if let (Some((_, ih)), Some(Some(image))) = (layout.image, row_images.get(row)) {
+                        if let (Some((_, ih)), Some(image)) = (layout.image, &row_image) {
                             paint_item_image(p, rects.icon.left, y + (row_height - ih) / 2, image, blend);
                         }
                     });

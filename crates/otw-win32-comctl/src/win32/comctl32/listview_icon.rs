@@ -296,7 +296,7 @@ pub(super) fn drawn_icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     let order: Vec<usize> = if backwards { (0..count).rev().collect() } else { (0..count).collect() };
     for index in order {
         let Some(state) = with_list(ctx, hwnd, |list| list.items.state(index)) else { continue };
-        let (label, image) = display_label(ctx, memory, hwnd, index);
+        let (label, image) = display_label(ctx, memory, hwnd, index, 0);
         items[index] = (label, image, state);
     }
     items

@@ -770,13 +770,80 @@ pub(super) fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u64, wid
 /// Subitem `sub` of item `index`'s text: kept, or asked of the parent
 /// (LVN_GETDISPINFO, in the parent's character set).
 pub(super) fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize) -> Vec<u16> {
+    display_text_of(ctx, memory, hwnd, index, sub, MEASURED_TEXT)
+}
+
+/// [`display_text`] asked with a cchTextMax of `capacity`: what the
+/// program gave LVM_GETITEM and LVM_GETITEMTEXT, [`DRAWN_TEXT`] for a
+/// text being drawn, else [`MEASURED_TEXT`].
+pub(super) fn display_text_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, capacity: u32) -> Vec<u16> {
     let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
         return Vec::new();
     };
     if !item.is_callback(sub) {
         return item.texts.get(sub).cloned().unwrap_or_default();
     }
-    ask_parent(ctx, memory, hwnd, index, sub, LVIF_TEXT, item.lparam).0
+    ask_parent(ctx, memory, hwnd, index, sub, LVIF_TEXT, item.lparam, capacity).0
+}
+
+/// LVN_GETDISPINFO's cchTextMax when the list asks for a text to
+/// measure it: an item's rectangles, a hit test (Windows, #2306; lv2222.c
+/// "notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 264", both
+/// versions).
+pub(super) const MEASURED_TEXT: u32 = 264;
+
+/// LVN_GETDISPINFO's cchTextMax when the list asks for a text to draw
+/// it (lv2222.c, in a paint: "mask 1 max 260").
+pub(super) const DRAWN_TEXT: u32 = 260;
+
+/// LVIF_INDENT: what a list that asks its parent for its items
+/// (LVS_OWNERDATA) asks of a row before it lays it out.
+pub(super) const LVIF_INDENT: u32 = 0x10;
+
+/// LVN_GETDISPINFO of item `index` for `mask` alone, a text asked with
+/// a cchTextMax of `capacity`: the text and image given.
+pub(super) fn ask_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32, capacity: u32) -> (Vec<u16>, i32) {
+    let lparam = with_list(ctx, hwnd, |list| list.items.get(index)).map_or(0, |item| item.lparam);
+    ask_parent(ctx, memory, hwnd, index, 0, mask, lparam, capacity)
+}
+
+/// A report row of a list that asks its parent for its items is asked
+/// its indent (LVIF_INDENT alone) before the list lays it out (#2306;
+/// lv2222.c "ownerdata", both versions: "item 0 sub 0 mask 10 max -1"
+/// for each of LVIR_BOUNDS, LVIR_ICON and LVIR_LABEL, and before a hit
+/// test's text). The answer is not used: the rows have no indent here.
+pub(super) fn ask_indent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
+    if with_list(ctx, hwnd, |list| list.items.is_virtual() && index < list.items.len()) {
+        ask_item(ctx, memory, hwnd, index, LVIF_INDENT, DRAWN_TEXT);
+    }
+}
+
+/// LVN_ODCACHEHINT (NMLVCACHEHINT: NMHDR, iFrom, iTo): a list that asks
+/// its parent for its items is about to ask for rows `from` to `to`
+/// (#2306; lv2222.c "ownerdata": "LVN_ODCACHEHINT from 0 to 10" before
+/// each paint's LVN_GETDISPINFO, of ten whole rows shown; "from 0 to 9"
+/// of version 6's nine).
+pub(super) fn notify_cache_hint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (from, to): (usize, usize)) {
+    const LVN_ODCACHEHINT: u32 = -113i32 as u32;
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return,
+    };
+    let header = crate::win32::x64::NMHDR.size(memory.ptr_size() == 8);
+    let block = ctx.shared.borrow_mut().heap.alloc(header + 8).unwrap_or(0);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; (header + 8) as usize]);
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, LVN_ODCACHEHINT].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    for (at, value) in [(0, from as u32), (4, to as u32)] {
+        let _ = memory.write_u32(block + header + at, value);
+    }
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
 }
 
 /// Item `index`'s image: its own, or asked of the parent when it is
@@ -784,7 +851,7 @@ pub(super) fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
 /// `scripts/windows-oracle/lvimg1920.c`).
 pub(super) fn display_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> i32 {
     match with_list(ctx, hwnd, |list| list.items.get(index)) {
-        Some(item) if item.image == I_IMAGECALLBACK => ask_parent(ctx, memory, hwnd, index, 0, LVIF_IMAGE, item.lparam).1,
+        Some(item) if item.image == I_IMAGECALLBACK => ask_parent(ctx, memory, hwnd, index, 0, LVIF_IMAGE, item.lparam, DRAWN_TEXT).1,
         Some(item) => item.image,
         None => 0,
     }
@@ -793,8 +860,11 @@ pub(super) fn display_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
 /// Item `index`'s label and image as a row draws them: what the parent
 /// keeps asked in one LVN_GETDISPINFO, LVIF_TEXT and LVIF_IMAGE together
 /// (Windows: mask 3 for an LPSTR_TEXTCALLBACK, I_IMAGECALLBACK item, 2
-/// for an image alone, lvimg1920.c), none when it keeps neither.
-pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> (Vec<u16>, i32) {
+/// for an image alone, lvimg1920.c), none when it keeps neither. A row
+/// of a list that asks its parent for its items is asked `more` with
+/// them (a report row its indent, and version 6 its state: lv2222.c
+/// "ownerdata", "mask 13 max 260" and version 6's "mask 1b max 260").
+pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, more: u32) -> (Vec<u16>, i32) {
     let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
         return (Vec::new(), 0);
     };
@@ -802,7 +872,8 @@ pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
     if mask == 0 {
         return (item.texts.first().cloned().unwrap_or_default(), item.image);
     }
-    let (text, image) = ask_parent(ctx, memory, hwnd, index, 0, mask, item.lparam);
+    let more = if with_list(ctx, hwnd, |list| list.items.is_virtual()) { more } else { 0 };
+    let (text, image) = ask_parent(ctx, memory, hwnd, index, 0, mask | more, item.lparam, DRAWN_TEXT);
     let text = if mask & LVIF_TEXT != 0 { text } else { item.texts.first().cloned().unwrap_or_default() };
     (text, if mask & LVIF_IMAGE != 0 { image } else { item.image })
 }
@@ -813,30 +884,34 @@ pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
 /// with LVIF_DI_SETITEM is kept: the list asks no more for it (Windows,
 /// lvimg1920.c: the image given so drawn and got after, until
 /// LVM_SETITEM makes it I_IMAGECALLBACK again).
-fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, item_lparam: u64) -> (Vec<u16>, i32) {
+///
+/// cchTextMax is `capacity` (at most the 32,768 characters a text can
+/// be), the room of the buffer pszText points at.
+#[allow(clippy::too_many_arguments)]
+fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, item_lparam: u64, capacity: u32) -> (Vec<u16>, i32) {
     const LVIF_DI_SETITEM: u32 = 0x1000;
+    let room = capacity.clamp(1, 0x8000);
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return (Vec::new(), I_IMAGECALLBACK),
     };
     let wide = crate::win32::controls::notifies_wide(ctx, parent);
     // NMLVDISPINFO: NMHDR, then an LVITEM; and a buffer for the text.
-    const CAPACITY: u32 = 260;
     let x64 = memory.ptr_size() == 8;
     let header = crate::win32::x64::NMHDR.size(x64);
     let size = header + crate::win32::x64::LVITEM.size(x64);
-    let block = ctx.shared.borrow_mut().heap.alloc(size + CAPACITY * 2).unwrap_or(0);
+    let block = ctx.shared.borrow_mut().heap.alloc(size + room * 2).unwrap_or(0);
     if block == 0 {
         return (Vec::new(), I_IMAGECALLBACK);
     }
-    let _ = memory.write_bytes(block, &vec![0u8; (size + CAPACITY * 2) as usize]);
+    let _ = memory.write_bytes(block, &vec![0u8; (size + room * 2) as usize]);
     let buffer = block + size;
     let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
     for (field, value) in [hwnd, id, if wide { LVN_GETDISPINFOW } else { LVN_GETDISPINFOA }].into_iter().enumerate() {
         nmhdr.set(memory, field, value);
     }
     let lvitem = block + header;
-    for (field, value) in [(0, mask), (1, index as u32), (2, sub as u32), (5, buffer), (6, CAPACITY), (7, I_IMAGECALLBACK as u32)] {
+    for (field, value) in [(0, mask), (1, index as u32), (2, sub as u32), (5, buffer), (6, room), (7, I_IMAGECALLBACK as u32)] {
         set_lvi(memory, lvitem, field, value);
     }
     // (The item's lParam whole, #2082.)

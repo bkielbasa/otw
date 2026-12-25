@@ -434,6 +434,27 @@ pub(super) fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     Some(report_layout(ctx, hwnd, &columns).item(index as i32 - top as i32, font.width(&label)))
 }
 
+/// [`item_rects`] for LVM_GETITEMRECT's part `code` alone. A report
+/// row's bounds, icon and label do not depend on its text, and Windows
+/// does not ask the parent for it then (#2306; lv2222.c, an item whose
+/// text the parent keeps: one "LVN_GETDISPINFOA item 2 sub 0 mask 1 max
+/// 264" for the four parts in version 5, for LVIR_SELECTBOUNDS; none
+/// for a subitem's). A row of a list that asks its parent for its items
+/// is asked its indent for them (`indent`; [`ask_indent`]).
+pub(super) fn item_part(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, code: u32, indent: bool) -> Option<ItemRects> {
+    if view_of(ctx, hwnd) != LVS_REPORT || code == LVIR_SELECTBOUNDS {
+        return item_rects(ctx, memory, hwnd, index);
+    }
+    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+    if index >= total {
+        return None;
+    }
+    if indent {
+        ask_indent(ctx, memory, hwnd, index);
+    }
+    Some(report_layout(ctx, hwnd, &columns).item(index as i32 - top as i32, 0))
+}
+
 /// LVM_HITTEST (`subitems` false) and LVM_SUBITEMHITTEST at (x, y): the
 /// item there (-1 for none), its subitem and what of it is there
 /// (LVHT_*). An item is hit on its checkbox, its image or its label's
@@ -497,8 +518,13 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     // scrolled": "y 0: ... 0:2/4" in version 5, "0:1/4" in version 6).
     let (pitch, first) = (layout.row_height, layout.header + layout.gap - top as i32 * layout.row_height);
     let sub = column.filter(|&c| c != 0);
-    let truncated = subitems && (v6 || sub.is_some());
-    let index = if truncated { ((y - first) / pitch) as i64 } else { (y - first).div_euclid(pitch) as i64 };
+    // The row is the distance from the first row over the rows' height,
+    // truncated toward zero: the row's height above the first row finds
+    // it too, for both messages in both versions (#2306, lv2306 "hits":
+    // rows of 17 under a header of 19, "2:-1/1 -1.0/1 3:0/2 0.0/2"; of
+    // 16, "3:-1/1 4:0/4"; version 6's of 19 under 24, "5:-1/1 6:0/2";
+    // scrolled to row 3, "1:1/2 2:2/2").
+    let index = ((y - first) / pitch) as i64;
     let found = (0..total as i64).contains(&index) || subitems && !v6 && sub.is_some() && index < -1;
     if !found {
         return miss(LVHT_NOWHERE);
@@ -508,6 +534,9 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     }
     let index = index as usize;
     let row = index as i32 - top as i32;
+    // (A row the parent keeps: its indent, then its text, lv2222.c
+    // "ownerdata" "hit 30 25": "mask 10 max -1", "mask 1 max 264".)
+    ask_indent(ctx, memory, hwnd, index);
     let rects = layout.item(row, font.width(&display_text(ctx, memory, hwnd, index, 0)));
     // (The parts across, at a row truncated to from above or below it.)
     let y = y.clamp(rects.bounds.top, rects.bounds.bottom - 1);

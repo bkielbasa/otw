@@ -1,0 +1,47 @@
+# scripts/windows-oracle/lv2306.c (with ctl2222.h) on Windows Server 2025 (x64), run 51860942233; Windows' output, the lines kept for #2306
+lv2306 sizeof(void*)=8
+InitCommonControlsEx -> 1
+comctl32 asked for version 5, DllGetVersion -> 0 5.82, a report list's LVM_GETVIEW -> 0
+autosize:
+  no border: client 320 strings 31 5 93 32 69 26    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 39
+ fitted 39 44, 17 81, 105 195    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 40
+ last after 40 30: 250 client 320    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 200
+ after 200 200: 105 client 320
+  WS_BORDER: client 318 strings 31 5 93 32 69 26    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 39
+ fitted 39 44, 17 81, 105 195    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 40
+ last after 40 30: 250 client 318    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 200
+ after 200 200: 105 client 318
+  client edge: client 316 strings 31 5 93 32 69 26    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 39
+ fitted 39 44, 17 81, 105 191    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 40
+ last after 40 30: 246 client 316    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 200
+ after 200 200: 105 client 316
+  small 16: client 316 strings 31 5 93 32 69 26    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 55
+ fitted 55 55, 17 81, 105 180    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 40
+ last after 40 30: 246 client 316    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 200
+ after 200 200: 105 client 316
+  state 16: client 316 strings 31 5 93 32 69 26    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 55
+ fitted 55 55, 17 81, 105 180    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 40
+ last after 40 30: 246 client 316    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 200
+ after 200 200: 105 client 316
+  check boxes: client 316 strings 31 5 93 32 69 26    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 55
+ fitted 55 55, 17 81, 105 180    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 40
+ last after 40 30: 246 client 316    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 200
+ after 200 200: 105 client 316
+  no items: client 316 strings 31 5 93 32 69 26    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 6
+ fitted 6 44, 12 81, 12 191    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 40
+ last after 40 30: 246 client 316    notify <SysHeader32> HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 200
+ after 200 200: 38 client 316
+listview:
+  5 items, images of 16
+    as made: count 5 per page 10 top 0 view 1 2147483647 0 0 0 origin 0 -777 -777 column 160 last 0 68 160 85 client 316
+    column 70: count 5 per page 40 top 0 view 1 2147483647 0 0 0 origin 0 -777 -777 column 70 last 0 68 70 85 client 316
+places:
+  small icons to large and back
+    as made: 0,0 112,0 0,17 112,17 0,34 view 1 0 0 316 196 origin 1 0 0 spacing 75 75 small 112 17
+    large: 21,2 96,2 21,77 96,77 21,152 view 1 0 0 299 207 origin 1 0 0 spacing 75 75 small 112 17
+    small: 0,0 65,0 0,17 65,17 0,34 view 1 0 0 316 196 origin 1 0 0 spacing 75 75 small 65 17
+  large icons, an item moved, to small and back
+    as made: 21,2 96,2 171,2 246,2 21,77 view 1 0 0 316 196 origin 1 0 0 spacing 75 75 small 112 17
+    item 1 to 150,100: 21,2 150,100 171,2 246,2 21,77 view 1 0 0 316 196 origin 1 0 0 spacing 75 75 small 112 17
+    small: 0,0 112,22 130,0 195,0 0,17 view 1 0 0 316 196 origin 1 0 0 spacing 75 75 small 65 17
+    large: 21,2 150,99 171,2 246,2 21,77 view 1 0 0 316 196 origin 1 0 0 spacing 75 75 small 65 17

@@ -261,36 +261,73 @@ pub(super) fn subitem_hit(layout: &ReportLayout, sub: usize, ex_style: u32, x: i
 /// its checkbox and image) and the padding Windows adds;
 /// LVSCW_AUTOSIZE_USEHEADER, that or the header's text and its padding,
 /// or the last column the rest of the list. None for no such column.
+///
+/// Windows (#2306, lv2306.c "autosize", texts of 31, 5 and 93 under
+/// headers of 32, 69 and 26): the first column is its widest text and
+/// 8, and the width of the small images the list has (55 with images of
+/// 16, 71 with 32: nothing between them and the text) and of its state
+/// images, the program's or the check boxes' (version 5: 55 with either;
+/// version 6 gives them 3 more, 58 with a state list of 16 and 55 with
+/// its check boxes of 13); another column its widest text and 12. A
+/// list of no items measures 6 and 12 12 (version 6: 25, its least).
 pub(super) fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, column: usize, mode: i32) -> Option<i32> {
-    let (columns, total, owner_data, top, ex_style, small) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.items.len(), list.items.is_virtual(), list.top, list.ex_style, list.images[1]));
+    let (columns, total, owner_data, top, small, state) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.items.len(), list.items.is_virtual(), list.top, list.images[1], list.images[2]));
     let title = &columns.get(column)?.0;
     let font = ListFont::of(ctx, hwnd);
+    let v6 = ctx.shared.borrow().uxtheme.themed;
     // (The header's text as GetTextExtentPoint32W measures it, in both
     // versions of comctl32: 136 and 12 for "AVATAR To office", #886.)
     let header = font.extent_width(title) + TRAILING_HEADER_PADDING;
-    // The last column left to right (#605): the rest of the list, of its
-    // window's width (#886: 205 in a list 205 wide whose border leaves a
-    // client area of 203, 165 after a column of 40).
-    let (order, _) = column_order(ctx, hwnd, columns.len());
-    if mode == LVSCW_AUTOSIZE_USEHEADER && order.last() == Some(&column) {
-        let left: i32 = order.iter().take_while(|&&i| i != column).map(|&i| columns[i].1).sum();
-        let window = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.width);
-        return Some((window - left).max(header));
-    }
     // A virtual list measures the rows shown: the others are its owner's.
     let rows = if owner_data { top..(top + visible_rows(ctx, hwnd)).min(total) } else { 0..total };
-    let mut widest = rows.map(|i| font.extent_width(&display_text(ctx, memory, hwnd, i, column))).max().unwrap_or(0);
-    if column == 0 {
-        if let (Some((width, _)), _) = list_image(ctx, small, -1) {
-            widest += width + 2;
+    let widest = rows.map(|i| font.extent_width(&display_text(ctx, memory, hwnd, i, column))).max();
+    let mut width = match (column, widest) {
+        (0, Some(widest)) => widest + TRAILING_ITEM_PADDING,
+        (0, None) => EMPTY_ITEM_COLUMN,
+        (_, widest) => widest.unwrap_or(0) + TRAILING_LABEL_PADDING,
+    };
+    // (A list of no items has no images' room either: 6 with small
+    // images of 16.)
+    if column == 0 && widest.is_some() {
+        if let (Some((images, _)), _) = list_image(ctx, small, -1) {
+            width += images;
         }
-        if ex_style & LVS_EX_CHECKBOXES != 0 {
-            widest += 17;
+        if let (Some((images, _)), _) = list_image(ctx, state, -1) {
+            width += images + if v6 { STATE_IMAGE_GAP } else { 0 };
         }
     }
-    let mut width = widest + if column == 0 { TRAILING_ITEM_PADDING } else { TRAILING_LABEL_PADDING };
-    if ctx.shared.borrow().uxtheme.themed {
+    if v6 {
         width = width.max(FITTED_MINIMUM);
     }
-    Some(if mode == LVSCW_AUTOSIZE_USEHEADER { width.max(header) } else { width })
+    if mode != LVSCW_AUTOSIZE_USEHEADER {
+        return Some(width);
+    }
+    let width = width.max(header);
+    // The last column left to right (#605): the rest of the list, if
+    // that is more. The rest of its client area, less the vertical bar
+    // and the sunken edge but not a WS_BORDER border (#886: 205 in a
+    // list 205 wide whose border leaves a client area of 203, 165 after
+    // a column of 40; lv2306 after columns of 44 and 81: 195 in a client
+    // area of 320 and of 318 with WS_BORDER, 191 in one of 316 with
+    // WS_EX_CLIENTEDGE and of 314 with both, 174 in 299 beside a bar and
+    // 178 in 301 with WS_BORDER; after 200 and 200, where nothing is
+    // left, the 105 its text measures and the 38 of its header).
+    let (order, _) = column_order(ctx, hwnd, columns.len());
+    if order.last() != Some(&column) {
+        return Some(width);
+    }
+    let left: i32 = order.iter().take_while(|&&i| i != column).map(|&i| columns[i].1).sum();
+    let border = ctx.shared.borrow().gui.window(hwnd).is_some_and(|window| window.style & WS_BORDER != 0);
+    let rest = client_size(ctx, hwnd).0 + if border { 2 } else { 0 } - left;
+    Some(rest.max(width))
 }
+
+const WS_BORDER: u32 = 0x0080_0000;
+
+/// What LVSCW_AUTOSIZE gives the first column of a list of no items in
+/// version 5 (lv2306 "no items").
+const EMPTY_ITEM_COLUMN: i32 = 6;
+
+/// What version 6 leaves between a report row's state image and what
+/// follows it, in the width LVSCW_AUTOSIZE measures.
+const STATE_IMAGE_GAP: i32 = 3;

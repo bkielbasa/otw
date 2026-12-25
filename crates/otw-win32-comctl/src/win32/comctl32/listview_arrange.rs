@@ -104,8 +104,10 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     }
     measure_small_rows(ctx, hwnd);
     retake_small_left(ctx, hwnd, Retake::Again);
+    let mut carried = None;
     if !v6 {
         carry_order(ctx, hwnd, view);
+        carried = places_carried_from(ctx, hwnd, view);
         let placed = with_list(ctx, hwnd, |list| {
             let placed = list.small_placed;
             list.small_placed = match view {
@@ -128,7 +130,9 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
             with_list(ctx, hwnd, |list| list.measured_column = Some(now.max(labels)));
         }
     }
-    if matches!((was, view), (LVS_ICON, LVS_SMALLICON) | (LVS_SMALLICON, LVS_ICON)) {
+    if let Some(from) = carried {
+        carry_places(ctx, hwnd, view, from);
+    } else if matches!((was, view), (LVS_ICON, LVS_SMALLICON) | (LVS_SMALLICON, LVS_ICON)) {
         with_list(ctx, hwnd, |list| {
             list.free_slot = 0;
             list.items.kept.iter_mut().for_each(|item| item.place = None);
@@ -178,6 +182,49 @@ fn carry_order(ctx: &ApiContext, hwnd: u32, view: u32) {
     let widths = icon_widths(ctx, hwnd, &font);
     let order = icon_order(&IconLayout::of(ctx, hwnd, from, &font, &widths));
     with_list(ctx, hwnd, |list| list.carried_order = order);
+}
+
+/// Version 5's large and small icons without LVS_AUTOARRANGE coming to
+/// `view` from the other of the two (through the list and report views
+/// too) keep their places, in the new view's measure (#2306; Windows
+/// Server 2025 and 2022, `scripts/windows-oracle/lv2306.c` "places", run
+/// 51860942233): each place, from where an item goes in its cell, is
+/// scaled from the cells of the view it was taken in to the new view's
+/// (MulDiv). Small icons at 0,0 112,0 0,17 112,17 0,34 in cells of 112 x
+/// 17 are large icons at 21,2 96,2 21,77 96,77 21,152 in cells of 75,
+/// and small ones again at 0,0 65,0 0,17 65,17 0,34 in the cells of 65
+/// they then have; a large icon moved to 150,100 is a small one at
+/// 112,22 and a large one again at 150,99.
+///
+/// The cells and the lead of the view the places were taken in, when
+/// they are to be carried so: taken before the list measures its column
+/// for the new view.
+fn places_carried_from(ctx: &ApiContext, hwnd: u32, view: u32) -> Option<((i32, i32), (i32, i32))> {
+    let from = if with_list(ctx, hwnd, |list| list.small_placed) { LVS_SMALLICON } else { LVS_ICON };
+    let placed = with_list(ctx, hwnd, |list| !list.items.is_virtual() && list.items.kept.iter().any(|item| item.place.is_some()));
+    if !matches!(view, LVS_ICON | LVS_SMALLICON) || view == from || !placed || list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+        return None;
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let layout = IconLayout::of(ctx, hwnd, from, &font, &icon_widths(ctx, hwnd, &font));
+    Some((layout.cell, layout.point_in(crate::win32::gfx::Rect::sized(0, 0, layout.cell.0, layout.cell.1))))
+}
+
+/// The places taken in cells of `from.0`, `from.1` into each, scaled to
+/// `view`'s cells ([`places_carried_from`]).
+fn carry_places(ctx: &ApiContext, hwnd: u32, view: u32, from: ((i32, i32), (i32, i32))) {
+    use crate::win32::trackbar::mul_div;
+    let font = ListFont::of(ctx, hwnd);
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &icon_widths(ctx, hwnd, &font));
+    let (cell, lead) = (layout.cell, layout.point_in(crate::win32::gfx::Rect::sized(0, 0, layout.cell.0, layout.cell.1)));
+    let ((was_cell, was_lead), scaled) = (from, |at: i32, was: (i32, i32), now: (i32, i32)| mul_div(at - was.0, now.1, was.1.max(1)) + now.0);
+    with_list(ctx, hwnd, |list| {
+        for item in list.items.kept.iter_mut() {
+            if let Some((x, y)) = item.place {
+                item.place = Some((scaled(x, (was_lead.0, was_cell.0), (lead.0, cell.0)), scaled(y, (was_lead.1, was_cell.1), (lead.1, cell.1))));
+            }
+        }
+    });
 }
 
 /// How far version 6's small icons' bounds are under their points: their
