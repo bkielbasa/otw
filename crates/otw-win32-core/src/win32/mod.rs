@@ -1035,6 +1035,19 @@ pub fn dispatch_forwarded(
     x64::own_call(ctx, args, || dispatch_program(ctx, memory, dll, name, args, caller))
 }
 
+/// A 64-bit program's call of one of KERNEL32's heap functions
+/// (`x64::heap_call`), in the scope `x64::dispatch` set: what
+/// [`dispatch_program`] comes to for it, without the modules on the way
+/// that do not serve it.
+pub(crate) fn heap_program(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
+    if let Some(value) = fail_api::injected(fail_api::from_env(), name) {
+        if let Some(count) = arg_count("KERNEL32.dll", name) {
+            return Some(ApiOutcome::new(value, count));
+        }
+    }
+    kernel32_base::dispatch(ctx, memory, name, args)
+}
+
 /// The program's own call (its A functions' paths in the code page), in
 /// the scope its caller set (`x64::dispatch` for a 64-bit program's).
 pub(crate) fn dispatch_program(

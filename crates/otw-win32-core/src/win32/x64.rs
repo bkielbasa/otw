@@ -945,6 +945,11 @@ fn set_host(dll: &str) -> &str {
 pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize> {
     // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
     let name = crate::win32::ole::import_as_named(dll, name);
+    // Asked before every call, so KERNEL32's heap functions are not looked
+    // for in every module (`heap_call`).
+    if let Some(text) = by_name(name).filter(|text| heap_call(dll, text)) {
+        return Some(if text == "HeapReAlloc" { 4 } else { 3 });
+    }
     if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
         return crate::win32::ucrt::arg_count(by_name(name)?);
     }
@@ -1116,31 +1121,33 @@ fn dispatch(
         // next runs.
         return Some(ApiOutcome::wide(0, count));
     }
-    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::console::call_any(ctx, memory, text, args)) {
-        return Some(outcome);
-    }
-    crate::win32::ipc::adopt_files(ctx, &args[..count.min(args.len())]);
-    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::procs::api::call(ctx, memory, text, args)) {
-        return Some(outcome);
-    }
-    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::ipc::call(ctx, memory, text, args)) {
-        return Some(outcome);
-    }
-    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::seh64::call(ctx, memory, text, args)) {
-        return Some(outcome);
-    }
-    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::nt::call(ctx, memory, text, args)) {
-        return Some(outcome);
-    }
-    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::nt6::call(ctx, memory, text, args)) {
-        return Some(outcome);
-    }
     // Borrowed, and the import's own name passed on unless it has an
     // alias: copies of them, and a list of the 32-bit arguments on the
     // heap, were three heap allocations on every call (#390).
     let text = by_name(name);
-    if let Some(text) = text {
-        if let Some(value) = x64_function(ctx, memory, text, args) {
+    // KERNEL32's heap functions go to it straight (`heap_call`).
+    let heap = text.is_some_and(|text| heap_call(dll, text));
+    if !heap {
+        if let Some(outcome) = text.and_then(|text| crate::win32::console::call_any(ctx, memory, text, args)) {
+            return Some(outcome);
+        }
+        crate::win32::ipc::adopt_files(ctx, &args[..count.min(args.len())]);
+        if let Some(outcome) = text.and_then(|text| crate::win32::procs::api::call(ctx, memory, text, args)) {
+            return Some(outcome);
+        }
+        if let Some(outcome) = text.and_then(|text| crate::win32::ipc::call(ctx, memory, text, args)) {
+            return Some(outcome);
+        }
+        if let Some(outcome) = text.and_then(|text| crate::win32::seh64::call(ctx, memory, text, args)) {
+            return Some(outcome);
+        }
+        if let Some(outcome) = text.and_then(|text| crate::win32::nt::call(ctx, memory, text, args)) {
+            return Some(outcome);
+        }
+        if let Some(outcome) = text.and_then(|text| crate::win32::nt6::call(ctx, memory, text, args)) {
+            return Some(outcome);
+        }
+        if let Some(value) = text.and_then(|text| x64_function(ctx, memory, text, args)) {
             return Some(ApiOutcome::wide(value, count));
         }
     }
@@ -1173,7 +1180,11 @@ fn dispatch(
     let wide = laid_out_as_narrow(wide_args(ctx, memory, x64_name, args), splits);
     ctx.shared.borrow_mut().wide_data.result = None;
     scope::program_args(ctx, wide, narrow_args);
-    let outcome: Option<ApiOutcome> = crate::win32::dispatch_program(ctx, memory, dll, name, narrow_args, caller);
+    let outcome: Option<ApiOutcome> = if heap {
+        crate::win32::heap_program(ctx, memory, name, narrow_args)
+    } else {
+        crate::win32::dispatch_program(ctx, memory, dll, name, narrow_args, caller)
+    };
     scope::program_args(ctx, Vec::new(), &[]);
     delivered(ctx, x64_name, args);
     let outcome = outcome?;
@@ -1200,6 +1211,20 @@ fn dispatch(
         eprintln!("[x64]   = {value:#x}");
     }
     Some(ApiOutcome { value: value as u32, wide: Some(value), arg_count: count, exit_code: outcome.exit_code })
+}
+
+/// HeapAlloc, HeapFree, HeapReAlloc and HeapSize of KERNEL32 (or
+/// KERNELBASE, or an API set of theirs). A program built with Rust or a
+/// newer C runtime calls them for each of its allocations: TextureCraft
+/// makes about 14,000 calls a frame of its dialog (#2203), and each went
+/// past every module of the subsystem in turn, about forty name lookups,
+/// before KERNEL32's own code. None of those modules serves them (the
+/// `heap_functions_are_kernel32s_alone` test), so they go to KERNEL32
+/// straight from where the leaves, the sandbox and preemption have had
+/// their turn.
+fn heap_call(dll: &str, name: &str) -> bool {
+    matches!(name, "HeapAlloc" | "HeapFree" | "HeapReAlloc" | "HeapSize")
+        && crate::win32::api_set_host(dll).unwrap_or(dll).eq_ignore_ascii_case("kernel32.dll")
 }
 
 /// Functions with a 64-bit form of their own.
@@ -2129,6 +2154,9 @@ mod nested_high_tests;
 
 #[cfg(test)]
 mod scope_tests;
+
+#[cfg(test)]
+mod heap_route_tests;
 
 #[cfg(test)]
 mod heap_calls {
