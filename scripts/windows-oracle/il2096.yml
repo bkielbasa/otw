@@ -1,0 +1,37 @@
+name: il2096
+on:
+  push:
+    branches: [ci-2096]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: An image list's 32-bit images with alpha (#2096)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 il2096.c comctl32.lib gdi32.lib user32.lib /Feil2096-v5.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /DIL_V6 il2096.c comctl32.lib gdi32.lib user32.lib /Feil2096-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "il2096-v5.exe > out\il2096-v5.txt 2>&1"
+          cmd /c "il2096-v6.exe > out\il2096-v6.txt 2>&1"
+          Get-Content out\il2096-v5.txt, out\il2096-v6.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: il2096-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

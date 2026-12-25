@@ -175,6 +175,31 @@ pub(super) fn load_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, wi
     }
 }
 
+/// comctl32 6's ILC_COLOR32 list given a 32-bit bitmap with any alpha set
+/// (`argb`, 0xAARRGGBB; `Surface::alpha`, which a 32-bit DIB section's
+/// surface has whatever its `bits_per_pixel`): its alpha says what shows, the mask or colour
+/// key not (measured, il2096.c: Total Commander's path header buttons,
+/// their transparent colour at alpha 0, #2096). Alpha below 0x80 is not
+/// shown, as OTW's icon images are; Windows blends the rest by its alpha
+/// (straight). None: the images are cut as [`split`] cuts them (comctl32
+/// 5 leaves the alpha out, and a bitmap with no alpha set is opaque).
+pub(super) fn split_by_alpha(list: &ImageList, argb: &Surface, comctl6: bool) -> Option<Vec<IconImage>> {
+    let alpha = comctl6 && list.flags & 0xFE == ILC_COLOR32 && argb.alpha && argb.pixels.iter().any(|p| p >> 24 != 0);
+    if !alpha {
+        return None;
+    }
+    let (w, h) = (list.width.max(1), list.height.max(1));
+    let count = (argb.width / w).max(if argb.width > 0 { 1 } else { 0 });
+    Some(
+        (0..count)
+            .map(|index| {
+                let pixels = (0..h).flat_map(|y| (0..w).map(move |x| (index * w + x, y))).map(|(x, y)| argb.get(x, y).filter(|p| p >> 24 >= 0x80).map(|p| p & 0xFF_FFFF)).collect();
+                IconImage { width: w, height: h, pixels }
+            })
+            .collect(),
+    )
+}
+
 /// Cut a bitmap into images of the list's size; `transparent` is the colour
 /// shown as see-through, or the mask bitmap decides.
 pub(super) fn split(list: &ImageList, colour: &Surface, mask: Option<&Surface>, transparent: Option<Rgb>) -> Vec<IconImage> {

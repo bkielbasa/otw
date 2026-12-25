@@ -32,6 +32,8 @@ mod test_support;
 #[cfg(test)]
 mod imagelist_tests;
 #[cfg(test)]
+mod imagelist_alpha_tests;
+#[cfg(test)]
 mod item_text_high_tests;
 #[cfg(test)]
 mod bars_high_tests;
@@ -225,7 +227,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let (handle, colour_bitmap, extra) = if name == "ImageList_Replace" { (args[0], args[2], args[3]) } else { (args[0], args[1], args[2]) };
             let Some(template) = ctx.shared.borrow().ext.get::<ImageLists>().get(&handle).cloned() else { return ok(u32::MAX) };
             let Some(colour) = gdi::bitmap_pixels(ctx, memory, colour_bitmap) else { return ok(u32::MAX) };
-            let images = if name == "ImageList_AddMasked" {
+            let by_alpha = gdi::bitmap_argb(ctx, memory, colour_bitmap).and_then(|argb| split_by_alpha(&template, &argb, crate::win32::uxtheme::themed(ctx)));
+            let images = if let Some(images) = by_alpha {
+                images
+            } else if name == "ImageList_AddMasked" {
                 split(&template, &colour, None, Some(extra & 0xFF_FFFF))
             } else {
                 let mask = if extra != 0 { gdi::bitmap_pixels(ctx, memory, extra) } else { None };

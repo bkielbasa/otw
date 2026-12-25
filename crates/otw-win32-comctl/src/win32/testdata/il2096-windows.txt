@@ -1,0 +1,43 @@
+comctl32 5
+[color32] add 0
+color32: count 1
+  DrawEx-normal      1: 00FF00FF FF000000 80402010 FF123456
+  DrawEx-transparent 1: 00FF00FF FF000000 80402010 FF123456
+  DrawEx-bknone      1: 00FF00FF FF000000 80402010 FF123456
+  Draw-normal        1: 00FF00FF FF000000 80402010 FF123456
+[color32-noalpha] add 0
+color32-noalpha: count 1
+  DrawEx-normal      1: 00FF00FF 00000000 00402010 00123456
+  DrawEx-transparent 1: 00FF00FF 00000000 00402010 00123456
+  DrawEx-bknone      1: 00FF00FF 00000000 00402010 00123456
+  Draw-normal        1: 00FF00FF 00000000 00402010 00123456
+[color32-mask-null] add 0
+color32-mask-null: count 1
+  DrawEx-normal      1: 00FF00FF FF000000 80402010 FF123456
+  DrawEx-transparent 1: 00FF00FF FF000000 80402010 FF123456
+  DrawEx-bknone      1: 00FF00FF FF000000 80402010 FF123456
+  Draw-normal        1: 00FF00FF FF000000 80402010 FF123456
+[color32-mask] add 0
+color32-mask: count 1
+  DrawEx-normal      1: 00F0F0F0 FF000000 80402010 FF123456
+  DrawEx-transparent 1: 00F0F0F0 FF000000 80402010 FF123456
+  DrawEx-bknone      1: 00F0F0F0 FF000000 80402010 FF123456
+  Draw-normal        1: 00F0F0F0 FF000000 80402010 FF123456
+[color32-mask-noalpha] add 0
+color32-mask-noalpha: count 1
+  DrawEx-normal      1: 00F0F0F0 00000000 00402010 00123456
+  DrawEx-transparent 1: 00F0F0F0 00000000 00402010 00123456
+  DrawEx-bknone      1: 00F0F0F0 00000000 00402010 00123456
+  Draw-normal        1: 00F0F0F0 00000000 00402010 00123456
+[color32-addmasked] add 0
+color32-addmasked: count 1
+  DrawEx-normal      1: 00F0F0F0 FF000000 80402010 FF123456
+  DrawEx-transparent 1: 00F0F0F0 FF000000 80402010 FF123456
+  DrawEx-bknone      1: 00F0F0F0 FF000000 80402010 FF123456
+  Draw-normal        1: 00F0F0F0 FF000000 80402010 FF123456
+[color24] add 0
+color24: count 1
+  DrawEx-normal      1: 00FF00FF 00000000 00402010 00123456
+  DrawEx-transparent 1: 00FF00FF 00000000 00402010 00123456
+  DrawEx-bknone      1: 00FF00FF 00000000 00402010 00123456
+  Draw-normal        1: 00FF00FF 00000000 00402010 00123456
