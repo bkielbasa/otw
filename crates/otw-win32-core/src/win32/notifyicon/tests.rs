@@ -473,3 +473,47 @@ fn taskbar_created_reaches_each_top_level_window_of_a_program_that_registered_it
     other.windows.push(crate::win32::GuestWindow { hwnd: 0x90, ..Default::default() });
     assert!(!taskbar_created(&mut other));
 }
+
+/// A 64-bit program's NOTIFYICONDATAW, NOTIFYICONIDENTIFIER and RECT
+/// above 4 GiB (#2084): the data at an address whose low half is 0 (which
+/// was NULL), read at its x64 offsets; the identifier read and the RECT
+/// written whole; nothing written in the low 64 KiB.
+#[test]
+fn shell_notify_icon_and_get_rect_of_a_64_bit_program_above_4_gib_are_whole() {
+    use crate::kernel::syscall::{Args, SystemCalls};
+    use crate::win32::nt6::testing::High;
+    use crate::win32::GuestMemoryAt;
+    const HEAP: u64 = 0x8_0000_0000;
+    let _places = serial();
+    let ctx = ApiContext::default();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().x64 = true;
+    ctx.shared.borrow_mut().pid = pid;
+    let mut m = High::new();
+    let shell = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| {
+        let outcome = SystemCalls::call(ctx, m, "SHELL32.dll", &ImportName::ByName(name.into()), &Args::new(args.to_vec(), true), 0).expect("handled");
+        outcome.wide.unwrap_or(u64::from(outcome.value))
+    };
+    let add = Data { hwnd: 0x1234, id: 7, flags: NIF_MESSAGE | NIF_TIP, callback: 0x8001, tip: "Up high", ..Data::default() };
+    m.write_bytes_at(HEAP, &add.bytes(8, true)).unwrap();
+    assert_eq!(shell(&ctx, &mut m, "Shell_NotifyIconW", &[u64::from(NIM_ADD), HEAP]), 1);
+    let icon = ctx.shared.borrow().gui.tray[0].clone();
+    assert_eq!((icon.hwnd, icon.id, icon.callback, icon.tip.as_str()), (0x1234, 7, 0x8001, "Up high"));
+    publish(vec![Placed { pid, hwnd: 0x1234, id: 7, guid: None, rect: Rect::new(900, 740, 916, 756), on_bar: true }], None, 0, &[]);
+    // NOTIFYICONIDENTIFIER, 64-bit: cbSize, pad, hWnd at 8, uID at 16.
+    let (ident, rect) = (HEAP + 0x1_0000, HEAP + 0x2_0000);
+    m.write_bytes_at(ident, &[0; 40]).unwrap();
+    m.write_u32_at(ident, 40).unwrap();
+    m.write_u32_at(ident + 8, 0x1234).unwrap();
+    m.write_u32_at(ident + 16, 7).unwrap();
+    assert_eq!(shell(&ctx, &mut m, "Shell_NotifyIconGetRect", &[ident, rect]), u64::from(S_OK));
+    let read: Vec<u32> = (0..4).map(|i| m.read_u32_at(rect + 4 * i).unwrap()).collect();
+    assert_eq!(read, [900, 740, 916, 756]);
+    let delete = Data { hwnd: 0x1234, id: 7, ..Data::default() };
+    m.write_bytes_at(HEAP, &delete.bytes(8, true)).unwrap();
+    assert_eq!(shell(&ctx, &mut m, "Shell_NotifyIconW", &[u64::from(NIM_DELETE), HEAP]), 1);
+    assert!(ctx.shared.borrow().gui.tray.is_empty());
+    publish(Vec::new(), None, 0, &[]);
+    let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(written.is_empty(), "written at the low halves: {written:x?}");
+}

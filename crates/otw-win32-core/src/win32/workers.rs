@@ -451,7 +451,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let work = p(0);
             if let Some((callback, context)) = object(ctx, work) {
                 let object = u64::from(work);
-                submit(ctx, memory, callback, &[object, context, object], work);
+                submit(ctx, memory, callback, &[object, context, object], work); // guard: values (OTW's own block, under 4 GiB)
             }
             ok(0)
         }
@@ -491,9 +491,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // callbacks. The window is not used.
         "SetThreadpoolTimer" => {
             let timer = p(0);
-            if is_pool(ctx, memory, timer, Kind::PoolTimer) {
+            if is_pool(ctx, memory, timer, Kind::PoolTimer) { // guard: values (OTW's own block, under 4 GiB)
                 let due_at = due_at(ctx, memory, arg(1));
-                set_due(ctx, memory, timer, due_at, p(2));
+                set_due(ctx, memory, timer, due_at, p(2)); // guard: values (OTW's own block)
             }
             ok(0)
         }
@@ -514,11 +514,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let raised = crate::win32::waits::HandleException { status, handle: p(1), wait, callback };
                 return Some(crate::win32::waits::raise_in_call(ctx, memory, raised, 0, count));
             }
-            if is_pool(ctx, memory, wait, Kind::PoolWait) {
+            if is_pool(ctx, memory, wait, Kind::PoolWait) { // guard: values (OTW's own block, under 4 GiB)
                 let due_at = if p(1) == 0 { IDLE } else { due_at(ctx, memory, arg(2)) };
-                set_handle(memory, wait, 2, p(1));
+                set_handle(memory, wait, 2, p(1)); // guard: values (OTW's own block)
                 pin_wait(ctx, wait, p(1));
-                set_due(ctx, memory, wait, due_at, 0);
+                set_due(ctx, memory, wait, due_at, 0); // guard: values (OTW's own block)
             }
             ok(0)
         }

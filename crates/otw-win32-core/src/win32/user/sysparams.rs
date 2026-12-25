@@ -292,7 +292,7 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
         return answer;
     }
     // High contrast, sticky keys, animations, notices' time (#553).
-    if let Some(answer) = crate::win32::access::system_parameter(ctx, memory, args[0], args[2], args[3], false) {
+    if let Some(answer) = crate::win32::access::system_parameter(ctx, memory, args[0], crate::win32::x64::whole_arg(ctx, args, 2), args[3], false) {
         return answer;
     }
     // The icon metrics: spacing, title wrap and title font (#1201).

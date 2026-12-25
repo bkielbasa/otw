@@ -144,7 +144,8 @@ pub const STARTF_TITLEISLINKNAME: u32 = 0x800;
 /// (`STARTF_USESHOWWINDOW`, #1829) and, started from a shortcut, the
 /// shortcut's path as lpTitle (`STARTF_TITLEISLINKNAME`, as Windows' shell
 /// sets them: measured, notes/pic1015-1820.md; #1845), the rest zero.
-pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, wide: bool) {
+/// `at` is whole (#2084).
+pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, wide: bool) {
     // (The fields after cb: lpTitle is the 3rd, dwFlags the 11th,
     // wShowWindow the 12th.)
     let mut values = [0u32; 12];
@@ -156,7 +157,7 @@ pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
         values[2] = title;
         values[10] |= STARTF_TITLEISLINKNAME;
     }
-    crate::win32::x64::write_struct(memory, &crate::win32::x64::STARTUPINFO, at, &values);
+    crate::win32::x64::write_struct_at(memory, &crate::win32::x64::STARTUPINFO, at, &values);
 }
 
 /// The path of the shortcut the process was started from, as text (ANSI

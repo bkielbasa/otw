@@ -476,8 +476,14 @@ fn add_ref(ctx: &ApiContext, va: u32) {
 }
 
 fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u32) {
+    put_ptr_at(memory, u64::from(at), value);
+}
+
+/// [`put_ptr`] at a whole address: a 64-bit program's out may be above
+/// 4 GiB (#2084).
+fn put_ptr_at(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
-        let _ = memory.write_ptr(at, u64::from(value));
+        let _ = crate::win32::GuestMemoryAt::write_ptr_at(memory, at, u64::from(value));
     }
 }
 
@@ -487,10 +493,15 @@ fn get_ptr(memory: &mut dyn GuestMemory, at: u32) -> u32 {
 
 /// Hand out an object (with a reference) through `out`.
 fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, va: u32) {
+    give_at(ctx, memory, u64::from(out), va);
+}
+
+/// [`give`] through an out at a whole address (#2084).
+fn give_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, va: u32) {
     if va != 0 && out != 0 {
         add_ref(ctx, va);
     }
-    put_ptr(memory, out, va);
+    put_ptr_at(memory, out, va);
 }
 
 fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
@@ -624,13 +635,18 @@ fn f32_at(memory: &mut dyn GuestMemory, at: u32) -> f32 {
 }
 
 fn bytes(memory: &mut dyn GuestMemory, at: u32, size: usize) -> Vec<u8> {
+    bytes_at(memory, u64::from(at), size)
+}
+
+/// [`bytes`] at a whole address (#2084).
+fn bytes_at(memory: &mut dyn GuestMemory, at: u64, size: usize) -> Vec<u8> {
     // Unreadable: zeros for a description, nothing for a program's
     // buffer (its size may be 4 GiB of zeros, #351).
     let fallback = || if size <= 4096 { vec![0; size] } else { Vec::new() };
     if at == 0 {
         return fallback();
     }
-    memory.read_bytes(at, size).unwrap_or_else(fallback)
+    memory.read_bytes_at(at, size).unwrap_or_else(fallback)
 }
 
 fn le32(bytes: &[u8], at: usize) -> u32 {
@@ -785,15 +801,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole: a 64-bit program's may be above 4 GiB (#2084).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     match name {
         "CreateDXGIFactory" | "CreateDXGIFactory1" | "CreateDXGIFactory2" => {
-            let (iid, out) = if name == "CreateDXGIFactory2" { (p(1), p(2)) } else { (p(0), p(1)) };
+            let (iid, out) = if name == "CreateDXGIFactory2" { (w(1), w(2)) } else { (w(0), w(1)) };
             if disabled() {
-                put_ptr(memory, out, 0);
+                put_ptr_at(memory, out, 0);
                 return DXGI_ERROR_UNSUPPORTED;
             }
             let factory = singleton(ctx, memory, Kind::Factory);
-            query(ctx, memory, factory, iid, out)
+            query_at(ctx, memory, factory, iid, out)
         }
         "DXGIGetDebugInterface1" => {
             put_ptr(memory, p(2), 0);
@@ -804,13 +822,13 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             // SDK version, [swap chain desc, &swap chain,] &device,
             // &level, &context)
             let with_swap_chain = name == "D3D11CreateDeviceAndSwapChain";
-            let (device_out, context_out) = if with_swap_chain { (p(9), p(11)) } else { (p(7), p(9)) };
+            let (device_out, context_out) = if with_swap_chain { (w(9), w(11)) } else { (w(7), w(9)) };
             if disabled() {
                 for out in [device_out, context_out] {
-                    put_ptr(memory, out, 0);
+                    put_ptr_at(memory, out, 0);
                 }
                 if with_swap_chain {
-                    put_ptr(memory, p(8), 0);
+                    put_ptr_at(memory, w(8), 0);
                 }
                 return DXGI_ERROR_UNSUPPORTED;
             }
@@ -818,19 +836,20 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             // (D3D11_CREATE_DEVICE_VIDEO_SUPPORT; measured, #1821).
             if p(3) & CREATE_VIDEO_SUPPORT != 0 {
                 for out in [device_out, context_out] {
-                    put_ptr(memory, out, 0);
+                    put_ptr_at(memory, out, 0);
                 }
                 if with_swap_chain {
-                    put_ptr(memory, p(8), 0);
+                    put_ptr_at(memory, w(8), 0);
                 }
                 return DXGI_ERROR_UNSUPPORTED;
             }
             let adapter = device_adapter_for(ctx, p(0), p(1));
-            let (levels, level_count) = (p(4), p(5));
+            let (levels, level_count) = (w(4), p(5));
             let level = if levels == 0 || level_count == 0 {
                 FEATURE_LEVEL
             } else {
-                match (0..level_count.min(16)).map(|i| u32_at(memory, levels + i * 4)).find(|&l| l <= FEATURE_LEVEL) {
+                let read = |memory: &mut dyn GuestMemory, i: u32| crate::win32::GuestMemoryAt::read_u32_at(memory, levels + u64::from(i) * 4).unwrap_or(0);
+                match (0..level_count.min(16)).map(|i| read(memory, i)).find(|&l| l <= FEATURE_LEVEL) {
                     Some(level) => level,
                     None => return E_INVALIDARG,
                 }
@@ -844,18 +863,18 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
                 return S_FALSE;
             }
             let (device, context) = create_device_on(ctx, memory, p(3), adapter);
-            if with_swap_chain && p(8) != 0 {
-                let desc = swap_chain_desc(memory, p(7));
-                let hr = create_swap_chain(ctx, memory, device, desc, p(8));
-                let flags = dxgi::swap_chain_desc_flags(memory, p(7));
-                let hr = dxgi::with_flags(ctx, memory, p(8), flags, hr);
+            if with_swap_chain && w(8) != 0 {
+                let desc = dxgi::swap_chain_desc_at(memory, w(7));
+                let hr = dxgi::create_swap_chain_at(ctx, memory, device, desc, w(8));
+                let flags = dxgi::swap_chain_desc_flags_at(memory, w(7));
+                let hr = dxgi::with_flags_at(ctx, memory, w(8), flags, hr);
                 if hr != S_OK {
                     return hr;
                 }
             }
-            put_ptr(memory, device_out, device);
+            put_ptr_at(memory, device_out, device);
             if context_out != 0 {
-                give(ctx, memory, context_out, context);
+                give_at(ctx, memory, context_out, context);
             }
             S_OK
         }
@@ -868,9 +887,14 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
 
 /// QueryInterface: the object itself, or another side of it.
 fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32, out: u32) -> u64 {
-    let iid = bytes(memory, iid_at, 16);
+    query_at(ctx, memory, this, u64::from(iid_at), u64::from(out))
+}
+
+/// [`query`] with the IID and the out at their whole addresses (#2084).
+fn query_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u64, out: u64) -> u64 {
+    let iid = bytes_at(memory, iid_at, 16);
     let Some(object) = object(ctx, this) else {
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return E_INVALIDARG;
     };
     if out == 0 {
@@ -879,12 +903,12 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
     let kind = object.kind();
     let is = |g: &str| iid == guid_bytes(g);
     if is(com::IUNKNOWN) || com::interfaces(kind).iter().any(|g| is(g)) {
-        give(ctx, memory, out, this);
+        give_at(ctx, memory, out, this);
         return S_OK;
     }
     match object {
         Object::Device { dxgi, .. } if [com::IDXGIDEVICE, com::IDXGIDEVICE1, com::IDXGIDEVICE2, com::IDXGIDEVICE3, com::IDXGIOBJECT].iter().any(|g| is(g)) => {
-            give(ctx, memory, out, dxgi);
+            give_at(ctx, memory, out, dxgi);
             return S_OK;
         }
         // The device's lock for calls from several threads (Firefox turns
@@ -899,26 +923,26 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
                 }
                 None => new_object(ctx, memory, Object::Multithread { device: this, protected: false }),
             };
-            put_ptr(memory, out, lock);
+            put_ptr_at(memory, out, lock);
             return S_OK;
         }
-        Object::Multithread { device, .. } => return query(ctx, memory, device, iid_at, out),
+        Object::Multithread { device, .. } => return query_at(ctx, memory, device, iid_at, out),
         // The device's and its immediate context's video sides (#391):
         // Firefox's DCLayerTree turns its video overlay on with them.
         Object::Device { .. } if is(com::ID3D11VIDEODEVICE) || is(com::ID3D11VIDEODEVICE1) => {
             let side = video::side(ctx, memory, this, true);
-            put_ptr(memory, out, side);
+            put_ptr_at(memory, out, side);
             return S_OK;
         }
         Object::Context { .. } if [com::ID3D11VIDEOCONTEXT, com::ID3D11VIDEOCONTEXT1, com::ID3D11VIDEOCONTEXT2].iter().any(|g| is(g)) => {
             let side = video::side(ctx, memory, this, false);
-            put_ptr(memory, out, side);
+            put_ptr_at(memory, out, side);
             return S_OK;
         }
-        Object::VideoDevice { device } => return query(ctx, memory, device, iid_at, out),
-        Object::VideoContext { context } => return query(ctx, memory, context, iid_at, out),
+        Object::VideoDevice { device } => return query_at(ctx, memory, device, iid_at, out),
+        Object::VideoContext { context } => return query_at(ctx, memory, context, iid_at, out),
         Object::DxgiDevice { device } if is(com::ID3D11DEVICE) => {
-            give(ctx, memory, out, device);
+            give_at(ctx, memory, out, device);
             return S_OK;
         }
         // A buffer's or texture's DXGI side (ANGLE asks its offscreen
@@ -927,7 +951,7 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
         Object::Resource { .. } if is(com::IDXGIRESOURCE) || is(com::IDXGIRESOURCE1) || is(com::IDXGIOBJECT) || is(com::IDXGIDEVICESUBOBJECT) => {
             add_ref(ctx, this);
             let side = new_object(ctx, memory, Object::DxgiResource { resource: this });
-            put_ptr(memory, out, side);
+            put_ptr_at(memory, out, side);
             return S_OK;
         }
         // A texture made with D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX has a
@@ -936,28 +960,28 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
         Object::Resource { kind, ref desc, .. } if is(com::IDXGIKEYEDMUTEX) && misc_flags(kind, desc) & MISC_SHARED_KEYEDMUTEX != 0 => {
             add_ref(ctx, this);
             let lock = new_object(ctx, memory, Object::KeyedMutex { resource: this });
-            put_ptr(memory, out, lock);
+            put_ptr_at(memory, out, lock);
             return S_OK;
         }
-        Object::DxgiResource { resource } | Object::KeyedMutex { resource } => return query(ctx, memory, resource, iid_at, out),
+        Object::DxgiResource { resource } | Object::KeyedMutex { resource } => return query_at(ctx, memory, resource, iid_at, out),
         // The factory's media side (Firefox's DCSurfaceVideo asks the
         // adapter's parent for it, #379): an object of its own, which
         // answers for the factory's other interfaces.
         Object::Factory if is(com::IDXGIFACTORYMEDIA) => {
             let media = new_object(ctx, memory, Object::FactoryMedia);
-            put_ptr(memory, out, media);
+            put_ptr_at(memory, out, media);
             return S_OK;
         }
         Object::FactoryMedia => {
             let factory = singleton(ctx, memory, Kind::Factory);
-            return query(ctx, memory, factory, iid_at, out);
+            return query_at(ctx, memory, factory, iid_at, out);
         }
         _ => {}
     }
     if trace() {
         eprintln!("[d3d] {kind:?}.QueryInterface: no {iid:02x?}");
     }
-    put_ptr(memory, out, 0);
+    put_ptr_at(memory, out, 0);
     E_NOINTERFACE
 }
 

@@ -37,7 +37,7 @@ use crate::platform::prelude::*;
 use std::sync::Mutex;
 
 use crate::win32::gfx::Rect;
-use crate::win32::{ApiContext, GuestMemory, GuestMessage, GuiState};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt, GuestMessage, GuiState};
 
 pub const NIM_ADD: u32 = 0;
 pub const NIM_MODIFY: u32 = 1;
@@ -401,14 +401,15 @@ pub fn apply(tray: &mut Vec<TrayIcon>, requests: &mut Requests, message: u32, da
     }
 }
 
-/// `Shell_NotifyIconA`/`W(message, data)`.
-pub fn shell_notify_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u32, data: u32, wide: bool) -> u32 {
+/// `Shell_NotifyIconA`/`W(message, data)`, the NOTIFYICONDATA at its
+/// whole address (#2084).
+pub fn shell_notify_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: u32, data: u64, wide: bool) -> u32 {
     if data == 0 {
         return 0;
     }
     let ptr = memory.ptr_size() as usize;
-    let size = memory.read_u32(data).unwrap_or(0) as usize;
-    let bytes = memory.read_bytes(data, size.clamp(4, max_size(ptr, wide))).unwrap_or_default();
+    let size = memory.read_u32_at(data).unwrap_or(0) as usize;
+    let bytes = memory.read_bytes_at(data, size.clamp(4, max_size(ptr, wide))).unwrap_or_default();
     let parsed = parse(&bytes, ptr, wide);
     let mut shared = ctx.shared.borrow_mut();
     let gui = &mut shared.gui;
@@ -675,22 +676,22 @@ const E_FAIL: u32 = 0x8000_4005;
 const E_INVALIDARG: u32 = 0x8007_0057;
 
 /// `Shell_NotifyIconGetRect(NOTIFYICONIDENTIFIER*, RECT*)`: where the icon
-/// is on the screen.
-pub fn get_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, identifier: u32, rect: u32) -> u32 {
+/// is on the screen; both at their whole addresses (#2084).
+pub fn get_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, identifier: u64, rect: u64) -> u32 {
     if identifier == 0 || rect == 0 {
         return E_INVALIDARG;
     }
     // { cbSize, (pad,) hWnd, uID, guidItem }
-    let ptr = memory.ptr_size();
-    let hwnd = memory.read_u32(identifier + ptr).unwrap_or(0);
-    let id = memory.read_u32(identifier + 2 * ptr).unwrap_or(0);
-    let guid: Option<[u8; 16]> = memory.read_bytes(identifier + 2 * ptr + 4, 16).and_then(|b| b.try_into().ok());
+    let ptr = u64::from(memory.ptr_size());
+    let hwnd = memory.read_u32_at(identifier + ptr).unwrap_or(0);
+    let id = memory.read_u32_at(identifier + 2 * ptr).unwrap_or(0);
+    let guid: Option<[u8; 16]> = memory.read_bytes_at(identifier + 2 * ptr + 4, 16).and_then(|b| b.try_into().ok());
     let pid = ctx.shared.borrow().pid;
     let Some(placed) = placed(pid, hwnd, id, guid) else {
         return E_FAIL;
     };
     for (i, value) in [placed.left, placed.top, placed.right, placed.bottom].into_iter().enumerate() {
-        let _ = memory.write_u32(rect + 4 * i as u32, value as u32);
+        let _ = memory.write_u32_at(rect + 4 * i as u64, value as u32);
     }
     S_OK
 }

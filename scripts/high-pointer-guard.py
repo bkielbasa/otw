@@ -8,7 +8,10 @@ guest address that writes the program's data at the wrong place. The
 functions listed in GUARDED were made to take their pointers whole
 (`x64::whole_arg`, `arg(N)` and the `GuestMemoryAt` / `*_at` helpers).
 This script fails when one of their match arms uses a cut argument as an
-address again: `memory.read_u32(args[2])`, `write_wide(memory, p(1), ..)`.
+address again: `memory.read_u32(args[2])`, `write_wide(memory, p(1), ..)`,
+or hands one to a helper whose `u32` parameter there it uses as an
+address, itself or through the helpers it calls (`send_input(ctx, memory,
+args[0], args[1], args[2])`, #2084).
 
 Usage:
   scripts/high-pointer-guard.py [--root DIR]   check the tree
@@ -444,6 +447,9 @@ GUARDED = {
     "ExecuteCab",
     # The EMF player's handle table (emfdc.rs, #2080).
     "PlayEnhMetaFileRecord",
+    # Their pointers handed on whole to a helper (#2084).
+    "GetScrollBarInfo", "SendInput", "DragQueryPoint", "Shell_NotifyIconW", "Shell_NotifyIconA",
+    "Shell_NotifyIcon", "Shell_NotifyIconGetRect", "GetStartupInfoW", "GetStartupInfoA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
@@ -792,7 +798,125 @@ def passed_on(code):
     return False
 
 
-def found_in(path, text, survey):
+# A helper's `fn` and a call of one (not a method's: `x.f(`).
+FN = re.compile(r"\bfn\s+([a-z_]\w*)\s*(?:<[^>{;]*>)?\s*\(")
+CALL = re.compile(r"(?<![\w.])((?:[a-z_]\w*::)*)([a-z_]\w*)\s*\(")
+# In a helper's body, its parameter widened for an `_at` function is an
+# address too (`write_struct_at(memory, &L, u64::from(at), ..)`).
+WIDENED = [r"\b\w+_at\(\s*memory\s*,[^;]*?\bu64::from\(\s*{cut}\s*\)", r"\b\w+_at\(\s*memory\s*,[^;]*?\b{cut}\s+as\s+u64\b",
+           r"\bmemory\.\w+_at\(\s*(?:u64::from\(\s*{cut}\s*\)|{cut}\s+as\s+u64\b)"]
+# What a helper's body is read with: the templates but the dispatch's
+# (whose `restore(ctx, ..)` is another function's name in a helper).
+HELPER_TEMPLATES = [t for t in TEMPLATES if "dispatch_and_finish" not in t] + WIDENED
+
+
+def strip_comments(text):
+    return "\n".join(line.split("//", 1)[0] for line in text.splitlines())
+
+
+def is_name_plus(text, name):
+    """`text` is `name`, or it plus an offset (`at + 4`, `at + i * size`)."""
+    return re.fullmatch(r"\s*" + re.escape(name) + r"(?:\s*\+\s*[\w.]+(?:\(\))?(?:\s*\*\s*[\w.]+)?)*\s*", text) is not None
+
+
+def helper_functions(text):
+    """(name, [u32 parameter name or None by position], body) of each free
+    function in `text` that takes guest memory (a `memory` parameter)."""
+    for m in FN.finditer(text):
+        end = closing(text, m.end() - 1)
+        if end is None:
+            continue
+        params = split_top(text[m.end():end])
+        memory = [i for i, p in enumerate(params) if re.match(r"\s*(?:mut\s+)?memory\s*:", p)]
+        if not memory:
+            continue
+        if re.match(r"\s*&?(?:'\w+\s+)?(?:mut\s+)?self\b", params[0]):
+            continue
+        names = []
+        for p in params:
+            pm = re.fullmatch(r"\s*(?:mut\s+)?([a-z_]\w*)\s*:\s*u32\s*", p)
+            names.append(pm.group(1) if pm else None)
+        brace = text.find("{", end)
+        if brace < 0 or ";" in text[end:brace]:
+            continue
+        close = closing(text, brace)
+        if close is None:
+            continue
+        yield m.group(1), (memory[0], names), text[brace + 1:close]
+
+
+def body_calls(code):
+    """(callee, its arguments) of each free function call in `code`."""
+    for m in CALL.finditer(code):
+        if m.group(2) in ("if", "while", "match", "for", "return", "loop", "fn", "Some", "Ok", "Err"):
+            continue
+        at = m.end() - 1
+        end = closing(code, at)
+        if end is None:
+            continue
+        yield m.group(2), split_top(code[at + 1:end])
+
+
+def helper_index(texts):
+    """{helper name: {arity: the positions of its u32 parameters it uses
+    as a guest address}} over `texts`, through the helpers it passes them
+    to in turn (#2084): `send_input(ctx, memory, count, at, size)` reading
+    `memory.read_bytes(at + i * size, ..)` has position 3."""
+    found = []
+    for text in texts:
+        found += list(helper_functions(strip_comments(text)))
+    # {(name, arity, the memory parameter's position): address positions}
+    index = {}
+    for name, (memory, params), body in found:
+        positions = set()
+        for i, param in enumerate(params):
+            if param is None:
+                continue
+            cut = r"\b" + re.escape(param) + r"\b"
+            uses = [re.compile(t.replace("{cut}", cut)) for t in HELPER_TEMPLATES]
+            if any(u.search(body) for u in uses):
+                positions.add(i)
+        index.setdefault((name, len(params), memory), set()).update(positions)
+    # Through the helpers a parameter is passed to.
+    for _ in range(4):
+        changed = False
+        for name, (memory, params), body in found:
+            have = index[(name, len(params), memory)]
+            for callee, args in body_calls(body):
+                for at in helper_takes(index, callee, args):
+                    for i, param in enumerate(params):
+                        if param is not None and i not in have and is_name_plus(args[at], param):
+                            have.add(i)
+                            changed = True
+        if not changed:
+            break
+    return {key: p for key, p in index.items() if p}
+
+
+def helper_takes(index, callee, args):
+    """The positions of `args` the helper `callee` uses as an address,
+    for a call that passes it guest memory where it takes it."""
+    out = set()
+    for at, arg in enumerate(args):
+        if re.fullmatch(r"\s*(?:&\s*(?:mut\s+)?\*?)?(?:[a-z_]\w*\.)*(?:memory|m|mem)\s*", arg):
+            out |= index.get((callee, len(args), at), set())
+    return out
+
+
+def cut_to_helper(code, bound, helpers):
+    """The helper a cut argument (or a local bound to one) is passed to as
+    a `u32` it uses as an address (#2084), or None."""
+    if not helpers:
+        return None
+    for callee, args in body_calls(code):
+        for at in sorted(helper_takes(helpers, callee, args)):
+            arg = args[at]
+            if is_cut(arg) or any(is_name_plus(arg, name) for name in bound):
+                return callee
+    return None
+
+
+def found_in(path, text, survey, helpers=None):
     """(the arm's names, a cut pointer found in it) in `text`."""
     lines = text.splitlines()
     for names, first, body in arms(lines):
@@ -815,12 +939,15 @@ def found_in(path, text, survey):
                 yield names, f"{path}:{first + offset + 1}: {guarded} uses a cut argument as an address: {line.strip()}"
             elif passed_on(code):
                 yield names, f"{path}:{first + offset + 1}: {guarded} hands a cut argument on: {line.strip()}"
+            elif (callee := cut_to_helper(code, bound, helpers)) is not None:
+                yield names, (f"{path}:{first + offset + 1}: {guarded} hands a cut argument to {callee}, "
+                              f"which uses it as an address: {line.strip()}")
 
 
-def check_text(path, text, survey=False):
+def check_text(path, text, survey=False, helpers=None):
     """The cut pointers of the guarded functions' arms in `text` (every
-    arm's with `survey`)."""
-    return [problem for _, problem in found_in(path, text, survey)]
+    arm's with `survey`); `helpers` is [`helper_index`]'s."""
+    return [problem for _, problem in found_in(path, text, survey, helpers)]
 
 
 def x86_only(path, names, shadowed, first64):
@@ -838,11 +965,11 @@ def x86_only(path, names, shadowed, first64):
     return None
 
 
-def survey_text(path, text, shadowed=None, first64=()):
+def survey_text(path, text, shadowed=None, first64=(), helpers=None):
     """Every arm's cut pointers in `text`: (problem, why only a 32-bit
     program reaches it, or None)."""
     shadowed = shadowed or {}
-    return [(problem, x86_only(path, names, shadowed, first64)) for names, problem in found_in(path, text, True)]
+    return [(problem, x86_only(path, names, shadowed, first64)) for names, problem in found_in(path, text, True, helpers)]
 
 
 def function_bodies(lines, name):
@@ -997,10 +1124,12 @@ def check_tree(root, survey=False):
     reaches (X86_FILES: its own C runtimes) is not checked: there a u32
     is the whole pointer, and a guarded name (strcpy, fread) may be one
     of its arms too (#2028)."""
+    files = list(sources(root))
+    helpers = helper_index(text for _, text in files)
     problems = []
-    for path, text in sources(root):
+    for path, text in files:
         if survey or path not in X86_FILES:
-            problems += check_text(path, text, survey)
+            problems += check_text(path, text, survey, helpers)
     return problems
 
 
@@ -1011,9 +1140,11 @@ def survey_tree(root):
         if not os.path.isfile(os.path.join(root, path)):
             raise SystemExit(f"high-pointer-guard: {path} is gone: update X86_FILES / X86_ARMS / FIRST64")
     shadowed, first64 = first64_names(root)
+    files = list(sources(root))
+    helpers = helper_index(text for _, text in files)
     found = []
-    for path, text in sources(root):
-        found += survey_text(path, text, shadowed, first64)
+    for path, text in files:
+        found += survey_text(path, text, shadowed, first64, helpers)
     return found
 
 
@@ -1284,8 +1415,56 @@ def self_test():
 '''
     found = check_text("x.rs", branches)
     assert [f.split(":")[1] for f in found] == ["14", "15", "16", "17", "20", "22"], found
+    self_test_helpers()
     self_test_reach()
     print("high-pointer-guard self-test: ok")
+
+
+def self_test_helpers():
+    """A cut argument handed to a helper that takes it as a `u32` and uses
+    it as an address (#2084), itself or through a helper it calls; one
+    taking it whole, a method, a value parameter and a helper given no
+    guest memory pass."""
+    helpers = helper_index(['''
+pub fn send_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, at: u32, size: u32) -> u32 {
+    let bytes = memory.read_bytes(at + i * size, size as usize);
+}
+fn get_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, info: u32) -> u32 {
+    put(ctx, memory, info + 4, hwnd)
+}
+fn put(ctx: &ApiContext, mut memory: &mut dyn GuestMemory, out: u32, value: u32) {
+    let _ = memory.write_u32(out, value);
+}
+fn widened(memory: &mut dyn GuestMemory, at: u32) {
+    crate::win32::x64::write_struct_at(memory, &L, u64::from(at), &[]);
+}
+fn whole(memory: &mut dyn GuestMemory, at: u64) {
+    let _ = memory.write_u32_at(at, 1);
+}
+fn object(ctx: &ApiContext, at: u32) -> u32 {
+    0
+}
+fn object(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+    memory.read_u32(at).unwrap_or(0) // memory.read_u32(other)
+}
+'''])
+    assert helpers == {("send_input", 5, 1): {3}, ("get_info", 4, 1): {3}, ("put", 4, 1): {2},
+                       ("widened", 2, 0): {1}, ("object", 2, 0): {1}}, helpers
+    arms = '''
+        "SendInput" => ok(crate::win32::inputhook::send_input(ctx, memory, args[0], args[1], args[2])),
+        "GetScrollBarInfo" => {
+            let out = p(1);
+            ok(get_info(ctx, memory, args[0], out))
+        }
+        "Widened" => widened(&mut *memory, arg(0) as u32),
+        "Whole" => whole(memory, w(0)),
+        "Object" => object(ctx, args[0]),
+        "Values" => ok(send_input(ctx, memory, args[0], w(1), args[2])),
+        "Method" => ok(memory.object(memory, args[0])),
+'''
+    found = check_text("x.rs", arms, True, helpers)
+    assert [f.split(":")[1] for f in found] == ["2", "5", "7"], found
+    assert "hands a cut argument to send_input, which uses it as an address" in found[0], found
 
 
 def self_test_reach():

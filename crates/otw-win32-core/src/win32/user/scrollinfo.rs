@@ -18,7 +18,7 @@
 //! end).
 
 use super::{rtl, window_screen_origin, GuestWindow, WS_HSCROLL, WS_VSCROLL};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const OBJID_CLIENT: u32 = 0xFFFF_FFFC;
 const OBJID_VSCROLL: u32 = 0xFFFF_FFFB;
@@ -159,8 +159,8 @@ pub fn bar_info(window: &GuestWindow, origin: (i32, i32), object: u32) -> Option
 
 /// GetScrollBarInfo(hwnd, object, SCROLLBARINFO*): 60 bytes in both
 /// layouts (cbSize, rcScrollBar, dxyLineButton, xyThumbTop,
-/// xyThumbBottom, reserved, rgstate[6]).
-pub fn get_scroll_bar_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, object: u32, info_va: u32) -> u32 {
+/// xyThumbBottom, reserved, rgstate[6]), at its whole address (#2084).
+pub fn get_scroll_bar_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, object: u32, info_va: u64) -> u32 {
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).and_then(|w| bar_info(w, window_screen_origin(&shared.gui, hwnd), object))
@@ -171,10 +171,10 @@ pub fn get_scroll_bar_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     }
     let words = [info.rect.0, info.rect.1, info.rect.2, info.rect.3, info.line_button, info.thumb.0, info.thumb.1, 0];
     for (i, word) in words.iter().enumerate() {
-        let _ = memory.write_u32(info_va + 4 + 4 * i as u32, *word as u32);
+        let _ = memory.write_u32_at(info_va + 4 + 4 * i as u64, *word as u32);
     }
     for (i, state) in info.states.iter().enumerate() {
-        let _ = memory.write_u32(info_va + 36 + 4 * i as u32, *state);
+        let _ = memory.write_u32_at(info_va + 36 + 4 * i as u64, *state);
     }
     1
 }

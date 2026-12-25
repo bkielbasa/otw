@@ -47,7 +47,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 use crate::win32::ntfile::query::{
-    write_io_status, writable, STATUS_ACCESS_DENIED, STATUS_ACCESS_VIOLATION, STATUS_DATATYPE_MISALIGNMENT, STATUS_INFO_LENGTH_MISMATCH, STATUS_INVALID_INFO_CLASS,
+    write_io_status_at, writable_at, STATUS_ACCESS_DENIED, STATUS_ACCESS_VIOLATION, STATUS_DATATYPE_MISALIGNMENT, STATUS_INFO_LENGTH_MISMATCH, STATUS_INVALID_INFO_CLASS,
     STATUS_INVALID_PARAMETER, STATUS_NOT_IMPLEMENTED,
 };
 
@@ -127,18 +127,19 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "NtQueryVolumeInformationFile" => status(volume(memory, &socket, args), 5),
         "NtFlushBuffersFile" => {
             let size = 2 * memory.ptr_size() as usize;
-            if !writable(memory, arg(1) as u32, size) {
+            if !writable_at(memory, arg(1), size) {
                 return status(STATUS_ACCESS_VIOLATION, 2);
             }
             // (Zeroed for a socket with overlapped I/O, left without.)
             if !socket.synchronous {
-                write_io_status(memory, arg(1) as u32, 0, 0);
+                write_io_status_at(memory, arg(1), 0, 0);
             }
             status(STATUS_NOT_IMPLEMENTED, 2)
         }
         "NtSetInformationFile" => {
             let ptr = memory.ptr_size();
-            let (status_at, info, length, class) = (arg(1) as u32, arg(2) as u32, arg(3) as u32 as usize, arg(4) as u32);
+            // (The IO_STATUS_BLOCK and the information whole, #2084.)
+            let (status_at, info, length, class) = (arg(1), arg(2), arg(3) as u32 as usize, arg(4) as u32);
             let Some(fixed) = set_fixed_length(class, ptr) else {
                 return status(STATUS_INVALID_INFO_CLASS, 5);
             };
@@ -147,7 +148,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
             let done = set(ctx, memory, &socket, info, class);
             if done == 0 && status_at != 0 {
-                write_io_status(memory, status_at, 0, 0);
+                write_io_status_at(memory, status_at, 0, 0);
             }
             status(done, 5)
         }
@@ -155,9 +156,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             ctx.shared.borrow_mut().last_error = ERROR_INVALID_FUNCTION;
             Some(ApiOutcome::wide(0, 2))
         }
-        "GetFileInformationByHandleEx" => Some(ApiOutcome::wide(u64::from(information_ex(ctx, memory, arg(1) as u32, arg(2) as u32, arg(3) as u32)), 4)),
+        "GetFileInformationByHandleEx" => Some(ApiOutcome::wide(u64::from(information_ex(ctx, memory, arg(1) as u32, arg(2), arg(3) as u32)), 4)),
         "SetFileInformationByHandle" => {
-            let done = set_by_handle(ctx, memory, &socket, arg(1) as u32, arg(2) as u32, arg(3) as u32)?;
+            let done = set_by_handle(ctx, memory, &socket, arg(1) as u32, arg(2), arg(3) as u32)?;
             Some(ApiOutcome::wide(u64::from(done), 4))
         }
         _ => None,
@@ -176,7 +177,7 @@ fn set_fixed_length(class: u32, ptr: u32) -> Option<usize> {
 /// NtQueryInformationFile(socket, &io status, buffer, length, class).
 fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, a: &[u64]) -> u32 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0);
-    let (status_at, buffer, length, class) = (p(1) as u32, p(2) as u32, p(3) as u32 as usize, p(4) as u32);
+    let (status_at, buffer, length, class) = (p(1), p(2), p(3) as u32 as usize, p(4) as u32);
     let ptr = memory.ptr_size();
     let Some(fixed) = crate::win32::ntfile::query::fixed_length(class, ptr) else {
         return if ptr == 4 { STATUS_NOT_IMPLEMENTED } else { STATUS_INVALID_INFO_CLASS };
@@ -187,7 +188,7 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, a: &[u
     if ptr == 8 && class != 51 && buffer % 4 != 0 {
         return STATUS_DATATYPE_MISALIGNMENT;
     }
-    if !writable(memory, buffer, length) || !writable(memory, status_at, 2 * ptr as usize) {
+    if !writable_at(memory, buffer, length) || !writable_at(memory, status_at, 2 * ptr as usize) {
         return STATUS_ACCESS_VIOLATION;
     }
     let bytes = match class {
@@ -203,17 +204,17 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, a: &[u
         51 => vec![0],
         _ => return STATUS_NOT_IMPLEMENTED,
     };
-    if memory.write_bytes(buffer, &bytes).is_none() {
+    if memory.write_bytes_at(buffer, &bytes).is_none() {
         return STATUS_ACCESS_VIOLATION;
     }
-    write_io_status(memory, status_at, 0, bytes.len() as u64);
+    write_io_status_at(memory, status_at, 0, bytes.len() as u64);
     0
 }
 
 /// NtQueryVolumeInformationFile(socket, &io status, buffer, length, class).
 fn volume(memory: &mut dyn GuestMemory, socket: &Socket, a: &[u64]) -> u32 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0);
-    let (status_at, buffer, length, class) = (p(1) as u32, p(2) as u32, p(3) as u32 as usize, p(4) as u32);
+    let (status_at, buffer, length, class) = (p(1), p(2), p(3) as u32 as usize, p(4) as u32);
     let Some(fixed) = crate::win32::ntfile::volume::fixed_length(class) else {
         return STATUS_INVALID_INFO_CLASS;
     };
@@ -221,7 +222,7 @@ fn volume(memory: &mut dyn GuestMemory, socket: &Socket, a: &[u64]) -> u32 {
         return STATUS_INFO_LENGTH_MISMATCH;
     }
     let size = 2 * memory.ptr_size() as usize;
-    if !writable(memory, buffer, length) || !writable(memory, status_at, size) {
+    if !writable_at(memory, buffer, length) || !writable_at(memory, status_at, size) {
         return STATUS_ACCESS_VIOLATION;
     }
     match class {
@@ -229,15 +230,15 @@ fn volume(memory: &mut dyn GuestMemory, socket: &Socket, a: &[u64]) -> u32 {
         9 => STATUS_INVALID_PARAMETER,
         4 => {
             let bytes: Vec<u8> = [FILE_DEVICE_NAMED_PIPE, FILE_DEVICE_ALLOW_APPCONTAINER_TRAVERSAL].iter().flat_map(|v| v.to_le_bytes()).collect();
-            if memory.write_bytes(buffer, &bytes).is_none() {
+            if memory.write_bytes_at(buffer, &bytes).is_none() {
                 return STATUS_ACCESS_VIOLATION;
             }
-            write_io_status(memory, status_at, 0, 8);
+            write_io_status_at(memory, status_at, 0, 8);
             0
         }
         _ => {
             if !socket.synchronous {
-                write_io_status(memory, status_at, 0, 0);
+                write_io_status_at(memory, status_at, 0, 0);
             }
             STATUS_NOT_IMPLEMENTED
         }
@@ -246,13 +247,13 @@ fn volume(memory: &mut dyn GuestMemory, socket: &Socket, a: &[u64]) -> u32 {
 
 /// NtSetInformationFile of `class` from `info` (its length checked): the
 /// status.
-fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, info: u32, class: u32) -> u32 {
-    let ptr = memory.ptr_size();
+fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, info: u64, class: u32) -> u32 {
+    let ptr = u64::from(memory.ptr_size());
     match class {
         // Disposition(Ex), rename(Ex): the handle has no DELETE.
         10 | 13 | 64 | 65 => STATUS_ACCESS_DENIED,
         14 if socket.synchronous => {
-            let offset = memory.read_u64(info).unwrap_or(0);
+            let offset = memory.read_u64_at(info).unwrap_or(0);
             if (offset as i64) < 0 {
                 return STATUS_INVALID_PARAMETER;
             }
@@ -260,7 +261,7 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, info: u3
             0
         }
         16 => {
-            let mode = memory.read_u32(info).unwrap_or(0);
+            let mode = memory.read_u32_at(info).unwrap_or(0);
             let asked = mode & SYNCHRONOUS;
             if mode & !(SETTABLE | SYNCHRONOUS) != 0 || asked == SYNCHRONOUS || (asked != 0) != socket.synchronous {
                 return STATUS_INVALID_PARAMETER;
@@ -271,8 +272,8 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, info: u3
         // (Port, Key): CreateIoCompletionPort's, once; a socket without
         // overlapped I/O has none.
         30 => {
-            let port = memory.read_ptr(info).unwrap_or(0) as u32;
-            let key = memory.read_ptr(info + ptr).unwrap_or(0) as u32;
+            let port = memory.read_ptr_at(info).unwrap_or(0) as u32;
+            let key = memory.read_ptr_at(info + ptr).unwrap_or(0) as u32;
             if socket.synchronous || port == 0 {
                 return STATUS_INVALID_PARAMETER;
             }
@@ -285,7 +286,7 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, info: u3
         // not kept).
         41 if socket.synchronous => STATUS_INVALID_PARAMETER,
         41 => {
-            let modes = memory.read_u32(info).unwrap_or(0) & 0x3;
+            let modes = memory.read_u32_at(info).unwrap_or(0) & 0x3;
             match crate::win32::kernel32::set_handle_notification_modes(ctx, socket.handle, modes) {
                 Ok(()) => 0,
                 Err(_) => STATUS_INVALID_PARAMETER,
@@ -294,7 +295,7 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, info: u3
         // FILE_IO_PRIORITY_HINT_INFORMATION: IoPriorityVeryLow to
         // IoPriorityCritical.
         43 => {
-            let priority = memory.read_u32(info).unwrap_or(0);
+            let priority = memory.read_u32_at(info).unwrap_or(0);
             if priority > 4 {
                 return STATUS_INVALID_PARAMETER;
             }
@@ -307,11 +308,11 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, info: u3
 
 /// GetFileInformationByHandleEx(socket, class, buffer, size): 1, or 0
 /// and the last error.
-fn information_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, buffer: u32, size: u32) -> u32 {
+fn information_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, buffer: u64, size: u32) -> u32 {
     let error = match class {
         // FileAlignmentInfo: FILE_BYTE_ALIGNMENT.
         17 if size < 4 => ERROR_BAD_LENGTH,
-        17 => match memory.write_u32(buffer, 0) {
+        17 => match memory.write_u32_at(buffer, 0) {
             Some(()) => return 1,
             None => 998, // ERROR_NOACCESS
         },
@@ -329,7 +330,7 @@ fn information_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, bu
 
 /// SetFileInformationByHandle(socket, class, buffer, size) of the classes
 /// measured: 1, or 0 and the last error; `None` for another class.
-fn set_by_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, class: u32, buffer: u32, size: u32) -> Option<u32> {
+fn set_by_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket, class: u32, buffer: u64, size: u32) -> Option<u32> {
     // FileBasicInfo, FileRenameInfo, FileDispositionInfo,
     // FileAllocationInfo, FileEndOfFileInfo, FileIoPriorityHintInfo,
     // FileDispositionInfoEx: their sizes.
@@ -346,7 +347,7 @@ fn set_by_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: &Socket
     } else {
         match class {
             3 | 4 | 21 => ERROR_ACCESS_DENIED,
-            12 => match memory.read_u32(buffer).unwrap_or(u32::MAX) {
+            12 => match memory.read_u32_at(buffer).unwrap_or(u32::MAX) {
                 // (IoPriorityVeryLow to IoPriorityCritical.)
                 priority @ 0..=4 => {
                     ctx.shared.borrow_mut().ext.get_mut::<Files>().priorities.insert(socket.socket, priority);

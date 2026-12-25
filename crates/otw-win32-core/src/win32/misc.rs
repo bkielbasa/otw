@@ -528,7 +528,7 @@ pub fn dispatch(
             // nErrCode, reserved[4], szPathName[128] }.
             const OF_EXIST: u32 = 0x4000;
             const OF_CREATE: u32 = 0x1000;
-            let path = crate::win32::crt::read_path(ctx, memory, args[0]);
+            let path = crate::win32::crt::read_path_at(ctx, memory, arg(0));
             let full = crate::win32::crt::absolute(ctx, &path);
             if arg(1) != 0 {
                 let mut record = vec![0u8; 136];

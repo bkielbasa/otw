@@ -833,3 +833,61 @@ fn the_plain_datagram_calls_take_their_places_above_4_gib_whole() {
     }
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
+
+/// A socket's information calls with their IO_STATUS_BLOCKs, buffers and
+/// outs above 4 GiB (#2084), each at an address whose low half is 0 in
+/// turn (which was NULL: refused): NtQueryInformationFile's mode,
+/// NtSetInformationFile's priority read back, NtFlushBuffersFile's block
+/// zeroed (a socket with overlapped I/O), GetFileInformationByHandleEx's
+/// alignment, SetFileInformationByHandle's priority, and NtQueryObject's
+/// name, its UNICODE_STRING's buffer pointer whole.
+#[test]
+fn a_sockets_information_calls_take_their_places_above_4_gib_whole() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new();
+    let s = p.socket(1);
+    let io = H + 0x1_0000;
+    let nt = |p: &mut P, name: &str, args: &[u64]| p.call("ntdll.dll", name, args) as u32;
+    // (KERNEL32's and NtQueryObject through the calls' table, as
+    // `file_info_tests` and `file_object` tests make them.)
+    let table = |p: &mut P, dll: &str, name: &str, args: &[u64]| {
+        let import = ImportName::ByName(name.into());
+        let outcome = crate::kernel::syscall::SystemCalls::call(&p.ctx, &mut p.m, dll, &import, &Args::new(args.to_vec(), true), 0).unwrap();
+        outcome.wide.unwrap_or(u64::from(outcome.value))
+    };
+    let k32 = |p: &mut P, name: &str, args: &[u64]| table(p, "KERNEL32.dll", name, args);
+    // FileModeInformation (16): 0 for a socket with overlapped I/O.
+    p.put(H, &[0xEE; 8]);
+    p.put(io, &[0xEE; 16]);
+    assert_eq!(nt(&mut p, "NtQueryInformationFile", &[s, io, H, 4, 16]), 0);
+    assert_eq!((p.u32_at(H), p.u64_at(io), p.u64_at(io + 8)), (0, 0, 4));
+    // FileIoPriorityHintInformation (43): set to 1, read back.
+    p.put(H, &1u32.to_le_bytes());
+    assert_eq!(nt(&mut p, "NtSetInformationFile", &[s, io, H, 4, 43]), 0);
+    p.put(BUF, &[0xEE; 4]);
+    assert_eq!(nt(&mut p, "NtQueryInformationFile", &[s, H, BUF, 4, 43]), 0);
+    assert_eq!((p.u32_at(BUF), p.u64_at(H + 8)), (1, 4));
+    p.put(H, &[0xEE; 16]);
+    assert_eq!(nt(&mut p, "NtFlushBuffersFile", &[s, H]), 0xC000_0002);
+    assert_eq!((p.u64_at(H), p.u64_at(H + 8)), (0, 0));
+    // FileAlignmentInfo (17): FILE_BYTE_ALIGNMENT; FileIoPriorityHintInfo
+    // (12) set to 3.
+    p.put(H, &[0xEE; 4]);
+    assert_eq!(k32(&mut p, "GetFileInformationByHandleEx", &[s, 17, H, 4]), 1);
+    assert_eq!(p.u32_at(H), 0);
+    p.put(H, &3u32.to_le_bytes());
+    assert_eq!(k32(&mut p, "SetFileInformationByHandle", &[s, 12, H, 4]), 1);
+    assert_eq!(nt(&mut p, "NtQueryInformationFile", &[s, io, BUF, 4, 43]), 0);
+    assert_eq!(p.u32_at(BUF), 3);
+    // ObjectNameInformation (1): `\Device\Afd`, its text after the
+    // 16-byte UNICODE_STRING.
+    let returned = H + 0x2_0000;
+    assert_eq!(table(&mut p, "ntdll.dll", "NtQueryObject", &[s, 1, H, 0x100, returned]), 0);
+    assert_eq!(p.u32_at(returned), 16 + 2 * 12);
+    assert_eq!(p.u64_at(H + 8), H + 16);
+    assert_eq!(p.wide(H + 16), "\\Device\\Afd");
+    p.ws2("closesocket", &[s]);
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}

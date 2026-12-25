@@ -359,7 +359,10 @@ pub(super) fn ansi_arg_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps:
     temps.bytes(ctx, memory, &text)
 }
 
-/// `path_arg` of a path at a whole address.
+/// A path argument (`LPCWSTR`, at a whole address) as a copy in UTF-8,
+/// OTW's form of a path, which the A function the W one calls takes as
+/// it is (the call is OTW's own: `crt::PathText`, #706). Not through the
+/// code page: a name with a character it lacks is still that name.
 pub(super) fn path_arg_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u64) -> u32 {
     if va < 0x10000 {
         return va as u32;
@@ -408,16 +411,4 @@ impl Temps {
             shared.heap.free(block);
         }
     }
-}
-
-/// A path argument (`LPCWSTR`) as a copy in UTF-8, OTW's form of a
-/// path, which the A function the W one calls takes as it is (the call is
-/// OTW's own: `crt::PathText`, #706). Not through the code page: a name
-/// with a character it lacks is still that name.
-pub(super) fn path_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u32) -> u32 {
-    if va < 0x10000 {
-        return va;
-    }
-    let path = crate::win32::crt::wide_path(&read_wstr(memory, va));
-    temps.bytes(ctx, memory, &path)
 }

@@ -329,7 +329,7 @@ pub(super) fn native(
             1
         }
         "GetStartupInfoW" => {
-            crate::win32::sync::write_startup_info(ctx, memory, args[0], true);
+            crate::win32::sync::write_startup_info(ctx, memory, w(0), true);
             0
         }
         "GetVersionExW" | "GetVersionExA" => {
@@ -523,7 +523,7 @@ pub(super) fn native(
                 None => (path, false),
             };
             // A share's file (#479).
-            if let Some(done) = crate::win32::netfs::attributes_ex(ctx, memory, &path, args[2]) {
+            if let Some(done) = crate::win32::netfs::attributes_ex(ctx, memory, &path, w(2)) {
                 return ok(done);
             }
             let paths = crate::win32::crt::Paths::of(ctx);
@@ -597,7 +597,7 @@ pub(super) fn native(
                 call_a(ctx, memory, dll, "GetModuleHandleA", &[module], caller)
             };
             // (Where it runs: the high base of a program mapped twice, #1470.)
-            let public = crate::win32::vmem::images::public_base(memory, module);
+            let public = crate::win32::vmem::images::public_base(memory, module); // guard: values (a module's base)
             let _ = memory.write_ptr_at(w(2), public);
             u32::from(module != 0)
         }
@@ -820,7 +820,7 @@ pub(super) fn native(
             0x14 => {
                 let mut a_args = args.to_vec();
                 if args[2] != u32::MAX {
-                    a_args[2] = path_arg(ctx, memory, &mut temps, args[2]);
+                    a_args[2] = path_arg_at(ctx, memory, &mut temps, w(2));
                 }
                 call_a(ctx, memory, dll, "SystemParametersInfoA", &a_args, caller)
             }
@@ -838,7 +838,7 @@ pub(super) fn native(
                 }
             }
             // HIGHCONTRASTW: its scheme's name is Unicode (#553).
-            0x42 | 0x43 => crate::win32::access::system_parameter(ctx, memory, args[0], args[2], args[3], true).unwrap_or(0),
+            0x42 | 0x43 => crate::win32::access::system_parameter(ctx, memory, args[0], w(2), args[3], true).unwrap_or(0),
             _ => call_a(ctx, memory, dll, "SystemParametersInfoA", args, caller),
         },
         "GrayStringW" => {

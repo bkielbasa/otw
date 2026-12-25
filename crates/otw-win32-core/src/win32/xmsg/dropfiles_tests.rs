@@ -261,7 +261,7 @@ fn one(pair: &str, printed: &Printed, sender: &mut Program, child: &mut Program)
         let count = drag_query_file(&child.ctx, &mut child.memory, drop, u32::MAX, 0, 0, true);
         assert_eq!(format!("{count}/{count}"), word(first, "files"), "{pair} {first}");
         let ctx = child.ctx.clone();
-        let client = drag_query_point(&ctx, &mut child.memory, drop, OUT);
+        let client = drag_query_point(&ctx, &mut child.memory, drop, u64::from(OUT));
         let (x, y) = (child.memory.read_u32(OUT).unwrap() as i32, child.memory.read_u32(OUT + 4).unwrap() as i32);
         let point = word(first, "point");
         let (px, py) = point.split_once(',').unwrap();

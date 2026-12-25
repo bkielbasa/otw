@@ -325,13 +325,14 @@ fn read_text(memory: &mut dyn GuestMemory, at: u64, wide: bool) -> String {
 }
 
 /// A UNICODE_STRING's text.
-fn read_unicode_string(memory: &mut dyn GuestMemory, at: u32) -> String {
+fn read_unicode_string(memory: &mut dyn GuestMemory, at: u64) -> String {
     if at == 0 {
         return String::new();
     }
-    let length = memory.read_bytes(at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])) as usize;
-    let buffer = memory.read_ptr(at + memory.ptr_size()).unwrap_or(0) as u32;
-    let bytes = memory.read_bytes(buffer, length).unwrap_or_default();
+    // The UNICODE_STRING and its buffer whole (#2084).
+    let length = memory.read_bytes_at(at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]])) as usize;
+    let buffer = crate::win32::GuestMemoryAt::read_ptr_at(memory, at + u64::from(memory.ptr_size())).unwrap_or(0);
+    let bytes = memory.read_bytes_at(buffer, length).unwrap_or_default();
     let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     String::from_utf16_lossy(&units)
 }
@@ -395,7 +396,7 @@ pub fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, policy: Policy, dll:
             // LOAD_LIBRARY_AS_DATAFILE(_EXCLUSIVE), AS_IMAGE_RESOURCE: no
             // code is loaded.
             "LoadLibraryExA" | "LoadLibraryExW" if arg(2) & 0x62 == 0 => Some(read_text(memory, arg(0), name.ends_with('W'))),
-            "LdrLoadDll" => Some(read_unicode_string(memory, arg(2) as u32)),
+            "LdrLoadDll" => Some(read_unicode_string(memory, arg(2))),
             _ => None,
         };
         if let Some(path) = path {

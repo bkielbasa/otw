@@ -103,12 +103,13 @@ pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32
 }
 
 /// DragQueryPoint(drop, &point): where the files were dropped, in the
-/// window's client area; whether that was in it (fNC 0).
-pub fn drag_query_point(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, point: u32) -> u32 {
+/// window's client area; whether that was in it (fNC 0). The POINT at
+/// its whole address (#2084).
+pub fn drag_query_point(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, point: u64) -> u32 {
     let Some(bytes) = global_bytes(ctx, memory, drop) else { return 0 };
     let ((x, y), outside) = drop_point(&bytes);
-    let _ = memory.write_u32(point, x as u32);
-    let _ = memory.write_u32(point + 4, y as u32);
+    let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, point, x as u32);
+    let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, point + 4, y as u32);
     u32::from(!outside)
 }
 

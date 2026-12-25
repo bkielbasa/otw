@@ -669,10 +669,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" => ok(1),
         "NotifyWinEvent" => ok(0),
-        "GetScrollBarInfo" => ok(crate::win32::user::scrollinfo::get_scroll_bar_info(ctx, memory, args[0], args[1], args[2])),
+        "GetScrollBarInfo" => ok(crate::win32::user::scrollinfo::get_scroll_bar_info(ctx, memory, args[0], args[1], whole(2))),
         // Input a program types and clicks: the low-level hooks see it
         // injected (#803).
-        "SendInput" => ok(crate::win32::inputhook::send_input(ctx, memory, args[0], args[1], args[2])),
+        "SendInput" => ok(crate::win32::inputhook::send_input(ctx, memory, args[0], whole(1), args[2])),
         "keybd_event" => {
             let extra = crate::win32::x64::whole(ctx, args[3]);
             let key = crate::win32::inputhook::Injected::Key { vk: args[0] as u8 as u16, scan: args[1] as u8 as u16, flags: args[2] };
@@ -1170,7 +1170,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (A resource number is the whole value under 0x10000; a name
             // and the out whole.)
             let icon = if whole(1) < 0x10000 {
-                crate::win32::user::load_icon_sized(ctx, memory, args[0], args[1], size)
+                crate::win32::user::load_icon_sized(ctx, memory, args[0], args[1], size) // guard: values (a resource number)
             } else {
                 // A name (UTF-16): as LoadIconW has it.
                 crate::win32::x64::as_call(ctx, &[u64::from(args[0]), whole(1)], || call(ctx, memory, "USER32.dll", "LoadIconW", &[args[0], args[1]]))
@@ -1215,9 +1215,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             crate::win32::explorer::ask(crate::win32::explorer::select_items(&folder, &items));
             ok(0)
         }
-        "DragQueryPoint" => ok(crate::win32::clipboard::drag_query_point(ctx, memory, args[0], args[1])),
-        "Shell_NotifyIconW" => ok(crate::win32::notifyicon::shell_notify_icon(ctx, memory, args[0], args[1], true)),
-        "Shell_NotifyIconGetRect" => ok(crate::win32::notifyicon::get_rect(ctx, memory, args[0], args[1])),
+        "DragQueryPoint" => ok(crate::win32::clipboard::drag_query_point(ctx, memory, args[0], whole(1))),
+        "Shell_NotifyIconW" => ok(crate::win32::notifyicon::shell_notify_icon(ctx, memory, args[0], whole(1), true)),
+        "Shell_NotifyIconGetRect" => ok(crate::win32::notifyicon::get_rect(ctx, memory, whole(0), whole(1))),
         "ImmSetCompositionStringW" | "ImmSetCompositionFontW" => ok(1),
         // (&flags): any network, internet or not: NETWORK_ALIVE_LAN; none:
         // FALSE, with no error (#577).

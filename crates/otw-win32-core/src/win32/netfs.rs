@@ -506,7 +506,7 @@ pub fn attributes(ctx: &ApiContext, path: &[u8]) -> Option<u32> {
 }
 
 /// GetFileAttributesExW: its WIN32_FILE_ATTRIBUTE_DATA at `out`.
-pub fn attributes_ex(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, path: &[u8], out: u32) -> Option<u32> {
+pub fn attributes_ex(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, path: &[u8], out: u64) -> Option<u32> {
     if names_no_share(ctx, path) {
         set_error(ctx, 161);
         return Some(0);
@@ -514,7 +514,7 @@ pub fn attributes_ex(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemor
     let (redirector, remote, caller) = remote(ctx, path)?;
     Some(match crate::win32::slow::io(ctx, move || redirector.info(&caller, &remote)) {
         Ok(entry) => {
-            let _ = memory.write_bytes(out, &attribute_data(&entry));
+            let _ = memory.write_bytes_at(out, &attribute_data(&entry));
             set_error(ctx, 0);
             1
         }

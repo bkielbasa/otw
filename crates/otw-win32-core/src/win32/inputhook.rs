@@ -451,8 +451,9 @@ pub fn inject(ctx: &ApiContext, inputs: &[(Injected, u32, u64)]) {
 }
 
 /// SendInput(count, inputs, size): the number of INPUTs typed (0 for a
-/// size that is not INPUT's, ERROR_INVALID_PARAMETER).
-pub fn send_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, at: u32, size: u32) -> u32 {
+/// size that is not INPUT's, ERROR_INVALID_PARAMETER). The INPUTs at
+/// their whole address (#2084).
+pub fn send_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, at: u64, size: u32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     let expected = if x64 { 40 } else { 28 };
     if size != expected || at == 0 {
@@ -462,7 +463,7 @@ pub fn send_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u32, at
     let base = if x64 { 8 } else { 4 };
     let mut inputs = Vec::new();
     for i in 0..count.min(4096) {
-        let Some(bytes) = memory.read_bytes(at + i * size, size as usize) else { break };
+        let Some(bytes) = memory.read_bytes_at(at + u64::from(i * size), size as usize) else { break };
         let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
         let u16_at = |o: usize| u16::from_le_bytes(bytes[o..o + 2].try_into().unwrap());
         let ptr_at = |o: usize| if x64 { u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap()) } else { u64::from(u32_at(o)) };

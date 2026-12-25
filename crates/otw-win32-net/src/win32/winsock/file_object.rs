@@ -94,7 +94,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     };
     match name {
         "NtQueryObject" if matches!(arg(1), OBJECT_NAME_INFORMATION | OBJECT_TYPE_INFORMATION) => {
-            Some(ApiOutcome::wide(query_object(memory, arg(1) == OBJECT_NAME_INFORMATION, arg(2) as u32, arg(3) as u32, arg(4) as u32), 5))
+            Some(ApiOutcome::wide(query_object(memory, arg(1) == OBJECT_NAME_INFORMATION, arg(2), arg(3) as u32, arg(4)), 5))
         }
         "GetFinalPathNameByHandleW" => fail(4),
         "GetFileInformationByHandleEx" if arg(1) == FILE_NAME_INFO => fail(4),
@@ -108,7 +108,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
 /// layout, the sizes Windows answers (`dup1553 accepted-name`, `-type`,
 /// `small-*`, `zero-*`: a 32-bit process's type whole 106 bytes, 112 when
 /// refused, a WoW64 process's thunk's). Its status.
-fn query_object(memory: &mut dyn GuestMemory, name: bool, buffer: u32, length: u32, returned: u32) -> u64 {
+/// The buffer and the size's out are whole (#2084).
+fn query_object(memory: &mut dyn GuestMemory, name: bool, buffer: u64, length: u32, returned: u64) -> u64 {
     let size = memory.ptr_size();
     let text: Vec<u16> = if name { "\\Device\\Afd" } else { "File" }.encode_utf16().collect();
     // OBJECT_TYPE_INFORMATION: TypeName, then 22 more ULONGs' worth.
@@ -122,17 +123,17 @@ fn query_object(memory: &mut dyn GuestMemory, name: bool, buffer: u32, length: u
     };
     let fits = length >= needed;
     if returned != 0 {
-        let _ = memory.write_u32(returned, if fits { needed } else { refused });
+        let _ = memory.write_u32_at(returned, if fits { needed } else { refused });
     }
     if !fits {
         // (The name's header alone fits: the rest overflows.)
         return if name && length >= header { STATUS_BUFFER_OVERFLOW } else { STATUS_INFO_LENGTH_MISMATCH };
     }
-    let _ = memory.write_bytes(buffer, &vec![0u8; header as usize]);
+    let _ = memory.write_bytes_at(buffer, &vec![0u8; header as usize]);
     let bytes = 2 * text.len() as u16;
-    let _ = memory.write_bytes(buffer, &[bytes.to_le_bytes(), (bytes + 2).to_le_bytes()].concat());
-    let _ = memory.write_ptr(buffer + size, u64::from(buffer + header));
-    crate::win32::unicode::write_wide(memory, buffer + header, &text, true);
+    let _ = memory.write_bytes_at(buffer, &[bytes.to_le_bytes(), (bytes + 2).to_le_bytes()].concat());
+    let _ = memory.write_ptr_at(buffer + u64::from(size), buffer + u64::from(header));
+    crate::win32::unicode::write_wide_at(memory, buffer + u64::from(header), &text, true);
     0
 }
 

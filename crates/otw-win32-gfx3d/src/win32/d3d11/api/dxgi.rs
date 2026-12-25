@@ -115,7 +115,12 @@ pub(super) fn back_buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, width:
 /// (BufferDesc 28 bytes, SampleDesc 8, BufferUsage, BufferCount at 40,
 /// then OutputWindow: at 48 for a 64-bit program, 44 for a 32-bit one).
 pub(super) fn swap_chain_desc(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32, u32, u32) {
-    let desc = bytes(memory, at, 72);
+    swap_chain_desc_at(memory, u64::from(at))
+}
+
+/// [`swap_chain_desc`] at a whole address (#2084).
+pub(super) fn swap_chain_desc_at(memory: &mut dyn GuestMemory, at: u64) -> (u32, u32, u32, u32, u32) {
+    let desc = bytes_at(memory, at, 72);
     let hwnd = if ptr(memory) == 8 { le32(&desc, 48) } else { le32(&desc, 44) };
     (le32(&desc, 0), le32(&desc, 4), le32(&desc, 16), le32(&desc, 40), hwnd)
 }
@@ -123,7 +128,12 @@ pub(super) fn swap_chain_desc(memory: &mut dyn GuestMemory, at: u32) -> (u32, u3
 /// DXGI_SWAP_CHAIN_DESC's Flags: after the window, Windowed and
 /// SwapEffect (at 64 for a 64-bit program, 56 for a 32-bit one).
 pub(super) fn swap_chain_desc_flags(memory: &mut dyn GuestMemory, at: u32) -> u32 {
-    let desc = bytes(memory, at, 72);
+    swap_chain_desc_flags_at(memory, u64::from(at))
+}
+
+/// [`swap_chain_desc_flags`] at a whole address (#2084).
+pub(super) fn swap_chain_desc_flags_at(memory: &mut dyn GuestMemory, at: u64) -> u32 {
+    let desc = bytes_at(memory, at, 72);
     if ptr(memory) == 8 { le32(&desc, 64) } else { le32(&desc, 56) }
 }
 
@@ -135,12 +145,17 @@ pub(super) fn swap_chain_fits(width: u32, height: u32) -> bool {
 }
 
 pub(super) fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: (u32, u32, u32, u32, u32), out: u32) -> u64 {
+    create_swap_chain_at(ctx, memory, device, desc, u64::from(out))
+}
+
+/// [`create_swap_chain`] into an out at a whole address (#2084).
+pub(super) fn create_swap_chain_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: (u32, u32, u32, u32, u32), out: u64) -> u64 {
     let (width, height, format, count, hwnd) = desc;
     let format = if format::is_known(format) { format } else { format::B8G8R8A8_UNORM };
     let (cw, ch) = client_size(ctx, hwnd);
     let (width, height) = (if width == 0 { cw } else { width }, if height == 0 { ch } else { height });
     if !swap_chain_fits(width, height) {
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return DXGI_ERROR_INVALID_CALL;
     }
     let buffer = making(ctx, device_of(ctx, device), || back_buffer(ctx, memory, width, height, format));
@@ -148,7 +163,7 @@ pub(super) fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     add_ref(ctx, device);
     let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0, alpha: 0, surface: 0, waitable: None };
     let va = new_object(ctx, memory, Object::SwapChain(chain));
-    put_ptr(memory, out, va);
+    put_ptr_at(memory, out, va);
     S_OK
 }
 
@@ -159,10 +174,15 @@ const FRAME_LATENCY_WAITABLE_OBJECT: u32 = 0x40;
 /// `flags`: with FRAME_LATENCY_WAITABLE_OBJECT a frame latency semaphore
 /// at 1 (OBS Studio's preview, #1965). Gives back `hr`.
 pub(super) fn with_flags(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, flags: u32, hr: u64) -> u64 {
+    with_flags_at(ctx, memory, u64::from(out), flags, hr)
+}
+
+/// [`with_flags`] with the out at a whole address (#2084).
+pub(super) fn with_flags_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, flags: u32, hr: u64) -> u64 {
     if hr != S_OK || flags & FRAME_LATENCY_WAITABLE_OBJECT == 0 {
         return hr;
     }
-    let this = get_ptr(memory, out);
+    let this = crate::win32::GuestMemoryAt::read_ptr_at(memory, out).unwrap_or(0) as u32;
     let pid = ctx.shared.borrow().pid;
     let object = crate::win32::kobj::Object::Semaphore { count: 1, max: i32::MAX as u32 };
     let Some(semaphore) = crate::win32::kobj::with(|k| k.create(pid, object)) else {

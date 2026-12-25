@@ -151,6 +151,56 @@ fn user_dwm_and_path_calls_above_4_gib_are_whole() {
     low_half_untouched(&m);
 }
 
+/// The calls whose pointer went on, cut, to a helper (#2084): a scroll
+/// bar's SCROLLBARINFO (the same as at a low address), SendInput's INPUTs
+/// at an address whose low half is 0 (which was NULL: 0 typed), the drop
+/// point's POINT, and GetStartupInfoW's and A's STARTUPINFO at its x64
+/// offsets (cb 104, dwFlags at 60, wShowWindow at 64).
+#[test]
+fn calls_handing_their_pointers_to_helpers_take_them_whole() {
+    let (ctx, mut m) = x64();
+    let style = crate::win32::user::WS_CHILD | crate::win32::user::WS_HSCROLL | crate::win32::user::WS_VSCROLL;
+    let window = crate::win32::GuestWindow { hwnd: 0x10, class: "MirrorCtl".into(), x: 10, y: 40, width: 150, height: 100, style, scroll: [(0, 100, 0, 10); 2], ..Default::default() };
+    ctx.shared.borrow_mut().gui.windows.push(window);
+    const OBJID_HSCROLL: u64 = 0xFFFF_FFFA;
+    let (high, low) = (HEAP + 0x100, 0x2_0000u64);
+    for at in [high, low] {
+        m.write_u32_at(at, 60).unwrap();
+        assert_eq!(call(&ctx, &mut m, "USER32.dll", "GetScrollBarInfo", &[0x10, OBJID_HSCROLL, at]), 1);
+    }
+    let (high_info, low_info) = (m.read_bytes_at(high, 60).unwrap(), m.read_bytes_at(low, 60).unwrap());
+    assert_eq!(high_info, low_info);
+    let word = |i: usize| i32::from_le_bytes(high_info[4 + 4 * i..8 + 4 * i].try_into().unwrap());
+    assert!(word(2) > word(0) && word(3) > word(1), "a bar's rectangle: {high_info:?}");
+    // Two INPUT_KEYBOARDs of 40 bytes, at HEAP itself.
+    let mut inputs = vec![0u8; 80];
+    for (i, flags) in [(0usize, 0u32), (1, 2)] {
+        inputs[40 * i..40 * i + 4].copy_from_slice(&1u32.to_le_bytes());
+        inputs[40 * i + 8..40 * i + 10].copy_from_slice(&0x41u16.to_le_bytes());
+        inputs[40 * i + 12..40 * i + 16].copy_from_slice(&flags.to_le_bytes());
+    }
+    m.write_bytes_at(HEAP, &inputs).unwrap();
+    assert_eq!(call(&ctx, &mut m, "USER32.dll", "SendInput", &[2, HEAP, 40]), 2);
+    assert_eq!(ctx.shared.borrow().last_error, 0);
+    // A drop at (5, 7) in the client area.
+    let block = crate::win32::clipboard::dropfiles(&["C:\\a.txt"], (5, 7), true);
+    let drop = ctx.shared.borrow_mut().heap.alloc(block.len() as u32).unwrap();
+    m.write_bytes(drop, &block).unwrap();
+    let point = HEAP + 0x200;
+    assert_eq!(call(&ctx, &mut m, "SHELL32.dll", "DragQueryPoint", &[u64::from(drop), point]), 1);
+    assert_eq!(m.read_bytes_at(point, 8), Some(vec![5, 0, 0, 0, 7, 0, 0, 0]));
+    // Started with SW_SHOWMINIMIZED.
+    ctx.shared.borrow_mut().startup_show = Some(2);
+    for (name, at) in [("GetStartupInfoW", HEAP + 0x300), ("GetStartupInfoA", HEAP + 0x400)] {
+        m.write_bytes_at(at, &[0xEE; 104]).unwrap();
+        call(&ctx, &mut m, "KERNEL32.dll", name, &[at]);
+        assert_eq!(m.read_u32_at(at), Some(104), "{name}'s cb");
+        assert_eq!(m.read_u32_at(at + 60), Some(crate::win32::sync::STARTF_USESHOWWINDOW), "{name}'s dwFlags");
+        assert_eq!(m.read_bytes_at(at + 64, 2), Some(vec![2, 0]), "{name}'s wShowWindow");
+    }
+    low_half_untouched(&m);
+}
+
 /// UpdateLayeredWindowIndirect's UPDATELAYEREDWINDOWINFO of a 64-bit
 /// program: its pointers 8 bytes wide, crKey at 48 and dwFlags at 64,
 /// each read whole.

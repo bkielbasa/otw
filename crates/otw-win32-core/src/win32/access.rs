@@ -37,7 +37,7 @@ use crate::platform::prelude::*;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub const SPI_GETSTICKYKEYS: u32 = 0x3A;
 pub const SPI_SETSTICKYKEYS: u32 = 0x3B;
@@ -381,7 +381,10 @@ pub fn is_look_change(message: &crate::win32::xmsg::Message) -> bool {
 
 /// SystemParametersInfo's accessibility actions (`wide`: the W function,
 /// whose HIGHCONTRAST has a Unicode scheme name). None for other actions.
-pub fn system_parameter(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u32, data: u32, flags: u32, wide: bool) -> Option<u32> {
+///
+/// `data` (pvParam) is whole: a 64-bit program's structure may be above
+/// 4 GiB (#2084).
+pub fn system_parameter(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u32, data: u64, flags: u32, wide: bool) -> Option<u32> {
     let now = current();
     let ptr = memory.ptr_size();
     // HIGHCONTRAST: cbSize, dwFlags, lpszDefaultScheme (at 8 either way).
@@ -391,16 +394,16 @@ pub fn system_parameter(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: 
             let size = if action == SPI_GETHIGHCONTRAST { high_contrast_size } else { 8 };
             // (uiParam is not looked at; cbSize must be right, or it fails
             // without an error code.)
-            if data == 0 || memory.read_u32(data) != Some(size) {
+            if data == 0 || memory.read_u32_at(data) != Some(size) {
                 return Some(0);
             }
             if action == SPI_GETSTICKYKEYS {
-                let _ = memory.write_u32(data + 4, now.sticky_keys);
+                let _ = memory.write_u32_at(data + 4, now.sticky_keys);
                 return Some(1);
             }
-            let _ = memory.write_u32(data + 4, now.high_contrast);
+            let _ = memory.write_u32_at(data + 4, now.high_contrast);
             let scheme = scheme_text(ctx, memory, wide);
-            let _ = memory.write_ptr(data + 8, u64::from(scheme));
+            let _ = memory.write_ptr_at(data + 8, u64::from(scheme));
             return Some(1);
         }
         SPI_GETCLIENTAREAANIMATION | SPI_GETMESSAGEDURATION => {
@@ -409,15 +412,15 @@ pub fn system_parameter(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: 
                 return Some(0);
             }
             let answer = if action == SPI_GETCLIENTAREAANIMATION { u32::from(now.animation) } else { now.message_seconds };
-            let _ = memory.write_u32(data, answer);
+            let _ = memory.write_u32_at(data, answer);
             return Some(1);
         }
         SPI_SETHIGHCONTRAST | SPI_SETSTICKYKEYS => {
             let size = if action == SPI_SETHIGHCONTRAST { high_contrast_size } else { 8 };
-            if data == 0 || memory.read_u32(data) != Some(size) {
+            if data == 0 || memory.read_u32_at(data) != Some(size) {
                 return Some(0);
             }
-            let Some(new) = memory.read_u32(data + 4) else { return Some(0) };
+            let Some(new) = memory.read_u32_at(data + 4) else { return Some(0) };
             if action == SPI_SETHIGHCONTRAST {
                 Settings { high_contrast: new, ..now }
             } else {
@@ -426,7 +429,7 @@ pub fn system_parameter(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: 
         }
         // The value is pvParam itself (Windows took 0 and 100000 alike).
         SPI_SETCLIENTAREAANIMATION => Settings { animation: data != 0, ..now },
-        SPI_SETMESSAGEDURATION => Settings { message_seconds: data, ..now },
+        SPI_SETMESSAGEDURATION => Settings { message_seconds: data as u32, ..now },
         _ => return None,
     };
     set(changed);
