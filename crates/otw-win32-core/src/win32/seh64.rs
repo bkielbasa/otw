@@ -45,6 +45,9 @@ mod arm64_tests;
 mod c_handler_tests;
 #[cfg(test)]
 mod collided_tests;
+// The target frame's handler and the context it resumes with (#2196).
+#[cfg(test)]
+mod target_context_tests;
 #[cfg(test)]
 mod cxx_frame_tests;
 #[cfg(test)]

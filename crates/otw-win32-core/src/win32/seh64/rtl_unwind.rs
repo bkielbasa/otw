@@ -215,6 +215,15 @@ pub(super) fn walk_unwinding(
                 }
                 _ => {}
             }
+            // What the target frame's handler wrote into its context is
+            // what the target resumes with (Rax aside: the unwind's
+            // value), as on Windows (tunwind2196.c, run 51834760550).
+            // llvm-mingw's libunwind hands a C++ catch its selector in
+            // Rdx that way; without it GIMP 3's catch went round for good
+            // (#2196).
+            if at_target {
+                regs = ctx_read_at(memory, work);
+            }
         }
         if at_target {
             reached = true;

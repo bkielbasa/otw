@@ -1,0 +1,33 @@
+name: tunwind2196
+on:
+  push:
+    branches: [ci-2196]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: RtlUnwindEx and the target frame's handler (#2196)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 tunwind2196.c
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "tunwind2196.exe > out\tunwind2196.txt 2>&1"
+          Get-Content out\tunwind2196.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tunwind2196-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,4 @@
+mode 0: F returned 0x2b8f2fec90, rax at L 0x1234, handler calls 1, flags 0x22
+mode 1: F returned 0x5e1ec7, rax at L 0x1234, handler calls 1, flags 0x22
+mode 2: F returned 0x5e1ec7, rax at L 0x1234, handler calls 1, flags 0x22
+mode 3: F returned 0xb0b, rax at L 0x1234, handler calls 1, flags 0x22

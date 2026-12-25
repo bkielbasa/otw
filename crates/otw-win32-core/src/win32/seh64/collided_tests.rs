@@ -42,6 +42,9 @@ pub(super) struct Nested {
     /// Each of its calls: (record, DispatcherContext.TargetIp, the
     /// context record's Rip).
     pub(super) raw_calls: Vec<(u32, u64, u64)>,
+    /// What it writes into its context record (offset, value) when it is
+    /// the target of an unwind (EXCEPTION_TARGET_UNWIND), #2196.
+    pub(super) raw_target_writes: Vec<(u32, u64)>,
     /// In order: each filter, vectored handler and raw handler call with
     /// the code and flags it saw, each termination handler's (0, 0).
     pub(super) log: Vec<(u64, u32, u32)>,
@@ -111,6 +114,11 @@ impl GuestMemory for Nested {
             let context = self.read_u64(args[3] as u32 + 0x28).unwrap() as u32;
             let rip = self.read_u64(context + 0xF8).unwrap();
             self.raw_calls.push((record, target, rip));
+            if flags & EH_TARGET_UNWIND != 0 {
+                for (offset, value) in self.raw_target_writes.clone() {
+                    self.write_u64(context + offset, value).unwrap();
+                }
+            }
             if flags & EH_UNWINDING != 0 { self.raw_unwinding.unwrap_or(1) } else { 1 }
         } else if self.filters.contains(&func) || self.watchers.contains(&func) {
             let record = self.read_u64(args[0] as u32).unwrap() as u32;
