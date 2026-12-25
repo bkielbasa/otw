@@ -3,12 +3,15 @@
 //! do to it ([`plan`]), decided before anything is written; then the
 //! install itself ([`run`]): the new partitions formatted ([`mkfs`]), the
 //! running system copied and read back ([`copy`]), the partition table
-//! last — every write through the guards of [`volume`].
+//! last — every write through the guards of [`volume`]. How the installed
+//! system is started, and why no firmware boot entry is written, is in
+//! [`boot`].
 //!
 //! Everything here is plain logic over a [`device::BlockDevice`]: the
 //! kernel's disks on a computer, disks in memory in the tests.
 //! `docs/install.md` says what the user sees and what is guarded.
 
+pub mod boot;
 pub mod copy;
 pub mod device;
 pub mod gpt;
@@ -19,6 +22,8 @@ pub mod run;
 pub mod testing;
 pub mod volume;
 
+#[cfg(test)]
+mod boot_tests;
 #[cfg(test)]
 mod gpt_tests;
 #[cfg(test)]
