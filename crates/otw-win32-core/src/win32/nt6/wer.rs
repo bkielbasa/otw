@@ -18,7 +18,7 @@ use crate::platform::prelude::*;
 use std::collections::BTreeMap;
 
 use super::own_process;
-use crate::win32::{werfault::WER_KEY, ApiContext, GuestMemory};
+use crate::win32::{werfault::WER_KEY, ApiContext, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const E_INVALIDARG: u64 = 0x8007_0057;
@@ -84,9 +84,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     arg_count(name)?;
     let mut a = a.to_vec();
     a.resize(8, 0);
+    // A string whole: a 64-bit program's above 4 GiB was none, and its
+    // call E_INVALIDARG (#2028).
     let text = |memory: &mut dyn GuestMemory, at: u64| -> Option<String> {
-        let at = u32::try_from(at).ok().filter(|&at| at != 0)?;
-        Some(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at)))
+        (at != 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, at)))
     };
     let mut shared = ctx.shared.borrow_mut();
     let wer = &mut shared.nt6.wer;
@@ -126,7 +127,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if a[1] == 0 || own_process(ctx, a[0]) != Some(true) {
                 return Some(E_INVALIDARG);
             }
-            let _ = memory.write_u32(a[1] as u32, flags);
+            let _ = memory.write_u32_at(a[1], flags);
             S_OK
         }
         // (path, type, flags)
@@ -174,7 +175,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             wer.next_report += 1;
             let handle = 0x5745_0000 | (wer.next_report & 0xFFFF);
             wer.reports.insert(handle, Report { event, kind: a[1] as u32, ..Report::default() });
-            let _ = memory.write_bytes(a[3] as u32, &if memory.ptr_size() == 8 { (handle as u64).to_le_bytes().to_vec() } else { handle.to_le_bytes().to_vec() });
+            let _ = memory.write_ptr_at(a[3], u64::from(handle));
             S_OK
         }
         "WerReportCloseHandle" => {
@@ -229,7 +230,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             drop(shared);
             if a[3] != 0 {
-                let _ = memory.write_u32(a[3] as u32, WER_DISABLED);
+                let _ = memory.write_u32_at(a[3], WER_DISABLED);
             }
             S_OK
         }
@@ -364,3 +365,7 @@ mod tests {
         assert_eq!(arg_count("WerRegisterRuntimeExceptionModule"), None, "NT's own");
     }
 }
+
+#[cfg(test)]
+#[path = "wer/high_tests.rs"]
+mod high_tests;

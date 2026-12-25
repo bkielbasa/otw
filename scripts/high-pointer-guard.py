@@ -579,6 +579,9 @@ GUARDED = {
     "CreateDeviceContextState", "OpenSharedResourceByName", "CreateCounter",
     "CreateDeferredContext", "CheckFormatSupport", "CheckMultisampleQualityLevels",
     "CheckCounterInfo", "CheckFeatureSupport", "GetImmediateContext",
+    # Windows Error Reporting (nt6/wer.rs, #2028).
+    "WerGetFlags", "WerReportCreate", "WerReportSubmit", "WerRegisterFile",
+    "WerUnregisterFile", "WerRegisterCustomMetadata", "WerUnregisterCustomMetadata",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
@@ -616,7 +619,9 @@ EARLIER64 = [WIN32 + p for p in ("sandbox", "ucrt", "msvcrt64.rs", "mscoree", "d
 # And x64.rs's own 64-bit forms (`x64_function`'s arms with no guard).
 X64_OWN = (WIN32 + "x64.rs", "x64_function")
 
-CUT = r"(?:p\(\d+\)|args\[\d+\]|arg\(\d+\)\s+as\s+u32)"
+# (`a[N] as u32`: a whole argument list `a` cut where it is used, as
+# D3D11's QueryInterface cut its IID and out, #2028.)
+CUT = r"(?:p\(\d+\)|args\[\d+\]|arg\(\d+\)\s+as\s+u32|\ba\[\d+\]\s+as\s+u32)"
 # A cut argument as the address of a memory access or of a string helper;
 # `{cut}` is a cut argument, or a local bound to one in the arm (#2020).
 TEMPLATES = [
@@ -1474,6 +1479,16 @@ def self_test():
 '''
     found = check_text("x.rs", unwind)
     assert len(found) == 2 and "x.rs:3" in found[0] and "x.rs:4" in found[1], found
+    # A whole list `a` cut where it is used; a value of it cut is none.
+    listed = '''
+        "ReadFile" => {
+            let _ = memory.write_u32(a[1] as u32, flags);
+            let kind = a[1] as u32;
+            let _ = memory.write_u32_at(a[1], flags);
+        }
+'''
+    found = check_text("x.rs", listed)
+    assert len(found) == 1 and "x.rs:3" in found[0], found
     # A thread's CONTEXT cut; a count beside a whole buffer is no address.
     contexts = '''
         "GetThreadContext" => {
