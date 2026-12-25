@@ -491,6 +491,10 @@ GUARDED = {
     "MsiGetFeatureStateW", "MsiGetFeatureStateA", "MsiGetComponentStateW", "MsiGetComponentStateA",
     "MsiSetFeatureStateW", "MsiSetFeatureStateA", "MsiSetComponentStateW", "MsiSetComponentStateA",
     "MsiGetTargetPathW", "MsiGetSourcePathW", "MsiEvaluateConditionW", "MsiGetProductCodeW",
+    # CRYPT32's OID function sets and SIPs (#2028).
+    "CryptInitOIDFunctionSet", "CryptInstallOIDFunctionAddress", "CryptGetOIDFunctionAddress",
+    "CryptGetDefaultOIDDllList", "CryptGetDefaultOIDFunctionAddress", "CryptEnumOIDFunction",
+    "CryptSIPLoad", "CryptSIPRetrieveSubjectGuid",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

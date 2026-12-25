@@ -22,7 +22,7 @@ use crate::platform::prelude::*;
 use std::collections::BTreeMap;
 
 use crate::win32::register::{dll_list, OID_KEY};
-use crate::win32::{nt6::read_text, registry, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{nt6::read_text_at, registry, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_MORE_DATA: u32 = 234;
@@ -54,11 +54,14 @@ pub enum Oid {
 }
 
 impl Oid {
-    pub fn of(memory: &mut dyn GuestMemory, va: u32) -> Self {
+    /// The OID a program's LPCSTR stands for, whole: a value below
+    /// 0x10000 is a number (a 64-bit program's string above 4 GiB whose
+    /// low half is below it is text, #2028).
+    pub fn of(memory: &mut dyn GuestMemory, va: u64) -> Self {
         if va < 0x1_0000 {
-            return Oid::Number(va);
+            return Oid::Number(va as u32);
         }
-        Self::parse(&read_text(memory, va, false))
+        Self::parse(&read_text_at(memory, va, false))
     }
 
     pub fn parse(text: &str) -> Self {
@@ -82,7 +85,9 @@ struct Installed {
     function: String,
     encoding: u32,
     oid: Oid,
-    address: u32,
+    /// The function's whole address (a 64-bit program's may be above
+    /// 4 GiB).
+    address: u64,
 }
 
 /// A process's function sets and installed functions.
@@ -111,7 +116,7 @@ impl OidFunctions {
         self.sets.get(&set).cloned()
     }
 
-    pub fn install(&mut self, function: &str, encoding: u32, entries: Vec<(Oid, u32)>, flags: u32) {
+    pub fn install(&mut self, function: &str, encoding: u32, entries: Vec<(Oid, u64)>, flags: u32) {
         let new = entries.into_iter().map(|(oid, address)| Installed { function: function.to_string(), encoding: encoding_of(encoding), oid, address });
         if flags & INSTALL_BEFORE != 0 {
             let mut list: Vec<_> = new.collect();
@@ -123,7 +128,7 @@ impl OidFunctions {
     }
 
     /// The installed function of `function` for the encoding and OID.
-    pub fn installed(&self, function: &str, encoding: u32, oid: &Oid) -> Option<u32> {
+    pub fn installed(&self, function: &str, encoding: u32, oid: &Oid) -> Option<u64> {
         let encoding = encoding_of(encoding);
         self.installed.iter().find(|f| f.function == function && f.encoding == encoding && &f.oid == oid).map(|f| f.address)
     }
@@ -187,13 +192,29 @@ impl Process<'_> {
         result
     }
 
+    /// KERNEL32's `function` given the program's arguments whole (a
+    /// 64-bit program's file name above 4 GiB, #2028).
+    fn kernel32_whole(&mut self, function: &str, args: &[u64]) -> u32 {
+        let narrow: Vec<u32> = args.iter().map(|&value| value as u32).collect();
+        let (ctx, memory) = (self.ctx, &mut *self.memory);
+        crate::win32::x64::with_whole(ctx, args, || {
+            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName(function.into()), &narrow, 0)
+        })
+        .map_or(0, |outcome| outcome.value)
+    }
+
+    /// A file opened by its name, at the program's whole address: GENERIC_READ,
+    /// FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING.
+    fn open(&mut self, file: u64) -> u32 {
+        self.kernel32_whole("CreateFileW", &[file, 0x8000_0000, 3, 0, 3, 0, 0])
+    }
+
     /// The first `size` bytes of a file (open, or opened by name), and
     /// the error opening it gave.
-    fn head(&mut self, file: u32, open: Option<u32>, size: u32) -> Result<Vec<u8>, u32> {
+    fn head(&mut self, file: u64, open: Option<u32>, size: u32) -> Result<Vec<u8>, u32> {
         let handle = match open {
             Some(handle) => handle,
-            // GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING.
-            None => self.kernel32("CreateFileW", &[file, 0x8000_0000, 3, 0, 3, 0, 0]),
+            None => self.open(file),
         };
         if handle == 0 || handle == u32::MAX {
             return Err(self.ctx.shared.borrow().last_error);
@@ -344,13 +365,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         ctx.shared.borrow_mut().last_error = code;
         Some(ApiOutcome::new(0, count))
     };
+    // The program's strings, structures, buffers and outs whole: a 64-bit
+    // program's may be above 4 GiB (#2028). Its CRYPT_OID_FUNC_ENTRY is
+    // two pointers (16 bytes), its SIP_DISPATCH_INFO's hSIP is at 8 and its
+    // functions at 16, and each function and handle out is 8 bytes.
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let ptr = u64::from(memory.ptr_size());
     match name {
         // (function name, flags): the set's handle.
         "CryptInitOIDFunctionSet" => {
-            if args[0] == 0 {
+            if w(0) == 0 {
                 return fail(87);
             }
-            let function = read_text(memory, args[0], false);
+            let function = read_text_at(memory, w(0), false);
             let made = state(ctx).set(&function);
             if let Some(set) = made {
                 return done(set);
@@ -361,15 +388,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // (module, encoding, function name, count, {OID, address}[], flags)
         "CryptInstallOIDFunctionAddress" => {
-            if args[2] == 0 {
+            if w(2) == 0 {
                 return fail(87);
             }
-            let function = read_text(memory, args[2], false);
-            let entries: Vec<(Oid, u32)> = (0..args[3].min(0x1000))
+            let function = read_text_at(memory, w(2), false);
+            let entries: Vec<(Oid, u64)> = (0..u64::from(args[3].min(0x1000)))
                 .map(|i| {
-                    let at = args[4] + 8 * i;
-                    let oid = memory.read_u32(at).unwrap_or(0);
-                    (Oid::of(memory, oid), memory.read_u32(at + 4).unwrap_or(0))
+                    let at = w(4) + 2 * ptr * i;
+                    let oid = memory.read_ptr_at(at).unwrap_or(0);
+                    (Oid::of(memory, oid), memory.read_ptr_at(at + ptr).unwrap_or(0))
                 })
                 .collect();
             state(ctx).install(&function, args[1], entries, args[5]);
@@ -378,24 +405,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "CryptFreeOIDFunctionAddress" => done(1),
         // (set, encoding, OID, flags, &function, &handle)
         "CryptGetOIDFunctionAddress" => {
-            let (out, handle_out) = (args[4], args[5]);
-            let _ = memory.write_u32(out, 0);
-            let _ = memory.write_u32(handle_out, 0);
+            let (out, handle_out) = (w(4), w(5));
+            let _ = memory.write_ptr_at(out, 0);
+            let _ = memory.write_ptr_at(handle_out, 0);
             let Some(function) = state(ctx).name(args[0]) else {
                 return fail(ERROR_FILE_NOT_FOUND);
             };
-            let oid = Oid::of(memory, args[2]);
+            let oid = Oid::of(memory, w(2));
             let installed = state(ctx).installed(&function, args[1], &oid);
             let found = match installed {
                 Some(address) => Some((address, args[0])),
                 None if args[3] & INSTALLED_ONLY != 0 => None,
-                None => registered(args[1], &function, &oid).and_then(|(dll, name)| load_function(&mut Process { ctx, memory }, &dll, &name)),
+                None => registered(args[1], &function, &oid)
+                    .and_then(|(dll, name)| load_function(&mut Process { ctx, memory }, &dll, &name))
+                    .map(|(address, module)| (u64::from(address), module)),
             };
             let Some((address, handle)) = found else {
                 return fail(ERROR_FILE_NOT_FOUND);
             };
-            let _ = memory.write_u32(out, address);
-            let _ = memory.write_u32(handle_out, handle);
+            let _ = memory.write_ptr_at(out, address);
+            let _ = memory.write_ptr_at(handle_out, u64::from(handle));
             done(1)
         }
         // (set, encoding, list, &size in characters)
@@ -405,36 +434,38 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             };
             let units = dll_list_units(&dll_list(&format!("{}\\DEFAULT", function_key(args[1], &function))));
             let size = units.len() as u32;
-            let room = memory.read_u32(args[3]).unwrap_or(0);
-            let _ = memory.write_u32(args[3], size);
-            if args[2] == 0 {
+            let (list, size_at) = (w(2), w(3));
+            let room = memory.read_u32_at(size_at).unwrap_or(0);
+            let _ = memory.write_u32_at(size_at, size);
+            if list == 0 {
                 return done(1);
             }
             if room < size {
                 return fail(ERROR_MORE_DATA);
             }
             let bytes: Vec<u8> = units.into_iter().flat_map(u16::to_le_bytes).collect();
-            let _ = memory.write_bytes(args[2], &bytes);
+            let _ = memory.write_bytes_at(list, &bytes);
             done(1)
         }
         // (set, encoding, DLL or NULL, flags, &function, &handle in/out):
         // the set's function in the DLL named, or in the default list's
         // next DLL after the one `*handle` stands for.
         "CryptGetDefaultOIDFunctionAddress" => {
-            let (out, handle_out) = (args[4], args[5]);
+            let (out, handle_out) = (w(4), w(5));
             let Some(function) = state(ctx).name(args[0]) else {
                 return fail(ERROR_FILE_NOT_FOUND);
             };
-            let previous = memory.read_u32(handle_out).unwrap_or(0);
-            let _ = memory.write_u32(out, 0);
-            let _ = memory.write_u32(handle_out, 0);
-            if args[2] != 0 {
-                let dll = read_text(memory, args[2], true);
+            // (OTW's own handle: its low half is all of it.)
+            let previous = memory.read_ptr_at(handle_out).unwrap_or(0) as u32;
+            let _ = memory.write_ptr_at(out, 0);
+            let _ = memory.write_ptr_at(handle_out, 0);
+            if w(2) != 0 {
+                let dll = read_text_at(memory, w(2), true);
                 let Some((address, module)) = load_function(&mut Process { ctx, memory }, &dll, &function) else {
                     return fail(ERROR_FILE_NOT_FOUND);
                 };
-                let _ = memory.write_u32(out, address);
-                let _ = memory.write_u32(handle_out, module);
+                let _ = memory.write_ptr_at(out, u64::from(address));
+                let _ = memory.write_ptr_at(handle_out, u64::from(module));
                 return done(1);
             }
             let list = dll_list(&format!("{}\\DEFAULT", function_key(args[1], &function)));
@@ -443,8 +474,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 if let Some((address, _)) = load_function(&mut Process { ctx, memory }, dll, &function) {
                     let handle = crate::win32::nt6::new_handle(ctx);
                     state(ctx).defaults.insert(handle, i);
-                    let _ = memory.write_u32(out, address);
-                    let _ = memory.write_u32(handle_out, handle);
+                    let _ = memory.write_ptr_at(out, u64::from(address));
+                    let _ = memory.write_ptr_at(handle_out, u64::from(handle));
                     return done(1);
                 }
             }
@@ -454,8 +485,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // callback(encoding, function, OID, count, types, names, data,
         // sizes, argument)): each registered function's key and values.
         "CryptEnumOIDFunction" => {
-            let function = (args[1] != 0).then(|| read_text(memory, args[1], false));
-            let oid = (args[2] != 0).then(|| Oid::of(memory, args[2]).key());
+            let (function_name, oid_name) = (w(1), w(2));
+            let function = (function_name != 0).then(|| read_text_at(memory, function_name, false));
+            let oid = (oid_name != 0).then(|| Oid::of(memory, oid_name).key());
             let found = registered_functions(args[0], function.as_deref(), oid.as_deref());
             // Each call's block, freed when the walk ends.
             let mut blocks = Vec::new();
@@ -464,13 +496,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                     ctx.shared.borrow_mut().heap.free(block);
                 }
             };
+            // The values' names and data are pointer arrays (8 bytes an
+            // entry in a 64-bit program; 4 were written), first, aligned.
+            let ptr = ptr as u32;
             for (encoding, function, oid, values) in found {
                 let n = values.len() as u32;
                 let strings: u32 = values.iter().map(|(v, _, d)| 2 * (v.encode_utf16().count() as u32 + 1) + d.len() as u32 + 4).sum();
-                let size = function.len() as u32 + oid.len() as u32 + 2 + 16 * n + strings + 8;
+                let size = function.len() as u32 + oid.len() as u32 + 2 + (2 * ptr + 8) * n + strings + 8;
                 let block = crate::win32::nt6::alloc(ctx, size);
-                let (types, names, datas, sizes) = (block, block + 4 * n, block + 8 * n, block + 12 * n);
-                let mut at = block + 16 * n;
+                let (names, datas) = (block, block + ptr * n);
+                let (types, sizes) = (block + 2 * ptr * n, block + (2 * ptr + 4) * n);
+                let mut at = block + (2 * ptr + 8) * n;
                 let mut put = |memory: &mut dyn GuestMemory, bytes: &[u8]| {
                     let here = at;
                     let _ = memory.write_bytes(here, bytes);
@@ -480,18 +516,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 let function_at = put(memory, &[function.as_bytes(), &[0]].concat());
                 let oid_at = put(memory, &[oid.as_bytes(), &[0]].concat());
                 for (i, (value, kind, data)) in values.iter().enumerate() {
-                    let i = 4 * i as u32;
+                    let i = i as u32;
                     let name: Vec<u8> = value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
                     let name_at = put(memory, &name);
                     let data_at = put(memory, data);
-                    let _ = memory.write_u32(types + i, *kind);
-                    let _ = memory.write_u32(names + i, name_at);
-                    let _ = memory.write_u32(datas + i, data_at);
-                    let _ = memory.write_u32(sizes + i, data.len() as u32);
+                    let _ = memory.write_u32(types + 4 * i, *kind);
+                    let _ = memory.write_ptr(names + ptr * i, u64::from(name_at));
+                    let _ = memory.write_ptr(datas + ptr * i, u64::from(data_at));
+                    let _ = memory.write_u32(sizes + 4 * i, data.len() as u32);
                 }
                 blocks.push(block);
-                let go_on = memory.call_guest(args[5], &[encoding, function_at, oid_at, n, types, names, datas, sizes, args[4]]).unwrap_or(0);
-                if go_on == 0 {
+                // (The callback and its argument whole: the program's.)
+                let block_args = [encoding, function_at, oid_at, n, types, names, datas, sizes].map(u64::from);
+                let go_on = memory.call_guest_at(w(5), &[&block_args[..], &[w(4)]].concat()).unwrap_or(0);
+                if go_on as u32 == 0 {
                     free(blocks);
                     return done(0);
                 }
@@ -501,28 +539,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // (&subject GUID, flags, &SIP_DISPATCH_INFO)
         "CryptSIPLoad" => {
-            let subject: Option<[u8; 16]> = memory.read_bytes(args[0], 16).and_then(|b| b.try_into().ok());
+            let subject: Option<[u8; 16]> = memory.read_bytes_at(w(0), 16).and_then(|b| b.try_into().ok());
             let functions = subject.and_then(|subject| sip_functions(&mut Process { ctx, memory }, &subject));
             let Some(functions) = functions else {
                 return fail(SUBJECT_FORM_UNKNOWN);
             };
-            // After cbSize: hSIP (none), then the five functions.
-            let _ = memory.write_u32(args[2] + 4, 0);
+            // After cbSize: hSIP (none), then the five functions, each a
+            // pointer.
+            let info = w(2);
+            let _ = memory.write_ptr_at(info + ptr, 0);
             for (i, function) in functions.iter().enumerate() {
-                let _ = memory.write_u32(args[2] + 8 + 4 * i as u32, *function);
+                let _ = memory.write_ptr_at(info + ptr * (2 + i as u64), u64::from(*function));
             }
             done(1)
         }
         // (file name, open file or NULL, &subject GUID)
         "CryptSIPRetrieveSubjectGuid" => {
-            let _ = memory.write_bytes(args[2], &[0; 16]);
+            let (file, subject_at) = (w(0), w(2));
+            let _ = memory.write_bytes_at(subject_at, &[0; 16]);
             let open = (args[1] != 0 && args[1] != u32::MAX).then_some(args[1]);
-            let head = match (Process { ctx, memory }).head(args[0], open, HEAD) {
+            let head = match (Process { ctx, memory }).head(file, open, HEAD) {
                 Ok(head) => head,
                 Err(code) => return fail(code),
             };
             if let Some(subject) = builtin_subject(&head) {
-                let _ = memory.write_bytes(args[2], &subject);
+                let _ = memory.write_bytes_at(subject_at, &subject);
                 return done(1);
             }
             // The registered SIPs that say whether a file is theirs: by
@@ -536,25 +577,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                         continue;
                     };
                     let mine = if by_name {
-                        memory.call_guest(address, &[args[0], args[2]]).unwrap_or(0)
+                        memory.call_guest_at(u64::from(address), &[file, subject_at]).unwrap_or(0)
                     } else {
-                        let mut process = Process { ctx, memory };
                         let handle = match open {
                             Some(handle) => handle,
-                            None => process.kernel32("CreateFileW", &[args[0], 0x8000_0000, 3, 0, 3, 0, 0]),
+                            None => Process { ctx, memory }.open(file),
                         };
-                        let mine = memory.call_guest(address, &[handle, args[2]]).unwrap_or(0);
+                        let mine = memory.call_guest_at(u64::from(address), &[u64::from(handle), subject_at]).unwrap_or(0);
                         if open.is_none() && handle != u32::MAX {
                             Process { ctx, memory }.kernel32("CloseHandle", &[handle]);
                         }
                         mine
                     };
-                    if mine != 0 {
+                    if mine as u32 != 0 {
                         return done(1);
                     }
                 }
             }
-            let _ = memory.write_bytes(args[2], &[0; 16]);
+            let _ = memory.write_bytes_at(subject_at, &[0; 16]);
             fail(SUBJECT_FORM_UNKNOWN)
         }
         _ => None,
@@ -564,3 +604,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "crypt32_oidfunc_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod high_tests;

@@ -4,6 +4,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::nt6::read_text;
 use crate::win32::nt6::testing::{wide, x86, Calls, Sparse};
 
 fn call32(ctx: &ApiContext, m: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
