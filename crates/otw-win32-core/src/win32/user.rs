@@ -479,3 +479,6 @@ pub fn tab_offsets(widths: &[i32], tabs: &[i32], default: i32) -> (Vec<i32>, i32
 pub fn make_long(low: i32, high: i32) -> u32 {
     (low as u16 as u32) | ((high as u16 as u32) << 16)
 }
+
+// DefWindowProc's WM_PRINT (#2217).
+mod print_msg;

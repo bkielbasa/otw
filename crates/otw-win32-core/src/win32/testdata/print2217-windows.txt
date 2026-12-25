@@ -1,0 +1,53 @@
+visible flags=0
+  ret=1 vporg-after=0,0 p(0,0)=ff00ff p(1,1)=ff00ff p(2,2)=ff00ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=ff00ff p(child+5)=ff00ff
+visible flags=4
+  top msg=0318 dc==target=1 lparam=4 vporg=0,0 clip=0,0,118,88
+  ret=1 vporg-after=0,0 p(0,0)=0000ff p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=ff00ff p(child+5)=ff00ff
+visible flags=8
+  ret=1 vporg-after=0,0 p(0,0)=ff00ff p(1,1)=ff00ff p(2,2)=ff00ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=ff00ff p(child+5)=ff00ff
+visible flags=c
+  top msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,118,88
+  top msg=0318 dc==target=1 lparam=c vporg=0,0 clip=0,0,118,88
+  ret=1 vporg-after=0,0 p(0,0)=0000ff p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff0000 p(mid)=ff0000 p(child)=ff0000 p(child+5)=ff0000
+visible flags=2
+  ret=1 vporg-after=0,0 p(0,0)=646464 p(1,1)=ff00ff p(2,2)=ff00ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=ff00ff p(child+5)=ff00ff
+visible flags=e
+  top msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,118,88
+  top msg=0318 dc==target=1 lparam=e vporg=0,0 clip=0,0,118,88
+  ret=1 vporg-after=0,0 p(0,0)=646464 p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff0000 p(mid)=ff0000 p(child)=ff0000 p(child+5)=ff0000
+visible flags=10
+  ret=1 vporg-after=0,0 p(0,0)=ff00ff p(1,1)=ff00ff p(2,2)=ff00ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=ff00ff p(child+5)=ff00ff
+visible flags=14
+  top msg=0318 dc==target=1 lparam=14 vporg=0,0 clip=0,0,118,88
+  child msg=0317 dc==target=1 lparam=1e vporg=0,0 clip=0,0,30,20
+  child msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,30,20
+  child msg=0318 dc==target=1 lparam=1e vporg=0,0 clip=0,0,30,20
+  ret=1 vporg-after=0,0 p(0,0)=0000ff p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=0000ff p(child+5)=ff0000
+visible flags=1c
+  top msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,118,88
+  top msg=0318 dc==target=1 lparam=1c vporg=0,0 clip=0,0,118,88
+  child msg=0317 dc==target=1 lparam=1e vporg=0,0 clip=0,0,30,20
+  child msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,30,20
+  child msg=0318 dc==target=1 lparam=1e vporg=0,0 clip=0,0,30,20
+  ret=1 vporg-after=0,0 p(0,0)=0000ff p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff0000 p(mid)=ff0000 p(child)=0000ff p(child+5)=ff0000
+visible flags=24
+  top msg=0318 dc==target=1 lparam=24 vporg=0,0 clip=0,0,118,88
+  owned msg=0317 dc==target=1 lparam=24 vporg=0,0 clip=-250,0,-130,90
+  owned msg=0318 dc==target=1 lparam=24 vporg=0,0 clip=0,0,0,0
+  ret=1 vporg-after=0,0 p(0,0)=0000ff p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=ff00ff p(child+5)=ff00ff
+visible flags=d
+  top msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,118,88
+  top msg=0318 dc==target=1 lparam=d vporg=0,0 clip=0,0,118,88
+  ret=1 vporg-after=0,0 p(0,0)=0000ff p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff0000 p(mid)=ff0000 p(child)=ff0000 p(child+5)=ff0000
+hidden flags=c
+  top msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,118,88
+  top msg=0318 dc==target=1 lparam=c vporg=0,0 clip=0,0,118,88
+  ret=1 vporg-after=0,0 p(0,0)=0000ff p(1,1)=0000ff p(2,2)=0000ff p(5,5)=ff0000 p(mid)=ff0000 p(child)=ff0000 p(child+5)=ff0000
+hidden flags=d
+  ret=0 vporg-after=0,0 p(0,0)=ff00ff p(1,1)=ff00ff p(2,2)=ff00ff p(5,5)=ff00ff p(mid)=ff00ff p(child)=ff00ff p(child+5)=ff00ff
+sendmessage
+  top msg=0317 dc==target=1 lparam=c vporg=0,0 clip=0,0,120,90
+  top msg=0014 dc==target=1 lparam=0 vporg=0,0 clip=0,0,118,88
+  top msg=0318 dc==target=1 lparam=c vporg=0,0 clip=0,0,118,88
+  ret=1
+exit=0

@@ -1,0 +1,32 @@
+# What DefWindowProc does with WM_PRINT (#2217): print2217.c built x64,
+# on Server 2025.
+name: print2217
+on:
+  push:
+    branches: [ci-2217]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT print2217.c user32.lib gdi32.lib /Febin/print2217.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\print2217.exe > out\print2217.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content "out\print2217.txt"
+          Get-Content out\print2217.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: print2217
+          path: scripts/windows-oracle/out

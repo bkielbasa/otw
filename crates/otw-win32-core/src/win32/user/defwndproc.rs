@@ -26,6 +26,10 @@ pub fn def_window_proc(
     if let Some(result) = crate::win32::icon::def_window_proc(ctx, hwnd, msg, wparam, lparam) {
         return result;
     }
+    // WM_PRINT: WM_ERASEBKGND and WM_PRINTCLIENT as its flags ask (#2217).
+    if let Some(result) = super::print_msg::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam) {
+        return result;
+    }
     // A mouse's pointer message: its mouse message next (#1612).
     if let Some(result) = crate::win32::rawinput::pointer::def_window_proc(ctx, memory.current_thread(), msg, wparam) {
         return result;
