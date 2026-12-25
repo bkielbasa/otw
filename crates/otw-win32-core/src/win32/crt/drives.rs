@@ -210,12 +210,22 @@ pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
         let shown = shown.canonicalize().ok()?;
         host.strip_prefix(&shown).ok().map(|r| (letter, r.to_path_buf()))
     });
-    let (letter, relative) = shown.or_else(|| {
-        (b'C'..=b'Z').map(|letter| (letter, root_of(letter))).find_map(|(letter, root)| {
-            let root = root?.canonicalize().ok()?;
-            host.strip_prefix(&root).ok().map(|r| (letter, r.to_path_buf()))
-        })
-    })?;
+    let own = (b'C'..=b'Z').map(|letter| (letter, root_of(letter))).find_map(|(letter, root)| {
+        let root = root?.canonicalize().ok()?;
+        host.strip_prefix(&root).ok().map(|r| (letter, r.to_path_buf()))
+    });
+    // (The deeper folder: drive C:'s own inside a folder a drive shows is
+    // C:'s, #2119.)
+    let (letter, relative) = match (shown, own) {
+        (Some(shown), Some(own)) => {
+            if own.1.components().count() < shown.1.components().count() {
+                own
+            } else {
+                shown
+            }
+        }
+        (shown, own) => shown.or(own)?,
+    };
     let mut path = vec![letter, b':'];
     for component in relative.components() {
         path.push(b'\\');

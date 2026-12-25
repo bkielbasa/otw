@@ -516,3 +516,64 @@ fn a_read_handle_keeps_off_the_host_file_and_a_replaced_file_is_not_copied() {
     assert_eq!(::std::fs::read(own("there.txt")).unwrap(), b"a program's copy.txt");
     assert!(host_is_as_it_was());
 }
+
+/// #2119: a program started from a host folder that holds drive C:'s
+/// folder (the installer beside the drive it installs to). Drive D:
+/// shows the folder, but what is on drive C: is C:'s own, read and
+/// written: an NSIS installer's temporary file in C:\TEMP (GetTempFileName,
+/// then opened CREATE_ALWAYS to write, deleted on close; refused, it
+/// stopped with status 2)
+/// and a Burn bundle's log (CREATE_NEW; refused, it ended with
+/// 0x80070005). D:'s own files of the folder stay the host's.
+#[cfg(unix)]
+#[test]
+fn drive_c_inside_the_folder_drive_d_shows_is_written_as_drive_c() {
+    use crate::win32::{GuestMemory, ImportName};
+    let host = crate::win32::crt::TestDir::new("shown2119-folder");
+    ::std::fs::write(host.join("setup.exe"), b"MZ the host's installer").unwrap();
+    let drive = host.join("drive");
+    ::std::fs::create_dir_all(drive.join("TEMP")).unwrap();
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(drive.clone()));
+    let view = crate::win32::crt::TestDir::new("shown2119-view");
+    crt::test_show_as_drive(b'D', &view, &host);
+
+    let ctx = crate::win32::ApiContext::default();
+    let mut m = crate::win32::nt6::testing::Sparse::new(4);
+    let mut api = |name: &str, strings: &[&str], rest: &[u32]| -> (u32, u32) {
+        let mut args = Vec::new();
+        for (i, text) in strings.iter().enumerate() {
+            let at = 0x0001_0000 + 0x4000 * i as u32;
+            m.write_bytes(at, &[text.as_bytes(), &[0]].concat()).unwrap();
+            args.push(at);
+        }
+        args.extend_from_slice(rest);
+        ctx.shared.borrow_mut().last_error = 0;
+        let value = crate::win32::dispatch_with_memory(&ctx, &mut m, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value;
+        (value, ctx.shared.borrow().last_error)
+    };
+    // NSIS: a temporary file's name, made; then opened to write.
+    assert_ne!(api("GetTempFileNameA", &["C:\\TEMP", "nsp"], &[0, 0x3000]).0, 0);
+    let made: Vec<_> = ::std::fs::read_dir(drive.join("TEMP")).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(made.len(), 1);
+    let name = format!("C:\\TEMP\\{}", made[0].file_name().unwrap().to_string_lossy());
+    let (file, error) = api("CreateFileA", &[&name], &[0xC000_0000, 0, 0, 2, 0x0400_0100, 0]);
+    assert_ne!(file, u32::MAX, "C:\\TEMP's file, opened to write: error {error}");
+    assert_eq!(api("CloseHandle", &[], &[file]).0, 1);
+    // Burn: its log, made new.
+    let (file, error) = api("CreateFileA", &["C:\\TEMP\\Setup_Failed.txt"], &[0x4000_0000, 1, 0, 1, 0x80, 0]);
+    assert_ne!(file, u32::MAX, "a new file in C:\\TEMP: error {error}");
+    assert_eq!(api("CloseHandle", &[], &[file]).0, 1);
+    assert!(drive.join("TEMP/Setup_Failed.txt").is_file());
+    assert!(!crt::shows_only(b"C:\\TEMP\\Setup_Failed.txt"));
+    // And it is C:'s by its host path too; the folder's own file is D:'s.
+    assert_eq!(crt::guest_path_of(&drive.join("TEMP").join("Setup_Failed.txt")).as_deref(), Some(&b"C:\\TEMP\\Setup_Failed.txt"[..]));
+    assert_eq!(crt::guest_path_of(&host.join("setup.exe")).as_deref(), Some(&b"D:\\setup.exe"[..]));
+    // D:'s file of the folder is still only shown; written, it becomes the
+    // drive's own copy and the host's file stays.
+    assert!(crt::shows_only(b"D:\\setup.exe"));
+    let (file, _) = api("CreateFileA", &["D:\\setup.exe"], &[0x4000_0000, 0, 0, 3, 0, 0]);
+    assert_ne!(file, u32::MAX);
+    assert_eq!(api("CloseHandle", &[], &[file]).0, 1);
+    assert_eq!(::std::fs::read(host.join("setup.exe")).unwrap(), b"MZ the host's installer");
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+}

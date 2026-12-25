@@ -210,9 +210,15 @@ pub(super) fn in_shown_folder(host: &std::path::Path) -> bool {
     // (One that is not there yet is where its folder is.)
     let real = host.canonicalize().ok().or_else(|| Some(host.parent()?.canonicalize().ok()?.join(host.file_name()?)));
     let Some(real) = real else { return false };
-    drives.iter().any(|(_, view, shown)| {
-        let inside = |folder: &PathBuf| folder.canonicalize().is_ok_and(|folder| real.starts_with(folder));
-        inside(shown) && !inside(view)
+    // A drive's own folder inside the folder shown (drive C:'s, when the
+    // program was started from a folder that holds it; the shown drive's
+    // own) holds that drive's files, not the shown folder's: the deeper
+    // folder decides (#2119: drive C: in the installer's folder, every
+    // file an installer made in C:\TEMP refused as D:'s).
+    let roots: Vec<PathBuf> = (b'C'..=b'Z').filter_map(root_of).filter_map(|root| root.canonicalize().ok()).collect();
+    drives.iter().any(|(_, _, shown)| {
+        let Ok(shown) = shown.canonicalize() else { return false };
+        real.starts_with(&shown) && !roots.iter().any(|root| root.starts_with(&shown) && real.starts_with(root))
     })
 }
 
