@@ -70,8 +70,10 @@ mod high_tests;
 mod mui;
 #[cfg(test)]
 mod mui_tests;
+/// A deleted key's open handles (#2209).
+mod deleted;
 
-pub use self::{transactions::*, hive::*, api::*, broker::*, views::*};
+pub use self::{transactions::*, hive::*, api::*, broker::*, views::*, deleted::{is_deleted, no_key}};
 use self::regedit::*;
 
 const SUCCESS: u32 = 0;
@@ -228,6 +230,7 @@ pub fn duplicate_key(handle: u32) -> Option<u32> {
     with(|r| {
         let path = r.handles.get(&handle)?.clone();
         let copy = r.open(path);
+        r.handle_copied(handle, copy);
         if let Some(&transaction) = r.transactions.keys.get(&handle) {
             r.transactions.keys.insert(copy, transaction);
         }
@@ -260,6 +263,7 @@ pub fn close_key(handle: u32) -> bool {
         if r.handles.remove(&handle).is_none() {
             return false;
         }
+        r.handle_closed(handle);
         r.transactions.keys.remove(&handle);
         true
     })
@@ -570,6 +574,7 @@ pub fn delete_key(path: &str) {
             parent.subkeys.retain(|k| !same_name(&k.name, last));
             if parent.subkeys.len() != before {
                 r.changed(&path);
+                r.keys_gone(&path);
             }
         }
     });

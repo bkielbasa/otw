@@ -481,16 +481,16 @@ pub fn dispatch(
         "RegSetKeySecurity" => {
             use crate::win32::security::api;
             let key = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY);
-            // (The descriptor whole: a 64-bit program's may be above 4 GiB, #2028.)
-            crate::win32::registry::notify::security_set(args[0], api::set_from_descriptor(ctx, memory, key, args[1], arg(2)))
+            // (The descriptor whole, #2028; none: 87 whatever the key, #2209.)
+            if arg(2) == 0 { 87 } else { crate::win32::registry::notify::security_set(args[0], api::set_from_descriptor(ctx, memory, key, args[1], arg(2))) }
         }
         // (key, information, descriptor buffer, &its length): the
         // self-relative descriptor GetSecurityInfo would give (#452); too
         // small a buffer, ERROR_INSUFFICIENT_BUFFER and the size.
         "RegGetKeySecurity" => {
             use crate::win32::security::api;
-            let Some(key) = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY) else {
-                return Some(ApiOutcome::new(6, count)); // ERROR_INVALID_HANDLE
+            let Some(key) = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY).filter(|_| !crate::win32::registry::is_deleted(args[0])) else {
+                return Some(ApiOutcome::new(crate::win32::registry::no_key(args[0]), count)); // ERROR_INVALID_HANDLE, a deleted key's ERROR_KEY_DELETED (#2209)
             };
             let bytes = api::shown_descriptor(ctx, Some(&key), args[1]);
             // (The buffer and its length whole, #2028.)

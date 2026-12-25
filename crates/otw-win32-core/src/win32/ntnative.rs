@@ -201,6 +201,8 @@ fn registry_status(error: u32) -> u32 {
         2 => STATUS_OBJECT_NAME_NOT_FOUND,
         5 => STATUS_ACCESS_DENIED,
         6 => STATUS_INVALID_HANDLE,
+        // ERROR_KEY_DELETED: STATUS_KEY_DELETED (#2209).
+        1018 => 0xC000_017C,
         _ => STATUS_INVALID_PARAMETER,
     }
 }

@@ -147,6 +147,8 @@ pub fn commit_transaction(pid: u32, handle: u32) -> Result<(), u32> {
             merge(&mut r.root, Some(&base), &work, &mut Vec::new(), &mut changed);
             for path in changed {
                 r.changed(&path);
+                // (What it deleted: the keys' handles are dead, #2209.)
+                r.keys_gone(&path);
             }
         }
         Ok(())

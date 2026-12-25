@@ -1,0 +1,38 @@
+# What an open handle of a deleted registry key answers (#2209).
+# Built x86 and x64, run on Server 2025 and 2022. HKEY_CURRENT_USER only.
+name: key2209
+on:
+  push:
+    branches: [ci-2220]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: a deleted key's handles (#2209)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 key2209.c advapi32.lib ktmw32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "key2209.exe > out\key2209.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\key2209.txt
+          Get-Content out\key2209.txt | Select-Object -Last 5
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: key2209-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

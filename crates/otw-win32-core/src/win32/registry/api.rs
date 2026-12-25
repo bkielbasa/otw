@@ -200,6 +200,10 @@ pub fn dispatch(
     // A key's changes setting an event, and a closed key's requests (#2132).
     if base == "RegNotifyChangeKeyValue" { return Some(ApiOutcome::new(super::notify::request(ctx, args), count)); }
     if base == "RegCloseKey" { super::notify::closed(pid, u64::from(args[0])); }
+    // A deleted key's handle (#2209).
+    if let Some(status) = super::deleted::answer(base, args, w(1), || !read_name(memory, w(1), wide).is_empty()) {
+        return Some(ApiOutcome::new(status, count));
+    }
     // A key its broker opened for a sandboxed process is read (and
     // written, if opened so) through its handle as the broker allowed.
     let token = match granted(args[0]) {
@@ -276,6 +280,7 @@ fn delete_key_at(token: &Token, path: &[String]) -> u32 {
         });
         if removed {
             r.changed(&target);
+            r.keys_gone(&target);
             key_gone(&target);
             SUCCESS
         } else if target != path && r.root.find(path).is_some() {
@@ -300,6 +305,7 @@ fn clear_key_at(token: &Token, path: &[String]) -> u32 {
             key.subkeys.clear();
             key.values.clear();
             r.changed(&target);
+            r.keys_gone(&target);
             for name in gone {
                 key_gone(&[target.clone(), vec![name]].concat());
             }
@@ -342,6 +348,12 @@ pub(super) fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide
 /// buffer and out is read and written at its whole address (#1962).
 pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, (args, whole): (&[u32], &[u64])) -> u32 {
     let w = |index: usize| whole_at(args, whole, index);
+    // RegOpenKey without a name gives its key back, whatever it is (a
+    // handle that is none, a deleted key's: `key2209.c`).
+    if name == "RegOpenKey" && w(1) == 0 && w(2) != 0 {
+        let _ = memory.write_ptr_at(w(2), u64::from(args[0]));
+        return SUCCESS;
+    }
     let Some(base) = with(|r| r.path(args[0])) else {
         return BAD_HANDLE;
     };
@@ -356,6 +368,7 @@ pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str
     match name {
         "RegCloseKey" => with(|r| {
             r.handles.remove(&args[0]);
+            r.handle_closed(args[0]);
             brokered_keys().remove(&args[0]);
             r.save_soon();
             SUCCESS
@@ -409,7 +422,9 @@ pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str
                 let _ = memory.write_ptr_at(out, 0);
                 return ACCESS_DENIED;
             };
-            let readable = view_read_paths(token, &path, x86);
+            // (A key made in the 32-bit view is new though the 64-bit view
+            // has one of the name, `key2209.c`'s views: no falling back.)
+            let readable = view_read_paths(token, &path, x86 && !creating);
             let result = with(|r| {
                 let exists = readable.iter().any(|p| r.root.find(p).is_some());
                 let existed = if creating {
@@ -580,7 +595,8 @@ pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str
             let fallback = if x86 { wow64_fallback(&base) } else { None };
             with(|r| {
                 if r.root.find(&base).is_none() && r.root.find(&target).is_none() && !fallback.as_ref().is_some_and(|native| r.root.find(native).is_some()) {
-                    return BAD_HANDLE;
+                    // (A key that went some way that did not mark its handles.)
+                    return if may_be_key(args[0]) { super::deleted::KEY_DELETED } else { BAD_HANDLE };
                 }
                 // The first write of a virtualized key makes its copy.
                 r.root.create(&target);
@@ -699,7 +715,7 @@ pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str
                     0,
                 ])
             }) else {
-                return BAD_HANDLE;
+                return if may_be_key(args[0]) { super::deleted::KEY_DELETED } else { BAD_HANDLE };
             };
             if w(1) != 0 && w(2) != 0 {
                 let capacity = memory.read_u32_at(w(2)).unwrap_or(0);

@@ -332,14 +332,19 @@ pub(super) fn request(ctx: &ApiContext, args: &[u32]) -> u32 {
     if filter & !(REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_ATTRIBUTES | REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_SECURITY | REG_NOTIFY_THREAD_AGNOSTIC) != 0 {
         return ERROR_INVALID_PARAMETER;
     }
+    // (Before the key is looked at, also one that is none: `key2209.c`.)
+    if asynchronous && event == 0 {
+        return ERROR_INVALID_PARAMETER;
+    }
     let Some(path) = with(|r| r.path(key)) else {
         return ERROR_INVALID_HANDLE;
     };
+    // A deleted key's handle is watched no more (#2209).
+    if super::is_deleted(key) {
+        return super::deleted::KEY_DELETED;
+    }
     if !asynchronous {
         return 0;
-    }
-    if event == 0 {
-        return ERROR_INVALID_PARAMETER;
     }
     if !matches!(crate::win32::sync::object_kind(ctx, event), Some(crate::win32::sync::ObjectKind::Event)) {
         return ERROR_INVALID_HANDLE;

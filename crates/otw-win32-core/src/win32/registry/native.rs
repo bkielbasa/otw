@@ -89,7 +89,12 @@ fn read_key(ctx: &ApiContext, handle: u32, child: Option<&str>, x86: bool) -> Re
     }
     let token = crate::win32::security::handles::effective(ctx);
     set_current_user(&token.hkcu());
-    let mut path = with(|r| r.handles.get(&handle).cloned()).ok_or(STATUS_INVALID_HANDLE)?;
+    let (path, dead) = with(|r| (r.handles.get(&handle).cloned(), r.dead(handle)));
+    let mut path = path.ok_or(STATUS_INVALID_HANDLE)?;
+    if dead {
+        // (Also once a key of its name is made again, #2209.)
+        return Err(STATUS_KEY_DELETED);
+    }
     let mut named = handle_path(handle).unwrap_or_else(|| path.clone());
     if let Some(child) = child {
         path.push(child.to_owned());

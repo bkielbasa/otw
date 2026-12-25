@@ -1,0 +1,365 @@
+# key2209.c on Windows Server 2025, x64 (run 51837844598); Server 2022 and x86 the same lines but for the pointer size (#2209).
+pointer size: 8
+live RegQueryValueExW v: 0
+live RegQueryValueExW missing: 2
+live RegQueryValueExW size only: 0
+live RegQueryValueExW nothing asked: 0
+live RegGetValueW v: 0
+live RegGetValueW sub v: 0
+live RegQueryValueW: 0
+live RegQueryValueW sub: 0
+live RegEnumValueW 0: 0
+live RegEnumValueW 9: 259
+live RegEnumKeyExW 0: 0
+live RegEnumKeyExW 9: 259
+live RegEnumKeyW 0: 0
+live RegQueryInfoKeyW: 0
+live RegQueryInfoKeyW nothing asked: 0
+live RegOpenKeyExW sub: 0
+live RegOpenKeyExW missing: 2
+live RegOpenKeyExW empty name: 0
+live RegOpenKeyExW no name: 0
+live RegOpenKeyW no name: 0 the same handle
+live RegOpenKeyW sub: 0
+live RegGetKeySecurity size: 122
+live RegFlushKey: 0
+live RegNotifyChangeKeyValue bad filter: 87
+live RegNotifyChangeKeyValue no event: 87
+live RegNotifyChangeKeyValue: 0
+live RegNotifyChangeKeyValue event: unset
+live NtQueryKey 0: 00000000
+live NtQueryKey 1: 00000000
+live NtQueryKey 2: 00000000
+live NtQueryKey 3: 00000000
+live NtQueryKey 4: 00000000
+live NtQueryKey 5: 00000000
+live NtQueryKey 6: 00000000
+live NtQueryKey 7: 00000000
+live NtQueryKey 8: 00000000
+live NtQueryKey 9: c000000d
+live NtQueryKey 0 no room: c0000023
+live NtEnumerateKey 0: 00000000
+live NtEnumerateValueKey 0: 00000000
+live NtQueryValueKey v: 00000000
+live NtQueryValueKey missing: c0000034
+live NtDeleteValueKey missing: c0000034
+live NtFlushKey: 00000000
+live NtOpenKey sub: 00000000
+live NtOpenKey missing: c0000034
+live NtOpenKey empty name: 00000000
+live NtQueryObject basic: 00000000
+live NtQueryObject name: 00000000
+live NtNotifyChangeKey: 00000103
+live NtNotifyChangeKey event: unset
+live NtSetValueKey w: 00000000
+live NtCreateKey made2: 00000000
+live RegSetValueExW w: 0
+live RegSetValueW: 0
+live RegSetValueW sub3: 0
+live RegSetKeyValueW own: 0
+live RegSetKeyValueW sub2: 0
+live RegDeleteValueW missing: 2
+live RegDeleteValueW w: 0
+live RegDeleteKeyValueW missing: 2
+live RegCreateKeyExW made: 0
+live RegCreateKeyExW empty name: 0
+live RegCreateKeyW made: 0
+live RegDeleteKeyW missing: 2
+live RegDeleteKeyExW missing: 2
+live RegDeleteTreeW missing: 2
+live RegSetKeySecurity: 87
+live DuplicateHandle: 1 err 0
+live duplicate RegQueryInfoKeyW: 0
+live duplicate RegCloseKey: 0
+no handle RegQueryValueExW v: 6
+no handle RegQueryValueExW missing: 6
+no handle RegQueryValueExW size only: 6
+no handle RegQueryValueExW nothing asked: 6
+no handle RegGetValueW v: 6
+no handle RegGetValueW sub v: 6
+no handle RegQueryValueW: 6
+no handle RegQueryValueW sub: 6
+no handle RegEnumValueW 0: 6
+no handle RegEnumValueW 9: 6
+no handle RegEnumKeyExW 0: 6
+no handle RegEnumKeyExW 9: 6
+no handle RegEnumKeyW 0: 6
+no handle RegQueryInfoKeyW: 6
+no handle RegQueryInfoKeyW nothing asked: 6
+no handle RegOpenKeyExW sub: 6
+no handle RegOpenKeyExW missing: 6
+no handle RegOpenKeyExW empty name: 6
+no handle RegOpenKeyExW no name: 6
+no handle RegOpenKeyW no name: 0 the same handle
+no handle RegOpenKeyW sub: 6
+no handle RegGetKeySecurity size: 6
+no handle RegFlushKey: 6
+no handle RegNotifyChangeKeyValue bad filter: 87
+no handle RegNotifyChangeKeyValue no event: 87
+no handle RegNotifyChangeKeyValue: 6
+no handle RegNotifyChangeKeyValue event: unset
+no handle RegSetValueExW w: 6
+no handle RegCloseKey: 6
+parent notify on the key: 0
+parent notify on its parent, names: 0
+parent notify on its parent, values: 0
+parent notify above with the subtree, names: 0
+parent RegDeleteKeyW k1: 0
+parent after the delete: the key's event set, its parent's names set, its parent's values unset, the subtree's set
+parent RegDeleteKeyW k1 again: 2
+parent RegOpenKeyExW k1 by name: 2
+parent RegQueryValueExW v: 1018
+parent RegQueryValueExW missing: 1018
+parent RegQueryValueExW size only: 1018
+parent RegQueryValueExW nothing asked: 1018
+parent RegGetValueW v: 1018
+parent RegGetValueW sub v: 1018
+parent RegQueryValueW: 1018
+parent RegQueryValueW sub: 1018
+parent RegEnumValueW 0: 1018
+parent RegEnumValueW 9: 1018
+parent RegEnumKeyExW 0: 1018
+parent RegEnumKeyExW 9: 1018
+parent RegEnumKeyW 0: 1018
+parent RegQueryInfoKeyW: 1018
+parent RegQueryInfoKeyW nothing asked: 1018
+parent RegOpenKeyExW sub: 1018
+parent RegOpenKeyExW missing: 1018
+parent RegOpenKeyExW empty name: 1018
+parent RegOpenKeyExW no name: 1018
+parent RegOpenKeyW no name: 0 the same handle
+parent RegOpenKeyW sub: 1018
+parent RegGetKeySecurity size: 1018
+parent RegFlushKey: 1018
+parent RegNotifyChangeKeyValue bad filter: 87
+parent RegNotifyChangeKeyValue no event: 87
+parent RegNotifyChangeKeyValue: 1018
+parent RegNotifyChangeKeyValue event: unset
+parent NtQueryKey 0: c000017c
+parent NtQueryKey 1: c000017c
+parent NtQueryKey 2: c000017c
+parent NtQueryKey 3: c000017c
+parent NtQueryKey 4: c000017c
+parent NtQueryKey 5: c000017c
+parent NtQueryKey 6: c000017c
+parent NtQueryKey 7: 00000000
+parent NtQueryKey 8: c000017c
+parent NtQueryKey 9: c000000d
+parent NtQueryKey 0 no room: c000017c
+parent NtEnumerateKey 0: c000017c
+parent NtEnumerateValueKey 0: c000017c
+parent NtQueryValueKey v: c000017c
+parent NtQueryValueKey missing: c000017c
+parent NtDeleteValueKey missing: c000017c
+parent NtFlushKey: c000017c
+parent NtOpenKey sub: c000017c
+parent NtOpenKey missing: c000017c
+parent NtOpenKey empty name: c000017c
+parent NtQueryObject basic: 00000000
+parent NtQueryObject name: c000017c
+parent NtNotifyChangeKey: c000017c
+parent NtNotifyChangeKey event: unset
+parent NtSetValueKey w: c000017c
+parent NtCreateKey made2: c000017c
+parent RegSetValueExW w: 1018
+parent RegSetValueW: 1018
+parent RegSetValueW sub3: 1018
+parent RegSetKeyValueW own: 1018
+parent RegSetKeyValueW sub2: 1018
+parent RegDeleteValueW missing: 1018
+parent RegDeleteValueW w: 1018
+parent RegDeleteKeyValueW missing: 1018
+parent RegCreateKeyExW made: 1018
+parent RegCreateKeyExW empty name: 1018
+parent RegCreateKeyW made: 1018
+parent RegDeleteKeyW missing: 1018
+parent RegDeleteKeyExW missing: 1018
+parent RegDeleteTreeW missing: 1018
+parent RegSetKeySecurity: 87
+parent DuplicateHandle: 1 err 0
+parent duplicate RegQueryInfoKeyW: 1018
+parent duplicate RegCloseKey: 0
+parent the other handle RegQueryInfoKeyW: 1018
+parent the other handle notify again: 1018
+parent the other handle notify again event: unset
+parent the duplicate made before RegQueryInfoKeyW: 1018
+parent RegCreateKeyExW k1 made again: 0
+parent made again disposition: 1
+parent new handle RegSetValueExW v2: 0
+parent old handle RegQueryValueExW v2: 1018
+parent old handle RegQueryInfoKeyW: 1018
+parent old handle RegSetValueExW: 1018
+parent the duplicate RegQueryInfoKeyW: 1018
+parent new handle RegQueryValueExW v2: 0
+parent new handle RegQueryValueExW w: 2
+parent old handle RegCloseKey: 0
+parent old handle RegCloseKey again: 6
+parent the other handle RegCloseKey: 0
+parent the duplicate RegCloseKey: 0
+parent new handle RegQueryInfoKeyW: 0
+itself RegDeleteKeyW empty name: 0
+itself RegQueryInfoKeyW: 1018
+itself the other handle RegQueryInfoKeyW: 1018
+itself RegDeleteKeyW empty name again: 1018
+itself RegDeleteKeyExW empty name again: 1018
+itself RegDeleteTreeW no name: 1018
+itself NtDeleteKey again: 00000000
+itself NtDeleteKey through the other handle: 00000000
+itself RegDeleteKeyW k2 through its parent: 2
+itself RegCloseKey: 0
+ntdll NtDeleteKey: 00000000
+ntdll RegQueryValueExW v: 1018
+ntdll RegQueryValueExW missing: 1018
+ntdll RegQueryValueExW size only: 1018
+ntdll RegQueryValueExW nothing asked: 1018
+ntdll RegGetValueW v: 1018
+ntdll RegGetValueW sub v: 1018
+ntdll RegQueryValueW: 1018
+ntdll RegQueryValueW sub: 1018
+ntdll RegEnumValueW 0: 1018
+ntdll RegEnumValueW 9: 1018
+ntdll RegEnumKeyExW 0: 1018
+ntdll RegEnumKeyExW 9: 1018
+ntdll RegEnumKeyW 0: 1018
+ntdll RegQueryInfoKeyW: 1018
+ntdll RegQueryInfoKeyW nothing asked: 1018
+ntdll RegOpenKeyExW sub: 1018
+ntdll RegOpenKeyExW missing: 1018
+ntdll RegOpenKeyExW empty name: 1018
+ntdll RegOpenKeyExW no name: 1018
+ntdll RegOpenKeyW no name: 0 the same handle
+ntdll RegOpenKeyW sub: 1018
+ntdll RegGetKeySecurity size: 1018
+ntdll RegFlushKey: 1018
+ntdll RegNotifyChangeKeyValue bad filter: 87
+ntdll RegNotifyChangeKeyValue no event: 87
+ntdll RegNotifyChangeKeyValue: 1018
+ntdll RegNotifyChangeKeyValue event: unset
+ntdll NtQueryKey 0: c000017c
+ntdll NtQueryKey 1: c000017c
+ntdll NtQueryKey 2: c000017c
+ntdll NtQueryKey 3: c000017c
+ntdll NtQueryKey 4: c000017c
+ntdll NtQueryKey 5: c000017c
+ntdll NtQueryKey 6: c000017c
+ntdll NtQueryKey 7: 00000000
+ntdll NtQueryKey 8: c000017c
+ntdll NtQueryKey 9: c000000d
+ntdll NtQueryKey 0 no room: c000017c
+ntdll NtEnumerateKey 0: c000017c
+ntdll NtEnumerateValueKey 0: c000017c
+ntdll NtQueryValueKey v: c000017c
+ntdll NtQueryValueKey missing: c000017c
+ntdll NtDeleteValueKey missing: c000017c
+ntdll NtFlushKey: c000017c
+ntdll NtOpenKey sub: c000017c
+ntdll NtOpenKey missing: c000017c
+ntdll NtOpenKey empty name: c000017c
+ntdll NtQueryObject basic: 00000000
+ntdll NtQueryObject name: c000017c
+ntdll NtNotifyChangeKey: c000017c
+ntdll NtNotifyChangeKey event: unset
+ntdll NtSetValueKey w: c000017c
+ntdll NtCreateKey made2: c000017c
+ntdll the other handle RegQueryInfoKeyW: 1018
+ntdll NtDeleteKey again: 00000000
+ntdll RegCloseKey: 0
+ntdll NtDeleteKey of a key with a subkey: c0000121
+ntdll a key with a subkey RegQueryInfoKeyW: 0
+ntdll RegDeleteKeyW of a key with a subkey: 5
+tree RegDeleteTreeW k4: 0
+tree the key RegQueryInfoKeyW: 1018
+tree its subkey RegQueryInfoKeyW: 1018
+tree the key under that RegQueryInfoKeyW: 1018
+tree its subkey RegQueryValueExW v: 1018
+tree RegOpenKeyExW sub under the key: 1018
+tree RegDeleteTreeW no name: 0
+tree cleared: the key RegQueryInfoKeyW: 0
+tree cleared: the key RegQueryValueExW v: 2
+tree cleared: its subkey RegQueryInfoKeyW: 1018
+tree cleared: the key under that RegQueryInfoKeyW: 1018
+tree cleared: RegCreateKeyExW sub again: 0
+tree cleared: the old subkey handle RegQueryInfoKeyW: 1018
+tree cleared: the new subkey handle RegQueryInfoKeyW: 0
+transaction CreateTransaction: made
+transaction RegDeleteKeyTransactedW k5: 0
+transaction before the commit: outside handle RegQueryInfoKeyW: 0
+transaction before the commit: RegOpenKeyExW by name: 0
+transaction before the commit: RegOpenKeyTransactedW by name: 2
+transaction CommitTransaction: 1
+transaction after the commit: outside handle RegQueryInfoKeyW: 1018
+transaction after the commit: RegOpenKeyExW by name: 2
+transaction after the commit: outside handle RegCloseKey: 0
+transaction RegOpenKeyTransactedW k6: 0
+transaction RegDeleteKeyTransactedW k6: 0
+transaction before the commit: inside handle RegQueryInfoKeyW: 1018
+transaction CommitTransaction: 1
+transaction after the commit: inside handle RegQueryInfoKeyW: 1018
+transaction after the commit: inside handle RegCloseKey: 0
+transaction RegDeleteKeyTransactedW k7: 0
+transaction RollbackTransaction: 1
+transaction after the rollback: outside handle RegQueryInfoKeyW: 0
+transaction after the rollback: RegOpenKeyExW by name: 0
+transaction RegOpenKeyTransactedW k8: 0
+transaction RegDeleteKeyW k8 outside: 0
+transaction deleted outside: inside handle RegQueryInfoKeyW: 1018
+transaction RollbackTransaction: 1
+transaction deleted outside, rolled back: inside handle RegQueryInfoKeyW: 1018
+process RegDeleteKeyW k9: 0
+process inherited: RegQueryInfoKeyW there: 1018
+process inherited: RegSetValueExW there: 1018
+process inherited: RegCloseKey there: 0
+process here RegQueryInfoKeyW: 1018
+process deleted there: RegDeleteKeyW k10: 0
+process deleted there: RegQueryInfoKeyW here: 1018
+process deleted there: RegSetValueExW here: 1018
+process deleted there: RegCloseKey here: 0
+classes RegOpenKeyExW through HKEY_CLASSES_ROOT: 0
+classes RegDeleteKeyW the user's: 0
+classes merged RegQueryValueExW v: 1018
+classes merged RegQueryValueExW missing: 1018
+classes merged RegQueryValueExW size only: 1018
+classes merged RegQueryValueExW nothing asked: 1018
+classes merged RegGetValueW v: 1018
+classes merged RegGetValueW sub v: 2
+classes merged RegQueryValueW: 1018
+classes merged RegQueryValueW sub: 2
+classes merged RegEnumValueW 0: 1018
+classes merged RegEnumValueW 9: 1018
+classes merged RegEnumKeyExW 0: 1018
+classes merged RegEnumKeyExW 9: 1018
+classes merged RegEnumKeyW 0: 1018
+classes merged RegQueryInfoKeyW: 1018
+classes merged RegQueryInfoKeyW nothing asked: 1018
+classes merged RegOpenKeyExW sub: 2
+classes merged RegOpenKeyExW missing: 2
+classes merged RegOpenKeyExW empty name: 2
+classes merged RegOpenKeyExW no name: 2
+classes merged RegOpenKeyW no name: 0 the same handle
+classes merged RegOpenKeyW sub: 2
+classes merged RegGetKeySecurity size: 1018
+classes merged RegFlushKey: 1018
+classes merged RegNotifyChangeKeyValue bad filter: 87
+classes merged RegNotifyChangeKeyValue no event: 87
+classes merged RegNotifyChangeKeyValue: 1018
+classes merged RegNotifyChangeKeyValue event: unset
+classes merged RegCloseKey: 0
+classes the user's handle RegQueryInfoKeyW: 1018
+classes RegDeleteKeyW through HKEY_CLASSES_ROOT: 0
+classes deleted through the root: the user's handle RegQueryInfoKeyW: 1018
+classes deleted through the root: merged RegQueryInfoKeyW: 1018
+classes deleted through the root: gone from the user's: 2
+views RegCreateKeyExW 64-bit view: 0
+views RegCreateKeyExW 32-bit view: 0
+views dispositions: 64-bit 1, 32-bit 1
+views the 32-bit view's key under WOW6432Node: 0
+views RegDeleteKeyExW 32-bit view: 0
+views 32-bit view's handle RegQueryInfoKeyW: 1018
+views 64-bit view's handle RegQueryInfoKeyW: 0
+views the handle through WOW6432Node RegQueryInfoKeyW: 1018
+views RegDeleteKeyExW 64-bit view: 0
+views 64-bit view's handle RegQueryInfoKeyW after: 1018
+views 32-bit view's handle RegSetValueExW: 1018
+views 32-bit view's handle RegCloseKey: 0
+cleanup the probe's key is gone: 2
+done

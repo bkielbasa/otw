@@ -351,6 +351,9 @@ fn status(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
     }
     let key = match native::open_key(ctx, arg(0) as u32, x86) {
         Ok(key) => key,
+        // KeyHandleTagsInformation is the handle's: a deleted key's
+        // (STATUS_KEY_DELETED) answers it (#2209, `key2209.c`).
+        Err(0xC000_017C) if base == "QueryKey" && class == 7 => NativeKey { name: String::new(), values: Vec::new(), subkeys: Vec::new(), written: 0 },
         Err(status) => return status,
     };
     let answer = match base {
