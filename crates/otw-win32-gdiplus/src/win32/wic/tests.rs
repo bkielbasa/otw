@@ -531,3 +531,30 @@ fn the_component_enumerator_lists_the_decoders() {
     assert_eq!(wic(&ctx, &mut memory, "WIC_Enumerator_Next", &[encoders, 1, items.into(), fetched.into()]), S_FALSE);
     assert_eq!(u32_at(&mut memory, fetched), 0);
 }
+
+/// #2003: cairo's aliased and grayscale glyphs go into 8bppAlpha bitmaps
+/// (Windows' WIC makes them, `d2d2003.cpp`): a byte a pixel, copied out
+/// in rows of the caller's stride. OTW made none (an unknown format).
+#[test]
+fn an_8bpp_alpha_bitmap_has_a_byte_a_pixel() {
+    let (ctx, mut memory) = x64();
+    let factory = factory(&ctx, &mut memory);
+    let alpha = OUT + 0x200;
+    memory.write_bytes(alpha, &format_8bpp_alpha()).unwrap();
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Factory_CreateBitmap", &[factory, 5, 3, alpha.into(), 2, OUT.into()]), S_OK);
+    let bitmap = ptr(&mut memory, OUT);
+    assert_eq!(format(&ctx, &mut memory, bitmap), format_8bpp_alpha());
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Bitmap_Lock", &[bitmap, 0, 3, OUT.into()]), S_OK);
+    let lock = ptr(&mut memory, OUT);
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Lock_GetStride", &[lock, OUT.into()]), S_OK);
+    let stride = u32_at(&mut memory, OUT);
+    assert!(stride >= 5, "{stride}");
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Lock_GetDataPointer", &[lock, OUT.into(), (OUT + 8).into()]), S_OK);
+    assert_eq!(u32_at(&mut memory, OUT), stride * 2 + 5, "the last row ends at its fifth byte");
+    let data = ptr(&mut memory, OUT + 8) as u32;
+    memory.write_bytes(data + stride, &[1, 2, 3, 4, 5]).unwrap();
+    memory.write_bytes(PIXELS, &[0xEE; 16]).unwrap();
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Bitmap_CopyPixels", &[bitmap, 0, 5, 15, PIXELS.into()]), S_OK);
+    assert_eq!(memory.read_bytes(PIXELS, 16).unwrap(), [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0xEE]);
+    assert_eq!(wic(&ctx, &mut memory, "WIC_Bitmap_CopyPixels", &[bitmap, 0, 5, 14, PIXELS.into()]), WINCODEC_ERR_INSUFFICIENTBUFFER);
+}

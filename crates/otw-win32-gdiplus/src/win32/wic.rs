@@ -468,7 +468,16 @@ fn format_info(format: &Guid) -> Option<(u32, u32)> {
     if *format == format_32bpp_rgb() {
         return Some((32, 3));
     }
+    // GUID_WICPixelFormat8bppAlpha: the bitmaps cairo draws aliased and
+    // grayscale glyphs into through Direct2D (#2003).
+    if *format == format_8bpp_alpha() {
+        return Some((8, 1));
+    }
     None
+}
+
+fn format_8bpp_alpha() -> Guid {
+    guid("e6cd0116-eeba-4161-aa85-27dd9fb3a895")
 }
 
 fn bits_per_pixel(format: &Guid) -> u32 {

@@ -344,21 +344,21 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let guest_path = otw_vm::win32::crt::guest_path_of(std::path::Path::new(&source));
-    let machine = match guest_arguments.as_deref() {
-        // The command line starts with the program, as Windows passes it.
-        Some(arguments) => {
-            let program = guest_path
-                .as_ref()
-                .map(|p| String::from_utf8_lossy(p).into_owned())
-                .unwrap_or_else(|| inputs[0].0.clone());
-            Vm::with_modules_shared(
-                inputs,
-                std::rc::Rc::new(std::cell::RefCell::new(otw_vm::win32::SharedState::default())),
-                format!("\"{program}\" {arguments}"),
-            )
-        }
-        None => Vm::with_modules(inputs),
+    // The command line starts with the program, as Windows passes it, also
+    // with no arguments: GLib names its log lines after argv[0] (#2003).
+    let program = guest_path
+        .as_ref()
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .unwrap_or_else(|| inputs[0].0.clone());
+    let command_line = match guest_arguments.as_deref() {
+        Some(arguments) => format!("\"{program}\" {arguments}"),
+        None => otw_vm::shell::launch::command_line(&program, ""),
     };
+    let machine = Vm::with_modules_shared(
+        inputs,
+        std::rc::Rc::new(std::cell::RefCell::new(otw_vm::win32::SharedState::default())),
+        command_line,
+    );
     let machine = match machine {
         Ok(machine) => machine,
         Err(error) => {

@@ -30,6 +30,8 @@ pub fn register() {
         &win32::shelllink::DLL,
         &win32::storage::DLL,
         &win32::oleaut::DLL,
+        // Direct2D's factory and WIC bitmap targets, for cairo's glyphs (#2003).
+        &win32::dwrite::d2d::DLL,
     ]);
 }
 

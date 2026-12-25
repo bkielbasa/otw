@@ -19,7 +19,7 @@ use crate::win32::{ApiContext, GuestMemory};
 #[test]
 fn the_leaves_are_asked_in_their_order() {
     let names: Vec<&str> = dlls().iter().map(|dll| dll.name()).collect();
-    assert_eq!(names, ["dwrite", "usp10", "icu", "gdiplus", "wic", "audio", "opengl", "d3d11", "msi", "net", "crypto", "comctl", "shell", "com", "oleaut"]);
+    assert_eq!(names, ["dwrite", "usp10", "icu", "gdiplus", "wic", "audio", "opengl", "d3d11", "msi", "net", "crypto", "comctl", "shell", "com", "oleaut", "d2d1"]);
     assert!(named("gdiplus").is_some());
     assert!(named("user32").is_none(), "the core is not a leaf");
 }

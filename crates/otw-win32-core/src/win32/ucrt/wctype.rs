@@ -154,17 +154,62 @@ pub fn iswctype(c: u64, mask: u64) -> u64 {
     u64::from(classes(c as u16) & mask as u16)
 }
 
+/// `wctype(name)` (#2003): the mask of the class C names, as the UCRT
+/// answers (`d2d2003.cpp`, `testdata/wctype2003-windows.txt`): the
+/// twelve names exactly as written, in lower case; any other name (upper
+/// case, a trailing space, the empty name) is 0. Inkscape's GTK asked
+/// for ten classes this way and classified with 0 while OTW stubbed it.
+pub fn wctype(name: &[u8]) -> u16 {
+    match name {
+        b"alnum" => ALPHA | UPPER | LOWER | DIGIT,
+        b"alpha" => ALPHA | UPPER | LOWER,
+        b"blank" => BLANK,
+        b"cntrl" => CONTROL,
+        b"digit" => DIGIT,
+        b"graph" => ALPHA | UPPER | LOWER | DIGIT | PUNCT,
+        b"lower" => LOWER,
+        b"print" => ALPHA | UPPER | LOWER | DIGIT | PUNCT | BLANK,
+        b"punct" => PUNCT,
+        b"space" => SPACE,
+        b"upper" => UPPER,
+        b"xdigit" => HEX,
+        _ => 0,
+    }
+}
+
+/// The C string at `at` (at most eight bytes: no class name is longer).
+fn class_name(memory: &mut dyn crate::win32::GuestMemory, at: u64) -> Vec<u8> {
+    let mut name = Vec::new();
+    while name.len() < 8 {
+        match memory.read_bytes_at(at + name.len() as u64, 1).and_then(|b| b.first().copied()) {
+            Some(0) | None => break,
+            Some(byte) => name.push(byte),
+        }
+    }
+    name
+}
+
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "iswctype" | "is_wctype" => 2,
         "_iswctype_l" => 3,
+        "wctype" => 1,
         _ => return None,
     })
 }
 
 /// (`_iswctype_l`'s locale changes nothing: every locale classifies
 /// alike.)
-pub(super) fn call(name: &str, a: &[u64]) -> Option<ApiOutcome> {
+pub(super) fn call(memory: &mut dyn crate::win32::GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
-    Some(ApiOutcome::wide(iswctype(a.first().copied().unwrap_or(0), a.get(1).copied().unwrap_or(0)), count))
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    if name == "wctype" {
+        let mask = if arg(0) == 0 { 0 } else { wctype(&class_name(memory, arg(0))) };
+        return Some(ApiOutcome::wide(u64::from(mask), count));
+    }
+    Some(ApiOutcome::wide(iswctype(arg(0), arg(1)), count))
 }
+
+#[cfg(test)]
+#[path = "wctype2003_tests.rs"]
+mod wctype2003_tests;

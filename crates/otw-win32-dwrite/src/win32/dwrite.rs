@@ -38,6 +38,7 @@ mod text;
 mod layout;
 mod draw;
 mod target;
+pub mod d2d;
 #[cfg(test)]
 mod core_tests;
 #[cfg(test)]

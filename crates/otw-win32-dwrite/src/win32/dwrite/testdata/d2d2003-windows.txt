@@ -1,0 +1,54 @@
+slot factory CreateWicBitmapRenderTarget=13
+slot factory GetDesktopDpi=4
+slot factory CreateDCRenderTarget=16
+slot target GetFactory=3
+slot target CreateSolidColorBrush=8
+slot target DrawGlyphRun=29
+slot target SetTransform=30
+slot target GetTransform=31
+slot target SetAntialiasMode=32
+slot target GetAntialiasMode=33
+slot target SetTextAntialiasMode=34
+slot target GetTextAntialiasMode=35
+slot target Flush=42
+slot target Clear=47
+slot target BeginDraw=48
+slot target EndDraw=49
+slot target SetDpi=51
+slot target GetDpi=52
+slot target IsSupported=56
+slot brush GetOpacity=6
+slot brush SetColor=8
+iid ID2D1Factory=06152247-6f50-465a-9245-118bfd3b6007
+iid ID2D1Resource=2cd90691-12e2-11dc-9fed-001143a055f9
+iid ID2D1RenderTarget=2cd90694-12e2-11dc-9fed-001143a055f9
+iid ID2D1Brush=2cd906a8-12e2-11dc-9fed-001143a055f9
+iid ID2D1SolidColorBrush=2cd906a9-12e2-11dc-9fed-001143a055f9
+create iunknown hr=00000000 out=1
+create other hr=80004002 out=0
+create nooptions hr=00000000 out=1
+create badtype hr=80070057 out=0
+create factory hr=00000000
+factory qi resource hr=80004002
+target a8/a8-premul hr=00000000 out=1 format=65 alpha=1 pixels=8x8 size=8x8 dpi=96,96 aa=0 textaa=0
+target a8/unknown hr=00000000 out=1 format=65 alpha=2 pixels=8x8 size=8x8 dpi=96,96 aa=0 textaa=0
+target a8/a8-straight hr=00000000 out=1 format=65 alpha=2 pixels=8x8 size=8x8 dpi=96,96 aa=0 textaa=0
+target a8/bgra-premul hr=80070057 out=0
+target pbgra/bgra-premul hr=00000000 out=1 format=87 alpha=1 pixels=8x8 size=8x8 dpi=96,96 aa=0 textaa=0
+target pbgra/unknown hr=00000000 out=1 format=87 alpha=1 pixels=8x8 size=8x8 dpi=96,96 aa=0 textaa=0
+target pbgra/bgra-ignore hr=80070057 out=0
+target pbgra/a8-premul hr=80070057 out=0
+target bgra/bgra-premul hr=88982f80 out=0
+target bgr/bgra-ignore hr=00000000 out=1 format=87 alpha=3 pixels=8x8 size=8x8 dpi=96,96 aa=0 textaa=0
+draw a8-aliased end=00000000 copy=00000000 box=3,4,10,13 ink=23 full=23 levels=1
+brush hr=00000000 color=0,0,0,1 opacity=1
+draw a8-gray end=00000000 copy=00000000 box=3,4,10,13 ink=39 full=14 levels=4
+draw a8-cleartype end=00000000 copy=00000000 box=0,0,0,0 ink=0 full=0 levels=0
+draw a8-default end=00000000 copy=00000000 box=3,4,10,13 ink=39 full=14 levels=4
+draw pbgra-cleartype end=00000000 copy=00000000 box=3,4,10,13 ink=39 full=14 levels=4 fringe=43 alpha=255-255 corner=ffffffff
+draw pbgra-gray end=00000000 copy=00000000 box=3,4,10,13 ink=39 full=14 levels=4 fringe=0 alpha=255-255 corner=ffffffff
+draw pbgra-cleartype-clear end=00000000 copy=00000000 box=0,0,16,16 ink=256 full=256 levels=1 fringe=0 alpha=0-0 corner=00000000
+draw a8-nobegin end=88990001 copy=00000000 box=0,0,0,0 ink=0 full=0 levels=0
+enddraw first=00000000 second=88990001 nested=88990001 after=88990001
+textaa bad=0
+done

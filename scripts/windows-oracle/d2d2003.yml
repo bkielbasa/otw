@@ -1,0 +1,37 @@
+# Direct2D's WIC bitmap render target and wctype, as Inkscape's cairo uses them (#2003).
+name: d2d2003
+on:
+  push:
+    branches: [ci-2003]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = "d2d1.lib", "dwrite.lib", "windowscodecs.lib", "ole32.lib"
+          cl /nologo /W3 /EHsc /MD d2d2003.cpp @libs /Febin/d2d2003.exe *> out\build.txt
+          if ($LASTEXITCODE) { Get-Content out\build.txt; exit 1 }
+          cmd /c "bin\d2d2003.exe > out\d2d2003.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\d2d2003.txt
+          Get-Content out\d2d2003.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d2d2003-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -61,5 +61,6 @@ otw_win32_core::before_unit_tests! {
         &win32::dwrite::DLL,
         &win32::usp10::DLL,
         &win32::icu::DLL,
+        &win32::dwrite::d2d::DLL,
     ]);
 }
