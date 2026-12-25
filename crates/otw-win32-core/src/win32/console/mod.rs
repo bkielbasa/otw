@@ -1381,28 +1381,31 @@ fn pack_coord(x: i32, y: i32) -> u32 {
     (x as u16 as u32) | ((y as u16 as u32) << 16)
 }
 
-fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<(i32, i32, i32, i32)> {
-    let bytes = memory.read_bytes(va, 8)?;
+/// A SMALL_RECT at `va`, whole: a 64-bit program's may be above 4 GiB
+/// (#2028).
+fn read_rect(memory: &mut dyn GuestMemory, va: u64) -> Option<(i32, i32, i32, i32)> {
+    let bytes = memory.read_bytes_at(va, 8)?;
     let get = |i: usize| i16::from_le_bytes([bytes[i], bytes[i + 1]]) as i32;
     Some((get(0), get(2), get(4), get(6)))
 }
 
-fn write_rect(memory: &mut dyn GuestMemory, va: u32, rect: (i32, i32, i32, i32)) {
+fn write_rect(memory: &mut dyn GuestMemory, va: u64, rect: (i32, i32, i32, i32)) {
     let mut bytes = Vec::with_capacity(8);
     for v in [rect.0, rect.1, rect.2, rect.3] {
         bytes.extend_from_slice(&(v as i16).to_le_bytes());
     }
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
-fn read_string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+/// A string at `va`, whole (#2028).
+fn read_string(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if va == 0 {
         return Vec::new();
     }
     if wide {
-        crate::win32::unicode::read_wstr(memory, va)
+        crate::win32::unicode::read_wstr_at(memory, va)
     } else {
-        crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
+        crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
     }
 }
 
@@ -1519,7 +1522,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetConsoleProcessList" => {
             let pids = with(|s| s.console_of(me).map(|c| s.processes_of(c))).unwrap_or_default();
             for (i, pid) in pids.iter().take(p(1) as usize).enumerate() {
-                let _ = memory.write_u32(p(0) + 4 * i as u32, *pid);
+                let _ = memory.write_u32_at(arg(0) + 4 * i as u64, *pid);
             }
             ok(pids.len() as u64)
         }
@@ -1532,7 +1535,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             match mode {
                 Some(mode) => {
-                    let _ = memory.write_u32(p(1), mode);
+                    let _ = memory.write_u32_at(arg(1), mode);
                     ok(1)
                 }
                 None => fail(ERROR_INVALID_HANDLE),
@@ -1594,18 +1597,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (handle, buffer, characters, &written, reserved)
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             let (units, written): (Vec<u16>, u32) = if wide {
-                let bytes = memory.read_bytes(p(1), p(2) as usize * 2).unwrap_or_default();
+                let bytes = memory.read_bytes_at(arg(1), p(2) as usize * 2).unwrap_or_default();
                 (bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(), p(2))
             } else {
                 // (In a double-byte code page the count is not always
                 // the bytes given: `codepage::decode_written`, #934.)
-                let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
+                let bytes = memory.read_bytes_at(arg(1), p(2) as usize).unwrap_or_default();
                 let (units, written) = with(|s| s.consoles.get_mut(&console).map(|c| c.decode_written(&bytes))).unwrap_or_default();
                 (units, written as u32)
             };
             write_units(ctx, memory, console, screen, &units);
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), written);
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), written);
             }
             ok(1)
         }
@@ -1629,8 +1632,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let units = match result {
                 Ok(units) => units,
                 Err(ERROR_OPERATION_ABORTED) => {
-                    if p(3) != 0 {
-                        let _ = memory.write_u32(p(3), 0);
+                    if arg(3) != 0 {
+                        let _ = memory.write_u32_at(arg(3), 0);
                     }
                     ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
                     return ok(1);
@@ -1639,15 +1642,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let written = if wide {
                 let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-                let _ = memory.write_bytes(p(1), &bytes);
+                let _ = memory.write_bytes_at(arg(1), &bytes);
                 units.len()
             } else {
                 let bytes: Vec<u8> = units.iter().map(|&b| b as u8).collect();
-                let _ = memory.write_bytes(p(1), &bytes);
+                let _ = memory.write_bytes_at(arg(1), &bytes);
                 bytes.len()
             };
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), written as u32);
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), written as u32);
             }
             ok(1)
         }
@@ -1690,8 +1693,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     // read (`pipe1518.c x-con-line-readinput-csi`).
                     if cancel::is_cancelled(me, thread) {
                         cancel::end(me, thread, console, Zombie::Record);
-                        if p(3) != 0 {
-                            let _ = memory.write_u32(p(3), 0);
+                        if arg(3) != 0 {
+                            let _ = memory.write_u32_at(arg(3), 0);
                         }
                         return fail(ERROR_OPERATION_ABORTED);
                     }
@@ -1708,17 +1711,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     cancel::leave(me, thread);
                 }
                 for (i, record) in records.iter().enumerate() {
-                    let _ = memory.write_bytes(p(1) + 20 * i as u32, &record.to_bytes(|unit| unit));
+                    let _ = memory.write_bytes_at(arg(1) + 20 * i as u64, &record.to_bytes(|unit| unit));
                 }
-                if p(3) != 0 {
-                    let _ = memory.write_u32(p(3), records.len() as u32);
+                if arg(3) != 0 {
+                    let _ = memory.write_u32_at(arg(3), records.len() as u32);
                 }
                 return ok(1);
             }
         }
         "WriteConsoleInputA" | "WriteConsoleInputW" => {
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let bytes = memory.read_bytes(p(1), 20 * p(2) as usize).unwrap_or_default();
+            let bytes = memory.read_bytes_at(arg(1), 20 * p(2) as usize).unwrap_or_default();
             let n = with(|s| {
                 let Some(c) = s.consoles.get_mut(&console) else { return 0 };
                 let mut n = 0;
@@ -1735,8 +1738,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 n
             });
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), n);
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), n);
             }
             ok(1)
         }
@@ -1744,7 +1747,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             // (Records: not the bytes an A read left, #951.)
             let n = with(|s| s.consoles.get(&console).map(|c| c.input.len())).unwrap_or(0);
-            let _ = memory.write_u32(p(1), n as u32);
+            let _ = memory.write_u32_at(arg(1), n as u32);
             ok(1)
         }
         "FlushConsoleInputBuffer" => {
@@ -1759,7 +1762,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "GetNumberOfConsoleMouseButtons" => {
-            let _ = memory.write_u32(p(0), 3);
+            let _ = memory.write_u32_at(arg(0), 3);
             ok(1)
         }
         // ── The screen buffer ──
@@ -1768,7 +1771,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let info = with(|s| s.consoles.get(&console).and_then(|c| c.screens.get(&screen)).map(|s| (s.size(), s.cursor, s.attr, s.window)));
             let Some(((w, h), (cx, cy), attr, (left, top, columns, lines))) = info else { return fail(ERROR_INVALID_HANDLE) };
             let ex = name.ends_with("Ex");
-            let base = if ex { p(1) + 4 } else { p(1) };
+            // (The CONSOLE_SCREEN_BUFFER_INFO(EX) whole, #2028.)
+            let base = if ex { arg(1) + 4 } else { arg(1) };
             let mut bytes = Vec::with_capacity(22);
             for v in [w, h, cx, cy] {
                 bytes.extend_from_slice(&(v as i16).to_le_bytes());
@@ -1780,19 +1784,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (max_w, max_h) = (w.min(240), h.min(80));
             bytes.extend_from_slice(&(max_w as i16).to_le_bytes());
             bytes.extend_from_slice(&(max_h as i16).to_le_bytes());
-            let _ = memory.write_bytes(base, &bytes);
+            let _ = memory.write_bytes_at(base, &bytes);
             if ex {
                 // Popup attributes, full screen, and the colour table.
-                let _ = memory.write_bytes(p(1) + 26, &[0xF5, 0x00, 0, 0, 0, 0]);
+                let _ = memory.write_bytes_at(arg(1) + 26, &[0xF5, 0x00, 0, 0, 0, 0]);
                 for (i, (r, g, b)) in screen::PALETTE.iter().enumerate() {
-                    let _ = memory.write_u32(p(1) + 32 + 4 * i as u32, *r as u32 | (*g as u32) << 8 | (*b as u32) << 16);
+                    let _ = memory.write_u32_at(arg(1) + 32 + 4 * i as u64, *r as u32 | (*g as u32) << 8 | (*b as u32) << 16);
                 }
             }
             ok(1)
         }
         "SetConsoleScreenBufferInfoEx" => {
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let bytes = memory.read_bytes(p(1), 32).unwrap_or_default();
+            let bytes = memory.read_bytes_at(arg(1), 32).unwrap_or_default();
             if bytes.len() < 32 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
@@ -1831,14 +1835,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             let info = with(|s| s.consoles.get(&console).and_then(|c| c.screens.get(&screen)).map(|s| (s.cursor_size, s.cursor_visible)));
             let (size, visible) = info.unwrap_or((25, true));
-            let _ = memory.write_u32(p(1), size);
-            let _ = memory.write_u32(p(1) + 4, u32::from(visible));
+            let _ = memory.write_u32_at(arg(1), size);
+            let _ = memory.write_u32_at(arg(1) + 4, u32::from(visible));
             ok(1)
         }
         "SetConsoleCursorInfo" => {
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let size = memory.read_u32(p(1)).unwrap_or(25);
-            let visible = memory.read_u32(p(1) + 4).unwrap_or(1) != 0;
+            let size = memory.read_u32_at(arg(1)).unwrap_or(25);
+            let visible = memory.read_u32_at(arg(1) + 4).unwrap_or(1) != 0;
             if !(1..=100).contains(&size) {
                 return fail(ERROR_INVALID_PARAMETER);
             }
@@ -1863,7 +1867,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "SetConsoleWindowInfo" => {
             // (handle, absolute, SMALL_RECT*)
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let Some(rect) = read_rect(memory, p(2)) else { return fail(ERROR_INVALID_PARAMETER) };
+            let Some(rect) = read_rect(memory, arg(2)) else { return fail(ERROR_INVALID_PARAMETER) };
             let done = with(|s| {
                 let sc = s.consoles.get_mut(&console)?.screens.get_mut(&screen)?;
                 let (left, top, columns, lines) = sc.window;
@@ -1900,8 +1904,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     _ => sc.fill_chars(x, y, codepage::decode_cell(cp, p(1) as u8), p(2) as usize),
                 })
             });
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), n.unwrap_or(0) as u32);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), n.unwrap_or(0) as u32);
             }
             ok(1)
         }
@@ -1910,9 +1914,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             let (x, y) = coord(arg(3));
             let units: Vec<u16> = if name.ends_with('A') {
-                memory.read_bytes(p(1), p(2) as usize).unwrap_or_default().into_iter().map(u16::from).collect()
+                memory.read_bytes_at(arg(1), p(2) as usize).unwrap_or_default().into_iter().map(u16::from).collect()
             } else {
-                let bytes = memory.read_bytes(p(1), p(2) as usize * 2).unwrap_or_default();
+                let bytes = memory.read_bytes_at(arg(1), p(2) as usize * 2).unwrap_or_default();
                 bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
             };
             let n = with(|s| {
@@ -1928,8 +1932,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     }
                 })
             });
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), n.unwrap_or(0) as u32);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), n.unwrap_or(0) as u32);
             }
             ok(1)
         }
@@ -1952,9 +1956,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 (units.iter().flat_map(|u| u.to_le_bytes()).collect(), units.len())
             };
-            let _ = memory.write_bytes(p(1), &bytes);
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), read as u32);
+            let _ = memory.write_bytes_at(arg(1), &bytes);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), read as u32);
             }
             ok(1)
         }
@@ -1963,13 +1967,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             let (w, h) = coord(arg(2));
             let (fx, fy) = coord(arg(3));
-            let Some(region) = read_rect(memory, p(4)) else { return fail(ERROR_INVALID_PARAMETER) };
+            let Some(region) = read_rect(memory, arg(4)) else { return fail(ERROR_INVALID_PARAMETER) };
             if w <= 0 || h <= 0 || fx >= w || fy >= h {
                 return fail(ERROR_INVALID_PARAMETER);
             }
             let narrow = name.ends_with('A');
             if name.starts_with("Write") {
-                let bytes = memory.read_bytes(p(1), (w * h * 4) as usize).unwrap_or_default();
+                let bytes = memory.read_bytes_at(arg(1), (w * h * 4) as usize).unwrap_or_default();
                 let written = with(|s| {
                     let c = s.consoles.get_mut(&console)?;
                     let cp = c.output_cp;
@@ -1983,7 +1987,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     };
                     c.screens.get_mut(&screen)?.write_rect(&cells, (w, h), (fx, fy), region)
                 });
-                write_rect(memory, p(4), written.unwrap_or((region.0, region.1, region.0 - 1, region.1 - 1)));
+                write_rect(memory, arg(4), written.unwrap_or((region.0, region.1, region.0 - 1, region.1 - 1)));
             } else {
                 let read = with(|s| {
                     let c = s.consoles.get(&console)?;
@@ -2014,9 +2018,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             bytes.extend_from_slice(&ch.to_le_bytes());
                             bytes.extend_from_slice(&attr.to_le_bytes());
                         }
-                        let _ = memory.write_bytes(p(1) + (((fy + row) * w + fx) * 4) as u32, &bytes);
+                        let _ = memory.write_bytes_at(arg(1) + (((fy + row) * w + fx) * 4) as u64, &bytes);
                     }
-                    write_rect(memory, p(4), (rect.0, rect.1, rect.0 + rw - 1, rect.1 + rh - 1));
+                    write_rect(memory, arg(4), (rect.0, rect.1, rect.0 + rw - 1, rect.1 + rh - 1));
                 }
             }
             ok(1)
@@ -2024,10 +2028,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "ScrollConsoleScreenBufferA" | "ScrollConsoleScreenBufferW" => {
             // (handle, SMALL_RECT* scroll, SMALL_RECT* clip, COORD dest, CHAR_INFO* fill)
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let Some(source) = read_rect(memory, p(1)) else { return fail(ERROR_INVALID_PARAMETER) };
-            let clip = if p(2) != 0 { read_rect(memory, p(2)) } else { None };
+            let Some(source) = read_rect(memory, arg(1)) else { return fail(ERROR_INVALID_PARAMETER) };
+            let clip = if arg(2) != 0 { read_rect(memory, arg(2)) } else { None };
             let dest = coord(arg(3));
-            let fill = memory.read_bytes(p(4), 4).unwrap_or_else(|| vec![b' ', 0, 7, 0]);
+            let fill = memory.read_bytes_at(arg(4), 4).unwrap_or_else(|| vec![b' ', 0, 7, 0]);
             let ch = u16::from_le_bytes([fill[0], fill[1]]);
             let attr = u16::from_le_bytes([fill[2], fill[3]]);
             let done = with(|s| {
@@ -2086,7 +2090,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             if wide {
                 let n = title.len().min(size - 1);
-                crate::win32::unicode::write_wide(memory, p(0), &title[..n], true);
+                crate::win32::unicode::write_wide_at(memory, arg(0), &title[..n], true);
                 ok(n as u64)
             } else {
                 // In the console's code page, as conhost converts it
@@ -2094,12 +2098,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let cp = with(|s| s.console_of(me).and_then(|c| s.consoles.get(&c)).map(|c| c.input_cp)).unwrap_or(codepage::OEM);
                 let bytes = codepage::encode(cp, &title);
                 let n = bytes.len().min(size - 1);
-                let _ = crate::win32::write_cstr(memory, p(0), &bytes[..n]);
+                let _ = crate::win32::write_cstr_at(memory, arg(0), &bytes[..n]);
                 ok(n as u64)
             }
         }
         "SetConsoleTitleA" | "SetConsoleTitleW" => {
-            let title = read_string(memory, p(0), wide);
+            let title = read_string(memory, arg(0), wide);
             let done = with(|s| {
                 let c = s.console_of(me)?;
                 let c = s.consoles.get_mut(&c)?;
@@ -2121,19 +2125,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             match name {
                 "GetConsoleFontSize" => ok(pack_coord(cw, ch) as u64),
                 "GetCurrentConsoleFont" => {
-                    let _ = memory.write_u32(p(2), 0);
-                    let _ = memory.write_u32(p(2) + 4, pack_coord(cw, ch));
+                    let _ = memory.write_u32_at(arg(2), 0);
+                    let _ = memory.write_u32_at(arg(2) + 4, pack_coord(cw, ch));
                     ok(1)
                 }
                 _ => {
                     // CONSOLE_FONT_INFOEX: size, index, size, family, weight, face.
-                    let base = p(2);
-                    let _ = memory.write_u32(base + 4, 0);
-                    let _ = memory.write_u32(base + 8, pack_coord(cw, ch));
-                    let _ = memory.write_u32(base + 12, 0x36);
-                    let _ = memory.write_u32(base + 16, 400);
+                    let base = arg(2);
+                    let _ = memory.write_u32_at(base + 4, 0);
+                    let _ = memory.write_u32_at(base + 8, pack_coord(cw, ch));
+                    let _ = memory.write_u32_at(base + 12, 0x36);
+                    let _ = memory.write_u32_at(base + 16, 400);
                     let face: Vec<u16> = "Consolas".encode_utf16().collect();
-                    crate::win32::unicode::write_wide(memory, base + 20, &face, true);
+                    crate::win32::unicode::write_wide_at(memory, base + 20, &face, true);
                     ok(1)
                 }
             }
@@ -2145,26 +2149,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "GetConsoleDisplayMode" => {
-            let _ = memory.write_u32(p(0), 0);
+            let _ = memory.write_u32_at(arg(0), 0);
             ok(1)
         }
         "GetConsoleSelectionInfo" => {
-            let _ = memory.write_bytes(p(0), &[0u8; 16]);
+            let _ = memory.write_bytes_at(arg(0), &[0u8; 16]);
             ok(1)
         }
         "GetConsoleHistoryInfo" => {
             // CONSOLE_HISTORY_INFO: size, buffer size, buffers, flags.
             for (i, v) in [16u32, 50, 4, 0].iter().enumerate() {
-                let _ = memory.write_u32(p(0) + 4 * i as u32, *v);
+                let _ = memory.write_u32_at(arg(0) + 4 * i as u64, *v);
             }
             ok(1)
         }
         "SetConsoleHistoryInfo" => ok(1),
         "GetConsoleKeyboardLayoutNameA" | "GetConsoleKeyboardLayoutNameW" => {
             if wide {
-                crate::win32::unicode::write_wide(memory, p(0), &"00000409".encode_utf16().collect::<Vec<_>>(), true);
+                crate::win32::unicode::write_wide_at(memory, arg(0), &"00000409".encode_utf16().collect::<Vec<_>>(), true);
             } else {
-                let _ = crate::win32::write_cstr(memory, p(0), b"00000409");
+                let _ = crate::win32::write_cstr_at(memory, arg(0), b"00000409");
             }
             ok(1)
         }
@@ -2226,7 +2230,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 id
             });
-            let _ = memory.write_ptr(p(4), 0x7C00_0000 | id as u64);
+            let _ = memory.write_ptr_at(arg(4), 0x7C00_0000 | id as u64);
             Some(ApiOutcome::wide(0, count))
         }
         "ResizePseudoConsole" => {
@@ -2269,7 +2273,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
     let me = pid(ctx);
     match name {
         "CreateFileA" | "CreateFileW" => {
-            let path = read_string(memory, p(0), name.ends_with('W'));
+            let path = read_string(memory, arg(0), name.ends_with('W'));
             let input = console_device(&path, p(1))?;
             let handle = with(|s| {
                 let console = s.console_of(me)?;
@@ -2403,7 +2407,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                 "GetHandleInformation" | "SetHandleInformation" if crate::win32::no_handle::std_index(handle).is_some() || std_handle_index(handle).is_some() => None,
                 "GetHandleInformation" => {
                     let inherit = with(|s| s.inheritable.contains(&(me, handle)));
-                    let _ = memory.write_u32(p(1), u32::from(inherit));
+                    let _ = memory.write_u32_at(arg(1), u32::from(inherit));
                     ok(1)
                 }
                 "SetHandleInformation" => {
@@ -2449,3 +2453,5 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod high_tests;

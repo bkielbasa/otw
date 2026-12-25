@@ -293,6 +293,22 @@ GUARDED = {
     "GetDIBColorTable", "SetDIBColorTable", "GetTextExtentPointA", "GetTextExtentPoint32A",
     "GetTextMetricsA", "GetTextFaceA", "GetCharWidthA", "GetCharWidthW", "GetCharWidth32A",
     "EnumFontFamiliesA", "EnumFontFamiliesExA",
+    # KERNEL32: the console's text, input records, cells, rectangles,
+    # buffer infos, cursor, title and font (#2028).
+    "GetConsoleProcessList", "GetConsoleMode", "WriteConsoleA", "WriteConsoleW", "ReadConsoleA",
+    "ReadConsoleW", "WriteConsoleInputA", "WriteConsoleInputW", "ReadConsoleInputA",
+    "ReadConsoleInputW", "GetNumberOfConsoleInputEvents", "GetNumberOfConsoleMouseButtons",
+    "GetConsoleScreenBufferInfo", "GetConsoleScreenBufferInfoEx", "SetConsoleScreenBufferInfoEx",
+    "GetConsoleCursorInfo", "SetConsoleCursorInfo", "SetConsoleWindowInfo",
+    "FillConsoleOutputCharacterA", "FillConsoleOutputCharacterW", "FillConsoleOutputAttribute",
+    "WriteConsoleOutputCharacterA", "WriteConsoleOutputCharacterW", "WriteConsoleOutputAttribute",
+    "ReadConsoleOutputCharacterA", "ReadConsoleOutputCharacterW", "ReadConsoleOutputAttribute",
+    "WriteConsoleOutputA", "WriteConsoleOutputW", "ReadConsoleOutputA", "ReadConsoleOutputW",
+    "ScrollConsoleScreenBufferA", "ScrollConsoleScreenBufferW", "GetConsoleTitleA",
+    "GetConsoleTitleW", "GetConsoleOriginalTitleA", "GetConsoleOriginalTitleW", "SetConsoleTitleA",
+    "SetConsoleTitleW", "GetCurrentConsoleFont", "GetCurrentConsoleFontEx", "GetConsoleDisplayMode",
+    "GetConsoleSelectionInfo", "GetConsoleHistoryInfo", "GetConsoleKeyboardLayoutNameA",
+    "GetConsoleKeyboardLayoutNameW", "CreatePseudoConsole",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
