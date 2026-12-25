@@ -109,6 +109,8 @@ mod message_tests;
 #[cfg(test)]
 mod screen_tests;
 #[cfg(test)]
+mod foreign_dc_tests;
+#[cfg(test)]
 mod dwmframe_tests;
 #[cfg(test)]
 mod affinity_tests;

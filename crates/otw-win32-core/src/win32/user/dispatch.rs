@@ -999,6 +999,9 @@ pub(super) fn dispatch_call(
                     client: !window_dc,
                     paint: None,
                 }
+            } else if !window_dc {
+                // Another process's window (#2130).
+                return ok(crate::win32::embed::foreign_dc(ctx, args[0]).unwrap_or(0));
             } else {
                 return ok(0);
             };
@@ -1013,6 +1016,9 @@ pub(super) fn dispatch_call(
             ok(dc)
         }
         "ReleaseDC" => {
+            if crate::win32::embed::release_foreign_dc(ctx, args[1]) {
+                return ok(1);
+            }
             let mut shared = ctx.shared.borrow_mut();
             shared.gdi.dcs.remove(&args[1]);
             shared.ext.get_mut::<crate::win32::gdi::DesktopDcs>().0.remove(&args[1]);

@@ -294,6 +294,109 @@ pub fn take(ctx: &ApiContext) -> bool {
     true
 }
 
+/// The DCs this process got of other processes' windows (#2130).
+///
+/// Chromium's GPU process draws a browser window without GPU compositing
+/// (SoftwareOutputDeviceWinDirect) with `GetDC` of that window, which is
+/// the browser process's, a `BitBlt` of the frame's damage from its DIB
+/// and `ReleaseDC`. Such a DC draws on a bitmap of this process the
+/// window's client size, kept for the window from one DC to the next;
+/// what was drawn on it goes to the window's process as a frame when the
+/// DC is released.
+#[derive(Debug, Default)]
+pub struct ForeignDcs {
+    /// By HDC: the window it draws on, and that window's process.
+    dcs: HashMap<u32, (u32, u32)>,
+    /// By window: the bitmap that keeps what was drawn on it.
+    bitmaps: HashMap<u32, u32>,
+}
+
+/// The top byte a kept bitmap's pixels have while a DC is out: a window's
+/// surface keeps none (drawing writes 0 there), so a pixel without it was
+/// drawn on through the DC.
+const UNDRAWN: u32 = 0xFF00_0000;
+
+/// GetDC (or GetDCEx without DCX_WINDOW) of `hwnd`, another process's
+/// window: a DC on the window's kept bitmap. None: `hwnd` is no other
+/// process's window, or its size is not known.
+pub fn foreign_dc(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
+    use crate::win32::gdi::{Bitmap, DcTarget, GdiObject};
+    let pid = crate::win32::xmsg::other_process(ctx, hwnd)?;
+    let (width, height) = geometry_of(hwnd)?.client;
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    let kept = shared.ext.get_mut::<ForeignDcs>().bitmaps.get(&hwnd).copied();
+    let same_size = |object: Option<&GdiObject>| matches!(object, Some(GdiObject::Bitmap(b)) if (b.surface.width, b.surface.height) == (width.max(1), height.max(1)));
+    let bitmap = match kept {
+        Some(bitmap) if same_size(shared.gdi.objects.get(&bitmap)) => bitmap,
+        _ => {
+            if let Some(old) = kept {
+                shared.gdi.objects.remove(&old);
+            }
+            let mut surface = crate::win32::gfx::Surface::try_new(width.max(1), height.max(1), 32)?;
+            surface.alpha = false;
+            let bitmap = shared.gdi.insert(GdiObject::Bitmap(Bitmap { surface, dib: None }));
+            shared.ext.get_mut::<ForeignDcs>().bitmaps.insert(hwnd, bitmap);
+            bitmap
+        }
+    };
+    if let Some(GdiObject::Bitmap(b)) = shared.gdi.objects.get_mut(&bitmap) {
+        for pixel in &mut b.surface.pixels {
+            *pixel |= UNDRAWN;
+        }
+    }
+    let hdc = shared.gdi.new_dc(DcTarget::Memory);
+    if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
+        dc.attrs.bitmap = bitmap;
+    }
+    shared.ext.get_mut::<ForeignDcs>().dcs.insert(hdc, (hwnd, pid));
+    Some(hdc)
+}
+
+/// ReleaseDC of a DC [`foreign_dc`] gave: what was drawn through it goes
+/// to its window's process. False: `hdc` is not such a DC.
+pub fn release_foreign_dc(ctx: &ApiContext, hdc: u32) -> bool {
+    let (frame, pid) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let shared = &mut *shared;
+        let Some((hwnd, pid)) = shared.ext.get_mut::<ForeignDcs>().dcs.remove(&hdc) else { return false };
+        shared.gdi.dcs.remove(&hdc);
+        let bitmap = shared.ext.get_mut::<ForeignDcs>().bitmaps.get(&hwnd).copied();
+        let frame = match bitmap.and_then(|b| shared.gdi.objects.get(&b)) {
+            Some(crate::win32::gdi::GdiObject::Bitmap(b)) => drawn_frame(&b.surface, hwnd),
+            _ => None,
+        };
+        (frame, pid)
+    };
+    if let Some(frame) = frame {
+        post(pid, frame);
+    }
+    true
+}
+
+/// The part of `surface` drawn on since its pixels were marked
+/// [`UNDRAWN`] (the rectangle around every drawn pixel; the others in it
+/// as they were), as a frame for `hwnd`'s client area. None: nothing was
+/// drawn.
+pub fn drawn_frame(surface: &crate::win32::gfx::Surface, hwnd: u32) -> Option<Frame> {
+    let width = surface.width.max(0) as usize;
+    let (mut left, mut top, mut right, mut bottom) = (usize::MAX, usize::MAX, 0, 0);
+    for (i, pixel) in surface.pixels.iter().enumerate() {
+        if pixel & UNDRAWN == 0 {
+            let (x, y) = (i % width, i / width);
+            left = left.min(x);
+            right = right.max(x + 1);
+            top = top.min(y);
+            bottom = bottom.max(y + 1);
+        }
+    }
+    if left >= right {
+        return None;
+    }
+    let pixels = (top..bottom).flat_map(|y| surface.pixels[y * width + left..y * width + right].iter().map(|p| p & 0xFF_FFFF)).collect();
+    Some(Frame { target: hwnd, source: hwnd, x: left as i32, y: top as i32, width: (right - left) as i32, height: (bottom - top) as i32, pixels, alpha: false })
+}
+
 /// Drop the layers of frames other processes drew for windows that are
 /// no longer children of ours (given back, destroyed, their process
 /// ended). Returns whether any went.
