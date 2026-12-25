@@ -119,6 +119,8 @@ mod setparent_tests;
 #[cfg(test)]
 mod cursor_tests;
 #[cfg(test)]
+mod icon_indirect_tests;
+#[cfg(test)]
 mod thread_tests;
 #[cfg(test)]
 mod pointer_tests;

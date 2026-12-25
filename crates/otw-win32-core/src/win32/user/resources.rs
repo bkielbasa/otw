@@ -456,9 +456,13 @@ pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory
     let colour = memory.read_ptr(info + colour_at).unwrap_or(0) as u32;
     let mask = crate::win32::gdi::bitmap_argb(ctx, memory, mask)?;
     let colour = if colour != 0 { crate::win32::gdi::bitmap_argb(ctx, memory, colour) } else { None };
+    // A 32-bit colour bitmap whose alpha bytes are all 0 is drawn by its
+    // mask, as one of another depth; with any alpha set, by its alpha and
+    // not the mask (measured, icon2070.c: Total Commander's button bar
+    // icons, a display-format bitmap filled from a 24-bit DIB, #2070).
     let mut image = crate::win32::cursor::PointerImage::from_icon(
         (mask.width, mask.height, &mask.pixels),
-        colour.as_ref().map(|c| (c.width, c.height, c.pixels.as_slice(), c.alpha && c.bits_per_pixel == 32)),
+        colour.as_ref().map(|c| (c.width, c.height, c.pixels.as_slice(), c.alpha && c.bits_per_pixel == 32 && c.pixels.iter().any(|p| p >> 24 != 0))),
         hot,
     )?;
     if icon {
