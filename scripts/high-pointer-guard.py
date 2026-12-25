@@ -438,6 +438,10 @@ GUARDED = {
     "StartServiceA", "ControlService", "ControlServiceExW", "ControlServiceExA",
     "RegisterServiceCtrlHandlerW", "RegisterServiceCtrlHandlerA", "RegisterServiceCtrlHandlerExW",
     "RegisterServiceCtrlHandlerExA", "SetServiceStatus",
+    # ADVPACK (otw-win32-msi advpack.rs, #2080).
+    "RegInstall", "LaunchINFSection", "LaunchINFSectionEx", "RunSetupCommand", "TranslateInfString",
+    "GetVersionFromFile", "GetVersionFromFileEx", "DelNode", "ExtractFiles", "DelNodeRunDLL32",
+    "ExecuteCab",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

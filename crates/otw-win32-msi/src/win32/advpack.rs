@@ -16,7 +16,7 @@ use std::{
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{cab::CabSet, crt, inf::Inf, module, read_cstr, security::FileOp, user, write_cstr, ApiContext, ApiOutcome, GuestMemory},
+    win32::{cab::CabSet, crt, inf::Inf, module, read_cstr_at, security::FileOp, user, write_cstr_at, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 const S_OK: u32 = 0;
@@ -53,11 +53,12 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, a
         .unwrap_or(0)
 }
 
-fn text(memory: &mut dyn GuestMemory, va: u32) -> String {
+fn text(memory: &mut dyn GuestMemory, va: impl Into<u64>) -> String {
+    let va = va.into();
     if va == 0 {
         String::new()
     } else {
-        read_cstr(memory, va).iter().map(|&b| b as char).collect()
+        read_cstr_at(memory, va).iter().map(|&b| b as char).collect()
     }
 }
 
@@ -323,21 +324,26 @@ pub fn dispatch(
     if args.len() < count {
         return None;
     }
+    // A 64-bit program's strings, structures and outs whole (#2080), and
+    // its structures' pointers 8 bytes.
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let ptr = u64::from(memory.ptr_size());
     let value = match name {
         "RegInstall" => {
             // (module, section, STRTABLE*): STRTABLE { count, STRENTRY* },
-            // STRENTRY { name, value }.
-            let section = text(memory, args[1]);
+            // STRENTRY { name, value }; in a 64-bit process the table's
+            // pointer at 8 and each entry 16 bytes.
+            let section = text(memory, whole(1));
             let Some(source) = reginst(ctx, memory, args[0]) else {
                 return Some(ApiOutcome::new(E_FAIL, count));
             };
             let mut inf = Inf::parse(&source);
-            if args[2] != 0 {
-                let entries = memory.read_u32(args[2]).unwrap_or(0);
-                let table = memory.read_u32(args[2] + 4).unwrap_or(0);
-                for index in 0..entries.min(4096) {
-                    let name_va = memory.read_u32(table + index * 8).unwrap_or(0);
-                    let value_va = memory.read_u32(table + index * 8 + 4).unwrap_or(0);
+            if whole(2) != 0 {
+                let entries = memory.read_u32_at(whole(2)).unwrap_or(0);
+                let table = memory.read_ptr_at(whole(2) + ptr).unwrap_or(0);
+                for index in 0..u64::from(entries.min(4096)) {
+                    let name_va = memory.read_ptr_at(table + index * 2 * ptr).unwrap_or(0);
+                    let value_va = memory.read_ptr_at(table + index * 2 * ptr + ptr).unwrap_or(0);
                     let (key, value) = (text(memory, name_va), text(memory, value_va));
                     inf.define(&key, &value);
                 }
@@ -357,7 +363,7 @@ pub fn dispatch(
         }
         "LaunchINFSection" | "LaunchINFSectionEx" => {
             // (window, instance, "file.inf,section,flags", show)
-            let command = text(memory, args[2]);
+            let command = text(memory, whole(2));
             let parts = crate::win32::inf::fields(&command);
             let (file, section) = (parts.first().cloned().unwrap_or_default(), parts.get(1).cloned());
             let section = section.filter(|s| !s.is_empty()).unwrap_or_else(|| "DefaultInstall".into());
@@ -378,13 +384,15 @@ pub fn dispatch(
         "RunSetupCommand" => {
             // (window, exe or INF, section, directory, title, &process, flags, reserved)
             const RSC_FLAG_INF: u32 = 1;
-            let file = text(memory, args[1]);
-            let directory = text(memory, args[3]);
+            let file = text(memory, whole(1));
+            let directory = text(memory, whole(3));
             if trace() {
-                eprintln!("[setup] RunSetupCommand {file:?} [{}] in {directory:?} flags {:#x}", text(memory, args[2]), args[6]);
+                eprintln!("[setup] RunSetupCommand {file:?} [{}] in {directory:?} flags {:#x}", text(memory, whole(2)), args[6]);
             }
-            if args[5] != 0 {
-                let _ = memory.write_u32(args[5], 0);
+            // (The process handle out: a HANDLE, 8 bytes in a 64-bit
+            // process.)
+            if whole(5) != 0 {
+                let _ = memory.write_ptr_at(whole(5), 0);
             }
             if args[6] & RSC_FLAG_INF != 0 {
                 let path = if file.contains('\\') || directory.is_empty() {
@@ -392,7 +400,7 @@ pub fn dispatch(
                 } else {
                     format!("{}\\{file}", directory.trim_end_matches('\\'))
                 };
-                let section = text(memory, args[2]);
+                let section = text(memory, whole(2));
                 let section = if section.is_empty() { "DefaultInstall".to_owned() } else { section };
                 match read_inf(ctx, &path) {
                     Some(inf) => install_section(ctx, memory, &inf, &section).err().unwrap_or(S_OK),
@@ -405,9 +413,9 @@ pub fn dispatch(
         }
         "TranslateInfString" => {
             // (inf, install section, translate section, key, buffer, size, &needed, reserved)
-            let file = text(memory, args[0]);
-            let (section, key) = (text(memory, args[2]), text(memory, args[3]));
-            let install = text(memory, args[1]);
+            let file = text(memory, whole(0));
+            let (section, key) = (text(memory, whole(2)), text(memory, whole(3)));
+            let install = text(memory, whole(1));
             let mut failed = None;
             let value = read_inf(ctx, &file).and_then(|mut inf| {
                 if !install.is_empty() {
@@ -423,33 +431,33 @@ pub fn dispatch(
                 return Some(ApiOutcome::new(0x8007_0002, count)); // file or key not found
             };
             let needed = value.len() as u32 + 1;
-            if args[6] != 0 {
-                let _ = memory.write_u32(args[6], needed);
+            if whole(6) != 0 {
+                let _ = memory.write_u32_at(whole(6), needed);
             }
-            if args[4] == 0 {
+            if whole(4) == 0 {
                 S_OK
             } else if args[5] < needed {
                 0x8007_007A // ERROR_INSUFFICIENT_BUFFER
             } else {
-                let _ = write_cstr(memory, args[4], value.as_bytes());
+                let _ = write_cstr_at(memory, whole(4), value.as_bytes());
                 S_OK
             }
         }
         "GetVersionFromFile" | "GetVersionFromFileEx" => {
             // (path, &major, &minor, version or language)
-            let path = text(memory, args[0]);
+            let path = text(memory, whole(0));
             let bytes = crt::host_path_in(ctx, path.as_bytes()).and_then(|host| std::fs::read(host).ok());
             let (major, minor) = if args[3] != 0 {
                 bytes.as_deref().and_then(file_version).unwrap_or((0, 0))
             } else {
                 (0x0409, 1252) // language and code page
             };
-            let _ = memory.write_u32(args[1], major);
-            let _ = memory.write_u32(args[2], minor);
+            let _ = memory.write_u32_at(whole(1), major);
+            let _ = memory.write_u32_at(whole(2), minor);
             S_OK
         }
         "DelNode" => {
-            let path = text(memory, args[0]);
+            let path = text(memory, whole(0));
             match crt::resolve(ctx, path.as_bytes(), FileOp::Delete) {
                 Ok(host) if host.is_dir() => {
                     let _ = std::fs::remove_dir_all(host);
@@ -464,10 +472,10 @@ pub fn dispatch(
         }
         "ExtractFiles" => {
             // (cabinet, folder, flags, "file:file" or NULL, reserved, reserved)
-            let cabinet = text(memory, args[0]);
-            let folder = text(memory, args[1]);
-            let wanted: Option<Vec<String>> = (args[3] != 0).then(|| {
-                text(memory, args[3]).split(':').filter(|n| !n.is_empty()).map(str::to_owned).collect()
+            let cabinet = text(memory, whole(0));
+            let folder = text(memory, whole(1));
+            let wanted: Option<Vec<String>> = (whole(3) != 0).then(|| {
+                text(memory, whole(3)).split(':').filter(|n| !n.is_empty()).map(str::to_owned).collect()
             });
             let (Some(cab_host), Ok(dir_host)) = (crt::host_path_in(ctx, cabinet.as_bytes()), crt::resolve(ctx, folder.as_bytes(), FileOp::Write)) else {
                 return Some(ApiOutcome::new(E_FAIL, count));
@@ -488,7 +496,7 @@ pub fn dispatch(
         }
         "DelNodeRunDLL32" => {
             // rundll32 form: (window, instance, "path,flags", show)
-            let command = text(memory, args[2]);
+            let command = text(memory, whole(2));
             let path = command.split(',').next().unwrap_or("").trim().to_owned();
             match crt::resolve(ctx, path.as_bytes(), FileOp::Delete) {
                 Ok(host) if host.is_dir() => {
@@ -508,13 +516,15 @@ pub fn dispatch(
         "RegSaveRestore" | "FileSaveRestore" | "FileSaveMarkNotExist" | "AddDelBackupEntry"
         | "RegSaveRestoreOnINF" | "SetPerUserSecValues" | "UserInstStubWrapper" | "UserUnInstStubWrapper" => S_OK,
         "ExecuteCab" => {
-            // CABINFO { cab, inf, section, source path[260], flags }
-            let info = args[1];
-            let pointers: Vec<u32> = (0..3).map(|i| memory.read_u32(info + i * 4).unwrap_or(0)).collect();
+            // CABINFO { cab, inf, section, source path[260], flags }: in a
+            // 64-bit process three 8-byte pointers, the path at 24 and the
+            // flags at 284 (it was read at 32-bit offsets, #2080).
+            let info = whole(1);
+            let pointers: Vec<u64> = (0..3).map(|i| memory.read_ptr_at(info + i * ptr).unwrap_or(0)).collect();
             let cab = text(memory, pointers[0]);
             let inf_name = text(memory, pointers[1]);
             let section = text(memory, pointers[2]);
-            let source = text(memory, info + 12);
+            let source = text(memory, info + 3 * ptr);
             let section = if section.is_empty() { "DefaultInstall".to_owned() } else { section };
             let inf_path = if inf_name.contains('\\') || source.is_empty() {
                 inf_name.clone()
@@ -538,7 +548,7 @@ pub fn dispatch(
                     // answer (#1222); without, Windows says why in a
                     // window (#1221).
                     const ALINF_QUIET: u32 = 4;
-                    let quiet = memory.read_u32(info + 12 + 260).unwrap_or(0) & ALINF_QUIET != 0;
+                    let quiet = memory.read_u32_at(info + 3 * ptr + 260).unwrap_or(0) & ALINF_QUIET != 0;
                     match install_section(ctx, memory, &inf, &section) {
                         Err(error) if quiet => error,
                         _ => S_OK,
@@ -560,7 +570,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
-    use crate::win32::{msi::testing::cabinet, nt6::testing::Sparse, registry};
+    use crate::win32::{msi::testing::cabinet, nt6::testing::Sparse, read_cstr, registry};
 
     /// A program's side: its strings at addresses of their own.
     struct Program {
@@ -969,3 +979,6 @@ mod tests {
         assert_eq!(p.call("NeedReboot", &[0]), 0);
     }
 }
+
+#[cfg(test)]
+mod high_tests;
