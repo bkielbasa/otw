@@ -548,9 +548,12 @@ fn adapter_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) ->
 /// The adapter D3D11CreateDevice makes a device on (measured on Windows
 /// without a GPU, #1821): the one given, else the software one for WARP
 /// and the display one for any other driver type.
-fn device_adapter_for(ctx: &ApiContext, adapter: u32, driver_type: u32) -> u32 {
+/// The adapter whole: OTW's objects are below 4 GiB, so one above is none
+/// of them (the default adapter, as for any other), though its low half
+/// may be one of OTW's adapters (#2028).
+fn device_adapter_for(ctx: &ApiContext, adapter: u64, driver_type: u32) -> u32 {
     if adapter != 0 {
-        return adapter_index(ctx, adapter);
+        return u32::try_from(adapter).map_or(0, |va| adapter_index(ctx, va));
     }
     u32::from(driver_type == DRIVER_TYPE_WARP)
 }
@@ -850,7 +853,7 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
                 }
                 return DXGI_ERROR_UNSUPPORTED;
             }
-            let adapter = device_adapter_for(ctx, p(0), p(1));
+            let adapter = device_adapter_for(ctx, w(0), p(1));
             let (levels, level_count) = (w(4), p(5));
             let level = if levels == 0 || level_count == 0 {
                 FEATURE_LEVEL

@@ -209,3 +209,27 @@ fn the_dxgi_device_and_a_composition_swap_chain_take_their_pointers_whole() {
     assert_eq!(m.read_u64_at(HEAP + 0x400), Some(0));
     low_half_untouched(&m);
 }
+
+/// D3D11CreateDevice given an adapter above 4 GiB whose low half is OTW's
+/// software adapter (Round 19 of #2028): none of OTW's adapters, so the
+/// device is made as for any other (the display adapter, OTW's choice),
+/// not on the software one; that adapter itself still gives its device.
+#[test]
+fn a_device_given_an_adapter_above_4_gib_is_not_made_on_its_low_half() {
+    let (ctx, mut m) = x64();
+    let factory = singleton(&ctx, &mut m, Kind::Factory);
+    assert_eq!(invoke(&ctx, &mut m, Kind::Factory, factory, "EnumAdapters", &[1, HEAP]), S_OK);
+    let software = object_at(&mut m, HEAP);
+    let device_adapter = |m: &mut High, adapter: u64| {
+        let (device, level, context) = (HEAP + 0x10, HEAP + 0x18, HEAP + 0x20);
+        let hr = super::super::call(&ctx, m, "D3D11CreateDevice", &[adapter, 0, 0, 0x20, 0, 0, 7, device, level, context]).unwrap();
+        assert_eq!(hr.wide.unwrap_or(u64::from(hr.value)), S_OK);
+        match object(&ctx, object_at(m, device)) {
+            Some(Object::Device { adapter, .. }) => adapter,
+            _ => panic!("a device"),
+        }
+    };
+    assert_eq!(device_adapter(&mut m, (1 << 32) | u64::from(software)), 0, "the display adapter");
+    assert_eq!(device_adapter(&mut m, u64::from(software)), 1, "the software adapter");
+    low_half_untouched(&m);
+}
