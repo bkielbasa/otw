@@ -100,7 +100,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     Some(match name {
         // (session, &resolver): returns an error code.
         "WinHttpCreateProxyResolver" => {
-            if p(1) == 0 {
+            // (The outs and WINHTTP_PROXY_RESULT whole: a 64-bit program's
+            // may be above 4 GiB, #2028.)
+            if a[1] == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
             let session = p(0);
@@ -116,7 +118,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             });
             match created {
                 Ok(handle) => {
-                    let _ = memory.write_ptr(p(1), u64::from(handle));
+                    let _ = memory.write_ptr_at(a[1], u64::from(handle));
                     0
                 }
                 Err(code) => u64::from(code),
@@ -136,7 +138,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(session) => session,
                 Err(code) => return Some(u64::from(code)),
             };
-            let query = match ProxyQuery::read(ctx, memory, session, p(1), p(2)) {
+            let query = match ProxyQuery::read(ctx, memory, session, a[1], a[2]) {
                 Ok(query) => query,
                 Err(code) => return Some(u64::from(code)),
             };
@@ -154,7 +156,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (resolver, &WINHTTP_PROXY_RESULT): an error code.
         "WinHttpGetProxyResult" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
             let answer = with_handles(ctx, |handles| match handles.get(p(0)).map(|e| &e.item) {
@@ -185,17 +187,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_ptr(at + text_at, u64::from(text));
                 let _ = memory.write_bytes(at + port_at, &port.to_le_bytes());
             }
-            let _ = memory.write_u32(p(1), entries.len() as u32);
-            let _ = memory.write_ptr(p(1) + size, u64::from(block));
+            let _ = memory.write_u32_at(a[1], entries.len() as u32);
+            let _ = memory.write_ptr_at(a[1] + u64::from(size), u64::from(block));
             0
         }
-        // (&WINHTTP_PROXY_RESULT): its entries and their texts freed.
+        // (&WINHTTP_PROXY_RESULT): its entries and their texts freed (the
+        // entries OTW's own, below 4 GiB).
         "WinHttpFreeProxyResult" => {
-            if p(0) == 0 {
+            if a[0] == 0 {
                 return Some(0);
             }
-            let count = memory.read_u32(p(0)).unwrap_or(0).min(4096);
-            let block = memory.read_ptr(p(0) + size).unwrap_or(0) as u32;
+            let count = memory.read_u32_at(a[0]).unwrap_or(0).min(4096);
+            let block = memory.read_ptr_at(a[0] + u64::from(size)).unwrap_or(0) as u32;
             let (entry_size, text_at, _) = entry_layout(size);
             if block != 0 {
                 for i in 0..count {
@@ -206,8 +209,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 ctx.shared.borrow_mut().heap.free(block);
             }
-            let _ = memory.write_u32(p(0), 0);
-            let _ = memory.write_ptr(p(0) + size, 0);
+            let _ = memory.write_u32_at(a[0], 0);
+            let _ = memory.write_ptr_at(a[0] + u64::from(size), 0);
             0
         }
         _ => return None,

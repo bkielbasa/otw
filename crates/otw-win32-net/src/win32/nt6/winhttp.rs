@@ -19,7 +19,7 @@ use std::time::Duration;
 use super::fail;
 use crate::win32::inet::autoproxy::{self, ERROR_AUTODETECTION_FAILED as ERROR_WINHTTP_AUTODETECTION_FAILED};
 use crate::win32::netcfg::proxy::{ProxySettings, WinHttpDefault};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -94,18 +94,20 @@ pub struct ProxyQuery {
 impl ProxyQuery {
     /// Read from the call's (session, url, WINHTTP_AUTOPROXY_OPTIONS);
     /// what is wrong with them as WinHTTP's error.
-    pub fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u32, url_at: u32, options_at: u32) -> Result<ProxyQuery, u32> {
+    /// (The URL, the options and the script's name whole: a 64-bit
+    /// program's may be above 4 GiB, #2028.)
+    pub fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u32, url_at: u64, options_at: u64) -> Result<ProxyQuery, u32> {
         let connect_ms = super::winhttp_requests::session_connect_ms(ctx, session).ok_or(ERROR_INVALID_HANDLE)?;
         if url_at == 0 || options_at == 0 {
             return Err(ERROR_INVALID_PARAMETER);
         }
-        let url = super::read_text(memory, url_at, true);
+        let url = super::read_text_at(memory, url_at, true);
         // dwFlags, dwAutoDetectFlags, then lpszAutoConfigUrl (at 8 in
         // both layouts).
-        let flags = memory.read_u32(options_at).unwrap_or(0);
-        let detect = memory.read_u32(options_at + 4).unwrap_or(0);
-        let script_at = memory.read_ptr(options_at + 8).unwrap_or(0) as u32;
-        let named = if flags & AUTOPROXY_CONFIG_URL != 0 { Some(super::read_text(memory, script_at, true)) } else { None };
+        let flags = memory.read_u32_at(options_at).unwrap_or(0);
+        let detect = memory.read_u32_at(options_at + 4).unwrap_or(0);
+        let script_at = memory.read_ptr_at(options_at + 8).unwrap_or(0);
+        let named = if flags & AUTOPROXY_CONFIG_URL != 0 { Some(super::read_text_at(memory, script_at, true)) } else { None };
         let detecting = flags & AUTOPROXY_AUTO_DETECT != 0;
         if (!detecting && named.is_none()) || named.as_deref().is_some_and(str::is_empty) || (detecting && detect & (DETECT_DHCP | DETECT_DNS_A) == 0) {
             return Err(ERROR_INVALID_PARAMETER);
@@ -143,13 +145,16 @@ impl ProxyQuery {
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    // (Every structure and out whole, `w`: a 64-bit program's may be above
+    // 4 GiB, #2028; the session a handle of OTW's.)
     let p = |i: usize| a[i] as u32;
-    let size = memory.ptr_size();
+    let w = |i: usize| a[i];
+    let size = u64::from(memory.ptr_size());
     Some(match name {
         // WINHTTP_CURRENT_USER_IE_PROXY_CONFIG: fAutoDetect, then the
         // script's address, the proxy and the bypass list.
         "WinHttpGetIEProxyConfigForCurrentUser" => {
-            if p(0) == 0 {
+            if w(0) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let settings = ProxySettings::load();
@@ -161,28 +166,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 global_text(ctx, memory, bypass),
             ];
             // fAutoDetect: Settings' "Automatically detect settings" (#528).
-            let _ = memory.write_u32(p(0), u32::from(settings.auto_detect));
+            let _ = memory.write_u32_at(w(0), u32::from(settings.auto_detect));
             for (i, va) in fields.into_iter().enumerate() {
-                let _ = memory.write_ptr(p(0) + size + i as u32 * size, va);
+                let _ = memory.write_ptr_at(w(0) + size + i as u64 * size, va);
             }
             1
         }
         // WINHTTP_PROXY_INFO: dwAccessType, lpszProxy, lpszProxyBypass.
         "WinHttpGetDefaultProxyConfiguration" => {
-            if p(0) == 0 {
+            if w(0) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let default = WinHttpDefault::load();
             let access = if default.proxy.is_some() { NAMED_PROXY } else { NO_PROXY };
             let proxy = global_text(ctx, memory, default.proxy.as_deref());
             let bypass = global_text(ctx, memory, default.bypass.as_deref().filter(|_| default.proxy.is_some()));
-            let _ = memory.write_u32(p(0), access);
-            let _ = memory.write_ptr(p(0) + size, proxy);
-            let _ = memory.write_ptr(p(0) + 2 * size, bypass);
+            let _ = memory.write_u32_at(w(0), access);
+            let _ = memory.write_ptr_at(w(0) + size, proxy);
+            let _ = memory.write_ptr_at(w(0) + 2 * size, bypass);
             1
         }
         "WinHttpSetDefaultProxyConfiguration" => {
-            if p(0) == 0 {
+            if w(0) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let allowed = {
@@ -192,29 +197,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !allowed {
                 return Some(fail(ctx, ERROR_ACCESS_DENIED));
             }
-            let access = memory.read_u32(p(0)).unwrap_or(0);
-            let text = |memory: &mut dyn GuestMemory, at: u32| {
-                let va = memory.read_ptr(at).unwrap_or(0) as u32;
-                Some(super::read_text(memory, va, true)).filter(|t| !t.is_empty())
+            let access = memory.read_u32_at(w(0)).unwrap_or(0);
+            let text = |memory: &mut dyn GuestMemory, at: u64| {
+                let va = memory.read_ptr_at(at).unwrap_or(0);
+                Some(super::read_text_at(memory, va, true)).filter(|t| !t.is_empty())
             };
-            let proxy = if access == NAMED_PROXY { text(memory, p(0) + size) } else { None };
-            let bypass = if access == NAMED_PROXY { text(memory, p(0) + 2 * size) } else { None };
+            let proxy = if access == NAMED_PROXY { text(memory, w(0) + size) } else { None };
+            let bypass = if access == NAMED_PROXY { text(memory, w(0) + 2 * size) } else { None };
             WinHttpDefault { proxy, bypass }.save();
             1
         }
         // (flags, &url): WPAD by DHCP (the lease's option 252, #528),
         // then by DNS (`wpad.` and the DNS suffix and its parents).
         "WinHttpDetectAutoProxyConfigUrl" => {
-            if p(0) & (DETECT_DHCP | DETECT_DNS_A) == 0 || p(1) == 0 {
+            if p(0) & (DETECT_DHCP | DETECT_DNS_A) == 0 || w(1) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let _ = memory.write_ptr(p(1), 0);
+            let _ = memory.write_ptr_at(w(1), 0);
             let (dhcp, dns) = (p(0) & DETECT_DHCP != 0, p(0) & DETECT_DNS_A != 0);
             let found = crate::win32::slow::blocking(ctx, move || autoproxy::detect_by(dhcp, dns));
             match found {
                 Some(url) => {
                     let va = global_text(ctx, memory, Some(&url));
-                    let _ = memory.write_ptr(p(1), va);
+                    let _ = memory.write_ptr_at(w(1), va);
                     1
                 }
                 None => fail(ctx, ERROR_WINHTTP_AUTODETECTION_FAILED),
@@ -233,11 +238,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (session, url, WINHTTP_AUTOPROXY_OPTIONS, WINHTTP_PROXY_INFO)
         "WinHttpGetProxyForUrl" => {
-            let query = match ProxyQuery::read(ctx, memory, p(0), p(1), p(2)) {
+            let query = match ProxyQuery::read(ctx, memory, p(0), w(1), w(2)) {
                 Ok(query) => query,
                 Err(code) => return Some(fail(ctx, code)),
             };
-            if p(3) == 0 {
+            if w(3) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             match crate::win32::slow::blocking(ctx, move || query.answer()) {
@@ -245,9 +250,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let list = crate::win32::pac::proxy_list(&answer);
                     let access = if list.is_some() { NAMED_PROXY } else { NO_PROXY };
                     let proxy = global_text(ctx, memory, list.as_deref());
-                    let _ = memory.write_u32(p(3), access);
-                    let _ = memory.write_ptr(p(3) + size, proxy);
-                    let _ = memory.write_ptr(p(3) + 2 * size, 0);
+                    let _ = memory.write_u32_at(w(3), access);
+                    let _ = memory.write_ptr_at(w(3) + size, proxy);
+                    let _ = memory.write_ptr_at(w(3) + 2 * size, 0);
                     1
                 }
                 Err(code) => fail(ctx, code),
@@ -309,7 +314,7 @@ mod tests {
 
     /// A server that answers every request with a proxy auto-config
     /// script.
-    fn serve_script(script: &'static str) -> String {
+    pub(super) fn serve_script(script: &'static str) -> String {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -324,7 +329,7 @@ mod tests {
         format!("http://127.0.0.1:{port}/proxy.pac")
     }
 
-    const SCRIPT: &str = "function FindProxyForURL(url, host) {
+    pub(super) const SCRIPT: &str = "function FindProxyForURL(url, host) {
         if (isPlainHostName(host) || host == 'lower.example') return 'DIRECT';
         if (shExpMatch(url, 'https://*')) return 'PROXY tls.example:3128; DIRECT';
         return 'PROXY a.example:8080; PROXY b.example:8080';
@@ -448,3 +453,7 @@ mod tests {
         assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
     }
 }
+
+#[cfg(all(test, feature = "std"))]
+#[path = "winhttp_high_tests.rs"]
+mod high_tests;

@@ -226,7 +226,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     Some(match name {
         // (request, &supported, &first, &target)
         "WinHttpQueryAuthSchemes" => {
-            if p(1) == 0 || p(2) == 0 || p(3) == 0 {
+            // (The outs whole: a 64-bit program's may be above 4 GiB, #2028.)
+            if a[1] == 0 || a[2] == 0 || a[3] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let found = with_handles(ctx, |handles| match handles.get(p(0)).map(|e| &e.item) {
@@ -238,9 +239,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 None => Err(ERROR_INVALID_HANDLE),
             });
             result(found.map(|(supported, first, target)| {
-                let _ = memory.write_u32(p(1), supported);
-                let _ = memory.write_u32(p(2), first);
-                let _ = memory.write_u32(p(3), target);
+                let _ = memory.write_u32_at(a[1], supported);
+                let _ = memory.write_u32_at(a[2], first);
+                let _ = memory.write_u32_at(a[3], target);
             }))
         }
         // (request, target, scheme, user, password, params)
@@ -250,8 +251,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             // A NULL name: the logged-on user's (NTLM and Negotiate).
-            let user = if p(3) == 0 { String::new() } else { read_wide(memory, p(3)) };
-            let password = if p(4) == 0 { String::new() } else { read_wide(memory, p(4)) };
+            let user = if a[3] == 0 { String::new() } else { read_wide(memory, a[3]) };
+            let password = if a[4] == 0 { String::new() } else { read_wide(memory, a[4]) };
             result(with_handles(ctx, |handles| {
                 let request = handles.request_mut(p(0))?;
                 if scheme & ANSWERED == 0 {

@@ -175,7 +175,7 @@ pub(super) fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u3
         Op::WsReceive { buffer, size } => match receive_work(ctx, handle, size) {
             Ok((bytes, kind)) => {
                 if !bytes.is_empty() {
-                    let _ = memory.write_bytes(buffer as u32, &bytes);
+                    let _ = memory.write_bytes_at(buffer, &bytes);
                 }
                 (STATUS_READ_COMPLETE, Info::WebSocket(bytes.len() as u32, kind))
             }
@@ -221,7 +221,10 @@ fn complete_upgrade(ctx: &ApiContext, request_handle: u32, context: u64) -> Resu
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    // (The handles fit 32 bits: `p`; the buffers and outs whole, `w`: a
+    // 64-bit program's may be above 4 GiB, #2028.)
     let p = |i: usize| a[i] as u32;
+    let w = |i: usize| a[i];
     // These return an error code.
     let code = |r: Result<(), u32>| u64::from(r.err().unwrap_or(0));
     Some(match name {
@@ -236,10 +239,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if let Err(error) = connection(ctx, handle) {
                 return Some(u64::from(error));
             }
-            if kind == CLOSE_BUFFER || kind > CLOSE_BUFFER || (p(2) == 0 && p(3) != 0) {
+            if kind == CLOSE_BUFFER || kind > CLOSE_BUFFER || (w(2) == 0 && p(3) != 0) {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
-            let data = if p(3) == 0 { Vec::new() } else { memory.read_bytes(p(2), p(3).min(64 << 20) as usize).unwrap_or_default() };
+            let data = if p(3) == 0 { Vec::new() } else { memory.read_bytes_at(w(2), p(3).min(64 << 20) as usize).unwrap_or_default() };
             if asynchronous(ctx, handle) {
                 queue(ctx, memory, handle, Op::WsSend { kind, data });
                 0
@@ -253,14 +256,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if let Err(error) = connection(ctx, handle) {
                 return Some(u64::from(error));
             }
-            if p(1) == 0 || p(2) == 0 {
+            if w(1) == 0 || p(2) == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
             if asynchronous(ctx, handle) {
                 queue(ctx, memory, handle, Op::WsReceive { buffer: a[1], size: p(2) });
                 return Some(0);
             }
-            if p(3) == 0 || p(4) == 0 {
+            if w(3) == 0 || w(4) == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
             // Nothing yet: off the CPU, the call made again later (the
@@ -270,10 +273,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             code(receive_work(ctx, handle, p(2)).map(|(bytes, kind)| {
                 if !bytes.is_empty() {
-                    let _ = memory.write_bytes(p(1), &bytes);
+                    let _ = memory.write_bytes_at(w(1), &bytes);
                 }
-                let _ = memory.write_u32(p(3), bytes.len() as u32);
-                let _ = memory.write_u32(p(4), kind);
+                let _ = memory.write_u32_at(w(3), bytes.len() as u32);
+                let _ = memory.write_u32_at(w(4), kind);
             }))
         }
         // (socket, status, reason, its length in bytes)
@@ -283,10 +286,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(u64::from(error));
             }
             let status = a[1] as u16;
-            if p(3) > 123 || (p(2) == 0 && p(3) != 0) {
+            if p(3) > 123 || (w(2) == 0 && p(3) != 0) {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
-            let reason = if p(3) == 0 { Vec::new() } else { memory.read_bytes(p(2), p(3) as usize).unwrap_or_default() };
+            let reason = if p(3) == 0 { Vec::new() } else { memory.read_bytes_at(w(2), p(3) as usize).unwrap_or_default() };
             let wait = name == "WinHttpWebSocketClose";
             if asynchronous(ctx, handle) {
                 queue(ctx, memory, handle, if wait { Op::WsClose { status, reason } } else { Op::WsShutdown { status, reason } });
@@ -301,19 +304,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(connection) => connection,
                 Err(error) => return Some(u64::from(error)),
             };
-            if p(1) == 0 || p(4) == 0 {
+            if w(1) == 0 || w(4) == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
             let Some((status, reason)) = connection.close_status() else {
                 return Some(u64::from(ERROR_INVALID_OPERATION));
             };
-            let _ = memory.write_bytes(p(1), &status.to_le_bytes());
-            let _ = memory.write_u32(p(4), reason.len() as u32);
-            if (reason.len() as u32) > p(3) || (p(2) == 0 && !reason.is_empty()) {
+            let _ = memory.write_bytes_at(w(1), &status.to_le_bytes());
+            let _ = memory.write_u32_at(w(4), reason.len() as u32);
+            if (reason.len() as u32) > p(3) || (w(2) == 0 && !reason.is_empty()) {
                 return Some(u64::from(ERROR_INSUFFICIENT_BUFFER));
             }
             if !reason.is_empty() {
-                let _ = memory.write_bytes(p(2), &reason);
+                let _ = memory.write_bytes_at(w(2), &reason);
             }
             0
         }

@@ -59,7 +59,7 @@ use crate::win32::inet::tls::Lenience;
 use crate::win32::inet::url::{self, HttpUrl};
 use crate::win32::inet::errors;
 use crate::win32::netcfg::proxy::WinHttpDefault;
-use crate::win32::{own_code, ApiContext, GuestMemory};
+use crate::win32::{own_code, ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The entry of a handle's callback thread.
 pub const CALLBACK_THREAD: &str = "OTW_WinHttpCallbacks";
@@ -809,7 +809,7 @@ fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32, op: Op) -> 
         Op::Read { buffer, size } => match read_work(ctx, handle, size) {
             Ok(bytes) => {
                 if !bytes.is_empty() {
-                    let _ = memory.write_bytes(buffer as u32, &bytes);
+                    let _ = memory.write_bytes_at(buffer, &bytes);
                 }
                 (STATUS_READ_COMPLETE, Info::At(buffer, bytes.len() as u64))
             }
@@ -898,26 +898,31 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
 
 // ── The calls ──
 
-fn read_wide(memory: &mut dyn GuestMemory, va: u32) -> String {
-    super::read_text(memory, va, true)
+/// Wide text at a whole address (a 64-bit program's may be above 4 GiB,
+/// #2028).
+fn read_wide(memory: &mut dyn GuestMemory, va: u64) -> String {
+    super::read_text_at(memory, va, true)
 }
 
 /// Wide text of `length` characters (or up to its NUL when the length is
 /// 0 or -1).
-fn read_counted(memory: &mut dyn GuestMemory, va: u32, length: u32) -> String {
+fn read_counted(memory: &mut dyn GuestMemory, va: u64, length: u32) -> String {
     if va == 0 {
         return String::new();
     }
     if length == 0 || length == u32::MAX {
         return read_wide(memory, va);
     }
-    let bytes = memory.read_bytes(va, length.min(1 << 20) as usize * 2).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, length.min(1 << 20) as usize * 2).unwrap_or_default();
     let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
     String::from_utf16_lossy(&units)
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    // (The handles, HINTERNETs of OTW's, fit 32 bits: `p`; every address
+    // whole, `w`: a 64-bit program's may be above 4 GiB, #2028.)
     let p = |i: usize| a[i] as u32;
+    let w = |i: usize| a[i];
     let result = |r: Result<(), u32>| match r {
         Ok(()) => 1,
         Err(code) => fail(ctx, code),
@@ -925,12 +930,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     Some(match name {
         // (agent, access type, proxy, bypass, flags)
         "WinHttpOpen" => {
-            let list = read_wide(memory, p(2));
-            let bypass = read_wide(memory, p(3));
+            let list = read_wide(memory, w(2));
+            let bypass = read_wide(memory, w(3));
             let Some(proxy) = proxy_of(p(1), list, bypass) else {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             };
-            let session = Session { agent: read_wide(memory, p(0)), proxy };
+            let session = Session { agent: read_wide(memory, w(0)), proxy };
             with_handles(ctx, |handles| {
                 let handle = handles.add(Item::Session(session), None);
                 if let Some(entry) = handles.entries.get_mut(&handle) {
@@ -941,7 +946,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (session, server, port, reserved)
         "WinHttpConnect" => {
-            let host = read_wide(memory, p(1));
+            let host = read_wide(memory, w(1));
             let session = p(0);
             let connect = with_handles(ctx, |handles| match handles.get(session).map(|e| &e.item) {
                 Some(Item::Session(_)) if host.is_empty() => Err(ERROR_WINHTTP_INVALID_URL),
@@ -956,20 +961,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (connection, verb, object, version, referrer, accept types, flags)
         "WinHttpOpenRequest" => {
-            let verb = read_wide(memory, p(1));
-            let mut object = read_wide(memory, p(2));
+            let verb = read_wide(memory, w(1));
+            let mut object = read_wide(memory, w(2));
             if object.is_empty() {
                 object = "/".into();
             } else if !object.starts_with('/') && !object.contains("://") {
                 object.insert(0, '/');
             }
-            let version = read_wide(memory, p(3));
-            let referrer = read_wide(memory, p(4));
+            let version = read_wide(memory, w(3));
+            let referrer = read_wide(memory, w(4));
             let mut accept = Vec::new();
-            if p(5) != 0 {
-                let size = memory.ptr_size();
+            if w(5) != 0 {
+                let size = u64::from(memory.ptr_size());
                 for i in 0..64 {
-                    let item = memory.read_ptr(p(5) + i * size).unwrap_or(0) as u32;
+                    // (The array's strings whole too.)
+                    let item = memory.read_ptr_at(w(5) + i * size).unwrap_or(0);
                     if item == 0 {
                         break;
                     }
@@ -1020,7 +1026,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, headers, length, modifiers): WINHTTP_ADDREQ_FLAG_*
         // are WinINet's HTTP_ADDREQ_FLAG_*.
         "WinHttpAddRequestHeaders" => {
-            let text = read_counted(memory, p(1), p(2));
+            let text = read_counted(memory, w(1), p(2));
             if text.trim().is_empty() {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
@@ -1036,8 +1042,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // total length, context)
         "WinHttpSendRequest" => {
             let handle = p(0);
-            let extra = read_counted(memory, p(1), p(2));
-            let first = if p(3) != 0 && p(4) != 0 { memory.read_bytes(p(3), p(4).min(64 << 20) as usize).unwrap_or_default() } else { Vec::new() };
+            let extra = read_counted(memory, w(1), p(2));
+            let first = if w(3) != 0 && p(4) != 0 { memory.read_bytes_at(w(3), p(4).min(64 << 20) as usize).unwrap_or_default() } else { Vec::new() };
             let total = if p(5) == IGNORE_TOTAL_LENGTH && p(4) == 0 { Some(0) } else { Some(u64::from(p(5).max(p(4)))) };
             let prepared = with_handles(ctx, |handles| {
                 let entry = handles.get_mut(handle).ok_or(ERROR_INVALID_HANDLE)?;
@@ -1073,13 +1079,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, buffer, count, &written)
         "WinHttpWriteData" => {
             let handle = p(0);
-            let data = memory.read_bytes(p(1), p(2).min(64 << 20) as usize).unwrap_or_default();
+            let data = memory.read_bytes_at(w(1), p(2).min(64 << 20) as usize).unwrap_or_default();
             match write_work(ctx, handle, &data) {
                 Ok(written) => {
                     if asynchronous(ctx, handle) {
                         queue(ctx, memory, handle, Op::Write(written));
-                    } else if p(3) != 0 {
-                        let _ = memory.write_u32(p(3), written);
+                    } else if w(3) != 0 {
+                        let _ = memory.write_u32_at(w(3), written);
                     }
                     1
                 }
@@ -1112,8 +1118,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             match available_work(ctx, handle) {
                 Ok(count) => {
-                    if p(1) != 0 {
-                        let _ = memory.write_u32(p(1), count);
+                    if w(1) != 0 {
+                        let _ = memory.write_u32_at(w(1), count);
                     }
                     1
                 }
@@ -1123,8 +1129,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (request, buffer, count, &read)
         "WinHttpReadData" => {
             let handle = p(0);
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
+            if w(3) != 0 {
+                let _ = memory.write_u32_at(w(3), 0);
             }
             if asynchronous(ctx, handle) {
                 if let Err(code) = with_handles(ctx, |handles| handles.request_mut(handle).map(|_| ())) {
@@ -1135,11 +1141,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             match read_work(ctx, handle, p(2)) {
                 Ok(bytes) => {
-                    if !bytes.is_empty() && memory.write_bytes(p(1), &bytes).is_none() {
+                    if !bytes.is_empty() && memory.write_bytes_at(w(1), &bytes).is_none() {
                         return Some(fail(ctx, ERROR_INVALID_PARAMETER));
                     }
-                    if p(3) != 0 {
-                        let _ = memory.write_u32(p(3), bytes.len() as u32);
+                    if w(3) != 0 {
+                        let _ = memory.write_u32_at(w(3), bytes.len() as u32);
                     }
                     1
                 }
@@ -1147,7 +1153,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         // (request, info level and flags, name, buffer, &length, &index)
-        "WinHttpQueryHeaders" => result(query_headers(ctx, memory, p(0), p(1), p(2), p(3), p(4), p(5))),
+        "WinHttpQueryHeaders" => result(query_headers(ctx, memory, p(0), p(1), w(2), w(3), w(4), w(5))),
         "WinHttpCloseHandle" => {
             let handle = p(0);
             // An asynchronous handle whose callback wants HANDLE_CLOSING
@@ -1209,9 +1215,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }))
         }
         // (handle, option, buffer, length)
-        "WinHttpSetOption" => result(set_option(ctx, memory, p(0), p(1), p(2), p(3))),
+        "WinHttpSetOption" => result(set_option(ctx, memory, p(0), p(1), w(2), p(3))),
         // (handle, option, buffer, &length)
-        "WinHttpQueryOption" => result(query_option(ctx, memory, p(0), p(1), p(2), p(3))),
+        "WinHttpQueryOption" => result(query_option(ctx, memory, p(0), p(1), w(2), w(3))),
         // (url, length, flags, URL_COMPONENTS)
         "WinHttpCrackUrl" => {
             let scheme = |number: i32| match number {
@@ -1219,16 +1225,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 url::SCHEME_HTTPS => Some(SCHEME_HTTPS),
                 _ => None,
             };
-            if p(0) == 0 || p(3) == 0 {
+            if w(0) == 0 || w(3) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            if !read_counted(memory, p(0), p(1)).contains(':') {
+            if !read_counted(memory, w(0), p(1)).contains(':') {
                 return Some(fail(ctx, ERROR_WINHTTP_UNRECOGNIZED_SCHEME));
             }
-            result(super::inet::crack_url_as(memory, p(0), p(1), p(2), p(3), true, scheme))
+            result(super::inet::crack_url_as_at(memory, w(0), p(1), p(2), w(3), true, scheme))
         }
         // (URL_COMPONENTS, flags, buffer, &length in characters)
-        "WinHttpCreateUrl" => result(create_url(memory, p(0), p(2), p(3))),
+        "WinHttpCreateUrl" => result(create_url(memory, w(0), w(2), w(3))),
         CALLBACK_THREAD => u64::from(callback_thread(ctx, memory, p(0))),
         _ => return auth::call(ctx, memory, name, a).or_else(|| websocket::call(ctx, memory, name, a)).or_else(|| resolver::call(ctx, memory, name, a)),
     })
@@ -1237,12 +1243,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 /// WinHttpQueryHeaders: WINHTTP_QUERY_* are HttpQueryInfo's levels and
 /// flags; the header's name for WINHTTP_QUERY_CUSTOM comes on its own.
 #[allow(clippy::too_many_arguments)]
-fn query_headers(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info: u32, name: u32, buffer: u32, length: u32, index_at: u32) -> Result<(), u32> {
-    use super::inet::{header_info, write_header_info, HeaderSource};
+fn query_headers(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info: u32, name: u64, buffer: u64, length: u64, index_at: u64) -> Result<(), u32> {
+    use super::inet::{header_info, write_header_info_at, HeaderSource};
     if length == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
-    let index = if index_at != 0 { memory.read_u32(index_at).unwrap_or(0) as usize } else { 0 };
+    let index = if index_at != 0 { memory.read_u32_at(index_at).unwrap_or(0) as usize } else { 0 };
     let custom = read_wide(memory, name);
     let (text, indexed) = with_handles(ctx, |handles| {
         let entry = handles.get(handle).ok_or(ERROR_INVALID_HANDLE)?;
@@ -1255,24 +1261,24 @@ fn query_headers(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, in
         };
         header_info(&HeaderSource { verb: &request.verb, url: &request.url, version: &request.version, headers: &request.headers, head }, info, &custom, index)
     })?;
-    write_header_info(memory, &text, info, buffer, length, true)?;
+    write_header_info_at(memory, &text, info, buffer, length, true)?;
     if indexed && index_at != 0 {
-        let _ = memory.write_u32(index_at, index as u32 + 1);
+        let _ = memory.write_u32_at(index_at, index as u32 + 1);
     }
     Ok(())
 }
 
-/// WINHTTP_PROXY_INFO at `at`: its proxy.
-fn read_proxy_info(memory: &mut dyn GuestMemory, at: u32) -> Option<Proxy> {
-    let size = memory.ptr_size();
-    let access = memory.read_u32(at)?;
-    let list_at = memory.read_ptr(at + size).unwrap_or(0) as u32;
-    let bypass_at = memory.read_ptr(at + 2 * size).unwrap_or(0) as u32;
+/// WINHTTP_PROXY_INFO at `at`: its proxy (it and its strings whole).
+fn read_proxy_info(memory: &mut dyn GuestMemory, at: u64) -> Option<Proxy> {
+    let size = u64::from(memory.ptr_size());
+    let access = memory.read_u32_at(at)?;
+    let list_at = memory.read_ptr_at(at + size).unwrap_or(0);
+    let bypass_at = memory.read_ptr_at(at + 2 * size).unwrap_or(0);
     proxy_of(access, read_wide(memory, list_at), read_wide(memory, bypass_at))
 }
 
 /// WinHttpSetOption on a handle (or, with none, the process's: taken).
-fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u32, length: u32) -> Result<(), u32> {
+fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u64, length: u32) -> Result<(), u32> {
     if handle == 0 {
         return Ok(());
     }
@@ -1281,7 +1287,7 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
     }
     match option {
         OPTION_CONTEXT_VALUE => {
-            let value = memory.read_ptr(buffer).unwrap_or(0);
+            let value = memory.read_ptr_at(buffer).unwrap_or(0);
             with_handles(ctx, |handles| handles.get_mut(handle).map(|e| e.context = value).ok_or(ERROR_INVALID_HANDLE))
         }
         OPTION_PROXY => {
@@ -1334,7 +1340,7 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
                 // certificate of NULL): taken.
                 return Ok(());
             }
-            let value = memory.read_u32(buffer).unwrap_or(0);
+            let value = memory.read_u32_at(buffer).unwrap_or(0);
             with_handles(ctx, |handles| {
                 let entry = handles.get_mut(handle).ok_or(ERROR_INVALID_HANDLE)?;
                 entry.options.insert(option, value);
@@ -1345,7 +1351,7 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
 }
 
 /// WinHttpQueryOption on a handle.
-fn query_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u32, length: u32) -> Result<(), u32> {
+fn query_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, option: u32, buffer: u64, length: u64) -> Result<(), u32> {
     enum Value {
         Number(u32),
         Pointer(u64),
@@ -1417,27 +1423,27 @@ fn query_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, opt
     })?;
     let size = memory.ptr_size();
     match value {
-        Value::Number(number) => super::inet::write_option_checked(memory, buffer, length, &number.to_le_bytes()),
+        Value::Number(number) => super::inet::write_option_checked_at(memory, buffer, length, &number.to_le_bytes()),
         Value::Pointer(pointer) => {
             let bytes = if size == 8 { pointer.to_le_bytes().to_vec() } else { (pointer as u32).to_le_bytes().to_vec() };
-            super::inet::write_option_checked(memory, buffer, length, &bytes)
+            super::inet::write_option_checked_at(memory, buffer, length, &bytes)
         }
         Value::Text(text) => {
             // In bytes, without the NUL (with it, when asking for room).
             let units = text.encode_utf16().count() as u32;
-            let room = memory.read_u32(length).unwrap_or(0);
+            let room = memory.read_u32_at(length).unwrap_or(0);
             if buffer == 0 || room < (units + 1) * 2 {
-                let _ = memory.write_u32(length, (units + 1) * 2);
+                let _ = memory.write_u32_at(length, (units + 1) * 2);
                 return Err(ERROR_INSUFFICIENT_BUFFER);
             }
-            super::write_text(memory, buffer, &text, true);
-            let _ = memory.write_u32(length, units * 2);
+            super::write_text_at(memory, buffer, &text, true);
+            let _ = memory.write_u32_at(length, units * 2);
             Ok(())
         }
         // WINHTTP_PROXY_INFO, its strings GlobalAlloc'd for the caller.
         Value::Proxy(access, list, bypass) => {
-            let room = memory.read_u32(length).unwrap_or(0);
-            let _ = memory.write_u32(length, 3 * size);
+            let room = memory.read_u32_at(length).unwrap_or(0);
+            let _ = memory.write_u32_at(length, 3 * size);
             if buffer == 0 || room < 3 * size {
                 return Err(ERROR_INSUFFICIENT_BUFFER);
             }
@@ -1451,9 +1457,9 @@ fn query_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, opt
             };
             let list = text(memory, list);
             let bypass = text(memory, bypass);
-            let _ = memory.write_u32(buffer, access);
-            let _ = memory.write_ptr(buffer + size, list);
-            let _ = memory.write_ptr(buffer + 2 * size, bypass);
+            let _ = memory.write_u32_at(buffer, access);
+            let _ = memory.write_ptr_at(buffer + u64::from(size), list);
+            let _ = memory.write_ptr_at(buffer + 2 * u64::from(size), bypass);
             Ok(())
         }
     }
@@ -1475,17 +1481,18 @@ fn url_fields(size: u32) -> ([(u32, u32); 6], u32, u32) {
 }
 
 /// The URL URL_COMPONENTS at `at` make, or None when it has no host.
-pub fn url_of_components(memory: &mut dyn GuestMemory, at: u32) -> Option<String> {
+pub fn url_of_components(memory: &mut dyn GuestMemory, at: u64) -> Option<String> {
     let size = memory.ptr_size();
     let (fields, scheme_at, port_at) = url_fields(size);
     let mut parts: Vec<String> = Vec::new();
     for (pointer_at, length_at) in fields {
-        let pointer = memory.read_ptr(at + pointer_at).unwrap_or(0) as u32;
-        let length = memory.read_u32(at + length_at).unwrap_or(0);
+        // (Its parts' pointers whole, as the structure is.)
+        let pointer = memory.read_ptr_at(at + u64::from(pointer_at)).unwrap_or(0);
+        let length = memory.read_u32_at(at + u64::from(length_at)).unwrap_or(0);
         parts.push(if pointer == 0 { String::new() } else { read_counted(memory, pointer, length) });
     }
     let [scheme, host, user, password, path, extra]: [String; 6] = parts.try_into().ok()?;
-    let number = memory.read_u32(at + scheme_at).unwrap_or(0) as i32;
+    let number = memory.read_u32_at(at + u64::from(scheme_at)).unwrap_or(0) as i32;
     let scheme = if scheme.is_empty() {
         match number {
             SCHEME_HTTPS => "https".to_string(),
@@ -1497,7 +1504,7 @@ pub fn url_of_components(memory: &mut dyn GuestMemory, at: u32) -> Option<String
     if host.is_empty() {
         return None;
     }
-    let port = memory.read_bytes(at + port_at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    let port = memory.read_bytes_at(at + u64::from(port_at), 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
     let default = match scheme.as_str() {
         "https" => 443,
         "http" => 80,
@@ -1526,21 +1533,24 @@ pub fn url_of_components(memory: &mut dyn GuestMemory, at: u32) -> Option<String
 
 /// WinHttpCreateUrl: the URL in `buffer`, `*length` characters of room
 /// (the length written without its NUL, or the room needed with it).
-fn create_url(memory: &mut dyn GuestMemory, components: u32, buffer: u32, length: u32) -> Result<(), u32> {
+fn create_url(memory: &mut dyn GuestMemory, components: u64, buffer: u64, length: u64) -> Result<(), u32> {
     if components == 0 || length == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
     let text = url_of_components(memory, components).ok_or(ERROR_INVALID_PARAMETER)?;
     let units = text.encode_utf16().count() as u32;
-    let room = memory.read_u32(length).unwrap_or(0);
+    let room = memory.read_u32_at(length).unwrap_or(0);
     if buffer == 0 || room < units + 1 {
-        let _ = memory.write_u32(length, units + 1);
+        let _ = memory.write_u32_at(length, units + 1);
         return Err(ERROR_INSUFFICIENT_BUFFER);
     }
-    super::write_text(memory, buffer, &text, true);
-    let _ = memory.write_u32(length, units);
+    super::write_text_at(memory, buffer, &text, true);
+    let _ = memory.write_u32_at(length, units);
     Ok(())
 }
 
 #[cfg(all(test, feature = "std"))]
 mod tests;
+
+#[cfg(all(test, feature = "std"))]
+mod high_tests;

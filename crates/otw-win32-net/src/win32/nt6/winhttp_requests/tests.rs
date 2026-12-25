@@ -616,7 +616,7 @@ fn urls_are_cracked_and_made_with_winhttps_scheme_numbers() {
 const USER_PW: &str = "Basic dXNlcjpwdw==";
 
 /// A server that wants `USER_PW`, offering `schemes`.
-fn guarded(schemes: &'static str) -> Server {
+pub(super) fn guarded(schemes: &'static str) -> Server {
     Server::start(move |request| {
         if request.contains(&format!("Authorization: {USER_PW}\r\n")) {
             b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nwelcome".to_vec()
@@ -880,7 +880,7 @@ fn a_proxys_407_to_a_tunnel_is_the_requests_answer_and_credentials_go_with_the_c
 /// A WebSocket echo server: the handshake (its accept wrong when
 /// `wrong_accept`), then every data frame sent back as it came, and the
 /// close answered with the same status and reason. The frames it got.
-fn echo_server(wrong_accept: bool) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<crate::win32::inet::websocket::Frame>>>) {
+pub(super) fn echo_server(wrong_accept: bool) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<crate::win32::inet::websocket::Frame>>>) {
     use crate::win32::inet::websocket::{accept_for, decode, encode, CLOSE};
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
