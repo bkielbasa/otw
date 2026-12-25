@@ -391,7 +391,8 @@ def patterns(bound):
     return _compiled[key]
 
 
-CUT_WHOLE = re.compile(r"\s*" + CUT + r"\s*")
+# A cut argument, or one plus an offset (`p(1) + 4`, #2028).
+CUT_WHOLE = re.compile(r"\s*" + CUT + r"(?:\s*\+\s*[\w.]+(?:\(\))?(?:\s*\*\s*[\w.]+)?)*\s*")
 # A line that hands on values, not addresses, says so.
 VALUES = "guard: values"
 
@@ -468,6 +469,82 @@ def pattern_names(pattern):
 BINDING = re.compile(r"\b(let|for)\s+(\(.*?\)|&?(?:mut\s+)?[a-z_]\w*(?:\s*:\s*[\w\[\]; ]+?)?)\s*(=|in)\s*")
 
 
+def top_end(text, stops):
+    """The index of the first of `stops` in `text` outside brackets (or
+    the text's length)."""
+    depth = 0
+    for i, c in enumerate(text):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif c in stops and depth == 0:
+            return i
+    return len(text)
+
+
+def block_tail(inner):
+    """A block's value: what follows its last statement."""
+    at, depth = -1, 0
+    for i, c in enumerate(inner):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == ";" and depth == 0:
+            at = i
+    return inner[at + 1:].strip()
+
+
+def branch_values(value):
+    """The values an expression can give (#2028): itself, or each branch's
+    of an `if` / `match` (a block's tail, an arm's value), nested ones
+    followed."""
+    value = value.strip()
+    if value.startswith("{") and closing(value, 0) == len(value) - 1:
+        return branch_values(block_tail(value[1:-1]))
+    if not re.match(r"(?:if|match)\b", value):
+        return [value]
+    is_match = value.startswith("match")
+    out, i = [], 0
+    while i < len(value):
+        if value[i] in "([":
+            end = closing(value, i)
+            i = (end if end is not None else len(value)) + 1
+            continue
+        if value[i] != "{":
+            i += 1
+            continue
+        end = closing(value, i)
+        if end is None:
+            break
+        inner = value[i + 1:end]
+        if not is_match:
+            out += branch_values(block_tail(inner))
+        else:
+            j = 0
+            while True:
+                arrow = inner.find("=>", j)
+                if arrow < 0:
+                    break
+                rest = inner[arrow + 2:]
+                body = rest.lstrip()
+                skip = len(rest) - len(body)
+                if body.startswith("{"):
+                    stop = closing(body, 0)
+                    stop = len(body) - 1 if stop is None else stop
+                    out += branch_values(body[:stop + 1])
+                    j = arrow + 2 + skip + stop + 1
+                else:
+                    stop = top_end(body, ",")
+                    out += branch_values(body[:stop])
+                    j = arrow + 2 + skip + stop + 1
+        i = end + 1
+    return out
+
+
 def bound_names(code):
     """The locals an arm's code binds to cut arguments (#2020): `let x =
     p(3);`, `let (a, b) = (p(1), p(2));`, and the names a `for` takes from
@@ -478,6 +555,15 @@ def bound_names(code):
         rest = code[m.end():]
         rest_s = rest.lstrip()
         start = len(rest) - len(rest_s)
+        if m.group(1) == "let" and re.match(r"(?:if|match)\b", rest_s):
+            # A local bound from an `if` / `match`: each branch's value,
+            # a cut argument or a tuple holding some (#2028).
+            cuts = set()
+            for value in branch_values(rest_s[:top_end(rest_s, ";")]):
+                cuts |= {None} if is_cut(value) else literal_cuts(value) if value[:1] == "(" else set()
+            bound = pattern_names(m.group(2))
+            names |= {name for i, name in bound.items() if (i in cuts if i is not None else None in cuts)}
+            continue
         if rest_s[:1] in "([&":
             at = start + (1 if rest_s[0] == "&" else 0)
             end = closing(rest, at)
@@ -545,6 +631,12 @@ def found_in(path, text, survey):
         for offset, (line, code) in enumerate(zip(body, codes)):
             if VALUES in line:
                 continue
+            # A method chain on the lines after (`memory\n.read_bytes(..)`)
+            # is read as this line's (#2028).
+            for later in codes[offset + 1:]:
+                if not later.lstrip().startswith("."):
+                    break
+                code = code.rstrip() + later.strip()
             if any(pattern.search(code) for pattern in found):
                 yield names, f"{path}:{first + offset + 1}: {guarded} uses a cut argument as an address: {line.strip()}"
             elif passed_on(code):
@@ -881,6 +973,39 @@ def self_test():
 '''
     found = check_text("x.rs", dispatch)
     assert len(found) == 3 and "x.rs:2" in found[0] and "x.rs:3" in found[1] and "x.rs:6" in found[2], found
+    # A local from an `if` / `match`, a tuple of them destructured, a cut
+    # argument plus an offset (#2028); branches giving whole ones or
+    # values pass.
+    branches = '''
+        "PathCombineW" => {
+            let (target, first, second) = if name == "PathAppendW" { (args[0], args[0], args[1]) } else { (args[0], args[1], args[2]) };
+            let out = if args[1] == 0 { 0 } else { p(1) };
+            let at = match kind {
+                1 => p(2),
+                2 => { let x = 1; args[3] }
+                _ => if wide { p(4) } else { 0 },
+            };
+            let size = if args[1] == 0 { 0 } else { memory.read_u32_at(w(1)).unwrap_or(0) };
+            let (index, count) = if wide { (0, args[5]) } else { (1, 2) };
+            let next = p(6) + 4;
+            let whole = if wide { w(1) } else { w(2) };
+            write_wide(memory, target, &path, true);
+            let _ = read_wstr(memory, second);
+            let _ = memory.write_u32(out, 1);
+            let _ = memory.write_u32(at, 1);
+            let _ = memory.write_u32(size, 1);
+            let _ = memory.write_u32(index, count);
+            let _ = memory.write_u32(next, 1);
+            let _ = memory.write_u32(whole, 1);
+            let bytes = memory
+                .read_bytes(args[7], 4)
+                .unwrap_or_default();
+            let fine = memory
+                .read_bytes_at(w(7), 4);
+        }
+'''
+    found = check_text("x.rs", branches)
+    assert [f.split(":")[1] for f in found] == ["14", "15", "16", "17", "20", "22"], found
     self_test_reach()
     print("high-pointer-guard self-test: ok")
 

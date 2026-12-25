@@ -804,7 +804,7 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             // SDK version, [swap chain desc, &swap chain,] &device,
             // &level, &context)
             let with_swap_chain = name == "D3D11CreateDeviceAndSwapChain";
-            let (device_out, level_out, context_out) = if with_swap_chain { (p(9), p(10), p(11)) } else { (p(7), p(8), p(9)) };
+            let (device_out, context_out) = if with_swap_chain { (p(9), p(11)) } else { (p(7), p(9)) };
             if disabled() {
                 for out in [device_out, context_out] {
                     put_ptr(memory, out, 0);
@@ -835,8 +835,10 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
                     None => return E_INVALIDARG,
                 }
             };
-            if level_out != 0 {
-                let _ = memory.write_u32(level_out, level);
+            // The level's out at its whole address (#2028).
+            let level_at = a.get(if with_swap_chain { 10 } else { 8 }).copied().unwrap_or(0);
+            if level_at != 0 {
+                let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, level_at, level);
             }
             if device_out == 0 && context_out == 0 && !with_swap_chain {
                 return S_FALSE;
