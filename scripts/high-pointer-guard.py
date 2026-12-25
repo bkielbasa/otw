@@ -697,6 +697,43 @@ GUARDED = {
     "WSASocketA", "WSASocketW", "WSADuplicateSocketA", "WSADuplicateSocketW",
     # WinINet's status callback (nt6/inet.rs).
     "InternetSetStatusCallback", "InternetSetStatusCallbackA", "InternetSetStatusCallbackW",
+    # Round 16 (#2028). KERNEL32's small functions (smallapi/kernel32.rs): the
+    # A file forms, atoms, NUMA and firmware outs, number formats.
+    "AddAtomW", "FindAtomW", "GetAtomNameW", "GlobalGetAtomNameW", "CopyFileExA",
+    "CreateDirectoryExA", "CreateDirectoryExW", "CreateSemaphoreExA", "GetCompressedFileSizeA",
+    "GetFileAttributesExA", "GetFinalPathNameByHandleA", "GetFirmwareType", "IsProcessCritical",
+    "GetNumaAvailableMemoryNode", "GetNumaAvailableMemoryNodeEx", "GetNumaNodeProcessorMaskEx",
+    "GetNumaProximityNode", "GetNumaProximityNodeEx", "GetNumberFormatEx",
+    "GetPhysicallyInstalledSystemMemory", "EncodeSystemPointer", "DecodeSystemPointer",
+    # XP-era KERNEL32 (xp.rs): counters, code pages, pointers, disk space, formats.
+    "QueryPerformanceCounter", "QueryPerformanceFrequency", "GetCPInfo", "DosDateTimeToFileTime",
+    "EncodePointer", "DecodePointer", "FreeEnvironmentStringsA", "GetDiskFreeSpaceExA",
+    "GetDiskFreeSpaceExW", "GetNumberFormatA", "GetNumberFormatW", "GetProcessAffinityMask",
+    "SetDllDirectoryA", "SetDllDirectoryW",
+    # USER32's A window texts, resource loads and MDI accelerators (user/dispatch.rs).
+    "SetWindowTextA", "GetWindowTextA", "LoadBitmapA", "LoadCursorA", "LoadCursorFromFileA",
+    "LoadIconA", "LoadImageA", "TranslateMDISysAccel",
+    # Menus and accelerators (menu.rs).
+    "AppendMenuA", "AppendMenuW", "InsertMenuA", "InsertMenuW", "ModifyMenuA", "ModifyMenuW",
+    "GetMenuStringA", "GetMenuStringW", "LoadMenuA", "LoadMenuW", "LoadMenuIndirectA",
+    "LoadMenuIndirectW", "TrackPopupMenuEx", "LoadAcceleratorsA", "CopyAcceleratorTableA",
+    "TranslateAcceleratorA", "InsertMenuItemA", "InsertMenuItemW", "SetMenuItemInfoA",
+    "SetMenuItemInfoW", "GetMenuItemInfoA", "GetMenuItemInfoW",
+    # Window stations and desktops (sandbox/desktop.rs).
+    "CreateDesktopA", "CreateDesktopW", "CreateDesktopExA", "CreateDesktopExW", "OpenDesktopA",
+    "OpenDesktopW", "CreateWindowStationA", "CreateWindowStationW", "OpenWindowStationA",
+    "OpenWindowStationW", "GetUserObjectInformationA", "GetUserObjectInformationW",
+    "GetUserObjectSecurity", "GetKernelObjectSecurity",
+    # Windows metafiles (wmf.rs).
+    "CreateMetaFileA", "CreateMetaFileW", "GetMetaFileA", "GetMetaFileW", "SetMetaFileBitsEx",
+    "GetMetaFileBitsEx", "CopyMetaFileA", "CopyMetaFileW", "PlayMetaFileRecord", "EnumMetaFile",
+    "SetWinMetaFileBits", "GetWinMetaFileBits",
+    # The W functions done in UTF-16 (unicode/native.rs) and SHELL32's frees (shell.rs).
+    "FindWindowExA", "FindWindowExW", "FreeEnvironmentStringsW", "SHGetNameFromIDList", "ILFree",
+    # Dialogs (controls.rs).
+    "DialogBoxParamA", "CreateDialogParamA", "DialogBoxIndirectParamA",
+    "CreateDialogIndirectParamA", "SetDlgItemTextA", "GetDlgItemTextA", "GetDlgItemInt",
+    "MapDialogRect",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
