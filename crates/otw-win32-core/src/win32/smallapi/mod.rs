@@ -162,13 +162,8 @@ fn set_error(ctx: &ApiContext, code: u32) {
 }
 
 /// A program's text at `va`: UTF-16 for a W function, else the code
-/// page's bytes, a unit each (OTW's code page has one byte a character).
-fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
-    read_text_at(memory, va.into(), wide)
-}
-
-/// [`read_text`] at a whole address (a 64-bit program's may be above
-/// 4 GiB, #2080).
+/// page's bytes, a unit each (OTW's code page has one byte a character),
+/// at a whole address (a 64-bit program's may be above 4 GiB, #2080).
 fn read_text_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide {
         return unicode::read_wstr_at(memory, va);
