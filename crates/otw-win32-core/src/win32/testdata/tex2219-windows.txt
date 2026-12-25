@@ -1,0 +1,221 @@
+== answers
+IsThemeActive=1 IsAppThemed=1
+dialog initial enabled=1
+dialog ENABLETAB hr=00000000 enabled=1
+dialog DISABLE hr=00000000 enabled=0
+dialog ENABLE hr=00000000 enabled=1
+dialog USETABTEXTURE hr=00000000 enabled=1
+dialog 0 hr=00000000 enabled=1
+dialog ENABLETAB hr=00000000 enabled=1
+dialog USEAEROWIZARDTABTEXTURE hr=00000000 enabled=1
+dialog ENABLEAEROWIZARDTAB hr=00000000 enabled=1
+dialog DISABLE|ENABLE hr=00000000 enabled=0
+dialog DISABLE|ENABLETAB hr=00000000 enabled=0
+dialog DISABLE hr=00000000 enabled=0
+plain ENABLETAB hr=00000000 enabled=1
+static ENABLETAB hr=00000000 enabled=1
+null ENABLETAB hr=80070578 enabled=0
+bogus ENABLETAB hr=80070578
+== ctlcolor
+place static 11,33,191,49
+place check 11,55,191,71
+place group 11,78,236,159
+texture DISABLE enabled=0
+WM_CTLCOLORDLG memdc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+  fill y=0 f0f0f0
+  fill changes=1 xvaries=0
+WM_CTLCOLORSTATIC memdc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+  fill y=0 f0f0f0
+  fill changes=1 xvaries=0
+WM_CTLCOLORSTATIC(group) memdc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+  fill y=0 f0f0f0
+  fill changes=1 xvaries=0
+WM_CTLCOLORBTN memdc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+WM_CTLCOLOREDIT memdc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORLISTBOX memdc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORMSGBOX memdc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+WM_CTLCOLORSCROLLBAR memdc ret==sent=1 mode=2 bk=ffffff text=f0f0f0 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=0 0x0 bpp=0
+WM_CTLCOLORDLG owndc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+WM_CTLCOLORSTATIC owndc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+WM_CTLCOLORSTATIC(group) owndc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+WM_CTLCOLORBTN owndc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+WM_CTLCOLOREDIT owndc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORLISTBOX owndc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORMSGBOX owndc ret==sent=1 mode=2 bk=f0f0f0 text=000000 org=7,9 brush=sysbrush(15) type=2 getobject=16 style=0 color=f0f0f0
+WM_CTLCOLORSCROLLBAR owndc ret==sent=1 mode=2 bk=ffffff text=f0f0f0 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=0 0x0 bpp=0
+same static/check=1 static/btn=1 static/dlg=1
+not-a-child ret==static=1 org=7,9 mode=2
+null-control ret==static=1 org=7,9 mode=2
+texture ENABLETAB enabled=1
+WM_CTLCOLORDLG memdc ret==sent=1 mode=2 bk=030201 text=060504 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+  fill y=0 f9f9f9
+  fill changes=1 xvaries=0
+WM_CTLCOLORSTATIC memdc ret==sent=1 mode=1 bk=f0f0f0 text=060504 org=-11,-33 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+  fill y=0 f9f9f9
+  fill changes=1 xvaries=0
+WM_CTLCOLORSTATIC(group) memdc ret==sent=1 mode=1 bk=f0f0f0 text=060504 org=-11,-78 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+  fill y=0 f9f9f9
+  fill changes=1 xvaries=0
+WM_CTLCOLORBTN memdc ret==sent=1 mode=1 bk=f0f0f0 text=060504 org=-11,-55 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+WM_CTLCOLOREDIT memdc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORLISTBOX memdc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORMSGBOX memdc ret==sent=1 mode=2 bk=030201 text=060504 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+WM_CTLCOLORSCROLLBAR memdc ret==sent=1 mode=2 bk=ffffff text=f0f0f0 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=0 0x0 bpp=0
+WM_CTLCOLORDLG owndc ret==sent=1 mode=2 bk=030201 text=060504 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+WM_CTLCOLORSTATIC owndc ret==sent=1 mode=1 bk=f0f0f0 text=060504 org=-11,-33 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+WM_CTLCOLORSTATIC(group) owndc ret==sent=1 mode=1 bk=f0f0f0 text=060504 org=-11,-78 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+WM_CTLCOLORBTN owndc ret==sent=1 mode=1 bk=f0f0f0 text=060504 org=-11,-55 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+WM_CTLCOLOREDIT owndc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORLISTBOX owndc ret==sent=1 mode=2 bk=ffffff text=000000 org=7,9 brush=sysbrush(5) type=2 getobject=16 style=0 color=ffffff
+WM_CTLCOLORMSGBOX owndc ret==sent=1 mode=2 bk=030201 text=060504 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=32 1x1 bpp=32
+WM_CTLCOLORSCROLLBAR owndc ret==sent=1 mode=2 bk=ffffff text=f0f0f0 org=7,9 brush=other type=2 getobject=16 style=3 color=000000 pattern=0 0x0 bpp=0
+same static/check=1 static/btn=1 static/dlg=1
+not-a-child ret==static=1 org=-277,-253 mode=1
+null-control ret==static=1 org=23,47 mode=1
+== erase
+erase DISABLE ret=1 mode=2 c(5,5)=f0f0f0 c(mid)=f0f0f0 c(end)=f0f0f0
+printclient DISABLE ret=0 c(5,5)=ff00ff c(mid)=ff00ff
+erase ENABLETAB ret=1 mode=2 c(5,5)=f9f9f9 c(mid)=f9f9f9 c(end)=f9f9f9
+printclient ENABLETAB ret=1 c(5,5)=f9f9f9 c(mid)=f9f9f9
+== pixels
+pixels no-tab DISABLE
+  static right (188,41) screen=f0f0f0 print=f0f0f0
+  static top-right (190,33) screen=f0f0f0 print=f0f0f0
+  check right (188,63) screen=f0f0f0 print=f0f0f0
+  check box-left (11,55) screen=f0f0f0 print=f0f0f0
+  radio right (198,109) screen=f0f0f0 print=f0f0f0
+  group inside (230,153) screen=f0f0f0 print=f0f0f0
+  group label-right (216,80) screen=f0f0f0 print=f0f0f0
+  push corner (255,33) screen=f0f0f0 print=f0f0f0
+  free bottom-right (354,189) screen=f0f0f0 print=f0f0f0
+  free top-left (3,3) screen=f0f0f0 print=f0f0f0
+  free mid (220,180) screen=f0f0f0 print=f0f0f0
+pixels no-tab ENABLETAB
+  static right (188,41) screen=f9f9f9 print=f9f9f9
+  static top-right (190,33) screen=f9f9f9 print=f9f9f9
+  check right (188,63) screen=f9f9f9 print=f9f9f9
+  check box-left (11,55) screen=f9f9f9 print=f9f9f9
+  radio right (198,109) screen=f9f9f9 print=f9f9f9
+  group inside (230,153) screen=f9f9f9 print=f9f9f9
+  group label-right (216,80) screen=f9f9f9 print=f9f9f9
+  push corner (255,33) screen=f9f9f9 print=f9f9f9
+  free bottom-right (354,189) screen=f9f9f9 print=f9f9f9
+  free top-left (3,3) screen=f9f9f9 print=f9f9f9
+  free mid (220,180) screen=f9f9f9 print=f9f9f9
+tab z: next=-1 prev=15
+pixels with-tab DISABLE
+  static right (188,41) screen=f0f0f0 print=f0f0f0
+  static top-right (190,33) screen=f0f0f0 print=f0f0f0
+  check right (188,63) screen=f0f0f0 print=f0f0f0
+  check box-left (11,55) screen=f0f0f0 print=f0f0f0
+  radio right (198,109) screen=f0f0f0 print=f0f0f0
+  group inside (230,153) screen=f0f0f0 print=f0f0f0
+  group label-right (216,80) screen=f0f0f0 print=f0f0f0
+  push corner (255,33) screen=f0f0f0 print=f0f0f0
+  free bottom-right (354,189) screen=f9f9f9 print=f9f9f9
+  free top-left (3,3) screen=f9f9f9 print=f9f9f9
+  free mid (220,180) screen=f9f9f9 print=f9f9f9
+tab z: next=-1 prev=15
+pixels with-tab ENABLETAB
+  static right (188,41) screen=f9f9f9 print=f9f9f9
+  static top-right (190,33) screen=f9f9f9 print=f9f9f9
+  check right (188,63) screen=f9f9f9 print=f9f9f9
+  check box-left (11,55) screen=f9f9f9 print=f9f9f9
+  radio right (198,109) screen=f9f9f9 print=f9f9f9
+  group inside (230,153) screen=f9f9f9 print=f9f9f9
+  group label-right (216,80) screen=f9f9f9 print=f9f9f9
+  push corner (255,33) screen=f9f9f9 print=f9f9f9
+  free bottom-right (354,189) screen=f9f9f9 print=f9f9f9
+  free top-left (3,3) screen=f9f9f9 print=f9f9f9
+  free mid (220,180) screen=f9f9f9 print=f9f9f9
+== sends
+paint static DISABLE
+  got WM_CTLCOLORSTATIC from id 10
+printclient static DISABLE
+  got WM_CTLCOLORSTATIC from id 10
+paint check DISABLE
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 11
+printclient check DISABLE
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 11
+paint group DISABLE
+  got WM_CTLCOLORSTATIC from id 12
+  got WM_CTLCOLORDLG from id 0
+printclient group DISABLE
+  got WM_CTLCOLORSTATIC from id 12
+  got WM_CTLCOLORDLG from id 0
+paint radio DISABLE
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 13
+printclient radio DISABLE
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 13
+paint push DISABLE
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORBTN from id 14
+printclient push DISABLE
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORBTN from id 14
+paint edit DISABLE
+  got WM_CTLCOLOREDIT from id 15
+printclient edit DISABLE
+  got WM_CTLCOLOREDIT from id 15
+paint static ENABLETAB
+  got WM_CTLCOLORSTATIC from id 10
+printclient static ENABLETAB
+  got WM_CTLCOLORSTATIC from id 10
+paint check ENABLETAB
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 11
+printclient check ENABLETAB
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 11
+paint group ENABLETAB
+  got WM_CTLCOLORSTATIC from id 12
+  got WM_CTLCOLORDLG from id 0
+printclient group ENABLETAB
+  got WM_CTLCOLORSTATIC from id 12
+  got WM_CTLCOLORDLG from id 0
+paint radio ENABLETAB
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 13
+printclient radio ENABLETAB
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORSTATIC from id 13
+paint push ENABLETAB
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORBTN from id 14
+printclient push ENABLETAB
+  got WM_CTLCOLORDLG from id 0
+  got WM_CTLCOLORBTN from id 14
+paint edit ENABLETAB
+  got WM_CTLCOLOREDIT from id 15
+printclient edit ENABLETAB
+  got WM_CTLCOLOREDIT from id 15
+== flags
+flags never enabled=1 static=sysbrush(15) mode=2 erase=f0f0f0
+flags 0 enabled=1 static=sysbrush(15) mode=2 erase=f0f0f0
+flags 1 enabled=0 static=sysbrush(15) mode=2 erase=f0f0f0
+flags 2 enabled=1 static=sysbrush(15) mode=2 erase=f0f0f0
+flags 4 enabled=1 static=sysbrush(15) mode=2 erase=f9f9f9
+flags 6 enabled=1 static=sysbrush(15) mode=2 erase=f9f9f9
+flags 8 enabled=1 static=sysbrush(15) mode=2 erase=ffffff
+flags a enabled=1 static=sysbrush(15) mode=2 erase=ffffff
+flags 3 enabled=0 static=sysbrush(15) mode=2 erase=f0f0f0
+flags 7 enabled=0 static=sysbrush(15) mode=2 erase=f0f0f0
+flags 16 enabled=1 static=sysbrush(15) mode=2 erase=f9f9f9
+flags 20 enabled=1 static=sysbrush(15) mode=2 erase=f0f0f0
+== lazy
+lazy a-fresh static=sysbrush(15)
+lazy a-after-erase static=other
+lazy a-disabled static=sysbrush(15)
+lazy a-enabled-again static=other
+lazy b-after-printclient static=sysbrush(15)
+lazy c-after-resize static=sysbrush(15)
+lazy d-ctlcolordlg dlg=other
+lazy d-after-ctlcolordlg static=other
+lazy e-erased-before-enable static=sysbrush(15)
+lazy f-shown-no-pump static=other
+lazy f-updated static=other
+exit=0

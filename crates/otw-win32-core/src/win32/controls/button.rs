@@ -341,7 +341,9 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
             }
         }
         7 => {
-            let (text_color, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
+            // A group box asks WM_CTLCOLORSTATIC, as check boxes and
+            // radio buttons do, with comctl32 5 and 6 (tex2219.c, #2219).
+            let (text_color, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORSTATIC, hdc);
             let _ = text_color;
             let truetype = control_truetype(ctx, hwnd);
             let face = control_face(ctx, hwnd);
@@ -353,7 +355,12 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 (user::text_width_in(face, &text), face.height)
             };
             let top = label_height / 2;
-            let _ = fill;
+            // (The label's background: the brush the parent answered, a
+            // dialog's tab-page texture among them, #2219.)
+            let label_back = match fill {
+                gfx::Fill::Solid(color) => color,
+                _ => sys_color(15),
+            };
             with_client(ctx, hwnd, |p| {
                 // Group boxes are transparent: only the frame and caption.
                 let frame = Rect::new(0, top, cw, ch);
@@ -377,7 +384,7 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 p.vline(frame.right - 1, frame.top, frame.bottom, sys_color(20));
                 let width = label_width;
                 if width > 0 {
-                    p.fill(Rect::new(7, 0, 9 + width + 2, label_height), sys_color(15));
+                    p.fill(Rect::new(7, 0, 9 + width + 2, label_height), label_back);
                     if truetype {
                         return;
                     }
@@ -393,7 +400,9 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
             }
         }
         2 | 3 | 4 | 5 | 6 | 9 => {
-            let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
+            // Check boxes and radio buttons ask WM_CTLCOLORSTATIC, with
+            // comctl32 5 and 6 (tex2219.c's sends, #2219).
+            let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORSTATIC, hdc);
             let truetype = control_truetype(ctx, hwnd);
             let face = control_face(ctx, hwnd);
             let radio = kind == 4 || kind == 9;

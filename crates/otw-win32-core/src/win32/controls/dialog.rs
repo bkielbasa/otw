@@ -143,7 +143,8 @@ pub fn def_dlg_proc(
         }
         WM_ERASEBKGND => {
             // As DefDlgProc: the brush the dialog answers WM_CTLCOLORDLG
-            // with (a wizard page that wants white, say), else the class's.
+            // with (a wizard page that wants white, say; a dialog with a
+            // tab-page texture, #2219, the texture's), else the class's.
             let brush = send(ctx, memory, hwnd, WM_CTLCOLORDLG, wparam, hwnd);
             let window = ctx.shared.borrow().gui.window(hwnd).cloned();
             match window {
@@ -212,9 +213,17 @@ pub fn def_dlg_proc(
             }
             0
         }
-        WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        // A dialog with a tab-page texture (EnableThemeDialogTexture,
+        // #2219): its brush, the DC set up for it.
+        // (0x0132: WM_CTLCOLORMSGBOX.)
+        0x0132 | WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+            match crate::win32::uxtheme::texture::ctl_color(ctx, hwnd, msg, wparam, lparam) {
+                Some(brush) => brush,
+                None => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            }
         }
+        // WM_PRINTCLIENT: the texture, answering 1 (#2219).
+        0x0318 if crate::win32::uxtheme::texture::print_client(ctx, memory, hwnd, wparam) => 1,
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

@@ -23,6 +23,7 @@ pub mod look;
 pub mod metrics;
 pub mod parts;
 pub mod subapps;
+pub mod texture;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -102,6 +103,10 @@ pub struct State {
     pub window_names: BTreeMap<u32, (Option<String>, Option<String>)>,
     /// The buffered paints under way (`BeginBufferedPaint`, #488).
     pub buffered: BTreeMap<u32, buffered::Buffer>,
+    /// `EnableThemeDialogTexture`'s flags of each window ([`texture`]).
+    pub dialog_textures: BTreeMap<u32, texture::Texture>,
+    /// The texture brushes made, by colour ([`texture`]).
+    pub texture_brushes: Vec<(u32, u32)>,
     /// The theme-changed notices sent (hwnd, message, wParam, lParam), for
     /// the unit tests.
     #[cfg(test)]
@@ -998,8 +1003,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ctx.shared.borrow_mut().uxtheme.app_properties = Some(args[0] & STAP_ALL);
             0
         }
-        "EnableTheming" | "EnableThemeDialogTexture" => S_OK,
-        "IsThemeDialogTextureEnabled" => 0,
+        "EnableTheming" => S_OK,
+        "EnableThemeDialogTexture" => texture::enable(ctx, args[0], args[1]),
+        "IsThemeDialogTextureEnabled" => texture::is_enabled(ctx, args[0]),
         "OpenThemeData" | "OpenThemeDataEx" | "OpenThemeDataForDpi" => {
             load(ctx);
             let hwnd = args[0];

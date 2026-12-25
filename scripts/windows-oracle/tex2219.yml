@@ -1,0 +1,41 @@
+# A dialog's tab-page texture (#2219): tex2219.c built x64 with a
+# comctl32 6 manifest and without one (-DNOMANIFEST), on Server 2025.
+name: tex2219
+on:
+  push:
+    branches: [ci-2219]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT tex2219.c uxtheme.lib comctl32.lib user32.lib gdi32.lib /Febin/tex2219-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DNOMANIFEST tex2219.c uxtheme.lib comctl32.lib user32.lib gdi32.lib /Febin/tex2219v5-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($m in 'tex2219-x64', 'tex2219v5-x64') {
+            cmd /c "bin\$m.exe answers ctlcolor erase pixels sends flags lazy > out\$m.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\$m.txt"
+          }
+          Get-Content out\tex2219-x64.txt | Select-Object -First 120
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tex2219
+          path: scripts/windows-oracle/out

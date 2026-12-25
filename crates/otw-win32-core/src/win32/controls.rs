@@ -684,3 +684,7 @@ fn send_draw_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32
 mod combo_field;
 #[cfg(test)]
 mod combo_field_tests;
+
+// A dialog's tab-page texture (EnableThemeDialogTexture, #2219).
+#[cfg(test)]
+mod dialog_texture_tests;
