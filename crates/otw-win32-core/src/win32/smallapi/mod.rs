@@ -28,6 +28,7 @@ mod shell32;
 mod shlwapi_misc;
 mod shlwapi_path;
 mod shlwapi_str;
+mod shlwapi_fmt;
 mod user32;
 mod userenv;
 #[cfg(test)]

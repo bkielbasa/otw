@@ -100,45 +100,23 @@ fn compare(a: &[u16], b: &[u16], limit: usize, fold: fn(u16) -> u16) -> i32 {
     0
 }
 
-/// %s and %c are wide in a W printf's format, %S and %C narrow: swapped,
-/// for the formatter, which takes an A function's format (as wsprintfW's).
-fn swap_wide_specs(format: &[u8]) -> Vec<u8> {
-    let mut swapped = Vec::with_capacity(format.len());
-    let mut in_spec = false;
-    for &b in format {
-        if in_spec {
-            swapped.push(match b {
-                b's' => b'S',
-                b'S' => b's',
-                b'c' => b'C',
-                b'C' => b'c',
-                _ => b,
-            });
-            if b.is_ascii_alphabetic() && !b"hlLIwq".contains(&b) || b == b'%' || !b.is_ascii() {
-                in_spec = false;
-            }
-            continue;
-        }
-        swapped.push(b);
-        in_spec = b == b'%';
-    }
-    swapped
-}
-
 /// What a bounded printf formats: `format`'s text with the arguments in
 /// `slots` (the stack's) or from `va_list`, as the process's calling
 /// convention passes them: a 64-bit program's 8 bytes each, its strings
-/// whole (#2080).
+/// whole (#2080); in SHLWAPI's own dialect, not USER32's wsprintf's
+/// (super::shlwapi_fmt, #2188).
 fn format(memory: &mut dyn GuestMemory, format: u64, slots: &[u64], va_list: Option<u64>, wide: bool) -> Vec<u16> {
     let x64 = memory.ptr_size() == 8;
-    if wide {
-        let text: Vec<u8> = String::from_utf16_lossy(&unicode::read_wstr_at(memory, format)).into_bytes();
-        let out = crate::win32::controls::format_printf_slots(memory, &swap_wide_specs(&text), slots, va_list, true, x64);
-        String::from_utf8_lossy(&out).encode_utf16().collect()
+    let text: Vec<u16> = if wide {
+        unicode::read_wstr_at(memory, format)
     } else {
-        let text = crate::win32::read_cstr_at(memory, format);
-        let out = crate::win32::controls::format_printf_slots(memory, &text, slots, va_list, false, x64);
-        out.iter().map(|&b| unicode::cp_unit(unicode::ACP, b)).collect()
+        crate::win32::read_cstr_at(memory, format).into_iter().map(u16::from).collect()
+    };
+    let out = super::shlwapi_fmt::format_wnsprintf(memory, &text, slots, va_list, wide, x64);
+    if wide {
+        out
+    } else {
+        out.iter().map(|&b| unicode::cp_unit(unicode::ACP, b as u8)).collect()
     }
 }
 
