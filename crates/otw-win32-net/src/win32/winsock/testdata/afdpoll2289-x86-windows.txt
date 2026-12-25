@@ -1,0 +1,88 @@
+# scripts/windows-oracle/afdpoll2289.c, 32-bit, run 51850896604 (2026-12-25): Windows Server 2025 and 2022 printed the same. Only the lines that differ from the 64-bit ones (afdpoll2289-windows.txt).
+sizes info=64 handle=12 one=28 iosb=8
+base-tcp ret=0 gle=0 n=4 same=1
+base-listener ret=0 gle=0 n=4 same=1
+base-udp ret=0 gle=0 n=4 same=1
+bsp-tcp ret=0 gle=0 n=4 same=1
+bsp-select-tcp ret=0 gle=0 n=4 same=1
+bsp-poll-tcp ret=0 gle=0 n=4 same=1
+bsp-poll-udp ret=0 gle=0 n=4 same=1
+tcp-connecting st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-listener-pending st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x80 status=0x0] waited=0
+tcp-listener-pending-again st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x80 status=0x0] waited=0
+tcp-nb-connected st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-accepted st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0] waited=0
+mask-connect st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x40 status=0x0] waited=0
+tcp-data st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x45 status=0x0] waited=0
+tcp-data-again st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x45 status=0x0] waited=0
+mask-recv st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0] waited=0
+mask-send st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0] waited=0
+tcp-data-read st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-oob st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x46 status=0x0] waited=0
+tcp-peer-fin st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4c status=0x0] waited=0
+tcp-local-shut st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-peer-fin-read st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4c status=0x0] waited=0
+tcp-peer-closed st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4c status=0x0] waited=0
+tcp-fin-data st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4d status=0x0] waited=0
+tcp-reset st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x54 status=0x0] waited=0
+tcp-reset-after-recv st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x54 status=0x0] waited=0
+tcp-reset-unread st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x54 status=0x0] waited=0
+tcp-connect-failed st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x100 status=0xc0000236] waited=0
+tcp-nb-connect-failed st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x100 status=0xc0000236] waited=1
+tcp-nb-connect-failed-again st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x100 status=0xc0000236] waited=0
+udp-fresh st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-bound st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-data st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x5 status=0x0] waited=0
+udp-sender st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-data-read st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-connected st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0] waited=0
+two-second-ready st=0x0 io=0x0 info=28 handles=1 [which=1 events=0x44 status=0x0] waited=0
+two-both-ready st=0x0 io=0x0 info=40 handles=2 [which=0 events=0x44 status=0x0] [which=1 events=0x44 status=0x0] waited=0
+two-same st=0x0 io=0x0 info=40 handles=2 [which=0 events=0x44 status=0x0] [which=0 events=0x44 status=0x0] waited=0
+p-ready-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0]
+p-accept-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x80 status=0x0]
+p-data-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+p-data-still-packet ok=1 gle=0 got=28 key=0x77 ov=r1 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+p-fin-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x8 status=0x0]
+p-local-close-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x20 status=0x0]
+p-peer-closed-packet ok=1 gle=0 got=28 key=0x77 ov=r1 io=0x0 info=28 handles=1 [which=0 events=0x8 status=0x0]
+p-reset-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x10 status=0x0]
+p-connect-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0]
+p-connect-dead-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x100 status=0xc0000236]
+p-two-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x80 status=0x0]
+p-several-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=1 events=0x1 status=0x0]
+p-ctx-null-after io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+p-ctx-other-packet ok=1 gle=0 n=1 [key=0x77 ov=0x12345 internal=0x0 got=28]
+p-ctx-other-after io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+p-ex-packet ok=1 gle=0 n=1 [key=0x77 ov=r0 internal=0x0 got=28]
+p-event-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+p-skip-ready st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0]
+p-skip-pend-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+p-close-socket-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x20 status=0x0]
+p-closed-peer st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x8 status=0x0]
+full-poll st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x40 status=0x0] waited=0
+full-room ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0]
+e-event-after wait=0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+e-event-ready st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+e-plain-after wait=0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+e-apc-after slept=192 calls=1 ctx=0x4242 io-same=1 reserved=0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+e-apc-ready st=0x0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+e-apc-ready-after slept=192 calls=1 ctx=0x4343 io-same=1 reserved=0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+s-ready-packet ok=1 gle=0 got=28 key=0x55 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x44 status=0x0]
+s-pend-packet ok=1 gle=0 got=28 key=0x55 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+s-excl-packet2 ok=1 gle=0 got=28 key=0x55 ov=r1 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0]
+s-udp-packet ok=1 gle=0 got=28 key=0x55 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x4 status=0x0]
+s-self-packet ok=1 gle=0 got=28 key=0x56 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+s-target-closed-packet ok=1 gle=0 got=28 key=0x55 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x20 status=0x0]
+t-data-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+t-data-third-packet1 ok=1 gle=0 got=28 key=0x77 ov=r2 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+t-masks-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+t-afds-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x80 status=0x0]
+t-three-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+o-newer-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+o-next-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+o-sockets-packet1 ok=1 gle=0 got=28 key=0x77 ov=r1 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+o-sockets-packet2 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+o-afds-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x1 status=0x0]
+o-fin-packet1 ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x8 status=0x0]
+o-fin-unread-packet ok=1 gle=0 got=28 key=0x77 ov=r0 io=0x0 info=28 handles=1 [which=0 events=0x8 status=0x0]

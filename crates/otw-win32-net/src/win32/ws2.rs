@@ -120,7 +120,10 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
                     0
                 }
                 Err((code, returned)) => {
-                    if counted != 0 {
+                    // (The base-handle codes leave the count as it was:
+                    // `afdpoll2289.c base-tcp-null`, #2289.)
+                    let base = matches!(args[1], SIO_BASE_HANDLE | SIO_BSP_HANDLE | SIO_BSP_HANDLE_SELECT | SIO_BSP_HANDLE_POLL);
+                    if counted != 0 && !base {
                         let _ = memory.write_u32_at(counted, returned);
                     }
                     set_error(code);

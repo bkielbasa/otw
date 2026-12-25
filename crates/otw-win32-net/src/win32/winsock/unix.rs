@@ -65,8 +65,10 @@
 //! `file_handle`, the core's ports), with this transport under it:
 //! `transport` says what `afunix2199.c` measured of them.
 //!
-//! What OTW does not do yet: a poll of `\Device\Afd` (of no socket, a TCP
-//! one's neither); an AF_UNIX socket handed to another process; the socket
+//! A poll of `\Device\Afd` is `afd`'s (#2289), for these sockets as for
+//! the others.
+//!
+//! What OTW does not do yet: an AF_UNIX socket handed to another process; the socket
 //! file's reparse point (Windows' is FILE_ATTRIBUTE_REPARSE_POINT with
 //! IO_REPARSE_TAG_AF_UNIX, which CreateFile opens only with
 //! FILE_FLAG_OPEN_REPARSE_POINT; OTW's is a plain empty file).
@@ -339,6 +341,34 @@ pub(super) fn revents(shared: &SharedState, handle: u32, events: u16) -> Option<
         out |= 0x0001;
     }
     Some(out)
+}
+
+/// What a poll of `\Device\Afd` says of `handle` (`afd`, #2289), if it is
+/// an AF_UNIX socket: its AFD_POLL_* events and the status beside them,
+/// as `afunix2199.c` saw them (`afd-*`): a listener with a connection
+/// waiting 0x80, a connected socket 0x44 (0x40 alone with no room), with
+/// data 0x45, its peer's end 0x08 more, a reset 0x54, a connect that
+/// failed 0x100 with STATUS_CONNECTION_REFUSED; a fresh one nothing.
+pub(super) fn afd_events(shared: &SharedState, handle: u32) -> Option<(u32, u32)> {
+    let socket = shared.ext.find::<Sockets>()?.sockets.get(&handle)?;
+    let look = socket.look();
+    Some(match &socket.state {
+        State::Fresh if socket.failed => (0x100, 0xC000_0236),
+        State::Fresh => (0, 0),
+        State::Listening(_) => (if look.pending > 0 { 0x80 } else { 0 }, 0),
+        State::Connected { .. } => {
+            let end = if look.error { 0x10 } else if look.hup { 0x08 } else { 0 };
+            (0x40 | if look.write { 0x04 } else { 0 } | u32::from(look.bytes > 0 && !look.error) | end, 0)
+        }
+    })
+}
+
+/// A poll of `\Device\Afd` waits for `handle` (#2289): what its peer does
+/// wakes this process from now ([`Socket::watch`]).
+pub(super) fn afd_watch(shared: &SharedState, handle: u32) {
+    if let Some(socket) = shared.ext.find::<Sockets>().and_then(|s| s.sockets.get(&handle)) {
+        socket.watch();
+    }
 }
 
 /// The leaf's poll: the selected sockets looked at, the overlapped sends

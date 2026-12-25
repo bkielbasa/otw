@@ -838,9 +838,12 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
         let outcome = address_wait::connect(ctx, memory, args[0], count, &machine, |ctx, memory| {
             retry::connect(ctx, memory, &clock, |ctx, memory| crate::win32::x64::as_call(ctx, &whole, || dispatch_once(ctx, memory, name, args, count)))
         })?;
-        return Some(connect_waiting(ctx, memory, args, count, outcome));
+        let ended = connect_waiting(ctx, memory, args, count, outcome);
+        afd::after(ctx, name, args, Some(&ended)); // (#2289)
+        return Some(ended);
     }
     let outcome = dispatch_once(ctx, memory, name, args, count);
+    afd::after(ctx, name, args, outcome.as_ref()); // (a connect that failed, #2289)
     file_handle::after(ctx, memory, name, args, outcome.as_ref()); // (closesocket's receives, port, value: #1517, #1466)
     outcome
 }
@@ -2352,6 +2355,9 @@ impl crate::win32::dlls::Dll for Network {
         // (`eof1191.c bind1247`, #1251).
         // (Bound by another process that has it too: refused, `share1551
         // iocp-bind`, #1551.) A copy binds its socket (#1553).
+        if let Some(answer) = afd::bind_to_port(ctx, handle, port_exists) {
+            return Some(answer); // (a handle of `\Device\Afd`, #2289)
+        }
         let socket = file_handle::socket_of(ctx, handle);
         let mut shared = ctx.shared.borrow_mut();
         let entry = shared.ext.get_mut::<WinSockState>().entry(socket)?;
@@ -2399,11 +2405,16 @@ impl crate::win32::dlls::Dll for Network {
         stream_send::poll(ctx, memory); // (what sends took, #1620)
         events::poll(ctx); // (selected sockets, #1594)
         unix::poll(ctx, memory); // (AF_UNIX sockets' selections and sends, #2175, #2199)
+        afd::poll(ctx, memory); // (the polls of `\Device\Afd` under way, #2289)
     }
 
     // (Not for AF_UNIX sockets: a peer's acts wake the process, #2199.)
     fn busy(&self, ctx: &ApiContext) -> bool {
-        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx)
+        overlapped::busy(ctx) || events::busy(ctx) || stream_send::busy(ctx) || afd::busy(ctx)
+    }
+
+    fn open_device(&self, ctx: &ApiContext, native: &str, synchronous: bool) -> Option<Result<u32, u32>> {
+        afd::open(ctx, native, synchronous)
     }
 
     fn io_pending(&self, ctx: &ApiContext, handle: u32, overlapped: u64) -> bool {
@@ -2411,8 +2422,14 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn cancel_io(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>) -> Option<bool> {
+        // (The polls made through a handle of `\Device\Afd`, and those
+        // made through a socket with its other I/O, #2289.)
+        if let Some(cancelled) = afd::cancel_device(ctx, memory, handle, overlapped) {
+            return Some(cancelled);
+        }
         let socket = file_handle::socket_of(ctx, handle);
-        let cancelled = overlapped::cancel(ctx, memory, socket, overlapped)?;
+        let polls = afd::cancel(ctx, memory, socket, overlapped);
+        let cancelled = overlapped::cancel(ctx, memory, socket, overlapped)? | polls;
         // (And its blocking calls, #1579.)
         let blocked = overlapped.is_none() && (blocking::cancel_socket(ctx, socket) | select::cancel(ctx, socket));
         // (An AF_UNIX socket's CancelIoEx with nothing under way says
@@ -2433,7 +2450,11 @@ impl crate::win32::dlls::Dll for Network {
     fn handle_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
         // (A socket used as a file, #1529; its object's name, #1552.)
         // (Its information calls, #1596.)
-        file_object::call(ctx, memory, name, args).or_else(|| file_info::call(ctx, memory, name, args)).or_else(|| file_handle::call(ctx, memory, name, args))
+        // (The poll of `\Device\Afd`, its handles and its cancelling, #2289.)
+        afd::call(ctx, memory, name, args)
+            .or_else(|| file_object::call(ctx, memory, name, args))
+            .or_else(|| file_info::call(ctx, memory, name, args))
+            .or_else(|| file_handle::call(ctx, memory, name, args))
     }
 
     // A socket handed to another process (#1551).
@@ -2458,7 +2479,8 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn file_object(&self, ctx: &ApiContext, handle: u32) -> Option<(u32, bool)> {
-        file_object::of(ctx, handle) // (a wait on a socket, #1552)
+        // (A wait on a socket, #1552; on a handle of `\Device\Afd`, #2289.)
+        afd::file_object(ctx, handle).or_else(|| file_object::of(ctx, handle))
     }
 
     fn bound_to_port(&self, ctx: &ApiContext, handle: u32, port: u32, key: u64) {
@@ -2470,6 +2492,9 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn overlapped_handle(&self, ctx: &ApiContext, handle: u32) -> Option<bool> {
+        if let Some(overlapped) = afd::overlapped(ctx, handle) {
+            return Some(overlapped);
+        }
         let socket = file_handle::socket_of(ctx, handle); // (a copy's, #1553)
         ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&socket).map(|entry| !entry.synchronous)
     }
@@ -2486,6 +2511,7 @@ impl crate::win32::dlls::Dll for Network {
         shared.ext.reset::<overlapped::Receives>();
         shared.ext.reset::<ex::Ex>();
         shared.ext.reset::<file_handle::Handles>();
+        shared.ext.reset::<afd::Afd>(); // (#2289)
         shared.ext.reset::<file_info::Files>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
         shared.ext.reset::<crate::win32::nt6::winhttp_requests::Handles>();
@@ -2515,6 +2541,7 @@ mod retry; // (#1736)
 mod cmsg; // (#1550)
 use self::share::Host;
 pub(crate) mod ex;
+mod afd; // (#2289)
 
 #[cfg(test)]
 mod ordinal_tests;

@@ -13,7 +13,8 @@
 //! socket file's reparse point), `ax-after-update-peername` (family 0 for
 //! a client not bound; `afunix2175.c` saw 1), `sync-writefile-closed-peer`
 //! and the two lines after it (a send to a peer that shut its sending
-//! side, then closed), `afd-*` (no poll of `\Device\Afd` yet).
+//! side, then closed). The `afd-*` lines are replayed by `afd_tests.rs`
+//! (#2289).
 
 #[allow(unused_imports)]
 use crate::platform as std;

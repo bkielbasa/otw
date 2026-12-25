@@ -1,0 +1,38 @@
+name: afdpoll2289
+on:
+  push:
+    branches: [ci-2289]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: The poll of \Device\Afd (#2289)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 afdpoll2289.c ws2_32.lib ntdll.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "afdpoll2289.exe > out\afdpoll2289.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\afdpoll2289.txt | Select-Object -Last 40
+          Write-Host "afdpoll2289.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: afdpoll2289-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

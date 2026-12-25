@@ -343,6 +343,14 @@ pub trait Dll: Sync {
         false
     }
 
+    /// NtCreateFile or NtOpenFile of a device of the leaf's by its native
+    /// path (`\Device\Afd\..`, #2289; `synchronous`: opened with
+    /// FILE_SYNCHRONOUS_IO_ALERT or _NONALERT): its handle, or the
+    /// NTSTATUS it fails with. `None`: not the leaf's.
+    fn open_device(&self, _ctx: &ApiContext, _native: &str, _synchronous: bool) -> Option<Result<u32, u32>> {
+        None
+    }
+
     /// KERNEL32's `name` ([`handle_call`]'s) of a handle of the leaf's
     /// that stands in for its own object (a socket used as a file:
     /// ReadFile, WriteFile, GetFileType, CloseHandle, DuplicateHandle,
@@ -482,6 +490,11 @@ pub fn cancel_thread(ctx: &ApiContext, thread: u32) -> bool {
 /// Whether a leaf has `handle`'s I/O of `overlapped` under way.
 pub fn io_pending(ctx: &ApiContext, handle: u32, overlapped: u64) -> bool {
     dlls().iter().any(|leaf| leaf.io_pending(ctx, handle, overlapped))
+}
+
+/// [`Dll::open_device`] of the leaf whose device `native` names.
+pub fn open_device(ctx: &ApiContext, native: &str, synchronous: bool) -> Option<Result<u32, u32>> {
+    dlls().iter().find_map(|leaf| leaf.open_device(ctx, native, synchronous))
 }
 
 /// KERNEL32's handle calls a leaf's stand-in may answer, and the place

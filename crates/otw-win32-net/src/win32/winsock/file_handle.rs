@@ -157,6 +157,7 @@ pub(super) fn after(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
                 let pid = ctx.shared.borrow().pid;
                 crate::win32::kobj::with(|k| k.close(pid, args[0]));
             }
+            super::afd::socket_closed(ctx, memory, args[0]); // (the polls that name it, #2289)
             overlapped::closed(ctx, memory, args[0]);
             if outcome.is_some_and(|outcome| outcome.value == 0) {
                 file_object::closed(ctx, args[0]); // (#1552)

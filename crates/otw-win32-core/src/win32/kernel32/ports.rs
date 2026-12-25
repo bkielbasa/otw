@@ -428,6 +428,56 @@ pub fn end_handle_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
     post_file_packet(ctx, memory, handle, overlapped, bytes, done_in_call);
 }
 
+/// A request of a leaf's `handle` that names its IO_STATUS_BLOCK and the
+/// value its packet carries apart (NtDeviceIoControlFile's ApcContext: a
+/// poll of `\Device\Afd`, #2289) has ended with `status` and
+/// `information`, in the call (`done_in_call`) or after it pended, as
+/// `afdpoll2289.c` saw it: a packet of `information`, the handle's key and
+/// `context` goes to the port the handle is bound to; none without a
+/// context (`p-ctx-null`), nor for one done in the call with
+/// FILE_SKIP_COMPLETION_PORT_ON_SUCCESS (`p-skip-ready`). The block is
+/// written now, or (a packet posted, `may_defer`) when its packet leaves
+/// the port (`p-ready`: untouched after the call, written with the packet
+/// taken). A context that is not the block (mio's): the block is written
+/// now, and the packet says no status, as one PostQueuedCompletionStatus
+/// posted, since what is at the context is the program's own. Whether a
+/// packet was posted.
+#[allow(clippy::too_many_arguments)]
+pub fn end_handle_request(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, iosb: u64, context: u64, status: u64, information: u32, done_in_call: bool, may_defer: bool) -> bool {
+    let skipped = done_in_call && {
+        let shared = ctx.shared.borrow();
+        let ports = shared.ext.get::<FilePorts>();
+        ports.opened.get(&handle).is_some_and(|file| ports.skip.contains(file))
+    };
+    let bound = port_of(ctx, handle).filter(|_| context != 0 && !skipped);
+    let own = context == iosb;
+    if bound.is_some() && own && may_defer {
+        ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(iosb, (status, information));
+    } else {
+        let _ = memory.write_ptr_at(iosb, status);
+        let _ = memory.write_ptr_at(iosb + u64::from(memory.ptr_size()), u64::from(information));
+    }
+    let Some((port, key)) = bound else {
+        return false;
+    };
+    if own {
+        *ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(context).or_default() += 1;
+        crate::win32::ipc::post(ctx, memory, port, information, key, context);
+        return true;
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if crate::win32::sync::closed_in(&shared.sync, port) {
+            return false;
+        }
+        if let Some(queue) = shared.nt.ports.get_mut(&port) {
+            queue.push_back((information, key, context, std::time::Instant::now(), true));
+        }
+    }
+    crate::win32::sync::signal(ctx, port);
+    true
+}
+
 /// A packet for `overlapped` has left a port: a read's OVERLAPPED that
 /// waited for it gets its status and bytes. A file's packet's status
 /// (what GetQueuedCompletionStatusEx's entry says in Internal).

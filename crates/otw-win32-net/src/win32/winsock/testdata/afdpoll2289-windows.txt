@@ -1,0 +1,370 @@
+# scripts/windows-oracle/afdpoll2289.c, 64-bit, run 51850896604 (2026-12-25): Windows Server 2025 and 2022 printed the same.
+sizes info=80 handle=16 one=32 iosb=16
+open-sync st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-async st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-wepoll st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-bare st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-slash st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-deep st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-lower st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-lower-insensitive st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-other st=0xc0000034 io=untouched
+open-create st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-open-if st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-alert st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+open-ntopenfile st=0x0 io=0x0 info=0
+bind-async ok=1 gle=0
+bind-again ok=0 gle=87
+modes-async ok=1 gle=0
+close-async ok=1 gle=0
+bind-sync ok=0 gle=87
+modes-sync ok=0 gle=87
+base-tcp ret=0 gle=0 n=8 same=1
+base-listener ret=0 gle=0 n=8 same=1
+base-udp ret=0 gle=0 n=8 same=1
+bsp-tcp ret=0 gle=0 n=8 same=1
+bsp-select-tcp ret=0 gle=0 n=8 same=1
+bsp-poll-tcp ret=0 gle=0 n=8 same=1
+bsp-poll-udp ret=0 gle=0 n=8 same=1
+base-tcp-null ret=-1 gle=10014 n=untouched same=0
+base-tcp-short ret=-1 gle=10014 n=untouched same=0
+bsp-poll-tcp-null ret=-1 gle=10014 n=untouched same=0
+bsp-poll-tcp-short ret=-1 gle=10014 n=untouched same=0
+base-closed ret=-1 gle=10038 n=untouched same=0
+states-open st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+tcp-listener-idle st=0x102 io=0x102 info=16 handles=0 waited=1
+tcp-timeout-zero st=0x0 io=0x0 info=16 handles=0 waited=0
+tcp-fresh st=0x102 io=0x102 info=16 handles=0 waited=1
+tcp-bound st=0x102 io=0x102 info=16 handles=0 waited=1
+tcp-nb-connect ret=-1 gle=10035
+tcp-connecting st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-listener-pending st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x80 status=0x0] waited=0
+tcp-listener-pending-again st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x80 status=0x0] waited=0
+tcp-listener-accepted st=0x102 io=0x102 info=16 handles=0 waited=1
+tcp-nb-connected st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-accepted st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0] waited=0
+mask-recv-idle st=0x102 io=0x102 info=16 handles=0 waited=1
+mask-zero st=0x102 io=0x102 info=16 handles=0 waited=1
+mask-connect st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x40 status=0x0] waited=0
+tcp-data st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x45 status=0x0] waited=0
+tcp-data-again st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x45 status=0x0] waited=0
+mask-recv st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0] waited=0
+mask-send st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0] waited=0
+mask-accept st=0x102 io=0x102 info=16 handles=0 waited=1
+tcp-data-read st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-oob st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x46 status=0x0] waited=0
+tcp-peer-fin st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4c status=0x0] waited=0
+tcp-local-shut st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0] waited=0
+tcp-fin-recv ret=0
+tcp-peer-fin-read st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4c status=0x0] waited=0
+mask-recv-fin st=0x102 io=0x102 info=16 handles=0 waited=1
+tcp-peer-closed st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4c status=0x0] waited=0
+tcp-closed st=0xc0000008 io=untouched waited=0
+tcp-fin-data st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4d status=0x0] waited=0
+tcp-reset st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x54 status=0x0] waited=0
+tcp-reset-recv ret=-1 gle=10054
+tcp-reset-after-recv st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x54 status=0x0] waited=0
+tcp-reset-unread st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x54 status=0x0] waited=0
+tcp-connect-dead ret=-1 gle=10061
+tcp-connect-failed st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x100 status=0xc0000236] waited=0
+tcp-nb-connect-dead ret=-1 gle=10035
+tcp-nb-connect-failing st=0x102 io=0x102 info=16 handles=0 waited=1
+tcp-nb-connect-failed st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x100 status=0xc0000236] waited=1
+tcp-nb-connect-failed-again st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x100 status=0xc0000236] waited=0
+mask-send-failed st=0x102 io=0x102 info=16 handles=0 waited=1
+udp-fresh st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-bound st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-data st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x5 status=0x0] waited=0
+udp-sender st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-data-read st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0] waited=0
+udp-connected st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0] waited=0
+two-second-ready st=0x0 io=0x0 info=32 handles=1 [which=1 events=0x44 status=0x0] waited=0
+two-both-ready st=0x0 io=0x0 info=48 handles=2 [which=0 events=0x44 status=0x0] [which=1 events=0x44 status=0x0] waited=0
+two-none-ready st=0x102 io=0x102 info=16 handles=0 waited=1
+two-same st=0x0 io=0x0 info=48 handles=2 [which=0 events=0x44 status=0x0] [which=0 events=0x44 status=0x0] waited=0
+two-out-for-one st=0xc000000d io=untouched waited=0
+two-in-for-one st=0xc000000d io=untouched waited=0
+bad-no-handles st=0xc000000d io=untouched waited=0
+bad-no-handles-room st=0xc000000d io=untouched waited=0
+bad-short-in st=0xc000000d io=untouched waited=0
+bad-short-out st=0xc000000d io=untouched waited=0
+bad-no-out st=0xc000000d io=untouched waited=0
+bad-out-header st=0xc000000d io=untouched waited=0
+bad-event-handle st=0xc0000024 io=untouched waited=0
+bad-no-handle st=0xc0000008 io=untouched waited=0
+bad-null-handle st=0xc0000008 io=untouched waited=0
+bad-afd-handle st=0x102 io=0x102 info=16 handles=0 waited=1
+bad-second-handle st=0xc0000024 io=untouched waited=0
+exclusive-sync st=0xc000000d io=untouched waited=0
+p-open st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+p-ready st=0x0 io=untouched
+p-ready-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0]
+p-ready-second ok=0 gle=258
+p-accept st=0x103 io=untouched
+p-accept-none ok=0 gle=258
+p-accept-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x80 status=0x0]
+p-data st=0x103 io=untouched
+p-data-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+p-data-still st=0x0 io=untouched
+p-data-still-packet ok=1 gle=0 got=32 key=0x77 ov=r1 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+p-fin st=0x103 io=untouched
+p-fin-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x8 status=0x0]
+p-local-close st=0x103 io=untouched
+p-local-close-none ok=0 gle=258
+p-local-close-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x20 status=0x0]
+p-peer-closed st=0x0 io=untouched
+p-peer-closed-packet ok=1 gle=0 got=32 key=0x77 ov=r1 io=0x0 info=32 handles=1 [which=0 events=0x8 status=0x0]
+p-reset st=0x103 io=untouched
+p-reset-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x10 status=0x0]
+p-connect st=0x103 io=untouched
+p-connect-none ok=0 gle=258
+p-connect-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0]
+p-connect-dead st=0x103 io=untouched
+p-connect-dead-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x100 status=0xc0000236]
+p-timeout st=0x103 io=untouched
+p-timeout-packet ok=1 gle=0 got=16 key=0x77 ov=r0 io=0x102 info=16 handles=0
+p-timeout-zero st=0x0 io=untouched
+p-timeout-zero-packet ok=1 gle=0 got=16 key=0x77 ov=r0 io=0x0 info=16 handles=0
+p-timeout-ex st=0x103 io=untouched
+p-timeout-ex-packet ok=1 gle=0 n=1 [key=0x77 ov=r0 internal=0x102 got=16]
+p-cancel st=0x103 io=untouched
+p-cancel-call st=0x0 cio=0x0 cinfo=0
+p-cancel-packet ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-cancel-again st=0xc0000225 cio=0xc0000225 cinfo=0
+p-cancel-null-nothing st=0xc0000225 cio=0xc0000225 cinfo=0
+p-cancel-other st=0x103 io=untouched
+p-cancel-other-call st=0xc0000225 cio=0xc0000225 cinfo=0
+p-cancel-other-none ok=0 gle=258
+p-cancel-all-second st=0x103 io=untouched
+p-cancel-all-call st=0x0 cio=0x0 cinfo=0
+p-cancel-all-packet1 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-cancel-all-packet2 ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-cancel-all-none ok=0 gle=258
+p-cancel-ex st=0x103 io=untouched
+p-cancel-ex-call st=0x0 cio=0x0 cinfo=0
+p-cancel-ex-packet ok=1 gle=0 n=1 [key=0x77 ov=r0 internal=0xc0000120 got=16]
+p-cancelioex st=0x103 io=untouched
+p-cancelioex-call ok=1 gle=0
+p-cancelioex-packet ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-cancelioex-nothing ok=0 gle=1168
+p-cancelio st=0x103 io=untouched
+p-cancelio-call ok=1 gle=0
+p-cancelio-packet ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-two-first st=0x103 io=untouched
+p-two-second st=0x103 io=untouched
+p-two-none ok=0 gle=258
+p-two-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x80 status=0x0]
+p-two-packet2 ok=0 gle=258
+p-two-cancel st=0x0 cio=0x0 cinfo=0
+p-two-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-excl-first st=0x103 io=untouched
+p-excl-second st=0x103 io=untouched
+p-excl-packet ok=1 gle=0 got=16 key=0x77 ov=r0 io=0x0 info=16 handles=0
+p-excl-none ok=0 gle=258
+p-excl-cancel st=0x0 cio=0x0 cinfo=0
+p-excl-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-excl-after-plain-first st=0x103 io=untouched
+p-excl-after-plain-second st=0x103 io=untouched
+p-excl-after-plain-packet ok=0 gle=258
+p-excl-after-plain-cancel st=0x0 cio=0x0 cinfo=0
+p-excl-after-plain-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-excl-after-plain-left1 ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-plain-after-excl-first st=0x103 io=untouched
+p-plain-after-excl-second st=0x103 io=untouched
+p-plain-after-excl-packet ok=0 gle=258
+p-plain-after-excl-cancel st=0x0 cio=0x0 cinfo=0
+p-plain-after-excl-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-plain-after-excl-left1 ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-excl-other-socket-first st=0x103 io=untouched
+p-excl-other-socket-second st=0x103 io=untouched
+p-excl-other-socket-packet ok=0 gle=258
+p-excl-other-socket-cancel st=0x0 cio=0x0 cinfo=0
+p-excl-other-socket-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-excl-other-socket-left1 ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-open2 st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+p-excl-other-afd-first st=0x103 io=untouched
+p-excl-other-afd-second st=0x103 io=untouched
+p-excl-other-afd-packet ok=1 gle=0 got=16 key=0x77 ov=r0 io=0x0 info=16 handles=0
+p-excl-other-afd-cancel st=0xc0000225 cio=0xc0000225 cinfo=0
+p-excl-other-afd-cancel2 st=0x0 cio=0x0 cinfo=0
+p-excl-other-afd-left0 ok=0 gle=995 got=16 key=0x78 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1ff status=0x0]
+p-excl-events-first st=0x103 io=untouched
+p-excl-events-second st=0x103 io=untouched
+p-excl-events-packet ok=1 gle=0 got=16 key=0x77 ov=r0 io=0x0 info=16 handles=0
+p-excl-events-cancel st=0x0 cio=0x0 cinfo=0
+p-excl-events-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+p-several st=0x103 io=untouched
+p-several-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=1 events=0x1 status=0x0]
+p-ctx-null st=0x103 io=untouched
+p-ctx-null-none ok=0 gle=258
+p-ctx-null-after io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+p-ctx-other st=0x103 io=untouched
+p-ctx-other-packet ok=1 gle=0 n=1 [key=0x77 ov=0x12345 internal=0x0 got=32]
+p-ctx-other-after io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+p-ctx-other-cancel st=0x103 io=untouched
+p-ctx-other-cancel-call st=0x0 cio=0x0 cinfo=0
+p-ctx-other-cancel-packet ok=0 gle=995 got=16 key=0x77 ov=0x12345
+p-ex st=0x103 io=untouched
+p-ex-packet ok=1 gle=0 n=1 [key=0x77 ov=r0 internal=0x0 got=32]
+p-event st=0x103 io=untouched
+p-event-before wait=258
+p-event-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+p-event-after wait=0
+p-skip-modes ok=1 gle=0
+p-skip-ready st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0]
+p-skip-ready-packet ok=0 gle=258
+p-skip-pend st=0x103 io=untouched
+p-skip-pend-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+p-open3 st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+p-close-afd st=0x103 io=untouched
+p-close-afd-call ok=1 gle=0
+p-close-afd-packet ok=0 gle=995 got=16 key=0x79 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+p-close-afd-after io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+p-close-socket st=0x103 io=untouched
+p-close-socket-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x20 status=0x0]
+p-closed-peer st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x8 status=0x0]
+p-closed-peer-packet ok=0 gle=258
+full-filled blocked=1 gle=10035
+full-poll st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x40 status=0x0] waited=0
+full-poll-send st=0x102 io=0x102 info=16 handles=0 waited=1
+full-start st=0x103 io=untouched
+full-none ok=0 gle=258
+full-drained all=1
+full-room ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0]
+e-open st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+e-event st=0x103 io=untouched
+e-event-before wait=258
+e-event-after wait=0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+e-event-ready st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+e-event-ready-after wait=0
+e-event-reset st=0x103 io=untouched
+e-event-reset-after wait=258
+e-cancel-call st=0x0 cio=0x0 cinfo=0
+e-cancel-after wait=0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+e-timeout st=0x103 io=untouched
+e-timeout-after wait=0 io=0x102 info=16 handles=0
+e-plain st=0x103 io=untouched
+e-plain-before wait=258
+e-plain-after wait=0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+e-apc st=0x103 io=untouched
+e-apc-before slept=0 calls=0 io=untouched
+e-apc-after slept=192 calls=1 ctx=0x4242 io-same=1 reserved=0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+e-apc-ready st=0x0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+e-apc-ready-after slept=192 calls=1 ctx=0x4343 io-same=1 reserved=0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+e-apc-cancel st=0x103 io=untouched
+e-apc-cancel-call st=0x0 cio=0x0 cinfo=0
+e-apc-cancel-after slept=192 calls=1 ctx=0x4444 io-same=1 reserved=0 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+e-apc-event st=0x103 io=untouched
+e-apc-event-after slept=192 calls=1 ctx=0x4545 io-same=1 reserved=0 io=0x102 info=16 handles=0
+e-apc-event-wait wait=0
+s-ready st=0x0 io=untouched
+s-ready-packet ok=1 gle=0 got=32 key=0x55 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x44 status=0x0]
+s-pend st=0x103 io=untouched
+s-pend-none ok=0 gle=258
+s-pend-packet ok=1 gle=0 got=32 key=0x55 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+s-excl-first st=0x103 io=untouched
+s-excl-second st=0x0 io=untouched
+s-excl-packet1 ok=1 gle=0 got=16 key=0x55 ov=r0 io=0x0 info=16 handles=0
+s-excl-packet2 ok=1 gle=0 got=32 key=0x55 ov=r1 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0]
+s-excl-idle-first st=0x103 io=untouched
+s-excl-idle-second st=0x103 io=untouched
+s-excl-idle-packet ok=1 gle=0 got=16 key=0x55 ov=r0 io=0x0 info=16 handles=0
+s-cancelioex-call ok=1 gle=0
+s-cancelioex-packet ok=0 gle=995 got=16 key=0x55 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x18 status=0x0]
+s-cancelioex-first ok=0 gle=1168
+s-udp st=0x0 io=untouched
+s-udp-packet ok=1 gle=0 got=32 key=0x55 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x4 status=0x0]
+s-self st=0x103 io=untouched
+s-self-packet ok=1 gle=0 got=32 key=0x56 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+s-target-closed st=0x103 io=untouched
+s-target-closed-packet ok=1 gle=0 got=32 key=0x55 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x20 status=0x0]
+s-open st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+s-plain-fresh st=0x102 io=0x102 info=16 handles=0 waited=1
+t-open st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+t-open2 st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+t-data-first st=0x103 io=untouched
+t-data-second st=0x103 io=untouched
+t-data-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+t-data-packet2 ok=0 gle=258
+t-data-more ok=0 gle=258
+t-data-third st=0x0 io=untouched
+t-data-third-packet1 ok=1 gle=0 got=32 key=0x77 ov=r2 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+t-data-third-packet2 ok=0 gle=258
+t-data-cancel st=0x0 cio=0x0 cinfo=0
+t-data-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+t-masks-first st=0x103 io=untouched
+t-masks-second st=0x103 io=untouched
+t-masks-third st=0x103 io=untouched
+t-masks-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+t-masks-packet2 ok=0 gle=258
+t-masks-fin1 ok=0 gle=258
+t-masks-fin2 ok=0 gle=258
+t-masks-cancel st=0x0 cio=0x0 cinfo=0
+t-masks-left0 ok=0 gle=995 got=16 key=0x77 ov=r2 io=0xc0000120 info=16 handles=1 [which=0 events=0x9 status=0x0]
+t-masks-left1 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+t-afds-first st=0x103 io=untouched
+t-afds-second st=0x103 io=untouched
+t-afds-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x80 status=0x0]
+t-afds-packet2 ok=0 gle=258
+t-afds-more ok=0 gle=258
+t-afds-cancel st=0xc0000225 cio=0xc0000225 cinfo=0
+t-afds-cancel2 st=0x0 cio=0x0 cinfo=0
+t-afds-left0 ok=0 gle=995 got=16 key=0x78 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x80 status=0x0]
+t-three-first st=0x103 io=untouched
+t-three-second st=0x103 io=untouched
+t-three-third st=0x103 io=untouched
+t-three-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+t-three-packet2 ok=0 gle=258
+t-three-packet3 ok=0 gle=258
+t-three-cancel st=0x0 cio=0x0 cinfo=0
+t-three-left0 ok=0 gle=995 got=16 key=0x77 ov=r2 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+t-three-left1 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+t-apc-port st=0xc000000d io=untouched
+t-apc-port-after slept=0 calls=0 io=untouched
+t-apc-port-cancel st=0xc0000225 cio=0xc0000225 cinfo=0
+o-open st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+o-open2 st=0x0 io=0x0 info=0 type=3 gle=0 info-ok=1 flags=0x0
+o-one st=0x103 io=untouched
+o-one-data ok=0 gle=258
+o-one-data-again ok=0 gle=258
+o-one-cancel st=0x0 cio=0x0 cinfo=0
+o-one-left0 ok=0 gle=995 got=16 key=0x77 ov=r0 io=0xc0000120 info=16 handles=1 [which=0 events=0x8 status=0x0]
+o-newer-first st=0x103 io=untouched
+o-newer-second st=0x103 io=untouched
+o-newer-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+o-newer-packet2 ok=0 gle=258
+o-newer-cancel st=0x0 cio=0x0 cinfo=0
+o-newer-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+o-next-first st=0x103 io=untouched
+o-next-second st=0x103 io=untouched
+o-next-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+o-next-packet2 ok=0 gle=258
+o-next-again1 ok=0 gle=258
+o-next-again2 ok=0 gle=258
+o-next-cancel st=0x0 cio=0x0 cinfo=0
+o-next-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+o-sockets-first st=0x103 io=untouched
+o-sockets-second st=0x103 io=untouched
+o-sockets-packet1 ok=1 gle=0 got=32 key=0x77 ov=r1 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+o-sockets-none ok=0 gle=258
+o-sockets-packet2 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+o-afds-first st=0x103 io=untouched
+o-afds-second st=0x103 io=untouched
+o-afds-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x1 status=0x0]
+o-afds-packet2 ok=0 gle=258
+o-afds-again1 ok=0 gle=258
+o-afds-again2 ok=0 gle=258
+o-afds-cancel st=0xc0000225 cio=0xc0000225 cinfo=0
+o-afds-cancel2 st=0x0 cio=0x0 cinfo=0
+o-afds-left0 ok=0 gle=995 got=16 key=0x78 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x1 status=0x0]
+o-fin-first st=0x103 io=untouched
+o-fin-second st=0x103 io=untouched
+o-fin-packet1 ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x8 status=0x0]
+o-fin-packet2 ok=0 gle=258
+o-fin-cancel st=0x0 cio=0x0 cinfo=0
+o-fin-left0 ok=0 gle=995 got=16 key=0x77 ov=r1 io=0xc0000120 info=16 handles=1 [which=0 events=0x8 status=0x0]
+o-fin-unread st=0x103 io=untouched
+o-fin-unread-data ok=0 gle=258
+o-fin-unread-packet ok=1 gle=0 got=32 key=0x77 ov=r0 io=0x0 info=32 handles=1 [which=0 events=0x8 status=0x0]
+o-fin-unread-cancel st=0xc0000225 cio=0xc0000225 cinfo=0
+done

@@ -1054,6 +1054,8 @@ GUARDED = {
     "_hread", "EnumDateFormatsExEx", "QueryIdleProcessorCycleTime", "QueryIdleProcessorCycleTimeEx",
     "ReplaceFileA", "SetLocaleInfoA", "SetLocaleInfoW", "FindActCtxSectionGuid", "DeleteVolumeMountPointA",
     "GetThreadSelectorEntry",
+    # NTDLL: the poll of \Device\Afd and its cancelling (#2289).
+    "NtDeviceIoControlFile", "NtCancelIoFileEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
