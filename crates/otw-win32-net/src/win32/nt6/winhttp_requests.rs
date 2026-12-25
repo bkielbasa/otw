@@ -172,6 +172,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub(crate) mod auth;
 mod resolver;
 mod websocket;
+pub use websocket::{wait_due as receive_due, wait_ready as receive_ready, waiting as receives_waiting};
 
 // ── Handles ──
 
@@ -883,11 +884,12 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
         },
     };
     let back = u64::from(ctx.builtin_proc(CALLBACK_THREAD));
+    websocket::on_cpu(ctx, thread); // (Its call made again, #2249.)
     while let Some(op) = next_op(ctx, handle) {
         // A WebSocket receive with nothing to receive yet: the thread comes
         // off the CPU (the runner's threads share one), and is called
         // again to try once more; where it cannot, it waits here.
-        if websocket::would_wait(ctx, handle, &op) && memory.suspend_thread() {
+        if websocket::off_cpu(ctx, memory, handle, &op) {
             requeue(ctx, handle, op);
             own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(handle), 0] });
             return 0;

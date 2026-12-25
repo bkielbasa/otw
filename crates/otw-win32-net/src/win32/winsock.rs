@@ -2398,19 +2398,24 @@ impl crate::win32::dlls::Dll for Network {
         Some(&crate::win32::inet::doh::TRANSPORT)
     }
 
+    // (And a blocking WebSocket receive off the CPU, #2249.)
     fn wait_ready(&self, shared: &mut SharedState, thread: u32) -> Option<bool> {
-        select_ready(shared, thread)
+        select_ready(shared, thread).or_else(|| crate::win32::nt6::winhttp_requests::receive_ready(shared, thread))
     }
 
     fn wait_due(&self, shared: &mut SharedState, thread: u32) -> Option<Option<u64>> {
-        select::select_due(shared, thread)
+        select::select_due(shared, thread).or_else(|| crate::win32::nt6::winhttp_requests::receive_due(shared, thread))
     }
 
     // What socket activity ends (#2254): receives under way, selected
     // sockets, a `select` or WSAPoll off the CPU, a poll of `\Device\Afd`
     // of a host socket (#2313).
     fn socket_waits(&self, ctx: &ApiContext) -> bool {
-        overlapped::receiving(ctx) || events::busy(ctx) || afd::host_polls(ctx) || ctx.shared.borrow().ext.find::<WinSockState>().is_some_and(|state| !state.selects.is_empty())
+        overlapped::receiving(ctx)
+            || events::busy(ctx)
+            || afd::host_polls(ctx)
+            || ctx.shared.borrow().ext.find::<WinSockState>().is_some_and(|state| !state.selects.is_empty())
+            || crate::win32::nt6::winhttp_requests::receives_waiting(ctx)
     }
 
     // Overlapped receives under way (#1517).

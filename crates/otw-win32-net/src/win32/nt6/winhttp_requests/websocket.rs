@@ -120,6 +120,60 @@ pub(super) fn would_wait(ctx: &ApiContext, key: u32, op: &Op) -> bool {
     }
 }
 
+/// The threads off the CPU in a receive with nothing to receive yet, and
+/// the connection each waits for (#2249). A thread that came off with no
+/// wait filed was ready at every look of the scheduler: its call was made
+/// again each time, each call reading the connection for `POLL_WAIT`.
+#[derive(Default)]
+pub struct Waits(crate::platform::collections::HashMap<u32, Connection>);
+
+/// How long the scheduler's look at a waiting receive reads its
+/// connection (it comes when socket activity woke it).
+const LOOK: Duration = Duration::from_micros(200);
+
+/// `op`, a receive that would wait, comes off the CPU, if its thread can,
+/// until its connection has something to receive (`wait_ready`): true
+/// then, and the call is made again when the thread next runs.
+pub(super) fn off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32, op: &Op) -> bool {
+    if !would_wait(ctx, key, op) {
+        return false;
+    }
+    let Ok(connection) = connection(ctx, key) else { return false };
+    let thread = memory.current_thread();
+    if !memory.suspend_thread() {
+        return false;
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<Waits>().0.insert(thread, connection);
+    true
+}
+
+/// `thread` runs again: it no longer waits for a connection.
+pub(super) fn on_cpu(ctx: &ApiContext, thread: u32) {
+    if let Some(waits) = ctx.shared.borrow_mut().ext.find_mut::<Waits>() {
+        waits.0.remove(&thread);
+    }
+}
+
+/// Whether `thread`, off the CPU in a receive, has something to receive
+/// now (a message, the server's close, the connection's end, its handle
+/// closed); None when it does not wait so.
+pub fn wait_ready(shared: &crate::win32::SharedState, thread: u32) -> Option<bool> {
+    let connection = shared.ext.find::<Waits>()?.0.get(&thread)?.clone();
+    Some(connection.poll(LOOK))
+}
+
+/// For `thread` waiting so: no time ends its wait (`Some(None)`); None
+/// when it does not wait so.
+pub fn wait_due(shared: &crate::win32::SharedState, thread: u32) -> Option<Option<u64>> {
+    shared.ext.find::<Waits>()?.0.contains_key(&thread).then_some(None)
+}
+
+/// Whether a thread of the process waits so (socket activity then wakes
+/// the thread that runs it).
+pub fn waiting(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().ext.find::<Waits>().is_some_and(|waits| !waits.0.is_empty())
+}
+
 /// The send's work.
 fn send_work(ctx: &ApiContext, handle: u32, kind: u32, data: Vec<u8>) -> Result<u32, u32> {
     let connection = connection(ctx, handle)?;
@@ -255,6 +309,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (socket, buffer, length, &read, &buffer type)
         "WinHttpWebSocketReceive" => {
             let handle = h(0);
+            on_cpu(ctx, memory.current_thread()); // (Made again, #2249.)
             if let Err(error) = connection(ctx, handle) {
                 return Some(u64::from(error));
             }
@@ -268,9 +323,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if w(3) == 0 || w(4) == 0 {
                 return Some(u64::from(ERROR_INVALID_PARAMETER));
             }
-            // Nothing yet: off the CPU, the call made again later (the
-            // runner's threads share one); where it cannot, it waits here.
-            if would_wait(ctx, handle, &Op::WsReceive { buffer: a[1], size: p(2) }) && memory.suspend_thread() {
+            // Nothing yet: off the CPU until something comes, the call made
+            // again then (the runner's threads share one); where it
+            // cannot, it waits here, in the receive.
+            if off_cpu(ctx, memory, handle, &Op::WsReceive { buffer: a[1], size: p(2) }) {
                 return Some(0);
             }
             code(receive_work(ctx, handle, p(2)).map(|(bytes, kind)| {

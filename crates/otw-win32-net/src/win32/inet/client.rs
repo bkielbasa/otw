@@ -193,6 +193,9 @@ fn tcp(host: &str, port: u16, settings: &Settings) -> Result<Tcp, u32> {
         _ => errors::CANNOT_CONNECT,
     })?;
     let _ = stream.set_nodelay(true);
+    // (What comes for it wakes the threads that wait for sockets: a
+    // WebSocket's receive off the CPU, #2249.)
+    std::net_watch::watch(&stream, crate::win32::kobj::socket_activity);
     let mut wire = Tcp(stream);
     wire.set_timeout(Some(settings.receive_timeout));
     Ok(wire)

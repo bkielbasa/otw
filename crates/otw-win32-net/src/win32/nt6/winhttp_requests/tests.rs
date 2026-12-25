@@ -1168,11 +1168,26 @@ fn a_websocket_receive_with_nothing_yet_comes_off_the_cpu_and_is_made_again() {
     assert_eq!(c(&ctx, &mut n, "WinHttpWebSocketReceive", &receive), 0);
     assert!(n.suspended, "off the CPU");
     n.suspended = false;
+    // Off the CPU it waits for its connection (#2249): the scheduler's
+    // looks while nothing comes do not make the call again (with no wait
+    // filed, every look did, each call reading the connection for 2 ms),
+    // and no time ends the wait.
+    let thread = n.current_thread();
+    let ready = |ctx: &ApiContext| websocket::wait_ready(&ctx.shared.borrow(), thread);
+    assert!((0..50).all(|_| ready(&ctx) == Some(false)), "50 looks, the call made again by none");
+    assert_eq!(websocket::wait_due(&ctx.shared.borrow(), thread), Some(None));
+    assert!(websocket::waiting(&ctx), "socket activity wakes the thread that runs it");
+    assert_eq!(websocket::wait_ready(&ctx.shared.borrow(), thread + 1), None, "another thread does not wait so");
     let _ = n.memory.write_bytes(0x3000, b"again");
     assert_eq!(c(&ctx, &mut n, "WinHttpWebSocketSend", &[socket, u64::from(websocket::UTF8_MESSAGE), 0x3000, 5]), 0);
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    // The server's echo ends the wait (10 s at most for it to come).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while ready(&ctx) != Some(true) {
+        assert!(std::time::Instant::now() < deadline, "the echo came");
+    }
     assert_eq!(c(&ctx, &mut n, "WinHttpWebSocketReceive", &receive), 0);
     assert!(!n.suspended);
+    assert_eq!(ready(&ctx), None, "made again, it waits no more");
     assert_eq!((n.memory.read_u32(0x970), n.memory.read_bytes(0x5000, 5)), (Some(5), Some(b"again".to_vec())));
     // Asynchronously: its callback thread comes off the CPU, the receive
     // kept first in line, and goes on in the callback once a message came.
