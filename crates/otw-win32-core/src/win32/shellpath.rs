@@ -37,36 +37,38 @@ struct Text {
     wide: bool,
 }
 
-fn is_wide(memory: &mut dyn GuestMemory, va: u32) -> bool {
-    let probe = memory.read_bytes(va, 2).unwrap_or_default();
+// (Every address whole: a 64-bit program's may be above 4 GiB, #2028.)
+
+fn is_wide(memory: &mut dyn GuestMemory, va: u64) -> bool {
+    let probe = memory.read_bytes_at(va, 2).unwrap_or_default();
     probe.len() == 2 && probe[0] != 0 && probe[1] == 0
 }
 
-fn read(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+fn read(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide {
-        crate::win32::unicode::read_wstr(memory, va)
+        crate::win32::unicode::read_wstr_at(memory, va)
     } else {
-        crate::win32::read_cstr(memory, va).into_iter().map(u16::from).collect()
+        crate::win32::read_cstr_at(memory, va).into_iter().map(u16::from).collect()
     }
 }
 
-fn text(memory: &mut dyn GuestMemory, va: u32) -> Text {
+fn text(memory: &mut dyn GuestMemory, va: u64) -> Text {
     let wide = is_wide(memory, va);
     Text { units: read(memory, va, wide), wide }
 }
 
 /// Write `units` and a terminator at `va`.
-fn write(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool) -> Option<()> {
+fn write(memory: &mut dyn GuestMemory, va: u64, units: &[u16], wide: bool) -> Option<()> {
     let bytes: Vec<u8> = if wide {
         units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect()
     } else {
         units.iter().map(|&u| u as u8).chain([0]).collect()
     };
-    memory.write_bytes(va, &bytes)
+    memory.write_bytes_at(va, &bytes)
 }
 
-fn address(va: u32, index: usize, wide: bool) -> u32 {
-    va + (index * if wide { 2 } else { 1 }) as u32
+fn address(va: u64, index: usize, wide: bool) -> u64 {
+    va + (index * if wide { 2 } else { 1 }) as u64
 }
 
 fn is_unc(path: &[u16]) -> bool {
@@ -259,33 +261,35 @@ pub fn arguments(line: &[u16]) -> usize {
 /// KERNEL32's `name` (`A`/`W` chosen by `wide`) with `args`: the
 /// program's own paths, passed on as its call takes them (an A path in the
 /// code page, #706).
-fn kernel32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, wide: bool, args: &[u32]) -> u32 {
+fn kernel32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, wide: bool, args: &[u64]) -> u32 {
     let name = format!("{name}{}", if wide { 'W' } else { 'A' });
-    crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name), args, 0).map_or(0, |o| o.value)
+    let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+    crate::win32::x64::as_call(ctx, args, || crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name), &narrow, 0))
+        .map_or(0, |o| o.value)
 }
 
 /// ANSI bytes at `va`: `length` of them, or up to the terminator (-1).
-fn counted(memory: &mut dyn GuestMemory, va: u32, length: u32, _wide: bool) -> Vec<u8> {
+fn counted(memory: &mut dyn GuestMemory, va: u64, length: u32, _wide: bool) -> Vec<u8> {
     if length == u32::MAX {
-        crate::win32::read_cstr(memory, va)
+        crate::win32::read_cstr_at(memory, va)
     } else {
-        memory.read_bytes(va, length as usize).unwrap_or_default()
+        memory.read_bytes_at(va, length as usize).unwrap_or_default()
     }
 }
 
 /// UTF-16 units at `va`: `length` of them, or up to the terminator (-1).
-fn read_counted(memory: &mut dyn GuestMemory, va: u32, length: u32) -> Vec<u16> {
+fn read_counted(memory: &mut dyn GuestMemory, va: u64, length: u32) -> Vec<u16> {
     if length == u32::MAX {
-        crate::win32::unicode::read_wstr(memory, va)
+        crate::win32::unicode::read_wstr_at(memory, va)
     } else {
-        let bytes = memory.read_bytes(va, 2 * length as usize).unwrap_or_default();
+        let bytes = memory.read_bytes_at(va, 2 * length as usize).unwrap_or_default();
         bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
     }
 }
 
 /// `text` and a terminator into a buffer of `size` characters: whether
 /// it fit (what does not fit is cut, still terminated).
-fn give(memory: &mut dyn GuestMemory, va: u32, size: u32, text: &[u16], wide: bool) -> bool {
+fn give(memory: &mut dyn GuestMemory, va: u64, size: u32, text: &[u16], wide: bool) -> bool {
     if va == 0 || size == 0 {
         return false;
     }
@@ -298,37 +302,39 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     if args.len() < count {
         return None;
     }
-    let va = args[0];
+    // The strings and buffers whole (sizes and lengths are the low halves).
+    let a = crate::win32::x64::whole_args(ctx, args);
+    let va = a[0];
     match name {
         // (path [, security]): KERNEL32's, ANSI or UTF-16.
         "Win32DeleteFileAW" | "Win32RemoveDirectoryAW" | "Win32CreateDirectoryAW" => {
             let wide = va != 0 && is_wide(memory, va);
             let (function, rest) = match name {
-                "Win32DeleteFileAW" => ("DeleteFile", &args[..1]),
-                "Win32RemoveDirectoryAW" => ("RemoveDirectory", &args[..1]),
-                _ => ("CreateDirectory", &args[..2]),
+                "Win32DeleteFileAW" => ("DeleteFile", &a[..1]),
+                "Win32RemoveDirectoryAW" => ("RemoveDirectory", &a[..1]),
+                _ => ("CreateDirectory", &a[..2]),
             };
             return Some(ApiOutcome::new(kernel32(ctx, memory, function, wide, rest), count));
         }
         // (UTF-16 out, its size in characters, ANSI in, its length or -1).
         "StrToOleStrN" => {
-            let text = crate::win32::unicode::ansi_to_wide(&counted(memory, args[2], args[3], false));
-            return Some(ApiOutcome::new(u32::from(give(memory, args[0], args[1], &text, true)), count));
+            let text = crate::win32::unicode::ansi_to_wide(&counted(memory, a[2], args[3], false));
+            return Some(ApiOutcome::new(u32::from(give(memory, a[0], args[1], &text, true)), count));
         }
         // (ANSI out, its size, UTF-16 in, its length or -1).
         "OleStrToStrN" => {
-            let text: Vec<u16> = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &read_counted(memory, args[2], args[3])).into_iter().map(u16::from).collect();
-            return Some(ApiOutcome::new(u32::from(give(memory, args[0], args[1], &text, false)), count));
+            let text: Vec<u16> = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &read_counted(memory, a[2], args[3])).into_iter().map(u16::from).collect();
+            return Some(ApiOutcome::new(u32::from(give(memory, a[0], args[1], &text, false)), count));
         }
         // (UTF-16 out of MAX_PATH, ANSI in, or UTF-16 on NT): its length
         // with the terminator.
         "StrToOleStrAW" => {
-            if args[1] != 0 && is_wide(memory, args[1]) {
-                let units = read(memory, args[1], true);
+            if a[1] != 0 && is_wide(memory, a[1]) {
+                let units = read(memory, a[1], true);
                 let _ = write(memory, va, &units[..units.len().min(MAX_PATH - 1)], true);
                 return Some(ApiOutcome::new(units.len().min(MAX_PATH - 1) as u32 + 1, count));
             }
-            let text = crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, args[1]));
+            let text = crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, a[1]));
             let text = &text[..text.len().min(MAX_PATH - 1)];
             let _ = write(memory, va, text, true);
             return Some(ApiOutcome::new(text.len() as u32 + 1, count));
@@ -338,9 +344,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let wide = is_wide(memory, va);
             let buffer = ctx.shared.borrow_mut().heap.alloc(2 * MAX_PATH as u32).unwrap_or(0);
             if buffer != 0 {
-                let length = kernel32(ctx, memory, "GetFullPathName", wide, &[va, MAX_PATH as u32, buffer, 0]);
+                let length = kernel32(ctx, memory, "GetFullPathName", wide, &[va, MAX_PATH as u64, buffer.into(), 0]);
                 if length != 0 && (length as usize) < MAX_PATH {
-                    let full = read(memory, buffer, wide);
+                    let full = read(memory, buffer.into(), wide);
                     let _ = write(memory, va, &full, wide);
                 }
                 ctx.shared.borrow_mut().heap.free(buffer);
@@ -353,10 +359,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         let value = if name == "PathGetDriveNumberAW" { u32::MAX } else { 0 };
         return Some(ApiOutcome::new(value, count));
     }
-    let value = match name {
+    // (The pointers into the path, and PathCombine's destination, whole.)
+    let value: u64 = match name {
         "PathIsRootAW" => {
             let path = text(memory, va);
-            u32::from(if path.wide { is_root_wide(&path.units) } else { is_root(&path.units) })
+            u64::from(if path.wide { is_root_wide(&path.units) } else { is_root(&path.units) })
         }
         "PathFindExtensionAW" => {
             let Text { units, wide } = text(memory, va);
@@ -392,7 +399,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "PathRemoveFileSpecAW" => {
             let Text { units, wide } = text(memory, va);
             match file_spec(&units) {
-                Some(at) => u32::from(write(memory, va, &units[..at], wide).is_some()),
+                Some(at) => u64::from(write(memory, va, &units[..at], wide).is_some()),
                 None => 0,
             }
         }
@@ -407,34 +414,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "PathGetDriveNumberAW" => {
             let units = text(memory, va).units;
             if has_drive(&units) {
-                u32::from((units[0] as u8).to_ascii_uppercase() - b'A')
+                u64::from((units[0] as u8).to_ascii_uppercase() - b'A')
             } else {
-                u32::MAX
+                u64::from(u32::MAX)
             }
         }
         "PathFileExistsAW" => {
-            let api = if is_wide(memory, va) { "GetFileAttributesW" } else { "GetFileAttributesA" };
-            let attributes = crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &ImportName::ByName(api.into()), &[va], 0)
-                .map_or(u32::MAX, |outcome| outcome.value);
-            u32::from(attributes != u32::MAX)
+            let wide = is_wide(memory, va);
+            let attributes = kernel32(ctx, memory, "GetFileAttributes", wide, &[va]);
+            u64::from(attributes != u32::MAX)
         }
         // (path, more): `more` without its leading backslashes, combined.
         "PathAppendAW" => {
-            if args[1] == 0 {
+            if a[1] == 0 {
                 0
             } else {
                 let Text { units, wide } = text(memory, va);
-                let more = read(memory, args[1], wide);
+                let more = read(memory, a[1], wide);
                 let more = if is_unc(&more) { &more[..] } else { &more[more.iter().take_while(|&&u| u == BACKSLASH).count()..] };
                 match combine(&units, more) {
-                    Some(path) => u32::from(write(memory, va, &path, wide).is_some()),
+                    Some(path) => u64::from(write(memory, va, &path, wide).is_some()),
                     None => 0,
                 }
             }
         }
         // (destination, directory, file): the destination, or NULL.
         "PathCombineAW" => {
-            let (destination, directory, file) = (args[0], args[1], args[2]);
+            let (destination, directory, file) = (a[0], a[1], a[2]);
             if destination == 0 || (directory == 0 && file == 0) {
                 0
             } else {
@@ -453,8 +459,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         _ => return None,
     };
-    Some(ApiOutcome::new(value, count))
+    Some(ApiOutcome::wide(value, count))
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

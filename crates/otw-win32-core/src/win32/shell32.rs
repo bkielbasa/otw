@@ -51,8 +51,13 @@ pub(super) fn dispatch(
             // (hwnd, verb, file, parameters, directory, show): programs
             // start (asking to elevate them when they need it, or the
             // verb is "runas"); other files have nothing to open them.
-            let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else { read_cstr(memory, va) };
-            let (verb, file, parameters, directory) = (read(memory, args[1]), read(memory, args[2]), read(memory, args[3]), read(memory, args[4]));
+            // (The texts whole: a 64-bit program's may be above 4 GiB,
+            // #2028.)
+            let read = |memory: &mut dyn GuestMemory, index: usize| match crate::win32::x64::whole_arg(ctx, args, index) {
+                0 => Vec::new(),
+                va => crate::win32::read_cstr_at(memory, va),
+            };
+            let (verb, file, parameters, directory) = (read(memory, 1), read(memory, 2), read(memory, 3), read(memory, 4));
             // (The file and the folder: paths, from the code page, #706.)
             let (file, directory) = (crate::win32::crt::path_in(ctx, memory, file), crate::win32::crt::path_in(ctx, memory, directory));
             // (The parameters as the child's command line is kept: UTF-8, #726.)
@@ -94,3 +99,6 @@ pub(super) fn dispatch(
     };
     Some(ApiOutcome::new(value, count))
 }
+
+#[cfg(test)]
+mod high_tests;
