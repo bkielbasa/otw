@@ -179,6 +179,40 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, given: u3
     ApiOutcome { arg_count: 4, ..outcome }
 }
 
+/// The unwind `longjmp` makes on its way to a `_setjmp3` buffer (#2165):
+/// RtlUnwind(target) of the frames registered after `target`, a
+/// STATUS_UNWIND record of its own, called from the `longjmp` the
+/// thread is in. Done when the thread is to go on (an unwind that ended
+/// in an exception leaves its resume pending).
+pub fn unwind_for_jump(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
+    let registers = memory.registers().unwrap_or_default();
+    let back = rd(memory, registers.esp);
+    let at = RaisedAt { eip: back, esp: registers.esp + 4 + 8, eax: 0 };
+    let (record, context) = {
+        let shared = ctx.shared.borrow_mut();
+        (shared.heap.alloc(RECORD_SIZE).unwrap_or(0), shared.heap.alloc(CONTEXT_SIZE).unwrap_or(0))
+    };
+    if record == 0 || context == 0 {
+        return;
+    }
+    let mut bytes = vec![0u8; RECORD_SIZE as usize];
+    bytes[..4].copy_from_slice(&eh::STATUS_UNWIND.to_le_bytes());
+    bytes[12..16].copy_from_slice(&back.to_le_bytes());
+    let _ = memory.write_bytes(record, &bytes);
+    let eflags = eh::thread_eflags(memory);
+    let _ = memory.write_bytes(context, &eh::context_at(&registers, at, eflags));
+    match eh::unwind(memory, target, record, context, &handler_check(ctx)) {
+        eh::Unwound::Raise(code) => {
+            let _ = eh::raise_status(memory, code, record, context);
+        }
+        _ => {
+            let shared = ctx.shared.borrow_mut();
+            shared.heap.free(context);
+            shared.heap.free(record);
+        }
+    }
+}
+
 /// The frame handlers a 32-bit process's dispatch and RtlUnwind take
 /// ([`takes_handler`]).
 pub fn handler_check(ctx: &ApiContext) -> eh::Handlers {

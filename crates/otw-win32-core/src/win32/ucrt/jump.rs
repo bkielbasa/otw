@@ -14,16 +14,19 @@ use super::*;
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "_setjmp" | "_setjmpex" | "__intrinsic_setjmp" | "__intrinsic_setjmpex" | "longjmp" => 2,
+        "_setjmp" | "_setjmpex" | "__intrinsic_setjmp" | "__intrinsic_setjmpex" | "longjmp" | "_setjmp3" => 2,
         _ => return None,
     })
 }
 
-/// Only for 64-bit programs (a 32-bit one's buffer is another).
+/// A 64-bit program's, and a 32-bit one's `_setjmp3` and `longjmp`
+/// (`jump32`; its buffer is another).
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
-    let _ = ctx;
     let count = arg_count(name)?;
     if memory.ptr_size() != 8 {
+        return super::jump32::call(ctx, memory, name, a).map(|value| ApiOutcome::new(value, count));
+    }
+    if name == "_setjmp3" {
         return None;
     }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);

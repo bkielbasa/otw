@@ -70,7 +70,11 @@ mod time;
 // GIMP 3's calls (#2146).
 mod cwd;
 pub(crate) mod jump;
+// #2165.
+mod jump32;
 mod mbstate;
+#[cfg(test)]
+mod gimp2162_tests;
 mod secure;
 pub mod wctype;
 #[cfg(test)]

@@ -36,8 +36,47 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         "mbsinit" => 1,
         "wcrtomb" | "mbrlen" => 3,
         "mbrtowc" => 4,
+        "wcrtomb_s" => 5,
         _ => return None,
     })
+}
+
+/// `wcrtomb_s(&count, s, size, wc, state)` (#2162: GIMP 3 imports it), as
+/// measured on Windows (`reg2162.c` `wcrtomb_s-*`, "C" and ".UTF-8"): the
+/// character's bytes, as many of them as `size` has room for written
+/// (".UTF-8" with room for 1 writes the first of three and answers 0),
+/// their count given whole; with no buffer only the count. A character
+/// the locale has no bytes for: count -1, nothing written, errno EILSEQ,
+/// and the answer EILSEQ in "C" (and a code page's, not measured) but 0
+/// in ".UTF-8" (a lone surrogate). No count pointer is no matter.
+fn wcrtomb_s(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u64, out: u64, size: u64, unit: u16) -> u64 {
+    let ctype = crt_ctype(ctx);
+    let (given, status) = match bytes_of(&ctype, unit) {
+        Ok(bytes) => {
+            if out != 0 {
+                let room = (size as usize).min(bytes.len());
+                let _ = memory.write_bytes_at(out, &bytes[..room]);
+            }
+            (bytes.len() as u64, 0)
+        }
+        Err(_) => {
+            set_errno(ctx, memory, EILSEQ);
+            (FAILED, if matches!(ctype, locale::Ctype::Utf8) { 0 } else { u64::from(EILSEQ) })
+        }
+    };
+    if count != 0 {
+        let _ = memory.write_ptr_at(count, given);
+    }
+    status
+}
+
+/// The bytes of `unit` in the locale, or what a code page writes for one
+/// it has not (the error).
+fn bytes_of(ctype: &locale::Ctype, unit: u16) -> Result<Vec<u8>, Vec<u8>> {
+    match ctype {
+        locale::Ctype::C => u8::try_from(unit).map(|b| vec![b]).map_err(|_| Vec::new()),
+        _ => ctype.one(unit),
+    }
 }
 
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
@@ -54,6 +93,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             mbrtowc(ctx, memory, 0, arg(0), arg(1), state)
         }
         "wcrtomb" => wcrtomb(ctx, memory, arg(0), arg(1) as u16),
+        "wcrtomb_s" => wcrtomb_s(ctx, memory, arg(0), arg(1), arg(2), arg(3) as u16),
         _ => return None,
     };
     Some(ApiOutcome::wide(value, count))
@@ -145,12 +185,7 @@ fn wcrtomb(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, unit: u16) 
     if out == 0 {
         return 1;
     }
-    let ctype = crt_ctype(ctx);
-    let made = match ctype {
-        locale::Ctype::C => u8::try_from(unit).map(|b| vec![b]).map_err(|_| Vec::new()),
-        _ => ctype.one(unit),
-    };
-    match made {
+    match bytes_of(&crt_ctype(ctx), unit) {
         Ok(bytes) => {
             let _ = memory.write_bytes_at(out, &bytes);
             bytes.len() as u64
