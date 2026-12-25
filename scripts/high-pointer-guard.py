@@ -504,6 +504,17 @@ GUARDED = {
     "SHGetPathFromIDList", "SHGetRealIDL", "ILAppendID", "PathIsExe", "SHGetSetSettings",
     "CIDLData_CreateFromIDArray", "SHAppBarMessage", "Shell_GetImageLists",
     "SHMapPIDLToSystemImageListIndex", "SHCreateStdEnumFmtEtc", "SHCreateShellFolderViewEx",
+    # Toast notifications and their XML DOM: the methods' outs (toast.rs, toast/dom.rs, #2028).
+    "CreateToastNotifier", "CreateToastNotifierWithId", "GetTemplateContent", "get_History",
+    "get_Setting", "GetScheduledToastNotifications", "CreateScheduledToastNotification",
+    "CreateScheduledToastNotificationRecurring", "get_DeliveryTime", "get_SnoozeInterval",
+    "get_MaximumSnoozeCount", "get_Id", "GetAt", "get_Size", "IndexOf", "GetMany",
+    "CreateToastNotification", "get_Content", "get_ExpirationTime", "add_Dismissed",
+    "add_Activated", "add_Failed", "get_Tag", "get_Group", "get_SuppressPopup", "get_Arguments",
+    "get_Reason", "get_ErrorCode", "SaveToFileAsync", "get_Type", "get_IsNumericScalar",
+    "GetString", "get_Current", "get_HasCurrent", "MoveNext", "get_Length", "get_NodeType",
+    "get_NodeName", "get_TagName", "get_Name", "HasChildNodes", "GetXml", "get_InnerText",
+    "GetAttribute", "get_Specified", "get_Value", "get_Data", "SubstringData",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

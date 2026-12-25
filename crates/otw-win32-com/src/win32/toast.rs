@@ -66,7 +66,7 @@ use crate::win32::nt::{hstring_text, new_hstring};
 use crate::win32::toasts::{self, Activation, Event, Request, Toast};
 use crate::win32::winrt::guid_bytes;
 use crate::win32::xml::{self, Document};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const E_NOTIMPL: u64 = 0x8000_4001;
@@ -624,9 +624,11 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: Class) -> u
     interface(ctx, memory, 0, class.faces().0[0], class)
 }
 
-fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u64) {
+/// A pointer out at its whole address (a 64-bit program's may be above
+/// 4 GiB, #2028); NULL skipped.
+fn put_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
     if at != 0 {
-        let _ = memory.write_ptr(at, value);
+        let _ = memory.write_ptr_at(at, value);
     }
 }
 
@@ -641,6 +643,8 @@ fn answer(class: Class, iid: &[u8]) -> Option<Face> {
 
 /// RoGetActivationFactory(class, iid, &factory) of one of the classes.
 pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u32, out: u32) -> u64 {
+    // (The IID and out are staged below 4 GiB, `registry::activation_factory`.)
+    let out = u64::from(out);
     let class = match class {
         MANAGER => Class::Manager,
         NOTIFICATION => Class::NotificationFactory,
@@ -807,16 +811,18 @@ fn hold(memory: &mut dyn GuestMemory, object: u64, method: u32) {
 }
 
 /// The text of an HSTRING argument.
+/// (Whole: a 64-bit program's own HSTRING reference may be above 4 GiB,
+/// #2028.)
 fn text_arg(memory: &mut dyn GuestMemory, string: u64) -> String {
-    hstring_text(memory, string as u32)
+    hstring_text(memory, string)
 }
 
-fn put_hstring(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, text: &str) -> u64 {
+fn put_hstring(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, text: &str) -> u64 {
     if at == 0 {
         return E_POINTER;
     }
     let string = new_hstring(ctx, memory, text);
-    let _ = memory.write_ptr(at, u64::from(string));
+    let _ = memory.write_ptr_at(at, u64::from(string));
     S_OK
 }
 
@@ -878,43 +884,43 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     match method {
         "QueryInterface" => {
-            let wanted = memory.read_bytes(p(1), 16).unwrap_or_default();
+            let wanted = memory.read_bytes_at(arg(1), 16).unwrap_or_default();
             match answer(class, &wanted) {
                 Some(found) => {
                     let va = interface(ctx, memory, object, found, class);
-                    put_ptr(memory, p(2), va as u64);
+                    put_ptr(memory, arg(2), va as u64);
                     ok(S_OK)
                 }
                 None => {
-                    put_ptr(memory, p(2), 0);
+                    put_ptr(memory, arg(2), 0);
                     ok(E_NOINTERFACE)
                 }
             }
         }
         "AddRef" | "Release" => ok(1),
         "GetIids" => {
-            let _ = memory.write_u32(p(1), 0);
-            put_ptr(memory, p(2), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
+            put_ptr(memory, arg(2), 0);
             ok(S_OK)
         }
         "GetRuntimeClassName" => match class.name() {
-            Some(name) => ok(put_hstring(ctx, memory, p(1), name)),
+            Some(name) => ok(put_hstring(ctx, memory, arg(1), name)),
             None => {
-                put_ptr(memory, p(1), 0);
+                put_ptr(memory, arg(1), 0);
                 ok(E_ILLEGAL_METHOD_CALL)
             }
         },
         "GetTrustLevel" => {
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             ok(S_OK)
         }
         "ActivateInstance" => {
             if class == Class::DocumentFactory {
                 let doc = new_document(ctx, memory, None);
-                put_ptr(memory, p(1), doc as u64);
+                put_ptr(memory, arg(1), doc as u64);
                 ok(S_OK)
             } else {
-                put_ptr(memory, p(1), 0);
+                put_ptr(memory, arg(1), 0);
                 ok(E_NOTIMPL)
             }
         }
@@ -922,35 +928,35 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CreateToastNotifier" => {
             // An unpackaged program has no id Windows knows, explicit or
             // not (measured).
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             ok(NOT_FOUND)
         }
         "CreateToastNotifierWithId" => {
             let id = text_arg(memory, arg(1));
             if id.is_empty() {
-                put_ptr(memory, p(2), 0);
+                put_ptr(memory, arg(2), 0);
                 return ok(E_INVALIDARG);
             }
             let notifier = new_object(ctx, memory, Class::Notifier);
             state(ctx, |s| s.notifiers.insert(notifier, id));
-            put_ptr(memory, p(2), notifier as u64);
+            put_ptr(memory, arg(2), notifier as u64);
             ok(S_OK)
         }
         "GetTemplateContent" => match template(p(1)) {
             Some(text) => {
                 let doc = new_document(ctx, memory, Some(text));
-                put_ptr(memory, p(2), doc as u64);
+                put_ptr(memory, arg(2), doc as u64);
                 ok(S_OK)
             }
             None => {
-                put_ptr(memory, p(2), 0);
+                put_ptr(memory, arg(2), 0);
                 ok(E_INVALIDARG)
             }
         },
         "get_History" => {
             let existing = ctx.shared.borrow().ext.get::<State>().classes.iter().find(|(_, c)| **c == Class::History).map(|(o, _)| *o);
             let history = existing.unwrap_or_else(|| new_object(ctx, memory, Class::History));
-            put_ptr(memory, p(1), history as u64);
+            put_ptr(memory, arg(1), history as u64);
             ok(S_OK)
         }
         // ── The history ──
@@ -979,11 +985,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let app_id = ctx.shared.borrow().ext.get::<State>().notifiers.get(&object).cloned().unwrap_or_default();
             match setting(&app_id) {
             Ok(value) => {
-                let _ = memory.write_u32(p(1), value);
+                let _ = memory.write_u32_at(arg(1), value);
                 ok(S_OK)
             }
             Err(error) => {
-                let _ = memory.write_u32(p(1), 0);
+                let _ = memory.write_u32_at(arg(1), 0);
                 ok(error)
             }
             }
@@ -1010,12 +1016,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let list = ctx.shared.borrow().ext.get::<State>().schedules.get(&object).cloned().unwrap_or_default();
             let view = new_object(ctx, memory, Class::ScheduledList);
             state(ctx, |s| s.scheduled_lists.insert(view, list));
-            put_ptr(memory, p(1), view as u64);
+            put_ptr(memory, arg(1), view as u64);
             ok(S_OK)
         }
         "CreateScheduledToastNotification" => {
             // A DateTime: one argument, or a 32-bit caller's two slots.
-            let (when, out) = if memory.ptr_size() == 8 { (arg(2) as i64, p(3)) } else { ((arg(2) | (arg(3) << 32)) as i64, p(4)) };
+            let (when, out) = if memory.ptr_size() == 8 { (arg(2) as i64, arg(3)) } else { ((arg(2) | (arg(3) << 32)) as i64, arg(4)) };
             let doc = document_of(ctx, p(1));
             // Due in the past: E_INVALIDARG (measured).
             let (Some(doc), false) = (doc, is_past(when, crate::win32::clock::now_us())) else {
@@ -1031,21 +1037,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         "CreateScheduledToastNotificationRecurring" => {
-            let out = p(if memory.ptr_size() == 8 { 5 } else { 7 });
+            let out = arg(if memory.ptr_size() == 8 { 5 } else { 7 });
             put_ptr(memory, out, 0);
             ok(E_NOTIMPL)
         }
         "get_DeliveryTime" => {
             let when = ctx.shared.borrow().ext.get::<State>().scheduled.get(&object).map_or(0, |s| s.0);
-            let _ = memory.write_u64(p(1), when as u64);
+            let _ = memory.write_bytes_at(arg(1), &when.to_le_bytes());
             ok(S_OK)
         }
         "get_SnoozeInterval" => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             ok(S_OK)
         }
         "get_MaximumSnoozeCount" => {
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             ok(S_OK)
         }
         "put_Id" => {
@@ -1055,40 +1061,40 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "get_Id" => {
             let id = ctx.shared.borrow().ext.get::<State>().scheduled.get(&object).map(|t| t.1.clone()).unwrap_or_default();
-            ok(put_hstring(ctx, memory, p(1), &id))
+            ok(put_hstring(ctx, memory, arg(1), &id))
         }
         "GetAt" | "get_Size" | "IndexOf" | "GetMany" => {
             let list = ctx.shared.borrow().ext.get::<State>().scheduled_lists.get(&object).cloned().unwrap_or_default();
             match method {
                 "get_Size" => {
-                    let _ = memory.write_u32(p(1), list.len() as u32);
+                    let _ = memory.write_u32_at(arg(1), list.len() as u32);
                     ok(S_OK)
                 }
                 "GetAt" => match list.get(p(1) as usize) {
                     Some(&t) => {
-                        put_ptr(memory, p(2), t as u64);
+                        put_ptr(memory, arg(2), t as u64);
                         ok(S_OK)
                     }
                     None => {
-                        put_ptr(memory, p(2), 0);
+                        put_ptr(memory, arg(2), 0);
                         ok(dom::E_BOUNDS)
                     }
                 },
                 "IndexOf" => {
                     let wanted = ctx.shared.borrow().ext.get::<State>().objects.get(&p(1)).map(|o| o.0);
                     let at = list.iter().position(|&t| Some(t) == wanted);
-                    let _ = memory.write_u32(p(2), at.unwrap_or(0) as u32);
-                    let _ = memory.write_bytes(p(3), &[u8::from(at.is_some())]);
+                    let _ = memory.write_u32_at(arg(2), at.unwrap_or(0) as u32);
+                    let _ = memory.write_bytes_at(arg(3), &[u8::from(at.is_some())]);
                     ok(S_OK)
                 }
                 _ => {
                     let start = (p(1) as usize).min(list.len());
                     let taken = (list.len() - start).min(p(2) as usize);
-                    let size = memory.ptr_size();
+                    let size = u64::from(memory.ptr_size());
                     for (i, &t) in list[start..start + taken].iter().enumerate() {
-                        let _ = memory.write_ptr(p(3) + size * i as u32, t as u64);
+                        let _ = memory.write_ptr_at(arg(3) + size * i as u64, t as u64);
                     }
-                    let _ = memory.write_u32(p(4), taken as u32);
+                    let _ = memory.write_u32_at(arg(4), taken as u32);
                     ok(S_OK)
                 }
             }
@@ -1096,18 +1102,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── The toast factory ──
         "CreateToastNotification" => {
             let Some(doc) = document_of(ctx, p(1)) else {
-                put_ptr(memory, p(2), 0);
+                put_ptr(memory, arg(2), 0);
                 return ok(E_INVALIDARG);
             };
             let toast = new_object(ctx, memory, Class::Notification);
             state(ctx, |s| s.notifications.insert(toast, Notification { document: doc, ..Notification::default() }));
-            put_ptr(memory, p(2), toast as u64);
+            put_ptr(memory, arg(2), toast as u64);
             ok(S_OK)
         }
         // ── A toast ──
         "get_Content" => {
             let doc = ctx.shared.borrow().ext.get::<State>().notifications.get(&object).map_or(0, |n| n.document);
-            put_ptr(memory, p(1), doc as u64);
+            put_ptr(memory, arg(1), doc as u64);
             ok(S_OK)
         }
         "put_ExpirationTime" => {
@@ -1119,7 +1125,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "get_ExpirationTime" => {
             let expires = ctx.shared.borrow().ext.get::<State>().notifications.get(&object).map_or(0, |n| n.expires);
             hold(memory, expires, 1);
-            put_ptr(memory, p(1), expires);
+            put_ptr(memory, arg(1), expires);
             ok(S_OK)
         }
         "add_Dismissed" | "add_Activated" | "add_Failed" => {
@@ -1140,7 +1146,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 token
             });
-            let _ = memory.write_u64(p(2), token);
+            let _ = memory.write_bytes_at(arg(2), &token.to_le_bytes());
             ok(S_OK)
         }
         "remove_Dismissed" | "remove_Activated" | "remove_Failed" => {
@@ -1173,7 +1179,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "get_Tag" | "get_Group" => {
             let text = ctx.shared.borrow().ext.get::<State>().notifications.get(&object).map(|n| if method == "get_Tag" { n.tag.clone() } else { n.group.clone() }).unwrap_or_default();
-            ok(put_hstring(ctx, memory, p(1), &text))
+            ok(put_hstring(ctx, memory, arg(1), &text))
         }
         "put_SuppressPopup" => {
             state(ctx, |s| s.notifications.get_mut(&object).map(|n| n.suppress = arg(1) & 0xFF != 0));
@@ -1181,7 +1187,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "get_SuppressPopup" => {
             let on = ctx.shared.borrow().ext.get::<State>().notifications.get(&object).is_some_and(|n| n.suppress);
-            let _ = memory.write_bytes(p(1), &[u8::from(on)]);
+            let _ = memory.write_bytes_at(arg(1), &[u8::from(on)]);
             ok(S_OK)
         }
         // ── A document ──
@@ -1203,17 +1209,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── An event's arguments ──
         "get_Arguments" => {
             let text = ctx.shared.borrow().ext.get::<State>().args.get(&object).map(|a| a.0.clone()).unwrap_or_default();
-            ok(put_hstring(ctx, memory, p(1), &text))
+            ok(put_hstring(ctx, memory, arg(1), &text))
         }
         "get_Reason" | "get_ErrorCode" => {
             let value = ctx.shared.borrow().ext.get::<State>().args.get(&object).map_or(0, |a| a.1);
-            let _ = memory.write_u32(p(1), value);
+            let _ = memory.write_u32_at(arg(1), value);
             ok(S_OK)
         }
         // SaveToFileAsync: its operation's place is left null.
         _ => {
             if method == "SaveToFileAsync" {
-                put_ptr(memory, p(2), 0);
+                put_ptr(memory, arg(2), 0);
             }
             ok(E_NOTIMPL)
         }
@@ -1358,3 +1364,6 @@ mod dom;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod high_tests;

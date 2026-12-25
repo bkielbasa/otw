@@ -33,7 +33,7 @@ use crate::platform::prelude::*;
 use super::{interface, new_object, put_hstring, put_ptr, state, text_arg, Class, Face, State, E_INVALIDARG, E_NOTIMPL, S_OK};
 use crate::win32::winrt::guid_bytes;
 use crate::win32::xml::{self, Document, Kind};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// `AppendChild` (and the like) of another document's node.
 pub const WRONG_DOCUMENT: u64 = 0xC00C_F004;
@@ -288,7 +288,7 @@ fn value_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u64) -> Opti
                 let _ = memory.write_u64(scratch + 8, 0);
                 let get_string = super::guest_method(memory, pv, 19);
                 if get_string != 0 && memory.call_guest_at(get_string, &[pv, u64::from(scratch + 8)]).is_some_and(|hr| hr as u32 == 0) {
-                    let string = memory.read_ptr(scratch + 8).unwrap_or(0) as u32;
+                    let string = memory.read_ptr(scratch + 8).unwrap_or(0);
                     text = Some(crate::win32::nt::hstring_text(memory, string));
                 }
             }
@@ -306,9 +306,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
-    // Where the method's result goes (its last argument), null first.
+    // Where the method's result goes (its last argument), null first. The
+    // program's outs are at their whole addresses (a 64-bit program's may
+    // be above 4 GiB, #2028); `p` is for OTW's own objects and numbers.
     let last = super::methods(face).iter().find(|m| m.0 == method).map_or(0, |m| m.1 - 1);
-    let out = p(last);
+    let out = arg(last);
     let result = |memory: &mut dyn GuestMemory, va: u32| put_ptr(memory, out, u64::from(va));
     let empty = |memory: &mut dyn GuestMemory| put_ptr(memory, out, 0);
 
@@ -317,14 +319,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
             let text = ctx.shared.borrow().ext.get::<State>().boxed.get(&object).cloned().unwrap_or_default();
             return match method {
                 "get_Type" => {
-                    let _ = memory.write_u32(p(1), STRING_TYPE);
+                    let _ = memory.write_u32_at(arg(1), STRING_TYPE);
                     ok(S_OK)
                 }
                 "get_IsNumericScalar" => {
-                    let _ = memory.write_bytes(p(1), &[0]);
+                    let _ = memory.write_bytes_at(arg(1), &[0]);
                     ok(S_OK)
                 }
-                "GetString" => ok(put_hstring(ctx, memory, p(1), &text)),
+                "GetString" => ok(put_hstring(ctx, memory, arg(1), &text)),
                 _ => ok(E_NOTIMPL),
             };
         }
@@ -344,19 +346,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
                     }
                 },
                 "get_HasCurrent" => {
-                    let _ = memory.write_bytes(p(1), &[u8::from((at as usize) < nodes.len())]);
+                    let _ = memory.write_bytes_at(arg(1), &[u8::from((at as usize) < nodes.len())]);
                     ok(S_OK)
                 }
                 "MoveNext" => {
                     let next = (at + 1).min(nodes.len() as u32);
                     state(ctx, |s| s.iterators.insert(object, (list, next)));
-                    let _ = memory.write_bytes(p(1), &[u8::from((next as usize) < nodes.len())]);
+                    let _ = memory.write_bytes_at(arg(1), &[u8::from((next as usize) < nodes.len())]);
                     ok(S_OK)
                 }
                 "GetMany" => {
-                    let taken = get_many(ctx, memory, doc, &nodes[(at as usize).min(nodes.len())..], arg(1) as u32, p(2));
+                    let taken = get_many(ctx, memory, doc, &nodes[(at as usize).min(nodes.len())..], arg(1) as u32, arg(2));
                     state(ctx, |s| s.iterators.insert(object, (list, at + taken)));
-                    let _ = memory.write_u32(p(3), taken);
+                    let _ = memory.write_u32_at(arg(3), taken);
                     ok(S_OK)
                 }
                 _ => ok(E_NOTIMPL),
@@ -366,7 +368,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
             let (doc, nodes) = list_items(ctx, object);
             return match method {
                 "get_Length" | "get_Size" => {
-                    let _ = memory.write_u32(p(1), nodes.len() as u32);
+                    let _ = memory.write_u32_at(arg(1), nodes.len() as u32);
                     ok(S_OK)
                 }
                 // Past the end: null (Item) or E_BOUNDS (GetAt).
@@ -384,14 +386,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
                 "IndexOf" => {
                     let wanted = node_arg(ctx, p(1));
                     let at = nodes.iter().position(|&n| Some((doc, n)) == wanted);
-                    let _ = memory.write_u32(p(2), at.unwrap_or(0) as u32);
-                    let _ = memory.write_bytes(p(3), &[u8::from(at.is_some())]);
+                    let _ = memory.write_u32_at(arg(2), at.unwrap_or(0) as u32);
+                    let _ = memory.write_bytes_at(arg(3), &[u8::from(at.is_some())]);
                     ok(S_OK)
                 }
                 "GetMany" => {
                     let start = (arg(1) as u32 as usize).min(nodes.len());
-                    let taken = get_many(ctx, memory, doc, &nodes[start..], arg(2) as u32, p(3));
-                    let _ = memory.write_u32(p(4), taken);
+                    let taken = get_many(ctx, memory, doc, &nodes[start..], arg(2) as u32, arg(3));
+                    let _ = memory.write_u32_at(arg(4), taken);
                     ok(S_OK)
                 }
                 "First" => {
@@ -501,12 +503,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
             ok(S_OK)
         }
         "get_NodeType" => {
-            let _ = memory.write_u32(p(1), kind as u32);
+            let _ = memory.write_u32_at(arg(1), kind as u32);
             ok(S_OK)
         }
         "get_NodeName" | "get_TagName" | "get_Name" => {
             let name = read(&|d| d.nodes[node].name.clone());
-            ok(put_hstring(ctx, memory, p(1), &name))
+            ok(put_hstring(ctx, memory, arg(1), &name))
         }
         "get_ParentNode" => {
             // An attribute has none (it is its element's, not a child).
@@ -544,7 +546,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
         }
         "HasChildNodes" => {
             let has = with_doc(ctx, doc, |d| !d.nodes[node].children.is_empty()).unwrap_or(false);
-            let _ = memory.write_bytes(p(1), &[u8::from(has)]);
+            let _ = memory.write_bytes_at(arg(1), &[u8::from(has)]);
             ok(S_OK)
         }
         "get_OwnerDocument" => {
@@ -660,11 +662,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
         // ── IXmlNodeSerializer ──
         "GetXml" => {
             let text = read(&|d| if node == 0 { d.root().map(|r| d.xml(r)).unwrap_or_default() } else { d.xml(node) });
-            ok(put_hstring(ctx, memory, p(1), &text))
+            ok(put_hstring(ctx, memory, arg(1), &text))
         }
         "get_InnerText" => {
             let text = read(&|d| d.text(node));
-            ok(put_hstring(ctx, memory, p(1), &text))
+            ok(put_hstring(ctx, memory, arg(1), &text))
         }
         "put_InnerText" => {
             let text = text_arg(memory, arg(1));
@@ -675,7 +677,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
         "GetAttribute" => {
             let name = text_arg(memory, arg(1));
             let value = read(&|d| d.attribute(node, &name).unwrap_or("").to_string());
-            ok(put_hstring(ctx, memory, p(2), &value))
+            ok(put_hstring(ctx, memory, arg(2), &value))
         }
         "SetAttribute" => {
             let (name, value) = (text_arg(memory, arg(1)), text_arg(memory, arg(2)));
@@ -703,12 +705,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
         }
         // ── IXmlAttribute ──
         "get_Specified" => {
-            let _ = memory.write_bytes(p(1), &[1]);
+            let _ = memory.write_bytes_at(arg(1), &[1]);
             ok(S_OK)
         }
         "get_Value" | "get_Data" => {
             let value = read(&|d| d.nodes[node].value.clone());
-            ok(put_hstring(ctx, memory, p(1), &value))
+            ok(put_hstring(ctx, memory, arg(1), &value))
         }
         "put_Value" | "put_Data" => {
             let value = text_arg(memory, arg(1));
@@ -718,7 +720,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
         // ── IXmlCharacterData, IXmlText ──
         "get_Length" => {
             let length = read(&|d| d.nodes[node].value.clone()).encode_utf16().count();
-            let _ = memory.write_u32(p(1), length as u32);
+            let _ = memory.write_u32_at(arg(1), length as u32);
             ok(S_OK)
         }
         "SubstringData" => {
@@ -728,7 +730,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, face: F
                 return ok(E_INVALIDARG);
             }
             let end = offset.saturating_add(arg(2) as u32 as usize).min(u.len());
-            ok(put_hstring(ctx, memory, p(3), &String::from_utf16_lossy(&u[offset..end])))
+            ok(put_hstring(ctx, memory, arg(3), &String::from_utf16_lossy(&u[offset..end])))
         }
         "AppendData" | "InsertData" | "DeleteData" | "ReplaceData" => {
             let value = read(&|d| d.nodes[node].value.clone());
@@ -797,12 +799,12 @@ fn list_items(ctx: &ApiContext, list: u32) -> (u32, Vec<usize>) {
 }
 
 /// `GetMany`: up to `capacity` of `nodes` into the program's array.
-fn get_many(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, nodes: &[usize], capacity: u32, array: u32) -> u32 {
-    let size = memory.ptr_size();
+fn get_many(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, nodes: &[usize], capacity: u32, array: u64) -> u32 {
+    let size = u64::from(memory.ptr_size());
     let taken = nodes.len().min(capacity as usize);
     for (i, &node) in nodes[..taken].iter().enumerate() {
         let va = node_pointer(ctx, memory, doc, node, Face::Node);
-        let _ = memory.write_ptr(array + size * i as u32, u64::from(va));
+        let _ = memory.write_ptr_at(array + size * i as u64, u64::from(va));
     }
     taken as u32
 }
@@ -810,7 +812,7 @@ fn get_many(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, nodes: &[u
 /// `SetAttributeNode`, `SetNamedItem`: an attribute of the document
 /// (made by `CreateAttribute`, or another element's) on `element`; the
 /// one of its name it replaces is the result.
-fn set_attribute_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, element: usize, pointer: u32, out: u32, count: usize) -> Option<ApiOutcome> {
+fn set_attribute_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, element: usize, pointer: u32, out: u64, count: usize) -> Option<ApiOutcome> {
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let Some((d, attribute)) = node_arg(ctx, pointer) else {
         put_ptr(memory, out, 0);
@@ -857,7 +859,7 @@ fn set_attribute_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, 
 
 /// `RemoveAttributeNode`, `RemoveNamedItem`: the attribute off its
 /// element, and the result.
-fn remove_attribute_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, element: usize, attribute: Option<usize>, out: u32, count: usize) -> Option<ApiOutcome> {
+fn remove_attribute_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, element: usize, attribute: Option<usize>, out: u64, count: usize) -> Option<ApiOutcome> {
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let removed = attribute.and_then(|a| {
         edit(ctx, doc, |d| {
