@@ -321,23 +321,7 @@ pub(super) fn dispatch(
                 Some(name) => ImportName::ByName(name.clone()),
                 None => ImportName::Ordinal(args[1] as u16),
             };
-            let address =
-                crate::win32::module::proc_address(ctx, memory, args[0], &import, 0);
-            let address = address.or_else(|| {
-                let dll = crate::win32::kernel32::process_module_name(ctx, args[0])?;
-                // Functions of Rust-backed DLLs by name, or "#ordinal".
-                let name = requested.clone().unwrap_or_else(|| format!("#{}", args[1]));
-                if !crate::win32::kernel32::exports(dll, &name) || !crate::win32::module::comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
-                    return None;
-                }
-                let dll = api_set_host(dll).unwrap_or(dll);
-                crate::win32::kernel32::dynamic_thunk(ctx, dll, &name).or_else(|| {
-                    crate::win32::nt::declared_delay_import(ctx, memory, dll, &name)
-                        .then(|| crate::win32::kernel32::import_thunk(ctx, dll, &name))
-                        .flatten()
-                })
-            });
-            match address {
+            match proc_address(ctx, memory, args[0], &import) {
                 Some(address) => ApiOutcome::new(address, count),
                 None => {
                     if std::env::var_os("OTW_TRACE_MODULES").is_some() {
@@ -562,6 +546,31 @@ pub(super) fn dispatch(
         _ => return None,
     };
     Some(outcome)
+}
+
+/// GetProcAddress's answer for `import` of the module `handle`, the last
+/// error left alone: a genuine module's export (forwarders followed), else
+/// a function of a DLL the subsystem provides (by name, or `#ordinal`),
+/// or a thunk for a delay-loaded import a loaded module declares.
+pub fn proc_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, import: &ImportName) -> Option<u32> {
+    if let Some(address) = crate::win32::module::proc_address(ctx, memory, handle, import, 0) {
+        return Some(address);
+    }
+    let dll = crate::win32::kernel32::process_module_name(ctx, handle)?;
+    // Functions of Rust-backed DLLs by name, or "#ordinal".
+    let name = match import {
+        ImportName::ByName(name) => name.clone(),
+        ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
+    };
+    if !crate::win32::kernel32::exports(dll, &name) || !crate::win32::module::comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
+        return None;
+    }
+    let dll = api_set_host(dll).unwrap_or(dll);
+    crate::win32::kernel32::dynamic_thunk(ctx, dll, &name).or_else(|| {
+        crate::win32::nt::declared_delay_import(ctx, memory, dll, &name)
+            .then(|| crate::win32::kernel32::import_thunk(ctx, dll, &name))
+            .flatten()
+    })
 }
 
 fn wide_len(memory: &mut dyn GuestMemory, va: u64) -> u32 {

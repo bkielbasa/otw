@@ -249,6 +249,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| crate::win32::netcfg::watch::arg_count(name))
         .or_else(|| crate::win32::devinfo::arg_count(name))
         .or_else(|| crate::win32::cfgmgr::arg_count(name))
+        .or_else(|| crate::win32::delayload::arg_count(name))
     {
         return Some(count);
     }
@@ -318,7 +319,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtOpenDirectoryObject" | "NtCancelIoFileEx" => 3,
         "NtQueryDirectoryObject" => 7,
         "NtReadFile" | "NtWriteFile" => 9,
-        "LdrResolveDelayLoadedAPI" => 6,
         "NtCreateFile" => 11,
         "NtDeviceIoControlFile" | "NtFsControlFile" => 10,
         "RtlGetLastNtStatus" => 0,
@@ -527,6 +527,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     if crate::win32::cfgmgr::arg_count(name).is_some() {
         return crate::win32::cfgmgr::call(ctx, memory, name, a);
+    }
+    if crate::win32::delayload::arg_count(name).is_some() {
+        return crate::win32::delayload::call(ctx, memory, name, a);
     }
     if let Some(win32) = context_service(name) {
         return context_status(ctx, memory, win32, a);
@@ -2089,7 +2092,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // Native calls for what OTW does not offer through them.
         "NtQuerySection" | "NtSetInformationProcess" | "NtQuerySystemInformation"
         | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile"
-        | "NtDeviceIoControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI" => ok(STATUS_NOT_IMPLEMENTED),
+        | "NtDeviceIoControlFile" | "NtCancelIoFileEx" => ok(STATUS_NOT_IMPLEMENTED),
         "RtlGetLastNtStatus" => ok(0),
         "LdrLoadDll" => {
             // (search path, flags, &name, &handle)

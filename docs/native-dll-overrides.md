@@ -61,8 +61,9 @@ Names are DLL names with or without `.dll`, separated by commas. A named DLL
 whose file is not in the folder is OTW's own as usual. The override applies
 to imports of the program and of its DLLs, to `LoadLibrary` (and so to
 delay loads, which a program's delay-load helper makes through
-`LoadLibrary` and `GetProcAddress`), and to the other named natives' imports
-of each other. `GetModuleHandle`, `GetProcAddress` and resources
+`LoadLibrary` and `GetProcAddress`, and the delay loads of Windows 8 and
+later DLLs, which go through `ResolveDelayLoadedAPI`, #2128), and to the
+other named natives' imports of each other. `GetModuleHandle`, `GetProcAddress` and resources
 (`FindResource`, `LoadString`, dialog templates) answer from the real file.
 `GetModuleFileName` says the DLL is in `C:\WINDOWS\SYSTEM32` (x64) or
 `C:\WINDOWS\SysWOW64` (x86), but the file there on drive C: is not the one

@@ -1243,7 +1243,9 @@ pub mod testing {
     }
 
     /// A PE file (64-bit or 32-bit) importing `imports` (DLL, functions)
-    /// and exporting `exports` by name. `dll`: a DLL, else a program.
+    /// and exporting `exports` by name. `dll`: a DLL, else a program. An
+    /// export `NAME=DLL.TARGET` is a forwarder to `DLL.TARGET`. Ordinals
+    /// count from 1 in the names' sorted order.
     pub fn pe(is64: bool, dll: bool, imports: &[(&str, &[&str])], exports: &[&str]) -> Vec<u8> {
         pe_for_machine(
             if is64 { super::IMAGE_FILE_MACHINE_AMD64 } else { super::IMAGE_FILE_MACHINE_I386 },
@@ -1266,11 +1268,12 @@ pub mod testing {
         let mut export = (0, 0);
         if !exports.is_empty() {
             let mut sorted: Vec<&str> = exports.to_vec();
-            sorted.sort_unstable();
+            sorted.sort_unstable_by_key(|export| export.split('=').next());
             align(&mut data);
             let directory = data.len();
             data.resize(directory + 40, 0);
             let functions = rva(&data);
+            let functions_at = data.len();
             for _ in &sorted {
                 data.extend_from_slice(&SECTION_RVA.to_le_bytes());
             }
@@ -1283,11 +1286,19 @@ pub mod testing {
             }
             let module_name = rva(&data);
             data.extend_from_slice(b"TEST.dll\0");
-            for (index, name) in sorted.iter().enumerate() {
+            for (index, export) in sorted.iter().enumerate() {
+                let (name, forward) = export.split_once('=').map_or((*export, None), |(name, to)| (name, Some(to)));
                 let at = rva(&data);
                 put32(&mut data, names_at + index * 4, at);
                 data.extend_from_slice(name.as_bytes());
                 data.push(0);
+                // A forwarder's function is its text, inside the directory.
+                if let Some(forward) = forward {
+                    let text = rva(&data);
+                    put32(&mut data, functions_at + index * 4, text);
+                    data.extend_from_slice(forward.as_bytes());
+                    data.push(0);
+                }
             }
             put32(&mut data, directory + 12, module_name);
             put32(&mut data, directory + 16, 1);
@@ -1394,6 +1405,11 @@ pub mod testing {
             let exports = image.export_directory.as_ref().unwrap();
             assert!(exports.rva_for_name("one").is_some() && exports.rva_for_name("two").is_some());
             assert!(exports.forwarder_for_index(0).is_none());
+            // `NAME=DLL.TARGET`: a forwarder, in the names' sorted order.
+            let image = super::PeImage::parse(pe(is64, true, &[], &["zed", "Alloc=NTDLL.RtlAllocateHeap"])).unwrap();
+            let exports = image.export_directory.as_ref().unwrap();
+            assert_eq!(exports.forwarder_for_index(0).as_deref(), Some("NTDLL.RtlAllocateHeap"));
+            assert!(exports.forwarder_for_index(1).is_none() && exports.rva_for_name("zed").is_some());
         }
     }
 

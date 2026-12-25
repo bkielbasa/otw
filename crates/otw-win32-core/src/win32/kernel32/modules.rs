@@ -314,7 +314,9 @@ pub const KERNELBASE_HANDLE: u32 = crate::kernel::memory::KERNELBASE_HANDLE32;
 /// looks WaitOnAddress up in KERNEL32, and only when it is not there
 /// sets up the condition variables it then uses (#126).
 const KERNELBASE_ONLY: &[&str] =
-    &["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll", "MapViewOfFileNuma2", "MapViewOfFile2", "UnmapViewOfFile2"];
+    &["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll", "MapViewOfFileNuma2", "MapViewOfFile2", "UnmapViewOfFile2",
+        // (`dl2128.c`, #2128.)
+        "QueryOptionalDelayLoadedAPI"];
 
 /// Whether GetProcAddress finds `name` in the subsystem's DLL `dll`
 /// (as `system_module_name` names it): not KERNELBASE's own functions in

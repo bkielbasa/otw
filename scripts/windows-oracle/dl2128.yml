@@ -1,0 +1,35 @@
+name: dl2128
+on:
+  push:
+    branches: [ci-2128]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Delay-load resolution (#2128)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 dl2128.c version.lib delayimp.lib /link /DELAYLOAD:version.dll
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "dl2128.exe > out\dl2128.txt 2>&1"
+          Write-Host "dl2128.exe exited with $LASTEXITCODE"
+          [System.Environment]::OSVersion.VersionString | Out-File out\os.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dl2128-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -41,6 +41,7 @@ pub mod access;
 pub mod remote;
 pub mod ntfile;
 pub mod ntnative;
+pub mod delayload;
 pub mod ntkey;
 pub mod ntobject;
 pub mod own_code;

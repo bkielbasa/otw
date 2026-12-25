@@ -156,6 +156,9 @@ GUARDED = {
     "GetSecurityInfo", "GetNamedSecurityInfoW", "CreateWaitableTimerExW", "CreateWaitableTimerExA",
     "CreateWaitableTimerW", "CreateWaitableTimerA", "OpenWaitableTimerW", "OpenWaitableTimerA",
     "SetWaitableTimer", "SetWaitableTimerEx", "EventRegister", "RegisterTraceGuidsW",
+    # KERNELBASE / ntdll: the system's delay-load binding (#2128).
+    "ResolveDelayLoadedAPI", "LdrResolveDelayLoadedAPI", "DelayLoadFailureHook",
+    "QueryOptionalDelayLoadedAPI",
     # KERNEL32: a file's information, links and locks (#2007).
     "SetFileInformationByHandle", "CreateHardLinkW", "CreateHardLinkA", "CreateSymbolicLinkW",
     "CreateSymbolicLinkA", "LockFileEx", "UnlockFileEx",
