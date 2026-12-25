@@ -46,6 +46,7 @@ mod list_report_labels;
 mod list_focus_rect;
 mod list_hit_outside;
 mod list_row_clicks;
+mod list_189;
 mod list_drags;
 mod list_label_hits;
 mod list_rows_gap;
@@ -563,6 +564,14 @@ impl GuestMemory for Program {
                     lvitem.set(self, 0, mask | extra);
                 }
                 Seen(code, mask as i32, index as i32, None)
+            }
+            // Version 6's code -189 (#1525): the DWORD after the header,
+            // idFrom, and hwndFrom as text.
+            -189 => {
+                let header = View::new(&self.memory, &NMHDR, lparam);
+                let (from, id) = (header.get32(self, 0), header.get32(self, 1));
+                let kind = self.memory.read_u32(NMHDR.size(x64) + lparam).unwrap();
+                Seen(code, kind as i32, id as i32, Some(format!("{from:x}")))
             }
             _ => {
                 let view = View::new(&self.memory, &NMLISTVIEW, lparam);

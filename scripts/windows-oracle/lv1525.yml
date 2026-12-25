@@ -1,0 +1,42 @@
+# A list view's code -189 notification after a click (#1525).
+name: lv1525
+on:
+  push:
+    branches: [ci-1525]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86, v: v6, round: "", tag: a }
+          - { arch: amd64, v: v6, round: "", tag: a }
+          - { arch: x86, v: v6, round: b, tag: b }
+          - { arch: amd64, v: v6, round: b, tag: b }
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $flags = @()
+          if ("${{ matrix.v }}" -eq "v6") { $flags += "/DLV_V6" }
+          $name = "lv1525${{ matrix.tag }}-${{ matrix.v }}-${{ matrix.arch }}"
+          cl /nologo /W3 /MT @flags lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib /Febin/$name.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\$name.exe lv1525 ${{ matrix.round }} > out\$name.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\$name.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lv1525-${{ matrix.tag }}-${{ matrix.v }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

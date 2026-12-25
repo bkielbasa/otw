@@ -24,8 +24,8 @@ const REFUSALS: [fn(i32, u32, u32) -> bool; 4] = [
 /// NM_RELEASEDCAPTURE, NM_CLICK, LVN_KEYDOWN; LVN_DELETEITEM ("DEL
 /// item") and LVN_DELETEALLITEMS ("ALL"), which the probe prints as codes
 /// it does not know, the DWORDs after their header (`unknown`: the code
-/// last printed, iItem first, #1524). Not NM_SETFOCUS, nor version 6's
-/// -189.
+/// last printed, iItem first, #1524); version 6's -189 ("N189 kind",
+/// #1525). Not NM_SETFOCUS.
 fn told_of(line: &str, unknown: &mut i32) -> Option<String> {
     let w: Vec<&str> = line.split_whitespace().collect();
     if let Some(code) = line.strip_prefix("(code ") {
@@ -36,6 +36,8 @@ fn told_of(line: &str, unknown: &mut i32) -> Option<String> {
         let item = u32::from_str_radix(w[3], 16).unwrap() as i32;
         return match core::mem::take(unknown) {
             -103 => Some(format!("DEL {item}")),
+            // (Version 6's -189: the DWORD after the header, #1525.)
+            -189 => Some(format!("N189 {item}")),
             -104 => Some("ALL".into()),
             _ => None,
         };
@@ -75,6 +77,7 @@ fn told_by_otw(program: &mut Program) -> Vec<String> {
                 -155 => format!("KEY {:x}", s.1),
                 -103 => format!("DEL {}", s.1),
                 -104 => "ALL".into(),
+                -189 => format!("N189 {}", s.1),
                 _ => return None,
             })
         })
@@ -258,8 +261,8 @@ fn step(ctx: &ApiContext, program: &mut Program, lv: u32, step: &str, point: Opt
 /// LVM_DELETEITEM's and LVM_DELETEALLITEMS' LVN_DELETEITEM and
 /// LVN_DELETEALLITEMS too (#1524). Round lv1243's report and list clicks
 /// Windows made right of the labels' text, where its LVM_HITTEST found no
-/// label, are made at its points (#1526). Left out: version 6's code
-/// -189, and the steps `UNLIKE` names.
+/// label, are made at its points (#1526). Version 6's code -189 is
+/// compared (#1525). Left out: the steps `UNLIKE` names.
 #[test]
 fn item_changes_are_asked_and_told_in_windows_order() {
     let mut wrong = Vec::new();
@@ -384,7 +387,7 @@ fn item_changes_are_asked_and_told_in_windows_order() {
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps compared; Windows' notifications in them; items lines;
     // steps of `UNLIKE`.)
-    assert_eq!(counts, [(142, 733, 142, 2), (142, 743, 142, 2), (77, 421, 77, 1), (77, 417, 77, 1)]);
+    assert_eq!(counts, [(142, 733, 142, 2), (142, 748, 142, 2), (77, 421, 77, 1), (77, 425, 77, 1)]);
 }
 
 /// The steps OTW does not make as Windows' (run, step), in both versions:

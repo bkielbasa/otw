@@ -1,0 +1,3765 @@
+lv1066: comctl32 version 6
+lv1525: double-click time 500, pointer size 4
+lv1525: r
+  1Lc: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+  1Ld: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 1,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 1,52 keys 0
+  1Lm: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 1,52 keys 0
+  1L^: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 1,52 keys 2
+  1L+: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 4
+  1Lk: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1Tc: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+  1Td: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 3,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 3,52 keys 0
+  1Tm: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 3,52 keys 0
+  1T^: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 3,52 keys 2
+  1T+: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 4
+  1Pc: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+  1Pd: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 96,52 keys 0
+  1Pm: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 96,52 keys 0
+  1P^: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 2
+  1P+: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 4
+  1Uc: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 0
+  1Ud: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 1 at 108,52 keys 0
+  1Um: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 108,52 keys 0
+  1U^: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 2
+  1U+: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 4
+  1Vc: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 0
+  1Vd: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 1 at 176,52 keys 0
+  1Vm: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 176,52 keys 0
+  1V^: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 2
+  1V+: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 4
+  1Rc: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+  1Rd: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 210,52 keys 0
+  1Rm: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,52 keys 0
+  1R^: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 2
+  1R+: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 4
+  1Bc: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+  1Bd: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 3,115 keys 0
+  1Bm: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 3,115 keys 0
+  1B^: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 2
+  1B+: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 4
+lv1525: rC
+  1Lc: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+  1Ld: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 1,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 1,52 keys 0
+  1Lm: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 1,52 keys 0
+  1L^: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 1,52 keys 2
+  1L+: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 4
+  1Lk: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1Sc: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Sd: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 6,52 keys 0
+  1Sm: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1S^: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1S+: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Tc: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+  1Td: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 3,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 3,52 keys 0
+  1Tm: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 3,52 keys 0
+  1T^: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 3,52 keys 2
+  1T+: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 4
+  1Pc: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+  1Pd: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 96,52 keys 0
+  1Pm: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 96,52 keys 0
+  1P^: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 2
+  1P+: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 4
+  1Uc: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 0
+  1Ud: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 1 at 108,52 keys 0
+  1Um: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 108,52 keys 0
+  1U^: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 2
+  1U+: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 4
+  1Vc: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 0
+  1Vd: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 1 at 176,52 keys 0
+  1Vm: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 176,52 keys 0
+  1V^: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 2
+  1V+: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 4
+  1Rc: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+  1Rd: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 210,52 keys 0
+  1Rm: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,52 keys 0
+  1R^: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 2
+  1R+: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 4
+  1Bc: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+  1Bd: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 3,115 keys 0
+  1Bm: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 3,115 keys 0
+  1B^: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 2
+  1B+: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 4
+lv1525: rIC
+  1Lc: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+  1Ld: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 1,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 1,52 keys 0
+  1Lm: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 1,52 keys 0
+  1L^: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 1,52 keys 2
+  1L+: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 4
+  1Lk: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1Sc: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Sd: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 6,52 keys 0
+  1Sm: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1S^: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1S+: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Ic: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,52 keys 0
+  1Id: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 22,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 22,52 keys 0
+  1Im: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 22,52 keys 0
+  1I^: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 22,52 keys 2
+  1I+: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,52 keys 4
+  1Tc: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+  1Td: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 3,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 3,52 keys 0
+  1Tm: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 3,52 keys 0
+  1T^: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 3,52 keys 2
+  1T+: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 4
+  1Pc: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+  1Pd: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 96,52 keys 0
+  1Pm: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 96,52 keys 0
+  1P^: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 2
+  1P+: at 96,52 hit -1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 4
+  1Uc: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 0
+  1Ud: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 1 at 108,52 keys 0
+  1Um: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 108,52 keys 0
+  1U^: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 2
+  1U+: at 108,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,52 keys 4
+  1Vc: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 0
+  1Vd: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 1 at 176,52 keys 0
+  1Vm: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 176,52 keys 0
+  1V^: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 2
+  1V+: at 176,52 hit -1/1 sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 176,52 keys 4
+  1Rc: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+  1Rd: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 210,52 keys 0
+  1Rm: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,52 keys 0
+  1R^: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 2
+  1R+: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 4
+  1Bc: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+  1Bd: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 3,115 keys 0
+  1Bm: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 3,115 keys 0
+  1B^: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 2
+  1B+: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 4
+lv1525: rICF
+  1Lc: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+  1Ld: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 1,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 1,52 keys 0
+  1Lm: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 1,52 keys 0
+  1L^: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 1,52 keys 2
+  1L+: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,52 keys 4
+  1Lk: at 1,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1Sc: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Sd: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 6,52 keys 0
+  1Sm: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1S^: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1S+: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Ic: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,52 keys 0
+  1Id: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 22,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 22,52 keys 0
+  1Im: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 22,52 keys 0
+  1I^: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 22,52 keys 2
+  1I+: at 22,52 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,52 keys 4
+  1Tc: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+  1Td: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 3,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 3,52 keys 0
+  1Tm: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 3,52 keys 0
+  1T^: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 3,52 keys 2
+  1T+: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 4
+  1Pc: at 96,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+  1Pd: at 96,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 96,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 96,52 keys 0
+  1Pm: at 96,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 96,52 keys 0
+  1P^: at 96,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 96,52 keys 2
+  1P+: at 96,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 96,52 keys 4
+  1Uc: at 108,52 hit 1/e sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 1 at 108,52 keys 0
+  1Ud: at 108,52 hit 1/e sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 1 at 108,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 1 at 108,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 1 at 108,52 keys 0
+  1Um: at 108,52 hit 1/e sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 1 at 108,52 keys 0
+  1U^: at 108,52 hit 1/e sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 1 at 108,52 keys 2
+  1U+: at 108,52 hit 1/e sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 1 at 108,52 keys 4
+  1Vc: at 176,52 hit 1/e sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 1 at 176,52 keys 0
+  1Vd: at 176,52 hit 1/e sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 1 at 176,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 1 at 176,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 1 at 176,52 keys 0
+  1Vm: at 176,52 hit 1/e sub 1.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 1 at 176,52 keys 0
+  1V^: at 176,52 hit 1/e sub 1.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 1 at 176,52 keys 2
+  1V+: at 176,52 hit 1/e sub 1.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 1 at 176,52 keys 4
+  1Rc: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+  1Rd: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 210,52 keys 0
+  1Rm: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,52 keys 0
+  1R^: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 2
+  1R+: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 4
+  1Bc: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+  1Bd: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 3,115 keys 0
+  1Bm: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 3,115 keys 0
+  1B^: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 2
+  1B+: at 3,115 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,115 keys 4
+lv1525: l
+  1Lc: at 1,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,24 keys 0
+  1Ld: at 1,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,24 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 1,24 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 1,24 keys 0
+  1Lm: at 1,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 1,24 keys 0
+  1L^: at 1,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 1,24 keys 2
+  1L+: at 1,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,24 keys 4
+  1Lk: at 1,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1Tc: at 3,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,24 keys 0
+  1Td: at 3,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,24 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 3,24 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 3,24 keys 0
+  1Tm: at 3,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 3,24 keys 0
+  1T^: at 3,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 3,24 keys 2
+  1T+: at 3,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,24 keys 4
+  1Pc: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 0
+  1Pd: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 92,24 keys 0
+  1Pm: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 92,24 keys 0
+  1P^: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 2
+  1P+: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 4
+  1Rc: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 0
+  1Rd: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 106,24 keys 0
+  1Rm: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 106,24 keys 0
+  1R^: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 2
+  1R+: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 4
+  1Bc: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 0
+  1Bd: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 3,79 keys 0
+  1Bm: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 3,79 keys 0
+  1B^: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 2
+  1B+: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 4
+lv1525: lC
+  1Lc: at 1,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Ld: at 1,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 1,24 keys 0
+  1Lm: at 1,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 1,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1L^: at 1,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1L+: at 1,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,24 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Lk: at 1,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 20
+  1Sc: at 2,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Sd: at 2,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 2,24 keys 0
+  1Sm: at 2,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 2,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1S^: at 2,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1S+: at 2,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,24 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Tc: at 16,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 16,24 keys 0
+  1Td: at 16,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 16,24 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 16,24 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 16,24 keys 0
+  1Tm: at 16,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 16,24 keys 0
+  1T^: at 16,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 16,24 keys 2
+  1T+: at 16,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 16,24 keys 4
+  1Pc: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 0
+  1Pd: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 92,24 keys 0
+  1Pm: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 92,24 keys 0
+  1P^: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 2
+  1P+: at 92,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 92,24 keys 4
+  1Rc: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 0
+  1Rd: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 106,24 keys 0
+  1Rm: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 106,24 keys 0
+  1R^: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 2
+  1R+: at 106,24 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,24 keys 4
+  1Bc: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 0
+  1Bd: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 3,79 keys 0
+  1Bm: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 3,79 keys 0
+  1B^: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 2
+  1B+: at 3,79 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,79 keys 4
+lv1525: lIC
+  1Lc: at 1,25 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,25 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Ld: at 1,25 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,25 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 1,25 keys 0
+  1Lm: at 1,25 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 1,25 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1L^: at 1,25 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,25 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1L+: at 1,25 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 1,25 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Lk: at 1,25 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 20
+  1Sc: at 2,25 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,25 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Sd: at 2,25 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,25 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 2,25 keys 0
+  1Sm: at 2,25 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 2,25 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1S^: at 2,25 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,25 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1S+: at 2,25 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,25 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Ic: at 15,25 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 15,25 keys 0
+  1Id: at 15,25 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 15,25 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 15,25 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 15,25 keys 0
+  1Im: at 15,25 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 15,25 keys 0
+  1I^: at 15,25 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 15,25 keys 2
+  1I+: at 15,25 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 15,25 keys 4
+  1Tc: at 32,25 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 32,25 keys 0
+  1Td: at 32,25 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 32,25 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 32,25 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 32,25 keys 0
+  1Tm: at 32,25 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 32,25 keys 0
+  1T^: at 32,25 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 32,25 keys 2
+  1T+: at 32,25 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 32,25 keys 4
+  1Pc: at 108,25 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 108,25 keys 0
+  1Pd: at 108,25 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 108,25 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 108,25 keys 0
+  1Pm: at 108,25 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 108,25 keys 0
+  1P^: at 108,25 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 108,25 keys 2
+  1P+: at 108,25 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 108,25 keys 4
+  1Rc: at 122,25 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 122,25 keys 0
+  1Rd: at 122,25 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 122,25 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 122,25 keys 0
+  1Rm: at 122,25 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 122,25 keys 0
+  1R^: at 122,25 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 122,25 keys 2
+  1R+: at 122,25 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 122,25 keys 4
+  1Bc: at 3,83 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,83 keys 0
+  1Bd: at 3,83 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,83 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 3,83 keys 0
+  1Bm: at 3,83 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 3,83 keys 0
+  1B^: at 3,83 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,83 keys 2
+  1B+: at 3,83 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 3,83 keys 4
+lv1525: s
+  1Lc: at 99,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 99,11 keys 0
+  1Ld: at 99,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 99,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 99,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 99,11 keys 0
+  1Lm: at 99,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 99,11 keys 0
+  1L^: at 99,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 99,11 keys 2
+  1L+: at 99,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 99,11 keys 4
+  1Lk: at 99,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1Tc: at 101,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 101,11 keys 0
+  1Td: at 101,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 101,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 101,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 101,11 keys 0
+  1Tm: at 101,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 101,11 keys 0
+  1T^: at 101,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 101,11 keys 2
+  1T+: at 101,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 101,11 keys 4
+  1Pc: at 131,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 131,11 keys 0
+  1Pd: at 131,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 131,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 131,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 131,11 keys 0
+  1Pm: at 131,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 131,11 keys 0
+  1P^: at 131,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 131,11 keys 2
+  1P+: at 131,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 131,11 keys 4
+  1Rc: at 145,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 145,11 keys 0
+  1Rd: at 145,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 145,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 145,11 keys 0
+  1Rm: at 145,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 145,11 keys 0
+  1R^: at 145,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 145,11 keys 2
+  1R+: at 145,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 145,11 keys 4
+  1Bc: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 0
+  1Bd: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 101,55 keys 0
+  1Bm: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 101,55 keys 0
+  1B^: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 2
+  1B+: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 4
+lv1525: sC
+  1Lc: at 99,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 99,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Ld: at 99,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 99,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 99,11 keys 0
+  1Lm: at 99,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 99,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1L^: at 99,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 99,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1L+: at 99,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 99,11 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Lk: at 99,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 20
+  1Sc: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 100,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Sd: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 100,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 100,11 keys 0
+  1Sm: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 100,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1S^: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 100,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1S+: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 100,11 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Tc: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 117,11 keys 0
+  1Td: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 117,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 117,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 117,11 keys 0
+  1Tm: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 117,11 keys 0
+  1T^: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 117,11 keys 2
+  1T+: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 117,11 keys 4
+  1Pc: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 147,11 keys 0
+  1Pd: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 147,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 147,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 147,11 keys 0
+  1Pm: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 147,11 keys 0
+  1P^: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 147,11 keys 2
+  1P+: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 147,11 keys 4
+  1Rc: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 161,11 keys 0
+  1Rd: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 161,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 161,11 keys 0
+  1Rm: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 161,11 keys 0
+  1R^: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 161,11 keys 2
+  1R+: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 161,11 keys 4
+  1Bc: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 0
+  1Bd: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 101,55 keys 0
+  1Bm: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 101,55 keys 0
+  1B^: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 2
+  1B+: at 101,55 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 101,55 keys 4
+lv1525: sIC
+  1Lc: at 113,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 113,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Ld: at 113,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 113,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 113,11 keys 0
+  1Lm: at 113,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 113,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1L^: at 113,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 113,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1L+: at 113,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 113,11 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Lk: at 113,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 20
+  1Sc: at 114,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 114,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1Sd: at 114,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 114,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 114,11 keys 0
+  1Sm: at 114,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 114,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  1S^: at 114,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 114,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  1S+: at 114,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 114,11 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  1Ic: at 130,11 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 130,11 keys 0
+  1Id: at 130,11 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 130,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 130,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 130,11 keys 0
+  1Im: at 130,11 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 130,11 keys 0
+  1I^: at 130,11 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 130,11 keys 2
+  1I+: at 130,11 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 130,11 keys 4
+  1Tc: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 147,11 keys 0
+  1Td: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 147,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 147,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 147,11 keys 0
+  1Tm: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 147,11 keys 0
+  1T^: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 147,11 keys 2
+  1T+: at 147,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 147,11 keys 4
+  1Pc: at 177,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 177,11 keys 0
+  1Pd: at 177,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 177,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 177,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 177,11 keys 0
+  1Pm: at 177,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 177,11 keys 0
+  1P^: at 177,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 177,11 keys 2
+  1P+: at 177,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 177,11 keys 4
+  1Rc: at 191,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 191,11 keys 0
+  1Rd: at 191,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 191,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 191,11 keys 0
+  1Rm: at 191,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 191,11 keys 0
+  1R^: at 191,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 191,11 keys 2
+  1R+: at 191,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 191,11 keys 4
+  1Bc: at 115,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 115,55 keys 0
+  1Bd: at 115,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 115,55 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 115,55 keys 0
+  1Bm: at 115,55 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 115,55 keys 0
+  1B^: at 115,55 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 115,55 keys 2
+  1B+: at 115,55 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 115,55 keys 4
+lv1525: i
+  1Lc: at 44,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 44,11 keys 0
+  1Ld: at 44,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 44,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 44,11 keys 0
+  1Lm: at 44,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 44,11 keys 0
+  1L^: at 44,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 44,11 keys 2
+  1L+: at 44,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 44,11 keys 4
+  1Lk: at 44,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 20
+  1Tc: at 48,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 48,11 keys 0
+  1Td: at 48,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 48,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 48,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 48,11 keys 0
+  1Tm: at 48,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 48,11 keys 0
+  1T^: at 48,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 48,11 keys 2
+  1T+: at 48,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 48,11 keys 4
+  1Pc: at 78,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 78,11 keys 0
+  1Pd: at 78,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 78,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 78,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 78,11 keys 0
+  1Pm: at 78,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 78,11 keys 0
+  1P^: at 78,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 78,11 keys 2
+  1P+: at 78,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 78,11 keys 4
+  1Rc: at 95,11 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 95,11 keys 0
+  1Rd: at 95,11 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 95,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 2 sub 0 at 95,11 keys 0
+    LVN_ITEMACTIVATE item 2 sub 0 at 95,11 keys 0
+  1Rm: at 95,11 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 95,11 keys 0
+  1R^: at 95,11 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 2 sub 0 at 95,11 keys 2
+  1R+: at 95,11 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 95,11 keys 4
+  1Bc: at 46,37 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 46,37 keys 0
+  1Bd: at 46,37 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 46,37 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 46,37 keys 0
+  1Bm: at 46,37 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 46,37 keys 0
+  1B^: at 46,37 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 46,37 keys 2
+  1B+: at 46,37 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 46,37 keys 4
+lv1525: iC
+  1Lc: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,17 keys 0
+  1Ld: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,17 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 60,17 keys 0
+  1Lm: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 60,17 keys 0
+  1L^: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,17 keys 2
+  1L+: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,17 keys 4
+  1Lk: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 20
+  1Ic: at 90,17 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 90,17 keys 0
+  1Id: at 90,17 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 90,17 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 90,17 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 90,17 keys 0
+  1Im: at 90,17 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 90,17 keys 0
+  1I^: at 90,17 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 90,17 keys 2
+  1I+: at 90,17 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 90,17 keys 4
+  1Pc: at 102,17 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 102,17 keys 0
+  1Pd: at 102,17 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 102,17 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 102,17 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 102,17 keys 0
+  1Pm: at 102,17 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 102,17 keys 0
+  1P^: at 102,17 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 102,17 keys 2
+  1P+: at 102,17 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 102,17 keys 4
+  1Rc: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 127,17 keys 0
+  1Rd: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 127,17 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 127,17 keys 0
+  1Rm: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 127,17 keys 0
+  1R^: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 127,17 keys 2
+  1R+: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 127,17 keys 4
+  1Bc: at 62,50 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 62,50 keys 0
+  1Bd: at 62,50 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 62,50 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 62,50 keys 0
+  1Bm: at 62,50 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 62,50 keys 0
+  1B^: at 62,50 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 62,50 keys 2
+  1B+: at 62,50 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 62,50 keys 4
+lv1525: iIC
+  1Lc: at 76,19 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 76,19 keys 0
+  1Ld: at 76,19 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 76,19 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 76,19 keys 0
+  1Lm: at 76,19 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 76,19 keys 0
+  1L^: at 76,19 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 76,19 keys 2
+  1L+: at 76,19 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 76,19 keys 4
+  1Lk: at 76,19 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 20
+  1Ic: at 106,19 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 106,19 keys 0
+  1Id: at 106,19 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 106,19 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 106,19 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 106,19 keys 0
+  1Im: at 106,19 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 106,19 keys 0
+  1I^: at 106,19 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 106,19 keys 2
+  1I+: at 106,19 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 106,19 keys 4
+  1Pc: at 126,19 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 126,19 keys 0
+  1Pd: at 126,19 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 126,19 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 126,19 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 126,19 keys 0
+  1Pm: at 126,19 hit 1/2 sub 1.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 126,19 keys 0
+  1P^: at 126,19 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 126,19 keys 2
+  1P+: at 126,19 hit 1/2 sub 1.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 126,19 keys 4
+  1Rc: at 159,19 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 159,19 keys 0
+  1Rd: at 159,19 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 159,19 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 159,19 keys 0
+  1Rm: at 159,19 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 159,19 keys 0
+  1R^: at 159,19 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 159,19 keys 2
+  1R+: at 159,19 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 159,19 keys 4
+  1Bc: at 78,112 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 78,112 keys 0
+  1Bd: at 78,112 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 78,112 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 78,112 keys 0
+  1Bm: at 78,112 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 78,112 keys 0
+  1B^: at 78,112 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 78,112 keys 2
+  1B+: at 78,112 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 78,112 keys 4
+lv1066: comctl32 version 6
+lv1525: double-click time 500, pointer size 4
+lv1525: rC
+  0Sc: at 6,33 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 6,33 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  0Sm: at 6,33 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 0 sub 0 at 6,33 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  0S^: at 6,33 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 6,33 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  0S+: at 6,33 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 6,33 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  0Tc: at 3,33 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 3,33 keys 0
+  0Tm: at 3,33 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 0 sub 0 at 3,33 keys 0
+  0T^: at 3,33 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 3,33 keys 2
+  0T+: at 3,33 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 3,33 keys 4
+  0Uc: at 108,33 hit -1/1 sub 0.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,33 keys 0
+  0Um: at 108,33 hit -1/1 sub 0.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 108,33 keys 0
+  0U^: at 108,33 hit -1/1 sub 0.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,33 keys 2
+  0U+: at 108,33 hit -1/1 sub 0.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,33 keys 4
+  0Rc: at 210,33 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,33 keys 0
+  0Rm: at 210,33 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,33 keys 0
+  0R^: at 210,33 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,33 keys 2
+  0R+: at 210,33 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,33 keys 4
+  2Sc: at 6,71 hit 2/8 sub 2.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 6,71 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  2Sm: at 6,71 hit 2/8 sub 2.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 6,71 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  2S^: at 6,71 hit 2/8 sub 2.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 6,71 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  2S+: at 6,71 hit 2/8 sub 2.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 6,71 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  2Tc: at 3,71 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 3,71 keys 0
+  2Tm: at 3,71 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 3,71 keys 0
+  2T^: at 3,71 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 2 sub 0 at 3,71 keys 2
+  2T+: at 3,71 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 3,71 keys 4
+  2Uc: at 108,71 hit -1/1 sub 2.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,71 keys 0
+  2Um: at 108,71 hit -1/1 sub 2.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 108,71 keys 0
+  2U^: at 108,71 hit -1/1 sub 2.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,71 keys 2
+  2U+: at 108,71 hit -1/1 sub 2.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,71 keys 4
+  2Rc: at 210,71 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,71 keys 0
+  2Rm: at 210,71 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,71 keys 0
+  2R^: at 210,71 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,71 keys 2
+  2R+: at 210,71 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,71 keys 4
+  3Sc: at 6,90 hit 3/8 sub 3.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 6,90 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  3Sm: at 6,90 hit 3/8 sub 3.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 3 sub 0 at 6,90 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  3S^: at 6,90 hit 3/8 sub 3.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 6,90 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  3S+: at 6,90 hit 3/8 sub 3.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 6,90 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  3Tc: at 3,90 hit 3/4 sub 3.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 3,90 keys 0
+  3Tm: at 3,90 hit 3/4 sub 3.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 3 sub 0 at 3,90 keys 0
+  3T^: at 3,90 hit 3/4 sub 3.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 3 sub 0 at 3,90 keys 2
+  3T+: at 3,90 hit 3/4 sub 3.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 3,90 keys 4
+  3Uc: at 108,90 hit -1/1 sub 3.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,90 keys 0
+  3Um: at 108,90 hit -1/1 sub 3.1/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 1 at 108,90 keys 0
+  3U^: at 108,90 hit -1/1 sub 3.1/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,90 keys 2
+  3U+: at 108,90 hit -1/1 sub 3.1/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 1 at 108,90 keys 4
+  3Rc: at 210,90 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,90 keys 0
+  3Rm: at 210,90 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,90 keys 0
+  3R^: at 210,90 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,90 keys 2
+  3R+: at 210,90 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,90 keys 4
+  x-2c: at -2,52 hit -1/1 sub 1.-1/4 focus 1
+  x-2^: at -2,52 hit -1/1 sub 1.-1/4 focus 1
+    LVN_KEYDOWN 11
+  x0c: at 0,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 0,52 keys 0
+  x0^: at 0,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 0,52 keys 2
+  x2c: at 2,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,52 keys 0
+  x2^: at 2,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 2,52 keys 2
+  x4c: at 4,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 4,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x4^: at 4,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 4,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x6c: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x6^: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x8c: at 8,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 8,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x8^: at 8,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 8,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x10c: at 10,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 10,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x10^: at 10,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 10,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x12c: at 12,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 12,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x12^: at 12,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 12,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x14c: at 14,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 14,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x14^: at 14,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 14,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x16c: at 16,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 16,52 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x16^: at 16,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 16,52 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x18c: at 18,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 18,52 keys 0
+  x18^: at 18,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 18,52 keys 2
+  x20c: at 20,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 20,52 keys 0
+  x20^: at 20,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 20,52 keys 2
+  x22c: at 22,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,52 keys 0
+  x22^: at 22,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 22,52 keys 2
+  x24c: at 24,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 24,52 keys 0
+  x24^: at 24,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 24,52 keys 2
+  x26c: at 26,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 26,52 keys 0
+  x26^: at 26,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 26,52 keys 2
+  x28c: at 28,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 28,52 keys 0
+  x28^: at 28,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 28,52 keys 2
+  x30c: at 30,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 30,52 keys 0
+  x30^: at 30,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 30,52 keys 2
+  x32c: at 32,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 32,52 keys 0
+  x32^: at 32,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 32,52 keys 2
+  x34c: at 34,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 34,52 keys 0
+  x34^: at 34,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 34,52 keys 2
+  x36c: at 36,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 36,52 keys 0
+  x36^: at 36,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 36,52 keys 2
+  x38c: at 38,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 38,52 keys 0
+  x38^: at 38,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 38,52 keys 2
+  x40c: at 40,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 40,52 keys 0
+  x40^: at 40,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 40,52 keys 2
+  x42c: at 42,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 42,52 keys 0
+  x42^: at 42,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 42,52 keys 2
+  x44c: at 44,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 44,52 keys 0
+  x44^: at 44,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 44,52 keys 2
+  x46c: at 46,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 46,52 keys 0
+  x46^: at 46,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 46,52 keys 2
+  x48c: at 48,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 48,52 keys 0
+  x48^: at 48,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 48,52 keys 2
+  x50c: at 50,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 50,52 keys 0
+  x50^: at 50,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 50,52 keys 2
+  x52c: at 52,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 52,52 keys 0
+  x52^: at 52,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 52,52 keys 2
+  x54c: at 54,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 54,52 keys 0
+  x54^: at 54,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 54,52 keys 2
+  x56c: at 56,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 56,52 keys 0
+  x56^: at 56,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 56,52 keys 2
+  x58c: at 58,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 58,52 keys 0
+  x58^: at 58,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 58,52 keys 2
+  x60c: at 60,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 60,52 keys 0
+  x60^: at 60,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 60,52 keys 2
+lv1525: lC
+  0Sc: at 2,8 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 2,8 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  0Sm: at 2,8 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 0 sub 0 at 2,8 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  0S^: at 2,8 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 2,8 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  0S+: at 2,8 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 2,8 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  0Tc: at 16,8 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 16,8 keys 0
+  0Tm: at 16,8 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 0 sub 0 at 16,8 keys 0
+  0T^: at 16,8 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 16,8 keys 2
+  0T+: at 16,8 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 16,8 keys 4
+  0Rc: at 106,8 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,8 keys 0
+  0Rm: at 106,8 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 106,8 keys 0
+  0R^: at 106,8 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,8 keys 2
+  0R+: at 106,8 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,8 keys 4
+  2Sc: at 2,40 hit 2/8 sub 2.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 2,40 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  2Sm: at 2,40 hit 2/8 sub 2.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 2,40 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  2S^: at 2,40 hit 2/8 sub 2.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 2,40 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  2S+: at 2,40 hit 2/8 sub 2.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 2,40 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  2Tc: at 16,40 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 16,40 keys 0
+  2Tm: at 16,40 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 16,40 keys 0
+  2T^: at 16,40 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 2 sub 0 at 16,40 keys 2
+  2T+: at 16,40 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 16,40 keys 4
+  2Rc: at 106,40 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,40 keys 0
+  2Rm: at 106,40 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 106,40 keys 0
+  2R^: at 106,40 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,40 keys 2
+  2R+: at 106,40 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,40 keys 4
+  3Sc: at 2,56 hit 3/8 sub 3.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 2,56 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  3Sm: at 2,56 hit 3/8 sub 3.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 3 sub 0 at 2,56 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  3S^: at 2,56 hit 3/8 sub 3.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 2,56 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  3S+: at 2,56 hit 3/8 sub 3.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 2,56 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  3Tc: at 16,56 hit 3/4 sub 3.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 16,56 keys 0
+  3Tm: at 16,56 hit 3/4 sub 3.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 3 sub 0 at 16,56 keys 0
+  3T^: at 16,56 hit 3/4 sub 3.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 3 sub 0 at 16,56 keys 2
+  3T+: at 16,56 hit 3/4 sub 3.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 16,56 keys 4
+  3Rc: at 106,56 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,56 keys 0
+  3Rm: at 106,56 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 106,56 keys 0
+  3R^: at 106,56 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,56 keys 2
+  3R+: at 106,56 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 106,56 keys 4
+  x-2c: at -2,24 hit -1/1 sub 1.0/8 focus 1
+  x-2^: at -2,24 hit -1/1 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+  x0c: at 0,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 0,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x0^: at 0,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 0,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x2c: at 2,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x2^: at 2,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 2,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x4c: at 4,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 4,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x4^: at 4,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 4,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x6c: at 6,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x6^: at 6,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x8c: at 8,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 8,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x8^: at 8,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 8,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x10c: at 10,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 10,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x10^: at 10,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 10,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x12c: at 12,24 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 12,24 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x12^: at 12,24 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 12,24 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x14c: at 14,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 14,24 keys 0
+  x14^: at 14,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 14,24 keys 2
+  x16c: at 16,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 16,24 keys 0
+  x16^: at 16,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 16,24 keys 2
+  x18c: at 18,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 18,24 keys 0
+  x18^: at 18,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 18,24 keys 2
+  x20c: at 20,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 20,24 keys 0
+  x20^: at 20,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 20,24 keys 2
+  x22c: at 22,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 22,24 keys 0
+  x22^: at 22,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 22,24 keys 2
+  x24c: at 24,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 24,24 keys 0
+  x24^: at 24,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 24,24 keys 2
+  x26c: at 26,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 26,24 keys 0
+  x26^: at 26,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 26,24 keys 2
+  x28c: at 28,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 28,24 keys 0
+  x28^: at 28,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 28,24 keys 2
+  x30c: at 30,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 30,24 keys 0
+  x30^: at 30,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 30,24 keys 2
+  x32c: at 32,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 32,24 keys 0
+  x32^: at 32,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 32,24 keys 2
+  x34c: at 34,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 34,24 keys 0
+  x34^: at 34,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 34,24 keys 2
+  x36c: at 36,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 36,24 keys 0
+  x36^: at 36,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 36,24 keys 2
+  x38c: at 38,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 38,24 keys 0
+  x38^: at 38,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 38,24 keys 2
+  x40c: at 40,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 40,24 keys 0
+  x40^: at 40,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 40,24 keys 2
+  x42c: at 42,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 42,24 keys 0
+  x42^: at 42,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 42,24 keys 2
+  x44c: at 44,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 44,24 keys 0
+  x44^: at 44,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 44,24 keys 2
+  x46c: at 46,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 46,24 keys 0
+  x46^: at 46,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 46,24 keys 2
+  x48c: at 48,24 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 48,24 keys 0
+  x48^: at 48,24 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 1 sub 0 at 48,24 keys 2
+  x50c: at 50,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 50,24 keys 0
+  x50^: at 50,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 50,24 keys 2
+  x52c: at 52,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 52,24 keys 0
+  x52^: at 52,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 52,24 keys 2
+  x54c: at 54,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 54,24 keys 0
+  x54^: at 54,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 54,24 keys 2
+  x56c: at 56,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 56,24 keys 0
+  x56^: at 56,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 56,24 keys 2
+  x58c: at 58,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 58,24 keys 0
+  x58^: at 58,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 58,24 keys 2
+  x60c: at 60,24 hit 1/1 sub 1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 60,24 keys 0
+  x60^: at 60,24 hit 1/1 sub 1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 60,24 keys 2
+lv1525: sC
+  0Sc: at 4,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 4,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  0Sm: at 4,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 0 sub 0 at 4,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  0S^: at 4,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 4,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  0S+: at 4,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 4,11 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  0Tc: at 21,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 21,11 keys 0
+  0Tm: at 21,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 0 sub 0 at 21,11 keys 0
+  0T^: at 21,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 21,11 keys 2
+  0T+: at 21,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 21,11 keys 4
+  0Rc: at 65,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 65,11 keys 0
+  0Rm: at 65,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 65,11 keys 0
+  0R^: at 65,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 65,11 keys 2
+  0R+: at 65,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 65,11 keys 4
+  2Sc: at 196,11 hit 2/8 sub 2.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 196,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  2Sm: at 196,11 hit 2/8 sub 2.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 196,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  2S^: at 196,11 hit 2/8 sub 2.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 196,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  2S+: at 196,11 hit 2/8 sub 2.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 196,11 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  2Tc: at 213,11 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 213,11 keys 0
+  2Tm: at 213,11 hit 2/4 sub 2.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 213,11 keys 0
+  2T^: at 213,11 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 2 sub 0 at 213,11 keys 2
+  2T+: at 213,11 hit 2/4 sub 2.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 213,11 keys 4
+  2Rc: at 257,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 257,11 keys 0
+  2Rm: at 257,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 257,11 keys 0
+  2R^: at 257,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 257,11 keys 2
+  2R+: at 257,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 257,11 keys 4
+  3Sc: at 4,30 hit 3/8 sub 3.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 4,30 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  3Sm: at 4,30 hit 3/8 sub 3.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 3 sub 0 at 4,30 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  3S^: at 4,30 hit 3/8 sub 3.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 4,30 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  3S+: at 4,30 hit 3/8 sub 3.0/8 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 4,30 keys 4
+    code -189 header 12 kind 1
+    answers 0
+  3Tc: at 21,30 hit 3/4 sub 3.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 21,30 keys 0
+  3Tm: at 21,30 hit 3/4 sub 3.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 3 sub 0 at 21,30 keys 0
+  3T^: at 21,30 hit 3/4 sub 3.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 3 sub 0 at 21,30 keys 2
+  3T+: at 21,30 hit 3/4 sub 3.0/4 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 21,30 keys 4
+  3Rc: at 65,30 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 65,30 keys 0
+  3Rm: at 65,30 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 65,30 keys 0
+  3R^: at 65,30 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 65,30 keys 2
+  3R+: at 65,30 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 65,30 keys 4
+  x-2c: at -2,11 hit -1/1 sub -1.0/1 focus 1
+  x-2^: at -2,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+  x0c: at 0,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 0,11 keys 0
+  x0^: at 0,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 0,11 keys 2
+  x2c: at 2,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 2,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x2^: at 2,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 2,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x4c: at 4,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 4,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x4^: at 4,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 4,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x6c: at 6,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 6,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x6^: at 6,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 6,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x8c: at 8,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 8,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x8^: at 8,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 8,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x10c: at 10,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 10,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x10^: at 10,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 10,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x12c: at 12,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 12,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x12^: at 12,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 12,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x14c: at 14,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 14,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x14^: at 14,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 14,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x16c: at 16,11 hit 0/8 sub 0.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 16,11 keys 0
+    code -189 header 12 kind 1
+    answers 0
+  x16^: at 16,11 hit 0/8 sub 0.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 16,11 keys 2
+    code -189 header 12 kind 1
+    answers 0
+  x18c: at 18,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 18,11 keys 0
+  x18^: at 18,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 18,11 keys 2
+  x20c: at 20,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 20,11 keys 0
+  x20^: at 20,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 20,11 keys 2
+  x22c: at 22,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 22,11 keys 0
+  x22^: at 22,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 22,11 keys 2
+  x24c: at 24,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 24,11 keys 0
+  x24^: at 24,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 24,11 keys 2
+  x26c: at 26,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 26,11 keys 0
+  x26^: at 26,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 26,11 keys 2
+  x28c: at 28,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 28,11 keys 0
+  x28^: at 28,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 28,11 keys 2
+  x30c: at 30,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 30,11 keys 0
+  x30^: at 30,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 30,11 keys 2
+  x32c: at 32,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 32,11 keys 0
+  x32^: at 32,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 32,11 keys 2
+  x34c: at 34,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 34,11 keys 0
+  x34^: at 34,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 34,11 keys 2
+  x36c: at 36,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 36,11 keys 0
+  x36^: at 36,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 36,11 keys 2
+  x38c: at 38,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 38,11 keys 0
+  x38^: at 38,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 38,11 keys 2
+  x40c: at 40,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 40,11 keys 0
+  x40^: at 40,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 40,11 keys 2
+  x42c: at 42,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 42,11 keys 0
+  x42^: at 42,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 42,11 keys 2
+  x44c: at 44,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 44,11 keys 0
+  x44^: at 44,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 44,11 keys 2
+  x46c: at 46,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 46,11 keys 0
+  x46^: at 46,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 46,11 keys 2
+  x48c: at 48,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 48,11 keys 0
+  x48^: at 48,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 48,11 keys 2
+  x50c: at 50,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 50,11 keys 0
+  x50^: at 50,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 50,11 keys 2
+  x52c: at 52,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 52,11 keys 0
+  x52^: at 52,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 52,11 keys 2
+  x54c: at 54,11 hit 0/4 sub 0.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 54,11 keys 0
+  x54^: at 54,11 hit 0/4 sub 0.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 54,11 keys 2
+  x56c: at 56,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 56,11 keys 0
+  x56^: at 56,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 56,11 keys 2
+  x58c: at 58,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 58,11 keys 0
+  x58^: at 58,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 58,11 keys 2
+  x60c: at 60,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,11 keys 0
+  x60^: at 60,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,11 keys 2
+lv1525: iC
+  0Ic: at 31,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 31,17 keys 0
+  0Im: at 31,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 0 sub 0 at 31,17 keys 0
+  0I^: at 31,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 31,17 keys 2
+  0I+: at 31,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 31,17 keys 4
+  0Rc: at 68,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 68,17 keys 0
+  0Rm: at 68,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 68,17 keys 0
+  0R^: at 68,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 68,17 keys 2
+  0R+: at 68,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 68,17 keys 4
+  2Ic: at 149,17 hit 2/2 sub 2.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 149,17 keys 0
+  2Im: at 149,17 hit 2/2 sub 2.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 2 sub 0 at 149,17 keys 0
+  2I^: at 149,17 hit 2/2 sub 2.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 2 sub 0 at 149,17 keys 2
+  2I+: at 149,17 hit 2/2 sub 2.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 2 sub 0 at 149,17 keys 4
+  2Rc: at 186,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 186,17 keys 0
+  2Rm: at 186,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 186,17 keys 0
+  2R^: at 186,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 186,17 keys 2
+  2R+: at 186,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 186,17 keys 4
+  3Ic: at 208,17 hit 3/2 sub 3.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 208,17 keys 0
+  3Im: at 208,17 hit 3/2 sub 3.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 3 sub 0 at 208,17 keys 0
+  3I^: at 208,17 hit 3/2 sub 3.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 3 sub 0 at 208,17 keys 2
+  3I+: at 208,17 hit 3/2 sub 3.0/2 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 3 sub 0 at 208,17 keys 4
+  3Rc: at 245,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 245,17 keys 0
+  3Rm: at 245,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 245,17 keys 0
+  3R^: at 245,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 245,17 keys 2
+  3R+: at 245,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 10
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 245,17 keys 4
+  x-2c: at -2,17 hit -1/1 sub -1.0/1 focus 1
+  x-2^: at -2,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+  x0c: at 0,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 0,17 keys 0
+  x0^: at 0,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 0,17 keys 2
+  x2c: at 2,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 2,17 keys 0
+  x2^: at 2,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 2,17 keys 2
+  x4c: at 4,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 4,17 keys 0
+  x4^: at 4,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 4,17 keys 2
+  x6c: at 6,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 6,17 keys 0
+  x6^: at 6,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 6,17 keys 2
+  x8c: at 8,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 8,17 keys 0
+  x8^: at 8,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 8,17 keys 2
+  x10c: at 10,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 10,17 keys 0
+  x10^: at 10,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 10,17 keys 2
+  x12c: at 12,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 12,17 keys 0
+  x12^: at 12,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 12,17 keys 2
+  x14c: at 14,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 14,17 keys 0
+  x14^: at 14,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 14,17 keys 2
+  x16c: at 16,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 16,17 keys 0
+  x16^: at 16,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 16,17 keys 2
+  x18c: at 18,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 18,17 keys 0
+  x18^: at 18,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 18,17 keys 2
+  x20c: at 20,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 20,17 keys 0
+  x20^: at 20,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 20,17 keys 2
+  x22c: at 22,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 22,17 keys 0
+  x22^: at 22,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 22,17 keys 2
+  x24c: at 24,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 24,17 keys 0
+  x24^: at 24,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 24,17 keys 2
+  x26c: at 26,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 26,17 keys 0
+  x26^: at 26,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 26,17 keys 2
+  x28c: at 28,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 28,17 keys 0
+  x28^: at 28,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 28,17 keys 2
+  x30c: at 30,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 30,17 keys 0
+  x30^: at 30,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 30,17 keys 2
+  x32c: at 32,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 32,17 keys 0
+  x32^: at 32,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 32,17 keys 2
+  x34c: at 34,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 34,17 keys 0
+  x34^: at 34,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 34,17 keys 2
+  x36c: at 36,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 36,17 keys 0
+  x36^: at 36,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 36,17 keys 2
+  x38c: at 38,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 38,17 keys 0
+  x38^: at 38,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 38,17 keys 2
+  x40c: at 40,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 40,17 keys 0
+  x40^: at 40,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 40,17 keys 2
+  x42c: at 42,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 42,17 keys 0
+  x42^: at 42,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 42,17 keys 2
+  x44c: at 44,17 hit 0/2 sub 0.0/2 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 0 sub 0 at 44,17 keys 0
+  x44^: at 44,17 hit 0/2 sub 0.0/2 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 0
+    NM_CLICK item 0 sub 0 at 44,17 keys 2
+  x46c: at 46,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 46,17 keys 0
+  x46^: at 46,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 46,17 keys 2
+  x48c: at 48,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 48,17 keys 0
+  x48^: at 48,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 48,17 keys 2
+  x50c: at 50,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 50,17 keys 0
+  x50^: at 50,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 50,17 keys 2
+  x52c: at 52,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 52,17 keys 0
+  x52^: at 52,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 52,17 keys 2
+  x54c: at 54,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 54,17 keys 0
+  x54^: at 54,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 54,17 keys 2
+  x56c: at 56,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 56,17 keys 0
+  x56^: at 56,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 56,17 keys 2
+  x58c: at 58,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 58,17 keys 0
+  x58^: at 58,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 58,17 keys 2
+  x60c: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,17 keys 0
+  x60^: at 60,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 60,17 keys 2
+lv1525: rCN
+  1Sc: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 1
+  1Sd: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 1
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 6,52 keys 0
+  1Sm: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers 1
+  1Sk: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 20
+  1S^: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 2
+    code -189 header 12 kind 1
+    answers 1
+  1Tc: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+  1Td: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 3,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 3,52 keys 0
+  1Tm: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 3,52 keys 0
+  1Tk: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1T^: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers 1
+    NM_CLICK item 1 sub 0 at 3,52 keys 2
+  1Rc: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+  1Rd: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 210,52 keys 0
+  1Rm: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,52 keys 0
+  1Rk: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 20
+  1R^: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 2
+lv1525: rCM
+  1Sc: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers -1
+  1Sd: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers -1
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 6,52 keys 0
+  1Sm: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 6,52 keys 0
+    code -189 header 12 kind 1
+    answers -1
+  1Sk: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 20
+  1S^: at 6,52 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 6,52 keys 2
+    code -189 header 12 kind 1
+    answers -1
+  1Tc: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+  1Td: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 3,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 3,52 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 3,52 keys 0
+  1Tm: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 3,52 keys 0
+  1Tk: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1T^: at 3,52 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers -1
+    NM_CLICK item 1 sub 0 at 3,52 keys 2
+  1Rc: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+  1Rd: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 210,52 keys 0
+  1Rm: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 210,52 keys 0
+  1Rk: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 20
+  1R^: at 210,52 hit -1/1 sub -1.-1/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 210,52 keys 2
+lv1525: iCN
+  1Rc: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 127,17 keys 0
+  1Rd: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 127,17 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 127,17 keys 0
+  1Rm: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 127,17 keys 0
+  1Rk: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 20
+  1R^: at 127,17 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 127,17 keys 2
+lv1525: sCM
+  1Sc: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 100,11 keys 0
+    code -189 header 12 kind 1
+    answers -1
+  1Sd: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 100,11 keys 0
+    code -189 header 12 kind 1
+    answers -1
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 100,11 keys 0
+  1Sm: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 100,11 keys 0
+    code -189 header 12 kind 1
+    answers -1
+  1Sk: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 20
+  1S^: at 100,11 hit 1/8 sub 1.0/8 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 100,11 keys 2
+    code -189 header 12 kind 1
+    answers -1
+  1Tc: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 117,11 keys 0
+  1Td: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item 1 sub 0 at 117,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item 1 sub 0 at 117,11 keys 0
+    LVN_ITEMACTIVATE item 1 sub 0 at 117,11 keys 0
+  1Tm: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item 1 sub 0 at 117,11 keys 0
+  1Tk: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 20
+  1T^: at 117,11 hit 1/4 sub 1.0/4 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    code -189 header 12 kind 2
+    answers -1
+    NM_CLICK item 1 sub 0 at 117,11 keys 2
+  1Rc: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 161,11 keys 0
+  1Rd: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 161,11 keys 0
+    NM_RELEASEDCAPTURE
+    NM_DBLCLK item -1 sub 0 at 161,11 keys 0
+  1Rm: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    NM_RELEASEDCAPTURE
+    NM_RCLICK item -1 sub 0 at 161,11 keys 0
+  1Rk: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 20
+  1R^: at 161,11 hit -1/1 sub -1.0/1 focus 1
+    LVN_KEYDOWN 11
+    NM_RELEASEDCAPTURE
+    NM_CLICK item -1 sub 0 at 161,11 keys 2

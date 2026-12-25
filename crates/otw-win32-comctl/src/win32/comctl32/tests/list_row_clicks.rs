@@ -14,7 +14,7 @@ use super::*;
 /// 100 and 80, l list, s small icons, i large icons), I small and large
 /// images of 16, C check boxes, F LVS_EX_FULLROWSELECT; 4 items "Item N"
 /// with image N % 3, the report's second column "Sub N".
-fn start(ctx: &ApiContext, program: &mut Program, spec: &str) -> u32 {
+pub(super) fn start(ctx: &ApiContext, program: &mut Program, spec: &str) -> u32 {
     let view = match &spec[..1] {
         "r" => LVS_REPORT,
         "s" => LVS_SMALLICON,
@@ -57,10 +57,13 @@ fn set_text(ctx: &ApiContext, program: &mut Program, lv: u32, index: u32, sub: u
 }
 
 /// Windows' line of a notification, as compared (None: not compared:
-/// NM_SETFOCUS, version 6's -189 and what the probe prints of it).
+/// NM_SETFOCUS). Version 6's -189 is the probe's "(after the header: K"
+/// line, K the DWORD after the header (#1525); the rounds printing it
+/// know no other code the probe does not name.
 pub(super) fn told_of(line: &str) -> Option<String> {
     let w: Vec<&str> = line.split_whitespace().collect();
     Some(match w[0] {
+        "(after" => format!("N189 {}", u32::from_str_radix(w[3], 16).unwrap()),
         "LVN_ITEMCHANGING" | "LVN_ITEMCHANGED" => format!("{} {} {}/{}", if w[0] == "LVN_ITEMCHANGING" { "ING" } else { "ED" }, w[2], w[8], w[10]),
         "NM_RELEASEDCAPTURE" => "RC".into(),
         "NM_CLICK" | "NM_DBLCLK" | "NM_RCLICK" | "LVN_ITEMACTIVATE" => format!("{} {}.{}", w[0], w[2], w[4]),
@@ -86,6 +89,7 @@ pub(super) fn told_by_otw(program: &mut Program) -> Vec<String> {
                 -114 => format!("LVN_ITEMACTIVATE {}.{}", s.1, s.2),
                 -109 => format!("LVN_BEGINDRAG {}", s.1),
                 -156 => "LVN_MARQUEEBEGIN".into(),
+                -189 => format!("N189 {}", s.1),
                 _ => return None,
             })
         })
@@ -138,7 +142,7 @@ pub(super) fn drag(ctx: &ApiContext, program: &mut Program, lv: u32, from: (i32,
 
 /// Action `action` (c click, d double click, m right click, g a drag 40
 /// down in steps of 10) at (x, y).
-fn act(ctx: &ApiContext, program: &mut Program, lv: u32, action: char, (x, y): (i32, i32)) {
+pub(super) fn act(ctx: &ApiContext, program: &mut Program, lv: u32, action: char, (x, y): (i32, i32)) {
     let point = at(x, y);
     match action {
         'g' => drag(ctx, program, lv, (x, y), &[(x, y + 10), (x, y + 20), (x, y + 30), (x, y + 40)], 0),
@@ -168,7 +172,7 @@ fn act(ctx: &ApiContext, program: &mut Program, lv: u32, action: char, (x, y): (
 
 /// A place's line, "Pc: at 96,52 hit -1/1 sub 1.0/1 focus 1": the step,
 /// the point, LVM_HITTEST's item and flags, LVM_SUBITEMHITTEST's.
-fn place_line(rest: &str) -> Option<(&str, (i32, i32), (i32, u32), (i32, i32, u32))> {
+pub(super) fn place_line(rest: &str) -> Option<(&str, (i32, i32), (i32, u32), (i32, i32, u32))> {
     let (step, what) = rest.split_once(": at ")?;
     let w: Vec<&str> = what.split_whitespace().collect();
     let (x, y) = w[0].split_once(',')?;
@@ -265,7 +269,7 @@ fn a_row_is_hit_and_clicked_as_windows() {
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Clicks, double clicks and right clicks compared; Windows'
     // notifications in them; places hit-tested.)
-    assert_eq!(counts, [(328, 2214, 82), (328, 2255, 82)]);
+    assert_eq!(counts, [(328, 2214, 82), (328, 2283, 82)]);
 }
 
 /// #1526: version 6's report view names the row clicked right of its

@@ -1145,6 +1145,50 @@ pub(super) fn notify_hdr(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     result
 }
 
+/// Version 6's undocumented code (#1525).
+pub(super) const NM_CODE_189: u32 = -189i32 as u32;
+
+/// The size of code -189's structure: the header, the DWORD, rounded up
+/// to the pointer size.
+pub(super) fn size_189(x64: bool) -> u32 {
+    (crate::win32::x64::NMHDR.size(x64) + 4).next_multiple_of(if x64 { 8 } else { 4 })
+}
+
+/// Version 6's undocumented notification, code -189: the header and a
+/// DWORD `kind` after it, the structure 16 bytes in 32-bit programs and
+/// 32 in 64-bit ones (header, the DWORD, padding). Windows' list sends it
+/// as a click's (or right click's) NM_CLICK (NM_RCLICK) of a check box's
+/// state image is told, kind 1, and, with Ctrl alone held, for a click
+/// on an item's image or label once the button is let go, before the
+/// selection changes, kind 2 (lv1066.c round lv1525, Windows Server
+/// 2025: only that DWORD after the header was the notification's own;
+/// the rest of what the parent saw there was the stack's, in both
+/// widths). The parent's answer does not matter. Only version 6.
+pub(super) fn notify_189(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, kind: u32) {
+    if !ctx.shared.borrow().uxtheme.themed {
+        return;
+    }
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return,
+    };
+    let x64 = memory.ptr_size() == 8;
+    let header = crate::win32::x64::NMHDR.size(x64);
+    let size = size_189(x64);
+    let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, NM_CODE_189].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    let _ = memory.write_u32(block + header, kind);
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
+}
+
 /// LVM_SETITEMSTATE of every row (-1) of a virtual list, as Windows'
 /// (Wine's test_ownerdata): selecting them all keeps one range of all
 /// the rows (#765); clearing a state clears it from the rows that have

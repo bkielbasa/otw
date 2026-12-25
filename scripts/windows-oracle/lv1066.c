@@ -139,6 +139,10 @@
  * across a row and what a click, double click, right click and drag at
  * each of its places tell and select, by view, images, check boxes and
  * LVS_EX_FULLROWSELECT (see `lv1526`).
+ * `lv1525` and `lv1525 b` (#1525, both versions, 32- and 64-bit): the
+ * notification with code -189 after NM_CLICK, NM_DBLCLK and NM_RCLICK:
+ * its fields by place, item, action, view and the parent's answer (see
+ * `lv1525`).
  * `lv1541`, `lv1541 b` and `lv1541 c` (#1541, both versions): drags moved one step at a time, from
  * no item and from an item, with Ctrl and Shift, by view, full rows,
  * LVS_SINGLESEL, check boxes and a refused marquee (see `lv1541`).
@@ -1173,6 +1177,12 @@ static HWND host1524;
 /* (lv1541: the parent answers LVN_MARQUEEBEGIN with 1.) */
 static int refuse1541;
 static void told1524(NMHDR *h);
+/* (lv1525: the round's on; the parent's answer to code -189; the last
+ * notification's address.) */
+static int round1525;
+static LRESULT answer1525;
+static ULONG_PTR prev1525;
+static HWND top1525;
 
 static LRESULT CALLBACK parent1237(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     if (round1524 && listening1237 && hwnd == host1524 && (msg == WM_DESTROY || msg == WM_NCDESTROY))
@@ -1197,6 +1207,22 @@ static LRESULT CALLBACK parent1237(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
         int code = (int)h->code;
         if (code == NM_CUSTOMDRAW || code == LVN_HOTTRACK || code == NM_HOVER || code == LVN_GETINFOTIPW || code == LVN_GETINFOTIPA)
             return DefWindowProcW(hwnd, msg, wparam, lparam);
+        if (round1525) {
+            ULONG_PTR was = prev1525;
+            prev1525 = (ULONG_PTR)lparam;
+            if (code == -189) {
+                const DWORD *raw = (const DWORD *)lparam;
+                const DWORD *after = (const DWORD *)(h + 1);
+                printf("    raw from the header:");
+                for (int k = 0; k < 40; k++)
+                    printf(" %lx", raw[k]);
+                printf("\n    code -189 (header %d bytes) hwndFrom %s idFrom %Id %ld bytes after the last notification; the header's last DWORD %lx\n    after the header:", (int)sizeof(NMHDR), h->hwndFrom == top1525 ? "the list" : "another", (LONG_PTR)h->idFrom, (long)((LONG_PTR)lparam - (LONG_PTR)was), raw[sizeof(NMHDR) / 4 - 1]);
+                for (int k = 0; k < 24; k++)
+                    printf(" %lx", after[k]);
+                printf("\n    answers %Id\n", (LONG_PTR)answer1525);
+                return answer1525;
+            }
+        }
         if (round1243 && code == LVN_ODSTATECHANGED) {
             NMLVODSTATECHANGE *o = (NMLVODSTATECHANGE *)lparam;
             printf("    LVN_ODSTATECHANGED from %d to %d new %x old %x\n", o->iFrom, o->iTo, o->uNewState, o->uOldState);
@@ -4873,6 +4899,7 @@ static void lv1508(void);
 static void lv1243(int b);
 static void lv1524(int b);
 static void lv1526(void);
+static void lv1525(int b);
 static void lv1541(void);
 static void lv1541b(void);
 static void lv1541c(void);
@@ -4886,11 +4913,13 @@ int main(int argc, char **argv) {
     /* (lv1237's clicks wait out the double-click time.) */
     if (argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1526") || !strcmp(argv[1], "lv1541")))
         watch_ms = 900000;
+    if (argc > 1 && !strcmp(argv[1], "lv1525"))
+        watch_ms = 2100000;
     CreateThread(0, 0, watchdog, 0, 0, 0);
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1524") || !strcmp(argv[1], "lv1526") || !strcmp(argv[1], "lv1541")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
+    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1524") || !strcmp(argv[1], "lv1526") || !strcmp(argv[1], "lv1525") || !strcmp(argv[1], "lv1541")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
     wc.hInstance = inst;
     wc.lpszClassName = L"Lv1066Plain";
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
@@ -5087,6 +5116,15 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1524")) {
         lv1524(argc > 2 && !strcmp(argv[2], "b"));
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1525")) {
+        SetForegroundWindow(top);
+        spin(100);
+        printf("lv1525: double-click time %u, foreground %d, pointer size %d\n", GetDoubleClickTime(), GetForegroundWindow() == top, (int)sizeof(void *));
+        lv1525(argc > 2 && !strcmp(argv[2], "b"));
         DestroyWindow(top);
         printf("done\n");
         return 0;
@@ -6053,6 +6091,235 @@ static void lv1526(void) {
         DestroyWindow(lv);
         spin(20);
     }
+    round1243 = 0;
+}
+
+/* lv1525 (#1525, both versions, built 32- and 64-bit): the notification
+ * with code -189 a version 6 list sends after NM_CLICK, NM_DBLCLK and
+ * NM_RCLICK. A list of 4 items ("Item N", the report's second column
+ * "Sub N", item i's lParam 0x1000 + 0x111 * i), 300 x 200, per run: its
+ * view (r report with columns of 100 and 80, l list, s small icons, i
+ * large icons), I images of 16, C LVS_EX_CHECKBOXES, F
+ * LVS_EX_FULLROWSELECT, N the parent answers code -189 with 1, M with
+ * -1. Every WM_NOTIFY is printed as lv1526 does; code -189 with its
+ * header's size, its hwndFrom, idFrom, how far its address is from the
+ * notification before it, the header's last DWORD and 24 DWORDs after
+ * the header, and the answer. Without `b`: item 1's places (L its bounds'
+ * left + 1, S its state image, I its image, T 3 into its label's text, P
+ * 4 before its label's right, U 8 into the report's second column, V 4
+ * before the second column's end, R 30 right of the columns or 10 right
+ * of the bounds, B 15 below the last item) by action (c click, d double
+ * click, m right click, ^ Ctrl+click, + Shift+click), and Space (k) once
+ * with item 1 focused. With `b`: items 0, 2 and 3's places S, I, T, U, R by
+ * c and m, the click answered N and M in places S, T and R by c, d, m and
+ * k, and item 1's row clicked at x -2 to 60, every 2 (c). Before each
+ * action another item (3, or 0 for item 3) is selected and focused, the
+ * list has the focus. Then items 0 to 3 as lv1243 prints them. */
+static const char *const runs1525[] = {"r", "rC", "rIC", "rICF", "l", "lC", "lIC", "s", "sC", "sIC", "i", "iC", "iIC"};
+static const char *const runs1525b[] = {"rC", "lC", "sC", "iC", "rCN", "rCM", "iCN", "sCM"};
+
+static int place1525(HWND lv, int item, char place, int report, POINT *at) {
+    RECT b, l;
+    rect_of(lv, item, LVIR_BOUNDS, &b);
+    rect_of(lv, item, LVIR_LABEL, &l);
+    at->y = (b.top + b.bottom) / 2;
+    switch (place) {
+    case 'L':
+        at->x = b.left + 1;
+        return 1;
+    case 'S':
+    case 'I':
+    case 'T':
+        for (int x = b.left; x < b.right + 50; x++) {
+            LVHITTESTINFO h;
+            memset(&h, 0, sizeof h);
+            h.pt.x = x;
+            h.pt.y = at->y;
+            UINT want = place == 'S' ? LVHT_ONITEMSTATEICON : place == 'I' ? LVHT_ONITEMICON : LVHT_ONITEMLABEL;
+            if ((int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h) == item && (h.flags & LVHT_ONITEM) == want) {
+                at->x = x + (place == 'T' ? 3 : 2);
+                return 1;
+            }
+        }
+        return 0;
+    case 'P':
+        at->x = l.right - 4;
+        return 1;
+    case 'U':
+    case 'V': {
+        if (!report)
+            return 0;
+        RECT s;
+        memset(&s, 0, sizeof s);
+        s.top = 1;
+        s.left = LVIR_BOUNDS;
+        SendMessageW(lv, LVM_GETSUBITEMRECT, item, (LPARAM)&s);
+        at->x = place == 'U' ? s.left + 8 : s.right - 4;
+        return 1;
+    }
+    case 'R':
+        at->x = report ? 210 : b.right + 10;
+        return 1;
+    case 'B': {
+        RECT last;
+        rect_of(lv, 3, LVIR_BOUNDS, &last);
+        at->x = b.left + 3;
+        at->y = last.bottom + 15;
+        return 1;
+    }
+    }
+    return 0;
+}
+
+/* Writes 0xA5A5A5A5 over the stack below this call, so what a
+ * notification's structure on it leaves untouched shows. */
+#pragma optimize("", off)
+static void fill1525(void) {
+    volatile DWORD pad[16384];
+    for (int i = 0; i < 16384; i++)
+        pad[i] = 0xA5A5A5A5;
+}
+#pragma optimize("", on)
+
+static void do1525(HWND lv, int item, POINT at, char action, int boxes, const char *name) {
+    LVITEMW state;
+    memset(&state, 0, sizeof state);
+    state.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+    SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&state);
+    /* (Space acts on the focused item: item `item`; a click's list has
+     * another item selected and focused.) */
+    int other = action == 'k' ? item : item == 3 ? 0 : 3;
+    state.state = LVIS_SELECTED | LVIS_FOCUSED;
+    SendMessageW(lv, LVM_SETITEMSTATE, other, (LPARAM)&state);
+    SendMessageW(lv, LVM_SETSELECTIONMARK, 0, other);
+    SetFocus(lv);
+    spin(20);
+    LVHITTESTINFO h, s;
+    memset(&h, 0, sizeof h);
+    h.pt = at;
+    int hit = (int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h);
+    memset(&s, 0, sizeof s);
+    s.pt = at;
+    int shit = (int)SendMessageW(lv, LVM_SUBITEMHITTEST, 0, (LPARAM)&s);
+    printf("  %s%c: at %ld,%ld hit %d/%x sub %d.%d/%x focus %d\n", name, action, at.x, at.y, hit, h.flags, shit, s.iSubItem, s.flags, GetFocus() == lv);
+    prev1525 = 0;
+    fill1525();
+    if (action == 'k')
+        input1243(lv, at, VK_SPACE, 0);
+    else if (action == '^' || action == '+')
+        input1243(lv, at, 0, action == '^' ? 1 : 2);
+    else
+        act1526(lv, at, action);
+    items1243(lv, boxes);
+}
+
+static void lv1525(int b) {
+    round1243 = 1;
+    round1525 = 1;
+    const char *const *list = b ? runs1525b : runs1525;
+    int count = b ? (int)(sizeof runs1525b / sizeof runs1525b[0]) : (int)(sizeof runs1525 / sizeof runs1525[0]);
+    for (int r = 0; r < count; r++) {
+        const char *run = list[r];
+        printf("lv1525: %s\n", run);
+        refuse1243 = 0;
+        answer1525 = strchr(run, 'N') ? 1 : strchr(run, 'M') ? (LRESULT)-1 : 0;
+        DWORD style = run[0] == 'i' ? LVS_ICON : run[0] == 's' ? LVS_SMALLICON : run[0] == 'l' ? LVS_LIST : LVS_REPORT;
+        int report = style == LVS_REPORT;
+        int boxes = strchr(run, 'C') != 0;
+        HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+        top1525 = lv;
+        printf("  the list is %Ix\n", (ULONG_PTR)lv);
+        if (strchr(run, 'I')) {
+            HIMAGELIST images16 = images(16);
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)images16);
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)images16);
+        }
+        if (report) {
+            const WCHAR *titles[2] = {L"Name", L"Two"};
+            for (int c = 0; c < 2; c++) {
+                LVCOLUMNW col;
+                memset(&col, 0, sizeof col);
+                col.mask = LVCF_WIDTH | LVCF_TEXT;
+                col.cx = c ? 80 : 100;
+                col.pszText = (WCHAR *)titles[c];
+                SendMessageW(lv, LVM_INSERTCOLUMNW, c, (LPARAM)&col);
+            }
+        }
+        fill1084(lv, 4);
+        for (int i = 0; i < 4; i++) {
+            LVITEMW it;
+            memset(&it, 0, sizeof it);
+            it.iItem = i;
+            it.mask = LVIF_PARAM;
+            it.lParam = 0x1000 + 0x111 * i;
+            SendMessageW(lv, LVM_SETITEMW, 0, (LPARAM)&it);
+            if (report) {
+                WCHAR text[16];
+                wsprintfW(text, L"Sub %d", i);
+                memset(&it, 0, sizeof it);
+                it.iSubItem = 1;
+                it.pszText = text;
+                SendMessageW(lv, LVM_SETITEMTEXTW, i, (LPARAM)&it);
+            }
+        }
+        DWORD ex = (boxes ? LVS_EX_CHECKBOXES : 0) | (strchr(run, 'F') ? LVS_EX_FULLROWSELECT : 0);
+        if (ex)
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, ex, ex);
+        spin(50);
+        POINT at;
+        char name[8];
+        if (!b) {
+            for (const char *p = "LSITPUVRB"; *p; p++) {
+                if (!place1525(lv, 1, *p, report, &at)) {
+                    printf("  %c: no such place\n", *p);
+                    continue;
+                }
+                sprintf(name, "1%c", *p);
+                for (const char *a = "cdm^+"; *a; a++)
+                    do1525(lv, 1, at, *a, boxes, name);
+                if (*p == 'L')
+                    do1525(lv, 1, at, 'k', boxes, name);
+            }
+        } else if (!strchr(run, 'N') && !strchr(run, 'M')) {
+            static const int items[] = {0, 2, 3};
+            for (int k = 0; k < 3; k++) {
+                int item = items[k];
+                for (const char *p = "SITUR"; *p; p++) {
+                    if (!place1525(lv, item, *p, report, &at)) {
+                        printf("  %d%c: no such place\n", item, *p);
+                        continue;
+                    }
+                    sprintf(name, "%d%c", item, *p);
+                    do1525(lv, item, at, 'c', boxes, name);
+                    do1525(lv, item, at, 'm', boxes, name);
+                    do1525(lv, item, at, '^', boxes, name);
+                    do1525(lv, item, at, '+', boxes, name);
+                }
+            }
+            RECT bnd;
+            rect_of(lv, 1, LVIR_BOUNDS, &bnd);
+            for (int x = -2; x <= 60; x += 2) {
+                at.x = x;
+                at.y = (bnd.top + bnd.bottom) / 2;
+                sprintf(name, "x%d", x);
+                do1525(lv, 1, at, 'c', boxes, name);
+                do1525(lv, 1, at, '^', boxes, name);
+            }
+        } else {
+            for (const char *p = "STR"; *p; p++) {
+                if (!place1525(lv, 1, *p, report, &at)) {
+                    printf("  %c: no such place\n", *p);
+                    continue;
+                }
+                sprintf(name, "1%c", *p);
+                for (const char *a = "cdmk^"; *a; a++)
+                    do1525(lv, 1, at, *a, boxes, name);
+            }
+        }
+        DestroyWindow(lv);
+        spin(20);
+    }
+    round1525 = 0;
     round1243 = 0;
 }
 

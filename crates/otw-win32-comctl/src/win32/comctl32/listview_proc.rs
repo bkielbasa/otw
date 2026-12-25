@@ -1365,7 +1365,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 edit_timer(ctx, memory, hwnd, false);
                 notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, hit, (x, y));
                 if is_window(ctx, hwnd) && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
-                    toggle_check(ctx, memory, hwnd, hit as usize);
+                    // Version 6's code -189 after the click's NM_CLICK
+                    // (a double click's second click tells NM_DBLCLK and
+                    // no more), before the toggle (#1525).
+                    if msg == 0x0201 {
+                        notify_189(ctx, memory, hwnd, 1);
+                    }
+                    if is_window(ctx, hwnd) {
+                        toggle_check(ctx, memory, hwnd, hit as usize);
+                    }
                 }
                 return 0;
             }
@@ -1423,6 +1431,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 return 0;
             }
             if waits {
+                // Ctrl alone on an item's image or label: version 6's code
+                // -189 with kind 2 as the button is let go, before the
+                // selection (#1525).
+                if ctrl && !shift {
+                    notify_189(ctx, memory, hwnd, 2);
+                    if !is_window(ctx, hwnd) {
+                        return 0;
+                    }
+                }
                 click_selection(ctx, memory, hwnd, index, wparam);
                 if !is_window(ctx, hwnd) {
                     return 0;
@@ -1492,7 +1509,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let told = index.map_or_else(|| told_item(ctx, memory, hwnd, x, y), |i| i as i32);
             let answer = notify_at(ctx, memory, hwnd, crate::win32::header::NM_RCLICK, told, (x, y));
             if on_box && is_window(ctx, hwnd) && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
-                toggle_check(ctx, memory, hwnd, hit as usize);
+                // Version 6's code -189, kind 1, after NM_RCLICK as after
+                // NM_CLICK (#1525).
+                notify_189(ctx, memory, hwnd, 1);
+                if is_window(ctx, hwnd) {
+                    toggle_check(ctx, memory, hwnd, hit as usize);
+                }
             }
             if answer == 0 && is_window(ctx, hwnd) {
                 let (sx, sy) = ctx.shared.borrow().gui.cursor;

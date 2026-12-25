@@ -19,6 +19,7 @@ const LVN_ITEMCHANGING_CODE: i32 = -100;
 const LVN_ITEMCHANGED_CODE: i32 = -101;
 const LVN_ITEMACTIVATE_CODE: i32 = -114;
 const LVN_KEYDOWN_CODE: i32 = -155;
+const CODE_189: i32 = -189;
 
 /// A notification compared: its code, item (LVN_KEYDOWN: the key) and
 /// for LVN_ITEMCHANGING and LVN_ITEMCHANGED uNewState and uOldState.
@@ -53,7 +54,7 @@ fn part_of(ctx: &ApiContext, program: &mut Program, lv: u32, flags: u32) -> Opti
 /// NM_RELEASEDCAPTURE, NM_CLICK, NM_DBLCLK, LVN_ITEMACTIVATE, LVN_KEYDOWN,
 /// LVN_ITEMCHANGING and LVN_ITEMCHANGED (#1243: all of them, the
 /// selection's too). Not NM_SETFOCUS, nor the codes the probe does not
-/// know (version 6's -189 after a click on a check box, -163).
+/// know (-163). Version 6's -189 is one (#1525).
 fn told_of(line: &str) -> Option<Told> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let hex = |at: usize| u32::from_str_radix(words[at], 16).unwrap();
@@ -63,6 +64,9 @@ fn told_of(line: &str) -> Option<Told> {
         "NM_DBLCLK" => (NM_DBLCLK_CODE, words[2].parse().unwrap(), 0, 0),
         "LVN_ITEMACTIVATE" => (LVN_ITEMACTIVATE_CODE, words[2].parse().unwrap(), 0, 0),
         "LVN_KEYDOWN" => (LVN_KEYDOWN_CODE, i32::from_str_radix(words[1], 16).unwrap(), 0, 0),
+        // Version 6's code -189, which this round's lines name only by
+        // its code: after a click on a state image, its DWORD 1 (#1525).
+        "(code" if words.get(1) == Some(&"-189)") => (CODE_189, 1, 0, 0),
         "LVN_ITEMCHANGING" => (LVN_ITEMCHANGING_CODE, words[2].parse().unwrap(), hex(6), hex(8)),
         "LVN_ITEMCHANGED" => (LVN_ITEMCHANGED_CODE, words[2].parse().unwrap(), hex(6), hex(8)),
         _ => return None,
@@ -81,7 +85,7 @@ fn told_by_otw(program: &mut Program) -> Vec<Told> {
             };
             Some(match s.0 {
                 NM_RELEASEDCAPTURE_CODE => (s.0, 0, 0, 0),
-                NM_CLICK_CODE | NM_DBLCLK_CODE | LVN_ITEMACTIVATE_CODE | LVN_KEYDOWN_CODE => (s.0, s.1, 0, 0),
+                NM_CLICK_CODE | NM_DBLCLK_CODE | LVN_ITEMACTIVATE_CODE | LVN_KEYDOWN_CODE | CODE_189 => (s.0, s.1, 0, 0),
                 LVN_ITEMCHANGING_CODE | LVN_ITEMCHANGED_CODE => {
                     let (new, old) = states(&s);
                     (s.0, s.1, new, old)
@@ -122,8 +126,8 @@ fn items_line(ctx: &ApiContext, program: &mut Program, lv: u32) -> String {
 /// LVN_ITEMCHANGED, #1243) are compared in order, and items 0 to 2's
 /// state image index, selection and focus after every step. After Z1 the
 /// parent refuses an LVN_ITEMCHANGING of the state image index
-/// (`refuses_a_box`). NM_SETFOCUS, version 6's undocumented code -189
-/// after a click on a check box and -163 are left out, as are clicks
+/// (`refuses_a_box`). Version 6's undocumented code -189 after a click on
+/// a check box is compared (#1525); NM_SETFOCUS and -163 are left out, as are clicks
 /// Windows made on no item. Round lv1237b (run
 /// 50851880483, `testdata/lv1237b-windows.txt` and
 /// `lv1237bv6-windows.txt`): where LVM_HITTEST finds item 0's state image
