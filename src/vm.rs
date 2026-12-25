@@ -209,6 +209,14 @@ impl Vm {
 /// from there). They are mapped as real modules: a real copy of a DLL is
 /// used before the subsystem's.
 pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBuf, Vec<u8>)> {
+    companion_modules_with(program, image, None)
+}
+
+/// [`companion_modules`], with SetDllDirectory's folder (the process's,
+/// which it got from its parent: `smallapi::dll_directory`, #2145)
+/// searched after the program's: GIMP's plug-ins import libgimp from
+/// GIMP's `bin`, the folder GIMP sets.
+pub fn companion_modules_with(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Vec<(String, PathBuf, Vec<u8>)> {
     let Some(directory) = program.parent() else {
         return Vec::new();
     };
@@ -239,6 +247,7 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
         // own DLLs are never taken from). A 64-bit program cannot use
         // 32-bit DLLs, nor the reverse: the search goes on past them.
         let mut dirs = vec![directory.to_path_buf()];
+        dirs.extend(dll_directory.iter().cloned());
         if !win32::module::subsystem_only(&dll) {
             dirs.extend(system_dirs.iter().cloned());
         }
@@ -344,7 +353,9 @@ impl Vm {
             .unwrap_or_else(|| "PROGRAM.EXE".into());
         let mut inputs = vec![(name, image)];
         let mut paths = Vec::new();
-        for (dll, dll_host, bytes) in companion_modules(&host, &inputs[0].1) {
+        let dll_directory = win32::smallapi::dll_directory(&ApiContext { shared: shared.clone(), ..ApiContext::default() })
+            .and_then(|folder| win32::crt::host_path(String::from_utf16_lossy(&folder).as_bytes()));
+        for (dll, dll_host, bytes) in companion_modules_with(&host, &inputs[0].1, dll_directory) {
             match PeImage::parse(bytes) {
                 Ok(image) => {
                     if let Some(guest) = win32::crt::guest_path_of(&dll_host).or_else(|| win32::native_dlls::guest_path_of(&dll_host)) {
@@ -533,6 +544,10 @@ impl Launcher for NestedLauncher {
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_native_tests.rs"]
 mod native_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_dll_directory_tests.rs"]
+mod dll_directory_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
