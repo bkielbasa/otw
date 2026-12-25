@@ -124,14 +124,51 @@ def arm_cuts(guard, files, shadowed, first64):
     return found
 
 
-def findings(kinds_of, implemented, guarded, cuts):
+# x64.rs's table of the code addresses a 64-bit program hands over (window
+# procedures, hooks, timers, enumerations' callbacks): a high one reaches
+# the 32-bit handler as a thunk below 4 GiB (`x64::code`), so its low
+# half is the whole of it.
+CODE_TABLE = ("crates/otw-win32-core/src/win32/x64.rs", "code_args")
+CODE_ARM = re.compile(r'((?:\|?\s*"[A-Za-z0-9_]+"\s*)+)=>\s*&\[([^\]]*)\]')
+
+
+def code_positions(guard, root):
+    """{name: the argument positions x64.rs's `code_args` makes a thunk of
+    whatever the other arguments are}; an arm with an `if` (SetWindowLongPtr's
+    GWLP_WNDPROC) is left out: its position is code only sometimes."""
+    path, function = CODE_TABLE
+    try:
+        with open(os.path.join(root, path), encoding="utf-8") as f:
+            lines = guard.strip_comments(f.read()).splitlines()
+    except OSError:
+        return {}
+    return code_in(guard.function_bodies(lines, function))
+
+
+def code_in(bodies):
+    found = {}
+    for body in bodies:
+        for m in CODE_ARM.finditer("\n".join(body)):
+            positions = {int(n) for n in re.findall(r"\d+", m.group(2))}
+            for name in re.findall(r'"([A-Za-z0-9_]+)"', m.group(1)):
+                found.setdefault(name, set()).update(positions)
+    return found
+
+
+def findings(kinds_of, implemented, guarded, cuts, code=None):
     """(every unguarded implemented name with an address argument,
     {name: [(path, line, the address positions read cut)]} of those with
-    an arm reading one cut)."""
-    open_names = sorted(n for n in implemented if n not in guarded and addresses(kinds_of.get(n, "")))
+    an arm reading one cut). A position in `code` ({name: positions},
+    `code_positions`) is a thunk, no address above 4 GiB."""
+    code = code or {}
+
+    def wanted_of(name):
+        return addresses(kinds_of.get(name, "")) - code.get(name, set())
+
+    open_names = sorted(n for n in implemented if n not in guarded and wanted_of(n))
     cut = {}
     for name in open_names:
-        wanted = addresses(kinds_of[name])
+        wanted = wanted_of(name)
         for path, line, positions in cuts.get(name, []):
             hit = sorted(wanted & positions)
             if hit:
@@ -227,12 +264,13 @@ def survey(root, table_path):
     shadowed, first64 = guard.first64_names(root)
     files = list(guard.sources(root))
     cuts = arm_cuts(guard, files, shadowed, first64)
-    open_names, cut = findings(kinds_of, implemented, guarded, cuts)
+    code = code_positions(guard, root)
+    open_names, cut = findings(kinds_of, implemented, guarded, cuts, code)
     # The guarded ones read the same way: an address argument read cut
     # where high-pointer-guard's patterns do not see it used as one.
-    _, guarded_cut = findings(kinds_of, implemented & guarded, set(), cuts)
+    _, guarded_cut = findings(kinds_of, implemented & guarded, set(), cuts, code)
     reached = [problem for problem, why in guard.survey_tree(root) if why is None]
-    with_address = {n for n in implemented if addresses(kinds_of.get(n, ""))}
+    with_address = {n for n in implemented if addresses(kinds_of.get(n, "")) - code.get(n, set())}
     unsplit = splits_missing(kinds_of, implemented, split, shadowed)
     nulls = guarded_null_checks(guard, files, guarded, kinds_of, shadowed, first64)
     return open_names, cut, guarded, surveyed_names(reached), unsplit, with_address, guarded_cut, nulls
@@ -263,6 +301,17 @@ def self_test():
     open_names, cut = findings(kinds_of, {"Read", "Close", "Seek", "Done", "Other"}, {"Done"}, cuts)
     # Close has no address; Done is guarded; Seek's address (2) is not read cut.
     assert open_names == ["Read", "Seek"] and cut == {"Read": [("x.rs", 10, [1])]}, (open_names, cut)
+    # A code address x64.rs makes a thunk of is no cut address (#2028):
+    # EnumWindows' callback; SetWindowLongPtr's only with GWLP_WNDPROC.
+    table = ["pub fn code_args(name: &str, args: &[u64]) -> &'static [usize] {", "    match name {",
+             '        "Enum" | "EnumEx"', '        | "Hook" => &[0],', '        "Timer" => &[1, 3],',
+             '        "SetLong" if index(1) == -4 => &[2],', "        _ => &[],", "    }", "}"]
+    code = code_in([table])
+    assert code == {"Enum": {0}, "EnumEx": {0}, "Hook": {0}, "Timer": {1, 3}}, code
+    kinds_of.update({"Enum": "pz", "Hook": "pp", "Timer": "hipp"})
+    cuts = {"Enum": [("u.rs", 1, {0})], "Hook": [("u.rs", 2, {0, 1})], "Timer": [("u.rs", 3, {2, 3})]}
+    open_names, cut = findings(kinds_of, {"Enum", "Hook", "Timer"}, set(), cuts, code)
+    assert open_names == ["Hook", "Timer"] and cut == {"Hook": [("u.rs", 2, [1])], "Timer": [("u.rs", 3, [2])]}, (open_names, cut)
     assert surveyed_names(["a/b.rs:12: Read/ReadEx uses a cut argument as an address: x",
                            "c.rs:3: Seek hands a cut argument on: y"]) == {"Read", "ReadEx", "Seek"}
     assert splits_missing(kinds_of, {"Read", "Seek"}, set(), {}) == ["Seek"]
