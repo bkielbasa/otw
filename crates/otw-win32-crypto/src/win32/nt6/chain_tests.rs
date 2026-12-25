@@ -1216,10 +1216,7 @@ fn scan_finds_the_roots(wide: bool) {
         assert!(crate::win32::dlls::registry::nt6_for_32_bit(name), "CRYPT32.dll!{name} for 32-bit programs");
     }
     let mut p = Probe::new(wide);
-    let started = std::time::Instant::now();
     let (found, taken, chains) = browser_scan(&mut p);
-    let took = started.elapsed();
-    eprintln!("the scan of {chains} roots took {took:?}");
     let roots = crate::win32::trust::chain::Roots::system();
     // Every one of Mozilla's roots is taken: good for server
     // authentication, its own chain trusted. (Of the code-signing roots,
@@ -1252,10 +1249,10 @@ fn scan_finds_the_roots(wide: bool) {
     .collect();
     assert_eq!(found, expected);
     assert_eq!(chains, roots.certificates.len());
-    // No network, nothing quadratic: the whole scan in moments (0.27 s
-    // for 123 roots in a debug build on the Mac; Windows took 0.13-0.16 s
-    // for its own chains of 535-554, r1685).
-    assert!(took < core::time::Duration::from_secs(10), "the scan took {took:?}");
+    // (How long the scan takes is not asked here: a clock in a unit test
+    // fails a loaded host's run, #2177. It took 0.27 s for 123 roots in a
+    // debug build; Windows 0.13-0.16 s for its own chains of 535-554,
+    // r1685.)
 }
 
 #[test]
