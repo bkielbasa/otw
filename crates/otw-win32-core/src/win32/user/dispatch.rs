@@ -268,15 +268,21 @@ pub(super) fn dispatch_call(
             .map(|w| w.maximized && !w.minimized)
             .unwrap_or(false) as u32),
         "EnableWindow" => ok(enable_window(ctx, memory, args[0], args[1] != 0) as u32),
+        // The text's pointer whole as the message's lParam, as if the
+        // program sent it (SendMessage's arguments: the window, the
+        // message, wParam, lParam), for its window procedure and
+        // DefWindowProc: a 64-bit program's may be above 4 GiB (#2028).
         "SetWindowTextA" => {
-            let result = send(ctx, memory, args[0], WM_SETTEXT, 0, args[1]);
+            let own = [u64::from(args[0]), u64::from(WM_SETTEXT), 0, arg(1)];
+            let result = crate::win32::x64::as_call(ctx, &own, || send(ctx, memory, args[0], WM_SETTEXT, 0, own[3] as u32));
             ok(result.max(1))
         }
         "GetWindowTextA" => {
             if args[2] == 0 {
                 return ok(0);
             }
-            ok(send(ctx, memory, args[0], WM_GETTEXT, args[2], args[1]))
+            let own = [u64::from(args[0]), u64::from(WM_GETTEXT), u64::from(args[2]), arg(1)];
+            ok(crate::win32::x64::as_call(ctx, &own, || send(ctx, memory, args[0], WM_GETTEXT, args[2], own[3] as u32)))
         }
         "GetWindowTextLengthA" => ok(send(ctx, memory, args[0], WM_GETTEXTLENGTH, 0, 0)),
         "GetParent" => {
@@ -1936,28 +1942,30 @@ pub(super) fn dispatch_call(
         "LoadCursorA" => {
             // A cursor of the program's own resources shows its image
             // (#709).
+            // (The name whole: a 64-bit program's above 4 GiB whose low
+            // half is under 0x10000 is no ID, #2028.)
             if args[0] != 0 {
-                let name = res_name(memory, args[1]);
+                let name = res_name_at(memory, arg(1));
                 if let Some(handle) = cursor_resource(ctx, memory, args[0], &name) {
                     return ok(handle);
                 }
             }
             // The system cursors (IDC_ARROW, IDC_SIZEWE and so on): one
             // shared handle each.
-            if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+            if let Some(shape) = (arg(1) < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
                 return ok(shape.handle());
             }
             let mut shared = ctx.shared.borrow_mut();
             ok(shared.alloc_user_handle())
         }
-        "LoadIconA" => ok(load_icon(ctx, memory, args[0], args[1])),
+        "LoadIconA" => ok(load_icon_at(ctx, memory, args[0], arg(1))),
         "LoadImageA" => {
             // LR_LOADFROMFILE: the name is a path to a .bmp file.
             if args[2] == 0 && args[5] & 0x10 != 0 {
-                return ok(load_bitmap_file(ctx, memory, args[1], args[3] as i32, args[4] as i32));
+                return ok(load_bitmap_file(ctx, memory, arg(1), args[3] as i32, args[4] as i32));
             }
             if args[2] == 0 {
-                let handle = load_bitmap(ctx, memory, args[0], args[1]);
+                let handle = load_bitmap_at(ctx, memory, args[0], arg(1));
                 return ok(handle);
             }
             if args[2] == 1 {
@@ -1969,37 +1977,37 @@ pub(super) fn dispatch_call(
                     return ok(load_icon_file(ctx, memory, arg(1), if size > 0 { size } else { 32 }));
                 }
                 if size > 0 {
-                    return ok(load_icon_sized(ctx, memory, args[0], args[1], size));
+                    return ok(load_icon_sized_at(ctx, memory, args[0], arg(1), size));
                 }
-                return ok(load_icon(ctx, memory, args[0], args[1]));
+                return ok(load_icon_at(ctx, memory, args[0], arg(1)));
             }
             // IMAGE_CURSOR from a .cur or .ani file, or the program's
             // resources (#709).
             if args[2] == 2 && args[5] & 0x10 != 0 {
-                return ok(load_cursor_file(ctx, memory, args[1], (args[3] as i32, args[4] as i32)));
+                return ok(load_cursor_file(ctx, memory, arg(1), (args[3] as i32, args[4] as i32)));
             }
             if args[2] == 2 && args[0] != 0 {
-                let name = res_name(memory, args[1]);
+                let name = res_name_at(memory, arg(1));
                 if let Some(handle) = cursor_resource(ctx, memory, args[0], &name) {
                     return ok(handle);
                 }
             }
             // IMAGE_CURSOR: the system's OCR_* cursors.
             if args[2] == 2 && args[5] & 0x10 == 0 {
-                if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+                if let Some(shape) = (arg(1) < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
                     return ok(shape.handle());
                 }
             }
             let mut shared = ctx.shared.borrow_mut();
             ok(shared.alloc_user_handle())
         }
-        "LoadBitmapA" => ok(load_bitmap(ctx, memory, args[0], args[1])),
+        "LoadBitmapA" => ok(load_bitmap_at(ctx, memory, args[0], arg(1))),
         "DestroyCursor" | "DestroyIcon" => {
             ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.remove(&args[0]);
             super::icon_planes::forget_icon_planes(ctx, args[0]);
             ok(1)
         }
-        "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, args[0], (0, 0))),
+        "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, arg(0), (0, 0))),
         "CreateCursor" => {
             // (instance, x hot spot, y, width, height, AND plane, XOR
             // plane): monochrome, rows padded to a WORD (#709).
@@ -2172,7 +2180,7 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "ReuseDDElParam" => ok(make_long(args[3] as i32, args[4] as i32)),
-        "TranslateMDISysAccel" => ok(super::mdi::translate_sys_accel(ctx, memory, args[0], args[1])),
+        "TranslateMDISysAccel" => ok(super::mdi::translate_sys_accel(ctx, memory, args[0], arg(1))),
         "ScrollChildren" => {
             super::mdi_scroll::scroll_children(ctx, memory, args[0], args[1], args[2]);
             ok(0)

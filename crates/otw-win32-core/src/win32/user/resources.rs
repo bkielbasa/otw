@@ -69,10 +69,16 @@ pub fn res_name_at(memory: &mut dyn GuestMemory, va: u64) -> ResName {
 /// `res_name` of a W function's name (UTF-16): an ID (`MAKEINTRESOURCE`
 /// or "#123") or a name.
 pub fn res_name_wide(memory: &mut dyn GuestMemory, va: u32) -> ResName {
+    res_name_wide_at(memory, u64::from(va))
+}
+
+/// [`res_name_wide`] of a whole pointer: above 4 GiB with a low half
+/// under 0x10000 is a name, no ID (#2028).
+pub fn res_name_wide_at(memory: &mut dyn GuestMemory, va: u64) -> ResName {
     if va < 0x10000 {
-        return ResName::Id(va);
+        return ResName::Id(va as u32);
     }
-    let text = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va));
+    let text = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va));
     if let Some(id) = text.strip_prefix('#').and_then(|digits| digits.parse::<u32>().ok()) {
         return ResName::Id(id);
     }
@@ -285,9 +291,16 @@ pub fn load_icon(
     instance: u32,
     name_va: u32,
 ) -> u32 {
-    let name = (instance != 0).then(|| res_name(memory, name_va));
+    load_icon_at(ctx, memory, instance, u64::from(name_va))
+}
+
+/// [`load_icon`] of a name at a whole address: a 64-bit program's may be
+/// above 4 GiB with a low half under 0x10000, no ID (#2028).
+pub fn load_icon_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u64) -> u32 {
+    let name = (instance != 0).then(|| res_name_at(memory, name_va));
     let images = match &name {
-        None => crate::win32::icon::system_icon(name_va),
+        // (The system's icons are IDs: none above 4 GiB.)
+        None => crate::win32::icon::system_icon(u32::try_from(name_va).unwrap_or(0)),
         Some(name) => icon_resource(ctx, memory, instance, name),
     };
     let handle = ctx.shared.borrow_mut().alloc_user_handle();
@@ -308,10 +321,15 @@ pub fn load_icon(
 /// (both of its images that size), as LoadIconWithScaleDown and
 /// LoadImage with a size give: 0 when there is no such icon.
 pub fn load_icon_sized(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u32, size: i32) -> u32 {
+    load_icon_sized_at(ctx, memory, instance, u64::from(name_va), size)
+}
+
+/// [`load_icon_sized`] of a name at a whole address (#2028).
+pub fn load_icon_sized_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u64, size: i32) -> u32 {
     if instance == 0 || size <= 0 {
-        return load_icon(ctx, memory, instance, name_va);
+        return load_icon_at(ctx, memory, instance, name_va);
     }
-    let name = res_name(memory, name_va);
+    let name = res_name_at(memory, name_va);
     let Some(image) = crate::win32::icon::load(ctx, memory, instance, &name, size) else {
         return 0;
     };
@@ -376,7 +394,12 @@ pub fn load_bitmap(
     instance: u32,
     name_va: u32,
 ) -> u32 {
-    let name = res_name(memory, name_va);
+    load_bitmap_at(ctx, memory, instance, u64::from(name_va))
+}
+
+/// [`load_bitmap`] of a name at a whole address (#2028).
+pub fn load_bitmap_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u64) -> u32 {
+    let name = res_name_at(memory, name_va);
     load_bitmap_named(ctx, memory, instance, &name)
 }
 
@@ -407,11 +430,11 @@ pub fn load_bitmap_named(
 pub fn load_bitmap_file(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    path_va: u32,
+    path_va: u64,
     width: i32,
     height: i32,
 ) -> u32 {
-    let path = crate::win32::crt::read_path(ctx, memory, path_va);
+    let path = crate::win32::crt::read_path_at(ctx, memory, path_va);
     let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok())
     else {
         return 0;
@@ -485,8 +508,8 @@ pub(super) fn cursor_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, in
 /// spot kept for GetIconInfo and DrawIconEx, `size` (0: its own) scaled
 /// to, the hot spot with it (#2111, measured: `icon2111.c`, 3, 5 of 32
 /// at 16 is 2, 3).
-pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u32, (cx, cy): (i32, i32)) -> u32 {
-    let path = read_cstr(memory, path_va);
+pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u64, (cx, cy): (i32, i32)) -> u32 {
+    let path = crate::win32::read_cstr_at(memory, path_va);
     let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok());
     let Some(bytes) = bytes else {
         ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND

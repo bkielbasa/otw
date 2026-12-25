@@ -343,7 +343,7 @@ impl Program<'_> {
         let m = self.block(&[focus, msg, vk, 0x0001_0001, 0, 0, 0]);
         let ctx = self.ctx;
         let t0 = self.client;
-        let result = translate_sys_accel(ctx, self, t0, m);
+        let result = translate_sys_accel(ctx, self, t0, u64::from(m));
         let mut shared = self.ctx.shared.borrow_mut();
         shared.gui.keys[0x11] = 0;
         shared.gui.keys[0x10] = 0;

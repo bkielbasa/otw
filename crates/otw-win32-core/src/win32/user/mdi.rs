@@ -1356,9 +1356,11 @@ pub fn frame_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cli
 /// the previous child), Ctrl+F4 to the active child as WM_SYSCOMMAND
 /// SC_NEXTWINDOW, SC_PREVWINDOW and SC_CLOSE (lParam the key), on
 /// WM_KEYDOWN and WM_SYSKEYDOWN. Whether it was one.
-pub fn translate_sys_accel(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, msg_va: u32) -> u32 {
+pub fn translate_sys_accel(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, msg_va: u64) -> u32 {
     let Some(c) = client(ctx, client_hwnd) else { return 0 };
-    let message = read_message(memory, msg_va);
+    // (The MSG at its whole address: a 64-bit program's may be above
+    // 4 GiB, #2028.)
+    let message = read_message_at(memory, msg_va);
     if !matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN) || c.active == 0 || shape(ctx, c.active).disabled {
         return 0;
     }

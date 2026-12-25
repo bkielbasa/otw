@@ -517,6 +517,46 @@ pub mod testing {
         }
     }
 
+    /// A PE32+ image at `module` whose resource directory holds one
+    /// resource of type `kind` named `name` (language 0x409), `data` its
+    /// bytes: what LoadMenu, LoadBitmap, CreateDialogParam and the like
+    /// find by a name.
+    pub fn resource_module(memory: &mut dyn GuestMemory, module: u64, kind: u32, name: &str, data: &[u8]) {
+        let mut header = vec![0u8; 0x200];
+        header[..2].copy_from_slice(b"MZ");
+        header[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        header[0x80..0x84].copy_from_slice(b"PE\0\0");
+        // The optional header at 0x98: PE32+, its data directories at
+        // +112, their count before them; the resource directory third.
+        header[0x98..0x9A].copy_from_slice(&0x20Bu16.to_le_bytes());
+        let table = 0x98 + 112;
+        header[table - 4..table].copy_from_slice(&16u32.to_le_bytes());
+        header[table + 16..table + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        let _ = memory.write_bytes_at(module, &header);
+        // type -> name -> language -> data entry (offsets from the
+        // directory's start, a subdirectory's with the high bit).
+        let directory = |named: u16, ids: u16, id: u32, value: u32| {
+            let mut bytes = vec![0u8; 24];
+            bytes[12..14].copy_from_slice(&named.to_le_bytes());
+            bytes[14..16].copy_from_slice(&ids.to_le_bytes());
+            bytes[16..20].copy_from_slice(&id.to_le_bytes());
+            bytes[20..24].copy_from_slice(&value.to_le_bytes());
+            bytes
+        };
+        let mut tree = directory(0, 1, kind, 0x8000_0018);
+        tree.extend(directory(1, 0, 0x8000_0058, 0x8000_0030));
+        tree.extend(directory(0, 1, 0x409, 0x48));
+        tree.extend_from_slice(&0x1080u32.to_le_bytes());
+        tree.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        tree.extend_from_slice(&[0; 8]);
+        let units: Vec<u16> = name.encode_utf16().collect();
+        tree.extend_from_slice(&(units.len() as u16).to_le_bytes());
+        tree.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        assert!(tree.len() <= 0x80, "a shorter name");
+        let _ = memory.write_bytes_at(module + 0x1000, &tree);
+        let _ = memory.write_bytes_at(module + 0x1080, data);
+    }
+
     impl GuestMemory for High {
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
             self.low.read_bytes(va, len)

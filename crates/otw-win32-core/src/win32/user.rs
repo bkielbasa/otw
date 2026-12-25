@@ -39,6 +39,8 @@ mod text_high_tests;
 #[cfg(test)]
 mod hook_mdi_high_tests;
 #[cfg(test)]
+mod load_high_tests;
+#[cfg(test)]
 mod sendmsg_tests;
 #[cfg(test)]
 mod threadend_tests;
