@@ -15,7 +15,7 @@ pub fn is_combo_class(name: &str) -> bool {
 
 /// COMBOBOXEXITEM: mask, iItem, pszText, cchTextMax, iImage,
 /// iSelectedImage, iOverlay, iIndent, lParam.
-const COMBOBOXEXITEM: crate::win32::x64::Layout = crate::win32::x64::Layout::new(&[
+pub(super) const COMBOBOXEXITEM: crate::win32::x64::Layout = crate::win32::x64::Layout::new(&[
     crate::win32::x64::F::D,
     crate::win32::x64::F::P,
     crate::win32::x64::F::P,
@@ -86,7 +86,7 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 
 /// The extended combo box (`ComboBoxEx32`): a combo box (its own edit
 /// field, which CBEM_GETEDITCONTROL hands out) taking COMBOBOXEXITEMs.
-/// Item images are not drawn.
+/// Its items' images: `combo_ex_images` (#2214).
 pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     ensure_combo_parts(ctx, memory, hwnd, msg);
     // (Its items are its list window's, #861.)
@@ -122,6 +122,8 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let index = field(memory, 1) as i32;
             let data = if field(memory, 0) & CBEIF_LPARAM != 0 { whole(memory, 8) } else { 0 };
             let (text, data, wide_text) = list_item(units, data);
+            let mask = field(memory, 0);
+            let images = super::combo_ex_images::ExItem::default().merged(mask, [4, 5, 6, 7].map(|i| field(memory, i) as i32));
             let at = {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window_mut(list) else { return u32::MAX };
@@ -130,6 +132,10 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 lb_insert_row(w, at, 0);
                 at
             };
+            // (Its images, and CBEN_INSERTITEM: the item as given, iItem
+            // where it went, #2214.)
+            super::combo_ex_images::insert(ctx, hwnd, at, images);
+            super::combo_ex_images::notify_inserted(ctx, memory, hwnd, mask, at as i32, images, data);
             redraw(ctx, hwnd);
             at as u32
         }
@@ -142,6 +148,20 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 let data = ctx.shared.borrow().gui.window(list).and_then(|w| w.control.items.get(index as usize).map(|item| item.1));
                 if let Some(data) = data {
                     crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at).set_wide(memory, 8, data);
+                }
+            }
+            // (Its images and indent, a callback's asked of the parent,
+            // #2214.)
+            let mask = field(memory, 0);
+            let wanted = mask & (super::combo_ex_images::CBEIF_IMAGE | super::combo_ex_images::CBEIF_SELECTEDIMAGE | super::combo_ex_images::CBEIF_OVERLAY | super::combo_ex_images::CBEIF_INDENT);
+            if wanted != 0 && index >= 0 {
+                if let Some(item) = super::combo_ex_images::resolved(ctx, memory, hwnd, index as usize, wanted) {
+                    let view = crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at);
+                    for (flag, field, value) in [(0x2, 4, item.image), (0x4, 5, item.selected), (0x8, 6, item.overlay), (0x10, 7, item.indent)] {
+                        if wanted & flag != 0 {
+                            view.set(memory, field, value as u32);
+                        }
+                    }
                 }
             }
             if field(memory, 0) & CBEIF_TEXT == 0 {
@@ -183,6 +203,12 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
                 }
             });
+            // (Its images, -1 the field's own item's, #2214.)
+            let fields = [4, 5, 6, 7].map(|i| field(memory, i) as i32);
+            super::combo_ex_images::set(ctx, hwnd, index, mask, fields);
+            if index < 0 {
+                redraw(ctx, hwnd);
+            }
             let mut shared = ctx.shared.borrow_mut();
             let Some(item) = shared.gui.window_mut(list).and_then(|w| w.control.items.get_mut(usize::try_from(index).ok()?)) else { return 0 };
             if let Some(units) = units {
@@ -195,11 +221,34 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             redraw(ctx, hwnd);
             1
         }
-        // CBEM_SETIMAGELIST, CBEM_GETIMAGELIST,
+        // CBEM_SETIMAGELIST: the images its items draw (the one before
+        // answered); CBEM_GETIMAGELIST (#2214).
+        0x0402 => super::combo_ex_images::set_image_list(ctx, memory, hwnd, lparam),
+        0x0403 => super::combo_ex_images::image_list(ctx, hwnd),
+        // CBEM_DELETEITEM (CB_DELETESTRING): CBEN_DELETEITEM with the
+        // item's lParam, then its images go with it.
+        0x0144 => {
+            let data = ctx.shared.borrow().gui.window(list).and_then(|w| w.control.items.get(wparam as usize).map(|i| i.1));
+            let result = combo_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            if let Some(data) = data {
+                super::combo_ex_images::remove(ctx, hwnd, wparam as usize);
+                super::combo_ex_images::notify_deleted(ctx, memory, hwnd, wparam as i32, data);
+            }
+            result
+        }
+        // CB_RESETCONTENT
+        0x014B => {
+            super::combo_ex_images::clear(ctx, hwnd);
+            combo_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        user::WM_NCDESTROY => {
+            super::combo_ex_images::forget(ctx, hwnd);
+            combo_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
         // CBEM_SETEXSTYLE/SETEXTENDEDSTYLE, CBEM_GETEXSTYLE,
         // CBEM_HASEDITCHANGED, CCM_SETUNICODEFORMAT, CCM_SETWINDOWTHEME:
         // accepted (nothing before).
-        0x0402 | 0x0403 | 0x0408 | 0x040E | 0x0409 | 0x040A | 0x2005 | 0x200B => 0,
+        0x0408 | 0x040E | 0x0409 | 0x040A | 0x2005 | 0x200B => 0,
         // CCM_GETUNICODEFORMAT
         0x2006 => 1,
         // Enter in the edit field ends editing: CBEN_ENDEDIT tells the

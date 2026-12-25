@@ -1,0 +1,39 @@
+name: cbex2214
+on:
+  push:
+    branches: [ci-2214]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: a ComboBoxEx32's item images (#2214)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 cbex2214.c user32.lib gdi32.lib comctl32.lib /Fecbex2214v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /DNOMANIFEST cbex2214.c user32.lib gdi32.lib comctl32.lib /Fecbex2214v5.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($v in "v6", "v5") {
+            cmd /c "cbex2214$v.exe > out\cbex2214$v-${{ matrix.arch }}.txt 2>&1"
+            Write-Host "cbex2214$v.exe exited with $LASTEXITCODE"
+            Get-Content out\cbex2214$v-${{ matrix.arch }}.txt | Select-Object -Last 5
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cbex2214-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

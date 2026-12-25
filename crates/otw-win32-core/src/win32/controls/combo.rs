@@ -163,7 +163,9 @@ fn combo_edit_rect(ctx: &ApiContext, hwnd: u32) -> Option<Rect> {
     let (style, width) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.width))?;
     let closed = combo_closed_height(ctx, hwnd);
     let button = if style & 3 == CBS_SIMPLE { 0 } else { user::SCROLL_SIZE };
-    Some(Rect::new(3, 3, (width - 3 - button).max(3), (closed - 3).max(3)))
+    // (A ComboBoxEx32's right of its images, #2214.)
+    let left = 3 + super::combo_ex_images::field_shift(ctx, hwnd);
+    Some(Rect::new(left, 3, (width - 3 - button).max(left), (closed - 3).max(3)))
 }
 
 /// A message to a combo box's list or edit, sent (so a program that
@@ -288,7 +290,7 @@ fn place_combo_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 }
 
 /// Put a combo box's edit where `combo_edit_rect` says.
-fn place_combo_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+pub(super) fn place_combo_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let edit = edit_of(ctx, hwnd);
     if let (true, Some(rect)) = (edit != 0, combo_edit_rect(ctx, hwnd)) {
         user::set_window_pos(ctx, memory, edit, 0, rect.left, rect.top, rect.width(), rect.height(), 0x4 | 0x10);
@@ -592,6 +594,10 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
     // places as the classic ones (#488).
     let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     let dropped = window.control.dropped;
+    // A ComboBoxEx32's drop-down list's text right of its images (ink
+    // from 22 with 16-pixel images, #2214).
+    let shift = super::combo_ex_images::field_shift(ctx, hwnd);
+    let text_x = if shift > 0 { shift + 2 } else { 4 };
     with_client(ctx, hwnd, |p| {
         let field = Rect::new(0, 0, cw, height);
         if themed {
@@ -638,11 +644,11 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
             return;
         }
         if highlighted {
-            p.text_in(face, 4, (height - face.height) / 2, &text, sys_color(14));
+            p.text_in(face, text_x, (height - face.height) / 2, &text, sys_color(14));
         } else {
             p.text_in(
                 face,
-                4,
+                text_x,
                 (height - face.height) / 2,
                 &text,
                 if window.disabled {
@@ -668,7 +674,7 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
             dc.attrs.text_color = gfx::rgb_to_colorref(color);
         }
-        let field = Rect::new(4, 0, cw - 3 - user::SCROLL_SIZE, height);
+        let field = Rect::new(text_x, 0, (cw - 3 - user::SCROLL_SIZE).max(text_x), height);
         if crate::win32::uxtheme::themed(ctx) {
             // comctl32 version 6's combo: DT_SINGLELINE | DT_VCENTER |
             // DT_NOPREFIX.
@@ -678,6 +684,9 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
             let cell = units_extent(ctx, hdc, &units).1;
             crate::win32::ttfont::draw_text_in(ctx, memory, hdc, field.left, (height - cell) / 2, &units, gfx::rgb_to_colorref(color), Some(field));
         }
+    }
+    if !owner_field && super::combo_ex_images::is_combo_ex(ctx, hwnd) {
+        super::combo_ex_images::draw_field(ctx, memory, hwnd, hdc, height);
     }
 }
 

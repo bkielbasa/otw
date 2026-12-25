@@ -37,6 +37,8 @@ mod dialog;
 mod message_box;
 mod progress_window;
 mod printf;
+// ComboBoxEx32's item images (#2214).
+pub mod combo_ex_images;
 
 pub use button::*;
 use statics::*;
