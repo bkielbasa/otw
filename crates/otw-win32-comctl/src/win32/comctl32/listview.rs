@@ -84,7 +84,8 @@ pub(super) struct ListItem {
     /// Which subitems were given a text of their own.
     pub(super) given: u64,
     pub(super) state: u32,
-    pub(super) lparam: u32,
+    /// Its lParam, pointer-sized: a 64-bit program's whole (#2082).
+    pub(super) lparam: u64,
     /// Its image in the list's image lists (LVIF_IMAGE).
     pub(super) image: i32,
     /// Where it is in large or small icons (#977): Windows' point of the
@@ -689,12 +690,14 @@ pub(super) fn resort_label(ctx: &ApiContext, hwnd: u32, index: usize) {
 /// (selection, focus) along. Fails for a virtual list, without a
 /// function, during another sort, when a call fails, and when the
 /// function changed the rows meanwhile; 1 or no item is sorted.
-pub(super) fn sort_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, compare: u32, lparam_sort: u32, by_index: bool) -> u32 {
+/// The function, lParamSort and the items' lParams are pointer-sized: a
+/// 64-bit program's are called and passed whole (#2082).
+pub(super) fn sort_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, compare: u64, lparam_sort: u64, by_index: bool) -> u32 {
     if compare == 0 {
         return 0;
     }
     let Some((params, generation)) = with_list(ctx, hwnd, |list| {
-        (!list.items.is_virtual() && !list.sorting).then(|| (list.items.kept.iter().map(|item| item.lparam).collect::<Vec<u32>>(), list.items.generation))
+        (!list.items.is_virtual() && !list.sorting).then(|| (list.items.kept.iter().map(|item| item.lparam).collect::<Vec<u64>>(), list.items.generation))
     }) else {
         return 0;
     };
@@ -705,11 +708,11 @@ pub(super) fn sort_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let x64 = memory.ptr_size() == 8;
     let mut order: Vec<usize> = (0..params.len()).collect();
     let sorted = crate::win32::listsort::merge_sort(&mut order, |a, b| {
-        let (a, b) = if by_index { (a as u32, b as u32) } else { (params[a], params[b]) };
+        let (a, b) = if by_index { (a as u64, b as u64) } else { (params[a], params[b]) };
         let answer = if x64 {
-            memory.call_guest_at(u64::from(compare), &[u64::from(a), u64::from(b), u64::from(lparam_sort)]).map(|r| r as u32)
+            memory.call_guest_at(compare, &[a, b, lparam_sort]).map(|r| r as u32)
         } else {
-            memory.call_guest(compare, &[a, b, lparam_sort])
+            memory.call_guest(compare as u32, &[a as u32, b as u32, lparam_sort as u32])
         };
         answer.map(|r| r as i32).ok_or(())
     });
@@ -810,7 +813,7 @@ pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
 /// with LVIF_DI_SETITEM is kept: the list asks no more for it (Windows,
 /// lvimg1920.c: the image given so drawn and got after, until
 /// LVM_SETITEM makes it I_IMAGECALLBACK again).
-fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, item_lparam: u32) -> (Vec<u16>, i32) {
+fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, item_lparam: u64) -> (Vec<u16>, i32) {
     const LVIF_DI_SETITEM: u32 = 0x1000;
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
@@ -833,13 +836,16 @@ fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
         nmhdr.set(memory, field, value);
     }
     let lvitem = block + header;
-    for (field, value) in [(0, mask), (1, index as u32), (2, sub as u32), (5, buffer), (6, CAPACITY), (7, I_IMAGECALLBACK as u32), (8, item_lparam)] {
+    for (field, value) in [(0, mask), (1, index as u32), (2, sub as u32), (5, buffer), (6, CAPACITY), (7, I_IMAGECALLBACK as u32)] {
         set_lvi(memory, lvitem, field, value);
     }
+    // (The item's lParam whole, #2082.)
+    set_lvi_param_at(memory, u64::from(lvitem), item_lparam);
     user::send(ctx, memory, parent, WM_NOTIFY, id, block);
-    // The parent may point pszText at text of its own.
-    let va = lvi(memory, lvitem, 5);
-    let value = if mask & LVIF_TEXT == 0 || va == LPSTR_TEXTCALLBACK { Vec::new() } else { text(memory, va, wide) };
+    // The parent may point pszText at text of its own: a 64-bit
+    // program's whole, above 4 GiB (#2082).
+    let va = lvi_text_at(memory, u64::from(lvitem));
+    let value = if mask & LVIF_TEXT == 0 || va == 0 || va as u32 == LPSTR_TEXTCALLBACK { Vec::new() } else { text_at(memory, va, wide) };
     let image = lvi(memory, lvitem, 7) as i32;
     let answered = lvi(memory, lvitem, 0);
     ctx.shared.borrow_mut().heap.free(block);
@@ -893,6 +899,17 @@ pub(super) fn set_lvi(memory: &mut dyn GuestMemory, item: u32, index: usize, val
 
 pub(super) fn set_lvi_at(memory: &mut dyn GuestMemory, item: u64, index: usize, value: u32) {
     crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVITEM, item).set(memory, index, value);
+}
+
+/// An LVITEM's lParam, pointer-sized: a 64-bit program's whole (at 40
+/// in its layout, #2082).
+pub(super) fn lvi_param_at(memory: &mut dyn GuestMemory, item: u64) -> u64 {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVITEM, item).get(memory, 8)
+}
+
+/// Set an LVITEM's lParam whole (#2082).
+pub(super) fn set_lvi_param_at(memory: &mut dyn GuestMemory, item: u64, value: u64) {
+    crate::win32::x64::View::new_at(memory, &crate::win32::x64::LVITEM, item).set_wide(memory, 8, value);
 }
 
 /// Write `value` into a caller buffer of `capacity` characters: UTF-16
@@ -1023,12 +1040,14 @@ pub(super) fn notify_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
 
 /// WM_NOTIFY with an NMLISTVIEW of item `item` whose lParam is `lparam`
 /// (LVN_INSERTITEM's is 0, #1524), the rest 0; the parent's answer.
-pub(super) fn notify_item_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, lparam: u32) -> u32 {
+pub(super) fn notify_item_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, lparam: u64) -> u32 {
     notify_list_at(ctx, memory, hwnd, code, item, 0, 0, 0, (0, 0), Some(lparam))
 }
 
+/// (The NMLISTVIEW's lParam the item's whole, #2082: on x64 at 56 of 64
+/// bytes, iItem at 24, ptAction at 44.)
 #[allow(clippy::too_many_arguments)]
-fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32, at: (i32, i32), lparam: Option<u32>) -> u32 {
+fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32, at: (i32, i32), lparam: Option<u64>) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
         None => return 0,
@@ -1050,9 +1069,10 @@ fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cod
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMLISTVIEW, block);
     let changed = if matches!(code, LVN_ITEMCHANGED | LVN_ITEMCHANGING) { 8 } else { 0 };
-    for (index, value) in [(0, hwnd), (1, id), (2, code), (4, item as u32), (5, sub), (6, new_state), (7, old_state), (8, changed), (9, at.0 as u32), (10, at.1 as u32), (11, lparam)] {
+    for (index, value) in [(0, hwnd), (1, id), (2, code), (4, item as u32), (5, sub), (6, new_state), (7, old_state), (8, changed), (9, at.0 as u32), (10, at.1 as u32)] {
         view.set(memory, index, value);
     }
+    view.set_wide(memory, 11, lparam);
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     ctx.shared.borrow_mut().heap.free(block);
     result

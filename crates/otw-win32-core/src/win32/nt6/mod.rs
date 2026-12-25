@@ -484,11 +484,16 @@ pub mod testing {
         /// over.
         pub peeks: Vec<(u64, usize, Option<u64>, usize)>,
         pub seen: Vec<(u64, Vec<u64>, Vec<u8>)>,
+        /// What a function called writes back into what an argument
+        /// points at, after the peeks: (function, the argument, the
+        /// offset, the bytes), as a window procedure answers a
+        /// notification's structure; each its first call only.
+        pub writes: Vec<(u64, usize, u64, Vec<u8>)>,
     }
 
     impl High {
         pub fn new() -> Self {
-            Self { low: Calls::new(Sparse::new(8)), high: Default::default(), answers: Vec::new(), peeks: Vec::new(), seen: Vec::new() }
+            Self { low: Calls::new(Sparse::new(8)), high: Default::default(), answers: Vec::new(), peeks: Vec::new(), seen: Vec::new(), writes: Vec::new() }
         }
 
         /// A program's COM object at `object`, its vtable at `vtable`
@@ -555,6 +560,12 @@ pub mod testing {
                 };
                 let bytes = self.read_bytes_at(va, len).unwrap_or_default();
                 self.seen.push((func, args.to_vec(), bytes));
+            }
+            if let Some(index) = self.writes.iter().position(|w| w.0 == func) {
+                let (_, at, offset, bytes) = self.writes.remove(index);
+                if let Some(&va) = args.get(at) {
+                    let _ = self.write_bytes_at(va + offset, &bytes);
+                }
             }
             self.low.call_guest_at(func, args)
         }

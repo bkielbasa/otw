@@ -216,3 +216,6 @@ impl crate::win32::dlls::Dll for CommonControls {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod listview_high_tests;

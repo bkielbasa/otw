@@ -348,7 +348,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     // The items whose cells are in the window: index, label, parts,
     // state, lParam, image.
-    let lparams: Vec<u32> = with_list(ctx, hwnd, |list| (0..items.len()).map(|i| list.items.get(i).map_or(0, |item| item.lparam)).collect());
+    let lparams: Vec<u64> = with_list(ctx, hwnd, |list| (0..items.len()).map(|i| list.items.get(i).map_or(0, |item| item.lparam)).collect());
     let mut shown = Vec::new();
     for (index, (label, image, state)) in items.into_iter().enumerate() {
         let at = layout.cell_of(index);
@@ -546,13 +546,16 @@ impl ListDraw {
     }
 
     /// Ask the parent at `stage` of `rect`, item `item` (its index,
-    /// CDIS_* state and lParam), subitem `sub`; its answer (CDRF_*).
-    fn ask(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: crate::win32::gfx::Rect, item: (u32, u32, u32), sub: u32) -> u32 {
+    /// CDIS_* state and lParam), subitem `sub`; its answer (CDRF_*). The
+    /// lItemlParam is the item's whole (#2082; on x64 at 72, dwItemSpec
+    /// at 56).
+    fn ask(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: crate::win32::gfx::Rect, item: (u32, u32, u64), sub: u32) -> u32 {
         use crate::win32::header::{NMCD_HDC, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE, NM_CUSTOMDRAW};
         let view = self.view(memory);
-        for (field, value) in [(0, self.hwnd), (1, self.id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, self.hdc), (NMCD_ITEM, item.0), (NMCD_STATE, item.1), (NMCD_LPARAM, item.2), (NMLV_SUBITEM, sub)] {
+        for (field, value) in [(0, self.hwnd), (1, self.id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, self.hdc), (NMCD_ITEM, item.0), (NMCD_STATE, item.1), (NMLV_SUBITEM, sub)] {
             view.set(memory, field, value);
         }
+        view.set_wide(memory, NMCD_LPARAM, item.2);
         let _ = crate::win32::gdi::write_rect(memory, view.at(NMCD_RECT), rect);
         let _ = crate::win32::gdi::write_rect(memory, view.at(NMLV_RCTEXT), if stage & CDDS_ITEM != 0 { rect } else { crate::win32::gfx::Rect::new(0, 0, 0, 0) });
         user::send(ctx, memory, self.parent, WM_NOTIFY, self.id, self.block)
@@ -962,7 +965,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let draw = ListDraw::begin(ctx, memory, hwnd, hdc);
     let show_always = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SHOWSELALWAYS != 0);
     let (list_colours, full_row, hide_focus) = with_list(ctx, hwnd, |list| ((list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.ex_style & LVS_EX_FULLROWSELECT != 0, list.hide_focus));
-    let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u32), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
+    let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u64), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
     let cues = keyboard_cues(ctx, hwnd);
     let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
     // The rectangle the item stages carry (`report_draw_rect`).

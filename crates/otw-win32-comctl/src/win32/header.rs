@@ -287,7 +287,8 @@ pub struct HeaderItem {
     pub text: Vec<u16>,
     pub width: i32,
     pub fmt: u32,
-    pub lparam: u32,
+    /// Its lParam, pointer-sized: a 64-bit program's whole (#2082).
+    pub lparam: u64,
     pub image: i32,
     pub bitmap: u32,
     pub state: u32,
@@ -792,7 +793,7 @@ fn state_icon_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
         let view = View::new(memory, &HDITEM, hditem);
         view.set(memory, HDI_F_MASK, HDI_FORMAT);
         view.set(memory, HDI_F_FMT, fmt);
-        Some(hditem)
+        Some(u64::from(hditem))
     });
 }
 
@@ -896,12 +897,14 @@ pub fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u
         let view = View::new(memory, &HDITEM, hditem);
         view.set(memory, HDI_F_MASK, mask);
         view.set(memory, HDI_F_CXY, width as u32);
-        Some(hditem)
+        Some(u64::from(hditem))
     })
 }
 
-/// `notify` with the HDITEM `pitem` gives (None: no HDITEM).
-fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, button: u32, pitem: impl FnOnce(&mut dyn GuestMemory, u32) -> Option<u32>) -> u32 {
+/// `notify` with the HDITEM `pitem` gives (None: no HDITEM), whole: a
+/// 64-bit program's own above 4 GiB (#2082; NMHEADER's pitem at 32 on
+/// x64).
+fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, button: u32, pitem: impl FnOnce(&mut dyn GuestMemory, u32) -> Option<u64>) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(w) if w.parent != 0 => (w.parent, w.id),
         _ => return 0,
@@ -916,9 +919,10 @@ fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: 
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let pitem = pitem(memory, block).unwrap_or(0);
     let view = View::new(memory, &NMHEADER, block);
-    for (field, value) in [(0, hwnd), (1, id), (NMH_CODE, code), (NMH_ITEM, item as u32), (NMH_BUTTON, button), (NMH_PITEM, pitem)] {
+    for (field, value) in [(0, hwnd), (1, id), (NMH_CODE, code), (NMH_ITEM, item as u32), (NMH_BUTTON, button)] {
         view.set(memory, field, value);
     }
+    view.set_wide(memory, NMH_PITEM, pitem);
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     user::free_scratch(ctx, block);
     result
@@ -954,7 +958,7 @@ pub struct Change {
     pub text: Option<Vec<u16>>,
     pub width: i32,
     pub fmt: u32,
-    pub lparam: u32,
+    pub lparam: u64,
     pub image: i32,
     pub bitmap: u32,
     pub order: i32,
@@ -993,7 +997,8 @@ impl Change {
             text,
             width: view.get32(memory, HDI_F_CXY) as i32,
             fmt: view.get32(memory, HDI_F_FMT),
-            lparam: view.get32(memory, HDI_F_LPARAM),
+            // (Whole, #2082.)
+            lparam: view.get(memory, HDI_F_LPARAM),
             image: view.get32(memory, HDI_F_IMAGE) as i32,
             bitmap: view.get32(memory, HDI_F_BITMAP),
             order: view.get32(memory, HDI_F_ORDER) as i32,
@@ -1046,7 +1051,7 @@ impl Change {
         view.set(memory, HDI_F_MASK, self.mask);
         view.set(memory, HDI_F_CXY, self.width as u32);
         view.set(memory, HDI_F_FMT, self.fmt);
-        view.set(memory, HDI_F_LPARAM, self.lparam);
+        view.set_wide(memory, HDI_F_LPARAM, self.lparam);
         view.set(memory, HDI_F_IMAGE, self.image as u32);
         view.set(memory, HDI_F_ORDER, self.order as u32);
         view.set(memory, HDI_F_STATE, self.state);
@@ -1175,7 +1180,7 @@ fn get_item(memory: &mut dyn GuestMemory, va: u64, item: &HeaderItem, order: usi
         view.set(memory, HDI_F_FMT, item.fmt);
     }
     if mask & HDI_LPARAM != 0 {
-        view.set(memory, HDI_F_LPARAM, item.lparam);
+        view.set_wide(memory, HDI_F_LPARAM, item.lparam);
     }
     if mask & HDI_IMAGE != 0 {
         view.set(memory, HDI_F_IMAGE, item.image as u32);
@@ -1204,7 +1209,7 @@ fn invalidate(ctx: &ApiContext, hwnd: u32) {
 /// refuse with TRUE), the item changed, and the parent told
 /// (HDN_ITEMCHANGED), both with the caller's HDITEM, as Windows does.
 /// FALSE when refused or there is no such item.
-pub fn set_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, change: &Change, pitem: u32) -> bool {
+pub fn set_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, change: &Change, pitem: u64) -> bool {
     if with_header(ctx, hwnd, |h| index >= h.items.len()) {
         return false;
     }
@@ -1276,41 +1281,47 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 return 0;
             }
             let change = Change::read(memory, at, msg == HDM_SETITEMW);
-            u32::from(set_item(ctx, memory, hwnd, wparam as usize, &change, lparam))
+            // (The notifications' pitem the program's HDITEM, whole,
+            // #2082.)
+            u32::from(set_item(ctx, memory, hwnd, wparam as usize, &change, at))
         }
+        // HDM_LAYOUT, HDM_HITTEST, HDM_GETITEMRECT: the HDLAYOUT (prc 0,
+        // pwpos 8 on x64), its RECT and WINDOWPOS, the HDHITTESTINFO (pt
+        // 0, flags 8, iItem 12) and the RECT whole (#2082).
         HDM_LAYOUT => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
-            let layout = View::new(memory, &HDLAYOUT, lparam);
-            let (rect_va, pos_va) = (layout.get32(memory, 0), layout.get32(memory, 1));
-            let Some(rect) = crate::win32::gdi::read_rect(memory, rect_va) else { return 0 };
+            let layout = View::new_at(memory, &HDLAYOUT, at);
+            let (rect_va, pos_va) = (layout.get(memory, 0), layout.get(memory, 1));
+            let Some(rect) = crate::win32::gdi::read_rect_at(memory, rect_va) else { return 0 };
             let hidden = style_of(ctx, hwnd) & HDS_HIDDEN != 0;
             let height = if hidden { 0 } else { layout_height(ctx, hwnd) };
-            let pos = View::new(memory, &crate::win32::x64::WINDOWPOS, pos_va);
+            let pos = View::new_at(memory, &crate::win32::x64::WINDOWPOS, pos_va);
             for (field, value) in [(0, hwnd), (1, 0), (2, rect.left as u32), (3, rect.top as u32), (4, rect.width() as u32), (5, height as u32), (6, 0x4)] {
                 pos.set(memory, field, value);
             }
-            let _ = crate::win32::gdi::write_rect(memory, rect_va, Rect::new(rect.left, rect.top + height, rect.right, rect.bottom));
+            let _ = crate::win32::gdi::write_rect_at(memory, rect_va, Rect::new(rect.left, rect.top + height, rect.right, rect.bottom));
             1
         }
         HDM_HITTEST => {
-            if lparam == 0 {
+            use crate::win32::GuestMemoryAt;
+            if at == 0 {
                 return u32::MAX;
             }
-            let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
+            let (x, y) = (memory.read_u32_at(at).unwrap_or(0) as i32, memory.read_u32_at(at + 4).unwrap_or(0) as i32);
             let (flags, item) = hit_at(ctx, hwnd, x, y);
-            let _ = memory.write_u32(lparam + 8, flags);
-            let _ = memory.write_u32(lparam + 12, item as u32);
+            let _ = memory.write_u32_at(at + 8, flags);
+            let _ = memory.write_u32_at(at + 12, item as u32);
             item as u32
         }
         HDM_GETITEMRECT => {
             let height = client_size(ctx, hwnd).1;
             let Some(rect) = with_header(ctx, hwnd, |h| h.rects(height).get(wparam as usize).copied()) else { return 0 };
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
-            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
             1
         }
         HDM_SETIMAGELIST => {
@@ -1323,20 +1334,23 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         HDM_GETORDERARRAY => {
             // Room for the items at least, as Windows takes it.
             let order = with_header(ctx, hwnd, |h| h.order.clone());
-            if (wparam as usize) < order.len() || lparam == 0 {
+            // (The array whole, #2082.)
+            use crate::win32::GuestMemoryAt;
+            if (wparam as usize) < order.len() || at == 0 {
                 return 0;
             }
             for (place, index) in order.into_iter().enumerate() {
-                let _ = memory.write_u32(lparam + 4 * place as u32, index as u32);
+                let _ = memory.write_u32_at(at + 4 * place as u64, index as u32);
             }
             1
         }
         HDM_SETORDERARRAY => {
+            use crate::win32::GuestMemoryAt;
             let count = with_header(ctx, hwnd, |h| h.items.len());
-            if wparam as usize != count || lparam == 0 {
+            if wparam as usize != count || at == 0 {
                 return 0;
             }
-            let order: Vec<usize> = (0..count).map(|place| memory.read_u32(lparam + 4 * place as u32).unwrap_or(0) as usize).collect();
+            let order: Vec<usize> = (0..count).map(|place| memory.read_u32_at(at + 4 * place as u64).unwrap_or(0) as usize).collect();
             let mut sorted = order.clone();
             sorted.sort_unstable();
             if sorted != (0..count).collect::<Vec<_>>() {
@@ -1405,22 +1419,22 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let size = client_size(ctx, hwnd);
             let title_height = bar_top(ctx, hwnd).unwrap_or(size.1);
             let Some(part) = with_header(ctx, hwnd, |h| h.dropdown_rect(wparam as usize, title_height)) else { return 0 };
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let (x, y) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.x, w.y));
-            let _ = crate::win32::gdi::write_rect(memory, lparam, part.offset(x, y));
+            let _ = crate::win32::gdi::write_rect_at(memory, at, part.offset(x, y));
             1
         }
         // HDM_GETOVERFLOWRECT: the overflow button when it is shown, in
         // screen coordinates (#619).
         HDM_GETOVERFLOWRECT => {
             let Some(button) = overflow_button(ctx, hwnd) else { return 0 };
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let (ox, oy) = user::client_screen_origin(&ctx.shared.borrow().gui, hwnd);
-            let _ = crate::win32::gdi::write_rect(memory, lparam, button.offset(ox, oy));
+            let _ = crate::win32::gdi::write_rect_at(memory, at, button.offset(ox, oy));
             1
         }
         // HDM_GETFOCUSEDITEM, HDM_SETFOCUSEDITEM (lParam): the item with
@@ -1667,7 +1681,7 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                         let view = View::new(memory, &HDITEM, hditem);
                         view.set(memory, HDI_F_MASK, HDI_ORDER);
                         view.set(memory, HDI_F_ORDER, order as u32);
-                        Some(hditem)
+                        Some(u64::from(hditem))
                     }) != 0;
                     if !refused {
                         with_header(ctx, hwnd, |h| h.move_to(item, order));
@@ -1727,7 +1741,7 @@ fn resize(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, item: usize
         return;
     }
     change.write(memory, pitem, true);
-    set_item(ctx, memory, hwnd, item, &change, pitem);
+    set_item(ctx, memory, hwnd, item, &change, u64::from(pitem));
     user::free_scratch(ctx, pitem);
 }
 
@@ -1957,9 +1971,10 @@ pub fn display_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
     let _ = memory.write_bytes(block, &vec![0u8; (size + 2 * CAPACITY) as usize]);
     let view = View::new(memory, &NMHDDISPINFO, block);
     let code = if wide { HDN_GETDISPINFOW } else { ansi_code(HDN_GETDISPINFOW) };
-    for (field, value) in [(0, hwnd), (1, id), (2, code), (NMHDI_ITEM, index as u32), (NMHDI_MASK, item.callback), (NMHDI_TEXT, block + size), (NMHDI_CCH, CAPACITY), (NMHDI_IMAGE, item.image as u32), (NMHDI_LPARAM, item.lparam)] {
+    for (field, value) in [(0, hwnd), (1, id), (2, code), (NMHDI_ITEM, index as u32), (NMHDI_MASK, item.callback), (NMHDI_TEXT, block + size), (NMHDI_CCH, CAPACITY), (NMHDI_IMAGE, item.image as u32)] {
         view.set(memory, field, value);
     }
+    view.set_wide(memory, NMHDI_LPARAM, item.lparam);
     user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     let mask = view.get32(memory, NMHDI_MASK);
     if item.callback & HDI_TEXT != 0 {
@@ -2034,7 +2049,7 @@ pub fn title_layout(rect: Rect, fmt: u32, text_width: i32, image: Option<i32>, m
 /// Send the parent NM_CUSTOMDRAW at `stage` (#607): an NMCUSTOMDRAW of
 /// the header's `hdc`, `rect`, item `item` (its state and lParam); the
 /// parent's answer (CDRF_*).
-fn custom_draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, stage: u32, rect: Rect, item: (u32, u32, u32)) -> u32 {
+fn custom_draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, stage: u32, rect: Rect, item: (u32, u32, u64)) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(w) if w.parent != 0 => (w.parent, w.id),
         _ => return 0,
@@ -2046,9 +2061,11 @@ fn custom_draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     }
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let view = View::new(memory, &NMCUSTOMDRAW, block);
-    for (field, value) in [(0, hwnd), (1, id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, hdc), (NMCD_ITEM, item.0), (NMCD_STATE, item.1), (NMCD_LPARAM, item.2)] {
+    for (field, value) in [(0, hwnd), (1, id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, hdc), (NMCD_ITEM, item.0), (NMCD_STATE, item.1)] {
         view.set(memory, field, value);
     }
+    // (lItemlParam the item's whole, #2082: at 72 on x64.)
+    view.set_wide(memory, NMCD_LPARAM, item.2);
     let _ = crate::win32::gdi::write_rect(memory, view.at(NMCD_RECT), rect);
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     user::free_scratch(ctx, block);
@@ -2058,7 +2075,7 @@ fn custom_draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
 /// Send the parent WM_DRAWITEM for an HDF_OWNERDRAW item (ODT_HEADER,
 /// ODA_DRAWENTIRE, ODS_SELECTED when pressed; its lParam the item data),
 /// as Windows does (#607).
-fn draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, index: usize, rect: Rect, pressed: bool, data: u32) {
+fn draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, index: usize, rect: Rect, pressed: bool, data: u64) {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(w) if w.parent != 0 => (w.parent, w.id),
         _ => return,
@@ -2069,9 +2086,11 @@ fn draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32
     }
     let _ = memory.write_bytes(dis, &[0u8; 80]);
     let view = View::new(memory, &crate::win32::x64::DRAWITEMSTRUCT, dis);
-    for (field, value) in [(0, ODT_HEADER), (1, id), (2, index as u32), (3, 1), (4, u32::from(pressed)), (5, hwnd), (6, hdc), (8, data)] {
+    for (field, value) in [(0, ODT_HEADER), (1, id), (2, index as u32), (3, 1), (4, u32::from(pressed)), (5, hwnd), (6, hdc)] {
         view.set(memory, field, value);
     }
+    // (itemData the item's lParam whole, #2082.)
+    view.set_wide(memory, 8, data);
     let _ = crate::win32::gdi::write_rect(memory, view.at(7), rect);
     user::send(ctx, memory, parent, 0x002B, id, dis);
     user::free_scratch(ctx, dis);

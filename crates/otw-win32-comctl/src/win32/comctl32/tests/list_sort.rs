@@ -46,7 +46,7 @@ pub(super) fn set_item_text(ctx: &ApiContext, program: &mut Program, list: u32, 
 
 /// The items' labels and lParams, in their order.
 pub(super) fn rows(ctx: &ApiContext, list: u32) -> Vec<(String, u32)> {
-    with_list(ctx, list, |l| l.items.kept.iter().map(|i| (String::from_utf16_lossy(i.texts.first().map_or(&[][..], |t| &t[..])), i.lparam)).collect())
+    with_list(ctx, list, |l| l.items.kept.iter().map(|i| (String::from_utf16_lossy(i.texts.first().map_or(&[][..], |t| &t[..])), i.lparam as u32)).collect())
 }
 
 pub(super) fn labels_of(ctx: &ApiContext, list: u32) -> Vec<String> {

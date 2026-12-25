@@ -388,9 +388,11 @@ fn notify_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (wide
         }
         None => (0, 0),
     };
-    for (field, value) in [(0, LVIF_PARAM | LVIF_STATE | LVIF_TEXT), (1, index as u32), (2, 0), (3, item.state), (4, u32::MAX), (5, va), (6, capacity), (8, item.lparam)] {
+    for (field, value) in [(0, LVIF_PARAM | LVIF_STATE | LVIF_TEXT), (1, index as u32), (2, 0), (3, item.state), (4, u32::MAX), (5, va), (6, capacity)] {
         set_lvi(memory, lvitem, field, value);
     }
+    // (The item's lParam whole, #2082.)
+    set_lvi_param_at(memory, u64::from(lvitem), item.lparam);
     let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
     user::free_scratch(ctx, block);
     result

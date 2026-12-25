@@ -6,6 +6,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+#[allow(unused_imports)]
+use crate::win32::GuestMemoryAt;
 
 /// The SysListView32 window procedure (report view).
 pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
@@ -157,7 +159,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let label = if mask & 1 != 0 { item_text_or_callback(memory, at, wide) } else { Some(Vec::new()) };
             let state_mask = lvi_at(memory, at, 4);
             let state = if mask & 8 != 0 { lvi_at(memory, at, 3) & state_mask } else { 0 };
-            let item_lparam = if mask & 4 != 0 { lvi_at(memory, at, 8) } else { 0 };
+            // (The lParam whole, #2082.)
+            let item_lparam = if mask & 4 != 0 { lvi_param_at(memory, at) } else { 0 };
             // (Without LVIF_IMAGE: image 0, drawn so, lvimg1920.c.)
             let image = if mask & LVIF_IMAGE != 0 { lvi_at(memory, at, 7) as i32 } else { 0 };
             // A sorted list: no label the parent gives; the item goes
@@ -237,7 +240,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.set_text(sub, value)));
                 }
                 if mask & 4 != 0 {
-                    let value = lvi_at(memory, at, 8);
+                    let value = lvi_param_at(memory, at);
                     with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.lparam = value));
                 }
                 if mask & LVIF_IMAGE != 0 && sub == 0 {
@@ -260,7 +263,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     put_text_at(memory, va, capacity, &value, wide);
                 }
                 if mask & 4 != 0 {
-                    set_lvi_at(memory, at, 8, item.lparam);
+                    set_lvi_param_at(memory, at, item.lparam);
                 }
                 if mask & LVIF_IMAGE != 0 {
                     // (I_IMAGECALLBACK asked of the parent, #1920.)
@@ -470,16 +473,18 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let header = header_of(ctx, hwnd);
             if header == 0 {
                 let columns = with_list(ctx, hwnd, |list| list.columns.len());
-                if msg == 0x103A || lparam == 0 {
+                if msg == 0x103A || at == 0 {
                     return 0;
                 }
+                // (The array whole, #2082.)
                 for index in 0..(wparam as usize).min(columns) {
-                    let _ = memory.write_u32(lparam + 4 * index as u32, index as u32);
+                    let _ = memory.write_u32_at(at + 4 * index as u64, index as u32);
                 }
                 return u32::from(wparam as usize >= columns);
             }
             let hdm = if msg == 0x103B { crate::win32::header::HDM_GETORDERARRAY } else { crate::win32::header::HDM_SETORDERARRAY };
-            let done = send_header(ctx, memory, header, hdm, wparam, lparam);
+            // (Handed on with the array whole, #2082.)
+            let done = crate::win32::x64::with_whole(ctx, &[u64::from(hdm), u64::from(wparam), at], || send_header(ctx, memory, header, hdm, wparam, lparam));
             if msg == 0x103A && done != 0 {
                 invalidate_control(ctx, hwnd);
             }
@@ -640,7 +645,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 let va = read_ptr(memory, at + ptr);
                 text_at(memory, va, msg == 0x1053)
             });
-            let wanted_param = read_ptr(memory, at + 2 * ptr) as u32;
+            // (LVFI_PARAM's lParam whole, #2082.)
+            let wanted_param = read_ptr(memory, at + 2 * ptr);
             let total = count();
             let start = if wparam as i32 == -1 { 0 } else { wparam as usize + 1 };
             let order: Vec<usize> = if flags & LVFI_WRAP != 0 { (start..total).chain(0..start.min(total)).collect() } else { (start..total).collect() };
@@ -673,16 +679,18 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             ListFont::of(ctx, hwnd).extent_width(&value) as u32
         }
         // LVM_GETITEMRECT(item, RECT whose left names the part).
+        // (The RECT, POINT and LVHITTESTINFO lParams of these whole: a
+        // 64-bit program's may be above 4 GiB, #2082.)
         0x100E => {
-            let code = rd(memory, lparam);
+            let code = memory.read_u32_at(at).unwrap_or(0);
             let Some(rect) = item_rects(ctx, memory, hwnd, wparam as usize).and_then(|rects| rects.part(code)) else { return 0 };
-            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
             1
         }
         // LVM_GETSUBITEMRECT(item, RECT: top the subitem, left the part),
         // report view only. Subitem 0 is the item (its bounds the row's).
         0x1038 => {
-            let (sub, code) = (rd(memory, lparam + 4) as usize, rd(memory, lparam));
+            let (sub, code) = (memory.read_u32_at(at + 4).unwrap_or(0) as usize, memory.read_u32_at(at).unwrap_or(0));
             if view_of(ctx, hwnd) != LVS_REPORT || code > LVIR_SELECTBOUNDS {
                 return 0;
             }
@@ -695,18 +703,18 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 report_layout(ctx, hwnd, &columns).cell(row, sub).map(|cell| if code == LVIR_ICON { crate::win32::gfx::Rect::new(cell.left, cell.top, cell.left, cell.bottom) } else { cell })
             };
             let Some(rect) = rect else { return 0 };
-            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
             1
         }
-        // LVM_HITTEST, LVM_SUBITEMHITTEST(LVHITTESTINFO): the item at its
-        // point, or -1.
+        // LVM_HITTEST, LVM_SUBITEMHITTEST(LVHITTESTINFO: pt 0, flags 8,
+        // iItem 12, iSubItem 16): the item at its point, or -1.
         0x1012 | 0x1039 => {
-            let (x, y) = (rd(memory, lparam) as i32, rd(memory, lparam + 4) as i32);
+            let (x, y) = (memory.read_u32_at(at).unwrap_or(0) as i32, memory.read_u32_at(at + 4).unwrap_or(0) as i32);
             let (item, sub, flags) = hit_test(ctx, memory, hwnd, x, y, msg == 0x1039);
-            let _ = memory.write_u32(lparam + 8, flags);
-            let _ = memory.write_u32(lparam + 12, item as u32);
+            let _ = memory.write_u32_at(at + 8, flags);
+            let _ = memory.write_u32_at(at + 12, item as u32);
             if msg == 0x1039 {
-                let _ = memory.write_u32(lparam + 16, sub as u32);
+                let _ = memory.write_u32_at(at + 16, sub as u32);
             }
             item as u32
         }
@@ -959,12 +967,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x1000 => with_list(ctx, hwnd, |list| list.bk_colour).unwrap_or_else(|| crate::win32::gfx::rgb_to_colorref(crate::win32::gdi::sys_color(5))),
         // LVM_GETVIEWRECT(RECT): FALSE for no rectangle (#1085).
         0x1022 => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let rect = view_rect_answer(ctx, memory, hwnd);
             for (index, value) in [rect.0, rect.1, rect.2, rect.3].into_iter().enumerate() {
-                let _ = memory.write_u32(lparam + 4 * index as u32, value as u32);
+                let _ = memory.write_u32_at(at + 4 * index as u64, value as u32);
             }
             1
         }
@@ -976,7 +984,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             1
         }
         // LVM_SORTITEMS(lParamSort, compare), LVM_SORTITEMSEX (#712).
-        0x1030 | 0x1051 => sort_items(ctx, memory, hwnd, lparam, wparam, msg == 0x1051),
+        // (lParamSort and the function whole, #2082.)
+        0x1030 | 0x1051 => {
+            let (sort, compare) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
+            sort_items(ctx, memory, hwnd, compare, sort, msg == 0x1051)
+        }
         // LVM_GETHEADER: the column header, made in report view (#534).
         0x101F => {
             if view_of(ctx, hwnd) == LVS_REPORT {
@@ -1163,7 +1175,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // the row's top).
         0x1010 => {
             let total = count();
-            if wparam as usize >= total || lparam == 0 {
+            if wparam as usize >= total || at == 0 {
                 return 0;
             }
             let index = wparam as usize;
@@ -1180,8 +1192,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 let Some(rects) = item_rects(ctx, memory, hwnd, index) else { return 0 };
                 (rects.icon.left, rects.bounds.top)
             };
-            let _ = memory.write_u32(lparam, point.0 as u32);
-            let _ = memory.write_u32(lparam + 4, point.1 as u32);
+            let _ = memory.write_u32_at(at, point.0 as u32);
+            let _ = memory.write_u32_at(at + 4, point.1 as u32);
             1
         }
         // LVM_SETITEMPOSITION(index, MAKELPARAM(x, y)) and
@@ -1193,12 +1205,13 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // and for no such item (Windows, the same run).
         0x100F | 0x1031 => {
             let view = view_of(ctx, hwnd);
-            if view == LVS_LIST || wparam as usize >= count() || (msg == 0x1031 && lparam == 0) {
+            if view == LVS_LIST || wparam as usize >= count() || (msg == 0x1031 && at == 0) {
                 return 0;
             }
             let point = if msg == 0x1031 {
-                let mut word = |at: u32| memory.read_bytes(at, 4).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-                (word(lparam), word(lparam + 4))
+                // (The POINT whole, #2082.)
+                let mut word = |va: u64| memory.read_u32_at(va).unwrap_or(0) as i32;
+                (word(at), word(at + 4))
             } else {
                 (i32::from(lparam as u16 as i16), i32::from((lparam >> 16) as u16 as i16))
             };
@@ -1259,8 +1272,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // 1 96,0").
         0x1029 => {
             let view = view_of(ctx, hwnd);
-            if matches!(view, LVS_REPORT | LVS_LIST) || lparam == 0 {
-                if lparam == 0 || !ctx.shared.borrow().uxtheme.themed {
+            if matches!(view, LVS_REPORT | LVS_LIST) || at == 0 {
+                if at == 0 || !ctx.shared.borrow().uxtheme.themed {
                     return 0;
                 }
                 let (x, y) = if view == LVS_REPORT {
@@ -1272,13 +1285,13 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &widest).cell.0;
                     (with_list(ctx, hwnd, |list| list.scrolled).saturating_mul(column), 0)
                 };
-                let _ = memory.write_u32(lparam, x as u32);
-                let _ = memory.write_u32(lparam + 4, y as u32);
+                let _ = memory.write_u32_at(at, x as u32);
+                let _ = memory.write_u32_at(at + 4, y as u32);
                 return 1;
             }
             let (x, y) = origin_answer(ctx, hwnd);
-            let _ = memory.write_u32(lparam, x as u32);
-            let _ = memory.write_u32(lparam + 4, y as u32);
+            let _ = memory.write_u32_at(at, x as u32);
+            let _ = memory.write_u32_at(at + 4, y as u32);
             1
         }
         // LVM_GETIMAGELIST and the rest: none.
