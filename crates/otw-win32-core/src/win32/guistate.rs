@@ -985,6 +985,10 @@ pub struct GuiState {
     pub stacked: Vec<crate::win32::zorder::Entry>,
     /// How its windows on show are hit, as last told to it (#1859).
     pub stacked_hits: Vec<crate::win32::zorder::Hit>,
+    /// What each thread's last look at its queue saw, per source of
+    /// messages and QS_* bit (`user::queuestatus`: GetQueueStatus's
+    /// kinds new since then, #2204).
+    pub queue_seen: std::collections::HashMap<(u32, u8, u8), u64>,
 }
 
 impl Default for GuiState {
@@ -1094,6 +1098,7 @@ impl Default for GuiState {
             published: Vec::new(),
             stacked: Vec::new(),
             stacked_hits: Vec::new(),
+            queue_seen: std::collections::HashMap::new(),
         }
     }
 }

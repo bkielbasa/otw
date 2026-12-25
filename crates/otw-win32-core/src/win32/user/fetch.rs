@@ -224,6 +224,13 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         // The thread answers (`procs`: not "not responding"), if the look
         // is one that counts on Windows ([`look_answers`]).
         crate::win32::procs::looked(ctx, memory, thread, answers);
+        // Nothing waiting is new to GetQueueStatus after a look, whatever
+        // its range (qs2204.c, #2204).
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            super::queuestatus::looked(&mut shared.gui, now, thread);
+        }
         advance_timed_script(ctx, memory);
         // Raw input made for the process: its WM_INPUT messages (#1612).
         crate::win32::rawinput::take_delivered(ctx);

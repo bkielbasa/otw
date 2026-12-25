@@ -1,0 +1,36 @@
+name: qs2204
+on:
+  push:
+    branches: [ci-2204]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: GetQueueStatus and GetInputState by what is queued (#2204)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 qs2204.c user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "qs2204.exe > out\qs2204.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\qs2204.txt
+          Write-Host "qs2204.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qs2204-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

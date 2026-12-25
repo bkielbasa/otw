@@ -197,6 +197,10 @@ mod resource_tests;
 /// IsTopLevelWindow (#2198).
 #[cfg(test)]
 mod toplevel_tests;
+/// GetQueueStatus: the kinds of message waiting and new (#2204).
+pub mod queuestatus;
+#[cfg(test)]
+mod queuestatus_tests;
 
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;

@@ -805,7 +805,7 @@ pub fn dispatch(
             ctx.shared.borrow_mut().heap.free(buffer);
             total
         }
-        "GetQueueStatus" => 0,
+        "GetQueueStatus" => crate::win32::user::queuestatus::get_queue_status(ctx, memory, args[0]),
         // Qt's OpenGL setup asks for the window of the DC GetDC gave it
         // and gives up on NULL (Audacity 4, #1851).
         "WindowFromDC" => crate::win32::gdi::window_from_dc(&ctx.shared.borrow(), args[0]),
