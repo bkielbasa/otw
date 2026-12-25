@@ -358,7 +358,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let explorer = themed && super::listview_layout::explorer_themed(ctx, hwnd);
     // (Each item's label and image the parent keeps asked together, in
     // the order the view paints, #1992.)
-    let items = super::listview_layout::drawn_icon_items(ctx, memory, hwnd, paint_order(view));
+    let items = super::listview_icon::drawn_icon_items(ctx, memory, hwnd, paint_order(view));
     let widths: Vec<i32> = items.iter().map(|(label, ..)| font.width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     // The items whose cells are in the window: index, label, parts,
@@ -727,7 +727,7 @@ pub(super) fn report_drawn_colours(held: (u32, u32), highlight: Option<u32>, foc
 /// Where a report row's label's highlight would end without version 6's
 /// Explorer theme (#1263: its focus rectangle and fill are measured
 /// from there).
-fn plain_text_right(layout: &mut super::listview_layout::ReportLayout<'_>, row: i32, width: i32) -> i32 {
+fn plain_text_right(layout: &mut super::listview_report::ReportLayout<'_>, row: i32, width: i32) -> i32 {
     let explorer = layout.explorer;
     layout.explorer = false;
     let plain = layout.item(row, width).text.right;
