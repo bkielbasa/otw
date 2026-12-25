@@ -24,10 +24,10 @@ use crate::win32::{
     comctl32::{units, ListFont, ListText},
     gdi::sys_color,
     gfx::Rect,
-    monthcal::{self, date_of, read_st, with_date, write_st, St},
+    monthcal::{self, date_of, read_st, read_st_at, with_date, write_st, write_st_at, St},
     user,
     x64::{Layout, View, F},
-    ApiContext, GuestMemory,
+    ApiContext, GuestMemory, GuestMemoryAt,
 };
 
 pub const DTM_GETSYSTEMTIME: u32 = 0x1001;
@@ -410,13 +410,15 @@ fn wide(ctx: &ApiContext, hwnd: u32) -> bool {
 }
 
 /// A string of an A or W message: UTF-16, or the code page's.
-fn read_string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+/// A text at its whole address: a 64-bit program's may be above 4 GiB
+/// (#2028).
+fn read_string(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
     if va == 0 {
         String::new()
     } else if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
-        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, va))
+        crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr_at(memory, va))
     }
 }
 
@@ -488,8 +490,10 @@ fn callback_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lett
             view.set(memory, 6, view.at(7));
         },
         |memory, block, _| {
+            // (pszDisplay whole: the parent may point it at its own text
+            // above 4 GiB, #2028.)
             let view = View::new(memory, &NMDATETIMEFORMAT, block);
-            let at = view.get32(memory, 6);
+            let at = view.get(memory, 6);
             if at == 0 {
                 String::new()
             } else {
@@ -1046,10 +1050,10 @@ pub fn end_user_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
 /// there is fails (the day of the week is not looked at, it is
 /// counted); a year out of those there are, or a date past the limits,
 /// is TRUE but not taken. GDT_NONE: no date, with DTS_SHOWNONE alone.
-fn set_system_time(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, flag: u32, lparam: u32) -> u32 {
+fn set_system_time(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, flag: u32, time: u64) -> u32 {
     match flag {
         GDT_VALID => {
-            let Some(st) = (lparam != 0).then(|| read_st(memory, lparam)).flatten() else { return 0 };
+            let Some(st) = (time != 0).then(|| read_st_at(memory, time)).flatten() else { return 0 };
             let leap = |y: u16| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
             let days = [31, if leap(st[0]) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
             if !(1..=12).contains(&st[1]) || st[3] == 0 || st[3] > days[st[1] as usize - 1] || !monthcal::valid_time(&st) {
@@ -1085,11 +1089,11 @@ fn set_system_time(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, fl
 /// DTM_SETRANGE(GDTR_MIN | GDTR_MAX, st[2]): the limits given (a date
 /// that is not one fails); a minimum after the maximum swaps them; the
 /// date kept within them.
-fn set_range(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, flags: u32, lparam: u32) -> u32 {
-    if lparam == 0 {
+fn set_range(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, flags: u32, limits: u64) -> u32 {
+    if limits == 0 {
         return 0;
     }
-    let read = |memory: &mut dyn GuestMemory, i: u32| (flags & (1 << i) != 0).then(|| read_st(memory, lparam + 16 * i)).flatten();
+    let read = |memory: &mut dyn GuestMemory, i: u64| (flags & (1 << i) != 0).then(|| read_st_at(memory, limits + 16 * i)).flatten();
     let (min, max) = (read(memory, 0), read(memory, 1));
     let valid = |st: &Option<St>| st.as_ref().is_none_or(|s| date_of(s).is_some() && monthcal::valid_time(s));
     if !valid(&min) || !valid(&max) {
@@ -1124,6 +1128,10 @@ const CREATESTRUCT: Layout = Layout::new(&[F::P, F::P, F::P, F::P, F::D, F::D, F
 
 /// The picker's procedure.
 pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // A SYSTEMTIME, format, DATETIMEPICKERINFO or SIZE lParam whole, as
+    // the program's SendMessage gives it: a 64-bit program's may be above
+    // 4 GiB (#2028). OTW's own are below.
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         // WM_CREATE: DTS_SHOWNONE kept as created; DTS_UPDOWN's up-down.
         0x0001 => {
@@ -1136,23 +1144,23 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             0
         }
         DTM_GETSYSTEMTIME => {
-            if lparam == 0 {
+            if at == 0 {
                 return GDT_ERROR;
             }
             let (st, valid) = with_picker(ctx, hwnd, |p| (p.st, p.valid));
             if !valid {
                 return GDT_NONE;
             }
-            write_st(memory, lparam, &st);
+            write_st_at(memory, at, &st);
             GDT_VALID
         }
-        DTM_SETSYSTEMTIME => set_system_time(ctx, memory, hwnd, wparam, lparam),
+        DTM_SETSYSTEMTIME => set_system_time(ctx, memory, hwnd, wparam, at),
         DTM_GETRANGE => {
             let range = with_picker(ctx, hwnd, |p| p.range);
             let mut flags = 0;
             for (i, limit) in range.iter().enumerate() {
-                if lparam != 0 {
-                    write_st(memory, lparam + 16 * i as u32, &limit.unwrap_or([0; 8]));
+                if at != 0 {
+                    write_st_at(memory, at + 16 * i as u64, &limit.unwrap_or([0; 8]));
                 }
                 if limit.is_some() {
                     flags |= 1 << i;
@@ -1160,11 +1168,11 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             }
             flags
         }
-        DTM_SETRANGE => set_range(ctx, memory, hwnd, wparam, lparam),
+        DTM_SETRANGE => set_range(ctx, memory, hwnd, wparam, at),
         // DTM_SETFORMAT(0, picture): NULL the style's again.
         DTM_SETFORMATA | DTM_SETFORMATW => {
             // (An A picture through the code page.)
-            let format = (lparam != 0).then(|| read_string(memory, lparam, msg == DTM_SETFORMATW));
+            let format = (at != 0).then(|| read_string(memory, at, msg == DTM_SETFORMATW));
             with_picker(ctx, hwnd, |p| {
                 p.format = format;
                 p.selected = None;
@@ -1208,19 +1216,19 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             0
         }
         DTM_GETDATETIMEPICKERINFO => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let parts = parts(ctx, memory, hwnd);
             let (valid, show_none, mc, edit, ud) = with_picker(ctx, hwnd, |p| (p.valid, p.show_none, p.month_cal, p.user_edit, p.up_down));
             // The up-down's rectangle, in the picker's client.
             let ud_rect = ctx.shared.borrow().gui.window(ud).map(|w| Rect::sized(w.x, w.y, w.width, w.height));
-            let view = View::new(memory, &DATETIMEPICKERINFO, lparam);
-            let _ = crate::win32::gdi::write_rect(memory, view.at(1), parts.check.unwrap_or_default());
+            let view = View::new_at(memory, &DATETIMEPICKERINFO, at);
+            let _ = crate::win32::gdi::write_rect_at(memory, view.at_whole(1), parts.check.unwrap_or_default());
             // STATE_SYSTEM_CHECKED, STATE_SYSTEM_INVISIBLE, ..._PRESSED.
             view.set(memory, 2, if !show_none { 0x8000 } else if valid { 0x10 } else { 0 });
             let button = parts.button.or_else(|| parts.up.zip(parts.down).map(|(u, d)| u.union(&d))).or(ud_rect).unwrap_or_default();
-            let _ = crate::win32::gdi::write_rect(memory, view.at(3), button);
+            let _ = crate::win32::gdi::write_rect_at(memory, view.at_whole(3), button);
             view.set(memory, 4, if mc != 0 { 0x8 } else { 0 });
             view.set(memory, 5, edit);
             view.set(memory, 6, if ud_rect.is_some() { ud } else { 0 });
@@ -1230,15 +1238,15 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         // DTM_GETIDEALSIZE: as wide as its text, the check box and the
         // button, as high as its font and a margin.
         DTM_GETIDEALSIZE => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let parts = parts(ctx, memory, hwnd);
             let font = ListFont::of(ctx, hwnd);
             let end = parts.spans.last().map_or(parts.text_rect.left, |s| s.1);
             let (l, t, r, b) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0, 0, 0), user::nc_insets);
-            let _ = memory.write_u32(lparam, (end + 4 + BUTTON + l + r) as u32);
-            let _ = memory.write_u32(lparam + 4, (font.text_height() + 6 + t + b) as u32);
+            let _ = memory.write_u32_at(at, (end + 4 + BUTTON + l + r) as u32);
+            let _ = memory.write_u32_at(at + 4, (font.text_height() + 6 + t + b) as u32);
             1
         }
         0x2005 => {
@@ -1584,6 +1592,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
 }
+
+#[cfg(test)]
+mod picker_high_tests;
 
 #[cfg(test)]
 mod tests {

@@ -35,7 +35,7 @@ use crate::win32::{
     gfx::Rect,
     user,
     x64::{Layout, View, F},
-    ApiContext, GuestMemory,
+    ApiContext, GuestMemory, GuestMemoryAt,
 };
 
 /// A SYSTEMTIME's eight words: year, month, day of the week (0 Sunday),
@@ -155,7 +155,18 @@ pub const MCHITTESTINFO_V1_SIZE: u32 = 32;
 
 /// Read a SYSTEMTIME.
 pub fn read_st(memory: &mut dyn GuestMemory, va: u32) -> Option<St> {
-    let bytes = memory.read_bytes(va, 16)?;
+    read_st_at(memory, u64::from(va))
+}
+
+/// Write a SYSTEMTIME.
+pub fn write_st(memory: &mut dyn GuestMemory, va: u32, st: &St) {
+    write_st_at(memory, u64::from(va), st);
+}
+
+/// [`read_st`] at a whole address: a 64-bit program's may be above 4 GiB
+/// (#2028).
+pub fn read_st_at(memory: &mut dyn GuestMemory, va: u64) -> Option<St> {
+    let bytes = memory.read_bytes_at(va, 16)?;
     let mut st = [0u16; 8];
     for (i, word) in st.iter_mut().enumerate() {
         *word = u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]);
@@ -163,10 +174,10 @@ pub fn read_st(memory: &mut dyn GuestMemory, va: u32) -> Option<St> {
     Some(st)
 }
 
-/// Write a SYSTEMTIME.
-pub fn write_st(memory: &mut dyn GuestMemory, va: u32, st: &St) {
+/// [`write_st`] at a whole address (#2028).
+pub fn write_st_at(memory: &mut dyn GuestMemory, va: u64, st: &St) {
     let bytes: Vec<u8> = st.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
 /// The calendar date of a SYSTEMTIME, if it is a day there is.
@@ -1019,12 +1030,17 @@ fn press_day(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, date: Da
 
 /// The calendar's procedure.
 pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // A SYSTEMTIME, RECT, MCHITTESTINFO, MCGRIDINFO or array lParam
+    // whole, as the program's SendMessage gives it: a 64-bit program's
+    // may be above 4 GiB, its low half anything (#2028). OTW's own are
+    // below.
+    let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
         // WM_CREATE: the styles fixed from now on, notifications to the
         // creator (CREATESTRUCT's hwndParent), today selected.
         0x0001 => {
             let style = style_of(ctx, hwnd);
-            let creator = if lparam != 0 { View::new(memory, &CREATESTRUCT, lparam).get32(memory, 3) } else { 0 };
+            let creator = if at != 0 { View::new_at(memory, &CREATESTRUCT, at).get32(memory, 3) } else { 0 };
             with_cal(ctx, hwnd, |c| {
                 c.fixed = style & (MCS_DAYSTATE | MCS_MULTISELECT);
                 if c.fixed & MCS_MULTISELECT == 0 {
@@ -1038,15 +1054,15 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             0
         }
         MCM_GETCURSEL => {
-            if lparam == 0 || with_cal(ctx, hwnd, |c| c.multi()) {
+            if at == 0 || with_cal(ctx, hwnd, |c| c.multi()) {
                 return 0;
             }
             let st = with_cal(ctx, hwnd, |c| c.sel.0);
-            write_st(memory, lparam, &st);
+            write_st_at(memory, at, &st);
             1
         }
         MCM_SETCURSEL => {
-            let Some(st) = (lparam != 0).then(|| read_st(memory, lparam)).flatten() else { return 0 };
+            let Some(st) = (at != 0).then(|| read_st_at(memory, at)).flatten() else { return 0 };
             if with_cal(ctx, hwnd, |c| c.multi()) {
                 return 0;
             }
@@ -1082,19 +1098,19 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             }) as u32
         }
         MCM_GETSELRANGE => {
-            if lparam == 0 || !with_cal(ctx, hwnd, |c| c.multi()) {
+            if at == 0 || !with_cal(ctx, hwnd, |c| c.multi()) {
                 return 0;
             }
             let (a, b) = with_cal(ctx, hwnd, |c| c.sel);
-            write_st(memory, lparam, &a);
-            write_st(memory, lparam + 16, &b);
+            write_st_at(memory, at, &a);
+            write_st_at(memory, at + 16, &b);
             1
         }
         MCM_SETSELRANGE => {
-            if lparam == 0 || !with_cal(ctx, hwnd, |c| c.multi()) {
+            if at == 0 || !with_cal(ctx, hwnd, |c| c.multi()) {
                 return 0;
             }
-            let (Some(a), Some(b)) = (read_st(memory, lparam), read_st(memory, lparam + 16)) else { return 0 };
+            let (Some(a), Some(b)) = (read_st_at(memory, at), read_st_at(memory, at + 16)) else { return 0 };
             let (Some(da), Some(db)) = (date_of(&a), date_of(&b)) else { return 0 };
             // Swapped when the first is later; no more days than may be.
             let ((lo, dlo), (hi, dhi)) = if da <= db { ((a, da), (b, db)) } else { ((b, db), (a, da)) };
@@ -1133,29 +1149,29 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
                     (Date { year: y0, month: m0, day: 1 }, Date { year: y1, month: m1, day: 1 }.last_of_month(), count)
                 }
             });
-            if lparam != 0 {
-                write_st(memory, lparam, &st_of(first));
-                write_st(memory, lparam + 16, &st_of(last));
+            if at != 0 {
+                write_st_at(memory, at, &st_of(first));
+                write_st_at(memory, at + 16, &st_of(last));
             }
             n as u32
         }
         MCM_SETDAYSTATE => {
             let count = geometry(ctx, hwnd, None).count() as u32 + 2;
-            if with_cal(ctx, hwnd, |c| c.fixed & MCS_DAYSTATE == 0) || wparam != count || lparam == 0 {
+            if with_cal(ctx, hwnd, |c| c.fixed & MCS_DAYSTATE == 0) || wparam != count || at == 0 {
                 return 0;
             }
-            let states: Vec<u32> = (0..count).map(|i| memory.read_u32(lparam + 4 * i).unwrap_or(0)).collect();
+            let states: Vec<u32> = (0..count).map(|i| memory.read_u32_at(at + 4 * u64::from(i)).unwrap_or(0)).collect();
             with_cal(ctx, hwnd, |c| c.day_states = states);
             invalidate(ctx, hwnd);
             1
         }
         MCM_GETMINREQRECT => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let g = geometry(ctx, hwnd, None);
             let (w, h) = g.min_size(style_of(ctx, hwnd) & 0x0080_0000 != 0);
-            let _ = crate::win32::gdi::write_rect(memory, lparam, Rect::new(0, 0, w, h));
+            let _ = crate::win32::gdi::write_rect_at(memory, at, Rect::new(0, 0, w, h));
             1
         }
         MCM_SETCOLOR => {
@@ -1175,37 +1191,37 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         // MCM_SETTODAY: kept as given (no date is refused, Wine's tests);
         // NULL: the clock's again.
         MCM_SETTODAY => {
-            let today = if lparam == 0 { None } else { read_st(memory, lparam) };
+            let today = if at == 0 { None } else { read_st_at(memory, at) };
             with_cal(ctx, hwnd, |c| c.today = today);
             invalidate(ctx, hwnd);
             0
         }
         MCM_GETTODAY => {
-            if lparam == 0 {
+            if at == 0 {
                 return 0;
             }
             let today = today_of(ctx, hwnd);
-            write_st(memory, lparam, &today);
+            write_st_at(memory, at, &today);
             1
         }
         MCM_HITTEST => {
-            if lparam == 0 {
+            if at == 0 {
                 return u32::MAX;
             }
-            let size = memory.read_u32(lparam).unwrap_or(0);
+            let size = memory.read_u32_at(at).unwrap_or(0);
             if size < MCHITTESTINFO_V1_SIZE {
                 return u32::MAX;
             }
-            let view = View::new(memory, &MCHITTESTINFO, lparam);
-            let (x, y) = (memory.read_u32(view.at(1)).unwrap_or(0) as i32, memory.read_u32(view.at(1) + 4).unwrap_or(0) as i32);
+            let view = View::new_at(memory, &MCHITTESTINFO, at);
+            let (x, y) = (memory.read_u32_at(view.at_whole(1)).unwrap_or(0) as i32, memory.read_u32_at(view.at_whole(1) + 4).unwrap_or(0) as i32);
             let hit = hit_test(ctx, hwnd, x, y);
             view.set(memory, 2, hit.code);
             if let Some(date) = hit.date {
-                write_st(memory, view.at(3), &st_of(date));
+                write_st_at(memory, view.at_whole(3), &st_of(date));
             }
             // From Vista: the part's rectangle, the month, row and column.
             if size >= MCHITTESTINFO.size(false) && hit.code != MCHT_NOWHERE {
-                let _ = crate::win32::gdi::write_rect(memory, view.at(4), hit.rect);
+                let _ = crate::win32::gdi::write_rect_at(memory, view.at_whole(4), hit.rect);
                 view.set(memory, 5, hit.month as u32);
                 view.set(memory, 6, hit.row as u32);
                 view.set(memory, 7, hit.col as u32);
@@ -1229,8 +1245,8 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             let range = with_cal(ctx, hwnd, |c| c.range);
             let mut flags = 0;
             for (i, limit) in range.iter().enumerate() {
-                if lparam != 0 {
-                    write_st(memory, lparam + 16 * i as u32, &limit.unwrap_or([0; 8]));
+                if at != 0 {
+                    write_st_at(memory, at + 16 * i as u64, &limit.unwrap_or([0; 8]));
                 }
                 if limit.is_some() {
                     flags |= 1 << i;
@@ -1238,7 +1254,7 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             }
             flags
         }
-        MCM_SETRANGE => set_range(ctx, memory, hwnd, wparam, lparam) as u32,
+        MCM_SETRANGE => set_range_at(ctx, memory, hwnd, wparam, at) as u32,
         MCM_GETMONTHDELTA => {
             let count = geometry(ctx, hwnd, None).count() as i32;
             with_cal(ctx, hwnd, |c| if c.delta != 0 { c.delta } else { count }) as u32
@@ -1273,17 +1289,17 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         // The Gregorian calendar alone.
         MCM_GETCALID => 1,
         MCM_SETCALID => 0,
-        MCM_GETCALENDARGRIDINFO => grid_info(ctx, memory, hwnd, lparam) as u32,
+        MCM_GETCALENDARGRIDINFO => grid_info(ctx, memory, hwnd, at) as u32,
         // MCM_SIZERECTTOMIN: the rectangle made as small as whole months
         // fill.
         MCM_SIZERECTTOMIN => {
-            let Some(rect) = (lparam != 0).then(|| crate::win32::gdi::read_rect(memory, lparam)).flatten() else { return 0 };
+            let Some(rect) = (at != 0).then(|| crate::win32::gdi::read_rect_at(memory, at)).flatten() else { return 0 };
             let g = geometry(ctx, hwnd, Some((rect.width().max(0), rect.height().max(0))));
             let border = if style_of(ctx, hwnd) & 0x0080_0000 != 0 { 2 } else { 0 };
             let (across, down) = g.dims;
             let width = across * g.month.0 + (across - 1) * PADDING + border;
             let height = down * g.month.1 + (down - 1) * PADDING + g.today + border;
-            let _ = crate::win32::gdi::write_rect(memory, lparam, Rect::new(rect.left, rect.top, rect.left + width, rect.top + height));
+            let _ = crate::win32::gdi::write_rect_at(memory, at, Rect::new(rect.left, rect.top, rect.left + width, rect.top + height));
             1
         }
         MCM_SETCALENDARBORDER => {
@@ -1311,10 +1327,10 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         // WM_STYLECHANGING: MCS_MULTISELECT and MCS_DAYSTATE stay as
         // created (Wine's test_daystate and test_maxselday, #634).
         0x007C => {
-            if wparam as i32 == -16 && lparam != 0 {
+            if wparam as i32 == -16 && at != 0 {
                 let fixed = MCS_DAYSTATE | MCS_MULTISELECT;
-                let (old, new) = (memory.read_u32(lparam).unwrap_or(0), memory.read_u32(lparam + 4).unwrap_or(0));
-                let _ = memory.write_u32(lparam + 4, (new & !fixed) | (old & fixed));
+                let (old, new) = (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
+                let _ = memory.write_u32_at(at + 4, (new & !fixed) | (old & fixed));
             }
             0
         }
@@ -1441,10 +1457,15 @@ const CREATESTRUCT: Layout = Layout::new(&[F::P, F::P, F::P, F::P, F::D, F::D, F
 /// the others none; a limit that is not a date fails; a minimum after
 /// the maximum swaps them. The selection kept within them.
 pub fn set_range(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, flags: u32, lparam: u32) -> bool {
-    if lparam == 0 {
+    set_range_at(ctx, memory, hwnd, flags, u64::from(lparam))
+}
+
+/// [`set_range`] with the limits at a whole address (#2028).
+pub fn set_range_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, flags: u32, limits: u64) -> bool {
+    if limits == 0 {
         return false;
     }
-    let read = |memory: &mut dyn GuestMemory, i: u32| (flags & (1 << i) != 0).then(|| read_st(memory, lparam + 16 * i)).flatten();
+    let read = |memory: &mut dyn GuestMemory, i: u64| (flags & (1 << i) != 0).then(|| read_st_at(memory, limits + 16 * i)).flatten();
     let (min, max) = (read(memory, 0), read(memory, 1));
     let valid = |st: &Option<St>| st.as_ref().is_none_or(|s| date_of(s).is_some() && valid_time(s));
     if !valid(&min) || !valid(&max) {
@@ -1577,15 +1598,16 @@ fn point(lparam: u32) -> (i32, i32) {
 /// the arrows, "Today:", a calendar, its title, its body, a row of it
 /// and a cell (in the month view row -1 is the days' names). FALSE for
 /// another cbSize or a part there is not.
-fn grid_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) -> bool {
-    if lparam == 0 {
+fn grid_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, info: u64) -> bool {
+    if info == 0 {
         return false;
     }
     let x64 = memory.ptr_size() == 8;
-    if memory.read_u32(lparam).unwrap_or(0) != MCGRIDINFO.size(x64) {
+    if memory.read_u32_at(info).unwrap_or(0) != MCGRIDINFO.size(x64) {
         return false;
     }
-    let view = View::new(memory, &MCGRIDINFO, lparam);
+    // (The MCGRIDINFO and its pszName whole, #2028.)
+    let view = View::new_at(memory, &MCGRIDINFO, info);
     let get = |memory: &mut dyn GuestMemory, i: usize| view.get32(memory, i);
     let (part, flags, index, row, col) = (get(memory, 1), get(memory, 2), get(memory, 3) as i32 as i64, get(memory, 4) as i32, get(memory, 5) as i32);
     let g = geometry(ctx, hwnd, None);
@@ -1637,19 +1659,19 @@ fn grid_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: 
     view.set(memory, 6, u32::from(selected));
     if flags & MCGIF_DATE != 0 {
         if let Some((lo, hi)) = days {
-            write_st(memory, view.at(7), &st_of(lo));
-            write_st(memory, view.at(8), &st_of(hi));
+            write_st_at(memory, view.at_whole(7), &st_of(lo));
+            write_st_at(memory, view.at_whole(8), &st_of(hi));
         }
     }
     if flags & MCGIF_RECT != 0 {
-        let _ = crate::win32::gdi::write_rect(memory, view.at(9), rect);
+        let _ = crate::win32::gdi::write_rect_at(memory, view.at_whole(9), rect);
     }
     if flags & MCGIF_NAME != 0 {
-        let (text, cch) = (get(memory, 10), view.get(memory, 11) as u32);
+        let (text, cch) = (view.get(memory, 10), view.get(memory, 11) as u32);
         if text != 0 && cch > 0 {
             let mut units: Vec<u16> = name.encode_utf16().take(cch as usize - 1).collect();
             units.push(0);
-            crate::win32::unicode::write_wide(memory, text, &units, false);
+            crate::win32::unicode::write_wide_at(memory, text, &units, false);
         }
     }
     true
@@ -1784,6 +1806,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
 }
+
+#[cfg(test)]
+mod calendar_high_tests;
 
 #[cfg(test)]
 mod tests {
