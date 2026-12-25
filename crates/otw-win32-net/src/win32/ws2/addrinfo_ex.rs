@@ -358,8 +358,14 @@ pub(crate) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             set_error(code);
             code
         }
+        // (list): a list OTW built, below 4 GiB. A 64-bit program's
+        // pointer above is none of OTW's: nothing is freed, where its low
+        // half could name another block (#2028).
         "FreeAddrInfoExW" | "FreeAddrInfoEx" => {
-            free(ctx, memory, args[0]);
+            let list = crate::win32::x64::whole_arg(ctx, args, 0);
+            if let Ok(list) = u32::try_from(list) {
+                free(ctx, memory, list);
+            }
             0
         }
         // (&handle): no lookup of OTW's is under way once GetAddrInfoExW
@@ -382,3 +388,7 @@ pub(crate) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
 #[cfg(test)]
 #[path = "addrinfo_ex_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "addrinfo_ex_high_tests.rs"]
+mod high_tests;
