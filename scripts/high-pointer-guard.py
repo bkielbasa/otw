@@ -874,6 +874,11 @@ GUARDED = {
     # #2173: ntdll's system information, its buffer and the length's out
     # (procs/api.rs; the attribute lists and GetDiskFreeSpaceEx are above).
     "NtQuerySystemInformation", "ZwQuerySystemInformation", "RtlGetNativeSystemInformation",
+    # #2162: what GTK's GDK and GLib (GIMP 3) ask for: the keyboard layout calls (kbdapi.rs).
+    "GetKeyboardLayoutList", "GetKeyboardLayoutNameA", "GetKeyboardLayoutNameW", "LoadKeyboardLayoutA",
+    "LoadKeyboardLayoutW",
+    # The folder of the layout DLLs (kernel32_base.rs).
+    "GetSystemDirectoryA", "GetWindowsDirectoryA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

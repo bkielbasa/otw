@@ -191,6 +191,57 @@ impl Registry {
         let processors = crate::win32::machine_processors().clamp(1, 64).to_string();
         key.set_value("NUMBER_OF_PROCESSORS", REG_SZ, sz(processors.as_bytes()));
         self.seed_processor(crate::win32::SharedState::KERNEL_ARM64 || crate::win32::arm_machine().is_some());
+        self.seed_keyboard_layouts();
+    }
+
+    /// The keyboard layouts' keys (#2164), as Windows has them
+    /// (`kbddll`): each layout OTW has under `Keyboard Layouts`, its
+    /// values OTW's whatever an earlier run saved; and each user's
+    /// `Keyboard Layout` with `Preload` (the session's layouts, unless the
+    /// user has a list), `Substitutes` and `Toggle`, which Windows has
+    /// even empty (GDK warns when `Substitutes` is not there).
+    pub(super) fn seed_keyboard_layouts(&mut self) {
+        use crate::win32::{kbddll, kbdlayout};
+        for layout in kbdlayout::LAYOUTS {
+            let path = split(&format!("{}\\{}", kbddll::LAYOUTS_KEY, kbdlayout::klid_text(layout.klid)));
+            self.root.create(&path);
+            let key = self.root.find_mut(&path).expect("created");
+            for (name, value) in kbddll::registry_values(layout) {
+                key.set_value(name, REG_SZ, sz(value.as_bytes()));
+            }
+        }
+        let (preload, substitutes) = kbddll::preload(&kbdlayout::loaded());
+        // (Not a user's classes, `SID_Classes`.)
+        let mut users: Vec<String> = self
+            .root
+            .find(&split("HKEY_USERS"))
+            .map(|k| k.subkeys.iter().map(|s| s.name.clone()).filter(|name| !name.to_ascii_lowercase().ends_with("_classes")).collect())
+            .unwrap_or_default();
+        if !users.iter().any(|u| u.eq_ignore_ascii_case(".DEFAULT")) {
+            users.push(".DEFAULT".to_owned());
+        }
+        for user in users {
+            let base = format!("HKEY_USERS\\{user}\\Keyboard Layout");
+            for sub in ["Substitutes", "Toggle"] {
+                self.root.create(&split(&format!("{base}\\{sub}")));
+            }
+            let path = split(&format!("{base}\\Preload"));
+            if self.root.find(&path).is_some() {
+                continue;
+            }
+            self.root.create(&path);
+            let key = self.root.find_mut(&path).expect("created");
+            for (name, value) in &preload {
+                key.set_value(name, REG_SZ, sz(value.as_bytes()));
+            }
+            let path = split(&format!("{base}\\Substitutes"));
+            let key = self.root.find_mut(&path).expect("created");
+            for (name, value) in &substitutes {
+                if key.value(name).is_none() {
+                    key.set_value(name, REG_SZ, sz(value.as_bytes()));
+                }
+            }
+        }
     }
 
     /// The machine's processor as Windows describes it, on ARM64 as Windows

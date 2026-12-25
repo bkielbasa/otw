@@ -533,3 +533,50 @@ fn the_registry_describes_the_machines_processor() {
     let system = arm.root.find(&split("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System")).unwrap();
     assert_eq!(system.value("Identifier").map(|v| v.data.clone()), Some(sz(b"ARM processor family")));
 }
+
+/// The keyboard layouts' keys (#2164, `reg2162.c`): each layout OTW has,
+/// with its DLL and name, and each user's `Keyboard Layout` (GDK warns
+/// without `Substitutes`); what a user's `Preload` lists stays.
+#[test]
+fn keyboard_layout_keys_are_seeded_for_the_machine_and_each_user() {
+    let mut registry = Registry {
+        file: std::path::PathBuf::from("/nonexistent/REGISTRY.REG"),
+        root: Key::default(),
+        handles: HashMap::new(),
+        next_handle: 0x0C00_0010,
+        dirty: false,
+        saved: Instant::now(),
+        shared_dirty: false,
+        synced: 0,
+        transactions: Transactions::default(),
+    };
+    // A user of an earlier run, with a list of their own, and their classes.
+    let theirs = split("HKEY_USERS\\S-1-5-21-1-2-3-1001\\Keyboard Layout\\Preload");
+    registry.root.create(&theirs);
+    registry.root.find_mut(&theirs).unwrap().set_value("1", REG_SZ, sz(b"00000415"));
+    registry.root.create(&split("HKEY_USERS\\S-1-5-21-1-2-3-1001_Classes"));
+    registry.seed_nt();
+    let value = |registry: &Registry, path: &str, name: &str| registry.root.find(&split(path)).and_then(|k| k.value(name)).map(|v| (v.kind, v.data.clone()));
+    let us = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts\\00000409";
+    assert_eq!(value(&registry, us, "Layout File"), Some((REG_SZ, sz(b"KBDUS.DLL"))));
+    assert_eq!(value(&registry, us, "Layout Text"), Some((REG_SZ, sz(b"US"))));
+    assert_eq!(value(&registry, us, "Layout Id"), None);
+    let p214 = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts\\00010415";
+    assert_eq!(value(&registry, p214, "Layout File"), Some((REG_SZ, sz(b"KBDPL.DLL"))));
+    assert_eq!(value(&registry, p214, "Layout Id"), Some((REG_SZ, sz(b"0007"))));
+    let layouts = registry.root.find(&split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts")).unwrap();
+    assert_eq!(layouts.subkeys.len(), crate::win32::kbdlayout::LAYOUTS.len());
+    for user in ["HKEY_USERS\\.DEFAULT", "HKEY_USERS\\S-1-5-21-1-2-3-1001"] {
+        for sub in ["Substitutes", "Toggle", "Preload"] {
+            assert!(registry.root.find(&split(&format!("{user}\\Keyboard Layout\\{sub}"))).is_some(), "{user} {sub}");
+        }
+    }
+    let (preload, _) = crate::win32::kbddll::preload(&crate::win32::kbdlayout::loaded());
+    let first = &preload[0].1;
+    assert_eq!(value(&registry, "HKEY_USERS\\.DEFAULT\\Keyboard Layout\\Preload", "1"), Some((REG_SZ, sz(first.as_bytes()))));
+    assert_eq!(value(&registry, "HKEY_USERS\\S-1-5-21-1-2-3-1001\\Keyboard Layout\\Preload", "1"), Some((REG_SZ, sz(b"00000415"))));
+    assert!(registry.root.find(&split("HKEY_USERS\\S-1-5-21-1-2-3-1001_Classes\\Keyboard Layout")).is_none());
+    // Seeded again (the next run): the same.
+    registry.seed_nt();
+    assert_eq!(value(&registry, "HKEY_USERS\\S-1-5-21-1-2-3-1001\\Keyboard Layout\\Preload", "1"), Some((REG_SZ, sz(b"00000415"))));
+}

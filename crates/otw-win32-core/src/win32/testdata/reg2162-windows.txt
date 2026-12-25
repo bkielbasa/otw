@@ -1,0 +1,330 @@
+# reg2162.c (scripts/windows-oracle, #2162 #2163 #2164 #2165) on Windows Server 2025
+# 10.0.26100 (GitHub Actions windows-2025), run 51787533642, 2026-12-25: the x64
+# run, then the lines the x86 run (WOW64) printed otherwise, as `x86 LINE`.
+# Measured behaviour only: the layout DLLs' table entries are left out, pointer
+# bits are `set` or 0, volume GUIDs are shapes, the machine's name is NAME.
+ptr=8
+kbd wow64=0
+kbd-hkcu "Keyboard Layout" open=0
+kbd-hkcu "Keyboard Layout" end=259 count=0
+kbd-hkcu "Keyboard Layout" subkey "Preload"
+kbd-hkcu "Keyboard Layout" subkey "Substitutes"
+kbd-hkcu "Keyboard Layout" subkey "Toggle"
+kbd-hkcu "Keyboard Layout" subkeys end=259 count=3
+kbd-hkcu "Keyboard Layout\Substitutes" open=0
+kbd-hkcu "Keyboard Layout\Substitutes" end=259 count=0
+kbd-hkcu "Keyboard Layout\Substitutes" subkeys end=259 count=0
+kbd-hkcu "Keyboard Layout\Preload" open=0
+kbd-hkcu "Keyboard Layout\Preload" value "1" SZ len=9 "00000409"
+kbd-hkcu "Keyboard Layout\Preload" end=259 count=1
+kbd-hkcu "Keyboard Layout\Preload" subkeys end=259 count=0
+kbd-hkcu "Keyboard Layout\Toggle" open=0
+kbd-hkcu "Keyboard Layout\Toggle" end=259 count=0
+kbd-hkcu "Keyboard Layout\Toggle" subkeys end=259 count=0
+kbd-hklm layouts open=0 subkeys=217
+kbd-hklm 00000409 open=0
+kbd-hklm 00000409 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5000"
+kbd-hklm 00000409 value "Layout File" SZ len=10 "KBDUS.DLL"
+kbd-hklm 00000409 value "Layout Text" SZ len=3 "US"
+kbd-hklm 00000409 end=259 count=3
+kbd-hklm 00000409 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000809 open=0
+kbd-hklm 00000809 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5025"
+kbd-hklm 00000809 value "Layout File" SZ len=10 "KBDUK.DLL"
+kbd-hklm 00000809 value "Layout Text" SZ len=15 "United Kingdom"
+kbd-hklm 00000809 end=259 count=3
+kbd-hklm 00000809 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00020409 open=0
+kbd-hklm 00020409 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5026"
+kbd-hklm 00020409 value "Layout File" SZ len=11 "KBDUSX.DLL"
+kbd-hklm 00020409 value "Layout Id" SZ len=5 "0001"
+kbd-hklm 00020409 value "Layout Text" SZ len=28 "United States-International"
+kbd-hklm 00020409 end=259 count=4
+kbd-hklm 00020409 query-size "Layout File" ret=0 type=SZ len=11
+kbd-hklm 00000407 open=0
+kbd-hklm 00000407 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5011"
+kbd-hklm 00000407 value "Layout File" SZ len=10 "KBDGR.DLL"
+kbd-hklm 00000407 value "Layout Text" SZ len=7 "German"
+kbd-hklm 00000407 end=259 count=3
+kbd-hklm 00000407 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000807 open=0
+kbd-hklm 00000807 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5024"
+kbd-hklm 00000807 value "Layout File" SZ len=10 "KBDSG.DLL"
+kbd-hklm 00000807 value "Layout Text" SZ len=13 "Swiss German"
+kbd-hklm 00000807 end=259 count=3
+kbd-hklm 00000807 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 0000040C open=0
+kbd-hklm 0000040C value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5266"
+kbd-hklm 0000040C value "Layout File" SZ len=10 "KBDFR.DLL"
+kbd-hklm 0000040C value "Layout Text" SZ len=24 "French (Legacy, AZERTY)"
+kbd-hklm 0000040C end=259 count=3
+kbd-hklm 0000040C query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 0000100C open=0
+kbd-hklm 0000100C value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5023"
+kbd-hklm 0000100C value "Layout File" SZ len=10 "KBDSF.DLL"
+kbd-hklm 0000100C value "Layout Text" SZ len=13 "Swiss French"
+kbd-hklm 0000100C end=259 count=3
+kbd-hklm 0000100C query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 0000040A open=0
+kbd-hklm 0000040A value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5020"
+kbd-hklm 0000040A value "Layout File" SZ len=10 "KBDSP.DLL"
+kbd-hklm 0000040A value "Layout Text" SZ len=8 "Spanish"
+kbd-hklm 0000040A end=259 count=3
+kbd-hklm 0000040A query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000410 open=0
+kbd-hklm 00000410 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5015"
+kbd-hklm 00000410 value "Layout File" SZ len=10 "KBDIT.DLL"
+kbd-hklm 00000410 value "Layout Text" SZ len=8 "Italian"
+kbd-hklm 00000410 end=259 count=3
+kbd-hklm 00000410 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000406 open=0
+kbd-hklm 00000406 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5007"
+kbd-hklm 00000406 value "Layout File" SZ len=10 "KBDDA.DLL"
+kbd-hklm 00000406 value "Layout Text" SZ len=7 "Danish"
+kbd-hklm 00000406 end=259 count=3
+kbd-hklm 00000406 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000414 open=0
+kbd-hklm 00000414 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5018"
+kbd-hklm 00000414 value "Layout File" SZ len=10 "KBDNO.DLL"
+kbd-hklm 00000414 value "Layout Text" SZ len=10 "Norwegian"
+kbd-hklm 00000414 end=259 count=3
+kbd-hklm 00000414 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 0000041D open=0
+kbd-hklm 0000041D value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5022"
+kbd-hklm 0000041D value "Layout File" SZ len=10 "KBDSW.DLL"
+kbd-hklm 0000041D value "Layout Text" SZ len=8 "Swedish"
+kbd-hklm 0000041D end=259 count=3
+kbd-hklm 0000041D query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 0000040B open=0
+kbd-hklm 0000040B value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5009"
+kbd-hklm 0000040B value "Layout File" SZ len=10 "KBDFI.DLL"
+kbd-hklm 0000040B value "Layout Text" SZ len=8 "Finnish"
+kbd-hklm 0000040B end=259 count=3
+kbd-hklm 0000040B query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000415 open=0
+kbd-hklm 00000415 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5035"
+kbd-hklm 00000415 value "Layout File" SZ len=11 "KBDPL1.DLL"
+kbd-hklm 00000415 value "Layout Text" SZ len=21 "Polish (Programmers)"
+kbd-hklm 00000415 end=259 count=3
+kbd-hklm 00000415 query-size "Layout File" ret=0 type=SZ len=11
+kbd-hklm 00010415 open=0
+kbd-hklm 00010415 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5036"
+kbd-hklm 00010415 value "Layout File" SZ len=10 "KBDPL.DLL"
+kbd-hklm 00010415 value "Layout Id" SZ len=5 "0007"
+kbd-hklm 00010415 value "Layout Text" SZ len=13 "Polish (214)"
+kbd-hklm 00010415 end=259 count=4
+kbd-hklm 00010415 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000405 open=0
+kbd-hklm 00000405 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5031"
+kbd-hklm 00000405 value "Layout File" SZ len=10 "KBDCZ.DLL"
+kbd-hklm 00000405 value "Layout Text" SZ len=6 "Czech"
+kbd-hklm 00000405 end=259 count=3
+kbd-hklm 00000405 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 0000040E open=0
+kbd-hklm 0000040E value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5033"
+kbd-hklm 0000040E value "Layout File" SZ len=10 "KBDHU.DLL"
+kbd-hklm 0000040E value "Layout Text" SZ len=10 "Hungarian"
+kbd-hklm 0000040E end=259 count=3
+kbd-hklm 0000040E query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm 00000419 open=0
+kbd-hklm 00000419 value "Layout Display Name" EXPAND_SZ len=39 "@%SystemRoot%\system32\input.dll,-5055"
+kbd-hklm 00000419 value "Layout File" SZ len=10 "KBDRU.DLL"
+kbd-hklm 00000419 value "Layout Text" SZ len=8 "Russian"
+kbd-hklm 00000419 end=259 count=3
+kbd-hklm 00000419 query-size "Layout File" ret=0 type=SZ len=10
+kbd-hklm lowercase-klid open=0
+kbd sysdir-size=20 sysdir-len=19
+kbd list-count=1 got=1
+kbd list 0 04090409
+kbd current=04090409
+kbd name ret=1 "00000409"
+kbdtab 00000409 load=ok gle=0
+kbdtab 00000409 bare-name-load=same
+kbdtab 00000409 proc=ok
+kbdtab 00000409 ptr=8 first-high=set
+kbdtab 00000409 vktobit 10:1 11:2 12:4
+kbdtab 00000409 maxmodbits=3 modnumber 0 1 2 3
+kbdtab 00000409 table 0 levels=3 size=8 entries=9 ff=0
+kbdtab 00000409 table 1 levels=4 size=10 entries=3 ff=0
+kbdtab 00000409 table 2 levels=2 size=6 entries=47 ff=0
+kbdtab 00000409 table 3 levels=1 size=4 entries=10 ff=0
+kbdtab 00000409 deadkeys=0 keynames=set ext=set dead=null vsc=set maxvsc=127 e0=set e1=set
+kbdtab 00000409 flags=00010000 lgmaxd=0 cblg=0 lig=null type=0 subtype=0
+kbdtab 00000407 load=ok gle=0
+kbdtab 00000407 bare-name-load=same
+kbdtab 00000407 proc=ok
+kbdtab 00000407 ptr=8 first-high=set
+kbdtab 00000407 vktobit 10:1 11:2 12:4
+kbdtab 00000407 maxmodbits=7 modnumber 0 1 3 4 F F 2 5
+kbdtab 00000407 table 0 levels=3 size=8 entries=9 ff=0
+kbdtab 00000407 table 1 levels=4 size=10 entries=8 ff=0
+kbdtab 00000407 table 2 levels=5 size=12 entries=3 ff=0
+kbdtab 00000407 table 3 levels=6 size=14 entries=1 ff=0
+kbdtab 00000407 table 4 levels=2 size=6 entries=40 ff=2
+kbdtab 00000407 table 5 levels=1 size=4 entries=10 ff=0
+kbdtab 00000407 deadkeys=35 keynames=set ext=set dead=set vsc=set maxvsc=127 e0=set e1=set
+kbdtab 00000407 flags=00010001 lgmaxd=0 cblg=0 lig=null type=0 subtype=0
+kbdtab 00000405 load=ok gle=0
+kbdtab 00000405 bare-name-load=same
+kbdtab 00000405 proc=ok
+kbdtab 00000405 ptr=8 first-high=set
+kbdtab 00000405 vktobit 10:1 11:2 12:4
+kbdtab 00000405 maxmodbits=6 modnumber 0 1 3 4 F F 2
+kbdtab 00000405 table 0 levels=3 size=8 entries=38 ff=9
+kbdtab 00000405 table 1 levels=4 size=10 entries=10 ff=1
+kbdtab 00000405 table 2 levels=5 size=12 entries=5 ff=2
+kbdtab 00000405 table 3 levels=2 size=6 entries=21 ff=1
+kbdtab 00000405 table 4 levels=1 size=4 entries=10 ff=0
+kbdtab 00000405 deadkeys=127 keynames=set ext=set dead=set vsc=set maxvsc=127 e0=set e1=set
+kbdtab 00000405 flags=00010001 lgmaxd=0 cblg=0 lig=null type=0 subtype=0
+kbdtab 00000807 load=ok gle=0
+kbdtab 00000807 bare-name-load=same
+kbdtab 00000807 proc=ok
+kbdtab 00000807 ptr=8 first-high=set
+kbdtab 00000807 vktobit 10:1 11:2 12:4
+kbdtab 00000807 maxmodbits=6 modnumber 0 1 3 4 F F 2
+kbdtab 00000807 table 0 levels=3 size=8 entries=14 ff=2
+kbdtab 00000807 table 1 levels=4 size=10 entries=12 ff=1
+kbdtab 00000807 table 2 levels=5 size=12 entries=1 ff=0
+kbdtab 00000807 table 3 levels=2 size=6 entries=38 ff=0
+kbdtab 00000807 table 4 levels=1 size=4 entries=10 ff=0
+kbdtab 00000807 deadkeys=54 keynames=set ext=set dead=set vsc=set maxvsc=127 e0=set e1=set
+kbdtab 00000807 flags=00010001 lgmaxd=0 cblg=0 lig=null type=0 subtype=0
+kbdtab 00000415 load=ok gle=0
+kbdtab 00000415 bare-name-load=same
+kbdtab 00000415 proc=ok
+kbdtab 00000415 ptr=8 first-high=set
+kbdtab 00000415 vktobit 10:1 11:2 12:4
+kbdtab 00000415 maxmodbits=7 modnumber 0 1 4 5 F F 2 3
+kbdtab 00000415 table 0 levels=3 size=8 entries=1 ff=0
+kbdtab 00000415 table 1 levels=4 size=10 entries=9 ff=0
+kbdtab 00000415 table 2 levels=5 size=12 entries=10 ff=0
+kbdtab 00000415 table 3 levels=6 size=14 entries=3 ff=0
+kbdtab 00000415 table 4 levels=2 size=6 entries=37 ff=1
+kbdtab 00000415 table 5 levels=1 size=4 entries=10 ff=0
+kbdtab 00000415 deadkeys=19 keynames=set ext=set dead=set vsc=set maxvsc=127 e0=set e1=set
+kbdtab 00000415 flags=00010001 lgmaxd=0 cblg=0 lig=null type=0 subtype=0
+vol-first room=50 ret=handle gle=234 text=\\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-first room=49 ret=invalid gle=206 first=0023
+vol-first room=48 ret=invalid gle=206 first=0023
+vol-first room=1 ret=invalid gle=206 first=0023
+vol-first room=0 ret=invalid gle=206 first=0023
+vol-list 0 \\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-paths list-0 room=512 ret=1 gle=234 len=5 text=C:\||
+vol-list 1 \\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-paths list-1 room=512 ret=1 gle=234 len=5 text=D:\||
+vol-list 2 \\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\
+vol-paths list-2 room=512 ret=1 gle=0 len=1 text=|
+vol-next end gle=18 count=3
+vol-next again ret=0 gle=18
+vol-close ret=1 gle=0
+vol-c-listed at=0
+vol-next room=10 ret=0 gle=206 first=0023
+vol-next room=49 ret=0 gle=206 first=0023
+vol-next room=50 ret=1 gle=0 text=\\?\Volume{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}\ second=yes
+vol-paths c-512 room=512 ret=1 gle=234 len=5 text=C:\||
+vol-paths c-5 room=5 ret=1 gle=234 len=5 text=C:\||
+vol-paths c-4 room=4 ret=0 gle=234 len=5 left=C:\|#
+vol-paths c-3 room=3 ret=0 gle=234 len=6 left=C:\#
+vol-paths c-1 room=1 ret=0 gle=234 len=5 left=C#
+vol-paths c-0 room=0 ret=0 gle=234 len=5
+vol-paths c-noslash room=512 ret=0 gle=123 len=77 left=########
+vol-paths c-upper room=512 ret=0 gle=87 len=77 left=########
+vol-paths unknown room=512 ret=0 gle=2 len=77 left=########
+vol-paths drive room=512 ret=0 gle=87 len=77 left=########
+vol-paths empty room=512 ret=0 gle=123 len=77 left=########
+vol-paths nolen ret=1 gle=234
+save privilege 0 enabled=0
+save privilege 1 enabled=0
+save badkey-first ret=1314
+save badkey-first-exists=1
+save new ret=1314
+save new-exists=1 size=0
+save existing ret=183
+save nullfile ret=87
+save badkey ret=183
+save hklm ret=183
+save ex ret=183
+save ansi ret=1314
+load hku ret=1314
+load hklm ret=1314
+load hkcu ret=1314
+load missing ret=1314
+load nullfile ret=87
+load nullsub ret=87
+load badkey ret=1314
+load ansi ret=1314
+unload hku ret=1314
+unload hkcu ret=1314
+unload nullsub ret=1314
+wcrtomb_s-C 0041 ret=0 done=1 out=41232323 errno=0
+wcrtomb_s-C 00E9 ret=0 done=1 out=E9232323 errno=0
+wcrtomb_s-C 20AC ret=42 done=-1 out=23232323 errno=42
+wcrtomb_s-C 4E00 ret=42 done=-1 out=23232323 errno=42
+wcrtomb_s-C D800 ret=42 done=-1 out=23232323 errno=42
+wcrtomb_s-C 0000 ret=0 done=1 out=00232323 errno=0
+wcrtomb_s-C small ret=42 done=-1 out=23
+wcrtomb_s-C nullout ret=42 done=-1
+wcrtomb_s-C nulldone ret=0 out=41
+wcrtomb_s-C nullstate ret=0 done=1
+wcrtomb_s-C zero ret=0 done=1
+wcrtomb_s-utf8 0041 ret=0 done=1 out=41232323 errno=0
+wcrtomb_s-utf8 00E9 ret=0 done=2 out=C3A92323 errno=0
+wcrtomb_s-utf8 20AC ret=0 done=3 out=E282AC23 errno=0
+wcrtomb_s-utf8 4E00 ret=0 done=3 out=E4B88023 errno=0
+wcrtomb_s-utf8 D800 ret=0 done=-1 out=23232323 errno=42
+wcrtomb_s-utf8 0000 ret=0 done=1 out=00232323 errno=0
+wcrtomb_s-utf8 small ret=0 done=3 out=E2
+wcrtomb_s-utf8 nullout ret=0 done=3
+wcrtomb_s-utf8 nulldone ret=0 out=41
+wcrtomb_s-utf8 nullstate ret=0 done=1
+wcrtomb_s-utf8 zero ret=0 done=1
+conn null HKLM ret=0 same=no open=0 close=0
+conn null HKU ret=0 same=no open=1 close=0
+conn null HKCU ret=0 same=no open=0 close=0
+conn null HKCR ret=0 same=no open=0 close=0
+conn null HKCC ret=0 same=yes open=0 close=0
+conn null HKPD ret=0 same=yes open=1 close=0
+conn empty HKLM ret=0 same=no open=0 close=0
+conn empty HKCU ret=0 same=no open=0 close=0
+conn NAME HKLM ret=0 same=no open=0 close=0
+conn \\NAME HKLM ret=0 same=no open=0 close=0
+conn \\NAME HKU ret=0 same=no open=1 close=0
+conn \\NAME HKCU ret=0 same=no open=0 close=0
+conn null bogus ret=6 out=untouched
+conn absent HKLM ret=53 out=untouched
+jmp-exports ucrtbase.dll _setjmp3=no longjmp=yes _setjmp=no _longjmpex=no __intrinsic_setjmp=yes _setjmpex=no __intrinsic_setjmpex=yes _seh_longjmp_unwind=no _seh_longjmp_unwind4=no
+jmp-exports vcruntime140.dll _setjmp3=no longjmp=yes _setjmp=no _longjmpex=no __intrinsic_setjmp=yes _setjmpex=no __intrinsic_setjmpex=yes _seh_longjmp_unwind=no _seh_longjmp_unwind4=no
+jmp-exports msvcrt.dll _setjmp3=no longjmp=yes _setjmp=yes _longjmpex=no __intrinsic_setjmp=no _setjmpex=yes __intrinsic_setjmpex=no _seh_longjmp_unwind=no _seh_longjmp_unwind4=no
+end
+x86 ptr=4
+x86 kbd wow64=1
+x86 kbdtab 00000409 ptr=8 first-high=0
+x86 kbdtab 00000407 ptr=8 first-high=0
+x86 kbdtab 00000405 ptr=8 first-high=0
+x86 kbdtab 00000807 ptr=8 first-high=0
+x86 kbdtab 00000415 ptr=8 first-high=0
+x86 jmp-exports ucrtbase.dll _setjmp3=yes longjmp=yes _setjmp=no _longjmpex=yes __intrinsic_setjmp=yes _setjmpex=no __intrinsic_setjmpex=no _seh_longjmp_unwind=yes _seh_longjmp_unwind4=yes
+x86 jmp-exports vcruntime140.dll _setjmp3=yes longjmp=yes _setjmp=no _longjmpex=yes __intrinsic_setjmp=yes _setjmpex=no __intrinsic_setjmpex=no _seh_longjmp_unwind=yes _seh_longjmp_unwind4=yes
+x86 jmp-exports msvcrt.dll _setjmp3=yes longjmp=yes _setjmp=yes _longjmpex=yes __intrinsic_setjmp=no _setjmpex=no __intrinsic_setjmpex=no _seh_longjmp_unwind=yes _seh_longjmp_unwind4=yes
+x86 jmp sizeof-jmp_buf=64
+x86 jmp plain ebp ebx edi esi esp-12 eip-in-caller fs0 0 VC20 0 0 0 0 0 0 0
+x86 jmp longjmp-0 returns=1
+x86 jmp longjmp-5 returns=5
+x86 jmp through-finally returns=7 finally=1
+x86 jmp in-try ebp ebx edi esi esp-24 eip-in-caller fs0 0 VC20 ptr ptr 0 0 0 0 0
+x86 jmp in-try longjmp returns=3
+x86 jmp in-try2-direct-0 ebp ebx edi esi esp-12 eip-in-caller fs0 1 VC20 0 untouched untouched untouched untouched untouched untouched
+x86 jmp in-try2 ebp ebx edi esi esp-24 eip-in-caller fs0 1 VC20 ptr ptr 0 0 0 0 0
+x86 jmp in-try2 longjmp returns=4
+x86 jmp direct-0 ebp ebx edi esi esp-12 eip-in-caller fs0 0 VC20 0 untouched untouched untouched untouched untouched untouched
+x86 jmp direct-1 exception=C0000005
+x86 jmp direct-1 ebp ebx edi esi esp-16 eip-in-caller fs0 untouched VC20 ptr untouched untouched untouched untouched untouched untouched
+x86 jmp direct-1 unwindfunc=arg
+x86 jmp direct-2 ebp ebx edi esi esp-20 eip-in-caller fs0 22 VC20 ptr untouched untouched untouched untouched untouched untouched
+x86 jmp direct-3 ebp ebx edi esi esp-24 eip-in-caller fs0 22 VC20 ptr 33 untouched untouched untouched untouched untouched
+x86 jmp direct-3 unwindfunc=arg
+x86 jmp direct-4 ebp ebx edi esi esp-28 eip-in-caller fs0 22 VC20 ptr 33 44 untouched untouched untouched untouched
+x86 jmp direct-4 unwindfunc=arg
+x86 jmp direct-5 ebp ebx edi esi esp-32 eip-in-caller fs0 22 VC20 ptr 33 44 55 untouched untouched untouched
+x86 jmp direct-5 unwindfunc=arg

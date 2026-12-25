@@ -106,6 +106,7 @@ pub mod jpeg;
 pub mod png;
 pub mod kernel32;
 pub mod kbdapi;
+pub mod kbddll;
 pub mod kbdlayout;
 pub mod keystate;
 pub mod inputhook;
@@ -731,6 +732,10 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if dll.eq_ignore_ascii_case(ktm::DLL) {
         return ktm::arg_count(name);
     }
+    // The keyboard layout DLLs (#2164).
+    if kbddll::is_layout_dll(dll) {
+        return kbddll::arg_count(dll, name);
+    }
     if dll.eq_ignore_ascii_case("version.dll") || version::kernel32_own(dll, name) {
         if let Some(count) = version::arg_count(name) {
             return Some(count);
@@ -1174,6 +1179,9 @@ pub(crate) fn dispatch_program(
         }
         if dll.eq_ignore_ascii_case(ktm::DLL) {
             return ktm::dispatch(ctx, memory, text, args);
+        }
+        if kbddll::is_layout_dll(dll) {
+            return kbddll::dispatch(ctx, memory, dll, text);
         }
         if dll.eq_ignore_ascii_case("version.dll") || version::kernel32_own(dll, text) {
             return version::dispatch(ctx, memory, text, args);

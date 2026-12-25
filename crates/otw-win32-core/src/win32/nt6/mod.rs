@@ -140,6 +140,9 @@ pub struct State {
     /// The trace handles, process snapshots and walk markers given out
     /// (`absent`).
     pub absent: absent::Handles,
+    /// The keyboard layout DLLs' tables, once a program asked for them:
+    /// where they are, by KLID (`kbddll`).
+    pub kbd_tables: HashMap<u32, u32>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
