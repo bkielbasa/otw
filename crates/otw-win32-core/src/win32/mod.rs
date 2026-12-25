@@ -146,6 +146,7 @@ mod perfinfo_tests;
 pub mod discard;
 #[cfg(test)]
 mod discard_tests;
+pub mod powernotify;
 pub mod procs;
 pub mod prompt;
 pub mod security;

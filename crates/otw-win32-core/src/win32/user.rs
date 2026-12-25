@@ -112,6 +112,9 @@ mod screen_tests;
 mod dwmframe_tests;
 #[cfg(test)]
 mod affinity_tests;
+/// RegisterSuspendResumeNotification and RegisterPointerDeviceNotifications (#2132).
+#[cfg(test)]
+mod powernotify_tests;
 #[cfg(test)]
 mod find_tests;
 #[cfg(test)]
