@@ -18,8 +18,10 @@ pub(super) fn type_size(kind: u32) -> u32 {
 
 /// One component of `kind` at `at`; `normalize` maps integers to [0, 1]
 /// or [-1, 1] (colours, normals).
-pub(super) fn read_component(memory: &mut dyn GuestMemory, at: u32, kind: u32, normalize: bool) -> f32 {
-    let bytes = memory.read_bytes(at, type_size(kind) as usize).unwrap_or_default();
+/// (`at` whole, here and in the readers and writers below: a 64-bit
+/// program's array may be above 4 GiB, #2226.)
+pub(super) fn read_component(memory: &mut dyn GuestMemory, at: impl Into<u64>, kind: u32, normalize: bool) -> f32 {
+    let bytes = memory.read_bytes_at(at.into(), type_size(kind) as usize).unwrap_or_default();
     let b = |i: usize| bytes.get(i).copied().unwrap_or(0);
     let (value, scale) = match kind {
         GL_BYTE => (b(0) as i8 as f32, 127.0),
@@ -109,14 +111,15 @@ pub(super) fn value_kind(name: &str) -> char {
 /// Values written at `out` as `kind` (`value_kind`) gives them: as
 /// integers a colour (`colour`) maps [-1, 1] onto the whole range
 /// (`colour_to_int`), anything else rounds to the nearest.
-pub(in crate::win32::opengl) fn write_values(memory: &mut dyn GuestMemory, out: u32, values: &[f64], kind: char, colour: bool) {
+pub(in crate::win32::opengl) fn write_values(memory: &mut dyn GuestMemory, out: impl Into<u64>, values: &[f64], kind: char, colour: bool) {
+    let out: u64 = out.into();
     for (i, v) in values.iter().enumerate() {
-        let i = i as u32;
+        let i = i as u64;
         let _ = match kind {
-            'd' => memory.write_u64(out + i * 8, v.to_bits()),
-            'f' => memory.write_u32(out + i * 4, (*v as f32).to_bits()),
-            _ if colour => memory.write_u32(out + i * 4, colour_to_int(*v) as u32),
-            _ => memory.write_u32(out + i * 4, v.round() as i32 as u32),
+            'd' => memory.write_u64_at(out + i * 8, v.to_bits()),
+            'f' => memory.write_u32_at(out + i * 4, (*v as f32).to_bits()),
+            _ if colour => memory.write_u32_at(out + i * 4, colour_to_int(*v) as u32),
+            _ => memory.write_u32_at(out + i * 4, v.round() as i32 as u32),
         };
     }
 }
@@ -243,12 +246,13 @@ pub(super) fn get_values(context: &Context, client: &Client, pname: u32) -> Opti
 }
 
 /// Read `count` values of `kind` at `at`.
-pub(super) fn read_values(memory: &mut dyn GuestMemory, at: u32, kind: u32, count: usize, normalize: bool) -> Vec<f32> {
-    let size = type_size(kind);
-    (0..count).map(|i| read_component(memory, at + i as u32 * size, kind, normalize)).collect()
+pub(super) fn read_values(memory: &mut dyn GuestMemory, at: impl Into<u64>, kind: u32, count: usize, normalize: bool) -> Vec<f32> {
+    let at: u64 = at.into();
+    let size = u64::from(type_size(kind));
+    (0..count).map(|i| read_component(memory, at + i as u64 * size, kind, normalize)).collect()
 }
 
-pub(super) fn matrix_at(memory: &mut dyn GuestMemory, at: u32, double: bool) -> gl::Matrix {
+pub(super) fn matrix_at(memory: &mut dyn GuestMemory, at: impl Into<u64>, double: bool) -> gl::Matrix {
     let values = read_values(memory, at, if double { GL_DOUBLE } else { GL_FLOAT }, 16, false);
     let mut m = [0.0; 16];
     m.copy_from_slice(&values[..16]);
@@ -288,7 +292,7 @@ pub(super) fn read_map(
     target: u32,
     u: (f64, f64, i32, i32),
     v: Option<(f64, f64, i32, i32)>,
-    at: u32,
+    at: u64,
     double: bool,
 ) -> Result<super::super::fixed::EvalMap, u32> {
     use super::super::fixed::{map_components, map_is_2d, MAX_EVAL_ORDER};
@@ -299,11 +303,11 @@ pub(super) fn read_map(
     }
     let size = if double { 8 } else { 4 };
     let read = |memory: &mut dyn GuestMemory, index: u32| -> f64 {
-        let at = at.wrapping_add(index * size);
+        let at = at.wrapping_add(u64::from(index * size));
         if double {
-            memory.read_u64(at).map_or(0.0, f64::from_bits)
+            memory.read_u64_at(at).map_or(0.0, f64::from_bits)
         } else {
-            memory.read_u32(at).map_or(0.0, |b| f64::from(f32::from_bits(b)))
+            memory.read_u32_at(at).map_or(0.0, |b| f64::from(f32::from_bits(b)))
         }
     };
     let (u_order, u_stride) = (u.3 as u32, u.2 as u32);
@@ -324,7 +328,7 @@ pub(super) fn read_map(
 }
 
 /// A parameter vector (glLightfv...); integer colours are normalized.
-pub(super) fn vector(memory: &mut dyn GuestMemory, at: u32, pname: u32, float: bool) -> [f32; 4] {
+pub(super) fn vector(memory: &mut dyn GuestMemory, at: impl Into<u64>, pname: u32, float: bool) -> [f32; 4] {
     let n = param_count(pname);
     let colour = n == 4 && pname != gl::GL_POSITION;
     let v = read_values(memory, at, if float { GL_FLOAT } else { GL_INT }, n, colour && !float);

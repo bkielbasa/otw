@@ -38,7 +38,7 @@ impl Vlc {
         let locations = ["VertexPosition", "MultiTexCoord0", "MultiTexCoord1", "MultiTexCoord2"].map(|n| p.attrib_location(n) as usize);
         for (i, location) in locations.into_iter().enumerate() {
             c.default_vao.attribs[location] =
-                super::objects::Attrib { enabled: true, size: 2, kind: 0x1406, stride: 16, pointer: QUAD + if i == 0 { 0 } else { 8 }, ..Default::default() };
+                super::objects::Attrib { enabled: true, size: 2, kind: 0x1406, stride: 16, pointer: u64::from(QUAD + if i == 0 { 0 } else { 8 }), ..Default::default() };
         }
         super::api::make_current(&ctx, thread, c);
         let mut vlc = Vlc { ctx, memory, thread };

@@ -32,8 +32,9 @@ pub struct Attrib {
     /// glVertexAttribIPointer: integers as they are.
     pub integer: bool,
     pub stride: u32,
-    /// A guest address, or an offset into `buffer`.
-    pub pointer: u32,
+    /// A guest address (whole: a 64-bit program's array may be above
+    /// 4 GiB, #2226), or an offset into `buffer`.
+    pub pointer: u64,
     pub buffer: u32,
     pub divisor: u32,
 }

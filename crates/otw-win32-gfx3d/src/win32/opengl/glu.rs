@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 
 use super::api::{read_texels, string, with_current};
 use super::context::{self as gl, Cmd, GlVertex};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const GLU_NONE: u32 = 100002;
 const GLU_LINE: u32 = 100011;
@@ -198,6 +198,11 @@ fn draw(ctx: &ApiContext, thread: u32, quadric: u32, make: impl FnOnce(&Quadric,
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64]) -> u64 {
     let thread = memory.current_thread();
     let u = |i: usize| a.get(i).copied().unwrap_or(0.0) as u64 as u32;
+    // A pointer, whole (an address is below 2^53, so the number holds it),
+    // and a quadric, a small number of OTW's own: a value above 4 GiB is
+    // none of them, though its low half may be one (#2226).
+    let whole = |i: usize| a.get(i).copied().unwrap_or(0.0) as u64;
+    let h = |i: usize| u32::try_from(whole(i)).unwrap_or(u32::MAX);
     let f = |i: usize| a.get(i).copied().unwrap_or(0.0);
     let mult = |m: gl::Matrix| {
         with_current(ctx, thread, |c, _| c.command(Cmd::MultMatrix(m)));
@@ -206,7 +211,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
         "gluPerspective" => mult(perspective(f(0), f(1), f(2), f(3))),
         "gluOrtho2D" => mult(gl::ortho(f(0), f(1), f(2), f(3), -1.0, 1.0)),
         "gluPickMatrix" => {
-            let vp: Vec<f64> = (0..4).map(|i| memory.read_u32(u(4) + i * 4).unwrap_or(0) as i32 as f64).collect();
+            let vp: Vec<f64> = (0..4).map(|i| memory.read_u32_at(whole(4) + i * 4).unwrap_or(0) as i32 as f64).collect();
             if let Some(m) = pick_matrix(f(0), f(1), f(2), f(3), [vp[0], vp[1], vp[2], vp[3]]) {
                 mult(m);
             }
@@ -215,7 +220,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
         "gluBuild2DMipmaps" | "gluBuild1DMipmaps" => {
             let two = name == "gluBuild2DMipmaps";
             let (internal, width) = (u(1), u(2));
-            let (height, format, kind, data) = if two { (u(3), u(4), u(5), u(6)) } else { (1, u(3), u(4), u(5)) };
+            let (height, format, kind, data) = if two { (u(3), u(4), u(5), whole(6)) } else { (1, u(3), u(4), whole(5)) };
             if width == 0 || height == 0 || width > 8192 || height > 8192 {
                 return 100901; // GLU_INVALID_VALUE
             }
@@ -247,10 +252,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
             return u64::from(state.new_quadric());
         }
         "gluDeleteQuadric" => {
-            ctx.shared.borrow_mut().ext.get_mut::<super::api::State>().delete_quadric(u(0));
+            ctx.shared.borrow_mut().ext.get_mut::<super::api::State>().delete_quadric(h(0));
         }
         "gluQuadricNormals" | "gluQuadricTexture" | "gluQuadricDrawStyle" | "gluQuadricOrientation" => {
-            let (handle, value) = (u(0), u(1));
+            let (handle, value) = (h(0), u(1));
             ctx.shared.borrow_mut().ext.get_mut::<super::api::State>().change_quadric(handle, |q| match name {
                 "gluQuadricNormals" => q.normals = value,
                 "gluQuadricTexture" => q.texture = value & 0xFF != 0,
@@ -258,11 +263,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
                 _ => q.orientation = value,
             });
         }
-        "gluSphere" => draw(ctx, thread, u(0), |q, v| sphere(q, v, f(1) as f32, u(2), u(3))),
-        "gluCylinder" => draw(ctx, thread, u(0), |q, v| cylinder(q, v, f(1) as f32, f(2) as f32, f(3) as f32, u(4), u(5))),
-        "gluDisk" => draw(ctx, thread, u(0), |q, v| disk(q, v, f(1) as f32, f(2) as f32, u(3), u(4), 0.0, 360.0)),
-        "gluPartialDisk" => draw(ctx, thread, u(0), |q, v| disk(q, v, f(1) as f32, f(2) as f32, u(3), u(4), f(5) as f32, f(6) as f32)),
-        "gluProject" | "gluUnProject" => return project(memory, name == "gluUnProject", [f(0), f(1), f(2)], u(3), u(4), u(5), [u(6), u(7), u(8)]),
+        "gluSphere" => draw(ctx, thread, h(0), |q, v| sphere(q, v, f(1) as f32, u(2), u(3))),
+        "gluCylinder" => draw(ctx, thread, h(0), |q, v| cylinder(q, v, f(1) as f32, f(2) as f32, f(3) as f32, u(4), u(5))),
+        "gluDisk" => draw(ctx, thread, h(0), |q, v| disk(q, v, f(1) as f32, f(2) as f32, u(3), u(4), 0.0, 360.0)),
+        "gluPartialDisk" => draw(ctx, thread, h(0), |q, v| disk(q, v, f(1) as f32, f(2) as f32, u(3), u(4), f(5) as f32, f(6) as f32)),
+        "gluProject" | "gluUnProject" => return project(memory, name == "gluUnProject", [f(0), f(1), f(2)], whole(3), whole(4), whole(5), [whole(6), whole(7), whole(8)]),
         _ => {}
     }
     0
@@ -306,16 +311,16 @@ fn invert(m: &[f64; 16]) -> Option<[f64; 16]> {
 }
 
 /// gluProject / gluUnProject: object to window coordinates or back.
-fn project(memory: &mut dyn GuestMemory, un: bool, p: [f64; 3], model: u32, proj: u32, viewport: u32, out: [u32; 3]) -> u64 {
-    let read = |memory: &mut dyn GuestMemory, at: u32| -> [f64; 16] {
+fn project(memory: &mut dyn GuestMemory, un: bool, p: [f64; 3], model: u64, proj: u64, viewport: u64, out: [u64; 3]) -> u64 {
+    let read = |memory: &mut dyn GuestMemory, at: u64| -> [f64; 16] {
         let mut m = [0.0; 16];
         for (i, slot) in m.iter_mut().enumerate() {
-            *slot = f64::from_bits(memory.read_u64(at + i as u32 * 8).unwrap_or(0));
+            *slot = f64::from_bits(memory.read_u64_at(at + i as u64 * 8).unwrap_or(0));
         }
         m
     };
     let (model, proj) = (read(memory, model), read(memory, proj));
-    let vp: Vec<f64> = (0..4).map(|i| memory.read_u32(viewport + i * 4).unwrap_or(0) as i32 as f64).collect();
+    let vp: Vec<f64> = (0..4).map(|i| memory.read_u32_at(viewport + i * 4).unwrap_or(0) as i32 as f64).collect();
     let mul = |a: &[f64; 16], b: &[f64; 16]| {
         let mut o = [0.0; 16];
         for c in 0..4 {
@@ -350,7 +355,7 @@ fn project(memory: &mut dyn GuestMemory, un: bool, p: [f64; 3], model: u32, proj
         [vp[0] + (n[0] + 1.0) * vp[2] / 2.0, vp[1] + (n[1] + 1.0) * vp[3] / 2.0, (n[2] + 1.0) / 2.0]
     };
     for (value, at) in result.iter().zip(out) {
-        let _ = memory.write_u64(at, value.to_bits());
+        let _ = memory.write_u64_at(at, value.to_bits());
     }
     1
 }

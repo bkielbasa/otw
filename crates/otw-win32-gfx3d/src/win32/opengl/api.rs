@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use super::context::{self as gl, Cmd, Context, GlVertex};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 mod arrays;
 mod signature;
@@ -163,6 +163,22 @@ impl Args {
         }
     }
 
+    /// A pointer argument, whole: a 64-bit program's array, string or
+    /// buffer may be above 4 GiB, where `u` reads its low half (#2226).
+    pub(super) fn p(&self, i: usize) -> u64 {
+        match self.0.get(i) {
+            Some(Value::Int(v)) => *v,
+            _ => u64::from(self.u(i)),
+        }
+    }
+
+    /// A handle of OTW's own (a context, a quadric), whole: they are small
+    /// numbers, so a value above 4 GiB is none of them (u32::MAX, never
+    /// one), though its low half may be one (#2226).
+    pub(super) fn h(&self, i: usize) -> u32 {
+        u32::try_from(self.p(i)).unwrap_or(u32::MAX)
+    }
+
     pub(super) fn i(&self, i: usize) -> i32 {
         self.u(i) as i32
     }
@@ -214,7 +230,8 @@ pub(super) struct Array {
     pub(super) kind: u32,
     pub(super) stride: u32,
     /// An address, or an offset into `buffer`.
-    pub(super) pointer: u32,
+    /// (Whole: a 64-bit program's array may be above 4 GiB, #2226.)
+    pub(super) pointer: u64,
     /// The GL_ARRAY_BUFFER bound when the pointer was set (0: none).
     pub(super) buffer: u32,
 }
@@ -762,21 +779,24 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             let Some(values) = values else {
                 return 0;
             };
-            let out = a.u(1);
+            // (Where the values go, whole: #2226.)
+            let out = a.p(1);
             for (i, v) in values.iter().enumerate() {
-                let i = i as u32;
+                let i = i as u64;
                 let _ = match name {
-                    "glGetIntegerv" if colour_state(pname) => memory.write_u32(out + i * 4, colour_to_int(*v) as u32),
-                    "glGetIntegerv" => memory.write_u32(out + i * 4, *v as i32 as u32),
-                    "glGetFloatv" => memory.write_u32(out + i * 4, (*v as f32).to_bits()),
-                    "glGetDoublev" => memory.write_u64(out + i * 8, v.to_bits()),
-                    _ => memory.write_bytes(out + i, &[u8::from(*v != 0.0)]),
+                    "glGetIntegerv" if colour_state(pname) => memory.write_u32_at(out + i * 4, colour_to_int(*v) as u32),
+                    "glGetIntegerv" => memory.write_u32_at(out + i * 4, *v as i32 as u32),
+                    "glGetFloatv" => memory.write_u32_at(out + i * 4, (*v as f32).to_bits()),
+                    "glGetDoublev" => memory.write_u64_at(out + i * 8, v.to_bits()),
+                    _ => memory.write_bytes_at(out + i, &[u8::from(*v != 0.0)]),
                 };
             }
             0
         }
         "glGenTextures" => {
-            let (n, out) = (a.u(0), a.u(1));
+            // (The names' array whole, here and in glDeleteTextures: one
+            // above 4 GiB was written and read at its low half, #2226.)
+            let (n, out) = (a.u(0), a.p(1));
             let first = with_current(ctx, thread, |_, client| {
                 let first = client.next_texture;
                 client.next_texture += n;
@@ -784,12 +804,12 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             })
             .unwrap_or(1);
             for i in 0..n {
-                let _ = memory.write_u32(out + i * 4, first + i);
+                let _ = memory.write_u32_at(out + u64::from(i) * 4, first + i);
             }
             0
         }
         "glDeleteTextures" => {
-            let names: Vec<u32> = (0..a.u(0).min(65536)).map(|i| memory.read_u32(a.u(1) + i * 4).unwrap_or(0)).collect();
+            let names: Vec<u32> = (0..a.u(0).min(65536)).map(|i| memory.read_u32_at(a.p(1) + u64::from(i) * 4).unwrap_or(0)).collect();
             with_current(ctx, thread, |c, _| c.delete_textures(&names));
             0
         }
@@ -823,14 +843,14 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             0
         }
         "glCallLists" => {
-            let (n, kind, at) = (a.u(0), a.u(1), a.u(2));
+            let (n, kind, at) = (a.u(0), a.u(1), a.p(2));
             let size = match kind {
                 GL_BYTE | GL_UNSIGNED_BYTE => 1,
                 GL_SHORT | GL_UNSIGNED_SHORT => 2,
                 _ => 4,
             };
             let names: Vec<u32> = (0..n.min(65536))
-                .map(|i| read_component(memory, at + i * size, kind, false) as i64 as u32)
+                .map(|i| read_component(memory, at + u64::from(i * size), kind, false) as i64 as u32)
                 .collect();
             with_current(ctx, thread, |c, _| c.command(Cmd::CallLists(names)));
             0
@@ -870,23 +890,23 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 array.size = if a.u(0) == 0x80E1 { 4 } else { a.u(0) };
                 array.kind = a.u(1);
                 array.stride = a.u(2);
-                array.pointer = a.u(3);
+                array.pointer = a.p(3);
                 array.buffer = buffer;
             });
             0
         }
         "glEdgeFlagPointer" => {
             with_current(ctx, thread, |c, client| {
-                client.edge = Array { size: 1, kind: GL_UNSIGNED_BYTE, stride: a.u(0), pointer: a.u(1), buffer: c.array_buffer, ..client.edge };
+                client.edge = Array { size: 1, kind: GL_UNSIGNED_BYTE, stride: a.u(0), pointer: a.p(1), buffer: c.array_buffer, ..client.edge };
             });
             0
         }
         "glGetPointerv" => {
-            let (pname, out) = (a.u(0), a.u(1));
+            let (pname, out) = (a.u(0), a.p(1));
             let pointer = with_current(ctx, thread, |c, client| pointer_of(c, client, pname)).flatten();
             match pointer {
                 Some(p) => {
-                    let _ = if memory.ptr_size() == 8 { memory.write_u64(out, u64::from(p)) } else { memory.write_u32(out, p) };
+                    let _ = memory.write_ptr_at(out, p);
                 }
                 None => {
                     with_current(ctx, thread, |c, _| c.error_enum());
@@ -896,7 +916,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         }
         "glGetMaterialfv" | "glGetMaterialiv" | "glGetLightfv" | "glGetLightiv" | "glGetTexEnvfv" | "glGetTexEnviv"
         | "glGetTexGendv" | "glGetTexGenfv" | "glGetTexGeniv" | "glGetTexParameterfv" | "glGetTexParameteriv" => {
-            let (object, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let (object, pname, out) = (a.u(0), a.u(1), a.p(2));
             let values = with_current(ctx, thread, |c, _| {
                 let values = match name {
                     "glGetMaterialfv" | "glGetMaterialiv" => c.material_values(object, pname),
@@ -919,7 +939,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             0
         }
         "glGetMapdv" | "glGetMapfv" | "glGetMapiv" => {
-            let (target, query, out) = (a.u(0), a.u(1), a.u(2));
+            let (target, query, out) = (a.u(0), a.u(1), a.p(2));
             let values = with_current(ctx, thread, |c, _| {
                 let values = c.map_values(target, query);
                 if values.is_none() {
@@ -936,7 +956,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             // GL_BITMAP (section 6.1.5): the pack modes, and the pixel
             // pack buffer (no alignment rule for bitmaps).
             use super::packing::{Pack, GL_BITMAP, GL_COLOR_INDEX};
-            let out = a.u(0);
+            let out = a.p(0);
             let got = with_current(ctx, thread, |c, client| {
                 let store = client.pack;
                 let span = Pack { store: &store, size: [32, 32, 1], format: GL_COLOR_INDEX, kind: GL_BITMAP, three_d: false }.span();
@@ -957,7 +977,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             0
         }
         "glGetClipPlane" => {
-            let (plane, out) = (a.u(0), a.u(1));
+            let (plane, out) = (a.u(0), a.p(1));
             let equation = with_current(ctx, thread, |c, _| {
                 let i = plane.wrapping_sub(super::clip::GL_CLIP_PLANE0) as usize;
                 if i < super::clip::MAX_CLIP_PLANES {
@@ -970,7 +990,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             .flatten();
             if let Some(e) = equation {
                 for (i, v) in e.iter().enumerate() {
-                    let _ = memory.write_u64(out + i as u32 * 8, f64::from(*v).to_bits());
+                    let _ = memory.write_u64_at(out + i as u64 * 8, f64::from(*v).to_bits());
                 }
             }
             0
@@ -980,13 +1000,13 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 client.normal.size = 3;
                 client.normal.kind = a.u(0);
                 client.normal.stride = a.u(1);
-                client.normal.pointer = a.u(2);
+                client.normal.pointer = a.p(2);
                 client.normal.buffer = c.array_buffer;
             });
             0
         }
         "glInterleavedArrays" => {
-            interleaved(ctx, thread, a.u(0), a.u(1), a.u(2));
+            interleaved(ctx, thread, a.u(0), a.u(1), a.p(2));
             0
         }
         "glPixelStorei" | "glPixelStoref" => {
@@ -1067,12 +1087,12 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             let leave = with_current(ctx, thread, |c, _| c.render_mode(a.u(0)));
             let Some(leave) = leave else { return 0 };
             if let Some((at, bytes)) = leave.write.filter(|(at, b)| *at != 0 && !b.is_empty()) {
-                let _ = memory.write_bytes(at, &bytes);
+                let _ = memory.write_bytes_at(at, &bytes);
             }
             leave.value as u32 as u64
         }
         "glGetTexLevelParameteriv" | "glGetTexLevelParameterfv" => {
-            let (target, level, pname, out) = (a.u(0), a.i(1), a.u(2), a.u(3));
+            let (target, level, pname, out) = (a.u(0), a.i(1), a.u(2), a.p(3));
             let v = with_current(ctx, thread, |c, _| {
                 let level = match super::proxy::check_level_query(target, level) {
                     Ok(level) => level as usize,
@@ -1118,12 +1138,12 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             .flatten();
             if let Some(v) = v {
                 let bits = if name.ends_with("fv") { (v as f32).to_bits() } else { v };
-                let _ = memory.write_u32(out, bits);
+                let _ = memory.write_u32_at(out, bits);
             }
             0
         }
         "glGetPixelMapfv" | "glGetPixelMapuiv" | "glGetPixelMapusv" => {
-            let (map, out) = (a.u(0), a.u(1));
+            let (map, out) = (a.u(0), a.p(1));
             let values = with_current(ctx, thread, |c, _| {
                 let values = c.pixel_maps.get(map).map(<[f32]>::to_vec);
                 if values.is_none() {
@@ -1167,11 +1187,11 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             0
         }
         "glSelectBuffer" => {
-            with_current(ctx, thread, |c, _| c.select_buffer(a.i(0), a.u(1)));
+            with_current(ctx, thread, |c, _| c.select_buffer(a.i(0), a.p(1)));
             0
         }
         "glFeedbackBuffer" => {
-            with_current(ctx, thread, |c, _| c.feedback_buffer(a.i(0), a.u(1), a.u(2)));
+            with_current(ctx, thread, |c, _| c.feedback_buffer(a.i(0), a.u(1), a.p(2)));
             0
         }
         _ => {
@@ -1193,8 +1213,8 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         let normalize = matches!(family, "glColor" | "glNormal") && !matches!(kind, GL_FLOAT | GL_DOUBLE);
         if family == "glRect" {
             let v: Vec<f32> = if pointer {
-                let mut v = read_values(memory, a.u(0), kind, 2, false);
-                v.extend(read_values(memory, a.u(1), kind, 2, false));
+                let mut v = read_values(memory, a.p(0), kind, 2, false);
+                v.extend(read_values(memory, a.p(1), kind, 2, false));
                 v
             } else {
                 (0..4).map(|i| a.f(i)).collect()
@@ -1215,7 +1235,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             return Some(Cmd::Draw(gl::GL_POLYGON, vec![corner(v[0], v[1]), corner(v[2], v[1]), corner(v[2], v[3]), corner(v[0], v[3])]));
         }
         let values: Vec<f32> = if pointer {
-            read_values(memory, a.u(0), kind, count, normalize)
+            read_values(memory, a.p(0), kind, count, normalize)
         } else if normalize {
             (0..count).map(|i| normalize_int(a.u(i), kind)).collect()
         } else if matches!(kind, GL_FLOAT | GL_DOUBLE) {
@@ -1251,8 +1271,8 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glDepthRange" => Cmd::DepthRange(a.f(0), a.f(1)),
         "glMatrixMode" => Cmd::MatrixMode(a.u(0)),
         "glLoadIdentity" => Cmd::LoadIdentity,
-        "glLoadMatrixf" | "glLoadMatrixd" => Cmd::LoadMatrix(matrix_at(memory, a.u(0), name.ends_with('d'))),
-        "glMultMatrixf" | "glMultMatrixd" => Cmd::MultMatrix(matrix_at(memory, a.u(0), name.ends_with('d'))),
+        "glLoadMatrixf" | "glLoadMatrixd" => Cmd::LoadMatrix(matrix_at(memory, a.p(0), name.ends_with('d'))),
+        "glMultMatrixf" | "glMultMatrixd" => Cmd::MultMatrix(matrix_at(memory, a.p(0), name.ends_with('d'))),
         "glPushMatrix" => Cmd::PushMatrix,
         "glPopMatrix" => Cmd::PopMatrix,
         "glRotatef" | "glRotated" => Cmd::MultMatrix(gl::rotate(a.f(0), a.f(1), a.f(2), a.f(3))),
@@ -1285,7 +1305,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             let n = param_count(a.u(1));
             // An integer border colour maps the whole range onto [-1, 1].
             let colour = !float && a.u(1) == gl::GL_TEXTURE_BORDER_COLOR;
-            let v = read_values(memory, a.u(2), if float { GL_FLOAT } else { GL_INT }, n, colour);
+            let v = read_values(memory, a.p(2), if float { GL_FLOAT } else { GL_INT }, n, colour);
             let mut out = [0.0; 4];
             out[..n].copy_from_slice(&v);
             if a.u(0) == gl::GL_TEXTURE_2D {
@@ -1295,11 +1315,11 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             }
         }
         "glTexEnvi" | "glTexEnvf" => Cmd::TexEnv(a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
-        "glTexEnviv" | "glTexEnvfv" => Cmd::TexEnv(a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
+        "glTexEnviv" | "glTexEnvfv" => Cmd::TexEnv(a.u(1), vector(memory, a.p(2), a.u(1), name.ends_with("fv"))),
         "glTexImage2D" | "glTexImage1D" => {
             let two = name == "glTexImage2D";
             let (target, level, internal, width) = (a.u(0), a.u(1), a.u(2), a.u(3));
-            let (height, border, format, kind, pixels) = if two { (a.u(4), a.i(5), a.u(6), a.u(7), a.u(8)) } else { (1, a.i(4), a.u(5), a.u(6), a.u(7)) };
+            let (height, border, format, kind, pixels) = if two { (a.u(4), a.i(5), a.u(6), a.u(7), a.p(8)) } else { (1, a.i(4), a.u(5), a.u(6), a.p(7)) };
             // An image past GL_MAX_TEXTURE_SIZE, a negative size, a bad
             // level or border: an error, nothing uploaded (section 3.8.1).
             if let Some(error) = super::proxy::tex_image_error(if two { 2 } else { 1 }, target, level as i32, [width as i32, height as i32, 1], border) {
@@ -1331,16 +1351,16 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             Cmd::TexLevelFormat(target, level, internal, border as u32)
         }
         "glTexSubImage2D" if a.u(0) != gl::GL_TEXTURE_2D || bound_keeps_floats(ctx, thread) || matches!(a.u(6), super::packing::GL_DEPTH_COMPONENT | super::packing::GL_DEPTH_STENCIL) => {
-            let (target, level, x, y, width, height, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
+            let (target, level, x, y, width, height, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.p(8));
             tex_upload(ctx, memory, thread, target, level, 0, [width.min(8192), height.min(8192), 1], Some([x, y, 0]), format, kind, pixels)
         }
         "glTexSubImage1D" => {
             // (target, level, xoffset, width, format, type, pixels).
-            let (target, level, x, width, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.u(3), a.u(4), a.u(5), a.u(6));
+            let (target, level, x, width, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.u(3), a.u(4), a.u(5), a.p(6));
             tex_upload(ctx, memory, thread, target, level, 0, [width.min(8192), 1, 1], Some([x, 0, 0]), format, kind, pixels)
         }
         "glTexSubImage2D" => {
-            let (level, x, y, width, height, format, kind, pixels) = (a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
+            let (level, x, y, width, height, format, kind, pixels) = (a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.p(8));
             let store = unpack_store(ctx, thread);
             let (width, height) = (width.min(8192), height.min(8192));
             let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
@@ -1355,7 +1375,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             }
         }
         "glFogf" | "glFogi" => Cmd::Fog(a.u(0), [a.f(1), 0.0, 0.0, 0.0]),
-        "glFogfv" | "glFogiv" => Cmd::Fog(a.u(0), vector(memory, a.u(1), a.u(0), name.ends_with("fv"))),
+        "glFogfv" | "glFogiv" => Cmd::Fog(a.u(0), vector(memory, a.p(1), a.u(0), name.ends_with("fv"))),
         "glTexGeni" | "glTexGenf" | "glTexGend" => Cmd::TexGen(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
         "glTexGeniv" | "glTexGenfv" | "glTexGendv" => {
             let kind = match name {
@@ -1364,7 +1384,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 _ => GL_INT,
             };
             let n = if matches!(a.u(1), 0x2501 | 0x2502) { 4 } else { 1 };
-            let v = read_values(memory, a.u(2), kind, n, false);
+            let v = read_values(memory, a.p(2), kind, n, false);
             let mut out = [0.0; 4];
             out[..n].copy_from_slice(&v);
             Cmd::TexGen(a.u(0), a.u(1), out)
@@ -1382,7 +1402,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             // first byte once unpacked.
             let store = unpack_store(ctx, thread);
             let unpack = super::packing::Unpack { store: &store, size: [32, 32, 1], format: super::packing::GL_COLOR_INDEX, kind: super::packing::GL_BITMAP, three_d: false };
-            let bytes = match unpack_raw(ctx, memory, thread, a.u(0), unpack.span(), None) {
+            let bytes = match unpack_raw(ctx, memory, thread, a.p(0), unpack.span(), None) {
                 Ok(bytes) => bytes.unwrap_or_default(),
                 Err(error) => return Some(Cmd::Error(error)),
             };
@@ -1396,7 +1416,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             // (u1, u2, stride, order), and a 2D map's (v1, v2, stride,
             // order) after them; then the points.
             let u = (a.d(1), a.d(2), a.i(3), a.i(4));
-            let (v, points) = if name.starts_with("glMap2") { (Some((a.d(5), a.d(6), a.i(7), a.i(8))), a.u(9)) } else { (None, a.u(5)) };
+            let (v, points) = if name.starts_with("glMap2") { (Some((a.d(5), a.d(6), a.i(7), a.i(8))), a.p(9)) } else { (None, a.p(5)) };
             Cmd::Map(target, read_map(memory, target, u, v, points, double))
         }
         "glAccum" => Cmd::Accum(a.u(0), a.f(1)),
@@ -1404,7 +1424,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glPixelZoom" => Cmd::PixelZoom(a.f(0), a.f(1)),
         "glPixelTransferf" | "glPixelTransferi" => Cmd::PixelTransfer(a.u(0), a.f(1)),
         "glPixelMapfv" | "glPixelMapuiv" | "glPixelMapusv" => {
-            let (map, size, at) = (a.u(0), a.i(1), a.u(2));
+            let (map, size, at) = (a.u(0), a.i(1), a.p(2));
             // One past the largest table, so a size too large is an error.
             let n = size.clamp(0, super::pixels::MAX_PIXEL_MAP as i32 + 1) as usize;
             let color = super::pixels::is_color_map(map);
@@ -1442,18 +1462,18 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glDrawBuffer" => Cmd::DrawBuffers(vec![a.u(0)]),
         "glReadBuffer" => Cmd::ReadBuffer(a.u(0)),
         "glLightf" | "glLighti" => Cmd::Light(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
-        "glLightfv" | "glLightiv" => Cmd::Light(a.u(0), a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
+        "glLightfv" | "glLightiv" => Cmd::Light(a.u(0), a.u(1), vector(memory, a.p(2), a.u(1), name.ends_with("fv"))),
         "glMaterialf" | "glMateriali" => Cmd::Material(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
-        "glMaterialfv" | "glMaterialiv" => Cmd::Material(a.u(0), a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
+        "glMaterialfv" | "glMaterialiv" => Cmd::Material(a.u(0), a.u(1), vector(memory, a.p(2), a.u(1), name.ends_with("fv"))),
         "glLightModelf" | "glLightModeli" => Cmd::LightModel(a.u(0), [a.f(1), 0.0, 0.0, 0.0]),
-        "glLightModelfv" | "glLightModeliv" => Cmd::LightModel(a.u(0), vector(memory, a.u(1), a.u(0), name.ends_with("fv"))),
+        "glLightModelfv" | "glLightModeliv" => Cmd::LightModel(a.u(0), vector(memory, a.p(1), a.u(0), name.ends_with("fv"))),
         "glColorMaterial" => Cmd::ColorMaterial(a.u(0), a.u(1)),
         "glCallList" => Cmd::CallList(a.u(0)),
         "glDrawArrays" | "glDrawArraysEXT" if modern_draw(ctx, thread) => {
             super::modern::draw(ctx, memory, thread, a.u(0), super::modern::Indices::Range(a.u(1), a.u(2)), 1, 0)
         }
         "glDrawElements" | "glDrawRangeElements" if modern_draw(ctx, thread) => {
-            let (mode, count, kind, at) = if name == "glDrawElements" { (a.u(0), a.u(1), a.u(2), a.u(3)) } else { (a.u(0), a.u(3), a.u(4), a.u(5)) };
+            let (mode, count, kind, at) = if name == "glDrawElements" { (a.u(0), a.u(1), a.u(2), a.p(3)) } else { (a.u(0), a.u(3), a.u(4), a.p(5)) };
             super::modern::draw(ctx, memory, thread, mode, super::modern::Indices::Elements(count, kind, at), 1, 0)
         }
         "glDrawArrays" | "glDrawArraysEXT" => {
@@ -1462,9 +1482,9 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             Cmd::Draw(mode, vertices)
         }
         "glDrawElements" | "glDrawRangeElements" => {
-            let (mode, count, kind, at) = if name == "glDrawElements" { (a.u(0), a.u(1), a.u(2), a.u(3)) } else { (a.u(0), a.u(3), a.u(4), a.u(5)) };
+            let (mode, count, kind, at) = if name == "glDrawElements" { (a.u(0), a.u(1), a.u(2), a.p(3)) } else { (a.u(0), a.u(3), a.u(4), a.p(5)) };
             let size = type_size(kind);
-            let indices: Vec<u32> = (0..count.min(1 << 20)).map(|i| read_component(memory, at + i * size, kind, false) as u32).collect();
+            let indices: Vec<u32> = (0..count.min(1 << 20)).map(|i| read_component(memory, at + u64::from(i * size), kind, false) as u32).collect();
             let vertices = with_current_vertices(ctx, memory, thread, indices);
             Cmd::Draw(mode, vertices)
         }
@@ -1490,7 +1510,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             if a.i(0) < 0 || a.i(1) < 0 {
                 return Some(Cmd::Error(gl::GL_INVALID_VALUE));
             }
-            let (width, height, format, kind, pixels) = (a.u(0).min(8192), a.u(1).min(8192), a.u(2), a.u(3), a.u(4));
+            let (width, height, format, kind, pixels) = (a.u(0).min(8192), a.u(1).min(8192), a.u(2), a.u(3), a.p(4));
             if let Err(error) = packing::check(format, kind) {
                 return Some(Cmd::Error(error));
             }
@@ -1526,7 +1546,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             }
         }
         "glBitmap" => {
-            let (width, height, pointer) = (a.u(0).min(4096), a.u(1).min(4096), a.u(6));
+            let (width, height, pointer) = (a.u(0).min(4096), a.u(1).min(4096), a.p(6));
             // Unpacked as glDrawPixels of GL_COLOR_INDEX GL_BITMAP
             // (section 3.7): every unpack mode, GL_UNPACK_LSB_FIRST
             // too, and a pixel buffer's offset.
@@ -1603,9 +1623,9 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glLoadName" => Cmd::LoadName(a.u(0)),
         "glPassThrough" => Cmd::PassThrough(a.f(0)),
         "glEdgeFlag" => Cmd::EdgeFlag(a.u(0) & 0xFF != 0),
-        "glEdgeFlagv" => Cmd::EdgeFlag(memory.read_bytes(a.u(0), 1).and_then(|b| b.first().copied()).unwrap_or(1) != 0),
+        "glEdgeFlagv" => Cmd::EdgeFlag(memory.read_bytes_at(a.p(0), 1).and_then(|b| b.first().copied()).unwrap_or(1) != 0),
         "glClipPlane" => {
-            let bytes = memory.read_bytes(a.u(1), 32).unwrap_or_default();
+            let bytes = memory.read_bytes_at(a.p(1), 32).unwrap_or_default();
             let equation: [f64; 4] = core::array::from_fn(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8]))));
             Cmd::ClipPlane(a.u(0), equation)
         }

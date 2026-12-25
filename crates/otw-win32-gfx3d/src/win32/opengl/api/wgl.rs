@@ -76,7 +76,9 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
     let thread = memory.current_thread();
     Some(match name {
         "ChoosePixelFormat" | "wglChoosePixelFormat" => {
-            let flags = memory.read_u32(a.u(1) + 4).unwrap_or(0);
+            // (The descriptor, the attribute lists and the outs below
+            // whole: #2226. A device context is a handle, a value.)
+            let flags = memory.read_u32_at(a.p(1) + 4).unwrap_or(0);
             if flags & PFD_DOUBLEBUFFER != 0 || flags & PFD_DOUBLEBUFFER_DONTCARE != 0 {
                 1
             } else {
@@ -84,10 +86,10 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
         }
         "DescribePixelFormat" | "wglDescribePixelFormat" => {
-            let (format, size, out) = (a.u(1), a.u(2), a.u(3));
+            let (format, size, out) = (a.u(1), a.u(2), a.p(3));
             if out != 0 && (1..=FORMATS).contains(&format) {
                 let d = describe(format);
-                let _ = memory.write_bytes(out, &d[..(size as usize).min(40)]);
+                let _ = memory.write_bytes_at(out, &d[..(size as usize).min(40)]);
             }
             u64::from(FORMATS)
         }
@@ -115,15 +117,15 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "wglCreateContextAttribsARB" => {
             // Attributes: WGL_CONTEXT_MAJOR/MINOR_VERSION_ARB,
             // WGL_CONTEXT_PROFILE_MASK_ARB (core 1, compatibility 2).
-            let (hdc, attribs) = (a.u(0), a.u(2));
+            let (hdc, attribs) = (a.u(0), a.p(2));
             let mut pairs = Vec::new();
             let mut at = attribs;
             while attribs != 0 && pairs.len() < 64 {
-                let key = memory.read_u32(at).unwrap_or(0);
+                let key = memory.read_u32_at(at).unwrap_or(0);
                 if key == 0 {
                     break;
                 }
-                pairs.push((key, memory.read_u32(at + 4).unwrap_or(0)));
+                pairs.push((key, memory.read_u32_at(at + 4).unwrap_or(0)));
                 at += 8;
             }
             let Some((version, core)) = context_version(&pairs) else {
@@ -133,8 +135,8 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let handle = create_context(ctx, hdc);
             if handle != 0 {
                 let mut shared = ctx.shared.borrow_mut();
-                if a.u(1) != 0 {
-                    shared.ext.get_mut::<State>().share(a.u(1), handle);
+                if a.p(1) != 0 {
+                    shared.ext.get_mut::<State>().share(a.h(1), handle);
                 }
                 if let Some((c, _)) = shared.ext.get_mut::<State>().contexts.get_mut(&handle) {
                     c.version = version;
@@ -147,15 +149,15 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // By WGL_DOUBLE_BUFFER_ARB, WGL_SAMPLE_BUFFERS_ARB and
             // WGL_SAMPLES_ARB (`choose_formats`); the rest every format
             // has.
-            let (attribs, max, out, count) = (a.u(1), a.u(3), a.u(4), a.u(5));
+            let (attribs, max, out, count) = (a.p(1), a.u(3), a.p(4), a.p(5));
             let (mut double, mut sample_buffers, mut samples) = (true, 0, 0);
             let mut at = attribs;
             while attribs != 0 {
-                let key = memory.read_u32(at).unwrap_or(0);
+                let key = memory.read_u32_at(at).unwrap_or(0);
                 if key == 0 {
                     break;
                 }
-                let value = memory.read_u32(at + 4).unwrap_or(0);
+                let value = memory.read_u32_at(at + 4).unwrap_or(0);
                 match key {
                     0x2011 => double = value != 0,
                     0x2041 => sample_buffers = value,
@@ -167,34 +169,36 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let formats = choose_formats(double, sample_buffers, samples);
             if out != 0 {
                 for (i, &f) in formats.iter().take(max as usize).enumerate() {
-                    let _ = memory.write_u32(out + 4 * i as u32, f);
+                    let _ = memory.write_u32_at(out + 4 * i as u64, f);
                 }
             }
             if count != 0 {
-                let _ = memory.write_u32(count, formats.len().min(max as usize) as u32);
+                let _ = memory.write_u32_at(count, formats.len().min(max as usize) as u32);
             }
             1
         }
         "wglGetPixelFormatAttribivARB" | "wglGetPixelFormatAttribfvARB" => {
-            let (format, n, keys, out) = (a.u(1), a.u(3), a.u(4), a.u(5));
-            for i in 0..n.min(256) {
-                let key = memory.read_u32(keys + 4 * i).unwrap_or(0);
+            let (format, n, keys, out) = (a.u(1), a.u(3), a.p(4), a.p(5));
+            for i in 0..u64::from(n.min(256)) {
+                let key = memory.read_u32_at(keys + 4 * i).unwrap_or(0);
                 let value = pixel_format_attrib(format, key);
                 let bits = if name.ends_with("fvARB") { (value as f32).to_bits() } else { value };
-                let _ = memory.write_u32(out + 4 * i, bits);
+                let _ = memory.write_u32_at(out + 4 * i, bits);
             }
             1
         }
         "wglCreateContext" | "wglCreateLayerContext" => u64::from(create_context(ctx, a.u(0))),
         "wglDeleteContext" => {
+            // (A context is a small number of OTW's own: a value above
+            // 4 GiB is none, though its low half may be one, #2226.)
             let mut shared = ctx.shared.borrow_mut();
-            shared.ext.get_mut::<State>().unshare(a.u(0));
-            let removed = shared.ext.get_mut::<State>().contexts.remove(&a.u(0)).is_some();
-            shared.ext.get_mut::<State>().current.retain(|_, (context, _)| *context != a.u(0));
+            shared.ext.get_mut::<State>().unshare(a.h(0));
+            let removed = shared.ext.get_mut::<State>().contexts.remove(&a.h(0)).is_some();
+            shared.ext.get_mut::<State>().current.retain(|_, (context, _)| *context != a.h(0));
             u64::from(removed)
         }
         "wglMakeCurrent" => {
-            let (hdc, context) = (a.u(0), a.u(1));
+            let (hdc, context) = (a.u(0), a.h(1));
             if context == 0 {
                 ctx.shared.borrow_mut().ext.get_mut::<State>().current.remove(&thread);
                 return Some(1);
@@ -213,10 +217,10 @@ pub(super) fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "wglGetCurrentContext" => u64::from(ctx.shared.borrow().ext.get::<State>().current.get(&thread).map_or(0, |c| c.0)),
         "wglGetCurrentDC" => u64::from(ctx.shared.borrow().ext.get::<State>().current.get(&thread).map_or(0, |c| c.1)),
-        "wglShareLists" => u64::from(ctx.shared.borrow_mut().ext.get_mut::<State>().share(a.u(0), a.u(1))),
+        "wglShareLists" => u64::from(ctx.shared.borrow_mut().ext.get_mut::<State>().share(a.h(0), a.h(1))),
         "wglCopyContext" | "wglRealizeLayerPalette" => 1,
         "wglGetProcAddress" => {
-            let text = String::from_utf8_lossy(&crate::win32::read_cstr(memory, a.u(0))).into_owned();
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr_at(memory, a.p(0))).into_owned();
             let known = signature(&text).is_some() && (extension_function(&text) || text.starts_with("gl"));
             if trace() {
                 eprintln!("[gl] wglGetProcAddress({text}): {known}");

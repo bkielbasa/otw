@@ -60,10 +60,12 @@ pub struct Picking {
     /// GL_RENDER, GL_SELECT or GL_FEEDBACK.
     pub mode: u32,
     /// glSelectBuffer: the buffer's address and size in words.
-    pub select_at: u32,
+    /// (Both addresses whole: a 64-bit program's buffer may be above
+    /// 4 GiB, #2226.)
+    pub select_at: u64,
     pub select_size: u32,
     /// glFeedbackBuffer: address, size in values and type (GL_2D...).
-    pub feedback_at: u32,
+    pub feedback_at: u64,
     pub feedback_size: u32,
     pub feedback_type: u32,
     pub names: Vec<u32>,
@@ -103,7 +105,7 @@ impl Default for Picking {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Leave {
     pub value: i32,
-    pub write: Option<(u32, Vec<u8>)>,
+    pub write: Option<(u64, Vec<u8>)>,
 }
 
 impl Picking {
@@ -422,7 +424,7 @@ impl Context {
     }
 
     /// glSelectBuffer.
-    pub fn select_buffer(&mut self, size: i32, at: u32) {
+    pub fn select_buffer(&mut self, size: i32, at: u64) {
         if self.picking.mode == GL_SELECT {
             return self.set_error(GL_INVALID_OPERATION);
         }
@@ -434,7 +436,7 @@ impl Context {
     }
 
     /// glFeedbackBuffer.
-    pub fn feedback_buffer(&mut self, size: i32, kind: u32, at: u32) {
+    pub fn feedback_buffer(&mut self, size: i32, kind: u32, at: u64) {
         if self.picking.mode == GL_FEEDBACK {
             return self.set_error(GL_INVALID_OPERATION);
         }

@@ -23,10 +23,13 @@ pub(in crate::win32::opengl) fn pixel_buffer(c: &Context, unpack: bool) -> u32 {
 /// of its data, or when the offset is not a multiple of `unit`, the
 /// type's size in table 3.5 (None: data in bytes, glBitmap's,
 /// glPolygonStipple's and compressed images', which have no such rule).
-pub(in crate::win32::opengl) fn check_pixel_buffer(c: &Context, buffer: u32, offset: u32, span: usize, unit: Option<usize>) -> Result<(), u32> {
+pub(in crate::win32::opengl) fn check_pixel_buffer(c: &Context, buffer: u32, offset: impl Into<u64>, span: usize, unit: Option<usize>) -> Result<(), u32> {
+    // (The offset whole: one above 4 GiB is past any buffer's end, where
+    // its low half may be inside it, #2226.)
+    let offset = usize::try_from(offset.into()).unwrap_or(usize::MAX);
     let Some(b) = c.objects.buffers.get(&buffer) else { return Err(gl::GL_INVALID_OPERATION) };
-    let misaligned = unit.is_some_and(|u| u > 1 && offset as usize % u != 0);
-    if b.mapped.is_some() || misaligned || offset as usize + span > b.data.len() {
+    let misaligned = unit.is_some_and(|u| u > 1 && offset % u != 0);
+    if b.mapped.is_some() || misaligned || offset.saturating_add(span) > b.data.len() {
         return Err(gl::GL_INVALID_OPERATION);
     }
     Ok(())
@@ -43,7 +46,10 @@ pub(in crate::win32::opengl) fn pixel_unit(kind: u32) -> Option<usize> {
 /// null pointer is offset 0 there), else from memory (None: a null
 /// pointer or memory that cannot be read, no data). Err: the pixel
 /// buffer's error (`check_pixel_buffer`); the call then does nothing.
-pub(in crate::win32::opengl) fn unpack_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, at: u32, len: usize, unit: Option<usize>) -> Result<Option<Vec<u8>>, u32> {
+pub(in crate::win32::opengl) fn unpack_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, at: impl Into<u64>, len: usize, unit: Option<usize>) -> Result<Option<Vec<u8>>, u32> {
+    // (The pointer whole: pixels above 4 GiB were read at the low half,
+    // #2226.)
+    let at: u64 = at.into();
     let from_buffer = with_current(ctx, thread, |c, _| -> Result<Option<Vec<u8>>, u32> {
         let b = pixel_buffer(c, true);
         if b == 0 {
@@ -59,12 +65,12 @@ pub(in crate::win32::opengl) fn unpack_raw(ctx: &ApiContext, memory: &mut dyn Gu
     if at == 0 {
         return Ok(None);
     }
-    Ok(if len == 0 { Some(Vec::new()) } else { memory.read_bytes(at, len) })
+    Ok(if len == 0 { Some(Vec::new()) } else { memory.read_bytes_at(at, len) })
 }
 
 /// The bytes `unpack` reads at `pixels` (`unpack_raw` of its span), in
 /// the machine's byte order (GL_UNPACK_SWAP_BYTES).
-pub(in crate::win32::opengl) fn unpack_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, unpack: &super::super::packing::Unpack, pixels: u32) -> Result<Option<Vec<u8>>, u32> {
+pub(in crate::win32::opengl) fn unpack_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, unpack: &super::super::packing::Unpack, pixels: impl Into<u64>) -> Result<Option<Vec<u8>>, u32> {
     let mut bytes = unpack_raw(ctx, memory, thread, pixels, unpack.span(), pixel_unit(unpack.kind))?;
     if let Some(bytes) = bytes.as_mut() {
         unpack.prepare(bytes);
@@ -79,8 +85,9 @@ pub(in crate::win32::opengl) fn unpack_store(ctx: &ApiContext, thread: u32) -> s
 
 /// Texels of `unpack` in client memory at `at` (never a pixel buffer:
 /// GLU's own reads), in OpenGL's order as 0xAARRGGBB.
-pub(in crate::win32::opengl) fn read_texels(memory: &mut dyn GuestMemory, at: u32, unpack: &super::super::packing::Unpack, internal: u32) -> Vec<u32> {
-    let mut bytes = (at != 0).then(|| memory.read_bytes(at, unpack.span())).flatten();
+pub(in crate::win32::opengl) fn read_texels(memory: &mut dyn GuestMemory, at: impl Into<u64>, unpack: &super::super::packing::Unpack, internal: u32) -> Vec<u32> {
+    let at: u64 = at.into();
+    let mut bytes = (at != 0).then(|| memory.read_bytes_at(at, unpack.span())).flatten();
     if let Some(bytes) = bytes.as_mut() {
         unpack.prepare(bytes);
     }
@@ -103,15 +110,18 @@ const UNLOCKED_UPLOAD_BYTES: usize = 64 * 1024;
 /// threads changing them meanwhile is a race in the program, as on
 /// Windows.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::win32::opengl) fn unpack_texels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, pixels: u32, unpack: &super::super::packing::Unpack, internal: u32, unlocked: bool) -> Result<Vec<u32>, u32> {
+pub(in crate::win32::opengl) fn unpack_texels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, pixels: impl Into<u64>, unpack: &super::super::packing::Unpack, internal: u32, unlocked: bool) -> Result<Vec<u32>, u32> {
+    let pixels: u64 = pixels.into();
     if too_many_texels(unpack.size) || !texels_available(unpack.size.iter().map(|&v| v.max(1) as usize).product()) {
         return Err(gl::GL_OUT_OF_MEMORY);
     }
     let span = unpack.span();
     let buffer = with_current(ctx, thread, |c, _| pixel_buffer(c, true)).unwrap_or(0);
-    if unlocked && buffer == 0 && pixels != 0 && span >= UNLOCKED_UPLOAD_BYTES {
+    // (The unlocked read takes an address below 4 GiB; pixels above it are
+    // read whole with the lock, below.)
+    if let Some(low) = u32::try_from(pixels).ok().filter(|&low| unlocked && buffer == 0 && low != 0 && span >= UNLOCKED_UPLOAD_BYTES) {
         let converted = crate::win32::slow::rendering(ctx, || {
-            let mut bytes = memory.read_bytes_unlocked(pixels, span)?;
+            let mut bytes = memory.read_bytes_unlocked(low, span)?;
             unpack.prepare(&mut bytes);
             Some(texels_of(Some(&bytes), unpack, internal))
         });
@@ -250,7 +260,7 @@ fn arrange<T: Copy>(format: u32, c: impl Fn(usize) -> T, one: T, zero: T) -> [T;
 /// Where a pack of `span` bytes of `kind` at `out` goes (OpenGL 2.1
 /// section 4.3.2): the bound GL_PIXEL_PACK_BUFFER, `out` an offset into
 /// it, checked as `check_pixel_buffer` says; 0: client memory.
-pub(super) fn pack_buffer(c: &Context, out: u32, span: usize, kind: u32) -> Result<u32, u32> {
+pub(super) fn pack_buffer(c: &Context, out: impl Into<u64>, span: usize, kind: u32) -> Result<u32, u32> {
     let buffer = pixel_buffer(c, false);
     if buffer != 0 {
         check_pixel_buffer(c, buffer, out, span, pixel_unit(kind))?;
@@ -263,13 +273,17 @@ pub(super) fn pack_buffer(c: &Context, out: u32, span: usize, kind: u32) -> Resu
 /// reaches is read, `fill` writes the groups into it, and it is written
 /// back (what lies between groups, the skipped pixels and rows and the
 /// alignment's padding, stays as it was).
-pub(super) fn write_packed(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, out: u32, buffer: u32, span: usize, fill: impl FnOnce(&mut [u8])) {
+pub(super) fn write_packed(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, out: impl Into<u64>, buffer: u32, span: usize, fill: impl FnOnce(&mut [u8])) {
+    // (Where it goes whole: a block above 4 GiB was written at its low
+    // half, #2226.)
+    let out: u64 = out.into();
     if span == 0 {
         return;
     }
     if buffer != 0 {
         with_current(ctx, thread, |c, _| {
-            if let Some(slot) = c.objects.buffers.get_mut(&buffer).and_then(|b| b.data.get_mut(out as usize..out as usize + span)) {
+            let start = usize::try_from(out).unwrap_or(usize::MAX);
+            if let Some(slot) = c.objects.buffers.get_mut(&buffer).and_then(|b| b.data.get_mut(start..start.saturating_add(span))) {
                 fill(slot);
             }
         });
@@ -280,9 +294,9 @@ pub(super) fn write_packed(ctx: &ApiContext, memory: &mut dyn GuestMemory, threa
     }
     // (Memory the program does not have is not written: its span was
     // made as zeros first, any size, #351.)
-    let Some(mut bytes) = memory.read_bytes(out, span) else { return };
+    let Some(mut bytes) = memory.read_bytes_at(out, span) else { return };
     fill(&mut bytes);
-    let _ = memory.write_bytes(out, &bytes);
+    let _ = memory.write_bytes_at(out, &bytes);
 }
 
 /// What glReadPixels packs: colour (or depth) groups, indices, or
@@ -300,7 +314,7 @@ enum ReadValues {
 /// (`packing`), into client memory or the pixel pack buffer.
 pub(super) fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
     use super::super::packing::{self, Pack, Value};
-    let (x, y, w, h, format, kind, out) = (a.i(0), a.i(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6));
+    let (x, y, w, h, format, kind, out) = (a.i(0), a.i(1), a.i(2), a.i(3), a.u(4), a.u(5), a.p(6));
     let read = with_current(ctx, thread, |c, client| {
         if w < 0 || h < 0 {
             c.set_error(gl::GL_INVALID_VALUE);
@@ -390,7 +404,8 @@ pub(super) fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread
 /// come back as they were; a level not given so is encoded (`compress`).
 /// GL_INVALID_OPERATION for a level that is not compressed or has no
 /// image.
-pub(in crate::win32::opengl) fn get_compressed_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, target: u32, level: i32, out: u32) {
+pub(in crate::win32::opengl) fn get_compressed_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, target: u32, level: i32, out: impl Into<u64>) {
+    let out: u64 = out.into();
     let blocks = with_current(ctx, thread, |c, _| {
         let face = target.wrapping_sub(super::super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X);
         // GL_TEXTURE_1D, 2D, 3D, RECTANGLE, 1D_ARRAY, 2D_ARRAY, a cube map face.
@@ -445,7 +460,7 @@ fn signed_integer_format(internal: u32) -> bool {
 pub(super) fn get_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
     use super::super::packing::{self, Pack, Value};
     use super::super::textures::{is_float_format, is_integer_format, Kind};
-    let (target, level, format, kind, out) = (a.u(0), a.i(1), a.u(2), a.u(3), a.u(4));
+    let (target, level, format, kind, out) = (a.u(0), a.i(1), a.u(2), a.u(3), a.p(4));
     let image = with_current(ctx, thread, |c, client| {
         let face = target.wrapping_sub(super::super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X);
         // GL_TEXTURE_1D, 2D, 3D, RECTANGLE, 1D_ARRAY, 2D_ARRAY, a cube map face.
@@ -559,7 +574,7 @@ pub(in crate::win32::opengl) fn tex_upload(
     offset: Option<[i32; 3]>,
     format: u32,
     kind: u32,
-    pixels: u32,
+    pixels: impl Into<u64>,
 ) -> Cmd {
     use super::super::packing::{self, Unpack};
     let [width, height, depth] = size;

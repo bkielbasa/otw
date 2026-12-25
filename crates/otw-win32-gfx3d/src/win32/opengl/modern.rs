@@ -18,7 +18,7 @@ use super::{
     objects::{decode_attrib, type_size, Attachment, Attrib, ProgramObject, ShaderObject, GL_FRAGMENT_SHADER, GL_VERTEX_SHADER, MAX_ATTRIBS},
     shading::ShadedVertex,
 };
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The name without an ARB or EXT suffix when that is a function here
 /// (and the ARB_shader_objects names as OpenGL 2.0's).
@@ -216,31 +216,34 @@ fn x64(ctx: &ApiContext) -> bool {
     ctx.shared.borrow().x64
 }
 
-fn read_floats(memory: &mut dyn GuestMemory, at: u32, n: usize) -> Vec<f32> {
-    let bytes = memory.read_bytes(at, n * 4).unwrap_or_default();
+/// (`at` whole, here and in the helpers below: a 64-bit program's array
+/// may be above 4 GiB, #2226.)
+fn read_floats(memory: &mut dyn GuestMemory, at: impl Into<u64>, n: usize) -> Vec<f32> {
+    let bytes = memory.read_bytes_at(at.into(), n * 4).unwrap_or_default();
     (0..n).map(|i| bytes.get(i * 4..i * 4 + 4).map_or(0.0, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))).collect()
 }
 
-fn read_words(memory: &mut dyn GuestMemory, at: u32, n: usize) -> Vec<u32> {
-    let bytes = memory.read_bytes(at, n * 4).unwrap_or_default();
+fn read_words(memory: &mut dyn GuestMemory, at: impl Into<u64>, n: usize) -> Vec<u32> {
+    let bytes = memory.read_bytes_at(at.into(), n * 4).unwrap_or_default();
     (0..n).map(|i| bytes.get(i * 4..i * 4 + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))).collect()
 }
 
 /// Write `text` as a C string into `buffer` of `size` bytes, its length
 /// (without the terminator) at `length` when that is not null.
-fn write_string(memory: &mut dyn GuestMemory, text: &str, size: u32, length: u32, buffer: u32) {
+fn write_string(memory: &mut dyn GuestMemory, text: &str, size: u32, length: u64, buffer: u64) {
     let n = (text.len() as u32).min(size.saturating_sub(1));
     if buffer != 0 && size > 0 {
         let mut bytes = text.as_bytes()[..n as usize].to_vec();
         bytes.push(0);
-        let _ = memory.write_bytes(buffer, &bytes);
+        let _ = memory.write_bytes_at(buffer, &bytes);
     }
     if length != 0 {
-        let _ = memory.write_u32(length, n);
+        let _ = memory.write_u32_at(length, n);
     }
 }
 
-fn gen_names(memory: &mut dyn GuestMemory, n: u32, out: u32, next: &mut u32, taken: impl Fn(u32) -> bool) {
+fn gen_names(memory: &mut dyn GuestMemory, n: u32, out: impl Into<u64>, next: &mut u32, taken: impl Fn(u32) -> bool) {
+    let out: u64 = out.into();
     for i in 0..n.min(65536) {
         loop {
             *next += 1;
@@ -248,11 +251,11 @@ fn gen_names(memory: &mut dyn GuestMemory, n: u32, out: u32, next: &mut u32, tak
                 break;
             }
         }
-        let _ = memory.write_u32(out + i * 4, *next);
+        let _ = memory.write_u32_at(out + u64::from(i) * 4, *next);
     }
 }
 
-fn names(memory: &mut dyn GuestMemory, n: u32, at: u32) -> Vec<u32> {
+fn names(memory: &mut dyn GuestMemory, n: u32, at: impl Into<u64>) -> Vec<u32> {
     read_words(memory, at, n.min(65536) as usize)
 }
 
@@ -303,7 +306,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
     Some(match name {
         // ── Buffer objects ──────────────────────────────────────────
         "glGenBuffers" => {
-            let (n, out) = (a.u(0), a.u(1));
+            let (n, out) = (a.u(0), a.p(1));
             let mut next = cur(ctx, thread, |c, _| c.objects.next_buffer);
             let taken: Vec<u32> = cur(ctx, thread, |c, _| c.objects.buffers.keys().copied().collect());
             gen_names(memory, n, out, &mut next, |x| taken.contains(&x));
@@ -311,7 +314,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glDeleteBuffers" => {
-            let list = names(memory, a.u(0), a.u(1));
+            let list = names(memory, a.u(0), a.p(1));
             cur(ctx, thread, |c, _| {
                 for b in list.into_iter().filter(|b| *b != 0) {
                     c.objects.buffers.remove(&b);
@@ -348,12 +351,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glIsBuffer" => u64::from(cur(ctx, thread, |c, _| c.objects.buffers.contains_key(&a.u(0)))),
         "glBufferData" => {
-            let (target, size, data, usage) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            // (The data whole, here and in the two calls below, #2226.)
+            let (target, size, data, usage) = (a.u(0), a.u(1), a.p(2), a.u(3));
             if size > 256 << 20 {
                 cur(ctx, thread, |c, _| set_error(c, 0x0505)); // GL_OUT_OF_MEMORY
                 return Some(0);
             }
-            let bytes = if data != 0 { memory.read_bytes(data, size as usize).unwrap_or_else(|| vec![0; size as usize]) } else { vec![0; size as usize] };
+            let bytes = if data != 0 { memory.read_bytes_at(data, size as usize).unwrap_or_else(|| vec![0; size as usize]) } else { vec![0; size as usize] };
             cur(ctx, thread, |c, _| {
                 let b = bound_buffer(c, target);
                 match c.objects.buffers.get_mut(&b).filter(|_| b != 0) {
@@ -367,8 +371,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glBufferSubData" => {
-            let (target, offset, size, data) = (a.u(0), a.u(1), a.u(2), a.u(3));
-            let bytes = memory.read_bytes(data, size as usize).unwrap_or_default();
+            let (target, offset, size, data) = (a.u(0), a.u(1), a.u(2), a.p(3));
+            let bytes = memory.read_bytes_at(data, size as usize).unwrap_or_default();
             cur(ctx, thread, |c, _| {
                 let b = bound_buffer(c, target);
                 match c.objects.buffers.get_mut(&b).filter(|_| b != 0) {
@@ -381,16 +385,16 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetBufferSubData" => {
-            let (target, offset, size, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let (target, offset, size, out) = (a.u(0), a.u(1), a.u(2), a.p(3));
             let bytes = cur(ctx, thread, |c, _| {
                 let b = bound_buffer(c, target);
                 c.objects.buffers.get(&b).and_then(|b| b.data.get(offset as usize..(offset + size) as usize).map(<[u8]>::to_vec)).unwrap_or_default()
             });
-            let _ = memory.write_bytes(out, &bytes);
+            let _ = memory.write_bytes_at(out, &bytes);
             0
         }
         "glGetBufferParameteriv" => {
-            let (target, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let (target, pname, out) = (a.u(0), a.u(1), a.p(2));
             let value = cur(ctx, thread, |c, _| {
                 let b = bound_buffer(c, target);
                 c.objects.buffers.get(&b).map_or(0, |b| match pname {
@@ -401,7 +405,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     _ => 0,
                 })
             });
-            let _ = memory.write_u32(out, value);
+            let _ = memory.write_u32_at(out, value);
             0
         }
         "glMapBuffer" | "glMapBufferRange" => {
@@ -482,7 +486,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         // ── Vertex arrays and attributes ────────────────────────────
         "glGenVertexArrays" => {
-            let (n, out) = (a.u(0), a.u(1));
+            let (n, out) = (a.u(0), a.p(1));
             let mut next = cur(ctx, thread, |c, _| c.objects.next_vertex_array);
             let taken: Vec<u32> = cur(ctx, thread, |c, _| c.objects.vertex_arrays.keys().copied().collect());
             gen_names(memory, n, out, &mut next, |x| taken.contains(&x));
@@ -490,7 +494,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glDeleteVertexArrays" => {
-            let list = names(memory, a.u(0), a.u(1));
+            let list = names(memory, a.u(0), a.p(1));
             cur(ctx, thread, |c, _| {
                 for v in list {
                     c.objects.vertex_arrays.remove(&v);
@@ -515,7 +519,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         "glVertexAttribPointer" | "glVertexAttribIPointer" => {
             let integer = name == "glVertexAttribIPointer";
             let (index, size, kind) = (a.u(0), a.u(1), a.u(2));
-            let (normalized, stride, pointer) = if integer { (false, a.u(3), a.u(4)) } else { (a.u(3) & 0xFF != 0, a.u(4), a.u(5)) };
+            let (normalized, stride, pointer) = if integer { (false, a.u(3), a.p(4)) } else { (a.u(3) & 0xFF != 0, a.u(4), a.p(5)) };
             cur(ctx, thread, |c, _| {
                 if index as usize >= MAX_ATTRIBS {
                     return set_error(c, gl::GL_INVALID_VALUE);
@@ -545,7 +549,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetVertexAttribiv" | "glGetVertexAttribfv" => {
-            let (index, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let (index, pname, out) = (a.u(0), a.u(1), a.p(2));
             let values: Vec<f32> = cur(ctx, thread, |c, _| {
                 let Some(at) = vao(c).attribs.get(index as usize).copied() else { return Vec::new() };
                 match pname {
@@ -563,13 +567,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             });
             for (i, v) in values.iter().enumerate() {
                 let bits = if name == "glGetVertexAttribfv" { v.to_bits() } else { *v as i32 as u32 };
-                let _ = memory.write_u32(out + 4 * i as u32, bits);
+                let _ = memory.write_u32_at(out + 4 * i as u64, bits);
             }
             0
         }
         "glGetVertexAttribPointerv" => {
             let pointer = cur(ctx, thread, |c, _| vao(c).attribs.get(a.u(0) as usize).map_or(0, |at| at.pointer));
-            let _ = if wide { memory.write_u64(a.u(2), u64::from(pointer)) } else { memory.write_u32(a.u(2), pointer) };
+            let _ = if wide { memory.write_u64_at(a.p(2), pointer) } else { memory.write_u32_at(a.p(2), pointer as u32) };
             0
         }
         n if n.starts_with("glVertexAttrib") => {
@@ -583,10 +587,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             let values: Vec<f32> = if n.ends_with('v') {
                 let double = n.ends_with("dv");
                 if double {
-                    let bytes = memory.read_bytes(a.u(1), count * 8).unwrap_or_default();
+                    let bytes = memory.read_bytes_at(a.p(1), count * 8).unwrap_or_default();
                     (0..count).map(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32)).collect()
                 } else {
-                    read_floats(memory, a.u(1), count)
+                    read_floats(memory, a.p(1), count)
                 }
             } else if n.ends_with('f') || n.ends_with('d') {
                 (1..=count).map(|i| a.f(i)).collect()
@@ -619,15 +623,17 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             n
         })),
         "glShaderSource" => {
-            let (shader, count, strings, lengths) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            // (The array of strings, each string and the lengths whole: a
+            // string above 4 GiB was read at its low half, #2226.)
+            let (shader, count, strings, lengths) = (a.u(0), a.u(1), a.p(2), a.p(3));
             let mut source = String::new();
-            for i in 0..count.min(4096) {
-                let p = if wide { memory.read_u64(strings + i * 8).unwrap_or(0) as u32 } else { memory.read_u32(strings + i * 4).unwrap_or(0) };
-                let length = if lengths != 0 { memory.read_u32(lengths + i * 4).unwrap_or(u32::MAX) as i32 } else { -1 };
+            for i in 0..u64::from(count.min(4096)) {
+                let p = if wide { memory.read_u64_at(strings + i * 8).unwrap_or(0) } else { u64::from(memory.read_u32_at(strings + i * 4).unwrap_or(0)) };
+                let length = if lengths != 0 { memory.read_u32_at(lengths + i * 4).unwrap_or(u32::MAX) as i32 } else { -1 };
                 let bytes = if length < 0 {
-                    crate::kernel::memory::read_cstr(memory, p)
+                    crate::kernel::memory::read_cstr_at(memory, p)
                 } else {
-                    memory.read_bytes(p, length as usize).unwrap_or_default()
+                    memory.read_bytes_at(p, length as usize).unwrap_or_default()
                 };
                 source.push_str(&String::from_utf8_lossy(&bytes));
             }
@@ -745,7 +751,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glBindAttribLocation" => {
-            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr(memory, a.u(2))).into_owned();
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr_at(memory, a.p(2))).into_owned();
             cur(ctx, thread, |c, _| {
                 if let Some(p) = c.objects.programs.get_mut(&a.u(0)) {
                     p.attrib_bindings.insert(text, a.u(1));
@@ -754,7 +760,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glBindFragDataLocation" => {
-            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr(memory, a.u(2))).into_owned();
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr_at(memory, a.p(2))).into_owned();
             cur(ctx, thread, |c, _| {
                 if let Some(p) = c.objects.programs.get_mut(&a.u(0)) {
                     p.frag_bindings.insert(text, a.u(1));
@@ -816,7 +822,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetShaderiv" | "glGetProgramiv" | "glGetObjectParameterivARB" | "glGetObjectParameterfvARB" => {
-            let (object, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let (object, pname, out) = (a.u(0), a.u(1), a.p(2));
             let value = cur(ctx, thread, |c, _| -> Option<u32> {
                 if let Some(s) = c.objects.shaders.get(&object) {
                     return Some(match pname {
@@ -850,14 +856,14 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             match value {
                 Some(v) => {
                     let bits = if name == "glGetObjectParameterfvARB" { (v as f32).to_bits() } else { v };
-                    let _ = memory.write_u32(out, bits);
+                    let _ = memory.write_u32_at(out, bits);
                 }
                 None => cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_ENUM)),
             }
             0
         }
         "glGetShaderInfoLog" | "glGetProgramInfoLog" | "glGetInfoLogARB" | "glGetShaderSource" => {
-            let (object, size, length, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let (object, size, length, out) = (a.u(0), a.u(1), a.p(2), a.p(3));
             let text = cur(ctx, thread, |c, _| {
                 if name == "glGetShaderSource" {
                     return c.objects.shaders.get(&object).map(|s| s.source.clone()).unwrap_or_default();
@@ -873,20 +879,20 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetAttachedShaders" => {
-            let (program, max, count, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let (program, max, count, out) = (a.u(0), a.u(1), a.p(2), a.p(3));
             let shaders = cur(ctx, thread, |c, _| c.objects.programs.get(&program).map(|p| p.shaders.clone()).unwrap_or_default());
             let n = (shaders.len() as u32).min(max);
             for (i, s) in shaders.iter().take(n as usize).enumerate() {
-                let _ = memory.write_u32(out + 4 * i as u32, *s);
+                let _ = memory.write_u32_at(out + 4 * i as u64, *s);
             }
             if count != 0 {
-                let _ = memory.write_u32(count, n);
+                let _ = memory.write_u32_at(count, n);
             }
             0
         }
         "glGetHandleARB" => u64::from(cur(ctx, thread, |c, _| c.program)),
         "glGetAttribLocation" | "glGetUniformLocation" | "glGetFragDataLocation" | "glGetUniformBlockIndex" => {
-            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr(memory, a.u(1))).into_owned();
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr_at(memory, a.p(1))).into_owned();
             let program = a.u(0);
             let v = cur(ctx, thread, |c, _| {
                 let Some(p) = c.objects.programs.get(&program) else {
@@ -912,7 +918,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             v as u32 as u64
         }
         "glGetActiveUniform" | "glGetActiveAttrib" => {
-            let (program, index, size, length, out_size, out_type, out_name) = (a.u(0), a.u(1), a.u(2), a.u(3), a.u(4), a.u(5), a.u(6));
+            let (program, index, size, length, out_size, out_type, out_name) = (a.u(0), a.u(1), a.u(2), a.p(3), a.p(4), a.p(5), a.p(6));
             let found = cur(ctx, thread, |c, _| {
                 let p = c.objects.programs.get(&program)?;
                 if name == "glGetActiveUniform" {
@@ -924,8 +930,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             match found {
                 Some((text, n, kind)) => {
                     write_string(memory, &text, size, length, out_name);
-                    let _ = memory.write_u32(out_size, n);
-                    let _ = memory.write_u32(out_type, kind);
+                    let _ = memory.write_u32_at(out_size, n);
+                    let _ = memory.write_u32_at(out_type, kind);
                 }
                 None => cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_VALUE)),
             }
@@ -940,7 +946,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetActiveUniformBlockiv" => {
-            let (program, block, pname, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let (program, block, pname, out) = (a.u(0), a.u(1), a.u(2), a.p(3));
             let v = cur(ctx, thread, |c, _| {
                 let p = c.objects.programs.get(&program)?;
                 let b = p.linked.as_ref()?.layout.blocks.get(block as usize)?;
@@ -954,12 +960,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 })
             });
             if let Some(v) = v {
-                let _ = memory.write_u32(out, v);
+                let _ = memory.write_u32_at(out, v);
             }
             0
         }
         "glGetActiveUniformBlockName" => {
-            let (program, block, size, length, out) = (a.u(0), a.u(1), a.u(2), a.u(3), a.u(4));
+            let (program, block, size, length, out) = (a.u(0), a.u(1), a.u(2), a.p(3), a.p(4));
             let text = cur(ctx, thread, |c, _| {
                 c.objects.programs.get(&program).and_then(|p| p.linked.as_ref()?.layout.blocks.get(block as usize).map(|b| b.name.clone())).unwrap_or_default()
             });
@@ -977,7 +983,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     (parts.next().unwrap_or(4), parts.next().unwrap_or(4))
                 }
             };
-            let (location, count, transpose, at) = (a.i(0), a.u(1), a.u(2) & 0xFF != 0, a.u(3));
+            let (location, count, transpose, at) = (a.i(0), a.u(1), a.u(2) & 0xFF != 0, a.p(3));
             let values = read_floats(memory, at, (columns * rows * count.min(4096)) as usize);
             cur(ctx, thread, |c, _| {
                 let ok = c.objects.programs.get_mut(&c.program).is_some_and(|p| p.set_matrix(location, columns, rows, count, transpose, &values));
@@ -1001,7 +1007,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             let location = a.i(0);
             let (elements, values) = if pointer {
                 let elements = a.u(1).min(4096);
-                (elements, read_words(memory, a.u(2), (elements * count) as usize))
+                (elements, read_words(memory, a.p(2), (elements * count) as usize))
             } else {
                 (1, (1..=count as usize).map(|i| if kind == 'f' { a.f(i).to_bits() } else { a.u(i) }).collect())
             };
@@ -1014,12 +1020,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetUniformfv" | "glGetUniformiv" | "glGetUniformuiv" => {
-            let (program, location, out) = (a.u(0), a.i(1), a.u(2));
+            let (program, location, out) = (a.u(0), a.i(1), a.p(2));
             let values = cur(ctx, thread, |c, _| c.objects.programs.get(&program).and_then(|p| p.get_uniform(location)));
             if let Some((values, _base)) = values {
                 for (i, v) in values.iter().enumerate() {
                     let bits = if name == "glGetUniformfv" { (*v as f32).to_bits() } else { *v as i64 as u32 };
-                    let _ = memory.write_u32(out + 4 * i as u32, bits);
+                    let _ = memory.write_u32_at(out + 4 * i as u64, bits);
                 }
             }
             0
@@ -1032,22 +1038,22 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glDrawElementsInstanced" | "glDrawElementsBaseVertex" => {
             let (instances, base) = if name == "glDrawElementsInstanced" { (a.u(4), 0) } else { (1, a.i(4)) };
-            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(1), a.u(2), a.u(3)), instances, base);
+            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(1), a.u(2), a.p(3)), instances, base);
             cur(ctx, thread, |c, _| c.command(cmd));
             0
         }
         "glDrawElementsInstancedBaseVertex" => {
-            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(1), a.u(2), a.u(3)), a.u(4), a.i(5));
+            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(1), a.u(2), a.p(3)), a.u(4), a.i(5));
             cur(ctx, thread, |c, _| c.command(cmd));
             0
         }
         "glDrawRangeElementsBaseVertex" => {
-            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(3), a.u(4), a.u(5)), 1, a.i(6));
+            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(3), a.u(4), a.p(5)), 1, a.i(6));
             cur(ctx, thread, |c, _| c.command(cmd));
             0
         }
         "glMultiDrawArrays" => {
-            let (mode, firsts, counts, n) = (a.u(0), a.u(1), a.u(2), a.u(3).min(65536));
+            let (mode, firsts, counts, n) = (a.u(0), a.p(1), a.p(2), a.u(3).min(65536));
             let f = read_words(memory, firsts, n as usize);
             let k = read_words(memory, counts, n as usize);
             for i in 0..n as usize {
@@ -1057,10 +1063,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glMultiDrawElements" => {
-            let (mode, counts, kind, offsets, n) = (a.u(0), a.u(1), a.u(2), a.u(3), a.u(4).min(65536));
+            // (The counts, the array of index pointers and each of them
+            // whole, #2226.)
+            let (mode, counts, kind, offsets, n) = (a.u(0), a.p(1), a.u(2), a.p(3), a.u(4).min(65536));
             let k = read_words(memory, counts, n as usize);
             for i in 0..n {
-                let offset = if wide { memory.read_u64(offsets + i * 8).unwrap_or(0) as u32 } else { memory.read_u32(offsets + i * 4).unwrap_or(0) };
+                let offset = if wide { memory.read_u64_at(offsets + u64::from(i) * 8).unwrap_or(0) } else { u64::from(memory.read_u32_at(offsets + u64::from(i) * 4).unwrap_or(0)) };
                 let cmd = draw(ctx, memory, thread, mode, Indices::Elements(k[i as usize], kind, offset), 1, 0);
                 cur(ctx, thread, |c, _| c.command(cmd));
             }
@@ -1068,7 +1076,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         // ── Framebuffers and renderbuffers ──────────────────────────
         "glGenFramebuffers" | "glGenRenderbuffers" => {
-            let (n, out) = (a.u(0), a.u(1));
+            let (n, out) = (a.u(0), a.p(1));
             let fb = name == "glGenFramebuffers";
             let mut next = cur(ctx, thread, |c, _| if fb { c.objects.next_framebuffer } else { c.objects.next_renderbuffer });
             let taken: Vec<u32> = cur(ctx, thread, |c, _| {
@@ -1089,7 +1097,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glDeleteFramebuffers" => {
-            let list = names(memory, a.u(0), a.u(1));
+            let list = names(memory, a.u(0), a.p(1));
             cur(ctx, thread, |c, _| {
                 for f in list.into_iter().filter(|f| *f != 0) {
                     if c.draw_framebuffer == f {
@@ -1104,7 +1112,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glDeleteRenderbuffers" => {
-            let list = names(memory, a.u(0), a.u(1));
+            let list = names(memory, a.u(0), a.p(1));
             cur(ctx, thread, |c, _| {
                 for r in list {
                     c.objects.renderbuffers.remove(&r);
@@ -1150,7 +1158,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetRenderbufferParameteriv" => {
-            let (pname, out) = (a.u(1), a.u(2));
+            let (pname, out) = (a.u(1), a.p(2));
             let v = cur(ctx, thread, |c, _| {
                 c.objects.renderbuffers.get(&c.renderbuffer).map_or(0, |r| match pname {
                     0x8D42 => r.width,
@@ -1162,7 +1170,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     _ => 0,
                 })
             });
-            let _ = memory.write_u32(out, v);
+            let _ = memory.write_u32_at(out, v);
             0
         }
         "glFramebufferTexture2D" | "glFramebufferTexture" | "glFramebufferTexture3D" | "glFramebufferTextureLayer" => {
@@ -1218,7 +1226,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             }))
         }
         "glGetFramebufferAttachmentParameteriv" => {
-            let (target, point, pname, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let (target, point, pname, out) = (a.u(0), a.u(1), a.u(2), a.p(3));
             let v = cur(ctx, thread, |c, _| {
                 let f = if target == 0x8CA8 { c.read_framebuffer } else { c.draw_framebuffer };
                 let fb = c.objects.framebuffers.get(&f)?;
@@ -1241,7 +1249,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 })
             });
             if let Some(v) = v {
-                let _ = memory.write_u32(out, v);
+                let _ = memory.write_u32_at(out, v);
             }
             0
         }
@@ -1259,7 +1267,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glDrawBuffers" => {
-            let (n, at) = (a.u(0).min(8), a.u(1));
+            let (n, at) = (a.u(0).min(8), a.p(1));
             let buffers = read_words(memory, at, n as usize);
             cur(ctx, thread, |c, _| c.command(Cmd::DrawBuffers(buffers)));
             0
@@ -1281,10 +1289,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glFogCoordfv" | "glFogCoorddv" => {
             let v = if name.ends_with("dv") {
-                let bytes = memory.read_bytes(a.u(0), 8).unwrap_or_default();
+                let bytes = memory.read_bytes_at(a.p(0), 8).unwrap_or_default();
                 bytes.get(..8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32)
             } else {
-                read_floats(memory, a.u(0), 1)[0]
+                read_floats(memory, a.p(0), 1)[0]
             };
             cur(ctx, thread, |c, _| c.command(Cmd::FogCoord(v)));
             0
@@ -1300,10 +1308,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         n if n.starts_with("glWindowPos") => {
             let count = if n.starts_with("glWindowPos3") { 3 } else { 2 };
             let v: Vec<f32> = match &n[12..] {
-                "fv" => read_floats(memory, a.u(0), count),
-                "iv" => read_words(memory, a.u(0), count).into_iter().map(|x| x as i32 as f32).collect(),
+                "fv" => read_floats(memory, a.p(0), count),
+                "iv" => read_words(memory, a.p(0), count).into_iter().map(|x| x as i32 as f32).collect(),
                 "dv" => {
-                    let bytes = memory.read_bytes(a.u(0), count * 8).unwrap_or_default();
+                    let bytes = memory.read_bytes_at(a.p(0), count * 8).unwrap_or_default();
                     (0..count).map(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32)).collect()
                 }
                 "f" | "d" => (0..count).map(|i| a.f(i)).collect(),
@@ -1335,18 +1343,18 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         "glTexParameterIiv" | "glTexParameterIuiv" => {
             // The values as they are (an integer texture's border colour
             // unnormalised).
-            let (target, pname, at) = (a.u(0), a.u(1), a.u(2));
+            let (target, pname, at) = (a.u(0), a.u(1), a.p(2));
             let n = if pname == gl::GL_TEXTURE_BORDER_COLOR { 4 } else { 1 };
             let mut value = [0.0; 4];
             for (i, slot) in value.iter_mut().enumerate().take(n) {
-                let bits = memory.read_u32(at + i as u32 * 4).unwrap_or(0);
+                let bits = memory.read_u32_at(at + i as u64 * 4).unwrap_or(0);
                 *slot = if name == "glTexParameterIiv" { bits as i32 as f32 } else { bits as f32 };
             }
             cur(ctx, thread, |c, _| c.command(Cmd::TexParameterOf(target, pname, value)));
             0
         }
         "glGetTexParameterIiv" | "glGetTexParameterIuiv" => {
-            let (target, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let (target, pname, out) = (a.u(0), a.u(1), a.p(2));
             let values = cur(ctx, thread, |c, _| {
                 let values = c.tex_parameter_values(target, pname);
                 if values.is_none() {
@@ -1356,7 +1364,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             });
             for (i, v) in values.unwrap_or_default().iter().enumerate() {
                 let bits = if name == "glGetTexParameterIiv" { v.round() as i32 as u32 } else { v.round().max(0.0) as u32 };
-                let _ = memory.write_u32(out + i as u32 * 4, bits);
+                let _ = memory.write_u32_at(out + i as u64 * 4, bits);
             }
             0
         }
@@ -1396,7 +1404,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             match (name, buffer) {
                 ("glClearBufferfv", 0x1800) => {
                     // GL_COLOR: the draw buffer's colour.
-                    let v = read_floats(memory, a.u(2), 4);
+                    let v = read_floats(memory, a.p(2), 4);
                     cur(ctx, thread, |c, _| {
                         let saved = c.clear_color;
                         c.command(Cmd::ClearColor([v[0], v[1], v[2], v[3]]));
@@ -1406,7 +1414,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 }
                 ("glClearBufferfv", 0x1801) | ("glClearBufferfi", _) => {
                     // GL_DEPTH, or GL_DEPTH_STENCIL's depth and stencil.
-                    let d = if name == "glClearBufferfi" { a.f(2) } else { read_floats(memory, a.u(2), 1)[0] };
+                    let d = if name == "glClearBufferfi" { a.f(2) } else { read_floats(memory, a.p(2), 1)[0] };
                     let stencil = (name == "glClearBufferfi").then(|| a.u(3));
                     cur(ctx, thread, |c, _| {
                         let saved = (c.clear_depth, c.clear_stencil);
@@ -1422,7 +1430,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 }
                 ("glClearBufferiv", 0x1802) => {
                     // GL_STENCIL.
-                    let s = memory.read_u32(a.u(2)).unwrap_or(0);
+                    let s = memory.read_u32_at(a.p(2)).unwrap_or(0);
                     cur(ctx, thread, |c, _| {
                         let saved = c.clear_stencil;
                         c.command(Cmd::ClearStencil(s));
@@ -1448,24 +1456,24 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             }
         }
         "glGetIntegeri_v" | "glGetBooleani_v" => {
-            let (pname, index, out) = (a.u(0), a.u(1), a.u(2));
+            let (pname, index, out) = (a.u(0), a.u(1), a.p(2));
             let v = cur(ctx, thread, |c, _| match pname {
                 0x8A28 => c.uniform_buffers.get(index as usize).map_or(0, |b| b.0), // GL_UNIFORM_BUFFER_BINDING
                 0x8A29 => c.uniform_buffers.get(index as usize).map_or(0, |b| b.1),
                 0x8A2A => c.uniform_buffers.get(index as usize).map_or(0, |b| b.2),
                 _ => 0,
             });
-            let _ = memory.write_u32(out, v);
+            let _ = memory.write_u32_at(out, v);
             0
         }
         "glGetInteger64v" => {
-            let (pname, out) = (a.u(0), a.u(1));
+            let (pname, out) = (a.u(0), a.p(1));
             let v: u64 = match pname {
                 0x9111 => u64::MAX, // GL_MAX_SERVER_WAIT_TIMEOUT
                 0x8A30 => 65536,    // GL_MAX_UNIFORM_BLOCK_SIZE
                 _ => cur(ctx, thread, |c, client| super::api::integer64(c, client, pname)),
             };
-            let _ = memory.write_u64(out, v);
+            let _ = memory.write_u64_at(out, v);
             0
         }
         // Everything is finished when a call returns: syncs and queries
@@ -1476,21 +1484,21 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         "glClientWaitSync" => 0x911A, // GL_ALREADY_SIGNALED
         "glWaitSync" => 0,
         "glGetSynciv" => {
-            let (pname, out, length) = (a.u(1), a.u(4), a.u(3));
+            let (pname, out, length) = (a.u(1), a.p(4), a.p(3));
             let v = match pname {
                 0x9112 => 0x9116, // GL_OBJECT_TYPE: SYNC_FENCE
                 0x9113 => 0x9119, // GL_SYNC_STATUS: SIGNALED
                 0x9114 => 0x9117, // GL_SYNC_CONDITION
                 _ => 0,
             };
-            let _ = memory.write_u32(out, v);
+            let _ = memory.write_u32_at(out, v);
             if length != 0 {
-                let _ = memory.write_u32(length, 1);
+                let _ = memory.write_u32_at(length, 1);
             }
             0
         }
         "glGenQueries" | "glGenSamplers" => {
-            let (n, out) = (a.u(0).min(65536), a.u(1));
+            let (n, out) = (a.u(0).min(65536), a.p(1));
             let names: Vec<u32> = cur(ctx, thread, |c, _| {
                 let o = &mut c.objects;
                 (0..n)
@@ -1508,12 +1516,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     .collect()
             });
             for (i, n) in names.iter().enumerate() {
-                let _ = memory.write_u32(out + 4 * i as u32, *n);
+                let _ = memory.write_u32_at(out + 4 * i as u64, *n);
             }
             0
         }
         "glDeleteQueries" | "glDeleteSamplers" => {
-            let names = read_words(memory, a.u(1), a.u(0).min(65536) as usize);
+            let names = read_words(memory, a.p(1), a.u(0).min(65536) as usize);
             cur(ctx, thread, |c, _| {
                 for n in names {
                     if name == "glDeleteQueries" {
@@ -1541,12 +1549,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             let value: [f32; 4] = match name {
                 "glSamplerParameterfv" => {
                     let n = if pname == 0x1004 { 4 } else { 1 };
-                    let v = read_floats(memory, a.u(2), n);
+                    let v = read_floats(memory, a.p(2), n);
                     core::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0))
                 }
                 "glSamplerParameteriv" => {
                     let n = if pname == 0x1004 { 4 } else { 1 };
-                    let v = read_words(memory, a.u(2), n);
+                    let v = read_words(memory, a.p(2), n);
                     // A border colour's integers are normalized.
                     core::array::from_fn(|i| v.get(i).map_or(0.0, |&x| if n == 4 { x as i32 as f32 / i32::MAX as f32 } else { x as i32 as f32 }))
                 }
@@ -1563,11 +1571,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetSamplerParameteriv" | "glGetSamplerParameterfv" => {
-            let (sampler, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let (sampler, pname, out) = (a.u(0), a.u(1), a.p(2));
             let v = cur(ctx, thread, |c, _| c.objects.samplers.get(&sampler).and_then(|p| p.get(pname)).unwrap_or_default());
             for (i, x) in v.iter().enumerate() {
                 let bits = if name.ends_with("fv") { x.to_bits() } else { *x as i32 as u32 };
-                let _ = memory.write_u32(out + 4 * i as u32, bits);
+                let _ = memory.write_u32_at(out + 4 * i as u64, bits);
             }
             0
         }
@@ -1614,7 +1622,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 0x8864 => 64,                                                // GL_QUERY_COUNTER_BITS
                 _ => 0,
             });
-            let _ = memory.write_u32(a.u(2), v);
+            let _ = memory.write_u32_at(a.p(2), v);
             0
         }
         "glGetQueryObjectiv" | "glGetQueryObjectuiv" | "glGetQueryObjecti64v" | "glGetQueryObjectui64v" => {
@@ -1624,7 +1632,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 0x8867 => 1,
                 _ => c.objects.queries.get(&id).map_or(0, |q| q.result),
             });
-            let _ = if name.contains("64") { memory.write_u64(a.u(2), v) } else { memory.write_u32(a.u(2), v.min(u64::from(u32::MAX)) as u32) };
+            let _ = if name.contains("64") { memory.write_u64_at(a.p(2), v) } else { memory.write_u32_at(a.p(2), v.min(u64::from(u32::MAX)) as u32) };
             0
         }
         "glTexImage3D" => {
@@ -1636,7 +1644,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 cur(ctx, thread, |c, _| c.command(Cmd::Error(error)));
             } else {
                 let size = [a.u(3), a.u(4), a.u(5)];
-                let cmd = super::api::tex_upload(ctx, memory, thread, target, level, internal, size, None, a.u(7), a.u(8), a.u(9));
+                let cmd = super::api::tex_upload(ctx, memory, thread, target, level, internal, size, None, a.u(7), a.u(8), a.p(9));
                 let failed = matches!(cmd, Cmd::Error(_));
                 let cmd = super::api::with_border(cmd, border as u32);
                 cur(ctx, thread, |c, _| {
@@ -1652,7 +1660,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             // (target, level, x, y, z, width, height, depth, format, type, pixels).
             let size = [a.u(5).min(4096), a.u(6).min(4096), a.u(7).min(2048)];
             let offset = Some([a.i(2), a.i(3), a.i(4)]);
-            let cmd = super::api::tex_upload(ctx, memory, thread, a.u(0), a.u(1), 0, size, offset, a.u(8), a.u(9), a.u(10));
+            let cmd = super::api::tex_upload(ctx, memory, thread, a.u(0), a.u(1), 0, size, offset, a.u(8), a.u(9), a.p(10));
             cur(ctx, thread, |c, _| c.command(cmd));
             0
         }
@@ -1662,12 +1670,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             // depth after h; 1D: no h; sub: (target, level, x, y, w, h,
             // format, size, data), 1D without y and h, 3D with z and d.
             let (internal, size, offset, bytes, data) = match name {
-                "glCompressedTexImage3D" => (a.u(2), [a.u(3), a.u(4), a.u(5)], None, a.u(7), a.u(8)),
-                "glCompressedTexImage1D" => (a.u(2), [a.u(3), 1, 1], None, a.u(5), a.u(6)),
-                "glCompressedTexSubImage2D" => (a.u(6), [a.u(4), a.u(5), 1], Some([a.i(2), a.i(3), 0]), a.u(7), a.u(8)),
-                "glCompressedTexSubImage1D" => (a.u(4), [a.u(3), 1, 1], Some([a.i(2), 0, 0]), a.u(5), a.u(6)),
-                "glCompressedTexSubImage3D" => (a.u(8), [a.u(5), a.u(6), a.u(7)], Some([a.i(2), a.i(3), a.i(4)]), a.u(9), a.u(10)),
-                _ => (a.u(2), [a.u(3), a.u(4), 1], None, a.u(6), a.u(7)),
+                "glCompressedTexImage3D" => (a.u(2), [a.u(3), a.u(4), a.u(5)], None, a.u(7), a.p(8)),
+                "glCompressedTexImage1D" => (a.u(2), [a.u(3), 1, 1], None, a.u(5), a.p(6)),
+                "glCompressedTexSubImage2D" => (a.u(6), [a.u(4), a.u(5), 1], Some([a.i(2), a.i(3), 0]), a.u(7), a.p(8)),
+                "glCompressedTexSubImage1D" => (a.u(4), [a.u(3), 1, 1], Some([a.i(2), 0, 0]), a.u(5), a.p(6)),
+                "glCompressedTexSubImage3D" => (a.u(8), [a.u(5), a.u(6), a.u(7)], Some([a.i(2), a.i(3), a.i(4)]), a.u(9), a.p(10)),
+                _ => (a.u(2), [a.u(3), a.u(4), 1], None, a.u(6), a.p(7)),
             };
             // The advertised limits, and no more texels than are decoded
             // (each side was 8192: 8 TiB of texels in 3D, #351).
@@ -1716,7 +1724,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glGetCompressedTexImage" | "glGetCompressedTexImageARB" => {
-            super::api::get_compressed_tex_image(ctx, memory, thread, a.u(0), a.i(1), a.u(2));
+            super::api::get_compressed_tex_image(ctx, memory, thread, a.u(0), a.i(1), a.p(2));
             0
         }
         "glTexImage2DMultisample" | "glTexStorage2DMultisample" | "glTexImage3DMultisample" | "glTexStorage3DMultisample" => {
@@ -1771,7 +1779,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         "glGetMultisamplefv" => {
             // GL_SAMPLE_POSITION of the draw framebuffer's samples: the
             // rasterizer's pattern, y up.
-            let (pname, index, out) = (a.u(0), a.u(1), a.u(2));
+            let (pname, index, out) = (a.u(0), a.u(1), a.p(2));
             let position = cur(ctx, thread, |c, _| {
                 let count = c.sample_buffers.as_ref().map_or(1, |s| s.count);
                 let positions = crate::win32::raster::sample_positions(count);
@@ -1787,8 +1795,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 }
             });
             if let Some((x, y)) = position {
-                let _ = memory.write_u32(out, x.to_bits());
-                let _ = memory.write_u32(out + 4, y.to_bits());
+                let _ = memory.write_u32_at(out, x.to_bits());
+                let _ = memory.write_u32_at(out + 4, y.to_bits());
             }
             0
         }
@@ -1825,7 +1833,7 @@ fn vertex_attrib(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, na
         _ => (0x1405, 4),
     };
     let value: [u32; 4] = if pointer {
-        let bytes = memory.read_bytes(a.u(1), count * size).unwrap_or_default();
+        let bytes = memory.read_bytes_at(a.p(1), count * size).unwrap_or_default();
         let at = Attrib { size: count as u32, kind: gl_kind, normalized, integer, ..Attrib::default() };
         decode_attrib(&bytes, 0, &at)
     } else {
@@ -1871,7 +1879,7 @@ pub enum Indices {
     /// First, count.
     Range(u32, u32),
     /// Count, index type, offset into the element buffer (or address).
-    Elements(u32, u32, u32),
+    Elements(u32, u32, u64),
 }
 
 /// Where an array's elements are: its bytes from the element at
@@ -1939,7 +1947,7 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
             });
             let bytes = match from_buffer {
                 Some(b) => b,
-                None => memory.read_bytes(offset, count as usize * size).unwrap_or_default(),
+                None => memory.read_bytes_at(offset, count as usize * size).unwrap_or_default(),
             };
             (0..count as usize)
                 .map(|i| match size {
@@ -2007,7 +2015,7 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
         let bytes = bytes.unwrap_or_else(|| {
             let step = at.step() as usize;
             let length = (h - l) as usize * step + at.element_size() as usize;
-            memory.read_bytes(at.pointer.wrapping_add(l * at.step()), length.min(64 << 20)).unwrap_or_default()
+            memory.read_bytes_at(at.pointer.wrapping_add(u64::from(l * at.step())), length.min(64 << 20)).unwrap_or_default()
         });
         Source { attrib: *at, first: l, bytes }
     };

@@ -14,7 +14,7 @@ fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client
     let fetch = |memory: &mut dyn GuestMemory, array: &Array, normalize: bool| -> Vec<f32> {
         let size = if array.size == 0 { 4 } else { array.size };
         let stride = if array.stride != 0 { array.stride } else { size * type_size(array.kind) };
-        read_values(memory, array.pointer + index * stride, array.kind, size as usize, normalize)
+        read_values(memory, array.pointer + u64::from(index) * u64::from(stride), array.kind, size as usize, normalize)
     };
     if !client.vertex.enabled {
         return None;
@@ -53,7 +53,7 @@ fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client
 
 /// glGetPointerv's pointer `pname`: the arrays' and the selection and
 /// feedback buffers'; None for another name.
-pub(super) fn pointer_of(c: &Context, client: &Client, pname: u32) -> Option<u32> {
+pub(super) fn pointer_of(c: &Context, client: &Client, pname: u32) -> Option<u64> {
     Some(match pname {
         0x808E => client.vertex.pointer,   // GL_VERTEX_ARRAY_POINTER
         0x808F => client.normal.pointer,   // GL_NORMAL_ARRAY_POINTER
@@ -72,7 +72,7 @@ pub(super) fn pointer_of(c: &Context, client: &Client, pname: u32) -> Option<u32
 }
 
 /// glInterleavedArrays: the arrays of a packed layout.
-pub(super) fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u32, pointer: u32) {
+pub(super) fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u32, pointer: u64) {
     // (texcoord size, colour size and type, normal, vertex size, size in bytes)
     let (t, c, ckind, n, v, size) = match format {
         0x2A20 => (0, 0, 0, false, 2, 8),             // GL_V2F
@@ -93,11 +93,11 @@ pub(super) fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u3
     };
     let stride = if stride == 0 { size } else { stride };
     with_current(ctx, thread, |_, client| {
-        let mut offset = 0;
+        let mut offset = 0u64;
         client.texcoord = Array { enabled: t > 0, size: t, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };
-        offset += t * 4;
+        offset += u64::from(t * 4);
         client.color = Array { enabled: c > 0, size: c, kind: ckind, stride, pointer: pointer + offset, buffer: 0 };
-        offset += if ckind == GL_UNSIGNED_BYTE { 4 } else { c * 4 };
+        offset += u64::from(if ckind == GL_UNSIGNED_BYTE { 4 } else { c * 4 });
         client.normal = Array { enabled: n, size: 3, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };
         offset += if n { 12 } else { 0 };
         client.vertex = Array { enabled: true, size: v, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };

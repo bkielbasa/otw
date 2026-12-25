@@ -110,3 +110,5 @@ mod tests_plain;
 mod tests_bands;
 #[cfg(test)]
 mod tests_blit;
+#[cfg(test)]
+mod tests_high;

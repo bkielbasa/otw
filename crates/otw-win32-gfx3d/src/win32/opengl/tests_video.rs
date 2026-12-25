@@ -595,7 +595,7 @@ fn a_draw_is_shaded_without_the_process_lock() {
             size: 2,
             kind: 0x1406,
             stride: 16,
-            pointer: base + if i == 0 { 0 } else { 8 },
+            pointer: u64::from(base + if i == 0 { 0 } else { 8 }),
             ..Default::default()
         };
     }

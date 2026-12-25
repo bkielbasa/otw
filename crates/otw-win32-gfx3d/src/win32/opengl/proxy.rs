@@ -17,7 +17,7 @@ use super::textures::{
     GL_TEXTURE_1D, GL_TEXTURE_1D_ARRAY, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_2D_MULTISAMPLE, GL_TEXTURE_2D_MULTISAMPLE_ARRAY, GL_TEXTURE_3D,
     GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_TEXTURE_RECTANGLE, MAX_SAMPLES,
 };
-use crate::win32::GuestMemory;
+use crate::win32::{GuestMemory, GuestMemoryAt};
 
 pub const GL_PROXY_TEXTURE_1D: u32 = 0x8063;
 pub const GL_PROXY_TEXTURE_2D: u32 = 0x8064;
@@ -442,10 +442,10 @@ pub(super) fn call(ctx: &crate::win32::ApiContext, memory: &mut dyn GuestMemory,
         "glTexImage2DMultisample" => with_current(ctx, thread, |c, _| c.proxy_multisample(target, a.u(1), a.u(2), [a.i(3), a.i(4), 1], a.u(5) & 0xFF != 0)),
         "glTexImage3DMultisample" => with_current(ctx, thread, |c, _| c.proxy_multisample(target, a.u(1), a.u(2), [a.i(3), a.i(4), a.i(5)], a.u(6) & 0xFF != 0)),
         "glGetTexLevelParameteriv" | "glGetTexLevelParameterfv" => {
-            let (level, pname, out) = (a.i(1), a.u(2), a.u(3));
+            let (level, pname, out) = (a.i(1), a.u(2), a.p(3));
             if let Some(v) = with_current(ctx, thread, |c, _| c.proxy_level_parameter(target, level, pname)).flatten() {
                 let bits = if name.ends_with("fv") { (v as f32).to_bits() } else { v };
-                let _ = memory.write_u32(out, bits);
+                let _ = memory.write_u32_at(out, bits);
             }
             Some(())
         }
