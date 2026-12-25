@@ -225,7 +225,9 @@ struct View {
 struct External {
     handler: u32,
     filter: u32,
-    context: u32,
+    /// The program's pvContext, whole: pointer-sized, a 64-bit program's
+    /// often a pointer to its own object above 4 GiB (#2100).
+    context: u64,
     /// MsiSetExternalUIRecord's (a record handle, not text).
     record: bool,
 }
@@ -734,7 +736,8 @@ impl Job {
                     block
                 };
                 self.waiting = Waiting::Message(kind, if external.record { argument } else { 0 });
-                return Action::Call(external.handler, vec![external.context, kind, argument]);
+                // (The context as the program gave it, all 64 bits.)
+                return Action::CallWide(external.handler, vec![external.context, u64::from(kind), u64::from(argument)]);
             }
             if let Some(code) = self.finished {
                 if let Some(ui) = self.ui.take() {
@@ -1507,12 +1510,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             previous
         }
-        // (handler, filter, context): the previous handler.
+        // (handler, filter, context): the previous handler, at its whole
+        // address (a 64-bit program's above 4 GiB, not the thunk OTW
+        // calls it through).
         "MsiSetExternalUIW" | "MsiSetExternalUIA" => {
-            let mut shared = ctx.shared.borrow_mut();
-            let previous = shared.ext.get_mut::<MsiState>().external.filter(|e| !e.record).map_or(0, |e| e.handler);
-            shared.ext.get_mut::<MsiState>().external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context: args[2], record: false });
-            previous
+            let context = w(2);
+            let previous = {
+                let mut shared = ctx.shared.borrow_mut();
+                let previous = shared.ext.get_mut::<MsiState>().external.filter(|e| !e.record).map_or(0, |e| e.handler);
+                shared.ext.get_mut::<MsiState>().external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context, record: false });
+                previous
+            };
+            let whole = crate::win32::x64::code_target(ctx, previous);
+            return Some(ApiOutcome { wide: Some(whole), ..ApiOutcome::new(previous, count) });
         }
         // (handler, filter, context, &previous)
         "MsiSetExternalUIRecord" => {
@@ -1523,8 +1533,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if previous_at != 0 {
                 let _ = memory.write_ptr_at(previous_at, crate::win32::x64::code_target(ctx, previous));
             }
+            let context = w(2);
             let mut shared = ctx.shared.borrow_mut();
-            shared.ext.get_mut::<MsiState>().external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context: args[2], record: true });
+            shared.ext.get_mut::<MsiState>().external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context, record: true });
             ERROR_SUCCESS
         }
         // (mode, file, attributes)
@@ -2306,3 +2317,5 @@ mod tests {
 
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod ui_high_tests;

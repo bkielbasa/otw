@@ -34,6 +34,11 @@ pub enum Action {
     /// Call the program's function with these arguments and say what it
     /// returned (stdcall or cdecl: the stub keeps the stack either way).
     Call(u32, Vec<u32>),
+    /// The same with the arguments whole: a 64-bit program's value that
+    /// is pointer-sized (a handler's context, often a pointer to its own
+    /// object above 4 GiB) reaches its function as it gave it (#2100).
+    /// The function is called at its whole address (`x64::code_target`).
+    CallWide(u32, Vec<u64>),
     /// The function returns this.
     Finish(u32),
 }
@@ -162,6 +167,11 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut job: Job, mut act
                 let result = memory.call_guest(function, args).unwrap_or(u32::MAX);
                 action = job.step(ctx, &mut *memory, result);
             }
+            Action::CallWide(function, ref args) => {
+                let target = crate::win32::x64::code_target(ctx, function);
+                let result = memory.call_guest_at(target, args).map_or(u32::MAX, |value| value as u32);
+                action = job.step(ctx, &mut *memory, result);
+            }
         }
     };
     job.finish(ctx);
@@ -171,8 +181,14 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut job: Job, mut act
 /// Write a job's next action into its block (and end it when it is done).
 fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, job: Option<Job>, action: Action) {
     let mut bytes = vec![0u8; BLOCK_SIZE as usize];
-    match action {
-        Action::Call(function, args) => {
+    // (The stub is a 32-bit process's: its values are 32 bits.)
+    let call = match action {
+        Action::Call(function, args) => Ok((function, args)),
+        Action::CallWide(function, args) => Ok((function, args.into_iter().map(|value| value as u32).collect())),
+        Action::Finish(value) => Err(value),
+    };
+    match call {
+        Ok((function, args)) => {
             bytes[0..4].copy_from_slice(&function.to_le_bytes());
             bytes[8..12].copy_from_slice(&(args.len().min(8) as u32).to_le_bytes());
             for (index, arg) in args.iter().take(8).enumerate() {
@@ -182,7 +198,7 @@ fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, job: Option<
                 ctx.shared.borrow_mut().jobs.jobs.insert(block, job);
             }
         }
-        Action::Finish(value) => {
+        Err(value) => {
             bytes[4] = 1;
             bytes[44..48].copy_from_slice(&value.to_le_bytes());
             if let Some(job) = job {
@@ -213,7 +229,7 @@ pub fn call_directly(ctx: &ApiContext, memory: &mut dyn GuestMemory, api: &str, 
     match start(ctx, memory, api, args) {
         (Some(job), action) => run(ctx, memory, job, action),
         (None, Action::Finish(value)) => value,
-        (None, Action::Call(..)) => 0,
+        (None, Action::Call(..) | Action::CallWide(..)) => 0,
     }
 }
 
