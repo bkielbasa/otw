@@ -557,13 +557,21 @@ fn wrap(
 /// its value, and the path as UTF-16. The call is OTW's own, so the path
 /// comes in UTF-8, whole (`crt::PathText`, #706); the buffer is OTW's,
 /// with room for the longest.
+///
+/// `args` are the A call's own, whole: it is made with them as its whole
+/// arguments (`x64::as_call`), not with the W call's. With the program's
+/// in place, an argument of its own that it gives as 0 (GetFullPathNameW's
+/// lpFilePart, which it writes itself) was taken by the A function for the
+/// program's pointer at that place when the pointer's low half was 0 (one
+/// at 0x8_0000_0000): it wrote a pointer into OTW's buffer there, also
+/// where the W call writes none.
 #[allow(clippy::too_many_arguments)]
 fn a_path_out(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,
     a_name: &'static str,
-    args: &[u32],
+    args: &[u64],
     buffer: usize,
     size: Option<usize>,
     caller: u32,
@@ -572,12 +580,13 @@ fn a_path_out(
     let room = TEXT_LARGEST * 3 + 1;
     let block = temps.alloc(ctx, room);
     let _ = memory.write_bytes(block, &[0]);
-    let mut a_args = args.to_vec();
-    a_args[buffer] = block;
+    let mut whole = args.to_vec();
+    whole[buffer] = u64::from(block);
     if let Some(size) = size {
-        a_args[size] = room;
+        whole[size] = u64::from(room);
     }
-    let value = call_a(ctx, memory, dll, a_name, &a_args, caller);
+    let a_args: Vec<u32> = whole.iter().map(|&value| value as u32).collect();
+    let value = crate::win32::x64::as_call(ctx, &whole, || call_a(ctx, memory, dll, a_name, &a_args, caller));
     let path = crate::win32::crt::path_wide(&read_cstr(memory, block));
     temps.free(ctx);
     (value, path)

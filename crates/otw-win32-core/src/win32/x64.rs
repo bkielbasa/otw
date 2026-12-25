@@ -2098,6 +2098,9 @@ mod tests {
 mod split_high_tests;
 
 #[cfg(test)]
+mod nested_high_tests;
+
+#[cfg(test)]
 mod heap_calls {
     #[allow(unused_imports)]
     use crate::platform as std;

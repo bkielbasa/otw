@@ -434,7 +434,7 @@ pub(super) fn native(
         // Paths given back whole, their lengths in UTF-16 units (#706).
         "GetFullPathNameW" => {
             let path = path_arg_at(ctx, memory, &mut temps, w(0));
-            let (value, full) = a_path_out(ctx, memory, dll, "GetFullPathNameA", &[path, 0, 0, 0], 2, Some(1), caller);
+            let (value, full) = a_path_out(ctx, memory, dll, "GetFullPathNameA", &[u64::from(path), 0, 0, 0], 2, Some(1), caller);
             if value == 0 {
                 0
             } else {
@@ -454,7 +454,7 @@ pub(super) fn native(
             if value == 0 { 0 } else { give_path(memory, w(1), args[0], &path) }
         }
         "GetModuleFileNameW" => {
-            let (value, path) = a_path_out(ctx, memory, dll, "GetModuleFileNameA", &[args[0], 0, 0], 1, Some(2), caller); // guard: values (the module's handle)
+            let (value, path) = a_path_out(ctx, memory, dll, "GetModuleFileNameA", &[w(0), 0, 0], 1, Some(2), caller);
             if value == 0 {
                 0
             } else if args[2] == 0 {
@@ -473,7 +473,7 @@ pub(super) fn native(
         // (directory, prefix, unique, buffer of MAX_PATH characters)
         "GetTempFileNameW" => {
             let (directory, prefix) = (path_arg_at(ctx, memory, &mut temps, w(0)), path_arg_at(ctx, memory, &mut temps, w(1)));
-            let (value, path) = a_path_out(ctx, memory, dll, "GetTempFileNameA", &[directory, prefix, args[2], 0], 3, None, caller); // guard: values (the number)
+            let (value, path) = a_path_out(ctx, memory, dll, "GetTempFileNameA", &[u64::from(directory), u64::from(prefix), u64::from(args[2]), 0], 3, None, caller);
             if value != 0 && w(3) != 0 {
                 write_wide_at(memory, w(3), &path[..path.len().min(259)], true);
             }
@@ -831,7 +831,7 @@ pub(super) fn native(
                     0
                 } else {
                     let size = args[1].min(32768);
-                    let (result, mut wide) = a_path_out(ctx, memory, dll, "SystemParametersInfoA", &[0x73, 0, 0, args[3]], 2, Some(1), caller);
+                    let (result, mut wide) = a_path_out(ctx, memory, dll, "SystemParametersInfoA", &[0x73, 0, 0, u64::from(args[3])], 2, Some(1), caller);
                     wide.truncate(size as usize - 1);
                     write_wide_at(memory, w(2), &wide, true);
                     result
