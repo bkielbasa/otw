@@ -35,7 +35,7 @@ use crate::platform::prelude::*;
 
 use super::{fail, set_error};
 use crate::win32::security::dpapi::{self, ERROR_INVALID_PARAMETER, ERROR_NOACCESS, ERROR_PASSWORD_RESTRICTION};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// CRYPTPROTECT_PROMPTSTRUCT's prompt flags.
 const PROMPT_ON_UNPROTECT: u32 = 0x1;
@@ -49,7 +49,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// A pointer of the program's width at `va`.
+/// A pointer of the program's width at `va` (the tests' low structures).
+#[cfg(test)]
 pub fn pointer(memory: &mut dyn GuestMemory, va: u32) -> u32 {
     if memory.ptr_size() == 8 {
         memory.read_u64(va).unwrap_or(0) as u32
@@ -58,6 +59,7 @@ pub fn pointer(memory: &mut dyn GuestMemory, va: u32) -> u32 {
     }
 }
 
+#[cfg(test)]
 pub fn write_pointer(memory: &mut dyn GuestMemory, va: u32, value: u32) {
     if memory.ptr_size() == 8 {
         let _ = memory.write_u64(va, u64::from(value));
@@ -66,15 +68,16 @@ pub fn write_pointer(memory: &mut dyn GuestMemory, va: u32, value: u32) {
     }
 }
 
-/// A DATA_BLOB's (cbData, pbData).
-fn blob_at(memory: &mut dyn GuestMemory, va: u32) -> (u32, u32) {
-    let size = memory.read_u32(va).unwrap_or(0);
-    let step = memory.ptr_size();
-    (size, pointer(memory, va + step))
+/// A DATA_BLOB's (cbData, pbData), the blob and its pointer whole (a
+/// 64-bit program's may be above 4 GiB, #2157).
+fn blob_at(memory: &mut dyn GuestMemory, va: u64) -> (u32, u64) {
+    let size = memory.read_u32_at(va).unwrap_or(0);
+    let step = u64::from(memory.ptr_size());
+    (size, memory.read_ptr_at(va + step).unwrap_or(0))
 }
 
 /// A DATA_BLOB's bytes; None for no blob or a NULL pbData.
-fn read_blob(memory: &mut dyn GuestMemory, va: u32) -> Option<Vec<u8>> {
+fn read_blob(memory: &mut dyn GuestMemory, va: u64) -> Option<Vec<u8>> {
     if va == 0 {
         return None;
     }
@@ -82,18 +85,19 @@ fn read_blob(memory: &mut dyn GuestMemory, va: u32) -> Option<Vec<u8>> {
     if data == 0 {
         return None;
     }
-    memory.read_bytes(data, size as usize)
+    memory.read_bytes_at(data, size as usize)
 }
 
 /// The optional entropy: none for no blob or an empty one.
-fn entropy(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
+fn entropy(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
     read_blob(memory, va).unwrap_or_default()
 }
 
-fn set_blob(memory: &mut dyn GuestMemory, va: u32, size: u32, data: u32) {
-    let _ = memory.write_u32(va, size);
-    let step = memory.ptr_size();
-    write_pointer(memory, va + step, data);
+/// A DATA_BLOB out at its whole address; `data` is OTW's block.
+fn set_blob(memory: &mut dyn GuestMemory, va: u64, size: u32, data: u32) {
+    let _ = memory.write_u32_at(va, size);
+    let step = u64::from(memory.ptr_size());
+    let _ = memory.write_ptr_at(va + step, u64::from(data));
 }
 
 /// `bytes` in a block of the program's heap (LocalFree frees it).
@@ -105,23 +109,27 @@ fn local_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u
     at
 }
 
+/// The functions take a 64-bit program's blobs, prompt, texts, outs and
+/// memory whole (#2157); the flags and sizes are DWORDs.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
         // (in, description, entropy, reserved, prompt, flags, out)
         "CryptProtectData" => {
-            let (input, out) = (p(0), p(6));
+            let (input, out) = (a[0], a[6]);
             let Some(data) = read_blob(memory, input).filter(|_| out != 0) else {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             };
-            if p(4) != 0 && p(5) & dpapi::CRYPTPROTECT_UI_FORBIDDEN != 0 {
-                let prompt = memory.read_u32(p(4) + 4).unwrap_or(0);
+            // CRYPTPROTECT_PROMPTSTRUCT: cbSize, then dwPromptFlags at 4 in
+            // both widths.
+            if a[4] != 0 && p(5) & dpapi::CRYPTPROTECT_UI_FORBIDDEN != 0 {
+                let prompt = memory.read_u32_at(a[4] + 4).unwrap_or(0);
                 if prompt & (PROMPT_ON_PROTECT | PROMPT_ON_UNPROTECT) != 0 {
                     return Some(fail(ctx, ERROR_PASSWORD_RESTRICTION));
                 }
             }
-            let description = super::read_text(memory, p(1), true);
-            let entropy = entropy(memory, p(2));
+            let description = super::read_text_at(memory, a[1], true);
+            let entropy = entropy(memory, a[2]);
             let token = ctx.shared.borrow().token.clone();
             let blob = dpapi::protect(&token, &data, &description, &entropy, p(5));
             let at = local_copy(ctx, memory, &blob);
@@ -131,19 +139,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (in, description out, entropy, reserved, prompt, flags, out)
         "CryptUnprotectData" => {
-            let (input, out) = (p(0), p(6));
+            let (input, out) = (a[0], a[6]);
             let Some(blob) = read_blob(memory, input).filter(|_| out != 0) else {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             };
             let token = ctx.shared.borrow().token.clone();
-            match dpapi::unprotect(&token, &blob, &entropy(memory, p(2))) {
+            match dpapi::unprotect(&token, &blob, &entropy(memory, a[2])) {
                 Ok((data, description)) => {
                     let at = local_copy(ctx, memory, &data);
                     set_blob(memory, out, data.len() as u32, at);
-                    if p(1) != 0 {
+                    if a[1] != 0 {
                         let text: Vec<u8> = description.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
                         let at = local_copy(ctx, memory, &text);
-                        write_pointer(memory, p(1), at);
+                        let _ = memory.write_ptr_at(a[1], u64::from(at));
                     }
                     set_error(ctx, 0);
                     1
@@ -151,8 +159,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Err(code) => {
                     set_blob(memory, out, 0, 0);
                     // A blob too short to be read leaves it alone.
-                    if p(1) != 0 && code != ERROR_INVALID_PARAMETER {
-                        write_pointer(memory, p(1), 0);
+                    if a[1] != 0 && code != ERROR_INVALID_PARAMETER {
+                        let _ = memory.write_ptr_at(a[1], 0);
                     }
                     fail(ctx, code)
                 }
@@ -160,14 +168,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (data, size, flags)
         "CryptProtectMemory" | "CryptUnprotectMemory" => {
-            let (va, size, flags) = (p(0), p(1), p(2));
+            let (va, size, flags) = (a[0], p(1), p(2));
             if let Err(code) = dpapi::memory_args(size as usize, flags) {
                 return Some(fail(ctx, code));
             }
             if va == 0 {
                 return Some(fail(ctx, ERROR_NOACCESS));
             }
-            let Some(mut bytes) = memory.read_bytes(va, size as usize) else {
+            let Some(mut bytes) = memory.read_bytes_at(va, size as usize) else {
                 return Some(fail(ctx, ERROR_NOACCESS));
             };
             let (pid, sid) = {
@@ -180,7 +188,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 dpapi::unprotect_memory(&key, &mut bytes);
             }
-            let _ = memory.write_bytes(va, &bytes);
+            let _ = memory.write_bytes_at(va, &bytes);
             set_error(ctx, 0);
             1
         }
@@ -191,3 +199,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 #[path = "dpapi_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "dpapi_high_tests.rs"]
+mod high_tests;
