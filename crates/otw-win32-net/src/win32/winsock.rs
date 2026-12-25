@@ -991,7 +991,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             let requested = (args[0] & 0xffff) as u16;
             let (major, minor) = (requested & 0xff, requested >> 8);
             if major == 0 {
-                let _ = write_wsadata(memory, args[1], 0, 0x0101);
+                let _ = write_wsadata(memory, whole_arg_in(&shared, args, 1), 0, 0x0101);
                 shared.ext.get_mut::<WinSockState>().last_error = WSAVERNOTSUPPORTED;
                 ApiOutcome::new(WSAVERNOTSUPPORTED, count)
             } else {
@@ -1002,7 +1002,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                 };
                 shared.ext.get_mut::<WinSockState>().started = true;
                 shared.ext.get_mut::<WinSockState>().version = version;
-                let _ = write_wsadata(memory, args[1], version, high);
+                let _ = write_wsadata(memory, whole_arg_in(&shared, args, 1), version, high);
                 ok(shared.ext.get_mut::<WinSockState>(), 0, count)
             }
         }
@@ -1534,21 +1534,34 @@ fn read_cstr_limited(memory: &mut dyn GuestMemory, va: u64, max: usize) -> Vec<u
     }
 }
 
-fn write_wsadata(memory: &mut dyn GuestMemory, va: u32, version: u16, high: u16) -> Option<()> {
+/// The WSADATA at `va` (whole: a 64-bit program's may be above 4 GiB,
+/// #2055).
+fn write_wsadata(memory: &mut dyn GuestMemory, va: u64, version: u16, high: u16) -> Option<()> {
     if va == 0 {
         return None;
     }
     // WSADATA: wVersion, wHighVersion, szDescription[257],
     // szSystemStatus[129], iMaxSockets, iMaxUdpDg, lpVendorInfo (at 396,
     // aligned): 400 bytes. Writing more overruns callers' stack buffers.
-    let mut data = vec![0u8; 400];
+    // In a 64-bit process the Windows SDK has the two counts and the
+    // vendor pointer first (iMaxSockets 4, iMaxUdpDg 6, lpVendorInfo 8),
+    // then the two texts (szDescription 16, szSystemStatus 273): 408 bytes.
+    let x64 = memory.ptr_size() == 8;
+    let mut data = vec![0u8; if x64 { 408 } else { 400 }];
     data[0..2].copy_from_slice(&version.to_le_bytes());
     data[2..4].copy_from_slice(&high.to_le_bytes());
-    put_cstr(&mut data[4..261], b"WinSock 1.1");
-    put_cstr(&mut data[261..390], b"Running");
-    data[390..392].copy_from_slice(&256u16.to_le_bytes());
-    data[392..394].copy_from_slice(&8192u16.to_le_bytes());
-    memory.write_bytes(va, &data)
+    if x64 {
+        data[4..6].copy_from_slice(&256u16.to_le_bytes());
+        data[6..8].copy_from_slice(&8192u16.to_le_bytes());
+        put_cstr(&mut data[16..273], b"WinSock 1.1");
+        put_cstr(&mut data[273..402], b"Running");
+    } else {
+        put_cstr(&mut data[4..261], b"WinSock 1.1");
+        put_cstr(&mut data[261..390], b"Running");
+        data[390..392].copy_from_slice(&256u16.to_le_bytes());
+        data[392..394].copy_from_slice(&8192u16.to_le_bytes());
+    }
+    memory.write_bytes_at(va, &data)
 }
 
 fn put_cstr(target: &mut [u8], text: &[u8]) {

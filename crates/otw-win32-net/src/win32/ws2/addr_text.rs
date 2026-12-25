@@ -38,7 +38,7 @@ use crate::platform::prelude::*;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const SOCKET_ERROR: u32 = u32::MAX;
 const AF_INET: u32 = 2;
@@ -206,6 +206,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let set_error = |code: u32| crate::win32::winsock::set_last_error(ctx, code);
+    let whole = |index| crate::win32::x64::whole_arg(ctx, args, index);
     let fail = |code: u32| {
         set_error(code);
         Some(ApiOutcome::new(SOCKET_ERROR, count))
@@ -216,56 +217,60 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(size) = sockaddr_size(args[1]) else {
                 return fail(WSAEINVAL);
             };
-            if args[3] == 0 || args[4] == 0 || args[0] == 0 {
+            // (The text, the SOCKADDR and its length whole: a 64-bit
+            // program's may be above 4 GiB, #2055.)
+            let (text_at, name_at, length_at) = (whole(0), whole(3), whole(4));
+            if name_at == 0 || length_at == 0 || text_at == 0 {
                 return fail(WSAEFAULT);
             }
-            if memory.read_u32(args[4]).unwrap_or(0) < size {
-                let _ = memory.write_u32(args[4], size);
+            if memory.read_u32_at(length_at).unwrap_or(0) < size {
+                let _ = memory.write_u32_at(length_at, size);
                 return fail(WSAEFAULT);
             }
             let text = if name.ends_with('W') {
-                String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[0]))
+                String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, text_at))
             } else {
-                String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[0])).into_owned()
+                String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, text_at)).into_owned()
             };
-            let _ = memory.write_u32(args[4], size);
+            let _ = memory.write_u32_at(length_at, size);
             match string_to_address(&text, args[1]) {
                 Ok(bytes) => {
-                    let _ = memory.write_bytes(args[3], &bytes);
+                    let _ = memory.write_bytes_at(name_at, &bytes);
                     set_error(0);
                     Some(ApiOutcome::new(0, count))
                 }
                 Err(left) => {
-                    let _ = memory.write_bytes(args[3], &left);
+                    let _ = memory.write_bytes_at(name_at, &left);
                     fail(WSAEINVAL)
                 }
             }
         }
         // (SOCKADDR, its length, protocol info, buffer, &length)
         "WSAAddressToStringW" | "WSAAddressToStringA" => {
-            if args[0] == 0 {
+            let (address_at, buffer, length_at) = (whole(0), whole(3), whole(4));
+            if address_at == 0 {
                 return fail(WSAEINVAL);
             }
-            let address = memory.read_bytes(args[0], (args[1] as usize).min(128)).unwrap_or_default();
+            let address = memory.read_bytes_at(address_at, (args[1] as usize).min(128)).unwrap_or_default();
             let text = match address_to_string(&address) {
                 Ok(text) => text,
                 Err(code) => return fail(code),
             };
-            if args[3] == 0 || args[4] == 0 {
+            if buffer == 0 || length_at == 0 {
                 return fail(WSAEFAULT);
             }
             let wide = name.ends_with('W');
             let needed = text.len() as u32 + 1;
-            let room = memory.read_u32(args[4]).unwrap_or(0);
-            let _ = memory.write_u32(args[4], needed);
+            let room = memory.read_u32_at(length_at).unwrap_or(0);
+            let _ = memory.write_u32_at(length_at, needed);
             if room < needed {
                 return fail(WSAEFAULT);
             }
             if wide {
                 let units: Vec<u16> = text.encode_utf16().collect();
-                crate::win32::unicode::write_wide(memory, args[3], &units, true);
+                crate::win32::unicode::write_wide_at(memory, buffer, &units, true);
             } else {
-                let _ = memory.write_bytes(args[3], &[text.as_bytes(), &[0]].concat());
+                let _ = memory.write_bytes_at(buffer, &[text.as_bytes(), &[0]].concat());
             }
             set_error(0);
             Some(ApiOutcome::new(0, count))
@@ -273,16 +278,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (socket, value, &result): OTW's one provider is big-endian on
         // the wire, as the Internet's byte order is.
         "WSAHtonl" | "WSAHtons" | "WSANtohl" | "WSANtohs" => {
-            if args[2] == 0 {
+            let result_at = whole(2);
+            if result_at == 0 {
                 return fail(WSAEFAULT);
             }
             if crate::win32::winsock::socket(ctx, args[0]).is_none() {
                 return fail(WSAENOTSOCK);
             }
             if name.ends_with('l') {
-                let _ = memory.write_u32(args[2], args[1].swap_bytes());
+                let _ = memory.write_u32_at(result_at, args[1].swap_bytes());
             } else {
-                let _ = memory.write_bytes(args[2], &(args[1] as u16).swap_bytes().to_le_bytes());
+                let _ = memory.write_bytes_at(result_at, &(args[1] as u16).swap_bytes().to_le_bytes());
             }
             Some(ApiOutcome::new(0, count))
         }

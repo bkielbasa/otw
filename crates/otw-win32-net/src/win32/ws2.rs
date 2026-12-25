@@ -41,7 +41,10 @@ const SIO_LOOPBACK_FAST_PATH: u32 = 0x9800_0010;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "WSAIoctl" => 9,
-        "inet_ntop" | "InetNtopW" | "inet_pton" | "InetPtonW" | "WSCEnumProtocols" | "WSCGetProviderPath" => 4,
+        // (inet_pton and InetPtonW take 3 arguments, not 4: a 32-bit caller's
+        // stack is cleaned by the count, #2055.)
+        "inet_pton" | "InetPtonW" => 3,
+        "inet_ntop" | "InetNtopW" | "WSCEnumProtocols" | "WSCGetProviderPath" => 4,
         "WSAEnumProtocolsW" | "WSAEnumProtocolsA" => 3,
         "WSCGetProviderInfo" => 6,
         "getnameinfo" | "GetNameInfoW" => 7,
@@ -121,9 +124,12 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
         // (family, address, buffer, length): the buffer, or NULL.
         "inet_ntop" | "InetNtopW" => {
             let wide = name == "InetNtopW";
+            // (The address and the buffer whole, the buffer given back
+            // whole: a 64-bit program's may be above 4 GiB, #2055.)
+            let (address_at, buffer) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 2));
             let text = match args[0] {
-                AF_INET => memory.read_bytes(args[1], 4).map(|b| Ipv4Addr::new(b[0], b[1], b[2], b[3]).to_string()),
-                AF_INET6 => memory.read_bytes(args[1], 16).map(|b| ipv6_text(&b)),
+                AF_INET => memory.read_bytes_at(address_at, 4).map(|b| Ipv4Addr::new(b[0], b[1], b[2], b[3]).to_string()),
+                AF_INET6 => memory.read_bytes_at(address_at, 16).map(|b| ipv6_text(&b)),
                 _ => {
                     set_error(WSAEAFNOSUPPORT);
                     return Some(ApiOutcome::new(0, count));
@@ -133,37 +139,38 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
                 set_error(WSAEFAULT);
                 return Some(ApiOutcome::new(0, count));
             };
-            if args[2] == 0 || (args[3] as usize) < text.len() + 1 {
+            if buffer == 0 || (args[3] as usize) < text.len() + 1 {
                 set_error(ERROR_INVALID_PARAMETER);
                 return Some(ApiOutcome::new(0, count));
             }
             if wide {
                 let units: Vec<u16> = text.encode_utf16().collect();
-                crate::win32::unicode::write_wide(memory, args[2], &units, true);
+                crate::win32::unicode::write_wide_at(memory, buffer, &units, true);
             } else {
-                let _ = memory.write_bytes(args[2], &[text.as_bytes(), &[0]].concat());
+                let _ = memory.write_bytes_at(buffer, &[text.as_bytes(), &[0]].concat());
             }
-            args[2]
+            crate::win32::x64::give_back(ctx, buffer)
         }
         // (family, text, address): 1, 0 for text that is no address, -1
         // for a family that is not one.
         "inet_pton" | "InetPtonW" => {
+            let (text_at, address_at) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 2));
             let text = if name == "InetPtonW" {
-                String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[1]))
+                String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, text_at))
             } else {
-                String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1])).into_owned()
+                String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, text_at)).into_owned()
             };
             match args[0] {
                 AF_INET => match text.parse::<Ipv4Addr>() {
                     Ok(address) => {
-                        let _ = memory.write_bytes(args[2], &address.octets());
+                        let _ = memory.write_bytes_at(address_at, &address.octets());
                         1
                     }
                     Err(_) => 0,
                 },
                 AF_INET6 => match text.parse::<Ipv6Addr>() {
                     Ok(address) => {
-                        let _ = memory.write_bytes(args[2], &address.octets());
+                        let _ = memory.write_bytes_at(address_at, &address.octets());
                         1
                     }
                     Err(_) => 0,

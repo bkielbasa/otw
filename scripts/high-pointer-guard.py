@@ -216,6 +216,10 @@ GUARDED = {
     # WS2_32: WSAPoll's WSAPOLLFD array and the event calls' arrays and outs (#2055).
     "WSAPoll", "WSAEventSelect", "WSAEnumNetworkEvents", "WSACreateEvent", "WSASetEvent",
     "WSAResetEvent", "WSACloseEvent", "WSAWaitForMultipleEvents",
+    # WS2_32: address text, the byte-order calls' results and WSADATA (#2055).
+    "inet_ntop", "InetNtopW", "inet_pton", "InetPtonW", "WSAStringToAddressW",
+    "WSAStringToAddressA", "WSAAddressToStringW", "WSAAddressToStringA", "WSAHtonl",
+    "WSAHtons", "WSANtohl", "WSANtohs", "WSAStartup",
     # ntdll / KERNEL32: the exception dispatch's record, context and dispatcher
     # context, RtlUnwindEx's record, the C language handler's (#2006). (Not
     # RaiseException: its name is a 32-bit program's too, kernel32.rs.)

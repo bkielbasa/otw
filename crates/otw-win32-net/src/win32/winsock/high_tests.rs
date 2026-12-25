@@ -738,6 +738,76 @@ fn the_polls_and_events_take_their_places_above_4_gib_whole() {
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
 
+/// The address text calls and WSAStartup with every place above 4 GiB
+/// (#2055), and a 64-bit WSADATA in its layout: iMaxSockets at 4,
+/// iMaxUdpDg at 6, lpVendorInfo at 8, szDescription at 16, szSystemStatus at
+/// 273, 408 bytes.
+#[test]
+fn the_address_text_calls_take_their_places_above_4_gib_whole() {
+    let mut p = P::new();
+    let data = H + 0x1000;
+    p.put(data, &[0xEE; 416]);
+    assert_eq!(p.ws2("WSAStartup", &[0x0202, data]), 0);
+    assert_eq!((p.m.read_u16_at(data).unwrap(), p.m.read_u16_at(data + 2).unwrap()), (0x0202, 0x0202));
+    assert_eq!((p.m.read_u16_at(data + 4).unwrap(), p.m.read_u16_at(data + 6).unwrap()), (256, 8192), "iMaxSockets, iMaxUdpDg");
+    assert_eq!(p.u64_at(data + 8), 0, "lpVendorInfo");
+    assert_eq!((p.cstr(data + 16), p.cstr(data + 273)), ("WinSock 1.1".to_owned(), "Running".to_owned()));
+    assert_eq!(p.m.read_bytes_at(data + 408, 8).unwrap(), [0xEE; 8], "nothing past the 408 bytes");
+
+    // inet_ntop and InetNtopW give the buffer back whole.
+    p.put(BUF, &[10, 1, 2, 3]);
+    assert_eq!(p.call("ws2_32.dll", "inet_ntop", &[2, BUF, TEXT, 46]), TEXT);
+    assert_eq!(p.cstr(TEXT), "10.1.2.3");
+    let mut v6 = [0u8; 16];
+    v6[15] = 1;
+    p.put(BUF, &v6);
+    assert_eq!(p.call("ws2_32.dll", "InetNtopW", &[23, BUF, TEXT, 46]), TEXT);
+    assert_eq!(p.wide(TEXT), "::1");
+    // inet_pton and InetPtonW (3 arguments: a 32-bit caller's stack is
+    // cleaned by the count).
+    assert_eq!((crate::win32::ws2::arg_count("inet_pton"), crate::win32::ws2::arg_count("InetPtonW")), (Some(3), Some(3)));
+    p.put(NAME, b"192.168.1.9\0");
+    p.put(BUF, &[0xEE; 16]);
+    assert_eq!(p.ws2("inet_pton", &[2, NAME, BUF]), 1);
+    assert_eq!(p.m.read_bytes_at(BUF, 5).unwrap(), [192, 168, 1, 9, 0xEE]);
+    p.put_wide(NAME, "fe80::1");
+    p.put(BUF, &[0xEE; 17]);
+    assert_eq!(p.ws2("InetPtonW", &[23, NAME, BUF]), 1);
+    let mut want = [0u8; 16];
+    want[0] = 0xfe;
+    want[1] = 0x80;
+    want[15] = 1;
+    assert_eq!(p.m.read_bytes_at(BUF, 16).unwrap(), want);
+    assert_eq!(p.m.read_bytes_at(BUF + 16, 1).unwrap(), [0xEE]);
+
+    // WSAStringToAddressA and W, WSAAddressToStringA and W.
+    p.put(FROM_LENGTH, &16u32.to_le_bytes());
+    p.put(NAME, b"1.2.3.4:80\0");
+    assert_eq!(p.ws2("WSAStringToAddressA", &[NAME, 2, 0, FROM, FROM_LENGTH]), 0);
+    assert_eq!(p.read_sockaddr(FROM), SocketAddrV4::new([1, 2, 3, 4].into(), 80));
+    p.put_wide(NAME, "5.6.7.8:81");
+    assert_eq!(p.ws2("WSAStringToAddressW", &[NAME, 2, 0, FROM + 0x20, FROM_LENGTH]), 0);
+    assert_eq!(p.read_sockaddr(FROM + 0x20), SocketAddrV4::new([5, 6, 7, 8].into(), 81));
+    p.put(N, &64u32.to_le_bytes());
+    assert_eq!(p.ws2("WSAAddressToStringA", &[FROM, 16, 0, TEXT, N]), 0);
+    assert_eq!((p.cstr(TEXT), p.u32_at(N)), ("1.2.3.4:80".to_owned(), 11));
+    p.put(N, &64u32.to_le_bytes());
+    assert_eq!(p.ws2("WSAAddressToStringW", &[FROM + 0x20, 16, 0, TEXT, N]), 0);
+    assert_eq!((p.wide(TEXT), p.u32_at(N)), ("5.6.7.8:81".to_owned(), 11));
+
+    // WSAHtonl and WSAHtons write their result above 4 GiB.
+    if outbound_sockets_permitted() {
+        let s = p.socket(1);
+        p.put(BUF, &[0xEE; 8]);
+        assert_eq!(p.ws2("WSAHtonl", &[s, 0x0102_0304, BUF]), 0);
+        assert_eq!(p.m.read_bytes_at(BUF, 5).unwrap(), [1, 2, 3, 4, 0xEE]);
+        assert_eq!(p.ws2("WSAHtons", &[s, 0x1234, BUF]), 0);
+        assert_eq!(p.m.read_bytes_at(BUF, 3).unwrap(), [0x12, 0x34, 3]);
+        p.ws2("closesocket", &[s]);
+    }
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}
+
 /// sendto and recvfrom of datagram sockets, the name, its length and the
 /// buffers above 4 GiB (#2021).
 #[test]
