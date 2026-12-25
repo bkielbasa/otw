@@ -16,7 +16,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{nt6::read_text, registry, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{nt6::read_text_at, registry, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const E_INVALIDARG: u32 = 0x8007_0057;
@@ -33,16 +33,31 @@ const POLICY_KEY: &str = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\Curre
 const DEFAULT_POLICY: u32 = 0x0002_003C;
 
 /// SIP_ADD_NEWPROVIDER's functions after its DLL and magic number (by
-/// their offsets), with the key each is registered under.
+/// their fields: cbStruct is 0, each after it a pointer), with the key
+/// each is registered under.
 const SIP_FUNCTIONS: [(u32, &str); 7] = [
-    (16, "CryptSIPDllIsMyFileType"),
-    (20, "CryptSIPDllGetSignedDataMsg"),
-    (24, "CryptSIPDllPutSignedDataMsg"),
-    (28, "CryptSIPDllCreateIndirectData"),
-    (32, "CryptSIPDllVerifyIndirectData"),
-    (36, "CryptSIPDllRemoveSignedDataMsg"),
-    (40, "CryptSIPDllIsMyFileType2"),
+    (4, "CryptSIPDllIsMyFileType"),
+    (5, "CryptSIPDllGetSignedDataMsg"),
+    (6, "CryptSIPDllPutSignedDataMsg"),
+    (7, "CryptSIPDllCreateIndirectData"),
+    (8, "CryptSIPDllVerifyIndirectData"),
+    (9, "CryptSIPDllRemoveSignedDataMsg"),
+    (10, "CryptSIPDllIsMyFileType2"),
 ];
+
+/// Field `index` of a structure of a DWORD (cbStruct, field 0) and then
+/// pointers, as SIP_ADD_NEWPROVIDER and CRYPT_PROVIDER_REGDEFUSAGE are:
+/// each in a slot of the program's pointer width (the DWORD padded to it
+/// in a 64-bit program), read whole at the structure's whole address
+/// (#2157).
+fn slot(memory: &mut dyn GuestMemory, base: u64, index: u32) -> u64 {
+    let at = base + u64::from(index * memory.ptr_size());
+    if index == 0 {
+        u64::from(memory.read_u32_at(at).unwrap_or(0))
+    } else {
+        memory.read_ptr_at(at).unwrap_or(0)
+    }
+}
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_FILE_EXISTS: u32 = 80;
@@ -84,26 +99,32 @@ pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
 
 /// The key of an OID function: `EncodingType n\function\OID`; an OID
 /// below 0x10000 is a number (`#n`).
-fn oid_key(memory: &mut dyn GuestMemory, encoding: u32, function: u32, oid: u32) -> String {
-    let oid = if oid < 0x1_0000 { format!("#{oid}") } else { read_text(memory, oid, false) };
+fn oid_key(memory: &mut dyn GuestMemory, encoding: u32, function: u64, oid: u64) -> String {
+    let oid = if oid < 0x1_0000 { format!("#{oid}") } else { read_text_at(memory, oid, false) };
     function_key(memory, encoding, function, &oid)
 }
 
 /// `EncodingType n\function\last`.
-fn function_key(memory: &mut dyn GuestMemory, encoding: u32, function: u32, last: &str) -> String {
-    format!("{OID_KEY}\\EncodingType {}\\{}\\{last}", encoding & 0xFFFF, read_text(memory, function, false))
+fn function_key(memory: &mut dyn GuestMemory, encoding: u32, function: u64, last: &str) -> String {
+    format!("{OID_KEY}\\EncodingType {}\\{}\\{last}", encoding & 0xFFFF, read_text_at(memory, function, false))
 }
 
-fn guid_at(memory: &mut dyn GuestMemory, va: u32) -> Option<String> {
-    let bytes = memory.read_bytes(va, 16)?;
+fn guid_at(memory: &mut dyn GuestMemory, va: u64) -> Option<String> {
+    let bytes = memory.read_bytes_at(va, 16)?;
     Some(crate::win32::shell::guid_text(&bytes))
 }
 
-pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+/// The functions take a 64-bit program's names, GUIDs, structures (laid
+/// out for its width) and outs whole (#2157); the encodings, indexes and
+/// flags are DWORDs.
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, narrow: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(dll, name)?;
-    if args.len() < count {
+    if narrow.len() < count {
         return None;
     }
+    let whole = crate::win32::x64::whole_args(ctx, narrow);
+    let read_text = read_text_at;
+    let pointer = u64::from(memory.ptr_size());
     let fail = |code: u32| {
         ctx.shared.borrow_mut().last_error = code;
         Some(ApiOutcome::new(0, count))
@@ -113,52 +134,52 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
         // (encoding, function name, OID, DLL (UTF-16), function's name in it)
         "CryptRegisterOIDFunction" => {
             // Windows does nothing without a DLL.
-            if args[3] == 0 {
+            if whole[3] == 0 {
                 return done;
             }
-            if args[1] == 0 || args[2] == 0 {
+            if whole[1] == 0 || whole[2] == 0 {
                 return fail(E_INVALIDARG);
             }
-            let key = oid_key(memory, args[0], args[1], args[2]);
-            let dll = read_text(memory, args[3], true);
+            let key = oid_key(memory, narrow[0], whole[1], whole[2]);
+            let dll = read_text(memory, whole[3], true);
             registry::set_string(&key, "Dll", dll.as_bytes());
-            if args[4] != 0 {
-                let function = read_text(memory, args[4], false);
+            if whole[4] != 0 {
+                let function = read_text(memory, whole[4], false);
                 registry::set_string(&key, "FuncName", function.as_bytes());
             }
             done
         }
         // (encoding, function name, OID)
         "CryptUnregisterOIDFunction" => {
-            if args[1] == 0 || args[2] == 0 {
+            if whole[1] == 0 || whole[2] == 0 {
                 return fail(E_INVALIDARG);
             }
-            registry::delete_key(&oid_key(memory, args[0], args[1], args[2]));
+            registry::delete_key(&oid_key(memory, narrow[0], whole[1], whole[2]));
             done
         }
         // (encoding, function name, index, DLL (UTF-16)): the DLL in the
         // function's DEFAULT list, at `index` (0xFFFFFFFF: the end).
         "CryptRegisterDefaultOIDFunction" => {
-            if args[1] == 0 || args[3] == 0 {
+            if whole[1] == 0 || whole[3] == 0 {
                 return fail(E_INVALIDARG);
             }
-            let key = function_key(memory, args[0], args[1], "DEFAULT");
-            let dll = read_text(memory, args[3], true);
+            let key = function_key(memory, narrow[0], whole[1], "DEFAULT");
+            let dll = read_text(memory, whole[3], true);
             let mut list = dll_list(&key);
             if list.iter().any(|d| d.eq_ignore_ascii_case(&dll)) {
                 return fail(ERROR_FILE_EXISTS);
             }
-            let at = (args[2] as usize).min(list.len());
+            let at = (narrow[2] as usize).min(list.len());
             list.insert(at, dll);
             set_dll_list(&key, &list);
             done
         }
         "CryptUnregisterDefaultOIDFunction" => {
-            if args[1] == 0 || args[2] == 0 {
+            if whole[1] == 0 || whole[2] == 0 {
                 return fail(E_INVALIDARG);
             }
-            let key = function_key(memory, args[0], args[1], "DEFAULT");
-            let dll = read_text(memory, args[2], true);
+            let key = function_key(memory, narrow[0], whole[1], "DEFAULT");
+            let dll = read_text(memory, whole[2], true);
             let mut list = dll_list(&key);
             let before = list.len();
             list.retain(|d| !d.eq_ignore_ascii_case(&dll));
@@ -171,18 +192,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
         // (SIP_ADD_NEWPROVIDER*): each function under its key and the
         // subject's GUID, as `Dll` and `FuncName`.
         "CryptSIPAddProvider" => {
-            let field = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(args[0] + offset).unwrap_or(0);
-            if args[0] == 0 || field(memory, 0) < 44 || (20..=36).step_by(4).any(|offset| field(memory, offset) == 0) {
+            let field = |memory: &mut dyn GuestMemory, index: u32| slot(memory, whole[0], index);
+            // Its size up to IsFunctionNameFmt2: 11 slots (44 bytes in a
+            // 32-bit program, 88 in a 64-bit one).
+            if whole[0] == 0 || field(memory, 0) < 11 * pointer || (5..=9).any(|index| field(memory, index) == 0) {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            let subject = field(memory, 4);
+            let subject = field(memory, 1);
             let Some(guid) = guid_at(memory, subject) else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
-            let dll = field(memory, 8);
+            let dll = field(memory, 2);
             let dll = read_text(memory, dll, true);
-            for (offset, function) in SIP_FUNCTIONS {
-                let name = field(memory, offset);
+            for (index, function) in SIP_FUNCTIONS {
+                let name = field(memory, index);
                 if name == 0 {
                     continue;
                 }
@@ -193,7 +216,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
             done
         }
         "CryptSIPRemoveProvider" => {
-            let Some(guid) = (args[0] != 0).then(|| guid_at(memory, args[0])).flatten() else {
+            let Some(guid) = (whole[0] != 0).then(|| guid_at(memory, whole[0])).flatten() else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
             for (_, function) in SIP_FUNCTIONS {
@@ -203,18 +226,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
         }
         // (&action GUID, flags, CRYPT_REGISTER_ACTIONID*): eight
         // CRYPT_TRUST_REG_ENTRY { cbStruct, DLL, function } after cbStruct.
+        // (A 64-bit program's: cbStruct padded to 8, each entry 24 bytes,
+        // its pointers at 8 and 16.)
         "WintrustAddActionID" => {
-            let size = memory.read_u32(args[2]).unwrap_or(0);
-            if args[0] == 0 || args[2] == 0 || size < 4 + 12 * PROVIDERS.len() as u32 {
+            let size = if whole[2] == 0 { 0 } else { u64::from(memory.read_u32_at(whole[2]).unwrap_or(0)) };
+            let entry_size = 3 * pointer;
+            if whole[0] == 0 || whole[2] == 0 || size < pointer + entry_size * PROVIDERS.len() as u64 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            let Some(guid) = guid_at(memory, args[0]) else {
+            let Some(guid) = guid_at(memory, whole[0]) else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
             for (index, provider) in PROVIDERS.iter().enumerate() {
-                let entry = args[2] + 4 + 12 * index as u32;
-                let dll = memory.read_u32(entry + 4).unwrap_or(0);
-                let function = memory.read_u32(entry + 8).unwrap_or(0);
+                let entry = whole[2] + pointer + entry_size * index as u64;
+                let dll = memory.read_ptr_at(entry + pointer).unwrap_or(0);
+                let function = memory.read_ptr_at(entry + 2 * pointer).unwrap_or(0);
                 if dll == 0 || function == 0 {
                     continue;
                 }
@@ -225,7 +251,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
             done
         }
         "WintrustRemoveActionID" => {
-            let Some(guid) = (args[0] != 0).then(|| guid_at(memory, args[0])).flatten() else {
+            let Some(guid) = (whole[0] != 0).then(|| guid_at(memory, whole[0])).flatten() else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
             for provider in PROVIDERS {
@@ -236,15 +262,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
         // (usage OID, CRYPT_PROVIDER_REGDEFUSAGE { cbStruct, &action GUID,
         // DLL (UTF-16), allocation callback, free callback (ANSI) }).
         "WintrustAddDefaultForUsage" => {
-            let field = |memory: &mut dyn GuestMemory, i: u32| memory.read_u32(args[1] + 4 * i).unwrap_or(0);
-            if args[0] == 0 || args[1] == 0 || field(memory, 0) < 20 || field(memory, 1) == 0 {
+            let field = |memory: &mut dyn GuestMemory, i: u32| slot(memory, whole[1], i);
+            // Its five slots: 20 bytes in a 32-bit program, 40 in a 64-bit.
+            if whole[0] == 0 || whole[1] == 0 || field(memory, 0) < 5 * pointer || field(memory, 1) == 0 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
             let action = field(memory, 1);
             let Some(guid) = guid_at(memory, action) else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
-            let key = format!("{TRUST_KEY}\\Usages\\{}", read_text(memory, args[0], false));
+            let key = format!("{TRUST_KEY}\\Usages\\{}", read_text(memory, whole[0], false));
             let dll = field(memory, 2);
             if dll != 0 {
                 registry::set_string(&key, "$DLL", read_text(memory, dll, true).as_bytes());
@@ -267,13 +294,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
                     DEFAULT_POLICY
                 }
             };
-            if args[0] != 0 {
-                let _ = memory.write_u32(args[0], flags);
+            if whole[0] != 0 {
+                let _ = memory.write_u32_at(whole[0], flags);
             }
             Some(ApiOutcome::new(0, count))
         }
+        // (flags): a DWORD.
         "WintrustSetRegPolicyFlags" => {
-            registry::set(POLICY_KEY, "State", REG_DWORD, &args[0].to_le_bytes());
+            registry::set(POLICY_KEY, "State", REG_DWORD, &narrow[0].to_le_bytes());
             done
         }
         _ => None,
@@ -281,6 +309,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
 }
 
 const REG_DWORD: u32 = 4;
+
+#[cfg(test)]
+#[path = "register_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

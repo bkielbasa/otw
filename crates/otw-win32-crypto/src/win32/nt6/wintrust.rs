@@ -1061,6 +1061,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 }
 
 #[cfg(test)]
+#[path = "wintrust_high_tests.rs"]
+mod high_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
