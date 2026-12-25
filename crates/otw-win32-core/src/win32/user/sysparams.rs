@@ -72,6 +72,9 @@ fn font_smoothing(action: u32) -> u32 {
 #[cfg(test)]
 #[path = "smoothing_tests.rs"]
 mod smoothing_tests;
+#[cfg(test)]
+#[path = "spi1969_tests.rs"]
+mod spi1969_tests;
 /// ERROR_INVALID_PARAMETER, ERROR_NOACCESS.
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOACCESS: u32 = 998;
@@ -203,6 +206,34 @@ pub fn tell_setting_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, chang
     }
 }
 
+/// The GET actions of 0x1000 and up that write one DWORD (a BOOL from
+/// 0x1000 to 0x103E, a number from 0x2000), with what Windows writes by
+/// default, as measured (scripts/windows-oracle/spi1969.c, #1969, run
+/// 51701628455: Server 2025 and 2022, 64-bit and 32-bit, W and A alike;
+/// kept as `testdata/spi1969-windows.txt`): SPI_GETCARETWIDTH (0x2006)
+/// is 1, SPI_GETCARETTIMEOUT (0x2022) 5000, SPI_GETFOCUSBORDERWIDTH and
+/// HEIGHT 1. SPI_GETFOREGROUNDLOCKTIMEOUT (0x2000) is Server 2025's
+/// 0x7FFFFFFF (Server 2022's was 200000). With no pvParam the call fails
+/// with ERROR_NOACCESS. (Before, nothing was written and a program read
+/// its own uninitialized DWORD: Qt 6 took that as its text cursor's
+/// width and drew a dark bar from KeePassXC's password text to the
+/// field's end, #1969.) The few answered before this table (font
+/// smoothing, the message duration) are answered as they were.
+const DWORD_PARAMETERS: [(u32, u32); 52] = [
+    (0x1000, 0), (0x1002, 0), (0x1004, 0), (0x1006, 0), (0x1008, 1), (0x100A, 0), (0x100C, 0), (0x100E, 1),
+    (0x1010, 0), (0x1012, 1), (0x1014, 0), (0x1016, 0), (0x1018, 1), (0x101A, 0), (0x101C, 0), (0x101E, 0),
+    (0x1020, 1), (0x1022, 1), (0x1024, 0), (0x1026, 0), (0x1028, 0), (0x102A, 0), (0x102C, 0), (0x102E, 0),
+    (0x1030, 0), (0x1032, 0), (0x1034, 0), (0x1036, 0), (0x1038, 0), (0x103A, 0), (0x103C, 0), (0x103E, 1),
+    (0x2000, 0x7FFF_FFFF), (0x2002, 0), (0x2004, 7), (0x2006, 1), (0x2008, 1200), (0x200A, 2), (0x200C, 1200), (0x200E, 1),
+    (0x2010, 1), (0x2012, 1), (0x2014, 0), (0x2016, 5), (0x2018, 1), (0x201A, 31), (0x201C, 2), (0x201E, 35),
+    (0x2020, 3), (0x2022, 5000), (0x2024, 0), (0x2026, 0),
+];
+
+/// What Windows writes by default for a GET action of `DWORD_PARAMETERS`.
+fn dword_parameter(action: u32) -> Option<u32> {
+    DWORD_PARAMETERS.iter().find(|&&(a, _)| a == action).map(|&(_, value)| value)
+}
+
 /// SystemParametersInfoA(uiAction, uiParam, pvParam, fWinIni): its answer.
 pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     // (Another process's SETs, #1583.)
@@ -297,6 +328,12 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
             let copied = image.len().min(args[1] as usize - 1);
             let _ = write_cstr(memory, args[2], &image[..copied]);
             return 1;
+        }
+        action if dword_parameter(action).is_some() => {
+            if args[2] == 0 || memory.write_u32(args[2], dword_parameter(action).unwrap_or(0)).is_none() {
+                ctx.shared.borrow_mut().last_error = ERROR_NOACCESS;
+                return 0;
+            }
         }
         _ => {
             if args[2] != 0 && args[0] & 0x1 == 0 && args[0] < 0x1000 {
