@@ -389,7 +389,7 @@ pub(super) fn bound_elsewhere(ctx: &ApiContext, handle: u32) -> Option<(u32, u32
 pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<Result<ApiOutcome, Vec<u32>>> {
     match name {
         "WSADuplicateSocketA" | "WSADuplicateSocketW" => Some(Ok(duplicate(ctx, memory, name == "WSADuplicateSocketW", args, count))),
-        "WSASocketA" | "WSASocketW" if args[3] != 0 => from_info(ctx, memory, args, count),
+        "WSASocketA" | "WSASocketW" if crate::win32::x64::whole_arg(ctx, args, 3) != 0 => from_info(ctx, memory, args, count),
         _ => None,
     }
 }
@@ -409,7 +409,8 @@ fn wsa_fail(ctx: &ApiContext, error: u32, count: usize) -> ApiOutcome {
 }
 
 fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], count: usize) -> ApiOutcome {
-    let (socket, pid, info) = (args[0], args[1], args[2]);
+    // (The WSAPROTOCOL_INFO whole, #2028.)
+    let (socket, pid, info) = (args[0], args[1], crate::win32::x64::whole_arg(ctx, args, 2));
     let Some(kind) = socket_kind(ctx, socket) else {
         return wsa_fail(ctx, WSAENOTSOCK, count);
     };
@@ -433,7 +434,7 @@ fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &
     let provider = super::super::ws2::PROVIDERS.iter().find(|p| p.kind == kind).unwrap_or(&super::super::ws2::PROVIDERS[0]);
     let mut bytes = provider.info(wide);
     bytes[RESERVED_AT as usize..RESERVED_AT as usize + 4].copy_from_slice(&handle.to_le_bytes());
-    if memory.write_bytes(info, &bytes).is_none() {
+    if memory.write_bytes_at(info, &bytes).is_none() {
         return wsa_fail(ctx, WSAEFAULT, count);
     }
     set_last_error(ctx, 0);
@@ -450,8 +451,10 @@ fn socket_kind(ctx: &ApiContext, socket: u32) -> Option<i32> {
 /// this process), taken in if it was not yet, the same value each time;
 /// else a new socket, FROM_PROTOCOL_INFO's arguments the structure's.
 fn from_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> Option<Result<ApiOutcome, Vec<u32>>> {
-    let info = args[3];
-    let reserved = memory.read_u32(info + RESERVED_AT).unwrap_or(0);
+    // (WSAPROTOCOL_INFO whole: a 64-bit program's may be above 4 GiB,
+    // #2028.)
+    let info = crate::win32::x64::whole_arg(ctx, args, 3);
+    let reserved = memory.read_u32_at(info + u64::from(RESERVED_AT)).unwrap_or(0);
     let me = ctx.shared.borrow().pid;
     let given = (kobj::FIRST_HANDLE..kobj::END_HANDLE).contains(&reserved).then(|| kobj::with(|k| match k.get(me, reserved) {
         Some(kobj::Object::Leaf { kind, object }) => Some((*kind, object.clone())),
@@ -471,7 +474,7 @@ fn from_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count
     let mut own = args.to_vec();
     for (at, place) in [(0, FAMILY_AT), (1, TYPE_AT), (2, PROTOCOL_AT)] {
         if own[at] == FROM_PROTOCOL_INFO {
-            own[at] = memory.read_u32(info + place).unwrap_or(0);
+            own[at] = memory.read_u32_at(info + u64::from(place)).unwrap_or(0);
         }
     }
     (own != args).then_some(Err(own))
@@ -480,3 +483,7 @@ fn from_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count
 #[cfg(test)]
 #[path = "share_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "share_high_tests.rs"]
+mod high_tests;
