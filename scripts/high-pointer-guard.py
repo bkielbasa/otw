@@ -325,6 +325,11 @@ GUARDED = {
     "CreateBitmapIndirect", "GetTextCharsetInfo", "TranslateCharsetInfo", "EnumFontsW",
     "GetCharABCWidthsA", "GetCharABCWidthsW", "CreateFontW", "GetTextFaceW", "EnumFontFamiliesW",
     "SendMessageTimeoutA", "SendMessageTimeoutW",
+    # KERNEL32's first functions: the lstr*A family, drives, volumes and
+    # GetProcAddress's name (#2028).
+    "lstrlenA", "lstrlenW", "lstrcpyA", "lstrcatA", "lstrcpynA", "lstrcmpA", "lstrcmpiA",
+    "GetDriveTypeA", "GetVolumeInformationA", "GetProcAddress", "GetTimeFormatA",
+    "GetDateFormatA",  # (GetLocalTime: clock/api.rs's arm still cuts)
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

@@ -102,6 +102,9 @@ pub(super) fn dispatch(
     if crate::win32::kernel32::arg_count(name).is_some() {
         return crate::win32::kernel32::dispatch(ctx, memory, name, args);
     }
+    // An argument whole: a 64-bit program's pointers may be above 4 GiB
+    // (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
 
     let outcome = match name {
         // The guest is single-threaded and loader-private initialization is
@@ -140,7 +143,7 @@ pub(super) fn dispatch(
         // The guest has one fixed hard disk. Genuine GetDriveTypeA calls a
         // protected-mode IFSMgr VxD service that the VM does not provide.
         "GetDriveTypeA" => {
-            let path = read_cstr(memory, args[0]);
+            let path = read_cstr_at(memory, arg(0));
             // A share's root, a drive mapped to one (#479).
             if let Some(kind) = crate::win32::netfs::drive_type(ctx, &path) {
                 return Some(ApiOutcome::new(kind, count));
@@ -161,29 +164,29 @@ pub(super) fn dispatch(
         // SHELL32 only uses the returned flags to classify the drive, so
         // synthetic FAT32 data is observationally sufficient here.
         "GetVolumeInformationA" => {
-            if args[0] != 0 {
-                let path = crate::win32::crt::read_path(ctx, memory, args[0]);
+            if arg(0) != 0 {
+                let path = crate::win32::crt::read_path_at(ctx, memory, arg(0));
                 if let Some(done) = crate::win32::netfs::volume_information(ctx, memory, &path, args) {
                     return Some(ApiOutcome::new(done, count));
                 }
             }
             // Another drive says what it is (an NTFS disk, say).
-            let letter = if args[0] != 0 { read_cstr(memory, args[0]).first().copied().unwrap_or(b'C') } else { b'C' };
+            let letter = if arg(0) != 0 { read_cstr_at(memory, arg(0)).first().copied().unwrap_or(b'C') } else { b'C' };
             let (system, label) = crate::win32::crt::drive_file_system(letter);
-            if args[1] != 0 && args[2] > 0 {
-                let _ = write_cstr(memory, args[1], label.as_bytes());
+            if arg(1) != 0 && args[2] > 0 {
+                let _ = write_cstr_at(memory, arg(1), label.as_bytes());
             }
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], 0x1234_5678);
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), 0x1234_5678);
             }
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[4], 255);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), 255);
             }
-            if args[5] != 0 {
-                let _ = memory.write_u32(args[5], 0x0000_001f);
+            if arg(5) != 0 {
+                let _ = memory.write_u32_at(arg(5), 0x0000_001f);
             }
-            if args[6] != 0 && args[7] > 0 {
-                let _ = write_cstr(memory, args[6], system.as_bytes());
+            if arg(6) != 0 && args[7] > 0 {
+                let _ = write_cstr_at(memory, arg(6), system.as_bytes());
             }
             ApiOutcome::new(1, count)
         }
@@ -307,10 +310,12 @@ pub(super) fn dispatch(
             }
         }
         "GetProcAddress" => {
-            let requested = if args[1] < 0x10000 {
+            // (The name whole: a 64-bit program's above 4 GiB whose low
+            // half is under 0x10000 is a name, not an ordinal, #2028.)
+            let requested = if arg(1) < 0x10000 {
                 None
             } else {
-                Some(String::from_utf8_lossy(&read_cstr(memory, args[1])).into_owned())
+                Some(String::from_utf8_lossy(&read_cstr_at(memory, arg(1))).into_owned())
             };
             let import = match &requested {
                 Some(name) => ImportName::ByName(name.clone()),
@@ -376,8 +381,8 @@ pub(super) fn dispatch(
         }
         "LocalReAlloc" => ApiOutcome::new(args[0], count),
 
-        "lstrlenA" => ApiOutcome::new(crate::kernel::memory::read_long_cstr(memory, args[0]).len() as u32, count),
-        "lstrlenW" => ApiOutcome::new(wide_len(memory, args[0]), count),
+        "lstrlenA" => ApiOutcome::new(crate::kernel::memory::read_long_cstr_at(memory, arg(0)).len() as u32, count),
+        "lstrlenW" => ApiOutcome::new(wide_len(memory, arg(0)), count),
         "MultiByteToWideChar" => {
             // No string, or a length of 0, is an error, not an empty
             // string: cubeb converts the device ID it was given (none
@@ -482,31 +487,36 @@ pub(super) fn dispatch(
                 }
             }
         }
+        // (The lstr*A calls' strings whole, the destination handed back
+        // whole: a 64-bit program's may be above 4 GiB, #2028.)
         "lstrcpyA" => {
-            let text = crate::kernel::memory::read_long_cstr(memory, args[1]);
-            if write_cstr(memory, args[0], &text).is_some() {
-                ApiOutcome::new(args[0], count)
+            let text = crate::kernel::memory::read_long_cstr_at(memory, arg(1));
+            if write_cstr_at(memory, arg(0), &text).is_some() {
+                ApiOutcome::new(crate::win32::x64::give_back(ctx, arg(0)), count)
             } else {
                 ApiOutcome::new(0, count)
             }
         }
         "lstrcatA" => {
-            let mut text = crate::kernel::memory::read_long_cstr(memory, args[0]);
-            text.extend_from_slice(&crate::kernel::memory::read_long_cstr(memory, args[1]));
-            if write_cstr(memory, args[0], &text).is_some() {
-                ApiOutcome::new(args[0], count)
+            let mut text = crate::kernel::memory::read_long_cstr_at(memory, arg(0));
+            text.extend_from_slice(&crate::kernel::memory::read_long_cstr_at(memory, arg(1)));
+            if write_cstr_at(memory, arg(0), &text).is_some() {
+                ApiOutcome::new(crate::win32::x64::give_back(ctx, arg(0)), count)
             } else {
                 ApiOutcome::new(0, count)
             }
         }
         "lstrcpynA" => {
             let max = args[2] as usize;
-            let mut text = read_ansi(memory, args[1], max);
+            let mut text = if arg(1) == 0 { Vec::new() } else { memory.read_bytes_at(arg(1), max.min(65536)).unwrap_or_default() };
+            if let Some(end) = text.iter().position(|&byte| byte == 0) {
+                text.truncate(end);
+            }
             if text.len() >= max.saturating_sub(1) {
                 text.truncate(max.saturating_sub(1));
             }
-            if write_cstr(memory, args[0], &text).is_some() {
-                ApiOutcome::new(args[0], count)
+            if write_cstr_at(memory, arg(0), &text).is_some() {
+                ApiOutcome::new(crate::win32::x64::give_back(ctx, arg(0)), count)
             } else {
                 ApiOutcome::new(0, count)
             }
@@ -515,21 +525,21 @@ pub(super) fn dispatch(
         // NULL before every string (#700).
         "lstrcmpA" | "lstrcmpiA" => {
             let flags = if name == "lstrcmpiA" { collate::nls::NORM_IGNORECASE } else { 0 };
-            let read = |va: u32| unicode::ansi_to_wide(&read_cstr(memory, va));
-            ApiOutcome::new(unicode::lstrcmp(args[0], args[1], read, flags), count)
+            let read = |va: u64| unicode::ansi_to_wide(&read_cstr_at(memory, va));
+            ApiOutcome::new(unicode::lstrcmp(arg(0), arg(1), read, flags), count)
         }
 
         "GetLocaleInfoA" => ApiOutcome::new(modern::get_locale_info(ctx, memory, args[0], args[1], args[2], args[3], false), count),
         "GetTimeFormatA" | "GetDateFormatA" => {
-            if args[5] > 0 && args[4] != 0 {
-                let _ = write_cstr(memory, args[4], b"12:00");
+            if args[5] > 0 && arg(4) != 0 {
+                let _ = write_cstr_at(memory, arg(4), b"12:00");
             }
             ApiOutcome::new(5, count)
         }
         "GetLocalTime" => {
             // SYSTEMTIME is eight WORDs; Notepad only formats it on print paths.
-            if args[0] != 0 {
-                let _ = memory.write_bytes(args[0], &[0u8; 16]);
+            if arg(0) != 0 {
+                let _ = memory.write_bytes_at(arg(0), &[0u8; 16]);
             }
             ApiOutcome::new(0, count)
         }
@@ -554,10 +564,10 @@ pub(super) fn dispatch(
     Some(outcome)
 }
 
-fn wide_len(memory: &mut dyn GuestMemory, va: u32) -> u32 {
+fn wide_len(memory: &mut dyn GuestMemory, va: u64) -> u32 {
     const MAX_WIDE_CHARS: u32 = 1 << 20;
     for index in 0..MAX_WIDE_CHARS {
-        let Some(bytes) = memory.read_bytes(va.wrapping_add(index * 2), 2) else {
+        let Some(bytes) = memory.read_bytes_at(va.wrapping_add(u64::from(index) * 2), 2) else {
             return index;
         };
         if bytes.len() < 2 || bytes[0] == 0 && bytes[1] == 0 {
@@ -598,3 +608,7 @@ fn write_file(
     }
     ApiOutcome::new(1, count)
 }
+
+#[cfg(test)]
+#[path = "kernel32_base_high_tests.rs"]
+mod high_tests;
