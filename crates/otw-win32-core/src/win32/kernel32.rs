@@ -1364,6 +1364,12 @@ fn dispatch_call(
         }
         "GetFileAttributesA" => {
             let path = crt::read_path(ctx, memory, args[0]);
+            // A file's default stream (`name::$DATA`) has the file's
+            // attributes; a folder's is denied (#2036).
+            let (path, stream) = match crt::default_stream(&path) {
+                Some(file) => (file.to_vec(), true),
+                None => (path, false),
+            };
             if let Some(attributes) = crate::win32::netfs::attributes(ctx, &path) {
                 return ok(attributes);
             }
@@ -1375,6 +1381,7 @@ fn dispatch_call(
             // (A file whose deletion is pending: ERROR_ACCESS_DENIED, #1241.)
             let attributes = |host: std::path::PathBuf| match crate::win32::shares::with(|s| s.is_pending(&host.to_string_lossy())) {
                 true => Err(5),
+                false if stream && host.is_dir() => Err(5),
                 // (A link's own, not its target's: #1680.)
                 false => Ok(crate::win32::ntfile::symlink::attributes_of_name(&host)),
             };

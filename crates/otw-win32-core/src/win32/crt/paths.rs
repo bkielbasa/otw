@@ -75,6 +75,17 @@ pub fn paths_utf8(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     ctx.shared.borrow().utf8_paths.contains(&thread)
 }
 
+/// The file a name of its default stream (`name::$DATA`, any case) is of:
+/// GetFileAttributes(Ex) of it answers the file's (a folder's is
+/// ERROR_ACCESS_DENIED), as measured on Windows (#2036, `vol1990.c
+/// attrs2014`, run 51681772610). None: not such a name.
+pub fn default_stream(path: &[u8]) -> Option<&[u8]> {
+    const STREAM: &[u8] = b"::$DATA";
+    let at = path.len().checked_sub(STREAM.len())?;
+    // (A name before it, past a drive's colon: `C::$DATA` is no stream of a file.)
+    (at > 2 && path[at..].eq_ignore_ascii_case(STREAM) && !matches!(path[at - 1], b'\\' | b'/')).then(|| &path[..at])
+}
+
 /// A path an A function was given, as OTW's paths are (UTF-8): from the
 /// code page for the program's call.
 pub fn path_in(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: Vec<u8>) -> Vec<u8> {

@@ -514,6 +514,12 @@ pub(super) fn native(
         }
         "GetFileAttributesExW" => {
             let path = crate::win32::crt::wide_path(&read_wstr_at(memory, w(0)));
+            // A file's default stream (`name::$DATA`) is the file's; a
+            // folder's is denied (#2036).
+            let (path, stream) = match crate::win32::crt::default_stream(&path) {
+                Some(file) => (file.to_vec(), true),
+                None => (path, false),
+            };
             // A share's file (#479).
             if let Some(done) = crate::win32::netfs::attributes_ex(ctx, memory, &path, args[2]) {
                 return ok(done);
@@ -521,7 +527,8 @@ pub(super) fn native(
             let paths = crate::win32::crt::Paths::of(ctx);
             let found = crate::win32::slow::io(ctx, || {
                 // (A link: its own attributes and times, 0 bytes, #1680.)
-                paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| match crate::win32::ntfile::symlink::own(&p) {
+                let folder = |p: std::path::PathBuf| if stream && p.is_dir() { Err(5) } else { Ok(p) };
+                paths.resolve(&path, crate::win32::security::FileOp::Read).and_then(folder).map(|p| match crate::win32::ntfile::symlink::own(&p) {
                     Some(link) => std::fs::symlink_metadata(&p).ok().map(|m| (link.attributes(), m, true)),
                     None => std::fs::metadata(&p).ok().map(|m| (crate::win32::fileattr::of(&p, &m), m, false)),
                 })

@@ -404,6 +404,7 @@ fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
     for x64 in [false, true] {
         let drive = crate::win32::crt::TestDir::drive(if x64 { "vol2014w" } else { "vol2014n" });
         std::fs::create_dir_all(drive.join("Windows")).unwrap();
+        std::fs::write(drive.join("Windows").join("win.ini"), b"; for 16-bit app support\r\n").unwrap();
         let mut processes = [("elevated", Process::new(x64, true)), ("unprivileged", Process::new(x64, false))];
         let mut who = 0;
         let mut replayed = 0;
@@ -415,10 +416,6 @@ fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
             let (path, tail) = rest.split_once(' ').unwrap();
             let (func, windows) = tail.split_once(" -> ").unwrap();
             let p = &mut processes[who].1;
-            // (A named stream, `::$DATA`: OTW's files have none.)
-            if path.contains("::$DATA") && !func.starts_with("FindFirstFile") {
-                continue;
-            }
             let ours = if func.starts_with("GetFileAttributesEx") {
                 p.m.write_bytes(NAME, &guest_string("W", path)).unwrap();
                 p.m.write_bytes(OUT, &[0xCC; 40]).unwrap();
@@ -445,7 +442,7 @@ fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
             assert_eq!(same(&ours), same(windows), "x64 {x64} {}: {line}", processes[who].0);
             replayed += 1;
         }
-        assert_eq!(replayed, 360, "the lines replayed");
+        assert_eq!(replayed, 372, "every line replayed");
     }
 }
 
