@@ -609,6 +609,9 @@ mod static_icon_tests;
 mod edit_tests;
 
 #[cfg(test)]
+mod ctrla2136_tests;
+
+#[cfg(test)]
 mod unicode_tests;
 
 #[cfg(test)]

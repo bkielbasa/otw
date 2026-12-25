@@ -705,7 +705,13 @@ fn edit_window_proc(
                 0x18 => {
                     edit_proc(ctx, memory, hwnd, 0x0300, 0, 0);
                 }
-                0x01 => {
+                // Ctrl+A selects all: comctl32 6's edit only, by this
+                // character alone, Ctrl held or not (a WM_KEYDOWN 'A' with
+                // Ctrl held does nothing); user32's (no manifest) takes
+                // neither. Measured, single line, multiline and a combo
+                // box's (windows-oracle ctrla2136.c, run 51767539770,
+                // #2136).
+                0x01 if crate::win32::uxtheme::themed(ctx) => {
                     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                         w.control.anchor = 0;
                         w.control.caret = w.text.len();

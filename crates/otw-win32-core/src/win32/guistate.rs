@@ -866,6 +866,10 @@ pub struct GuiState {
     pub caret_paint: u32,
     /// WM_CHAR messages waiting for TranslateMessage of their key-down.
     pub pending_chars: VecDeque<PendingChar>,
+    /// The key-downs that came without characters, whose characters
+    /// TranslateMessage makes of the key state as it is asked
+    /// (`user::CHARS_LATER`, `user::CTRL_CHAR_LATER`, #2136).
+    pub later_chars: VecDeque<PendingChar>,
     /// The key presses that became messages so far (`PendingChar::key`).
     pub key_presses: u32,
     /// Activation requested by the host shell (taskbar click), or by
@@ -1050,6 +1054,7 @@ impl Default for GuiState {
             caret_blink: caret::BLINK_MS,
             caret_paint: 0,
             pending_chars: VecDeque::new(),
+            later_chars: VecDeque::new(),
             key_presses: 0,
             pending_activate: None,
             pending_restore: false,

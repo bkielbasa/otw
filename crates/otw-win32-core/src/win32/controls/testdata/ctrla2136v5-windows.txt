@@ -1,0 +1,125 @@
+combo edit found 1
+  single msg=0102 w=01 l=001E0001 ctrl=0 shift=0 alt=0
+char01 single sel=0,0 text="hello world" foreground=1 focus=1
+  single msg=0102 w=01 l=001E0001 ctrl=1 shift=0 alt=0
+char01ctrl single sel=0,0 text="hello world" foreground=1 focus=1
+  single msg=0100 w=41 l=001E0001 ctrl=1 shift=0 alt=0
+  single msg=0101 w=41 l=C01E0001 ctrl=1 shift=0 alt=0
+keydown single sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 11+41: 4
+  single msg=0100 w=11 l=00000001 ctrl=1 shift=0 alt=0
+  single msg=0100 w=41 l=00000001 ctrl=1 shift=0 alt=0
+  single msg=0102 w=01 l=00000001 ctrl=1 shift=0 alt=0
+  single msg=0101 w=41 l=C0000001 ctrl=1 shift=0 alt=0
+  single msg=0101 w=11 l=C0000001 ctrl=0 shift=0 alt=0
+sendinput single sel=0,0 text="hello world" foreground=1 focus=1
+  single msg=0100 w=11 l=001D0001 ctrl=1 shift=0 alt=0
+  single msg=0100 w=41 l=001E0001 ctrl=1 shift=0 alt=0
+  single msg=0102 w=01 l=001E0001 ctrl=1 shift=0 alt=0
+  single msg=0101 w=41 l=C01E0001 ctrl=1 shift=0 alt=0
+  single msg=0101 w=11 l=C01D0001 ctrl=0 shift=0 alt=0
+keybd single sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 11+41: 4
+  single msg=0100 w=11 l=00000001 ctrl=1 shift=0 alt=0
+  single msg=0100 w=41 l=00000001 ctrl=1 shift=0 alt=0
+  single msg=0102 w=01 l=00000001 ctrl=1 shift=0 alt=0
+  single msg=0101 w=41 l=C0000001 ctrl=1 shift=0 alt=0
+  single msg=0101 w=11 l=C0000001 ctrl=0 shift=0 alt=0
+dialog single sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 10+41: 4
+  single msg=0100 w=10 l=00000001 ctrl=0 shift=1 alt=0
+  single msg=0100 w=41 l=00000001 ctrl=0 shift=1 alt=0
+  single msg=0102 w=41 l=00000001 ctrl=0 shift=1 alt=0
+  single msg=0101 w=41 l=C0000001 ctrl=0 shift=1 alt=0
+  single msg=0101 w=10 l=C0000001 ctrl=0 shift=0 alt=0
+shift single sel=1,1 text="Ahello world" foreground=1 focus=1
+  SendInput 12+46: 4
+  single msg=0104 w=12 l=20000001 ctrl=0 shift=0 alt=1
+  single msg=0104 w=46 l=20000001 ctrl=0 shift=0 alt=1
+  single msg=0106 w=66 l=20000001 ctrl=0 shift=0 alt=1
+  single msg=0105 w=46 l=E0000001 ctrl=0 shift=0 alt=1
+  single msg=0101 w=12 l=C0000001 ctrl=0 shift=0 alt=0
+alt single sel=0,0 text="hello world" foreground=1 focus=1
+  multi msg=0102 w=01 l=001E0001 ctrl=0 shift=0 alt=0
+char01 multi sel=0,0 text="hello world" foreground=1 focus=1
+  multi msg=0102 w=01 l=001E0001 ctrl=1 shift=0 alt=0
+char01ctrl multi sel=0,0 text="hello world" foreground=1 focus=1
+  multi msg=0100 w=41 l=001E0001 ctrl=1 shift=0 alt=0
+  multi msg=0101 w=41 l=C01E0001 ctrl=1 shift=0 alt=0
+keydown multi sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 11+41: 4
+  multi msg=0100 w=11 l=00000001 ctrl=1 shift=0 alt=0
+  multi msg=0100 w=41 l=00000001 ctrl=1 shift=0 alt=0
+  multi msg=0102 w=01 l=00000001 ctrl=1 shift=0 alt=0
+  multi msg=0101 w=41 l=C0000001 ctrl=1 shift=0 alt=0
+  multi msg=0101 w=11 l=C0000001 ctrl=0 shift=0 alt=0
+sendinput multi sel=0,0 text="hello world" foreground=1 focus=1
+  multi msg=0100 w=11 l=001D0001 ctrl=1 shift=0 alt=0
+  multi msg=0100 w=41 l=001E0001 ctrl=1 shift=0 alt=0
+  multi msg=0102 w=01 l=001E0001 ctrl=1 shift=0 alt=0
+  multi msg=0101 w=41 l=C01E0001 ctrl=1 shift=0 alt=0
+  multi msg=0101 w=11 l=C01D0001 ctrl=0 shift=0 alt=0
+keybd multi sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 11+41: 4
+  multi msg=0100 w=11 l=00000001 ctrl=1 shift=0 alt=0
+  multi msg=0100 w=41 l=00000001 ctrl=1 shift=0 alt=0
+  multi msg=0102 w=01 l=00000001 ctrl=1 shift=0 alt=0
+  multi msg=0101 w=41 l=C0000001 ctrl=1 shift=0 alt=0
+  multi msg=0101 w=11 l=C0000001 ctrl=0 shift=0 alt=0
+dialog multi sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 10+41: 4
+  multi msg=0100 w=10 l=00000001 ctrl=0 shift=1 alt=0
+  multi msg=0100 w=41 l=00000001 ctrl=0 shift=1 alt=0
+  multi msg=0102 w=41 l=00000001 ctrl=0 shift=1 alt=0
+  multi msg=0101 w=41 l=C0000001 ctrl=0 shift=1 alt=0
+  multi msg=0101 w=10 l=C0000001 ctrl=0 shift=0 alt=0
+shift multi sel=1,1 text="Ahello world" foreground=1 focus=1
+  SendInput 12+46: 4
+  multi msg=0104 w=12 l=20000001 ctrl=0 shift=0 alt=1
+  multi msg=0104 w=46 l=20000001 ctrl=0 shift=0 alt=1
+  multi msg=0106 w=66 l=20000001 ctrl=0 shift=0 alt=1
+  multi msg=0105 w=46 l=E0000001 ctrl=0 shift=0 alt=1
+  multi msg=0101 w=12 l=C0000001 ctrl=0 shift=0 alt=0
+alt multi sel=0,0 text="hello world" foreground=1 focus=1
+  combo msg=0102 w=01 l=001E0001 ctrl=0 shift=0 alt=0
+char01 combo sel=0,0 text="hello world" foreground=1 focus=1
+  combo msg=0102 w=01 l=001E0001 ctrl=1 shift=0 alt=0
+char01ctrl combo sel=0,0 text="hello world" foreground=1 focus=1
+  combo msg=0100 w=41 l=001E0001 ctrl=1 shift=0 alt=0
+  combo msg=0101 w=41 l=C01E0001 ctrl=1 shift=0 alt=0
+keydown combo sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 11+41: 4
+  combo msg=0100 w=11 l=00000001 ctrl=1 shift=0 alt=0
+  combo msg=0100 w=41 l=00000001 ctrl=1 shift=0 alt=0
+  combo msg=0102 w=01 l=00000001 ctrl=1 shift=0 alt=0
+  combo msg=0101 w=41 l=C0000001 ctrl=1 shift=0 alt=0
+  combo msg=0101 w=11 l=C0000001 ctrl=0 shift=0 alt=0
+sendinput combo sel=0,0 text="hello world" foreground=1 focus=1
+  combo msg=0100 w=11 l=001D0001 ctrl=1 shift=0 alt=0
+  combo msg=0100 w=41 l=001E0001 ctrl=1 shift=0 alt=0
+  combo msg=0102 w=01 l=001E0001 ctrl=1 shift=0 alt=0
+  combo msg=0101 w=41 l=C01E0001 ctrl=1 shift=0 alt=0
+  combo msg=0101 w=11 l=C01D0001 ctrl=0 shift=0 alt=0
+keybd combo sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 11+41: 4
+  combo msg=0100 w=11 l=00000001 ctrl=1 shift=0 alt=0
+  combo msg=0100 w=41 l=00000001 ctrl=1 shift=0 alt=0
+  combo msg=0102 w=01 l=00000001 ctrl=1 shift=0 alt=0
+  combo msg=0101 w=41 l=C0000001 ctrl=1 shift=0 alt=0
+  combo msg=0101 w=11 l=C0000001 ctrl=0 shift=0 alt=0
+dialog combo sel=0,0 text="hello world" foreground=1 focus=1
+  SendInput 10+41: 4
+  combo msg=0100 w=10 l=00000001 ctrl=0 shift=1 alt=0
+  combo msg=0100 w=41 l=00000001 ctrl=0 shift=1 alt=0
+  combo msg=0102 w=41 l=00000001 ctrl=0 shift=1 alt=0
+  combo msg=0101 w=41 l=C0000001 ctrl=0 shift=1 alt=0
+  combo msg=0101 w=10 l=C0000001 ctrl=0 shift=0 alt=0
+shift combo sel=1,1 text="Ahello world" foreground=1 focus=1
+  SendInput 12+46: 4
+  combo msg=0104 w=12 l=20000001 ctrl=0 shift=0 alt=1
+  combo msg=0104 w=46 l=20000001 ctrl=0 shift=0 alt=1
+  combo msg=0106 w=66 l=20000001 ctrl=0 shift=0 alt=1
+  combo msg=0105 w=46 l=E0000001 ctrl=0 shift=0 alt=1
+  combo msg=0101 w=12 l=C0000001 ctrl=0 shift=0 alt=0
+alt combo sel=0,0 text="hello world" foreground=1 focus=1
+exit=0

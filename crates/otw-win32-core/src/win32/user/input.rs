@@ -476,6 +476,17 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                     let msg = GuestMessage { hwnd: target, message: if sys { WM_SYSDEADCHAR } else { WM_DEADCHAR }, wparam: accent, lparam };
                     shared.gui.pending_chars.push_back(crate::win32::PendingChar { msg, key });
                 }
+                // No character told with it: TranslateMessage makes them
+                // of the key state as of the message (`chars_of_key_state`).
+                if shared.gui.pending_chars.back().is_none_or(|c| c.key != key) && origin.is_none() && vk != 0xE7 {
+                    let later = if given.is_some() { CHARS_LATER } else { CTRL_CHAR_LATER };
+                    let msg = GuestMessage { hwnd: target, message: later, wparam: vk, lparam };
+                    // (Those of keys that never became messages taken.)
+                    if shared.gui.later_chars.len() >= 256 {
+                        shared.gui.later_chars.pop_front();
+                    }
+                    shared.gui.later_chars.push_back(crate::win32::PendingChar { msg, key });
+                }
             }
             true
         }
@@ -489,6 +500,7 @@ pub fn drop_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: u32) 
     // (The key-down taken from the input: that key press's.)
     if let Some(press) = crate::win32::keystate::translated(gui, hwnd, Some(lparam)) {
         gui.pending_chars.retain(|m| m.key != press);
+        gui.later_chars.retain(|m| m.key != press);
         return;
     }
     let same = |m: &crate::win32::PendingChar| m.hwnd == hwnd && m.lparam & 0x00FF_0000 == lparam & 0x00FF_0000;
@@ -501,6 +513,48 @@ pub fn drop_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: u32) 
     }
 }
 
+/// A key-down that came without characters waits as one of these
+/// (`GuiState::later_chars`, its virtual key in the wParam) for what
+/// TranslateMessage makes of the key with the thread's key state as it is
+/// asked (Windows' rule: GetKeyState's, which follows the key messages
+/// taken), not the keyboard's as the key was typed. A key a program
+/// typed (SendInput, keybd_event): whatever it types in the program's
+/// layout. Ctrl, then A in one burst types 0x01, Shift, then A an 'A',
+/// though neither modifier had become a message when the A was typed
+/// (#2136). (No real message is above 0xFFFF.)
+pub const CHARS_LATER: u32 = 0x1_0000;
+/// The same for a key that came without characters from the headless
+/// runner's script (`k vk`, whose characters the script names) or the
+/// desktop: only the control character Ctrl held without Alt makes
+/// (`kbdapi::translate`'s, the layout's: Ctrl+A 0x01). The script's
+/// `kd 17; k 65; ku 17` selects all in an edit as Ctrl+A typed does (#2136).
+pub const CTRL_CHAR_LATER: u32 = 0x1_0001;
+
+/// The characters `waiting` stands for: itself, or for one of
+/// [`CHARS_LATER`] and [`CTRL_CHAR_LATER`], WM_CHAR (WM_SYSCHAR with Alt
+/// held and Ctrl not) of each UTF-16 unit the key types with `gui`'s key
+/// state now (a dead key: none, as before #2136).
+pub fn chars_of_key_state(gui: &crate::win32::GuiState, waiting: GuestMessage) -> Vec<GuestMessage> {
+    if waiting.message != CHARS_LATER && waiting.message != CTRL_CHAR_LATER {
+        return vec![waiting];
+    }
+    let held = |vk: usize| gui.keys[vk] & 0x80 != 0;
+    let (ctrl, alt) = (held(0x11), held(0x12));
+    if waiting.message == CTRL_CHAR_LATER && !(ctrl && !alt) {
+        return Vec::new();
+    }
+    let hkl = match gui.keyboard_layout {
+        0 => crate::win32::kbdlayout::current(),
+        hkl => hkl,
+    };
+    let (units, typed) = crate::win32::kbdapi::translate(hkl, waiting.wparam, (waiting.lparam >> 16) & 0xFF, &gui.keys, &mut 0);
+    if typed != 1 {
+        return Vec::new();
+    }
+    let message = if alt && !ctrl { WM_SYSCHAR } else { WM_CHAR };
+    units.into_iter().map(|unit| GuestMessage { message, wparam: u32::from(unit), ..waiting }).collect()
+}
+
 /// TranslateMessage's work for a key message of `hwnd` (with `lparam`, its
 /// scan code; None: any key of the window's): the characters the key
 /// typed, next in the queue: one, or a dead key's accent and the
@@ -510,8 +564,10 @@ pub fn post_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: Optio
     // that key press, whichever others wait (an earlier key's that were
     // never asked for; the next key's, with the same scan code or none).
     if let Some(press) = crate::win32::keystate::translated(gui, hwnd, lparam) {
-        let chars: Vec<GuestMessage> = gui.pending_chars.iter().filter(|m| m.key == press).map(|m| m.msg).collect();
+        let waiting = gui.pending_chars.iter().chain(gui.later_chars.iter()).filter(|m| m.key == press).map(|m| m.msg);
+        let chars: Vec<GuestMessage> = waiting.collect::<Vec<_>>().into_iter().flat_map(|m| chars_of_key_state(gui, m)).collect();
         gui.pending_chars.retain(|m| m.key != press);
+        gui.later_chars.retain(|m| m.key != press);
         for &message in chars.iter().rev() {
             gui.posted.push_front(message);
         }

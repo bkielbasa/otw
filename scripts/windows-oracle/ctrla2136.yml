@@ -1,0 +1,42 @@
+# Ctrl+A in an edit, a multiline edit and a combo box's edit, and the key
+# state and characters of keys typed in one burst (#2136): ctrla2136.c
+# with a comctl32 6 manifest and without (-DNOMANIFEST), x64.
+name: ctrla2136
+on:
+  push:
+    branches: [ci-2136]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT ctrla2136.c user32.lib /Febin/ctrla2136-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DNOMANIFEST ctrla2136.c user32.lib /Febin/ctrla2136v5-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($m in 'ctrla2136-x64', 'ctrla2136v5-x64') {
+            cmd /c "bin\$m.exe > out\$m.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\$m.txt"
+          }
+          Get-Content out\ctrla2136-x64.txt | Select-Object -First 120
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctrla2136-${{ matrix.os }}
+          path: scripts/windows-oracle/out

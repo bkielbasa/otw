@@ -175,6 +175,7 @@ pub fn taken(gui: &mut GuiState, message: &GuestMessage) {
         while gui.taken_presses.len() > TAKEN_PRESSES {
             if let Some((_, old)) = gui.taken_presses.pop_front() {
                 gui.pending_chars.retain(|c| c.key != old);
+                gui.later_chars.retain(|c| c.key != old);
             }
         }
     }

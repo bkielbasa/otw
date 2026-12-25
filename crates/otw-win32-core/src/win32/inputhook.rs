@@ -349,8 +349,10 @@ pub fn injected_key(gui: &GuiState, vk: u16, scan: u16, flags: u32) -> (RawInput
         };
         (vk, scan & 0xFF)
     };
-    let ch = down.then(|| crate::win32::kbdapi::key_char_in(hkl, vk as u8, &gui.async_keys)).flatten().and_then(|c| c.ok()).map(u32::from);
-    (RawInput::Key { vk, down, ch, origin: None, given: Some((scan as u8, extended)) }, (scan, extended || vk == 0xA1))
+    // (No character: TranslateMessage makes it of the key state as of its
+    // message, `user::input::CHARS_LATER`. Made of the keys routed by now,
+    // the A of Ctrl, then A in one SendInput was an 'a', #2136.)
+    (RawInput::Key { vk, down, ch: None, origin: None, given: Some((scan as u8, extended)) }, (scan, extended || vk == 0xA1))
 }
 
 /// One INPUT of SendInput (or a keybd_event, a mouse_event call) as the
