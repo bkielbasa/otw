@@ -507,10 +507,17 @@ fn find_dll(
         if let Some(folder) = altered_folders().get(&pid).and_then(|stack| stack.last().cloned()) {
             candidates.push(folder);
         }
+        let dll_directory = crate::win32::smallapi::dll_directory(ctx);
         let shared = ctx.shared.borrow();
         let program = &shared.program_path;
         if let Some(end) = program.iter().rposition(|&b| b == b'\\') {
             candidates.push(program[..end].to_vec());
+        }
+        // SetDllDirectory's folder, the process's own or its parent's
+        // (`crt2145.c`, #2145: GIMP's plug-ins import libgimp from
+        // GIMP's `bin`, the folder GIMP sets).
+        if let Some(directory) = dll_directory {
+            candidates.push(String::from_utf16_lossy(&directory).into_bytes());
         }
         candidates.push(shared.current_dir.clone());
         drop(shared);
@@ -824,6 +831,10 @@ pub fn module_path(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
         .find(|m| m.image_base == handle && !m.path.is_empty())
         .map(|m| m.path.clone())
 }
+
+#[cfg(all(test, feature = "std"))]
+#[path = "module_search_tests.rs"]
+mod search_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {

@@ -95,6 +95,21 @@ pub fn set_dll_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: u
     1
 }
 
+/// SetDllDirectory's directory: a folder the loader searches after the
+/// program's (`module::find_dll`). A child gets its parent's as the
+/// parent has it when it is started, and hands it on in turn: its
+/// GetDllDirectory answers it, and the DLLs it imports and loads are
+/// found there (`crt2145.c`, #2145: GIMP's plug-ins find libgimp in
+/// GIMP's `bin`). AddDllDirectory's folders are not handed on.
+pub fn dll_directory(ctx: &ApiContext) -> Option<Vec<u16>> {
+    with(ctx, |s| s.dll_directory.clone())
+}
+
+/// A new process's DLL directory: its parent's ([`dll_directory`]).
+pub fn inherit_dll_directory(shared: &mut crate::win32::SharedState, directory: Option<Vec<u16>>) {
+    shared.ext.get_mut::<State>().dll_directory = directory;
+}
+
 /// The process a process handle names: Some(true) for this one.
 fn is_this_process(ctx: &ApiContext, handle: u32) -> Option<bool> {
     let me = ctx.shared.borrow().pid;

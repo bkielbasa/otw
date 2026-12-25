@@ -229,6 +229,8 @@ pub struct Child {
     /// STARTUPINFO's lpReserved2 bytes: its parent's C runtime
     /// descriptors (#2145).
     startup_crt_block: Option<Vec<u8>>,
+    /// Its parent's SetDllDirectory folder (#2145).
+    dll_directory: Option<Vec<u16>>,
     /// Its parent's open files it inherits (those marked inheritable, or
     /// listed), kept by number (WiX's Burn passes its own file, opened
     /// inheritable, to the copy of itself it starts as
@@ -626,6 +628,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         .filter(|&(handle, _)| handle != 0 && crate::win32::crt::is_null_handle(parent, handle))
         .filter_map(|(handle, theirs)| Some((handle, theirs, parent.shared.borrow().file_paths.get(&handle)?.clone())))
         .collect();
+    // Its parent's DLL directory (a service's is the service control
+    // manager's: none).
+    let dll_directory = if options.service { None } else { crate::win32::smallapi::dll_directory(parent) };
     let mut state = parent.shared.borrow_mut();
     // The parent's files (the two share each file's position, as
     // inherited handles do): its own, and those another process passed
@@ -717,6 +722,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         startup_show: options.show,
         startup_link: options.link.clone(),
         startup_crt_block: options.crt_block.clone(),
+        dll_directory,
         files,
         file_access,
         mappings,
@@ -761,6 +767,7 @@ impl Child {
             state.startup_show = self.startup_show;
             state.startup_link = self.startup_link.take();
             state.startup_crt_block = self.startup_crt_block.take();
+            crate::win32::smallapi::inherit_dll_directory(&mut state, self.dll_directory.take());
             state.clipboard.system = self.clipboard.clone();
             for (handle, file, path) in self.files.drain(..) {
                 state.files.insert(handle, file);
