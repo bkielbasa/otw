@@ -288,6 +288,8 @@ GUARDED = {
     "CharPrevW",
     # USER32: the hooks' MSGs and CallNextHookEx's values (#2062).
     "CallNextHookEx", "CallMsgFilterA", "CallMsgFilterW", "IsDialogMessageA",
+    # USER32: DrawText's RECT, MSGBOXPARAMS, MessageBoxW's strings (#2063).
+    "DrawTextW", "DrawTextExW", "MessageBoxIndirectA", "MessageBoxIndirectW", "MessageBoxW",
     # GDI32: DCs by name, pens, brushes, fonts, bitmaps and DIBs, regions,
     # palettes, points, text and its metrics (#2028).
     "CreateDCA", "CreateICA", "CreatePenIndirect", "CreateBrushIndirect", "CreateFontIndirectA",

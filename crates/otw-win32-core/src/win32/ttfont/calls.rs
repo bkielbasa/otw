@@ -634,8 +634,16 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if crate::win32::emfdc::is_recording(ctx, args[0]) {
                 return None;
             }
+            // (The text and RECT whole: a 64-bit program's may be above
+            // 4 GiB, #2063.)
+            let (text, rect) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 3));
             let length = args[2] as i32;
-            let units = if length < 0 { unicode::read_wstr(memory, args[1]) } else { read_u16s(memory, args[1], length as u32) };
+            let units = if length < 0 {
+                unicode::read_wstr_at(memory, text)
+            } else {
+                let bytes = memory.read_bytes_at(text, (length as u32).min(1 << 16) as usize * 2).unwrap_or_default();
+                bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+            };
             // A bitmap face draws its own text through the code page (but
             // a string DT_MODIFYSTRING writes back to is the caller's
             // UTF-16 one, #1496).
@@ -643,13 +651,13 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if !modifies && !is_truetype(ctx, args[0]) && !units.is_empty() && !bitmap_goes_wide(&units, dc_reads_rtl_draw_text(ctx, args[0], args[4], &units)) {
                 return None;
             }
-            let height = if args[1] == 0 && length == 0 {
+            let height = if text == 0 && length == 0 {
                 0
             } else {
-                let (height, modified) = gdi::draw_text_modify(ctx, memory, args[0], &units, args[3], args[4]);
+                let (height, modified) = gdi::draw_text_modify(ctx, memory, args[0], &units, rect, args[4]);
                 for (place, cut) in modified {
                     let bytes: Vec<u8> = cut.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect();
-                    memory.write_bytes(args[1].wrapping_add(2 * place as u32), &bytes);
+                    memory.write_bytes_at(text.wrapping_add(2 * place as u64), &bytes);
                 }
                 height
             };

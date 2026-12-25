@@ -622,7 +622,7 @@ pub fn draw_text_wide(
     rect_va: u32,
     format: u32,
 ) -> i32 {
-    draw_text_modify(ctx, memory, hdc, text, rect_va, format).0
+    draw_text_modify(ctx, memory, hdc, text, u64::from(rect_va), format).0
 }
 
 /// What DT_MODIFYSTRING writes over a DrawText's text, in order: each
@@ -634,13 +634,14 @@ pub type Modified = Vec<(usize, Vec<u16>)>;
 /// (dtell1496.c: "First line here\nSecond line here" cut to 31 in Tahoma
 /// is "First line here\nSec...": DT_END_ELLIPSIS cuts the last line
 /// alone; DT_WORD_ELLIPSIS each, so the string is "F...", its NUL after
-/// the first line's dots, #1496).
+/// the first line's dots, #1496). `rect_va` whole: a 64-bit program's
+/// RECT may be above 4 GiB (#2063).
 pub fn draw_text_modify(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hdc: u32,
     text: &[u16],
-    rect_va: u32,
+    rect_va: u64,
     format: u32,
 ) -> (i32, Modified) {
     const DT_TABSTOP: u32 = 0x80;
@@ -657,7 +658,7 @@ fn draw_text_lines(
     memory: &mut dyn GuestMemory,
     hdc: u32,
     text: &[u16],
-    rect_va: u32,
+    rect_va: u64,
     format: u32,
     tab_count: i32,
 ) -> (i32, Modified) {
@@ -679,7 +680,7 @@ fn draw_text_lines(
     const NL: u16 = b'\n' as u16;
     const CR: u16 = b'\r' as u16;
     const SPACE: u16 = b' ' as u16;
-    let Some(rect) = read_rect(memory, rect_va) else {
+    let Some(rect) = read_rect_at(memory, rect_va) else {
         return (0, Vec::new());
     };
     // No text, measured by itself over several lines, is no lines: an
@@ -691,7 +692,7 @@ fn draw_text_lines(
         if format & DT_CALCRECT != 0 {
             let mut empty = rect;
             (empty.right, empty.bottom) = (rect.left, rect.top);
-            let _ = write_rect(memory, rect_va, empty);
+            let _ = write_rect_at(memory, rect_va, empty);
         }
         return (1, Vec::new());
     }
@@ -795,7 +796,7 @@ fn draw_text_lines(
         let mut out = rect;
         out.right = out.left + width;
         out.bottom = out.top + total_height;
-        let _ = write_rect(memory, rect_va, out);
+        let _ = write_rect_at(memory, rect_va, out);
         return (total_height, modified);
     }
     let mut y = rect.top;

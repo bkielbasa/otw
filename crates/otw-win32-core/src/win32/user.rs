@@ -35,6 +35,8 @@ mod broadcast_tests;
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]
+mod text_high_tests;
+#[cfg(test)]
 mod sendmsg_tests;
 #[cfg(test)]
 mod threadend_tests;

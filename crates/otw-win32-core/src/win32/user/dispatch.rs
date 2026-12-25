@@ -1822,7 +1822,8 @@ pub(super) fn dispatch_call(
                 return ok(0);
             }
             let wide = crate::win32::unicode::ansi_to_wide(&text);
-            let (height, modified) = gdi::draw_text_modify(ctx, memory, args[0], &wide, args[3], args[4]);
+            // (The RECT whole too, #2063.)
+            let (height, modified) = gdi::draw_text_modify(ctx, memory, args[0], &wide, arg(3), args[4]);
             // DT_MODIFYSTRING: each cut line written over the string at
             // its place, then a NUL; DrawTextA no further than the string
             // was long ("a\b" cut to "a..." is "a..", "W" stays "W":

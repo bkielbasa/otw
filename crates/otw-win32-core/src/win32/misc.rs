@@ -269,6 +269,27 @@ pub fn is_window_unicode(ctx: &ApiContext, hwnd: u32) -> bool {
     }
 }
 
+/// MessageBoxIndirect's MSGBOXPARAMS at `va`, in the process's layout
+/// (x64: hwndOwner at 8, lpszText 24, lpszCaption 32, dwStyle 40; 80
+/// bytes): the owner, the text and caption (UTF-16, an A caller's through
+/// the code page) and the style without MB_USERICON. The structure and
+/// its strings at their whole addresses: a 64-bit program's may be above
+/// 4 GiB (#2063; they were read at their low halves).
+pub(crate) fn message_box_params(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> (u32, Vec<u16>, Vec<u16>, u32) {
+    const MB_USERICON: u32 = 0x80;
+    let params = crate::win32::x64::View::new_at(memory, &crate::win32::x64::MSGBOXPARAMS, va);
+    let (owner, text, caption, style) = (params.get32(memory, 1), params.get(memory, 3), params.get(memory, 4), params.get32(memory, 5) & !MB_USERICON);
+    let mut read = |at: u64| {
+        if wide {
+            crate::win32::unicode::read_wstr_at(memory, at)
+        } else {
+            crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, at))
+        }
+    };
+    let (text, caption) = (read(text), read(caption));
+    (owner, text, caption, style)
+}
+
 pub fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -864,13 +885,10 @@ pub fn dispatch(
             crate::win32::kbdapi::vk_key_scan(c, crate::win32::kbdapi::layout(ctx))
         }
         "MessageBoxIndirectA" | "MessageBoxIndirectW" => {
-            // MSGBOXPARAMS: owner 4, instance 8, text 12, caption 16, style 20.
-            // MSGBOXPARAMS (process layout): owner, text, caption, style.
-            let params = crate::win32::x64::View::new(memory, &crate::win32::x64::MSGBOXPARAMS, args[0]);
-            let (owner, text, caption, style) =
-                (params.get32(memory, 1), params.get32(memory, 3), params.get32(memory, 4), params.get32(memory, 5));
-            let call_name = if name.ends_with('W') { "MessageBoxW" } else { "MessageBoxA" };
-            call(ctx, memory, "USER32.dll", call_name, &[owner, text, caption, style & 0xFFFF_FF7F])
+            // As MessageBoxA or MessageBoxW (a Unicode box for the W one).
+            let wide = name.ends_with('W');
+            let (owner, text, caption, style) = message_box_params(memory, arg(0), wide);
+            crate::win32::controls::message_box_wide(ctx, memory, owner, &text, &caption, style, wide)
         }
         "LookupIconIdFromDirectoryEx" => {
             // (GRPICONDIR*, icon, cx, cy, flags): the entry Windows draws
