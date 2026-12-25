@@ -687,3 +687,6 @@ mod open_tests;
 
 #[cfg(test)]
 mod times_tests;
+
+#[cfg(test)]
+mod high_tests;

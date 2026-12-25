@@ -642,14 +642,16 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             u64::from(hung)
         }
         // (class, buffer, length, &returned)
-        "NtQuerySystemInformation" | "ZwQuerySystemInformation" => system_information(ctx, memory, p(0), p(1), p(2), p(3)),
+        // (The buffer and the length's out whole: a 64-bit program's above
+        // 4 GiB were written at their low halves, #2173.)
+        "NtQuerySystemInformation" | "ZwQuerySystemInformation" => system_information(ctx, memory, p(0), a[1], p(2), a[3]),
         // The same, but SystemProcessorInformation is the machine's
         // whatever the program (an x86 one on Windows on ARM is told of
         // the ARM64 processor, #1345).
         "RtlGetNativeSystemInformation" if p(0) == SYSTEM_PROCESSOR_INFORMATION => {
-            processor_information(ctx, memory, true, p(1), p(2), p(3))
+            processor_information(ctx, memory, true, a[1], p(2), a[3])
         }
-        "RtlGetNativeSystemInformation" => system_information(ctx, memory, p(0), p(1), p(2), p(3)),
+        "RtlGetNativeSystemInformation" => system_information(ctx, memory, p(0), a[1], p(2), a[3]),
         _ => return None,
     })
 }
@@ -707,14 +709,14 @@ pub fn process_entry(info: &Info, ptr: u32, wide: bool) -> Vec<u8> {
 
 /// Write `bytes` to the caller's buffer if they fit: the status, and
 /// the length returned either way.
-fn answer(memory: &mut dyn GuestMemory, buffer: u32, length: u32, returned: u32, bytes: &[u8]) -> u64 {
+fn answer(memory: &mut dyn GuestMemory, buffer: u64, length: u32, returned: u64, bytes: &[u8]) -> u64 {
     if returned != 0 {
-        let _ = memory.write_u32(returned, bytes.len() as u32);
+        let _ = memory.write_u32_at(returned, bytes.len() as u32);
     }
     if (length as usize) < bytes.len() {
         return STATUS_INFO_LENGTH_MISMATCH;
     }
-    let _ = memory.write_bytes(buffer, bytes);
+    let _ = memory.write_bytes_at(buffer, bytes);
     STATUS_SUCCESS
 }
 
@@ -725,14 +727,14 @@ const SYSTEM_PROCESSOR_INFORMATION: u32 = 1;
 /// answers it (`native`: RtlGetNativeSystemInformation's); 12 bytes, a
 /// shorter buffer gets STATUS_INFO_LENGTH_MISMATCH and the size
 /// (testdata/arch1345-windows.txt). Not on an x64 machine, as before.
-fn processor_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, native: bool, buffer: u32, length: u32, returned: u32) -> u64 {
+fn processor_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, native: bool, buffer: u64, length: u32, returned: u64) -> u64 {
     match crate::win32::processor::processor_information(&ctx.shared.borrow(), native) {
         Some(bytes) => answer(memory, buffer, length, returned, &bytes),
         None => STATUS_NOT_IMPLEMENTED,
     }
 }
 
-fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, buffer: u32, length: u32, returned: u32) -> u64 {
+fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, buffer: u64, length: u32, returned: u64) -> u64 {
     let size = memory.ptr_size();
     let cpus = load::cpu_count() as u32;
     let (total, free) = load::memory().unwrap_or((2 << 30, 1 << 30));
@@ -799,7 +801,7 @@ fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32
 /// SYSTEM_PROCESS_INFORMATION entries, each with its threads
 /// (SYSTEM_THREAD_INFORMATION) and its name after them, for a buffer at
 /// `at`.
-pub fn process_information(list: &[Info], at: u32, ptr: u32) -> Vec<u8> {
+pub fn process_information(list: &[Info], at: u64, ptr: u32) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     let mut last_start = 0usize;
     for (index, info) in list.iter().enumerate() {
@@ -819,7 +821,7 @@ pub fn process_information(list: &[Info], at: u32, ptr: u32) -> Vec<u8> {
         l.u32(next).u32(threads.len() as u32).u64(info.private).u32(0).u32(threads.len() as u32).u64(0);
         l.u64(created).u64(user).u64(kernel);
         // ImageName (UNICODE_STRING)
-        l.u16((name.len() * 2) as u16).u16(name_bytes as u16).ptr(if name.is_empty() { 0 } else { (at as usize + name_at) as u64 });
+        l.u16((name.len() * 2) as u16).u16(name_bytes as u16).ptr(if name.is_empty() { 0 } else { at + name_at as u64 });
         l.u32(8).ptr(info.pid as u64).ptr(info.parent as u64).u32(info.handles).u32(if info.pid <= SYSTEM_PID { 0 } else { 1 }).ptr(0);
         let virtual_size = info.working_set.max(info.private);
         l.ptr(virtual_size).ptr(virtual_size).u32((info.peak_working_set / 0x1000) as u32);

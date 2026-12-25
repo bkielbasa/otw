@@ -871,6 +871,9 @@ GUARDED = {
     "WNetEnumResource", "WNetCloseEnum", "WNetGetUser", "FreeAddrInfoExW", "FreeAddrInfoEx",
     "GetWindowSubclass", "ImageList_GetIconSize", "ImageList_GetImageInfo",
     "ImageList_DrawIndirect", "CreateToolbarEx", "TaskDialog", "TaskDialogIndirect",
+    # #2173: ntdll's system information, its buffer and the length's out
+    # (procs/api.rs; the attribute lists and GetDiskFreeSpaceEx are above).
+    "NtQuerySystemInformation", "ZwQuerySystemInformation", "RtlGetNativeSystemInformation",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
