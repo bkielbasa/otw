@@ -66,6 +66,9 @@ mod views_tests;
 mod transactions_tests;
 #[cfg(test)]
 mod high_tests;
+mod mui;
+#[cfg(test)]
+mod mui_tests;
 
 pub use self::{transactions::*, hive::*, api::*, broker::*, views::*};
 use self::regedit::*;

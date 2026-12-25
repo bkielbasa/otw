@@ -20,6 +20,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegOpenKeyEx" | "RegSetValue" | "RegNotifyChangeKeyValue" => 5,
         "RegDeleteKeyEx" => 4,
         "RegQueryValueEx" | "RegSetValueEx" | "RegSetKeyValue" => 6,
+        "RegLoadMUIString" => 7,
         "RegEnumKeyEx" | "RegEnumValue" => 8,
         "RegCreateKeyEx" => 9,
         "RegQueryInfoKey" => 12,
@@ -201,6 +202,9 @@ pub fn dispatch(
         Some(access) if acts_on_the_key(base, access) => unconfined(&token),
         _ => token,
     };
+    if base == "RegLoadMUIString" {
+        return Some(ApiOutcome::new(super::mui::load(ctx, memory, &token, wide, (args, &whole)), count));
+    }
     MADE.with(|m| m.borrow_mut().take());
     let mut status = call_transacted_whole(memory, &token, pid, base, wide, (args, &whole));
     // A key made with SECURITY_ATTRIBUTES keeps their DACL, owner and
