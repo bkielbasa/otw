@@ -907,6 +907,18 @@ fn by_name(name: &ImportName) -> Option<&str> {
     name.as_str()
 }
 
+/// The DLL an import of `dll` is served as by the leaves: an API set's
+/// host (`api-ms-*`, `ext-ms-*`: `ext-ms-win-gdi-gdiplus-l1-1-0` is
+/// gdiplus, #2138), any other DLL itself.
+fn set_host(dll: &str) -> &str {
+    let set = dll.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("api-ms-") || start.eq_ignore_ascii_case("ext-ms-"));
+    if set {
+        crate::win32::api_set_host(dll).unwrap_or(dll)
+    } else {
+        dll
+    }
+}
+
 /// The x64 argument count of an import.
 pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize> {
     // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
@@ -922,8 +934,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
         return crate::win32::mscoree::arg_count(name);
     }
     // The leaves (DirectWrite, GDI+, audio, OpenGL, Direct3D 11, the Task
-    // Scheduler, the Windows Runtime, ...).
-    if let Some(count) = crate::win32::dlls::registry::arg_count64(dll, name) {
+    // Scheduler, the Windows Runtime, ...), an API set's import as its
+    // host's (#2138).
+    if let Some(count) = crate::win32::dlls::registry::arg_count64(set_host(dll), name) {
         return count;
     }
     if let Some(count) = by_name(name).and_then(crate::win32::console::arg_count) {
@@ -1072,8 +1085,9 @@ fn dispatch(
         return crate::win32::mscoree::call(ctx, memory, name, args);
     }
     // The leaves (DirectWrite, GDI+, audio, OpenGL, Direct3D 11, the Task
-    // Scheduler, the Windows Runtime, ...).
-    if let Some(outcome) = crate::win32::dlls::registry::call64(ctx, memory, dll, name, args) {
+    // Scheduler, the Windows Runtime, ...), an API set's import as its
+    // host's.
+    if let Some(outcome) = crate::win32::dlls::registry::call64(ctx, memory, set_host(dll), name, args) {
         return outcome;
     }
     if crate::win32::sync::preempt(ctx, memory) {

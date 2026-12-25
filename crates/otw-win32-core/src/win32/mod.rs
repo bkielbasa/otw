@@ -12,6 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod adapter;
+mod api_set_hosts;
 pub mod dpi;
 pub mod virtualized;
 pub mod caret;
@@ -400,13 +401,18 @@ impl core::ops::Deref for AsciiLower {
     }
 }
 
-/// The DLL behind a Windows 7+ API set name (`api-ms-win-core-*`,
-/// `ext-ms-win-*`): KERNEL32 for the core, ADVAPI32 for security and the
-/// registry, the universal C runtime for `api-ms-win-crt-*`.
 pub fn is_ucrt(dll: &str) -> bool {
     dll.eq_ignore_ascii_case("ucrtbase.dll") || dll.eq_ignore_ascii_case("ucrtbase")
 }
 
+/// The DLL behind a Windows 7+ API set name (`api-ms-win-core-*`,
+/// `ext-ms-win-*`): the DLL Windows hosts it in where OTW serves that DLL
+/// (measured, `api_set_hosts::MEASURED`: uxtheme, comctl32, gdiplus,
+/// shlwapi, shcore, ...); else by its prefix, KERNEL32 for the core,
+/// ADVAPI32 for security and the registry, the universal C runtime for
+/// `api-ms-win-crt-*`. (The sets Windows hosts in KERNELBASE and ntdll
+/// keep the DLLs OTW has their functions in: the registry's ADVAPI32,
+/// #2138.)
 pub fn api_set_host(dll: &str) -> Option<&'static str> {
     let lower = AsciiLower::new(dll);
     // DLLs of later Windows whose functions Windows 95 kept elsewhere.
@@ -419,6 +425,14 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
         "shfolder.dll" | "shfolder" => return Some("SHELL32.dll"),
         "ucrtbase.dll" | "ucrtbase" | "msvcp_win.dll" => return Some("ucrtbase.dll"),
         _ => {}
+    }
+    if !(lower.starts_with("api-ms-") || lower.starts_with("ext-ms-")) {
+        return None;
+    }
+    // The DLL Windows hosts the set in, where OTW serves that DLL and its
+    // rules below would not give it (#2138).
+    if let Some(host) = measured_api_set_host(&lower) {
+        return Some(host);
     }
     if !(lower.starts_with("api-ms-win-") || lower.starts_with("ext-ms-win-")) {
         return None;
@@ -457,6 +471,17 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
     } else {
         "KERNEL32.dll"
     })
+}
+
+/// The measured host of the API set `lower` (in lower case, with or
+/// without `.dll`) in [`api_set_hosts::MEASURED`]: matched as Windows
+/// matches a set, its last version number left out (`-l1-1-0` is the
+/// `-l1-1-3` the map has, `-l1-2-0` another set).
+fn measured_api_set_host(lower: &str) -> Option<&'static str> {
+    let stem = lower.strip_suffix(".dll").unwrap_or(lower);
+    let key = stem.rsplit_once('-')?.0;
+    let table = api_set_hosts::MEASURED;
+    table.binary_search_by(|(set, _)| (*set).cmp(key)).ok().map(|at| table[at].1)
 }
 
 /// Functions of the NT layer (`nt`, written for 64-bit programs) that
@@ -1454,6 +1479,8 @@ impl Drop for ServiceMark {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod api_set_hosts_tests;
 
 #[cfg(test)]
 mod machine_tests;

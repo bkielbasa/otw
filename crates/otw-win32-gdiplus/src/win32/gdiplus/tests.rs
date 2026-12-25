@@ -1634,4 +1634,5 @@ fn gdiplus_calls_reach_it_through_the_dll_registry() {
     assert_eq!(memory.read_u32(out + 8), Some(5));
 }
 
+mod api_set;
 mod guest;

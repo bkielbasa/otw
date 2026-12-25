@@ -50,6 +50,9 @@ Commands:
         (on Windows: the exports1598 workflow) each served DLL's exports
   api-inventory.py import-exports --run RUN ARTIFACT
         the committed lists (scripts/api-inventory/exports) from it
+  api-inventory.py api-set-hosts --run RUN APISET2129_OUTPUT
+        crates/otw-win32-core/src/win32/api_set_hosts.rs from the API set
+        map scripts/windows-oracle/apiset2129.c printed (#2138)
   api-inventory.py --self-test
 
 Windows' export lists are read from scripts/api-inventory/exports
@@ -403,15 +406,52 @@ def dll_stem(dll):
     return name
 
 
-def api_set_host(dll):
+API_SET_TABLE = 'crates/otw-win32-core/src/win32/api_set_hosts.rs'
+_measured = {}
+
+
+def measured_hosts(root=ROOT):
+    """{set without its last version number: OTW's DLL} of the generated
+    table (`api-set-hosts`), read once."""
+    if root not in _measured:
+        try:
+            with open(os.path.join(root, API_SET_TABLE), encoding='utf-8') as fh:
+                _measured[root] = dict(re.findall(r'\("([^"]+)", "([^"]+)"\)', fh.read()))
+        except OSError:
+            _measured[root] = {}
+    return _measured[root]
+
+
+def api_set_key(dll):
+    """An API set's name as Windows matches it: lower case, without `.dll`
+    and its last version number (None for a name with no `-`)."""
+    stem = dll_stem(dll)
+    return stem.rsplit('-', 1)[0] if '-' in stem else None
+
+
+def api_set_host(dll, root=ROOT):
     """`win32::api_set_host`: the DLL whose functions serve an API set's
-    (or KERNELBASE's, combase's) imports; None for any other DLL. Keep in
-    step with crates/otw-win32-core/src/win32/mod.rs."""
+    (or KERNELBASE's, combase's) imports; None for any other DLL: the
+    measured table first, then the prefix rules. Keep in step with
+    crates/otw-win32-core/src/win32/mod.rs."""
+    lower = dll_stem(dll)
+    if lower.startswith(('api-ms-', 'ext-ms-')):
+        host = measured_hosts(root).get(api_set_key(dll))
+        if host:
+            return host
+    return prefix_host(dll)
+
+
+def prefix_host(dll):
+    """`win32::api_set_host` without the measured table: its other names
+    and its prefix rules."""
     lower = dll.lower()
     if lower in ('combase.dll', 'combase'):
         return 'OLE32.dll'
     if lower in ('kernelbase.dll', 'kernelbase'):
         return 'KERNEL32.dll'
+    if lower in ('shfolder.dll', 'shfolder'):
+        return 'SHELL32.dll'
     if lower in ('ucrtbase.dll', 'ucrtbase', 'msvcp_win.dll'):
         return 'ucrtbase.dll'
     if not (lower.startswith('api-ms-win-') or lower.startswith('ext-ms-win-')):
@@ -925,6 +965,77 @@ def cmd_builtin(args):
         print('%s  (loads; functions only where a leaf has them)' % d)
 
 
+# Windows' hosts whose sets keep the prefix rules' answer (#2138): OTW has
+# their functions in the DLLs the rules name, not in the host. KERNELBASE
+# hosts the registry, security, eventing, version and downlevel sets,
+# whose functions OTW serves as ADVAPI32's, VERSION's, SHLWAPI's,
+# USER32's and SHELL32's (RegOpenKeyExW, GetFileVersionInfoW, StrStrIW,
+# LoadStringW are not KERNEL32's in OTW); ntdll the Rtl and C runtime sets,
+# whose RtlMoveMemory, RtlFillMemory and RtlZeroMemory OTW has as
+# KERNEL32's.
+KEEP_HOSTS = {'kernelbase.dll', 'ntdll.dll'}
+
+# Windows' hosts whose functions OTW serves as another DLL's: Windows
+# Storage's (the shell's namespace, ILCreateFromPathW, SHGetKnownFolderPath)
+# are SHELL32's.
+HOST_AS = {'windows.storage.dll': 'SHELL32.dll'}
+
+
+def otw_dll(host, served):
+    """The DLL OTW serves Windows' DLL `host` as (KERNELBASE's functions
+    are KERNEL32's, combase's OLE32's, HOST_AS), or None."""
+    if host.lower() in HOST_AS:
+        return HOST_AS[host.lower()]
+    alias = prefix_host(host)
+    if alias:
+        return alias
+    canon = {d.lower(): d for d in served}
+    return canon.get(host.lower())
+
+
+def measured_rows(lines, served):
+    """[(key, OTW's DLL)] for the generated table, sorted: each set of the
+    map (`set NAME -> HOST ...` lines of apiset2129.c) whose default host
+    OTW serves and the prefix rules do not already give, but those of
+    KEEP_HOSTS."""
+    rows = {}
+    for line in lines:
+        m = re.match(r'set (\S+) -> (\S+)', line.strip())
+        if not m:
+            continue
+        name, host = m.groups()
+        mine = otw_dll(host, served)
+        if mine is None or host.lower() in KEEP_HOSTS or (prefix_host(name) or '').lower() == mine.lower():
+            continue
+        key = api_set_key(name)
+        if rows.get(key, mine) != mine:
+            raise SystemExit('two hosts for %s' % key)
+        rows[key] = mine
+    return sorted(rows.items())
+
+
+def cmd_api_set_hosts(args):
+    served, _ = builtin_dlls(args.root)
+    with open(args.raw, encoding='utf-8', errors='replace') as fh:
+        rows = measured_rows(fh, served)
+    out = ['// Which DLL hosts each Windows API set, as Windows Server 2025 (10.0.26100)',
+           '// reports it: read from the running system\'s own API set map by',
+           '// scripts/windows-oracle/apiset2129.c on a GitHub Actions Windows runner',
+           '// (run %s, #2129). Names of Microsoft Windows\' API sets and DLLs; a' % args.run,
+           '// mapping only, no Microsoft file. Generated by `scripts/api-inventory.py',
+           '// api-set-hosts` (#2138); do not edit.',
+           '',
+           '/// The sets whose DLL OTW serves and its prefix rules (`api_set_host`) do',
+           '/// not give: each set\'s name in lower case without its last version',
+           '/// number (as Windows matches it), sorted, and OTW\'s name of the DLL.',
+           'pub(super) const MEASURED: &[(&str, &str)] = &[']
+    out += ['    ("%s", "%s"),' % row for row in rows]
+    out += ['];', '']
+    with open(os.path.join(args.root, API_SET_TABLE), 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(out))
+    print('%d sets' % len(rows))
+
+
 def cmd_scan(args):
     inv = Inventory.from_root(args.root)
     exports = Exports(args.exports)
@@ -1184,10 +1295,23 @@ fn oleaut32_args(ordinal: u16) -> Option<usize> {
         self.assertEqual(api_set_host('api-ms-win-downlevel-shlwapi-l1-1-0.dll'), 'SHLWAPI.dll')
         self.assertEqual(api_set_host('api-ms-win-downlevel-normaliz-l1-1-0.dll'), 'KERNEL32.dll')
         self.assertEqual(api_set_host('ext-ms-win-ntuser-window-l1-1-0.dll'), 'USER32.dll')
-        self.assertEqual(api_set_host('api-ms-win-shcore-scaling-l1-1-1.dll'), 'SHELL32.dll')
+        # The measured hosts (#2138).
+        self.assertEqual(api_set_host('api-ms-win-shcore-scaling-l1-1-1.dll'), 'SHCORE.dll')
+        self.assertEqual(api_set_host('EXT-MS-WIN-UXTHEME-THEMES-L1-1-0'), 'UxTheme.dll')
+        self.assertEqual(api_set_host('ext-ms-win-uxtheme-themes-l1-2-0.dll'), 'KERNEL32.dll')
+        self.assertEqual(api_set_host('ext-ms-win-shell-comctl32-init-l1-1-0.dll'), 'COMCTL32.dll')
+        self.assertEqual(prefix_host('ext-ms-win-shell-comctl32-init-l1-1-0.dll'), 'SHELL32.dll')
         self.assertEqual(api_set_host('kernelbase.dll'), 'KERNEL32.dll')
         self.assertEqual(api_set_host('combase.dll'), 'OLE32.dll')
         self.assertIsNone(api_set_host('user32.dll'))
+
+    def test_measured_rows_skip_what_the_rules_give_and_kept_hosts(self):
+        lines = ['apiset2129 x64 schema 6 count 4', 'set ext-ms-win-uxtheme-themes-l1-1-3 -> uxtheme.dll',
+                 'set api-ms-win-core-registry-l1-1-2 -> kernelbase.dll', 'set ext-ms-win-ntuser-window-l1-1-4 -> user32.dll',
+                 'set ext-ms-win-shell32-shellfolders-l1-1-1 -> windows.storage.dll', 'set ext-ms-win-foo-l1-1-0 -> foo.dll',
+                 'set ext-ms-win-none-l1-1-0 -> (none)']
+        self.assertEqual(measured_rows(lines, ['UxTheme.dll', 'USER32.dll']),
+                         [('ext-ms-win-shell32-shellfolders-l1-1', 'SHELL32.dll'), ('ext-ms-win-uxtheme-themes-l1-1', 'UxTheme.dll')])
 
     def test_the_repository_is_read(self):
         inv = Inventory.from_root(ROOT)
@@ -1300,11 +1424,15 @@ def main():
     p.add_argument('--run', required=True, help='the GitHub Actions run the artifact is from')
     p.add_argument('--out', default=EXPORTS)
     p.add_argument('artifact')
+    p = sub.add_parser('api-set-hosts')
+    p.add_argument('--run', required=True, help='the GitHub Actions run the output is from')
+    p.add_argument('raw', help="apiset2129.c's output")
     args = ap.parse_args()
     if args.self_test:
         unittest.main(module=__name__, argv=[sys.argv[0], '-v'], exit=True)
     handler = {'implemented': cmd_implemented, 'has': cmd_has, 'builtin-dlls': cmd_builtin, 'scan': cmd_scan,
-               'windows': cmd_windows, 'dump-exports': cmd_dump, 'import-exports': cmd_import}.get(args.cmd)
+               'windows': cmd_windows, 'dump-exports': cmd_dump, 'import-exports': cmd_import,
+               'api-set-hosts': cmd_api_set_hosts}.get(args.cmd)
     if handler is None:
         ap.print_help()
         return 2
