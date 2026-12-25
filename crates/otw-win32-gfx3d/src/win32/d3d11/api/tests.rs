@@ -284,7 +284,7 @@ fn a_child_of_one_of_several_devices_knows_its_own() {
         assert_eq!(get_device(&mut m, Kind::RenderTargetView, view), device);
     }
     // A swap chain made for the second device: its back buffer.
-    let hr = create_swap_chain(&ctx, &mut m, second, (64, 32, format::B8G8R8A8_UNORM, 1, 0), 0x8300);
+    let hr = create_swap_chain_at(&ctx, &mut m, second, (64, 32, format::B8G8R8A8_UNORM, 1, 0), 0x8300);
     assert_eq!(hr, S_OK);
     let chain = get_ptr(&mut m, 0x8300);
     let Some(Object::SwapChain(c)) = object(&ctx, chain) else { panic!("a swap chain") };
@@ -667,7 +667,7 @@ fn a_released_swap_chain_lets_go_of_its_back_buffer_and_device() {
     // given back, so every back buffer of a chain stayed for good.
     let (ctx, mut m) = x64();
     let (device, _) = create_device(&ctx, &mut m, 0);
-    assert_eq!(create_swap_chain(&ctx, &mut m, device, (64, 32, format::B8G8R8A8_UNORM, 1, 0), 0x8300), S_OK);
+    assert_eq!(create_swap_chain_at(&ctx, &mut m, device, (64, 32, format::B8G8R8A8_UNORM, 1, 0), 0x8300), S_OK);
     let chain = get_ptr(&mut m, 0x8300);
     // The chain holds its device.
     assert_eq!(refs_of(&ctx, device), Some(2));
@@ -696,7 +696,7 @@ fn a_released_swap_chain_lets_go_of_its_back_buffer_and_device() {
 fn a_swap_chain_released_first_frees_its_back_buffer_at_once() {
     let (ctx, mut m) = x64();
     let (device, _) = create_device(&ctx, &mut m, 0);
-    assert_eq!(create_swap_chain(&ctx, &mut m, device, (16, 16, format::B8G8R8A8_UNORM, 2, 0), 0x8300), S_OK);
+    assert_eq!(create_swap_chain_at(&ctx, &mut m, device, (16, 16, format::B8G8R8A8_UNORM, 2, 0), 0x8300), S_OK);
     let chain = get_ptr(&mut m, 0x8300);
     let Some(Object::SwapChain(c)) = object(&ctx, chain) else { panic!("a swap chain") };
     let id = resource_id(&ctx, c.buffer).unwrap();

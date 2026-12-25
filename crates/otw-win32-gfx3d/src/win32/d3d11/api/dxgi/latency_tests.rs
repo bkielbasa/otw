@@ -160,6 +160,6 @@ fn the_older_descriptions_carry_the_flag_where_each_width_puts_it() {
         let mut desc = vec![0u8; 72];
         desc[if wide { 64 } else { 56 }..][..4].copy_from_slice(&FRAME_LATENCY_WAITABLE_OBJECT.to_le_bytes());
         let _ = m.write_bytes(0x8000, &desc);
-        assert_eq!(swap_chain_desc_flags(&mut m, 0x8000), FRAME_LATENCY_WAITABLE_OBJECT);
+        assert_eq!(swap_chain_desc_flags_at(&mut m, 0x8000), FRAME_LATENCY_WAITABLE_OBJECT);
     }
 }

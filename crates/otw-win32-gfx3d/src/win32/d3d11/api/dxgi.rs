@@ -7,11 +7,29 @@ use super::*;
 /// The adapters DXGI lists.
 const ADAPTERS: u32 = 2;
 
-fn write_wide(memory: &mut dyn GuestMemory, at: u32, text: &str, capacity: usize) {
+// The descriptions, outs and arrays here are at whole addresses: a 64-bit
+// program's may be above 4 GiB, their low halves 0 (#2028). The objects
+// are OTW's own, below 4 GiB.
+
+fn write_wide(memory: &mut dyn GuestMemory, at: u64, text: &str, capacity: usize) {
     let mut units: Vec<u16> = text.encode_utf16().take(capacity - 1).collect();
     units.resize(capacity, 0);
     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-    let _ = memory.write_bytes(at, &bytes);
+    let _ = memory.write_bytes_at(at, &bytes);
+}
+
+/// UINTs written 4 bytes apart from a whole address.
+fn put_words(memory: &mut dyn GuestMemory, at: u64, values: &[u32]) {
+    for (i, v) in values.iter().enumerate() {
+        let _ = memory.write_u32_at(at + 4 * i as u64, *v);
+    }
+}
+
+/// A UINT written at a whole address, none at NULL.
+fn put_word(memory: &mut dyn GuestMemory, at: u64, value: u32) {
+    if at != 0 {
+        let _ = memory.write_u32_at(at, value);
+    }
 }
 
 /// The adapters' LUIDs: distinct and the same for the whole run.
@@ -30,8 +48,8 @@ pub(super) fn shared_memory(total: Option<u64>) -> u64 {
 /// memory sizes are SIZE_Ts (8 bytes for a 64-bit program, 4 for a 32-bit
 /// one). `version` 0 to 3 is the structure's number less one (DESC3's
 /// flags are DXGI_ADAPTER_FLAG3's).
-pub(super) fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32, index: u32) {
-    let p = ptr(memory);
+pub(super) fn adapter_desc(memory: &mut dyn GuestMemory, at: u64, version: u32, index: u32) {
+    let p = u64::from(ptr(memory));
     // After the description, the IDs (16 bytes), the sizes and the LUID.
     let sizes = 272;
     let luid = sizes + 3 * p;
@@ -42,15 +60,14 @@ pub(super) fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32, 
         _ => flags + 12,
     };
     let size = size.next_multiple_of(p);
-    let _ = memory.write_bytes(at, &vec![0u8; size as usize]);
+    let _ = memory.write_bytes_at(at, &vec![0u8; size as usize]);
     // The adapter the device manager lists too (`gpu`).
     write_wide(memory, at, crate::win32::gpu::DESCRIPTION, 128);
-    let _ = memory.write_u32(at + 256, crate::win32::gpu::VENDOR); // Microsoft
-    let _ = memory.write_u32(at + 260, crate::win32::gpu::DEVICE); // Basic Render Driver
+    put_words(memory, at + 256, &[crate::win32::gpu::VENDOR, crate::win32::gpu::DEVICE]); // Microsoft, Basic Render Driver
     // A 32-bit program's SIZE_T holds 4 GB at most.
     let shared = shared_memory(crate::platform::load::memory().map(|(total, _)| total)).min(if p == 8 { u64::MAX } else { u64::from(u32::MAX) });
-    let _ = memory.write_ptr(at + sizes + 2 * p, shared);
-    let _ = memory.write_bytes(at + luid, &adapter_luid(index).to_le_bytes());
+    let _ = memory.write_ptr_at(at + sizes + 2 * p, shared);
+    let _ = memory.write_bytes_at(at + luid, &adapter_luid(index).to_le_bytes());
     let software = index == 1;
     if version >= 1 {
         let flag = match version {
@@ -58,13 +75,22 @@ pub(super) fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32, 
             // ACG compatible, monitored and non-monitored fences, and software
             _ => 0x2C | u32::from(software) * 2,
         };
-        let _ = memory.write_u32(at + flags, flag);
+        put_words(memory, at + flags, &[flag]);
     }
     if version >= 2 {
         // Instruction-level preemption, graphics and compute.
-        let _ = memory.write_u32(at + flags + 4, 4);
-        let _ = memory.write_u32(at + flags + 8, 4);
+        put_words(memory, at + flags + 4, &[4, 4]);
     }
+}
+
+/// DXGI_OUTPUT_DESC at `at`: name, desktop rectangle, attached,
+/// rotation, then the HMONITOR (a pointer, at 88).
+fn output_desc(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64) {
+    let (w, h) = screen(ctx);
+    let _ = memory.write_bytes_at(at, &vec![0u8; 88 + ptr(memory) as usize]);
+    write_wide(memory, at, "\\\\.\\DISPLAY1", 32);
+    put_words(memory, at + 64, &[0, 0, w, h, 1, 1]);
+    let _ = memory.write_ptr_at(at + 88, 0x0001_0001);
 }
 
 /// Milliseconds from `now` (ms) to the next vertical blank of a 60 Hz
@@ -113,12 +139,8 @@ pub(super) fn back_buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, width:
 
 /// DXGI_SWAP_CHAIN_DESC: width, height, format, buffer count and window
 /// (BufferDesc 28 bytes, SampleDesc 8, BufferUsage, BufferCount at 40,
-/// then OutputWindow: at 48 for a 64-bit program, 44 for a 32-bit one).
-pub(super) fn swap_chain_desc(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32, u32, u32) {
-    swap_chain_desc_at(memory, u64::from(at))
-}
-
-/// [`swap_chain_desc`] at a whole address (#2084).
+/// then OutputWindow: at 48 for a 64-bit program, 44 for a 32-bit one),
+/// at a whole address (#2084).
 pub(super) fn swap_chain_desc_at(memory: &mut dyn GuestMemory, at: u64) -> (u32, u32, u32, u32, u32) {
     let desc = bytes_at(memory, at, 72);
     let hwnd = if ptr(memory) == 8 { le32(&desc, 48) } else { le32(&desc, 44) };
@@ -126,12 +148,8 @@ pub(super) fn swap_chain_desc_at(memory: &mut dyn GuestMemory, at: u64) -> (u32,
 }
 
 /// DXGI_SWAP_CHAIN_DESC's Flags: after the window, Windowed and
-/// SwapEffect (at 64 for a 64-bit program, 56 for a 32-bit one).
-pub(super) fn swap_chain_desc_flags(memory: &mut dyn GuestMemory, at: u32) -> u32 {
-    swap_chain_desc_flags_at(memory, u64::from(at))
-}
-
-/// [`swap_chain_desc_flags`] at a whole address (#2084).
+/// SwapEffect (at 64 for a 64-bit program, 56 for a 32-bit one), at a
+/// whole address (#2084).
 pub(super) fn swap_chain_desc_flags_at(memory: &mut dyn GuestMemory, at: u64) -> u32 {
     let desc = bytes_at(memory, at, 72);
     if ptr(memory) == 8 { le32(&desc, 64) } else { le32(&desc, 56) }
@@ -144,11 +162,7 @@ pub(super) fn swap_chain_fits(width: u32, height: u32) -> bool {
     width <= 16384 && height <= 16384
 }
 
-pub(super) fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: (u32, u32, u32, u32, u32), out: u32) -> u64 {
-    create_swap_chain_at(ctx, memory, device, desc, u64::from(out))
-}
-
-/// [`create_swap_chain`] into an out at a whole address (#2084).
+/// Into an out at a whole address (#2084).
 pub(super) fn create_swap_chain_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: (u32, u32, u32, u32, u32), out: u64) -> u64 {
     let (width, height, format, count, hwnd) = desc;
     let format = if format::is_known(format) { format } else { format::B8G8R8A8_UNORM };
@@ -172,12 +186,8 @@ const FRAME_LATENCY_WAITABLE_OBJECT: u32 = 0x40;
 
 /// The swap chain at `out` (made with S_OK) takes its DXGI_SWAP_CHAIN_FLAG
 /// `flags`: with FRAME_LATENCY_WAITABLE_OBJECT a frame latency semaphore
-/// at 1 (OBS Studio's preview, #1965). Gives back `hr`.
-pub(super) fn with_flags(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, flags: u32, hr: u64) -> u64 {
-    with_flags_at(ctx, memory, u64::from(out), flags, hr)
-}
-
-/// [`with_flags`] with the out at a whole address (#2084).
+/// at 1 (OBS Studio's preview, #1965). Gives back `hr`. The out at a
+/// whole address (#2084).
 pub(super) fn with_flags_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, flags: u32, hr: u64) -> u64 {
     if hr != S_OK || flags & FRAME_LATENCY_WAITABLE_OBJECT == 0 {
         return hr;
@@ -214,20 +224,20 @@ pub(super) fn drop_waitable(ctx: &ApiContext, waitable: Option<Waitable>) {
 /// A swap chain no window shows, only DirectComposition (#206): for
 /// the device (or its DXGI side) `device`, as the DXGI_SWAP_CHAIN_DESC1
 /// at `desc_at` asks, into `out`.
-pub(super) fn composition_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc_at: u32, out: u32) -> u64 {
+pub(super) fn composition_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc_at: u64, out: u64) -> u64 {
     let Some(device) = device_of(ctx, device) else {
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return E_INVALIDARG;
     };
-    let desc = bytes(memory, desc_at, 48);
+    let desc = bytes_at(memory, desc_at, 48);
     let (width, height) = (le32(&desc, 0), le32(&desc, 4));
     if width == 0 || height == 0 {
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return DXGI_ERROR_INVALID_CALL;
     }
-    let hr = create_swap_chain(ctx, memory, device, (width, height, le32(&desc, 8), le32(&desc, 28), 0), out);
-    let hr = with_flags(ctx, memory, out, le32(&desc, 44), hr);
-    let chain = get_ptr(memory, out);
+    let hr = create_swap_chain_at(ctx, memory, device, (width, height, le32(&desc, 8), le32(&desc, 28), 0), out);
+    let hr = with_flags_at(ctx, memory, out, le32(&desc, 44), hr);
+    let chain = if out == 0 { 0 } else { memory.read_ptr_at(out).unwrap_or(0) as u32 };
     if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&chain) {
         c.alpha = le32(&desc, 40);
     }
@@ -282,6 +292,8 @@ pub(super) fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, wi
 
 pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (#2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     match (kind, method) {
         (_, "GetParent") => {
             // (iid, &parent): the factory above an adapter, the adapter
@@ -294,46 +306,46 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
                 },
                 Kind::Output => singleton(ctx, memory, Kind::Adapter),
                 _ => {
-                    put_ptr(memory, p(2), 0);
+                    put_ptr_at(memory, w(2), 0);
                     return E_NOINTERFACE;
                 }
             };
-            query(ctx, memory, parent, p(1), p(2))
+            query_at(ctx, memory, parent, w(1), w(2))
         }
         (Kind::Factory, "EnumAdapters" | "EnumAdapters1") => {
             if p(1) >= ADAPTERS {
-                put_ptr(memory, p(2), 0);
+                put_ptr_at(memory, w(2), 0);
                 return DXGI_ERROR_NOT_FOUND;
             }
             let adapter = adapter_object(ctx, memory, p(1));
-            give(ctx, memory, p(2), adapter);
+            give_at(ctx, memory, w(2), adapter);
             S_OK
         }
         // (index, GPU preference, iid, &adapter): the preference changes
         // nothing, Windows without a GPU lists the same two.
         (Kind::Factory, "EnumAdapterByGpuPreference") => {
             if p(1) >= ADAPTERS {
-                put_ptr(memory, p(4), 0);
+                put_ptr_at(memory, w(4), 0);
                 return DXGI_ERROR_NOT_FOUND;
             }
             let adapter = adapter_object(ctx, memory, p(1));
-            query(ctx, memory, adapter, p(3), p(4))
+            query_at(ctx, memory, adapter, w(3), w(4))
         }
         // (LUID, iid, &adapter): the LUID is one 64-bit argument for a
         // 64-bit caller and two stack slots for a 32-bit one.
         (Kind::Factory, "EnumAdapterByLuid") => {
             let (luid, iid, out) = if ptr(memory) == 8 {
-                (a.get(1).copied().unwrap_or(0), p(2), p(3))
+                (a.get(1).copied().unwrap_or(0), w(2), w(3))
             } else {
-                (u64::from(p(1)) | u64::from(p(2)) << 32, p(3), p(4))
+                (u64::from(p(1)) | u64::from(p(2)) << 32, w(3), w(4))
             };
             match (0..ADAPTERS).find(|&index| adapter_luid(index) == luid) {
                 Some(index) => {
                     let adapter = adapter_object(ctx, memory, index);
-                    query(ctx, memory, adapter, iid, out)
+                    query_at(ctx, memory, adapter, iid, out)
                 }
                 None => {
-                    put_ptr(memory, out, 0);
+                    put_ptr_at(memory, out, 0);
                     DXGI_ERROR_NOT_FOUND
                 }
             }
@@ -341,53 +353,53 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
         // (iid, &adapter): the software adapter.
         (Kind::Factory, "EnumWarpAdapter") => {
             let adapter = adapter_object(ctx, memory, 1);
-            query(ctx, memory, adapter, p(1), p(2))
+            query_at(ctx, memory, adapter, w(1), w(2))
         }
         (Kind::Factory, "GetCreationFlags") => 0,
         (Kind::Factory, "MakeWindowAssociation" | "RegisterOcclusionStatusWindow" | "RegisterStereoStatusWindow") => S_OK,
         (Kind::Factory, "GetWindowAssociation") => {
-            put_ptr(memory, p(1), 0);
+            put_ptr_at(memory, w(1), 0);
             S_OK
         }
         (Kind::Factory, "CreateSwapChain") => {
             // (device, desc, &swap chain)
             let Some(device) = device_of(ctx, p(1)) else { return E_INVALIDARG };
-            let desc = swap_chain_desc(memory, p(2));
-            let hr = create_swap_chain(ctx, memory, device, desc, p(3));
-            let flags = swap_chain_desc_flags(memory, p(2));
-            with_flags(ctx, memory, p(3), flags, hr)
+            let desc = swap_chain_desc_at(memory, w(2));
+            let hr = create_swap_chain_at(ctx, memory, device, desc, w(3));
+            let flags = swap_chain_desc_flags_at(memory, w(2));
+            with_flags_at(ctx, memory, w(3), flags, hr)
         }
         (Kind::Factory, "CreateSwapChainForHwnd") => {
             // (device, hwnd, desc1, fullscreen desc, output, &swap chain)
             let Some(device) = device_of(ctx, p(1)) else { return E_INVALIDARG };
             // DXGI_SWAP_CHAIN_DESC1: width, height, format, stereo,
             // samples (2), usage, buffer count, ...
-            let desc = bytes(memory, p(3), 48);
-            let hr = create_swap_chain(ctx, memory, device, (le32(&desc, 0), le32(&desc, 4), le32(&desc, 8), le32(&desc, 28), p(2)), p(6));
+            let desc = bytes_at(memory, w(3), 48);
+            let hr = create_swap_chain_at(ctx, memory, device, (le32(&desc, 0), le32(&desc, 4), le32(&desc, 8), le32(&desc, 28), p(2)), w(6));
             // (Flags at 44.)
-            with_flags(ctx, memory, p(6), le32(&desc, 44), hr)
+            with_flags_at(ctx, memory, w(6), le32(&desc, 44), hr)
         }
         (Kind::Factory, "IsCurrent") => 1,
         (Kind::Factory, "IsWindowedStereoEnabled") => 0,
         (Kind::Factory, "CreateSoftwareAdapter") => {
-            put_ptr(memory, p(2), 0);
+            put_ptr_at(memory, w(2), 0);
             DXGI_ERROR_UNSUPPORTED
         }
         // (device, desc1, output, &swap chain): a swap chain no window
         // shows, only a DirectComposition visual (#206).
-        (Kind::Factory, "CreateSwapChainForComposition") => composition_swap_chain(ctx, memory, p(1), p(2), p(4)),
+        (Kind::Factory, "CreateSwapChainForComposition") => composition_swap_chain(ctx, memory, p(1), w(2), w(4)),
         (Kind::Factory, "CreateSwapChainForCoreWindow") => {
-            put_ptr(memory, p(5), 0);
+            put_ptr_at(memory, w(5), 0);
             DXGI_ERROR_UNSUPPORTED
         }
         (Kind::Adapter, "EnumOutputs") => {
             // The software adapter has none.
             if p(1) != 0 || adapter_index(ctx, this) != 0 {
-                put_ptr(memory, p(2), 0);
+                put_ptr_at(memory, w(2), 0);
                 return DXGI_ERROR_NOT_FOUND;
             }
             let output = singleton(ctx, memory, Kind::Output);
-            give(ctx, memory, p(2), output);
+            give_at(ctx, memory, w(2), output);
             S_OK
         }
         (Kind::Adapter, "GetDesc" | "GetDesc1" | "GetDesc2" | "GetDesc3") => {
@@ -397,55 +409,48 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
                 "GetDesc2" => 2,
                 _ => 3,
             };
-            adapter_desc(memory, p(1), version, adapter_index(ctx, this));
+            adapter_desc(memory, w(1), version, adapter_index(ctx, this));
             S_OK
         }
         // (iid, &user-mode driver version): Windows answers for the DXGI
         // and Direct3D 10 device interfaces (ANGLE asks with IDXGIDevice
         // and logs an error without it) and not for Direct3D 11's.
         (Kind::Adapter, "CheckInterfaceSupport") => {
-            let iid = bytes(memory, p(1), 16);
+            let iid = bytes_at(memory, w(1), 16);
             let known = [com::IDXGIDEVICE, "9b7e4c0f-342c-4106-a19f-4f2704f689f0"];
             if !known.iter().any(|g| iid == com::guid_bytes(g)) {
                 return DXGI_ERROR_UNSUPPORTED;
             }
-            if p(2) != 0 {
-                let _ = memory.write_u64(p(2), DRIVER_VERSION);
+            if w(2) != 0 {
+                let _ = memory.write_u64_at(w(2), DRIVER_VERSION);
             }
             S_OK
         }
         (Kind::Output, "GetDesc") => {
-            let (w, h) = screen(ctx);
-            // DXGI_OUTPUT_DESC: name, desktop rectangle, attached,
-            // rotation, then the HMONITOR (a pointer).
-            let _ = memory.write_bytes(p(1), &vec![0u8; 88 + ptr(memory) as usize]);
-            write_wide(memory, p(1), "\\\\.\\DISPLAY1", 32);
-            for (i, v) in [0, 0, w, h, 1, 1].iter().enumerate() {
-                let _ = memory.write_u32(p(1) + 64 + i as u32 * 4, *v);
-            }
-            let _ = memory.write_ptr(p(1) + 88, 0x0001_0001);
+            output_desc(ctx, memory, w(1));
             S_OK
         }
-        (Kind::Output, "GetDisplayModeList") => {
+        (Kind::Output, "GetDisplayModeList" | "GetDisplayModeList1") => {
             // (format, flags, &count, modes): the screen's mode.
-            let (count_at, modes) = (p(3), p(4));
+            // IDXGIOutput1's DXGI_MODE_DESC1 has a Stereo BOOL after
+            // DXGI_MODE_DESC's seven UINTs.
+            let (count_at, modes) = (w(3), w(4));
             if modes == 0 {
-                let _ = memory.write_u32(count_at, 1);
-            } else if u32_at(memory, count_at) >= 1 {
-                let (w, h) = screen(ctx);
-                for (i, v) in [w, h, 60, 1, p(1), 0, 0].iter().enumerate() {
-                    let _ = memory.write_u32(modes + i as u32 * 4, *v);
-                }
-                let _ = memory.write_u32(count_at, 1);
+                put_word(memory, count_at, 1);
+            } else if count_at != 0 && memory.read_u32_at(count_at).unwrap_or(0) >= 1 {
+                let (width, height) = screen(ctx);
+                let mode = [width, height, 60, 1, p(1), 0, 0, 0];
+                put_words(memory, modes, &mode[..if method == "GetDisplayModeList" { 7 } else { 8 }]);
+                put_word(memory, count_at, 1);
             }
             S_OK
         }
-        (Kind::Output, "FindClosestMatchingMode") => {
-            let (w, h) = screen(ctx);
-            let format = u32_at(memory, p(1) + 16);
-            for (i, v) in [w, h, 60, 1, if format == 0 { format::B8G8R8A8_UNORM } else { format }, 0, 0].iter().enumerate() {
-                let _ = memory.write_u32(p(2) + i as u32 * 4, *v);
-            }
+        (Kind::Output, "FindClosestMatchingMode" | "FindClosestMatchingMode1") => {
+            // (mode to match, &closest, device): its format at 16.
+            let (width, height) = screen(ctx);
+            let format = if w(1) == 0 { 0 } else { memory.read_u32_at(w(1) + 16).unwrap_or(0) };
+            let mode = [width, height, 60, 1, if format == 0 { format::B8G8R8A8_UNORM } else { format }, 0, 0, 0];
+            put_words(memory, w(2), &mode[..if method == "FindClosestMatchingMode" { 7 } else { 8 }]);
             S_OK
         }
         (Kind::Output, "WaitForVBlank") => {
@@ -460,31 +465,8 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             S_OK
         }
         (Kind::Output, "ReleaseOwnership") => S_OK,
-        // IDXGIOutput1: DXGI_MODE_DESC1 has a Stereo BOOL after
-        // DXGI_MODE_DESC's seven UINTs.
-        (Kind::Output, "GetDisplayModeList1") => {
-            let (count_at, modes) = (p(3), p(4));
-            if modes == 0 {
-                let _ = memory.write_u32(count_at, 1);
-            } else if u32_at(memory, count_at) >= 1 {
-                let (w, h) = screen(ctx);
-                for (i, v) in [w, h, 60, 1, p(1), 0, 0, 0].iter().enumerate() {
-                    let _ = memory.write_u32(modes + i as u32 * 4, *v);
-                }
-                let _ = memory.write_u32(count_at, 1);
-            }
-            S_OK
-        }
-        (Kind::Output, "FindClosestMatchingMode1") => {
-            let (w, h) = screen(ctx);
-            let format = u32_at(memory, p(1) + 16);
-            for (i, v) in [w, h, 60, 1, if format == 0 { format::B8G8R8A8_UNORM } else { format }, 0, 0, 0].iter().enumerate() {
-                let _ = memory.write_u32(p(2) + i as u32 * 4, *v);
-            }
-            S_OK
-        }
         (Kind::Output, "DuplicateOutput" | "DuplicateOutput1") => {
-            put_ptr(memory, if method == "DuplicateOutput" { p(2) } else { p(5) }, 0);
+            put_ptr_at(memory, if method == "DuplicateOutput" { w(2) } else { w(5) }, 0);
             DXGI_ERROR_UNSUPPORTED
         }
         // IDXGIOutput2, 3, 4 (#391): DirectComposition shows swap chains
@@ -494,70 +476,61 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
         (Kind::Output, "CheckOverlaySupport") => {
             // (format, device, &DXGI_OVERLAY_SUPPORT_FLAG): DIRECT, SCALING.
             let flags = if matches!(p(1), format::B8G8R8A8_UNORM | format::R8G8B8A8_UNORM) { 1 | 2 } else { 0 };
-            let _ = memory.write_u32(p(3), flags);
+            put_words(memory, w(3), &[flags]);
             S_OK
         }
         (Kind::Output, "CheckOverlayColorSpaceSupport") => {
             // (format, colour space, device, &flags): sRGB (G22 P709) BGRA.
             let flags = u32::from(matches!(p(1), format::B8G8R8A8_UNORM | format::R8G8B8A8_UNORM) && p(2) == 0);
-            let _ = memory.write_u32(p(4), flags);
+            put_words(memory, w(4), &[flags]);
             S_OK
         }
         // IDXGIOutput6: DXGI_OUTPUT_DESC1 is DXGI_OUTPUT_DESC, then bits
         // per colour, colour space, the primaries, white point and
         // luminances: an 8-bit sRGB monitor.
         (Kind::Output, "GetDesc1") => {
-            let (w, h) = screen(ctx);
-            let at = p(1);
+            let at = w(1);
             // DXGI_OUTPUT_DESC1: DXGI_OUTPUT_DESC (its HMONITOR a
             // pointer), then BitsPerColor, ColorSpace and eleven floats:
             // 144 bytes for a 32-bit program, which has it on its stack
             // with a /GS cookie right after (#391).
-            let after = 88 + ptr(memory);
-            let _ = memory.write_bytes(at, &vec![0u8; after as usize + 52]);
-            write_wide(memory, at, "\\\\.\\DISPLAY1", 32);
-            for (i, v) in [0, 0, w, h, 1, 1].iter().enumerate() {
-                let _ = memory.write_u32(at + 64 + i as u32 * 4, *v);
-            }
-            let _ = memory.write_ptr(at + 88, 0x0001_0001);
-            let _ = memory.write_u32(at + after, 8);
-            let _ = memory.write_u32(at + after + 4, 0);
-            for (i, v) in [0.64f32, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.3290, 0.5, 270.0, 270.0].iter().enumerate() {
-                let _ = memory.write_u32(at + after + 8 + i as u32 * 4, v.to_bits());
-            }
+            let after = 88 + u64::from(ptr(memory));
+            let _ = memory.write_bytes_at(at, &vec![0u8; after as usize + 52]);
+            output_desc(ctx, memory, at);
+            put_words(memory, at + after, &[8, 0]);
+            let primaries = [0.64f32, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.3290, 0.5, 270.0, 270.0].map(f32::to_bits);
+            put_words(memory, at + after + 8, &primaries);
             S_OK
         }
         // (&DXGI_HARDWARE_COMPOSITION_SUPPORT_FLAGS): composition scales
         // in full screen and windowed.
         (Kind::Output, "CheckHardwareCompositionSupport") => {
-            let _ = memory.write_u32(p(1), 1 | 2);
+            put_words(memory, w(1), &[1 | 2]);
             S_OK
         }
         (Kind::Output, _) => E_NOTIMPL,
         (Kind::DxgiDevice, "GetAdapter") => {
             let device = device_of(ctx, this).unwrap_or(0);
             let adapter = adapter_object(ctx, memory, device_adapter(ctx, device));
-            give(ctx, memory, p(1), adapter);
+            give_at(ctx, memory, w(1), adapter);
             S_OK
         }
         (Kind::DxgiDevice, "CreateSurface") => E_NOTIMPL,
         (Kind::DxgiDevice, "QueryResourceResidency" | "SetGPUThreadPriority" | "SetMaximumFrameLatency") => S_OK,
         (Kind::DxgiDevice, "GetGPUThreadPriority") => {
-            let _ = memory.write_u32(p(1), 0);
+            put_words(memory, w(1), &[0]);
             S_OK
         }
         (Kind::DxgiDevice, "GetMaximumFrameLatency") => {
-            let _ = memory.write_u32(p(1), 3);
+            put_words(memory, w(1), &[3]);
             S_OK
         }
         // Memory is never taken back from an offered resource.
         (Kind::DxgiDevice, "OfferResources" | "Trim") => S_OK,
         // (count, resources, &discarded[count]): none was discarded.
         (Kind::DxgiDevice, "ReclaimResources") => {
-            if p(3) != 0 {
-                for i in 0..p(1).min(4096) {
-                    let _ = memory.write_u32(p(3) + 4 * i, 0);
-                }
+            if w(3) != 0 {
+                put_words(memory, w(3), &vec![0; p(1).min(4096) as usize]);
             }
             S_OK
         }
@@ -581,16 +554,18 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
 
 fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (#2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let Some(Object::SwapChain(chain)) = object(ctx, this) else { return E_INVALIDARG };
     match method {
-        "GetDevice" => query(ctx, memory, chain.device, p(1), p(2)),
+        "GetDevice" => query_at(ctx, memory, chain.device, w(1), w(2)),
         "Present" | "Present1" => present(ctx, memory, this),
         "GetBuffer" => {
             if p(1) != 0 {
-                put_ptr(memory, p(3), 0);
+                put_ptr_at(memory, w(3), 0);
                 return DXGI_ERROR_INVALID_CALL;
             }
-            query(ctx, memory, chain.buffer, p(2), p(3))
+            query_at(ctx, memory, chain.buffer, w(2), w(3))
         }
         "SetFullscreenState" => {
             if p(1) != 0 {
@@ -600,10 +575,8 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             }
         }
         "GetFullscreenState" => {
-            if p(1) != 0 {
-                let _ = memory.write_u32(p(1), 0);
-            }
-            put_ptr(memory, p(2), 0);
+            put_word(memory, w(1), 0);
+            put_ptr_at(memory, w(2), 0);
             S_OK
         }
         "GetDesc" => {
@@ -618,7 +591,7 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             desc[window..window + 4].copy_from_slice(&chain.hwnd.to_le_bytes());
             let windowed = window + ptr(memory) as usize;
             desc[windowed..windowed + 4].copy_from_slice(&1u32.to_le_bytes());
-            let _ = memory.write_bytes(p(1), &desc);
+            let _ = memory.write_bytes_at(w(1), &desc);
             S_OK
         }
         "GetDesc1" => {
@@ -626,11 +599,11 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             for (i, v) in [chain.width, chain.height, chain.format, 0, 1, 0, 0x20, chain.count.max(1)].iter().enumerate() {
                 desc[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
             }
-            let _ = memory.write_bytes(p(1), &desc);
+            let _ = memory.write_bytes_at(w(1), &desc);
             S_OK
         }
         "GetHwnd" => {
-            put_ptr(memory, p(1), chain.hwnd);
+            put_ptr_at(memory, w(1), chain.hwnd);
             S_OK
         }
         "ResizeBuffers" => {
@@ -667,17 +640,20 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
         "ResizeTarget" | "SetBackgroundColor" | "SetRotation" => S_OK,
         "GetContainingOutput" | "GetRestrictToOutput" => {
             let output = singleton(ctx, memory, Kind::Output);
-            give(ctx, memory, p(1), output);
+            give_at(ctx, memory, w(1), output);
             S_OK
         }
         "GetFrameStatistics" => DXGI_ERROR_FRAME_STATISTICS_DISJOINT,
         "GetLastPresentCount" => {
-            let _ = memory.write_u32(p(1), chain.presents);
+            put_word(memory, w(1), chain.presents);
             S_OK
         }
         "GetFullscreenDesc" => {
-            let _ = memory.write_bytes(p(1), &[0u8; 28]);
-            let _ = memory.write_u32(p(1) + 24, 1);
+            // DXGI_SWAP_CHAIN_FULLSCREEN_DESC: Windowed (at 24) TRUE.
+            if w(1) != 0 {
+                let _ = memory.write_bytes_at(w(1), &[0u8; 28]);
+                put_word(memory, w(1) + 24, 1);
+            }
             S_OK
         }
         "IsTemporaryMonoSupported" => 0,
@@ -701,10 +677,8 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             S_OK
         }
         "GetMaximumFrameLatency" => {
-            let Some(w) = chain.waitable else { return DXGI_ERROR_INVALID_CALL };
-            if p(1) != 0 {
-                let _ = memory.write_u32(p(1), w.latency);
-            }
+            let Some(waitable) = chain.waitable else { return DXGI_ERROR_INVALID_CALL };
+            put_word(memory, w(1), waitable.latency);
             S_OK
         }
         // A new handle each time, to the one semaphore; the program
@@ -715,12 +689,8 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             crate::win32::kobj::with(|k| k.duplicate(pid, w.semaphore, pid, None)).map_or(0, u64::from)
         }
         "GetSourceSize" => {
-            if p(1) != 0 {
-                let _ = memory.write_u32(p(1), chain.width);
-            }
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), chain.height);
-            }
+            put_word(memory, w(1), chain.width);
+            put_word(memory, w(2), chain.height);
             S_OK
         }
         "GetMatrixTransform" => DXGI_ERROR_INVALID_CALL,
@@ -728,9 +698,7 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
         // (colour space, &DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG):
         // PRESENT for the ones composition knows.
         "CheckColorSpaceSupport" => {
-            if p(2) != 0 {
-                let _ = memory.write_u32(p(2), u32::from(super::super::video::ColorSpace::from_dxgi(p(1)).is_some()));
-            }
+            put_word(memory, w(2), u32::from(super::super::video::ColorSpace::from_dxgi(p(1)).is_some()));
             S_OK
         }
         "SetColorSpace1" => if super::super::video::ColorSpace::from_dxgi(p(1)).is_some() { S_OK } else { E_INVALIDARG },
@@ -745,3 +713,5 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
 mod tests;
 #[cfg(test)]
 mod latency_tests;
+#[cfg(test)]
+mod high_tests;

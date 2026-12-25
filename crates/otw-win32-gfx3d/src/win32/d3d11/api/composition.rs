@@ -629,20 +629,22 @@ fn create_surface(ctx: &ApiContext, memory: &mut dyn GuestMemory, rendering: u32
 /// IDXGIFactoryMedia (#379).
 fn media_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole (#2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     match method {
         // (device, surface handle, desc1, output, &swap chain): a swap
         // chain for composition that every surface made from the handle
         // shows (Firefox's DCSurfaceVideo).
         "CreateSwapChainForCompositionSurfaceHandle" => {
             let Some(id) = surface_handle(ctx, p(2)) else {
-                put_ptr(memory, p(5), 0);
+                put_ptr_at(memory, w(5), 0);
                 return E_INVALIDARG;
             };
-            let hr = composition_swap_chain(ctx, memory, p(1), p(3), p(5));
+            let hr = composition_swap_chain(ctx, memory, p(1), w(3), w(5));
             if hr != S_OK {
                 return hr;
             }
-            let chain = get_ptr(memory, p(5));
+            let chain = memory.read_ptr_at(w(5)).unwrap_or(0) as u32;
             // The handle's newest swap chain is the one it shows.
             for (va, (o, _)) in ctx.shared.borrow_mut().ext.get_mut::<State>().objects.iter_mut() {
                 if let Object::SwapChain(c) = o {
@@ -659,7 +661,7 @@ fn media_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &
         // decode buffers, output, &decode swap chain): there is no video
         // decoder, so no decode buffers to present.
         "CreateDecodeSwapChainForCompositionSurfaceHandle" => {
-            put_ptr(memory, p(6), 0);
+            put_ptr_at(memory, w(6), 0);
             DXGI_ERROR_UNSUPPORTED
         }
         _ => E_NOTIMPL,

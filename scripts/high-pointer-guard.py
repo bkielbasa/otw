@@ -618,6 +618,18 @@ GUARDED = {
     "RSGetScissorRects", "RSGetState", "GetPredication", "CopySubresourceRegion",
     "CopySubresourceRegion1", "UpdateSubresource", "UpdateSubresource1", "ClearView",
     "SwapDeviceContextState", "ClearRenderTargetView", "FinishCommandList",
+    # DXGI's factory, adapter, output, device and swap chain (d3d11/api/dxgi.rs, #2028).
+    "EnumAdapters", "EnumAdapters1", "EnumAdapterByGpuPreference", "EnumAdapterByLuid",
+    "EnumWarpAdapter", "GetWindowAssociation", "CreateSwapChain", "CreateSwapChainForHwnd",
+    "CreateSoftwareAdapter", "CreateSwapChainForComposition", "CreateSwapChainForCoreWindow",
+    "EnumOutputs", "GetDesc1", "GetDesc2", "GetDesc3", "CheckInterfaceSupport",
+    "GetDisplayModeList", "GetDisplayModeList1", "FindClosestMatchingMode",
+    "FindClosestMatchingMode1", "DuplicateOutput", "DuplicateOutput1", "CheckOverlaySupport",
+    "CheckOverlayColorSpaceSupport", "CheckHardwareCompositionSupport", "GetAdapter",
+    "GetGPUThreadPriority", "GetMaximumFrameLatency", "ReclaimResources", "GetBuffer",
+    "GetFullscreenState", "GetHwnd", "GetContainingOutput", "GetRestrictToOutput",
+    "GetLastPresentCount", "GetFullscreenDesc", "GetSourceSize", "CheckColorSpaceSupport",
+    "CreateSwapChainForCompositionSurfaceHandle", "CreateDecodeSwapChainForCompositionSurfaceHandle",
     # Windows Error Reporting (nt6/wer.rs, #2028).
     "WerGetFlags", "WerReportCreate", "WerReportSubmit", "WerRegisterFile",
     "WerUnregisterFile", "WerRegisterCustomMetadata", "WerUnregisterCustomMetadata",
