@@ -117,10 +117,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     match name {
         // (name, largest message, read timeout, attributes)
         "CreateMailslotW" | "CreateMailslotA" => {
-            if p(0) == 0 {
+            // (The name whole: NULL is the whole value, #2103.)
+            if w(0) == 0 {
                 return fail(ERROR_PATH_NOT_FOUND, INVALID);
             }
-            let Some(key) = key(&name_in(memory, p(0), name.ends_with('W'))) else {
+            let Some(key) = key(&name_in(memory, w(0), name.ends_with('W'))) else {
                 return fail(ERROR_INVALID_NAME, INVALID);
             };
             let made = kobj::with(|k| {
@@ -143,7 +144,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 Ok(handle) => handle,
                 Err(code) => return fail(code, INVALID),
             };
-            if inherits(memory, p(3)) {
+            if inherits(memory, w(3)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
             ok(u64::from(handle))
@@ -160,9 +161,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     [s.max, next, s.messages.len() as u32, s.timeout]
                 })
             });
-            for (at, value) in [p(1), p(2), p(3), p(4)].into_iter().zip(values) {
+            for (at, value) in [w(1), w(2), w(3), w(4)].into_iter().zip(values) {
                 if at != 0 {
-                    let _ = memory.write_u32(at, value);
+                    let _ = memory.write_u32_at(at, value);
                 }
             }
             ok(1)
@@ -178,10 +179,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         },
         // (name, access, share, attributes, disposition, flags, template)
         "CreateFileW" | "CreateFileA" => {
-            if p(0) == 0 {
+            if w(0) == 0 {
                 return None;
             }
-            let key = key(&name_in(memory, p(0), name == "CreateFileW"))?;
+            let key = key(&name_in(memory, w(0), name == "CreateFileW"))?;
             let write = p(1) & WRITE_RIGHTS != 0;
             let opened = kobj::with(|k| {
                 let slot = named(k, &key)?;
@@ -191,7 +192,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 None => fail(ERROR_FILE_NOT_FOUND, INVALID),
                 Some(None) => fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, INVALID),
                 Some(Some(handle)) => {
-                    if inherits(memory, p(3)) {
+                    if inherits(memory, w(3)) {
                         kobj::with(|k| k.set_inheritable(me, handle, true));
                     }
                     set_error(ctx, 0);

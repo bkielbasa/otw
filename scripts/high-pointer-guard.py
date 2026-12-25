@@ -50,6 +50,7 @@ GUARDED = {
     "GetNamedPipeHandleStateW", "GetNamedPipeInfo", "PeekNamedPipe",
     "TransactNamedPipe", "CallNamedPipeA", "CallNamedPipeW",
     "WaitNamedPipeA", "WaitNamedPipeW",
+    "CreateMailslotA", "CreateMailslotW", "GetMailslotInfo",
     # ntdll: counted strings, objects, memory, times, SIDs and ACLs.
     "RtlInitUnicodeString", "RtlInitAnsiString", "RtlDuplicateUnicodeString",
     "RtlAnsiStringToUnicodeString", "RtlUnicodeStringToAnsiString",

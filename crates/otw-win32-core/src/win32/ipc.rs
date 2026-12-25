@@ -2872,6 +2872,8 @@ mod high_tests;
 #[cfg(test)]
 mod invalid_handle_tests;
 #[cfg(test)]
+mod mailslot_high_tests;
+#[cfg(test)]
 mod pipe_high_tests;
 #[cfg(test)]
 mod message_tests;
