@@ -187,7 +187,8 @@ fn the_methods_are_in_windows_slots_and_answer_windows_iids() {
         assert!(interfaces(kind).contains(&iid.as_str()), "{name} {iid}");
     }
     assert!(entry_names().contains(&"D2D_Target_DrawGlyphRun".to_string()));
-    assert_eq!(arg_count("D2D1CreateFactory"), Some(10));
+    assert_eq!(arg_count("D2D1CreateFactory"), Some(4));
+    assert_eq!(arg_count("D2D_Target_DrawGlyphRun"), Some(10));
 }
 
 #[test]
