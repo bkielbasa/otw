@@ -769,6 +769,14 @@ GUARDED = {
     # #2047: what a 64-bit .NET program (WinForms, ILSpy's WPF) passes
     # from its GC heap above 4 GiB, by OTW_TRACE_HIGH runs of both.
     "FindMimeFromData", "SendMessageA",
+    # What VS Code's Electron, Chromium and Node ask of the machine (#2132):
+    # perfinfo.rs, discard.rs, powernotify.rs, ws2/lookup.rs, certctl.rs.
+    "K32GetPerformanceInfo", "GetPerformanceInfo", "CallNtPowerInformation",
+    "DiscardVirtualMemory", "OfferVirtualMemory", "ReclaimVirtualMemory",
+    "RegisterSuspendResumeNotification", "UnregisterSuspendResumeNotification",
+    "RegisterPointerDeviceNotifications",
+    "WSALookupServiceBeginW", "WSALookupServiceBeginA", "WSALookupServiceNextW", "WSALookupServiceNextA",
+    "WSALookupServiceEnd", "CertControlStore",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
