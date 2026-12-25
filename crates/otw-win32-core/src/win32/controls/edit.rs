@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 /// The row of `lines` holding byte `index`.
 pub(super) fn line_of(lines: &[(usize, usize)], index: usize) -> usize {
@@ -561,8 +562,9 @@ fn edit_window_proc(
         }
         WM_ERASEBKGND => 1,
         WM_SETTEXT => {
-            // (A W caller's text whole, #668.)
-            let text = crate::kernel::memory::read_long_cstr(memory, lparam);
+            // (A W caller's text whole, #668; at its whole address, a
+            // 64-bit program's may be above 4 GiB, #2076.)
+            let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::whole(ctx, lparam));
             let units = edit_text_units(ctx, hwnd, &text);
             edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
@@ -587,7 +589,7 @@ fn edit_window_proc(
             let (mut text, mut units) = (text, units);
             text.truncate(wparam as usize - 1);
             units.truncate(text.len());
-            let _ = write_cstr(memory, lparam, &text);
+            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::whole(ctx, lparam), &text);
             // (The UTF-16 text for a W caller, #668.)
             crate::win32::unicode::wide_reply(ctx, &text, &units);
             text.len() as u32
@@ -778,11 +780,13 @@ fn edit_window_proc(
                 .map(|w| (w.control.anchor, w.control.caret))
                 .unwrap_or((0, 0));
             let (start, end) = (a.min(b) as u32, a.max(b) as u32);
-            if wparam != 0 {
-                let _ = memory.write_u32(wparam, start);
+            // (The DWORDs whole as the sender gave them, #2076.)
+            let (first, last) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
+            if first != 0 {
+                let _ = memory.write_u32_at(first, start);
             }
-            if lparam != 0 {
-                let _ = memory.write_u32(lparam, end);
+            if last != 0 {
+                let _ = memory.write_u32_at(last, end);
             }
             // MAKELONG of the two cut to 16 bits each, a LONG: a 64-bit
             // program gets it sign-extended (MAKELONG(2, 40000) as
@@ -902,7 +906,8 @@ fn edit_window_proc(
                 .unwrap_or(0)
         }
         0x00C2 => {
-            let text = crate::kernel::memory::read_long_cstr(memory, lparam);
+            // (Whole, #2076.)
+            let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::whole(ctx, lparam));
             let units = edit_text_units(ctx, hwnd, &text);
             edit_replace(ctx, memory, hwnd, &units, true);
             0
@@ -918,8 +923,10 @@ fn edit_window_proc(
                     .copied()
                     .unwrap_or((0, 0))
             };
+            // (The buffer whole, #2076.)
+            let buffer = crate::win32::x64::whole(ctx, lparam);
             let max = memory
-                .read_bytes(lparam, 2)
+                .read_bytes_at(buffer, 2)
                 .map(|b| u16::from_le_bytes([b[0], b[1]]))
                 .unwrap_or(0) as usize;
             let (text, units) = ctx
@@ -930,7 +937,7 @@ fn edit_window_proc(
                 .map(|w| (w.text[start..end].to_vec(), edit_units(w)[start..end].to_vec()))
                 .unwrap_or_default();
             let length = text.len().min(max);
-            let _ = memory.write_bytes(lparam, &text[..length]);
+            let _ = memory.write_bytes_at(buffer, &text[..length]);
             crate::win32::unicode::wide_reply(ctx, &text[..length], &units[..length]);
             length as u32
         }

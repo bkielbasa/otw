@@ -607,6 +607,9 @@ mod message_box_tests;
 mod list_box_tests;
 
 #[cfg(test)]
+mod text_high_tests;
+
+#[cfg(test)]
 mod dir_list_tests;
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's

@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::GuestMemoryAt;
 
 // ── List box ─────────────────────────────────────────────────────────────
 
@@ -479,10 +480,13 @@ pub(super) fn sorts_before(new: &[u16], item: &[u16]) -> bool {
 
 /// The text at `va` a list box is given (a W caller's whole, #677).
 fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
+    // (Whole: a 64-bit program's text may be above 4 GiB, its low half
+    // anything, 0 included, #2076.)
+    let va = crate::win32::x64::whole(ctx, va);
     if va == 0 {
         return Vec::new();
     }
-    crate::win32::unicode::text_units(ctx, &read_cstr(memory, va))
+    crate::win32::unicode::text_units(ctx, &crate::win32::read_cstr_at(memory, va))
 }
 
 /// Put `item` in the list at `at` (None: at its end, or where it sorts
@@ -676,8 +680,10 @@ fn list_message_rest(
                 Some(mut marked) => {
                     marked.sort_unstable();
                     marked.truncate(wparam as usize);
+                    // (The array whole, #2076.)
+                    let array = crate::win32::x64::whole(ctx, lparam);
                     for (i, &item) in marked.iter().enumerate() {
-                        let _ = memory.write_u32(lparam + i as u32 * 4, item as u32);
+                        let _ = memory.write_u32_at(array + i as u64 * 4, item as u32);
                     }
                     marked.len() as u32
                 }
@@ -761,13 +767,15 @@ fn list_message_rest(
             match text {
                 Some(item) => {
                     let (text, data) = (&item.0, item.1);
+                    // (The buffer whole, #2076.)
+                    let buffer = crate::win32::x64::whole(ctx, lparam);
                     if has_strings {
-                        let _ = write_cstr(memory, lparam, text);
+                        let _ = crate::win32::write_cstr_at(memory, buffer, text);
                         // (The UTF-16 text for a W caller, #677.)
                         crate::win32::unicode::wide_reply(ctx, text, &item_units(&item));
                         text.len() as u32
                     } else {
-                        let _ = memory.write_u32(lparam, data);
+                        let _ = memory.write_u32_at(buffer, data);
                         4
                     }
                 }
@@ -793,7 +801,7 @@ fn list_message_rest(
             .window(hwnd)
             .map(|w| w.control.items.len() as u32)?,
         0x018C | 0x018F | 0x01A2 => {
-            let text = crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam));
+            let text = read_text(ctx, memory, lparam);
             let items = ctx
                 .shared
                 .borrow()
@@ -868,9 +876,8 @@ fn list_message_rest(
                 let top = lb_row_top(w, wparam as i32);
                 Rect::new(0, top, client_size(w).0, top + lb_row_height(w, wparam as i32))
             };
-            if lparam != 0 {
-                let _ = gdi::write_rect(memory, lparam, rect);
-            }
+            // (The RECT whole, #2076.)
+            let _ = gdi::write_rect_at(memory, crate::win32::x64::whole(ctx, lparam), rect);
             1
         }
         // LB_SETITEMHEIGHT: (index, height); a fixed-height list's items

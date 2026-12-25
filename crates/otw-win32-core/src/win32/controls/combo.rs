@@ -1189,8 +1189,8 @@ pub(super) fn combo_proc(
             0
         }
         WM_SETTEXT => {
-            // (A W caller's text whole, #677.)
-            let units = crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam));
+            // (A W caller's text whole, #677; at its whole address, #2076.)
+            let units = crate::win32::unicode::text_units(ctx, &crate::win32::read_cstr_at(memory, crate::win32::x64::whole(ctx, lparam)));
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 set_edit_units(w, units);
             }
@@ -1211,7 +1211,7 @@ pub(super) fn combo_proc(
             let (mut text, mut units) = (text, units);
             text.truncate(wparam as usize - 1);
             units.truncate(text.len());
-            let _ = write_cstr(memory, lparam, &text);
+            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::whole(ctx, lparam), &text);
             // (The UTF-16 text for a W caller, #677.)
             crate::win32::unicode::wide_reply(ctx, &text, &units);
             text.len() as u32
