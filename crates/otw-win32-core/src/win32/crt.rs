@@ -25,6 +25,11 @@ mod drives;
 mod shown;
 mod paths;
 mod files;
+mod fonts_folder;
+#[cfg(test)]
+mod fonts_folder_tests;
+pub use self::fonts_folder::add_shown_fonts;
+use self::fonts_folder::make_fonts_folder;
 
 pub use self::{dos_devices::*, drives::*, shown::*, paths::*, files::*};
 

@@ -305,6 +305,12 @@ fn translate_for(guest: &[u8], changing: bool) -> Option<(PathBuf, String)> {
             }
         }
     }
+    // (The folder is there for what is in it, #2146: `fonts_folder`.)
+    if upper.starts_with("C:\\WINDOWS\\FONTS") {
+        if let Some(root) = root_of(b'C') {
+            make_fonts_folder(&root, upper.as_bytes());
+        }
+    }
     let found = on_drive(&text);
     // On a drive that only shows a host folder, what a caller may change
     // is in folders of the drive's own (#894): never a file reached
