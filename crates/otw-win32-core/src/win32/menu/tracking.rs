@@ -313,17 +313,18 @@ pub fn bar_info(shared: &crate::win32::SharedState, hwnd: u32, object: u32, item
 
 /// GetMenuBarInfo's MENUBARINFO written: cbSize, rcBar, hMenu,
 /// hwndMenu and the two flags' bits, the handles 8 bytes each (and
-/// aligned) in a 64-bit process.
-pub fn write_bar_info(memory: &mut dyn GuestMemory, va: u32, info: &BarInfo) {
-    let _ = crate::win32::gdi::write_rect(memory, va + 4, info.rect);
+/// aligned) in a 64-bit process, at its whole address (#2080).
+pub fn write_bar_info(memory: &mut dyn GuestMemory, va: u64, info: &BarInfo) {
+    use crate::win32::GuestMemoryAt;
+    let _ = crate::win32::gdi::write_rect_at(memory, va + 4, info.rect);
     let flags = u32::from(info.bar_focused) | u32::from(info.focused) << 1;
     if memory.ptr_size() == 8 {
         for (at, value) in [(24, info.menu), (28, 0), (32, info.popup), (36, 0), (40, flags)] {
-            let _ = memory.write_u32(va + at, value);
+            let _ = memory.write_u32_at(va + at, value);
         }
     } else {
         for (at, value) in [(20, info.menu), (24, info.popup), (28, flags)] {
-            let _ = memory.write_u32(va + at, value);
+            let _ = memory.write_u32_at(va + at, value);
         }
     }
 }

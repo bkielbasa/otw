@@ -407,6 +407,15 @@ GUARDED = {
     "DwmEnableBlurBehindWindow", "DwmGetColorizationColor", "DwmGetWindowAttribute",
     "DwmDefWindowProc", "DwmIsCompositionEnabled", "_TrackMouseEvent", "LoadIconMetric",
     "LoadIconWithScaleDown", "SHParseDisplayName", "SHOpenFolderAndSelectItems", "ImageNtHeader",
+    # xp_user.rs: USER32's, GDI32's, SHELL32's, UI Automation's and
+    # IsTextUnicode (#2080; not the ExtractIcon family, #2070).
+    "GetMenuItemRect", "GetMenuBarInfo", "DialogBoxParamW", "CreateDialogParamW",
+    "CreateAcceleratorTableW", "CreateAcceleratorTableA", "GetKeyNameTextW", "GetKeyNameTextA",
+    "CharLowerBuffW", "CharUpperBuffW", "TrackMouseEvent", "GetComboBoxInfo", "DrawFrameControl",
+    "GetSystemPaletteEntries", "SHGetMalloc", "SHGetDesktopFolder", "ShellExecuteExW",
+    "ShellExecuteExA", "SHFileOperationW", "SHFileOperationA", "SHGetStockIconInfo",
+    "UiaHostProviderFromHwnd", "UiaGetReservedMixedAttributeValue",
+    "UiaGetReservedNotSupportedValue", "UiaReserved_QueryInterface", "IsTextUnicode",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
