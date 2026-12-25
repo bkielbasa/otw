@@ -1,0 +1,325 @@
+find StrChrA 0x6f: 4
+find StrChrIA 0x6f: 4
+find StrChrW 0x6f: 4
+find StrChrIW 0x6f: 4
+find StrRChrA 0x6f: 8
+find StrRChrIA 0x6f: 8
+find StrRChrW 0x6f: 8
+find StrRChrIW 0x6f: 8
+find StrChrA 0x4f: null
+find StrChrIA 0x4f: 4
+find StrChrW 0x4f: null
+find StrChrIW 0x4f: 4
+find StrRChrA 0x4f: null
+find StrRChrIA 0x4f: 8
+find StrRChrW 0x4f: null
+find StrRChrIW 0x4f: 8
+find StrChrA 0x57: 7
+find StrChrIA 0x57: 7
+find StrChrW 0x57: 7
+find StrChrIW 0x57: 7
+find StrRChrA 0x57: 7
+find StrRChrIA 0x57: 7
+find StrRChrW 0x57: 7
+find StrRChrIW 0x57: 7
+find StrChrA 0x77: null
+find StrChrIA 0x77: 7
+find StrChrW 0x77: null
+find StrChrIW 0x77: 7
+find StrRChrA 0x77: null
+find StrRChrIA 0x77: 7
+find StrRChrW 0x77: null
+find StrRChrIW 0x77: 7
+find StrChrA 0: null
+find StrChrIA 0: null
+find StrChrW 0: null
+find StrChrIW 0: null
+find StrRChrA 0: null
+find StrRChrIA 0: null
+find StrRChrW 0: null
+find StrRChrIW 0: null
+find StrChrA 0xe9: 13
+find StrChrIA 0xe9: 13
+find StrChrW 0xe9: 13
+find StrChrIW 0xe9: 13
+find StrRChrA 0xe9: 13
+find StrRChrIA 0xe9: 15
+find StrRChrW 0xe9: 13
+find StrRChrIW 0xe9: 15
+find StrChrA 0xc9: 15
+find StrChrIA 0xc9: 13
+find StrChrW 0xc9: 15
+find StrChrIW 0xc9: 13
+find StrRChrA 0xc9: 15
+find StrRChrIA 0xc9: 15
+find StrRChrW 0xc9: 15
+find StrRChrIW 0xc9: 15
+find StrChrA 0x7a: null
+find StrChrIA 0x7a: null
+find StrChrW 0x7a: null
+find StrChrIW 0x7a: null
+find StrRChrA 0x7a: null
+find StrRChrIA 0x7a: null
+find StrRChrW 0x7a: null
+find StrRChrIW 0x7a: null
+find StrChrA null: null
+find StrChrIA null: null
+find StrRChrA null: null
+find StrRChrIW null: null
+find StrRChrA end=8 o: 4
+find StrRChrA end=4 o: null
+find StrRChrA end=5 o: 4
+find StrRChrA end=0 H: null
+find StrRChrW end=5 o: 4
+find StrRChrIA end=5 O: 4
+find StrRChrIW end=5 O: 4
+find StrStrA 0: 7
+find StrStrIA 0: 7
+find StrStrW 0: 7
+find StrStrIW 0: 7
+find StrRStrIA 0: 7
+find StrRStrIW 0: 7
+find StrRStrIA end=9 0: 7
+find StrRStrIW end=9 0: 7
+find StrPBrkA 0: 2
+find StrPBrkW 0: 2
+find StrStrA 1: null
+find StrStrIA 1: 7
+find StrStrW 1: null
+find StrStrIW 1: 7
+find StrRStrIA 1: 7
+find StrRStrIW 1: 7
+find StrRStrIA end=9 1: 7
+find StrRStrIW end=9 1: 7
+find StrPBrkA 1: 2
+find StrPBrkW 1: 2
+find StrStrA 2: 4
+find StrStrIA 2: 4
+find StrStrW 2: 4
+find StrStrIW 2: 4
+find StrRStrIA 2: 8
+find StrRStrIW 2: 8
+find StrRStrIA end=9 2: 8
+find StrRStrIW end=9 2: 8
+find StrPBrkA 2: 4
+find StrPBrkW 2: 4
+find StrStrA 3: null
+find StrStrIA 3: null
+find StrStrW 3: null
+find StrStrIW 3: null
+find StrRStrIA 3: null
+find StrRStrIW 3: null
+find StrRStrIA end=9 3: null
+find StrRStrIW end=9 3: null
+find StrPBrkA 3: null
+find StrPBrkW 3: null
+find StrStrA 4: null
+find StrStrIA 4: null
+find StrStrW 4: null
+find StrStrIW 4: null
+find StrRStrIA 4: null
+find StrRStrIW 4: null
+find StrRStrIA end=9 4: null
+find StrRStrIW end=9 4: null
+find StrPBrkA 4: null
+find StrPBrkW 4: null
+find StrStrA 5: null
+find StrStrIA 5: 13
+find StrStrW 5: null
+find StrStrIW 5: 13
+find StrRStrIA 5: 13
+find StrRStrIW 5: 13
+find StrRStrIA end=9 5: null
+find StrRStrIW end=9 5: null
+find StrPBrkA 5: 14
+find StrPBrkW 5: 14
+find StrStrA null1: null
+find StrStrA null2: null
+find StrRStrIA null2: null
+find StrRStrIA end=0 H: null
+find StrPBrkA null2: null
+find StrChrNW o 0: null
+find StrChrNIW O 0: null
+find StrChrNW 0 0: null
+find StrChrNW o 4: null
+find StrChrNIW O 4: null
+find StrChrNW 0 4: null
+find StrChrNW o 5: 4
+find StrChrNIW O 5: 4
+find StrChrNW 0 5: null
+find StrChrNW o 13: 4
+find StrChrNIW O 13: 4
+find StrChrNW 0 13: null
+find StrChrNW o 17: 4
+find StrChrNIW O 17: 4
+find StrChrNW 0 17: null
+find StrChrNW o 30: 4
+find StrChrNIW O 30: 4
+find StrChrNW 0 30: null
+find StrChrNW null: null
+exit find=0
+crt msvcrt.dll _memicmp 0: 0
+crt msvcrt.dll _memicmp 1: -1
+crt msvcrt.dll _memicmp 2: 1
+crt msvcrt.dll _memicmp 3: -32
+crt msvcrt.dll _memicmp 4: -2
+crt msvcrt.dll _memicmp 5: -32
+crt msvcrt.dll _memicmp 6: -1
+crt msvcrt.dll _memicmp 7: 0
+crt msvcrt.dll _memicmp count0: 0
+crt msvcrt.dll _makepath 0: "c:\tmp\file.txt"
+crt msvcrt.dll _wmakepath 0: "c:\tmp\file.txt"
+crt msvcrt.dll _makepath 1: "c:tmp\file.txt"
+crt msvcrt.dll _wmakepath 1: "c:tmp\file.txt"
+crt msvcrt.dll _makepath 2: "f"
+crt msvcrt.dll _wmakepath 2: "f"
+crt msvcrt.dll _makepath 3: "dir\.ext"
+crt msvcrt.dll _wmakepath 3: "dir\.ext"
+crt msvcrt.dll _makepath 4: "c:/a/b/n.e"
+crt msvcrt.dll _wmakepath 4: "c:/a/b/n.e"
+crt msvcrt.dll _makepath 5: "c:dir/n.x.e"
+crt msvcrt.dll _wmakepath 5: "c:dir/n.x.e"
+crt msvcrt.dll _makepath 6: "\.."
+crt msvcrt.dll _wmakepath 6: "\.."
+crt msvcrt.dll _makepath 7: "z:"
+crt msvcrt.dll _wmakepath 7: "z:"
+crt msvcrt.dll _makepath 8: "dir\name"
+crt msvcrt.dll _wmakepath 8: "dir\name"
+crt msvcrt.dll _getmbcp: 0
+crt msvcrt.dll _get_heap_handle: other
+crt ucrtbase.dll _memicmp 0: 0
+crt ucrtbase.dll _memicmp 1: -1
+crt ucrtbase.dll _memicmp 2: 1
+crt ucrtbase.dll _memicmp 3: -32
+crt ucrtbase.dll _memicmp 4: -2
+crt ucrtbase.dll _memicmp 5: -32
+crt ucrtbase.dll _memicmp 6: -1
+crt ucrtbase.dll _memicmp 7: 0
+crt ucrtbase.dll _memicmp count0: 0
+crt ucrtbase.dll _makepath 0: "c:\tmp\file.txt"
+crt ucrtbase.dll _wmakepath 0: "c:\tmp\file.txt"
+crt ucrtbase.dll _makepath 1: "c:tmp\file.txt"
+crt ucrtbase.dll _wmakepath 1: "c:tmp\file.txt"
+crt ucrtbase.dll _makepath 2: "f"
+crt ucrtbase.dll _wmakepath 2: "f"
+crt ucrtbase.dll _makepath 3: "dir\.ext"
+crt ucrtbase.dll _wmakepath 3: "dir\.ext"
+crt ucrtbase.dll _makepath 4: "c:/a/b/n.e"
+crt ucrtbase.dll _wmakepath 4: "c:/a/b/n.e"
+crt ucrtbase.dll _makepath 5: "c:dir/n.x.e"
+crt ucrtbase.dll _wmakepath 5: "c:dir/n.x.e"
+crt ucrtbase.dll _makepath 6: "\.."
+crt ucrtbase.dll _wmakepath 6: "\.."
+crt ucrtbase.dll _makepath 7: "z:"
+crt ucrtbase.dll _wmakepath 7: "z:"
+crt ucrtbase.dll _makepath 8: "dir\name"
+crt ucrtbase.dll _wmakepath 8: "dir\name"
+crt ucrtbase.dll _getmbcp: 0
+crt ucrtbase.dll _get_heap_handle: process heap
+exit crt=0
+rtl RtlImageNtHeader exe: 256
+rtl e_lfanew: 256
+rtl RtlImageNtHeader null: null
+rtl RtlImageNtHeader zeros: null
+rtl RtlImageNtHeader no-pe-signature: null
+rtl RtlImageNtHeader no-mz: null
+rtl RtlImageDirectoryEntryToData image 1: rva size=dir
+rtl RtlImageDirectoryEntryToData file 1: raw size=dir
+rtl RtlImageDirectoryEntryToData image 0: null size=untouched
+rtl RtlImageDirectoryEntryToData file 0: null size=untouched
+rtl RtlImageDirectoryEntryToData image 2: null size=untouched
+rtl RtlImageDirectoryEntryToData file 2: null size=untouched
+rtl RtlImageDirectoryEntryToData image 5: rva size=dir
+rtl RtlImageDirectoryEntryToData file 5: raw size=dir
+rtl RtlImageDirectoryEntryToData image 15: null size=untouched
+rtl RtlImageDirectoryEntryToData file 15: null size=untouched
+rtl RtlImageDirectoryEntryToData image 16: null size=untouched
+rtl RtlImageDirectoryEntryToData file 16: null size=untouched
+rtl RtlImageDirectoryEntryToData image 200: null size=untouched
+rtl RtlImageDirectoryEntryToData file 200: null size=untouched
+rtl RtlImageDirectoryEntryToData null: null size=untouched
+rtl RtlImageDirectoryEntryToData lowbit: rva
+rtl RtlLengthRequiredSid 0: 8
+rtl RtlLengthRequiredSid 1: 12
+rtl RtlLengthRequiredSid 2: 16
+rtl RtlLengthRequiredSid 5: 28
+rtl RtlLengthRequiredSid 15: 68
+rtl RtlLengthRequiredSid 16: 72
+rtl RtlLengthRequiredSid 255: 1028
+rtl RtlLengthRequiredSid 256: 1032
+exit rtl=0
+user InternalGetWindowText 0: ret=0 error=48879 out="0############"
+user InternalGetWindowText 1: ret=0 error=48879 out="0############"
+user InternalGetWindowText 5: ret=4 error=48879 out="Prob0########"
+user InternalGetWindowText 11: ret=10 error=48879 out="Probe titl0##"
+user InternalGetWindowText 12: ret=11 error=48879 out="Probe title0#"
+user InternalGetWindowText 100: ret=11 error=48879 out="Probe title0#"
+user GetWindowTextW: ret=6 out="by msg"
+user InternalGetWindowText null: ret=0 error=1400
+user InternalGetWindowText empty: ret=0 error=48879 first=0
+user GetWindowInfo 0: ok=1 cbSize=60 window=1 client=1 style=1 exstyle=1 status=0 borders=8,8 atom=1 version=0x500
+user GetWindowInfo 1: ok=1 cbSize=60 window=1 client=1 style=1 exstyle=1 status=0 borders=1,1 atom=1 version=0x500
+user GetWindowInfo cbSize0: ok=1 error=87 cbSize=0
+user GetWindowInfo null: ok=0 error=1400
+exit user=0
+gdi GetBrushOrgEx new: ok=1 0,0
+gdi GetBrushOrgEx set: ok=1 3,-4 old=0,0
+gdi GetBrushOrgEx null: ok=0 error=87
+gdi GetTextCharacterExtra new: 0
+gdi SetTextCharacterExtra 5: 0
+gdi GetTextCharacterExtra set: 5
+gdi SetTextCharacterExtra -3: 5
+gdi GetTextCharacterExtra neg: -3
+gdi GetTextCharacterExtra null: 0x80000000 error=48879
+gdi SetICMMode query: 1
+gdi SetICMMode on: 1
+gdi SetICMMode query2: 2
+gdi SetICMMode off: 1
+gdi SetICMMode query3: 1
+gdi SetICMMode bad: 0
+exit gdi=0
+variant SystemTimeToVariantTime 0: ok=1 v=36526
+variant SystemTimeToVariantTime 1: ok=1 v=36526.5
+variant SystemTimeToVariantTime 2: ok=1 v=36526.5
+variant SystemTimeToVariantTime 3: ok=1 v=0
+variant SystemTimeToVariantTime 4: ok=1 v=-1.25
+variant SystemTimeToVariantTime 5: ok=1 v=-657434
+variant SystemTimeToVariantTime 6: ok=1 v=36161
+variant SystemTimeToVariantTime 7: ok=1 v=2958465.999988426
+variant SystemTimeToVariantTime 8: ok=0 v=-12345
+variant SystemTimeToVariantTime 9: ok=1 v=36586
+variant SystemTimeToVariantTime 10: ok=0 v=-12345
+variant SystemTimeToVariantTime 11: ok=0 v=-12345
+variant SystemTimeToVariantTime 12: ok=1 v=36495
+variant SystemTimeToVariantTime 13: ok=1 v=36525
+variant SystemTimeToVariantTime 14: ok=1 v=36892
+variant SystemTimeToVariantTime 15: ok=1 v=47484
+variant SystemTimeToVariantTime 16: ok=1 v=47849
+variant SystemTimeToVariantTime 17: ok=1 v=54424
+variant SystemTimeToVariantTime 18: ok=1 v=18264
+variant SystemTimeToVariantTime 19: ok=1 v=36526
+variant SystemTimeToVariantTime 20: ok=0 v=-12345
+variant SystemTimeToVariantTime 21: ok=0 v=-12345
+variant VariantTimeToSystemTime 0: ok=1 1899-12-30 0:0:0.0 dow=6
+variant VariantTimeToSystemTime 1: ok=1 2000-1-1 12:0:0.0 dow=6
+variant VariantTimeToSystemTime 2: ok=1 1899-12-29 6:0:0.0 dow=5
+variant VariantTimeToSystemTime 3: ok=1 1899-12-30 12:0:0.0 dow=6
+variant VariantTimeToSystemTime 4: ok=1 9999-12-31 23:59:59.0 dow=5
+variant VariantTimeToSystemTime 5: ok=0 43947-43947-43947 43947:43947:43947.43947 dow=43947
+variant VariantTimeToSystemTime 6: ok=1 100-1-1 0:0:0.0 dow=5
+variant VariantTimeToSystemTime 7: ok=0 43947-43947-43947 43947:43947:43947.43947 dow=43947
+variant VariantTimeToSystemTime 8: ok=1 1899-12-30 0:0:1.0 dow=6
+variant VariantTimeToSystemTime 9: ok=1 2000-1-2 0:0:0.0 dow=0
+exit variant=0
+kernel SetThreadIdealProcessor 0: 2
+kernel SetThreadIdealProcessor again: 0 error=48879
+kernel SetThreadIdealProcessor query: 0
+kernel SetThreadIdealProcessor over: -1 error=48879
+kernel SetThreadIdealProcessor null: -1 error=48879
+kernel _hwrite 5: 5
+kernel _hwrite 0: 0
+kernel _hwrite size: 5
+kernel _hwrite truncate 0: 0
+kernel _hwrite size after 0 at 2: 2
+kernel _hwrite bad: -1 error=48879
+exit kernel=0

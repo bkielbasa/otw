@@ -1416,22 +1416,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "_makepath_s" => {
-            // (path, size, drive, dir, name, ext)
-            let mut text = Vec::new();
-            for index in 2..6 {
-                let part = units_at(memory, arg(index), false);
-                if part.is_empty() {
-                    continue;
-                }
-                if index == 5 && part[0] != b'.' as u16 {
-                    text.push(b'.' as u16);
-                }
-                text.extend_from_slice(&part);
-                if index == 3 && !matches!(part.last(), Some(&0x5C) | Some(&0x2F)) {
-                    text.push(b'\\' as u16);
-                }
-            }
-            ok(secure_copy(memory, p(0), arg(1), &text, false, false) as u64)
+            // (path, size, drive, dir, name, ext), composed as
+            // `_makepath` composes it (the drive's colon too, #2229).
+            let parts: Vec<Vec<u16>> = (2..6).map(|i| if arg(i) == 0 { Vec::new() } else { units_at(memory, arg(i), false) }).collect();
+            let text = makepath::compose([&parts[0], &parts[1], &parts[2], &parts[3]]);
+            ok(secure_copy(memory, arg(0), arg(1), &text, false, false) as u64)
         }
         "_mktemp_s" | "_wmktemp_s" => {
             let wide = name == "_wmktemp_s";
@@ -1975,6 +1964,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             .or_else(|| runtime::call(ctx, memory, name, a)).or_else(|| process::call(ctx, memory, name, a))
             .or_else(|| wctype::call(memory, name, a)).or_else(|| mbstate::call(ctx, memory, name, a))
             .or_else(|| cwd::call(ctx, memory, name, a)).or_else(|| secure::call(ctx, memory, name, a))
-            .or_else(|| jump::call(ctx, memory, name, a)),
+            .or_else(|| jump::call(ctx, memory, name, a))
+            // What a run of the conformance tests found missing (#2229).
+            .or_else(|| makepath::call(ctx, memory, name, a)),
     }
 }

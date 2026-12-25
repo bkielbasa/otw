@@ -943,6 +943,11 @@ GUARDED = {
     "CertCompareCertificateName", "CertGetIntendedKeyUsage", "CryptVerifyCertificateSignatureEx",
     "midiInOpen", "midiOutOpen", "midiInGetDevCapsW", "midiOutGetDevCapsW", "midiInPrepareHeader",
     "midiInUnprepareHeader", "midiInAddBuffer", "midiOutLongMsg",
+    # What a run of the conformance tests found missing (#2229).
+    "StrChrA", "StrChrIA", "StrRChrA", "StrRChrIA", "StrRChrIW", "StrStrA", "StrRStrIA", "StrRStrIW",
+    "StrChrNW", "StrChrNIW", "StrPBrkA", "StrPBrkW", "RtlImageNtHeader", "RtlImageDirectoryEntryToData",
+    "InternalGetWindowText", "GetWindowInfo", "GetBrushOrgEx", "_hwrite", "_makepath", "_wmakepath",
+    "_memicmp",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

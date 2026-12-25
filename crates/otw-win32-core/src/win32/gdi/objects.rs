@@ -87,10 +87,15 @@ pub(super) fn ext_create_pen(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         2 if hatch <= 5 => (2, color, Brush::Hatch(hatch, color)),
         2 if hatch < 12 => (0, color, Brush::Solid(color)),
         // BS_PATTERN, BS_PATTERN8X8: the bitmap's copy.
-        3 | 7 => match ctx.shared.borrow().gdi.bitmap_surface(hatch) {
-            Some(surface) => (3, 0, Brush::Pattern(surface.clone())),
-            None => return invalid(),
-        },
+        // (The state is let go before the failure's error is set: a
+        // pattern that is no bitmap stopped OTW itself, #2229.)
+        3 | 7 => {
+            let surface = ctx.shared.borrow().gdi.bitmap_surface(hatch).cloned();
+            match surface {
+                Some(surface) => (3, 0, Brush::Pattern(surface)),
+                None => return invalid(),
+            }
+        }
         // BS_DIBPATTERN (a global handle: in OTW its address), and
         // BS_DIBPATTERNPT: a packed DIB; GetObject says BS_DIBPATTERNPT.
         5 | 6 => match packed_dib_surface(memory, u64::from(hatch), color) {
@@ -251,3 +256,7 @@ pub(super) fn ext_create_region(memory: &mut dyn GuestMemory, xform: u64, size: 
     }
     Some(region.normalized())
 }
+
+#[cfg(test)]
+#[path = "objects_tests.rs"]
+mod tests;

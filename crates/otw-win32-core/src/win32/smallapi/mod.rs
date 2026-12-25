@@ -31,6 +31,11 @@ mod shlwapi_str;
 mod shlwapi_fmt;
 mod user32;
 mod userenv;
+mod shlwapi_find;
+mod ntdll_image;
+mod user32_info;
+mod gdi32_state;
+mod kernel32_thread;
 #[cfg(test)]
 #[path = "shlwapi_high_tests.rs"]
 mod shlwapi_high_tests;
@@ -62,6 +67,26 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| shell32::arg_count(name))
         .or_else(|| advapi32::arg_count(name))
         .or_else(|| userenv::arg_count(name))
+        // What a run of the conformance tests found missing (#2229).
+        .or_else(|| conformance_arg_count(name))
+}
+
+/// [`arg_count`] of the functions #2229 added.
+fn conformance_arg_count(name: &str) -> Option<usize> {
+    shlwapi_find::arg_count(name)
+        .or_else(|| ntdll_image::arg_count(name))
+        .or_else(|| user32_info::arg_count(name))
+        .or_else(|| gdi32_state::arg_count(name))
+        .or_else(|| kernel32_thread::arg_count(name))
+}
+
+/// [`dispatch`] of the functions #2229 added.
+fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
+    shlwapi_find::call(ctx, memory, name, args)
+        .or_else(|| ntdll_image::call(ctx, memory, name, args))
+        .or_else(|| user32_info::call(ctx, memory, name, args))
+        .or_else(|| gdi32_state::call(ctx, memory, name, args))
+        .or_else(|| kernel32_thread::call(ctx, memory, name, args))
 }
 
 /// SHLWAPI's exports by ordinal only, or imported so, that are here.
@@ -85,7 +110,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         .or_else(|| user32::call(ctx, memory, name, args))
         .or_else(|| shell32::call(ctx, memory, name, args))
         .or_else(|| advapi32::call(ctx, memory, name, args))
-        .or_else(|| userenv::call(ctx, memory, name, args))?;
+        .or_else(|| userenv::call(ctx, memory, name, args))
+        .or_else(|| conformance_call(ctx, memory, name, args))?;
     // (The C-calling-convention ones: the caller takes the arguments off.)
     let taken = if shlwapi_str::is_cdecl(name) { 0 } else { count };
     Some(ApiOutcome::new(value, taken))

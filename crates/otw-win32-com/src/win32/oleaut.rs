@@ -38,6 +38,8 @@ pub mod safearray;
 pub mod value;
 pub mod variant;
 pub mod wide;
+// What a run of the conformance tests found missing (#2229).
+pub mod vartime;
 
 #[cfg(test)]
 mod arith_replay_tests;
@@ -114,7 +116,7 @@ pub fn signature(name: &str) -> Option<String> {
         s.push('p');
         return Some(s);
     }
-    if let Some(sig) = errorinfo::signature(name).or_else(|| recordinfo::signature(name)).or_else(|| pinning::signature(name)).or_else(|| misc::signature(name)).or_else(|| ops::signature(name)).or_else(|| fromdisp::signature(name)) {
+    if let Some(sig) = errorinfo::signature(name).or_else(|| recordinfo::signature(name)).or_else(|| pinning::signature(name)).or_else(|| misc::signature(name)).or_else(|| ops::signature(name)).or_else(|| fromdisp::signature(name)).or_else(|| vartime::signature(name)) {
         return Some(sig.into());
     }
     Some(
@@ -190,6 +192,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: Raw
         return Some(result);
     }
     if let Some(result) = safearray::call(&mut mem, name, &a) {
+        return Some(result);
+    }
+    if let Some(result) = vartime::call(&mut mem, name, &a) {
         return Some(result);
     }
     variant::call(&mut mem, name, &a)

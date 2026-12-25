@@ -334,3 +334,19 @@ fn create_up_down_control_sets_buddy_range_and_value() {
         assert_eq!(ctx.shared.borrow().gui.window(ud).map(|w| w.id), Some(7));
     }
 }
+
+/// #2229: a vertical up-down's buddy taken away (UDM_SETBUDDY with
+/// none) gives the old buddy back; OTW itself used to stop there (its
+/// state still borrowed while the control was moved). How wide the
+/// control is then is not measured on Windows, so not said here. Both
+/// layouts.
+#[test]
+fn a_vertical_up_downs_buddy_can_be_taken_away() {
+    for ptr_size in [4, 8] {
+        let (ctx, mut program, edit, ud) = updown_with_edit(ptr_size, 0);
+        send(&ctx, &mut program, ud, UDM_SETBUDDY, edit, 0);
+        assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), edit, "{ptr_size}");
+        assert_eq!(send(&ctx, &mut program, ud, UDM_SETBUDDY, 0, 0), edit, "{ptr_size}: the old buddy");
+        assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), 0, "{ptr_size}");
+    }
+}

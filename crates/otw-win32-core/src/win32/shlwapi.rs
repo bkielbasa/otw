@@ -39,19 +39,16 @@ pub(super) fn dispatch(
             // default, which is the honest result when no registry exists.
             ApiOutcome::new(args[3], count)
         }
+        // As StrStrIW, on the code page's characters: an empty search
+        // finds nothing, é finds É (conf2229.c, #2229).
         "StrStrIA" => {
-            let haystack = crate::win32::read_cstr_at(memory, whole(0));
-            let needle = crate::win32::read_cstr_at(memory, whole(1));
-            if needle.is_empty() {
-                return Some(ApiOutcome::new(give_back(whole(0)), count));
+            if whole(0) == 0 || whole(1) == 0 {
+                return Some(ApiOutcome::new(0, count));
             }
-            let found = haystack.windows(needle.len()).position(|window| {
-                window
-                    .iter()
-                    .zip(needle.iter())
-                    .all(|(left, right)| left.eq_ignore_ascii_case(right))
-            });
-            match found {
+            let units = |bytes: Vec<u8>| -> Vec<u16> { bytes.into_iter().map(|b| crate::win32::unicode::cp_unit(crate::win32::unicode::ACP, b)).collect() };
+            let haystack = units(crate::win32::read_cstr_at(memory, whole(0)));
+            let needle = units(crate::win32::read_cstr_at(memory, whole(1)));
+            match find_wide(&haystack, &needle, true) {
                 Some(index) => ApiOutcome::new(give_back(whole(0) + index as u64), count),
                 None => ApiOutcome::new(0, count),
             }

@@ -1,0 +1,32 @@
+variant SystemTimeToVariantTime 0: ok=1 v=36526
+variant SystemTimeToVariantTime 1: ok=1 v=36526.5
+variant SystemTimeToVariantTime 2: ok=1 v=36526.5
+variant SystemTimeToVariantTime 3: ok=1 v=0
+variant SystemTimeToVariantTime 4: ok=1 v=-1.25
+variant SystemTimeToVariantTime 5: ok=1 v=-657434
+variant SystemTimeToVariantTime 6: ok=1 v=36161
+variant SystemTimeToVariantTime 7: ok=1 v=2958465.999988426
+variant SystemTimeToVariantTime 8: ok=0 v=-12345
+variant SystemTimeToVariantTime 9: ok=1 v=36586
+variant SystemTimeToVariantTime 10: ok=0 v=-12345
+variant SystemTimeToVariantTime 11: ok=0 v=-12345
+variant SystemTimeToVariantTime 12: ok=1 v=36495
+variant SystemTimeToVariantTime 13: ok=1 v=36525
+variant SystemTimeToVariantTime 14: ok=1 v=36892
+variant SystemTimeToVariantTime 15: ok=1 v=47484
+variant SystemTimeToVariantTime 16: ok=1 v=47849
+variant SystemTimeToVariantTime 17: ok=1 v=54424
+variant SystemTimeToVariantTime 18: ok=1 v=18264
+variant SystemTimeToVariantTime 19: ok=1 v=36526
+variant SystemTimeToVariantTime 20: ok=0 v=-12345
+variant SystemTimeToVariantTime 21: ok=0 v=-12345
+variant VariantTimeToSystemTime 0: ok=1 1899-12-30 0:0:0.0 dow=6
+variant VariantTimeToSystemTime 1: ok=1 2000-1-1 12:0:0.0 dow=6
+variant VariantTimeToSystemTime 2: ok=1 1899-12-29 6:0:0.0 dow=5
+variant VariantTimeToSystemTime 3: ok=1 1899-12-30 12:0:0.0 dow=6
+variant VariantTimeToSystemTime 4: ok=1 9999-12-31 23:59:59.0 dow=5
+variant VariantTimeToSystemTime 5: ok=0 43947-43947-43947 43947:43947:43947.43947 dow=43947
+variant VariantTimeToSystemTime 6: ok=1 100-1-1 0:0:0.0 dow=5
+variant VariantTimeToSystemTime 7: ok=0 43947-43947-43947 43947:43947:43947.43947 dow=43947
+variant VariantTimeToSystemTime 8: ok=1 1899-12-30 0:0:1.0 dow=6
+variant VariantTimeToSystemTime 9: ok=1 2000-1-2 0:0:0.0 dow=0

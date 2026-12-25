@@ -83,7 +83,7 @@ fn listed(name: &str) -> Option<(bool, bool)> {
 fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__p__wcmdln" | "__p___initenv" | "__p___winitenv" | "_crt_debugger_hook" | "__lconv_init"
-        | "??1type_info@@UAE@XZ" | "_endthread" => 0,
+        | "??1type_info@@UAE@XZ" | "_endthread" | "__iob_func" => 0,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_wcsupr" | "_wtol" => 1,
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" => 2,
         "_itow" | "_beginthread" => 3,
@@ -91,6 +91,8 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "_beginthreadex" => 6,
         "__wgetmainargs" => 5,
         "vswprintf" | "vsprintf" => 3,
+        "vprintf" | "vwprintf" => 2,
+        "vfprintf" | "vfwprintf" => 3,
         "_create_locale" => 2,
         "_get_fmode" => 1,
         "_setmode" => 2,
@@ -260,6 +262,9 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             eprintln!("[msvcrt] run-time error R60{:02}", args[0]);
             Some(ApiOutcome { value: 0, wide: None, arg_count: 0, exit_code: Some(255) })
         }
+        // The `_iob` array of the three standard streams, 32 bytes each
+        // (as 64-bit MSVCRT's, `msvcrt64`).
+        "__iob_func" => ok(ucrt::msvcrt_iob(ctx, memory)),
         "__p__wcmdln" => ok(wide_globals(ctx, memory).command_line),
         "__p___initenv" | "__p___winitenv" => ok(wide_globals(ctx, memory).environment),
         "__wgetmainargs" => {
@@ -301,6 +306,17 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let function = if wide { "__stdio_common_vswprintf" } else { "__stdio_common_vsprintf" };
             // Legacy: no terminating zero when it fills the buffer.
             let outcome = ucrt::call(ctx, memory, function, &[1, buffer.into(), count.into(), format.into(), 0, list.into()])?;
+            ok(outcome.value)
+        }
+        // (format, va_list) to standard output; (stream, format, va_list).
+        "vprintf" | "vwprintf" | "vfprintf" | "vfwprintf" => {
+            let (file, format, list) = if name.starts_with("vf") {
+                (u64::from(args[0]), args[1], args[2])
+            } else {
+                (ucrt::call(ctx, memory, "__acrt_iob_func", &[1])?.wide.unwrap_or(0), args[0], args[1])
+            };
+            let function = if name.contains('w') { "__stdio_common_vfwprintf" } else { "__stdio_common_vfprintf" };
+            let outcome = ucrt::call(ctx, memory, function, &[ucrt::MSVCRT_STREAM, file, format.into(), 0, list.into()])?;
             ok(outcome.value)
         }
         _ => None,
@@ -635,6 +651,10 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+#[path = "msvcrt_iob_tests.rs"]
+mod iob_tests;
 
 #[cfg(test)]
 mod tests {

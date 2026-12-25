@@ -569,8 +569,11 @@ pub fn set_buddy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, budd
         // And SWP_FRAMECHANGED.
         user::set_window_pos(ctx, memory, hwnd, 0, x, by, width, bh, 0x34);
     } else if style & UDS_HORZ == 0 && old != 0 {
-        if let Some((x, y, h)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.height)) {
-            let _ = (x, y);
+        // (The state let go before the move: an `if let` on the borrow
+        // kept it through the body, and SetWindowPos's own stopped OTW,
+        // #2229.)
+        let placed = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.height));
+        if let Some((x, y, h)) = placed {
             user::set_window_pos(ctx, memory, hwnd, 0, x, y, DEFAULT_WIDTH, h, 0x34);
         }
     }

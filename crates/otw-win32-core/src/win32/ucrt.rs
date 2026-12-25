@@ -69,6 +69,7 @@ mod high_tests;
 mod time;
 // GIMP 3's calls (#2146).
 mod cwd;
+mod makepath;
 pub(crate) mod jump;
 // #2165.
 mod jump32;
@@ -320,7 +321,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         _ => return io::arg_count(name)
             .or_else(|| stat::arg_count(name)).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name))
             .or_else(|| wctype::arg_count(name)).or_else(|| mbstate::arg_count(name)).or_else(|| cwd::arg_count(name))
-            .or_else(|| secure::arg_count(name)).or_else(|| jump::arg_count(name)),
+            .or_else(|| secure::arg_count(name)).or_else(|| jump::arg_count(name))
+            .or_else(|| makepath::arg_count(name)),
     })
 }
 
