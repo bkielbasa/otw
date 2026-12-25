@@ -678,8 +678,9 @@ pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         // WM_STYLECHANGED: the style it goes by.
         0x007D => {
-            if wparam as i32 == -16 && lparam != 0 {
-                let new = memory.read_u32(lparam + 4).unwrap_or(0);
+            // (The STYLESTRUCT whole, Round 20 of #2028.)
+            if wparam as i32 == -16 && at != 0 {
+                let new = memory.read_u32_at(at + 4).unwrap_or(0);
                 with_updown(ctx, hwnd, |u| u.style = new);
                 invalidate(ctx, hwnd);
             }

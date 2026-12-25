@@ -600,11 +600,13 @@ fn shift_down(ctx: &ApiContext) -> bool {
 /// too while there is a link to go on to, so Tab walks the links and
 /// then leaves; with a Return's, DLGC_WANTMESSAGE too (Return tells
 /// NM_RETURN); with a WM_CHAR's, DLGC_WANTTAB too.
-fn dlg_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) -> u32 {
+/// The MSG at its whole address: IsDialogMessage's copy (OTW's), or one a
+/// 64-bit program sends above 4 GiB (Round 20 of #2028).
+fn dlg_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u64) -> u32 {
     if lparam == 0 {
         return DLGC_STATIC;
     }
-    let message = user::read_message(memory, lparam);
+    let message = user::read_message_at(memory, lparam);
     match (message.message, message.wparam) {
         (WM_KEYDOWN, VK_TAB) => {
             let back = shift_down(ctx);
@@ -648,7 +650,7 @@ pub fn syslink_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             0
         }
         WM_ERASEBKGND => 1,
-        WM_GETDLGCODE => dlg_code(ctx, memory, hwnd, lparam),
+        WM_GETDLGCODE => dlg_code(ctx, memory, hwnd, crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1),
         WM_SETFOCUS => {
             // (A press focuses its link after this.)
             with_link(ctx, hwnd, |l| l.focus_in());

@@ -69,6 +69,7 @@ mod paint_dc;
 mod list_2222;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
+mod lparam_high;
 use self::list_items::{selected_ranges, font_handle, dejavu};
 use self::list_header_edit::{label, type_into};
 use self::list_selection::{selection, set_item_state, press, key};

@@ -145,13 +145,8 @@ fn psh_field(ctx: &ApiContext, index: u32) -> u32 {
 }
 
 /// A string argument of an A or W function or message as UTF-16: a W
-/// program's whole, an A one's through the code page (#717).
-pub(super) fn text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
-    text_at(memory, u64::from(va), wide)
-}
-
-/// [`text`] at a whole address: a 64-bit program's may be above 4 GiB
-/// (#2076).
+/// program's whole, an A one's through the code page (#717). At its whole
+/// address: a 64-bit program's may be above 4 GiB (#2076).
 pub(super) fn text_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if va < 0x10000 {
         return Vec::new();
@@ -1122,7 +1117,10 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         }
         // PSM_SETFINISHTEXTA/W: Finish replaces Back and Next.
         0x473 | 0x479 => {
-            let label = text(memory, lparam, msg == 0x479);
+            // (The text whole: a 64-bit program's may be above 4 GiB,
+            // Round 20 of #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            let label = text_at(memory, at, msg == 0x479);
             let item = controls::dialog_item_of(ctx, hwnd, ID_FINISH);
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(item) {
                 window.title = String::from_utf16_lossy(&label);
@@ -1135,12 +1133,15 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         // PSM_SETTITLEA/W (style, text or a string resource's id):
         // PSH_PROPTITLE puts "Properties for " before it.
         0x46F | 0x478 => {
-            let mut title = if lparam < 0x10000 {
+            // (The text whole, an ID only when the whole value is under
+            // 0x10000, Round 20 of #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            let mut title = if at < 0x10000 {
                 let instance = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).map(|s| s.instance).unwrap_or(0);
                 let module = if instance != 0 { instance } else { ctx.image_base };
                 user::resource_string_units(memory, module, lparam).unwrap_or_default()
             } else {
-                text(memory, lparam, msg == 0x478)
+                text_at(memory, at, msg == 0x478)
             };
             if wparam & PSH_PROPTITLE != 0 {
                 title = [units("Properties for "), title].concat();
@@ -1155,7 +1156,9 @@ pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
         0x476 => answer(current_page(ctx, hwnd).1),
         // PSM_ISDIALOGMESSAGE
         0x475 => {
-            let result = controls::is_dialog_message_for(ctx, memory, hwnd, lparam);
+            // (The program's MSG whole, Round 20 of #2028.)
+            let msg_at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            let result = controls::is_dialog_message_for(ctx, memory, hwnd, msg_at);
             answer(result)
         }
         // PSM_QUERYSIBLINGS: forwarded to the pages until one answers.

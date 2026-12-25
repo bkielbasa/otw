@@ -1032,10 +1032,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // FALSE without one (#627).
         0x10A2 => {
             let header = header_of(ctx, hwnd);
-            if header == 0 || lparam == 0 {
+            if header == 0 || at == 0 {
                 return 0;
             }
-            send_header(ctx, memory, header, crate::win32::header::HDM_GETITEMDROPDOWNRECT, wparam, lparam)
+            // (The RECT whole for the header too, Round 20 of #2028.)
+            let hdm = crate::win32::header::HDM_GETITEMDROPDOWNRECT;
+            crate::win32::x64::with_whole(ctx, &[u64::from(hdm), u64::from(wparam), at], || send_header(ctx, memory, header, hdm, wparam, lparam))
         }
         // LVM_GETFOCUSEDCOLUMN: the header's focused item while the
         // header has the keyboard focus, else -1 (#627).
@@ -1048,7 +1050,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_CREATEDRAGIMAGE(item, &upper left): an image list of the
         // item's icon and label as the list draws them (#723).
-        LVM_CREATEDRAGIMAGE => create_drag_image(ctx, memory, hwnd, wparam as usize, lparam),
+        LVM_CREATEDRAGIMAGE => create_drag_image(ctx, memory, hwnd, wparam as usize, at),
         // LVM_SCROLL(dx, dy), pixels (#898): a report view goes down by
         // `scroll_rows` and across by the pixels, a list view across by
         // `scroll_columns` and not at all, FALSE, when dy is not 0; the
@@ -1313,7 +1315,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // DI_GETDRAGIMAGE ("ShellGetDragImage", from the source helper's
         // InitializeFromWindow): comctl32 v6 fills the SHDRAGIMAGE with
         // the image of its selected items (#723).
-        m if m >= 0xC000 && m == crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, DI_GETDRAGIMAGE) => shell_drag_image(ctx, memory, hwnd, lparam),
+        m if m >= 0xC000 && m == crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, DI_GETDRAGIMAGE) => shell_drag_image(ctx, memory, hwnd, at),
         // (WM_PAINT with a DC in wParam: into that DC, the window left
         // as it was, by user::paint_into before this, #1908, #1925.)
         0x000F => {
@@ -1787,9 +1789,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // WM_NOTIFY from the header (#534).
         0x004E => {
             let header = header_of(ctx, hwnd);
-            let from = if lparam == 0 { 0 } else { crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 0) };
+            // (Whole, Round 20 of #2028.)
+            let from = if at == 0 { 0 } else { crate::win32::x64::View::new_at(memory, &crate::win32::x64::NMHDR, at).get32(memory, 0) };
             if header != 0 && from == header {
-                return header_notification(ctx, memory, hwnd, lparam);
+                return header_notification(ctx, memory, hwnd, at);
             }
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }

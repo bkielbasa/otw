@@ -71,7 +71,7 @@ use crate::win32::{
     gfx::{Rect, Rgb},
     user,
     x64::{Layout, View, F},
-    ApiContext, GuestMemory,
+    ApiContext, GuestMemory, GuestMemoryAt,
 };
 
 mod tip;
@@ -913,8 +913,10 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // WM_STYLECHANGED: the style it goes by, laid out by it.
         0x007D => {
-            if wparam as i32 == -16 && lparam != 0 {
-                let new = memory.read_u32(lparam + 4).unwrap_or(0);
+            // (The STYLESTRUCT whole, Round 20 of #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if wparam as i32 == -16 && at != 0 {
+                let new = memory.read_u32_at(at + 4).unwrap_or(0);
                 with_trackbar(ctx, hwnd, |t| t.style = new);
                 relayout(ctx, hwnd);
                 redraw_later(ctx, hwnd, ALL_DIRTY);

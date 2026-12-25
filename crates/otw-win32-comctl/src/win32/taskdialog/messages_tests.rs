@@ -446,6 +446,38 @@ fn a_hyperlink_clicked_tells_the_callback_its_href() {
     assert_eq!(p.seen, []);
 }
 
+/// Round 20 of #2028: a WM_NOTIFY whose NMLINK (x64: hwndFrom 0, code 16,
+/// iLink 28) is above 4 GiB is read there, as one below is; the decoy at
+/// its low half (link 1's) is not read, and stays.
+#[test]
+fn a_link_notification_above_4_gib_is_read_whole() {
+    use crate::win32::nt6::testing::High;
+    let (ctx, mut p) = program(8);
+    let content = "See <a href=\"one\">the first</a> or <a href=\"two\">the second</a>.";
+    let dialog = open(&ctx, &mut p, Config { flags: TDF_ENABLE_HYPERLINKS, content: units(content), ..guests() });
+    let link = with_task(&ctx, dialog, |t| t.elements[0]).unwrap();
+    let nmlink = |item: u32| {
+        let mut bytes = vec![0u8; 64];
+        bytes[..4].copy_from_slice(&link.to_le_bytes());
+        bytes[16..20].copy_from_slice(&crate::win32::syslink::NM_CLICK.to_le_bytes());
+        bytes[28..32].copy_from_slice(&item.to_le_bytes());
+        bytes
+    };
+    for at in [0x3_0000u64, 0x8_0003_0000] {
+        let mut m = High::new();
+        m.write_bytes_at(0x3_0000, &nmlink(1)).unwrap();
+        m.write_bytes_at(at, &nmlink(0)).unwrap();
+        crate::win32::x64::with_whole(&ctx, &[u64::from(WM_NOTIFY), 0, at], || task_proc(&ctx, &mut m, dialog, WM_NOTIFY, 0, at as u32));
+        let told: Vec<(u64, Vec<u64>)> = m.low.calls.iter().filter(|(func, _)| *func == CALLBACK).cloned().collect();
+        assert_eq!(told.len(), 1, "{at:#x}");
+        assert_eq!(told[0].1[1], u64::from(TDN_HYPERLINK_CLICKED), "{at:#x}");
+        assert_eq!(unicode::read_wstr_at(&mut m, told[0].1[3]), units("one"), "{at:#x}");
+        if at != 0x3_0000 {
+            assert_eq!(m.read_bytes_at(0x3_0000, 64), Some(nmlink(1)), "the decoy");
+        }
+    }
+}
+
 /// #961: a page navigated to with a default radio button has it
 /// chosen, but its callback is not told so (`taskdlg.c` round 959,
 /// run 50496667160, dialog 901: TDN_DIALOG_CONSTRUCTED, TDN_NAVIGATED

@@ -28,7 +28,7 @@ fn a_list_hands_on_some_header_notifications() {
             let view = crate::win32::x64::View::new(program, &NMHEADER, block);
             view.set(program, 0, header);
             view.set(program, 2, code);
-            header_notification(&ctx, program, list, block)
+            header_notification(&ctx, program, list, u64::from(block))
         };
         for code in [HDN_ITEMCHANGINGW, HDN_ITEMCHANGEDW, HDN_TRACKW, HDN_ENDTRACKW, HDN_ENDDRAG, HDN_FILTERCHANGE] {
             notify(&mut program, code);

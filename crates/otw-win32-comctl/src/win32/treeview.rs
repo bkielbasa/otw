@@ -240,10 +240,6 @@ fn default_insert_mark() -> u32 {
     crate::win32::gfx::rgb_to_colorref(sys_color(18))
 }
 
-fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
-    memory.read_u32(va).unwrap_or(0)
-}
-
 fn with_tree<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut TreeView) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
     let tree = shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.entry(hwnd).or_insert_with(|| TreeView { next: 1, indent: 19, ..TreeView::default() });
@@ -749,8 +745,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // WM_STYLECHANGED: TVS_CHECKBOXES added brings the check boxes
         // (#984); taken off, they stay.
         user::WM_STYLECHANGED => {
-            if wparam as i32 == -16 && lparam != 0 {
-                let (old, new) = (rd(memory, lparam), rd(memory, lparam + 4));
+            // (The STYLESTRUCT whole, Round 20 of #2028.)
+            if wparam as i32 == -16 && at != 0 {
+                use crate::win32::GuestMemoryAt;
+                let (old, new) = (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
                 if new & TVS_CHECKBOXES != 0 && old & TVS_CHECKBOXES == 0 {
                     check_boxes_added(ctx, memory, hwnd);
                 }

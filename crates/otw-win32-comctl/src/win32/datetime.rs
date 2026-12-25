@@ -1320,9 +1320,11 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         // WM_STYLECHANGING: DTS_SHOWNONE stays as created (Wine's
         // test_dts_shownone, #634).
         0x007C => {
-            if wparam as i32 == -16 && lparam != 0 {
-                let (old, new) = (memory.read_u32(lparam).unwrap_or(0), memory.read_u32(lparam + 4).unwrap_or(0));
-                let _ = memory.write_u32(lparam + 4, (new & !DTS_SHOWNONE) | (old & DTS_SHOWNONE));
+            // (The STYLESTRUCT whole: OTW's, or a 64-bit program's above
+            // 4 GiB, Round 20 of #2028.)
+            if wparam as i32 == -16 && at != 0 {
+                let (old, new) = (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
+                let _ = memory.write_u32_at(at + 4, (new & !DTS_SHOWNONE) | (old & DTS_SHOWNONE));
             }
             0
         }
@@ -1330,8 +1332,9 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         // DTS_TIMEFORMAT); DTS_UPDOWN gained makes the up-down (the
         // calendar closed), lost destroys it.
         0x007D => {
-            if wparam as i32 == -16 && lparam != 0 {
-                let (old, new) = (memory.read_u32(lparam).unwrap_or(0), memory.read_u32(lparam + 4).unwrap_or(0));
+            // (Whole, Round 20 of #2028.)
+            if wparam as i32 == -16 && at != 0 {
+                let (old, new) = (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
                 if new & DTS_UPDOWN != 0 && old & DTS_UPDOWN == 0 {
                     close_drop_down(ctx, memory, hwnd);
                     create_up_down(ctx, memory, hwnd);

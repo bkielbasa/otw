@@ -260,9 +260,10 @@ pub fn run_modal_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32
     run_modal(ctx, memory, dialog, owner)
 }
 
-/// IsDialogMessage for the MSG at `message_va`.
-pub fn is_dialog_message_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, message_va: u32) -> u32 {
-    let message = user::read_message(memory, message_va);
+/// IsDialogMessage for the MSG at `message_va`, whole (a 64-bit program's
+/// may be above 4 GiB, Round 20 of #2028).
+pub fn is_dialog_message_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, message_va: u64) -> u32 {
+    let message = user::read_message_at(memory, message_va);
     u32::from(is_dialog_message(ctx, memory, dialog, message))
 }
 

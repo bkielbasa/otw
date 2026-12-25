@@ -363,7 +363,9 @@ pub(super) fn paint_marquee(ctx: &ApiContext, hwnd: u32) {
 /// The most items a drag image shows.
 const DRAG_IMAGE_ITEMS: usize = 64;
 
-pub(super) fn shell_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, info: u32) -> u32 {
+/// The SHDRAGIMAGE at `info`, whole (the drag source helper's, a 64-bit
+/// program's may be above 4 GiB, Round 20 of #2028).
+pub(super) fn shell_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, info: u64) -> u32 {
     if info == 0 {
         return 0;
     }
@@ -378,12 +380,12 @@ pub(super) fn shell_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     let premultiplied = pixels.iter().map(|&p| premultiply(p)).collect();
     let surface = crate::win32::gfx::Surface { width: bounds.width(), height: bounds.height(), bits_per_pixel: 32, pixels: premultiplied, alpha: true, drawn: None };
     let bitmap = crate::win32::gdi::insert_bitmap(ctx, surface);
-    let size = memory.ptr_size();
+    let size = u64::from(memory.ptr_size());
     for (at, value) in [(0, bounds.width()), (4, bounds.height()), (8, offset.0), (12, offset.1)] {
-        let _ = memory.write_u32(info + at, value as u32);
+        let _ = memory.write_u32_at(info + at, value as u32);
     }
-    let _ = memory.write_ptr(info + 16, u64::from(bitmap));
-    let _ = memory.write_u32(info + 16 + size, 0xFFFF_FFFF);
+    let _ = memory.write_ptr_at(info + 16, u64::from(bitmap));
+    let _ = memory.write_u32_at(info + 16 + size, 0xFFFF_FFFF);
     1
 }
 
@@ -397,15 +399,16 @@ pub(super) fn premultiply(p: u32) -> u32 {
 /// LVM_CREATEDRAGIMAGE: an image list with item `index`'s image and
 /// label as the list draws them (see-through around them), and its upper
 /// left, in the list's client coordinates, at `at` (a POINT).
-pub(super) fn create_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, at: u32) -> u32 {
+/// `at` whole: a 64-bit program's may be above 4 GiB (Round 20 of #2028).
+pub(super) fn create_drag_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, at: u64) -> u32 {
     let parts = drag_parts(ctx, memory, hwnd, index);
     let Some((bounds, pixels)) = drawn_pixels(ctx, memory, hwnd, &parts, 0xFF) else { return 0 };
     let image = crate::win32::icon::IconImage { width: bounds.width(), height: bounds.height(), pixels: pixels.iter().map(|&p| (p >> 24 != 0).then_some(p & 0xFF_FFFF)).collect() };
     let mut list = crate::win32::commctrl::ImageList::new(bounds.width(), bounds.height(), 0x21, 1, 1);
     list.push(vec![image]);
     if at != 0 {
-        let _ = memory.write_u32(at, bounds.left as u32);
-        let _ = memory.write_u32(at + 4, bounds.top as u32);
+        let _ = memory.write_u32_at(at, bounds.left as u32);
+        let _ = memory.write_u32_at(at + 4, bounds.top as u32);
     }
     crate::win32::commctrl::add_image_list(ctx, memory, list)
 }

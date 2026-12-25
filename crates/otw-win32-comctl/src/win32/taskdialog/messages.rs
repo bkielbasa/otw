@@ -310,13 +310,16 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
         // content, expanded information or footer: TDN_HYPERLINK_CLICKED
         // with its href ("" without one; #960, `taskdlg.c` round 959, run
         // 50496667160, dialog 900: "one", "two", "", "foot").
-        WM_NOTIFY if lparam != 0 => {
-            let ptr = memory.ptr_size();
-            let from = memory.read_u32(lparam).unwrap_or(0);
-            let code = memory.read_u32(lparam + 2 * ptr).unwrap_or(0);
+        WM_NOTIFY if crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1 != 0 => {
+            // (The NMLINK whole: its link's, OTW's, or one a 64-bit
+            // program sends above 4 GiB, Round 20 of #2028.)
+            let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            let ptr = u64::from(memory.ptr_size());
+            let from = memory.read_u32_at(at).unwrap_or(0);
+            let code = memory.read_u32_at(at + 2 * ptr).unwrap_or(0);
             if (code == crate::win32::syslink::NM_CLICK || code == crate::win32::syslink::NM_RETURN) && from != 0 && task.elements[..3].contains(&from) {
                 let header = if ptr == 8 { 24 } else { 12 };
-                let item = memory.read_u32(lparam + header + 4).unwrap_or(0) as usize;
+                let item = memory.read_u32_at(at + header + 4).unwrap_or(0) as usize;
                 let url = crate::win32::syslink::url_of(ctx, from, item).unwrap_or_default();
                 let at = user::scratch(ctx, 2 * url.len() as u32 + 2);
                 unicode::write_wide(memory, at, &url, true);

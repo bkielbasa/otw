@@ -203,9 +203,11 @@ pub(super) fn set_column_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
 /// double-clicked autosizes its column; a title dragged only with
 /// LVS_EX_HEADERDRAGDROP. Every one goes on to the list's parent (in its
 /// character set), whose answer is the list's, as Windows does.
-pub(super) fn header_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u32) -> u32 {
+/// `nmhdr` whole: the header's (OTW's), or one a 64-bit program sends above
+/// 4 GiB (Round 20 of #2028).
+pub(super) fn header_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u64) -> u32 {
     use crate::win32::header::{self as hd, NMHEADER, NMH_CODE, NMH_ITEM};
-    let view = crate::win32::x64::View::new(memory, &NMHEADER, nmhdr);
+    let view = crate::win32::x64::View::new_at(memory, &NMHEADER, nmhdr);
     let code = hd::wide_code(view.get32(memory, NMH_CODE));
     let item = view.get32(memory, NMH_ITEM) as i32;
     match code {
@@ -288,7 +290,7 @@ fn check_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// Hand the header's HDN_GETDISPINFO on to the list's parent (#607): an
 /// NMHDDISPINFO in its character set (an ANSI parent fills a buffer of
 /// its own), and its answer (mask, text, image) back into the header's.
-fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u32) -> u32 {
+fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u64) -> u32 {
     use crate::win32::header::{NMHDDISPINFO, NMHDI_CCH, NMHDI_IMAGE, NMHDI_MASK, NMHDI_TEXT};
     let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
     if parent == 0 {
@@ -296,14 +298,14 @@ fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, n
     }
     const CAPACITY: u32 = 260;
     let size = NMHDDISPINFO.size(memory.ptr_size() == 8);
-    let Some(bytes) = memory.read_bytes(nmhdr, size as usize) else { return 0 };
+    let Some(bytes) = memory.read_bytes_at(nmhdr, size as usize) else { return 0 };
     let block = user::scratch(ctx, size + CAPACITY);
     if block == 0 {
         return 0;
     }
     let _ = memory.write_bytes(block, &bytes);
     let wide = crate::win32::controls::notifies_wide(ctx, parent);
-    let (original, copy) = (crate::win32::x64::View::new(memory, &NMHDDISPINFO, nmhdr), crate::win32::x64::View::new(memory, &NMHDDISPINFO, block));
+    let (original, copy) = (crate::win32::x64::View::new_at(memory, &NMHDDISPINFO, nmhdr), crate::win32::x64::View::new(memory, &NMHDDISPINFO, block));
     let (buffer, capacity) = (original.get32(memory, NMHDI_TEXT), original.get32(memory, NMHDI_CCH));
     copy.set(memory, 2, if wide { crate::win32::header::HDN_GETDISPINFOW } else { crate::win32::header::ansi_code(crate::win32::header::HDN_GETDISPINFOW) });
     if !wide {
@@ -331,7 +333,7 @@ fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, n
 
 /// Hand a header's notification on to the list's parent: the header's
 /// NMHDR (and NMHEADER), its code in the parent's character set.
-fn forward_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u32, code: u32) -> u32 {
+fn forward_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmhdr: u64, code: u32) -> u32 {
     let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
     if parent == 0 {
         return 0;
@@ -340,7 +342,7 @@ fn forward_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmh
     // HDN_* (HDN_FIRST -300 down to HDN_LAST -399) carry an NMHEADER.
     let hdn = (-399..=-300).contains(&(code as i32));
     let size = if hdn { crate::win32::header::NMHEADER.size(x64) } else { crate::win32::x64::NMHDR.size(x64) };
-    let Some(bytes) = memory.read_bytes(nmhdr, size as usize) else { return 0 };
+    let Some(bytes) = memory.read_bytes_at(nmhdr, size as usize) else { return 0 };
     let block = user::scratch(ctx, size);
     if block == 0 {
         return 0;
