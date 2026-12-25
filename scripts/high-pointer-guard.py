@@ -477,6 +477,8 @@ GUARDED = {
     "ConvertInterfaceNameToLuidA", "ConvertInterfaceAliasToLuid", "ConvertInterfaceLuidToNameW",
     "ConvertInterfaceLuidToNameA", "ConvertInterfaceLuidToAlias", "if_nametoindex", "if_indextoname",
     "GetBestInterface", "GetBestInterfaceEx",
+    # WS2_32's provider catalogue.
+    "WSCGetProviderPath", "WSCGetProviderInfo", "WSCEnumProtocols", "WSAEnumProtocolsW", "WSAEnumProtocolsA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

@@ -184,40 +184,44 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
         // (provider GUID, path, &length in characters, &error): the
         // provider's DLL, unexpanded.
         "WSCGetProviderPath" => {
-            let guid = memory.read_bytes(args[0], 16).unwrap_or_default();
+            // (The GUID, the path, its length and the error whole: a
+            // 64-bit program's may be above 4 GiB, #2028.)
+            let whole = |index| crate::win32::x64::whole_arg(ctx, args, index);
+            let guid = memory.read_bytes_at(whole(0), 16).unwrap_or_default();
             let error = |memory: &mut dyn GuestMemory, code: u32| {
-                let _ = memory.write_u32(args[3], code);
+                let _ = memory.write_u32_at(whole(3), code);
                 Some(ApiOutcome::new(SOCKET_ERROR, count))
             };
             if guid != MSAFD {
                 return error(memory, WSAEINVAL);
             }
             let path: Vec<u16> = PROVIDER_PATH.encode_utf16().collect();
-            let room = memory.read_u32(args[2]).unwrap_or(0);
-            let _ = memory.write_u32(args[2], path.len() as u32 + 1);
-            if args[1] == 0 || room < path.len() as u32 + 1 {
+            let room = memory.read_u32_at(whole(2)).unwrap_or(0);
+            let _ = memory.write_u32_at(whole(2), path.len() as u32 + 1);
+            if whole(1) == 0 || room < path.len() as u32 + 1 {
                 return error(memory, WSAEFAULT);
             }
-            crate::win32::unicode::write_wide(memory, args[1], &path, true);
+            crate::win32::unicode::write_wide_at(memory, whole(1), &path, true);
             0
         }
         // (provider GUID, type, info, &size, flags, &error): a base
         // provider belongs to no layered-provider categories
         // (ProviderInfoLspCategories 0); it keeps no audit record (1).
         "WSCGetProviderInfo" => {
-            let guid = memory.read_bytes(args[0], 16).unwrap_or_default();
+            let whole = |index| crate::win32::x64::whole_arg(ctx, args, index);
+            let guid = memory.read_bytes_at(whole(0), 16).unwrap_or_default();
             let code = if guid != MSAFD || args[1] != 0 || args[4] != 0 {
                 WSAEINVAL
-            } else if args[2] == 0 || memory.read_u32(args[3]).unwrap_or(0) < 4 {
-                let _ = memory.write_u32(args[3], 4);
+            } else if whole(2) == 0 || memory.read_u32_at(whole(3)).unwrap_or(0) < 4 {
+                let _ = memory.write_u32_at(whole(3), 4);
                 WSAEFAULT
             } else {
-                let _ = memory.write_u32(args[2], 0);
-                let _ = memory.write_u32(args[3], 4);
+                let _ = memory.write_u32_at(whole(2), 0);
+                let _ = memory.write_u32_at(whole(3), 4);
                 0
             };
             if code != 0 {
-                let _ = memory.write_u32(args[5], code);
+                let _ = memory.write_u32_at(whole(5), code);
                 return Some(ApiOutcome::new(SOCKET_ERROR, count));
             }
             0
@@ -225,25 +229,27 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
         // ([protocols,] buffer, &length[, &error]): the providers, or
         // SOCKET_ERROR with the length needed.
         "WSCEnumProtocols" | "WSAEnumProtocolsW" | "WSAEnumProtocolsA" => {
+            let whole = |index| crate::win32::x64::whole_arg(ctx, args, index);
             let wide = name != "WSAEnumProtocolsA";
-            let wanted = if args[0] == 0 { None } else { Some(read_protocols(memory, args[0])) };
+            let wanted = if whole(0) == 0 { None } else { Some(read_protocols(memory, whole(0))) };
             let providers: Vec<Provider> = PROVIDERS.iter().copied().filter(|p| wanted.as_ref().is_none_or(|w| w.contains(&p.protocol))).collect();
             let entry = if wide { PROTOCOL_INFO_W } else { PROTOCOL_INFO_A };
             let needed = entry * providers.len() as u32;
-            let room = memory.read_u32(args[2]).unwrap_or(0);
-            let error_at = (name == "WSCEnumProtocols").then_some(args[3]);
-            if args[1] == 0 || room < needed {
-                let _ = memory.write_u32(args[2], needed);
+            let room = memory.read_u32_at(whole(2)).unwrap_or(0);
+            let error_at = (name == "WSCEnumProtocols").then(|| whole(3));
+            if whole(1) == 0 || room < needed {
+                let _ = memory.write_u32_at(whole(2), needed);
                 match error_at {
                     Some(at) => {
-                        let _ = memory.write_u32(at, WSAENOBUFS);
+                        let _ = memory.write_u32_at(at, WSAENOBUFS);
                     }
                     None => set_error(WSAENOBUFS),
                 }
                 return Some(ApiOutcome::new(SOCKET_ERROR, count));
             }
+            // (WSAPROTOCOL_INFO has no pointers: the same in both layouts.)
             for (index, provider) in providers.iter().enumerate() {
-                let _ = memory.write_bytes(args[1] + index as u32 * entry, &provider.info(wide));
+                let _ = memory.write_bytes_at(whole(1) + index as u64 * u64::from(entry), &provider.info(wide));
             }
             providers.len() as u32
         }
@@ -423,8 +429,8 @@ pub fn address_list(addresses: &[Ipv4Addr], at: u64, size: u32) -> Vec<u8> {
     bytes
 }
 
-fn read_protocols(memory: &mut dyn GuestMemory, va: u32) -> Vec<i32> {
-    (0..64).map_while(|i| memory.read_u32(va + 4 * i).filter(|&p| p != 0).map(|p| p as i32)).collect()
+fn read_protocols(memory: &mut dyn GuestMemory, va: u64) -> Vec<i32> {
+    (0..64).map_while(|i| memory.read_u32_at(va + 4 * i).filter(|&p| p != 0).map(|p| p as i32)).collect()
 }
 
 /// WSAPROTOCOL_INFOW and WSAPROTOCOL_INFOA sizes.
@@ -488,6 +494,9 @@ impl Provider {
         bytes
     }
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {
