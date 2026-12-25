@@ -824,7 +824,8 @@ mod tests {
     fn a_failing_custom_folder_installs_nothing_replay_windows() {
         let drive = crate::win32::crt::TestDir::drive("advpack-1200");
         let root = drive.to_path_buf();
-        std::fs::create_dir_all(root.join("Windows")).unwrap();
+        // (Spelled as the registry's folder, or there may be two, #2248.)
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
         let (dir_key, reg_key) = ("HKEY_CURRENT_USER\\Software\\Otw1200i", "HKEY_CURRENT_USER\\Software\\Otw1200r");
         let mut p = Program::new();
         let (file, section, directory) = (p.text("C:\\adv1200.inf"), p.text("Install"), p.text("C:\\"));

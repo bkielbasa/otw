@@ -111,7 +111,8 @@ fn users() -> [(&'static str, Token, bool); 4] {
 #[test]
 fn inno_setup_writes_into_the_temp_folder_it_made_with_its_own_dacl() {
     let drive = crate::win32::crt::TestDir::drive("inno1926");
-    std::fs::create_dir_all(drive.join("Windows/Temp")).unwrap();
+    // (Spelled as the registry's folder, or there may be two, #2248.)
+    std::fs::create_dir_all(drive.join("WINDOWS/Temp")).unwrap();
     for (n, (who, token, admin)) in users().into_iter().enumerate() {
         for x64 in [false, true] {
             // GetTempPath's folder; C:\Windows\Temp is SYSTEM's and an

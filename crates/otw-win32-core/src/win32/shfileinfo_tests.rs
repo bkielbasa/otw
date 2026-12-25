@@ -236,7 +236,7 @@ fn icons_probe(x64: bool) -> (ApiContext, Sparse, crate::win32::crt::TestDir) {
     // an 8.3 alias: `C:\RUNNER~1`.)
     let dir = drive.join("runneradmin").join("p1991");
     std::fs::create_dir_all(&dir).unwrap();
-    let system = drive.join("Windows").join("System32");
+    let system = drive.join("WINDOWS").join("System32");
     std::fs::create_dir_all(&system).unwrap();
     std::fs::write(system.join("cmd.exe"), program_with_icon(x64, 0x55)).unwrap();
     for (name, rgb) in [("b.exe", 0x11), ("c.exe", 0x22), ("B2.EXE", 0x33), ("d.zz1", 0x44)] {
@@ -253,7 +253,21 @@ fn icons_probe(x64: bool) -> (ApiContext, Sparse, crate::win32::crt::TestDir) {
         crate::win32::registry::set_string(&format!("{classes}\\.zz{}", n + 1), "", class.as_bytes());
         crate::win32::registry::set_string(&format!("{classes}\\{class}\\DefaultIcon"), "", icon.as_bytes());
     }
+    save_registry(&drive);
     (ctx, Sparse::new(if x64 { 8 } else { 4 }), drive)
+}
+
+/// Save the registry of a test's drive now, as it is saved anyway when
+/// tests beside this one use enough drives for it to be let go
+/// (`registry::take_registry`), and check that its folder, `WINDOWS`, is the
+/// one the test made: with a `Windows` of the test's beside it on a host
+/// whose names have case, `C:\Windows` was whichever the host listed first,
+/// and cmd.exe was not there now and then (#2248).
+fn save_registry(drive: &std::path::Path) {
+    crate::win32::registry::flush();
+    let names = std::fs::read_dir(drive).unwrap().map(|entry| entry.unwrap().file_name());
+    let windows: Vec<_> = names.filter(|name| name.eq_ignore_ascii_case("windows")).collect();
+    assert_eq!(windows, ["WINDOWS"]);
 }
 
 /// SHGetFileInfoW(path, attributes, .., flags): iIcon, hIcon and the type
@@ -382,7 +396,7 @@ fn probe_2016(x64: bool) -> (ApiContext, Sparse, crate::win32::crt::TestDir) {
     let drive = crate::win32::crt::TestDir::drive(if x64 { "shfi2016w" } else { "shfi2016n" });
     let dir = drive.join("runneradmin").join("p2016");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
-    let system = drive.join("Windows").join("System32");
+    let system = drive.join("WINDOWS").join("System32");
     std::fs::create_dir_all(&system).unwrap();
     std::fs::write(system.join("cmd.exe"), console(program_with_icon(x64, 0x55))).unwrap();
     for (n, name) in ["e.exe", "f.exe", "g.exe", "h.exe", "i.exe", "j.exe", "k.exe", "l.exe", "m.exe", "d.zz1"].into_iter().enumerate() {
@@ -394,6 +408,7 @@ fn probe_2016(x64: bool) -> (ApiContext, Sparse, crate::win32::crt::TestDir) {
     let classes = format!("{}\\Software\\Classes", ctx.shared.borrow().token.hkcu().join("\\"));
     crate::win32::registry::set_string(&format!("{classes}\\.zz1"), "", b"otw2016.one");
     crate::win32::registry::set_string(&format!("{classes}\\otw2016.one\\DefaultIcon"), "", b"%1");
+    save_registry(&drive);
     (ctx, Sparse::new(if x64 { 8 } else { 4 }), drive)
 }
 

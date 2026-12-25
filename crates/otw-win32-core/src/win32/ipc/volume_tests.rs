@@ -403,8 +403,9 @@ fn found(p: &mut Process, func: &str, path: &str, full: bool) -> String {
 fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
     for x64 in [false, true] {
         let drive = crate::win32::crt::TestDir::drive(if x64 { "vol2014w" } else { "vol2014n" });
-        std::fs::create_dir_all(drive.join("Windows")).unwrap();
-        std::fs::write(drive.join("Windows").join("win.ini"), b"; for 16-bit app support\r\n").unwrap();
+        // (Spelled as the registry's folder, or there may be two, #2248.)
+        std::fs::create_dir_all(drive.join("WINDOWS")).unwrap();
+        std::fs::write(drive.join("WINDOWS").join("win.ini"), b"; for 16-bit app support\r\n").unwrap();
         let mut processes = [("elevated", Process::new(x64, true)), ("unprivileged", Process::new(x64, false))];
         let mut who = 0;
         let mut replayed = 0;
@@ -436,7 +437,8 @@ fn device_paths_answer_attribute_and_find_calls_as_on_windows() {
             let same = |text: &str| -> String {
                 // (A FAT32 drive's root: the directory attribute alone.)
                 let text = if path.ends_with(":\\") { text.replace("00000016", "00000010") } else { text.to_string() };
-                let text = text.split(" size ").next().unwrap().to_string();
+                // (OTW's drives spell the folder `WINDOWS`.)
+                let text = text.split(" size ").next().unwrap().replace("name \"Windows\"", "name \"WINDOWS\"");
                 if text.starts_with("handle") && path.contains('*') { text.split(" attrs").next().unwrap().to_string() } else { text }
             };
             assert_eq!(same(&ours), same(windows), "x64 {x64} {}: {line}", processes[who].0);

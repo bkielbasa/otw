@@ -45,8 +45,9 @@ fn parse_line(ctx: &ApiContext, m: &mut Sparse, label: &str, name: &str) -> Stri
 #[test]
 fn a_display_name_is_parsed_into_a_file_moniker_as_windows_parses_it() {
     let root = crate::win32::crt::TestDir::drive("mkparse1607").kept();
-    std::fs::create_dir_all(root.join("Windows")).unwrap();
-    std::fs::write(root.join("Windows/notepad.exe"), b"MZ").unwrap();
+    // (Spelled as the registry's folder, or there may be two, #2248.)
+    std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+    std::fs::write(root.join("WINDOWS/notepad.exe"), b"MZ").unwrap();
     for (ctx, mut m) in [x64(), x86()] {
         for (label, name) in [
             ("existing", "C:\\Windows\\notepad.exe"),
