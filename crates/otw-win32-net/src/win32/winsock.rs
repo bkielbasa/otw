@@ -1151,12 +1151,14 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         }
         "ioctlsocket" => ioctlsocket(&mut shared, memory, args, count),
         "setsockopt" => {
+            // (The value's place whole, #2021.)
+            let value_at = whole_arg_in(&shared, args, 3);
             let Some(entry) = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]) else {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
             };
             // SO_LINGER and SO_DONTLINGER (#1649).
             if args[1] == 0xFFFF {
-                if let Some(set) = stream_end::set_option(entry, memory, args[2], args[3], args[4]) {
+                if let Some(set) = stream_end::set_option(entry, memory, args[2], value_at, args[4]) {
                     return Some(match set {
                         Ok(()) => ok(shared.ext.get_mut::<WinSockState>(), 0, count),
                         Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
@@ -1167,10 +1169,10 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             // to 4 bytes, any but 0 TRUE; none (a length of 0) changes
             // nothing, no buffer is WSAEFAULT.
             if args[1] == 0xFFFF && matches!(args[2], binds::SO_REUSEADDR | binds::SO_EXCLUSIVEADDRUSE) {
-                if args[3] == 0 && args[4] != 0 {
+                if value_at == 0 && args[4] != 0 {
                     return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
                 }
-                let bytes = memory.read_bytes(args[3], args[4].min(4) as usize).unwrap_or_default();
+                let bytes = memory.read_bytes_at(value_at, args[4].min(4) as usize).unwrap_or_default();
                 if bytes.is_empty() {
                     return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
                 }
@@ -1186,7 +1188,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             }
             // IP_PKTINFO and the other options a datagram's control
             // messages come of (#1550).
-            let value = memory.read_bytes(args[3], args[4].min(4) as usize).unwrap_or_default();
+            let value = memory.read_bytes_at(value_at, args[4].min(4) as usize).unwrap_or_default();
             let entry = shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap();
             let udp = matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. });
             if let Some(set) = cmsg::set_option(&mut entry.control, udp, args[1], args[2], &value) {
@@ -1198,18 +1200,20 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             // SO_RCVTIMEO (level SOL_SOCKET): milliseconds, 0 for ever.
             // Other options are taken and change nothing.
             if args[1] == 0xFFFF && args[2] == SO_RCVTIMEO && args[4] >= 4 {
-                let ms = memory.read_u32(args[3]).unwrap_or(0);
+                let ms = memory.read_u32_at(value_at).unwrap_or(0);
                 entry.receive_timeout = (ms != 0).then(|| Duration::from_millis(u64::from(ms)));
             }
             // SO_SNDTIMEO: how long a blocking stream send waits for room
             // (#1620).
             if args[1] == 0xFFFF && args[2] == 0x1005 && args[4] >= 4 {
-                let ms = memory.read_u32(args[3]).unwrap_or(0);
+                let ms = memory.read_u32_at(value_at).unwrap_or(0);
                 entry.unsent.timeout = (ms != 0).then(|| Duration::from_millis(u64::from(ms)));
             }
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
         "getsockopt" => {
+            // (The value's and the length's places whole, #2021.)
+            let (value_at, length_at) = (whole_arg_in(&shared, args, 3), whole_arg_in(&shared, args, 4));
             if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
             }
@@ -1222,10 +1226,10 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             // 4 bytes as there is room for, the length that many (#1575).
             if args[1] == 0xFFFF && matches!(args[2], binds::SO_REUSEADDR | binds::SO_EXCLUSIVEADDRUSE) {
                 let value = binds::get_option(entry.reuse, args[2]);
-                if args[4] != 0 {
-                    let room = memory.read_u32(args[4]).unwrap_or(4).min(4);
-                    let _ = memory.write_bytes(args[3], &value.to_le_bytes()[..room as usize]);
-                    let _ = memory.write_u32(args[4], room);
+                if length_at != 0 {
+                    let room = memory.read_u32_at(length_at).unwrap_or(4).min(4);
+                    let _ = memory.write_bytes_at(value_at, &value.to_le_bytes()[..room as usize]);
+                    let _ = memory.write_u32_at(length_at, room);
                 }
                 return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
             }
@@ -1247,8 +1251,8 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                     let udp = matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. });
                     match cmsg::get_option(&entry.control, udp, level, option) {
                         Some(Err(code)) => {
-                            if args[4] != 0 {
-                                let _ = memory.write_u32(args[4], 0);
+                            if length_at != 0 {
+                                let _ = memory.write_u32_at(length_at, 0);
                             }
                             return Some(fail(shared.ext.get_mut::<WinSockState>(), code, count));
                         }
@@ -1257,8 +1261,8 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                     }
                 }
             };
-            if args[4] != 0 {
-                let _ = memory.write_u32(args[3], value);
+            if length_at != 0 {
+                let _ = memory.write_u32_at(value_at, value);
             }
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
@@ -1492,7 +1496,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             }
         }
         "__WSAFDIsSet" => {
-            let set = read_fd_set(memory, args[1]).unwrap_or_default();
+            let set = read_fd_set(memory, whole_arg_in(&shared, args, 1)).unwrap_or_default();
             ApiOutcome::new(u32::from(set.contains(&args[0])), count)
         }
         _ => return None,
@@ -1569,11 +1573,14 @@ fn peer_name(
     let Some(address) = address else {
         return fail(shared.ext.get_mut::<WinSockState>(), if remote { WSAENOTCONN } else { WSAEINVAL }, count); // (bind1246.c ex1531)
     };
-    if args[1] != 0 {
-        let _ = write_sockaddr(memory, args[1], address);
+    // (The name and its length whole: a 64-bit program's may be above
+    // 4 GiB, #2021.)
+    let (name, length) = (whole_arg_in(shared, args, 1), whole_arg_in(shared, args, 2));
+    if name != 0 {
+        let _ = write_sockaddr(memory, name, address);
     }
-    if args[2] != 0 {
-        let _ = memory.write_u32(args[2], 16);
+    if length != 0 {
+        let _ = memory.write_u32_at(length, 16);
     }
     ok(shared.ext.get_mut::<WinSockState>(), 0, count)
 }
@@ -1608,7 +1615,8 @@ fn bind(
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
-    let Some(address) = read_sockaddr(memory, args[1]) else {
+    // (The name whole, #2021.)
+    let Some(address) = read_sockaddr(memory, whole_arg_in(shared, args, 1)) else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
     };
     if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
@@ -1831,12 +1839,14 @@ fn accept(
     };
     let remote_addr = ipv4(address);
     let _ = stream.set_nonblocking(nonblocking);
-    if args[1] != 0 {
+    // (The name and its length whole, #2021.)
+    let (name, length) = (whole_arg_in(shared, args, 1), whole_arg_in(shared, args, 2));
+    if name != 0 {
         if let Some(address) = remote_addr {
-            let _ = write_sockaddr(memory, args[1], address);
+            let _ = write_sockaddr(memory, name, address);
         }
-        if args[2] != 0 {
-            let _ = memory.write_u32(args[2], 16);
+        if length != 0 {
+            let _ = memory.write_u32_at(length, 16);
         }
     }
     let Some(handle) = shared.pinned_stand_in("socket") else {
@@ -1856,13 +1866,16 @@ fn send(
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
+    let buffer = whole_arg_in(shared, args, 1);
     let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(args[0]) else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count);
     };
     if still_connecting(entry) {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
     }
-    let Some(bytes) = memory.read_bytes(args[1], stream_send::length(entry, args[2])) else {
+    let length = stream_send::length(entry, args[2]);
+    // (The buffer whole, #2021.)
+    let Some(bytes) = memory.read_bytes_at(buffer, length) else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
     };
     send_given(shared, args[0], &bytes, count)
@@ -1939,7 +1952,8 @@ fn recv(
     };
     match result {
         Ok((read, truncated)) => {
-            if memory.write_bytes(args[1], &buffer[..read]).is_none() {
+            // (The buffer whole, #2021.)
+            if memory.write_bytes_at(whole_arg_in(shared, args, 1), &buffer[..read]).is_none() {
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
             }
             // (The buffer holds the datagram's start, #1665.)
@@ -1958,15 +1972,17 @@ fn sendto(
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
-    let address = if args[4] == 0 {
+    // (The buffer and the name whole, #2021.)
+    let (buffer, name) = (whole_arg_in(shared, args, 1), whole_arg_in(shared, args, 4));
+    let address = if name == 0 {
         None
     } else {
-        match read_sockaddr(memory, args[4]) {
+        match read_sockaddr(memory, name) {
             Some(address) => Some(address),
             None => return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count),
         }
     };
-    let bytes = match memory.read_bytes(args[1], bounded_length(args[2])) {
+    let bytes = match memory.read_bytes_at(buffer, bounded_length(args[2])) {
         Some(bytes) => bytes,
         None => return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count),
     };
@@ -2047,6 +2063,8 @@ fn recvfrom(
     }
     let mut buffer = vec![0u8; bounded_length(args[2])];
     let peek = args[3] & 0x02 != 0; // MSG_PEEK
+    // (The buffer, the sender's name and its length whole, #2021.)
+    let (into, from, from_length) = (whole_arg_in(shared, args, 1), whole_arg_in(shared, args, 4), whole_arg_in(shared, args, 5));
     let state = shared.ext.get_mut::<WinSockState>();
     let entry = state.sockets.get_mut(&args[0]).unwrap();
     if let Some(code) = stream_end::failed(entry) {
@@ -2070,20 +2088,20 @@ fn recvfrom(
         Err(error) => {
             // A datagram that found no one: its address is the sender's
             // (`ra-udp unconnected`: from=nobody/16, #1546).
-            if let (Some(SocketAddr::V4(to)), true) = (reported, args[4] != 0 && args[5] != 0) {
-                let _ = write_sockaddr(memory, args[4], to);
-                let _ = memory.write_u32(args[5], 16);
+            if let (Some(SocketAddr::V4(to)), true) = (reported, from != 0 && from_length != 0) {
+                let _ = write_sockaddr(memory, from, to);
+                let _ = memory.write_u32_at(from_length, 16);
             }
             return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count);
         }
     };
-    if memory.write_bytes(args[1], &buffer[..read]).is_none() {
+    if memory.write_bytes_at(into, &buffer[..read]).is_none() {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
     }
     if let Some(SocketAddr::V4(address)) = address {
-        if args[4] != 0 && args[5] != 0 {
-            let _ = write_sockaddr(memory, args[4], address);
-            let _ = memory.write_u32(args[5], 16);
+        if from != 0 && from_length != 0 {
+            let _ = write_sockaddr(memory, from, address);
+            let _ = memory.write_u32_at(from_length, 16);
         }
     }
     // (Its start and its sender written, #1665.)

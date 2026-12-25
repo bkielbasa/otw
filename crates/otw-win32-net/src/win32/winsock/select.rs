@@ -9,33 +9,35 @@ use crate::platform::prelude::*;
 use super::*;
 use super::blocking::End;
 
-pub(super) fn read_fd_set(memory: &mut dyn GuestMemory, va: u32) -> Option<Vec<u32>> {
+/// The sockets of the fd_set at `va`, whole (a 64-bit program's may be
+/// above 4 GiB, #2021).
+pub(super) fn read_fd_set(memory: &mut dyn GuestMemory, va: u64) -> Option<Vec<u32>> {
     if va == 0 {
         return Some(Vec::new());
     }
-    let count = memory.read_u32(va)? as usize;
+    let count = memory.read_u32_at(va)? as usize;
     if count > FD_SETSIZE {
         return None;
     }
     // fd_set: a count, then SOCKETs (pointer-sized, so aligned to 8 in a
     // 64-bit process).
-    let size = memory.ptr_size();
+    let size = u64::from(memory.ptr_size());
     let mut sockets = Vec::with_capacity(count);
     for index in 0..count {
-        sockets.push(memory.read_ptr(va.wrapping_add(size + index as u32 * size))? as u32);
+        sockets.push(memory.read_ptr_at(va.wrapping_add(size + index as u64 * size))? as u32);
     }
     Some(sockets)
 }
 
-pub(super) fn write_fd_set(memory: &mut dyn GuestMemory, va: u32, sockets: &[u32]) -> Option<()> {
+pub(super) fn write_fd_set(memory: &mut dyn GuestMemory, va: u64, sockets: &[u32]) -> Option<()> {
     if va == 0 {
         return Some(());
     }
     let count = sockets.len().min(FD_SETSIZE);
-    memory.write_u32(va, count as u32)?;
-    let size = memory.ptr_size();
+    memory.write_u32_at(va, count as u32)?;
+    let size = u64::from(memory.ptr_size());
     for (index, socket) in sockets.iter().take(count).enumerate() {
-        memory.write_ptr(va.wrapping_add(size + index as u32 * size), *socket as u64)?;
+        memory.write_ptr_at(va.wrapping_add(size + index as u64 * size), *socket as u64)?;
     }
     Some(())
 }
@@ -102,7 +104,9 @@ fn writable(entry: &mut SocketEntry) -> bool {
 /// CancelIoEx(s, NULL) of one of its sockets ends it with WSAEINTR
 /// (`bind1246.c cx-select-ov-cix`, #1579).
 pub(super) fn select_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
-    let outcome = select_wait(ctx, memory, args, count);
+    // (Its sets and timeout whole, each time it is made again, #2021.)
+    let whole = crate::win32::x64::whole_args(ctx, args);
+    let outcome = select_wait(ctx, memory, &whole, count);
     super::blocking::leave(ctx, memory);
     outcome
 }
@@ -128,10 +132,10 @@ pub(super) fn closed(ctx: &ApiContext, socket: u32, end: End) -> bool {
 }
 
 /// A select ended by `end`: a cancel's WSAEINTR, a close's sets.
-fn ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, end: End) -> ApiOutcome {
+fn ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, whole: &[u64], count: usize, end: End) -> ApiOutcome {
     match end {
         End::Cancelled => fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count),
-        End::Closed { socket, .. } => closed_outcome(&mut ctx.shared.borrow_mut(), memory, args, count, socket),
+        End::Closed { socket, .. } => closed_outcome(&mut ctx.shared.borrow_mut(), memory, whole, count, socket),
     }
 }
 
@@ -139,9 +143,9 @@ fn ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: us
 /// 1, the read set left holding it): the closed socket stays in the sets
 /// it is in, counted, and the others are looked at as ever. (Windows was
 /// seen with that one socket only.)
-fn closed_outcome(shared: &mut SharedState, memory: &mut dyn GuestMemory, args: &[u32], count: usize, closed: u32) -> ApiOutcome {
+fn closed_outcome(shared: &mut SharedState, memory: &mut dyn GuestMemory, whole: &[u64], count: usize, closed: u32) -> ApiOutcome {
     let mut total = 0;
-    for at in [args[1], args[2]] {
+    for at in [whole[1], whole[2]] {
         let given = read_fd_set(memory, at).unwrap_or_default();
         let mut ready = Vec::new();
         for &handle in &given {
@@ -150,7 +154,7 @@ fn closed_outcome(shared: &mut SharedState, memory: &mut dyn GuestMemory, args: 
             let program = state.program.clone();
             let yes = socket == closed
                 || match state.sockets.get_mut(&socket) {
-                    Some(entry) if at == args[1] => !still_connecting(entry) && is_readable(entry, &program),
+                    Some(entry) if at == whole[1] => !still_connecting(entry) && is_readable(entry, &program),
                     Some(entry) => writable(entry),
                     None => false,
                 };
@@ -161,22 +165,22 @@ fn closed_outcome(shared: &mut SharedState, memory: &mut dyn GuestMemory, args: 
         total += ready.len();
         let _ = write_fd_set(memory, at, &ready);
     }
-    let _ = write_fd_set(memory, args[3], &[]);
+    let _ = write_fd_set(memory, whole[3], &[]);
     ok(shared.ext.get_mut::<WinSockState>(), total as u32, count)
 }
 
-fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, whole: &[u64], count: usize) -> ApiOutcome {
     let thread = memory.current_thread();
     // (Taken out first: a `match` on it would hold the borrow through
     // `ended`, which borrows again, #1906.)
     let pending = ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread);
     let deadline = match pending {
-        Some(PendingSelect { ended: Some(end), .. }) => return ended(ctx, memory, args, count, end),
+        Some(PendingSelect { ended: Some(end), .. }) => return ended(ctx, memory, whole, count, end),
         Some(pending) => pending.deadline,
-        None if args[4] == 0 => None,
+        None if whole[4] == 0 => None,
         None => {
-            let seconds = memory.read_u32(args[4]).unwrap_or(0);
-            let micros = memory.read_u32(args[4].wrapping_add(4)).unwrap_or(0);
+            let seconds = memory.read_u32_at(whole[4]).unwrap_or(0);
+            let micros = memory.read_u32_at(whole[4].wrapping_add(4)).unwrap_or(0);
             Some(Instant::now() + Duration::from_secs(seconds as u64) + Duration::from_micros(micros as u64))
         }
     };
@@ -184,10 +188,10 @@ fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], cou
         // (Before the sockets are looked at again: one closed may be a new
         // socket by now, #1715.)
         if let Some(end) = super::blocking::cancelled(ctx, memory) {
-            return ended(ctx, memory, args, count, end);
+            return ended(ctx, memory, whole, count, end);
         }
         let expired = deadline.is_some_and(|deadline| Instant::now() >= deadline);
-        if let Some(outcome) = select_poll(&mut ctx.shared.borrow_mut(), memory, args, count, expired) {
+        if let Some(outcome) = select_poll(&mut ctx.shared.borrow_mut(), memory, whole, count, expired) {
             return outcome;
         }
         let suspended = memory.suspend_thread();
@@ -195,19 +199,19 @@ fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], cou
             eprintln!("[thread] {thread} select: not ready, suspended={suspended} deadline in {:?}", deadline.map(|d| d.saturating_duration_since(Instant::now())));
         }
         if suspended {
-            let read = read_fd_set(memory, args[1]).unwrap_or_default();
-            let write = read_fd_set(memory, args[2]).unwrap_or_default();
+            let read = read_fd_set(memory, whole[1]).unwrap_or_default();
+            let write = read_fd_set(memory, whole[2]).unwrap_or_default();
             ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, PendingSelect { deadline, read, write, poll: Vec::new(), ended: None });
             return ApiOutcome::new(0, count);
         }
-        for socket in read_fd_set(memory, args[1]).unwrap_or_default().into_iter().chain(read_fd_set(memory, args[2]).unwrap_or_default()) {
+        for socket in read_fd_set(memory, whole[1]).unwrap_or_default().into_iter().chain(read_fd_set(memory, whole[2]).unwrap_or_default()) {
             super::blocking::enter(ctx, memory, socket);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
             continue;
         }
         if memory.stopping() {
-            return select_poll(&mut ctx.shared.borrow_mut(), memory, args, count, true).expect("expired");
+            return select_poll(&mut ctx.shared.borrow_mut(), memory, whole, count, true).expect("expired");
         }
         // (What another process asked of this one meanwhile, #1533.)
         if crate::win32::remote::serve(ctx, memory) {
@@ -222,13 +226,13 @@ fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], cou
 pub(super) fn select_poll(
     shared: &mut SharedState,
     memory: &mut dyn GuestMemory,
-    args: &[u32],
+    whole: &[u64],
     count: usize,
     expired: bool,
 ) -> Option<ApiOutcome> {
-    let read = read_fd_set(memory, args[1]).unwrap_or_default();
-    let write = read_fd_set(memory, args[2]).unwrap_or_default();
-    let except = read_fd_set(memory, args[3]).unwrap_or_default();
+    let read = read_fd_set(memory, whole[1]).unwrap_or_default();
+    let write = read_fd_set(memory, whole[2]).unwrap_or_default();
+    let except = read_fd_set(memory, whole[3]).unwrap_or_default();
     // Windows' select is no way to sleep: with no socket at all (no sets,
     // or empty ones) it fails at once.
     if read.is_empty() && write.is_empty() && except.is_empty() {
@@ -266,9 +270,9 @@ pub(super) fn select_poll(
     if total == 0 && !expired {
         return None;
     }
-    let _ = write_fd_set(memory, args[1], &ready_read);
-    let _ = write_fd_set(memory, args[2], &ready_write);
-    let _ = write_fd_set(memory, args[3], &ready_except);
+    let _ = write_fd_set(memory, whole[1], &ready_read);
+    let _ = write_fd_set(memory, whole[2], &ready_write);
+    let _ = write_fd_set(memory, whole[3], &ready_except);
     Some(ok(shared.ext.get_mut::<WinSockState>(), total as u32, count))
 }
 

@@ -52,19 +52,19 @@ pub(super) struct End {
 /// setsockopt(SOL_SOCKET, `option`) of SO_LINGER or SO_DONTLINGER, the
 /// value at `at`, `length` bytes: `None` for another option, else Ok or
 /// the WinSock error.
-pub(super) fn set_option(entry: &mut SocketEntry, memory: &mut dyn GuestMemory, option: u32, at: u32, length: u32) -> Option<Result<(), u32>> {
+pub(super) fn set_option(entry: &mut SocketEntry, memory: &mut dyn GuestMemory, option: u32, at: u64, length: u32) -> Option<Result<(), u32>> {
     match option {
         SO_LINGER => {
             if length < 4 {
                 return Some(Err(WSAEFAULT));
             }
-            let Some(value) = memory.read_u32(at) else { return Some(Err(WSAEFAULT)) };
+            let Some(value) = memory.read_u32_at(at) else { return Some(Err(WSAEFAULT)) };
             entry.end.linger_on = value & 0xffff != 0;
             entry.end.linger = (value >> 16) as u16;
             Some(Ok(()))
         }
         SO_DONTLINGER => {
-            let Some(value) = memory.read_u32(at) else { return Some(Err(WSAEFAULT)) };
+            let Some(value) = memory.read_u32_at(at) else { return Some(Err(WSAEFAULT)) };
             entry.end.linger_on = value == 0;
             Some(Ok(()))
         }

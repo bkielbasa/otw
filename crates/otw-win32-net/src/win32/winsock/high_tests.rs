@@ -38,6 +38,12 @@ const FROM: u64 = H + 0x680;
 const FROM_LENGTH: u64 = H + 0x6A0;
 const MSG: u64 = H + 0x700;
 const BUF: u64 = H + 0x800;
+/// The fd_sets and the timeval of a select.
+const READ_SET: u64 = H + 0x900;
+const WRITE_SET: u64 = H + 0xA00;
+const TIMEVAL: u64 = H + 0xB00;
+/// A WSAPoll's WSAPOLLFD (what is not the calls' subject stays low).
+const POLLFD: u64 = 0x2_0800;
 /// What is not the calls' subject stays low, above the first 64 KiB.
 const WSADATA: u64 = 0x2_0000;
 const LOW_NAME: u64 = 0x2_0400;
@@ -133,6 +139,28 @@ impl P {
         self.m.write_u32_at(LOW_LENGTH, 16).unwrap();
         assert_eq!(self.ws2("getsockname", &[s, LOW_NAME, LOW_LENGTH]), 0);
         self.read_sockaddr(LOW_NAME)
+    }
+
+    /// An fd_set at `at` holding `sockets` (64-bit: the count, padding,
+    /// the SOCKETs).
+    fn fd_set(&mut self, at: u64, sockets: &[u64]) {
+        self.put(at, &(sockets.len() as u32).to_le_bytes());
+        for (i, socket) in sockets.iter().enumerate() {
+            self.put(at + 8 + 8 * i as u64, &socket.to_le_bytes());
+        }
+    }
+
+    /// The sockets of the fd_set at `at`.
+    fn fd_set_sockets(&mut self, at: u64) -> Vec<u64> {
+        let count = u64::from(self.u32_at(at));
+        (0..count).map(|i| self.u64_at(at + 8 + 8 * i)).collect()
+    }
+
+    /// Wait (WSAPoll, a deadline of 5 s) until `s` has something to read.
+    fn readable(&mut self, s: u64) {
+        self.put(POLLFD, &s.to_le_bytes());
+        self.put(POLLFD + 8, &[0, 1, 0, 0]);
+        assert_eq!(self.ws2("WSAPoll", &[POLLFD, 1, 5000]), 1);
     }
 
     /// The low 64 KiB written to.
@@ -379,6 +407,115 @@ fn the_extension_functions_take_their_buffers_and_overlappeds_above_4_gib_whole(
     assert_eq!(&got, b"hi");
 
     for s in [l, a, c] {
+        p.ws2("closesocket", &[s]);
+    }
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}
+
+/// bind, getsockname, getsockopt, setsockopt, accept, getpeername, send,
+/// recv and select of a stream socket, every name, value, length, buffer
+/// and fd_set above 4 GiB (#2021).
+#[test]
+fn the_plain_stream_calls_take_their_places_above_4_gib_whole() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new();
+    let l = p.socket(1);
+    // bind(NAME above 4 GiB), then getsockname(FROM, FROM_LENGTH).
+    p.sockaddr(NAME, SocketAddrV4::new([127, 0, 0, 1].into(), 0));
+    assert_eq!(p.ws2("bind", &[l, NAME, 16]), 0);
+    p.put(FROM_LENGTH, &16u32.to_le_bytes());
+    assert_eq!(p.ws2("getsockname", &[l, FROM, FROM_LENGTH]), 0);
+    let address = p.read_sockaddr(FROM);
+    assert_eq!((*address.ip(), p.u32_at(FROM_LENGTH)), ([127, 0, 0, 1].into(), 16));
+    assert_ne!(address.port(), 0, "the port the host gave");
+    // setsockopt / getsockopt: the value's and the length's places.
+    p.put(BUF, &1u32.to_le_bytes());
+    assert_eq!(p.ws2("setsockopt", &[l, 0xFFFF, 4, BUF, 4]), 0, "SO_REUSEADDR");
+    p.put(OUT, &[0xAA; 8]);
+    p.put(RETURNED, &4u32.to_le_bytes());
+    assert_eq!(p.ws2("getsockopt", &[l, 0xFFFF, 4, OUT, RETURNED]), 0);
+    assert_eq!((p.u32_at(OUT), p.u32_at(RETURNED)), (1, 4), "SO_REUSEADDR: the value, its length");
+    p.put(BUF, &[1, 0, 5, 0]);
+    assert_eq!(p.ws2("setsockopt", &[l, 0xFFFF, 0x80, BUF, 4]), 0, "SO_LINGER");
+    assert_eq!(p.ws2("getsockopt", &[l, 0xFFFF, 0x80, OUT, RETURNED]), 0);
+    assert_eq!(p.u32_at(OUT), 0x0005_0001, "SO_LINGER: on, 5 s");
+    p.put(BUF, &50u32.to_le_bytes());
+    assert_eq!(p.ws2("setsockopt", &[l, 0xFFFF, 0x1006, BUF, 4]), 0, "SO_RCVTIMEO");
+    assert_eq!(p.ws2("getsockopt", &[l, 0xFFFF, 0x1006, OUT, RETURNED]), 0);
+    assert_eq!(p.u32_at(OUT), 50);
+    assert_eq!(p.ws2("getsockopt", &[l, 0xFFFF, 0x1008, OUT, RETURNED]), 0);
+    assert_eq!(p.u32_at(OUT), 1, "SO_TYPE: SOCK_STREAM");
+
+    // accept(FROM, FROM_LENGTH) and getpeername.
+    assert_eq!(p.ws2("listen", &[l, 4]), 0);
+    let mut client = std::net::TcpStream::connect(address).unwrap();
+    let from = client.local_addr().unwrap();
+    p.put(FROM, &[0xEE; 16]);
+    p.put(FROM_LENGTH, &16u32.to_le_bytes());
+    let c = p.ws2("accept", &[l, FROM, FROM_LENGTH]);
+    assert_ne!(c as u32, u32::MAX, "accepted, error {}", p.error());
+    assert_eq!((std::net::SocketAddr::V4(p.read_sockaddr(FROM)), p.u32_at(FROM_LENGTH)), (from, 16));
+    p.put(FROM, &[0xEE; 16]);
+    assert_eq!(p.ws2("getpeername", &[c, FROM, FROM_LENGTH]), 0);
+    assert_eq!(std::net::SocketAddr::V4(p.read_sockaddr(FROM)), from);
+
+    // recv and send: buffers above 4 GiB.
+    client.write_all(b"ping").unwrap();
+    p.readable(c);
+    p.put(BUF, &[0xAA; 16]);
+    assert_eq!(p.ws2("recv", &[c, BUF, 16, 0]), 4);
+    assert_eq!(p.m.read_bytes_at(BUF, 4).unwrap(), b"ping");
+    p.put(TEXT, b"pong!");
+    assert_eq!(p.ws2("send", &[c, TEXT, 5, 0]), 5);
+    let mut got = [0; 5];
+    client.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"pong!");
+
+    // select: the sets and the timeout above 4 GiB (a timeout of 0: no
+    // clock is read).
+    client.write_all(b"x").unwrap();
+    p.readable(c);
+    p.fd_set(READ_SET, &[c]);
+    p.fd_set(WRITE_SET, &[c]);
+    p.put(TIMEVAL, &[0; 8]);
+    assert_eq!(p.ws2("select", &[0, READ_SET, WRITE_SET, 0, TIMEVAL]), 2, "readable and writable");
+    assert_eq!((p.fd_set_sockets(READ_SET), p.fd_set_sockets(WRITE_SET)), (vec![c], vec![c]));
+    assert_eq!(p.ws2("__WSAFDIsSet", &[c, READ_SET]), 1);
+    assert_eq!(p.ws2("__WSAFDIsSet", &[c + 4, READ_SET]), 0);
+    assert_eq!(p.ws2("recv", &[c, BUF, 16, 0]), 1);
+    p.fd_set(READ_SET, &[c]);
+    assert_eq!(p.ws2("select", &[0, READ_SET, 0, 0, TIMEVAL]), 0, "nothing to read");
+    assert_eq!(p.fd_set_sockets(READ_SET), Vec::<u64>::new(), "the set emptied above 4 GiB");
+
+    for s in [c, l] {
+        p.ws2("closesocket", &[s]);
+    }
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}
+
+/// sendto and recvfrom of datagram sockets, the name, its length and the
+/// buffers above 4 GiB (#2021).
+#[test]
+fn the_plain_datagram_calls_take_their_places_above_4_gib_whole() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new();
+    let (a, b) = (p.socket(2), p.socket(2));
+    let (address_b, address_a) = (p.bind(b), p.bind(a));
+    p.sockaddr(NAME, address_b);
+    p.put(TEXT, b"hello");
+    assert_eq!(p.ws2("sendto", &[a, TEXT, 5, 0, NAME, 16]), 5);
+    p.readable(b);
+    p.put(FROM, &[0xEE; 16]);
+    p.put(FROM_LENGTH, &16u32.to_le_bytes());
+    p.put(BUF, &[0xAA; 16]);
+    assert_eq!(p.ws2("recvfrom", &[b, BUF, 64, 0, FROM, FROM_LENGTH]), 5);
+    assert_eq!(p.m.read_bytes_at(BUF, 5).unwrap(), b"hello");
+    assert_eq!((p.read_sockaddr(FROM), p.u32_at(FROM_LENGTH)), (address_a, 16), "the sender's name and its length");
+    for s in [a, b] {
         p.ws2("closesocket", &[s]);
     }
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
