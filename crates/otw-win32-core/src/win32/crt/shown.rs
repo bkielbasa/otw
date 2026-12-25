@@ -173,6 +173,25 @@ pub fn show_as_drive(letter: u8, folder: &std::path::Path) -> ::std::io::Result<
     Ok(drive)
 }
 
+/// The host folder to show as the drive of a program started from
+/// `program_folder` (the folder its .exe is in): that folder, or the one
+/// above it when it is a `bin` folder. A program packed with a `bin`
+/// folder (Qt's `qt.conf` says `Prefix = ..`, GLib takes the folder above
+/// `bin` as its installation folder) reads its files beside `bin`, in
+/// `..\qml`, `..\share`, `..\lib`: on Windows they are there. With `bin`
+/// itself as the drive's root, `D:\..` is `D:\` and they were not, and
+/// Audacity 4 stayed on its splash screen: QML's "module QtQuick.Window
+/// is not installed" (#2205). The program then starts as `D:\bin\...`.
+#[cfg(feature = "std")]
+pub fn program_drive_folder(program_folder: &std::path::Path) -> PathBuf {
+    let is_bin = program_folder.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("bin"));
+    match program_folder.parent() {
+        // (Never a whole disk's root: `/bin`.)
+        Some(parent) if is_bin && parent.parent().is_some() => parent.to_path_buf(),
+        _ => program_folder.to_path_buf(),
+    }
+}
+
 /// [`show_as_drive`]'s folder for the drive, made in `temp`.
 #[cfg(all(feature = "std", unix))]
 pub(super) fn make_shown_drive(temp: &std::path::Path, letter: char, folder: &std::path::Path) -> ::std::io::Result<ShownDrive> {

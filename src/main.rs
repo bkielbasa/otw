@@ -10,7 +10,9 @@
 //!
 //! A program started from a host folder outside drive C: has that folder
 //! as drive D:, to read: what it writes or deletes there is kept apart for
-//! the run and the folder stays as it was. OTW_DRIVE_D=<folder> makes the
+//! the run and the folder stays as it was. A program in a `bin` folder has
+//! the folder above it as drive D: (it starts as D:\bin\...), where its
+//! ..\qml or ..\share is. OTW_DRIVE_D=<folder> makes the
 //! folder itself drive D:, written to as the program asks.
 //!
 //! OTW_NATIVE_DLLS=<folder> OTW_NATIVE=comctl32,... loads those DLLs from
@@ -314,7 +316,9 @@ fn main() -> ExitCode {
     #[cfg(unix)]
     let mut _drive_d = None;
     if otw_vm::win32::crt::guest_path_of(Path::new(&source)).is_none() && std::env::var_os("OTW_DRIVE_D").is_none() {
-        if let Some(folder) = Path::new(&source).canonicalize().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
+        // (A program in a `bin` folder sees the folder above it too, where
+        // its `..\qml` or `..\share` is, #2205.)
+        if let Some(folder) = Path::new(&source).canonicalize().ok().and_then(|p| p.parent().map(otw_vm::win32::crt::program_drive_folder)) {
             #[cfg(unix)]
             {
                 match otw_vm::win32::crt::show_as_drive(b'D', &folder) {
