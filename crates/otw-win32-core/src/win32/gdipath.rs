@@ -30,7 +30,7 @@ use crate::{
         },
         gfx::{self, Rect, Region},
         ttfont::{outline_figures, Segment},
-        ApiContext, ApiOutcome, GuestMemory,
+        ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
     },
 };
 
@@ -1730,11 +1730,12 @@ fn logical_point(attrs: &DcAttrs, p: P16) -> (i32, i32) {
     (gdi_round(x), gdi_round(y))
 }
 
-fn read_xform(memory: &mut dyn GuestMemory, va: u32) -> Option<[f32; 6]> {
+/// The XFORM at `va`, a whole address (#2064).
+fn read_xform(memory: &mut dyn GuestMemory, va: u64) -> Option<[f32; 6]> {
     if va == 0 {
         return None;
     }
-    let bytes = memory.read_bytes(va, 24)?;
+    let bytes = memory.read_bytes_at(va, 24)?;
     let mut xform = [0.0; 6];
     for (i, value) in xform.iter_mut().enumerate() {
         *value = f32::from_le_bytes([bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]]);
@@ -1742,9 +1743,9 @@ fn read_xform(memory: &mut dyn GuestMemory, va: u32) -> Option<[f32; 6]> {
     Some(xform)
 }
 
-fn write_xform(memory: &mut dyn GuestMemory, va: u32, xform: &[f32; 6]) -> bool {
+fn write_xform(memory: &mut dyn GuestMemory, va: u64, xform: &[f32; 6]) -> bool {
     let bytes: Vec<u8> = xform.iter().flat_map(|v| v.to_le_bytes()).collect();
-    va != 0 && memory.write_bytes(va, &bytes).is_some()
+    va != 0 && memory.write_bytes_at(va, &bytes).is_some()
 }
 
 // ── The API ──────────────────────────────────────────────────────────────
@@ -1779,6 +1780,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let hdc = args[0];
+    // A 64-bit program's XFORMs and GetPath's arrays whole (#2064).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let value = match name {
         "BeginPath" => {
             if attrs(ctx, hdc).is_none() {
@@ -1944,7 +1947,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     _ => return Some(ApiOutcome::new(u32::MAX, count)),
                 }
             };
-            let (apt, aj, wanted) = (args[1], args[2], args[3]);
+            let (apt, aj, wanted) = (arg(1), arg(2), args[3]);
             if wanted == 0 {
                 points.len() as u32
             } else if (wanted as usize) < points.len() {
@@ -1952,16 +1955,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 for (i, &(x, y, kind)) in points.iter().enumerate() {
                     let (lx, ly) = logical_point(&attrs, point16((x, y)));
-                    let _ = memory.write_u32(apt + i as u32 * 8, lx as u32);
-                    let _ = memory.write_u32(apt + i as u32 * 8 + 4, ly as u32);
-                    let _ = memory.write_bytes(aj + i as u32, &[kind]);
+                    let _ = memory.write_u32_at(apt + i as u64 * 8, lx as u32);
+                    let _ = memory.write_u32_at(apt + i as u64 * 8 + 4, ly as u32);
+                    let _ = memory.write_bytes_at(aj + i as u64, &[kind]);
                 }
                 points.len() as u32
             }
         }
         "GetGraphicsMode" => attrs(ctx, hdc).map_or(0, |a| if a.advanced { 2 } else { 1 }),
         "SetWorldTransform" | "ModifyWorldTransform" => {
-            let xform = read_xform(memory, args[1]);
+            let xform = read_xform(memory, arg(1));
             let mode = if name == "SetWorldTransform" { 4 } else { args[2] };
             let mut shared = ctx.shared.borrow_mut();
             let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return Some(ApiOutcome::new(0, count)) };
@@ -1990,11 +1993,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         "GetWorldTransform" => match attrs(ctx, hdc) {
-            Some(a) => u32::from(write_xform(memory, args[1], &a.world)),
+            Some(a) => u32::from(write_xform(memory, arg(1), &a.world)),
             None => 0,
         },
-        "CombineTransform" => match (read_xform(memory, args[1]), read_xform(memory, args[2])) {
-            (Some(a), Some(b)) => u32::from(write_xform(memory, args[0], &combine(&a, &b))),
+        "CombineTransform" => match (read_xform(memory, arg(1)), read_xform(memory, arg(2))) {
+            (Some(a), Some(b)) => u32::from(write_xform(memory, arg(0), &combine(&a, &b))),
             _ => 0,
         },
         _ => return None,
@@ -2023,13 +2026,16 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     }
     let attrs = attrs(ctx, hdc)?;
     let a = |i: usize| args[i] as i32;
+    // A 64-bit program's points, counts, types, text and advances whole:
+    // they may be above 4 GiB (#2064).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let dev = |p: (i32, i32)| path_point(&attrs, p.0, p.1);
-    let read_logical = |memory: &mut dyn GuestMemory, va: u32, n: u32| -> Vec<(i32, i32)> {
-        let bytes = memory.read_bytes(va, n.min(1 << 16) as usize * 8).unwrap_or_default();
+    let read_logical = |memory: &mut dyn GuestMemory, va: u64, n: u32| -> Vec<(i32, i32)> {
+        let bytes = memory.read_bytes_at(va, n.min(1 << 16) as usize * 8).unwrap_or_default();
         bytes.chunks_exact(8).map(|c| (i32::from_le_bytes([c[0], c[1], c[2], c[3]]), i32::from_le_bytes([c[4], c[5], c[6], c[7]]))).collect()
     };
-    let read_counts = |memory: &mut dyn GuestMemory, va: u32, n: u32| -> Vec<u32> {
-        memory.read_bytes(va, n.min(1 << 14) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    let read_counts = |memory: &mut dyn GuestMemory, va: u64, n: u32| -> Vec<u32> {
+        memory.read_bytes_at(va, n.min(1 << 14) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
     };
     let mut new_pos = None;
     let mut ok = true;
@@ -2040,17 +2046,17 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     match name {
         "TextOutA" | "TextOutW" | "ExtTextOutA" | "ExtTextOutW" => {
             let wide = name.ends_with('W');
-            let (options, text_va, length, dx_va) = if name.starts_with("TextOut") { (0, args[3], args[4], 0) } else { (args[3], args[5], args[6], args[7]) };
+            let (options, text_va, length, dx_va) = if name.starts_with("TextOut") { (0, arg(3), args[4], 0) } else { (args[3], arg(5), args[6], arg(7)) };
             let length = length.min(8192);
             let units: Vec<u16> = if wide {
-                memory.read_bytes(text_va, length as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+                memory.read_bytes_at(text_va, length as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
             } else {
-                crate::win32::unicode::ansi_to_wide(&memory.read_bytes(text_va, length as usize).unwrap_or_default())
+                crate::win32::unicode::ansi_to_wide(&memory.read_bytes_at(text_va, length as usize).unwrap_or_default())
             };
             let pdy = options & crate::win32::ttfont::ETO_PDY != 0;
             let dx: Option<Vec<i32>> = (dx_va != 0).then(|| {
                 let n = length as usize * if pdy { 2 } else { 1 };
-                memory.read_bytes(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+                memory.read_bytes_at(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
             });
             let run = crate::win32::ttfont::run_contours(ctx, hdc, &attrs, a(1), a(2), &units, options, dx.as_deref());
             if let Some(run) = run {
@@ -2082,7 +2088,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     match name {
         "MoveToEx" => {
             // (The previous position's POINT whole, #2028.)
-            let previous = crate::win32::x64::whole_arg(ctx, args, 3);
+            let previous = arg(3);
             if previous != 0 {
                 let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, previous, attrs.pos.0 as u32);
                 let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, previous + 4, attrs.pos.1 as u32);
@@ -2101,10 +2107,10 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // figures of their own that leave the current position.
         "Polyline" | "Polygon" | "PolyPolyline" | "PolyPolygon" => {
             let one = name == "Polyline" || name == "Polygon";
-            let counts = if one { vec![args[2]] } else { read_counts(memory, args[2], args[3]) };
+            let counts = if one { vec![args[2]] } else { read_counts(memory, arg(2), args[3]) };
             ok = !counts.is_empty() && counts.iter().all(|&n| n >= 2);
             if ok {
-                let all = read_logical(memory, args[1], counts.iter().fold(0u32, |s, &n| s.saturating_add(n)));
+                let all = read_logical(memory, arg(1), counts.iter().fold(0u32, |s, &n| s.saturating_add(n)));
                 let mut at = 0usize;
                 for n in counts {
                     let figure = &all[at.min(all.len())..(at + n as usize).min(all.len())];
@@ -2127,7 +2133,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             let n = args[2];
             ok = n > 1 && n % 3 == 1;
             if ok {
-                let p: Vec<(f32, f32)> = read_logical(memory, args[1], n).into_iter().map(dev).collect();
+                let p: Vec<(f32, f32)> = read_logical(memory, arg(1), n).into_iter().map(dev).collect();
                 if let Some(&first) = p.first() {
                     path.begin(first);
                 }
@@ -2140,7 +2146,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             let n = args[2];
             ok = if name == "PolylineTo" { n >= 1 } else { n >= 1 && n % 3 == 0 };
             if ok {
-                let logical = read_logical(memory, args[1], n);
+                let logical = read_logical(memory, arg(1), n);
                 path.start_stroke();
                 let p: Vec<(f32, f32)> = logical.iter().map(|&q| dev(q)).collect();
                 if name == "PolyBezierTo" {
@@ -2160,8 +2166,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             // Wine's pathdrv_PolyDraw: a bad type fails the call, leaving
             // the points before it in the path but the path's current
             // position where it was.
-            let logical = read_logical(memory, args[1], args[3]);
-            let kinds = memory.read_bytes(args[2], logical.len()).unwrap_or_default();
+            let logical = read_logical(memory, arg(1), args[3]);
+            let kinds = memory.read_bytes_at(arg(2), logical.len()).unwrap_or_default();
             let n = logical.len().min(kinds.len());
             let saved = path.pos;
             let mut last_move = path.points.iter().rposition(|p| p.2 == PT_MOVETO).unwrap_or(0);
@@ -2650,3 +2656,6 @@ mod shape_tests;
 
 #[cfg(test)]
 mod origin_tests;
+
+#[cfg(test)]
+mod high_tests;

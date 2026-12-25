@@ -358,6 +358,9 @@ GUARDED = {
     "GetEnhMetaFileBits", "GetEnhMetaFileHeader", "GetEnhMetaFileDescriptionA",
     "GetEnhMetaFileDescriptionW", "GetEnhMetaFilePaletteEntries", "PlayEnhMetaFile",
     "EnumEnhMetaFile", "PlayEnhMetaFileRecord",
+    # GDI32: a path's figures, types, text and advances, GetPath's arrays,
+    # the world transforms' XFORMs (#2064).
+    "PolyDraw", "GetPath", "GetWorldTransform", "CombineTransform",
     # ADVAPI32's CryptoAPI, BCRYPT's hashes, CRYPT32's base64 and public
     # keys: handles' outs, data, values and lengths (#2065).
     "CryptAcquireContextA", "CryptAcquireContextW", "CryptGetDefaultProviderA",

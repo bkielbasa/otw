@@ -10,7 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::emf::{self, emr, Record};
-use crate::win32::{nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::{nt6::testing::High, ApiContext, GuestMemory};
 
 const HEAP: u64 = 0x8_0000_0000;
 
