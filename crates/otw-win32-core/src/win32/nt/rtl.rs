@@ -138,6 +138,8 @@ pub fn dos_error(status: u32) -> u32 {
         0xC000_005F => 1312,
         0xC000_0060 => 1313,
         0xC000_0073 => 1332,
+        // STATUS_SOME_NOT_MAPPED: ERROR_SOME_NOT_MAPPED (`lsa2079.c`, #2079).
+        0x0000_0107 => 1301,
         0xC000_00BB => 50,
         0xC000_00E3 => 301,
         0xC000_0135 => 126,

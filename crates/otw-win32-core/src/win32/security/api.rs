@@ -231,16 +231,13 @@ fn write_text(memory: &mut dyn GuestMemory, va: impl Into<u64>, text: &str, wide
     }
 }
 
-/// The accounts' names and SIDs, for looking them up.
+/// The (domain, name, SID_NAME_USE) LookupAccountSid gives for `sid`, as
+/// LsaLookupSids names it (`lsa_lookup`, #2079); None: not mapped
+/// (ERROR_NONE_MAPPED).
 fn account_of_sid(token: &Token, sid: &Sid) -> Option<(String, String, u32)> {
-    if *sid == token.user.sid {
-        return Some((COMPUTER.into(), token.user.name.clone(), 1));
-    }
-    if let Some((domain, name, kind)) = sid::well_known(sid) {
-        return Some((domain.into(), name.into(), kind));
-    }
-    let accounts = super::store::load();
-    accounts.by_sid(sid).map(|a| (COMPUTER.to_string(), a.name.clone(), 1))
+    let account = super::lsa_lookup::account(token, sid, true);
+    let domain = account.domain.as_ref().map(|(name, _)| name.clone()).unwrap_or_default();
+    account.mapped().then_some((domain, account.name, account.kind))
 }
 
 fn sid_of_name(token: &Token, name: &str) -> Option<(Sid, String, u32)> {

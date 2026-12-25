@@ -35,3 +35,6 @@ pub fn register() {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod msys2_autoload_tests;

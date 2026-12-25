@@ -1,0 +1,1092 @@
+bits=64
+computer="COMPUTER"
+user="USER"
+ user-sid=S-1-5-21-1326781838-1725453237-3268527573-500
+group 0 attributes=0x7 sid=S-1-5-21-1326781838-1725453237-3268527573-513
+group 1 attributes=0x7 sid=S-1-1-0
+group 2 attributes=0x7 sid=S-1-5-114
+group 3 attributes=0xf sid=S-1-5-32-544
+group 4 attributes=0x7 sid=S-1-5-32-545
+group 5 attributes=0x7 sid=S-1-5-4
+group 6 attributes=0x7 sid=S-1-2-1
+group 7 attributes=0x7 sid=S-1-5-11
+group 8 attributes=0x7 sid=S-1-5-15
+group 9 attributes=0x7 sid=S-1-5-113
+group 10 attributes=0xc0000007 sid=S-1-5-5-0-853670
+group 11 attributes=0x7 sid=S-1-2-0
+group 12 attributes=0x7 sid=S-1-5-64-10
+group 13 attributes=0x60 sid=S-1-16-12288
+open view-local status=0x00000000
+ machine=S-1-5-21-1326781838-1725453237-3268527573
+open lookup-names status=0x00000000
+lookup runtime count=13 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=5
+  name 1 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 2 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=4
+  name 3 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=4
+  name 4 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 5 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=1
+  name 6 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 7 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 8 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 9 of=S-1-5-5-0-853670 use=11 name.len=46 name.max=48 name="LogonSessionId_0_853670" name.nul=1 index=0
+  name 10 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=1
+  name 11 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=2
+  name 12 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=3
+  names free=0x00000000
+  domains entries=6 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domain 1 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domain 2 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domain 3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domain 4 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domain 5 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup all count=49 status=0x00000107
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 1 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 2 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 3 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 4 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 5 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 6 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 7 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 8 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 9 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 10 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 11 of=S-1-5-5-0-853670 use=11 name.len=46 name.max=48 name="LogonSessionId_0_853670" name.nul=1 index=0
+  name 12 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 13 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 14 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 15 of=S-1-5-21-1326781838-1725453237-3268527573 use=3 name.len=0 name.max=0 name="" index=10
+  name 16 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 17 of=S-1-5-21-1326781838-1725453237-3268527573-501 use=1 name.len=10 name.max=10 name="Guest" index=10
+  name 18 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 19 of=S-1-5-21-1326781838-1725453237-3268527573-99999 use=8 name.len=16 name.max=18 name="0001869F" name.nul=1 index=10
+  name 20 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  name 21 of=S-1-5-21-1-2-3 use=8 name.len=28 name.max=30 name="S-1-5-21-1-2-3" name.nul=1 index=-1
+  name 22 of=S-1-5 use=3 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 index=0
+  name 23 of=S-1-5-32 use=3 name.len=14 name.max=16 name="BUILTIN" name.nul=1 index=5
+  name 24 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 25 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 26 of=S-1-5-32-546 use=4 name.len=12 name.max=12 name="Guests" index=5
+  name 27 of=S-1-5-32-999 use=8 name.len=16 name.max=18 name="000003E7" name.nul=1 index=5
+  name 28 of=S-1-5-18 use=5 name.len=12 name.max=14 name="SYSTEM" name.nul=1 index=0
+  name 29 of=S-1-5-19 use=5 name.len=26 name.max=28 name="LOCAL SERVICE" name.nul=1 index=0
+  name 30 of=S-1-5-20 use=5 name.len=30 name.max=32 name="NETWORK SERVICE" name.nul=1 index=0
+  name 31 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 32 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 33 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 34 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 35 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 36 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 37 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  name 38 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 39 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 40 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 41 of=S-1-0-0 use=5 name.len=16 name.max=18 name="NULL SID" name.nul=1 index=6
+  name 42 of=S-1-3-0 use=5 name.len=26 name.max=28 name="CREATOR OWNER" name.nul=1 index=7
+  name 43 of=S-1-16-8192 use=10 name.len=44 name.max=46 name="Medium Mandatory Level" name.nul=1 index=4
+  name 44 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 45 of=S-1-16 use=3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 index=4
+  name 46 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  name 47 of=S-1-5-80-0 use=5 name.len=24 name.max=26 name="ALL SERVICES" name.nul=1 index=9
+  name 48 of=S-1-15-2-1 use=5 name.len=48 name.max=50 name="ALL APPLICATION PACKAGES" name.nul=1 index=8
+  names free=0x00000000
+  domains entries=11 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domain 1 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domain 2 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domain 3 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domain 4 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domain 5 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domain 6 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-0
+  domain 7 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-3
+  domain 8 name.len=58 name.max=60 name="APPLICATION PACKAGE AUTHORITY" name.nul=1 sid=S-1-15-2
+  domain 9 name.len=20 name.max=22 name="NT SERVICE" name.nul=1 sid=S-1-5-80
+  domain 10 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup2 all count=49 status=0x00000107
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 1 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 2 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 3 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 4 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 5 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 6 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 7 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 8 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 9 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 10 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 11 of=S-1-5-5-0-853670 use=11 name.len=46 name.max=48 name="LogonSessionId_0_853670" name.nul=1 index=0
+  name 12 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 13 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 14 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 15 of=S-1-5-21-1326781838-1725453237-3268527573 use=3 name.len=0 name.max=0 name="" index=10
+  name 16 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 17 of=S-1-5-21-1326781838-1725453237-3268527573-501 use=1 name.len=10 name.max=10 name="Guest" index=10
+  name 18 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 19 of=S-1-5-21-1326781838-1725453237-3268527573-99999 use=8 name.len=16 name.max=18 name="0001869F" name.nul=1 index=10
+  name 20 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  name 21 of=S-1-5-21-1-2-3 use=8 name.len=28 name.max=30 name="S-1-5-21-1-2-3" name.nul=1 index=-1
+  name 22 of=S-1-5 use=3 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 index=0
+  name 23 of=S-1-5-32 use=3 name.len=14 name.max=16 name="BUILTIN" name.nul=1 index=5
+  name 24 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 25 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 26 of=S-1-5-32-546 use=4 name.len=12 name.max=12 name="Guests" index=5
+  name 27 of=S-1-5-32-999 use=8 name.len=16 name.max=18 name="000003E7" name.nul=1 index=5
+  name 28 of=S-1-5-18 use=5 name.len=12 name.max=14 name="SYSTEM" name.nul=1 index=0
+  name 29 of=S-1-5-19 use=5 name.len=26 name.max=28 name="LOCAL SERVICE" name.nul=1 index=0
+  name 30 of=S-1-5-20 use=5 name.len=30 name.max=32 name="NETWORK SERVICE" name.nul=1 index=0
+  name 31 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 32 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 33 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 34 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 35 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 36 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 37 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  name 38 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 39 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 40 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 41 of=S-1-0-0 use=5 name.len=16 name.max=18 name="NULL SID" name.nul=1 index=6
+  name 42 of=S-1-3-0 use=5 name.len=26 name.max=28 name="CREATOR OWNER" name.nul=1 index=7
+  name 43 of=S-1-16-8192 use=10 name.len=44 name.max=46 name="Medium Mandatory Level" name.nul=1 index=4
+  name 44 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 45 of=S-1-16 use=3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 index=4
+  name 46 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  name 47 of=S-1-5-80-0 use=5 name.len=24 name.max=26 name="ALL SERVICES" name.nul=1 index=9
+  name 48 of=S-1-15-2-1 use=5 name.len=48 name.max=50 name="ALL APPLICATION PACKAGES" name.nul=1 index=8
+  names free=0x00000000
+  domains entries=11 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domain 1 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domain 2 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domain 3 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domain 4 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domain 5 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domain 6 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-0
+  domain 7 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-3
+  domain 8 name.len=58 name.max=60 name="APPLICATION PACKAGE AUTHORITY" name.nul=1 sid=S-1-15-2
+  domain 9 name.len=20 name.max=22 name="NT SERVICE" name.nul=1 sid=S-1-5-80
+  domain 10 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=10 name="USER" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-5-0-853670 use=11 name.len=46 name.max=48 name="LogonSessionId_0_853670" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573 use=3 name.len=0 name.max=0 name="" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=10 name="USER" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-501 use=1 name.len=10 name.max=10 name="Guest" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-99999 use=8 name.len=0 name.max=0 name="" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  names free=0x00000000
+  domains entries=0 list=NULL
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-21-1-2-3 use=8 name.len=28 name.max=30 name="S-1-5-21-1-2-3" name.nul=1 index=-1
+  names free=0x00000000
+  domains entries=0 list=NULL
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5 use=3 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32 use=3 name.len=14 name.max=16 name="BUILTIN" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-546 use=4 name.len=12 name.max=12 name="Guests" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-32-999 use=8 name.len=0 name.max=0 name="" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-18 use=5 name.len=12 name.max=14 name="SYSTEM" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-19 use=5 name.len=26 name.max=28 name="LOCAL SERVICE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-20 use=5 name.len=30 name.max=32 name="NETWORK SERVICE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-0-0 use=5 name.len=16 name.max=18 name="NULL SID" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-0
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-3-0 use=5 name.len=26 name.max=28 name="CREATOR OWNER" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-3
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16-8192 use=10 name.len=44 name.max=46 name="Medium Mandatory Level" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16 use=3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  names free=0x00000000
+  domains entries=0 list=NULL
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-80-0 use=5 name.len=24 name.max=26 name="ALL SERVICES" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=20 name.max=22 name="NT SERVICE" name.nul=1 sid=S-1-5-80
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-15-2-1 use=5 name.len=48 name.max=50 name="ALL APPLICATION PACKAGES" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=58 name.max=60 name="APPLICATION PACKAGE AUTHORITY" name.nul=1 sid=S-1-15-2
+  domains free=0x00000000
+account of=S-1-5-21-1326781838-1725453237-3268527573-500 ok name="USER" nlen=4 domain="COMPUTER" dlen=8 use=1
+account of=S-1-5-21-1326781838-1725453237-3268527573-513 ok name="None" nlen=4 domain="COMPUTER" dlen=8 use=2
+account of=S-1-1-0 ok name="Everyone" nlen=8 domain="" dlen=0 use=5
+account of=S-1-5-114 ok name="Local account and member of Administrators group" nlen=48 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-32-544 ok name="Administrators" nlen=14 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-545 ok name="Users" nlen=5 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-4 ok name="INTERACTIVE" nlen=11 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-2-1 ok name="CONSOLE LOGON" nlen=13 domain="" dlen=0 use=5
+account of=S-1-5-11 ok name="Authenticated Users" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-15 ok name="This Organization" nlen=17 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-113 ok name="Local account" nlen=13 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-5-0-853670 ok name="LogonSessionId_0_853670" nlen=23 domain="NT AUTHORITY" dlen=12 use=11
+account of=S-1-2-0 ok name="LOCAL" nlen=5 domain="" dlen=0 use=5
+account of=S-1-5-64-10 ok name="NTLM Authentication" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-16-12288 ok name="High Mandatory Level" nlen=20 domain="Mandatory Label" dlen=15 use=10
+account of=S-1-5-21-1326781838-1725453237-3268527573 ok name="" nlen=0 domain="COMPUTER" dlen=8 use=3
+account of=S-1-5-21-1326781838-1725453237-3268527573-500 ok name="USER" nlen=4 domain="COMPUTER" dlen=8 use=1
+account of=S-1-5-21-1326781838-1725453237-3268527573-501 ok name="Guest" nlen=5 domain="COMPUTER" dlen=8 use=1
+account of=S-1-5-21-1326781838-1725453237-3268527573-513 ok name="None" nlen=4 domain="COMPUTER" dlen=8 use=2
+account of=S-1-5-21-1326781838-1725453237-3268527573-99999 failed error=1332
+account of=S-1-5-21-1-2-3-1000 failed error=1332
+account of=S-1-5-21-1-2-3 failed error=1332
+account of=S-1-5 ok name="NT Pseudo Domain" nlen=16 domain="NT Pseudo Domain" dlen=16 use=3
+account of=S-1-5-32 ok name="BUILTIN" nlen=7 domain="BUILTIN" dlen=7 use=3
+account of=S-1-5-32-544 ok name="Administrators" nlen=14 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-545 ok name="Users" nlen=5 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-546 ok name="Guests" nlen=6 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-999 failed error=1332
+account of=S-1-5-18 ok name="SYSTEM" nlen=6 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-19 ok name="LOCAL SERVICE" nlen=13 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-20 ok name="NETWORK SERVICE" nlen=15 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-4 ok name="INTERACTIVE" nlen=11 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-11 ok name="Authenticated Users" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-15 ok name="This Organization" nlen=17 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-113 ok name="Local account" nlen=13 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-114 ok name="Local account and member of Administrators group" nlen=48 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-64-10 ok name="NTLM Authentication" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-5-0-12345 ok name="LogonSessionId_0_12345" nlen=22 domain="NT AUTHORITY" dlen=12 use=11
+account of=S-1-2-0 ok name="LOCAL" nlen=5 domain="" dlen=0 use=5
+account of=S-1-2-1 ok name="CONSOLE LOGON" nlen=13 domain="" dlen=0 use=5
+account of=S-1-1-0 ok name="Everyone" nlen=8 domain="" dlen=0 use=5
+account of=S-1-0-0 ok name="NULL SID" nlen=8 domain="" dlen=0 use=5
+account of=S-1-3-0 ok name="CREATOR OWNER" nlen=13 domain="" dlen=0 use=5
+account of=S-1-16-8192 ok name="Medium Mandatory Level" nlen=22 domain="Mandatory Label" dlen=15 use=10
+account of=S-1-16-12288 ok name="High Mandatory Level" nlen=20 domain="Mandatory Label" dlen=15 use=10
+account of=S-1-16 ok name="Mandatory Label" nlen=15 domain="Mandatory Label" dlen=15 use=3
+account of=S-1-99-1 failed error=1332
+account of=S-1-5-80-0 ok name="ALL SERVICES" nlen=12 domain="NT SERVICE" dlen=10 use=5
+account of=S-1-15-2-1 ok name="ALL APPLICATION PACKAGES" nlen=24 domain="APPLICATION PACKAGE AUTHORITY" dlen=29 use=5
+lookup unmapped count=3 status=0x00000107
+  name 0 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  name 1 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  name 2 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup none count=0 status=0xc000000d
+  names=NULL
+  domains=untouched
+lookup view-local count=1 status=0xc00000dc
+  names=NULL
+  domains=NULL
+lookup null-handle count=1 status=0xc0000008
+  names=NULL
+  domains=untouched
+close status=0x00000000
+winerror 0x00000000=0
+winerror 0x00000107=1301
+winerror 0xc0000073=1332
+winerror 0xc0000022=5
+winerror 0xc0000008=6
+winerror 0xc000000d=87
+dsgetdcname domain=NULL flags=0x0 ret=1355 info=NULL
+dsgetdcname domain=WORKGROUP flags=0x0 ret=1355 info=NULL
+dsgetdcname domain=COMPUTER flags=0x0 ret=1355 info=NULL
+dsgetdcname domain=NULL flags=0x40000010 ret=1355 info=NULL
+
+PartOfDomain : False
+Domain       : WORKGROUP
+Workgroup    : WORKGROUP
+
+
+bits=32
+computer="COMPUTER"
+user="USER"
+ user-sid=S-1-5-21-1326781838-1725453237-3268527573-500
+group 0 attributes=0x7 sid=S-1-5-21-1326781838-1725453237-3268527573-513
+group 1 attributes=0x7 sid=S-1-1-0
+group 2 attributes=0x7 sid=S-1-5-114
+group 3 attributes=0xf sid=S-1-5-32-544
+group 4 attributes=0x7 sid=S-1-5-32-545
+group 5 attributes=0x7 sid=S-1-5-4
+group 6 attributes=0x7 sid=S-1-2-1
+group 7 attributes=0x7 sid=S-1-5-11
+group 8 attributes=0x7 sid=S-1-5-15
+group 9 attributes=0x7 sid=S-1-5-113
+group 10 attributes=0xc0000007 sid=S-1-5-5-0-842449
+group 11 attributes=0x7 sid=S-1-2-0
+group 12 attributes=0x7 sid=S-1-5-64-10
+group 13 attributes=0x60 sid=S-1-16-12288
+open view-local status=0x00000000
+ machine=S-1-5-21-1326781838-1725453237-3268527573
+open lookup-names status=0x00000000
+lookup runtime count=13 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=5
+  name 1 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 2 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=4
+  name 3 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=4
+  name 4 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 5 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=1
+  name 6 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 7 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 8 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 9 of=S-1-5-5-0-842449 use=11 name.len=46 name.max=48 name="LogonSessionId_0_842449" name.nul=1 index=0
+  name 10 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=1
+  name 11 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=2
+  name 12 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=3
+  names free=0x00000000
+  domains entries=6 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domain 1 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domain 2 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domain 3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domain 4 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domain 5 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup all count=49 status=0x00000107
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 1 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 2 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 3 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 4 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 5 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 6 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 7 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 8 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 9 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 10 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 11 of=S-1-5-5-0-842449 use=11 name.len=46 name.max=48 name="LogonSessionId_0_842449" name.nul=1 index=0
+  name 12 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 13 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 14 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 15 of=S-1-5-21-1326781838-1725453237-3268527573 use=3 name.len=0 name.max=0 name="" index=10
+  name 16 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 17 of=S-1-5-21-1326781838-1725453237-3268527573-501 use=1 name.len=10 name.max=10 name="Guest" index=10
+  name 18 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 19 of=S-1-5-21-1326781838-1725453237-3268527573-99999 use=8 name.len=16 name.max=18 name="0001869F" name.nul=1 index=10
+  name 20 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  name 21 of=S-1-5-21-1-2-3 use=8 name.len=28 name.max=30 name="S-1-5-21-1-2-3" name.nul=1 index=-1
+  name 22 of=S-1-5 use=3 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 index=0
+  name 23 of=S-1-5-32 use=3 name.len=14 name.max=16 name="BUILTIN" name.nul=1 index=5
+  name 24 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 25 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 26 of=S-1-5-32-546 use=4 name.len=12 name.max=12 name="Guests" index=5
+  name 27 of=S-1-5-32-999 use=8 name.len=16 name.max=18 name="000003E7" name.nul=1 index=5
+  name 28 of=S-1-5-18 use=5 name.len=12 name.max=14 name="SYSTEM" name.nul=1 index=0
+  name 29 of=S-1-5-19 use=5 name.len=26 name.max=28 name="LOCAL SERVICE" name.nul=1 index=0
+  name 30 of=S-1-5-20 use=5 name.len=30 name.max=32 name="NETWORK SERVICE" name.nul=1 index=0
+  name 31 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 32 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 33 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 34 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 35 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 36 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 37 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  name 38 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 39 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 40 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 41 of=S-1-0-0 use=5 name.len=16 name.max=18 name="NULL SID" name.nul=1 index=6
+  name 42 of=S-1-3-0 use=5 name.len=26 name.max=28 name="CREATOR OWNER" name.nul=1 index=7
+  name 43 of=S-1-16-8192 use=10 name.len=44 name.max=46 name="Medium Mandatory Level" name.nul=1 index=4
+  name 44 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 45 of=S-1-16 use=3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 index=4
+  name 46 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  name 47 of=S-1-5-80-0 use=5 name.len=24 name.max=26 name="ALL SERVICES" name.nul=1 index=9
+  name 48 of=S-1-15-2-1 use=5 name.len=48 name.max=50 name="ALL APPLICATION PACKAGES" name.nul=1 index=8
+  names free=0x00000000
+  domains entries=11 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domain 1 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domain 2 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domain 3 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domain 4 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domain 5 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domain 6 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-0
+  domain 7 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-3
+  domain 8 name.len=58 name.max=60 name="APPLICATION PACKAGE AUTHORITY" name.nul=1 sid=S-1-15-2
+  domain 9 name.len=20 name.max=22 name="NT SERVICE" name.nul=1 sid=S-1-5-80
+  domain 10 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup2 all count=49 status=0x00000107
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 1 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 2 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 3 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 4 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 5 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 6 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 7 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 8 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 9 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 10 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 11 of=S-1-5-5-0-842449 use=11 name.len=46 name.max=48 name="LogonSessionId_0_842449" name.nul=1 index=0
+  name 12 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 13 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 14 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 15 of=S-1-5-21-1326781838-1725453237-3268527573 use=3 name.len=0 name.max=0 name="" index=10
+  name 16 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=8 name="USER" index=10
+  name 17 of=S-1-5-21-1326781838-1725453237-3268527573-501 use=1 name.len=10 name.max=10 name="Guest" index=10
+  name 18 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=10
+  name 19 of=S-1-5-21-1326781838-1725453237-3268527573-99999 use=8 name.len=16 name.max=18 name="0001869F" name.nul=1 index=10
+  name 20 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  name 21 of=S-1-5-21-1-2-3 use=8 name.len=28 name.max=30 name="S-1-5-21-1-2-3" name.nul=1 index=-1
+  name 22 of=S-1-5 use=3 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 index=0
+  name 23 of=S-1-5-32 use=3 name.len=14 name.max=16 name="BUILTIN" name.nul=1 index=5
+  name 24 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=5
+  name 25 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=5
+  name 26 of=S-1-5-32-546 use=4 name.len=12 name.max=12 name="Guests" index=5
+  name 27 of=S-1-5-32-999 use=8 name.len=16 name.max=18 name="000003E7" name.nul=1 index=5
+  name 28 of=S-1-5-18 use=5 name.len=12 name.max=14 name="SYSTEM" name.nul=1 index=0
+  name 29 of=S-1-5-19 use=5 name.len=26 name.max=28 name="LOCAL SERVICE" name.nul=1 index=0
+  name 30 of=S-1-5-20 use=5 name.len=30 name.max=32 name="NETWORK SERVICE" name.nul=1 index=0
+  name 31 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  name 32 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  name 33 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  name 34 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  name 35 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  name 36 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=3
+  name 37 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  name 38 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=2
+  name 39 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=2
+  name 40 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=1
+  name 41 of=S-1-0-0 use=5 name.len=16 name.max=18 name="NULL SID" name.nul=1 index=6
+  name 42 of=S-1-3-0 use=5 name.len=26 name.max=28 name="CREATOR OWNER" name.nul=1 index=7
+  name 43 of=S-1-16-8192 use=10 name.len=44 name.max=46 name="Medium Mandatory Level" name.nul=1 index=4
+  name 44 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=4
+  name 45 of=S-1-16 use=3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 index=4
+  name 46 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  name 47 of=S-1-5-80-0 use=5 name.len=24 name.max=26 name="ALL SERVICES" name.nul=1 index=9
+  name 48 of=S-1-15-2-1 use=5 name.len=48 name.max=50 name="ALL APPLICATION PACKAGES" name.nul=1 index=8
+  names free=0x00000000
+  domains entries=11 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domain 1 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domain 2 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domain 3 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domain 4 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domain 5 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domain 6 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-0
+  domain 7 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-3
+  domain 8 name.len=58 name.max=60 name="APPLICATION PACKAGE AUTHORITY" name.nul=1 sid=S-1-15-2
+  domain 9 name.len=20 name.max=22 name="NT SERVICE" name.nul=1 sid=S-1-5-80
+  domain 10 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=10 name="USER" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-5-0-842449 use=11 name.len=46 name.max=48 name="LogonSessionId_0_842449" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573 use=3 name.len=0 name.max=0 name="" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-500 use=1 name.len=8 name.max=10 name="USER" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-501 use=1 name.len=10 name.max=10 name="Guest" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-513 use=2 name.len=8 name.max=8 name="None" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-21-1326781838-1725453237-3268527573-99999 use=8 name.len=0 name.max=0 name="" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=16 name.max=18 name="COMPUTER" name.nul=1 sid=S-1-5-21-1326781838-1725453237-3268527573
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  names free=0x00000000
+  domains entries=0 list=NULL
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-21-1-2-3 use=8 name.len=28 name.max=30 name="S-1-5-21-1-2-3" name.nul=1 index=-1
+  names free=0x00000000
+  domains entries=0 list=NULL
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5 use=3 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=32 name.max=34 name="NT Pseudo Domain" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32 use=3 name.len=14 name.max=16 name="BUILTIN" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-544 use=4 name.len=28 name.max=28 name="Administrators" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-545 use=4 name.len=10 name.max=10 name="Users" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-32-546 use=4 name.len=12 name.max=12 name="Guests" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-5-32-999 use=8 name.len=0 name.max=0 name="" index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=14 name.max=16 name="BUILTIN" name.nul=1 sid=S-1-5-32
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-18 use=5 name.len=12 name.max=14 name="SYSTEM" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-19 use=5 name.len=26 name.max=28 name="LOCAL SERVICE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-20 use=5 name.len=30 name.max=32 name="NETWORK SERVICE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-4 use=5 name.len=22 name.max=24 name="INTERACTIVE" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-11 use=5 name.len=38 name.max=40 name="Authenticated Users" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-15 use=5 name.len=34 name.max=36 name="This Organization" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-113 use=5 name.len=26 name.max=28 name="Local account" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-114 use=5 name.len=96 name.max=98 name="Local account and member of Administrators group" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-64-10 use=5 name.len=38 name.max=40 name="NTLM Authentication" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5-64
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-0 use=5 name.len=10 name.max=12 name="LOCAL" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-2-1 use=5 name.len=26 name.max=28 name="CONSOLE LOGON" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-2
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-1-0 use=5 name.len=16 name.max=18 name="Everyone" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-1
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-0-0 use=5 name.len=16 name.max=18 name="NULL SID" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-0
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-3-0 use=5 name.len=26 name.max=28 name="CREATOR OWNER" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=0 name.max=2 name="" name.nul=1 sid=S-1-3
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16-8192 use=10 name.len=44 name.max=46 name="Medium Mandatory Level" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16-12288 use=10 name.len=40 name.max=42 name="High Mandatory Level" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-16 use=3 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=30 name.max=32 name="Mandatory Label" name.nul=1 sid=S-1-16
+  domains free=0x00000000
+lookup one count=1 status=0xc0000073
+  name 0 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  names free=0x00000000
+  domains entries=0 list=NULL
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-5-80-0 use=5 name.len=24 name.max=26 name="ALL SERVICES" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=20 name.max=22 name="NT SERVICE" name.nul=1 sid=S-1-5-80
+  domains free=0x00000000
+lookup one count=1 status=0x00000000
+  name 0 of=S-1-15-2-1 use=5 name.len=48 name.max=50 name="ALL APPLICATION PACKAGES" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=58 name.max=60 name="APPLICATION PACKAGE AUTHORITY" name.nul=1 sid=S-1-15-2
+  domains free=0x00000000
+account of=S-1-5-21-1326781838-1725453237-3268527573-500 ok name="USER" nlen=4 domain="COMPUTER" dlen=8 use=1
+account of=S-1-5-21-1326781838-1725453237-3268527573-513 ok name="None" nlen=4 domain="COMPUTER" dlen=8 use=2
+account of=S-1-1-0 ok name="Everyone" nlen=8 domain="" dlen=0 use=5
+account of=S-1-5-114 ok name="Local account and member of Administrators group" nlen=48 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-32-544 ok name="Administrators" nlen=14 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-545 ok name="Users" nlen=5 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-4 ok name="INTERACTIVE" nlen=11 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-2-1 ok name="CONSOLE LOGON" nlen=13 domain="" dlen=0 use=5
+account of=S-1-5-11 ok name="Authenticated Users" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-15 ok name="This Organization" nlen=17 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-113 ok name="Local account" nlen=13 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-5-0-842449 ok name="LogonSessionId_0_842449" nlen=23 domain="NT AUTHORITY" dlen=12 use=11
+account of=S-1-2-0 ok name="LOCAL" nlen=5 domain="" dlen=0 use=5
+account of=S-1-5-64-10 ok name="NTLM Authentication" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-16-12288 ok name="High Mandatory Level" nlen=20 domain="Mandatory Label" dlen=15 use=10
+account of=S-1-5-21-1326781838-1725453237-3268527573 ok name="" nlen=0 domain="COMPUTER" dlen=8 use=3
+account of=S-1-5-21-1326781838-1725453237-3268527573-500 ok name="USER" nlen=4 domain="COMPUTER" dlen=8 use=1
+account of=S-1-5-21-1326781838-1725453237-3268527573-501 ok name="Guest" nlen=5 domain="COMPUTER" dlen=8 use=1
+account of=S-1-5-21-1326781838-1725453237-3268527573-513 ok name="None" nlen=4 domain="COMPUTER" dlen=8 use=2
+account of=S-1-5-21-1326781838-1725453237-3268527573-99999 failed error=1332
+account of=S-1-5-21-1-2-3-1000 failed error=1332
+account of=S-1-5-21-1-2-3 failed error=1332
+account of=S-1-5 ok name="NT Pseudo Domain" nlen=16 domain="NT Pseudo Domain" dlen=16 use=3
+account of=S-1-5-32 ok name="BUILTIN" nlen=7 domain="BUILTIN" dlen=7 use=3
+account of=S-1-5-32-544 ok name="Administrators" nlen=14 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-545 ok name="Users" nlen=5 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-546 ok name="Guests" nlen=6 domain="BUILTIN" dlen=7 use=4
+account of=S-1-5-32-999 failed error=1332
+account of=S-1-5-18 ok name="SYSTEM" nlen=6 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-19 ok name="LOCAL SERVICE" nlen=13 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-20 ok name="NETWORK SERVICE" nlen=15 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-4 ok name="INTERACTIVE" nlen=11 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-11 ok name="Authenticated Users" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-15 ok name="This Organization" nlen=17 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-113 ok name="Local account" nlen=13 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-114 ok name="Local account and member of Administrators group" nlen=48 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-64-10 ok name="NTLM Authentication" nlen=19 domain="NT AUTHORITY" dlen=12 use=5
+account of=S-1-5-5-0-12345 ok name="LogonSessionId_0_12345" nlen=22 domain="NT AUTHORITY" dlen=12 use=11
+account of=S-1-2-0 ok name="LOCAL" nlen=5 domain="" dlen=0 use=5
+account of=S-1-2-1 ok name="CONSOLE LOGON" nlen=13 domain="" dlen=0 use=5
+account of=S-1-1-0 ok name="Everyone" nlen=8 domain="" dlen=0 use=5
+account of=S-1-0-0 ok name="NULL SID" nlen=8 domain="" dlen=0 use=5
+account of=S-1-3-0 ok name="CREATOR OWNER" nlen=13 domain="" dlen=0 use=5
+account of=S-1-16-8192 ok name="Medium Mandatory Level" nlen=22 domain="Mandatory Label" dlen=15 use=10
+account of=S-1-16-12288 ok name="High Mandatory Level" nlen=20 domain="Mandatory Label" dlen=15 use=10
+account of=S-1-16 ok name="Mandatory Label" nlen=15 domain="Mandatory Label" dlen=15 use=3
+account of=S-1-99-1 failed error=1332
+account of=S-1-5-80-0 ok name="ALL SERVICES" nlen=12 domain="NT SERVICE" dlen=10 use=5
+account of=S-1-15-2-1 ok name="ALL APPLICATION PACKAGES" nlen=24 domain="APPLICATION PACKAGE AUTHORITY" dlen=29 use=5
+lookup unmapped count=3 status=0x00000107
+  name 0 of=S-1-5-21-1-2-3-1000 use=8 name.len=38 name.max=40 name="S-1-5-21-1-2-3-1000" name.nul=1 index=-1
+  name 1 of=S-1-99-1 use=8 name.len=16 name.max=18 name="S-1-99-1" name.nul=1 index=-1
+  name 2 of=S-1-5-5-0-12345 use=11 name.len=44 name.max=46 name="LogonSessionId_0_12345" name.nul=1 index=0
+  names free=0x00000000
+  domains entries=1 list=set
+  domain 0 name.len=24 name.max=26 name="NT AUTHORITY" name.nul=1 sid=S-1-5
+  domains free=0x00000000
+lookup none count=0 status=0xc000000d
+  names=NULL
+  domains=untouched
+lookup view-local count=1 status=0xc00000dc
+  names=NULL
+  domains=NULL
+lookup null-handle count=1 status=0xc0000008
+  names=NULL
+  domains=untouched
+close status=0x00000000
+winerror 0x00000000=0
+winerror 0x00000107=1301
+winerror 0xc0000073=1332
+winerror 0xc0000022=5
+winerror 0xc0000008=6
+winerror 0xc000000d=87
+dsgetdcname domain=NULL flags=0x0 ret=1355 info=NULL
+dsgetdcname domain=WORKGROUP flags=0x0 ret=1355 info=NULL
+dsgetdcname domain=COMPUTER flags=0x0 ret=1355 info=NULL
+dsgetdcname domain=NULL flags=0x40000010 ret=1355 info=NULL
+
+PartOfDomain : False
+Domain       : WORKGROUP
+Workgroup    : WORKGROUP
+
+

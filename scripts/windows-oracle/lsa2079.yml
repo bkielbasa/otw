@@ -1,0 +1,37 @@
+name: lsa2079
+on:
+  push:
+    branches: [ci-2079]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: LsaLookupSids on a workgroup machine (#2079)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 lsa2079.c advapi32.lib netapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "lsa2079.exe > out\lsa2079.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\lsa2079.txt
+          Write-Host "lsa2079.exe exited with $code"
+          (Get-CimInstance Win32_ComputerSystem | Select-Object PartOfDomain, Domain, Workgroup | Format-List | Out-String) | Add-Content out\lsa2079.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lsa2079-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

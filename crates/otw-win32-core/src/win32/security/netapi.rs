@@ -108,8 +108,12 @@ const GROUPS: &[Group] = &[
 /// The computer's accounts: the token's user (when theirs is one of the
 /// computer's SIDs), the accounts store's, then Guest.
 pub fn users(ctx: &ApiContext) -> Vec<User> {
-    let token = super::handles::effective(ctx);
-    let domain = super::lsa::account_domain(ctx);
+    users_of(&super::handles::effective(ctx))
+}
+
+/// [`users`] as `token`'s user sees them.
+pub(super) fn users_of(token: &super::token::Token) -> Vec<User> {
+    let domain = super::lsa::domain_of(token);
     let in_domain = |sid: &Sid| sid.authority == 5 && sid.sub.len() == 5 && sid.sub[..4] == domain.sub[..];
     let mut users = Vec::new();
     if in_domain(&token.user.sid) {

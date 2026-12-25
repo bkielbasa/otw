@@ -59,6 +59,23 @@ pub const WELL_KNOWN: &[(&str, &str, &str, u32)] = &[
     (NULL, "", "NULL SID", 5),
     (ALL_APP_PACKAGES, "APPLICATION PACKAGE AUTHORITY", "ALL APPLICATION PACKAGES", 5),
     (ALL_RESTRICTED_APP_PACKAGES, "APPLICATION PACKAGE AUTHORITY", "ALL RESTRICTED APPLICATION PACKAGES", 5),
+    // As LookupAccountSidW and LsaLookupSids named them (`lsa2079.c`,
+    // #2079): a token's other groups, the service accounts, and the
+    // domains themselves (SidTypeDomain, 3).
+    ("S-1-5-32-546", "BUILTIN", "Guests", 4),
+    ("S-1-5-19", "NT AUTHORITY", "LOCAL SERVICE", 5),
+    ("S-1-5-20", "NT AUTHORITY", "NETWORK SERVICE", 5),
+    ("S-1-5-15", "NT AUTHORITY", "This Organization", 5),
+    ("S-1-5-113", "NT AUTHORITY", "Local account", 5),
+    ("S-1-5-114", "NT AUTHORITY", "Local account and member of Administrators group", 5),
+    ("S-1-5-64-10", "NT AUTHORITY", "NTLM Authentication", 5),
+    ("S-1-2-0", "", "LOCAL", 5),
+    ("S-1-2-1", "", "CONSOLE LOGON", 5),
+    ("S-1-3-0", "", "CREATOR OWNER", 5),
+    ("S-1-5-80-0", "NT SERVICE", "ALL SERVICES", 5),
+    ("S-1-5-32", "BUILTIN", "BUILTIN", 3),
+    ("S-1-5", "NT Pseudo Domain", "NT Pseudo Domain", 3),
+    ("S-1-16", "Mandatory Label", "Mandatory Label", 3),
 ];
 
 /// The first `count` little-endian DWORDs of the SHA-256 of `text` in

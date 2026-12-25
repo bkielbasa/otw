@@ -5,7 +5,8 @@
 //! LsaNtStatusToWinError, for 32-bit and 64-bit programs, as measured
 //! (`api1852.c`, Server 2025 and 2022, x64 and x86 alike); and
 //! LsaQueryInformationPolicy, with which the MSYS2 runtime learns the
-//! computer's domain at start (#1944, `lsa1944.c`).
+//! computer's domain at start (#1944, `lsa1944.c`). LsaLookupSids and
+//! LsaLookupSids2 are `lsa_lookup`'s (#2079).
 //!
 //! The rights of each SID are OTW's own data in the registry's SECURITY
 //! area (`HKLM\SECURITY\Policy\OTW Account Rights\<SID>`, one value per
@@ -75,7 +76,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "LsaClose" | "LsaFreeMemory" | "LsaNtStatusToWinError" => 1,
         "LsaQueryInformationPolicy" => 3,
         "LsaOpenPolicy" | "LsaAddAccountRights" | "LsaEnumerateAccountRights" => 4,
-        "LsaRemoveAccountRights" => 5,
+        "LsaRemoveAccountRights" | "LsaLookupSids" => 5,
+        "LsaLookupSids2" => 6,
         _ => return None,
     })
 }
@@ -120,7 +122,7 @@ fn keep(sid: &str, rights: &[String]) {
 }
 
 /// A SID at `va`, whole: a 64-bit program's may be above 4 GiB (#2028).
-fn read_sid(memory: &mut dyn GuestMemory, va: u64) -> Option<Sid> {
+pub(super) fn read_sid(memory: &mut dyn GuestMemory, va: u64) -> Option<Sid> {
     if va == 0 {
         return None;
     }
@@ -218,7 +220,12 @@ fn policy(ctx: &ApiContext, class: u32, access: u32) -> Result<Policy, (u32, boo
 /// accounts store's machine id, or the runner's built-in user's when
 /// drive C: has no store), else the store's.
 pub(super) fn account_domain(ctx: &ApiContext) -> Sid {
-    let user = super::handles::effective(ctx).user.sid;
+    domain_of(&super::handles::effective(ctx))
+}
+
+/// [`account_domain`] for `token`'s user.
+pub(super) fn domain_of(token: &super::token::Token) -> Sid {
+    let user = &token.user.sid;
     let machine = if user.authority == 5 && user.sub.len() == 5 && user.sub[0] == 21 {
         [user.sub[1], user.sub[2], user.sub[3]]
     } else {
@@ -272,7 +279,7 @@ fn policy_bytes(policy: &Policy, base: u32, ptr: u32) -> Vec<u8> {
     out
 }
 
-fn handle_access(ctx: &ApiContext, handle: u32) -> Option<u32> {
+pub(super) fn handle_access(ctx: &ApiContext, handle: u32) -> Option<u32> {
     ctx.shared.borrow().ext.find::<Handles>().and_then(|h| h.0.get(&handle).copied())
 }
 
@@ -287,6 +294,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         "LsaNtStatusToWinError" => done(crate::win32::nt::dos_error(args[0])),
+        // The names of SIDs (`lsa_lookup`, #2079).
+        "LsaLookupSids" => super::lsa_lookup::lookup(ctx, memory, args, 1, count),
+        "LsaLookupSids2" => super::lsa_lookup::lookup(ctx, memory, args, 2, count),
         // (system name, &object attributes, access, &handle): the local
         // policy; a handle of OTW's own (a block of the heap, as
         // Windows' is memory of the process).
