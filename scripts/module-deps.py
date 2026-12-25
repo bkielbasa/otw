@@ -208,6 +208,7 @@ MOUNTS = [
     ("crates/otw-fs/src/fat32", "fat32"),
     ("crates/otw-fs/src/ntfs", "ntfs"),
     ("crates/otw-fs/src/update", "update"),
+    ("crates/otw-fs/src/install", "install"),
     ("crates/otw-shader/src/dxbc", "win32/d3d11/dxbc"),
     ("crates/otw-shader/src/bc", "win32/d3d11/bc"),
     ("crates/otw-shader/src/tessellator", "win32/d3d11/tessellator"),

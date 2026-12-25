@@ -35,6 +35,9 @@ pub mod audio;
 pub mod fat32;
 /// A drive's file system, FAT32 or NTFS, behind one interface.
 pub mod filesystem;
+/// Installing OTW onto a computer's disk: what a disk holds, the plan,
+/// the copy (#15).
+pub mod install;
 /// NTFS volumes: read, and written when that is safe.
 pub mod ntfs;
 /// Updates of OTW's own parts from its releases: the signed manifest, the

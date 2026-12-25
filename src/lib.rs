@@ -65,6 +65,9 @@ pub use ::otw_fs::update;
 pub use ::otw_fs::ntfs;
 /// A drive's file system, FAT32 or NTFS, behind one interface.
 pub use ::otw_fs::filesystem;
+/// Installing OTW onto a computer's disk: what a disk holds, the plan,
+/// the copy (#15).
+pub use ::otw_fs::install;
 /// Bare-metal PC machine for boot sectors (separate from the process VM).
 #[cfg(feature = "emulator")]
 pub mod machine;
