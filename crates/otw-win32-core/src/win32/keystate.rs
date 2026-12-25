@@ -15,7 +15,10 @@
 //!
 //! `GuiState::async_keys` is the physical state, set as input becomes
 //! messages (`routed`); `GuiState::keys` is the input's, set as key
-//! messages are taken from the queue (`taken`).
+//! messages are taken from the queue (`taken`). When the keyboard is known
+//! (`held`: the desktop tells of it, or the headless runner's script),
+//! GetAsyncKeyState answers from it, and a process that is not the
+//! foreground reads it in GetKeyState too (#2088).
 
 pub mod held;
 

@@ -1981,6 +1981,7 @@ impl Desktop {
         let moved = (x, y) != input.pointer;
         input.pointer = (x, y);
         let held = input.buttons;
+        otw_vm::win32::keystate::held::buttons(flags & 7); // (whoever gets them, #2088)
         // (Ctrl and Shift held while the shell drags files decide what a
         // drop does, #517.)
         self.shell.set_modifiers(self.input.keyboard.mods);

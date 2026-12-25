@@ -48,7 +48,9 @@ pub fn take_input_for(ctx: &ApiContext, thread: u32) -> Option<RawInput> {
 pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
     let mut shared = ctx.shared.borrow_mut();
     let event = shared.gui.pop_input();
-    if event.is_some() {
+    if let Some(event) = &event {
+        // (Delivered now: the script's keys are the keyboard's from here.)
+        crate::win32::keystate::held::delivered(event);
         shared.gui.last_input = shared.ticks();
         // Input: the program is not idle (#412).
         shared.gui.wait_idle_rounds = 0;
@@ -530,6 +532,10 @@ pub fn take_posted_key(ctx: &ApiContext, thread: u32) -> Option<GuestMessage> {
 pub fn script(gui: &mut GuiState) -> &mut std::collections::VecDeque<String> {
     gui.script.get_or_insert_with(|| {
         let text = std::env::var("OTW_INPUT").unwrap_or_default();
+        // (Its keys are the keyboard's as they are delivered, #2088.)
+        if !text.trim().is_empty() {
+            crate::win32::keystate::held::fed_by_script();
+        }
         text.split(';').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
     })
 }

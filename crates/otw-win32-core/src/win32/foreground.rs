@@ -128,6 +128,10 @@ impl Kernel {
     /// the desktop or OTW's own shell).
     pub fn set_foreground(&mut self, pid: u32, hwnd: u32) {
         let fg = &mut self.foreground;
+        // (No key pressed since, for GetAsyncKeyState, #2088.)
+        if (fg.pid, fg.hwnd) != (pid, hwnd) {
+            crate::win32::keystate::held::foreground_changed();
+        }
         if fg.pid != pid {
             fg.generation += 1;
             fg.allowed = None;

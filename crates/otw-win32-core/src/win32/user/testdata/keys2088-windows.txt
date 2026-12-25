@@ -1,0 +1,198 @@
+== child started: 1
+-- A takes its messages: none
+== start: foreground A
+## start
+R A r ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R F r ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q n ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C n ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q p ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C p ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+## Ctrl down over A, A not taking its messages
+-- SendInput A2 down: 1
+R A r ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8001 lctrl 8001 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R F r ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q n ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C n ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q p ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C p ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A n ks ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KD:11(ctrl 1 k 0)
+## K down and up over A (Ctrl held), A not taking its messages
+-- SendInput 4B down: 1
+-- SendInput 4B up: 1
+R A r ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0001 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R F r ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q n ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C n ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q p ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C p ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A n ks ctrl FF81 lctrl FF81 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KD:4B(ctrl 1 k 1) A.CH:B(ctrl 1 k 1) A.KU:4B(ctrl 1 k 0)
+## Ctrl up over A
+-- SendInput A2 up: 1
+R A r ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R F r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q n ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C n ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q p ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C p ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A n ks ctrl FF81 lctrl FF81 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 81 lctrl 81 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KU:11(ctrl 0 k 0)
+## GetAsyncKeyState's low bit: K down and up, then each reads twice
+-- SendInput 4B down: 1
+-- SendInput 4B up: 1
+-- A takes its messages: A.KD:4B(ctrl 0 k 1) A.CH:6B(ctrl 0 k 1) A.KU:4B(ctrl 0 k 0)
+R A r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R F r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+## K down and up again, the child reads first
+-- SendInput 4B down: 1
+-- SendInput 4B up: 1
+R C r ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0001 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0001 lctrl 0001 shift 0000 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+## Shift down over A, then A makes B the foreground window
+-- SendInput A0 down: 1
+-- A takes its messages: A.KD:4B(ctrl 0 k 1) A.CH:6B(ctrl 0 k 1) A.KU:4B(ctrl 0 k 0) A.KD:10(ctrl 0 k 0)
+-- SetForegroundWindow B from A: 1
+== B made the foreground: foreground none
+R B r ks ctrl 0001 lctrl 0001 shift 0000 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 00 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 8000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl 0001 lctrl 0001 shift FF81 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 81 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 8000 k 0000 caps 0000 lbutton 0000 | msgs ACT:1(ctrl 0 k 0) SETF:0(ctrl 0 k 0)
+R B r ks ctrl 0001 lctrl 0001 shift FF81 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 81 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 8000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl 0001 lctrl 0001 shift FF81 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 81 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 8000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0001 lctrl 0001 shift FF81 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 81 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 8000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl 0001 lctrl 0001 shift FF81 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 81 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 8000 k 0000 caps 0000 lbutton 0000 | msgs none
+## Shift up and K down over B, B not taking its messages
+-- SendInput A0 up: 1
+-- SendInput 4B down: 1
+R B r ks ctrl 0001 lctrl 0001 shift FF81 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 81 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 8001 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl 0001 lctrl 0001 shift FF81 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 81 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0001 lctrl 0001 shift 0001 k FF80 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 80 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl 0001 lctrl 0001 shift 0001 k FF80 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 80 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl 0001 lctrl 0001 shift 0001 k FF80 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 80 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl 0001 lctrl 0001 shift 0001 k FF80 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 80 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs KU:10(ctrl 0 k 0) KD:4B(ctrl 0 k 1) CH:6B(ctrl 0 k 1)
+## K up over B; B takes it
+-- SendInput 4B up: 1
+R B p ks ctrl 0001 lctrl 0001 shift 0001 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 00 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs KU:4B(ctrl 0 k 0)
+## K down over B, B not taking it, then A takes the foreground and Ctrl goes down over A
+-- SendInput 4B down: 1
+-- SetForegroundWindow A from A: 1
+== A again: foreground A
+-- SendInput A2 down: 1
+R B r ks ctrl 0001 lctrl 0001 shift 0001 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 00 caps 00 lbutton 00 | as ctrl 8001 lctrl 8001 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl 0001 lctrl 0001 shift 0001 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl 0001 lctrl 0001 shift 0001 k 0000 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 00 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0001 lctrl 0001 shift 0001 k FF81 caps 0000 lbutton 0000 | kb(1) ctrl 01 lctrl 01 shift 01 k 81 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl FF80 lctrl FF80 shift 0001 k FF81 caps 0000 lbutton 0000 | kb(1) ctrl 80 lctrl 80 shift 01 k 81 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs KD:4B(ctrl 0 k 1) CH:6B(ctrl 0 k 1) ACT:0(ctrl 0 k 1) KILLF:0(ctrl 0 k 1)
+R A p ks ctrl FF80 lctrl FF80 shift 0001 k FF81 caps 0000 lbutton 0000 | kb(1) ctrl 80 lctrl 80 shift 01 k 81 caps 00 lbutton 00 | as ctrl 8000 lctrl 8000 shift 0000 k 8000 caps 0000 lbutton 0000 | msgs A.KD:11(ctrl 1 k 1)
+## Ctrl and K up over A
+-- SendInput A2 up: 1
+-- SendInput 4B up: 1
+R B r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KU:11(ctrl 0 k 1) A.KU:4B(ctrl 0 k 0)
+## Left button down over A, A not taking its messages
+-- SendInput left button down: 1
+R A r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8001 | msgs none
+R B r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R Q r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R F r ks ctrl 0000 lctrl 0000 shift 0001 k 0000 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 00 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R C r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R B n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R Q n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R C n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R B p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R Q p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R C p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R A n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0000 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 00 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs none
+R A p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 8000 | msgs A.LBD:1(ctrl 0 k 0)
+## Left button up over A
+-- SendInput left button up: 1
+R A r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R F r ks ctrl 0000 lctrl 0000 shift 0001 k 0000 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 00 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton FF81 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 81 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.LBU:0(ctrl 0 k 0)
+## Caps Lock down and up over A
+-- SendInput 14 down: 1
+-- SendInput 14 up: 1
+R A r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0001 lbutton 0000 | msgs none
+R B r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R F r ks ctrl 0000 lctrl 0000 shift 0001 k 0000 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 00 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R C p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A n ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0000 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 00 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KD:14(ctrl 0 k 0) A.KU:14(ctrl 0 k 0)
+## B's input attached to A's, then Ctrl down over A, A not taking its messages
+-- AttachThreadInput B to A: 1
+R B r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+-- SendInput A2 down: 1
+R B r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8001 lctrl 8001 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R Q r ks ctrl FF81 lctrl FF81 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 81 lctrl 81 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl FF81 lctrl FF81 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 81 lctrl 81 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KD:11(ctrl 1 k 0)
+R B r ks ctrl FF81 lctrl FF81 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 81 lctrl 81 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+## Ctrl up over A while attached, B takes the messages
+-- SendInput A2 up: 1
+R B r ks ctrl FF81 lctrl FF81 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 81 lctrl 81 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R B p ks ctrl FF81 lctrl FF81 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 81 lctrl 81 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl FF81 lctrl FF81 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 81 lctrl 81 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl 0001 lctrl 0001 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 01 lctrl 01 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KU:11(ctrl 0 k 0)
+## Ctrl down over A, then detached before A takes it
+-- SendInput A2 down: 1
+-- AttachThreadInput B from A: 1
+R B r ks ctrl FF80 lctrl FF80 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 80 lctrl 80 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8001 lctrl 8001 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A r ks ctrl FF80 lctrl FF80 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 80 lctrl 80 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl FF80 lctrl FF80 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 80 lctrl 80 shift 01 k 01 caps 01 lbutton 01 | as ctrl 8000 lctrl 8000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KD:11(ctrl 1 k 0)
+-- SendInput A2 up: 1
+R B r ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs none
+R A p ks ctrl 0000 lctrl 0000 shift 0001 k 0001 caps 0001 lbutton 0001 | kb(1) ctrl 00 lctrl 00 shift 01 k 01 caps 01 lbutton 01 | as ctrl 0000 lctrl 0000 shift 0000 k 0000 caps 0000 lbutton 0000 | msgs A.KU:11(ctrl 0 k 0)
+## Caps Lock again (back as it was)
+-- SendInput 14 down: 1
+-- SendInput 14 up: 1
+-- A takes its messages: A.KD:14(ctrl 0 k 0) A.KU:14(ctrl 0 k 0)
+== end: foreground A
+== done
+exit=0

@@ -148,7 +148,11 @@ fn a_window_handed_the_foreground_has_the_keyboards_keys_before_its_wm_activate(
     for (vk, down) in [(0xA0, false), (0xA2, false), (0xA4, true), (0x73, true)] {
         crate::win32::keystate::held::pressed(vk, down);
     }
-    assert!(key_state(&ctx, &mut program, 0x11), "not yet the keyboard's");
+    // Not the foreground: the keyboard's already, with no message (Ctrl
+    // and Shift up while B is in front, keys2058.c's "B in front" line
+    // on; #2088).
+    let keys: Vec<bool> = [0x11, 0x10, 0x12].iter().map(|&vk| key_state(&ctx, &mut program, vk)).collect();
+    assert_eq!(keys, [false, false, true]);
     // B closed: A activated.
     activate(&ctx, &mut program, 0x10, 1);
     let keys: Vec<bool> = [0x11, 0x10, 0x12].iter().map(|&vk| key_state(&ctx, &mut program, vk)).collect();

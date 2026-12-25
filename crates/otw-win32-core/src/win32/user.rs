@@ -147,6 +147,8 @@ mod keyboard_tests;
 #[cfg(test)]
 mod keyboard2077_tests;
 #[cfg(test)]
+mod keyboard2088_tests;
+#[cfg(test)]
 mod script_tests;
 #[cfg(test)]
 mod deadqueue_tests;

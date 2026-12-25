@@ -1535,8 +1535,18 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "GetKeyState" | "GetAsyncKeyState" => {
-            let shared = ctx.shared.borrow();
             let vk = (args[0] & 0xFF) as usize;
+            // GetAsyncKeyState: the keyboard now, its "pressed since"
+            // bit one for every caller (#2088); as the keys routed here
+            // when nothing tells of the keyboard.
+            if name == "GetAsyncKeyState" {
+                if let Some(state) = crate::win32::keystate::held::asked(vk) {
+                    return ok(state as i16 as i32 as u32);
+                }
+            } else {
+                keys_before_reading(ctx);
+            }
+            let shared = ctx.shared.borrow();
             // GetKeyState: as of the key messages taken; GetAsyncKeyState:
             // the keyboard now (`keystate`).
             let keys = if name == "GetKeyState" { &shared.gui.keys } else { &shared.gui.async_keys };
@@ -1550,6 +1560,7 @@ pub(super) fn dispatch_call(
             })
         }
         "GetKeyboardState" => {
+            keys_before_reading(ctx);
             let mut keys = ctx.shared.borrow().gui.keys.clone();
             for vk in [0x14, 0x90, 0x91] {
                 if vk < keys.len() {

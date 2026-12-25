@@ -52,6 +52,16 @@ pub(super) fn key_state_value(state: u8) -> u32 {
     (if state & 0x80 != 0 { 0xFFFF_FF80 } else { 0 }) | (state & 1) as u32
 }
 
+/// The process reads its key state (GetKeyState, GetKeyboardState): when
+/// it is not the foreground's and no key input waits for it, the state is
+/// the keyboard's (`keystate::held::before_reading`, #2088).
+pub(super) fn keys_before_reading(ctx: &ApiContext) {
+    let foreground = crate::win32::foreground::current().pid;
+    let mut shared = ctx.shared.borrow_mut();
+    let pid = shared.pid;
+    crate::win32::keystate::held::before_reading(&mut shared.gui, pid, foreground);
+}
+
 /// A key message's lParam for `vk` pressed once: repeat count 1, the
 /// key's scan code in bits 16-23 (programs such as Qt's look their key
 /// map up by it) and bit 24 for the keys of the extended set (the
