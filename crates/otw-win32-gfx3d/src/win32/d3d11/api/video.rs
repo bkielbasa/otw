@@ -191,23 +191,26 @@ pub(super) fn side(ctx: &ApiContext, memory: &mut dyn GuestMemory, of: u32, devi
     }
 }
 
-fn u32s<const N: usize>(memory: &mut dyn GuestMemory, at: u32) -> [u32; N] {
+// The structures and outs here are at whole addresses: a 64-bit
+// program's may be above 4 GiB with a low half of 0 (#2028).
+
+fn u32s<const N: usize>(memory: &mut dyn GuestMemory, at: u64) -> [u32; N] {
     let mut out = [0; N];
     for (i, v) in out.iter_mut().enumerate() {
-        *v = u32_at(memory, at + 4 * i as u32);
+        *v = memory.read_u32_at(at + 4 * i as u64).unwrap_or(0);
     }
     out
 }
 
-fn put_u32s(memory: &mut dyn GuestMemory, at: u32, values: &[u32]) {
+fn put_u32s(memory: &mut dyn GuestMemory, at: u64, values: &[u32]) {
     if at != 0 {
         for (i, v) in values.iter().enumerate() {
-            let _ = memory.write_u32(at + 4 * i as u32, *v);
+            let _ = memory.write_u32_at(at + 4 * i as u64, *v);
         }
     }
 }
 
-fn put_u32(memory: &mut dyn GuestMemory, at: u32, value: u32) {
+fn put_u32(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     put_u32s(memory, at, &[value]);
 }
 
@@ -242,51 +245,52 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
 
 fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let Some(Object::VideoDevice { device }) = object(ctx, this) else { return E_INVALIDARG };
-    let made = |memory: &mut dyn GuestMemory, object: Object, out: u32| {
+    let made = |memory: &mut dyn GuestMemory, object: Object, out: u64| {
         let va = making(ctx, Some(device), || new_object(ctx, memory, object));
-        put_ptr(memory, out, va);
+        put_ptr_at(memory, out, va);
         S_OK
     };
     match method {
         // (desc, &enumerator)
         "CreateVideoProcessorEnumerator" => {
-            let content: [u32; 10] = u32s(memory, p(1));
+            let content: [u32; 10] = u32s(memory, w(1));
             // InputWidth, InputHeight, OutputWidth, OutputHeight.
-            if p(1) == 0 || content[3] == 0 || content[4] == 0 || content[7] == 0 || content[8] == 0 {
-                put_ptr(memory, p(2), 0);
+            if w(1) == 0 || content[3] == 0 || content[4] == 0 || content[7] == 0 || content[8] == 0 {
+                put_ptr_at(memory, w(2), 0);
                 return E_INVALIDARG;
             }
-            made(memory, Object::VideoEnumerator(content), p(2))
+            made(memory, Object::VideoEnumerator(content), w(2))
         }
         // (enumerator, rate conversion index, &processor)
         "CreateVideoProcessor" => {
             let Some(Object::VideoEnumerator(content)) = object(ctx, p(1)) else {
-                put_ptr(memory, p(3), 0);
+                put_ptr_at(memory, w(3), 0);
                 return E_INVALIDARG;
             };
             if p(2) != 0 {
-                put_ptr(memory, p(3), 0);
+                put_ptr_at(memory, w(3), 0);
                 return E_INVALIDARG;
             }
-            made(memory, Object::VideoProcessor(Box::new(Processor::new(content))), p(3))
+            made(memory, Object::VideoProcessor(Box::new(Processor::new(content))), w(3))
         }
         // (texture, enumerator, desc, &view)
         "CreateVideoProcessorInputView" | "CreateVideoProcessorOutputView" => {
             let input = method == "CreateVideoProcessorInputView";
-            let out = p(4);
-            let desc: [u32; 4] = if p(3) == 0 { [0; 4] } else { u32s(memory, p(3)) };
+            let out = w(4);
+            let desc: [u32; 4] = if w(3) == 0 { [0; 4] } else { u32s(memory, w(3)) };
             let usable = texture_format(ctx, p(1)).is_some_and(|(format, kind)| kind == Kind::Texture2D && pixels::supported(format));
             // An input view: FourCC, TEXTURE2D (1), mip, array slice; an
             // output view: TEXTURE2D (1) with its mip, or TEXTURE2DARRAY
             // (2) with mip, first slice and count.
             let (dimension, mip, slice) = if input { (desc[1], desc[2], desc[3]) } else { (desc[0], desc[1], if desc[0] == 2 { desc[2] } else { 0 }) };
             let dimension_ok = dimension == 1 || (!input && dimension == 2);
-            if p(3) == 0 || !usable || !dimension_ok || !matches!(object(ctx, p(2)), Some(Object::VideoEnumerator(_))) {
+            if w(3) == 0 || !usable || !dimension_ok || !matches!(object(ctx, p(2)), Some(Object::VideoEnumerator(_))) {
                 if trace() {
                     eprintln!("[d3d] VideoDevice.{method}: refused ({:?}, {desc:?})", texture_format(ctx, p(1)));
                 }
-                put_ptr(memory, out, 0);
+                put_ptr_at(memory, out, 0);
                 return E_INVALIDARG;
             }
             add_ref(ctx, p(1));
@@ -298,24 +302,24 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         "GetVideoDecoderProfile" => E_INVALIDARG,
         // (profile, format, &supported)
         "CheckVideoDecoderFormat" => {
-            put_u32(memory, p(3), 0);
+            put_u32(memory, w(3), 0);
             E_INVALIDARG
         }
         // (desc, &count)
         "GetVideoDecoderConfigCount" => {
-            put_u32(memory, p(2), 0);
+            put_u32(memory, w(2), 0);
             E_INVALIDARG
         }
         "CreateVideoDecoder" | "CreateVideoDecoderOutputView" => {
-            put_ptr(memory, p(3), 0);
+            put_ptr_at(memory, w(3), 0);
             E_INVALIDARG
         }
         "CreateAuthenticatedChannel" => {
-            put_ptr(memory, p(2), 0);
+            put_ptr_at(memory, w(2), 0);
             E_NOTIMPL
         }
         "CreateCryptoSession" => {
-            put_ptr(memory, p(4), 0);
+            put_ptr_at(memory, w(4), 0);
             E_NOTIMPL
         }
         _ => {
@@ -331,34 +335,35 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
 /// and the rest of an enumerator's or processor's methods; a view's.
 fn child_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let Some(object) = object(ctx, this) else { return E_INVALIDARG };
     match (method, &object) {
         ("GetDevice", _) => {
             let device = owner(ctx, this);
-            give(ctx, memory, p(1), device.unwrap_or(0));
+            give_at(ctx, memory, w(1), device.unwrap_or(0));
             0
         }
         ("GetResource", Object::VideoView(v)) => {
-            give(ctx, memory, p(1), v.resource);
+            give_at(ctx, memory, w(1), v.resource);
             0
         }
         ("GetDesc", Object::VideoView(v)) => {
-            put_u32s(memory, p(1), &v.desc);
+            put_u32s(memory, w(1), &v.desc);
             0
         }
         ("GetVideoProcessorContentDesc", Object::VideoEnumerator(content)) => {
-            put_u32s(memory, p(1), content);
+            put_u32s(memory, w(1), content);
             S_OK
         }
         ("GetContentDesc", Object::VideoProcessor(processor)) => {
-            put_u32s(memory, p(1), &processor.content);
+            put_u32s(memory, w(1), &processor.content);
             0
         }
         // D3D11_VIDEO_PROCESSOR_CAPS: DeviceCaps, FeatureCaps,
         // FilterCaps, InputFormatCaps, AutoStreamCaps, StereoCaps,
         // RateConversionCapsCount, MaxInputStreams, MaxStreamStates.
         ("GetVideoProcessorCaps", _) => {
-            put_u32s(memory, p(1), &[DEVICE_CAPS, FEATURE_CAPS, 0, 0, 0, 0, 1, MAX_STREAMS, MAX_STREAMS]);
+            put_u32s(memory, w(1), &[DEVICE_CAPS, FEATURE_CAPS, 0, 0, 0, 0, 1, MAX_STREAMS, MAX_STREAMS]);
             S_OK
         }
         // D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS: no past or future
@@ -367,17 +372,17 @@ fn child_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             if p(1) != 0 {
                 return E_INVALIDARG;
             }
-            put_u32s(memory, p(2), &[0, 0, 2, 0, 0]);
+            put_u32s(memory, w(2), &[0, 0, 2, 0, 0]);
             S_OK
         }
         ("GetRateConversionCaps", _) => {
-            put_u32s(memory, p(1), &[0, 0, 2, 0, 0]);
+            put_u32s(memory, w(1), &[0, 0, 2, 0, 0]);
             0
         }
         // (format, &D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT)
         ("CheckVideoProcessorFormat", _) => {
             let flags = if pixels::supported(p(1)) { FORMAT_INPUT | FORMAT_OUTPUT } else { 0 };
-            put_u32(memory, p(2), flags);
+            put_u32(memory, w(2), flags);
             S_OK
         }
         // (input format, input space, output format, output space,
@@ -385,7 +390,7 @@ fn child_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
         ("CheckVideoProcessorFormatConversion", _) => {
             let known = |space: u32| ColorSpace::from_dxgi(space).is_some();
             let ok = pixels::supported(p(1)) && pixels::supported(p(3)) && known(p(2)) && known(p(4));
-            put_u32(memory, p(5), u32::from(ok));
+            put_u32(memory, w(5), u32::from(ok));
             S_OK
         }
         // No custom rates, no filters.
@@ -399,31 +404,32 @@ fn child_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
     }
 }
 
-fn read_rect(memory: &mut dyn GuestMemory, at: u32) -> [i32; 4] {
+fn read_rect(memory: &mut dyn GuestMemory, at: u64) -> [i32; 4] {
     u32s::<4>(memory, at).map(|v| v as i32)
 }
 
-fn put_rect(memory: &mut dyn GuestMemory, at: u32, r: Option<[i32; 4]>) {
+fn put_rect(memory: &mut dyn GuestMemory, at: u64, r: Option<[i32; 4]>) {
     put_u32s(memory, at, &r.unwrap_or([0; 4]).map(|v| v as u32));
 }
 
-fn floats_at(memory: &mut dyn GuestMemory, at: u32) -> [f32; 4] {
+fn floats_at(memory: &mut dyn GuestMemory, at: u64) -> [f32; 4] {
     u32s::<4>(memory, at).map(f32::from_bits)
 }
 
 fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     if method == "GetDevice" {
         let Some(Object::VideoContext { context }) = object(ctx, this) else { return 0 };
         let device = match object(ctx, context) {
             Some(Object::Context { device }) => device,
             _ => 0,
         };
-        give(ctx, memory, p(1), device);
+        give_at(ctx, memory, w(1), device);
         return 0;
     }
     if method == "VideoProcessorBlt" {
-        return blt(ctx, memory, p(1), p(2), p(4), p(5));
+        return blt(ctx, memory, p(1), p(2), p(4), w(5));
     }
     let Some(name) = method.strip_prefix("VideoProcessor") else {
         // The decoder's and content protection's: there are none.
@@ -447,33 +453,33 @@ fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
     match name {
         // (processor, BOOL, RECT*)
         "SetOutputTargetRect" => {
-            let r = (p(2) != 0).then(|| read_rect(memory, p(3)));
+            let r = (p(2) != 0).then(|| read_rect(memory, w(3)));
             set(&mut |pr| pr.target = r)
         }
         "GetOutputTargetRect" => {
-            put_u32(memory, p(2), u32::from(state.target.is_some()));
-            put_rect(memory, p(3), state.target);
+            put_u32(memory, w(2), u32::from(state.target.is_some()));
+            put_rect(memory, w(3), state.target);
             0
         }
         // (processor, YCbCr, D3D11_VIDEO_COLOR*)
         "SetOutputBackgroundColor" => {
-            let colour = (p(2) != 0, floats_at(memory, p(3)));
+            let colour = (p(2) != 0, floats_at(memory, w(3)));
             set(&mut |pr| pr.background = colour)
         }
         "GetOutputBackgroundColor" => {
-            put_u32(memory, p(2), u32::from(state.background.0));
-            put_u32s(memory, p(3), &state.background.1.map(f32::to_bits));
+            put_u32(memory, w(2), u32::from(state.background.0));
+            put_u32s(memory, w(3), &state.background.1.map(f32::to_bits));
             0
         }
         "SetOutputColorSpace" => {
-            let bits = u32_at(memory, p(2));
+            let [bits] = u32s(memory, w(2));
             set(&mut |pr| {
                 pr.space = bits;
                 pr.space1 = None;
             })
         }
         "GetOutputColorSpace" => {
-            put_u32(memory, p(2), state.space);
+            put_u32(memory, w(2), state.space);
             0
         }
         "SetOutputColorSpace1" => {
@@ -481,7 +487,7 @@ fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
             set(&mut |pr| pr.space1 = Some(space))
         }
         "GetOutputColorSpace1" => {
-            put_u32(memory, p(2), state.space1.unwrap_or(0));
+            put_u32(memory, w(2), state.space1.unwrap_or(0));
             0
         }
         "SetOutputAlphaFillMode" => {
@@ -489,8 +495,8 @@ fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
             set(&mut |pr| pr.alpha_fill = fill)
         }
         "GetOutputAlphaFillMode" => {
-            put_u32s(memory, p(2), &[state.alpha_fill.0]);
-            put_u32s(memory, p(3), &[state.alpha_fill.1]);
+            put_u32s(memory, w(2), &[state.alpha_fill.0]);
+            put_u32s(memory, w(3), &[state.alpha_fill.1]);
             0
         }
         // (processor, BOOL, SIZE): a SIZE by value, one register on x64,
@@ -501,8 +507,8 @@ fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
             set(&mut |pr| pr.constriction = (enabled, size))
         }
         "GetOutputConstriction" => {
-            put_u32(memory, p(2), u32::from(state.constriction.0));
-            put_u32s(memory, p(3), &[state.constriction.1 as u32, (state.constriction.1 >> 32) as u32]);
+            put_u32(memory, w(2), u32::from(state.constriction.0));
+            put_u32s(memory, w(3), &[state.constriction.1 as u32, (state.constriction.1 >> 32) as u32]);
             0
         }
         "SetOutputStereoMode" => {
@@ -510,7 +516,7 @@ fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
             set(&mut |pr| pr.stereo = on)
         }
         "GetOutputStereoMode" => {
-            put_u32(memory, p(2), u32::from(state.stereo));
+            put_u32(memory, w(2), u32::from(state.stereo));
             0
         }
         "SetOutputShaderUsage" => {
@@ -518,27 +524,27 @@ fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
             set(&mut |pr| pr.shader_usage = on)
         }
         "GetOutputShaderUsage" => {
-            put_u32(memory, p(2), u32::from(state.shader_usage));
+            put_u32(memory, w(2), u32::from(state.shader_usage));
             0
         }
         // (processor, type, size, data)
         "SetOutputHDRMetaData" => {
-            let data = bytes(memory, p(4), p(3).min(4096) as usize);
+            let data = bytes_at(memory, w(4), p(3).min(4096) as usize);
             let kind = p(2);
             set(&mut |pr| pr.hdr = (kind, data.clone()))
         }
         "GetOutputHDRMetaData" => {
-            put_u32(memory, p(2), state.hdr.0);
-            if p(4) != 0 {
+            put_u32(memory, w(2), state.hdr.0);
+            if w(4) != 0 {
                 let n = (p(3) as usize).min(state.hdr.1.len());
-                let _ = memory.write_bytes(p(4), &state.hdr.1[..n]);
+                let _ = memory.write_bytes_at(w(4), &state.hdr.1[..n]);
             }
             0
         }
         // No driver extensions.
         "SetOutputExtension" | "GetOutputExtension" | "SetStreamExtension" | "GetStreamExtension" => E_INVALIDARG,
         "GetBehaviorHints" => {
-            put_u32(memory, p(7), 0);
+            put_u32(memory, w(7), 0);
             S_OK
         }
         _ => stream_call(ctx, memory, name, proc, stream, &s, a),
@@ -548,6 +554,7 @@ fn context_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
 /// VideoProcessorSetStream* and GetStream*: (processor, stream, ...).
 fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc: u32, stream: usize, s: &StreamState, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let set = |f: &mut dyn FnMut(&mut StreamState)| {
         with_processor(ctx, proc, |pr| f(&mut pr.streams[stream]));
         0
@@ -558,18 +565,18 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
             set(&mut |s| s.frame_format = v)
         }
         "GetStreamFrameFormat" => {
-            put_u32(memory, p(3), s.frame_format);
+            put_u32(memory, w(3), s.frame_format);
             0
         }
         "SetStreamColorSpace" => {
-            let bits = u32_at(memory, p(3));
+            let [bits] = u32s(memory, w(3));
             set(&mut |s| {
                 s.space = bits;
                 s.space1 = None;
             })
         }
         "GetStreamColorSpace" => {
-            put_u32(memory, p(3), s.space);
+            put_u32(memory, w(3), s.space);
             0
         }
         "SetStreamColorSpace1" => {
@@ -577,30 +584,30 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
             set(&mut |s| s.space1 = Some(space))
         }
         "GetStreamColorSpace1" => {
-            put_u32(memory, p(3), s.space1.unwrap_or(0));
+            put_u32(memory, w(3), s.space1.unwrap_or(0));
             0
         }
         // (processor, stream, rate, repeat, DXGI_RATIONAL*)
         "SetStreamOutputRate" => {
-            let custom = if p(5) == 0 { [0, 0] } else { u32s(memory, p(5)) };
+            let custom = if w(5) == 0 { [0, 0] } else { u32s(memory, w(5)) };
             let rate = (p(3), p(4) != 0, custom);
             set(&mut |s| s.rate = rate)
         }
         "GetStreamOutputRate" => {
-            put_u32(memory, p(3), s.rate.0);
-            put_u32(memory, p(4), u32::from(s.rate.1));
-            put_u32s(memory, p(5), &s.rate.2);
+            put_u32(memory, w(3), s.rate.0);
+            put_u32(memory, w(4), u32::from(s.rate.1));
+            put_u32s(memory, w(5), &s.rate.2);
             0
         }
         "SetStreamSourceRect" | "SetStreamDestRect" => {
-            let r = (p(3) != 0).then(|| read_rect(memory, p(4)));
+            let r = (p(3) != 0).then(|| read_rect(memory, w(4)));
             let source = name == "SetStreamSourceRect";
             set(&mut |s| if source { s.source = r } else { s.dest = r })
         }
         "GetStreamSourceRect" | "GetStreamDestRect" => {
             let r = if name == "GetStreamSourceRect" { s.source } else { s.dest };
-            put_u32(memory, p(3), u32::from(r.is_some()));
-            put_rect(memory, p(4), r);
+            put_u32(memory, w(3), u32::from(r.is_some()));
+            put_rect(memory, w(4), r);
             0
         }
         // (processor, stream, BOOL, FLOAT)
@@ -610,32 +617,32 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
             set(&mut |s| s.alpha = alpha)
         }
         "GetStreamAlpha" => {
-            put_u32(memory, p(3), u32::from(s.alpha.0));
-            put_u32(memory, p(4), s.alpha.1.to_bits());
+            put_u32(memory, w(3), u32::from(s.alpha.0));
+            put_u32(memory, w(4), s.alpha.1.to_bits());
             0
         }
         // (processor, stream, count, entries)
         "SetStreamPalette" => {
-            let entries: Vec<u32> = (0..p(3).min(256)).map(|i| u32_at(memory, p(4) + 4 * i)).collect();
+            let entries: Vec<u32> = (0..p(3).min(256)).map(|i| u32s::<1>(memory, w(4) + 4 * u64::from(i))[0]).collect();
             set(&mut |s| s.palette = entries.clone())
         }
         "GetStreamPalette" => {
             let n = (p(3) as usize).min(256);
             let mut entries = s.palette.clone();
             entries.resize(n, 0);
-            put_u32s(memory, p(4), &entries);
+            put_u32s(memory, w(4), &entries);
             0
         }
         // (processor, stream, BOOL, source DXGI_RATIONAL*, dest DXGI_RATIONAL*)
         "SetStreamPixelAspectRatio" => {
-            let (from, to): ([u32; 2], [u32; 2]) = (u32s(memory, p(4)), u32s(memory, p(5)));
+            let (from, to): ([u32; 2], [u32; 2]) = (u32s(memory, w(4)), u32s(memory, w(5)));
             let aspect = (p(3) != 0, [from[0], from[1], to[0], to[1]]);
             set(&mut |s| s.aspect = aspect)
         }
         "GetStreamPixelAspectRatio" => {
-            put_u32(memory, p(3), u32::from(s.aspect.0));
-            put_u32s(memory, p(4), &s.aspect.1[..2]);
-            put_u32s(memory, p(5), &s.aspect.1[2..]);
+            put_u32(memory, w(3), u32::from(s.aspect.0));
+            put_u32s(memory, w(4), &s.aspect.1[..2]);
+            put_u32s(memory, w(5), &s.aspect.1[2..]);
             0
         }
         // (processor, stream, BOOL, FLOAT lower, FLOAT upper)
@@ -645,9 +652,9 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
             set(&mut |s| s.luma_key = key)
         }
         "GetStreamLumaKey" => {
-            put_u32(memory, p(3), u32::from(s.luma_key.0));
-            put_u32(memory, p(4), s.luma_key.1);
-            put_u32(memory, p(5), s.luma_key.2);
+            put_u32(memory, w(3), u32::from(s.luma_key.0));
+            put_u32(memory, w(4), s.luma_key.1);
+            put_u32(memory, w(5), s.luma_key.2);
             0
         }
         // (processor, stream, BOOL, format, left view frame 0, base view
@@ -658,7 +665,7 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
         }
         "GetStreamStereoFormat" => {
             for i in 0..6 {
-                put_u32(memory, p(3 + i), s.stereo[i]);
+                put_u32(memory, w(3 + i), s.stereo[i]);
             }
             0
         }
@@ -667,7 +674,7 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
             set(&mut |s| s.auto_processing = on)
         }
         "GetStreamAutoProcessingMode" => {
-            put_u32(memory, p(3), u32::from(s.auto_processing));
+            put_u32(memory, w(3), u32::from(s.auto_processing));
             0
         }
         // (processor, stream, filter, BOOL, level): the processor has no
@@ -684,8 +691,8 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
         }
         "GetStreamFilter" => {
             let (on, level) = s.filters.get(p(3) as usize).copied().unwrap_or((false, 0));
-            put_u32(memory, p(4), u32::from(on));
-            put_u32(memory, p(5), level);
+            put_u32(memory, w(4), u32::from(on));
+            put_u32(memory, w(5), level);
             0
         }
         // (processor, stream, BOOL, D3D11_VIDEO_PROCESSOR_ROTATION)
@@ -694,8 +701,8 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
             set(&mut |s| s.rotation = rotation)
         }
         "GetStreamRotation" => {
-            put_u32(memory, p(3), u32::from(s.rotation.0));
-            put_u32(memory, p(4), s.rotation.1);
+            put_u32(memory, w(3), u32::from(s.rotation.0));
+            put_u32(memory, w(4), s.rotation.1);
             0
         }
         // (processor, stream, BOOL, flip horizontal, flip vertical)
@@ -704,22 +711,22 @@ fn stream_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, proc:
             set(&mut |s| s.mirror = mirror)
         }
         "GetStreamMirror" => {
-            put_u32(memory, p(3), u32::from(s.mirror.0));
-            put_u32(memory, p(4), u32::from(s.mirror.1));
-            put_u32(memory, p(5), u32::from(s.mirror.2));
+            put_u32(memory, w(3), u32::from(s.mirror.0));
+            put_u32(memory, w(4), u32::from(s.mirror.1));
+            put_u32(memory, w(5), u32::from(s.mirror.2));
             0
         }
         // (processor, stream, type, size, data)
         "SetStreamHDRMetaData" => {
-            let data = bytes(memory, p(5), p(4).min(4096) as usize);
+            let data = bytes_at(memory, w(5), p(4).min(4096) as usize);
             let kind = p(3);
             set(&mut |s| s.hdr = (kind, data.clone()))
         }
         "GetStreamHDRMetaData" => {
-            put_u32(memory, p(3), s.hdr.0);
-            if p(5) != 0 {
+            put_u32(memory, w(3), s.hdr.0);
+            if w(5) != 0 {
                 let n = (p(4) as usize).min(s.hdr.1.len());
-                let _ = memory.write_bytes(p(5), &s.hdr.1[..n]);
+                let _ = memory.write_bytes_at(w(5), &s.hdr.1[..n]);
             }
             0
         }
@@ -753,7 +760,7 @@ fn view_target(ctx: &ApiContext, view: u32, kind: Kind) -> Option<(u32, usize, u
 /// count, D3D11_VIDEO_PROCESSOR_STREAM[]): each enabled stream, in
 /// order, into the output view's texture; the background where none
 /// shows.
-fn blt(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc: u32, view: u32, count: u32, streams: u32) -> u64 {
+fn blt(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc: u32, view: u32, count: u32, streams: u64) -> u64 {
     let Some(state) = processor(ctx, proc) else { return E_INVALIDARG };
     let Some((out_id, out_sub, out_format, out_w, out_h)) = view_target(ctx, view, Kind::VideoProcessorOutputView) else {
         return E_INVALIDARG;
@@ -768,12 +775,14 @@ fn blt(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc: u32, view: u32, cou
     let p = ptr(memory);
     let (stride, input_at) = if p == 8 { (72, 32) } else { (44, 24) };
     let mut inputs = Vec::new();
-    for i in 0..count {
+    for i in 0..u64::from(count) {
+        // (The array whole: a 64-bit program's may be above 4 GiB.)
         let at = streams + i * stride;
-        if u32_at(memory, at) == 0 {
+        if memory.read_u32_at(at).unwrap_or(0) == 0 {
             continue;
         }
-        let input = get_ptr(memory, at + input_at);
+        // An input view: one of OTW's objects, below 4 GiB.
+        let input = memory.read_ptr_at(at + input_at).unwrap_or(0) as u32;
         let Some(target) = view_target(ctx, input, Kind::VideoProcessorInputView) else {
             if trace() {
                 eprintln!("[d3d] VideoProcessorBlt: stream {i}'s input {input:#x} is no input view");
@@ -832,6 +841,10 @@ fn blt(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc: u32, view: u32, cou
     }
     S_OK
 }
+
+#[cfg(test)]
+#[path = "video/high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

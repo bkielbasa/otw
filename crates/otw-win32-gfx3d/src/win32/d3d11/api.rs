@@ -28,7 +28,7 @@ use super::pipeline::{
     SoEntry, StencilOps, StreamOutput, Texture, VertexBuffer, View,
 };
 use crate::kernel::pe::ImportName;
-use crate::win32::{raster, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{raster, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 mod compiler;
 mod composition;
@@ -657,20 +657,27 @@ fn cstr(memory: &mut dyn GuestMemory, at: u32) -> String {
     String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
 }
 
+/// [`cstr`] at a whole address (a 64-bit program's, #2028).
+fn cstr_at(memory: &mut dyn GuestMemory, at: u64) -> String {
+    String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, at)).into_owned()
+}
+
 /// D3D11_SUBRESOURCE_DATA entries: (pointer, row pitch, slice pitch);
-/// 16 bytes each for a 64-bit program, 12 for a 32-bit one.
-fn initial_data(memory: &mut dyn GuestMemory, at: u32, index: u32) -> Option<(u32, u32, u32)> {
+/// 16 bytes each for a 64-bit program, 12 for a 32-bit one. The array
+/// and the pointers in it whole (a 64-bit program's, #2028).
+fn initial_data(memory: &mut dyn GuestMemory, at: u64, index: u32) -> Option<(u64, u32, u32)> {
     if at == 0 {
         return None;
     }
-    let p = ptr(memory);
-    let entry = at + index * (p + 8);
-    Some((get_ptr(memory, entry), u32_at(memory, entry + p), u32_at(memory, entry + p + 4)))
+    let p = u64::from(ptr(memory));
+    let entry = at + u64::from(index) * (p + 8);
+    let word = |memory: &mut dyn GuestMemory, at: u64| memory.read_u32_at(at).unwrap_or(0);
+    Some((memory.read_ptr_at(entry).unwrap_or(0), word(memory, entry + p), word(memory, entry + p + 4)))
 }
 
 /// Copy rows of a subresource from the program (rows `pitch` apart; of
-/// a block-compressed texture, rows of blocks).
-fn upload(memory: &mut dyn GuestMemory, texture: &mut Texture, subresource: usize, mip: u32, from: u32, pitch: u32, slice_pitch: u32) {
+/// a block-compressed texture, rows of blocks), at a whole address.
+fn upload(memory: &mut dyn GuestMemory, texture: &mut Texture, subresource: usize, mip: u32, from: u64, pitch: u32, slice_pitch: u32) {
     let (w, h, d) = texture.mip_elements(mip);
     let row = w as usize * texture.element_size();
     let pitch = if pitch == 0 { row as u32 } else { pitch };
@@ -678,8 +685,8 @@ fn upload(memory: &mut dyn GuestMemory, texture: &mut Texture, subresource: usiz
     let Some(data) = texture.data.get_mut(subresource) else { return };
     for z in 0..d {
         for y in 0..h {
-            let at = (z * slice_pitch + y * pitch) as u32;
-            if let Some(src) = memory.read_bytes(from + at, row) {
+            let at = u64::from(z * slice_pitch + y * pitch);
+            if let Some(src) = memory.read_bytes_at(from + at, row) {
                 let to = (z as usize * h as usize + y as usize) * row;
                 data[to..to + row].copy_from_slice(&src);
             }
@@ -687,8 +694,10 @@ fn upload(memory: &mut dyn GuestMemory, texture: &mut Texture, subresource: usiz
     }
 }
 
-fn read_blend(memory: &mut dyn GuestMemory, at: u32) -> (BlendState, Vec<u8>) {
-    let desc = bytes(memory, at, 264);
+// The state descriptions at whole addresses (a 64-bit program's, #2028).
+
+fn read_blend(memory: &mut dyn GuestMemory, at: u64) -> (BlendState, Vec<u8>) {
+    let desc = bytes_at(memory, at, 264);
     let mut state = BlendState { independent: le32(&desc, 4) != 0, ..BlendState::default() };
     for (i, target) in state.targets.iter_mut().enumerate() {
         let base = 8 + i * 32;
@@ -707,8 +716,8 @@ fn read_blend(memory: &mut dyn GuestMemory, at: u32) -> (BlendState, Vec<u8>) {
     (state, desc)
 }
 
-fn read_depth_stencil(memory: &mut dyn GuestMemory, at: u32) -> (DepthStencilState, Vec<u8>) {
-    let desc = bytes(memory, at, 52);
+fn read_depth_stencil(memory: &mut dyn GuestMemory, at: u64) -> (DepthStencilState, Vec<u8>) {
+    let desc = bytes_at(memory, at, 52);
     let ops = |base: usize| StencilOps { fail: le32(&desc, base), depth_fail: le32(&desc, base + 4), pass: le32(&desc, base + 8), func: le32(&desc, base + 12) };
     let state = DepthStencilState {
         depth: le32(&desc, 0) != 0,
@@ -723,8 +732,8 @@ fn read_depth_stencil(memory: &mut dyn GuestMemory, at: u32) -> (DepthStencilSta
     (state, desc)
 }
 
-fn read_rasterizer(memory: &mut dyn GuestMemory, at: u32) -> (RasterizerState, Vec<u8>) {
-    let desc = bytes(memory, at, 40);
+fn read_rasterizer(memory: &mut dyn GuestMemory, at: u64) -> (RasterizerState, Vec<u8>) {
+    let desc = bytes_at(memory, at, 40);
     let state = RasterizerState {
         wireframe: le32(&desc, 0) == 2,
         cull: le32(&desc, 4),
@@ -738,8 +747,8 @@ fn read_rasterizer(memory: &mut dyn GuestMemory, at: u32) -> (RasterizerState, V
     (state, desc)
 }
 
-fn read_sampler(memory: &mut dyn GuestMemory, at: u32) -> (Sampler, Vec<u8>) {
-    let desc = bytes(memory, at, 52);
+fn read_sampler(memory: &mut dyn GuestMemory, at: u64) -> (Sampler, Vec<u8>) {
+    let desc = bytes_at(memory, at, 52);
     let f = |at: usize| f32::from_bits(le32(&desc, at));
     let sampler = Sampler {
         filter: le32(&desc, 0),
@@ -993,16 +1002,16 @@ fn query_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u
 /// on ANGLE D3D device"), and Firefox's RenderDXGITextureHost drops one
 /// as an "obsoleted device"'s, so a WebGL canvas drawn on ANGLE's own
 /// device composited black (#218).
-fn open_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, resource: u32, iid_at: u32, out: u32) -> u64 {
+fn open_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, resource: u32, iid_at: u64, out: u64) -> u64 {
     let Some(Object::Resource { kind, id, desc }) = object(ctx, resource) else {
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return E_INVALIDARG;
     };
     if owner(ctx, resource) == Some(device) {
-        return query(ctx, memory, resource, iid_at, out);
+        return query_at(ctx, memory, resource, iid_at, out);
     }
     let opened = making(ctx, Some(device), || new_object(ctx, memory, Object::Resource { kind, id, desc }));
-    let hr = query(ctx, memory, opened, iid_at, out);
+    let hr = query_at(ctx, memory, opened, iid_at, out);
     // The program holds what the query gave it, or nothing.
     release(ctx, opened);
     hr
@@ -1106,7 +1115,10 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
 fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str, a: &[u64]) -> u64 {
     let this = a.first().copied().unwrap_or(0) as u32;
     match method {
-        "QueryInterface" => return query(ctx, memory, this, a[1] as u32, a[2] as u32),
+        // (The IID and the out whole: a 64-bit program's above 4 GiB were
+        // read and written at their low halves, and every interface was
+        // E_NOINTERFACE, #2028.)
+        "QueryInterface" => return query_at(ctx, memory, this, a.get(1).copied().unwrap_or(0), a.get(2).copied().unwrap_or(0)),
         "AddRef" => {
             add_ref(ctx, this);
             return ctx.shared.borrow().ext.get::<State>().objects.get(&this).map_or(0, |(_, r)| u64::from(*r));
@@ -1115,7 +1127,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         "SetPrivateData" | "SetPrivateDataInterface" => return S_OK,
         "GetPrivateData" => {
             if a.get(2).copied().unwrap_or(0) != 0 {
-                let _ = memory.write_u32(a[2] as u32, 0);
+                let _ = memory.write_u32_at(a[2], 0);
             }
             return DXGI_ERROR_NOT_FOUND;
         }

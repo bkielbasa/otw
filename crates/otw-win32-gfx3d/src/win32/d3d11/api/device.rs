@@ -40,14 +40,17 @@ fn format_support(format: u32) -> u32 {
     bits
 }
 
-fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, desc_at: u32, init: u32, out: u32) -> u64 {
+// The descriptions, data and outs here are at whole addresses: a 64-bit
+// program's may be above 4 GiB with a low half of 0 (#2028).
+
+fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, desc_at: u64, init: u64, out: u64) -> u64 {
     // TEXTURE1D_DESC 28 bytes, TEXTURE2D_DESC 44, TEXTURE3D_DESC 36.
     let size = match kind {
         Kind::Texture1D => 28,
         Kind::Texture2D => 44,
         _ => 36,
     };
-    let mut desc = bytes(memory, desc_at, size);
+    let mut desc = bytes_at(memory, desc_at, size);
     let (width, height, depth, mips, array, format, rest) = match kind {
         Kind::Texture1D => (le32(&desc, 0), 1, 1, le32(&desc, 4), le32(&desc, 8), le32(&desc, 12), 16),
         Kind::Texture2D => (le32(&desc, 0), le32(&desc, 4), 1, le32(&desc, 8), le32(&desc, 12), le32(&desc, 16), 28),
@@ -63,11 +66,11 @@ fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, de
         if trace() {
             eprintln!("[d3d] Create{kind:?}: format {format}, {width}x{height}x{depth} [{array}]: refused");
         }
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return E_INVALIDARG;
     }
     if Texture::bytes_of(format, width, height, depth, array, mips) > pipeline::TEXTURE_LARGEST {
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return E_OUTOFMEMORY;
     }
     if out == 0 {
@@ -112,7 +115,7 @@ fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, de
     };
     let id = new_resource(ctx, resource);
     let va = new_object(ctx, memory, Object::Resource { kind, id, desc });
-    put_ptr(memory, out, va);
+    put_ptr_at(memory, out, va);
     S_OK
 }
 
@@ -133,9 +136,9 @@ fn view_desc_size(kind: Kind) -> usize {
     }
 }
 
-fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resource_va: u32, desc_at: u32, out: u32) -> u64 {
+fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resource_va: u32, desc_at: u64, out: u64) -> u64 {
     let Some(Object::Resource { id, kind: resource_kind, .. }) = object(ctx, resource_va) else {
-        put_ptr(memory, out, 0);
+        put_ptr_at(memory, out, 0);
         return E_INVALIDARG;
     };
     let (texture_format, array, mips, buffer_len) = {
@@ -147,7 +150,7 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
         }
     };
     let size = view_desc_size(kind);
-    let mut desc = bytes(memory, desc_at, size);
+    let mut desc = bytes_at(memory, desc_at, size);
     let mut view = View { resource: id, ..View::default() };
     if desc_at == 0 {
         // The whole resource, in its own format.
@@ -283,11 +286,11 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
     }
     add_ref(ctx, resource_va);
     let va = new_object(ctx, memory, Object::View { kind, view, resource: resource_va, desc });
-    put_ptr(memory, out, va);
+    put_ptr_at(memory, out, va);
     S_OK
 }
 
-fn create_shader(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, code: u32, length: u32, linkage: u32, out: u32) -> u64 {
+fn create_shader(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, code: u64, length: u32, linkage: u32, out: u64) -> u64 {
     create_shader_with(ctx, memory, kind, code, length, linkage, out, None)
 }
 
@@ -298,10 +301,10 @@ fn create_shader_with(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     kind: Kind,
-    code: u32,
+    code: u64,
     length: u32,
     linkage: u32,
-    out: u32,
+    out: u64,
     stream_output: Option<Arc<StreamOutput>>,
 ) -> u64 {
     // Stream output without a geometry shader: the vertex shader's
@@ -309,12 +312,12 @@ fn create_shader_with(
     let shader = if code == 0 && stream_output.is_some() {
         None
     } else {
-        let bytecode = bytes(memory, code, length.min(16 << 20) as usize);
+        let bytecode = bytes_at(memory, code, length.min(16 << 20) as usize);
         match Shader::parse(&bytecode) {
             Ok(shader) => Some(Arc::new(shader)),
             Err(error) => {
                 eprintln!("[d3d] Create{kind:?}: {error}");
-                put_ptr(memory, out, 0);
+                put_ptr_at(memory, out, 0);
                 return E_INVALIDARG;
             }
         }
@@ -326,7 +329,7 @@ fn create_shader_with(
         shaders.push(s.clone());
     }
     let va = new_object(ctx, memory, Object::Shader(kind, shader, stream_output));
-    put_ptr(memory, out, va);
+    put_ptr_at(memory, out, va);
     S_OK
 }
 
@@ -334,52 +337,55 @@ fn create_shader_with(
 /// the semantic's name (a pointer), its index, then the first component,
 /// the count and the buffer as bytes), the buffers' strides and the
 /// rasterized stream.
-fn read_stream_output(memory: &mut dyn GuestMemory, entries: u32, count: u32, strides: u32, stride_count: u32, rasterized: u32) -> StreamOutput {
-    let size = ptr(memory);
+fn read_stream_output(memory: &mut dyn GuestMemory, entries: u64, count: u32, strides: u64, stride_count: u32, rasterized: u32) -> StreamOutput {
+    let size = u64::from(ptr(memory));
     let entry_size = 8 + 2 * size;
+    let word = |memory: &mut dyn GuestMemory, at: u64| memory.read_u32_at(at).unwrap_or(0);
     let mut so = StreamOutput { rasterized, ..StreamOutput::default() };
-    for i in 0..count.min(64) {
+    for i in 0..u64::from(count.min(64)) {
         let at = entries + i * entry_size;
-        let name_at = get_ptr(memory, at + size);
-        let name = (name_at != 0).then(|| cstr(memory, name_at)).filter(|n| !n.eq_ignore_ascii_case("$SKIP") && !n.starts_with('$'));
-        let packed = bytes(memory, at + 2 * size + 4, 3);
+        let name_at = memory.read_ptr_at(at + size).unwrap_or(0);
+        let name = (name_at != 0).then(|| cstr_at(memory, name_at)).filter(|n| !n.eq_ignore_ascii_case("$SKIP") && !n.starts_with('$'));
+        let packed = bytes_at(memory, at + 2 * size + 4, 3);
         so.entries.push(SoEntry {
-            stream: u32_at(memory, at),
+            stream: word(memory, at),
             name,
-            index: u32_at(memory, at + 2 * size),
+            index: word(memory, at + 2 * size),
             start: u32::from(packed[0]),
             count: u32::from(packed[1]),
             slot: u32::from(packed[2]),
         });
     }
-    for i in 0..stride_count.min(4) {
-        so.strides[i as usize] = u32_at(memory, strides + 4 * i);
+    for i in 0..u64::from(stride_count.min(4)) {
+        so.strides[i as usize] = word(memory, strides + 4 * i);
     }
     so
 }
 
 pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    // A pointer whole: a 64-bit program's may be above 4 GiB (#2028).
+    let w = |i: usize| a.get(i).copied().unwrap_or(0);
     match method {
         "CreateBuffer" => {
             // D3D11_BUFFER_DESC: size, usage, bind, CPU access, misc, stride.
-            let desc = bytes(memory, p(1), 24);
+            let desc = bytes_at(memory, w(1), 24);
             let size = le32(&desc, 0);
             if size == 0 || size > 1 << 30 {
-                put_ptr(memory, p(3), 0);
+                put_ptr_at(memory, w(3), 0);
                 return E_INVALIDARG;
             }
             // (As a texture: no more than OTW's heap can give, #351.)
             if u64::from(size) > pipeline::TEXTURE_LARGEST {
-                put_ptr(memory, p(3), 0);
+                put_ptr_at(memory, w(3), 0);
                 return E_OUTOFMEMORY;
             }
-            if p(3) == 0 {
+            if w(3) == 0 {
                 return S_FALSE;
             }
             let mut data = vec![0u8; size as usize];
-            if let Some((from, _, _)) = initial_data(memory, p(2), 0) {
-                if let Some(initial) = memory.read_bytes(from, size as usize) {
+            if let Some((from, _, _)) = initial_data(memory, w(2), 0) {
+                if let Some(initial) = memory.read_bytes_at(from, size as usize) {
                     data.copy_from_slice(&initial);
                 }
             }
@@ -397,30 +403,30 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
             };
             let id = new_resource(ctx, resource);
             let va = new_object(ctx, memory, Object::Resource { kind: Kind::Buffer, id, desc });
-            put_ptr(memory, p(3), va);
+            put_ptr_at(memory, w(3), va);
             S_OK
         }
-        "CreateTexture1D" => create_texture(ctx, memory, Kind::Texture1D, p(1), p(2), p(3)),
-        "CreateTexture2D" => create_texture(ctx, memory, Kind::Texture2D, p(1), p(2), p(3)),
-        "CreateTexture3D" => create_texture(ctx, memory, Kind::Texture3D, p(1), p(2), p(3)),
-        "CreateShaderResourceView" => create_view(ctx, memory, Kind::ShaderResourceView, p(1), p(2), p(3)),
-        "CreateRenderTargetView" => create_view(ctx, memory, Kind::RenderTargetView, p(1), p(2), p(3)),
-        "CreateDepthStencilView" => create_view(ctx, memory, Kind::DepthStencilView, p(1), p(2), p(3)),
-        "CreateUnorderedAccessView" => create_view(ctx, memory, Kind::UnorderedAccessView, p(1), p(2), p(3)),
+        "CreateTexture1D" => create_texture(ctx, memory, Kind::Texture1D, w(1), w(2), w(3)),
+        "CreateTexture2D" => create_texture(ctx, memory, Kind::Texture2D, w(1), w(2), w(3)),
+        "CreateTexture3D" => create_texture(ctx, memory, Kind::Texture3D, w(1), w(2), w(3)),
+        "CreateShaderResourceView" => create_view(ctx, memory, Kind::ShaderResourceView, p(1), w(2), w(3)),
+        "CreateRenderTargetView" => create_view(ctx, memory, Kind::RenderTargetView, p(1), w(2), w(3)),
+        "CreateDepthStencilView" => create_view(ctx, memory, Kind::DepthStencilView, p(1), w(2), w(3)),
+        "CreateUnorderedAccessView" => create_view(ctx, memory, Kind::UnorderedAccessView, p(1), w(2), w(3)),
         "CreateInputLayout" => {
             // (descs, count, VS bytecode, length, &layout);
             // D3D11_INPUT_ELEMENT_DESC is the semantic's name (a pointer)
             // and six UINTs: 32 bytes for a 64-bit program, 28 for a
             // 32-bit one.
-            let (descs, count, out) = (p(1), p(2), p(5));
+            let (descs, count, out) = (w(1), p(2), w(5));
             let mut elements: Vec<InputElement> = Vec::new();
             let mut next_offset: HashMap<u32, u32> = HashMap::new();
-            let size = ptr(memory);
-            for i in 0..count.min(32) {
+            let size = u64::from(ptr(memory));
+            for i in 0..u64::from(count.min(32)) {
                 let at = descs + i * (size + 24);
-                let name_at = get_ptr(memory, at);
-                let name = cstr(memory, name_at);
-                let field = |memory: &mut dyn GuestMemory, n: u32| u32_at(memory, at + size + 4 * n);
+                let name_at = memory.read_ptr_at(at).unwrap_or(0);
+                let name = cstr_at(memory, name_at);
+                let field = |memory: &mut dyn GuestMemory, n: u64| memory.read_u32_at(at + size + 4 * n).unwrap_or(0);
                 let (index, format, slot, offset, class, step) =
                     (field(memory, 0), field(memory, 1), field(memory, 2), field(memory, 3), field(memory, 4), field(memory, 5));
                 let offset = if offset == u32::MAX { next_offset.get(&slot).copied().unwrap_or(0) } else { offset };
@@ -431,76 +437,76 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
                 return S_FALSE;
             }
             let va = new_object(ctx, memory, Object::InputLayout(Arc::new(elements)));
-            put_ptr(memory, out, va);
+            put_ptr_at(memory, out, va);
             S_OK
         }
-        "CreateVertexShader" => create_shader(ctx, memory, Kind::VertexShader, p(1), p(2), p(3), p(4)),
-        "CreatePixelShader" => create_shader(ctx, memory, Kind::PixelShader, p(1), p(2), p(3), p(4)),
-        "CreateGeometryShader" => create_shader(ctx, memory, Kind::GeometryShader, p(1), p(2), p(3), p(4)),
+        "CreateVertexShader" => create_shader(ctx, memory, Kind::VertexShader, w(1), p(2), p(3), w(4)),
+        "CreatePixelShader" => create_shader(ctx, memory, Kind::PixelShader, w(1), p(2), p(3), w(4)),
+        "CreateGeometryShader" => create_shader(ctx, memory, Kind::GeometryShader, w(1), p(2), p(3), w(4)),
         "CreateGeometryShaderWithStreamOutput" => {
             // (bytecode, length, declaration, entries, strides, count,
             // rasterized stream, class linkage, &shader)
-            let so = read_stream_output(memory, p(3), p(4), p(5), p(6), p(7));
-            create_shader_with(ctx, memory, Kind::GeometryShader, p(1), p(2), p(8), p(9), Some(Arc::new(so)))
+            let so = read_stream_output(memory, w(3), p(4), w(5), p(6), p(7));
+            create_shader_with(ctx, memory, Kind::GeometryShader, w(1), p(2), p(8), w(9), Some(Arc::new(so)))
         }
-        "CreateHullShader" => create_shader(ctx, memory, Kind::HullShader, p(1), p(2), p(3), p(4)),
-        "CreateDomainShader" => create_shader(ctx, memory, Kind::DomainShader, p(1), p(2), p(3), p(4)),
-        "CreateComputeShader" => create_shader(ctx, memory, Kind::ComputeShader, p(1), p(2), p(3), p(4)),
+        "CreateHullShader" => create_shader(ctx, memory, Kind::HullShader, w(1), p(2), p(3), w(4)),
+        "CreateDomainShader" => create_shader(ctx, memory, Kind::DomainShader, w(1), p(2), p(3), w(4)),
+        "CreateComputeShader" => create_shader(ctx, memory, Kind::ComputeShader, w(1), p(2), p(3), w(4)),
         "CreateClassLinkage" => {
             let va = new_object(ctx, memory, Object::ClassLinkage(Vec::new()));
-            put_ptr(memory, p(1), va);
+            put_ptr_at(memory, w(1), va);
             S_OK
         }
         "CreateBlendState" | "CreateDepthStencilState" | "CreateRasterizerState" | "CreateSamplerState" => {
-            if p(1) == 0 {
+            if w(1) == 0 {
                 return E_INVALIDARG;
             }
             let object = match method {
                 "CreateBlendState" => {
-                    let (s, d) = read_blend(memory, p(1));
+                    let (s, d) = read_blend(memory, w(1));
                     Object::Blend(s, d)
                 }
                 "CreateDepthStencilState" => {
-                    let (s, d) = read_depth_stencil(memory, p(1));
+                    let (s, d) = read_depth_stencil(memory, w(1));
                     Object::DepthStencil(s, d)
                 }
                 "CreateRasterizerState" => {
-                    let (s, d) = read_rasterizer(memory, p(1));
+                    let (s, d) = read_rasterizer(memory, w(1));
                     Object::Rasterizer(s, d)
                 }
                 _ => {
-                    let (s, d) = read_sampler(memory, p(1));
+                    let (s, d) = read_sampler(memory, w(1));
                     Object::Sampler(s, d)
                 }
             };
-            if p(2) == 0 {
+            if w(2) == 0 {
                 return S_FALSE;
             }
             let va = new_object(ctx, memory, object);
-            put_ptr(memory, p(2), va);
+            put_ptr_at(memory, w(2), va);
             S_OK
         }
         "CreateQuery" | "CreatePredicate" => {
-            let desc = bytes(memory, p(1), 8);
-            if p(2) == 0 {
+            let desc = bytes_at(memory, w(1), 8);
+            if w(2) == 0 {
                 return S_FALSE;
             }
             let va = new_object(ctx, memory, Object::Query(desc));
-            put_ptr(memory, p(2), va);
+            put_ptr_at(memory, w(2), va);
             S_OK
         }
         // (handle, iid, &resource): a handle from GetSharedHandle is the
         // resource's object.
-        "OpenSharedResource" if matches!(object(ctx, p(1)), Some(Object::Resource { .. })) => open_shared(ctx, memory, this, p(1), p(2), p(3)),
+        "OpenSharedResource" if matches!(object(ctx, p(1)), Some(Object::Resource { .. })) => open_shared(ctx, memory, this, p(1), w(2), w(3)), // guard: values (the resource's object)
         // (NT handle, iid, &resource): a handle from CreateSharedHandle
         // names the resource's object (Firefox's texture sharing check
         // opens its test texture so, #192).
         "OpenSharedResource1" => {
             let resource = ctx.shared.borrow().ext.get::<State>().nt_shared.get(&p(1)).copied();
             match resource {
-                Some(resource) if object(ctx, resource).is_some() => open_shared(ctx, memory, this, resource, p(2), p(3)),
+                Some(resource) if object(ctx, resource).is_some() => open_shared(ctx, memory, this, resource, w(2), w(3)),
                 _ => {
-                    put_ptr(memory, p(3), 0);
+                    put_ptr_at(memory, w(3), 0);
                     E_INVALIDARG
                 }
             }
@@ -509,43 +515,43 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
         // the newer states are not there.
         "GetImmediateContext1" => {
             let context = context_of(ctx, this);
-            give(ctx, memory, p(1), context);
+            give_at(ctx, memory, w(1), context);
             0
         }
         "CreateDeferredContext1" | "CreateBlendState1" | "CreateRasterizerState1" => {
-            put_ptr(memory, p(2), 0);
+            put_ptr_at(memory, w(2), 0);
             E_NOTIMPL
         }
         "CreateDeviceContextState" | "OpenSharedResourceByName" => {
-            put_ptr(memory, p(if method == "OpenSharedResourceByName" { 4 } else { 6 }), 0);
+            put_ptr_at(memory, w(if method == "OpenSharedResourceByName" { 4 } else { 6 }), 0);
             E_NOTIMPL
         }
         "CreateCounter" | "CreateDeferredContext" | "OpenSharedResource" => {
             let out = match method {
-                "CreateCounter" | "CreateDeferredContext" => p(2),
-                _ => p(3),
+                "CreateCounter" | "CreateDeferredContext" => w(2),
+                _ => w(3),
             };
-            put_ptr(memory, out, 0);
+            put_ptr_at(memory, out, 0);
             if method == "CreateDeferredContext" { DXGI_ERROR_INVALID_CALL } else { E_INVALIDARG }
         }
         "CheckFormatSupport" => {
             let support = format_support(p(1));
-            let _ = memory.write_u32(p(2), support);
+            let _ = memory.write_u32_at(w(2), support);
             if support == 0 { E_FAIL } else { S_OK }
         }
         "CheckMultisampleQualityLevels" => {
             let levels = u32::from(p(2) == 1 && format::is_known(p(1)));
-            let _ = memory.write_u32(p(3), levels);
+            let _ = memory.write_u32_at(w(3), levels);
             S_OK
         }
         "CheckCounterInfo" => {
-            let _ = memory.write_bytes(p(1), &[0; 12]);
+            let _ = memory.write_bytes_at(w(1), &[0; 12]);
             S_OK
         }
         "CheckCounter" => E_INVALIDARG,
         "CheckFeatureSupport" => {
             // (feature, data, size): every optional feature off.
-            let (feature, data, size) = (p(1), p(2), p(3));
+            let (feature, data, size) = (p(1), w(2), p(3));
             if data == 0 || size > 4096 {
                 return E_INVALIDARG;
             }
@@ -564,13 +570,13 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
             }
             if feature == 2 {
                 // D3D11_FEATURE_FORMAT_SUPPORT: { format, support }
-                let format = u32_at(memory, data);
+                let format = memory.read_u32_at(data).unwrap_or(0);
                 out[0..4].copy_from_slice(&format.to_le_bytes());
                 if size >= 8 {
                     out[4..8].copy_from_slice(&format_support(format).to_le_bytes());
                 }
             }
-            let _ = memory.write_bytes(data, &out);
+            let _ = memory.write_bytes_at(data, &out);
             S_OK
         }
         "GetFeatureLevel" => u64::from(FEATURE_LEVEL),
@@ -582,7 +588,7 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
         "GetExceptionMode" => 0,
         "GetImmediateContext" => {
             let context = context_of(ctx, this);
-            give(ctx, memory, p(1), context);
+            give_at(ctx, memory, w(1), context);
             0
         }
         _ => {
@@ -593,3 +599,7 @@ pub(super) fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &st
         }
     }
 }
+
+#[cfg(test)]
+#[path = "device/high_tests.rs"]
+mod high_tests;
