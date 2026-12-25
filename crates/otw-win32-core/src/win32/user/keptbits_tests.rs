@@ -397,6 +397,35 @@ fn two_children_swapped_one_after_the_other_are_both_painted_again() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// EndDeferWindowPos places its batch together (#2167): the first window
+/// keeps its bits, a later one none where an earlier one was or is now or
+/// from there; the parent is invalidated nowhere a window kept its bits,
+/// and erased once.
+#[test]
+fn windows_placed_together_by_end_defer_window_pos_keep_their_bits_as_on_windows() {
+    let at = |x: u32, y: u32, cx: u32, cy: u32, flags: u32| (x, y, cx, cy, flags);
+    let nomove = NOZ | SWP_NOMOVE;
+    let nosize = NOZ | SWP_NOSIZE;
+    let batches = [
+        ("swap, DeferWindowPos", "wp0", at(300, 20, 0, 0, nosize), at(20, 20, 0, 0, nosize)),
+        ("apart, DeferWindowPos", "wp0", at(20, 250, 200, 100, nosize), at(300, 250, 200, 100, nosize)),
+        ("C onto S, S away, DeferWindowPos", "wp0", at(300, 20, 200, 100, nosize), at(300, 250, 200, 100, nosize)),
+        ("S onto C, C away, DeferWindowPos", "wp0", at(20, 250, 200, 100, nosize), at(20, 20, 200, 100, nosize)),
+        ("C grows, S moves, DeferWindowPos", "wp0", at(20, 20, 260, 150, nomove), at(320, 20, 200, 100, nosize)),
+        ("swap, S nocopybits, DeferWindowPos", "wp0", at(300, 20, 200, 100, nosize), at(20, 20, 200, 100, nosize | NOCOPY)),
+        ("swap H, DeferWindowPos", "wph", at(300, 20, 200, 100, nosize), at(20, 20, 200, 100, nosize)),
+    ];
+    let mut wrong = Vec::new();
+    for (name, class, c, s) in batches {
+        let ctx = side_by_side(name, class);
+        let mut memory = Sparse::new(4);
+        let entries = [[C, 0, c.0, c.1, c.2, c.3, c.4], [S, 0, s.0, s.1, s.2, s.3, s.4]];
+        end_defer_window_pos(&ctx, &mut memory, &entries);
+        wrong.extend(differences(&ctx, name, expected(name), &[]));
+    }
+    assert!(wrong.is_empty(), "{} lines differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// OTW's own controls are painted again whole when their size changes
 /// (their WM_SIZE handling is not Windows'); moved, they keep their bits.
 #[test]

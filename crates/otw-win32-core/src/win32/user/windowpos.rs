@@ -265,6 +265,34 @@ pub fn set_window_pos_framed(
     true
 }
 
+/// EndDeferWindowPos of DeferWindowPos' `entries` (hwnd, after, x, y,
+/// cx, cy, flags): the windows are placed together, as Windows does
+/// (wp2151.c's DeferWindowPos cases, Windows Server 2022 and 2025, run
+/// 51794875330, #2167): WM_WINDOWPOSCHANGING to each, then all of them
+/// placed and what each keeps of its bits worked out together
+/// (`keptbits::placed_together`), their parents erased once, then
+/// WM_WINDOWPOSCHANGED to each. (Windows sends a window's WM_NCCALCSIZE
+/// right after its WM_WINDOWPOSCHANGING; here it comes before the erase.)
+pub fn end_defer_window_pos(ctx: &ApiContext, memory: &mut dyn GuestMemory, entries: &[[u32; 7]]) {
+    let priors: Vec<Prior> = entries.iter().map(|entry| prior(ctx, entry[0])).collect();
+    let mut placements = Vec::new();
+    for (entry, prior) in entries.iter().zip(priors) {
+        let frame = ctx.shared.borrow().gui.window(entry[0]).map(nc_insets);
+        let rect = (entry[2] as i32, entry[3] as i32, entry[4] as i32, entry[5] as i32);
+        if let Some(placement) = begin_placing(ctx, memory, entry[0], entry[1], rect, entry[6], frame, prior) {
+            placements.push(placement);
+        }
+    }
+    redraw(ctx, &mut placements);
+    for placement in &mut placements {
+        finish_placing(ctx, memory, placement);
+    }
+    erase_parents(ctx, memory, &placements);
+    for placement in &placements {
+        end_placing(ctx, memory, placement);
+    }
+}
+
 const SWP_NOSIZE: u32 = 0x1;
 const SWP_NOMOVE: u32 = 0x2;
 const SWP_NOZORDER: u32 = 0x4;

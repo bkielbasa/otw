@@ -866,19 +866,8 @@ pub(super) fn dispatch_call(
                 .deferred
                 .remove(&args[0])
                 .unwrap_or_default();
-            for entry in list {
-                set_window_pos(
-                    ctx,
-                    memory,
-                    entry[0],
-                    entry[1],
-                    entry[2] as i32,
-                    entry[3] as i32,
-                    entry[4] as i32,
-                    entry[5] as i32,
-                    entry[6],
-                );
-            }
+            // (Placed together, #2167.)
+            end_defer_window_pos(ctx, memory, &list);
             ok(1)
         }
         "GetWindowPlacement" => {

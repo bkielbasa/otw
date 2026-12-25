@@ -19,8 +19,9 @@
 //!   bits are not kept: where it was and no longer is for a plain move,
 //!   the gained strips too for a window made larger, its frame for a
 //!   change of size; WS_CLIPCHILDREN changes none of it.
-//! - The parent is erased then, inside the call (`erase_now`, #2166, run
-//!   51794875330).
+//! - The parent is erased then, inside the call (`erase_now`, #2166), and
+//!   EndDeferWindowPos' windows keep their bits together
+//!   (`placed_together`, #2167): run 51794875330.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -85,6 +86,7 @@ pub(super) struct Placing<'a> {
 /// surface, and what is left to paint.
 struct Kept {
     hwnd: u32,
+    top: u32,
     kept: Region,
     /// Its client area's lost part (client coordinates).
     lost: Region,
@@ -95,17 +97,38 @@ struct Kept {
     parent_origin: Option<(i32, i32)>,
 }
 
-/// Windows placed, every one of them already where it goes: each keeps
-/// its bits as `placed` says; the parents are invalidated after.
+/// Windows placed together, EndDeferWindowPos' batch (#2167), every one
+/// of them already where it goes: each keeps its bits as `placed` says,
+/// in the batch's order, but nothing where an earlier one of the batch
+/// was or is now, nor from there (Windows Server 2022 and 2025, wp2151.c's
+/// DeferWindowPos cases, run 51794875330: two children swapping places,
+/// the first keeps its bits and the second none; one moved where the
+/// other was or the other moved onto where the first was, the second
+/// keeps none). The parents are invalidated after, nowhere a window of
+/// the batch kept its bits.
 pub(super) fn placed_together(shared: &mut SharedState, windows: &[Placing]) {
+    // (By top-level window: where an earlier one was or is, and what the
+    // ones before kept.)
+    let mut touched: Vec<(u32, Region)> = Vec::new();
     let mut done = Vec::new();
     for placing in windows {
-        let Some(kept) = keep(shared, placing, &Region::empty()) else { continue };
+        let earlier = touched.iter().find(|(top, _)| *top == placing.before.top).map(|(_, region)| region.clone()).unwrap_or_default();
+        let Some(kept) = keep(shared, placing, &earlier) else { continue };
+        let gui = &shared.gui;
+        if let Some(window) = gui.window(placing.hwnd) {
+            if let Some((top, ox, oy, _)) = dc_geometry(gui, placing.hwnd, false) {
+                let both = Region::from_rect(placing.before.window).union_rect(&Rect::sized(ox, oy, window.width, window.height));
+                match touched.iter_mut().find(|(t, _)| *t == top) {
+                    Some((_, region)) => *region = region.union(&both),
+                    None => touched.push((top, both)),
+                }
+            }
+        }
         done.push(kept);
     }
     let gui = &mut shared.gui;
     for kept in &done {
-        let elsewhere = &kept.kept;
+        let elsewhere = done.iter().filter(|other| other.top == kept.top).fold(Region::empty(), |all, other| all.union(&other.kept));
         if kept.frame_lost {
             if let Some(window) = gui.window_mut(kept.hwnd) {
                 window.nc_dirty = true;
@@ -115,7 +138,7 @@ pub(super) fn placed_together(shared: &mut SharedState, windows: &[Placing]) {
             invalidate(gui, kept.hwnd, Some(*piece), true, true);
         }
         if let Some((px, py)) = kept.parent_origin {
-            let mut uncovered = kept.uncovered.subtract(elsewhere);
+            let mut uncovered = kept.uncovered.subtract(&elsewhere);
             uncovered.offset(-px, -py);
             for piece in &uncovered.rects {
                 invalidate(gui, kept.parent, Some(*piece), true, true);
@@ -198,7 +221,7 @@ fn keep(shared: &mut SharedState, placing: &Placing, earlier: &Region) -> Option
     let lost = Region::from_rect(Rect::new(0, 0, client.width(), client.height())).subtract(&kept_client);
     let frame_lost = !Region::from_rect(now).subtract(&kept).is_empty();
     let uncovered = before.seen.union(&seen).subtract(&kept);
-    Some(Kept { hwnd, kept, lost, frame_lost, uncovered, parent, parent_origin })
+    Some(Kept { hwnd, top, kept, lost, frame_lost, uncovered, parent, parent_origin })
 }
 
 /// SetWindowPos' (and EndDeferWindowPos') erase of the parent of the
