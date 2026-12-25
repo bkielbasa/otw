@@ -1,0 +1,315 @@
+# scripts/windows-oracle/sb2222.c (with ctl2222.h) on Windows Server 2025 (x64), run 51832492557; Windows' output, kept for #2222
+sb2222 sizeof(void*)=8
+InitCommonControlsEx -> 1
+comctl32 asked for version 5, DllGetVersion -> 0 5.82, a report list's LVM_GETVIEW -> 0
+colours W ffffff T 000000 H d47800 F f0f0f0 S a0a0a0 D 696969 G 6d6d6d L e3e3e3 k cc6600
+grip:
+  create sb msctls_statusbar32 style 50000100 ex 0
+    WM_NOTIFYFORMAT from <msctls_statusbar32> NF_QUERY
+    parts 1: -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 566 22 length 5 type 0 text 5 0 "Ready"
+    sb window 0 389 584 411 client 584 x 22
+  paint sb one part 584 x 22:
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main F
+    area part0 0 2 566 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 565 12: F
+    pt grip 580 18: F
+  sb SB_SETPARTS 3 ptr -> 1 le=0
+  sb SB_SETTEXTA 0 ptr -> 1 le=0
+  sb SB_SETTEXTA 257 ptr -> 1 le=0
+  sb SB_SETTEXTA 4098 4660 -> 1 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 22 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 22 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 566 22 length 0 type 1000 text 4660 0 ""
+    sb window 0 389 584 411 client 584 x 22
+  paint sb three parts 584 x 22:
+    WM_DRAWITEM wParam 400 id 400 item 2 from sb rc 203 3 583 21 data 4660
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main T
+    area part0 0 2 100 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 99 12: W
+    area part1 102 2 200 22: TFx main F
+    pt edge1 102 2: F
+    pt right1 199 12: F
+    area part2 202 2 566 22: WTFS main T
+    pt edge2 202 2: S
+    pt right2 565 12: F
+    pt grip 580 18: F
+  sb SB_SETTEXTA 514 ptr -> 1 le=0
+  sb SB_SETICON 0 ptr -> h? le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 22 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 22 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 566 22 length 5 type 200 text 5 200 "Third"
+    sb window 0 389 584 411 client 584 x 22
+  paint sb popout and icon 584 x 22:
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main F
+    area part0 0 2 100 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 99 12: W
+    area part1 102 2 200 22: TFx main F
+    pt edge1 102 2: F
+    pt right1 199 12: F
+    area part2 202 2 566 22: WTFSx main F
+    pt edge2 202 2: W
+    pt right2 565 12: F
+    pt grip 580 18: F
+  sb SB_SETMINHEIGHT 40 0 -> 0 le=0
+  sb WM_SIZE 0 0 -> 0 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 42 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 42 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 566 42 length 5 type 200 text 5 200 "Third"
+    sb window 0 369 584 411 client 584 x 42
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 1 0 -> 0 le=0
+  sb SB_SETTEXTA 255 ptr -> 1 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 1
+    part 0 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    part 1 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    part 2 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    sb window 0 369 584 411 client 584 x 42
+  paint sb simple 584 x 42:
+    erase -> 1 print -> 0
+    area client 0 0 584 42: WTFSx main F
+    pt grip 580 38: F
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 0 0 -> 0 le=0
+  parent resized
+  sb WM_SIZE 0 0 -> 0 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 42 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 42 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 466 42 length 5 type 200 text 5 200 "Third"
+    sb window 0 319 484 361 client 484 x 42
+  sb left click 50 10
+    notify sb NM_CLICK part 0 pt 50 10 data 0 hit 0
+  sb right click 150 10
+    notify sb NM_RCLICK part 1 pt 150 10 data 0 hit 0
+  sb double click 250 10
+    notify sb NM_DBLCLK part 2 pt 250 10 data 0 hit 0
+  sb left down 60 10
+  sb left up 60 10
+    notify sb NM_CLICK part 0 pt 60 10 data 0 hit 0
+  sb right down 160 10
+  sb right up 160 10
+    notify sb NM_RCLICK part 1 pt 160 10 data 0 hit 0
+  sb SB_SIMPLE 0 0 -> 0 le=0
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 1 0 -> 0 le=0
+  sb SB_SIMPLE 1 0 -> 0 le=0
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 0 0 -> 0 le=0
+  destroy sb
+no grip:
+  create sb msctls_statusbar32 style 50000000 ex 0
+    WM_NOTIFYFORMAT from <msctls_statusbar32> NF_QUERY
+    parts 1: -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 566 22 length 5 type 0 text 5 0 "Ready"
+    sb window 0 389 584 411 client 584 x 22
+  paint sb one part 584 x 22:
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main F
+    area part0 0 2 566 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 565 12: F
+    pt grip 580 18: F
+  sb SB_SETPARTS 3 ptr -> 1 le=0
+  sb SB_SETTEXTA 0 ptr -> 1 le=0
+  sb SB_SETTEXTA 257 ptr -> 1 le=0
+  sb SB_SETTEXTA 4098 4660 -> 1 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 22 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 22 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 566 22 length 0 type 1000 text 4660 0 ""
+    sb window 0 389 584 411 client 584 x 22
+  paint sb three parts 584 x 22:
+    WM_DRAWITEM wParam 400 id 400 item 2 from sb rc 203 3 583 21 data 4660
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main T
+    area part0 0 2 100 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 99 12: W
+    area part1 102 2 200 22: TFx main F
+    pt edge1 102 2: F
+    pt right1 199 12: F
+    area part2 202 2 566 22: WTFS main T
+    pt edge2 202 2: S
+    pt right2 565 12: F
+    pt grip 580 18: F
+  sb SB_SETTEXTA 514 ptr -> 1 le=0
+  sb SB_SETICON 0 ptr -> h? le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 22 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 22 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 566 22 length 5 type 200 text 5 200 "Third"
+    sb window 0 389 584 411 client 584 x 22
+  paint sb popout and icon 584 x 22:
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main F
+    area part0 0 2 100 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 99 12: W
+    area part1 102 2 200 22: TFx main F
+    pt edge1 102 2: F
+    pt right1 199 12: F
+    area part2 202 2 566 22: WTFSx main F
+    pt edge2 202 2: W
+    pt right2 565 12: F
+    pt grip 580 18: F
+  sb SB_SETMINHEIGHT 40 0 -> 0 le=0
+  sb WM_SIZE 0 0 -> 0 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 42 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 42 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 566 42 length 5 type 200 text 5 200 "Third"
+    sb window 0 369 584 411 client 584 x 42
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 1 0 -> 0 le=0
+  sb SB_SETTEXTA 255 ptr -> 1 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 1
+    part 0 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    part 1 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    part 2 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    sb window 0 369 584 411 client 584 x 42
+  paint sb simple 584 x 42:
+    erase -> 1 print -> 0
+    area client 0 0 584 42: WTFSx main F
+    pt grip 580 38: F
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 0 0 -> 0 le=0
+  parent resized
+  sb WM_SIZE 0 0 -> 0 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 42 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 42 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 466 42 length 5 type 200 text 5 200 "Third"
+    sb window 0 319 484 361 client 484 x 42
+  sb left click 50 10
+    notify sb NM_CLICK part 0 pt 50 10 data 0 hit 0
+  sb right click 150 10
+    notify sb NM_RCLICK part 1 pt 150 10 data 0 hit 0
+  sb double click 250 10
+    notify sb NM_DBLCLK part 2 pt 250 10 data 0 hit 0
+  sb left down 60 10
+  sb left up 60 10
+    notify sb NM_CLICK part 0 pt 60 10 data 0 hit 0
+  sb right down 160 10
+  sb right up 160 10
+    notify sb NM_RCLICK part 1 pt 160 10 data 0 hit 0
+  sb SB_SIMPLE 0 0 -> 0 le=0
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 1 0 -> 0 le=0
+  sb SB_SIMPLE 1 0 -> 0 le=0
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 0 0 -> 0 le=0
+  destroy sb
+ccs top:
+  create sb msctls_statusbar32 style 50000001 ex 0
+    WM_NOTIFYFORMAT from <msctls_statusbar32> NF_QUERY
+    parts 1: -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 584 22 length 5 type 0 text 5 0 "Ready"
+    sb window 0 0 584 22 client 584 x 22
+  paint sb one part 584 x 22:
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main F
+    area part0 0 2 584 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 583 12: W
+    pt grip 580 18: F
+  sb SB_SETPARTS 3 ptr -> 1 le=0
+  sb SB_SETTEXTA 0 ptr -> 1 le=0
+  sb SB_SETTEXTA 257 ptr -> 1 le=0
+  sb SB_SETTEXTA 4098 4660 -> 1 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 22 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 22 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 584 22 length 0 type 1000 text 4660 0 ""
+    sb window 0 0 584 22 client 584 x 22
+  paint sb three parts 584 x 22:
+    WM_DRAWITEM wParam 400 id 400 item 2 from sb rc 203 3 583 21 data 4660
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main T
+    area part0 0 2 100 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 99 12: W
+    area part1 102 2 200 22: TFx main F
+    pt edge1 102 2: F
+    pt right1 199 12: F
+    area part2 202 2 584 22: WTS main T
+    pt edge2 202 2: S
+    pt right2 583 12: W
+    pt grip 580 18: T
+  sb SB_SETTEXTA 514 ptr -> 1 le=0
+  sb SB_SETICON 0 ptr -> h? le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 22 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 22 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 584 22 length 5 type 200 text 5 200 "Third"
+    sb window 0 0 584 22 client 584 x 22
+  paint sb popout and icon 584 x 22:
+    erase -> 1 print -> 0
+    area client 0 0 584 22: WTFSx main F
+    area part0 0 2 100 22: WTFSx main F
+    pt edge0 0 2: S
+    pt right0 99 12: W
+    area part1 102 2 200 22: TFx main F
+    pt edge1 102 2: F
+    pt right1 199 12: F
+    area part2 202 2 584 22: WTFSx main F
+    pt edge2 202 2: W
+    pt right2 583 12: S
+    pt grip 580 18: F
+  sb SB_SETMINHEIGHT 40 0 -> 0 le=0
+  sb WM_SIZE 0 0 -> 0 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 42 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 42 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 584 42 length 5 type 200 text 5 200 "Third"
+    sb window 0 0 584 42 client 584 x 42
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 1 0 -> 0 le=0
+  sb SB_SETTEXTA 255 ptr -> 1 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 1
+    part 0 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    part 1 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    part 2 rect 0 0 0 0 0 length 11 type 0 text 11 0 "Simple text"
+    sb window 0 0 584 42 client 584 x 42
+  paint sb simple 584 x 42:
+    erase -> 1 print -> 0
+    area client 0 0 584 42: WTFSx main F
+    pt grip 580 38: F
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 0 0 -> 0 le=0
+  parent resized
+  sb WM_SIZE 0 0 -> 0 le=0
+    parts 3: 100 200 -1 borders 0 2 2 simple 0
+    part 0 rect 1 0 2 100 42 length 5 type 0 text 5 0 "First"
+    part 1 rect 1 102 2 200 42 length 19 type 100 text 19 100 "Second	centre	right"
+    part 2 rect 1 202 2 484 42 length 5 type 200 text 5 200 "Third"
+    sb window 0 0 484 42 client 484 x 42
+  sb left click 50 10
+    notify sb NM_CLICK part 0 pt 50 10 data 0 hit 0
+  sb right click 150 10
+    notify sb NM_RCLICK part 1 pt 150 10 data 0 hit 0
+  sb double click 250 10
+    notify sb NM_DBLCLK part 2 pt 250 10 data 0 hit 0
+  sb left down 60 10
+  sb left up 60 10
+    notify sb NM_CLICK part 0 pt 60 10 data 0 hit 0
+  sb right down 160 10
+  sb right up 160 10
+    notify sb NM_RCLICK part 1 pt 160 10 data 0 hit 0
+  sb SB_SIMPLE 0 0 -> 0 le=0
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 1 0 -> 0 le=0
+  sb SB_SIMPLE 1 0 -> 0 le=0
+    notify sb SBN_SIMPLEMODECHANGE
+  sb SB_SIMPLE 0 0 -> 0 le=0
+  destroy sb
+done

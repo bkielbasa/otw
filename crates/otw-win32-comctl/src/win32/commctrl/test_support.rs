@@ -87,10 +87,21 @@ pub(super) struct TbProgram {
     /// #779: the program's window is a rebar: WM_ERASEBKGND goes to
     /// rebar_proc.
     pub(super) rebar: bool,
+    /// #2222: every other WM_NOTIFY's code and the NMMOUSE (or
+    /// NMTOOLBAR) fields after the header: dwItemSpec (iItem), pt.x,
+    /// pt.y; WM_COMMAND as code 0x111 with its wParam.
+    pub(super) told: Vec<(u32, u32, i32, i32)>,
+    /// TBN_DELETINGBUTTON's iItem and tbButton's iBitmap, idCommand,
+    /// fsState, fsStyle, dwData, and cchText.
+    pub(super) deleting: Vec<[u64; 7]>,
 }
 
 impl TbProgram {
     fn parent_proc(&mut self, msg: u32, wparam: u32, lparam: u32) -> u32 {
+        if msg == WM_COMMAND {
+            self.told.push((WM_COMMAND, wparam, 0, 0));
+            return 0;
+        }
         if matches!(msg, 0x0014 | 0x0318) {
             let Some((ctx, colour)) = self.background.clone() else { return 0 };
             let origin = ctx.shared.borrow().gdi.dcs.get(&wparam).map(|dc| dc.attrs.window_org).unwrap();
@@ -115,7 +126,15 @@ impl TbProgram {
             self.hot.push(seen);
             return u32::from(self.refuse_hot);
         }
+        if code == super::toolbar_mouse::TBN_DELETINGBUTTON {
+            let view = crate::win32::x64::View::new(self, &crate::win32::x64::NMTOOLBAR, lparam);
+            let seen = [4, 6, 7, 8, 9, 10, 12].map(|field| view.get(self, field));
+            self.deleting.push(seen);
+        }
         if code != crate::win32::header::NM_CUSTOMDRAW {
+            let view = crate::win32::x64::View::new(self, &super::toolbar_mouse::NMMOUSE, lparam);
+            let seen = (code, view.get32(self, 4), view.get32(self, 6) as i32, view.get32(self, 7) as i32);
+            self.told.push(seen);
             return 0;
         }
         let view = crate::win32::x64::View::new(self, &NMTBCUSTOMDRAW, lparam);
@@ -221,6 +240,8 @@ pub(super) fn hot_toolbar(ptr_size: u32, style: u32, buttons: &[(i32, u32, u8, u
         background: None,
         erases: Vec::new(),
         rebar: false,
+        told: Vec::new(),
+        deleting: Vec::new(),
     };
     let size = button_size(&program);
     for (n, (image, command, state, style, text, data)) in buttons.iter().enumerate() {

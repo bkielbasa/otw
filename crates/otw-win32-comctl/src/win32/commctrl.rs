@@ -69,6 +69,11 @@ mod toolbar_string_tests;
 mod toolbar_width_tests;
 #[cfg(test)]
 mod system_lists_tests;
+// The bars as the three-way comparison found them (#2222).
+mod toolbar_mouse;
+mod statusbar_mouse;
+#[cfg(test)]
+mod bars_2222_tests;
 pub use self::{imagelist::*, imagelist_draw::draw_list_image, list_image::ListImage, subclass::*, toolbar::*, toolbar_proc::*, statusbar::*};
 use self::{imagelist_draw::draw_listed, toolbar_paint::*};
 

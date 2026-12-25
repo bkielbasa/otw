@@ -525,7 +525,9 @@ fn lvdrag_drag(ctx: &ApiContext, program: &mut Program, list: u32, right: bool, 
     shared.gui.keys[1 + usize::from(right)] = 0;
     shared.gui.keys[0x11] = 0;
     drop(shared);
-    program.take().into_iter().filter(|s| s.0 != -16).map(|s| (s.0, s.1)).collect()
+    // (Not the focus's NM_SETFOCUS, which the program did not print,
+    // #2222.)
+    program.take().into_iter().filter(|s| !matches!(s.0, -16 | -7 | -8)).map(|s| (s.0, s.1)).collect()
 }
 
 /// What `LVDRAG.EXE begindrag` (lvdrag.c until #1048, #741, #743)

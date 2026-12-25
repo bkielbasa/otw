@@ -24,7 +24,7 @@ pub struct StatusBar {
     /// Each part's text, as UTF-16 (a W program's whole, #717), and its
     /// SBT_* flags.
     pub(super) texts: HashMap<u32, (Vec<u16>, u32)>,
-    simple: bool,
+    pub(super) simple: bool,
     simple_text: Vec<u16>,
     /// The SBT_* flags the simple text was set with (SB_GETTEXT answers
     /// them, #1302).
@@ -834,7 +834,12 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         // SB_GETPARTS(count, edges)
         0x406 => {
-            let parts = with_status(ctx, hwnd, |s| s.parts.clone());
+            let mut parts = with_status(ctx, hwnd, |s| s.parts.clone());
+            // Before SB_SETPARTS: its one part, reaching the right edge
+            // (-1; #2222, sb2222.c, run 51827440447, both versions).
+            if parts.is_empty() {
+                parts.push(-1);
+            }
             if at != 0 {
                 for (i, edge) in parts.iter().take(wparam as usize).enumerate() {
                     let _ = memory.write_u32_at(at + i as u64 * 4, *edge as u32);
@@ -857,14 +862,26 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             with_status(ctx, hwnd, |s| s.min_height = wparam as i32);
             0
         }
-        // SB_SIMPLE
+        // SB_SIMPLE: 0, the parent told of a change (`statusbar_mouse`,
+        // #2222).
         0x409 => {
-            with_status(ctx, hwnd, |s| s.simple = wparam != 0);
+            let answer = super::statusbar_mouse::set_simple(ctx, memory, hwnd, wparam != 0);
             invalidate(ctx, hwnd);
             crate::win32::tooltips::status_changed(ctx, hwnd);
-            1
+            answer
         }
-        // SB_GETRECT
+        // A click's NM_CLICK, NM_RCLICK, NM_DBLCLK (#2222), and then
+        // DefWindowProc as before.
+        0x0202 | 0x0203 | 0x0205 => {
+            super::statusbar_mouse::mouse(ctx, memory, hwnd, msg, lparam);
+            if !user::is_window(ctx, hwnd) {
+                return 0;
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // SB_GETRECT; none in simple mode, the rectangle left as it was
+        // (#2222, sb2222.c, run 51827440447, both versions).
+        0x40A if status_is_simple(ctx, hwnd) => 0,
         0x40A => match status_rects(ctx, hwnd).get(wparam as usize) {
             Some(rect) => {
                 let _ = gdi::write_rect_at(memory, at, *rect);

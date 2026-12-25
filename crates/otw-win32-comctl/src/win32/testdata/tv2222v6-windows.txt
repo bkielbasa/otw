@@ -1,0 +1,783 @@
+# scripts/windows-oracle/tv2222.c (with ctl2222.h, built with CP_V6 and ctl2222v6.rc) on Windows Server 2025 (x64), run 51832492557; Windows' output, kept for #2222
+tv2222 sizeof(void*)=8
+InitCommonControlsEx -> 1
+comctl32 asked for version 6, DllGetVersion -> 0 6.16, a report list's LVM_GETVIEW -> 1
+colours W ffffff T 000000 H d47800 F f0f0f0 S a0a0a0 D 696969 G 6d6d6d L e3e3e3 k cc6600
+lines:
+  create tree SysTreeView32 style 50010027 ex 200
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    count 0 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root 0 selection 0 first visible 0 caret 0 drop 0 last visible 0
+    tree window 10 10 230 210 client 216 x 196
+  image list images 16 x 16: add -> 0 count 3
+  tree TVM_SETIMAGELIST 0 ptr -> 0 le=0
+    count 0 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root 0 selection 0 first visible 0 caret 0 drop 0 last visible 0
+    tree window 10 10 230 210 client 216 x 196
+  insert root under h?
+    -> root
+  insert child1 under root
+    -> child1
+  insert child2 under root
+    -> child2
+  insert grandchild under child1
+    -> grandchild
+  insert other under h?
+    -> other
+  insert first under h?
+    -> first
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection 0 first visible first caret 0 drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+    root parent 0 child child1 next other previous first next visible other previous visible first
+    child1 parent root child grandchild next child2 previous 0 next visible child2 previous visible root
+    child2 parent root child 0 next 0 previous child1 next visible other previous visible child1
+    grandchild parent child1 child 0 next 0 previous 0 next visible child2 previous visible child1
+    other parent 0 child 0 next 0 previous root next visible 0 previous visible root
+    first parent 0 child 0 next root previous 0 next visible root previous visible 0
+    root whole 1 0 18 216 36 text 1 41 18 70 36
+    child1 not shown
+    child2 not shown
+    grandchild not shown
+    other whole 1 0 36 216 54 text 1 41 36 100 54
+    first whole 1 0 0 216 18 text 1 41 0 67 18
+    states root 0/1 child1 0/1 child2 0/0 grandchild 0/0 other 0/1 first 0/0
+  get child1
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    -> 1 text "cb-child1" image 1 selected 1 param 301 state 0 children 1
+  get child2
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    -> 1 text "Child 2" image 2 selected 0 param 302 state 0 children 0
+  get other
+    -> 1 text "Other root" image 0 selected 0 param 304 state 0 children 1
+    hit 2 2 -> first flags 8 item first
+    hit 8 25 -> root flags 10 item root
+    hit 30 25 -> root flags 2 item root
+    hit 60 25 -> root flags 4 item root
+    hit 180 25 -> root flags 20 item root
+    hit 60 150 -> 0 flags 1 item 0
+  paint tree collapsed 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgWTGLx main W
+    area text-root 41 18 70 36: WTx main W
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-other 41 36 100 54: WTx main W
+    pt image-other 30 45: r
+    pt button-other 15 45: x
+    area row-other 100 36 216 54: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  expand root code 2
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 300
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 300
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection 0 first visible first caret 0 drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+    root whole 1 0 18 216 36 text 1 41 18 70 36
+    child1 whole 1 0 36 216 54 text 1 60 36 114 54
+    child2 whole 1 0 54 216 72 text 1 60 54 101 72
+    grandchild not shown
+    other whole 1 0 72 216 90 text 1 41 72 100 90
+    first whole 1 0 0 216 18 text 1 41 0 67 18
+    states root 60/1 child1 0/1 child2 0/0 grandchild 0/0 other 0/1 first 0/0
+    hit 30 42 -> child1 flags 10 item child1
+    hit 60 42 -> child1 flags 4 item child1
+  paint tree root expanded 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTGLx main W
+    area text-root 41 18 70 36: WTx main W
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-child1 60 36 114 54: WTx main W
+    pt image-child1 49 45: g
+    pt button-child1 34 45: x
+    area row-child1 114 36 216 54: W main W
+    area text-child2 60 54 101 72: WTx main W
+    pt image-child2 49 63: b
+    pt button-child2 34 63: W
+    area row-child2 101 54 216 72: W main W
+    area text-other 41 72 100 90: WTx main W
+    pt image-other 30 81: r
+    pt button-other 15 81: x
+    area row-other 100 72 216 90: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  expand child1 code 2
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new child1 mask 3e state 0 lparam 301
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new child1 mask 3e state 20 lparam 301
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+  expand other code 2
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new other mask 7e state 0 lparam 304
+  tree TVM_EXPAND 2 ptr -> 0 le=0
+    states root 60/1 child1 60/1 child2 0/0 grandchild 0/0 other 0/1 first 0/0
+    root whole 1 0 18 216 36 text 1 41 18 70 36
+    child1 whole 1 0 36 216 54 text 1 60 36 114 54
+    child2 whole 1 0 72 216 90 text 1 60 72 101 90
+    grandchild whole 1 0 54 216 72 text 1 79 54 141 72
+    other whole 1 0 90 216 108 text 1 41 90 100 108
+    first whole 1 0 0 216 18 text 1 41 0 67 18
+  paint tree all expanded 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTGLx main W
+    area text-root 41 18 70 36: WTx main W
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-child1 60 36 114 54: WTx main W
+    pt image-child1 49 45: g
+    pt button-child1 34 45: x
+    area row-child1 114 36 216 54: W main W
+    area text-child2 60 72 101 90: WTx main W
+    pt image-child2 49 81: b
+    pt button-child2 34 81: W
+    area row-child2 101 72 216 90: W main W
+    area text-grandchild 79 54 141 72: WTx main W
+    pt image-grandchild 68 63: b
+    pt button-grandchild 53 63: W
+    area row-grandchild 141 54 216 72: W main W
+    area text-other 41 90 100 108: WTx main W
+    pt image-other 30 99: r
+    pt button-other 15 99: x
+    area row-other 100 90 216 108: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  select child2 code 9
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new child2 mask 1c state 0 lparam 302
+    notify tree TVN_ITEMCHANGINGW changed 8 item child2 new 2 old 0 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item child2 new 2 old 0 lparam 302
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new child2 mask 1c state 2 lparam 302
+  tree TVM_SELECTITEM 9 ptr -> 1 le=0
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection child2 first visible first caret child2 drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+    states root 60/1 child1 60/1 child2 2/0 grandchild 0/0 other 0/1 first 0/0
+  paint tree child2 selected 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTFGLx main W
+    area text-root 41 18 70 36: WTx main W
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-child1 60 36 114 54: WTx main W
+    pt image-child1 49 45: g
+    pt button-child1 34 45: x
+    area row-child1 114 36 216 54: W main W
+    area text-child2 60 72 101 90: TFx main F
+    pt image-child2 49 81: r
+    pt button-child2 34 81: W
+    area row-child2 101 72 216 90: W main W
+    area text-grandchild 79 54 141 72: WTx main W
+    pt image-grandchild 68 63: b
+    pt button-grandchild 53 63: W
+    area row-grandchild 141 54 216 72: W main W
+    area text-other 41 90 100 108: WTx main W
+    pt image-other 30 99: r
+    pt button-other 15 99: x
+    area row-other 100 90 216 108: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  focus tree
+    notify tree NM_SETFOCUS
+    focus is tree
+  paint tree child2 selected with focus 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTHGLx main W
+    area text-root 41 18 70 36: WTx main W
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-child1 60 36 114 54: WTx main W
+    pt image-child1 49 45: g
+    pt button-child1 34 45: x
+    area row-child1 114 36 216 54: W main W
+    area text-child2 60 72 101 90: WTHx main H
+    pt image-child2 49 81: r
+    pt button-child2 34 81: W
+    area row-child2 101 72 216 90: W main W
+    area text-grandchild 79 54 141 72: WTx main W
+    pt image-grandchild 68 63: b
+    pt button-grandchild 53 63: W
+    area row-grandchild 141 54 216 72: W main W
+    area text-other 41 90 100 108: WTx main W
+    pt image-other 30 99: r
+    pt button-other 15 99: x
+    area row-other 100 90 216 108: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  tree key 38
+    notify tree TVN_KEYDOWN key 38
+    notify tree TVN_SELCHANGINGA action 2 old child2 mask 1c state 2 new grandchild mask 1c state 0 lparam 303
+    notify tree TVN_ITEMCHANGINGW changed 8 item child2 new 0 old 2 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item child2 new 0 old 2 lparam 302
+    notify tree TVN_ITEMCHANGINGW changed 8 item grandchild new 2 old 0 lparam 303
+    notify tree TVN_ITEMCHANGEDW changed 8 item grandchild new 2 old 0 lparam 303
+    notify tree TVN_SELCHANGEDA action 2 old child2 mask 1c state 0 new grandchild mask 1c state 2 lparam 303
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection grandchild first visible first caret grandchild drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+  tree key 37
+    notify tree TVN_KEYDOWN key 37
+    notify tree TVN_SELCHANGINGA action 2 old grandchild mask 1c state 2 new child1 mask 1c state 60 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item grandchild new 0 old 2 lparam 303
+    notify tree TVN_ITEMCHANGEDW changed 8 item grandchild new 0 old 2 lparam 303
+    notify tree TVN_ITEMCHANGINGW changed 8 item child1 new 62 old 60 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item child1 new 62 old 60 lparam 301
+    notify tree TVN_SELCHANGEDA action 2 old grandchild mask 1c state 0 new child1 mask 1c state 62 lparam 301
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection child1 first visible first caret child1 drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+  tree key 37
+    notify tree TVN_KEYDOWN key 37
+    notify tree TVN_ITEMEXPANDINGA action 1 old 0 mask 0 state 0 new child1 mask 3e state 62 lparam 301
+    notify tree TVN_ITEMEXPANDEDA action 1 old 0 mask 0 state 0 new child1 mask 3e state 42 lparam 301
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection child1 first visible first caret child1 drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+    states root 60/1 child1 42/1 child2 0/0 grandchild 0/0 other 0/1 first 0/0
+  tree key 39
+    notify tree TVN_KEYDOWN key 39
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new child1 mask 3e state 42 lparam 301
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new child1 mask 3e state 62 lparam 301
+    states root 60/1 child1 62/1 child2 0/0 grandchild 0/0 other 0/1 first 0/0
+  tree key 40
+    notify tree TVN_KEYDOWN key 40
+    notify tree TVN_SELCHANGINGA action 2 old child1 mask 1c state 62 new grandchild mask 1c state 0 lparam 303
+    notify tree TVN_ITEMCHANGINGW changed 8 item child1 new 60 old 62 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item child1 new 60 old 62 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item grandchild new 2 old 0 lparam 303
+    notify tree TVN_ITEMCHANGEDW changed 8 item grandchild new 2 old 0 lparam 303
+    notify tree TVN_SELCHANGEDA action 2 old child1 mask 1c state 60 new grandchild mask 1c state 2 lparam 303
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection grandchild first visible first caret grandchild drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+  tree left click 70 99
+    notify tree NM_CLICK
+    notify tree TVN_SELCHANGINGA action 1 old grandchild mask 1c state 2 new other mask 1c state 0 lparam 304
+    notify tree TVN_ITEMCHANGINGW changed 8 item grandchild new 0 old 2 lparam 303
+    notify tree TVN_ITEMCHANGEDW changed 8 item grandchild new 0 old 2 lparam 303
+    notify tree TVN_ITEMCHANGINGW changed 8 item other new 2 old 0 lparam 304
+    notify tree TVN_ITEMCHANGEDW changed 8 item other new 2 old 0 lparam 304
+    notify tree TVN_SELCHANGEDA action 1 old grandchild mask 1c state 0 new other mask 1c state 2 lparam 304
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection other first visible first caret other drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+  tree left click 14 99
+    notify tree NM_CLICK
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new other mask 7e state 2 lparam 304
+    states root 60/1 child1 60/1 child2 0/0 grandchild 0/0 other 2/1 first 0/0
+  select root code 9
+    notify tree TVN_SELCHANGINGA action 0 old other mask 1c state 2 new root mask 1c state 60 lparam 300
+    (refused)
+  tree TVM_SELECTITEM 9 ptr -> 0 le=0
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection other first visible first caret other drop 0 last visible other
+    tree window 10 10 230 210 client 216 x 196
+  select root code 8
+  tree TVM_SELECTITEM 8 ptr -> 1 le=0
+    count 6 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection other first visible first caret other drop root last visible other
+    tree window 10 10 230 210 client 216 x 196
+  paint tree root drop highlighted 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTHGLx main W
+    area text-root 41 18 70 36: WTHx main H
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-child1 60 36 114 54: WTx main W
+    pt image-child1 49 45: g
+    pt button-child1 34 45: x
+    area row-child1 114 36 216 54: W main W
+    area text-child2 60 72 101 90: WTx main W
+    pt image-child2 49 81: b
+    pt button-child2 34 81: W
+    area row-child2 101 72 216 90: W main W
+    area text-grandchild 79 54 141 72: WTx main W
+    pt image-grandchild 68 63: b
+    pt button-grandchild 53 63: W
+    area row-grandchild 141 54 216 72: W main W
+    area text-other 41 90 100 108: WTx main W
+    pt image-other 30 99: r
+    pt button-other 15 99: x
+    area row-other 100 90 216 108: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  select 0 code 8
+  tree TVM_SELECTITEM 8 0 -> 1 le=0
+  paint tree custom draw every item 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 30
+    custom draw tree stage 10001 item first rc 0 0 216 18 state 0 lparam 305 level 0 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item first rc 0 0 216 18 state 0 lparam 305 level -2 text 000000 bk ffffff -> 0
+    custom draw tree stage 10001 item root rc 0 18 216 36 state 0 lparam 300 level 0 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item root rc 0 18 216 36 state 0 lparam 300 level -2 text 000000 bk ffffff -> 0
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    custom draw tree stage 10001 item child1 rc 0 36 216 54 state 0 lparam 301 level 1 text 000000 bk ffffff -> 30
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    custom draw tree stage 10002 item child1 rc 0 36 216 54 state 0 lparam 301 level -2 text 000000 bk ffffff -> 0
+    custom draw tree stage 10001 item grandchild rc 0 54 216 72 state 0 lparam 303 level 2 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item grandchild rc 0 54 216 72 state 0 lparam 303 level -2 text 000000 bk ffffff -> 0
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    custom draw tree stage 10001 item child2 rc 0 72 216 90 state 0 lparam 302 level 1 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item child2 rc 0 72 216 90 state 0 lparam 302 level -2 text 000000 bk ffffff -> 0
+    custom draw tree stage 10001 item other rc 0 90 216 108 state 11 lparam 304 level 0 text ffffff bk d47800 -> 30
+    custom draw tree stage 10002 item other rc 0 90 216 108 state 11 lparam 304 level -2 text ffffff bk d47800 -> 0
+    custom draw tree stage 2 item - rc 0 0 216 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTHGLx main W
+    area text-root 41 18 70 36: WTx main W
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-child1 60 36 114 54: WTx main W
+    pt image-child1 49 45: g
+    pt button-child1 34 45: x
+    area row-child1 114 36 216 54: W main W
+    area text-child2 60 72 101 90: WTx main W
+    pt image-child2 49 81: b
+    pt button-child2 34 81: W
+    area row-child2 101 72 216 90: W main W
+    area text-grandchild 79 54 141 72: WTx main W
+    pt image-grandchild 68 63: b
+    pt button-grandchild 53 63: W
+    area row-grandchild 141 54 216 72: W main W
+    area text-other 41 90 100 108: WTHx main H
+    pt image-other 30 99: r
+    pt button-other 15 99: x
+    area row-other 100 90 216 108: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  paint tree custom draw child1 coloured 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 30
+    custom draw tree stage 10001 item first rc 0 0 216 18 state 0 lparam 305 level 0 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item first rc 0 0 216 18 state 0 lparam 305 level -2 text 000000 bk ffffff -> 0
+    custom draw tree stage 10001 item root rc 0 18 216 36 state 0 lparam 300 level 0 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item root rc 0 18 216 36 state 0 lparam 300 level -2 text 000000 bk ffffff -> 0
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    custom draw tree stage 10001 item child1 rc 0 36 216 54 state 0 lparam 301 level 1 text 000000 bk ffffff -> 32
+    notify tree TVN_GETDISPINFOA item child1 mask 1
+    custom draw tree stage 10002 item child1 rc 0 36 216 54 state 0 lparam 301 level -2 text ffffff bk 563412 -> 0
+    custom draw tree stage 10001 item grandchild rc 0 54 216 72 state 0 lparam 303 level 2 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item grandchild rc 0 54 216 72 state 0 lparam 303 level -2 text 000000 bk ffffff -> 0
+    notify tree TVN_GETDISPINFOA item child2 mask 22
+    custom draw tree stage 10001 item child2 rc 0 72 216 90 state 0 lparam 302 level 1 text 000000 bk ffffff -> 30
+    custom draw tree stage 10002 item child2 rc 0 72 216 90 state 0 lparam 302 level -2 text 000000 bk ffffff -> 0
+    custom draw tree stage 10001 item other rc 0 90 216 108 state 11 lparam 304 level 0 text ffffff bk d47800 -> 30
+    custom draw tree stage 10002 item other rc 0 90 216 108 state 11 lparam 304 level -2 text ffffff bk d47800 -> 0
+    custom draw tree stage 2 item - rc 0 0 216 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbcWTHGLx main W
+    area text-root 41 18 70 36: WTx main W
+    pt image-root 30 27: r
+    pt button-root 15 27: x
+    area row-root 70 18 216 36: W main W
+    area text-child1 60 36 114 54: cWx main c
+    pt image-child1 49 45: g
+    pt button-child1 34 45: x
+    area row-child1 114 36 216 54: W main W
+    area text-child2 60 72 101 90: WTx main W
+    pt image-child2 49 81: b
+    pt button-child2 34 81: W
+    area row-child2 101 72 216 90: W main W
+    area text-grandchild 79 54 141 72: WTx main W
+    pt image-grandchild 68 63: b
+    pt button-grandchild 53 63: W
+    area row-grandchild 141 54 216 72: W main W
+    area text-other 41 90 100 108: WTHx main H
+    pt image-other 30 99: r
+    pt button-other 15 99: x
+    area row-other 100 90 216 108: W main W
+    area text-first 41 0 67 18: WTx main W
+    pt image-first 30 9: g
+    pt button-first 15 9: W
+    area row-first 67 0 216 18: W main W
+  expand root code 1
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    root whole 1 0 18 216 36 text 1 41 18 70 36
+    child1 not shown
+    child2 not shown
+    grandchild not shown
+    other whole 1 0 36 216 54 text 1 41 36 100 54
+    first whole 1 0 0 216 18 text 1 41 0 67 18
+    states root 40/1 child1 60/1 child2 0/0 grandchild 0/0 other 2/1 first 0/0
+  expand root code 3
+  tree TVM_EXPAND 3 ptr -> 1 le=0
+    states root 60/1 child1 60/1 child2 0/0 grandchild 0/0 other 2/1 first 0/0
+  insert more0 under other
+    -> more0
+  insert more1 under other
+    -> more1
+  insert more2 under other
+    -> more2
+  insert more3 under other
+    -> more3
+  insert more4 under other
+    -> more4
+  insert more5 under other
+    -> more5
+  insert more6 under other
+    -> more6
+  insert more7 under other
+    -> more7
+  insert more8 under other
+    -> more8
+  insert more9 under other
+    -> more9
+  insert more10 under other
+    -> more10
+  insert more11 under other
+    -> more11
+  insert more12 under other
+    -> more12
+  insert more13 under other
+    -> more13
+  insert more14 under other
+    -> more14
+  insert more15 under other
+    -> more15
+  insert more16 under other
+    -> more16
+  insert more17 under other
+    -> more17
+  insert more18 under other
+    -> more18
+  insert more19 under other
+    -> more19
+  insert more20 under other
+    -> more20
+  insert more21 under other
+    -> more21
+  insert more22 under other
+    -> more22
+  insert more23 under other
+    -> more23
+  expand other code 2
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new other mask 7e state 2 lparam 304
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new other mask 7e state 22 lparam 304
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    count 30 visible 10 height 18 indent 19 scroll 5 bk ffffff text ffffffff line ff000000
+    root first selection other first visible other caret other drop 0 last visible more23
+    tree window 10 10 230 210 client 199 x 196
+  tree TVM_ENSUREVISIBLE 0 ptr -> 1 le=0
+    count 30 visible 10 height 18 indent 19 scroll 20 bk ffffff text ffffffff line ff000000
+    root first selection other first visible more14 caret other drop 0 last visible more23
+    tree window 10 10 230 210 client 199 x 196
+    root whole 1 0 -342 199 -324 text 1 41 -342 70 -324
+    child1 whole 1 0 -324 199 -306 text 1 60 -324 114 -306
+    child2 whole 1 0 -288 199 -270 text 1 60 -288 101 -270
+    grandchild whole 1 0 -306 199 -288 text 1 79 -306 141 -288
+    other whole 1 0 -270 199 -252 text 1 41 -270 100 -252
+    first whole 1 0 -360 199 -342 text 1 41 -360 67 -342
+    more0 whole 1 0 -252 199 -234 text 1 60 -252 101 -234
+    more1 whole 1 0 -234 199 -216 text 1 60 -234 101 -216
+    more2 whole 1 0 -216 199 -198 text 1 60 -216 101 -198
+    more3 whole 1 0 -198 199 -180 text 1 60 -198 101 -180
+    more4 whole 1 0 -180 199 -162 text 1 60 -180 101 -162
+    more5 whole 1 0 -162 199 -144 text 1 60 -162 101 -144
+    more6 whole 1 0 -144 199 -126 text 1 60 -144 101 -126
+    more7 whole 1 0 -126 199 -108 text 1 60 -126 101 -108
+    more8 whole 1 0 -108 199 -90 text 1 60 -108 101 -90
+    more9 whole 1 0 -90 199 -72 text 1 60 -90 101 -72
+    more10 whole 1 0 -72 199 -54 text 1 60 -72 107 -54
+    more11 whole 1 0 -54 199 -36 text 1 60 -54 107 -36
+    more12 whole 1 0 -36 199 -18 text 1 60 -36 107 -18
+    more13 whole 1 0 -18 199 0 text 1 60 -18 107 0
+    more14 whole 1 0 0 199 18 text 1 60 0 107 18
+    more15 whole 1 0 18 199 36 text 1 60 18 107 36
+    more16 whole 1 0 36 199 54 text 1 60 36 107 54
+    more17 whole 1 0 54 199 72 text 1 60 54 107 72
+    more18 whole 1 0 72 199 90 text 1 60 72 107 90
+    more19 whole 1 0 90 199 108 text 1 60 90 107 108
+    more20 whole 1 0 108 199 126 text 1 60 108 107 126
+    more21 whole 1 0 126 199 144 text 1 60 126 107 144
+    more22 whole 1 0 144 199 162 text 1 60 144 107 162
+    more23 whole 1 0 162 199 180 text 1 60 162 107 180
+  tree WM_VSCROLL 6 0 -> 0 le=0
+    count 30 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root first selection other first visible first caret other drop 0 last visible more23
+    tree window 10 10 230 210 client 199 x 196
+  select child1 code 5
+  tree TVM_SELECTITEM 5 ptr -> 1 le=0
+    count 30 visible 10 height 18 indent 19 scroll 2 bk ffffff text ffffffff line ff000000
+    root first selection other first visible child1 caret other drop 0 last visible more23
+    tree window 10 10 230 210 client 199 x 196
+    notify tree TVN_DELETEITEMA old grandchild mask 14 lparam 303
+    notify tree TVN_DELETEITEMA old child1 mask 14 lparam 301
+  tree TVM_DELETEITEM 0 ptr -> 1 le=0
+    count 28 visible 10 height 18 indent 19 scroll 2 bk ffffff text ffffffff line ff000000
+    root first selection other first visible child2 caret other drop 0 last visible more23
+    tree window 10 10 230 210 client 199 x 196
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 305
+    notify tree TVN_DELETEITEMA old child2 mask 14 lparam 302
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 300
+    notify tree TVN_DELETEITEMA old more0 mask 14 lparam 306
+    notify tree TVN_DELETEITEMA old more1 mask 14 lparam 307
+    notify tree TVN_DELETEITEMA old more2 mask 14 lparam 308
+    notify tree TVN_DELETEITEMA old more3 mask 14 lparam 309
+    notify tree TVN_DELETEITEMA old more4 mask 14 lparam 310
+    notify tree TVN_DELETEITEMA old more5 mask 14 lparam 311
+    notify tree TVN_DELETEITEMA old more6 mask 14 lparam 312
+    notify tree TVN_DELETEITEMA old more7 mask 14 lparam 313
+    notify tree TVN_DELETEITEMA old more8 mask 14 lparam 314
+    notify tree TVN_DELETEITEMA old more9 mask 14 lparam 315
+    notify tree TVN_DELETEITEMA old more10 mask 14 lparam 316
+    notify tree TVN_DELETEITEMA old more11 mask 14 lparam 317
+    notify tree TVN_DELETEITEMA old more12 mask 14 lparam 318
+    notify tree TVN_DELETEITEMA old more13 mask 14 lparam 319
+    notify tree TVN_DELETEITEMA old more14 mask 14 lparam 320
+    notify tree TVN_DELETEITEMA old more15 mask 14 lparam 321
+    notify tree TVN_DELETEITEMA old more16 mask 14 lparam 322
+    notify tree TVN_DELETEITEMA old more17 mask 14 lparam 323
+    notify tree TVN_DELETEITEMA old more18 mask 14 lparam 324
+    notify tree TVN_DELETEITEMA old more19 mask 14 lparam 325
+    notify tree TVN_DELETEITEMA old more20 mask 14 lparam 326
+    notify tree TVN_DELETEITEMA old more21 mask 14 lparam 327
+    notify tree TVN_DELETEITEMA old more22 mask 14 lparam 328
+    notify tree TVN_DELETEITEMA old more23 mask 14 lparam 329
+    notify tree TVN_DELETEITEMA old other mask 14 lparam 304
+    notify tree TVN_ITEMCHANGINGW changed 8 item other new 40 old 42 lparam 304
+    notify tree TVN_ITEMCHANGEDW changed 8 item other new 40 old 42 lparam 304
+  tree TVM_DELETEITEM 0 ptr -> 1 le=0
+    count 0 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root 0 selection 0 first visible 0 caret 0 drop 0 last visible 0
+    tree window 10 10 230 210 client 216 x 196
+  destroy tree
+    notify tree NM_KILLFOCUS
+no lines:
+  create tree SysTreeView32 style 50010020 ex 200
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+  image list images2 16 x 16: add -> 0 count 3
+  tree TVM_SETIMAGELIST 0 ptr -> 0 le=0
+  insert a under h?
+    -> a
+  insert b under a
+    -> b
+  insert c under h?
+    -> c
+  expand a code 2
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new a mask 3e state 0 lparam 300
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new a mask 3e state 20 lparam 300
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+  select b code 9
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new b mask 1c state 0 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 2 old 0 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 2 old 0 lparam 301
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new b mask 1c state 2 lparam 301
+  tree TVM_SELECTITEM 9 ptr -> 1 le=0
+    count 3 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root a selection b first visible a caret b drop 0 last visible c
+    tree window 10 10 230 210 client 216 x 196
+    a whole 1 0 0 216 18 text 1 22 0 61 18
+    b whole 1 0 18 216 36 text 1 41 18 79 36
+    c whole 1 0 36 216 54 text 1 22 36 61 54
+    states a 60/1 b 2/0 c 0/0
+    hit 5 5 -> a flags 2 item a
+    hit 150 22 -> b flags 20 item b
+  paint tree b selected 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTFx main W
+    area text-a 22 0 61 18: WTx main W
+    pt image-a 11 9: r
+    pt button-a -4 9: outside
+    area row-a 61 0 216 18: W main W
+    area text-b 41 18 79 36: TFx main F
+    pt image-b 30 27: g
+    pt button-b 15 27: W
+    area row-b 79 18 216 36: W main W
+    area text-c 22 36 61 54: WTx main W
+    pt image-c 11 45: b
+    pt button-c -4 45: outside
+    area row-c 61 36 216 54: W main W
+  destroy tree
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 0 old 2 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 0 old 2 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item a new 42 old 40 lparam 300
+    notify tree TVN_ITEMCHANGEDW changed 8 item a new 42 old 40 lparam 300
+    notify tree TVN_DELETEITEMA old b mask 14 lparam 301
+    notify tree TVN_DELETEITEMA old a mask 14 lparam 300
+    notify tree TVN_ITEMCHANGINGW changed 8 item a new 40 old 42 lparam 300
+    notify tree TVN_ITEMCHANGEDW changed 8 item a new 40 old 42 lparam 300
+    notify tree TVN_ITEMCHANGINGW changed 8 item c new 2 old 0 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item c new 2 old 0 lparam 302
+    notify tree TVN_DELETEITEMA old c mask 14 lparam 302
+    notify tree TVN_ITEMCHANGINGW changed 8 item c new 0 old 2 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item c new 0 old 2 lparam 302
+full row:
+  create tree SysTreeView32 style 50011020 ex 200
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+  image list images2 16 x 16: add -> 0 count 3
+  tree TVM_SETIMAGELIST 0 ptr -> 0 le=0
+  insert a under h?
+    -> a
+  insert b under a
+    -> b
+  insert c under h?
+    -> c
+  expand a code 2
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new a mask 3e state 0 lparam 300
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new a mask 3e state 20 lparam 300
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+  select b code 9
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new b mask 1c state 0 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 2 old 0 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 2 old 0 lparam 301
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new b mask 1c state 2 lparam 301
+  tree TVM_SELECTITEM 9 ptr -> 1 le=0
+    count 3 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root a selection b first visible a caret b drop 0 last visible c
+    tree window 10 10 230 210 client 216 x 196
+    a whole 1 0 0 216 18 text 1 22 0 61 18
+    b whole 1 0 18 216 36 text 1 41 18 79 36
+    c whole 1 0 36 216 54 text 1 22 36 61 54
+    states a 60/1 b 2/0 c 0/0
+    hit 5 5 -> a flags 2 item a
+    hit 150 22 -> b flags 20 item b
+  paint tree b selected 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTFx main W
+    area text-a 22 0 61 18: WTx main W
+    pt image-a 11 9: r
+    pt button-a -4 9: outside
+    area row-a 61 0 216 18: W main W
+    area text-b 41 18 79 36: TFx main F
+    pt image-b 30 27: g
+    pt button-b 15 27: F
+    area row-b 79 18 216 36: F main F
+    area text-c 22 36 61 54: WTx main W
+    pt image-c 11 45: b
+    pt button-c -4 45: outside
+    area row-c 61 36 216 54: W main W
+  destroy tree
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 0 old 2 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 0 old 2 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item a new 42 old 40 lparam 300
+    notify tree TVN_ITEMCHANGEDW changed 8 item a new 42 old 40 lparam 300
+    notify tree TVN_DELETEITEMA old b mask 14 lparam 301
+    notify tree TVN_DELETEITEMA old a mask 14 lparam 300
+    notify tree TVN_ITEMCHANGINGW changed 8 item a new 40 old 42 lparam 300
+    notify tree TVN_ITEMCHANGEDW changed 8 item a new 40 old 42 lparam 300
+    notify tree TVN_ITEMCHANGINGW changed 8 item c new 2 old 0 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item c new 2 old 0 lparam 302
+    notify tree TVN_DELETEITEMA old c mask 14 lparam 302
+    notify tree TVN_ITEMCHANGINGW changed 8 item c new 0 old 2 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item c new 0 old 2 lparam 302
+check boxes:
+  create tree SysTreeView32 style 50010123 ex 200
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+  image list images2 16 x 16: add -> 0 count 3
+    notify tree TVN_ITEMCHANGINGW changed 8 item more10 new 1060 old 60 lparam 0
+    notify tree TVN_ITEMCHANGEDW changed 8 item more10 new 1060 old 60 lparam 0
+  tree TVM_SETIMAGELIST 0 ptr -> 0 le=6
+  insert a under h?
+    -> a
+  insert b under a
+    -> b
+  insert c under h?
+    -> c
+  expand a code 2
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new a mask 3e state 1000 lparam 300
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new a mask 3e state 1020 lparam 300
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+  select b code 9
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new b mask 1c state 1000 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 1002 old 1000 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 1002 old 1000 lparam 301
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new b mask 1c state 1002 lparam 301
+  tree TVM_SELECTITEM 9 ptr -> 1 le=0
+    count 3 visible 10 height 18 indent 19 scroll 0 bk ffffff text ffffffff line ff000000
+    root a selection b first visible a caret b drop 0 last visible c
+    tree window 10 10 230 210 client 216 x 196
+    a whole 1 0 0 216 18 text 1 35 0 74 18
+    b whole 1 0 18 216 36 text 1 54 18 92 36
+    c whole 1 0 36 216 54 text 1 35 36 74 54
+    states a 1060/1 b 1002/0 c 1000/0
+    hit 5 5 -> a flags 40 item a
+    hit 150 22 -> b flags 20 item b
+  paint tree b selected 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 216 196: rgbWTFGx main W
+    area text-a 35 0 74 18: WTx main W
+    pt image-a 24 9: r
+    pt button-a 9 9: x
+    area row-a 74 0 216 18: W main W
+    area text-b 54 18 92 36: TFx main F
+    pt image-b 43 27: g
+    pt button-b 28 27: x
+    area row-b 92 18 216 36: W main W
+    area text-c 35 36 74 54: WTx main W
+    pt image-c 24 45: b
+    pt button-c 9 45: x
+    area row-c 74 36 216 54: W main W
+  tree left click 30 27
+    notify tree NM_CLICK
+    notify tree code -24
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 2002 old 1002 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 2002 old 1002 lparam 301
+    notify tree NM_SETFOCUS
+    states a 1060/1 b 2002/0 c 1000/0
+  focus tree
+    focus is tree
+  tree key 32
+    notify tree TVN_KEYDOWN key 32
+    notify tree code -24
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 1002 old 2002 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 1002 old 2002 lparam 301
+    states a 1060/1 b 1002/0 c 1000/0
+  destroy tree
+    notify tree NM_KILLFOCUS
+    notify tree TVN_ITEMCHANGINGW changed 8 item b new 1000 old 1002 lparam 301
+    notify tree TVN_ITEMCHANGEDW changed 8 item b new 1000 old 1002 lparam 301
+    notify tree TVN_ITEMCHANGINGW changed 8 item a new 1042 old 1040 lparam 300
+    notify tree TVN_ITEMCHANGEDW changed 8 item a new 1042 old 1040 lparam 300
+    notify tree TVN_DELETEITEMA old b mask 14 lparam 301
+    notify tree TVN_DELETEITEMA old a mask 14 lparam 300
+    notify tree TVN_ITEMCHANGINGW changed 8 item a new 1040 old 1042 lparam 300
+    notify tree TVN_ITEMCHANGEDW changed 8 item a new 1040 old 1042 lparam 300
+    notify tree TVN_ITEMCHANGINGW changed 8 item c new 1002 old 1000 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item c new 1002 old 1000 lparam 302
+    notify tree TVN_DELETEITEMA old c mask 14 lparam 302
+    notify tree TVN_ITEMCHANGINGW changed 8 item c new 1000 old 1002 lparam 302
+    notify tree TVN_ITEMCHANGEDW changed 8 item c new 1000 old 1002 lparam 302
+done

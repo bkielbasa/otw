@@ -396,7 +396,8 @@ fn a_marked_button_is_highlighted() {
     program.send(&ctx, 0x430, 0, blue);
     assert_eq!(program.send(&ctx, 0x406, 2, 1), 1, "TB_MARKBUTTON");
     assert_eq!(program.send(&ctx, 0x406, 99, 1), 0, "no such button");
-    assert_eq!(program.send(&ctx, 0x40E, 2, 0), 1, "TB_ISBUTTONHIGHLIGHTED");
+    // (TBSTATE_MARKED itself, #2222.)
+    assert_eq!(program.send(&ctx, 0x40E, 2, 0), 0x80, "TB_ISBUTTONHIGHLIGHTED");
     assert_eq!(program.send(&ctx, 0x40E, 1, 0), 0);
     assert_eq!(program.send(&ctx, 0x412, 2, 0) as u8, TBSTATE_ENABLED | TBSTATE_MARKED, "TB_GETSTATE");
     program.answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);

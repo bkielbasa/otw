@@ -1,0 +1,1038 @@
+# scripts/windows-oracle/lv2222.c (with ctl2222.h, built with CP_V6 and ctl2222v6.rc) on Windows Server 2025 (x64), run 51832492557; Windows' output, kept for #2222
+lv2222 sizeof(void*)=8
+InitCommonControlsEx -> 1
+comctl32 asked for version 6, DllGetVersion -> 0 6.16, a report list's LVM_GETVIEW -> 1
+colours W ffffff T 000000 H d47800 F f0f0f0 S a0a0a0 D 696969 G 6d6d6d L e3e3e3 k cc6600
+  image list small 16 x 16: add -> 0 count 3
+report:
+  create list SysListView32 style 50010009 ex 200
+    WM_NOTIFYFORMAT from <SysListView32> NF_QUERY
+  list LVM_INSERTCOLUMNA 0 ptr -> 0 le=0
+  list LVM_INSERTCOLUMNA 1 ptr -> 1 le=0
+  list LVM_INSERTCOLUMNA 2 ptr -> 2 le=0
+    widths 100 60 80
+  list LVM_GETHEADER 0 0 -> <SysHeader32> le=0
+    lvheader window 0 0 316 24 client 316 x 24
+    header items 3
+    header item 0 0 100 24
+    header item 100 0 160 24
+    header item 160 0 240 24
+  list LVM_SETIMAGELIST 1 ptr -> 0 le=0
+  list LVM_GETIMAGELIST 1 0 -> small le=0
+    notify list LVN_INSERTITEM item 0 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 0 le=6
+    notify list LVN_INSERTITEM item 1 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 1 le=6
+    notify list LVN_INSERTITEM item 2 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 2 le=6
+    notify list LVN_INSERTITEM item 3 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 3 le=6
+  list LVM_SETITEMTEXTA 0 ptr -> 1 le=0
+  list LVM_SETITEMTEXTA 0 ptr -> 1 le=0
+  list LVM_SETITEMTEXTA 1 ptr -> 1 le=0
+  list LVM_SETITEMTEXTA 1 ptr -> 1 le=0
+  list LVM_SETITEMTEXTA 2 ptr -> 1 le=0
+  list LVM_SETITEMTEXTA 2 ptr -> 1 le=0
+  list LVM_SETITEMTEXTA 3 ptr -> 1 le=0
+    count 4 per page 9 top 0 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 0 112 76 origin 1 0 0
+    list window 10 10 330 210 client 316 x 196
+    item 0 bounds 1 0 24 240 43 icon 1 4 24 20 43 label 1 20 24 100 43 select 1 4 24 59 43
+    item 0 sub 1 bounds 1 100 24 160 43 icon 1 100 24 100 43 label 1 100 24 160 43
+    item 0 sub 2 bounds 1 160 24 240 43 icon 1 160 24 160 43 label 1 160 24 240 43
+    item 1 bounds 1 0 43 240 62 icon 1 4 43 20 62 label 1 20 43 100 62 select 1 4 43 51 62
+    item 1 sub 1 bounds 1 100 43 160 62 icon 1 100 43 100 62 label 1 100 43 160 62
+    item 1 sub 2 bounds 1 160 43 240 62 icon 1 160 43 160 62 label 1 160 43 240 62
+    item 2 bounds 1 0 62 240 81 icon 1 4 62 20 81 label 1 20 62 100 81 select 1 4 62 56 81
+    item 2 sub 1 bounds 1 100 62 160 81 icon 1 100 62 100 81 label 1 100 62 160 81
+    item 2 sub 2 bounds 1 160 62 240 81 icon 1 160 62 160 81 label 1 160 62 240 81
+    item 3 bounds 1 0 81 240 100 icon 1 4 81 20 100 label 1 20 81 100 100 select 1 4 81 55 100
+    item 3 sub 1 bounds 1 100 81 160 100 icon 1 100 81 100 100 label 1 100 81 160 100
+    item 3 sub 2 bounds 1 160 81 240 100 icon 1 160 81 160 100 label 1 160 81 240 100
+    item 0 position 1 4 24
+    item 1 position 1 4 43
+    item 2 position 1 4 62
+    item 3 position 1 4 81
+    hit 5 5 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+    hit 30 8 -> 0 flags 4 item 0 subitem -> 0 flags 4 item 0 sub 0
+    hit 30 25 -> 0 flags 4 item 0 subitem -> 0 flags 4 item 0 sub 0
+    hit 130 25 -> -1 flags 1 item -1 subitem -> 0 flags 4 item 0 sub 1
+    hit 250 42 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub -1
+    hit 30 150 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+    hit 400 10 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub -1
+  get item 1 sub 0
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    -> 1 text "Beta" image 2 param 101 state 0
+  get item 2 sub 0
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 64
+    -> 1 text "cb2.0" image 2 param 102 state 0
+  get item 2 sub 1
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 64
+    -> 1 text "cb2.1" image 77 param 102 state 0
+  get item 3 sub 2
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 64
+    -> 1 text "cb3.2" image 77 param 103 state 0
+    states 0 0 0 0 selected -1 focused -1 mark -1 count 0
+  paint list plain 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 260
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTx main W
+    area icon0 4 24 20 43: rW main r
+    pt mid0 12 33: r
+    area label0 20 24 100 43: WTx main W
+    area sub0.1 100 24 160 43: WTx main W
+    area sub0.2 160 24 240 43: WTx main W
+    area icon1 4 43 20 62: bW main b
+    pt mid1 12 52: b
+    area label1 20 43 100 62: WTx main W
+    area sub1.1 100 43 160 62: WTx main W
+    area sub1.2 160 43 240 62: WTx main W
+    area icon2 4 62 20 81: bW main b
+    pt mid2 12 71: b
+    area label2 20 62 100 81: WTx main W
+    area sub2.1 100 62 160 81: WTx main W
+    area sub2.2 160 62 240 81: WTx main W
+    area icon3 4 81 20 100: gW main g
+    pt mid3 12 90: g
+    area label3 20 81 100 100: WTx main W
+    area sub3.1 100 81 160 100: WTx main W
+    area sub3.2 160 81 240 100: WTx main W
+  set state of 1 to 3 mask 3
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 101
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 101
+  list LVM_SETITEMSTATE 1 ptr -> 1 le=0
+    states 0 3 0 0 selected 1 focused 1 mark 1 count 1
+  paint list selected 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 260
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTHFx main W
+    area icon0 4 24 20 43: rW main r
+    pt mid0 12 33: r
+    area label0 20 24 100 43: WTx main W
+    area sub0.1 100 24 160 43: WTx main W
+    area sub0.2 160 24 240 43: WTx main W
+    area icon1 4 43 20 62: bWH main b
+    pt mid1 12 52: H
+    area label1 20 43 100 62: WTFx main W
+    area sub1.1 100 43 160 62: WTx main W
+    area sub1.2 160 43 240 62: WTx main W
+    area icon2 4 62 20 81: bW main b
+    pt mid2 12 71: b
+    area label2 20 62 100 81: WTx main W
+    area sub2.1 100 62 160 81: WTx main W
+    area sub2.2 160 62 240 81: WTx main W
+    area icon3 4 81 20 100: gW main g
+    pt mid3 12 90: g
+    area label3 20 81 100 100: WTx main W
+    area sub3.1 100 81 160 100: WTx main W
+    area sub3.2 160 81 240 100: WTx main W
+  focus list
+    notify list NM_SETFOCUS
+    focus is list
+  paint list selected with focus 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 260
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTHx main W
+    area icon0 4 24 20 43: rW main r
+    pt mid0 12 33: r
+    area label0 20 24 100 43: WTx main W
+    area sub0.1 100 24 160 43: WTx main W
+    area sub0.2 160 24 240 43: WTx main W
+    area icon1 4 43 20 62: bWH main b
+    pt mid1 12 52: H
+    area label1 20 43 100 62: WHx main W
+    area sub1.1 100 43 160 62: WTx main W
+    area sub1.2 160 43 240 62: WTx main W
+    area icon2 4 62 20 81: bW main b
+    pt mid2 12 71: b
+    area label2 20 62 100 81: WTx main W
+    area sub2.1 100 62 160 81: WTx main W
+    area sub2.2 160 62 240 81: WTx main W
+    area icon3 4 81 20 100: gW main g
+    pt mid3 12 90: g
+    area label3 20 81 100 100: WTx main W
+    area sub3.1 100 81 160 100: WTx main W
+    area sub3.2 160 81 240 100: WTx main W
+  list key 40
+    notify list LVN_KEYDOWN key 40
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 101
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 101
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 101
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 101
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 102
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 102
+    states 0 0 3 0 selected 2 focused 2 mark 2 count 1
+  list key 35
+    notify list LVN_KEYDOWN key 35
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 102
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 102
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 102
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 102
+    notify list LVN_ITEMCHANGING item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 103
+    notify list LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 103
+    states 0 0 0 3 selected 3 focused 3 mark 3 count 1
+  list key 36
+    notify list LVN_KEYDOWN key 36
+    notify list LVN_ITEMCHANGING item 3 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 103
+    notify list LVN_ITEMCHANGED item 3 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 103
+    notify list LVN_ITEMCHANGING item 3 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 103
+    notify list LVN_ITEMCHANGED item 3 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 103
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 100
+    notify list LVN_ITEMCHANGED item 0 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 100
+    states 3 0 0 0 selected 0 focused 0 mark 0 count 1
+  list left click 60 90
+    notify list NM_RELEASEDCAPTURE
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 100
+    notify list LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 100
+    notify list NM_CLICK item 3 sub 0 pt 60 90 keys 0
+    states 1 0 0 0 selected -1 focused 0 mark 0 count 0
+  list left click 30 150
+    notify list NM_RELEASEDCAPTURE
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 100
+    notify list NM_CLICK item -1 sub 0 pt 30 150 keys 0
+    states 1 0 0 0 selected -1 focused 0 mark 0 count 0
+  list right click 60 33
+    notify list NM_RELEASEDCAPTURE
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 100
+    notify list NM_RCLICK item 0 sub 0 pt 60 33 keys 0
+    states 1 0 0 0 selected -1 focused 0 mark 0 count 0
+  paint list custom draw every item 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 30
+    custom draw list stage 10001 item 0 rc 0 24 240 43 state 211 lparam 100 sub -1 text ff000000 bk ff000000 -> 30
+    custom draw list stage 30001 item 0 rc 4 24 100 43 state 211 lparam 100 sub 0 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 0 rc 100 24 160 43 state 211 lparam 100 sub 1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 0 rc 160 24 240 43 state 211 lparam 100 sub 2 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10002 item 0 rc 160 24 240 43 state 211 lparam 100 sub -1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10001 item 1 rc 0 43 240 62 state 201 lparam 101 sub -1 text ff000000 bk ff000000 -> 30
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    custom draw list stage 30001 item 1 rc 4 43 100 62 state 201 lparam 101 sub 0 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 1 rc 100 43 160 62 state 201 lparam 101 sub 1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 1 rc 160 43 240 62 state 201 lparam 101 sub 2 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10002 item 1 rc 160 43 240 62 state 201 lparam 101 sub -1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10001 item 2 rc 0 62 240 81 state 201 lparam 102 sub -1 text ff000000 bk ff000000 -> 30
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 260
+    custom draw list stage 30001 item 2 rc 4 62 100 81 state 201 lparam 102 sub 0 text ff000000 bk ff000000 -> 0
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    custom draw list stage 30001 item 2 rc 100 62 160 81 state 201 lparam 102 sub 1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 2 rc 160 62 240 81 state 201 lparam 102 sub 2 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10002 item 2 rc 160 62 240 81 state 201 lparam 102 sub -1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10001 item 3 rc 0 81 240 100 state 201 lparam 103 sub -1 text ff000000 bk ff000000 -> 30
+    custom draw list stage 30001 item 3 rc 4 81 100 100 state 201 lparam 103 sub 0 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 3 rc 100 81 160 100 state 201 lparam 103 sub 1 text ff000000 bk ff000000 -> 0
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 260
+    custom draw list stage 30001 item 3 rc 160 81 240 100 state 201 lparam 103 sub 2 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10002 item 3 rc 160 81 240 100 state 201 lparam 103 sub -1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 2 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTx main W
+    area icon0 4 24 20 43: rW main r
+    pt mid0 12 33: r
+    area label0 20 24 100 43: WTx main W
+    area sub0.1 100 24 160 43: WTx main W
+    area sub0.2 160 24 240 43: WTx main W
+    area icon1 4 43 20 62: bW main b
+    pt mid1 12 52: b
+    area label1 20 43 100 62: WTx main W
+    area sub1.1 100 43 160 62: WTx main W
+    area sub1.2 160 43 240 62: WTx main W
+    area icon2 4 62 20 81: bW main b
+    pt mid2 12 71: b
+    area label2 20 62 100 81: WTx main W
+    area sub2.1 100 62 160 81: WTx main W
+    area sub2.2 160 62 240 81: WTx main W
+    area icon3 4 81 20 100: gW main g
+    pt mid3 12 90: g
+    area label3 20 81 100 100: WTx main W
+    area sub3.1 100 81 160 100: WTx main W
+    area sub3.2 160 81 240 100: WTx main W
+  paint list custom draw item 2 coloured 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 30
+    custom draw list stage 10001 item 0 rc 0 24 240 43 state 211 lparam 100 sub -1 text ff000000 bk ff000000 -> 30
+    custom draw list stage 30001 item 0 rc 4 24 100 43 state 211 lparam 100 sub 0 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 0 rc 100 24 160 43 state 211 lparam 100 sub 1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 0 rc 160 24 240 43 state 211 lparam 100 sub 2 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10002 item 0 rc 160 24 240 43 state 211 lparam 100 sub -1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10001 item 1 rc 0 43 240 62 state 201 lparam 101 sub -1 text ff000000 bk ff000000 -> 30
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    custom draw list stage 30001 item 1 rc 4 43 100 62 state 201 lparam 101 sub 0 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 1 rc 100 43 160 62 state 201 lparam 101 sub 1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 1 rc 160 43 240 62 state 201 lparam 101 sub 2 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10002 item 1 rc 160 43 240 62 state 201 lparam 101 sub -1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10001 item 2 rc 0 62 240 81 state 201 lparam 102 sub -1 text ff000000 bk ff000000 -> 32
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 260
+    custom draw list stage 30001 item 2 rc 4 62 100 81 state 201 lparam 102 sub 0 text ffffff bk 563412 -> 2
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    custom draw list stage 30001 item 2 rc 100 62 160 81 state 201 lparam 102 sub 1 text ffffff bk 563412 -> 2
+    custom draw list stage 30001 item 2 rc 160 62 240 81 state 201 lparam 102 sub 2 text ffffff bk 563412 -> 2
+    custom draw list stage 10002 item 2 rc 160 62 240 81 state 201 lparam 102 sub -1 text ffffff bk 563412 -> 0
+    custom draw list stage 10001 item 3 rc 0 81 240 100 state 201 lparam 103 sub -1 text ff000000 bk ff000000 -> 30
+    custom draw list stage 30001 item 3 rc 4 81 100 100 state 201 lparam 103 sub 0 text ff000000 bk ff000000 -> 0
+    custom draw list stage 30001 item 3 rc 100 81 160 100 state 201 lparam 103 sub 1 text ff000000 bk ff000000 -> 0
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 260
+    custom draw list stage 30001 item 3 rc 160 81 240 100 state 201 lparam 103 sub 2 text ff000000 bk ff000000 -> 0
+    custom draw list stage 10002 item 3 rc 160 81 240 100 state 201 lparam 103 sub -1 text ff000000 bk ff000000 -> 0
+    custom draw list stage 2 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbcWTx main W
+    area icon0 4 24 20 43: rW main r
+    pt mid0 12 33: r
+    area label0 20 24 100 43: WTx main W
+    area sub0.1 100 24 160 43: WTx main W
+    area sub0.2 160 24 240 43: WTx main W
+    area icon1 4 43 20 62: bW main b
+    pt mid1 12 52: b
+    area label1 20 43 100 62: WTx main W
+    area sub1.1 100 43 160 62: WTx main W
+    area sub1.2 160 43 240 62: WTx main W
+    area icon2 4 62 20 81: bW main b
+    pt mid2 12 71: b
+    area label2 20 62 100 81: cWx main c
+    area sub2.1 100 62 160 81: cWx main c
+    area sub2.2 160 62 240 81: cWx main c
+    area icon3 4 81 20 100: gW main g
+    pt mid3 12 90: g
+    area label3 20 81 100 100: WTx main W
+    area sub3.1 100 81 160 100: WTx main W
+    area sub3.2 160 81 240 100: WTx main W
+  list LVM_SETEXTENDEDLISTVIEWSTYLE 33 33 -> 0 le=6
+  list LVM_GETEXTENDEDLISTVIEWSTYLE 0 0 -> 33 le=0
+    item 0 bounds 1 0 24 240 43 icon 1 4 24 20 43 label 1 20 24 100 43 select 1 0 24 240 43
+    item 0 sub 1 bounds 1 100 24 160 43 icon 1 100 24 100 43 label 1 100 24 160 43
+    item 0 sub 2 bounds 1 160 24 240 43 icon 1 160 24 160 43 label 1 160 24 240 43
+    item 1 bounds 1 0 43 240 62 icon 1 4 43 20 62 label 1 20 43 100 62 select 1 0 43 240 62
+    item 1 sub 1 bounds 1 100 43 160 62 icon 1 100 43 100 62 label 1 100 43 160 62
+    item 1 sub 2 bounds 1 160 43 240 62 icon 1 160 43 160 62 label 1 160 43 240 62
+    item 2 bounds 1 0 62 240 81 icon 1 4 62 20 81 label 1 20 62 100 81 select 1 0 62 240 81
+    item 2 sub 1 bounds 1 100 62 160 81 icon 1 100 62 100 81 label 1 100 62 160 81
+    item 2 sub 2 bounds 1 160 62 240 81 icon 1 160 62 160 81 label 1 160 62 240 81
+    item 3 bounds 1 0 81 240 100 icon 1 4 81 20 100 label 1 20 81 100 100 select 1 0 81 240 100
+    item 3 sub 1 bounds 1 100 81 160 100 icon 1 100 81 100 100 label 1 100 81 160 100
+    item 3 sub 2 bounds 1 160 81 240 100 icon 1 160 81 160 100 label 1 160 81 240 100
+    hit 250 25 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub -1
+  paint list full row and grid lines 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 260
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTFx main W
+    area icon0 4 24 20 43: rWF main r
+    pt mid0 12 33: r
+    area label0 20 24 100 43: WTFx main W
+    area sub0.1 100 24 160 43: WTFx main W
+    area sub0.2 160 24 240 43: WTFx main W
+    area icon1 4 43 20 62: bWF main b
+    pt mid1 12 52: b
+    area label1 20 43 100 62: WTFx main W
+    area sub1.1 100 43 160 62: WTFx main W
+    area sub1.2 160 43 240 62: WTFx main W
+    area icon2 4 62 20 81: bWF main b
+    pt mid2 12 71: b
+    area label2 20 62 100 81: WTFx main W
+    area sub2.1 100 62 160 81: WTFx main W
+    area sub2.2 160 62 240 81: WTFx main W
+    area icon3 4 81 20 100: gWF main g
+    pt mid3 12 90: g
+    area label3 20 81 100 100: WTFx main W
+    area sub3.1 100 81 160 100: WTFx main W
+    area sub3.2 160 81 240 100: WTFx main W
+  list LVM_SETEXTENDEDLISTVIEWSTYLE 33 0 -> 33 le=6
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 2 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 264
+    notify lvheader HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 55
+    notify lvheader HDN_ITEMCHANGEDA item 0 button 0 mask 1 cxy 55
+    notify lvheader HDN_ITEMCHANGEDA item 0 button 0 mask 1 cxy 55
+  list LVM_SETCOLUMNWIDTH 0 -1 -> 1 le=0
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 264
+    notify lvheader HDN_ITEMCHANGINGA item 1 button 0 mask 1 cxy 47
+    notify lvheader HDN_ITEMCHANGEDA item 1 button 0 mask 1 cxy 47
+    notify lvheader HDN_ITEMCHANGEDA item 1 button 0 mask 1 cxy 47
+  list LVM_SETCOLUMNWIDTH 1 -2 -> 1 le=0
+    notify list LVN_GETDISPINFOA item 3 sub 2 mask 1 max 264
+    notify lvheader HDN_ITEMCHANGINGA item 2 button 0 mask 1 cxy 214
+    notify lvheader HDN_ITEMCHANGEDA item 2 button 0 mask 1 cxy 214
+    notify lvheader HDN_ITEMCHANGEDA item 2 button 0 mask 1 cxy 214
+  list LVM_SETCOLUMNWIDTH 2 -2 -> 1 le=0
+    widths 55 47 214
+    notify lvheader HDN_ITEMCHANGINGA item 0 button 0 mask 1 cxy 100
+    notify lvheader HDN_ITEMCHANGEDA item 0 button 0 mask 1 cxy 100
+    notify lvheader HDN_ITEMCHANGEDA item 0 button 0 mask 1 cxy 100
+  list LVM_SETCOLUMNWIDTH 0 100 -> 1 le=0
+    notify lvheader HDN_ITEMCHANGINGA item 1 button 0 mask 1 cxy 60
+    notify lvheader HDN_ITEMCHANGEDA item 1 button 0 mask 1 cxy 60
+    notify lvheader HDN_ITEMCHANGEDA item 1 button 0 mask 1 cxy 60
+  list LVM_SETCOLUMNWIDTH 1 60 -> 1 le=0
+    notify lvheader HDN_ITEMCHANGINGA item 2 button 0 mask 1 cxy 80
+    notify lvheader HDN_ITEMCHANGEDA item 2 button 0 mask 1 cxy 80
+    notify lvheader HDN_ITEMCHANGEDA item 2 button 0 mask 1 cxy 80
+  list LVM_SETCOLUMNWIDTH 2 80 -> 1 le=0
+    notify list LVN_INSERTITEM item 4 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 4 le=0
+    notify list LVN_INSERTITEM item 5 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 5 le=0
+    notify list LVN_INSERTITEM item 6 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 6 le=0
+    notify list LVN_INSERTITEM item 7 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 7 le=0
+    notify list LVN_INSERTITEM item 8 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 8 le=0
+    notify list LVN_INSERTITEM item 9 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 9 le=0
+    notify list LVN_INSERTITEM item 10 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 10 le=0
+    notify list LVN_INSERTITEM item 11 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 11 le=0
+    notify list LVN_INSERTITEM item 12 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 12 le=0
+    notify list LVN_INSERTITEM item 13 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 13 le=0
+    notify list LVN_INSERTITEM item 14 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 14 le=0
+    notify list LVN_INSERTITEM item 15 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 15 le=0
+    notify list LVN_INSERTITEM item 16 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 16 le=0
+    notify list LVN_INSERTITEM item 17 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 17 le=0
+    notify list LVN_INSERTITEM item 18 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 18 le=0
+    notify list LVN_INSERTITEM item 19 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 19 le=0
+    count 20 per page 9 top 0 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 0 112 76 origin 1 0 0
+    list window 10 10 330 210 client 299 x 196
+  list LVM_ENSUREVISIBLE 15 0 -> 1 le=0
+    count 20 per page 9 top 7 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 -133 112 -57 origin 1 0 133
+    list window 10 10 330 210 client 299 x 196
+    notify list code -180
+    notify list code -181
+  list LVM_SCROLL 0 -1000 -> 1 le=0
+    notify list code -180
+    notify list code -181
+  list LVM_SCROLL 0 40 -> 1 le=0
+    count 20 per page 9 top 2 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 -38 112 38 origin 1 0 38
+    list window 10 10 330 210 client 299 x 196
+    item 0 bounds 1 0 -14 240 5 icon 1 4 -14 20 5 label 1 20 -14 100 5 select 1 4 -14 59 5
+    hit 30 8 -> 1 flags 4 item 1 subitem -> 1 flags 4 item 1 sub 0
+    notify list code -180
+    notify list code -181
+  list LVM_SCROLL 0 -1000 -> 1 le=0
+    count 20 per page 9 top 0 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 0 112 76 origin 1 0 0
+    list window 10 10 330 210 client 299 x 196
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 100
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 1 old 0 changed 8 pt 0 0 lparam 101
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 100
+    notify list LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 100
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 1 old 0 changed 8 pt 0 0 lparam 101
+    notify list LVN_DELETEITEM item 0 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 100
+  list LVM_DELETEITEM 0 0 -> 1 le=0
+    states 1 0 0 0 selected -1 focused 0 mark 0 count 0
+  list LVM_DELETECOLUMN 1 0 -> 1 le=0
+    widths 100 80
+    notify list LVN_DELETEALLITEMS item -1 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+    notify list LVN_DELETEITEM item 18 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 119
+    notify list LVN_DELETEITEM item 17 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 118
+    notify list LVN_DELETEITEM item 16 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 117
+    notify list LVN_DELETEITEM item 15 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 116
+    notify list LVN_DELETEITEM item 14 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 115
+    notify list LVN_DELETEITEM item 13 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 114
+    notify list LVN_DELETEITEM item 12 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 113
+    notify list LVN_DELETEITEM item 11 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 112
+    notify list LVN_DELETEITEM item 10 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 111
+    notify list LVN_DELETEITEM item 9 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 110
+    notify list LVN_DELETEITEM item 8 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 109
+    notify list LVN_DELETEITEM item 7 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 108
+    notify list LVN_DELETEITEM item 6 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 107
+    notify list LVN_DELETEITEM item 5 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 106
+    notify list LVN_DELETEITEM item 4 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 105
+    notify list LVN_DELETEITEM item 3 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 104
+    notify list LVN_DELETEITEM item 2 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 103
+    notify list LVN_DELETEITEM item 1 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 102
+    notify list LVN_DELETEITEM item 0 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 101
+  list LVM_DELETEALLITEMS 0 0 -> 1 le=0
+    count 0 per page 9 top 0 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 0 112 0 origin 1 0 0
+    list window 10 10 330 210 client 316 x 196
+  paint list empty 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: W main W
+  destroy list
+    notify list NM_KILLFOCUS
+    notify list LVN_DELETEALLITEMS item -1 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  image list large 32 x 32: add -> 0 count 3
+  image list small2 16 x 16: add -> 0 count 3
+  create list SysListView32 style 50010100 ex 200
+    WM_NOTIFYFORMAT from <SysListView32> NF_QUERY
+  list LVM_SETIMAGELIST 0 ptr -> 0 le=0
+  list LVM_SETIMAGELIST 1 ptr -> 0 le=0
+    notify list LVN_INSERTITEM item 0 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 0 le=0
+    notify list LVN_INSERTITEM item 1 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 1 le=0
+    notify list LVN_INSERTITEM item 2 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 2 le=0
+    notify list LVN_INSERTITEM item 3 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 3 le=0
+    notify list LVN_INSERTITEM item 4 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+  list LVM_INSERTITEMA 0 ptr -> 4 le=0
+icon:
+    count 5 per page 5 top 0 spacing 75 75 small 96 16 string width 31
+    view rect 1 0 0 299 131 origin 1 0 0
+    list window 10 10 330 210 client 316 x 196
+    item 0 bounds 1 0 0 74 54 icon 1 0 0 74 36 label 1 19 37 54 54 select 1 0 0 74 54
+    item 1 bounds 1 75 0 149 54 icon 1 75 0 149 36 label 1 98 37 125 54 select 1 75 0 149 54
+    item 2 bounds 1 150 0 224 69 icon 1 150 0 224 36 label 1 152 37 222 69 select 1 150 0 224 69
+    item 3 bounds 1 225 0 299 54 icon 1 225 0 299 36 label 1 246 37 277 54 select 1 225 0 299 54
+    item 4 bounds 1 0 75 74 129 icon 1 0 75 74 111 label 1 22 112 52 129 select 1 0 75 74 129
+    item 0 position 1 21 2
+    item 1 position 1 96 2
+    item 2 position 1 171 2
+    item 3 position 1 246 2
+    item 4 position 1 21 77
+    hit 10 10 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+    hit 40 20 -> 0 flags 2 item 0 subitem -> 0 flags 2 item 0 sub 0
+    hit 40 50 -> 0 flags 4 item 0 subitem -> 0 flags 4 item 0 sub 0
+    hit 110 20 -> 1 flags 2 item 1 subitem -> 1 flags 2 item 1 sub 0
+    hit 200 10 -> 2 flags 2 item 2 subitem -> 2 flags 2 item 2 sub 0
+    hit 300 180 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+  paint list plain 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTx main W
+    area icon0 0 0 74 36: rW main W
+    pt mid0 37 18: r
+    area label0 19 37 54 54: WTx main W
+    area icon1 75 0 149 36: gW main W
+    pt mid1 112 18: g
+    area label1 98 37 125 54: WTx main W
+    area icon2 150 0 224 36: bW main W
+    pt mid2 187 18: b
+    area label2 152 37 222 69: WTx main W
+    area icon3 225 0 299 36: rW main W
+    pt mid3 262 18: r
+    area label3 246 37 277 54: WTx main W
+    area icon4 0 75 74 111: gW main W
+    pt mid4 37 93: g
+    area label4 22 112 52 129: WTx main W
+  set state of 1 to 3 mask 3
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 201
+  list LVM_SETITEMSTATE 1 ptr -> 1 le=0
+  focus list
+    notify list NM_SETFOCUS
+    focus is list
+  paint list item 1 selected with focus 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTHx main W
+    area icon0 0 0 74 36: rW main W
+    pt mid0 37 18: r
+    area label0 19 37 54 54: WTx main W
+    area icon1 75 0 149 36: gWH main W
+    pt mid1 112 18: H
+    area label1 98 37 125 54: WHx main H
+    area icon2 150 0 224 36: bW main W
+    pt mid2 187 18: b
+    area label2 152 37 222 69: WTx main W
+    area icon3 225 0 299 36: rW main W
+    pt mid3 262 18: r
+    area label3 246 37 277 54: WTx main W
+    area icon4 0 75 74 111: gW main W
+    pt mid4 37 93: g
+    area label4 22 112 52 129: WTx main W
+  list key 39
+    notify list LVN_KEYDOWN key 39
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 202
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 202
+    states 0 0 3 0 0 selected 2 focused 2 mark 2 count 1
+  list key 40
+    notify list LVN_KEYDOWN key 40
+    states 0 0 3 0 0 selected 2 focused 2 mark 2 count 1
+  set state of -1 to 0 mask 3
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 200
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 0 old 3 changed 8 pt 0 0 lparam 202
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 0 old 3 changed 8 pt 0 0 lparam 202
+    notify list LVN_ITEMCHANGING item 3 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 203
+    notify list LVN_ITEMCHANGING item 4 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 204
+  list LVM_SETITEMSTATE -1 ptr -> 1 le=0
+    states 0 0 0 0 0 selected -1 focused -1 mark 2 count 0
+smallicon:
+  style to smallicon
+    count 5 per page 5 top 0 spacing 59 59 small 112 19 string width 31
+    view rect 1 0 0 162 63 origin 1 0 -2
+    list window 10 10 330 210 client 316 x 196
+    item 0 bounds 1 0 2 51 21 icon 1 0 2 16 21 label 1 16 2 51 21 select 1 0 2 51 21
+    item 1 bounds 1 112 2 155 21 icon 1 112 2 128 21 label 1 128 2 155 21 select 1 112 2 155 21
+    item 2 bounds 1 0 21 152 40 icon 1 0 21 16 40 label 1 16 21 152 40 select 1 0 21 152 40
+    item 3 bounds 1 0 40 47 59 icon 1 0 40 16 59 label 1 16 40 47 59 select 1 0 40 47 59
+    item 4 bounds 1 112 40 158 59 icon 1 112 40 128 59 label 1 128 40 158 59 select 1 112 40 158 59
+    item 0 position 1 0 0
+    item 1 position 1 112 0
+    item 2 position 1 0 19
+    item 3 position 1 0 38
+    item 4 position 1 112 38
+    hit 10 10 -> 0 flags 2 item 0 subitem -> 0 flags 2 item 0 sub 0
+    hit 40 20 -> 0 flags 4 item 0 subitem -> 0 flags 4 item 0 sub 0
+    hit 40 50 -> 3 flags 4 item 3 subitem -> 3 flags 4 item 3 sub 0
+    hit 110 20 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+    hit 200 10 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+    hit 300 180 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+  paint list plain 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTx main W
+    area icon0 0 2 16 21: rW main r
+    pt mid0 8 11: r
+    area label0 16 2 51 21: WTx main W
+    area icon1 112 2 128 21: gW main g
+    pt mid1 120 11: g
+    area label1 128 2 155 21: WTx main W
+    area icon2 0 21 16 40: bW main b
+    pt mid2 8 30: b
+    area label2 16 21 152 40: WTx main W
+    area icon3 0 40 16 59: rW main r
+    pt mid3 8 49: r
+    area label3 16 40 47 59: WTx main W
+    area icon4 112 40 128 59: gW main g
+    pt mid4 120 49: g
+    area label4 128 40 158 59: WTx main W
+  set state of 1 to 3 mask 3
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 201
+  list LVM_SETITEMSTATE 1 ptr -> 1 le=1400
+  focus list
+    focus is list
+  paint list item 1 selected with focus 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTHx main W
+    area icon0 0 2 16 21: rW main r
+    pt mid0 8 11: r
+    area label0 16 2 51 21: WTx main W
+    area icon1 112 2 128 21: gWH main g
+    pt mid1 120 11: H
+    area label1 128 2 155 21: WHx main H
+    area icon2 0 21 16 40: bW main b
+    pt mid2 8 30: b
+    area label2 16 21 152 40: WTx main W
+    area icon3 0 40 16 59: rW main r
+    pt mid3 8 49: r
+    area label3 16 40 47 59: WTx main W
+    area icon4 112 40 128 59: gW main g
+    pt mid4 120 49: g
+    area label4 128 40 158 59: WTx main W
+  list key 39
+    notify list LVN_KEYDOWN key 39
+    states 0 3 0 0 0 selected 1 focused 1 mark 2 count 1
+  list key 40
+    notify list LVN_KEYDOWN key 40
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 204
+    notify list LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 204
+    states 0 0 0 0 3 selected 4 focused 4 mark 4 count 1
+  set state of -1 to 0 mask 3
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 200
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 202
+    notify list LVN_ITEMCHANGING item 3 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 203
+    notify list LVN_ITEMCHANGING item 4 sub 0 new 0 old 3 changed 8 pt 0 0 lparam 204
+    notify list LVN_ITEMCHANGED item 4 sub 0 new 0 old 3 changed 8 pt 0 0 lparam 204
+  list LVM_SETITEMSTATE -1 ptr -> 1 le=0
+    states 0 0 0 0 0 selected -1 focused -1 mark 4 count 0
+list:
+  style to list
+    count 5 per page 10 top 0 spacing 59 59 small 160 17 string width 31
+    view rect 1 0 0 160 170 origin 1 0 0
+    list window 10 10 330 210 client 316 x 196
+    item 0 bounds 1 0 0 160 17 icon 1 0 0 16 17 label 1 16 0 160 17 select 1 0 0 160 17
+    item 1 bounds 1 0 17 160 34 icon 1 0 17 16 34 label 1 16 17 160 34 select 1 0 17 160 34
+    item 2 bounds 1 0 34 160 51 icon 1 0 34 16 51 label 1 16 34 160 51 select 1 0 34 160 51
+    item 3 bounds 1 0 51 160 68 icon 1 0 51 16 68 label 1 16 51 160 68 select 1 0 51 160 68
+    item 4 bounds 1 0 68 160 85 icon 1 0 68 16 85 label 1 16 68 160 85 select 1 0 68 160 85
+    item 0 position 1 0 0
+    item 1 position 1 0 17
+    item 2 position 1 0 34
+    item 3 position 1 0 51
+    item 4 position 1 0 68
+    hit 10 10 -> 0 flags 2 item 0 subitem -> 0 flags 2 item 0 sub 0
+    hit 40 20 -> 1 flags 4 item 1 subitem -> 1 flags 4 item 1 sub 0
+    hit 40 50 -> 2 flags 4 item 2 subitem -> 2 flags 4 item 2 sub 0
+    hit 110 20 -> 1 flags 1 item 1 subitem -> 1 flags 1 item 1 sub 0
+    hit 200 10 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+    hit 300 180 -> -1 flags 1 item -1 subitem -> -1 flags 1 item -1 sub 0
+  paint list plain 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTx main W
+    area icon0 0 0 16 17: rW main r
+    pt mid0 8 8: r
+    area label0 16 0 160 17: WTx main W
+    area icon1 0 17 16 34: gW main g
+    pt mid1 8 25: g
+    area label1 16 17 160 34: WTx main W
+    area icon2 0 34 16 51: bW main b
+    pt mid2 8 42: b
+    area label2 16 34 160 51: WTx main W
+    area icon3 0 51 16 68: rW main r
+    pt mid3 8 59: r
+    area label3 16 51 160 68: WTx main W
+    area icon4 0 68 16 85: gW main g
+    pt mid4 8 76: g
+    area label4 16 68 160 85: WTx main W
+  set state of 1 to 3 mask 3
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 201
+  list LVM_SETITEMSTATE 1 ptr -> 1 le=1400
+  focus list
+    focus is list
+  paint list item 1 selected with focus 316 x 196:
+    custom draw list stage 1 item - rc 0 0 316 196 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 316 196: rgbWTHx main W
+    area icon0 0 0 16 17: rW main r
+    pt mid0 8 8: r
+    area label0 16 0 160 17: WTx main W
+    area icon1 0 17 16 34: gWH main g
+    pt mid1 8 25: H
+    area label1 16 17 160 34: WHx main W
+    area icon2 0 34 16 51: bW main b
+    pt mid2 8 42: b
+    area label2 16 34 160 51: WTx main W
+    area icon3 0 51 16 68: rW main r
+    pt mid3 8 59: r
+    area label3 16 51 160 68: WTx main W
+    area icon4 0 68 16 85: gW main g
+    pt mid4 8 76: g
+    area label4 16 68 160 85: WTx main W
+  list key 39
+    notify list LVN_KEYDOWN key 39
+    states 0 3 0 0 0 selected 1 focused 1 mark 4 count 1
+  list key 40
+    notify list LVN_KEYDOWN key 40
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGED item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 202
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 202
+    states 0 0 3 0 0 selected 2 focused 2 mark 2 count 1
+  set state of -1 to 0 mask 3
+    notify list LVN_ITEMCHANGING item 0 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 200
+    notify list LVN_ITEMCHANGING item 1 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 201
+    notify list LVN_ITEMCHANGING item 2 sub 0 new 0 old 3 changed 8 pt 0 0 lparam 202
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 0 old 3 changed 8 pt 0 0 lparam 202
+    notify list LVN_ITEMCHANGING item 3 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 203
+    notify list LVN_ITEMCHANGING item 4 sub 0 new 0 old 0 changed 8 pt 0 0 lparam 204
+  list LVM_SETITEMSTATE -1 ptr -> 1 le=0
+    states 0 0 0 0 0 selected -1 focused -1 mark 2 count 0
+icon positions:
+  list LVM_SETITEMPOSITION 0 0x640096 -> 1 le=0
+    item 0 position 1 150 100
+    item 1 position 1 96 2
+    item 2 position 1 171 2
+    item 3 position 1 246 2
+    item 4 position 1 21 77
+    item 0 bounds 1 129 98 203 152 icon 1 129 98 203 134 label 1 148 135 183 152 select 1 129 98 203 152
+  list LVM_ARRANGE 0 0 -> 1 le=0
+    item 0 position 1 21 77
+    item 1 position 1 21 2
+    item 2 position 1 96 2
+    item 3 position 1 171 2
+    item 4 position 1 246 2
+  list LVM_SETICONSPACING 0 0x50005a -> 4915275 le=0
+  list LVM_ARRANGE 0 0 -> 1 le=0
+    item 0 position 1 29 2
+    item 1 position 1 119 2
+    item 2 position 1 209 2
+    item 3 position 1 29 82
+    item 4 position 1 119 82
+    count 5 per page 5 top 0 spacing 90 80 small 160 33 string width 31
+    view rect 1 0 0 270 136 origin 1 0 0
+    list window 10 10 330 210 client 316 x 196
+  destroy list
+    notify list NM_KILLFOCUS
+    notify list LVN_DELETEALLITEMS item -1 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 0
+    notify list LVN_DELETEITEM item 4 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 204
+    notify list LVN_DELETEITEM item 3 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 203
+    notify list LVN_DELETEITEM item 2 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 202
+    notify list LVN_DELETEITEM item 1 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 201
+    notify list LVN_DELETEITEM item 0 sub 0 new 0 old 0 changed 0 pt 0 0 lparam 200
+ownerdata:
+  create list SysListView32 style 50011009 ex 200
+    WM_NOTIFYFORMAT from <SysListView32> NF_QUERY
+  list LVM_INSERTCOLUMNA 0 ptr -> 0 le=0
+  list LVM_INSERTCOLUMNA 1 ptr -> 1 le=0
+  image list small3 16 x 16: add -> 0 count 3
+  list LVM_SETIMAGELIST 1 ptr -> 0 le=0
+  list LVM_SETITEMCOUNT 100 0 -> 1 le=0
+    count 100 per page 9 top 0 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 0 112 1900 origin 1 0 0
+    list window 10 10 330 210 client 299 x 196
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 1 max 264
+    item 0 bounds 1 0 24 200 43 icon 1 4 24 20 43 label 1 20 24 120 43 select 1 4 24 56 43
+    item 0 sub 1 bounds 1 120 24 200 43 icon 1 120 24 120 43 label 1 120 24 200 43
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 1 max 264
+    item 1 bounds 1 0 43 200 62 icon 1 4 43 20 62 label 1 20 43 120 62 select 1 4 43 56 62
+    item 1 sub 1 bounds 1 120 43 200 62 icon 1 120 43 120 62 label 1 120 43 200 62
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 264
+    item 2 bounds 1 0 62 200 81 icon 1 4 62 20 81 label 1 20 62 120 81 select 1 4 62 56 81
+    item 2 sub 1 bounds 1 120 62 200 81 icon 1 120 62 120 81 label 1 120 62 200 81
+  get item 5 sub 0
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask b max 64
+    -> 1 text "cb5.0" image 0 param 0 state 0
+  get item 5 sub 1
+    notify list LVN_GETDISPINFOA item 5 sub 1 mask 1 max 64
+    -> 1 text "cb5.1" image 77 param 0 state 0
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 1 max 264
+    hit 30 25 -> 0 flags 4 item 0    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 1 max 264
+ subitem -> 0 flags 4 item 0 sub 0
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+  paint list plain 299 x 196:
+    custom draw list stage 1 item - rc 0 0 299 196 -> 0
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 3 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 4 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 5 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 6 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 7 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 8 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 9 sub 1 mask 1 max 260
+    erase -> 1 print -> 0
+    area client 0 0 299 196: rgbWTx main W
+    area icon0 4 24 20 43: gW main g
+    pt mid0 12 33: g
+    area label0 20 24 120 43: WTx main W
+    area sub0.1 120 24 200 43: WTx main W
+    area icon1 4 43 20 62: bW main b
+    pt mid1 12 52: b
+    area label1 20 43 120 62: WTx main W
+    area sub1.1 120 43 200 62: WTx main W
+    area icon2 4 62 20 81: rW main r
+    pt mid2 12 71: r
+    area label2 20 62 120 81: WTx main W
+    area sub2.1 120 62 200 81: WTx main W
+  set state of -1 to 2 mask 2
+    notify list LVN_ITEMCHANGED item -1 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+  list LVM_SETITEMSTATE -1 ptr -> 1 le=0
+    states    notify list LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1
+ 2    notify list LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1
+ 2    notify list LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1
+ 2 selected 0 focused -1 mark -1 count 100
+  set state of -1 to 0 mask 2
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+  list LVM_SETITEMSTATE -1 ptr -> 1 le=0
+  set state of 2 to 3 mask 3
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+  list LVM_SETITEMSTATE 2 ptr -> 1 le=0
+    states    notify list LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1
+ 3 selected 2 focused 2 mark 2 count 1
+  focus list
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list NM_SETFOCUS
+    focus is list
+  list key 40
+    notify list LVN_KEYDOWN key 40
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify list LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    states    notify list LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 3 sub 0 mask 8 max -1
+ 3 selected 3 focused 3 mark 3 count 1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+  list left click 70 52
+    notify list NM_RELEASEDCAPTURE
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 1 max 264
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify list NM_CLICK item 1 sub 0 pt 70 52 keys 0
+    states    notify list LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 3 sub 0 mask 8 max -1
+ 1 selected -1 focused 3 mark 3 count 0
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+  paint list item 1 selected 299 x 196:
+    custom draw list stage 1 item - rc 0 0 299 196 -> 0
+    notify list LVN_ODCACHEHINT from 0 to 9
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 0 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 1 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 4 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 4 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 5 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 6 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 6 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 7 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 7 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 8 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 8 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 9 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 9 sub 1 mask 1 max 260
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 1 max 264
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 1b max 260
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify list LVN_GETDISPINFOA item 3 sub 1 mask 1 max 260
+    erase -> 1 print -> 0
+    area client 0 0 299 196: rgbWTx main W
+    area icon0 4 24 20 43: gW main g
+    pt mid0 12 33: g
+    area label0 20 24 120 43: WTx main W
+    area sub0.1 120 24 200 43: WTx main W
+    area icon1 4 43 20 62: bW main b
+    pt mid1 12 52: b
+    area label1 20 43 120 62: WTx main W
+    area sub1.1 120 43 200 62: WTx main W
+    area icon2 4 62 20 81: rW main r
+    pt mid2 12 71: r
+    area label2 20 62 120 81: WTx main W
+    area sub2.1 120 62 200 81: WTx main W
+    notify list LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+  list LVM_SETITEMCOUNT 5 0 -> 1 le=0
+    count 5 per page 9 top 0 spacing 43 43 small 112 19 string width 31
+    view rect 1 0 0 112 95 origin 1 0 0
+    list window 10 10 330 210 client 316 x 196
+    states    notify list LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1
+ 0    notify list LVN_GETDISPINFOA item 3 sub 0 mask 8 max -1
+ 1    notify list LVN_GETDISPINFOA item 4 sub 0 mask 8 max -1
+ 0 selected -1 focused 3 mark 3 count 0
+  destroy list
+    notify list NM_KILLFOCUS
+done

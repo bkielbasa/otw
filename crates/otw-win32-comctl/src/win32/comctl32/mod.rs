@@ -32,6 +32,8 @@ mod listview_change;
 mod listview_delete;
 mod listview_proc;
 mod listview_scroll;
+// The list view as the three-way comparison found it (#2222).
+mod listview_focus;
 
 pub use self::propsheet::*;
 pub use self::listview::*;

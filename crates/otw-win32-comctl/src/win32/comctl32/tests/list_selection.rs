@@ -99,7 +99,8 @@ fn ctrl_and_shift_clicks_select_several_items() {
     program.take();
     press(&ctx, &mut program, list, 1, 0);
     assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)));
-    assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, 1, 0, None)]);
+    // (And NM_SETFOCUS, the list taking the focus, #2222.)
+    assert_eq!(program.take().into_iter().filter(|s| s.0 != -7).collect::<Vec<_>>(), vec![RC, Seen(NM_CLICK as i32, 1, 0, None)]);
     press(&ctx, &mut program, list, 3, MK_CONTROL);
     assert_eq!(selection(&ctx, &mut program, list), (vec![1, 3], Some(3)));
     press(&ctx, &mut program, list, 1, MK_CONTROL);

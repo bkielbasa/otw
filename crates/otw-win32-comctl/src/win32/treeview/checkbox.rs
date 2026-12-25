@@ -167,7 +167,7 @@ pub(super) fn ensure_check_boxes(ctx: &ApiContext, memory: &mut dyn GuestMemory,
 
 /// Send the parent WM_NOTIFY `code` in a block of `size` bytes, its
 /// NMHDR filled and the rest by `fill`; its answer.
-fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, size: u32, fill: impl FnOnce(&mut dyn GuestMemory, u32, u32)) -> u32 {
+pub(super) fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, size: u32, fill: impl FnOnce(&mut dyn GuestMemory, u32, u32)) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
         None => return 0,

@@ -268,7 +268,8 @@ fn enter_ends_a_label_edit_with_its_text() {
         assert_eq!(send(&ctx, &mut program, edit, 0x0087, VK_RETURN, 0), 0x5, "it wants Enter and Escape");
         type_into(&ctx, edit, "Zwei");
         send(&ctx, &mut program, edit, 0x0100, VK_RETURN, 0);
-        assert_eq!(program.take(), vec![Seen(END, 1, 0x51, Some("Zwei".into()))]);
+        // (And NM_SETFOCUS, the focus back on the list, #2222.)
+        assert_eq!(program.take().into_iter().filter(|s| s.0 != -7).collect::<Vec<_>>(), vec![Seen(END, 1, 0x51, Some("Zwei".into()))]);
         assert!(ctx.shared.borrow().gui.window(edit).is_none(), "the edit is gone");
         assert_eq!(listview_proc(&ctx, &mut program, list, 0x1018, 0, 0), 0);
         assert_eq!(ctx.shared.borrow().gui.focus_hwnd, list);
@@ -295,21 +296,24 @@ fn escape_and_the_focus_end_a_label_edit() {
     let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
     type_into(&ctx, edit, "Uno");
     send(&ctx, &mut program, edit, 0x0100, VK_ESCAPE, 0);
-    assert_eq!(program.take(), vec![Seen(BEGIN, 0, 0x50, Some("One".into())), Seen(END, 0, 0x50, None)]);
+    // (And NM_SETFOCUS, the focus back on the list, #2222.)
+    assert_eq!(program.take().into_iter().filter(|s| s.0 != -7).collect::<Vec<_>>(), vec![Seen(BEGIN, 0, 0x50, Some("One".into())), Seen(END, 0, 0x50, None)]);
     assert_eq!(super::tests::label(&ctx, &mut program, list, 0), "One");
     let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
     type_into(&ctx, edit, "Uno");
+    // (Without the list's NM_SETFOCUS and NM_KILLFOCUS, #2222.)
+    let take = |program: &mut Program| program.take().into_iter().filter(|s| !matches!(s.0, -7 | -8)).collect::<Vec<_>>();
     listview_proc(&ctx, &mut program, list, 0x10B3, 0, 0);
-    assert_eq!(program.take()[1], Seen(END, 0, 0x50, None), "LVM_CANCELEDITLABEL");
+    assert_eq!(take(&mut program)[1], Seen(END, 0, 0x50, None), "LVM_CANCELEDITLABEL");
     assert!(ctx.shared.borrow().gui.window(edit).is_none());
     let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
     send(&ctx, &mut program, edit, 0x0100, VK_RETURN, 0);
-    assert_eq!(program.take()[1], Seen(END, 0, 0x50, None), "the same text");
+    assert_eq!(take(&mut program)[1], Seen(END, 0, 0x50, None), "the same text");
     // The focus elsewhere (the program's window): its text is kept.
     let edit = listview_proc(&ctx, &mut program, list, 0x1076, 0, 0);
     type_into(&ctx, edit, "Uno");
     user::set_focus(&ctx, &mut program, PARENT);
-    assert_eq!(program.take()[1], Seen(END, 0, 0x50, Some("Uno".into())));
+    assert_eq!(take(&mut program)[1], Seen(END, 0, 0x50, Some("Uno".into())));
     assert!(ctx.shared.borrow().gui.window(edit).is_none());
     assert_eq!(ctx.shared.borrow().gui.focus_hwnd, PARENT, "the focus stays where it went");
     assert_eq!(super::tests::label(&ctx, &mut program, list, 0), "Uno");
@@ -327,7 +331,7 @@ fn escape_and_the_focus_end_a_label_edit() {
     let handled = crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", &import, &[PARENT, msg], 0).map(|o| o.value);
     assert_eq!(handled, Some(1));
     assert!(program.commands.is_empty(), "no IDCANCEL: {:?}", program.commands);
-    assert_eq!(program.take(), vec![Seen(END, 1, 0x51, None)]);
+    assert_eq!(take(&mut program), vec![Seen(END, 1, 0x51, None)]);
     assert!(ctx.shared.borrow().gui.window(edit).is_none());
     // Refused.
     program.answers.insert(BEGIN, 1);

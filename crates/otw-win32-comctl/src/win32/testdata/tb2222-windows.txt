@@ -1,0 +1,925 @@
+# scripts/windows-oracle/tb2222.c (with ctl2222.h) on Windows Server 2025 (x64), run 51832492557; Windows' output, kept for #2222
+tb2222 sizeof(void*)=8
+InitCommonControlsEx -> 1
+comctl32 asked for version 5, DllGetVersion -> 0 5.82, a report list's LVM_GETVIEW -> 0
+colours W ffffff T 000000 H d47800 F f0f0f0 S a0a0a0 D 696969 G 6d6d6d L e3e3e3 k cc6600
+plain:
+  create tb ToolbarWindow32 style 50000001 ex 0
+    WM_NOTIFYFORMAT from <ToolbarWindow32> NF_QUERY
+  tb TB_BUTTONSTRUCTSIZE 32 0 -> 0 le=0
+  image list images 16 x 16: add -> 0 count 3
+  tb TB_SETIMAGELIST 0 ptr -> 0 le=0
+  tb TB_ADDSTRINGA 0 ptr -> 0 le=0
+  tb TB_ADDBUTTONSA 7 ptr -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot -1 max 1 260 x 38 style 50000001 ex 0
+    tb window 0 0 584 44 client 584 x 42
+    button 0 (1) id 10 image 0 state 4 style 0 rect 1 0 2 42 40
+    button 1 (1) id 11 image 1 state 0 style 0 rect 1 42 2 84 40
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 84 2 126 40
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 126 2 132 40
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 132 2 174 40
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 174 2 216 40
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 216 2 258 40
+    states 10:4 11:0 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 0
+    is 10:4,0,0,0,0,0 11:0,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+    hit 21 21 -> 0
+    hit 129 21 -> -4
+    hit 2 2 -> 0
+    hit 550 5 -> -8
+    hit -5 5 -> -8
+  paint tb plain 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSDLx main F
+    area button0 0 2 42 40: rWFSDL main F
+    pt mid0 21 21: F
+    pt edge0 1 3: L
+    area button1 42 2 84 40: WFSDL main F
+    pt mid1 63 21: W
+    pt edge1 43 3: L
+    area button2 84 2 126 40: bWFSDL main F
+    pt mid2 105 21: F
+    pt edge2 85 3: L
+    area button3 126 2 132 40: F main F
+    pt mid3 129 21: F
+    pt edge3 127 3: F
+    area button4 132 2 174 40: gWFSDL main F
+    pt mid4 153 21: F
+    pt edge4 133 3: L
+    area button5 174 2 216 40: bWTFSDLx main F
+    pt mid5 195 21: F
+    pt edge5 175 3: L
+    area button6 216 2 258 40: rWTFSDLx main F
+    pt mid6 237 21: F
+    pt edge6 217 3: L
+  tb TB_CHECKBUTTON 14 1 -> 1 le=0
+  tb TB_ENABLEBUTTON 11 1 -> 1 le=0
+  tb TB_PRESSBUTTON 12 1 -> 1 le=0
+  tb TB_INDETERMINATE 15 1 -> 1 le=0
+  tb TB_MARKBUTTON 16 1 -> 1 le=0
+    states 10:4 11:4 12:6 13:4 14:5 15:14 16:84 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,2,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,16,0 16:4,0,0,0,0,128
+  tb TB_INDETERMINATE 15 0 -> 1 le=0
+  tb TB_MARKBUTTON 16 0 -> 1 le=0
+  paint tb checked, enabled, pressed 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSDLx main F
+    area button0 0 2 42 40: rWFSDL main F
+    pt mid0 21 21: F
+    pt edge0 1 3: L
+    area button1 42 2 84 40: gWFSDL main F
+    pt mid1 63 21: F
+    pt edge1 43 3: L
+    area button2 84 2 126 40: bWFSDL main F
+    pt mid2 105 21: b
+    pt edge2 85 3: S
+    area button3 126 2 132 40: F main F
+    pt mid3 129 21: F
+    pt edge3 127 3: F
+    area button4 132 2 174 40: gWFSDL main W
+    pt mid4 153 21: g
+    pt edge4 133 3: S
+    area button5 174 2 216 40: bWTFSDLx main F
+    pt mid5 195 21: F
+    pt edge5 175 3: L
+    area button6 216 2 258 40: rWTFSDLx main F
+    pt mid6 237 21: F
+    pt edge6 217 3: L
+  tb TB_PRESSBUTTON 12 0 -> 1 le=0
+  tb TB_SETHOTITEM 2 0 -> -1 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot -1 max 1 260 x 38 style 50000001 ex 0
+    tb window 0 0 584 44 client 584 x 42
+  paint tb hot 2 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSDLx main F
+    area button0 0 2 42 40: rWFSDL main F
+    pt mid0 21 21: F
+    pt edge0 1 3: L
+    area button1 42 2 84 40: gWFSDL main F
+    pt mid1 63 21: F
+    pt edge1 43 3: L
+    area button2 84 2 126 40: bWFSDL main F
+    pt mid2 105 21: F
+    pt edge2 85 3: L
+    area button3 126 2 132 40: F main F
+    pt mid3 129 21: F
+    pt edge3 127 3: F
+    area button4 132 2 174 40: gWFSDL main W
+    pt mid4 153 21: g
+    pt edge4 133 3: S
+    area button5 174 2 216 40: bWTFSDLx main F
+    pt mid5 195 21: F
+    pt edge5 175 3: L
+    area button6 216 2 258 40: rWTFSDLx main F
+    pt mid6 237 21: F
+    pt edge6 217 3: L
+  tb TB_SETHOTITEM -1 0 -> -1 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot -1 max 1 260 x 38 style 50000001 ex 0
+    tb window 0 0 584 44 client 584 x 42
+  tb left click 21 21
+    notify tb TBN_BEGINDRAG item 10 rc 0 0 0 0
+    notify tb NM_LDOWN spec 10 pt 21 21
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 10 rc 0 0 0 0
+    command from tb id 10 code 0
+    notify tb NM_CLICK spec 10 pt 21 21
+    states 10:4 11:4 12:4 13:4 14:5 15:4 16:4 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 153 21
+    notify tb TBN_BEGINDRAG item 14 rc 0 0 0 0
+    notify tb NM_LDOWN spec 14 pt 153 21
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 14 rc 0 0 0 0
+    command from tb id 14 code 0
+    notify tb NM_CLICK spec 14 pt 153 21
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 212 21
+    notify tb TBN_DROPDOWN item 15 rc 174 2 216 40
+    notify tb NM_LDOWN spec 15 pt 212 21
+    notify tb NM_CLICK spec 15 pt 212 21
+  tb left click 178 21
+    notify tb TBN_DROPDOWN item 15 rc 174 2 216 40
+    notify tb NM_LDOWN spec 15 pt 178 21
+    notify tb NM_CLICK spec 15 pt 178 21
+  tb left click 237 21
+    notify tb TBN_DROPDOWN item 16 rc 216 2 258 40
+    notify tb NM_LDOWN spec 16 pt 237 21
+    notify tb NM_CLICK spec 16 pt 237 21
+  tb right click 63 21
+    notify tb NM_RCLICK spec 11 pt 63 21
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left down 105 21
+    notify tb TBN_BEGINDRAG item 12 rc 0 0 0 0
+    notify tb NM_LDOWN spec 12 pt 105 21
+    capture is tb
+  tb left up 105 21
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 12 rc 0 0 0 0
+    command from tb id 12 code 0
+    notify tb NM_CLICK spec 12 pt 105 21
+  tb right down 105 21
+  tb right up 105 21
+    notify tb NM_RCLICK spec 12 pt 105 21
+  tb left down and up off the buttons 560 5
+    notify tb NM_LDOWN spec -1 pt 560 5
+    notify tb NM_CLICK spec -1 pt 560 5
+  paint tb custom draw every item 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 30
+    custom draw tb stage 10001 item 10 rc 0 2 42 40 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 10 rc 0 2 42 40 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 11 rc 42 2 84 40 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 11 rc 42 2 84 40 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 12 rc 84 2 126 40 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 12 rc 84 2 126 40 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 14 rc 132 2 174 40 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 14 rc 132 2 174 40 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 15 rc 174 2 216 40 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 15 rc 174 2 216 40 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 16 rc 216 2 258 40 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 16 rc 216 2 258 40 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 2 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSDLx main F
+    area button0 0 2 42 40: rWFSDL main F
+    pt mid0 21 21: F
+    pt edge0 1 3: L
+    area button1 42 2 84 40: gWFSDL main F
+    pt mid1 63 21: F
+    pt edge1 43 3: L
+    area button2 84 2 126 40: bWFSDL main F
+    pt mid2 105 21: F
+    pt edge2 85 3: L
+    area button3 126 2 132 40: F main F
+    pt mid3 129 21: F
+    pt edge3 127 3: F
+    area button4 132 2 174 40: gWFSDL main F
+    pt mid4 153 21: F
+    pt edge4 133 3: L
+    area button5 174 2 216 40: bWTFSDLx main F
+    pt mid5 195 21: F
+    pt edge5 175 3: L
+    area button6 216 2 258 40: rWTFSDLx main F
+    pt mid6 237 21: F
+    pt edge6 217 3: L
+  tb TB_SETBUTTONSIZE 0 0x1e0028 -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 40 x 30 padding 7 6 rows 1 hot -1 max 1 248 x 30 style 50000001 ex 0
+    tb window 0 0 584 36 client 584 x 34
+    button 0 (1) id 10 image 0 state 4 style 0 rect 1 0 2 40 32
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 40 2 80 32
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 80 2 120 32
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 120 2 126 32
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 126 2 166 32
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 166 2 206 32
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 206 2 246 32
+    notify tb TBN_DELETINGBUTTON item 12 rc 0 0 0 0 button id 12 image 2 state 4 style 0 data 402 text 0
+  tb TB_DELETEBUTTON 2 0 -> 1 le=0
+  tb TB_HIDEBUTTON 10 1 -> 1 le=0
+    button 0 (1) id 10 image 0 state c style 0 rect 0 0 0 0 0
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 0 2 40 32
+    button 2 (1) id 13 image 6 state 4 style 1 rect 1 40 2 46 32
+    button 3 (1) id 14 image 1 state 4 style 2 rect 1 46 2 86 32
+    button 4 (1) id 15 image 2 state 4 style 8 rect 1 86 2 126 32
+    button 5 (1) id 16 image 0 state 4 style 80 rect 1 126 2 166 32
+    states 10:c 11:4 12:ffff 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,8,0,0 11:4,0,0,0,0,0 12:-1,-1,-1,-1,-1,-1 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb TB_COMMANDTOINDEX 15 0 -> 4 le=0
+  destroy tb
+flat:
+  create tb ToolbarWindow32 style 50000801 ex 0
+    WM_NOTIFYFORMAT from <ToolbarWindow32> NF_QUERY
+  tb TB_BUTTONSTRUCTSIZE 32 0 -> 0 le=0
+  image list images 16 x 16: add -> 0 count 3
+  tb TB_SETIMAGELIST 0 ptr -> 0 le=0
+  tb TB_ADDSTRINGA 0 ptr -> 0 le=0
+  tb TB_ADDBUTTONSA 7 ptr -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot -1 max 1 260 x 38 style 50008801 ex 0
+    tb window 0 0 584 44 client 584 x 42
+    button 0 (1) id 10 image 0 state 4 style 0 rect 1 0 0 42 38
+    button 1 (1) id 11 image 1 state 0 style 0 rect 1 42 0 84 38
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 84 0 126 38
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 126 0 132 38
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 132 0 174 38
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 174 0 216 38
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 216 0 258 38
+    states 10:4 11:0 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 0
+    is 10:4,0,0,0,0,0 11:0,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+    hit 21 19 -> 0
+    hit 129 19 -> -4
+    hit 2 2 -> 0
+    hit 550 5 -> -8
+    hit -5 5 -> -8
+  paint tb plain 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: WFS main F
+    pt mid1 63 19: W
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bF main F
+    pt mid2 105 19: F
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gF main F
+    pt mid4 153 19: F
+    pt edge4 133 1: F
+    area button5 174 0 216 38: bTFx main F
+    pt mid5 195 19: F
+    pt edge5 175 1: F
+    area button6 216 0 258 38: rTFx main F
+    pt mid6 237 19: F
+    pt edge6 217 1: F
+  tb TB_CHECKBUTTON 14 1 -> 1 le=0
+  tb TB_ENABLEBUTTON 11 1 -> 1 le=0
+  tb TB_PRESSBUTTON 12 1 -> 1 le=0
+  tb TB_INDETERMINATE 15 1 -> 1 le=0
+  tb TB_MARKBUTTON 16 1 -> 1 le=0
+    states 10:4 11:4 12:6 13:4 14:5 15:14 16:84 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,2,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,16,0 16:4,0,0,0,0,128
+  tb TB_INDETERMINATE 15 0 -> 1 le=0
+  tb TB_MARKBUTTON 16 0 -> 1 le=0
+  paint tb checked, enabled, pressed 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: gF main F
+    pt mid1 63 19: F
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bWFS main F
+    pt mid2 105 19: b
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gWFS main F
+    pt mid4 153 19: g
+    pt edge4 133 1: F
+    area button5 174 0 216 38: bTFx main F
+    pt mid5 195 19: F
+    pt edge5 175 1: F
+    area button6 216 0 258 38: rTFx main F
+    pt mid6 237 19: F
+    pt edge6 217 1: F
+  tb TB_PRESSBUTTON 12 0 -> 1 le=0
+    notify tb TBN_HOTITEMCHANGE old 0 new 12 flags 10
+  tb TB_SETHOTITEM 2 0 -> -1 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot 2 max 1 260 x 38 style 50008801 ex 0
+    tb window 0 0 584 44 client 584 x 42
+  paint tb hot 2 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: gF main F
+    pt mid1 63 19: F
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bWFS main F
+    pt mid2 105 19: F
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gWFS main F
+    pt mid4 153 19: g
+    pt edge4 133 1: F
+    area button5 174 0 216 38: bTFx main F
+    pt mid5 195 19: F
+    pt edge5 175 1: F
+    area button6 216 0 258 38: rTFx main F
+    pt mid6 237 19: F
+    pt edge6 217 1: F
+    notify tb TBN_HOTITEMCHANGE old 12 new 0 flags 20
+  tb TB_SETHOTITEM -1 0 -> 2 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot -1 max 1 260 x 38 style 50008801 ex 0
+    tb window 0 0 584 44 client 584 x 42
+  tb left click 21 19
+    notify tb TBN_BEGINDRAG item 10 rc 0 0 0 0
+    notify tb NM_LDOWN spec 10 pt 21 19
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 10 rc 0 0 0 0
+    command from tb id 10 code 0
+    notify tb NM_CLICK spec 10 pt 21 19
+    states 10:4 11:4 12:4 13:4 14:5 15:4 16:4 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 153 19
+    notify tb TBN_BEGINDRAG item 14 rc 0 0 0 0
+    notify tb NM_LDOWN spec 14 pt 153 19
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 14 rc 0 0 0 0
+    command from tb id 14 code 0
+    notify tb NM_CLICK spec 14 pt 153 19
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 212 19
+    notify tb TBN_DROPDOWN item 15 rc 174 0 216 38
+    notify tb NM_LDOWN spec 15 pt 212 19
+    notify tb NM_CLICK spec 15 pt 212 19
+  tb left click 178 19
+    notify tb TBN_DROPDOWN item 15 rc 174 0 216 38
+    notify tb NM_LDOWN spec 15 pt 178 19
+    notify tb NM_CLICK spec 15 pt 178 19
+  tb left click 237 19
+    notify tb TBN_DROPDOWN item 16 rc 216 0 258 38
+    notify tb NM_LDOWN spec 16 pt 237 19
+    notify tb NM_CLICK spec 16 pt 237 19
+  tb right click 63 19
+    notify tb NM_RCLICK spec 11 pt 63 19
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left down 105 19
+    notify tb TBN_BEGINDRAG item 12 rc 0 0 0 0
+    notify tb NM_LDOWN spec 12 pt 105 19
+    capture is tb
+  tb left up 105 19
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 12 rc 0 0 0 0
+    command from tb id 12 code 0
+    notify tb NM_CLICK spec 12 pt 105 19
+  tb right down 105 19
+  tb right up 105 19
+    notify tb NM_RCLICK spec 12 pt 105 19
+  tb left down and up off the buttons 560 5
+    notify tb NM_LDOWN spec -1 pt 560 5
+    notify tb NM_CLICK spec -1 pt 560 5
+  paint tb custom draw every item 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 30
+    custom draw tb stage 10001 item 10 rc 0 0 42 38 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 10 rc 0 0 42 38 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 11 rc 42 0 84 38 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 11 rc 42 0 84 38 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 12 rc 84 0 126 38 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 12 rc 84 0 126 38 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 14 rc 132 0 174 38 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 14 rc 132 0 174 38 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 15 rc 174 0 216 38 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 15 rc 174 0 216 38 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 16 rc 216 0 258 38 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 16 rc 216 0 258 38 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 2 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: gF main F
+    pt mid1 63 19: F
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bF main F
+    pt mid2 105 19: F
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gF main F
+    pt mid4 153 19: F
+    pt edge4 133 1: F
+    area button5 174 0 216 38: bTFx main F
+    pt mid5 195 19: F
+    pt edge5 175 1: F
+    area button6 216 0 258 38: rTFx main F
+    pt mid6 237 19: F
+    pt edge6 217 1: F
+  tb TB_SETBUTTONSIZE 0 0x1e0028 -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 40 x 30 padding 7 6 rows 1 hot -1 max 1 248 x 30 style 50008801 ex 0
+    tb window 0 0 584 36 client 584 x 34
+    button 0 (1) id 10 image 0 state 4 style 0 rect 1 0 0 40 30
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 40 0 80 30
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 80 0 120 30
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 120 0 126 30
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 126 0 166 30
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 166 0 206 30
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 206 0 246 30
+    notify tb TBN_DELETINGBUTTON item 12 rc 0 0 0 0 button id 12 image 2 state 4 style 0 data 402 text 0
+  tb TB_DELETEBUTTON 2 0 -> 1 le=0
+  tb TB_HIDEBUTTON 10 1 -> 1 le=0
+    button 0 (1) id 10 image 0 state c style 0 rect 0 0 0 0 0
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 0 0 40 30
+    button 2 (1) id 13 image 6 state 4 style 1 rect 1 40 0 46 30
+    button 3 (1) id 14 image 1 state 4 style 2 rect 1 46 0 86 30
+    button 4 (1) id 15 image 2 state 4 style 8 rect 1 86 0 126 30
+    button 5 (1) id 16 image 0 state 4 style 80 rect 1 126 0 166 30
+    states 10:c 11:4 12:ffff 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,8,0,0 11:4,0,0,0,0,0 12:-1,-1,-1,-1,-1,-1 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb TB_COMMANDTOINDEX 15 0 -> 4 le=0
+  destroy tb
+flat list:
+  create tb ToolbarWindow32 style 50001801 ex 0
+    WM_NOTIFYFORMAT from <ToolbarWindow32> NF_QUERY
+  tb TB_BUTTONSTRUCTSIZE 32 0 -> 0 le=0
+  image list images 16 x 16: add -> 0 count 3
+  tb TB_SETIMAGELIST 0 ptr -> 0 le=0
+  tb TB_ADDSTRINGA 0 ptr -> 0 le=0
+  tb TB_SETEXTENDEDSTYLE 0 8 -> 0 le=0
+  tb TB_ADDBUTTONSA 7 ptr -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 61 x 22 padding 7 6 rows 1 hot -1 max 1 374 x 22 style 50009801 ex 8
+    tb window 0 0 584 28 client 584 x 26
+    button 0 (1) id 10 image 0 state 4 style 40 rect 1 0 0 60 22
+    button 1 (1) id 11 image 1 state 0 style 0 rect 1 60 0 84 22
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 84 0 108 22
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 108 0 114 22
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 114 0 138 22
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 138 0 162 22
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 162 0 195 22
+    states 10:4 11:0 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 0
+    is 10:4,0,0,0,0,0 11:0,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+    hit 30 11 -> 0
+    hit 111 11 -> -4
+    hit 2 2 -> 0
+    hit 550 5 -> -8
+    hit -5 5 -> -8
+  paint tb plain 584 x 26:
+    custom draw tb stage 1 item - rc 0 0 584 26 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 26: rgbWTFSx main F
+    area button0 0 0 60 22: rTFx main F
+    pt mid0 30 11: x
+    pt edge0 1 1: F
+    area button1 60 0 84 22: WFS main S
+    pt mid1 72 11: S
+    pt edge1 61 1: F
+    area button2 84 0 108 22: bF main F
+    pt mid2 96 11: b
+    pt edge2 85 1: F
+    area button3 108 0 114 22: WFS main F
+    pt mid3 111 11: W
+    pt edge3 109 1: F
+    area button4 114 0 138 22: gF main F
+    pt mid4 126 11: g
+    pt edge4 115 1: F
+    area button5 138 0 162 22: bF main F
+    pt mid5 150 11: b
+    pt edge5 139 1: F
+    area button6 162 0 195 22: rTF main F
+    pt mid6 178 11: r
+    pt edge6 163 1: F
+  tb TB_CHECKBUTTON 14 1 -> 1 le=0
+  tb TB_ENABLEBUTTON 11 1 -> 1 le=0
+  tb TB_PRESSBUTTON 12 1 -> 1 le=0
+  tb TB_INDETERMINATE 15 1 -> 1 le=0
+  tb TB_MARKBUTTON 16 1 -> 1 le=0
+    states 10:4 11:4 12:6 13:4 14:5 15:14 16:84 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,2,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,16,0 16:4,0,0,0,0,128
+  tb TB_INDETERMINATE 15 0 -> 1 le=0
+  tb TB_MARKBUTTON 16 0 -> 1 le=0
+  paint tb checked, enabled, pressed 584 x 26:
+    custom draw tb stage 1 item - rc 0 0 584 26 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 26: rgbWTFSx main F
+    area button0 0 0 60 22: rTFx main F
+    pt mid0 30 11: x
+    pt edge0 1 1: F
+    area button1 60 0 84 22: gF main F
+    pt mid1 72 11: g
+    pt edge1 61 1: F
+    area button2 84 0 108 22: bWFS main b
+    pt mid2 96 11: b
+    pt edge2 85 1: F
+    area button3 108 0 114 22: WFS main F
+    pt mid3 111 11: W
+    pt edge3 109 1: F
+    area button4 114 0 138 22: gWFS main g
+    pt mid4 126 11: g
+    pt edge4 115 1: F
+    area button5 138 0 162 22: bF main F
+    pt mid5 150 11: b
+    pt edge5 139 1: F
+    area button6 162 0 195 22: rTF main F
+    pt mid6 178 11: r
+    pt edge6 163 1: F
+  tb TB_PRESSBUTTON 12 0 -> 1 le=0
+    notify tb TBN_HOTITEMCHANGE old 0 new 12 flags 10
+  tb TB_SETHOTITEM 2 0 -> -1 le=0
+    count 7 size 61 x 22 padding 7 6 rows 1 hot 2 max 1 374 x 22 style 50009801 ex 8
+    tb window 0 0 584 28 client 584 x 26
+  paint tb hot 2 584 x 26:
+    custom draw tb stage 1 item - rc 0 0 584 26 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 26: rgbWTFSx main F
+    area button0 0 0 60 22: rTFx main F
+    pt mid0 30 11: x
+    pt edge0 1 1: F
+    area button1 60 0 84 22: gF main F
+    pt mid1 72 11: g
+    pt edge1 61 1: F
+    area button2 84 0 108 22: bWFS main b
+    pt mid2 96 11: b
+    pt edge2 85 1: F
+    area button3 108 0 114 22: WFS main F
+    pt mid3 111 11: W
+    pt edge3 109 1: F
+    area button4 114 0 138 22: gWFS main g
+    pt mid4 126 11: g
+    pt edge4 115 1: F
+    area button5 138 0 162 22: bF main F
+    pt mid5 150 11: b
+    pt edge5 139 1: F
+    area button6 162 0 195 22: rTF main F
+    pt mid6 178 11: r
+    pt edge6 163 1: F
+    notify tb TBN_HOTITEMCHANGE old 12 new 0 flags 20
+  tb TB_SETHOTITEM -1 0 -> 2 le=0
+    count 7 size 61 x 22 padding 7 6 rows 1 hot -1 max 1 374 x 22 style 50009801 ex 8
+    tb window 0 0 584 28 client 584 x 26
+  tb left click 30 11
+    notify tb TBN_BEGINDRAG item 10 rc 0 0 0 0
+    notify tb NM_LDOWN spec 10 pt 30 11
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 10 rc 0 0 0 0
+    command from tb id 10 code 0
+    notify tb NM_CLICK spec 10 pt 30 11
+    states 10:4 11:4 12:4 13:4 14:5 15:4 16:4 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 126 11
+    notify tb TBN_BEGINDRAG item 14 rc 0 0 0 0
+    notify tb NM_LDOWN spec 14 pt 126 11
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 14 rc 0 0 0 0
+    command from tb id 14 code 0
+    notify tb NM_CLICK spec 14 pt 126 11
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 158 11
+    notify tb TBN_DROPDOWN item 15 rc 138 0 162 22
+    notify tb NM_LDOWN spec 15 pt 158 11
+    notify tb NM_CLICK spec 15 pt 158 11
+  tb left click 142 11
+    notify tb TBN_DROPDOWN item 15 rc 138 0 162 22
+    notify tb NM_LDOWN spec 15 pt 142 11
+    notify tb NM_CLICK spec 15 pt 142 11
+  tb left click 178 11
+    notify tb TBN_DROPDOWN item 16 rc 162 0 195 22
+    notify tb NM_LDOWN spec 16 pt 178 11
+    notify tb NM_CLICK spec 16 pt 178 11
+  tb right click 72 11
+    notify tb NM_RCLICK spec 11 pt 72 11
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left down 96 11
+    notify tb TBN_BEGINDRAG item 12 rc 0 0 0 0
+    notify tb NM_LDOWN spec 12 pt 96 11
+    capture is tb
+  tb left up 96 11
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 12 rc 0 0 0 0
+    command from tb id 12 code 0
+    notify tb NM_CLICK spec 12 pt 96 11
+  tb right down 96 11
+  tb right up 96 11
+    notify tb NM_RCLICK spec 12 pt 96 11
+  tb left down and up off the buttons 560 5
+    notify tb NM_LDOWN spec -1 pt 560 5
+    notify tb NM_CLICK spec -1 pt 560 5
+  paint tb custom draw every item 584 x 26:
+    custom draw tb stage 1 item - rc 0 0 584 26 -> 30
+    custom draw tb stage 10001 item 10 rc 0 0 60 22 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 10 rc 0 0 60 22 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 11 rc 60 0 84 22 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 11 rc 60 0 84 22 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 12 rc 84 0 108 22 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 12 rc 84 0 108 22 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 14 rc 114 0 138 22 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 14 rc 114 0 138 22 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 15 rc 138 0 162 22 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 15 rc 138 0 162 22 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 16 rc 162 0 195 22 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 16 rc 162 0 195 22 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 2 item - rc 0 0 584 26 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 26: rgbWTFSx main F
+    area button0 0 0 60 22: rTFx main F
+    pt mid0 30 11: x
+    pt edge0 1 1: F
+    area button1 60 0 84 22: gF main F
+    pt mid1 72 11: g
+    pt edge1 61 1: F
+    area button2 84 0 108 22: bF main F
+    pt mid2 96 11: b
+    pt edge2 85 1: F
+    area button3 108 0 114 22: WFS main F
+    pt mid3 111 11: W
+    pt edge3 109 1: F
+    area button4 114 0 138 22: gF main F
+    pt mid4 126 11: g
+    pt edge4 115 1: F
+    area button5 138 0 162 22: bF main F
+    pt mid5 150 11: b
+    pt edge5 139 1: F
+    area button6 162 0 195 22: rTF main F
+    pt mid6 178 11: r
+    pt edge6 163 1: F
+  tb TB_SETBUTTONSIZE 0 0x1e0028 -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 40 x 30 padding 7 6 rows 1 hot -1 max 1 248 x 30 style 50009801 ex 8
+    tb window 0 0 584 36 client 584 x 34
+    button 0 (1) id 10 image 0 state 4 style 40 rect 1 0 0 60 30
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 60 0 84 30
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 84 0 108 30
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 108 0 114 30
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 114 0 138 30
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 138 0 162 30
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 162 0 195 30
+    notify tb TBN_DELETINGBUTTON item 12 rc 0 0 0 0 button id 12 image 2 state 4 style 0 data 402 text 0
+  tb TB_DELETEBUTTON 2 0 -> 1 le=0
+  tb TB_HIDEBUTTON 10 1 -> 1 le=0
+    button 0 (1) id 10 image 0 state c style 40 rect 0 0 0 0 0
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 0 0 24 30
+    button 2 (1) id 13 image 6 state 4 style 1 rect 1 24 0 30 30
+    button 3 (1) id 14 image 1 state 4 style 2 rect 1 30 0 54 30
+    button 4 (1) id 15 image 2 state 4 style 8 rect 1 54 0 78 30
+    button 5 (1) id 16 image 0 state 4 style 80 rect 1 78 0 111 30
+    states 10:c 11:4 12:ffff 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,8,0,0 11:4,0,0,0,0,0 12:-1,-1,-1,-1,-1,-1 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb TB_COMMANDTOINDEX 15 0 -> 4 le=0
+  destroy tb
+flat with arrows:
+  create tb ToolbarWindow32 style 50000801 ex 0
+    WM_NOTIFYFORMAT from <ToolbarWindow32> NF_QUERY
+  tb TB_BUTTONSTRUCTSIZE 32 0 -> 0 le=0
+  tb TB_SETEXTENDEDSTYLE 0 1 -> 0 le=0
+  image list images 16 x 16: add -> 0 count 3
+  tb TB_SETIMAGELIST 0 ptr -> 0 le=0
+  tb TB_ADDSTRINGA 0 ptr -> 0 le=0
+  tb TB_ADDBUTTONSA 7 ptr -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot -1 max 1 260 x 38 style 50008801 ex 1
+    tb window 0 0 584 44 client 584 x 42
+    button 0 (1) id 10 image 0 state 4 style 0 rect 1 0 0 42 38
+    button 1 (1) id 11 image 1 state 0 style 0 rect 1 42 0 84 38
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 84 0 126 38
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 126 0 132 38
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 132 0 174 38
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 174 0 231 38
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 231 0 273 38
+    states 10:4 11:0 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 0
+    is 10:4,0,0,0,0,0 11:0,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+    hit 21 19 -> 0
+    hit 129 19 -> -4
+    hit 2 2 -> 0
+    hit 550 5 -> -8
+    hit -5 5 -> -8
+  paint tb plain 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: WFS main F
+    pt mid1 63 19: W
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bF main F
+    pt mid2 105 19: F
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gF main F
+    pt mid4 153 19: F
+    pt edge4 133 1: F
+    area button5 174 0 231 38: bTFx main F
+    pt mid5 202 19: F
+    pt edge5 175 1: F
+    area button6 231 0 273 38: rTFx main F
+    pt mid6 252 19: F
+    pt edge6 232 1: F
+  tb TB_CHECKBUTTON 14 1 -> 1 le=0
+  tb TB_ENABLEBUTTON 11 1 -> 1 le=0
+  tb TB_PRESSBUTTON 12 1 -> 1 le=0
+  tb TB_INDETERMINATE 15 1 -> 1 le=0
+  tb TB_MARKBUTTON 16 1 -> 1 le=0
+    states 10:4 11:4 12:6 13:4 14:5 15:14 16:84 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,2,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,16,0 16:4,0,0,0,0,128
+  tb TB_INDETERMINATE 15 0 -> 1 le=0
+  tb TB_MARKBUTTON 16 0 -> 1 le=0
+  paint tb checked, enabled, pressed 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: gF main F
+    pt mid1 63 19: F
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bWFS main F
+    pt mid2 105 19: b
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gWFS main F
+    pt mid4 153 19: g
+    pt edge4 133 1: F
+    area button5 174 0 231 38: bTFx main F
+    pt mid5 202 19: F
+    pt edge5 175 1: F
+    area button6 231 0 273 38: rTFx main F
+    pt mid6 252 19: F
+    pt edge6 232 1: F
+  tb TB_PRESSBUTTON 12 0 -> 1 le=0
+    notify tb TBN_HOTITEMCHANGE old 0 new 12 flags 10
+  tb TB_SETHOTITEM 2 0 -> -1 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot 2 max 1 260 x 38 style 50008801 ex 1
+    tb window 0 0 584 44 client 584 x 42
+  paint tb hot 2 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: gF main F
+    pt mid1 63 19: F
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bWFS main F
+    pt mid2 105 19: F
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gWFS main F
+    pt mid4 153 19: g
+    pt edge4 133 1: F
+    area button5 174 0 231 38: bTFx main F
+    pt mid5 202 19: F
+    pt edge5 175 1: F
+    area button6 231 0 273 38: rTFx main F
+    pt mid6 252 19: F
+    pt edge6 232 1: F
+    notify tb TBN_HOTITEMCHANGE old 12 new 0 flags 20
+  tb TB_SETHOTITEM -1 0 -> 2 le=0
+    count 7 size 42 x 38 padding 7 6 rows 1 hot -1 max 1 260 x 38 style 50008801 ex 1
+    tb window 0 0 584 44 client 584 x 42
+  tb left click 21 19
+    notify tb TBN_BEGINDRAG item 10 rc 0 0 0 0
+    notify tb NM_LDOWN spec 10 pt 21 19
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 10 rc 0 0 0 0
+    command from tb id 10 code 0
+    notify tb NM_CLICK spec 10 pt 21 19
+    states 10:4 11:4 12:4 13:4 14:5 15:4 16:4 checked14 1 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,1,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 153 19
+    notify tb TBN_BEGINDRAG item 14 rc 0 0 0 0
+    notify tb NM_LDOWN spec 14 pt 153 19
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 14 rc 0 0 0 0
+    command from tb id 14 code 0
+    notify tb NM_CLICK spec 14 pt 153 19
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left click 227 19
+    notify tb TBN_DROPDOWN item 15 rc 174 0 231 38
+    notify tb NM_LDOWN spec 15 pt 227 19
+    notify tb NM_CLICK spec 15 pt 227 19
+  tb left click 178 19
+    notify tb TBN_BEGINDRAG item 15 rc 0 0 0 0
+    notify tb NM_LDOWN spec 15 pt 178 19
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 15 rc 0 0 0 0
+    command from tb id 15 code 0
+    notify tb NM_CLICK spec 15 pt 178 19
+  tb left click 252 19
+    notify tb TBN_DROPDOWN item 16 rc 231 0 273 38
+    notify tb NM_LDOWN spec 16 pt 252 19
+    notify tb NM_CLICK spec 16 pt 252 19
+  tb right click 63 19
+    notify tb NM_RCLICK spec 11 pt 63 19
+    states 10:4 11:4 12:4 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,0,0,0 11:4,0,0,0,0,0 12:4,0,0,0,0,0 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb left down 105 19
+    notify tb TBN_BEGINDRAG item 12 rc 0 0 0 0
+    notify tb NM_LDOWN spec 12 pt 105 19
+    capture is tb
+  tb left up 105 19
+    notify tb NM_RELEASEDCAPTURE
+    notify tb TBN_ENDDRAG item 12 rc 0 0 0 0
+    command from tb id 12 code 0
+    notify tb NM_CLICK spec 12 pt 105 19
+  tb right down 105 19
+  tb right up 105 19
+    notify tb NM_RCLICK spec 12 pt 105 19
+  tb left down and up off the buttons 560 5
+    notify tb NM_LDOWN spec -1 pt 560 5
+    notify tb NM_CLICK spec -1 pt 560 5
+  paint tb custom draw every item 584 x 42:
+    custom draw tb stage 1 item - rc 0 0 584 42 -> 30
+    custom draw tb stage 10001 item 10 rc 0 0 42 38 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 10 rc 0 0 42 38 state 0 lparam 400 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 11 rc 42 0 84 38 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 11 rc 42 0 84 38 state 0 lparam 401 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 12 rc 84 0 126 38 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 12 rc 84 0 126 38 state 0 lparam 402 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 14 rc 132 0 174 38 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 14 rc 132 0 174 38 state 0 lparam 404 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 15 rc 174 0 231 38 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 15 rc 174 0 231 38 state 0 lparam 405 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 10001 item 16 rc 231 0 273 38 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 30
+    custom draw tb stage 10002 item 16 rc 231 0 273 38 state 0 lparam 406 text 000000 face f0f0f0 mode 1 -> 0
+    custom draw tb stage 2 item - rc 0 0 584 42 -> 0
+    erase -> 1 print -> 0
+    area client 0 0 584 42: rgbWTFSx main F
+    area button0 0 0 42 38: rF main F
+    pt mid0 21 19: F
+    pt edge0 1 1: F
+    area button1 42 0 84 38: gF main F
+    pt mid1 63 19: F
+    pt edge1 43 1: F
+    area button2 84 0 126 38: bF main F
+    pt mid2 105 19: F
+    pt edge2 85 1: F
+    area button3 126 0 132 38: WFS main F
+    pt mid3 129 19: W
+    pt edge3 127 1: F
+    area button4 132 0 174 38: gF main F
+    pt mid4 153 19: F
+    pt edge4 133 1: F
+    area button5 174 0 231 38: bTFx main F
+    pt mid5 202 19: F
+    pt edge5 175 1: F
+    area button6 231 0 273 38: rTFx main F
+    pt mid6 252 19: F
+    pt edge6 232 1: F
+  tb TB_SETBUTTONSIZE 0 0x1e0028 -> 1 le=0
+  tb TB_AUTOSIZE 0 0 -> 0 le=0
+    count 7 size 40 x 30 padding 7 6 rows 1 hot -1 max 1 248 x 30 style 50008801 ex 1
+    tb window 0 0 584 36 client 584 x 34
+    button 0 (1) id 10 image 0 state 4 style 0 rect 1 0 0 40 30
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 40 0 80 30
+    button 2 (1) id 12 image 2 state 4 style 0 rect 1 80 0 120 30
+    button 3 (1) id 13 image 6 state 4 style 1 rect 1 120 0 126 30
+    button 4 (1) id 14 image 1 state 4 style 2 rect 1 126 0 166 30
+    button 5 (1) id 15 image 2 state 4 style 8 rect 1 166 0 221 30
+    button 6 (1) id 16 image 0 state 4 style 80 rect 1 221 0 261 30
+    notify tb TBN_DELETINGBUTTON item 12 rc 0 0 0 0 button id 12 image 2 state 4 style 0 data 402 text 0
+  tb TB_DELETEBUTTON 2 0 -> 1 le=0
+  tb TB_HIDEBUTTON 10 1 -> 1 le=0
+    button 0 (1) id 10 image 0 state c style 0 rect 0 0 0 0 0
+    button 1 (1) id 11 image 1 state 4 style 0 rect 1 0 0 40 30
+    button 2 (1) id 13 image 6 state 4 style 1 rect 1 40 0 46 30
+    button 3 (1) id 14 image 1 state 4 style 2 rect 1 46 0 86 30
+    button 4 (1) id 15 image 2 state 4 style 8 rect 1 86 0 141 30
+    button 5 (1) id 16 image 0 state 4 style 80 rect 1 141 0 181 30
+    states 10:c 11:4 12:ffff 13:4 14:4 15:4 16:4 checked14 0 enabled11 4
+    is 10:4,0,0,8,0,0 11:4,0,0,0,0,0 12:-1,-1,-1,-1,-1,-1 13:4,0,0,0,0,0 14:4,0,0,0,0,0 15:4,0,0,0,0,0 16:4,0,0,0,0,0
+  tb TB_COMMANDTOINDEX 15 0 -> 4 le=0
+  destroy tb
+done

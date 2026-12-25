@@ -1,0 +1,3 @@
+/* ctl2222v6.rc: a Common Controls 6 manifest for the #2222 probes'
+   version 6 builds (RT_MANIFEST 24, CREATEPROCESS_MANIFEST_RESOURCE_ID 1). */
+1 24 "ctl2222v6.manifest"

@@ -37,6 +37,11 @@ mod paint_tests;
 mod checkbox_tests;
 #[cfg(test)]
 mod rect_high_tests;
+// The three-way comparison's tree view (#2222).
+mod focus;
+#[cfg(test)]
+mod focus_tests;
+mod navigate;
 use self::{items::*, layout::*, checkbox::*, paint::*};
 
 const TVI_ROOT: u32 = 0xFFFF_0000;
@@ -526,15 +531,11 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     }
                 }
                 5 => rows(tree).get(tree.top).map(|r| r.0).unwrap_or(0),
-                6 | 7 => {
-                    let rows = rows(tree);
-                    let index = rows.iter().position(|r| r.0 == lparam);
-                    match (index, wparam) {
-                        (Some(i), 6) => rows.get(i + 1).map(|r| r.0).unwrap_or(0),
-                        (Some(i), _) if i > 0 => rows[i - 1].0,
-                        _ => 0,
-                    }
-                }
+                // TVGN_NEXTVISIBLE, TVGN_PREVIOUSVISIBLE, TVGN_LASTVISIBLE
+                // (`navigate`, #2222).
+                6 => navigate::next_visible(tree, lparam),
+                7 => navigate::previous_visible(tree, lparam),
+                10 => navigate::last_visible(tree),
                 8 => tree.drop,
                 9 => tree.selected,
                 _ => 0,
@@ -917,6 +918,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         user::WM_SETFOCUS | user::WM_KILLFOCUS => {
             invalidate(ctx, hwnd);
+            focus::tell_focus(ctx, memory, hwnd, msg == user::WM_SETFOCUS);
             0
         }
         user::WM_GETDLGCODE => 0x1 | 0x4, // DLGC_WANTARROWS | DLGC_WANTCHARS

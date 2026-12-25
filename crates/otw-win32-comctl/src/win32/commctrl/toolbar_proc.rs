@@ -312,7 +312,16 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
             let rects = rects(ctx, hwnd);
             let hit = rects.iter().position(|r| r.contains(x, y));
-            let Some(index) = hit else { return 0 };
+            let left = msg == 0x0201;
+            let Some(index) = hit else {
+                // Off the buttons: NM_LDOWN with -1, NM_CLICK at the
+                // release (`toolbar_mouse`, #2222).
+                if left {
+                    with_toolbar(ctx, hwnd, |t| t.left_down = Some(-1));
+                    toolbar_mouse::tell_mouse(ctx, memory, hwnd, toolbar_mouse::NM_LDOWN, -1, (x, y));
+                }
+                return 0;
+            };
             let button = with_toolbar(ctx, hwnd, |t| t.buttons[index].clone());
             if button.style & BTNS_SEP != 0 || button.state & TBSTATE_ENABLED == 0 {
                 return 0;
@@ -354,7 +363,21 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 });
                 invalidate(ctx, hwnd);
                 user::free_scratch(ctx, block);
+                // Then NM_LDOWN, and NM_CLICK at the release (#2222).
+                if left && user::is_window(ctx, hwnd) {
+                    with_toolbar(ctx, hwnd, |t| t.left_down = Some(button.command as i32));
+                    toolbar_mouse::tell_mouse(ctx, memory, hwnd, toolbar_mouse::NM_LDOWN, button.command as i32, (x, y));
+                }
                 return 0;
+            }
+            // TBN_BEGINDRAG, NM_LDOWN; NM_CLICK at the release (#2222).
+            if left {
+                with_toolbar(ctx, hwnd, |t| t.left_down = Some(button.command as i32));
+                toolbar_mouse::tell_drag(ctx, memory, hwnd, toolbar_mouse::TBN_BEGINDRAG, button.command);
+                toolbar_mouse::tell_mouse(ctx, memory, hwnd, toolbar_mouse::NM_LDOWN, button.command as i32, (x, y));
+                if !user::is_window(ctx, hwnd) {
+                    return 0;
+                }
             }
             with_toolbar(ctx, hwnd, |t| {
                 t.pressed = Some(index);
@@ -373,7 +396,21 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     shared.gui.capture = 0;
                 }
             }
-            let Some(index) = with_toolbar(ctx, hwnd, |t| t.pressed.take()) else { return 0 };
+            let Some(index) = with_toolbar(ctx, hwnd, |t| t.pressed.take()) else {
+                // (After a drop-down's or a press off the buttons: NM_CLICK.)
+                toolbar_mouse::left_up_click(ctx, memory, hwnd, lparam);
+                return 0;
+            };
+            // A press of a button: NM_RELEASEDCAPTURE and TBN_ENDDRAG
+            // before its WM_COMMAND, NM_CLICK after it (#2222).
+            let pressed_command = with_toolbar(ctx, hwnd, |t| t.buttons.get(index).map(|b| b.command));
+            if let Some(command) = pressed_command {
+                toolbar_mouse::tell_released(ctx, memory, hwnd);
+                toolbar_mouse::tell_drag(ctx, memory, hwnd, toolbar_mouse::TBN_ENDDRAG, command);
+                if !user::is_window(ctx, hwnd) {
+                    return 0;
+                }
+            }
             let inside = rects(ctx, hwnd).get(index).is_some_and(|r| r.contains(x, y));
             let command = with_toolbar(ctx, hwnd, |t| {
                 let group: Vec<usize> = group_of(t, index);
@@ -399,7 +436,19 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 let (parent, _) = notify_parent(ctx, hwnd);
                 user::send(ctx, memory, parent, WM_COMMAND, command & 0xFFFF, hwnd);
             }
+            if user::is_window(ctx, hwnd) {
+                toolbar_mouse::left_up_click(ctx, memory, hwnd, lparam);
+            }
             0
+        }
+        // WM_RBUTTONUP: NM_RCLICK (#2222), then DefWindowProc's
+        // WM_CONTEXTMENU as before.
+        0x0205 => {
+            toolbar_mouse::right_up(ctx, memory, hwnd, lparam);
+            if !user::is_window(ctx, hwnd) {
+                return 0;
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         // TB_ENABLEBUTTON, TB_CHECKBUTTON, TB_PRESSBUTTON, TB_HIDEBUTTON,
         // TB_INDETERMINATE, TB_MARKBUTTON (#769)
@@ -418,9 +467,13 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         // TB_ISBUTTONENABLED .. TB_ISBUTTONHIGHLIGHTED
         0x409..=0x40E => {
-            let Some(index) = index_of(ctx, hwnd, wparam) else { return 0 };
+            // (-1 for a command no button has, #2222.)
+            let Some(index) = index_of(ctx, hwnd, wparam) else { return u32::MAX };
             let bit = [TBSTATE_ENABLED, TBSTATE_CHECKED, TBSTATE_PRESSED, TBSTATE_HIDDEN, 0x10, 0x80][(msg - 0x409) as usize];
-            with_toolbar(ctx, hwnd, |t| u32::from(t.buttons[index].state & bit != 0))
+            // The state's bit itself, not 1: TB_ISBUTTONENABLED 4,
+            // INDETERMINATE 16, HIGHLIGHTED 128 (#2222; tb2222.c, run
+            // 51830375876, both versions).
+            with_toolbar(ctx, hwnd, |t| u32::from(t.buttons[index].state & bit))
         }
         // TB_SETSTATE, TB_GETSTATE
         0x411 => {
@@ -465,6 +518,13 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         // TB_DELETEBUTTON
         0x416 => {
+            // The parent told first (TBN_DELETINGBUTTON, #2222).
+            if let Some(button) = with_toolbar(ctx, hwnd, |t| t.buttons.get(wparam as usize).cloned()) {
+                toolbar_mouse::tell_deleting(ctx, memory, hwnd, &button);
+                if !user::is_window(ctx, hwnd) {
+                    return 0;
+                }
+            }
             let removed = with_toolbar(ctx, hwnd, |t| {
                 let index = wparam as usize;
                 if index >= t.buttons.len() {
@@ -546,6 +606,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // TB_GETITEMRECT(index), TB_GETRECT(command)
         0x41D | 0x433 => {
             let index = if msg == 0x41D { Some(wparam as usize) } else { index_of(ctx, hwnd, wparam) };
+            // A hidden button has none: TB_GETITEMRECT fails, the rectangle
+            // left as it was (#2222; tb2222.c, run 51827440447).
+            if msg == 0x41D && index.is_some_and(|i| with_toolbar(ctx, hwnd, |t| t.buttons.get(i).is_some_and(|b| b.state & TBSTATE_HIDDEN != 0))) {
+                return 0;
+            }
             match index.and_then(|i| rects(ctx, hwnd).get(i).copied()) {
                 Some(rect) => {
                     let _ = gdi::write_rect_at(memory, at, rect);
@@ -637,7 +702,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             invalidate(ctx, hwnd);
             0
         }
-        0x439 => style_of(ctx, hwnd) & 0xFFFF,
+        // The whole window style, WS_CHILD and WS_VISIBLE with it, in both
+        // versions (#2222; tb2222.c, run 51827440447: 50000001, 50008801).
+        0x439 => style_of(ctx, hwnd),
         // TB_GETBUTTONSIZE
         0x43A => with_toolbar(ctx, hwnd, |t| (t.button_size.0 as u32 & 0xFFFF) | ((t.button_size.1 as u32) << 16)),
         // TB_SETBUTTONWIDTH(MAKELPARAM(min, max)), TB_SETMAXTEXTROWS(rows):

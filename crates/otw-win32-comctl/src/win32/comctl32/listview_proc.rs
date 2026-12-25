@@ -1653,7 +1653,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x0087 => 0x1,
         0x0007 | 0x0008 => {
             invalidate_control(ctx, hwnd);
-            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+            let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            // The parent told: NM_SETFOCUS, NM_KILLFOCUS (both versions,
+            // lv2222.c, run 51827440447: "focus list", "destroy list").
+            super::listview_focus::tell_focus(ctx, memory, hwnd, msg == 0x0007);
+            answer
         }
         // WM_UPDATEUISTATE: UIS_SET (1) or UIS_CLEAR (2) of
         // UISF_HIDEFOCUS hides or shows the focus rectangle; WM_QUERYUISTATE
