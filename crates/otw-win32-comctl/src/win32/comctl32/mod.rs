@@ -116,7 +116,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             copy
         }
         "DestroyPropertySheetPage" => {
-            ctx.shared.borrow_mut().heap.free(args[0]);
+            // (A page above 4 GiB is none of OTW's, which are its heap's
+            // blocks below: left alone, FALSE, not the block at its low
+            // half freed, Round 20 of #2028.)
+            let page = crate::win32::x64::whole_arg(ctx, args, 0);
+            let Ok(page) = u32::try_from(page) else { return Some(ApiOutcome::new(0, count)) };
+            ctx.shared.borrow_mut().heap.free(page);
             1
         }
         "OTW_PropSheetProc" => sheet_proc(ctx, memory, args[0], args[1], args[2], args[3]),

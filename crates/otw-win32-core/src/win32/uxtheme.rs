@@ -1085,7 +1085,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "DrawThemeIcon" => {
             // (theme, hdc, part, state, rect, image list, index)
             let Some(rect) = read_rect(memory, w(4)) else { return ok(E_POINTER) };
-            call(ctx, memory, "COMCTL32.dll", "ImageList_Draw", &[args[5], args[6], args[1], rect.left as u32, rect.top as u32, 1]);
+            // (An image list above 4 GiB is none of OTW's: none drawn, not
+            // the one at its low half, Round 20 of #2028.)
+            let list = u32::try_from(w(5)).unwrap_or(0);
+            call(ctx, memory, "COMCTL32.dll", "ImageList_Draw", &[list, args[6], args[1], rect.left as u32, rect.top as u32, 1]); // guard: values (the index, the DC)
             S_OK
         }
         "DrawThemeText" | "DrawThemeTextEx" => {

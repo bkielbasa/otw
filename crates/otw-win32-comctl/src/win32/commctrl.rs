@@ -152,6 +152,35 @@ fn create_window(
     hwnd
 }
 
+/// The arguments of an ImageList_* call that are its HIMAGELISTs.
+fn image_list_args(name: &str) -> &'static [usize] {
+    match name {
+        "ImageList_Copy" => &[0, 2],
+        "ImageList_Merge" => &[0, 3],
+        "ImageList_Destroy" | "ImageList_GetImageCount" | "ImageList_SetImageCount" | "ImageList_Remove"
+        | "ImageList_GetIconSize" | "ImageList_SetIconSize" | "ImageList_GetBkColor" | "ImageList_SetBkColor"
+        | "ImageList_Add" | "ImageList_AddMasked" | "ImageList_Replace" | "ImageList_ReplaceIcon"
+        | "ImageList_GetIcon" | "ImageList_Duplicate" | "ImageList_SetOverlayImage" | "ImageList_GetImageInfo"
+        | "ImageList_Draw" | "ImageList_DrawEx" | "ImageList_Write" | "ImageList_WriteEx" => &[0],
+        _ => &[],
+    }
+}
+
+/// `args` with each HIMAGELIST of the call that is above 4 GiB as 0, or
+/// None when there is none such.
+fn foreign_image_lists(ctx: &ApiContext, name: &str, args: &[u32]) -> Option<Vec<u32>> {
+    let positions = image_list_args(name);
+    let high: Vec<usize> = positions.iter().copied().filter(|&i| crate::win32::x64::whole_arg(ctx, args, i) > u64::from(u32::MAX)).collect();
+    if high.is_empty() {
+        return None;
+    }
+    let mut own = args.to_vec();
+    for i in high {
+        own[i] = 0;
+    }
+    Some(own)
+}
+
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     if imagelist_com::arg_count(name).is_some() {
         return imagelist_com::dispatch(ctx, memory, name, args);
@@ -160,6 +189,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     if args.len() < count {
         return None;
     }
+    // A 64-bit program's HIMAGELIST above 4 GiB is none of OTW's lists
+    // (they are below): the call goes on with no list (0), answered as for
+    // one it does not know, not with the list at its low half (Round 20 of
+    // #2028).
+    let foreign;
+    let args = match foreign_image_lists(ctx, name, args) {
+        Some(own) => {
+            foreign = own;
+            &foreign[..]
+        }
+        None => args,
+    };
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     match name {
         "InitCommonControls" => ok(0),
@@ -353,8 +394,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let dc_at = (index_at + 4).next_multiple_of(p);
             let rest = dc_at + p;
             let field = |n: u32| rest + 4 * n;
+            // (A himl above 4 GiB is none of OTW's lists: no list, not
+            // the one at its low half, Round 20 of #2028.)
+            let list = if p == 8 && read(memory, list_at + 4) != 0 { 0 } else { read(memory, list_at) };
             let draw = [
-                read(memory, list_at),
+                list,
                 read(memory, index_at),
                 read(memory, dc_at),
                 read(memory, field(0)),
