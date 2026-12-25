@@ -1,0 +1,421 @@
+ptr 8
+isw-C 0000 020
+isw-C 0008 020
+isw-C 0009 028
+isw-C 000A 028
+isw-C 000B 028
+isw-C 000C 028
+isw-C 000D 028
+isw-C 001F 020
+isw-C 0020 048
+isw-C 0021 010
+isw-C 002F 010
+isw-C 0030 084
+isw-C 0039 084
+isw-C 003A 010
+isw-C 0040 010
+isw-C 0041 181
+isw-C 0046 181
+isw-C 0047 101
+isw-C 005A 101
+isw-C 005B 010
+isw-C 005F 010
+isw-C 0060 010
+isw-C 0061 182
+isw-C 0066 182
+isw-C 0067 102
+isw-C 007A 102
+isw-C 007E 010
+isw-C 007F 020
+isw-C 0080 020
+isw-C 0085 028
+isw-C 009F 020
+isw-C 00A0 008
+isw-C 00A1 010
+isw-C 00AA 112
+isw-C 00AD 030
+isw-C 00B2 014
+isw-C 00B5 112
+isw-C 00BA 112
+isw-C 00BC 010
+isw-C 00C0 101
+isw-C 00D7 010
+isw-C 00DF 102
+isw-C 00E9 102
+isw-C 00F7 010
+isw-C 00FF 102
+isw-C 0100 101
+isw-C 0101 102
+isw-C 0130 101
+isw-C 0131 102
+isw-C 017F 102
+isw-C 01C5 103
+isw-C 02B0 100
+isw-C 0300 000
+isw-C 0370 101
+isw-C 0391 101
+isw-C 03B1 102
+isw-C 03C2 102
+isw-C 0400 101
+isw-C 0430 102
+isw-C 05D0 100
+isw-C 0627 100
+isw-C 0660 004
+isw-C 0669 004
+isw-C 06F0 004
+isw-C 0966 004
+isw-C 0E01 100
+isw-C 0E50 004
+isw-C 1680 008
+isw-C 2000 008
+isw-C 2007 008
+isw-C 200A 008
+isw-C 200B 020
+isw-C 2028 008
+isw-C 2029 008
+isw-C 202F 008
+isw-C 205F 008
+isw-C 2160 100
+isw-C 2170 100
+isw-C 24B6 000
+isw-C 24D0 000
+isw-C 3000 048
+isw-C 3005 100
+isw-C 3041 100
+isw-C 4E00 100
+isw-C AC00 100
+isw-C D800 000
+isw-C DC00 000
+isw-C E000 000
+isw-C F900 100
+isw-C FEFF 060
+isw-C FF10 084
+isw-C FF21 181
+isw-C FF41 182
+isw-C FFFD 000
+isw-C FFFE 000
+isw-C FFFF 000
+isw-C mixed A:0x103=257 5:0x103=0 space:0x48=72 tab:0x40=0 A:0=0 e9:0x8000=0
+mbr-C mbrtowc 41 n=1 ret=1 out=0041 errno=0 sinit=1
+mbr-C mbrtowc E9 n=1 ret=1 out=00E9 errno=0 sinit=1
+mbr-C mbrtowc C3A9 n=2 ret=1 out=00C3 errno=0 sinit=1
+mbr-C mbrtowc E282AC n=3 ret=1 out=00E2 errno=0 sinit=1
+mbr-C mbrtowc F09F9880 n=4 ret=1 out=00F0 errno=0 sinit=1
+mbr-C mbrtowc 80 n=1 ret=1 out=0080 errno=0 sinit=1
+mbr-C mbrtowc C3 n=1 ret=1 out=00C3 errno=0 sinit=1
+mbr-C mbrtowc E282 n=2 ret=1 out=00E2 errno=0 sinit=1
+mbr-C mbrtowc FF n=1 ret=1 out=00FF errno=0 sinit=1
+mbr-C mbrtowc 00 n=1 ret=0 out=0000 errno=0 sinit=1
+mbr-C split C3|A9 first=1 second=1 out=00A9
+mbr-C split E282|AC first=1 second=1 out=00AC
+mbr-C nulls dst=1 src=0
+mbr-C zero-n ret=0 out=0000
+mbr-C nostate ret=1 out=0041
+mbr-C wcrtomb 0041 ret=1 out=4123232323 errno=0
+mbr-C wcrtomb 00E9 ret=1 out=E923232323 errno=0
+mbr-C wcrtomb 20AC ret=-1 out=2323232323 errno=42
+mbr-C wcrtomb 0100 ret=-1 out=2323232323 errno=42
+mbr-C wcrtomb D83D ret=-1 out=2323232323 errno=42
+mbr-C wcrtomb 0000 ret=1 out=0023232323 errno=0
+mbr-C wcrtomb nulldst ret=1
+dupenv set ret=0 len=12 value=hello there
+dupenv lowercase ret=0 len=12 value=hello there
+dupenv empty ret=0 len=0 value=(null)
+dupenv missing ret=0 len=0 value=(null)
+dupenv nolength ret=0 value=hello there
+dupenv nobuffer ret=22 errno=22
+dupenv noname ret=22 errno=22 len=0 value=(null)
+wdupenv set ret=0 len=12 value=hello there
+drive start=4
+drive after-chdir-c=3
+getcwd buffer same=1 text=C:\Windows
+getcwd small ret=null errno=34 buffer0=00
+getcwd exact11 ret=C:\Windows errno=0
+getcwd exact10 ret=null errno=34
+getcwd null0 text=C:\Windows size=11
+getcwd null100 text=C:\Windows size=100
+getcwd null3 ret=C:\Windows errno=0
+getcwd buffer0 ret=null errno=22
+getcwd root text=C:\ drive=3
+wfopen_s create ret=0 file=set
+wfopen_s missing ret=2 file=null errno=2
+wfopen_s noname ret=22 file=null errno=22
+wfopen_s badmode ret=22 file=null errno=22
+wfopen_s nofile ret=22 errno=22
+chmod read ret=0 errno=0 attrs=00000021
+chmod readwrite ret=0 attrs=00000020
+chmod zero ret=0 attrs=00000021
+chmod missing ret=-1 errno=2 doserrno=2
+chmod dir ret=0 attrs=00000011
+mui plain size=128 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui plain size=6 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui plain size=6 flags=1 used-ptr=1 dir=0 ret=87 used=57005 text=####################
+mui plain size=0 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui plain size=12 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui plain size=10 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui plain size=7 flags=0 used-ptr=1 dir=0 ret=87 used=57005 text=####################
+mui expand size=128 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui number size=128 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui at size=128 flags=0 used-ptr=1 dir=0 ret=2 used=57005 text=####################
+mui multi size=128 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui missing size=128 flags=0 used-ptr=1 dir=0 ret=2 used=57005 text=####################
+mui (null) size=128 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui plain size=128 flags=2 used-ptr=1 dir=0 ret=87 used=57005 text=####################
+mui own size=128 flags=0 used-ptr=1 dir=0 ret=0 used=32 text=Probe text 2146.####
+mui own size=32 flags=0 used-ptr=1 dir=0 ret=0 used=32 text=Probe text 2146.####
+mui own size=30 flags=0 used-ptr=1 dir=0 ret=234 used=32 text=####################
+mui own size=8 flags=0 used-ptr=1 dir=0 ret=234 used=32 text=####################
+mui own size=0 flags=0 used-ptr=1 dir=0 ret=234 used=32 text=####################
+mui own size=8 flags=1 used-ptr=0 dir=0 ret=0 used=57005 text=Pro.################
+mui own size=128 flags=1 used-ptr=0 dir=0 ret=0 used=57005 text=Probe text 2146.####
+mui own size=128 flags=0 used-ptr=0 dir=0 ret=87 used=57005 text=####################
+mui own size=8 flags=0 used-ptr=0 dir=0 ret=87 used=57005 text=####################
+mui ownplus size=128 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+mui ownmissing size=128 flags=0 used-ptr=1 dir=0 ret=1814 used=57005 text=####################
+mui owncomment size=128 flags=0 used-ptr=1 dir=0 ret=0 used=32 text=Probe text 2146.####
+mui ownrelative size=128 flags=0 used-ptr=1 dir=0 ret=0 used=32 text=Probe text 2146.####
+mui ownrelative size=128 flags=0 used-ptr=1 dir=1 ret=0 used=32 text=Probe text 2146.####
+mui ownexpand size=128 flags=0 used-ptr=1 dir=0 ret=0 used=32 text=Probe text 2146.####
+mui ownexpandsz size=128 flags=0 used-ptr=1 dir=0 ret=0 used=32 text=Probe text 2146.####
+mui ownnocomma size=128 flags=0 used-ptr=1 dir=0 ret=13 used=57005 text=####################
+muiA own ret=120 used=57005
+locale English_United States.1252
+isw-user 0000 020
+isw-user 0008 020
+isw-user 0009 028
+isw-user 000A 028
+isw-user 000B 028
+isw-user 000C 028
+isw-user 000D 028
+isw-user 001F 020
+isw-user 0020 048
+isw-user 0021 010
+isw-user 002F 010
+isw-user 0030 084
+isw-user 0039 084
+isw-user 003A 010
+isw-user 0040 010
+isw-user 0041 181
+isw-user 0046 181
+isw-user 0047 101
+isw-user 005A 101
+isw-user 005B 010
+isw-user 005F 010
+isw-user 0060 010
+isw-user 0061 182
+isw-user 0066 182
+isw-user 0067 102
+isw-user 007A 102
+isw-user 007E 010
+isw-user 007F 020
+isw-user 0080 020
+isw-user 0085 028
+isw-user 009F 020
+isw-user 00A0 008
+isw-user 00A1 010
+isw-user 00AA 112
+isw-user 00AD 030
+isw-user 00B2 014
+isw-user 00B5 112
+isw-user 00BA 112
+isw-user 00BC 010
+isw-user 00C0 101
+isw-user 00D7 010
+isw-user 00DF 102
+isw-user 00E9 102
+isw-user 00F7 010
+isw-user 00FF 102
+isw-user 0100 101
+isw-user 0101 102
+isw-user 0130 101
+isw-user 0131 102
+isw-user 017F 102
+isw-user 01C5 103
+isw-user 02B0 100
+isw-user 0300 000
+isw-user 0370 101
+isw-user 0391 101
+isw-user 03B1 102
+isw-user 03C2 102
+isw-user 0400 101
+isw-user 0430 102
+isw-user 05D0 100
+isw-user 0627 100
+isw-user 0660 004
+isw-user 0669 004
+isw-user 06F0 004
+isw-user 0966 004
+isw-user 0E01 100
+isw-user 0E50 004
+isw-user 1680 008
+isw-user 2000 008
+isw-user 2007 008
+isw-user 200A 008
+isw-user 200B 020
+isw-user 2028 008
+isw-user 2029 008
+isw-user 202F 008
+isw-user 205F 008
+isw-user 2160 100
+isw-user 2170 100
+isw-user 24B6 000
+isw-user 24D0 000
+isw-user 3000 048
+isw-user 3005 100
+isw-user 3041 100
+isw-user 4E00 100
+isw-user AC00 100
+isw-user D800 000
+isw-user DC00 000
+isw-user E000 000
+isw-user F900 100
+isw-user FEFF 060
+isw-user FF10 084
+isw-user FF21 181
+isw-user FF41 182
+isw-user FFFD 000
+isw-user FFFE 000
+isw-user FFFF 000
+isw-user mixed A:0x103=257 5:0x103=0 space:0x48=72 tab:0x40=0 A:0=0 e9:0x8000=0
+mbr-user mbrtowc 41 n=1 ret=1 out=0041 errno=0 sinit=1
+mbr-user mbrtowc E9 n=1 ret=1 out=00E9 errno=0 sinit=1
+mbr-user mbrtowc C3A9 n=2 ret=1 out=00C3 errno=0 sinit=1
+mbr-user mbrtowc E282AC n=3 ret=1 out=00E2 errno=0 sinit=1
+mbr-user mbrtowc F09F9880 n=4 ret=1 out=00F0 errno=0 sinit=1
+mbr-user mbrtowc 80 n=1 ret=1 out=20AC errno=0 sinit=1
+mbr-user mbrtowc C3 n=1 ret=1 out=00C3 errno=0 sinit=1
+mbr-user mbrtowc E282 n=2 ret=1 out=00E2 errno=0 sinit=1
+mbr-user mbrtowc FF n=1 ret=1 out=00FF errno=0 sinit=1
+mbr-user mbrtowc 00 n=1 ret=0 out=0000 errno=0 sinit=1
+mbr-user split C3|A9 first=1 second=1 out=00A9
+mbr-user split E282|AC first=1 second=1 out=00AC
+mbr-user nulls dst=1 src=0
+mbr-user zero-n ret=0 out=0000
+mbr-user nostate ret=1 out=0041
+mbr-user wcrtomb 0041 ret=1 out=4123232323 errno=0
+mbr-user wcrtomb 00E9 ret=1 out=E923232323 errno=0
+mbr-user wcrtomb 20AC ret=1 out=8023232323 errno=0
+mbr-user wcrtomb 0100 ret=1 out=4123232323 errno=0
+mbr-user wcrtomb D83D ret=-1 out=3F23232323 errno=42
+mbr-user wcrtomb 0000 ret=1 out=0023232323 errno=0
+mbr-user wcrtomb nulldst ret=1
+locale English_United States.utf8
+isw-utf8 0000 020
+isw-utf8 0008 020
+isw-utf8 0009 028
+isw-utf8 000A 028
+isw-utf8 000B 028
+isw-utf8 000C 028
+isw-utf8 000D 028
+isw-utf8 001F 020
+isw-utf8 0020 048
+isw-utf8 0021 010
+isw-utf8 002F 010
+isw-utf8 0030 084
+isw-utf8 0039 084
+isw-utf8 003A 010
+isw-utf8 0040 010
+isw-utf8 0041 181
+isw-utf8 0046 181
+isw-utf8 0047 101
+isw-utf8 005A 101
+isw-utf8 005B 010
+isw-utf8 005F 010
+isw-utf8 0060 010
+isw-utf8 0061 182
+isw-utf8 0066 182
+isw-utf8 0067 102
+isw-utf8 007A 102
+isw-utf8 007E 010
+isw-utf8 007F 020
+isw-utf8 0080 020
+isw-utf8 0085 028
+isw-utf8 009F 020
+isw-utf8 00A0 008
+isw-utf8 00A1 010
+isw-utf8 00AA 112
+isw-utf8 00AD 030
+isw-utf8 00B2 014
+isw-utf8 00B5 112
+isw-utf8 00BA 112
+isw-utf8 00BC 010
+isw-utf8 00C0 101
+isw-utf8 00D7 010
+isw-utf8 00DF 102
+isw-utf8 00E9 102
+isw-utf8 00F7 010
+isw-utf8 00FF 102
+isw-utf8 0100 101
+isw-utf8 0101 102
+isw-utf8 0130 101
+isw-utf8 0131 102
+isw-utf8 017F 102
+isw-utf8 01C5 103
+isw-utf8 02B0 100
+isw-utf8 0300 000
+isw-utf8 0370 101
+isw-utf8 0391 101
+isw-utf8 03B1 102
+isw-utf8 03C2 102
+isw-utf8 0400 101
+isw-utf8 0430 102
+isw-utf8 05D0 100
+isw-utf8 0627 100
+isw-utf8 0660 004
+isw-utf8 0669 004
+isw-utf8 06F0 004
+isw-utf8 0966 004
+isw-utf8 0E01 100
+isw-utf8 0E50 004
+isw-utf8 1680 008
+isw-utf8 2000 008
+isw-utf8 2007 008
+isw-utf8 200A 008
+isw-utf8 200B 020
+isw-utf8 2028 008
+isw-utf8 2029 008
+isw-utf8 202F 008
+isw-utf8 205F 008
+isw-utf8 2160 100
+isw-utf8 2170 100
+isw-utf8 24B6 000
+isw-utf8 24D0 000
+isw-utf8 3000 048
+isw-utf8 3005 100
+isw-utf8 3041 100
+isw-utf8 4E00 100
+isw-utf8 AC00 100
+isw-utf8 D800 000
+isw-utf8 DC00 000
+isw-utf8 E000 000
+isw-utf8 F900 100
+isw-utf8 FEFF 060
+isw-utf8 FF10 084
+isw-utf8 FF21 181
+isw-utf8 FF41 182
+isw-utf8 FFFD 000
+isw-utf8 FFFE 000
+isw-utf8 FFFF 000
+isw-utf8 mixed A:0x103=257 5:0x103=0 space:0x48=72 tab:0x40=0 A:0=0 e9:0x8000=0
+mbr-utf8 mbrtowc 41 n=1 ret=1 out=0041 errno=0 sinit=1
+mbr-utf8 mbrtowc E9 n=1 ret=-2 out=0000 errno=0 sinit=0
+mbr-utf8 mbrtowc C3A9 n=2 ret=2 out=00E9 errno=0 sinit=1
+mbr-utf8 mbrtowc E282AC n=3 ret=3 out=20AC errno=0 sinit=1
+mbr-utf8 mbrtowc F09F9880 n=4 ret=4 out=FFFD errno=0 sinit=1
+mbr-utf8 mbrtowc 80 n=1 ret=-1 out=0000 errno=42 sinit=1
+mbr-utf8 mbrtowc C3 n=1 ret=-2 out=0000 errno=0 sinit=0
+mbr-utf8 mbrtowc E282 n=2 ret=-2 out=0000 errno=0 sinit=0
+mbr-utf8 mbrtowc FF n=1 ret=-1 out=0000 errno=42 sinit=1
+mbr-utf8 mbrtowc 00 n=1 ret=0 out=0000 errno=0 sinit=1
+mbr-utf8 split C3|A9 first=-2 second=1 out=00E9
+mbr-utf8 split E282|AC first=-2 second=1 out=20AC
+mbr-utf8 nulls dst=1 src=0
+mbr-utf8 zero-n ret=0 out=0000
+mbr-utf8 nostate ret=1 out=0041
+mbr-utf8 wcrtomb 0041 ret=1 out=4123232323 errno=0
+mbr-utf8 wcrtomb 00E9 ret=2 out=C3A9232323 errno=0
+mbr-utf8 wcrtomb 20AC ret=3 out=E282AC2323 errno=0
+mbr-utf8 wcrtomb 0100 ret=2 out=C480232323 errno=0
+mbr-utf8 wcrtomb D83D ret=-1 out=2323232323 errno=42
+mbr-utf8 wcrtomb 0000 ret=1 out=0023232323 errno=0
+mbr-utf8 wcrtomb nulldst ret=1

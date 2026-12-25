@@ -1,0 +1,5 @@
+// The string RegLoadMUIStringW loads from crt2146.exe itself (#2146).
+STRINGTABLE
+BEGIN
+    101 "Probe text 2146"
+END

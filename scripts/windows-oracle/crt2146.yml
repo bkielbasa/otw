@@ -1,0 +1,39 @@
+name: crt2146
+on:
+  push:
+    branches: [ci-2146]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: UCRT and ADVAPI32 calls GIMP 3 makes (#2146)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          rc /nologo crt2146.rc
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MD crt2146.c crt2146.res advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "crt2146.exe > out\crt2146.txt 2>&1"
+          $code = $LASTEXITCODE
+          cmd /c "crt2146.exe runs > out\crt2146-runs.txt 2>&1"
+          Get-Content out\crt2146.txt | Select-Object -Last 10
+          Write-Host "crt2146.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crt2146-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

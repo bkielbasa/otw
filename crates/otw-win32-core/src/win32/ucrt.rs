@@ -64,6 +64,14 @@ mod wcstod_tests;
 #[cfg(test)]
 mod high_tests;
 mod time;
+// GIMP 3's calls (#2146).
+mod cwd;
+pub(crate) mod jump;
+mod mbstate;
+mod secure;
+pub mod wctype;
+#[cfg(test)]
+mod gimp2146_tests;
 
 pub use args::*;
 pub use callbacks::*;
@@ -292,7 +300,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "getenv_s" | "_wgetenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
         "_makepath_s" | "_wsopen_dispatch" | "_sopen_dispatch" => 6,
         _ => return io::arg_count(name)
-            .or_else(|| stat::arg_count(name)).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name)),
+            .or_else(|| stat::arg_count(name)).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name))
+            .or_else(|| wctype::arg_count(name)).or_else(|| mbstate::arg_count(name)).or_else(|| cwd::arg_count(name))
+            .or_else(|| secure::arg_count(name)).or_else(|| jump::arg_count(name)),
     })
 }
 

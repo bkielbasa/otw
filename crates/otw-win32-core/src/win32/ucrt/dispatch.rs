@@ -1965,6 +1965,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         _ => io::call(ctx, memory, name, a)
             .or_else(|| stat::call(ctx, memory, name, a))
-            .or_else(|| runtime::call(ctx, memory, name, a)).or_else(|| process::call(ctx, memory, name, a)),
+            .or_else(|| runtime::call(ctx, memory, name, a)).or_else(|| process::call(ctx, memory, name, a))
+            .or_else(|| wctype::call(name, a)).or_else(|| mbstate::call(ctx, memory, name, a))
+            .or_else(|| cwd::call(ctx, memory, name, a)).or_else(|| secure::call(ctx, memory, name, a))
+            .or_else(|| jump::call(ctx, memory, name, a)),
     }
 }

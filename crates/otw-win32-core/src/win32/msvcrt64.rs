@@ -326,12 +326,13 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         "iswctype" => ok(u64::from(wide_class(p(0) as u16, p(1) as u16))),
         // The filter of an MSVC program's start-up `__except` (#310, #332).
         "_XcptFilter" => ok(u64::from(crate::win32::cxx::xcpt_filter(ctx, memory, p(0), arg(1)))),
+        // (The buffer whole: `ucrt::jump`.)
         "_setjmp" | "setjmp" | "_setjmpex" => {
-            set_jump(memory, p(0), arg(1));
+            ucrt::jump::set_jump(memory, arg(0), arg(1));
             ok(0)
         }
         "longjmp" => {
-            long_jump(memory, p(0), arg(1));
+            ucrt::jump::long_jump(memory, arg(0), arg(1));
             ok(arg(1))
         }
         // MinGW's putc and getc macros count down the FILE's _cnt (at 8)
@@ -468,48 +469,6 @@ fn shift(memory: &mut dyn GuestMemory, list: u32, a: &[u64], from: usize) -> u64
     let bytes: Vec<u8> = a[from.min(a.len())..].iter().flat_map(|v| v.to_le_bytes()).collect();
     let _ = memory.write_bytes(list, &bytes);
     list as u64
-}
-
-// ── setjmp and longjmp ───────────────────────────────────────────────────
-
-/// `_JUMP_BUFFER` (x64): Frame, Rbx, Rsp, Rbp, Rsi, Rdi, R12-R15, Rip,
-/// MxCsr and FpCsr, then Xmm6-Xmm15.
-const JUMP_GPRS: [(usize, u32); 9] = [(3, 0x08), (4, 0x10), (5, 0x18), (6, 0x20), (7, 0x28), (12, 0x30), (13, 0x38), (14, 0x40), (15, 0x48)];
-
-/// Save where `setjmp` was called from: its caller's registers as they
-/// are when it returns.
-fn set_jump(memory: &mut dyn GuestMemory, buffer: u32, frame: u64) {
-    let Some(mut regs) = memory.full_registers() else { return };
-    let rsp = regs.gpr[4];
-    regs.rip = memory.read_u64(rsp as u32).unwrap_or(0);
-    regs.gpr[4] = rsp + 8;
-    let _ = memory.write_u64(buffer, frame);
-    for (register, offset) in JUMP_GPRS {
-        let _ = memory.write_u64(buffer + offset, regs.gpr[register]);
-    }
-    let _ = memory.write_u64(buffer + 0x50, regs.rip);
-    let _ = memory.write_u32(buffer + 0x58, regs.mxcsr);
-    let _ = memory.write_bytes(buffer + 0x5C, &0x27Fu16.to_le_bytes());
-    for (index, xmm) in regs.xmm[6..16].iter().enumerate() {
-        let _ = memory.write_bytes(buffer + 0x60 + index as u32 * 16, xmm);
-    }
-}
-
-/// Go back to where `setjmp` saved, `setjmp` returning `value` (1 for 0).
-fn long_jump(memory: &mut dyn GuestMemory, buffer: u32, value: u64) {
-    let Some(mut regs) = memory.full_registers() else { return };
-    for (register, offset) in JUMP_GPRS {
-        regs.gpr[register] = memory.read_u64(buffer + offset).unwrap_or(0);
-    }
-    regs.rip = memory.read_u64(buffer + 0x50).unwrap_or(0);
-    regs.mxcsr = memory.read_u32(buffer + 0x58).unwrap_or(0x1F80);
-    for index in 0..10 {
-        if let Some(bytes) = memory.read_bytes(buffer + 0x60 + index * 16, 16) {
-            regs.xmm[6 + index as usize].copy_from_slice(&bytes);
-        }
-    }
-    regs.gpr[0] = if value as u32 == 0 { 1 } else { value as u32 as u64 };
-    memory.request_resume_full(regs);
 }
 
 #[cfg(test)]
