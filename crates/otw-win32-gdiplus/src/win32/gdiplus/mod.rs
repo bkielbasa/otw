@@ -46,6 +46,8 @@ mod api;
 mod tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod high_round21_tests;
 
 use geom::{Matrix, Path, Pt, RectF, Stroke, IDENTITY};
 use image::Bitmap;

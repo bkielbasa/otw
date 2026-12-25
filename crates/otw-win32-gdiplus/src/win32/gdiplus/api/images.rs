@@ -343,7 +343,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         // (width, height, graphics, &bitmap)
         "GdipCreateBitmapFromGraphics" => {
             let (w, h) = (a.i(0), a.i(1));
-            if w <= 0 || h <= 0 || graphics_of(ctx, a.u(2)).is_none() {
+            if w <= 0 || h <= 0 || graphics_of(ctx, a.h(2)).is_none() {
                 return Some(INVALID_PARAMETER);
             }
             new_image(ctx, memory, a.p(3), Bitmap::try_blank(w as u32, h as u32, image::FORMAT_32BPP_PARGB), OUT_OF_MEMORY)
@@ -369,7 +369,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         "GdipCreateBitmapFromResource" => NOT_IMPLEMENTED,
         // (bitmap, &HBITMAP, background ARGB)
-        "GdipCreateHBITMAPFromBitmap" => match image(ctx, memory, a.u(0)) {
+        "GdipCreateHBITMAPFromBitmap" => match image(ctx, memory, a.h(0)) {
             Some(b) => {
                 let handle = gdi::insert_bitmap(ctx, to_surface(&b, a.u(2)));
                 write_pointer(memory, a.p(1), u64::from(handle));
@@ -381,7 +381,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             }
             None => INVALID_PARAMETER,
         },
-        "GdipCreateHICONFromBitmap" => match image(ctx, memory, a.u(0)) {
+        "GdipCreateHICONFromBitmap" => match image(ctx, memory, a.h(0)) {
             Some(b) => {
                 let pixels = b.pixels.iter().map(|&p| (p >> 24 >= 128).then_some(p & 0xFF_FFFF)).collect();
                 let img = crate::win32::icon::IconImage { width: b.width as i32, height: b.height as i32, pixels };
@@ -393,7 +393,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             }
             None => INVALID_PARAMETER,
         },
-        "GdipCloneImage" => match image(ctx, memory, a.u(0)) {
+        "GdipCloneImage" => match image(ctx, memory, a.h(0)) {
             Some(mut b) => {
                 b.external = None;
                 b.lock = None;
@@ -404,7 +404,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         // (x, y, w, h, format, source, &bitmap)
         "GdipCloneBitmapArea" | "GdipCloneBitmapAreaI" => {
             let r = if int { RectF::new(a.i(0) as f32, a.i(1) as f32, a.i(2) as f32, a.i(3) as f32) } else { RectF::new(a.f(0), a.f(1), a.f(2), a.f(3)) };
-            match image(ctx, memory, a.u(5)).and_then(|b| crop(&b, r, a.u(4))) {
+            match image(ctx, memory, a.h(5)).and_then(|b| crop(&b, r, a.u(4))) {
                 Some(b) => new_image(ctx, memory, a.p(6), Some(b), OUT_OF_MEMORY),
                 None => INVALID_PARAMETER,
             }
@@ -423,11 +423,11 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             }
             None => INVALID_PARAMETER,
         },
-        "GdipImageForceValidation" => status(image(ctx, memory, a.u(0)).is_some()),
+        "GdipImageForceValidation" => status(image(ctx, memory, a.h(0)).is_some()),
         "GdipGetImageWidth" | "GdipGetImageHeight" | "GdipGetImagePixelFormat" | "GdipGetImageType" | "GdipGetImageFlags"
         | "GdipGetImageHorizontalResolution" | "GdipGetImageVerticalResolution" | "GdipGetImagePaletteSize"
         | "GdipGetPropertyCount" | "GdipImageGetFrameDimensionsCount" | "GdipGetImageRawFormat" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let out = a.p(1);
             if out == 0 {
                 return Some(INVALID_PARAMETER);
@@ -458,7 +458,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             OK
         }
         // (image, &width, &height) as REALs
-        "GdipGetImageDimension" => match get(ctx, a.u(0)) {
+        "GdipGetImageDimension" => match get(ctx, a.h(0)) {
             Some(Object::Image(b)) => {
                 write_f32(memory, a.p(1), b.width as f32);
                 write_f32(memory, a.p(2), b.height as f32);
@@ -467,7 +467,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             _ => INVALID_PARAMETER,
         },
         // (image, &rect, &unit)
-        "GdipGetImageBounds" => match get(ctx, a.u(0)) {
+        "GdipGetImageBounds" => match get(ctx, a.h(0)) {
             Some(Object::Image(b)) => {
                 write_rect(memory, a.p(1), RectF::new(0.0, 0.0, b.width as f32, b.height as f32), false);
                 write_u32(memory, a.p(2), UNIT_PIXEL);
@@ -480,7 +480,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             if !(x > 0.0 && y > 0.0) {
                 return Some(INVALID_PARAMETER);
             }
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(b) => {
                     b.dpi = (x, y);
                     Some(OK)
@@ -489,7 +489,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             })
         }
         // (image, ColorPalette*, size)
-        "GdipGetImagePalette" => match get(ctx, a.u(0)) {
+        "GdipGetImagePalette" => match get(ctx, a.h(0)) {
             Some(Object::Image(b)) => {
                 let mut bytes = vec![0u8; 8];
                 let flags: u32 = if b.format == image::FORMAT_8BPP_INDEXED { 0x4 } else { 0 };
@@ -510,7 +510,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         "GdipSetImagePalette" => {
             let count = read_dword(memory, a.p(1) + 4).unwrap_or(0).min(256);
             let colors = read_u32s(memory, a.p(1) + 8, count);
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(b) => {
                     b.palette = colors;
                     Some(OK)
@@ -520,7 +520,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, count, PROPID*)
         "GdipGetPropertyIdList" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             if a.u(1) as usize != b.properties.len() || a.p(2) == 0 {
                 return Some(if b.properties.is_empty() { OK } else { INVALID_PARAMETER });
             }
@@ -531,7 +531,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, &total size, &count)
         "GdipGetPropertySize" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let item = property_header(memory.ptr_size());
             let total: usize = b.properties.iter().map(|p| item + p.value.len()).sum();
             write_u32(memory, a.p(1), total as u32);
@@ -540,7 +540,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, id, &size)
         "GdipGetPropertyItemSize" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             match b.properties.iter().find(|p| p.id == a.u(1)) {
                 Some(p) => {
                     let size = (property_header(memory.ptr_size()) + p.value.len()) as u32;
@@ -552,7 +552,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, id, size, PropertyItem*)
         "GdipGetPropertyItem" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let Some(p) = b.properties.iter().find(|p| p.id == a.u(1)) else { return Some(PROPERTY_NOT_FOUND) };
             let ptr = memory.ptr_size();
             if (a.u(2) as usize) != property_header(ptr) + p.value.len() || a.p(3) == 0 {
@@ -565,7 +565,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         // (image, total size, count, PropertyItem*): the items, then
         // their values.
         "GdipGetAllPropertyItems" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let ptr = memory.ptr_size();
             let head = property_header(ptr);
             let total: usize = b.properties.iter().map(|p| head + p.value.len()).sum();
@@ -582,7 +582,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         "GdipRemovePropertyItem" => {
             let id = a.u(1);
             let mut found = false;
-            let s = edit(ctx, a.u(0), |o| match o {
+            let s = edit(ctx, a.h(0), |o| match o {
                 Object::Image(b) => {
                     let before = b.properties.len();
                     b.properties.retain(|p| p.id != id);
@@ -611,7 +611,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             }
             let value = if length == 0 { Vec::new() } else { memory.read_bytes_at(value_ptr, length as usize).unwrap_or_default() };
             let property = image::Property { id, kind, value };
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(b) => {
                     match b.properties.iter_mut().find(|p| p.id == id) {
                         Some(p) => *p = property,
@@ -624,7 +624,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, GUID*, count)
         "GdipImageGetFrameDimensionsList" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             if a.u(2) < 1 {
                 return Some(INVALID_PARAMETER);
             }
@@ -633,7 +633,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, GUID*, &count)
         "GdipImageGetFrameCount" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let dim = memory.read_bytes_at(a.p(1), 16).unwrap_or_default();
             if a.p(1) != 0 && dim != b.frame_dim && !b.frames.is_empty() {
                 return Some(INVALID_PARAMETER);
@@ -644,14 +644,14 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         // (image, GUID*, index)
         "GdipImageSelectActiveFrame" => {
             let index = a.u(2) as usize;
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(b) if b.lock.is_none() => image::select_frame(b, index).then_some(OK),
                 _ => None,
             })
         }
         "GdipImageRotateFlip" => {
             let kind = a.u(1);
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(b) if b.lock.is_none() && b.external.is_none() => {
                     *b = rotate_flip(b, kind);
                     Some(OK)
@@ -660,7 +660,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             })
         }
         // (image, width, height, &thumbnail, callback, data)
-        "GdipGetImageThumbnail" => match image(ctx, memory, a.u(0)) {
+        "GdipGetImageThumbnail" => match image(ctx, memory, a.h(0)) {
             Some(b) => {
                 let (w, h) = (if a.u(1) == 0 { 120 } else { a.u(1) }, if a.u(2) == 0 { 120 } else { a.u(2) });
                 let Some(mut thumb) = Bitmap::try_blank(w, h, image::FORMAT_32BPP_PARGB) else {
@@ -672,7 +672,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             None => INVALID_PARAMETER,
         },
         // (bitmap, x, y, &argb)
-        "GdipBitmapGetPixel" => match image(ctx, memory, a.u(0)) {
+        "GdipBitmapGetPixel" => match image(ctx, memory, a.h(0)) {
             Some(b) => match b.get(a.i(1), a.i(2)) {
                 Some(p) => {
                     write_u32(memory, a.p(3), p);
@@ -684,13 +684,13 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         },
         "GdipBitmapSetPixel" => {
             let (x, y, color) = (a.i(1), a.i(2), a.u(3));
-            let Some(mut b) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(mut b) = image(ctx, memory, a.h(0)) else { return Some(INVALID_PARAMETER) };
             if b.get(x, y).is_none() {
                 return Some(INVALID_PARAMETER);
             }
             b.set(x, y, color);
             sync_out(memory, &b);
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(old) => {
                     *old = b;
                     Some(OK)
@@ -700,7 +700,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (bitmap, rect or NULL, flags, format, BitmapData*)
         "GdipBitmapLockBits" => {
-            let Some(b) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(b) = image(ctx, memory, a.h(0)) else { return Some(INVALID_PARAMETER) };
             if b.lock.is_some() {
                 return Some(WRONG_STATE);
             }
@@ -745,7 +745,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             write_pointer(memory, data + 16, buffer);
             write_pointer(memory, data + 16 + u64::from(ptr), 0);
             let lock = Lock { rect, mode: flags, format, buffer, stride, owned };
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(b) => {
                     b.lock = Some(lock);
                     Some(OK)
@@ -754,7 +754,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             })
         }
         "GdipBitmapUnlockBits" => {
-            let Some(mut b) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(mut b) = image(ctx, memory, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let Some(lock) = b.lock.take() else { return Some(WRONG_STATE) };
             if lock.mode & 2 != 0 {
                 let row = image::stride_of(lock.rect.2, lock.format);
@@ -774,7 +774,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             if lock.owned {
                 ctx.shared.borrow_mut().heap.free(lock.buffer as u32);
             }
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Image(old) => {
                     *old = b;
                     Some(OK)
@@ -784,7 +784,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, file name, encoder CLSID, parameters)
         "GdipSaveImageToFile" | "GdipSaveImageToStream" => {
-            let Some(b) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(b) = image(ctx, memory, a.h(0)) else { return Some(INVALID_PARAMETER) };
             if b.metafile.as_ref().is_some_and(|m| m.recording.is_some()) {
                 return Some(WRONG_STATE);
             }
@@ -802,7 +802,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
                 let mut saving = super::super::Saving { clsid, sink, pages: vec![b], params, start: 0, written: Vec::new() };
                 let s = save_pages(ctx, memory, &mut saving);
                 if s == OK {
-                    ctx.shared.borrow_mut().ext.get_mut::<super::super::State>().saves.insert(a.u(0), saving);
+                    ctx.shared.borrow_mut().ext.get_mut::<super::super::State>().saves.insert(a.h(0), saving);
                 }
                 return Some(s);
             }
@@ -814,17 +814,17 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         // ends a multi-page save.
         "GdipSaveAdd" => {
             let params = read_params(memory, a.p(1));
-            if !ctx.shared.borrow().ext.get::<super::super::State>().saves.contains_key(&a.u(0)) {
+            if !ctx.shared.borrow().ext.get::<super::super::State>().saves.contains_key(&a.h(0)) {
                 return Some(WRONG_STATE);
             }
             match params.save_flag {
                 Some(image::SAVE_FRAME_TIME | image::SAVE_FRAME_PAGE) => {
-                    let Some(page) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
-                    add_page(ctx, memory, a.u(0), page, false)
+                    let Some(page) = image(ctx, memory, a.h(0)) else { return Some(INVALID_PARAMETER) };
+                    add_page(ctx, memory, a.h(0), page, false)
                 }
                 Some(image::SAVE_FLUSH | image::SAVE_LAST_FRAME) => {
                     // Every page is written already.
-                    ctx.shared.borrow_mut().ext.get_mut::<super::super::State>().saves.remove(&a.u(0));
+                    ctx.shared.borrow_mut().ext.get_mut::<super::super::State>().saves.remove(&a.h(0));
                     OK
                 }
                 _ => OK,
@@ -832,9 +832,9 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (image, new page, parameters)
         "GdipSaveAddImage" => {
-            let Some(page) = image(ctx, memory, a.u(1)) else { return Some(INVALID_PARAMETER) };
+            let Some(page) = image(ctx, memory, a.h(1)) else { return Some(INVALID_PARAMETER) };
             let params = read_params(memory, a.p(2));
-            add_page(ctx, memory, a.u(0), page, params.save_flag == Some(image::SAVE_LAST_FRAME))
+            add_page(ctx, memory, a.h(0), page, params.save_flag == Some(image::SAVE_LAST_FRAME))
         }
         // (image, encoder CLSID, &size)
         "GdipGetEncoderParameterListSize" => {
@@ -926,7 +926,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         }
         // (metafile, MetafileHeader*)
         "GdipGetMetafileHeaderFromMetafile" => {
-            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Image(b)) = get(ctx, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let Some(mf) = b.metafile.as_ref() else { return Some(INVALID_PARAMETER) };
             let _ = memory.write_bytes_at(a.p(1), &metafile::header_bytes(mf));
             OK
@@ -937,7 +937,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             let _ = memory.write_bytes_at(a.p(1), &metafile::header_bytes(&mf));
             OK
         }
-        "GdipSetMetafileDownLevelRasterizationLimit" | "GdipGetMetafileDownLevelRasterizationLimit" => match get(ctx, a.u(0)) {
+        "GdipSetMetafileDownLevelRasterizationLimit" | "GdipGetMetafileDownLevelRasterizationLimit" => match get(ctx, a.h(0)) {
             Some(Object::Image(b)) if b.metafile.is_some() => {
                 if name.starts_with("GdipGet") {
                     write_u32(memory, a.p(1), 96);
@@ -946,12 +946,12 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             }
             _ => INVALID_PARAMETER,
         },
-        "GdipGetImageGraphicsContext" => match get(ctx, a.u(0)) {
+        "GdipGetImageGraphicsContext" => match get(ctx, a.h(0)) {
             Some(Object::Image(b)) => {
                 if image::bits_per_pixel(b.format) < 16 && b.format & 0x10000 != 0 {
                     return Some(OUT_OF_MEMORY);
                 }
-                let g = add(ctx, Object::Graphics(Graphics::new(Target::Image(a.u(0)))));
+                let g = add(ctx, Object::Graphics(Graphics::new(Target::Image(a.h(0)))));
                 write_handle(memory, a.p(1), g)
             }
             _ => INVALID_PARAMETER,
@@ -961,7 +961,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             let h = add(ctx, Object::Attributes(Attributes::default()));
             write_handle(memory, a.p(0), h)
         }
-        "GdipCloneImageAttributes" => match get(ctx, a.u(0)) {
+        "GdipCloneImageAttributes" => match get(ctx, a.h(0)) {
             Some(o @ Object::Attributes(_)) => {
                 let h = add(ctx, o);
                 write_handle(memory, a.p(1), h)
@@ -989,7 +989,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
             } else {
                 Vec::new()
             };
-            edit(ctx, a.u(0), |o| match o {
+            edit(ctx, a.h(0), |o| match o {
                 Object::Attributes(at) => {
                     match name {
                         "GdipResetImageAttributes" => *at = Attributes::default(),
@@ -1039,6 +1039,11 @@ fn natural_size(b: &Bitmap, page_factor: f32) -> (f32, f32) {
 #[allow(clippy::too_many_arguments)]
 fn draw_image_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, img: u32, dst: Option<[Pt; 3]>, src: Option<RectF>, attrs: u32) -> u32 {
     let (Some(g), Some(b)) = (graphics_of(ctx, g), image(ctx, memory, img)) else { return INVALID_PARAMETER };
+    // (Attributes above 4 GiB are none of OTW's, `Args::h`: not drawn
+    // as if none were given, #2225.)
+    if attrs == u32::MAX {
+        return INVALID_PARAMETER;
+    }
     let attrs = match get(ctx, attrs) {
         Some(Object::Attributes(at)) => Some(at),
         _ => None,
@@ -1072,7 +1077,9 @@ fn rect_points(x: f32, y: f32, w: f32, h: f32) -> [Pt; 3] {
 
 pub(super) fn draw_images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let n = |i: usize| if int { a.i(i) as f32 } else { a.f(i) };
-    let (g, img) = (a.u(0), a.u(1));
+    // (The graphics, the image and the attributes whole: one above
+    // 4 GiB is none of OTW's, not the object at its low half, #2225.)
+    let (g, img) = (a.h(0), a.h(1));
     let page_factor = graphics_of(ctx, g).map_or(1.0, |g| g.page_factor());
     let natural = |memory: &mut dyn GuestMemory| image(ctx, memory, img).map(|b| natural_size(&b, page_factor));
     Some(match name {
@@ -1097,7 +1104,7 @@ pub(super) fn draw_images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: 
         "GdipDrawImageRectRect" | "GdipDrawImageRectRectI" => {
             let src = RectF::new(n(6), n(7), n(8), n(9));
             let src = to_pixels(src, a.u(10));
-            draw_image_call(ctx, memory, g, img, Some(rect_points(n(2), n(3), n(4), n(5))), Some(src), a.u(11))
+            draw_image_call(ctx, memory, g, img, Some(rect_points(n(2), n(3), n(4), n(5))), Some(src), a.h(11))
         }
         // (g, image, points, count, src x, y, w, h, unit, attributes, callback, data)
         "GdipDrawImagePointsRect" | "GdipDrawImagePointsRectI" => {
@@ -1106,7 +1113,7 @@ pub(super) fn draw_images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: 
             }
             let p = read_points(memory, a.p(2), 3, int);
             let src = to_pixels(RectF::new(n(4), n(5), n(6), n(7)), a.u(8));
-            draw_image_call(ctx, memory, g, img, Some([p[0], p[1], p[2]]), Some(src), a.u(9))
+            draw_image_call(ctx, memory, g, img, Some([p[0], p[1], p[2]]), Some(src), a.h(9))
         }
         _ => return None,
     })

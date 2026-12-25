@@ -191,12 +191,12 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             None => INVALID_PARAMETER,
         },
         // ── World transform ──
-        "GdipSetWorldTransform" => match matrix_of(ctx, a.u(1)) {
+        "GdipSetWorldTransform" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_graphics(ctx, h, |g| g.state.world = m),
             None => INVALID_PARAMETER,
         },
         "GdipGetWorldTransform" => match graphics_of(ctx, h) {
-            Some(g) => edit(ctx, a.u(1), |o| match o {
+            Some(g) => edit(ctx, a.h(1), |o| match o {
                 Object::Matrix(m) => {
                     *m = g.state.world;
                     Some(OK)
@@ -206,7 +206,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             None => INVALID_PARAMETER,
         },
         "GdipResetWorldTransform" => edit_graphics(ctx, h, |g| g.state.world = IDENTITY),
-        "GdipMultiplyWorldTransform" => match matrix_of(ctx, a.u(1)) {
+        "GdipMultiplyWorldTransform" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_graphics(ctx, h, |g| g.state.world = g.state.world.combine(&m, a.u(2) == 1)),
             None => INVALID_PARAMETER,
         },
@@ -277,15 +277,15 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let r = if int { RectF::new(a.i(1) as f32, a.i(2) as f32, a.i(3) as f32, a.i(4) as f32) } else { RectF::new(a.f(1), a.f(2), a.f(3), a.f(4)) };
             set_clip(ctx, h, Region::Rect(r), true, a.u(5))
         }
-        "GdipSetClipRegion" => match region_of(ctx, a.u(1)) {
+        "GdipSetClipRegion" => match region_of(ctx, a.h(1)) {
             Some(r) => set_clip(ctx, h, r, true, a.u(2)),
             None => INVALID_PARAMETER,
         },
-        "GdipSetClipPath" => match path_of(ctx, a.u(1)) {
+        "GdipSetClipPath" => match path_of(ctx, a.h(1)) {
             Some(p) => set_clip(ctx, h, Region::Path(p), true, a.u(2)),
             None => INVALID_PARAMETER,
         },
-        "GdipSetClipGraphics" => match graphics_of(ctx, a.u(1)) {
+        "GdipSetClipGraphics" => match graphics_of(ctx, a.h(1)) {
             Some(src) => set_clip(ctx, h, src.clip(), false, a.u(2)),
             None => INVALID_PARAMETER,
         },
@@ -314,7 +314,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             if let Some(back) = g.device().invert() {
                 clip.transform(&back);
             }
-            edit(ctx, a.u(1), |o| match o {
+            edit(ctx, a.h(1), |o| match o {
                 Object::Region(r) => {
                     *r = clip;
                     Some(OK)

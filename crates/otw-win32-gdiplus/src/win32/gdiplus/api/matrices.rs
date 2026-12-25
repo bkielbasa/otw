@@ -55,7 +55,7 @@ pub(super) fn matrices(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             }
             None => INVALID_PARAMETER,
         },
-        "GdipMultiplyMatrix" => match matrix_of(ctx, a.u(1)) {
+        "GdipMultiplyMatrix" => match matrix_of(ctx, a.h(1)) {
             Some(other) => edit_matrix(ctx, h, |m| {
                 *m = m.combine(&other, a.u(2) == 1);
                 true
@@ -95,7 +95,7 @@ pub(super) fn matrices(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             Some(m) => put_bool(memory, a.p(1), if name == "GdipIsMatrixIdentity" { m.is_identity() } else { m.invert().is_some() }),
             None => INVALID_PARAMETER,
         },
-        "GdipIsMatrixEqual" => match (matrix_of(ctx, h), matrix_of(ctx, a.u(1))) {
+        "GdipIsMatrixEqual" => match (matrix_of(ctx, h), matrix_of(ctx, a.h(1))) {
             (Some(x), Some(y)) => put_bool(memory, a.p(2), x == y),
             _ => INVALID_PARAMETER,
         },

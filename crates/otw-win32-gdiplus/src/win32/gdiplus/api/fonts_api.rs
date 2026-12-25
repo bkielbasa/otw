@@ -251,7 +251,7 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
                 let height = if name == "GdipGetFontHeightGivenDPI" {
                     pixels(f.size, f.unit) * a.f(1) / DPI * spacing as f32 / em as f32
                 } else {
-                    let page = graphics_of(ctx, a.u(1)).map_or(1.0, |g| g.page_factor());
+                    let page = graphics_of(ctx, a.h(1)).map_or(1.0, |g| g.page_factor());
                     em_world(&f, page) * spacing as f32 / em as f32
                 };
                 write_f32(memory, a.p(2), height);

@@ -182,7 +182,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 true
             })
         }
-        "GdipSetPenBrushFill" => match brush_of(ctx, a.u(1)) {
+        "GdipSetPenBrushFill" => match brush_of(ctx, a.h(1)) {
             Some(b) => edit_pen(ctx, h, |p| {
                 p.brush = b;
                 true
@@ -196,7 +196,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
             None => INVALID_PARAMETER,
         },
-        "GdipSetPenTransform" => match matrix_of(ctx, a.u(1)) {
+        "GdipSetPenTransform" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_pen(ctx, h, |p| {
                 p.transform = m;
                 true
@@ -204,7 +204,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             None => INVALID_PARAMETER,
         },
         "GdipGetPenTransform" => match pen_of(ctx, h) {
-            Some(p) => edit(ctx, a.u(1), |o| match o {
+            Some(p) => edit(ctx, a.h(1), |o| match o {
                 Object::Matrix(m) => {
                     *m = p.transform;
                     Some(OK)
@@ -217,7 +217,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             p.transform = IDENTITY;
             true
         }),
-        "GdipMultiplyPenTransform" => match matrix_of(ctx, a.u(1)) {
+        "GdipMultiplyPenTransform" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_pen(ctx, h, |p| {
                 p.transform = p.transform.combine(&m, a.u(2) == 1);
                 true
@@ -237,7 +237,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         }
         // (pen, custom cap): the cap copied; the end becomes LineCapCustom.
         "GdipSetPenCustomStartCap" | "GdipSetPenCustomEndCap" => {
-            let Some(Object::LineCap(cap)) = get(ctx, a.u(1)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::LineCap(cap)) = get(ctx, a.h(1)) else { return Some(INVALID_PARAMETER) };
             let start = name == "GdipSetPenCustomStartCap";
             edit_pen(ctx, h, |p| {
                 if start {
@@ -292,8 +292,8 @@ pub(super) fn line_caps(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
     Some(match name {
         // (fill path, stroke path, base cap, base inset, &cap)
         "GdipCreateCustomLineCap" => {
-            let fill = path_of(ctx, a.u(0));
-            let stroke = path_of(ctx, a.u(1));
+            let fill = path_of(ctx, a.h(0));
+            let stroke = path_of(ctx, a.h(1));
             if fill.is_none() && stroke.is_none() {
                 return Some(INVALID_PARAMETER);
             }

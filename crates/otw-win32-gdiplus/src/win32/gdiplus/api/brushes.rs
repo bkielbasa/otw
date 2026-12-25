@@ -262,14 +262,14 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             }
             _ => false,
         }),
-        "GdipSetLineTransform" | "GdipSetTextureTransform" | "GdipSetPathGradientTransform" => match matrix_of(ctx, a.u(1)) {
+        "GdipSetLineTransform" | "GdipSetTextureTransform" | "GdipSetPathGradientTransform" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_brush(ctx, h, |b| brush_transform(b).map(|t| *t = m).is_some()),
             None => INVALID_PARAMETER,
         },
         "GdipGetLineTransform" | "GdipGetTextureTransform" | "GdipGetPathGradientTransform" => {
             let Some(mut b) = brush_of(ctx, h) else { return Some(INVALID_PARAMETER) };
             let Some(m) = brush_transform(&mut b).copied() else { return Some(INVALID_PARAMETER) };
-            edit(ctx, a.u(1), |o| match o {
+            edit(ctx, a.h(1), |o| match o {
                 Object::Matrix(out) => {
                     *out = m;
                     Some(OK)
@@ -280,7 +280,7 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         "GdipResetLineTransform" | "GdipResetTextureTransform" | "GdipResetPathGradientTransform" => {
             edit_brush(ctx, h, |b| brush_transform(b).map(|t| *t = IDENTITY).is_some())
         }
-        "GdipMultiplyLineTransform" | "GdipMultiplyTextureTransform" | "GdipMultiplyPathGradientTransform" => match matrix_of(ctx, a.u(1)) {
+        "GdipMultiplyLineTransform" | "GdipMultiplyTextureTransform" | "GdipMultiplyPathGradientTransform" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_brush(ctx, h, |b| brush_transform(b).map(|t| *t = t.combine(&m, a.u(2) == 1)).is_some()),
             None => INVALID_PARAMETER,
         },
@@ -295,7 +295,7 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         }
         // ── Textures ──
         // (image, wrap, &brush)
-        "GdipCreateTexture" => match image(ctx, memory, a.u(0)) {
+        "GdipCreateTexture" => match image(ctx, memory, a.h(0)) {
             Some(mut b) => {
                 b.external = None;
                 b.lock = None;
@@ -306,10 +306,14 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         // (image, wrap or attributes, x, y, w, h, &brush)
         "GdipCreateTexture2" | "GdipCreateTexture2I" | "GdipCreateTextureIA" | "GdipCreateTextureIAI" => {
             let n = |i: usize| if int { a.i(i) as f32 } else { a.f(i) };
-            let Some(b) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(b) = image(ctx, memory, a.h(0)) else { return Some(INVALID_PARAMETER) };
             let Some(mut part) = crop(&b, RectF::new(n(2), n(3), n(4), n(5)), 0) else { return Some(OUT_OF_MEMORY) };
             let wrap = if name.contains("IA") {
-                match get(ctx, a.u(1)) {
+                // (Attributes above 4 GiB are none of OTW's, #2225.)
+                if a.h(1) == u32::MAX {
+                    return Some(INVALID_PARAMETER);
+                }
+                match get(ctx, a.h(1)) {
                     Some(Object::Attributes(at)) => {
                         for p in &mut part.pixels {
                             *p = at.apply(*p);
@@ -352,7 +356,7 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         "GdipCreatePathGradient" | "GdipCreatePathGradientI" | "GdipCreatePathGradientFromPath" => {
             let from_path = name == "GdipCreatePathGradientFromPath";
             let (points, boundary, wrap, out) = if from_path {
-                let Some(p) = path_of(ctx, a.u(0)) else { return Some(if a.p(1) == 0 { INVALID_PARAMETER } else { OUT_OF_MEMORY }) };
+                let Some(p) = path_of(ctx, a.h(0)) else { return Some(if a.p(1) == 0 { INVALID_PARAMETER } else { OUT_OF_MEMORY }) };
                 let boundary = p.flatten_tagged(0.25);
                 (p.points, boundary, paint::WRAP_CLAMP, a.p(1))
             } else {

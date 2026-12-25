@@ -35,7 +35,7 @@ pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             let r = read_rect(memory, a.p(0), int);
             new_region(memory, a.p(1), Region::Rect(r))
         }
-        "GdipCreateRegionPath" => match path_of(ctx, a.u(0)) {
+        "GdipCreateRegionPath" => match path_of(ctx, a.h(0)) {
             Some(p) => new_region(memory, a.p(1), Region::Path(p)),
             None => INVALID_PARAMETER,
         },
@@ -67,11 +67,11 @@ pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             let rect = read_rect(memory, a.p(1), int);
             edit_region(ctx, h, |r| combine(r, a.u(2), Region::Rect(rect)))
         }
-        "GdipCombineRegionPath" => match path_of(ctx, a.u(1)) {
+        "GdipCombineRegionPath" => match path_of(ctx, a.h(1)) {
             Some(p) => edit_region(ctx, h, |r| combine(r, a.u(2), Region::Path(p))),
             None => INVALID_PARAMETER,
         },
-        "GdipCombineRegionRegion" => match region_of(ctx, a.u(1)) {
+        "GdipCombineRegionRegion" => match region_of(ctx, a.h(1)) {
             Some(other) => edit_region(ctx, h, |r| combine(r, a.u(2), other)),
             None => INVALID_PARAMETER,
         },
@@ -82,7 +82,7 @@ pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                 true
             })
         }
-        "GdipTransformRegion" => match matrix_of(ctx, a.u(1)) {
+        "GdipTransformRegion" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_region(ctx, h, |r| {
                 r.transform(&m);
                 true
@@ -104,7 +104,7 @@ pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                     write_pointer(memory, a.p(2), 0);
                     return Some(OK);
                 }
-                let m = graphics_of(ctx, a.u(1)).map_or(IDENTITY, |g| g.device());
+                let m = graphics_of(ctx, a.h(1)).map_or(IDENTITY, |g| g.device());
                 let rects = r.scans(&m).into_iter().map(|(l, t, rr, b)| gfx::Rect::new(l, t, rr, b)).collect();
                 let handle = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Region(gfx::Region { rects }));
                 write_pointer(memory, a.p(2), handle as u64);
@@ -117,7 +117,7 @@ pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             None => INVALID_PARAMETER,
         },
         // (region, other, graphics, &result)
-        "GdipIsEqualRegion" => match (region_of(ctx, h), region_of(ctx, a.u(1))) {
+        "GdipIsEqualRegion" => match (region_of(ctx, h), region_of(ctx, a.h(1))) {
             (Some(x), Some(y)) => {
                 let equal = if x.is_infinite() || y.is_infinite() {
                     x.is_infinite() && y.is_infinite()
@@ -153,7 +153,7 @@ pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         // (region, &count, matrix)
         "GdipGetRegionScansCount" => match region_of(ctx, h) {
             Some(r) => {
-                let m = matrix_of(ctx, a.u(2)).unwrap_or(IDENTITY);
+                let m = matrix_of(ctx, a.h(2)).unwrap_or(IDENTITY);
                 write_u32(memory, a.p(1), r.scans(&m).len() as u32);
                 OK
             }
@@ -162,7 +162,7 @@ pub(super) fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         // (region, rects, &count, matrix)
         "GdipGetRegionScans" | "GdipGetRegionScansI" => match region_of(ctx, h) {
             Some(r) => {
-                let m = matrix_of(ctx, a.u(3)).unwrap_or(IDENTITY);
+                let m = matrix_of(ctx, a.h(3)).unwrap_or(IDENTITY);
                 let scans = r.scans(&m);
                 for (i, &(l, t, rr, b)) in scans.iter().enumerate() {
                     write_rect(memory, a.p(1) + 16 * i as u64, RectF::new(l as f32, t as f32, (rr - l) as f32, (b - t) as f32), int);

@@ -40,7 +40,10 @@ pub(super) fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, brush
 
 pub(super) fn drawing(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let n = |i: usize| if int { a.i(i) as f32 } else { a.f(i) };
-    let (g, tool) = (a.u(0), a.u(1));
+    // (The graphics, the pen or brush, and the path or region after
+    // them, whole: one above 4 GiB is none of OTW's, not the object at
+    // its low half, #2225.)
+    let (g, tool) = (a.h(0), a.h(1));
     let mut path = Path::new(false);
     let pen = name.starts_with("GdipDraw");
     match name {
@@ -90,12 +93,12 @@ pub(super) fn drawing(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             }
             path.add_closed_curve(&read_points(memory, a.p(2), a.u(3), int), tension);
         }
-        "GdipDrawPath" | "GdipFillPath" => match path_of(ctx, a.u(2)) {
+        "GdipDrawPath" | "GdipFillPath" => match path_of(ctx, a.h(2)) {
             Some(p) => path = p,
             None => return Some(INVALID_PARAMETER),
         },
         "GdipFillRegion" => {
-            let (Some(gr), Some(brush), Some(region)) = (graphics_of(ctx, g), brush_of(ctx, tool), region_of(ctx, a.u(2))) else { return Some(INVALID_PARAMETER) };
+            let (Some(gr), Some(brush), Some(region)) = (graphics_of(ctx, g), brush_of(ctx, tool), region_of(ctx, a.h(2))) else { return Some(INVALID_PARAMETER) };
             if let Some(s) = record_on(ctx, &gr, |rec| rec.fill_region(&gr, &region, &brush)) {
                 return Some(s);
             }
@@ -127,14 +130,14 @@ pub(super) fn em_world(font: &FontObj, page_factor: f32) -> f32 {
 /// Lay a string out: (graphics, string, length, font, layout rect,
 /// format) as DrawString and MeasureString take them.
 fn layout_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &Args) -> Result<(Graphics, text::TextFont, text::Layout, Vec<u16>), u32> {
-    let g = graphics_of(ctx, a.u(0)).ok_or(INVALID_PARAMETER)?;
-    let Some(Object::Font(font)) = get(ctx, a.u(3)) else { return Err(INVALID_PARAMETER) };
+    let g = graphics_of(ctx, a.h(0)).ok_or(INVALID_PARAMETER)?;
+    let Some(Object::Font(font)) = get(ctx, a.h(3)) else { return Err(INVALID_PARAMETER) };
     if a.p(1) == 0 || a.p(4) == 0 {
         return Err(INVALID_PARAMETER);
     }
     let units = read_text(memory, a.p(1), a.i(2));
     let rect = read_rect(memory, a.p(4), false);
-    let format = format_of(ctx, a.u(5));
+    let format = format_of(ctx, a.h(5));
     let em = em_world(&font, g.page_factor());
     let shared = ctx.shared.borrow();
     let tf = text::realize(&shared.ttfont, &font.family, font.style, em).ok_or(FONT_FAMILY_NOT_FOUND)?;
@@ -146,7 +149,7 @@ pub(super) fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
     Some(match name {
         // (g, string, length, font, rect, format, brush)
         "GdipDrawString" => {
-            let Some(brush) = brush_of(ctx, a.u(6)) else { return Some(INVALID_PARAMETER) };
+            let Some(brush) = brush_of(ctx, a.h(6)) else { return Some(INVALID_PARAMETER) };
             let (g, tf, layout, _) = match layout_call(ctx, memory, a) {
                 Ok(v) => v,
                 Err(e) => return Some(e),
@@ -177,7 +180,7 @@ pub(super) fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         }
         // (g, string, length, font, rect, format, count, regions)
         "GdipMeasureCharacterRanges" => {
-            let format = format_of(ctx, a.u(5));
+            let format = format_of(ctx, a.h(5));
             let (_, _, layout, _) = match layout_call(ctx, memory, a) {
                 Ok(v) => v,
                 Err(e) => return Some(e),
@@ -187,7 +190,8 @@ pub(super) fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             }
             let size = u64::from(memory.ptr_size());
             for (i, &(first, length)) in format.ranges.iter().enumerate() {
-                let handle = read_pointer(memory, a.p(7) + i as u64 * size) as u32;
+                // (A region above 4 GiB is none of OTW's, #2225.)
+                let handle = own(read_pointer(memory, a.p(7) + i as u64 * size));
                 let (start, end) = if length < 0 { ((first + length).max(0), first) } else { (first, first + length) };
                 let mut region = Region::Empty;
                 for u in start.max(0) as usize..(end.max(0) as usize).min(layout.boxes.len()) {

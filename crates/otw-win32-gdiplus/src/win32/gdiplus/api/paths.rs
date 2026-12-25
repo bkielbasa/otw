@@ -151,16 +151,16 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         "GdipAddPathArc" | "GdipAddPathArcI" => edit_path(ctx, h, |p| p.add_arc(RectF::new(n(1), n(2), n(3), n(4)), a.f(5), a.f(6))),
         "GdipAddPathPie" | "GdipAddPathPieI" => edit_path(ctx, h, |p| p.add_pie(RectF::new(n(1), n(2), n(3), n(4)), a.f(5), a.f(6))),
         "GdipAddPathBezier" | "GdipAddPathBezierI" => edit_path(ctx, h, |p| p.add_beziers(&[(n(1), n(2)), (n(3), n(4)), (n(5), n(6)), (n(7), n(8))])),
-        "GdipAddPathPath" => match path_of(ctx, a.u(1)) {
+        "GdipAddPathPath" => match path_of(ctx, a.h(1)) {
             Some(other) => edit_path(ctx, h, |p| p.add_path(&other, a.u(2) != 0)),
             None => INVALID_PARAMETER,
         },
         // (path, string, length, family, style, em size, rect, format)
         "GdipAddPathString" | "GdipAddPathStringI" => {
-            let Some(Object::Family(family)) = get(ctx, a.u(3)) else { return Some(INVALID_PARAMETER) };
+            let Some(Object::Family(family)) = get(ctx, a.h(3)) else { return Some(INVALID_PARAMETER) };
             let units = read_text(memory, a.p(1), a.i(2));
             let rect = read_rect(memory, a.p(6), int);
-            let format = format_of(ctx, a.u(7));
+            let format = format_of(ctx, a.h(7));
             let outline = {
                 let shared = ctx.shared.borrow();
                 let Some(tf) = text::realize(&shared.ttfont, &family, a.u(4), a.f(5)) else { return Some(FONT_FAMILY_NOT_FOUND) };
@@ -174,14 +174,14 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         }
         // (path, matrix, flatness)
         "GdipFlattenPath" => {
-            let m = matrix_of(ctx, a.u(1)).unwrap_or(IDENTITY);
+            let m = matrix_of(ctx, a.h(1)).unwrap_or(IDENTITY);
             let tolerance = if a.f(2) > 0.0 { a.f(2) } else { 0.25 };
             edit_path(ctx, h, |p| *p = p.flattened(&m, tolerance))
         }
         // (path, pen, matrix, flatness)
         "GdipWidenPath" => {
-            let Some(pen) = pen_of(ctx, a.u(1)) else { return Some(INVALID_PARAMETER) };
-            let m = matrix_of(ctx, a.u(2)).unwrap_or(IDENTITY);
+            let Some(pen) = pen_of(ctx, a.h(1)) else { return Some(INVALID_PARAMETER) };
+            let m = matrix_of(ctx, a.h(2)).unwrap_or(IDENTITY);
             let tolerance = if a.f(3) > 0.0 { a.f(3) } else { 0.25 };
             edit_path(ctx, h, |p| {
                 let figures = p.flatten(&m, tolerance);
@@ -193,18 +193,18 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
                 *p = out;
             })
         }
-        "GdipTransformPath" => match matrix_of(ctx, a.u(1)) {
+        "GdipTransformPath" => match matrix_of(ctx, a.h(1)) {
             Some(m) => edit_path(ctx, h, |p| p.transform(&m)),
             None => edit_path(ctx, h, |_| {}),
         },
         // (path, bounds, matrix, pen)
         "GdipGetPathWorldBounds" | "GdipGetPathWorldBoundsI" => match path_of(ctx, h) {
             Some(p) => {
-                let m = matrix_of(ctx, a.u(2)).unwrap_or(IDENTITY);
+                let m = matrix_of(ctx, a.h(2)).unwrap_or(IDENTITY);
                 // Of the points, the Béziers' control points too, as GDI+ gives
                 // them (GraphicsPath.GetBounds is known to be loose for curves).
                 let mut b = RectF::bounding(p.points.iter().map(|&q| m.apply(q)));
-                if let Some(pen) = pen_of(ctx, a.u(3)) {
+                if let Some(pen) = pen_of(ctx, a.h(3)) {
                     let half = pen.stroke.width * m.scale_factor() / 2.0;
                     b = RectF::new(b.x - half, b.y - half, b.w + 2.0 * half, b.h + 2.0 * half);
                 }
@@ -222,7 +222,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
             None => INVALID_PARAMETER,
         },
         // (path, x, y, pen, graphics, &result)
-        "GdipIsOutlineVisiblePathPoint" | "GdipIsOutlineVisiblePathPointI" => match (path_of(ctx, h), pen_of(ctx, a.u(3))) {
+        "GdipIsOutlineVisiblePathPoint" | "GdipIsOutlineVisiblePathPointI" => match (path_of(ctx, h), pen_of(ctx, a.h(3))) {
             (Some(p), Some(pen)) => {
                 let polys = geom::widen(&p.flatten(&IDENTITY, 0.25), &Stroke { width: pen.stroke.width.max(1.0), ..pen.stroke });
                 put_bool(memory, a.p(5), geom::polygons_contain(&polys, true, (n(1), n(2))))
