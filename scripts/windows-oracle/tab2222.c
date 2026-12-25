@@ -119,6 +119,187 @@ static void one(const char *name, DWORD style, int count) {
     cp_destroy(tab);
 }
 
+/* ---- Round 2238: rows, the scrolling up-down, sizes ---- */
+
+/* Every tab's rectangle on one line, with the rows and the display. */
+static void rows_line(const char *what) {
+    int i, n = (int)SendMessageA(tab, TCM_GETITEMCOUNT, 0, 0);
+    RECT a;
+    printf("    %s: count %d current %d focus %d rows %d:", what, n, (int)SendMessageA(tab, TCM_GETCURSEL, 0, 0),
+           (int)SendMessageA(tab, TCM_GETCURFOCUS, 0, 0), (int)SendMessageA(tab, TCM_GETROWCOUNT, 0, 0));
+    for (i = 0; i < n; i++) {
+        RECT r;
+        memset(&r, 0, sizeof r);
+        SendMessageA(tab, TCM_GETITEMRECT, i, (LPARAM)&r);
+        printf(" %ld,%ld,%ld,%ld", r.left, r.top, r.right, r.bottom);
+    }
+    GetClientRect(tab, &a);
+    SendMessageA(tab, TCM_ADJUSTRECT, FALSE, (LPARAM)&a);
+    printf(" display %ld,%ld,%ld,%ld\n", a.left, a.top, a.right, a.bottom);
+}
+
+static BOOL CALLBACK child_line(HWND h, LPARAM l) {
+    char cls[64];
+    RECT r;
+    (void)l;
+    GetClassNameA(h, cls, sizeof cls);
+    GetWindowRect(h, &r);
+    MapWindowPoints(NULL, tab, (POINT *)&r, 2);
+    printf("    child %s id %d at %ld,%ld,%ld,%ld visible %d\n", cls, GetDlgCtrlID(h), r.left, r.top, r.right, r.bottom, IsWindowVisible(h) != 0);
+    return TRUE;
+}
+
+static void children(void) {
+    printf("    children:\n");
+    EnumChildWindows(tab, child_line, 0);
+}
+
+static void insert_text(int i, const char *text) {
+    TCITEMA it;
+    memset(&it, 0, sizeof it);
+    it.mask = TCIF_TEXT;
+    it.pszText = (LPSTR)text;
+    SendMessageA(tab, TCM_INSERTITEMA, i, (LPARAM)&it);
+}
+
+/* Twelve tabs put in one by one, each selected in turn, then taken out
+   from the front. */
+static int name_set;
+
+static void grown(const char *name, DWORD style, int width, int images) {
+    static const char *names_a[12] = {"One", "Second tab", "Three", "A much longer fourth", "5", "Sixth", "Seven of them", "Eight", "Ninth tab here", "Ten", "Eleven", "Twelve tabs"};
+    static const char *names_b[12] = {"Alpha", "Be", "A considerably longer label", "Delta four", "E", "Foxtrot", "Golf course", "Hotel California", "India", "Juliet and Romeo", "Kilo", "Lima beans"};
+    static const char *names_c[12] = {"Wide label one", "Wide label number two", "Three", "Wide label four", "Five", "Six", "Wide label seven", "Eight", "Nine", "Wide label ten", "Eleven", "Twelve"};
+    const char **names = name_set == 2 ? names_c : name_set == 1 ? names_b : names_a;
+    char what[40];
+    int i;
+    cp_section(name);
+    tab = cp_create("tab", 0, WC_TABCONTROLA, "", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style, 10, 10, width, 150, 500);
+    if (images) SendMessageA(tab, TCM_SETIMAGELIST, 0, (LPARAM)cp_imagelist(16, 16, "images"));
+    for (i = 0; i < 12; i++) {
+        if (images) {
+            TCITEMA it;
+            memset(&it, 0, sizeof it);
+            it.mask = TCIF_TEXT | TCIF_IMAGE;
+            it.pszText = (LPSTR)names[i];
+            it.iImage = i % 4 == 3 ? -1 : i % 3;
+            SendMessageA(tab, TCM_INSERTITEMA, i, (LPARAM)&it);
+        } else {
+            insert_text(i, names[i]);
+        }
+        sprintf(what, "inserted %d", i);
+        rows_line(what);
+    }
+    children();
+    for (i = 0; i < 12; i++) {
+        SendMessageA(tab, TCM_SETCURSEL, i, 0);
+        sprintf(what, "selected %d", i);
+        rows_line(what);
+    }
+    SendMessageA(tab, TCM_SETCURSEL, 0, 0);
+    rows_line("selected 0 again");
+    SetWindowPos(tab, NULL, 0, 0, width + 100, 150, SWP_NOMOVE | SWP_NOZORDER);
+    rows_line("100 wider");
+    SetWindowPos(tab, NULL, 0, 0, width, 150, SWP_NOMOVE | SWP_NOZORDER);
+    rows_line("as before");
+    for (i = 0; i < 12; i++) {
+        SendMessageA(tab, TCM_DELETEITEM, 0, 0);
+        sprintf(what, "deleted %d", i);
+        rows_line(what);
+    }
+    cp_destroy(tab);
+}
+
+/* A row of buttons too long for the control: its up-down, focus and
+   selection as keys, clicks and messages move them. */
+static void scrolled(const char *name, DWORD style) {
+    int i;
+    cp_section(name);
+    tab = cp_create("tab", 0, WC_TABCONTROLA, "", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_TABSTOP | style, 10, 10, 200, 100, 500);
+    for (i = 0; i < 6; i++) {
+        char text[16];
+        sprintf(text, "Tab %d", i);
+        insert_text(i, text);
+    }
+    cp_flush();
+    rows_line("six");
+    children();
+    SEND(tab, TCM_SETCURFOCUS, 4, 0);
+    rows_line("focus 4");
+    children();
+    SEND(tab, TCM_SETCURSEL, 5, 0);
+    rows_line("selected 5");
+    SEND(tab, TCM_SETCURSEL, 0, 0);
+    rows_line("selected 0");
+    SEND(tab, TCM_SETCURSEL, -1, 0);
+    rows_line("selected -1");
+    SEND(tab, TCM_SETCURFOCUS, 2, 0);
+    rows_line("focus 2");
+    cp_focus(tab);
+    cp_key(tab, VK_RIGHT);
+    rows_line("right");
+    cp_key(tab, VK_SPACE);
+    rows_line("space");
+    cp_key(tab, VK_END);
+    rows_line("end");
+    cp_key(tab, VK_HOME);
+    rows_line("home");
+    click_tab(1);
+    rows_line("tab 1 clicked");
+    cp_click(tab, 5, 80, 0);
+    rows_line("the display clicked");
+    cp_click(tab, 30, 10, 1);
+    rows_line("right click");
+    SEND(tab, TCM_DELETEITEM, 1, 0);
+    rows_line("1 deleted");
+    SEND(tab, TCM_DELETEITEM, 3, 0);
+    rows_line("3 deleted");
+    SEND(tab, TCM_DELETEALLITEMS, 0, 0);
+    rows_line("all deleted");
+    cp_destroy(tab);
+}
+
+/* TCM_SETITEMSIZE's answers and what the sizes do. */
+static void sizes(const char *name, DWORD style) {
+    int i;
+    cp_section(name);
+    tab = cp_create("tab", 0, WC_TABCONTROLA, "", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style, 10, 10, 300, 150, 500);
+    {
+        HFONT f = (HFONT)SendMessageA(tab, WM_GETFONT, 0, 0);
+        LOGFONTA lf;
+        memset(&lf, 0, sizeof lf);
+        if (f && GetObjectA(f, sizeof lf, &lf)) printf("    font '%s' height %ld weight %ld\n", lf.lfFaceName, lf.lfHeight, lf.lfWeight);
+        else printf("    font %s\n", f ? "not a font" : "none");
+    }
+    SEND(tab, TCM_SETITEMSIZE, 0, MAKELPARAM(50, 30));
+    SEND(tab, TCM_SETITEMSIZE, 0, MAKELPARAM(60, 0));
+    SEND(tab, TCM_SETITEMSIZE, 0, MAKELPARAM(0, 20));
+    SEND(tab, TCM_SETITEMSIZE, 0, MAKELPARAM(0, 0));
+    for (i = 0; i < 3; i++) insert_text(i, i == 1 ? "A longer one" : "Tab");
+    rows_line("three");
+    SEND(tab, TCM_SETITEMSIZE, 0, MAKELPARAM(80, 28));
+    rows_line("80 x 28");
+    SEND(tab, TCM_SETITEMSIZE, 0, MAKELPARAM(0, 0));
+    rows_line("0 x 0");
+    SEND(tab, TCM_SETMINTABWIDTH, 0, 90);
+    rows_line("least 90");
+    SEND(tab, TCM_SETCURSEL, 7, 0);
+    SEND(tab, TCM_SETCURSEL, -1, 0);
+    rows_line("none selected");
+    SEND(tab, TCM_SETCURFOCUS, 7, 0);
+    SEND(tab, TCM_SETCURFOCUS, -1, 0);
+    rows_line("no focus");
+    SEND(tab, TCM_SETCURFOCUS, 1, 0);
+    rows_line("focus 1");
+    SEND(tab, TCM_DELETEITEM, 2, 0);
+    rows_line("2 deleted");
+    SEND(tab, TCM_DELETEITEM, 0, 0);
+    rows_line("0 deleted");
+    SEND(tab, TCM_DELETEITEM, 0, 0);
+    rows_line("the last deleted");
+    cp_destroy(tab);
+}
+
 int main(void) {
     cp_init("tab2222");
     one("plain", 0, 3);
@@ -126,6 +307,42 @@ int main(void) {
     one("multiline", TCS_MULTILINE, 9);
     one("fixed width", TCS_FIXEDWIDTH, 3);
     one("bottom", TCS_BOTTOM, 3);
+    grown("grown multiline", TCS_MULTILINE, 300, 0);
+    grown("grown multiline ragged", TCS_MULTILINE | TCS_RAGGEDRIGHT, 300, 0);
+    grown("grown multiline 200 wide", TCS_MULTILINE, 200, 0);
+    grown("grown multiline images", TCS_MULTILINE, 300, 1);
+    grown("grown multiline buttons", TCS_MULTILINE | TCS_BUTTONS, 300, 0);
+    grown("grown multiline fixed width", TCS_MULTILINE | TCS_FIXEDWIDTH, 300, 0);
+    grown("grown multiline bottom", TCS_MULTILINE | TCS_BOTTOM, 300, 0);
+    grown("grown one row", 0, 300, 0);
+    grown("grown buttons", TCS_BUTTONS, 300, 0);
+    scrolled("scrolled buttons", TCS_BUTTONS);
+    scrolled("scrolled flat buttons", TCS_BUTTONS | TCS_FLATBUTTONS);
+    scrolled("scrolled tabs", 0);
+    sizes("sizes", 0);
+    sizes("sizes fixed width", TCS_FIXEDWIDTH);
+    sizes("sizes buttons", TCS_BUTTONS);
+    grown("grown multiline 250 wide", TCS_MULTILINE, 250, 0);
+    grown("grown multiline 350 wide", TCS_MULTILINE, 350, 0);
+    grown("grown multiline 400 wide", TCS_MULTILINE, 400, 0);
+    grown("grown multiline 450 wide", TCS_MULTILINE, 450, 0);
+    grown("grown multiline 500 wide", TCS_MULTILINE, 500, 0);
+    grown("grown multiline ragged 500 wide", TCS_MULTILINE | TCS_RAGGEDRIGHT, 500, 0);
+    name_set = 1;
+    grown("grown b ragged 300 wide", TCS_MULTILINE | TCS_RAGGEDRIGHT, 300, 0);
+    grown("grown b 250 wide", TCS_MULTILINE, 250, 0);
+    grown("grown b 300 wide", TCS_MULTILINE, 300, 0);
+    grown("grown b 350 wide", TCS_MULTILINE, 350, 0);
+    grown("grown b 400 wide", TCS_MULTILINE, 400, 0);
+    grown("grown b 500 wide", TCS_MULTILINE, 500, 0);
+    name_set = 2;
+    grown("grown c ragged 300 wide", TCS_MULTILINE | TCS_RAGGEDRIGHT, 300, 0);
+    grown("grown c 250 wide", TCS_MULTILINE, 250, 0);
+    grown("grown c 300 wide", TCS_MULTILINE, 300, 0);
+    grown("grown c 350 wide", TCS_MULTILINE, 350, 0);
+    grown("grown c 400 wide", TCS_MULTILINE, 400, 0);
+    grown("grown c 500 wide", TCS_MULTILINE, 500, 0);
+    name_set = 0;
     cp_done();
     return 0;
 }
