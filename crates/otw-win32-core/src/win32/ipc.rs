@@ -1099,7 +1099,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let Some((handle, pipe)) = made else {
                 return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, INVALID_HANDLE_VALUE);
             };
-            if inherits(memory, p(7)) {
+            // (The attributes whole: a 64-bit program's may be above 4 GiB, #2103.)
+            if inherits(memory, arg(7)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
             let object = object_acl::Object::Kernel(pipe);
@@ -1120,7 +1121,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     if let Some(label) = object_acl::creator_label(&token) {
                         object_acl::set_label(object.clone(), label);
                     }
-                    crate::win32::security::api::secure_new_object(ctx, memory, object, p(7));
+                    crate::win32::security::api::secure_new_object(ctx, memory, object, arg(7));
                 }
             }
             if trace(ctx) {
@@ -1176,7 +1177,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 let exists = kobj::with(|k| k.pipe_exists(&pipe_name));
                 return fail(if exists { ERROR_PIPE_BUSY } else { ERROR_FILE_NOT_FOUND }, INVALID_HANDLE_VALUE);
             };
-            if inherits(memory, p(3)) {
+            if inherits(memory, arg(3)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
             kobj::notify();
@@ -1250,12 +1251,13 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // either end ERROR_INVALID_PARAMETER, a valid mode given with
             // them set all the same (`pipe1518.c` round n1838,
             // `n-msg-*-set1-collect`).
-            if p(1) == 0 && p(2) == 0 && p(3) == 0 {
+            // (The pointers whole: NULL is the whole value, #2103.)
+            if arg(1) == 0 && arg(2) == 0 && arg(3) == 0 {
                 return ok(1);
             }
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Set), 0) };
-            if p(1) != 0 {
-                let mode = memory.read_u32(p(1)).unwrap_or(0);
+            if arg(1) != 0 {
+                let mode = memory.read_u32_at(arg(1)).unwrap_or(0);
                 let set = kobj::with(|k| {
                     let p = k.pipes.get_mut(&pipe)?;
                     let valid = mode & !(message::PIPE_NOWAIT | message::PIPE_READMODE_MESSAGE) == 0
@@ -1269,7 +1271,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     return fail(ERROR_INVALID_PARAMETER, 0);
                 }
             }
-            if p(2) != 0 || p(3) != 0 {
+            if arg(2) != 0 || arg(3) != 0 {
                 return fail(ERROR_INVALID_PARAMETER, 0);
             }
             ok(1)
@@ -1292,14 +1294,14 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             })
             .unwrap_or((0, 1));
             for (i, value) in [(1, state), (2, instances)] {
-                if p(i) != 0 {
-                    let _ = memory.write_u32(p(i), value);
+                if arg(i) != 0 {
+                    let _ = memory.write_u32_at(arg(i), value);
                 }
             }
             // (The collection count and timeout are a remote client's:
             // asked of a local pipe, FALSE with ERROR_INVALID_PARAMETER,
             // the state and instances given all the same, round n1838.)
-            if p(3) != 0 || p(4) != 0 {
+            if arg(3) != 0 || arg(4) != 0 {
                 return fail(ERROR_INVALID_PARAMETER, 0);
             }
             ok(1)
@@ -1329,8 +1331,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let (message, sizes, max) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message, p.sizes, p.max_instances))).unwrap_or((false, [4096; 2], 1));
             let flags = u32::from(side == 0) | if message { message::PIPE_TYPE_MESSAGE } else { 0 };
             for (i, value) in [(1, flags), (2, sizes[0]), (3, sizes[1]), (4, max)] {
-                if p(i) != 0 {
-                    let _ = memory.write_u32(p(i), value);
+                if arg(i) != 0 {
+                    let _ = memory.write_u32_at(arg(i), value);
                 }
             }
             ok(1)
@@ -1357,12 +1359,12 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             };
             let left = message::peek_left(message, &taken);
             let bytes = taken.bytes;
-            if p(1) != 0 {
-                let _ = memory.write_bytes(p(1), &bytes);
+            if arg(1) != 0 {
+                let _ = memory.write_bytes_at(arg(1), &bytes);
             }
             for (i, value) in [(3, bytes.len() as u32), (4, available), (5, left)] {
-                if p(i) != 0 {
-                    let _ = memory.write_u32(p(i), value);
+                if arg(i) != 0 {
+                    let _ = memory.write_u32_at(arg(i), value);
                 }
             }
             ok(1)
@@ -2056,7 +2058,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             } else {
                 return None;
             };
-            let _ = memory.write_u32(p(1), u32::from(inherit));
+            let _ = memory.write_u32_at(arg(1), u32::from(inherit));
             ok(1)
         }
         "DuplicateHandle" => {
@@ -2869,6 +2871,8 @@ pub mod runtime_write;
 mod high_tests;
 #[cfg(test)]
 mod invalid_handle_tests;
+#[cfg(test)]
+mod pipe_high_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]

@@ -44,6 +44,12 @@ GUARDED = {
     "ReadFile", "WriteFile", "MultiByteToWideChar", "WideCharToMultiByte",
     "VirtualQuery", "VirtualProtect", "K32EnumProcessModules", "EnumProcessModules",
     "CreatePipe",
+    # Pipes and mailslots (#2103).
+    "CreateFileA", "CreateFileW", "CreateNamedPipeA", "CreateNamedPipeW",
+    "SetNamedPipeHandleState", "GetNamedPipeHandleStateA",
+    "GetNamedPipeHandleStateW", "GetNamedPipeInfo", "PeekNamedPipe",
+    "TransactNamedPipe", "CallNamedPipeA", "CallNamedPipeW",
+    "WaitNamedPipeA", "WaitNamedPipeW",
     # ntdll: counted strings, objects, memory, times, SIDs and ACLs.
     "RtlInitUnicodeString", "RtlInitAnsiString", "RtlDuplicateUnicodeString",
     "RtlAnsiStringToUnicodeString", "RtlUnicodeStringToAnsiString",
