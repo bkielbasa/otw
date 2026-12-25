@@ -226,7 +226,10 @@ pub fn entry_names() -> Vec<String> {
 
 /// Parameters of a function (64-bit: read whole, more than any takes).
 pub fn arg_count(name: &str) -> Option<usize> {
-    (name == "D2D1CreateFactory" || name.starts_with("D2D_")).then_some(10)
+    if name == "D2D1CreateFactory" {
+        return Some(4);
+    }
+    name.starts_with("D2D_").then_some(10)
 }
 
 /// A GUID's bytes from its text.
