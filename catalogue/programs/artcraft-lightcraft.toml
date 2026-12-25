@@ -11,6 +11,7 @@ tags = ["photo", "raw", "library", "craft"]
 upstream = "ArtCraft.LightCraft"
 architectures = ["x64"]
 kind = "msi"
-status = "untested"
+status = "works-with-notes"
 checked_on = "0.6"
-notes = "Installs and opens its library of sample photos on OTW (#2010), rendering on the processor because OTW offers it no graphics card it can use, which it says in a message first. In OTW's headless runner, which runs a program on one emulated processor, the photos and their thumbnails were still rendering after ten minutes, so developing a photo has not been seen yet."
+notes = "Slow: OTW offers it no graphics card it can use, so it renders photos on the processor (it says so in a message first), and its window takes one to two seconds a frame on OTW's software renderer (#2140). Rendering a photo takes minutes and needs the program's threads on processors of their own: in OTW's headless runner with all threads on one emulated processor it was still rendering after ten minutes."
+evidence = "#2010: lightcraft-0.23.0-windows-x64.msi installed with msiexec /qn under otw-vm --run (OTW_PARALLEL_THREADS=1); after its first-run messages the sample photo LC01347 was selected and was shown rendered, with its histogram and the other photos' thumbnails, within five minutes."

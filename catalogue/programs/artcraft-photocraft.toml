@@ -13,5 +13,5 @@ architectures = ["x64"]
 kind = "msi"
 checked_on = "0.6"
 status = "works-with-notes"
-notes = "Slow: the window takes one to four seconds to redraw after each change. Its layer effects are drawn on the processor. Its update check cannot reach GitHub on OTW yet; that does not stop it."
-evidence = "#2010: photocraft-0.24.6-windows-x64.msi installed with msiexec /qn under otw-vm --run; PhotoCraft started on OTW's OpenGL 3.3, New... opened its New Document dialog, Create made a 1920x1080 document and a brush stroke drew on it (screenshots in the issue's run)."
+notes = "Slow: the window takes about half a second a frame on its start page and about a second with a picture open (#2140). While frames take that long it may ignore clicks on buttons, but menus and keyboard shortcuts work. Its layer effects are drawn on the processor. Its update check cannot reach GitHub on OTW yet; that does not stop it."
+evidence = "#2010: photocraft-0.24.6-windows-x64.msi installed with msiexec /qn under otw-vm --run; PhotoCraft started on OTW's OpenGL 3.3, New... opened its New Document dialog, Create made a 1920x1080 document and a brush stroke drew on it; Open... took a 320x200 PNG through the file dialog, Ctrl+I inverted it and the Image menu opened."

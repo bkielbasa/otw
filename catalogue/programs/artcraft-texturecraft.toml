@@ -13,4 +13,4 @@ architectures = ["x64"]
 kind = "msi"
 status = "untested"
 checked_on = "0.6"
-notes = "Installs and shows its main window with its material library on OTW (#2010), but its menus do not open on a click yet: a frame takes over a second on OTW's software renderer, longer than the program allows between a press and its release (#2054). Ctrl+N made no project either."
+notes = "Installs and shows its main window with its material library on OTW (#2010); its File menu opens and Ctrl+N opens the New Project dialog. A project needs a 3D mesh, and the dialog's buttons (Select..., Create) ignore clicks yet: with the dialog open a frame takes 1.3 to 1.4 seconds on OTW's software renderer, longer than the program allows between a button's press and its release (#2140)."
