@@ -77,7 +77,9 @@ pub struct Page {
     /// Its tab's icon (#766), small (SM_CXSMICON): PSP_USEHICON's or
     /// PSP_USEICONID's.
     pub(super) icon: Option<crate::win32::icon::IconImage>,
-    pub(super) template: u32,
+    /// Its DLGTEMPLATE, whole: a 64-bit program's PSP_DLGINDIRECT one may
+    /// be above 4 GiB (#2161).
+    pub(super) template: u64,
     pub(super) dlg_proc: u32,
     /// Resource id of the page's template (for PSN_WIZNEXT jumps).
     pub(super) resource_id: u32,
@@ -169,14 +171,16 @@ pub(crate) fn units(text: &str) -> Vec<u16> {
 /// A page's tab title (#732): with PSP_USETITLE its pszTitle, a string
 /// (A or W) or a string resource's id in its module; else its template's
 /// caption, kept whole (#677).
-pub(super) fn page_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, instance: u32, title_va: u32, template: Option<&DialogTemplate>, wide: bool) -> Vec<u16> {
+pub(super) fn page_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, instance: u32, title_va: u64, template: Option<&DialogTemplate>, wide: bool) -> Vec<u16> {
     if flags & PSP_USETITLE != 0 {
+        // (A string at its whole address, an id only under 0x10000 of
+        // the whole value, #2161.)
         if title_va >= 0x10000 {
-            return text(memory, title_va, wide);
+            return text_at(memory, title_va, wide);
         }
         if title_va != 0 {
             let module = if instance != 0 { instance } else { ctx.image_base };
-            return user::resource_string_units(memory, module, title_va).unwrap_or_default();
+            return user::resource_string_units(memory, module, title_va as u32).unwrap_or_default();
         }
         return Vec::new();
     }
@@ -187,52 +191,60 @@ pub(super) fn page_title(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: 
     }
 }
 
-/// Build a page from a PROPSHEETPAGE in guest memory.
-fn load_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, psp: u32, wide: bool) -> Option<Page> {
-    let size = rd(memory, psp).clamp(40, 160);
-    let bytes = memory.read_bytes(psp, size as usize)?;
+/// Build a page from a PROPSHEETPAGE in guest memory, at a whole address
+/// (a 64-bit program's array of them may be above 4 GiB, #2161); its
+/// pointers (pszTemplate or pResource, pszIcon, pszTitle) read whole.
+fn load_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, psp: u64, wide: bool) -> Option<Page> {
+    let size = memory.read_u32_at(psp).unwrap_or(0).clamp(40, 160);
+    let bytes = memory.read_bytes_at(psp, size as usize)?;
     let copy = ctx.shared.borrow_mut().heap.alloc(size)?;
     let _ = memory.write_bytes(copy, &bytes);
+    let pointer = |memory: &mut dyn GuestMemory, index: u32| memory.read_ptr(copy + psp_field(ctx, index)).unwrap_or(0);
     let flags = rd(memory, copy + psp_field(ctx, 1));
-    let instance = rd(memory, copy + psp_field(ctx, 2));
-    let name = rd(memory, copy + psp_field(ctx, 3));
+    let instance = pointer(memory, 2);
+    let instance = crate::win32::vmem::images::internal_address(ctx, memory, instance);
+    let name = pointer(memory, 3);
     let (template, resource_id) = if flags & PSP_DLGINDIRECT != 0 {
         (name, 0)
     } else {
         let resource = if name < 0x10000 {
-            ResName::Id(name)
+            ResName::Id(name as u32)
         } else {
-            ResName::Name(String::from_utf16_lossy(&text(memory, name, wide)).to_ascii_uppercase())
+            ResName::Name(String::from_utf16_lossy(&text_at(memory, name, wide)).to_ascii_uppercase())
         };
         let (va, _) = user::find_resource_any(ctx, memory, instance, &ResName::Id(5), &resource)?;
-        (va, if name < 0x10000 { name } else { 0 })
+        (u64::from(va), if name < 0x10000 { name as u32 } else { 0 })
     };
     // Code above 4 GiB is kept as a thunk (#280).
     let dlg_proc = crate::win32::x64::read_code(ctx, memory, copy + psp_field(ctx, 6));
     if wide {
         unicode::mark_unicode(ctx, dlg_proc);
     }
-    let parsed = controls::parse_template(memory, template);
-    let title_va = rd(memory, copy + psp_field(ctx, 5));
+    let parsed = controls::parse_template_at(memory, template);
+    let title_va = pointer(memory, 5);
     let title = page_title(ctx, memory, flags, instance, title_va, parsed.as_ref(), wide);
-    let icon_va = rd(memory, copy + psp_field(ctx, 4));
+    let icon_va = pointer(memory, 4);
     let icon = page_icon(ctx, memory, flags, instance, icon_va, wide);
-    Some(Page { handle: psp, psp: copy, title, icon, template, dlg_proc, resource_id, hwnd: 0 })
+    // (The page as the program names it in PSM_* messages: their lParam's
+    // low half.)
+    Some(Page { handle: psp as u32, psp: copy, title, icon, template, dlg_proc, resource_id, hwnd: 0 })
 }
 
 /// The small icon of a page's tab (#766), as Wine's
 /// PROPSHEET_CollectPageInfo: PSP_USEHICON's hIcon, or PSP_USEICONID's
 /// pszIcon (an icon resource's id or name) loaded from the page's module
 /// at SM_CXSMICON; None without either, or when there is no such icon.
-pub(super) fn page_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, instance: u32, icon: u32, wide: bool) -> Option<crate::win32::icon::IconImage> {
+pub(super) fn page_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, instance: u32, icon: u64, wide: bool) -> Option<crate::win32::icon::IconImage> {
     const SMALL: i32 = 16;
     if flags & PSP_USEHICON != 0 {
-        return crate::win32::icon::icon_image(ctx, icon, SMALL);
+        // (An HICON: OTW's handle.)
+        return crate::win32::icon::icon_image(ctx, icon as u32, SMALL);
     }
     if flags & PSP_USEICONID == 0 || icon == 0 {
         return None;
     }
-    let name = if icon < 0x10000 { ResName::Id(icon) } else { ResName::Name(String::from_utf16_lossy(&text(memory, icon, wide)).to_ascii_uppercase()) };
+    // (pszIcon's name whole, #2161.)
+    let name = if icon < 0x10000 { ResName::Id(icon as u32) } else { ResName::Name(String::from_utf16_lossy(&text_at(memory, icon, wide)).to_ascii_uppercase()) };
     let module = if instance != 0 { instance } else { ctx.image_base };
     crate::win32::icon::load(ctx, memory, module, &name, SMALL)
 }
@@ -403,20 +415,31 @@ pub(super) fn place_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet:
     user::set_window_pos(ctx, memory, sheet, 0, x, y, 0, 0, 0x1 | 0x4 | 0x10);
 }
 
-pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, wide: bool) -> u32 {
-    let flags = rd(memory, header + psh_field(ctx, 1));
-    let parent = rd(memory, header + psh_field(ctx, 2));
-    let instance = rd(memory, header + psh_field(ctx, 3));
-    let caption_va = rd(memory, header + psh_field(ctx, 5));
+/// `PropertySheet` of a PROPSHEETHEADER at a whole address: a 64-bit
+/// program's, and the pages, caption and page array it points to, may be
+/// above 4 GiB (#2161); its pointers are read whole.
+pub(super) fn property_sheet_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u64, wide: bool) -> u32 {
+    let field = |memory: &mut dyn GuestMemory, index: u32| memory.read_u32_at(header + u64::from(psh_field(ctx, index))).unwrap_or(0);
+    let pointer = |memory: &mut dyn GuestMemory, index: u32| memory.read_ptr_at(header + u64::from(psh_field(ctx, index))).unwrap_or(0);
+    let flags = field(memory, 1);
+    let parent = field(memory, 2);
+    let instance = pointer(memory, 3);
+    let instance = crate::win32::vmem::images::internal_address(ctx, memory, instance);
+    let caption_va = pointer(memory, 5);
     // (A resource string's id below 0x10000: none.)
-    let mut caption = text(memory, caption_va, wide);
+    let mut caption = text_at(memory, caption_va, wide);
     if flags & PSH_PROPTITLE != 0 {
         caption = [units("Properties for "), caption].concat();
     }
-    let count = rd(memory, header + psh_field(ctx, 6)).min(64);
-    let start = rd(memory, header + psh_field(ctx, 7));
-    let pages_va = rd(memory, header + psh_field(ctx, 8));
-    let callback = if flags & PSH_USECALLBACK != 0 { crate::win32::x64::read_code(ctx, memory, header + psh_field(ctx, 9)) } else { 0 };
+    let count = field(memory, 6).min(64);
+    let start = field(memory, 7);
+    let pages_va = pointer(memory, 8);
+    let callback = if flags & PSH_USECALLBACK != 0 {
+        let address = pointer(memory, 9);
+        crate::win32::x64::code(ctx, memory, address)
+    } else {
+        0
+    };
     let wizard = flags & (PSH_WIZARD | PSH_WIZARD97 | PSH_WIZARD_LITE | PSH_AEROWIZARD) != 0;
 
     let mut pages = Vec::new();
@@ -424,14 +447,15 @@ pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hea
     for _ in 0..count {
         let psp = if flags & PSH_PROPSHEETPAGE != 0 {
             let psp = cursor;
-            cursor += rd(memory, psp).max(40);
+            cursor += u64::from(memory.read_u32_at(psp).unwrap_or(0).max(40));
             psp
         } else {
-            let handle = rd(memory, cursor);
+            let handle = memory.read_ptr_at(cursor).unwrap_or(0);
             cursor += if ctx.shared.borrow().x64 { 8 } else { 4 };
             handle
         };
-        let page_wide = wide || ctx.shared.borrow().gui.unicode_pages.contains(&psp);
+        // (HPROPSHEETPAGEs are OTW's copies, below 4 GiB.)
+        let page_wide = wide || ctx.shared.borrow().gui.unicode_pages.contains(&(psp as u32));
         match load_page(ctx, memory, psp, page_wide) {
             Some(page) => pages.push(page),
             None => eprintln!("[comctl32] property sheet page {psp:#x} has no template"),
@@ -444,7 +468,7 @@ pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hea
 
     // The frame: pages at (7, 7), the buttons below them.
     let (max_cx, max_cy) = pages.iter().fold((212, 188), |(cx, cy), page| {
-        match controls::parse_template(memory, page.template) {
+        match controls::parse_template_at(memory, page.template) {
             Some(template) => (cx.max(template.cx), cy.max(template.cy)),
             None => (cx, cy),
         }
@@ -528,7 +552,7 @@ pub(super) fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hea
     if flags & PSH_HASHELP != 0 {
         items.push(button(IDHELP, 7, b"&Help", true));
     }
-    let (font_style, font) = frame_font(controls::parse_template(memory, pages[0].template).as_ref());
+    let (font_style, font) = frame_font(controls::parse_template_at(memory, pages[0].template).as_ref());
     let mut frame = DialogTemplate {
         // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK, DS_SETFONT
         // (and the page's DS_FIXEDSYS); no DS_CENTER, at 20, 20, as
@@ -759,7 +783,7 @@ pub(super) fn create_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_
             return 0;
         }
     }
-    let Some(mut template) = controls::parse_template(memory, page.template) else {
+    let Some(mut template) = controls::parse_template_at(memory, page.template) else {
         return 0;
     };
     // A page is a hidden child control-dialog in the sheet's page area.
@@ -772,7 +796,8 @@ pub(super) fn create_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_
     template.ex_style |= 0x0001_0000; // WS_EX_CONTROLPARENT
     template.x = sheet.page_x;
     template.y = sheet.page_y;
-    let instance = rd(memory, page.psp + psp_field(ctx, 2));
+    let instance = memory.read_ptr(page.psp + psp_field(ctx, 2)).unwrap_or(0);
+    let instance = crate::win32::vmem::images::internal_address(ctx, memory, instance);
     let instance = if instance != 0 { instance } else { sheet.instance };
     let hwnd = controls::create_dialog_from(ctx, memory, instance, &template, sheet_hwnd, page.dlg_proc, page.psp);
     if hwnd != 0 && sheet.page_at != (0, 0) {
@@ -935,7 +960,7 @@ fn add_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, han
         return false;
     };
     let page_wide = wide || ctx.shared.borrow().gui.unicode_pages.contains(&handle);
-    let Some(page) = load_page(ctx, memory, handle, page_wide) else {
+    let Some(page) = load_page(ctx, memory, u64::from(handle), page_wide) else {
         return false;
     };
     let title = page.title.clone();

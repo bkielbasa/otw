@@ -176,7 +176,9 @@ pub struct Request {
     /// lpfnHook as the subsystem calls it (a 64-bit program's above 4 GiB
     /// through a thunk, `x64::code`), hInstance as the subsystem knows
     /// the module (`images::internal_address`), lpTemplateName whole (an
-    /// ID under 0x10000, else a name anywhere).
+    /// ID under 0x10000, else a name anywhere); with
+    /// OFN_ENABLETEMPLATEHANDLE `template` is the template, hInstance
+    /// whole (#2161).
     pub hook: u32,
     pub instance: u32,
     pub template: u64,
@@ -469,10 +471,13 @@ pub fn read_request_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u64,
     let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, index);
     let whole = |memory: &mut dyn GuestMemory, index: usize| view.get(memory, index);
     let (owner, filter_index, flags) = (field(memory, 1), field(memory, 6), field(memory, 13));
-    let instance = view.get(memory, 2);
-    let instance = crate::win32::vmem::images::internal_address(ctx, memory, instance);
+    let whole_instance = view.get(memory, 2);
+    let instance = crate::win32::vmem::images::internal_address(ctx, memory, whole_instance);
     let (filter, custom, file) = (whole(memory, 3), whole(memory, 4), whole(memory, 7));
-    let (initial_dir, title, default_ext, template) = (whole(memory, 11), whole(memory, 12), whole(memory, 16), whole(memory, 19));
+    let (initial_dir, title, default_ext) = (whole(memory, 11), whole(memory, 12), whole(memory, 16));
+    // With OFN_ENABLETEMPLATEHANDLE, hInstance is the template itself,
+    // whole: a 64-bit program's may be in its memory above 4 GiB (#2161).
+    let template = if flags & OFN_ENABLETEMPLATEHANDLE != 0 { whole_instance } else { whole(memory, 19) };
     // (Only a hook asked for is made a thunk.)
     let hook = if flags & OFN_ENABLEHOOK != 0 { view.get_code(ctx, memory, 18) } else { field(memory, 18) };
     Request {
@@ -1205,7 +1210,8 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
 fn program_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) -> Result<Option<DialogTemplate>, u32> {
     let flags = request.flags;
     if flags & OFN_ENABLETEMPLATEHANDLE != 0 {
-        return controls::parse_template(memory, request.instance).map(Some).ok_or(CDERR_LOADRESFAILURE);
+        // (The template whole, `read_request_at`.)
+        return controls::parse_template_at(memory, request.template).map(Some).ok_or(CDERR_LOADRESFAILURE);
     }
     if flags & OFN_ENABLETEMPLATE == 0 {
         return Ok(None);

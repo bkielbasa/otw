@@ -344,3 +344,50 @@ fn an_old_style_hook_above_4_gib_gets_the_openfilename_whole() {
     assert_eq!(read_cstr_at(&mut m, FILE), b"C:\\Dokumenty\\b.txt");
     low_half_untouched(&m);
 }
+
+/// OFN_ENABLETEMPLATEHANDLE with hInstance a DLGTEMPLATE the program
+/// built in its memory above 4 GiB (#2161): the template is parsed
+/// there, its dialog made inside the file dialog with its control
+/// ("Podgląd", id 0x480), and the hook gets that dialog's WM_INITDIALOG
+/// with the OPENFILENAME whole (the template was parsed at its low half,
+/// an empty one).
+#[test]
+fn a_template_handle_above_4_gib_is_the_dialog_inside_the_file_dialog() {
+    const TEMPLATE: u64 = 0x8_0003_0000;
+    let (ctx, _drive) = context();
+    let mut m = Memory::new();
+    let view = ofn(&mut m, true, OFN_EXPLORER | OFN_ENABLETEMPLATEHANDLE | OFN_ENABLEHOOK | OFN_HIDEREADONLY);
+    // A DLGTEMPLATE: WS_CHILD | DS_CONTROL | DS_3DLOOK, 100 x 40, a
+    // static at (5, 5).
+    let mut t = Vec::new();
+    let words = |t: &mut Vec<u8>, values: &[u16]| values.iter().for_each(|v| t.extend_from_slice(&v.to_le_bytes()));
+    t.extend(0x4000_0404u32.to_le_bytes());
+    t.extend(0u32.to_le_bytes());
+    words(&mut t, &[1, 0, 0, 100, 40, 0, 0, 0]);
+    t.extend(0x5000_0000u32.to_le_bytes());
+    t.extend(0u32.to_le_bytes());
+    words(&mut t, &[5, 5, 60, 8, 0x480, 0xFFFF, 0x0082]);
+    t.extend(encoded("Podgląd", true));
+    words(&mut t, &[0]);
+    m.write_bytes_at(TEMPLATE, &t);
+    view.set_wide(&mut m, 2, TEMPLATE);
+    view.set_wide(&mut m, 18, HOOK);
+    m.thunk = crate::win32::x64::code(&ctx, &mut m, HOOK);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    {
+        let (ctx, seen) = (ctx.clone(), seen.clone());
+        m.hook = Some(Box::new(move |_m: &mut Memory, [hwnd, msg, _wparam, lparam]| {
+            if msg as u32 == user::WM_INITDIALOG {
+                let shared = ctx.shared.borrow();
+                let controls: Vec<String> = shared.gui.windows.iter().filter(|w| w.parent == hwnd as u32).map(|w| format!("{} {:#x}", w.title, w.id)).collect();
+                seen.borrow_mut().push(format!("init {lparam:#x} {controls:?}"));
+            }
+            0
+        }));
+    }
+    keys(&ctx, "a\n");
+    assert_eq!(call(&ctx, &mut m, "COMDLG32.dll", "GetOpenFileNameW", &[OFN]), 1);
+    assert_eq!(*seen.borrow(), ["init 0x800001000 [\"Podgląd 0x480\"]"]);
+    assert_eq!(wide_text(&mut m, FILE), "C:\\Dokumenty\\a.txt");
+    low_half_untouched(&m);
+}

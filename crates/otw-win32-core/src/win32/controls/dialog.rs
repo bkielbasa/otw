@@ -409,7 +409,7 @@ fn read_sz_or_ord(
 }
 
 /// A template's string or ordinal, the string as the UTF-16 it is
-/// (#677).
+/// (#677), at a whole address (#2161).
 fn read_sz_or_ord_wide(
     memory: &mut dyn GuestMemory,
     cursor: &mut u64,
@@ -455,8 +455,9 @@ pub struct TemplateItem {
     pub title: Vec<u8>,
     /// The title as UTF-16 when it says more than `title` (#677).
     pub title_wide: Vec<u16>,
-    /// Creation data (the item's extra bytes), or 0.
-    pub extra_va: u32,
+    /// Creation data (the item's extra bytes), or 0. Whole: in a 64-bit
+    /// program's template it may be above 4 GiB (#2161).
+    pub extra_va: u64,
 }
 
 /// The font a dialog template names (DS_SETFONT): its point size and
@@ -496,8 +497,9 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
 }
 
 /// [`parse_template`] at a whole address: a 64-bit program's in-memory
-/// template (DialogBoxIndirectParam) may be above 4 GiB (#2028). An
-/// item's creation data there has no 32-bit address: none is passed.
+/// template (DialogBoxIndirectParam) may be above 4 GiB (#2028); its
+/// strings and its items' creation data are read (and kept) where they
+/// are (#2161).
 pub fn parse_template_at(memory: &mut dyn GuestMemory, template: u64) -> Option<DialogTemplate> {
     use crate::win32::GuestMemoryAt;
     let read16 = |memory: &mut dyn GuestMemory, va: u64| memory.read_bytes_at(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
@@ -552,9 +554,9 @@ pub fn parse_template_at(memory: &mut dyn GuestMemory, template: u64) -> Option<
         cursor = next;
         let (class_ord, class_text) = read_sz_or_ord(memory, &mut cursor);
         let (title_ord, title_text) = read_sz_or_ord_wide(memory, &mut cursor);
-        let extra = read16(memory, cursor) as u32;
-        let extra_va = if extra > 0 { u32::try_from(cursor + 2).unwrap_or(0) } else { 0 };
-        cursor += 2 + u64::from(extra);
+        let extra = u64::from(read16(memory, cursor));
+        let extra_va = if extra > 0 { cursor + 2 } else { 0 };
+        cursor += 2 + extra;
         let class = match class_ord {
             Some(0x80) => "Button".to_string(),
             Some(0x81) => "Edit".to_string(),
@@ -601,13 +603,14 @@ pub fn create_dialog(
     dlg_proc: u32,
     param: u32,
 ) -> u32 {
-    create_dialog_at(ctx, memory, instance, u64::from(template), owner, dlg_proc, param)
+    create_dialog_at(ctx, memory, instance, u64::from(template), owner, dlg_proc, u64::from(param))
 }
 
-/// [`create_dialog`] of a template at a whole address (#2028).
-pub fn create_dialog_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, template: u64, owner: u32, dlg_proc: u32, param: u32) -> u32 {
+/// [`create_dialog`] of a template at a whole address (#2028), with a
+/// whole dwInitParam: a 64-bit program's (#2161).
+pub fn create_dialog_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, template: u64, owner: u32, dlg_proc: u32, param: u64) -> u32 {
     match parse_template_at(memory, template) {
-        Some(template) => create_dialog_from(ctx, memory, instance, &template, owner, dlg_proc, param),
+        Some(template) => create_dialog_from_whole(ctx, memory, instance, &template, owner, dlg_proc, param),
         None => 0,
     }
 }
@@ -645,6 +648,27 @@ pub fn create_dialog_from(
     dlg_proc: u32,
     param: u32,
 ) -> u32 {
+    create_dialog_from_whole(ctx, memory, instance, template, owner, dlg_proc, u64::from(param))
+}
+
+/// [`create_dialog_from`] with a whole dwInitParam (#2161): a 64-bit
+/// program's above 4 GiB is the dialog's lpCreateParams and WM_INITDIALOG's
+/// lParam whole, and so are its controls' creation data.
+#[allow(clippy::too_many_arguments)]
+pub fn create_dialog_from_whole(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    instance: u32,
+    template: &DialogTemplate,
+    owner: u32,
+    dlg_proc: u32,
+    whole_param: u64,
+) -> u32 {
+    let param = whole_param as u32;
+    // (What does not fit 32 bits goes into the CREATESTRUCTs whole.)
+    let whole_create = |param: u64, menu: u32| {
+        (param > u64::from(u32::MAX)).then_some(user::WholeCreate { class: 0, title: 0, menu: u64::from(menu), instance: u64::from(instance), param })
+    };
     let DialogTemplate { style, ex_style, x, y, cx, cy, .. } = *template;
     let title = template.title.clone();
     // The template's font (DS_SETFONT), which its controls are given and
@@ -725,6 +749,7 @@ pub fn create_dialog_from(
             parent: owner,
             instance,
             param,
+            whole: whole_create(whole_param, 0),
             ..CreateParams::default()
         },
     );
@@ -780,7 +805,8 @@ pub fn create_dialog_from(
                 parent: hwnd,
                 menu: item.id,
                 instance,
-                param: item.extra_va,
+                param: item.extra_va as u32,
+                whole: whole_create(item.extra_va, item.id),
                 ..CreateParams::default()
             },
         );
@@ -789,7 +815,13 @@ pub fn create_dialog_from(
         }
     }
     let first = tab_controls(ctx, hwnd).first().copied().unwrap_or(0);
-    let focus_default = send(ctx, memory, hwnd, WM_INITDIALOG, first, param);
+    // (dwInitParam whole to a 64-bit program's procedure:
+    // `x64::message_params` finds the message relayed.)
+    let focus_default = if whole_param > u64::from(u32::MAX) {
+        crate::win32::x64::as_call(ctx, &[u64::from(WM_INITDIALOG), u64::from(first), whole_param], || send(ctx, memory, hwnd, WM_INITDIALOG, first, param))
+    } else {
+        send(ctx, memory, hwnd, WM_INITDIALOG, first, param)
+    };
     if !is_window(ctx, hwnd) {
         return 0;
     }

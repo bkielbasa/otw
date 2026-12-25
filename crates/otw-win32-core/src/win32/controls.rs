@@ -416,12 +416,16 @@ pub fn dispatch(
     // is no NULL, under 0x10000 no resource ID (#2028).
     let arg = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     match name {
+        // A 64-bit program's template (or its name, an ID only when the
+        // whole value is under 0x10000) and dwInitParam whole, its module
+        // as the subsystem knows it (#2161).
         "DialogBoxParamA" | "CreateDialogParamA" => {
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
             let template_name = user::res_name_at(memory, arg(1));
             let Some((template, _)) = user::find_resource_any(
                 ctx,
                 memory,
-                args[0],
+                instance,
                 &user::ResName::Id(5),
                 &template_name,
             ) else {
@@ -432,7 +436,7 @@ pub fn dispatch(
                     0
                 });
             };
-            let dialog = create_dialog(ctx, memory, args[0], template, args[2], args[3], args[4]);
+            let dialog = create_dialog_at(ctx, memory, instance, u64::from(template), args[2], args[3], arg(4));
             if name == "CreateDialogParamA" {
                 return ok(dialog);
             }
@@ -442,7 +446,8 @@ pub fn dispatch(
             ok(run_modal(ctx, memory, dialog, args[2]))
         }
         "DialogBoxIndirectParamA" | "CreateDialogIndirectParamA" => {
-            let dialog = create_dialog_at(ctx, memory, args[0], arg(1), args[2], args[3], args[4]);
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            let dialog = create_dialog_at(ctx, memory, instance, arg(1), args[2], args[3], arg(4));
             if name == "CreateDialogIndirectParamA" {
                 return ok(dialog);
             }
@@ -598,6 +603,9 @@ mod dialog_tests;
 
 #[cfg(test)]
 mod high_tests;
+
+#[cfg(test)]
+mod dialog_high_tests;
 
 #[cfg(test)]
 mod tests;

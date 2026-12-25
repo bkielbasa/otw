@@ -17,7 +17,7 @@ use crate::win32::{
     controls::{self, DialogTemplate, TemplateFont, TemplateItem},
     unicode,
     user::{self, ResName},
-    ApiContext, ApiOutcome, GuestMemory,
+    ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
 
 mod propsheet;
@@ -96,12 +96,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let value = match name {
-        "PropertySheetW" => property_sheet(ctx, memory, args[0], true),
-        "PropertySheetA" | "PropertySheet" => property_sheet(ctx, memory, args[0], false),
+        // (A 64-bit program's PROPSHEETHEADER and PROPSHEETPAGE whole: they
+        // may be above 4 GiB, #2161.)
+        "PropertySheetW" => property_sheet_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), true),
+        "PropertySheetA" | "PropertySheet" => property_sheet_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), false),
         "CreatePropertySheetPageW" | "CreatePropertySheetPageA" | "CreatePropertySheetPage" => {
-            // An HPROPSHEETPAGE is a copy of the PROPSHEETPAGE.
-            let size = memory.read_u32(args[0]).unwrap_or(0).clamp(40, 160);
-            let bytes = memory.read_bytes(args[0], size as usize).unwrap_or_default();
+            // An HPROPSHEETPAGE is a copy of the PROPSHEETPAGE (OTW's,
+            // below 4 GiB).
+            let psp = crate::win32::x64::whole_arg(ctx, args, 0);
+            let size = memory.read_u32_at(psp).unwrap_or(0).clamp(40, 160);
+            let bytes = memory.read_bytes_at(psp, size as usize).unwrap_or_default();
             let copy = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
             let _ = memory.write_bytes(copy, &bytes);
             if name == "CreatePropertySheetPageW" {
@@ -219,3 +223,6 @@ mod tests;
 
 #[cfg(test)]
 mod listview_high_tests;
+
+#[cfg(test)]
+mod propsheet_high_tests;

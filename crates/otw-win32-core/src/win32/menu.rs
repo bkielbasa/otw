@@ -77,8 +77,8 @@ pub fn load_menu_template(
 }
 
 /// [`load_menu_template`] at a whole address: LoadMenuIndirect's template
-/// in a 64-bit program's memory may be above 4 GiB (#2028).
-fn load_menu_template_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> u32 {
+/// in a 64-bit program's memory may be above 4 GiB (#2028, #2161).
+pub fn load_menu_template_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> u32 {
     let version = memory
         .read_bytes_at(va, 4)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
@@ -525,13 +525,13 @@ pub fn dispatch(
         }
         "CreateMenu" => ok(new_menu(ctx, false)),
         "CreatePopupMenu" => ok(new_menu(ctx, true)),
-        "LoadMenuA" => {
-            let name = user::res_name_at(memory, arg(1));
-            ok(load_menu_named(ctx, memory, args[0], name))
-        }
-        "LoadMenuW" => {
-            let name = user::res_name_wide_at(memory, arg(1));
-            ok(load_menu_named(ctx, memory, args[0], name))
+        // A 64-bit program's name (an ID only when the whole value is
+        // under 0x10000) or template whole, its module as the subsystem
+        // knows it (#2161).
+        "LoadMenuA" | "LoadMenuW" => {
+            let name = if name == "LoadMenuW" { user::res_name_wide_at(memory, arg(1)) } else { user::res_name_at(memory, arg(1)) };
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            ok(load_menu_named(ctx, memory, instance, name))
         }
         "LoadMenuIndirectA" | "LoadMenuIndirectW" => ok(load_menu_template_at(ctx, memory, arg(0))),
         "DestroyMenu" => {
@@ -840,7 +840,11 @@ pub fn dispatch(
             }
             ok(track_popup(ctx, memory, menu, flags, x, y, owner))
         }
-        "LoadAcceleratorsA" => ok(load_accelerators(ctx, memory, args[0], arg(1))),
+        // (The name whole, #2161; LoadAcceleratorsW's is a copy of OTW's.)
+        "LoadAcceleratorsA" => {
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            ok(load_accelerators(ctx, memory, instance, arg(1)))
+        }
         "DestroyAcceleratorTable" => {
             ctx.shared.borrow_mut().gui.accelerators.remove(&args[0]);
             ok(1)

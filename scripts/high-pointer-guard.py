@@ -820,6 +820,13 @@ GUARDED = {
     "InitializeSecurityContextW", "InitializeSecurityContextA", "QueryContextAttributesW",
     "QueryContextAttributesA", "EncryptMessage", "DecryptMessage", "ApplyControlToken",
     "DeleteSecurityContext", "FreeCredentialsHandle", "FreeContextBuffer",
+    # #2161: dialog templates in the program's memory (and their names),
+    # menu templates and names, accelerator names, property sheets.
+    "CreateDialogIndirectParamA", "CreateDialogIndirectParamW", "DialogBoxIndirectParamA",
+    "DialogBoxIndirectParamW", "CreateDialogParamA", "DialogBoxParamA", "LoadMenuIndirectA",
+    "LoadMenuIndirectW", "LoadMenuA", "LoadMenuW", "LoadAcceleratorsA", "LoadAcceleratorsW",
+    "PropertySheetA", "PropertySheetW", "PropertySheet", "CreatePropertySheetPageA",
+    "CreatePropertySheetPageW", "CreatePropertySheetPage",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

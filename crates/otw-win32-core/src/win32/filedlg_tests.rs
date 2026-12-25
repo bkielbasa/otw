@@ -1033,6 +1033,7 @@ fn a_template_goes_below_the_standard_controls_or_around_stc32() {
         file: "C:\\Dokumenty\\".into(),
         flags: OFN_EXPLORER | OFN_ENABLETEMPLATEHANDLE | OFN_HIDEREADONLY,
         instance: TEMPLATE,
+        template: u64::from(TEMPLATE),
         ..Request::default()
     };
     let plain = open(&ctx, &mut memory, &Request { flags: OFN_EXPLORER | OFN_HIDEREADONLY, ..request.clone() }, 0).unwrap().0;
@@ -1082,6 +1083,7 @@ fn a_sizable_dialog_places_its_controls_for_its_new_size() {
         file: "C:\\Dokumenty\\".into(),
         flags: OFN_EXPLORER | OFN_ENABLETEMPLATEHANDLE | OFN_HIDEREADONLY | OFN_ENABLESIZING,
         instance: TEMPLATE,
+        template: u64::from(TEMPLATE),
         ..Request::default()
     };
     let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
