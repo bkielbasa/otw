@@ -174,10 +174,14 @@ pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
             Notice::Event(handle) => {
                 let _ = api(ctx, memory, "KERNEL32.dll", "SetEvent", &[handle]);
             }
+            // (A 64-bit program's WAVEHDR above 4 GiB, WOM_DONE's and
+            // WIM_DATA's lParam: in flight, retrieved whole, #2028.)
             Notice::Window { hwnd, message, wparam, lparam } => {
+                crate::win32::x64::in_flight(ctx, hwnd, message, wparam, lparam);
                 let _ = api(ctx, memory, "USER32.dll", "PostMessageA", &[hwnd, message, wparam as u32, lparam as u32]);
             }
             Notice::Thread { thread, message, wparam, lparam } => {
+                crate::win32::x64::in_flight(ctx, 0, message, wparam, lparam);
                 let _ = api(ctx, memory, "USER32.dll", "PostThreadMessageA", &[thread, message, wparam as u32, lparam as u32]);
             }
             Notice::Function { function, args } => {

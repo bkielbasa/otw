@@ -23,7 +23,7 @@ use std::collections::{HashMap, VecDeque};
 use super::{Notice, State};
 use crate::{
     audio::{format::Format, mixer, wav},
-    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 pub const MMSYSERR_NOERROR: u32 = 0;
@@ -92,7 +92,7 @@ pub struct WaveOut {
     notify: Notify,
     /// Buffers written and not yet done: (WAVEHDR address, the stream's
     /// frame count when its last frame has played).
-    queue: VecDeque<(u32, u64)>,
+    queue: VecDeque<(u64, u64)>,
     /// Frames written since the device opened (or was reset).
     written: u64,
     paused: bool,
@@ -105,9 +105,9 @@ pub struct WaveIn {
     pub stream: u32,
     pub format: Format,
     notify: Notify,
-    /// Buffers added and not yet done (WAVEHDR addresses), the first
-    /// being filled.
-    queue: VecDeque<u32>,
+    /// Buffers added and not yet done (WAVEHDR addresses, whole: a 64-bit
+    /// program's may be above 4 GiB, #2028), the first being filled.
+    queue: VecDeque<u64>,
     /// Bytes in the first buffer so far.
     filled: u32,
     started: bool,
@@ -258,13 +258,14 @@ fn recorded_field(memory: &dyn GuestMemory) -> u32 {
     header_fields(memory).0 + 4
 }
 
-fn read_flags(memory: &mut dyn GuestMemory, header: u32) -> u32 {
-    memory.read_u32(header + header_fields(memory).1).unwrap_or(0)
+fn read_flags(memory: &mut dyn GuestMemory, header: u64) -> u32 {
+    let at = header + u64::from(header_fields(memory).1);
+    memory.read_u32_at(at).unwrap_or(0)
 }
 
-fn write_flags(memory: &mut dyn GuestMemory, header: u32, flags: u32) {
-    let at = header + header_fields(memory).1;
-    let _ = memory.write_u32(at, flags);
+fn write_flags(memory: &mut dyn GuestMemory, header: u64, flags: u32) {
+    let at = header + u64::from(header_fields(memory).1);
+    let _ = memory.write_u32_at(at, flags);
 }
 
 /// The notice for `message` by a device's callback.
@@ -299,7 +300,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let caps = input_caps(name.ends_with('W'));
             let size = (p(2) as usize).min(caps.len());
-            let _ = memory.write_bytes(p(1), &caps[..size]);
+            let _ = memory.write_bytes_at(arg(1), &caps[..size]);
             ok(MMSYSERR_NOERROR)
         }
         name if name.starts_with("waveIn") => wave_in(ctx, memory, name, a, count),
@@ -310,11 +311,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let caps = device_caps(name.ends_with('W'));
             let size = (p(2) as usize).min(caps.len());
-            let _ = memory.write_bytes(p(1), &caps[..size]);
+            let _ = memory.write_bytes_at(arg(1), &caps[..size]);
             ok(MMSYSERR_NOERROR)
         }
-        "waveOutGetErrorTextA" | "waveOutGetErrorTextW" => ok(write_error_text(memory, p(0), p(1), p(2), name.ends_with('W'))),
-        "waveOutOpen" => ok(open(ctx, memory, p(0), p(1), p(2), arg(3), arg(4), p(5))),
+        "waveOutGetErrorTextA" | "waveOutGetErrorTextW" => ok(write_error_text(memory, p(0), arg(1), p(2), name.ends_with('W'))),
+        "waveOutOpen" => ok(open(ctx, memory, arg(0), p(1), arg(2), arg(3), arg(4), p(5))),
         "waveOutClose" => {
             let handle = p(0);
             let Some(device) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_outs.get(&handle).map(|d| (d.queue.len(), d.stream)) else {
@@ -335,21 +336,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !owns(ctx, p(0)) {
                 return ok(MMSYSERR_INVALHANDLE);
             }
-            if p(1) == 0 {
+            if arg(1) == 0 {
                 return ok(MMSYSERR_INVALPARAM);
             }
-            let flags = read_flags(memory, p(1));
+            let flags = read_flags(memory, arg(1));
             if name == "waveOutPrepareHeader" {
-                write_flags(memory, p(1), flags | WHDR_PREPARED);
+                write_flags(memory, arg(1), flags | WHDR_PREPARED);
             } else {
                 if flags & WHDR_INQUEUE != 0 {
                     return ok(WAVERR_STILLPLAYING);
                 }
-                write_flags(memory, p(1), flags & !WHDR_PREPARED);
+                write_flags(memory, arg(1), flags & !WHDR_PREPARED);
             }
             ok(MMSYSERR_NOERROR)
         }
-        "waveOutWrite" => ok(write(ctx, memory, p(0), p(1))),
+        "waveOutWrite" => ok(write(ctx, memory, p(0), arg(1))),
         "waveOutPause" | "waveOutRestart" => {
             let pause = name == "waveOutPause";
             let mut shared = ctx.shared.borrow_mut();
@@ -371,9 +372,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(MMSYSERR_INVALPARAM);
             }
             let played = mixer::with(|m| m.played(stream));
-            let (kind, value) = position(memory.read_u32(p(1)).unwrap_or(0), played, &format);
-            let _ = memory.write_u32(p(1), kind);
-            let _ = memory.write_u32(p(1) + 4, value);
+            let (kind, value) = position(memory.read_u32_at(arg(1)).unwrap_or(0), played, &format);
+            let _ = memory.write_u32_at(arg(1), kind);
+            let _ = memory.write_u32_at(arg(1) + 4, value);
             ok(MMSYSERR_NOERROR)
         }
         "waveOutGetVolume" => {
@@ -381,7 +382,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some(device) => mixer::with(|m| m.stream(device.stream).map(|s| to_word(s.volume))).unwrap_or(u32::MAX),
                 None => ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_volume.unwrap_or(u32::MAX),
             };
-            let _ = memory.write_u32(p(1), volume);
+            let _ = memory.write_u32_at(arg(1), volume);
             ok(MMSYSERR_NOERROR)
         }
         "waveOutSetVolume" => {
@@ -415,17 +416,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !owns(ctx, p(0)) {
                 return ok(MMSYSERR_INVALHANDLE);
             }
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             ok(MMSYSERR_NOERROR)
         }
         "waveOutMessage" | "waveOutGetPitch" | "waveOutSetPitch" | "waveOutGetPlaybackRate" | "waveOutSetPlaybackRate" => {
             ok(MMSYSERR_NOTSUPPORTED)
         }
-        "PlaySoundA" | "PlaySound" => ok(play_sound(ctx, memory, p(0), p(1), p(2), false)),
-        "PlaySoundW" => ok(play_sound(ctx, memory, p(0), p(1), p(2), true)),
+        "PlaySoundA" | "PlaySound" => ok(play_sound(ctx, memory, arg(0), p(1), p(2), false)),
+        "PlaySoundW" => ok(play_sound(ctx, memory, arg(0), p(1), p(2), true)),
         // sndPlaySound(sound, flags): PlaySound without a module.
-        "sndPlaySoundA" => ok(play_sound(ctx, memory, p(0), 0, p(1), false)),
-        "sndPlaySoundW" => ok(play_sound(ctx, memory, p(0), 0, p(1), true)),
+        "sndPlaySoundA" => ok(play_sound(ctx, memory, arg(0), 0, p(1), false)),
+        "sndPlaySoundW" => ok(play_sound(ctx, memory, arg(0), 0, p(1), true)),
         _ => None,
     }
 }
@@ -439,7 +440,7 @@ fn owns_in(ctx: &ApiContext, handle: u32) -> bool {
 }
 
 /// `wave*GetErrorText(error, text, capacity)`.
-fn write_error_text(memory: &mut dyn GuestMemory, error: u32, at: u32, capacity: u32, wide: bool) -> u32 {
+fn write_error_text(memory: &mut dyn GuestMemory, error: u32, at: u64, capacity: u32, wide: bool) -> u32 {
     let text = error_text(error);
     let capacity = capacity as usize;
     if capacity == 0 || at == 0 {
@@ -447,11 +448,11 @@ fn write_error_text(memory: &mut dyn GuestMemory, error: u32, at: u32, capacity:
     }
     if wide {
         let units: Vec<u16> = text.encode_utf16().take(capacity - 1).collect();
-        unicode::write_wide(memory, at, &units, true);
+        unicode::write_wide_at(memory, at, &units, true);
     } else {
         let mut bytes: Vec<u8> = text.bytes().take(capacity - 1).collect();
         bytes.push(0);
-        let _ = memory.write_bytes(at, &bytes);
+        let _ = memory.write_bytes_at(at, &bytes);
     }
     MMSYSERR_NOERROR
 }
@@ -536,7 +537,7 @@ fn error_text(code: u32) -> &'static str {
 
 /// `waveOutOpen(&handle, device, format, callback, instance, flags)`.
 #[allow(clippy::too_many_arguments)]
-fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, device: u32, format: u32, callback: u64, instance: u64, flags: u32) -> u32 {
+fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, device: u32, format: u64, callback: u64, instance: u64, flags: u32) -> u32 {
     if device != 0 && device != WAVE_MAPPER {
         return MMSYSERR_BADDEVICEID;
     }
@@ -569,7 +570,7 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, device: u32, f
     tell(notices, callbacks, notify, handle, WOM_OPEN, 0);
     wave_outs.insert(handle, device);
     drop(shared);
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     MMSYSERR_NOERROR
 }
 
@@ -595,9 +596,9 @@ fn notify_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, callb
 }
 
 /// A WAVEFORMATEX a program gave, if the mixer and recorder take it.
-fn read_format(memory: &mut dyn GuestMemory, format: u32) -> Option<Format> {
-    let size = memory.read_u32(format + 16).map_or(0, |cb| cb & 0xFFFF);
-    let bytes = memory.read_bytes(format, 18 + size.min(64) as usize).unwrap_or_default();
+fn read_format(memory: &mut dyn GuestMemory, format: u64) -> Option<Format> {
+    let size = memory.read_u32_at(format + 16).map_or(0, |cb| cb & 0xFFFF);
+    let bytes = memory.read_bytes_at(format, 18 + size.min(64) as usize).unwrap_or_default();
     Format::parse(&bytes).filter(Format::supported)
 }
 
@@ -609,8 +610,8 @@ fn wave_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]
     let handle = p(0);
     let known = owns_in(ctx, handle);
     match name {
-        "waveInOpen" => ok(open_in(ctx, memory, p(0), p(1), p(2), arg(3), arg(4), p(5))),
-        "waveInGetErrorTextA" | "waveInGetErrorTextW" => ok(write_error_text(memory, p(0), p(1), p(2), name.ends_with('W'))),
+        "waveInOpen" => ok(open_in(ctx, memory, arg(0), p(1), arg(2), arg(3), arg(4), p(5))),
+        "waveInGetErrorTextA" | "waveInGetErrorTextW" => ok(write_error_text(memory, p(0), arg(1), p(2), name.ends_with('W'))),
         _ if !known => ok(MMSYSERR_INVALHANDLE),
         "waveInClose" => {
             let busy = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_ins.get(&handle).is_some_and(|d| !d.queue.is_empty());
@@ -626,22 +627,22 @@ fn wave_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]
             ok(MMSYSERR_NOERROR)
         }
         "waveInPrepareHeader" | "waveInUnprepareHeader" => {
-            if p(1) == 0 {
+            if arg(1) == 0 {
                 return ok(MMSYSERR_INVALPARAM);
             }
-            let flags = read_flags(memory, p(1));
+            let flags = read_flags(memory, arg(1));
             if name == "waveInPrepareHeader" {
-                write_flags(memory, p(1), flags | WHDR_PREPARED);
+                write_flags(memory, arg(1), flags | WHDR_PREPARED);
             } else {
                 if flags & WHDR_INQUEUE != 0 {
                     return ok(WAVERR_STILLPLAYING);
                 }
-                write_flags(memory, p(1), flags & !WHDR_PREPARED);
+                write_flags(memory, arg(1), flags & !WHDR_PREPARED);
             }
             ok(MMSYSERR_NOERROR)
         }
         "waveInAddBuffer" => {
-            let header = p(1);
+            let header = arg(1);
             if header == 0 {
                 return ok(MMSYSERR_INVALPARAM);
             }
@@ -652,8 +653,8 @@ fn wave_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]
             if flags & WHDR_INQUEUE != 0 {
                 return ok(WAVERR_STILLPLAYING);
             }
-            let at = header + recorded_field(memory);
-            let _ = memory.write_u32(at, 0);
+            let at = header + u64::from(recorded_field(memory));
+            let _ = memory.write_u32_at(at, 0);
             write_flags(memory, header, (flags | WHDR_INQUEUE) & !WHDR_DONE);
             if let Some(device) = ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().wave_ins.get_mut(&handle) {
                 device.queue.push_back(header);
@@ -704,13 +705,13 @@ fn wave_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]
                 return ok(MMSYSERR_INVALPARAM);
             }
             let recorded = crate::audio::input::with(|r| r.recorded(stream));
-            let (kind, value) = position(memory.read_u32(p(1)).unwrap_or(0), recorded, &format);
-            let _ = memory.write_u32(p(1), kind);
-            let _ = memory.write_u32(p(1) + 4, value);
+            let (kind, value) = position(memory.read_u32_at(arg(1)).unwrap_or(0), recorded, &format);
+            let _ = memory.write_u32_at(arg(1), kind);
+            let _ = memory.write_u32_at(arg(1) + 4, value);
             ok(MMSYSERR_NOERROR)
         }
         "waveInGetID" => {
-            let _ = memory.write_u32(p(1), 0);
+            let _ = memory.write_u32_at(arg(1), 0);
             ok(MMSYSERR_NOERROR)
         }
         _ => ok(MMSYSERR_NOTSUPPORTED),
@@ -719,7 +720,7 @@ fn wave_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]
 
 /// `waveInOpen(&handle, device, format, callback, instance, flags)`.
 #[allow(clippy::too_many_arguments)]
-fn open_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, device: u32, format: u32, callback: u64, instance: u64, flags: u32) -> u32 {
+fn open_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, device: u32, format: u64, callback: u64, instance: u64, flags: u32) -> u32 {
     if device != 0 && device != WAVE_MAPPER {
         return MMSYSERR_BADDEVICEID;
     }
@@ -743,18 +744,18 @@ fn open_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, device: u32
     tell(notices, callbacks, notify, handle, WIM_OPEN, 0);
     wave_ins.insert(handle, device);
     drop(shared);
-    let _ = memory.write_ptr(out, u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     MMSYSERR_NOERROR
 }
 
 /// Give back the buffer being filled (if it has anything, or `all`), or
 /// every buffer (`all`), done, with what was recorded into them.
 fn finish_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, all: bool) {
-    let done: Vec<u32> = {
+    let done: Vec<u64> = {
         let mut shared = ctx.shared.borrow_mut();
         let State { wave_ins, notices, callbacks, .. } = shared.ext.get_mut::<crate::win32::audio::State>();
         let Some(device) = wave_ins.get_mut(&handle) else { return };
-        let done: Vec<u32> = if all {
+        let done: Vec<u64> = if all {
             device.queue.drain(..).collect()
         } else if device.filled > 0 {
             device.queue.pop_front().into_iter().collect()
@@ -763,7 +764,7 @@ fn finish_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, all: b
         };
         device.filled = 0;
         for &header in &done {
-            tell(notices, callbacks, device.notify, handle, WIM_DATA, u64::from(header));
+            tell(notices, callbacks, device.notify, handle, WIM_DATA, header);
         }
         done
     };
@@ -777,23 +778,24 @@ fn finish_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, all: b
 /// buffer is done.
 pub fn poll_in(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let handles: Vec<u32> = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_ins.iter().filter(|(_, d)| d.started && !d.queue.is_empty()).map(|(&h, _)| h).collect();
-    let (length_at, recorded_at) = (header_fields(memory).0, recorded_field(memory));
+    let (length_at, recorded_at) = (u64::from(header_fields(memory).0), u64::from(recorded_field(memory)));
     for handle in handles {
         loop {
             let Some((stream, format, header, filled)) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_ins.get(&handle).and_then(|d| Some((d.stream, d.format, *d.queue.front()?, d.filled))) else {
                 break;
             };
             let block = format.block_align() as u32;
-            let length = memory.read_u32(header + length_at).unwrap_or(0) / block * block;
+            let length = memory.read_u32_at(header + length_at).unwrap_or(0) / block * block;
             let want = (length.saturating_sub(filled) / block) as usize;
             let frames = crate::audio::input::with(|r| r.read(stream, want));
             let bytes = crate::audio::format::encode(&frames, &format);
-            let data = memory.read_ptr(header).unwrap_or(0) as u32;
+            // (lpData whole: a 64-bit program's buffer may be above 4 GiB.)
+            let data = memory.read_ptr_at(header).unwrap_or(0);
             if !bytes.is_empty() {
-                let _ = memory.write_bytes(data + filled, &bytes);
+                let _ = memory.write_bytes_at(data + u64::from(filled), &bytes);
             }
             let filled = filled + bytes.len() as u32;
-            let _ = memory.write_u32(header + recorded_at, filled);
+            let _ = memory.write_u32_at(header + recorded_at, filled);
             let full = filled + block > length;
             {
                 let mut shared = ctx.shared.borrow_mut();
@@ -805,7 +807,7 @@ pub fn poll_in(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
                 }
                 device.queue.pop_front();
                 device.filled = 0;
-                tell(notices, callbacks, device.notify, handle, WIM_DATA, u64::from(header));
+                tell(notices, callbacks, device.notify, handle, WIM_DATA, header);
             }
             let flags = read_flags(memory, header);
             write_flags(memory, header, (flags & !WHDR_INQUEUE) | WHDR_DONE);
@@ -814,7 +816,7 @@ pub fn poll_in(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 }
 
 /// `waveOutWrite(device, header, size)`.
-fn write(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, header: u32) -> u32 {
+fn write(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, header: u64) -> u32 {
     let Some((stream, format, paused)) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_outs.get(&handle).map(|d| (d.stream, d.format, d.paused)) else {
         return MMSYSERR_INVALHANDLE;
     };
@@ -828,9 +830,10 @@ fn write(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, header: u3
     if flags & WHDR_INQUEUE != 0 {
         return WAVERR_STILLPLAYING;
     }
-    let data = memory.read_ptr(header).unwrap_or(0) as u32;
-    let length = memory.read_u32(header + header_fields(memory).0).unwrap_or(0);
-    let bytes = memory.read_bytes(data, length as usize).unwrap_or_default();
+    // (lpData whole: a 64-bit program's buffer may be above 4 GiB.)
+    let data = memory.read_ptr_at(header).unwrap_or(0);
+    let length = memory.read_u32_at(header + u64::from(header_fields(memory).0)).unwrap_or(0);
+    let bytes = memory.read_bytes_at(data, length as usize).unwrap_or_default();
     let frames = crate::audio::format::decode(&bytes, &format);
     write_flags(memory, header, (flags | WHDR_INQUEUE) & !WHDR_DONE);
     mixer::with(|m| {
@@ -863,9 +866,9 @@ fn reset(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> u32 {
         m.set_running(device.stream, !device.paused);
     });
     device.written = 0;
-    let headers: Vec<u32> = device.queue.drain(..).map(|(h, _)| h).collect();
+    let headers: Vec<u64> = device.queue.drain(..).map(|(h, _)| h).collect();
     for &header in &headers {
-        tell(notices, callbacks, device.notify, handle, WOM_DONE, u64::from(header));
+        tell(notices, callbacks, device.notify, handle, WOM_DONE, header);
     }
     drop(shared);
     for header in headers {
@@ -879,7 +882,7 @@ fn reset(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> u32 {
 /// stream when it has played.
 pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     poll_in(ctx, memory);
-    let mut done: Vec<u32> = Vec::new();
+    let mut done: Vec<u64> = Vec::new();
     {
         let mut shared = ctx.shared.borrow_mut();
         let State { wave_outs, notices, play_sound, callbacks, .. } = shared.ext.get_mut::<crate::win32::audio::State>();
@@ -895,7 +898,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
                     }
                     device.queue.pop_front();
                     done.push(header);
-                    tell(notices, callbacks, device.notify, handle, WOM_DONE, u64::from(header));
+                    tell(notices, callbacks, device.notify, handle, WOM_DONE, header);
                 }
             }
             if let Some(stream) = *play_sound {
@@ -951,21 +954,21 @@ fn is_alias(name: &str) -> bool {
 
 /// A sound's WAV bytes, by what PlaySound was given; Err(true) when it is
 /// an alias with no file (the default sound plays).
-fn sound_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u32, module: u32, flags: u32, wide: bool) -> Result<Vec<u8>, bool> {
+fn sound_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u64, module: u32, flags: u32, wide: bool) -> Result<Vec<u8>, bool> {
     if flags & SND_RESOURCE == SND_RESOURCE {
         return resource(ctx, memory, module, sound, wide).ok_or(false);
     }
     if flags & SND_MEMORY != 0 {
-        let size = memory.read_u32(sound + 4).unwrap_or(0).min(256 << 20);
-        return memory.read_bytes(sound, size as usize + 8).ok_or(false);
+        let size = memory.read_u32_at(sound + 4).unwrap_or(0).min(256 << 20);
+        return memory.read_bytes_at(sound, size as usize + 8).ok_or(false);
     }
     if flags & SND_ALIAS_ID == SND_ALIAS_ID {
         return Err(true);
     }
     let name = if wide {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, sound))
+        String::from_utf16_lossy(&unicode::read_wstr_at(memory, sound))
     } else {
-        String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, sound)).into_owned()
+        String::from_utf8_lossy(&crate::win32::crt::read_path_at(ctx, memory, sound)).into_owned()
     };
     let alias = flags & SND_ALIAS != 0 || (flags & SND_FILENAME == 0 && is_alias(&name));
     let path = if alias {
@@ -994,7 +997,7 @@ fn read_sound_file(ctx: &ApiContext, name: &str) -> Option<Vec<u8>> {
 }
 
 /// A WAVE resource of a module.
-fn resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, name: u32, wide: bool) -> Option<Vec<u8>> {
+fn resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, name: u64, wide: bool) -> Option<Vec<u8>> {
     let kind = ctx.shared.borrow_mut().heap.alloc(16)?;
     if wide {
         unicode::write_wide(memory, kind, &"WAVE".encode_utf16().collect::<Vec<_>>(), true);
@@ -1002,7 +1005,9 @@ fn resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, name: u
         let _ = memory.write_bytes(kind, b"WAVE\0");
     }
     let find = if wide { "FindResourceW" } else { "FindResourceA" };
-    let found = super::api(ctx, memory, "KERNEL32.dll", find, &[module, name, kind]);
+    // (The name whole, as the call's own: a 64-bit program's above 4 GiB.)
+    let whole = [u64::from(module), name, u64::from(kind)];
+    let found = crate::win32::x64::as_call(ctx, &whole, || super::api(ctx, memory, "KERNEL32.dll", find, &[module, name as u32, kind]));
     ctx.shared.borrow_mut().heap.free(kind);
     if found == 0 {
         return None;
@@ -1014,7 +1019,7 @@ fn resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, name: u
 }
 
 /// `PlaySound(sound, module, flags)`: whether the sound plays.
-fn play_sound(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u32, module: u32, flags: u32, wide: bool) -> u32 {
+fn play_sound(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u64, module: u32, flags: u32, wide: bool) -> u32 {
     if sound == 0 && flags & SND_ALIAS_ID != SND_ALIAS_ID {
         stop(ctx);
         return 1;
@@ -1098,7 +1103,7 @@ mod tests {
     }
 
     fn flags(memory: &mut Sparse, at: u32) -> u32 {
-        read_flags(memory, at)
+        read_flags(memory, u64::from(at))
     }
 
     fn open(ctx: &ApiContext, memory: &mut Sparse, callback: u64, flags: u64) -> u32 {
@@ -1493,3 +1498,7 @@ mod tests {
         assert_eq!(memory.calls, vec![(HIGH + 0x40, vec![0x10, WOM_CLOSE as u64, 0x77, 0, 0])]);
     }
 }
+
+#[cfg(test)]
+#[path = "winmm_high_tests.rs"]
+mod high_tests;
