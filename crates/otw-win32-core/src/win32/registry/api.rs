@@ -29,7 +29,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegDeleteKeyTransacted" => 6,
         "RegOpenKeyTransacted" => 7,
         "RegCreateKeyTransacted" => 11,
-        _ => return None,
+        // RegConnectRegistry and the hive files (#2162).
+        _ => return super::connect::arg_count(base),
     })
 }
 
@@ -161,6 +162,9 @@ pub fn dispatch(
     // be above 4 GiB (#1962).
     let whole: Vec<u64> = (0..args.len()).map(|i| crate::win32::x64::whole_arg(ctx, args, i)).collect();
     let w = |i: usize| whole_at(args, &whole, i);
+    if let Some(outcome) = super::connect::dispatch(ctx, memory, name, args, &w) {
+        return Some(outcome);
+    }
     if name == "RegOpenCurrentUser" {
         if w(1) == 0 {
             return Some(ApiOutcome::new(INVALID_PARAMETER, count));

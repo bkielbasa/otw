@@ -90,7 +90,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FormatMessageA" => 7,
         "CharPrevExA" => 4,
         "QueryDosDeviceA" | "QueryDosDeviceW" => 3,
-        "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
+        "SetGraphicsMode" | "GetLogicalDriveStringsA" | "ExcludeUpdateRgn"
         | "GetWindowWord" | "DdeAccessData" | "WNetConnectionDialog"
         | "LZCopy" => 2,
         "MakeCriticalSectionGlobal" => 1,
@@ -115,7 +115,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ReadProcessMemory" | "MoveFileWithProgressA" => 5,
         "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError"
         | "LZClose" => 1,
-        "RegLoadKeyA" | "RegSaveKeyA" | "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
+        "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
         | "CreateDiscardableBitmap" | "LZOpenFileA" => 3,
         "CreateScalableFontResourceA" => 4,
         "VerFindFileA" => 8,
@@ -503,8 +503,6 @@ pub fn dispatch(
                 0
             }
         }
-        // Registry hives cannot be loaded or saved.
-        "RegLoadKeyA" | "RegUnLoadKeyA" | "RegSaveKeyA" => 120,
         // (from, to, flags) and (from, to, progress routine, its data, flags).
         "MoveFileExA" | "MoveFileWithProgressA" => {
             let (from, to) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1));

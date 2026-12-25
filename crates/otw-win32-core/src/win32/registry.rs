@@ -43,6 +43,7 @@ mod transactions;
 mod hive;
 mod regedit;
 mod api;
+pub mod connect;
 mod broker;
 mod views;
 /// Open keys as NTDLL's key calls see them (#1955).

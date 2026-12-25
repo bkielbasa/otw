@@ -883,6 +883,9 @@ GUARDED = {
     "GetVolumeNameForVolumeMountPointW", "GetVolumeNameForVolumeMountPointA", "FindFirstVolumeW",
     "FindFirstVolumeA", "FindNextVolumeW", "FindNextVolumeA", "GetVolumePathNamesForVolumeNameW",
     "GetVolumePathNamesForVolumeNameA",
+    # RegConnectRegistry and the hive files (registry/connect.rs).
+    "RegConnectRegistryW", "RegConnectRegistryA", "RegSaveKeyW", "RegSaveKeyA", "RegSaveKeyExW",
+    "RegSaveKeyExA", "RegLoadKeyW", "RegLoadKeyA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
