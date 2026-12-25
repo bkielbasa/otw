@@ -1,0 +1,544 @@
+//! SETUPAPI's device information sets (#192, #1799, #2071).
+//!
+//! A set (`HDEVINFO`) is an object of the process: a list of devices,
+//! made by `SetupDiGetClassDevs` (the devices of a class, of an
+//! enumerator, of all classes, or those with interfaces of a class) or
+//! `SetupDiCreateDeviceInfoList` (empty, maybe tied to a class), walked
+//! by `SetupDiEnumDeviceInfo` and `SetupDiEnumDeviceInterfaces` and
+//! freed by `SetupDiDestroyDeviceInfoList`.
+//!
+//! OTW's one device in these sets is the display device (`gpu`): the
+//! Basic Display Driver, the System-class root device
+//! `ROOT\BASICDISPLAY\0000`, with one interface, a display adapter's.
+//! A set for any other class is empty, as a Windows machine's is for a
+//! class it has no devices of (#2071: OBS Studio looks for capture
+//! cards' interfaces at start).
+//!
+//! What Windows answers, measured on GitHub's Windows Server 2022 and
+//! 2025 runners, 32- and 64-bit (scripts/windows-oracle/dev2071.c,
+//! replayed by `devinfo_tests` from `testdata/dev2071-x86.txt` and
+//! `-x64.txt`):
+//!
+//! - `SetupDiGetClassDevs` gives a set, with the last error 0, for any
+//!   class: none of its devices there is an empty set, not a failure.
+//!   A NULL class without `DIGCF_ALLCLASSES` is ERROR_INVALID_PARAMETER;
+//!   `DIGCF_DEFAULT` ERROR_INVALID_FLAGS, with `DIGCF_DEVICEINTERFACE`
+//!   ERROR_NO_DEFAULT_DEVICE_INTERFACE; with `DIGCF_DEVICEINTERFACE` the
+//!   enumerator is an instance ID, and one of no device is
+//!   ERROR_INVALID_DATA; without it the enumerator is an enumerator
+//!   (`ROOT`) or an enumerator and a device (`ROOT\BasicDisplay`): an
+//!   instance ID there, or an empty one, is ERROR_INVALID_DATA and a name
+//!   nothing has an empty set. All failures give INVALID_HANDLE_VALUE.
+//!   Unknown flag bits are ignored. A set made for one class (no
+//!   `DIGCF_ALLCLASSES`, no `DIGCF_DEVICEINTERFACE`) has that class;
+//! - on an empty set both enumerations fail with ERROR_NO_MORE_ITEMS
+//!   whatever their structure (its size, NULL, a NULL interface class);
+//!   on one with devices a NULL structure or class is
+//!   ERROR_INVALID_PARAMETER and a `cbSize` other than the structure's
+//!   (28 for a 32-bit program, 32 for a 64-bit one, both) is
+//!   ERROR_INVALID_USER_BUFFER; past the end, or an interface class the
+//!   devices lack, ERROR_NO_MORE_ITEMS. An interface is active
+//!   (`SPINT_ACTIVE`);
+//! - a NULL set, INVALID_HANDLE_VALUE or memory that is no set is
+//!   ERROR_INVALID_HANDLE for every function;
+//! - a device is named by its `SP_DEVINFO_DATA`'s Reserved field, not
+//!   its DevInst, an interface by its `SP_DEVICE_INTERFACE_DATA`'s: one
+//!   of no device of the set, or a `cbSize` that is wrong, is
+//!   ERROR_INVALID_PARAMETER for `SetupDiGetDeviceRegistryProperty`;
+//! - `SetupDiGetDeviceRegistryProperty`: a property past the last is
+//!   ERROR_INVALID_REG_PROPERTY, one the device lacks ERROR_INVALID_DATA,
+//!   a NULL buffer with a size ERROR_INVALID_USER_BUFFER, too small a
+//!   buffer ERROR_INSUFFICIENT_BUFFER with the type and the size needed
+//!   given (the A function's size is half the W one's);
+//! - `SetupDiGetDeviceInterfaceDetail`'s two calls: with no buffer
+//!   (and a size of 0) ERROR_INSUFFICIENT_BUFFER and the size needed,
+//!   `offsetof(DevicePath)` (4) and the path with its terminator; a NULL
+//!   buffer with a size ERROR_INVALID_USER_BUFFER; a buffer whose
+//!   `cbSize` is not the structure's (A: 5 and W: 6 for a 32-bit program,
+//!   8 for a 64-bit one) ERROR_INVALID_USER_BUFFER; too small a buffer
+//!   ERROR_INSUFFICIENT_BUFFER. The device's SP_DEVINFO_DATA is filled
+//!   in on both calls (a wrong `cbSize` there: ERROR_INVALID_USER_BUFFER).
+//!   The path is `\\?\` and the instance ID in lower case with `#` for
+//!   `\`, `#` and the interface class;
+//! - `SetupDiGetDeviceInstanceId` needs the ID's characters and its
+//!   terminator (ERROR_INSUFFICIENT_BUFFER, the count given);
+//! - `SetupDiGetDeviceInfoListClass` of a set without a class is
+//!   ERROR_NO_ASSOCIATED_CLASS;
+//! - `SetupDiOpenDeviceInterface` puts an interface's device in a set
+//!   by the interface's path (either spelling, SETUPAPI's or CFGMGR32's);
+//!   a path of no interface is ERROR_NO_SUCH_DEVICE_INTERFACE.
+//!   `SetupDiOpenDeviceInfo` puts a device in by its instance ID (any
+//!   case): one of no device is ERROR_NO_SUCH_DEVINST, text that is no
+//!   ID ERROR_INVALID_DEVINST_NAME, a set of another class
+//!   ERROR_CLASS_MISMATCH. Opening one the set has gives it again.
+//!   `SetupDiDeleteDeviceInfo` takes a device out (a second time:
+//!   ERROR_INVALID_PARAMETER); wrong `cbSize`s are
+//!   ERROR_INVALID_USER_BUFFER;
+//! - every success, `SetupDiDestroyDeviceInfoList`'s too, sets the last
+//!   error to 0.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::BTreeMap;
+
+use crate::win32::{gpu, unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
+
+/// The first set's handle (an opaque value; Windows' are heap
+/// addresses).
+pub const FIRST_SET: u32 = 0xD15A_0001;
+/// The display device's DevInst (Windows' are small numbers).
+pub const DISPLAY_DEVINST: u32 = 1;
+/// GUID_DEVINTERFACE_DISPLAY_ADAPTER: the display device's interface.
+pub const DISPLAY_ADAPTER_INTERFACE: &str = "{5b45201d-f2f2-4f3b-85bb-30ff1f953599}";
+/// The display adapter interface's path, as the runners give the Basic
+/// Display Driver's.
+pub const DISPLAY_INTERFACE_PATH: &str = r"\\?\root#basicdisplay#0000#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}";
+
+const DIGCF_DEFAULT: u32 = 0x1;
+const DIGCF_ALLCLASSES: u32 = 0x4;
+const DIGCF_DEVICEINTERFACE: u32 = 0x10;
+const SPINT_ACTIVE: u32 = 1;
+
+const ERROR_INVALID_DATA: u32 = 13;
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+const ERROR_NO_MORE_ITEMS: u32 = 259;
+const ERROR_INVALID_FLAGS: u32 = 1004;
+const ERROR_INVALID_USER_BUFFER: u32 = 1784;
+/// SETUPAPI's own errors (APPLICATION_ERROR_MASK | ERROR_SEVERITY_ERROR).
+const ERROR_NO_ASSOCIATED_CLASS: u32 = 0xE000_0200;
+const ERROR_INVALID_REG_PROPERTY: u32 = 0xE000_0209;
+const ERROR_NO_DEFAULT_DEVICE_INTERFACE: u32 = 0xE000_021A;
+const ERROR_CLASS_MISMATCH: u32 = 0xE000_0201;
+const ERROR_INVALID_DEVINST_NAME: u32 = 0xE000_0205;
+const ERROR_NO_SUCH_DEVINST: u32 = 0xE000_020B;
+const ERROR_NO_SUCH_DEVICE_INTERFACE: u32 = 0xE000_0225;
+/// SPDRP_MAXIMUM_PROPERTY: the first property number there is not.
+const SPDRP_MAXIMUM_PROPERTY: u32 = 0x25;
+/// What marks an interface's Reserved value from its device's.
+const INTERFACE_TOKEN: u32 = 0x8000_0000;
+
+/// One device information set: its class and its devices, each by the
+/// Reserved value its SP_DEVINFO_DATA carries (all of them the display
+/// device: OTW has no other).
+#[derive(Debug, Default)]
+struct Set {
+    class: Option<[u8; 16]>,
+    devices: Vec<u32>,
+}
+
+/// A process's sets.
+#[derive(Debug, Default)]
+pub struct Sets {
+    next: u32,
+    next_token: u32,
+    sets: BTreeMap<u32, Set>,
+}
+
+impl Sets {
+    fn make(&mut self, class: Option<[u8; 16]>) -> u32 {
+        let handle = FIRST_SET + self.next * 0x10;
+        self.next += 1;
+        self.sets.insert(handle, Set { class, devices: Vec::new() });
+        handle
+    }
+
+    fn add_display(&mut self, handle: u32) -> u32 {
+        self.next_token += 1;
+        let token = 0x00DE_0000 + self.next_token;
+        if let Some(set) = self.sets.get_mut(&handle) {
+            set.devices.push(token);
+        }
+        token
+    }
+
+    /// The display device in a set, added if it is not there (opening a
+    /// device a set has gives the one it has).
+    fn open_display(&mut self, handle: u32) -> u32 {
+        match self.sets.get(&handle).and_then(|set| set.devices.first().copied()) {
+            Some(token) => token,
+            None => self.add_display(handle),
+        }
+    }
+}
+
+/// The set a handle names: only low 32-bit values are handed out, so a
+/// 64-bit value with a high half names none.
+fn set_handle(value: u64) -> Option<u32> {
+    u32::try_from(value).ok()
+}
+
+fn with_sets<R>(ctx: &ApiContext, f: impl FnOnce(&mut Sets) -> R) -> R {
+    let mut shared = ctx.shared.borrow_mut();
+    let _ = shared.ext.get::<Sets>();
+    f(shared.ext.find_mut::<Sets>().expect("made above"))
+}
+
+/// The size of SP_DEVINFO_DATA and SP_DEVICE_INTERFACE_DATA (a GUID
+/// between a DWORD and a DWORD and a ULONG_PTR): 28 or 32.
+pub fn data_size(ptr_size: u32) -> u32 {
+    if ptr_size == 8 { 32 } else { 28 }
+}
+
+/// SP_DEVICE_INTERFACE_DETAIL_DATA's `cbSize`: a DWORD and the first
+/// character, padded to a pointer's alignment in a 64-bit program.
+pub fn detail_size(ptr_size: u32, wide: bool) -> u32 {
+    match (ptr_size, wide) {
+        (8, _) => 8,
+        (_, true) => 6,
+        (_, false) => 5,
+    }
+}
+
+/// The bytes `SetupDiGetDeviceInterfaceDetail` needs for `path`: the
+/// DWORD before it, then the path and its terminator.
+pub fn detail_needed(path: &str, wide: bool) -> u32 {
+    let units = path.encode_utf16().count() as u32 + 1;
+    4 + if wide { 2 * units } else { units }
+}
+
+/// The interface classes the display device has.
+fn display_has(interface: [u8; 16]) -> bool {
+    interface == gpu::guid_bytes(DISPLAY_ADAPTER_INTERFACE)
+}
+
+/// What `SetupDiGetClassDevs` lists (whether the display device), or the
+/// error it fails with. `enumerator`: the text given, if any.
+pub fn class_devs(class: Option<[u8; 16]>, enumerator: Option<&str>, flags: u32) -> Result<bool, u32> {
+    let interfaces = flags & DIGCF_DEVICEINTERFACE != 0;
+    if class.is_none() && flags & DIGCF_ALLCLASSES == 0 {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    if flags & DIGCF_DEFAULT != 0 {
+        // The default interface of a class: none is set on OTW's (nor on
+        // the runners' for display adapters).
+        return Err(if interfaces { ERROR_NO_DEFAULT_DEVICE_INTERFACE } else { ERROR_INVALID_FLAGS });
+    }
+    if interfaces {
+        // The enumerator is the instance ID of the device whose interfaces
+        // are wanted.
+        if enumerator.is_some_and(|id| !id.eq_ignore_ascii_case(gpu::INSTANCE_ID)) {
+            return Err(ERROR_INVALID_DATA);
+        }
+        return Ok(flags & DIGCF_ALLCLASSES != 0 || class.is_some_and(display_has));
+    }
+    if enumerator.is_some_and(|name| name.is_empty() || name.matches('\\').count() >= 2) {
+        return Err(ERROR_INVALID_DATA);
+    }
+    Ok(gpu::lists_adapter(class, enumerator, flags))
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "SetupDiDestroyDeviceInfoList" => 1,
+        "SetupDiCreateDeviceInfoList" | "SetupDiGetDeviceInfoListClass" | "SetupDiDeleteDeviceInfo" => 2,
+        "SetupDiEnumDeviceInfo" => 3,
+        "SetupDiGetClassDevsA" | "SetupDiGetClassDevsW" | "SetupDiCreateDeviceInfoListExA" | "SetupDiCreateDeviceInfoListExW"
+        | "SetupDiOpenDeviceInterfaceA" | "SetupDiOpenDeviceInterfaceW" => 4,
+        "SetupDiEnumDeviceInterfaces" | "SetupDiGetDeviceInstanceIdA" | "SetupDiGetDeviceInstanceIdW" | "SetupDiOpenDeviceInfoA"
+        | "SetupDiOpenDeviceInfoW" => 5,
+        "SetupDiGetDeviceInterfaceDetailA" | "SetupDiGetDeviceInterfaceDetailW" => 6,
+        "SetupDiGetClassDevsExA" | "SetupDiGetClassDevsExW" | "SetupDiGetDeviceRegistryPropertyA"
+        | "SetupDiGetDeviceRegistryPropertyW" => 7,
+        _ => return None,
+    })
+}
+
+fn set_error(ctx: &ApiContext, code: u32) {
+    ctx.shared.borrow_mut().last_error = code;
+}
+
+fn read_guid(memory: &mut dyn GuestMemory, at: u64) -> Option<[u8; 16]> {
+    (at != 0).then(|| memory.read_bytes_at(at, 16)).flatten().and_then(|guid| <[u8; 16]>::try_from(guid.as_slice()).ok())
+}
+
+/// The text at `at`, an A or a W function's.
+fn read_text(memory: &mut dyn GuestMemory, at: u64, wide: bool) -> Option<String> {
+    (at != 0).then(|| {
+        if wide {
+            String::from_utf16_lossy(&unicode::read_wstr_at(memory, at))
+        } else {
+            String::from_utf16_lossy(&unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, at)))
+        }
+    })
+}
+
+/// `text` as an A or a W function gives it, with its terminator.
+fn text_bytes(text: &str, wide: bool) -> Vec<u8> {
+    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    if wide { units.iter().flat_map(|u| u.to_le_bytes()).collect() } else { unicode::wide_to_ansi(&units) }
+}
+
+/// The Reserved value of the SP_DEVINFO_DATA or SP_DEVICE_INTERFACE_DATA
+/// at `data`, if its `cbSize` is right.
+fn reserved(memory: &mut dyn GuestMemory, data: u64, size: u32) -> Option<u32> {
+    if data == 0 || memory.read_u32_at(data) != Some(size) {
+        return None;
+    }
+    memory.read_ptr_at(data + 24).and_then(|value| u32::try_from(value).ok())
+}
+
+/// The display device's SP_DEVINFO_DATA at `data`.
+fn write_device(memory: &mut dyn GuestMemory, data: u64, token: u32) {
+    let _ = memory.write_bytes_at(data + 4, &gpu::class_guid());
+    let _ = memory.write_u32_at(data + 20, DISPLAY_DEVINST);
+    let _ = memory.write_ptr_at(data + 24, u64::from(token));
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let done = |value: u64| Some(ApiOutcome::wide(value, count));
+    let fail = |code: u32| {
+        set_error(ctx, code);
+        Some(ApiOutcome::wide(0, count))
+    };
+    let succeed = || {
+        set_error(ctx, 0);
+        Some(ApiOutcome::wide(1, count))
+    };
+    let wide = name.ends_with('W');
+    let size = data_size(memory.ptr_size());
+    // The set a handle names: its handle, devices and class.
+    let lookup = |value: u64| set_handle(value).and_then(|h| with_sets(ctx, |sets| sets.sets.get(&h).map(|s| (h, s.devices.clone(), s.class))));
+    match name {
+        // (class GUID, enumerator, parent window, flags[, set to add to,
+        // machine, reserved]). A machine name is taken as this one.
+        "SetupDiGetClassDevsA" | "SetupDiGetClassDevsW" | "SetupDiGetClassDevsExA" | "SetupDiGetClassDevsExW" => {
+            let class = read_guid(memory, arg(0));
+            let enumerator = read_text(memory, arg(1), wide);
+            let flags = arg(3) as u32;
+            let into = if name.contains("Ex") && arg(4) != 0 {
+                match lookup(arg(4)) {
+                    Some((handle, _, _)) => Some(handle),
+                    None => {
+                        set_error(ctx, ERROR_INVALID_HANDLE);
+                        return done(u64::MAX);
+                    }
+                }
+            } else {
+                None
+            };
+            match class_devs(class, enumerator.as_deref(), flags) {
+                Err(code) => {
+                    set_error(ctx, code);
+                    done(u64::MAX)
+                }
+                Ok(display) => {
+                    let own_class = class.filter(|_| flags & (DIGCF_ALLCLASSES | DIGCF_DEVICEINTERFACE) == 0);
+                    let handle = with_sets(ctx, |sets| {
+                        let handle = into.unwrap_or_else(|| sets.make(own_class));
+                        if display {
+                            let _ = sets.add_display(handle);
+                        }
+                        handle
+                    });
+                    set_error(ctx, 0);
+                    done(u64::from(handle))
+                }
+            }
+        }
+        // (class GUID, parent window[, machine, reserved])
+        "SetupDiCreateDeviceInfoList" | "SetupDiCreateDeviceInfoListExA" | "SetupDiCreateDeviceInfoListExW" => {
+            let class = read_guid(memory, arg(0));
+            let handle = with_sets(ctx, |sets| sets.make(class));
+            set_error(ctx, 0);
+            done(u64::from(handle))
+        }
+        "SetupDiDestroyDeviceInfoList" => {
+            let gone = set_handle(arg(0)).is_some_and(|h| with_sets(ctx, |sets| sets.sets.remove(&h).is_some()));
+            if gone { succeed() } else { fail(ERROR_INVALID_HANDLE) }
+        }
+        // (set, &class GUID)
+        "SetupDiGetDeviceInfoListClass" => match lookup(arg(0)) {
+            None => fail(ERROR_INVALID_HANDLE),
+            Some((_, _, None)) => fail(ERROR_NO_ASSOCIATED_CLASS),
+            Some((_, _, Some(class))) => {
+                if memory.write_bytes_at(arg(1), &class).is_none() {
+                    return fail(ERROR_INVALID_USER_BUFFER);
+                }
+                succeed()
+            }
+        },
+        // (set, index, SP_DEVINFO_DATA: size, class GUID, DevInst, Reserved)
+        "SetupDiEnumDeviceInfo" => {
+            let Some((_, devices, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            if devices.is_empty() {
+                return fail(ERROR_NO_MORE_ITEMS);
+            }
+            let data = arg(2);
+            if data == 0 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            if memory.read_u32_at(data) != Some(size) {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            let Some(&token) = usize::try_from(arg(1)).ok().and_then(|i| devices.get(i)) else { return fail(ERROR_NO_MORE_ITEMS) };
+            write_device(memory, data, token);
+            succeed()
+        }
+        // (set, SP_DEVINFO_DATA or NULL, interface class GUID, index,
+        // SP_DEVICE_INTERFACE_DATA: size, class GUID, flags, Reserved)
+        "SetupDiEnumDeviceInterfaces" => {
+            let Some((_, devices, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            if devices.is_empty() {
+                return fail(ERROR_NO_MORE_ITEMS);
+            }
+            let (data, class) = (arg(4), read_guid(memory, arg(2)));
+            let Some(class) = class.filter(|_| data != 0) else { return fail(ERROR_INVALID_PARAMETER) };
+            if memory.read_u32_at(data) != Some(size) {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            // The devices asked about (one, or all of the set), each with
+            // its one interface if it is of the class.
+            let of = if arg(1) != 0 { reserved(memory, arg(1), size).into_iter().filter(|t| devices.contains(t)).collect() } else { devices };
+            let found: Vec<u32> = of.into_iter().filter(|_| display_has(class)).collect();
+            let Some(&token) = usize::try_from(arg(3)).ok().and_then(|i| found.get(i)) else { return fail(ERROR_NO_MORE_ITEMS) };
+            let _ = memory.write_bytes_at(data + 4, &class);
+            let _ = memory.write_u32_at(data + 20, SPINT_ACTIVE);
+            let _ = memory.write_ptr_at(data + 24, u64::from(token | INTERFACE_TOKEN));
+            succeed()
+        }
+        // (set, SP_DEVICE_INTERFACE_DATA, detail, detail size, &size
+        // needed, SP_DEVINFO_DATA or NULL)
+        "SetupDiGetDeviceInterfaceDetailA" | "SetupDiGetDeviceInterfaceDetailW" => {
+            let Some((_, devices, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let token = reserved(memory, arg(1), size).filter(|t| t & INTERFACE_TOKEN != 0).map(|t| t & !INTERFACE_TOKEN);
+            let Some(token) = token.filter(|t| devices.contains(t)) else { return fail(ERROR_INVALID_PARAMETER) };
+            let (detail, room, device) = (arg(2), arg(3), arg(5));
+            if device != 0 && memory.read_u32_at(device) != Some(size) {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            if detail == 0 && room != 0 {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            if detail != 0 && memory.read_u32_at(detail) != Some(detail_size(memory.ptr_size(), wide)) {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            let needed = detail_needed(DISPLAY_INTERFACE_PATH, wide);
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), needed);
+            }
+            if device != 0 {
+                write_device(memory, device, token);
+            }
+            if detail == 0 || room < u64::from(needed) {
+                return fail(ERROR_INSUFFICIENT_BUFFER);
+            }
+            let _ = memory.write_bytes_at(detail + 4, &text_bytes(DISPLAY_INTERFACE_PATH, wide));
+            succeed()
+        }
+        // (set, interface path, flags, SP_DEVICE_INTERFACE_DATA or NULL):
+        // the interface, and its device in the set (once).
+        "SetupDiOpenDeviceInterfaceA" | "SetupDiOpenDeviceInterfaceW" => {
+            let Some((handle, _, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let data = arg(3);
+            if data != 0 && memory.read_u32_at(data) != Some(size) {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            let path = read_text(memory, arg(1), wide).unwrap_or_default();
+            if !path.eq_ignore_ascii_case(DISPLAY_INTERFACE_PATH) {
+                return fail(ERROR_NO_SUCH_DEVICE_INTERFACE);
+            }
+            let token = with_sets(ctx, |sets| sets.open_display(handle));
+            if data != 0 {
+                let _ = memory.write_bytes_at(data + 4, &gpu::guid_bytes(DISPLAY_ADAPTER_INTERFACE));
+                let _ = memory.write_u32_at(data + 20, SPINT_ACTIVE);
+                let _ = memory.write_ptr_at(data + 24, u64::from(token | INTERFACE_TOKEN));
+            }
+            succeed()
+        }
+        // (set, instance ID, parent window, flags, SP_DEVINFO_DATA or
+        // NULL): the device, in the set once. (The root, which an empty ID
+        // names on Windows, is in no set of OTW's.)
+        "SetupDiOpenDeviceInfoA" | "SetupDiOpenDeviceInfoW" => {
+            let Some((handle, _, class)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let data = arg(4);
+            if data != 0 && memory.read_u32_at(data) != Some(size) {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            let id = read_text(memory, arg(1), wide).unwrap_or_default();
+            match crate::win32::cfgmgr::locate(Some(&id)) {
+                Ok(DISPLAY_DEVINST) => {}
+                Err(code) if code == crate::win32::cfgmgr::CR_INVALID_DEVICE_ID => return fail(ERROR_INVALID_DEVINST_NAME),
+                _ => return fail(ERROR_NO_SUCH_DEVINST),
+            }
+            if class.is_some_and(|class| class != gpu::class_guid()) {
+                return fail(ERROR_CLASS_MISMATCH);
+            }
+            let token = with_sets(ctx, |sets| sets.open_display(handle));
+            if data != 0 {
+                write_device(memory, data, token);
+            }
+            succeed()
+        }
+        // (set, SP_DEVINFO_DATA): the device out of the set.
+        "SetupDiDeleteDeviceInfo" => {
+            let Some((handle, _, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let Some(token) = reserved(memory, arg(1), size) else { return fail(ERROR_INVALID_PARAMETER) };
+            let removed = with_sets(ctx, |sets| {
+                let set = sets.sets.get_mut(&handle)?;
+                let at = set.devices.iter().position(|&t| t == token)?;
+                Some(set.devices.remove(at))
+            });
+            if removed.is_some() { succeed() } else { fail(ERROR_INVALID_PARAMETER) }
+        }
+        // (set, SP_DEVINFO_DATA, buffer, its size in characters, &size
+        // needed)
+        "SetupDiGetDeviceInstanceIdA" | "SetupDiGetDeviceInstanceIdW" => {
+            let Some((_, devices, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            if !reserved(memory, arg(1), size).is_some_and(|t| devices.contains(&t)) {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let id = text_bytes(gpu::INSTANCE_ID, wide);
+            let chars = gpu::INSTANCE_ID.len() as u32 + 1;
+            if arg(4) != 0 {
+                let _ = memory.write_u32_at(arg(4), chars);
+            }
+            if arg(2) == 0 || arg(3) < u64::from(chars) {
+                return fail(ERROR_INSUFFICIENT_BUFFER);
+            }
+            let _ = memory.write_bytes_at(arg(2), &id);
+            succeed()
+        }
+        // (set, SP_DEVINFO_DATA, property, &type, buffer, buffer size,
+        // &size needed)
+        "SetupDiGetDeviceRegistryPropertyA" | "SetupDiGetDeviceRegistryPropertyW" => {
+            let Some((_, devices, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            if !reserved(memory, arg(1), size).is_some_and(|t| devices.contains(&t)) {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let property = arg(2) as u32;
+            if property >= SPDRP_MAXIMUM_PROPERTY {
+                return fail(ERROR_INVALID_REG_PROPERTY);
+            }
+            let Some((kind, utf16)) = gpu::property(property) else { return fail(ERROR_INVALID_DATA) };
+            let bytes = if wide {
+                utf16
+            } else {
+                let units: Vec<u16> = utf16.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                unicode::wide_to_ansi(&units)
+            };
+            let (buffer, room) = (arg(4), arg(5));
+            if buffer == 0 && room != 0 {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), kind);
+            }
+            if arg(6) != 0 {
+                let _ = memory.write_u32_at(arg(6), bytes.len() as u32);
+            }
+            if buffer == 0 || room < bytes.len() as u64 {
+                return fail(ERROR_INSUFFICIENT_BUFFER);
+            }
+            let _ = memory.write_bytes_at(buffer, &bytes);
+            succeed()
+        }
+        _ => None,
+    }
+}

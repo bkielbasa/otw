@@ -1,0 +1,406 @@
+arch=x86
+unknown.0.A=set err=0
+unknown.0.A.devices=0 end=259
+unknown.0.A.interfaces=0 end=259
+unknown.0.A.destroy=1 err=0
+unknown.0.W=set err=0
+unknown.0.W.devices=0 end=259
+unknown.0.W.interfaces=0 end=259
+unknown.present.A=set err=0
+unknown.present.A.devices=0 end=259
+unknown.present.A.interfaces=0 end=259
+unknown.present.A.destroy=1 err=0
+unknown.present.W=set err=0
+unknown.present.W.devices=0 end=259
+unknown.present.W.interfaces=0 end=259
+unknown.interface.A=set err=0
+unknown.interface.A.devices=0 end=259
+unknown.interface.A.interfaces=0 end=259
+unknown.interface.A.destroy=1 err=0
+unknown.interface.W=set err=0
+unknown.interface.W.devices=0 end=259
+unknown.interface.W.interfaces=0 end=259
+unknown.interface_present.A=set err=0
+unknown.interface_present.A.devices=0 end=259
+unknown.interface_present.A.interfaces=0 end=259
+unknown.interface_present.A.destroy=1 err=0
+unknown.interface_present.W=set err=0
+unknown.interface_present.W.devices=0 end=259
+unknown.interface_present.W.interfaces=0 end=259
+unknown.allclasses.A=set err=0
+unknown.allclasses.A.devices=many end=259
+unknown.allclasses.A.destroy=1 err=0
+unknown.allclasses.W=set err=0
+unknown.allclasses.W.devices=many end=259
+unknown.profile.A=set err=0
+unknown.profile.A.devices=0 end=259
+unknown.profile.A.destroy=1 err=0
+unknown.profile.W=set err=0
+unknown.profile.W.devices=0 end=259
+unknown.default.A=INVALID_HANDLE_VALUE err=1004
+unknown.default.W=INVALID_HANDLE_VALUE err=1004
+unknown.badflag.A=set err=0
+unknown.badflag.A.devices=0 end=259
+unknown.badflag.A.destroy=1 err=0
+unknown.badflag.W=set err=0
+unknown.badflag.W.devices=0 end=259
+null.0.A=INVALID_HANDLE_VALUE err=87
+null.0.W=INVALID_HANDLE_VALUE err=87
+null.present.A=INVALID_HANDLE_VALUE err=87
+null.present.W=INVALID_HANDLE_VALUE err=87
+null.interface.A=INVALID_HANDLE_VALUE err=87
+null.interface.W=INVALID_HANDLE_VALUE err=87
+null.interface_present.A=INVALID_HANDLE_VALUE err=87
+null.interface_present.W=INVALID_HANDLE_VALUE err=87
+null.allclasses.A=set err=0
+null.allclasses.A.devices=many end=259
+null.allclasses.A.destroy=1 err=0
+null.allclasses.W=set err=0
+null.allclasses.W.devices=many end=259
+null.allclasses_present.A=set err=0
+null.allclasses_present.A.devices=many end=259
+null.allclasses_present.A.destroy=1 err=0
+null.allclasses_present.W=set err=0
+null.allclasses_present.W.devices=many end=259
+null.allclasses_interface.A=set err=0
+null.allclasses_interface.A.devices=many end=259
+null.allclasses_interface.A.interfaces=2-3 end=259
+null.allclasses_interface.A.destroy=1 err=0
+null.allclasses_interface.W=set err=0
+null.allclasses_interface.W.devices=many end=259
+null.allclasses_interface.W.interfaces=2-3 end=259
+null.allclasses_interface_unknown.A=set err=0
+null.allclasses_interface_unknown.A.devices=many end=259
+null.allclasses_interface_unknown.A.interfaces=0 end=259
+null.allclasses_interface_unknown.A.destroy=1 err=0
+null.allclasses_interface_unknown.W=set err=0
+null.allclasses_interface_unknown.W.devices=many end=259
+null.allclasses_interface_unknown.W.interfaces=0 end=259
+enum_root.allclasses.A=set err=0
+enum_root.allclasses.A.devices=many end=259
+enum_root.allclasses.A.destroy=1 err=0
+enum_root.allclasses.W=set err=0
+enum_root.allclasses.W.devices=many end=259
+enum_nosuch.allclasses.A=set err=0
+enum_nosuch.allclasses.A.devices=0 end=259
+enum_nosuch.allclasses.A.destroy=1 err=0
+enum_nosuch.allclasses.W=set err=0
+enum_nosuch.allclasses.W.devices=0 end=259
+enum_nosuch.allclasses_present.A=set err=0
+enum_nosuch.allclasses_present.A.devices=0 end=259
+enum_nosuch.allclasses_present.A.destroy=1 err=0
+enum_nosuch.allclasses_present.W=set err=0
+enum_nosuch.allclasses_present.W.devices=0 end=259
+enum_nosuchid.allclasses.A=INVALID_HANDLE_VALUE err=13
+enum_nosuchid.allclasses.W=INVALID_HANDLE_VALUE err=13
+enum_nosuch.unknown.A=set err=0
+enum_nosuch.unknown.A.devices=0 end=259
+enum_nosuch.unknown.A.destroy=1 err=0
+enum_nosuch.unknown.W=set err=0
+enum_nosuch.unknown.W.devices=0 end=259
+enum_nosuch.unknown_interface.A=INVALID_HANDLE_VALUE err=13
+enum_nosuch.unknown_interface.W=INVALID_HANDLE_VALUE err=13
+enum_empty.allclasses.A=INVALID_HANDLE_VALUE err=13
+enum_empty.allclasses.W=INVALID_HANDLE_VALUE err=13
+disk_if.interface_present.A=set err=0
+disk_if.interface_present.A.devices=2-3 end=259
+disk_if.interface_present.A.interfaces=2-3 end=259
+disk_if.interface_present.A.destroy=1 err=0
+disk_if.interface_present.W=set err=0
+disk_if.interface_present.W.devices=2-3 end=259
+disk_if.interface_present.W.interfaces=2-3 end=259
+display_if.interface_present.A=set err=0
+display_if.interface_present.A.devices=2-3 end=259
+display_if.interface_present.A.interfaces=2-3 end=259
+display_if.interface_present.A.destroy=1 err=0
+display_if.interface_present.W=set err=0
+display_if.interface_present.W.devices=2-3 end=259
+display_if.interface_present.W.interfaces=2-3 end=259
+camera_if.interface_present.A=set err=0
+camera_if.interface_present.A.devices=0 end=259
+camera_if.interface_present.A.interfaces=0 end=259
+camera_if.interface_present.A.destroy=1 err=0
+camera_if.interface_present.W=set err=0
+camera_if.interface_present.W.devices=0 end=259
+camera_if.interface_present.W.interfaces=0 end=259
+capture_if.interface_present.A=set err=0
+capture_if.interface_present.A.devices=0 end=259
+capture_if.interface_present.A.interfaces=0 end=259
+capture_if.interface_present.A.destroy=1 err=0
+capture_if.interface_present.W=set err=0
+capture_if.interface_present.W.devices=0 end=259
+capture_if.interface_present.W.interfaces=0 end=259
+hid_if.interface_present.A=set err=0
+hid_if.interface_present.A.devices=1 end=259
+hid_if.interface_present.A.interfaces=1 end=259
+hid_if.interface_present.A.destroy=1 err=0
+hid_if.interface_present.W=set err=0
+hid_if.interface_present.W.devices=1 end=259
+hid_if.interface_present.W.interfaces=1 end=259
+display_class.present.A=set err=0
+display_class.present.A.devices=1 end=259
+display_class.present.A.destroy=1 err=0
+display_class.present.W=set err=0
+display_class.present.W.devices=1 end=259
+media_class.present.A=set err=0
+media_class.present.A.devices=0 end=259
+media_class.present.A.destroy=1 err=0
+media_class.present.W=set err=0
+media_class.present.W.devices=0 end=259
+camera_class.present.A=set err=0
+camera_class.present.A.devices=0 end=259
+camera_class.present.A.destroy=1 err=0
+camera_class.present.W=set err=0
+camera_class.present.W.devices=0 end=259
+image_class.present.A=set err=0
+image_class.present.A.devices=0 end=259
+image_class.present.A.destroy=1 err=0
+image_class.present.W=set err=0
+image_class.present.W.devices=0 end=259
+bluetooth_class.present.A=set err=0
+bluetooth_class.present.A.devices=0 end=259
+bluetooth_class.present.A.destroy=1 err=0
+bluetooth_class.present.W=set err=0
+bluetooth_class.present.W.devices=0 end=259
+bluetooth_class.0.A=set err=0
+bluetooth_class.0.A.devices=0 end=259
+bluetooth_class.0.A.destroy=1 err=0
+bluetooth_class.0.W=set err=0
+bluetooth_class.0.W.devices=0 end=259
+sizeof.SP_DEVINFO_DATA=28
+sizeof.SP_DEVICE_INTERFACE_DATA=28
+sizeof.SP_DEVICE_INTERFACE_DETAIL_DATA_A=5
+sizeof.SP_DEVICE_INTERFACE_DETAIL_DATA_W=6
+empty_if.enuminfo.cb0=0 err=259
+empty_if.enumif.cb0=0 err=259
+empty_if.enuminfo.cb1=0 err=259
+empty_if.enumif.cb1=0 err=259
+empty_if.enuminfo.cb24=0 err=259
+empty_if.enumif.cb24=0 err=259
+empty_if.enuminfo.cb28=0 err=259
+empty_if.enumif.cb28=0 err=259
+empty_if.enuminfo.cb32=0 err=259
+empty_if.enumif.cb32=0 err=259
+empty_if.enuminfo.cb36=0 err=259
+empty_if.enumif.cb36=0 err=259
+empty_if.enuminfo.cb64=0 err=259
+empty_if.enumif.cb64=0 err=259
+empty_if.enuminfo.null=0 err=259
+empty_if.enumif.null=0 err=259
+empty_if.enumif.nullguid=0 err=259
+empty_if.enumif.index5=0 err=259
+disk_if.enuminfo.cb0=0 err=1784
+disk_if.enumif.cb0=0 err=1784
+disk_if.enuminfo.cb1=0 err=1784
+disk_if.enumif.cb1=0 err=1784
+disk_if.enuminfo.cb24=0 err=1784
+disk_if.enumif.cb24=0 err=1784
+disk_if.enuminfo.cb28=1 err=0
+disk_if.enumif.cb28=1 err=0
+disk_if.enuminfo.cb32=0 err=1784
+disk_if.enumif.cb32=0 err=1784
+disk_if.enuminfo.cb36=0 err=1784
+disk_if.enumif.cb36=0 err=1784
+disk_if.enuminfo.cb64=0 err=1784
+disk_if.enumif.cb64=0 err=1784
+disk_if.enuminfo.null=0 err=87
+disk_if.enumif.null=0 err=87
+disk_if.enumif.nullguid=0 err=87
+disk_if.enumif.index5=0 err=259
+invalid.enuminfo.cb0=0 err=6
+invalid.enumif.cb0=0 err=6
+invalid.enuminfo.cb1=0 err=6
+invalid.enumif.cb1=0 err=6
+invalid.enuminfo.cb24=0 err=6
+invalid.enumif.cb24=0 err=6
+invalid.enuminfo.cb28=0 err=6
+invalid.enumif.cb28=0 err=6
+invalid.enuminfo.cb32=0 err=6
+invalid.enumif.cb32=0 err=6
+invalid.enuminfo.cb36=0 err=6
+invalid.enumif.cb36=0 err=6
+invalid.enuminfo.cb64=0 err=6
+invalid.enumif.cb64=0 err=6
+invalid.enuminfo.null=0 err=6
+invalid.enumif.null=0 err=6
+invalid.enumif.nullguid=0 err=6
+invalid.enumif.index5=0 err=6
+nullset.enuminfo.cb0=0 err=6
+nullset.enumif.cb0=0 err=6
+nullset.enuminfo.cb1=0 err=6
+nullset.enumif.cb1=0 err=6
+nullset.enuminfo.cb24=0 err=6
+nullset.enumif.cb24=0 err=6
+nullset.enuminfo.cb28=0 err=6
+nullset.enumif.cb28=0 err=6
+nullset.enuminfo.cb32=0 err=6
+nullset.enumif.cb32=0 err=6
+nullset.enuminfo.cb36=0 err=6
+nullset.enumif.cb36=0 err=6
+nullset.enuminfo.cb64=0 err=6
+nullset.enumif.cb64=0 err=6
+nullset.enuminfo.null=0 err=6
+nullset.enumif.null=0 err=6
+nullset.enumif.nullguid=0 err=6
+nullset.enumif.index5=0 err=6
+create.null=set err=0
+create.null.devices=0 end=259
+create.null.interfaces=0 end=259
+create.null.classinfo=0 err=3758096896 nullguid=1
+create.null.destroy=1 err=0
+create.unknown=set err=0
+create.unknown.classinfo=1 err=0 same=1
+createexw.null=set err=0
+classdevsexw.unknown=set err=0
+classdevsexw.unknown.devices=0 end=259
+classdevsexw.unknown.interfaces=0 end=259
+classdevsexa.unknown=set err=0
+destroy.invalid=0 err=6
+destroy.null=0 err=6
+destroy.junk=0 err=6
+prop.empty_set.W=0 err=87 type=57005 size=57005
+prop.empty_set.A=0 err=87
+prop.empty_set.nulldata=0 err=87
+prop.invalid_set=0 err=6
+disk.ifd.flags=0x1 reserved_nonzero=1 sameguid=1
+detail.W.size_query=0 err=122
+detail.W.need_minus_cb=198 even=1
+detail.W.nullbuf_size=0 err=1784
+detail.W.nullneed_nullbuf=0 err=122
+detail.W.cb0=0 err=1784
+detail.A.cb0=0 err=1784
+detail.W.cb4=0 err=1784
+detail.A.cb4=0 err=1784
+detail.W.cb5=0 err=1784
+detail.A.cb5=1 err=0
+detail.W.cb6=1 err=0
+detail.A.cb6=0 err=1784
+detail.W.cb8=0 err=1784
+detail.A.cb8=0 err=1784
+detail.W.cb12=0 err=1784
+detail.A.cb12=0 err=1784
+detail.W.exact=1 err=0 cb_same=1
+detail.W.path_prefix=\\?\ pathlen_plus=0
+detail.W.short=0 err=122
+detail.A.size_query=0 err=122
+detail.A.exact=1 err=0
+detail.A.pathlen_plus=0
+detail.W.devinfo_sizequery=0 err=122 devinst_nonzero=1 class_disk=1
+detail.W.devinfo_cb0=0 err=1784
+disk.enuminfo0=1 err=0
+prop.W.desc.query=0 err=122 type=1 size_even=1
+prop.W.desc.buf_nonnull_0=0 err=122
+prop.W.desc.nullbuf_size=0 err=1784
+prop.W.desc.full=1 err=0 terminated=1
+prop.A.desc.query=0 err=122
+prop.A.desc.size_vs_W=0
+prop.W.hwid.query=0 err=122 type=7
+prop.W.0x1D_absent=0 err=13
+prop.W.0x100_bad=0 err=0xe0000209
+prop.W.cb0=0 err=87
+prop.W.baddevinst=1 err=0x0
+cm.idlist_size.none=0x0 len_nonzero=1
+cm.idlist_size.enum_nosuch=0x0 len=1
+cm.idlist_size.class_unknown=0x0 len=1
+cm.idlist_size.class_unknown_present=0x0 len=1
+cm.idlist_size.service_nosuch=0x0 len=1
+cm.idlist_size.nullout=0x3
+cm.idlist_size.A.enum_nosuch=0x0 len=1
+cm.idlist.class_unknown=0x0 first=0 second=85
+cm.idlist.small=0x1a
+cm.idlist.full=0x0
+cm.iflist_size.unknown=0x0 len=1
+cm.iflist_size.unknown_all=0x0 len=1
+cm.iflist_size.A.unknown=0x0 len=1
+cm.iflist.unknown=0x0 first=0 second=85
+cm.iflist.unknown_len0=0x3
+cm.iflist_size.disk=0x0 len_gt1=1
+cm.iflist.disk_len1=0x1a
+cm.iflist_size.unknown_nosuchdev=0x0 len=1
+cm.locate.root=0x0 dn_nonzero=1
+cm.root.id=0x0 id=HTREE\ROOT\0
+cm.root.status=0x0 status=0x4180000a problem=0
+cm.root.child=0x0
+cm.root.parent=0xd
+cm.locate.nosuch=0xd dn=0x0
+cm.locate.nosuch_phantom=0xd dn=0x0
+cm.locate.malformed=0x1e dn=0x0
+cm.locate.basicdisplay=0x0
+cm.locate.A.nosuch=0xd dn=0x0
+cm.locate.nullout=0x3
+cm.id.baddevinst=0x5
+cm.status.baddevinst=0x5
+tree.list.first_is_htree_root=0 has_basicdisplay=0 all_upper=0 size_is_sum_plus1=1
+tree.list.entry[later]=ROOT\BasicDisplay\0000
+tree.list.entry[later]=HTREE\ROOT\0
+tree.list.entry[later]=ROOT\BasicRender\0000
+tree.list.enum_root=0x0 has_basicdisplay=0 has_htree_root=0
+tree.list.enum_root.entry=ROOT\BasicDisplay\0000
+tree.list.enum_root_lower=0x0 same=1
+tree.iflist_size.display_of_basicdisplay=0x0 len=67
+tree.iflist.display_of_basicdisplay=0x0 first=\\?\ROOT#BasicDisplay#0000#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+tree.iflist_size.display=0x0 len_gt1=1
+tree.list.enum_instance=0x25 len=0
+tree.list.class_system=0x0 len_gt1=1
+tree.root.devinst=48
+tree.locate.lowercase=0x0
+tree.locate.hwid=0x1e
+tree.locate.display=0x0
+tree.display.status=0x0 status=0x4180000b problem=0
+tree.display.parent=0x0 is_root=1
+tree.display.child=0xd
+tree.display.sibling=0x0
+tree.display.id_size=0x0 len=22
+tree.display.id_exact=0x0
+tree.display.id_short=0x1a
+tree.display.id=0x0 is_display=1
+tree.display.idA=0x0 is_display=1
+tree.root.id_size=0x0 len=12
+tree.classdevs[0]=INVALID_HANDLE_VALUE err=13 devices=0
+tree.classdevs[1]=INVALID_HANDLE_VALUE err=13 devices=0
+tree.classdevs[2]=set err=0 devices=1
+tree.classdevs[3]=set err=0 devices=many
+tree.classdevs[4]=INVALID_HANDLE_VALUE err=13 devices=0
+tree.sd.enum=1 devinst_is_dn=1 class_system=1
+tree.sd.instid.query=0 err=122 need=23
+tree.sd.instid=1 err=0 is_display=1
+tree.sd.instid.invalid=0 err=6
+tree.sd.listclass=0 err=0xe0000200
+tree.display_if_of_basicdisplay=set err=0 interfaces=1
+tree.dif.devices=1 devinst_is_dn=1 class_display=0 class_system=1
+tree.dif.if0=1 flags=0x1
+tree.dif.if0_of_device=1 err=0
+tree.dif.other_guid=0 err=259
+tree.dif.detail.query=0 err=122 need=136
+tree.dif.detail=1 err=0 need=136 devinst_is_dn=1 path=\\?\root#basicdisplay#0000#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+tree.dif.detailA=1 err=0 need=70 path=\\?\root#basicdisplay#0000#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+tree.dif.instid.query=0 err=122 need=23
+tree.dif.instid=1 err=0 id=ROOT\BASICDISPLAY\0000
+tree.display_if_default=INVALID_HANDLE_VALUE err=3758096922
+tree.system_class_set=set err=0 listclass=1 err=0x0 same=1
+open.if[0]=1 err=0x0 flags=0x1 devices=1
+open.if.again=1 err=0x0
+open.if.nullout=1 err=0x0
+open.if.cb0=0 err=0x6f8
+open.devregkey=key err=0x0
+open.delete=1 err=0x0 devices_after=0
+open.delete_again=0 err=0x57
+open.if[1]=1 err=0x0 flags=0x1 devices=1
+open.if[2]=0 err=0xe0000225 flags=0x0 devices=0
+open.if[3]=0 err=0xe0000225 flags=0x0 devices=0
+open.if[4]=0 err=0xe0000225 flags=0x0 devices=0
+open.if[5]=0 err=0xe0000225 flags=0x0 devices=0
+open.if.invalid_set=0 err=0x6
+open.info.devinst_nonzero=1 class_system=1
+open.info[0]=1 err=0x0 devices=1
+open.info.again_null=1 err=0x0
+open.info.devinst_nonzero=1 class_system=1
+open.info[1]=1 err=0x0 devices=1
+open.info[2]=0 err=0xe000020b devices=0
+open.info[3]=0 err=0xe0000205 devices=0
+open.info.devinst_nonzero=1 class_system=0
+open.info[4]=1 err=0x0 devices=1
+open.info.invalid_set=0 err=0x6
+open.info.other_class=0 err=0xe0000201
+done=1
+exit=0

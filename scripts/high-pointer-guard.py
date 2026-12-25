@@ -162,6 +162,18 @@ GUARDED = {
     "GetDpiForMonitor", "GetProcessDpiAwareness", "DwmGetCompositionTimingInfo",
     "EnumDisplayDevicesW", "SetupDiGetClassDevsW", "SetupDiEnumDeviceInfo",
     "SetupDiGetDeviceRegistryPropertyW", "GetComputerNameExW", "GetComputerNameExA",
+    # SETUPAPI's device information sets and CFGMGR32's lists (#2071).
+    "SetupDiGetClassDevsA", "SetupDiGetClassDevsExA", "SetupDiGetClassDevsExW",
+    "SetupDiCreateDeviceInfoList", "SetupDiCreateDeviceInfoListExA", "SetupDiCreateDeviceInfoListExW",
+    "SetupDiGetDeviceInfoListClass", "SetupDiEnumDeviceInterfaces", "SetupDiGetDeviceInterfaceDetailA",
+    "SetupDiGetDeviceInterfaceDetailW", "SetupDiGetDeviceInstanceIdA", "SetupDiGetDeviceInstanceIdW",
+    "SetupDiGetDeviceRegistryPropertyA", "SetupDiOpenDeviceInterfaceA", "SetupDiOpenDeviceInterfaceW",
+    "SetupDiOpenDeviceInfoA", "SetupDiOpenDeviceInfoW", "SetupDiDeleteDeviceInfo",
+    "CM_Get_Device_ID_List_SizeA", "CM_Get_Device_ID_List_SizeW", "CM_Get_Device_ID_ListA",
+    "CM_Get_Device_ID_ListW", "CM_Get_Device_Interface_List_SizeA", "CM_Get_Device_Interface_List_SizeW",
+    "CM_Get_Device_Interface_ListA", "CM_Get_Device_Interface_ListW", "CM_Locate_DevNodeA",
+    "CM_Locate_DevNodeW", "CM_Get_Device_IDA", "CM_Get_Device_IDW", "CM_Get_Device_ID_Size",
+    "CM_Get_DevNode_Status", "CM_Get_Parent", "CM_Get_Child", "CM_Get_Sibling",
     "timeGetDevCaps", "CoGetApartmentType",
     # Strings, bitmaps and HSTRINGs (#2007).
     "memcpy", "memmove", "memcmp", "RtlCompareMemory", "RtlInitializeBitMap",

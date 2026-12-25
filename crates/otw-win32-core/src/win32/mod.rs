@@ -20,6 +20,10 @@ pub mod userchoice;
 pub mod apc;
 pub mod embed;
 pub mod gpu;
+pub mod devinfo;
+pub mod cfgmgr;
+#[cfg(test)]
+mod devinfo_tests;
 pub use otw_shader::raster;
 pub mod fontlink;
 pub mod fonts;

@@ -28,7 +28,7 @@
 //!    (`\Registry\Machine\System\...\Video\{GUID}\0000`; a key outside
 //!    `\Registry\Machine\` ends the lookup);
 //! 2. `SetupDiGetClassDevsW(NULL, DeviceID, ...)`, `SetupDiEnumDeviceInfo`
-//!    and `SetupDiGetDeviceRegistryPropertyW(SPDRP_DRIVER)` for the
+//!    and `SetupDiGetDeviceRegistryPropertyW(SPDRP_DRIVER)` (`devinfo`) for the
 //!    device's driver key under `HKLM\System\CurrentControlSet\Control\
 //!    Class`;
 //! 3. that key's `DriverVersion` and `DriverDate`.
@@ -98,12 +98,9 @@ pub fn registry() -> Vec<(&'static str, &'static str, &'static str)> {
     values
 }
 
-/// The device information set `SetupDiGetClassDevsW` hands out for the
-/// adapter.
-pub const DEVICE_SET: u32 = 0xD15A_0001;
-
-/// Whether `SetupDiGetClassDevsW` with this class, enumerator (`ROOT`,
-/// the hardware ID or the instance ID) and flags lists the display
+/// Whether `SetupDiGetClassDevsW` with this class, enumerator (`ROOT` or
+/// the hardware ID; an instance ID is no enumerator, #2071) and flags
+/// lists the display
 /// device: devices, not interfaces (`DIGCF_DEVICEINTERFACE`, 0x10), of
 /// its class (System), of all classes (`DIGCF_ALLCLASSES`, 4) or of the
 /// display class (it is the one device OTW's screen has; not measured
@@ -118,7 +115,7 @@ pub fn lists_adapter(class: Option<[u8; 16]>, enumerator: Option<&str>, flags: u
     }
     match enumerator {
         None => true,
-        Some(name) => ["ROOT", DEVICE_ID, INSTANCE_ID].iter().any(|known| name.eq_ignore_ascii_case(known)),
+        Some(name) => ["ROOT", DEVICE_ID].iter().any(|known| name.eq_ignore_ascii_case(known)),
     }
 }
 
@@ -268,9 +265,10 @@ mod tests {
         // ALLCLASSES) finds it.
         assert!(lists_adapter(None, Some(DEVICE_ID), 0x2 | 0x8 | 0x4));
         assert!(lists_adapter(None, Some(&DEVICE_ID.to_ascii_uppercase()), 0x4));
-        // The instance ID and the root enumerator, as the runners'.
-        assert!(lists_adapter(None, Some(INSTANCE_ID), 0x2 | 0x8 | 0x4));
+        // The root enumerator; not the instance ID, which is no
+        // enumerator (ERROR_INVALID_DATA on the runners, #2071).
         assert!(lists_adapter(None, Some("root"), 0x4));
+        assert!(!lists_adapter(None, Some(INSTANCE_ID), 0x2 | 0x8 | 0x4));
         // Its class (System), and the display class, all of it.
         assert!(lists_adapter(Some(class_guid()), None, 0x2));
         assert!(lists_adapter(Some(guid_bytes(DISPLAY_CLASS)), None, 0x2));

@@ -247,6 +247,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| crate::win32::workers::arg_count(name))
         .or_else(|| crate::win32::io_routines::arg_count(name))
         .or_else(|| crate::win32::netcfg::watch::arg_count(name))
+        .or_else(|| crate::win32::devinfo::arg_count(name))
+        .or_else(|| crate::win32::cfgmgr::arg_count(name))
     {
         return Some(count);
     }
@@ -337,10 +339,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "UnlockFileEx" => 5,
         "VirtualQueryEx" => 4,
         "GetNamedSecurityInfoW" => 8,
-        "SetupDiGetClassDevsW" => 4,
-        "SetupDiDestroyDeviceInfoList" => 1,
-        "SetupDiEnumDeviceInfo" => 3,
-        "SetupDiGetDeviceRegistryPropertyW" => 7,
         "SetWinEventHook" => 7,
         "UnhookWinEvent" | "UnregisterDeviceNotification" | "IsWinEventHookInstalled" => 1,
         "RegisterDeviceNotificationW" => 3,
@@ -523,6 +521,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     if crate::win32::netcfg::watch::arg_count(name).is_some() {
         return Some(ApiOutcome::wide(u64::from(crate::win32::netcfg::watch::thread(ctx, memory)), 1));
+    }
+    if crate::win32::devinfo::arg_count(name).is_some() {
+        return crate::win32::devinfo::call(ctx, memory, name, a);
+    }
+    if crate::win32::cfgmgr::arg_count(name).is_some() {
+        return crate::win32::cfgmgr::call(ctx, memory, name, a);
     }
     if let Some(win32) = context_service(name) {
         return context_status(ctx, memory, win32, a);
@@ -2190,52 +2194,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let name = String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(0)));
             let object = crate::win32::security::api::named_object(ctx, &name, p(1));
             ok(security_info(ctx, memory, object.as_ref(), p(2), [arg(3), arg(4), arg(5), arg(6), arg(7)]) as u64)
-        }
-        // (class GUID, enumerator, parent window, flags): the one device
-        // there is, the graphics adapter (`gpu`), when asked for.
-        "SetupDiGetClassDevsW" => {
-            // (The GUID and the enumerator whole, #2007.)
-            let class = (arg(0) != 0).then(|| memory.read_bytes_at(arg(0), 16)).flatten().and_then(|guid| <[u8; 16]>::try_from(guid.as_slice()).ok());
-            let enumerator = (arg(1) != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(1))));
-            if crate::win32::gpu::lists_adapter(class, enumerator.as_deref(), p(3)) {
-                ok(crate::win32::gpu::DEVICE_SET as u64)
-            } else {
-                // No devices (INVALID_HANDLE_VALUE).
-                ok(u64::MAX)
-            }
-        }
-        "SetupDiDestroyDeviceInfoList" => ok(1),
-        // (set, index, SP_DEVINFO_DATA: size, class GUID, DevInst, reserved)
-        "SetupDiEnumDeviceInfo" => {
-            if p(0) != crate::win32::gpu::DEVICE_SET || p(1) != 0 {
-                set_error(ctx, 259); // ERROR_NO_MORE_ITEMS
-                return ok(0);
-            }
-            let _ = memory.write_bytes_at(arg(2) + 4, &crate::win32::gpu::class_guid());
-            let _ = memory.write_u32_at(arg(2) + 20, 1);
-            let _ = memory.write_ptr_at(arg(2) + 24, 0);
-            ok(1)
-        }
-        // (set, SP_DEVINFO_DATA, property, &type, buffer, buffer size,
-        // &size needed)
-        "SetupDiGetDeviceRegistryPropertyW" => {
-            let found = (p(0) == crate::win32::gpu::DEVICE_SET).then(|| crate::win32::gpu::property(p(2))).flatten();
-            let Some((kind, data)) = found else {
-                set_error(ctx, 13); // ERROR_INVALID_DATA: no such property
-                return ok(0);
-            };
-            if arg(3) != 0 {
-                let _ = memory.write_u32_at(arg(3), kind);
-            }
-            if arg(6) != 0 {
-                let _ = memory.write_u32_at(arg(6), data.len() as u32);
-            }
-            if arg(4) == 0 || (p(5) as usize) < data.len() {
-                set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
-                return ok(0);
-            }
-            let _ = memory.write_bytes_at(arg(4), &data);
-            ok(1)
         }
         "SetWinEventHook" => ok(0x3E70),
         // No hook is ever called (SetWinEventHook's are not), so none

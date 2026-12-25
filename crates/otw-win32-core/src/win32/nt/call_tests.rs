@@ -276,7 +276,7 @@ fn firefox_finds_the_graphics_adapter_and_its_driver_key() {
     let units: Vec<u16> = id.encode_utf16().collect();
     crate::win32::unicode::write_wide(&mut m, 0x2000, &units, true);
     let set = super::call(&ctx, &mut m, "SetupDiGetClassDevsW", &[0, 0x2000, 0, 0x2 | 0x4 | 0x8]).unwrap().wide.unwrap();
-    assert_eq!(set, crate::win32::gpu::DEVICE_SET as u64);
+    assert_eq!(set, u64::from(crate::win32::devinfo::FIRST_SET));
     let _ = m.write_u32(0x3000, 32);
     assert_eq!(super::call(&ctx, &mut m, "SetupDiEnumDeviceInfo", &[set, 0, 0x3000]).unwrap().wide, Some(1));
     assert_eq!(m.read_bytes(0x3004, 16).unwrap(), crate::win32::gpu::class_guid());
@@ -295,7 +295,8 @@ fn firefox_finds_the_graphics_adapter_and_its_driver_key() {
     let got = super::call(&ctx, &mut m, "SetupDiGetDeviceRegistryPropertyW", &[set, 0x3000, 0x1F, 0, 0x5000, 510, 0]).unwrap();
     assert_eq!(got.wide, Some(0));
 
-    // Its second-GPU search, for display device interfaces: none.
+    // Its second-GPU search, for display device interfaces of no class:
+    // ERROR_INVALID_PARAMETER, as on Windows.
     let none = super::call(&ctx, &mut m, "SetupDiGetClassDevsW", &[0, 0, 0, 0x2 | 0x10]).unwrap().wide.unwrap();
     assert_eq!(none, u64::MAX);
 }

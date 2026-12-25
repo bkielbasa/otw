@@ -1,0 +1,48 @@
+# SETUPAPI's device information sets and CFGMGR32's device lists (#2071),
+# 32- and 64-bit.
+name: dev2071
+on:
+  push:
+    branches: [ci-2071]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT dev2071.c setupapi.lib cfgmgr32.lib advapi32.lib /Febin/dev2071-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\dev2071-x86.exe > out\dev2071-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dev2071-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT dev2071.c setupapi.lib cfgmgr32.lib advapi32.lib /Febin/dev2071-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\dev2071-x64.exe > out\dev2071-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dev2071-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dev2071-${{ matrix.os }}
+          path: scripts/windows-oracle/out

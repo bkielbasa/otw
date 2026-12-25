@@ -462,7 +462,9 @@ fn time_display_device_and_system_queries_write_their_outs_above_4_gib() {
     assert_eq!(wide(&mut m, HEAP + 0x1004), r"\\.\DISPLAY1");
     assert_eq!(m.read_u32_at(HEAP + 0x1000 + 324), Some(5));
     // The graphics adapter's device information and a property of it.
-    let set = u64::from(crate::win32::gpu::DEVICE_SET);
+    put_wide(&mut m, HEAP + 0x4C0, "ROOT");
+    let set = out(&mut m, "SETUPAPI.dll", "SetupDiGetClassDevsW", &[0, HEAP + 0x4C0, 0, 0x4]);
+    assert_eq!(set, u64::from(crate::win32::devinfo::FIRST_SET));
     let _ = m.write_u32_at(HEAP + 0x500, 32);
     assert_eq!(out(&mut m, "SETUPAPI.dll", "SetupDiEnumDeviceInfo", &[set, 0, HEAP + 0x500]), 1);
     assert_eq!(m.read_bytes_at(HEAP + 0x504, 16).unwrap(), crate::win32::gpu::class_guid());
