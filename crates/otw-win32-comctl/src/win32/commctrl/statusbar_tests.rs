@@ -246,6 +246,73 @@ fn a_status_bar_leaves_room_for_a_grip_as_windows_does() {
     assert_eq!((grip_room(0, false, false, false), grip_room(SBARS_SIZEGRIP, false, false, false), grip_room(0, true, false, false)), (0, 18, 18));
 }
 
+/// #2031 (7-Zip File Manager sets its four parts one after another with
+/// SB_SETTEXTW): each SB_SETTEXT paints only its part, and the other
+/// parts' text stays on the screen. The bar's fill of its whole client
+/// was not clipped to the update region while a TrueType font's text,
+/// drawn on the paint DC, was: the last part's text was all that was left.
+#[test]
+fn sb_settext_leaves_the_other_parts_text_on_the_screen() {
+    for themed in [false, true] {
+        // (UpdateWindow's WM_PAINT reaches status_proc.)
+        const PROC: u32 = 0x7000_0410;
+        let ctx = ApiContext {
+            builtin: std::rc::Rc::new([("OTW_StatusProc".to_string(), PROC)].into_iter().collect()),
+            procs: std::rc::Rc::new([(PROC, "OTW_StatusProc".to_string())].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().uxtheme.themed = themed;
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (parent, hwnd) = (0x300, 0x400);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 752, height: 300, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, wndproc: PROC, style: user::WS_CHILD, class: "msctls_statusbar32".into(), width: 752, height: 23, visible: true, ..Default::default() });
+        }
+        let dejavu = font(&ctx, "DejaVu Sans", -12);
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, dejavu, 0);
+        for (i, edge) in [220i32, 320, 420, -1].iter().enumerate() {
+            memory.write_u32(0x2_1000 + i as u32 * 4, *edge as u32).unwrap();
+        }
+        status_proc(&ctx, &mut memory, hwnd, 0x404, 4, 0x2_1000);
+        let set = |memory: &mut crate::win32::nt6::testing::Sparse, part: u32, text: &str| {
+            unicode::write_wide(memory, 0x2_2000, &text.encode_utf16().collect::<Vec<_>>(), true);
+            assert_eq!(status_proc(&ctx, memory, hwnd, 0x40B, part, 0x2_2000), 1);
+        };
+        // (The bar draws in its parent's surface, where WM_SIZE put it.)
+        status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 0);
+        let ink = |part: Rect| {
+            let surface = ctx.shared.borrow().gdi.surfaces[&parent].clone();
+            let (x, y) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y)).unwrap();
+            let part = part.offset(x, y);
+            (part.left..part.right).flat_map(|x| (part.top..part.bottom).map(move |y| (x, y))).filter(|&(x, y)| surface.get(x, y).unwrap() & 0xFF_FFFF != surface.get(part.right - 3, part.top + 3).unwrap() & 0xFF_FFFF).count()
+        };
+        let rects = status_rects(&ctx, hwnd);
+        let first = Rect::new(rects[0].left + 2, rects[0].top + 2, rects[0].right - 4, rects[0].bottom - 2);
+        let second = Rect::new(rects[1].left + 2, rects[1].top + 2, rects[1].right - 4, rects[1].bottom - 2);
+        let mut steps = Vec::new();
+        for (part, text) in ["3 / 3 object(s) selected", "70 012", "", "2026-12-25 05:39:03"].iter().enumerate() {
+            set(&mut memory, part as u32, text);
+            steps.push((ink(first), ink(second)));
+        }
+        assert!(ink(first) > 50, "themed {themed}: part 0's text is there: {steps:?} {rects:?}");
+        assert!(ink(second) > 10, "themed {themed}: part 1's text is there: {steps:?} {rects:?}");
+        // The date again: only part 3 is painted.
+        let before = (ink(first), ink(second));
+        set(&mut memory, 3, "2026-12-25 05:39:04");
+        assert_eq!((ink(first), ink(second)), before, "themed {themed}: the other parts' text is left as it was");
+        // A paint of all of it draws every part.
+        user::invalidate(&mut ctx.shared.borrow_mut().gui, hwnd, None, true, false);
+        user::update_window(&ctx, &mut memory, hwnd);
+        assert_eq!((ink(first), ink(second)), before, "themed {themed}: painted whole");
+    }
+}
+
 /// #488: a themed program's status bar is the theme's: the STATUS
 /// class's face with its line along the top, the panes framed by
 /// nothing (SP_PANE), the size grip SP_GRIPPER's 16 x 16 in the

@@ -215,9 +215,11 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     // text in the bar's colour.
     let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     let ink = if themed { crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Status, 0, 1).map_or(sys_color(18), |l| l.text) } else { sys_color(18) };
+    let clip = if status.printing { None } else { update.as_ref() };
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
         use crate::win32::uxtheme::{draw, look::Class};
+        clip_to_update(p, clip);
         p.fill(Rect::new(0, 0, width, height), sys_color(15));
         if themed {
             draw::part(p, Class::Status, 0, 1, Rect::new(0, 0, width, height));
@@ -270,6 +272,7 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     if grip {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
+            clip_to_update(p, clip);
             if themed {
                 crate::win32::uxtheme::draw::part(p, crate::win32::uxtheme::look::Class::Status, 3, 1, Rect::new(width - 16, height - 16, width, height));
                 return;
@@ -288,6 +291,19 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// What the bar paints itself is clipped to what is to be painted (the
+/// update region BeginPaint took, client coordinates), as the paint DC's
+/// text is: SB_SETTEXT paints only its part, and a fill of the whole bar
+/// wiped the other parts' text, which the DC drew only in that part (7-Zip
+/// File Manager's status bar kept only its last part's date, #2031).
+/// None or an empty region: all of it.
+fn clip_to_update(p: &mut user::Painter<'_>, update: Option<&crate::win32::gfx::Region>) {
+    if let Some(update) = update.filter(|u| !u.is_empty()) {
+        let device = crate::win32::gfx::Region { rects: update.rects.iter().map(|r| p.device(*r)).collect() };
+        p.clip = p.clip.intersect(&device);
+    }
 }
 
 /// The parent draws the owner-drawn parts there are to paint, in their
