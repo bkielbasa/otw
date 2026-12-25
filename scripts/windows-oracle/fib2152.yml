@@ -1,0 +1,53 @@
+# The functions copilot-runtime's runtime.node imports and OTW lacked:
+# fibers, files, heaps, pipes, memory, ETW, snapshots, signatures (#2152).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: fib2152
+on:
+  push:
+    branches: [ci-2152]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT fib2152.c /Febin/fib2152-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'fiber','bintype','heap','reopen','ntterm','ntpipe','sdcontrol','certtime','rtl','va2','d3d12','etw','tdh','pss','crypto') {
+            cmd /c "bin\fib2152-x86.exe $s >> out\fib2152-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\fib2152-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT fib2152.c /Febin/fib2152-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'fiber','bintype','heap','reopen','ntterm','ntpipe','sdcontrol','certtime','rtl','va2','d3d12','etw','tdh','pss','crypto') {
+            cmd /c "bin\fib2152-x64.exe $s >> out\fib2152-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\fib2152-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fib2152-${{ matrix.os }}
+          path: scripts/windows-oracle/out
