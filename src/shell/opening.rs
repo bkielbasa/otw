@@ -207,6 +207,7 @@ impl Shell {
             kind,
             rect: Rect::sized(x, y, width, height),
             scale,
+            drag: None,
         }
     }
 

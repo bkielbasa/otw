@@ -520,7 +520,12 @@ impl Shell {
     /// A key for the launcher: its shortcut (open or close), or any key
     /// while it is open. Whether it took the key.
     pub(super) fn launcher_takes_key(&mut self, key: Key, mods: Mods) -> bool {
-        if self.is_launcher_key(key, mods) && self.dialog.is_none() {
+        // (Over a dialog of the shell's too, a message box or Run: with
+        // one open the shortcut did nothing, its text went nowhere and
+        // Enter answered the box, so "shut down" never shut down, #2295.
+        // The dialog stays under the launcher, as a message box stays
+        // under Windows' Start menu, and goes when the session ends.)
+        if self.is_launcher_key(key, mods) {
             self.toggle_launcher();
             return true;
         }

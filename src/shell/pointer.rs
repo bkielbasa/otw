@@ -142,6 +142,7 @@ impl Shell {
         }
         // A dialog is laid out at 100 % (#1802); the rest of a press
         // goes nowhere while one is shown.
+        let on_screen = (x, y);
         let (x, y) = self.dialog.as_ref().map_or((x, y), |d| d.point(x, y));
         if let (Some(dialog), Button::Left) = (&mut self.dialog, button) {
             // A program of the URL chooser's, or its check box (a double
@@ -193,6 +194,10 @@ impl Shell {
                         _ => DialogButton::No,
                     };
                     self.dialog_choice(cancel);
+                } else {
+                    // Its caption: the dialog moves with the pointer
+                    // while the button is held (#2295).
+                    self.dialog_caption_press(on_screen.0, on_screen.1);
                 }
             }
             return PointerOutcome::Handled;
@@ -487,6 +492,7 @@ impl Shell {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
+        self.dialog_drag_end();
         self.dock_up();
         if let Some(outcome) = self.overflow_up(x, y, button) {
             return outcome;
@@ -655,6 +661,10 @@ impl Shell {
         }
         if let Some(changed) = self.capture_move(x, y) {
             return changed;
+        }
+        // A dialog held by its caption goes with the pointer (#2295).
+        if self.dialog_drag_move(x, y) {
+            return true;
         }
         let over_free = self.dialog.is_none() && self.menu.is_none() && !self.launcher_open();
         let viewer_free = over_free && !(self.screenshots.markup.as_ref().is_some_and(|e| e.rect.contains(x, y)) && !self.viewer.over_markup);

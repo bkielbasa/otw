@@ -634,6 +634,9 @@ mod overhang_label_tests;
 mod message_box_tests;
 
 #[cfg(test)]
+mod message_box_move_tests;
+
+#[cfg(test)]
 mod list_box_tests;
 
 #[cfg(test)]

@@ -31,6 +31,7 @@ pub mod clock;
 mod commands;
 mod compressed;
 mod conflict;
+mod dialog_move;
 mod dragfiles;
 pub use dragfiles::FileDrop;
 pub mod datetime;
@@ -514,6 +515,8 @@ struct Dialog {
     /// and drawn at `scale` through [`Dialog::zoom`] (#1802).
     rect: Rect,
     scale: panel::Scale,
+    /// Held by its caption (`dialog_move`): where in it, from its corner.
+    drag: Option<(i32, i32)>,
 }
 
 impl Dialog {

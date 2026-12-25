@@ -310,6 +310,7 @@ mod accounts_and_uac;
 mod alt_tab;
 mod apps_and_associations;
 mod desktop;
+mod dialog_move;
 mod drag_and_drop;
 mod install_otw;
 mod logon_startup;
