@@ -283,9 +283,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // INVALID_SET_FILE_POINTER is a position too when the error
             // is NO_ERROR.
             let done = low != u32::MAX || ctx.shared.borrow().last_error == 0;
-            if done && args[3] != 0 {
-                let _ = memory.write_u32(args[3], low);
-                let _ = memory.write_u32(args[3] + 4, high_value);
+            // (The new position's pointer whole: a 64-bit program's may be
+            // above 4 GiB, #2094.)
+            let new_at = crate::win32::x64::whole_arg(ctx, args, 3);
+            if done && new_at != 0 {
+                let position = u64::from(low) | u64::from(high_value) << 32;
+                let _ = memory.write_bytes_at(new_at, &position.to_le_bytes());
             }
             ok(u32::from(done))
         }

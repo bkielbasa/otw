@@ -127,9 +127,8 @@ pub fn write_version_info(memory: &mut dyn GuestMemory, info: u64, version: &OsV
 /// `VerifyVersionInfo(info, type mask, condition mask low, high)`, against
 /// the version the program is told (`compat_version`).
 pub fn verify_version(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
-    // (The structure whole: the condition mask is split in two, so the
-    // call's arguments are found by the low half.)
-    let ok = version_matches(memory, crate::win32::x64::whole(ctx, args[0]), args, wide, compat_version(ctx));
+    // (The structure whole, before the condition mask's two halves, #2094.)
+    let ok = version_matches(memory, crate::win32::x64::whole_arg(ctx, args, 0), args, wide, compat_version(ctx));
     if !ok {
         ctx.shared.borrow_mut().last_error = 0x47E; // ERROR_OLD_WIN_VERSION
     }

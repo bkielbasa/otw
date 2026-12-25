@@ -547,3 +547,24 @@ fn a_copy_is_the_socket_in_the_extension_functions() {
     let own = super::enter(&ctx, &mut memory, "ConnectEx", &[0x900, ADDRESS, 16, 0, 0, 0, OV], 7).ok().flatten().unwrap();
     assert_eq!(own[0], 0x100);
 }
+
+/// SetFilePointerEx of a synchronous socket (at 0, as its SetFilePointer
+/// is, `sock-sync-seek`) writes its new position, 0, where the program's
+/// pointer is: a 64-bit program's call is (socket, distance, &new
+/// position, method), a 32-bit one's has the distance in two halves
+/// (#2094: a 64-bit one's position was written at its method, 1, and its
+/// own pointer kept what it had).
+#[test]
+fn a_synchronous_sockets_set_file_pointer_ex_writes_the_programs_position() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    for x64 in [false, true] {
+        let mut p = Probe::new(x64);
+        let (s, _c) = p.pair(0);
+        p.m.write_bytes(OUT, &[0xAA; 8]).unwrap();
+        let args: Vec<u64> = if x64 { vec![u64::from(s), 0, u64::from(OUT), 1] } else { vec![u64::from(s), 0, 0, u64::from(OUT), 1] };
+        assert_eq!(p.k32("SetFilePointerEx", &args).0, 1, "x64={x64}");
+        assert_eq!(p.m.read_bytes(OUT, 8), Some(vec![0; 8]), "x64={x64}");
+    }
+}

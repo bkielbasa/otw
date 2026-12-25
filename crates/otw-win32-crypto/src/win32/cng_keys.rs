@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use crate::win32::cng_cipher::{self, Block, Des, Gcm, Rc2, Rc4};
 use crate::win32::cng_kdf::{self, HashAlg};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub const STATUS_SUCCESS: u32 = 0;
 pub const STATUS_UNSUCCESSFUL: u32 = 0xC000_0001;
@@ -578,7 +578,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 /// (&algorithm, id, implementation, flags): the ciphers and KDFs, and a
 /// hash with BCRYPT_ALG_HANDLE_HMAC_FLAG; other names are `cryptapi`'s.
 fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
-    let name = wide_z(memory, args[1]);
+    // (The name and the out whole: a 64-bit program's name above 4 GiB
+    // was read at its low half, found no cipher, KDF or HMAC, and opened
+    // a plain hash in `cryptapi`, #2094.)
+    let (name_at, out) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 0));
+    let name = if name_at == 0 { String::new() } else { String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, name_at)) };
     // The names' case matters ("aes", "sha256", "aes-cmac": STATUS_NOT_SUPPORTED).
     let upper = name.to_ascii_uppercase();
     if upper != name && (Cipher::from_name(&upper).is_some() || MacAlg::from_name(&upper).is_some() || HashAlg::from_name(&name).is_some()) {
@@ -591,12 +595,12 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<
         (None, None, Some(h)) if args[3] & HMAC_FLAG != 0 => Alg::Hmac(h),
         _ => return None,
     };
-    if args[0] == 0 {
+    if out == 0 {
         return Some(STATUS_INVALID_PARAMETER);
     }
     let handle = new_handle(ctx);
     ctx.shared.borrow_mut().ext.get_mut::<CngState>().providers.insert(handle, Provider { alg, pseudo: false, effective: 128 });
-    let _ = memory.write_ptr(args[0], u64::from(handle));
+    let _ = memory.write_ptr_at(out, u64::from(handle));
     Some(STATUS_SUCCESS)
 }
 
@@ -1256,14 +1260,18 @@ fn derive_pbkdf2(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -
         Some(Provider { alg: Alg::Hmac(h), .. }) => h,
         _ => return STATUS_INVALID_HANDLE,
     };
+    // (cIterations, a ULONGLONG, is two halves here; the password, salt
+    // and key buffers whole, a 64-bit program's above 4 GiB, #2094.)
+    let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let iterations = u64::from(args[5]) | (u64::from(args[6]) << 32);
-    if iterations == 0 || args[9] != 0 || args[7] == 0 {
+    let key = w(7);
+    if iterations == 0 || args[9] != 0 || key == 0 {
         return STATUS_INVALID_PARAMETER;
     }
-    let password = bytes(memory, args[1], args[2]);
-    let salt = bytes(memory, args[3], args[4]);
+    let password = bytes_at(memory, w(1), args[2]);
+    let salt = bytes_at(memory, w(3), args[4]);
     let out = cng_kdf::pbkdf2(hash, &password, &salt, iterations, args[8] as usize);
-    let _ = memory.write_bytes(args[7], &out);
+    let _ = memory.write_bytes_at(key, &out);
     STATUS_SUCCESS
 }
 

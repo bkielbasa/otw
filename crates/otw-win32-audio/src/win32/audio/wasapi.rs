@@ -650,18 +650,11 @@ fn bytes_at(memory: &mut dyn GuestMemory, at: u64, len: usize) -> Option<Vec<u8>
     memory.read_bytes_at(at, len).filter(|b| b.len() == len)
 }
 
-/// A method's arguments whole (#1689), as `x64::whole_args` gives them.
-/// IAudioClient::Initialize's two REFERENCE_TIMEs are two halves each
-/// here but one argument each of the program's: its arguments but the
-/// high halves are the program's, one for one.
-fn whole_args(ctx: &ApiContext, name: &str, args: &[u32]) -> Vec<u64> {
-    let halves: &[usize] = if name == "WASAPI_Client_Initialize" { &[4, 6] } else { &[] };
-    let theirs: Vec<u32> = args.iter().enumerate().filter(|(index, _)| !halves.contains(index)).map(|(_, &value)| value).collect();
-    let mut whole = crate::win32::x64::whole_args(ctx, &theirs).into_iter();
-    args.iter()
-        .enumerate()
-        .map(|(index, &value)| if halves.contains(&index) { u64::from(value) } else { whole.next().unwrap_or(u64::from(value)) })
-        .collect()
+/// A method's arguments whole (#1689), as `x64::whole_args` gives them
+/// (IAudioClient::Initialize's two REFERENCE_TIMEs as two halves each,
+/// there as here, #2094).
+fn whole_args(ctx: &ApiContext, args: &[u32]) -> Vec<u64> {
+    crate::win32::x64::whole_args(ctx, args)
 }
 
 fn client(ctx: &ApiContext, object: u32) -> Option<Client> {
@@ -758,7 +751,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // The program's IIDs, strings, formats, objects and out pointers
     // whole: a 64-bit program's may be above 4 GiB (#1689). `arg` stays
     // for values and OTW's own objects.
-    let w = whole_args(ctx, name, &args[..count.min(args.len())]);
+    let w = whole_args(ctx, &args[..count.min(args.len())]);
     let at = |i: usize| w.get(i).copied().unwrap_or(0);
     let this = arg(0);
     // A client whose endpoint went away, and its services (#501).

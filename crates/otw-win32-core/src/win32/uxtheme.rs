@@ -1207,10 +1207,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "HitTestThemeBackground" => {
             // HTCLIENT inside the rectangle, HTNOWHERE outside. A 64-bit
             // program passes the POINT in one argument (x64::split_args
-            // splits it in two here): its rectangle is its argument 5 and
-            // its &code its 8, whole (whole_arg sees a count one short).
-            let pointer = |narrow: usize| crate::win32::x64::whole_arg_split(ctx, args, narrow, 7);
-            let (rect_at, code_at) = (pointer(5), pointer(9));
+            // splits it in two here, and lays its whole arguments out
+            // alike): its rectangle and &code, whole (#2085, #2094).
+            let (rect_at, code_at) = (w(5), w(9));
             let Some(rect) = read_rect(memory, rect_at) else { return ok(E_POINTER) };
             let inside = rect.contains(int(7), int(8));
             if code_at != 0 {

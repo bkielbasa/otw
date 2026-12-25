@@ -310,8 +310,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             ok(u64::from(u32::MAX), 4)
         }
         "SetFilePointerEx" if synchronous => {
-            if arg(3) != 0 {
-                let _ = memory.write_bytes(arg(3) as u32, &[0; 8]);
+            // (file, distance, &new position, method) in a 64-bit
+            // program's call, its pointer whole; the distance two halves
+            // in a 32-bit one's (#2094: a 64-bit one's was written at its
+            // method).
+            let new_at = arg(if memory.ptr_size() == 8 { 2 } else { 3 });
+            if new_at != 0 {
+                let _ = memory.write_bytes_at(new_at, &[0; 8]);
             }
             ok(1, 5)
         }

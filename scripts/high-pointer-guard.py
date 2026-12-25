@@ -946,16 +946,17 @@ def cut_to_helper(code, bound, helpers):
     return None
 
 
-def found_in(path, text, survey, helpers=None):
+def found_in(path, text, survey, helpers=None, guarded_names=None):
     """(the arm's names, a cut pointer found in it) in `text`."""
+    guarded_names = GUARDED if guarded_names is None else guarded_names
     lines = text.splitlines()
     for names, first, body in arms(lines):
-        if not survey and not GUARDED.intersection(names):
+        if not survey and not guarded_names.intersection(names):
             continue
         codes = [line.split("//", 1)[0] for line in body]
         bound = bound_names("\n".join(codes))
         found = patterns(bound)
-        guarded = "/".join(n for n in names if survey or n in GUARDED)
+        guarded = "/".join(n for n in names if survey or n in guarded_names)
         for offset, (line, code) in enumerate(zip(body, codes)):
             if VALUES in line:
                 continue
@@ -974,10 +975,11 @@ def found_in(path, text, survey, helpers=None):
                               f"which uses it as an address: {line.strip()}")
 
 
-def check_text(path, text, survey=False, helpers=None):
+def check_text(path, text, survey=False, helpers=None, guarded=None):
     """The cut pointers of the guarded functions' arms in `text` (every
-    arm's with `survey`); `helpers` is [`helper_index`]'s."""
-    return [problem for _, problem in found_in(path, text, survey, helpers)]
+    arm's with `survey`); `helpers` is [`helper_index`]'s, `guarded` the
+    names checked (GUARDED's by default)."""
+    return [problem for _, problem in found_in(path, text, survey, helpers, guarded)]
 
 
 def x86_only(path, names, shadowed, first64):
@@ -1149,17 +1151,44 @@ def sources(root):
                     yield os.path.relpath(path, root).replace(os.sep, "/"), f.read()
 
 
+# x64.rs's table of the calls with a 64-bit value by value, which the
+# subsystem takes as two 32-bit halves (#2094).
+SPLIT_TABLE = (WIN32 + "x64.rs", "split_args")
+SPLIT_ARM = re.compile(r'((?:\|?\s*"[A-Za-z0-9_]+"\s*)+)=>\s*&\[([^\]]*)\]')
+
+
+def split_names(root):
+    """The names in x64.rs's `split_args` with a value split in two: each
+    is guarded (#2094). Their narrow arguments are one more per split value
+    than the program's, and `whole_arg` lays the whole ones out alike; an
+    arm of theirs reading `args[N]` as an address cuts it (VerifyVersionInfo,
+    SetFilePointerEx, BCryptDeriveKeyPBKDF2 did)."""
+    path, function = SPLIT_TABLE
+    try:
+        with open(os.path.join(root, path), encoding="utf-8") as f:
+            lines = strip_comments(f.read()).splitlines()
+    except OSError:
+        return set()
+    names = set()
+    for body in function_bodies(lines, function):
+        for m in SPLIT_ARM.finditer("\n".join(body)):
+            if m.group(2).strip():
+                names |= set(NAME.findall(m.group(1)))
+    return names
+
+
 def check_tree(root, survey=False):
-    """The guarded functions' cut pointers. A file only a 32-bit program
-    reaches (X86_FILES: its own C runtimes) is not checked: there a u32
-    is the whole pointer, and a guarded name (strcpy, fread) may be one
-    of its arms too (#2028)."""
+    """The guarded functions' cut pointers (GUARDED's and those of
+    `split_args`). A file only a 32-bit program reaches (X86_FILES: its
+    own C runtimes) is not checked: there a u32 is the whole pointer, and
+    a guarded name (strcpy, fread) may be one of its arms too (#2028)."""
     files = list(sources(root))
     helpers = helper_index(text for _, text in files)
+    guarded = GUARDED | split_names(root)
     problems = []
     for path, text in files:
         if survey or path not in X86_FILES:
-            problems += check_text(path, text, survey, helpers)
+            problems += check_text(path, text, survey, helpers, guarded)
     return problems
 
 
@@ -1592,6 +1621,33 @@ fn x64_function(ctx: &ApiContext, name: &str) -> Option<u64> {
             with open(os.path.join(src, name), "w", encoding="utf-8") as f:
                 f.write(cut)
         assert [p.split(":")[0] for p in check_tree(root)] == [WIN32 + "misc.rs"], check_tree(root)
+        # A function x64.rs's `split_args` splits a value of is guarded:
+        # its arm reading `args[N]` as an address fails (#2094); one whose
+        # list is empty, or a name in a comment, is not.
+        with open(os.path.join(src, "x64.rs"), "a", encoding="utf-8") as f:
+            f.write('''
+fn split_args(name: &str) -> &'static [usize] {
+    match name {
+        "SplitOne" => &[1],
+        // "NotInTable" => &[2],
+        "SplitTwo"
+        | "SplitThree" => &[0, 2],
+        "NoSplit" => &[],
+        _ => &[],
+    }
+}
+''')
+        assert split_names(root) == {"SplitOne", "SplitTwo", "SplitThree"}, split_names(root)
+        with open(os.path.join(src, "split.rs"), "w", encoding="utf-8") as f:
+            f.write('''
+        "SplitThree" => {
+            let _ = memory.write_u32(args[4], 1);
+        }
+        "SplitOne" => memory.write_bytes_at(crate::win32::x64::whole_arg(ctx, args, 3), &[0; 8]),
+        "NoSplit" | "NotInTable" => memory.write_u32(args[3], 1),
+''')
+        found = [p for p in check_tree(root) if p.startswith(WIN32 + "split.rs")]
+        assert [p.split(":")[1] for p in found] == ["3"] and "SplitThree" in found[0], found
 
 
 def main():
@@ -1631,7 +1687,7 @@ def main():
     if problems:
         print(f"{len(problems)} cut pointer(s) in functions that take them whole (#1919): use x64::whole_arg / arg(N) and the *_at helpers")
         return 1
-    print(f"high-pointer-guard: {len(GUARDED)} functions take their pointers whole")
+    print(f"high-pointer-guard: {len(GUARDED | split_names(options.root))} functions take their pointers whole")
     return 0
 
 

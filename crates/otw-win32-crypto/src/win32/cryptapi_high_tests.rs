@@ -128,3 +128,27 @@ fn cng_algorithm_hash_and_property_outs_above_4_gib_are_whole() {
     assert_eq!(m.read_bytes_at(mac, 4), Some(vec![0xF7, 0xBC, 0x83, 0xF4]));
     low_half_untouched(&m);
 }
+
+/// BCryptDeriveKeyPBKDF2(alg, password, cb, salt, cb, iterations, key,
+/// cb, flags): cIterations a ULONGLONG the subsystem takes as two halves,
+/// the buffers before it and the key after it whole (#2094: every one was
+/// read at its low half, and a key whose low half is 0 was NULL). RFC
+/// 6070's second case: "password", "salt", 2 iterations of HMAC-SHA1.
+#[test]
+fn pbkdf2_password_salt_and_key_above_4_gib_are_whole() {
+    let (ctx, mut m) = x64();
+    let bcrypt = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| call(ctx, m, "bcrypt.dll", name, args);
+    let (id, algorithm_out) = (HEAP + 0x20, HEAP + 0x40);
+    m.write_bytes_at(id, &wide("SHA1")).unwrap();
+    // BCRYPT_ALG_HANDLE_HMAC_FLAG.
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptOpenAlgorithmProvider", &[algorithm_out, id, 0, 8]), 0);
+    let algorithm = m.read_u64_at(algorithm_out).unwrap();
+    let (password, salt, key) = (HEAP + 0x100, HEAP + 0x200, 0x9_0000_0000);
+    m.write_bytes_at(password, b"password").unwrap();
+    m.write_bytes_at(salt, b"salt").unwrap();
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptDeriveKeyPBKDF2", &[algorithm, password, 8, salt, 4, 2, key, 20, 0]), 0);
+    assert_eq!(m.read_bytes_at(key, 4), Some(vec![0xEA, 0x6C, 0x01, 0x4D]));
+    // A NULL key is a bad parameter.
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptDeriveKeyPBKDF2", &[algorithm, password, 8, salt, 4, 2, 0, 20, 0]) as u32, 0xC000_000D);
+    low_half_untouched(&m);
+}

@@ -541,11 +541,12 @@ pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
     shared.wide_data.args.iter().copied().find(|&value| !fits(value) && value as u32 == narrow).unwrap_or(u64::from(narrow))
 }
 
-/// The arguments of the 64-bit program's call in progress, whole, for a
-/// function that takes them one per stack slot (none split in halves):
+/// The arguments of the 64-bit program's call in progress, whole:
 /// `narrow[i]` as the call's argument `i` when that is the one it is the
-/// low half of, else as it is. A 32-bit program's (and a call with every
-/// argument under 4 GiB) are only widened, and so are those of a call
+/// low half of, else as it is (a 64-bit value by value, `split_args`, as
+/// its two halves, where the narrow list has them, #2094). A 32-bit
+/// program's (and a call with every argument under 4 GiB) are only
+/// widened, and so are those of a call
 /// the subsystem makes itself with a count of its own (nested in the
 /// program's).
 pub fn whole_args(ctx: &ApiContext, narrow: &[u32]) -> Vec<u64> {
@@ -582,21 +583,26 @@ pub fn whole_arg_in(shared: &crate::win32::SharedState, narrow: &[u32], index: u
     }
 }
 
-/// [`whole_arg`] of a call one of whose 64-bit arguments by value (a
-/// POINT, `split_args`) the subsystem takes as two 32-bit ones, at the
-/// program's argument `split`: the narrow argument `index` is the
-/// program's `index` before it and `index - 1` after it (#2085).
-pub fn whole_arg_split(ctx: &ApiContext, narrow: &[u32], index: usize, split: usize) -> u64 {
-    let Some(&low) = narrow.get(index) else {
-        return 0;
-    };
-    let shared = ctx.shared.borrow();
-    let wide = &shared.wide_data.args;
-    let at = if index > split { index - 1 } else { index };
-    match wide.get(at) {
-        Some(&value) if wide.len() + 1 == narrow.len() && index != split && index != split + 1 && value as u32 == low => value,
-        _ => u64::from(low),
+/// A call's whole arguments laid out as the subsystem's narrow ones: each
+/// 64-bit value by value (`split_args`) as its two halves, in the two
+/// places the subsystem has them. [`whole_arg`] and [`whole_args`] then
+/// match the narrow argument `i` with the whole one at `i` in every call;
+/// kept as the program's, one per argument, they found a list one longer
+/// than theirs and cut every pointer of the call (#2094).
+fn laid_out_as_narrow(wide: Vec<u64>, splits: &[usize]) -> Vec<u64> {
+    if splits.is_empty() || wide.is_empty() {
+        return wide;
     }
+    let mut out = Vec::with_capacity(wide.len() + splits.len());
+    for (index, value) in wide.into_iter().enumerate() {
+        if splits.contains(&index) {
+            out.push(value & u64::from(u32::MAX));
+            out.push(value >> 32);
+        } else {
+            out.push(value);
+        }
+    }
+    out
 }
 
 /// Run `f` as a call of OTW's own whose arguments are `values` (a method
@@ -1131,7 +1137,7 @@ fn dispatch(
     }
     // Data above 4 GiB: the call's whole arguments, for the subsystem to
     // give back (#283).
-    let wide = wide_args(ctx, memory, x64_name, args);
+    let wide = laid_out_as_narrow(wide_args(ctx, memory, x64_name, args), splits);
     let saved = {
         let mut shared = ctx.shared.borrow_mut();
         let data = &mut shared.wide_data;
@@ -2087,6 +2093,9 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod split_high_tests;
 
 #[cfg(test)]
 mod heap_calls {

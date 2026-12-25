@@ -494,29 +494,11 @@ fn own_object(whole: u64) -> Option<u32> {
     u32::try_from(whole).ok()
 }
 
-/// A call's arguments whole (#1689), as `x64::whole_args` gives them. A
-/// method with a 64-bit value by value has it here as two halves but as
-/// one argument of the program's: its arguments but the high halves are
-/// the program's, one for one, and the high halves stay as they are.
-fn whole_args(ctx: &ApiContext, name: &str, args: &[u32], count: usize) -> Vec<u64> {
-    // The high halves' places (x64::split_args, one further on).
-    let halves: &[usize] = match name {
-        // Seek(this, move), SetSize(this, size), ReadAt/WriteAt(this,
-        // offset, ...).
-        "Stm_Seek" | "Stm_SetSize" | "Lkb_SetSize" | "Lkb_ReadAt" | "Lkb_WriteAt" => &[2],
-        // CopyTo(this, dest, count, &read, &written).
-        "Stm_CopyTo" => &[3],
-        // LockRegion(this, offset, count, type).
-        "Stm_LockRegion" | "Stm_UnlockRegion" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => &[2, 4],
-        _ => &[],
-    };
-    let theirs: Vec<u32> = args.iter().enumerate().filter(|(index, _)| !halves.contains(index)).map(|(_, &value)| value).collect();
-    let mut whole = crate::win32::x64::whole_args(ctx, &theirs).into_iter();
-    let mut w: Vec<u64> = args
-        .iter()
-        .enumerate()
-        .map(|(index, &value)| if halves.contains(&index) { u64::from(value) } else { whole.next().unwrap_or(u64::from(value)) })
-        .collect();
+/// A call's arguments whole (#1689), as `x64::whole_args` gives them (a
+/// method with a 64-bit value by value, Seek, SetSize, ReadAt, WriteAt,
+/// CopyTo, LockRegion, has it as two halves there as here, #2094).
+fn whole_args(ctx: &ApiContext, args: &[u32], count: usize) -> Vec<u64> {
+    let mut w = crate::win32::x64::whole_args(ctx, args);
     w.resize(count.max(args.len()), 0);
     w
 }
@@ -696,7 +678,7 @@ pub fn dispatch(
     // The program's names, buffers, structures, objects and out pointers
     // whole: a 64-bit program's may be above 4 GiB (#1689). `args` stay
     // for values and OTW's own objects (`this`).
-    let w = whole_args(ctx, name, args, count);
+    let w = whole_args(ctx, args, count);
     // (A pointer: 8 bytes in a 64-bit program.)
     let out_ptr = |memory: &mut dyn GuestMemory, va: u64, value: u32| put_ptr(memory, va, u64::from(value));
     // A storage, a stream of one or an enumerator whose root storage had

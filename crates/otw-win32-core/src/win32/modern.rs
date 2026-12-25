@@ -602,9 +602,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[1] == 0 || args[2] | args[3] == 0 {
                 return ok(0xC000_000D); // STATUS_INVALID_PARAMETER
             }
-            // (The structure whole: the condition mask is split in two,
-            // so the call's arguments are found by the low half.)
-            let matches = unicode::version_matches(memory, crate::win32::x64::whole(ctx, args[0]), args, true, unicode::os_version(ctx));
+            // (The structure whole, before the condition mask's two
+            // halves, #2094.)
+            let matches = unicode::version_matches(memory, crate::win32::x64::whole_arg(ctx, args, 0), args, true, unicode::os_version(ctx));
             ok(if matches { 0 } else { 0xC000_0059 }) // STATUS_REVISION_MISMATCH
         }
         // The calling thread's file system redirector (`crt::wow64_path`):
