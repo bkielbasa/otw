@@ -36,10 +36,12 @@ pub fn def_window_proc(
         }
         WM_NCCREATE => {
             if lparam != 0 {
-                let title_va = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get32(memory, 9);
+                // (lpszName whole: a 64-bit program's may be above 4 GiB,
+                // #2063.)
+                let title_va = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get(memory, 9);
                 if title_va >= 0x10000 {
                     // (CreateWindowExW's title whole, #677.)
-                    let title = read_cstr(memory, title_va);
+                    let title = crate::win32::read_cstr_at(memory, title_va);
                     let units = crate::win32::unicode::text_units(ctx, &title);
                     let mut shared = ctx.shared.borrow_mut();
                     if let Some(window) = shared.gui.window_mut(hwnd) {

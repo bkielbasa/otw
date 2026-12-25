@@ -261,8 +261,9 @@ pub fn child_style(style: u32, client_style: u32) -> u32 {
 
 /// What a child is made from.
 pub struct Made {
-    pub class_va: u32,
-    pub title_va: u32,
+    /// Whole: a 64-bit program's may be above 4 GiB (#2063).
+    pub class_va: u64,
+    pub title_va: u64,
     pub instance: u32,
     pub x: i32,
     pub y: i32,
@@ -291,8 +292,8 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
     let ((dx, dy), (dw, dh)) = default_place(n, area(ctx, client_hwnd));
     let (x, y) = if made.x == CW_USEDEFAULT { (dx, dy) } else { (made.x, if made.y == CW_USEDEFAULT { dy } else { made.y }) };
     let (cx, cy) = if made.cx == CW_USEDEFAULT { (dw, dh) } else { (made.cx, if made.cy == CW_USEDEFAULT { dh } else { made.cy }) };
-    let class = class_name_from(ctx, memory, u64::from(made.class_va));
-    let title = if made.title_va >= 0x10000 { read_cstr(memory, made.title_va) } else { Vec::new() };
+    let class = class_name_from(ctx, memory, made.class_va);
+    let title = if made.title_va >= 0x10000 { crate::win32::read_cstr_at(memory, made.title_va) } else { Vec::new() };
     state(ctx).making = true;
     let hwnd = create_window(
         ctx,
@@ -300,9 +301,9 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
         CreateParams {
             ex_style: made.ex_style | WS_EX_MDICHILD,
             class,
-            class_va: made.class_va,
+            class_va: made.class_va as u32,
             title,
-            title_va: made.title_va,
+            title_va: made.title_va as u32,
             style,
             x,
             y,
@@ -314,6 +315,15 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
             param: made.create_params,
             wide: made.wide,
             title_wide: None,
+            // (The names whole in the CREATESTRUCT, #2063; the rest as
+            // the 32-bit values give them.)
+            whole: Some(WholeCreate {
+                class: made.class_va,
+                title: made.title_va,
+                menu: crate::kernel::syscall::widen(c.first_id + n as u32),
+                instance: crate::kernel::syscall::widen(made.instance),
+                param: u64::from(made.create_params),
+            }),
         },
     );
     state(ctx).making = false;
@@ -338,11 +348,16 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
     if is_window(ctx, hwnd) { hwnd } else { 0 }
 }
 
-/// An MDICREATESTRUCT in scratch memory (free it with `free_scratch`).
-fn create_struct(ctx: &ApiContext, memory: &mut dyn GuestMemory, made: &Made, lparam: u32) -> u32 {
+/// An MDICREATESTRUCT in scratch memory (free it with `free_scratch`),
+/// below 4 GiB: its names and lParam whole (#2063).
+fn create_struct(ctx: &ApiContext, memory: &mut dyn GuestMemory, made: &Made, lparam: u64) -> u32 {
     let block = scratch(ctx, 64);
     if block != 0 {
-        crate::win32::x64::write_struct(memory, &MDICREATESTRUCT, block, &[made.class_va, made.title_va, made.instance, made.x as u32, made.y as u32, made.cx as u32, made.cy as u32, made.style, lparam]);
+        crate::win32::x64::write_struct(memory, &MDICREATESTRUCT, block, &[0, 0, made.instance, made.x as u32, made.y as u32, made.cx as u32, made.cy as u32, made.style]);
+        let view = View::new(memory, &MDICREATESTRUCT, block);
+        view.set_wide(memory, 0, made.class_va);
+        view.set_wide(memory, 1, made.title_va);
+        view.set_wide(memory, 8, lparam);
     }
     block
 }
@@ -351,9 +366,11 @@ fn create_struct(ctx: &ApiContext, memory: &mut dyn GuestMemory, made: &Made, lp
 /// child, its lpCreateParams an MDICREATESTRUCT whose lParam is the
 /// caller's.
 pub fn create_window_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, params: CreateParams) -> u32 {
-    let mut made = Made { class_va: params.class_va, title_va: params.title_va, instance: params.instance, x: params.x, y: params.y, cx: params.width, cy: params.height, style: params.style, ex_style: params.ex_style, create_params: 0, wide: params.wide };
+    let (class_va, title_va) = params.whole.map_or((u64::from(params.class_va), u64::from(params.title_va)), |whole| (whole.class, whole.title));
+    let mut made = Made { class_va, title_va, instance: params.instance, x: params.x, y: params.y, cx: params.width, cy: params.height, style: params.style, ex_style: params.ex_style, create_params: 0, wide: params.wide };
     // (The class by name, as the caller's text may be gone.)
-    let block = create_struct(ctx, memory, &made, params.param);
+    let param = params.whole.map_or(u64::from(params.param), |whole| whole.param);
+    let block = create_struct(ctx, memory, &made, param);
     made.create_params = block;
     let hwnd = create_child(ctx, memory, params.parent, made);
     free_scratch(ctx, block);
@@ -361,11 +378,12 @@ pub fn create_window_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, params: 
 }
 
 /// CreateMDIWindow(class, title, style, x, y, cx, cy, client, instance,
-/// lParam).
+/// lParam): the names and lParam whole (#2063).
 pub fn create_mdi_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let a = |i: usize| args[i] as i32;
-    let mut made = Made { class_va: args[0], title_va: args[1], instance: args[8], x: a(3), y: a(4), cx: a(5), cy: a(6), style: args[2], ex_style: 0, create_params: 0, wide: false };
-    let block = create_struct(ctx, memory, &made, args[9]);
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let mut made = Made { class_va: arg(0), title_va: arg(1), instance: args[8], x: a(3), y: a(4), cx: a(5), cy: a(6), style: args[2], ex_style: 0, create_params: 0, wide: false };
+    let block = create_struct(ctx, memory, &made, arg(9));
     made.create_params = block;
     let hwnd = create_child(ctx, memory, args[7], made);
     free_scratch(ctx, block);
@@ -1044,10 +1062,11 @@ fn set_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, ba
 /// The MDICLIENT class's window procedure.
 pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     if msg == WM_CREATE {
-        // CREATESTRUCT's lpCreateParams: the CLIENTCREATESTRUCT.
-        let ccs = if lparam != 0 { View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get32(memory, 0) } else { 0 };
+        // CREATESTRUCT's lpCreateParams: the CLIENTCREATESTRUCT, whole (a
+        // 64-bit program's may be above 4 GiB, #2063).
+        let ccs = if lparam != 0 { View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get(memory, 0) } else { 0 };
         let (window_menu, first_id) = if ccs != 0 {
-            let view = View::new(memory, &CLIENTCREATESTRUCT, ccs);
+            let view = View::new_at(memory, &CLIENTCREATESTRUCT, ccs);
             (view.get32(memory, 0), view.get32(memory, 1))
         } else {
             (0, 0)
@@ -1085,8 +1104,9 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let view = View::new(memory, &MDICREATESTRUCT, lparam);
             let field = |memory: &mut dyn GuestMemory, i: usize| view.get32(memory, i);
             let made = Made {
-                class_va: field(memory, 0),
-                title_va: field(memory, 1),
+                // (The names whole, #2063.)
+                class_va: view.get(memory, 0),
+                title_va: view.get(memory, 1),
                 instance: field(memory, 2),
                 x: field(memory, 3) as i32,
                 y: field(memory, 4) as i32,

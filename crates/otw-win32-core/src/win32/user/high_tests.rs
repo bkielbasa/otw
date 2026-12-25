@@ -335,3 +335,49 @@ fn hooks_are_given_and_hand_on_structures_above_4_gib_whole() {
     assert!(cs != 0 && cs < 1 << 32, "lpcs zero-extended: {cs:#x}");
     low_half_untouched(&m);
 }
+
+/// CreateWindowExA's CREATESTRUCT (x64: lpCreateParams at 0, hInstance
+/// 8, hMenu 16, hwndParent 24, cy 32, cx 36, y 40, x 44, style 48,
+/// lpszName 56, lpszClass 64, dwExStyle 72; 80 bytes) has a 64-bit
+/// program's names, lpParam, hInstance and child id whole in WM_NCCREATE
+/// and WM_CREATE; a NULL lpParam stays NULL beside a class name whose low
+/// half is 0 (it was taken for the name's pointer); DefWindowProcA's
+/// WM_NCCREATE takes the title from above 4 GiB (#2063).
+#[test]
+fn create_struct_has_a_64_bit_programs_names_and_values_whole() {
+    const WS_CHILD: u64 = 0x4000_0000;
+    let (ctx, mut m) = x64();
+    let parent = high_window(&ctx, &mut m);
+    let class = put(&mut m, 0x9_0000_0000, "OtwHighClass");
+    let title = put(&mut m, HEAP + 0xB00, "Child up there");
+    let (instance, id) = (0x1_4000_0000u64, 0x7_0000_0007u64);
+    let hwnd = user32(&ctx, &mut m, "CreateWindowExA", &[0x200, class, title, WS_CHILD, 1, 2, 30, 40, parent, id, instance, 0]);
+    assert_ne!(hwnd, 0);
+    let calls = m.take_calls();
+    let created: Vec<u64> = calls.iter().filter(|c| c.1.len() == 4 && c.1[0] == hwnd && matches!(c.1[1], 0x81 | 0x01)).map(|c| c.1[3]).collect();
+    assert_eq!(created.len(), 2, "WM_NCCREATE and WM_CREATE: {calls:x?}");
+    let cs = created[0];
+    assert!(cs < 1 << 32, "OTW's own structure");
+    let field = |m: &mut High, offset: u64| m.read_u64_at(cs + offset).unwrap();
+    assert_eq!(field(&mut m, 0), 0, "lpCreateParams NULL");
+    assert_eq!((field(&mut m, 8), field(&mut m, 16), field(&mut m, 24)), (instance, id, parent));
+    assert_eq!((m.read_u32_at(cs + 32), m.read_u32_at(cs + 36), m.read_u32_at(cs + 40), m.read_u32_at(cs + 44)), (Some(40), Some(30), Some(2), Some(1)));
+    assert_eq!(m.read_u32_at(cs + 48), Some(WS_CHILD as u32));
+    assert_eq!((field(&mut m, 56), field(&mut m, 64)), (title, class));
+    assert_eq!(m.read_u32_at(cs + 72), Some(0x200));
+    // A program's own lpParam up there, whole.
+    let param = HEAP + 0xC00;
+    let other = user32(&ctx, &mut m, "CreateWindowExA", &[0, class, 0, WS_CHILD, 0, 0, 5, 5, parent, 8, 0, param]);
+    assert_ne!(other, 0);
+    let calls = m.take_calls();
+    let cs = calls.iter().find(|c| c.1.len() == 4 && c.1[0] == other && c.1[1] == 0x81).map(|c| c.1[3]).unwrap();
+    assert_eq!((m.read_u64_at(cs), m.read_u64_at(cs + 56)), (Some(param), Some(0)));
+    // DefWindowProcA's WM_NCCREATE: the window's title from lpszName.
+    let renamed = put(&mut m, HEAP + 0xD00, "Renamed");
+    m.write_u64_at(cs + 56, renamed).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "DefWindowProcA", &[other, 0x81, 0, cs]), 1);
+    // (GetWindowText would ask the program's procedure: the record.)
+    let title = ctx.shared.borrow().gui.window(other as u32).map(|w| w.title.clone());
+    assert_eq!(title.as_deref(), Some("Renamed"));
+    low_half_untouched(&m);
+}

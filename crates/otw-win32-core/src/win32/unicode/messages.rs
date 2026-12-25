@@ -67,11 +67,13 @@ pub fn convert_message(
     call: impl FnOnce(&mut dyn GuestMemory, u32, u32) -> u32,
 ) -> u32 {
     let mut temps = Temps::default();
-    let read = |memory: &mut dyn GuestMemory, va: u32| -> Vec<u16> {
+    // (At a whole address: a 64-bit program's names in a CREATESTRUCT or
+    // MDICREATESTRUCT may be above 4 GiB, #2063.)
+    let read = |memory: &mut dyn GuestMemory, va: u64| -> Vec<u16> {
         if to_wide {
-            ansi_to_wide(&read_cstr(memory, va))
+            ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
         } else {
-            read_wstr(memory, va)
+            read_wstr_at(memory, va)
         }
     };
     let result = if to_wide && is_char_message(msg) {
@@ -142,11 +144,12 @@ pub fn convert_message(
         let copy = temps.bytes(ctx, memory, &block);
         let view = crate::win32::x64::View::new(memory, &layout, copy);
         for index in [0, 1] {
-            let va = view.get32(memory, index);
+            let va = view.get(memory, index);
             if va >= 0x10000 {
                 let text = read(memory, va);
                 let converted = if to_wide { temps.wide(ctx, memory, &text) } else { temps.bytes(ctx, memory, &wide_to_ansi(&text)) };
-                view.set(memory, index, converted);
+                // (The copy in OTW's scratch memory, below 4 GiB.)
+                view.set_wide(memory, index, u64::from(converted));
             }
         }
         if !to_wide {
@@ -164,12 +167,14 @@ pub fn convert_message(
         let copy = temps.bytes(ctx, memory, &block);
         let view = crate::win32::x64::View::new(memory, &layout, copy);
         for index in [9, 10] {
-            let va = view.get32(memory, index);
+            // (Whole: a 64-bit program's names may be above 4 GiB, #2063.)
+            let va = view.get(memory, index);
             if va >= 0x10000 {
                 // (The title CreateWindowExW gave, whole, #677.)
-                let text = if to_wide && index == 9 { text_units(ctx, &read_cstr(memory, va)) } else { read(memory, va) };
+                let text = if to_wide && index == 9 { text_units(ctx, &crate::win32::read_cstr_at(memory, va)) } else { read(memory, va) };
                 let converted = if to_wide { temps.wide(ctx, memory, &text) } else { temps.bytes(ctx, memory, &wide_to_ansi(&text)) };
-                view.set(memory, index, converted);
+                // (The copy in OTW's scratch memory, below 4 GiB.)
+                view.set_wide(memory, index, u64::from(converted));
             }
         }
         call(memory, wparam, copy)
@@ -227,11 +232,13 @@ fn program_form(ctx: &ApiContext, ansi: &[u8]) -> Option<(Vec<u8>, Vec<u16>)> {
 /// (`program_form`): a copy, and the `wide_arg` offered for it while the
 /// call lasts (what to put back), so the text handed on unchanged (to
 /// DefWindowProcA, CallWindowProcA) still says all the W caller's did.
-fn program_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u32) -> Option<(u32, Option<(Vec<u8>, Vec<u16>)>)> {
+/// (`va` whole: a 64-bit program's CREATESTRUCT names may be above
+/// 4 GiB, #2063; the copy is in OTW's scratch memory, below.)
+fn program_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u64) -> Option<(u32, Option<(Vec<u8>, Vec<u16>)>)> {
     if va < 0x10000 || ctx.shared.borrow().gui.wide_arg.is_none() {
         return None;
     }
-    let (bytes, units) = program_form(ctx, &read_cstr(memory, va))?;
+    let (bytes, units) = program_form(ctx, &crate::win32::read_cstr_at(memory, va))?;
     let copy = temps.bytes(ctx, memory, &bytes);
     let previous = ctx.shared.borrow_mut().gui.wide_arg.replace((bytes, units));
     Some((copy, previous))
@@ -251,10 +258,11 @@ pub fn with_program_names<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cs:
     let mut swapped = Vec::new();
     let mut previous = None;
     for index in [9, 10] {
-        let va = view.get32(memory, index);
+        // (The names whole, #2063; the copy below 4 GiB, zero-extended.)
+        let va = view.get(memory, index);
         if previous.is_none() {
             if let Some((copy, before)) = program_copy(ctx, memory, &mut temps, va) {
-                view.set(memory, index, copy);
+                view.set_wide(memory, index, u64::from(copy));
                 swapped.push((index, va, copy));
                 previous = Some(before);
             }
@@ -263,8 +271,8 @@ pub fn with_program_names<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cs:
     let result = call(memory);
     for (index, va, copy) in swapped {
         // (Unless the call pointed it elsewhere.)
-        if view.get32(memory, index) == copy {
-            view.set(memory, index, va);
+        if view.get(memory, index) == u64::from(copy) {
+            view.set_wide(memory, index, va);
         }
     }
     if let Some(previous) = previous {
@@ -418,7 +426,7 @@ fn program_text(
         && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL | CB_DIR | LB_DIR | LB_ADDFILE) || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
         let mut temps = Temps::default();
-        let Some((copy, previous)) = program_copy(ctx, memory, &mut temps, lparam) else {
+        let Some((copy, previous)) = program_copy(ctx, memory, &mut temps, u64::from(lparam)) else {
             return call(memory, lparam);
         };
         let result = call(memory, copy);

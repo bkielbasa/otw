@@ -30,6 +30,21 @@ pub struct CreateParams {
     /// The title as UTF-16 (a dialog template's), when it says more than
     /// `title` (#677).
     pub title_wide: Option<Vec<u16>>,
+    /// A program's CreateWindowEx: its class's name, title, hMenu,
+    /// hInstance and lpParam whole, for the CREATESTRUCT (#2063). None
+    /// for OTW's own windows, whose values fit.
+    pub whole: Option<WholeCreate>,
+}
+
+/// CreateWindowEx's pointer-sized values as a 64-bit program gave them
+/// (a 64-bit program's may be above 4 GiB).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WholeCreate {
+    pub class: u64,
+    pub title: u64,
+    pub menu: u64,
+    pub instance: u64,
+    pub param: u64,
 }
 
 /// A window's style as GetWindowLong(GWL_STYLE) gives it: the bits OTW
@@ -427,7 +442,8 @@ pub fn create_window(
     crate::win32::uxtheme::window_made(ctx);
 
     // CREATESTRUCT in guest memory, in the process's layout, followed by
-    // the CBT_CREATEWND that points to it.
+    // the CBT_CREATEWND that points to it (OTW's scratch memory, below
+    // 4 GiB).
     let cs = scratch(ctx, 112);
     let cs_view = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, cs);
     let fields = [
@@ -447,8 +463,25 @@ pub fn create_window(
     for (index, value) in fields.iter().enumerate() {
         cs_view.set(memory, index, *value);
     }
-    // lpCreateParams: a 64-bit program's pointer whole (#283).
-    cs_view.set_wide(memory, 0, crate::win32::x64::whole(ctx, params.param));
+    // A 64-bit program's values whole (lpCreateParams #283; hInstance,
+    // a child's id, the names #2063); OTW's own lpCreateParams and names
+    // zero-extended, its handles as they were.
+    match params.whole {
+        Some(whole) => {
+            cs_view.set_wide(memory, 0, whole.param);
+            cs_view.set_wide(memory, 1, whole.instance);
+            if child {
+                cs_view.set_wide(memory, 2, whole.menu);
+            }
+            cs_view.set_wide(memory, 9, whole.title);
+            cs_view.set_wide(memory, 10, whole.class);
+        }
+        None => {
+            cs_view.set_wide(memory, 0, u64::from(params.param));
+            cs_view.set_wide(memory, 9, u64::from(params.title_va));
+            cs_view.set_wide(memory, 10, u64::from(params.class_va));
+        }
+    }
 
     // WH_CBT HCBT_CREATEWND lets MFC subclass the window before WM_NCCREATE.
     let cbt = cs + crate::win32::x64::CREATESTRUCT.size(memory.ptr_size() == 8);

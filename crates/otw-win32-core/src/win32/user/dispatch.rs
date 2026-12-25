@@ -215,6 +215,9 @@ pub(super) fn dispatch_call(
                 param: args[11],
                 wide,
                 title_wide: None,
+                // (The names, hMenu, hInstance and lpParam whole for the
+                // CREATESTRUCT, #2063.)
+                whole: Some(crate::win32::user::WholeCreate { class: arg(1), title: arg(2), menu: arg(9), instance: arg(10), param: arg(11) }),
             };
             ok(create_window(ctx, memory, params))
         }
