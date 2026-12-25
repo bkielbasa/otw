@@ -41,10 +41,15 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::dpapi::{pointer, write_pointer};
 use super::{fail, set_error};
 use crate::win32::security::credman::{self, Attribute, Credential, ERROR_INVALID_PARAMETER, RPC_X_NULL_REF_POINTER};
-use crate::win32::{unicode, ApiContext, GuestMemory};
+use crate::win32::{unicode, ApiContext, GuestMemory, GuestMemoryAt};
+
+/// A pointer-sized value at a whole address: every address of the
+/// program's here is whole, a 64-bit program's above 4 GiB too (#2028).
+fn pointer(memory: &mut dyn GuestMemory, va: u64) -> u64 {
+    memory.read_ptr_at(va).unwrap_or(0)
+}
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -104,14 +109,14 @@ const ATTRIBUTES: usize = 7;
 const ALIAS: usize = 8;
 const USER: usize = 9;
 
-fn read_string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+fn read_string(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }
     Some(if wide {
-        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&unicode::read_wstr_at(memory, va))
     } else {
-        String::from_utf16_lossy(&unicode::cp_to_wide(unicode::ACP, &crate::win32::read_cstr(memory, va)))
+        String::from_utf16_lossy(&unicode::cp_to_wide(unicode::ACP, &crate::win32::read_cstr_at(memory, va)))
     })
 }
 
@@ -126,14 +131,14 @@ fn string_bytes(text: &str, wide: bool) -> Vec<u8> {
 }
 
 /// A CREDENTIAL from the program; Err for a pointer missing.
-pub fn read_credential(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Result<Credential, u32> {
+pub fn read_credential(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Result<Credential, u32> {
     if va == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
     let layout = Layout::of(memory);
     let (at, _) = layout.credential();
-    let u32_at = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(va + offset).unwrap_or(0);
-    let ptr_at = |memory: &mut dyn GuestMemory, offset: u32| pointer(memory, va + offset);
+    let u32_at = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32_at(va + u64::from(offset)).unwrap_or(0);
+    let ptr_at = |memory: &mut dyn GuestMemory, offset: u32| pointer(memory, va + u64::from(offset));
     let target_va = ptr_at(memory, at[TARGET]);
     let target = read_string(memory, target_va, wide).ok_or(ERROR_INVALID_PARAMETER)?;
     let blob_size = u32_at(memory, at[BLOB_SIZE]);
@@ -147,7 +152,7 @@ pub fn read_credential(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Res
     } else if blob_size as usize > credman::MAX_CREDENTIAL_BLOB_SIZE {
         vec![0; blob_size as usize]
     } else {
-        memory.read_bytes(blob_va, blob_size as usize).ok_or(ERROR_INVALID_PARAMETER)?
+        memory.read_bytes_at(blob_va, blob_size as usize).ok_or(ERROR_INVALID_PARAMETER)?
     };
     let count = u32_at(memory, at[ATTRIBUTE_COUNT]);
     let list = ptr_at(memory, at[ATTRIBUTES]);
@@ -157,12 +162,12 @@ pub fn read_credential(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Res
     let (field, size) = layout.attribute();
     let mut attributes = Vec::new();
     for i in 0..count.min(credman::MAX_ATTRIBUTES as u32 + 1) {
-        let entry = list + i * size;
+        let entry = list + u64::from(i * size);
         let keyword_va = pointer(memory, entry);
         let keyword = read_string(memory, keyword_va, wide).ok_or(ERROR_INVALID_PARAMETER)?;
-        let flags = memory.read_u32(entry + field[0]).unwrap_or(0);
-        let value_size = memory.read_u32(entry + field[1]).unwrap_or(0);
-        let value_va = pointer(memory, entry + field[2]);
+        let flags = memory.read_u32_at(entry + u64::from(field[0])).unwrap_or(0);
+        let value_size = memory.read_u32_at(entry + u64::from(field[1])).unwrap_or(0);
+        let value_va = pointer(memory, entry + u64::from(field[2]));
         if value_size != 0 && value_va == 0 {
             return Err(ERROR_INVALID_PARAMETER);
         }
@@ -171,7 +176,7 @@ pub fn read_credential(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Res
         } else if value_size as usize > credman::MAX_VALUE_SIZE {
             vec![0; value_size as usize]
         } else {
-            memory.read_bytes(value_va, value_size as usize).ok_or(ERROR_INVALID_PARAMETER)?
+            memory.read_bytes_at(value_va, value_size as usize).ok_or(ERROR_INVALID_PARAMETER)?
         };
         attributes.push(Attribute { keyword, flags, value });
     }
@@ -322,17 +327,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     };
     Some(match name {
         // (credential, flags)
-        "CredWriteW" | "CredWriteA" => done(read_credential(memory, p(0), wide).and_then(|c| credman::write(&token(), c, p(1)))),
-        // (target, type, flags, out)
+        "CredWriteW" | "CredWriteA" => done(read_credential(memory, a[0], wide).and_then(|c| credman::write(&token(), c, p(1)))),
+        // (target, type, flags, out): the block OTW's, below 4 GiB, its
+        // pointer written whole.
         "CredReadW" | "CredReadA" => {
-            if p(0) == 0 || p(3) == 0 {
+            if a[0] == 0 || a[3] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let target = read_string(memory, p(0), wide).unwrap_or_default();
+            let target = read_string(memory, a[0], wide).unwrap_or_default();
             match credman::read(&token(), &target, p(1)) {
                 Ok(credential) => {
                     let block = credential_block(ctx, memory, &credman::as_read(credential), wide);
-                    write_pointer(memory, p(3), block);
+                    let _ = memory.write_ptr_at(a[3], u64::from(block));
                     done(Ok(()))
                 }
                 Err(code) => fail(ctx, code),
@@ -340,16 +346,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (filter, flags, count out, list out)
         "CredEnumerateW" | "CredEnumerateA" => {
-            if p(2) == 0 || p(3) == 0 {
+            if a[2] == 0 || a[3] == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let filter = read_string(memory, p(0), wide);
+            let filter = read_string(memory, a[0], wide);
             match credman::enumerate(&token(), filter.as_deref(), p(1)) {
                 Ok(list) => {
                     let list: Vec<Credential> = list.into_iter().map(credman::as_read).collect();
                     let block = list_block(ctx, memory, &list, wide);
-                    let _ = memory.write_u32(p(2), list.len() as u32);
-                    write_pointer(memory, p(3), block);
+                    let _ = memory.write_u32_at(a[2], list.len() as u32);
+                    let _ = memory.write_ptr_at(a[3], u64::from(block));
                     done(Ok(()))
                 }
                 Err(code) => fail(ctx, code),
@@ -357,7 +363,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (target, type, flags)
         "CredDeleteW" | "CredDeleteA" => {
-            let target = read_string(memory, p(0), wide).unwrap_or_default();
+            let target = read_string(memory, a[0], wide).unwrap_or_default();
             done(credman::delete(&token(), &target, p(1)))
         }
         // (buffer): nothing for NULL.
@@ -369,13 +375,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (count, persists out)
         "CredGetSessionTypes" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(fail(ctx, RPC_X_NULL_REF_POINTER));
             }
             // (Up to 1024: a count past what any type needs writes nothing
             // more a program could use.)
             for (i, persist) in credman::session_types(p(0).min(1024) as usize).into_iter().enumerate() {
-                let _ = memory.write_u32(p(1) + 4 * i as u32, persist);
+                let _ = memory.write_u32_at(a[1] + 4 * i as u64, persist);
             }
             done(Ok(()))
         }
@@ -386,3 +392,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 #[path = "credman_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "credman_high_tests.rs"]
+mod high_tests;
