@@ -638,6 +638,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             options.detached = explorer.is_some();
             // (A file that is no program: the launcher says so, as before.)
             options.image64 = probe.is64.ok();
+            if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+                eprintln!("[process] CreateProcess {:?} inherit {} handles {:x?}", String::from_utf8_lossy(&command_line), options.inherit, options.handles);
+            }
             // What confines the process and the child (`sandbox`).
             if let Err(code) = crate::win32::sandbox::launching(ctx, &options.sandbox, options.creation_flags) {
                 ctx.shared.borrow_mut().last_error = code;

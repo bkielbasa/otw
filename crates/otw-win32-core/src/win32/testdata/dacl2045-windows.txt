@@ -1,0 +1,423 @@
+empty unnamed create: ok 0xf0007
+empty unnamed rw: ok 0x20007
+empty unnamed ro: ok 0x5
+empty unnamed dup rw write: ok 0x2
+empty unnamed dup rw read: ok 0x4
+empty unnamed dup rw read|write: ok 0x6
+empty unnamed dup rw query: ok 0x1
+empty unnamed dup rw read|query: ok 0x5
+empty unnamed dup rw execute: err 5
+empty unnamed dup rw extend: err 5
+empty unnamed dup rw read_control: ok 0x20000
+empty unnamed dup rw write_dac: ok 0x40000
+empty unnamed dup rw write_owner: err 5
+empty unnamed dup rw delete: err 5
+empty unnamed dup rw synchronize: err 5
+empty unnamed dup rw all: err 5
+empty unnamed dup rw generic read: ok 0x20005
+empty unnamed dup rw generic write: ok 0x20002
+empty unnamed dup rw generic all: err 5
+empty unnamed dup rw maximum allowed: ok 0x0
+empty unnamed dup rw none: ok 0x0
+empty unnamed dup rw same access: ok 0x20007
+empty unnamed dup ro write: err 5
+empty unnamed dup ro read: ok 0x4
+empty unnamed dup ro read|write: err 5
+empty unnamed dup ro query: ok 0x1
+empty unnamed dup ro read|query: ok 0x5
+empty unnamed dup ro execute: err 5
+empty unnamed dup ro extend: err 5
+empty unnamed dup ro read_control: ok 0x20000
+empty unnamed dup ro write_dac: ok 0x40000
+empty unnamed dup ro write_owner: err 5
+empty unnamed dup ro delete: err 5
+empty unnamed dup ro synchronize: err 5
+empty unnamed dup ro all: err 5
+empty unnamed dup ro generic read: err 5
+empty unnamed dup ro generic write: err 5
+empty unnamed dup ro generic all: err 5
+empty unnamed dup ro maximum allowed: ok 0x0
+empty unnamed dup ro none: ok 0x0
+empty unnamed dup ro same access: ok 0x5
+empty named create: ok 0xf0007
+empty named rw: ok 0x20007
+empty named ro: ok 0x5
+empty named dup rw write: ok 0x2
+empty named dup rw read: ok 0x4
+empty named dup rw read|write: ok 0x6
+empty named dup rw query: ok 0x1
+empty named dup rw read|query: ok 0x5
+empty named dup rw execute: err 5
+empty named dup rw extend: err 5
+empty named dup rw read_control: ok 0x20000
+empty named dup rw write_dac: ok 0x40000
+empty named dup rw write_owner: err 5
+empty named dup rw delete: err 5
+empty named dup rw synchronize: err 5
+empty named dup rw all: err 5
+empty named dup rw generic read: ok 0x20005
+empty named dup rw generic write: ok 0x20002
+empty named dup rw generic all: err 5
+empty named dup rw maximum allowed: ok 0x0
+empty named dup rw none: ok 0x0
+empty named dup rw same access: ok 0x20007
+empty named dup ro write: err 5
+empty named dup ro read: ok 0x4
+empty named dup ro read|write: err 5
+empty named dup ro query: ok 0x1
+empty named dup ro read|query: ok 0x5
+empty named dup ro execute: err 5
+empty named dup ro extend: err 5
+empty named dup ro read_control: ok 0x20000
+empty named dup ro write_dac: ok 0x40000
+empty named dup ro write_owner: err 5
+empty named dup ro delete: err 5
+empty named dup ro synchronize: err 5
+empty named dup ro all: err 5
+empty named dup ro generic read: err 5
+empty named dup ro generic write: err 5
+empty named dup ro generic all: err 5
+empty named dup ro maximum allowed: ok 0x0
+empty named dup ro none: ok 0x0
+empty named dup ro same access: ok 0x5
+empty named open write: err 5
+empty named open read: err 5
+empty named open read|write: err 5
+empty named open query: err 5
+empty named open read|query: err 5
+empty named open execute: err 5
+empty named open extend: err 5
+empty named open read_control: ok 0x20000
+empty named open write_dac: ok 0x40000
+empty named open write_owner: err 5
+empty named open delete: err 5
+empty named open synchronize: err 5
+empty named open all: err 5
+empty named open generic read: err 5
+empty named open generic write: err 5
+empty named open generic all: err 5
+empty named open maximum allowed: ok 0x60000
+empty named open none: err 5
+null unnamed create: ok 0xf0007
+null unnamed rw: ok 0x20007
+null unnamed ro: ok 0x5
+null unnamed dup rw write: ok 0x2
+null unnamed dup rw read: ok 0x4
+null unnamed dup rw read|write: ok 0x6
+null unnamed dup rw query: ok 0x1
+null unnamed dup rw read|query: ok 0x5
+null unnamed dup rw execute: ok 0x8
+null unnamed dup rw extend: ok 0x10
+null unnamed dup rw read_control: ok 0x20000
+null unnamed dup rw write_dac: ok 0x40000
+null unnamed dup rw write_owner: ok 0x80000
+null unnamed dup rw delete: ok 0x10000
+null unnamed dup rw synchronize: ok 0x100000
+null unnamed dup rw all: ok 0xf001f
+null unnamed dup rw generic read: ok 0x20005
+null unnamed dup rw generic write: ok 0x20002
+null unnamed dup rw generic all: ok 0xf001f
+null unnamed dup rw maximum allowed: ok 0x0
+null unnamed dup rw none: ok 0x0
+null unnamed dup rw same access: ok 0x20007
+null unnamed dup ro write: ok 0x2
+null unnamed dup ro read: ok 0x4
+null unnamed dup ro read|write: ok 0x6
+null unnamed dup ro query: ok 0x1
+null unnamed dup ro read|query: ok 0x5
+null unnamed dup ro execute: ok 0x8
+null unnamed dup ro extend: ok 0x10
+null unnamed dup ro read_control: ok 0x20000
+null unnamed dup ro write_dac: ok 0x40000
+null unnamed dup ro write_owner: ok 0x80000
+null unnamed dup ro delete: ok 0x10000
+null unnamed dup ro synchronize: ok 0x100000
+null unnamed dup ro all: ok 0xf001f
+null unnamed dup ro generic read: ok 0x20005
+null unnamed dup ro generic write: ok 0x20002
+null unnamed dup ro generic all: ok 0xf001f
+null unnamed dup ro maximum allowed: ok 0x0
+null unnamed dup ro none: ok 0x0
+null unnamed dup ro same access: ok 0x5
+null named create: ok 0xf0007
+null named rw: ok 0x20007
+null named ro: ok 0x5
+null named dup rw write: ok 0x2
+null named dup rw read: ok 0x4
+null named dup rw read|write: ok 0x6
+null named dup rw query: ok 0x1
+null named dup rw read|query: ok 0x5
+null named dup rw execute: ok 0x8
+null named dup rw extend: ok 0x10
+null named dup rw read_control: ok 0x20000
+null named dup rw write_dac: ok 0x40000
+null named dup rw write_owner: ok 0x80000
+null named dup rw delete: ok 0x10000
+null named dup rw synchronize: ok 0x100000
+null named dup rw all: ok 0xf001f
+null named dup rw generic read: ok 0x20005
+null named dup rw generic write: ok 0x20002
+null named dup rw generic all: ok 0xf001f
+null named dup rw maximum allowed: ok 0x0
+null named dup rw none: ok 0x0
+null named dup rw same access: ok 0x20007
+null named dup ro write: ok 0x2
+null named dup ro read: ok 0x4
+null named dup ro read|write: ok 0x6
+null named dup ro query: ok 0x1
+null named dup ro read|query: ok 0x5
+null named dup ro execute: ok 0x8
+null named dup ro extend: ok 0x10
+null named dup ro read_control: ok 0x20000
+null named dup ro write_dac: ok 0x40000
+null named dup ro write_owner: ok 0x80000
+null named dup ro delete: ok 0x10000
+null named dup ro synchronize: ok 0x100000
+null named dup ro all: ok 0xf001f
+null named dup ro generic read: ok 0x20005
+null named dup ro generic write: ok 0x20002
+null named dup ro generic all: ok 0xf001f
+null named dup ro maximum allowed: ok 0x0
+null named dup ro none: ok 0x0
+null named dup ro same access: ok 0x5
+null named open write: ok 0x2
+null named open read: ok 0x4
+null named open read|write: ok 0x6
+null named open query: ok 0x4
+null named open read|query: ok 0x5
+null named open execute: ok 0x8
+null named open extend: ok 0x10
+null named open read_control: ok 0x20000
+null named open write_dac: ok 0x40000
+null named open write_owner: ok 0x80000
+null named open delete: ok 0x10000
+null named open synchronize: ok 0x100000
+null named open all: ok 0xf001f
+null named open generic read: ok 0x20005
+null named open generic write: ok 0x20002
+null named open generic all: ok 0xf001f
+null named open maximum allowed: ok 0xf001f
+null named open none: err 5
+default unnamed create: ok 0xf0007
+default unnamed rw: ok 0x20007
+default unnamed ro: ok 0x5
+default unnamed dup rw write: ok 0x2
+default unnamed dup rw read: ok 0x4
+default unnamed dup rw read|write: ok 0x6
+default unnamed dup rw query: ok 0x1
+default unnamed dup rw read|query: ok 0x5
+default unnamed dup rw execute: ok 0x8
+default unnamed dup rw extend: ok 0x10
+default unnamed dup rw read_control: ok 0x20000
+default unnamed dup rw write_dac: ok 0x40000
+default unnamed dup rw write_owner: ok 0x80000
+default unnamed dup rw delete: ok 0x10000
+default unnamed dup rw synchronize: ok 0x100000
+default unnamed dup rw all: ok 0xf001f
+default unnamed dup rw generic read: ok 0x20005
+default unnamed dup rw generic write: ok 0x20002
+default unnamed dup rw generic all: ok 0xf001f
+default unnamed dup rw maximum allowed: ok 0x0
+default unnamed dup rw none: ok 0x0
+default unnamed dup rw same access: ok 0x20007
+default unnamed dup ro write: ok 0x2
+default unnamed dup ro read: ok 0x4
+default unnamed dup ro read|write: ok 0x6
+default unnamed dup ro query: ok 0x1
+default unnamed dup ro read|query: ok 0x5
+default unnamed dup ro execute: ok 0x8
+default unnamed dup ro extend: ok 0x10
+default unnamed dup ro read_control: ok 0x20000
+default unnamed dup ro write_dac: ok 0x40000
+default unnamed dup ro write_owner: ok 0x80000
+default unnamed dup ro delete: ok 0x10000
+default unnamed dup ro synchronize: ok 0x100000
+default unnamed dup ro all: ok 0xf001f
+default unnamed dup ro generic read: ok 0x20005
+default unnamed dup ro generic write: ok 0x20002
+default unnamed dup ro generic all: ok 0xf001f
+default unnamed dup ro maximum allowed: ok 0x0
+default unnamed dup ro none: ok 0x0
+default unnamed dup ro same access: ok 0x5
+default named create: ok 0xf0007
+default named rw: ok 0x20007
+default named ro: ok 0x5
+default named dup rw write: ok 0x2
+default named dup rw read: ok 0x4
+default named dup rw read|write: ok 0x6
+default named dup rw query: ok 0x1
+default named dup rw read|query: ok 0x5
+default named dup rw execute: ok 0x8
+default named dup rw extend: ok 0x10
+default named dup rw read_control: ok 0x20000
+default named dup rw write_dac: ok 0x40000
+default named dup rw write_owner: ok 0x80000
+default named dup rw delete: ok 0x10000
+default named dup rw synchronize: err 5
+default named dup rw all: ok 0xf001f
+default named dup rw generic read: ok 0x20005
+default named dup rw generic write: ok 0x20002
+default named dup rw generic all: ok 0xf001f
+default named dup rw maximum allowed: ok 0x0
+default named dup rw none: ok 0x0
+default named dup rw same access: ok 0x20007
+default named dup ro write: ok 0x2
+default named dup ro read: ok 0x4
+default named dup ro read|write: ok 0x6
+default named dup ro query: ok 0x1
+default named dup ro read|query: ok 0x5
+default named dup ro execute: ok 0x8
+default named dup ro extend: ok 0x10
+default named dup ro read_control: ok 0x20000
+default named dup ro write_dac: ok 0x40000
+default named dup ro write_owner: ok 0x80000
+default named dup ro delete: ok 0x10000
+default named dup ro synchronize: err 5
+default named dup ro all: ok 0xf001f
+default named dup ro generic read: ok 0x20005
+default named dup ro generic write: ok 0x20002
+default named dup ro generic all: ok 0xf001f
+default named dup ro maximum allowed: ok 0x0
+default named dup ro none: ok 0x0
+default named dup ro same access: ok 0x5
+default named open write: ok 0x2
+default named open read: ok 0x4
+default named open read|write: ok 0x6
+default named open query: ok 0x4
+default named open read|query: ok 0x5
+default named open execute: ok 0x8
+default named open extend: ok 0x10
+default named open read_control: ok 0x20000
+default named open write_dac: ok 0x40000
+default named open write_owner: ok 0x80000
+default named open delete: ok 0x10000
+default named open synchronize: err 5
+default named open all: ok 0xf001f
+default named open generic read: ok 0x20005
+default named open generic write: ok 0x20002
+default named open generic all: ok 0xf001f
+default named open maximum allowed: ok 0xf001f
+default named open none: err 5
+child empty inherited ro: ok 0x5
+child empty inherited dup ro write: err 5
+child empty inherited dup ro read: ok 0x4
+child empty inherited dup ro read|write: err 5
+child empty inherited dup ro query: ok 0x1
+child empty inherited dup ro read|query: ok 0x5
+child empty inherited dup ro execute: err 5
+child empty inherited dup ro extend: err 5
+child empty inherited dup ro read_control: ok 0x20000
+child empty inherited dup ro write_dac: ok 0x40000
+child empty inherited dup ro write_owner: err 5
+child empty inherited dup ro delete: err 5
+child empty inherited dup ro synchronize: err 5
+child empty inherited dup ro all: err 5
+child empty inherited dup ro generic read: err 5
+child empty inherited dup ro generic write: err 5
+child empty inherited dup ro generic all: err 5
+child empty inherited dup ro maximum allowed: ok 0x0
+child empty inherited dup ro none: ok 0x0
+child empty inherited dup ro same access: ok 0x5
+put empty write: err 5
+child empty put ro: ok 0x5
+child empty put dup ro write: err 5
+child empty put dup ro read: ok 0x4
+child empty put dup ro read|write: err 5
+child empty put dup ro query: ok 0x1
+child empty put dup ro read|query: ok 0x5
+child empty put dup ro execute: err 5
+child empty put dup ro extend: err 5
+child empty put dup ro read_control: ok 0x20000
+child empty put dup ro write_dac: ok 0x40000
+child empty put dup ro write_owner: err 5
+child empty put dup ro delete: err 5
+child empty put dup ro synchronize: err 5
+child empty put dup ro all: err 5
+child empty put dup ro generic read: err 5
+child empty put dup ro generic write: err 5
+child empty put dup ro generic all: err 5
+child empty put dup ro maximum allowed: ok 0x0
+child empty put dup ro none: ok 0x0
+child empty put dup ro same access: ok 0x5
+child null inherited ro: ok 0x5
+child null inherited dup ro write: ok 0x2
+child null inherited dup ro read: ok 0x4
+child null inherited dup ro read|write: ok 0x6
+child null inherited dup ro query: ok 0x1
+child null inherited dup ro read|query: ok 0x5
+child null inherited dup ro execute: ok 0x8
+child null inherited dup ro extend: ok 0x10
+child null inherited dup ro read_control: ok 0x20000
+child null inherited dup ro write_dac: ok 0x40000
+child null inherited dup ro write_owner: ok 0x80000
+child null inherited dup ro delete: ok 0x10000
+child null inherited dup ro synchronize: ok 0x100000
+child null inherited dup ro all: ok 0xf001f
+child null inherited dup ro generic read: ok 0x20005
+child null inherited dup ro generic write: ok 0x20002
+child null inherited dup ro generic all: ok 0xf001f
+child null inherited dup ro maximum allowed: ok 0x0
+child null inherited dup ro none: ok 0x0
+child null inherited dup ro same access: ok 0x5
+put null write: ok 0
+child null put ro: ok 0x5
+child null put dup ro write: ok 0x2
+child null put dup ro read: ok 0x4
+child null put dup ro read|write: ok 0x6
+child null put dup ro query: ok 0x1
+child null put dup ro read|query: ok 0x5
+child null put dup ro execute: ok 0x8
+child null put dup ro extend: ok 0x10
+child null put dup ro read_control: ok 0x20000
+child null put dup ro write_dac: ok 0x40000
+child null put dup ro write_owner: ok 0x80000
+child null put dup ro delete: ok 0x10000
+child null put dup ro synchronize: ok 0x100000
+child null put dup ro all: ok 0xf001f
+child null put dup ro generic read: ok 0x20005
+child null put dup ro generic write: ok 0x20002
+child null put dup ro generic all: ok 0xf001f
+child null put dup ro maximum allowed: ok 0x0
+child null put dup ro none: ok 0x0
+child null put dup ro same access: ok 0x5
+child default inherited ro: ok 0x5
+child default inherited dup ro write: ok 0x2
+child default inherited dup ro read: ok 0x4
+child default inherited dup ro read|write: ok 0x6
+child default inherited dup ro query: ok 0x1
+child default inherited dup ro read|query: ok 0x5
+child default inherited dup ro execute: ok 0x8
+child default inherited dup ro extend: ok 0x10
+child default inherited dup ro read_control: ok 0x20000
+child default inherited dup ro write_dac: ok 0x40000
+child default inherited dup ro write_owner: ok 0x80000
+child default inherited dup ro delete: ok 0x10000
+child default inherited dup ro synchronize: ok 0x100000
+child default inherited dup ro all: ok 0xf001f
+child default inherited dup ro generic read: ok 0x20005
+child default inherited dup ro generic write: ok 0x20002
+child default inherited dup ro generic all: ok 0xf001f
+child default inherited dup ro maximum allowed: ok 0x0
+child default inherited dup ro none: ok 0x0
+child default inherited dup ro same access: ok 0x5
+put default write: ok 0
+child default put ro: ok 0x5
+child default put dup ro write: ok 0x2
+child default put dup ro read: ok 0x4
+child default put dup ro read|write: ok 0x6
+child default put dup ro query: ok 0x1
+child default put dup ro read|query: ok 0x5
+child default put dup ro execute: ok 0x8
+child default put dup ro extend: ok 0x10
+child default put dup ro read_control: ok 0x20000
+child default put dup ro write_dac: ok 0x40000
+child default put dup ro write_owner: ok 0x80000
+child default put dup ro delete: ok 0x10000
+child default put dup ro synchronize: ok 0x100000
+child default put dup ro all: ok 0xf001f
+child default put dup ro generic read: ok 0x20005
+child default put dup ro generic write: ok 0x20002
+child default put dup ro generic all: ok 0xf001f
+child default put dup ro maximum allowed: ok 0x0
+child default put dup ro none: ok 0x0
+child default put dup ro same access: ok 0x5

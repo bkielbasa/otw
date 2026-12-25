@@ -420,10 +420,13 @@ fn async_select_posts_connect_and_write_notifications() {
         .value,
         0
     );
+    // A selected socket is non-blocking: its connect would block, as on
+    // Windows (`nb2045.c`, #2045), and FD_CONNECT says it is made.
     assert_eq!(
         invoke(&ctx, &mut memory, "connect", &[socket, 0x2000, 16]).value,
-        0
+        u32::MAX
     );
+    assert_eq!(ctx.shared.borrow().ext.get::<WinSockState>().last_error, 10035);
 
     let messages: Vec<_> = ctx.shared.borrow().gui.posted.iter().copied().collect();
     assert!(messages.iter().any(|message| {

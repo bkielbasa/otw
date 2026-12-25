@@ -584,6 +584,8 @@ mod map_access_tests;
 #[cfg(test)]
 mod xproc_access_tests;
 #[cfg(test)]
+mod dacl_dup_tests;
+#[cfg(test)]
 mod pull_tests;
 #[cfg(test)]
 mod call_access_tests;

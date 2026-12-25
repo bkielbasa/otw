@@ -1814,6 +1814,15 @@ fn connect(
     };
     match result {
         Ok(kind) => {
+            // A non-blocking stream socket's connect never succeeds in the
+            // call on Windows, even to a loopback listener there already
+            // (`bind1246.c ev1594` `ev-connect`, `nb2045.c`): WSAEWOULDBLOCK,
+            // FD_CONNECT and writability after. Chromium's network
+            // service CHECKs that it is so (#2045). (A connect the host
+            // made in the call: connected, told as a pending one's.)
+            if nonblocking && matches!(kind, GuestSocket::TcpStream(_)) {
+                connecting = true;
+            }
             let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
             entry.local_addr = match &kind {
                 GuestSocket::TcpStream(stream) => stream.local_addr().ok().and_then(ipv4),
@@ -2480,6 +2489,8 @@ mod high_tests; // (#1979)
 mod ports_tests;
 #[cfg(test)]
 mod bound_connect_tests;
+#[cfg(test)]
+mod nonblocking_connect_tests; // (#2045)
 #[cfg(test)]
 #[path = "winsock/wsaconnect_tests.rs"]
 mod wsaconnect_tests;

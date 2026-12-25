@@ -1828,6 +1828,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             }
             if let Some(key) = &section_name {
                 kobj::secure_default(ctx, key, handle);
+            }
+            // Its descriptor's DACL, named or not: DuplicateHandle checks
+            // an unnamed one's too (#2045: Chromium's read-only shared
+            // memory has an empty DACL).
+            if section_name.is_some() || arg(1) != 0 {
                 let id = kobj::with(|k| k.object_id(me, handle)).unwrap_or(0);
                 crate::win32::security::api::secure_new_object(ctx, memory, crate::win32::security::object_acl::Object::Kernel(id), arg(1));
             }
@@ -2101,6 +2106,13 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // the one asked for, in whichever process it goes to, read
                 // before the source may close (#1336, #1368, #1373, #1380).
                 let rights = sync::access::kept_kind(source, p(1)).map(|kind| (kind, sync::access::source_access(ctx, source, p(1), kind)));
+                // A section's rights beyond the source's: as its DACL
+                // grants (#2045).
+                if let Some((sync::access::Kind::Section, access)) = rights {
+                    if !sync::access::may_duplicate_section(ctx, source, p(1), access, p(4), p(6)) {
+                        return fail(ERROR_ACCESS_DENIED, 0);
+                    }
+                }
                 // An open file's: no right the source had not (#1400).
                 let file_rights = if kobj::with(|k| matches!(k.get(source, p(1)), Some(Object::File { .. }))) {
                     let kept = if source == me { sync::access::file_of(ctx, p(1)) } else { kobj::with(|k| k.file_access(source, p(1))) };
@@ -2447,7 +2459,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let size = kobj::with(|k| match k.get(me, p(0)) {
                 Some(Object::Section { size, .. } | Object::ReservedSection { size, .. }) => Some(*size),
                 _ => None,
-            })?;
+            });
+            if trace(ctx) {
+                eprintln!("[ipc {me}] NtQuerySection {:#x} class {}: size {size:x?}", p(0), p(1));
+            }
+            let size = size?;
             if p(1) != 0 {
                 return ok(0xC000_0003); // STATUS_INVALID_INFO_CLASS
             }

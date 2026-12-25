@@ -1,0 +1,4 @@
+fionbio listening connect=-1/10035 select=1/1/0 soerror=0 again=-1/10056
+eventselect listening connect=-1/10035 wait=0 events=0x10 fdconnect=0 select=1/1/0 soerror=0 again=-1/10056
+fionbio closed connect=-1/10035 select=1/0/1 soerror=10061 again=-1/10035
+eventselect closed connect=-1/10035 wait=0 events=0x10 fdconnect=10061 select=1/0/1 soerror=10061 again=-1/10035

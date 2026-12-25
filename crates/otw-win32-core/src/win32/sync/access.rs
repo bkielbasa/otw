@@ -160,7 +160,10 @@ fn mapped(kind: Kind, desired: u32) -> u32 {
         // and execute were not measured: every right.
         Kind::Object => (0x0002_0001, ALL_ACCESS, ALL_ACCESS, &[]),
     };
-    let mut granted = desired & all(kind);
+    // (A section takes SYNCHRONIZE asked for, though its every right has
+    // it not: `dacl2045.c`, #2045.)
+    let valid = if kind == Kind::Section { SECTION_ALL_ACCESS | SYNCHRONIZE } else { all(kind) };
+    let mut granted = desired & valid;
     for (bit, rights) in [(GENERIC_READ, read), (GENERIC_WRITE, write), (GENERIC_EXECUTE, execute), (GENERIC_ALL, all(kind))] {
         if desired & bit != 0 {
             granted |= rights;
@@ -201,6 +204,44 @@ pub fn on_duplicate(kind: Kind, source: u32, desired: u32, options: u32) -> u32 
 /// execute were not measured for these: every right.
 pub fn on_duplicate_object(source: u32, desired: u32, options: u32) -> u32 {
     on_duplicate(Kind::Object, source, desired, options)
+}
+
+/// READ_CONTROL and WRITE_DAC: what an object's owner may have whatever
+/// its DACL says.
+const OWNER_RIGHTS: u32 = 0x0006_0000;
+
+/// The rights DuplicateHandle checks against a section's DACL (#2045):
+/// none (None) for DUPLICATE_SAME_ACCESS or when what is asked, mapped,
+/// is within the source's `source` access; else all of it, less what its
+/// owner may always have. Measured on Windows (`dacl2045.c`, kept as
+/// `testdata/dacl2045-windows.txt`): a section made with an empty DACL,
+/// named or not, duplicated from a FILE_MAP_READ | SECTION_QUERY handle
+/// to FILE_MAP_WRITE fails with ERROR_ACCESS_DENIED (Chromium's read-only
+/// shared memory is that, and checked so), to GENERIC_READ (0x20005, more
+/// than 5) too, to READ_CONTROL or WRITE_DAC alone it works.
+pub fn checked_on_duplicate(source: u32, desired: u32, options: u32) -> Option<u32> {
+    if options & DUPLICATE_SAME_ACCESS != 0 {
+        return None;
+    }
+    let wanted = mapped(Kind::Section, desired & !MAXIMUM_ALLOWED);
+    (wanted & !source != 0).then_some(wanted & !OWNER_RIGHTS)
+}
+
+/// Whether DuplicateHandle of `source`'s `handle` to a section, of access
+/// `access`, may give `desired` with `options` in `ctx`'s process: what
+/// [`checked_on_duplicate`] leaves to check, against the section's DACL
+/// (`object_acl::kernel_access`). One made without a descriptor, or with
+/// a NULL DACL, grants all (#1368's "even more than the source had").
+pub fn may_duplicate_section(ctx: &ApiContext, source: u32, handle: u32, access: u32, desired: u32, options: u32) -> bool {
+    use crate::win32::security::object_acl;
+    let Some(checked) = checked_on_duplicate(access, desired, options) else {
+        return true;
+    };
+    let Some(id) = crate::win32::kobj::with(|k| k.object_id(source, handle)) else {
+        return true;
+    };
+    let token = crate::win32::security::handles::effective(ctx);
+    object_acl::kernel_access(&token, &object_acl::Object::Kernel(id), checked, object_acl::SECTION_MAPPING)
 }
 
 /// Whether this process's `handle` is a thread's or a process's (a

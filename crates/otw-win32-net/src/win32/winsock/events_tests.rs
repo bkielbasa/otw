@@ -5,11 +5,8 @@
 //! WSAEnumNetworkEvents, WSAAsyncSelect's messages as data comes (#1595),
 //! WSAPoll (#1594), a socket's copy (#1553) and a socket another process
 //! has (#1551). The socket's peer is a host socket of a loopback pair;
-//! the leaf's poll runs as a program's calls and waits run it.
-//!
-//! Where OTW cannot say what Windows said (a host connect that ends in the
-//! call: the test's, not the kernel's), the line OTW prints is pinned
-//! beside Windows' (`differs`). Round
+//! the leaf's poll runs as a program's calls and waits run it. A
+//! non-blocking connect would block as on Windows (#2045). Round
 //! `rd1618` (`testdata/rd1618-windows.txt`, #1618): a peer's FIN behind
 //! unread data, datagrams queued behind an unread one, FD_WRITE's message
 //! after a send that would block.
@@ -99,14 +96,6 @@ impl Probe {
         let key = line.split(' ').nth(1).and_then(|field| field.split('=').next()).unwrap_or("");
         let windows_line = RD.lines().find(|l| label_of(l) == label && l.split(' ').nth(1).is_some_and(|f| f.split('=').next() == Some(key))).unwrap_or_else(|| windows(self.x64, &label));
         assert_eq!(line, windows_line, "{label} ({})", if self.x64 { "x64" } else { "x86" });
-    }
-
-    /// `line` is `otw`, what OTW prints where Windows printed `windows_line`
-    /// (the module's comment says why): both pinned.
-    fn differs(&self, line: String, otw: &str, windows_line: &str) {
-        let label = label_of(&line);
-        assert_eq!(windows(self.x64, &label), windows_line, "{label}: Windows' line");
-        assert_eq!(line, otw, "{label} ({})", if self.x64 { "x64" } else { "x86" });
     }
 
     fn ws2(&mut self, name: &str, args: &[u32]) -> u32 {
@@ -548,8 +537,9 @@ fn wsaeventselect_records_connects_and_room_to_send_as_on_windows() {
         let port = p.listener.local_addr().unwrap().port();
         p.address(port);
         let (r, gle) = p.ret_gle("connect", &[s, ADDRESS, 16]);
-        // (The test's host connects in the call; the kernel's pend.)
-        p.differs(format!("ev-connect ret={r} gle={gle}"), "ev-connect ret=0 gle=0", "ev-connect ret=-1 gle=10035");
+        // (The test's host connects in the call, the kernel's pend: a
+        // non-blocking socket's says it would block either way, #2045.)
+        p.check(format!("ev-connect ret={r} gle={gle}"));
         let w = p.k32("WaitForSingleObject", &[u64::from(ev), 2000]);
         p.check(format!("ev-connect-wait w={w}"));
         let (mut a, _) = p.listener.accept().unwrap();

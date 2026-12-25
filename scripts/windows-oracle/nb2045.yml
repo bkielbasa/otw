@@ -1,0 +1,44 @@
+# What a non-blocking connect to a loopback listener answers (#2045).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: nb2045
+on:
+  push:
+    branches: [ci-2045b]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT nb2045.c /Febin/nb2045-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\nb2045-x86.exe > out\nb2045-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\nb2045-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT nb2045.c /Febin/nb2045-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\nb2045-x64.exe > out\nb2045-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\nb2045-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nb2045-${{ matrix.os }}
+          path: scripts/windows-oracle/out
