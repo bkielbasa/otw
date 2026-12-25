@@ -495,6 +495,49 @@ fn the_plain_stream_calls_take_their_places_above_4_gib_whole() {
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
 
+/// GetAddrInfoExW with every pointer above 4 GiB and the OVERLAPPED's low
+/// half 0: the name, the hints, the result and the handle out, the
+/// OVERLAPPED's status and event, and GetAddrInfoExOverlappedResult
+/// (#2024).
+#[test]
+fn getaddrinfoex_with_an_overlapped_above_4_gib_is_whole() {
+    let mut p = P::new();
+    let event = p.k32("CreateEventW", &[0, 1, 0, 0]);
+    let text: Vec<u8> = "localhost\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    p.put(NAME, &text);
+    // The hints: ADDRINFOEX, 72 bytes in a 64-bit process (AF_INET,
+    // SOCK_STREAM).
+    p.put(BUF, &[0; 72]);
+    p.put(BUF + 4, &2u32.to_le_bytes());
+    p.put(BUF + 8, &1u32.to_le_bytes());
+    p.overlapped(OV);
+    p.put(OV + 24, &event.to_le_bytes());
+    p.put(OUT, &[0xAA; 8]);
+    p.put(RETURNED, &[0xAA; 8]);
+    assert_eq!(p.ws2("GetAddrInfoExW", &[NAME, 0, 0, 0, BUF, OUT, 0, OV, 0, RETURNED]), 997, "WSA_IO_PENDING");
+    assert_ne!(p.u64_at(RETURNED), 0xAAAA_AAAA_AAAA_AAAA, "the handle");
+    assert_ne!(p.u64_at(RETURNED), 0);
+    assert_eq!((p.u64_at(OV), p.u64_at(OV + 8)), (0, 0), "Internal (the lookup's error), InternalHigh");
+    assert_eq!(p.k32("WaitForSingleObject", &[event, 0]), 0, "the event of the whole OVERLAPPED set");
+    // The chain: its first entry's sockaddr is 127.0.0.1.
+    let first = p.u64_at(OUT);
+    assert_ne!(first, 0);
+    let addr = p.u64_at(first + 32);
+    assert_eq!(p.read_sockaddr(addr).ip().octets(), [127, 0, 0, 1]);
+    // GetAddrInfoExOverlappedResult: Internal as it is.
+    p.put(OV, &0x1234u64.to_le_bytes());
+    assert_eq!(p.ws2("GetAddrInfoExOverlappedResult", &[OV]), 0x1234);
+    assert_eq!(p.ws2("FreeAddrInfoExW", &[first]), 0);
+    // An address as text answers in the call, the status left as it was
+    // set (WSAEINPROGRESS), no handle.
+    let numeric: Vec<u8> = "127.0.0.1\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    p.put(NAME, &numeric);
+    p.put(OV, &[0; 32]);
+    p.put(OV + 24, &[0; 8]);
+    assert_eq!(p.ws2("GetAddrInfoExW", &[NAME, 0, 0, 0, BUF, OUT, 0, OV, 0x40_1100, 0]), 0, "an address, a routine");
+    assert_eq!(p.u64_at(OV), 10036, "WSAEINPROGRESS written at the whole OVERLAPPED");
+}
+
 /// sendto and recvfrom of datagram sockets, the name, its length and the
 /// buffers above 4 GiB (#2021).
 #[test]

@@ -205,6 +205,9 @@ GUARDED = {
     # WS2_32: the plain socket calls' names, values, buffers and fd_sets (#2021).
     "bind", "connect", "accept", "send", "recv", "sendto", "recvfrom", "WSARecvEx",
     "getsockname", "getpeername", "getsockopt", "setsockopt", "select", "__WSAFDIsSet",
+    # WS2_32 / IPHLPAPI: GetAddrInfoEx's and NotifyAddrChange's OVERLAPPEDs (#2024).
+    "GetAddrInfoExW", "GetAddrInfoExA", "GetAddrInfoExOverlappedResult",
+    "NotifyAddrChange", "CancelIPChangeNotify",
     # ntdll / KERNEL32: the exception dispatch's record, context and dispatcher
     # context, RtlUnwindEx's record, the C language handler's (#2006). (Not
     # RaiseException: its name is a 32-bit program's too, kernel32.rs.)

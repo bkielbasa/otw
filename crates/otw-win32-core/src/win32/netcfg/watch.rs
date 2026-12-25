@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 
 use super::status::{self, Status};
 use crate::kernel::pe::ImportName;
-use crate::win32::{own_code, ApiContext, GuestMemory};
+use crate::win32::{own_code, ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The thread's entry.
 pub const THREAD: &str = "OTW_NetWatch";
@@ -50,8 +50,9 @@ pub enum Topic {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// An event is set, and an `OVERLAPPED` (if any) completed, once: the
-    /// listener is then gone.
-    Event { event: u32, overlapped: u32 },
+    /// listener is then gone. (The `OVERLAPPED` whole: a 64-bit program's
+    /// may be above 4 GiB, #2024.)
+    Event { event: u32, overlapped: u64 },
     /// `callback(context, NL_NETWORK_CONNECTIVITY_HINT)`, the structure by
     /// value: in three stack words for a 32-bit program, as a pointer to
     /// a copy (at `copy`) for a 64-bit one.
@@ -100,7 +101,7 @@ pub fn value(topic: Topic, status: &Status, addresses: &str) -> String {
 /// What to do for one listener.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Delivery {
-    Set { event: u32, overlapped: u32 },
+    Set { event: u32, overlapped: u64 },
     /// `copy`: bytes to write first (a structure a 64-bit callee gets a
     /// pointer to).
     Call { function: Callee, args: Vec<u64>, copy: Option<(u32, Vec<u8>)> },
@@ -268,8 +269,8 @@ pub fn thread(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
             Some(Delivery::Set { event, overlapped }) => {
                 if overlapped != 0 {
                     // Internal (STATUS_SUCCESS), InternalHigh (no bytes).
-                    let _ = memory.write_ptr(overlapped, 0);
-                    let _ = memory.write_ptr(overlapped + memory.ptr_size(), 0);
+                    let _ = memory.write_ptr_at(overlapped, 0);
+                    let _ = memory.write_ptr_at(overlapped + u64::from(memory.ptr_size()), 0);
                 }
                 win32(ctx, memory, "SetEvent", &[event]);
                 // (Set: the listener is gone, and its event's value let go,

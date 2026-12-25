@@ -57,7 +57,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 use crate::kernel::pe::ImportName;
 use crate::win32::netcfg::resolver::ServerFailure;
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const WSA_INVALID_HANDLE: u32 = 6;
 const WSA_IO_PENDING: u32 = 997;
@@ -227,7 +227,7 @@ fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut info: u32) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Completion {
     /// Its routine, on another thread: (error, bytes, OVERLAPPED).
-    Routine { routine: u32, args: [u64; 3] },
+    Routine { routine: u64, args: [u64; 3] },
     /// Its event set.
     Event(u32),
 }
@@ -238,14 +238,15 @@ struct Lookups {
     next: u32,
 }
 
-fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+/// The text at `va`, whole (a 64-bit program's may be above 4 GiB, #2024).
+fn read_text(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }
     Some(if wide {
-        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
-        let bytes = memory.read_bytes(va, 256).unwrap_or_default();
+        let bytes = memory.read_bytes_at(va, 256).unwrap_or_default();
         String::from_utf8_lossy(&bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())]).into_owned()
     })
 }
@@ -262,34 +263,37 @@ pub fn get_addr_info_ex(
     resolve: &dyn Fn(&str) -> Result<Vec<Ipv4Addr>, ServerFailure>,
     complete: &mut dyn FnMut(&ApiContext, &mut dyn GuestMemory, Completion),
 ) -> u32 {
-    let (result_out, timeout, overlapped, routine, handle_out) = (args[5], args[6], args[7], args[8], args[9]);
-    let ptr = memory.ptr_size();
+    // (Every pointer whole: a 64-bit program's may be above 4 GiB, #2024.)
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let (name_at, service_at, hints_at) = (whole(0), whole(1), whole(4));
+    let (result_out, timeout, overlapped, routine, handle_out) = (whole(5), args[6], whole(7), whole(8), whole(9));
+    let ptr = u64::from(memory.ptr_size());
     if result_out != 0 {
-        let _ = memory.write_ptr(result_out, 0);
+        let _ = memory.write_ptr_at(result_out, 0);
     }
     if overlapped != 0 {
-        let _ = memory.write_ptr(overlapped, u64::from(WSAEINPROGRESS));
+        let _ = memory.write_ptr_at(overlapped, u64::from(WSAEINPROGRESS));
     }
     if handle_out != 0 {
-        let _ = memory.write_ptr(handle_out, 0);
+        let _ = memory.write_ptr_at(handle_out, 0);
     }
-    let event = if overlapped == 0 { 0 } else { memory.read_ptr(overlapped + 2 * ptr + 8).unwrap_or(0) as u32 };
+    let event = if overlapped == 0 { 0 } else { memory.read_ptr_at(overlapped + 2 * ptr + 8).unwrap_or(0) as u32 };
     let refused = result_out == 0
         || (overlapped == 0 && (timeout != 0 || handle_out != 0 || routine != 0))
         || (overlapped != 0 && (event == 0) == (routine == 0));
     if refused {
         return WSAEINVAL;
     }
-    let mut hints = |i: u32| if args[4] == 0 { 0 } else { memory.read_u32(args[4] + 4 * i).unwrap_or(0) };
+    let mut hints = |i: u64| if hints_at == 0 { 0 } else { memory.read_u32_at(hints_at + 4 * i).unwrap_or(0) };
     let (flags, family, socktype, protocol) = (hints(0), hints(1), hints(2), hints(3));
-    let query = Query { name: read_text(memory, args[0], wide), service: read_text(memory, args[1], wide), namespace: args[2], flags, family, socktype, protocol };
+    let query = Query { name: read_text(memory, name_at, wide), service: read_text(memory, service_at, wide), namespace: args[2], flags, family, socktype, protocol };
     let answered = answer(&query, resolve);
     let numeric = query.name.as_deref().is_none_or(|name| name.parse::<Ipv4Addr>().is_ok() || name.parse::<Ipv6Addr>().is_ok());
     if overlapped == 0 || numeric || matches!(answered, Err(WSASERVICE_NOT_FOUND | WSAEAFNOSUPPORT)) {
         return match answered {
             Ok(found) => {
                 let first = build(ctx, memory, &query, &found, wide);
-                let _ = memory.write_ptr(result_out, u64::from(first));
+                let _ = memory.write_ptr_at(result_out, u64::from(first));
                 0
             }
             Err(code) => code,
@@ -299,13 +303,13 @@ pub fn get_addr_info_ex(
     let status = match answered {
         Ok(found) => {
             let first = build(ctx, memory, &query, &found, wide);
-            let _ = memory.write_ptr(result_out, u64::from(first));
+            let _ = memory.write_ptr_at(result_out, u64::from(first));
             0
         }
         Err(code) => code,
     };
-    let _ = memory.write_ptr(overlapped, u64::from(status));
-    let _ = memory.write_ptr(overlapped + ptr, 0);
+    let _ = memory.write_ptr_at(overlapped, u64::from(status));
+    let _ = memory.write_ptr_at(overlapped + ptr, 0);
     if handle_out != 0 {
         let handle = {
             let mut shared = ctx.shared.borrow_mut();
@@ -313,10 +317,10 @@ pub fn get_addr_info_ex(
             lookups.next = lookups.next.wrapping_add(1).max(1);
             0x4C00_0000 | (lookups.next & 0x00FF_FFFF)
         };
-        let _ = memory.write_ptr(handle_out, u64::from(handle));
+        let _ = memory.write_ptr_at(handle_out, u64::from(handle));
     }
     let completion = if routine != 0 {
-        Completion::Routine { routine, args: [u64::from(status), 0, u64::from(overlapped)] }
+        Completion::Routine { routine, args: [u64::from(status), 0, overlapped] }
     } else {
         Completion::Event(event)
     };
@@ -333,7 +337,7 @@ fn kernel32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 pub fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, completion: Completion) {
     match completion {
         Completion::Routine { routine, args } => {
-            let _ = crate::win32::workers::submit_call(ctx, memory, u64::from(routine), &args);
+            let _ = crate::win32::workers::submit_call(ctx, memory, routine, &args);
         }
         Completion::Event(event) => {
             kernel32(ctx, memory, "SetEvent", &[event]);
@@ -363,10 +367,11 @@ pub(crate) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
         "GetAddrInfoExCancel" => WSA_INVALID_HANDLE,
         // (overlapped): its Internal as it is.
         "GetAddrInfoExOverlappedResult" => {
-            if args[0] == 0 {
+            let overlapped = crate::win32::x64::whole_arg(ctx, args, 0);
+            if overlapped == 0 {
                 WSAEINVAL
             } else {
-                memory.read_ptr(args[0]).unwrap_or(0) as u32
+                memory.read_ptr_at(overlapped).unwrap_or(0) as u32
             }
         }
         _ => return None,

@@ -18,7 +18,7 @@ use std::net::Ipv4Addr;
 use super::new_handle;
 use crate::platform::netcard::CardStatus;
 use crate::win32::netcfg::{self, status, watch::{self, Target, Topic}};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const NO_ERROR: u64 = 0;
 const ERROR_INVALID_HANDLE: u64 = 6;
@@ -143,16 +143,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&handle, overlapped): with an OVERLAPPED, its event is set at
         // the next change of address (ERROR_IO_PENDING now); with
         // neither, the call returns at that change.
-        "NotifyAddrChange" => addr_change(ctx, memory, p(0), p(1)),
+        // (Both pointers whole: a 64-bit program's may be above 4 GiB,
+        // #2024.)
+        "NotifyAddrChange" => addr_change(ctx, memory, a[0], a[1]),
         // (overlapped): a NotifyAddrChange given it is called off; its
         // OVERLAPPED completes as cancelled.
         "CancelIPChangeNotify" => {
-            if p(0) == 0 || watch::remove(ctx, a[0], Some(Topic::Addresses)).is_empty() {
+            if a[0] == 0 || watch::remove(ctx, a[0], Some(Topic::Addresses)).is_empty() {
                 return Some(0);
             }
-            let size = memory.ptr_size();
-            let _ = memory.write_ptr(p(0), STATUS_CANCELLED);
-            let event = memory.read_ptr(p(0) + 2 * size + 8).unwrap_or(0) as u32;
+            let size = u64::from(memory.ptr_size());
+            let _ = memory.write_ptr_at(a[0], STATUS_CANCELLED);
+            let event = memory.read_ptr_at(a[0] + 2 * size + 8).unwrap_or(0) as u32;
             if event != 0 {
                 win32(ctx, memory, "SetEvent", &[event]);
             }
@@ -512,14 +514,14 @@ pub struct AddrWaits(std::collections::HashMap<u32, u32>);
 /// A NotifyAddrChange's owner for a thread waiting in it.
 const WAITING: u64 = 1 << 40;
 
-fn addr_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32) -> u64 {
+fn addr_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u64, overlapped: u64) -> u64 {
     if overlapped != 0 {
-        let size = memory.ptr_size();
-        let event = memory.read_ptr(overlapped + 2 * size + 8).unwrap_or(0) as u32;
-        let _ = memory.write_ptr(overlapped, STATUS_PENDING);
-        watch::add(ctx, memory, Topic::Addresses, Target::Event { event, overlapped }, u64::from(overlapped), false);
+        let size = u64::from(memory.ptr_size());
+        let event = memory.read_ptr_at(overlapped + 2 * size + 8).unwrap_or(0) as u32;
+        let _ = memory.write_ptr_at(overlapped, STATUS_PENDING);
+        watch::add(ctx, memory, Topic::Addresses, Target::Event { event, overlapped }, overlapped, false);
         if handle != 0 {
-            let _ = memory.write_ptr(handle, u64::from(ctx.shared.borrow_mut().stand_in("address change").unwrap_or(0)));
+            let _ = memory.write_ptr_at(handle, u64::from(ctx.shared.borrow_mut().stand_in("address change").unwrap_or(0)));
         }
         return ERROR_IO_PENDING;
     }
@@ -650,7 +652,7 @@ mod tests {
         assert_ne!(memory.read_u64(0x400), Some(0));
         let heard = listeners(&ctx);
         assert_eq!((heard.len(), heard[0].topic), (1, Topic::Addresses));
-        assert_eq!(heard[0].target, Target::Event { event: 0x20c, overlapped });
+        assert_eq!(heard[0].target, Target::Event { event: 0x20c, overlapped: overlapped as u64 });
         assert_eq!(call(&ctx, &mut memory, "CancelIPChangeNotify", &[overlapped as u64]), 1);
         assert_eq!(memory.read_u64(overlapped), Some(STATUS_CANCELLED));
         assert!(listeners(&ctx).is_empty());
@@ -970,6 +972,36 @@ mod tests {
         assert_eq!(memory.read_bytes(second + 24, 4).unwrap(), [5, 6, 7, 8]);
         let name = memory.read_u32(first + 4).unwrap();
         assert_eq!(super::super::testing::read_wide(&mut memory, name), "host");
+    }
+
+    /// NotifyAddrChange and CancelIPChangeNotify of an OVERLAPPED above
+    /// 4 GiB whose low half is 0 (the 64-bit MSYS2 runtime's heap, #2024):
+    /// its status, its event and the handle out are read and written at
+    /// the whole address, and the listener is the whole OVERLAPPED's.
+    #[test]
+    fn notify_addr_change_of_an_overlapped_above_4_gib_is_whole() {
+        use super::super::testing::High;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut memory = High::new();
+        on_network(true);
+        let (overlapped, handle) = (0x8_0000_0000u64, 0x8_0000_0100u64);
+        let event = win32(&ctx, &mut memory, "CreateEventW", &[0, 1, 0, 0]);
+        let _ = memory.write_bytes_at(overlapped, &[0; 32]);
+        let _ = memory.write_bytes_at(overlapped + 24, &u64::from(event).to_le_bytes());
+        assert_eq!(super::call(&ctx, &mut memory, "NotifyAddrChange", &[handle, overlapped]), Some(ERROR_IO_PENDING));
+        assert_eq!(memory.read_u64_at(overlapped), Some(STATUS_PENDING));
+        assert_ne!(memory.read_u64_at(handle), Some(0), "the handle, written whole");
+        let heard = listeners(&ctx);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].target, Target::Event { event, overlapped });
+        assert_eq!(win32(&ctx, &mut memory, "WaitForSingleObject", &[event, 0]), 0x102, "not set yet");
+        assert_eq!(super::call(&ctx, &mut memory, "CancelIPChangeNotify", &[overlapped]), Some(1));
+        assert_eq!(memory.read_u64_at(overlapped), Some(STATUS_CANCELLED));
+        assert_eq!(win32(&ctx, &mut memory, "WaitForSingleObject", &[event, 0]), 0, "the event of the whole OVERLAPPED set");
+        assert!(listeners(&ctx).is_empty());
+        assert_eq!(super::call(&ctx, &mut memory, "CancelIPChangeNotify", &[overlapped]), Some(0));
+        assert!((0..0x1_0000u32).all(|at| !memory.low.memory.0.contains_key(&at)), "nothing in the low 64 KiB");
     }
 
     #[test]

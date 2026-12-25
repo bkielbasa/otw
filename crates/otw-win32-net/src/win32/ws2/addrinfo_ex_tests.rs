@@ -362,7 +362,7 @@ fn routines_are_called_on_another_thread_as_on_windows() {
         let field = |key: &str| measured.split(' ').find_map(|f| f.strip_prefix(&format!("{key}="))).unwrap();
         assert_eq!((field("thread"), field("ov")), ("other", "same"));
         let error: u64 = field("err").parse().unwrap();
-        assert_eq!(told, [Completion::Routine { routine: ROUTINE, args: [error, field("bytes").parse().unwrap(), u64::from(OVERLAPPED)] }], "{tag}");
+        assert_eq!(told, [Completion::Routine { routine: u64::from(ROUTINE), args: [error, field("bytes").parse().unwrap(), u64::from(OVERLAPPED)] }], "{tag}");
         assert_eq!(format!("{:#x}", m.read_ptr(OVERLAPPED).unwrap()), field("internal"), "{tag}: Internal when the routine runs");
         assert_eq!(pointer(&mut m, RESULT, 0x1234), line(&format!("exasync {tag} overlapped_result=")).rsplit("result=").next().unwrap(), "{tag}");
     }

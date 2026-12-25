@@ -792,7 +792,7 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
     // A name lookup waits for the name servers: asked here, without the
     // process's lock (#90), and the answer handed to the call below, which
     // does not ask again with the lock, kept or not (#1735).
-    if let Some(host) = looked_up(memory, name, args) {
+    if let Some(host) = looked_up(ctx, memory, name, args) {
         let looked = names::Looked::ask(ctx, host);
         if super::ws2::arg_count(name).is_some() {
             return super::ws2::dispatch_looked(ctx, memory, name, args, Some(&looked));
