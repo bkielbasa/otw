@@ -106,6 +106,9 @@ pub struct Entry {
     /// up through its parents.
     pub options: HashMap<u32, u32>,
     pub context: u64,
+    /// The status callback InternetSetStatusCallback set on it, whole (a
+    /// 64-bit program's is above 4 GiB, #2028).
+    pub callback: u64,
 }
 
 #[derive(Default)]
@@ -126,7 +129,7 @@ impl Handles {
         // from kernel handles.
         self.next = if self.next == 0 { 0x00CC_0004 } else { self.next + 4 };
         let handle = self.next;
-        self.entries.insert(handle, Entry { item, options: HashMap::new(), context });
+        self.entries.insert(handle, Entry { item, options: HashMap::new(), context, callback: 0 });
         handle
     }
 

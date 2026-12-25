@@ -907,7 +907,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let handle = p(0);
             let previous = with_handles(ctx, |handles| {
                 let entry = handles.get_mut(handle)?;
-                let previous = entry.options.insert(OPTION_CALLBACK, a[1] as u32).map_or(0, u64::from);
+                let previous = core::mem::replace(&mut entry.callback, a[1]);
                 if let Item::Session(session) = &mut entry.item {
                     session.callback = a[1];
                 }
@@ -1118,7 +1118,7 @@ fn query_handle_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
             OPTION_HANDLE_TYPE => Value::Number(entry.item.kind()),
             OPTION_PARENT_HANDLE => Value::Pointer(u64::from(entry.item.parent())),
             OPTION_CONTEXT_VALUE => Value::Pointer(entry.context),
-            OPTION_CALLBACK => Value::Pointer(entry.options.get(&OPTION_CALLBACK).copied().map_or(0, u64::from)),
+            OPTION_CALLBACK => Value::Pointer(entry.callback),
             OPTION_USER_AGENT => match &entry.item {
                 Item::Session(session) => Value::Text(session.agent.clone()),
                 _ => return Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),

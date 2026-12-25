@@ -178,3 +178,25 @@ fn a_requests_strings_buffers_and_url_above_4_gib_are_whole() {
     }
     low_half_untouched(&m);
 }
+
+/// A status callback in a 64-bit image, above 4 GiB: kept whole, given
+/// back whole as the one before by the next InternetSetStatusCallback and
+/// by InternetQueryOption(INTERNET_OPTION_CALLBACK).
+#[test]
+fn a_status_callback_above_4_gib_is_kept_and_given_back_whole() {
+    let (ctx, mut m) = x64();
+    let agent = put(&mut m, H, "High/1.0");
+    let session = api(&ctx, &mut m, "InternetOpenW", &[agent, 0, 0, 0, 0]);
+    assert_ne!(session, 0);
+    let (first, second) = (0x7FF6_1234_5000u64, 0x7FF6_1234_6000u64);
+    let (value, length) = (H + 0x100, H + 0x108);
+    for name in ["InternetSetStatusCallbackW", "InternetSetStatusCallbackA", "InternetSetStatusCallback"] {
+        assert_eq!(api(&ctx, &mut m, name, &[session, first]), 0, "{name}: none before");
+        assert_eq!(api(&ctx, &mut m, name, &[session, second]), first, "{name}: the one before, whole");
+        m.write_u32_at(length, 8).unwrap();
+        assert_eq!(api(&ctx, &mut m, "InternetQueryOptionW", &[session, u64::from(OPTION_CALLBACK), value, length]), 1);
+        assert_eq!(m.read_u64_at(value), Some(second), "{name}: INTERNET_OPTION_CALLBACK");
+        assert_eq!(api(&ctx, &mut m, name, &[session, 0]), second);
+    }
+    low_half_untouched(&m);
+}
