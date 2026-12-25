@@ -165,19 +165,21 @@ pub(super) fn write_hostent_into_buffer(
 
 /// The host name a lookup call asks for (None: not a lookup, or none).
 pub(super) fn looked_up(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<String> {
-    // (The names whole: a 64-bit program's may be above 4 GiB, #2055.)
+    // (The names whole: a 64-bit program's may be above 4 GiB, #2055,
+    // #2024; no name is the whole pointer's 0: one at 0x8_0000_0000 has a
+    // low half of 0, #2123.)
+    let node = || crate::win32::x64::whole_arg(ctx, args, 0);
     let host = match name {
-        "gethostbyname" => ansi_name(memory, crate::win32::x64::whole_arg(ctx, args, 0)),
-        "getaddrinfo" if args[0] != 0 => ansi_name(memory, crate::win32::x64::whole_arg(ctx, args, 0)),
-        // (GetAddrInfoEx's name whole: a 64-bit program's may be above
-        // 4 GiB, #2024.)
-        "GetAddrInfoExA" if args[0] != 0 => {
-            let mut bytes = crate::win32::read_cstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 0));
+        "gethostbyname" => ansi_name(memory, node()),
+        "getaddrinfo" if node() != 0 => ansi_name(memory, node()),
+        "GetAddrInfoExA" if node() != 0 => {
+            let mut bytes = crate::win32::read_cstr_at(memory, node());
             bytes.truncate(256);
             String::from_utf8_lossy(&bytes).into_owned()
         }
-        "GetAddrInfoW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 0))),
-        "GetAddrInfoExW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 0))),
+        "GetAddrInfoW" | "GetAddrInfoExW" if node() != 0 => {
+            String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, node()))
+        }
         "WSAAsyncGetHostByName" => ansi_name(memory, crate::win32::x64::whole_arg(ctx, args, 2)),
         _ => return None,
     };

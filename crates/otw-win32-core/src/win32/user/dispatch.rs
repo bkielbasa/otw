@@ -1112,7 +1112,9 @@ pub(super) fn dispatch_call(
                 .window(args[0])
                 .map(|w| rtl::client_rect_flip(w, w.update.bounds()))
                 .unwrap_or_default();
-            if args[1] != 0 {
+            // (NULL is the whole pointer's 0: a RECT at 0x8_0000_0000 has a
+            // low half of 0, #2123.)
+            if arg(1) != 0 {
                 let _ = gdi::write_rect_at(memory, arg(1), bounds);
             }
             if args[2] != 0 && !bounds.is_empty() {

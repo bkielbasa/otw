@@ -234,6 +234,25 @@ fn message_paint_and_scroll_structures_above_4_gib_are_whole() {
     low_half_untouched(&m);
 }
 
+/// GetUpdateRect writes a RECT whose address has a low half of 0
+/// (0x9_0000_0000): NULL is the whole pointer's 0, not its low half's
+/// (#2123). It gets what a RECT elsewhere up there gets.
+#[test]
+fn get_update_rect_writes_a_rect_whose_low_half_is_0() {
+    let (ctx, mut m) = x64();
+    let hwnd = high_window(&ctx, &mut m);
+    let _ = user32(&ctx, &mut m, "InvalidateRect", &[hwnd, 0, 0]);
+    let (zero_low, elsewhere) = (HEAP + 0x1_0000_0000, HEAP + 0xA00);
+    let unwritten = [0xAAAA_AAAAu32 as i32; 4];
+    set(&mut m, zero_low, unwritten);
+    set(&mut m, elsewhere, unwritten);
+    let updated = user32(&ctx, &mut m, "GetUpdateRect", &[hwnd, elsewhere, 0]);
+    assert_eq!(user32(&ctx, &mut m, "GetUpdateRect", &[hwnd, zero_low, 0]), updated);
+    assert_ne!(rect(&mut m, elsewhere), unwritten);
+    assert_eq!(rect(&mut m, zero_low), rect(&mut m, elsewhere), "written at the whole address");
+    low_half_untouched(&m);
+}
+
 /// The A string calls on strings above 4 GiB, and the pointers they
 /// return, whole (#2028): CharNextA, CharPrevA, CharUpperA,
 /// CharLowerBuffA, OemToCharA, CharNextW, CharPrevW, CharUpperW;

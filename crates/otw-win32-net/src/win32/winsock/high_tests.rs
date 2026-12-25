@@ -623,6 +623,29 @@ fn the_lookups_take_their_places_above_4_gib_whole() {
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
 
+/// getaddrinfo's and GetAddrInfoW's name at the heap's start (a low half
+/// of 0) is a name, not NULL (#2123): looked up without the process's
+/// lock, as a name anywhere else is (#90).
+#[test]
+fn a_name_whose_low_half_is_0_is_looked_up_without_the_lock() {
+    let mut p = P::new();
+    for (call, wide) in [("getaddrinfo", false), ("GetAddrInfoW", true)] {
+        if wide {
+            p.put_wide(H, "localhost");
+        } else {
+            p.put(H, b"localhost\0");
+        }
+        p.put(OUT, &[0xAA; 8]);
+        let _ = crate::win32::slow::take_released();
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&p.ctx, call);
+        assert_eq!(p.ws2(call, &[H, 0, 0, OUT]), 0, "{call}");
+        assert_eq!(crate::win32::slow::take_released(), [true], "{call}: asked without the lock");
+        let first = p.u64_at(OUT);
+        assert!(first != 0 && first != 0xAAAA_AAAA_AAAA_AAAA, "{call}: the chain's head {first:#x}");
+    }
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}
+
 /// The HOSTENT (and PROTOENT, SERVENT) family with the names, addresses and
 /// buffers above 4 GiB (#2055), the structures in their 64-bit layouts:
 /// HOSTENT h_name 0, h_aliases 8, h_addrtype 16, h_length 18, h_addr_list

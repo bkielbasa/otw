@@ -35,8 +35,10 @@ pub fn dispatch(
             let device = read_cstr_at(memory, arg(1)).to_ascii_uppercase();
             // The display by driver name, or a monitor by device name
             // (\\.\DISPLAY1, as GetMonitorInfo gives it).
+            // (No driver is the whole pointer's 0: a name at 0x8_0000_0000
+            // has a low half of 0, #2123.)
             let target =
-                if driver == b"DISPLAY" || args[0] == 0 && (device.is_empty() || device.starts_with(b"\\\\.\\DISPLAY")) {
+                if driver == b"DISPLAY" || arg(0) == 0 && (device.is_empty() || device.starts_with(b"\\\\.\\DISPLAY")) {
                     DcTarget::Screen
                 } else if printer::is_printer(&String::from_utf8_lossy(&device)) {
                     // The one printer (#644): a DC with no surface, for the
