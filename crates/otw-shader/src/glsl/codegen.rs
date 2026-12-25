@@ -256,6 +256,18 @@ fn struct_type(name: &str, fields: Vec<(String, Type)>) -> Type {
     Type::Struct(Rc::new(StructType { name: name.into(), fields }))
 }
 
+/// The texel offset of `textureOffset`/`texelFetchOffset` (a constant
+/// integer vector in GLSL), as the sample's immediate offset. One this
+/// compiler did not fold to an immediate (a `const` vector variable is
+/// kept in a temporary) is left at 0, as all offsets were before.
+fn texel_offset(offset: Option<&Val>) -> [i8; 3] {
+    let Some(v) = offset.filter(|v| v.is_imm() && v.modifier == 0 && matches!(v.ty, Type::Vec(Base::Int, 1..=3))) else {
+        return [0; 3];
+    };
+    let n = v.ty.size() as usize;
+    core::array::from_fn(|i| if i < n { (v.imm[v.swz[i] as usize & 3] as i32).clamp(-128, 127) as i8 } else { 0 })
+}
+
 impl<'a> Gen<'a> {
     // ── Emitting ─────────────────────────────────────────────────────
 
@@ -2282,7 +2294,9 @@ impl<'a> Gen<'a> {
                     coord = d.swizzle(&(0..n - 1).collect::<Vec<u8>>());
                 }
                 let lod = name.contains("Lod");
-                let bias = !lod && args.len() > 2 && !name.contains("Grad") && name != "textureOffset";
+                // textureOffset(s, P, offset [, bias]).
+                let bias_at = if name == "textureOffset" { 3 } else { 2 };
+                let bias = !lod && args.len() > bias_at && !name.contains("Grad");
                 let t = self.tmp(vec4.clone());
                 let c_op = self.src(&coord);
                 let code;
@@ -2298,13 +2312,16 @@ impl<'a> Gen<'a> {
                     ops.push(self.src(&l));
                     code = op::SAMPLE_L;
                 } else if bias {
-                    let b = self.convert(&args[2], Base::Float);
+                    let b = self.convert(&args[bias_at], Base::Float);
                     ops.push(self.src(&b));
                     code = op::SAMPLE_B;
                 } else {
                     code = op::SAMPLE;
                 }
-                self.emit(code, &ops);
+                let at = self.emit_full(code, false, 0, &ops);
+                if name == "textureOffset" {
+                    self.program.instructions[at].offset = texel_offset(args.get(2));
+                }
                 if kind == SamplerKind::Shadow {
                     return Ok(t.component(0));
                 }
@@ -2331,7 +2348,11 @@ impl<'a> Gen<'a> {
                 self.mov_into(&at.component(3), &lod);
                 let mut t = self.tmp(vec4);
                 let ops = [self.dst(&t, 0xF), self.src(&at), resource];
-                self.emit(op::LD, &ops);
+                let ld = self.emit_full(op::LD, false, 0, &ops);
+                // texelFetchOffset(s, P, lod, offset).
+                if name == "texelFetchOffset" {
+                    self.program.instructions[ld].offset = texel_offset(args.get(3));
+                }
                 // An integer sampler's texels are its integers.
                 if kind.integer() {
                     t.ty = Type::Vec(Base::Int, 4);

@@ -145,8 +145,7 @@ fn plain_textures_sample_the_same_a_quad_at_a_time() {
         for setup in setups {
             let (quads, count) = draw(fs, setup, false);
             let (fragments, _) = draw(fs, setup, true);
-            // (textureOffset's program runs a fragment at a time.)
-            assert!(i == 1 || count > 100, "program {i}, {setup:?}: {count} quads");
+            assert!(count > 100, "program {i}, {setup:?}: {count} quads");
             assert!(quads.iter().filter(|&&p| p != 0).count() > 300, "program {i}, {setup:?}: little drawn");
             let differ = quads.iter().zip(&fragments).filter(|(a, b)| a != b).count();
             assert_eq!(differ, 0, "program {i}, {setup:?}: {differ} pixels differ");
@@ -156,6 +155,52 @@ fn plain_textures_sample_the_same_a_quad_at_a_time() {
             NO_PLAIN.with(|n| n.set(false));
             assert_eq!(quads, long, "program {i}, {setup:?}");
         }
+    }
+}
+
+/// The 13x9 texture over a 26x18 window, two pixels a texel (each pixel
+/// centre a quarter texel from a texel's edge), nearest and repeating; a
+/// fragment at a time or a quad at a time.
+fn whole(fs: &str, by_fragment: bool) -> Vec<u32> {
+    let (w, h) = (26, 18);
+    FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+    let mut c = context(w, h);
+    texture(&mut c, Setup::Own(0x2600, 0x2901));
+    use_program(&mut c, fs);
+    let (wf, hf) = (w as f32, h as f32);
+    c.command(Cmd::Begin(GL_TRIANGLES));
+    for (x, y) in [(0.0, 0.0), (wf, 0.0), (wf, hf), (0.0, 0.0), (wf, hf), (0.0, hf)] {
+        c.command(Cmd::TexCoord([x / wf, y / hf, 0.0, 1.0]));
+        c.command(Cmd::Vertex([x, y, 0.0, 1.0]));
+    }
+    c.command(Cmd::End);
+    FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+    c.color
+}
+
+#[test]
+fn texel_offsets_move_the_sample_by_whole_texels() {
+    // Each with the offset, and the same texels found by hand.
+    let pairs = [
+        (
+            "uniform sampler2D s; void main() { gl_FragColor = textureOffset(s, gl_TexCoord[0].st, ivec2(3, -2)); }",
+            "uniform sampler2D s; void main() { gl_FragColor = texture(s, gl_TexCoord[0].st + vec2(3.0 / 13.0, -2.0 / 9.0)); }",
+        ),
+        (
+            "uniform sampler2D s; void main() { gl_FragColor = textureOffset(s, gl_TexCoord[0].st, ivec2(-1, 1), 0.0); }",
+            "uniform sampler2D s; void main() { gl_FragColor = texture(s, gl_TexCoord[0].st + vec2(-1.0 / 13.0, 1.0 / 9.0)); }",
+        ),
+        (
+            "uniform sampler2D s; void main() { gl_FragColor = texelFetchOffset(s, ivec2(gl_TexCoord[0].st * vec2(9.0, 6.0)), 0, ivec2(2, 1)); }",
+            "uniform sampler2D s; void main() { gl_FragColor = texelFetch(s, ivec2(gl_TexCoord[0].st * vec2(9.0, 6.0)) + ivec2(2, 1), 0); }",
+        ),
+    ];
+    for (offset, by_hand) in pairs {
+        let moved = whole(offset, true);
+        assert_eq!(moved, whole(by_hand, true), "{offset}");
+        assert_eq!(moved, whole(offset, false), "{offset}: a quad at a time");
+        let unmoved = whole(&offset.replace("Offset", "").replace(", ivec2(3, -2)", "").replace(", ivec2(-1, 1)", "").replace(", ivec2(2, 1)", ""), true);
+        assert!(moved.iter().zip(&unmoved).filter(|(a, b)| a != b).count() > 300, "{offset}: not moved");
     }
 }
 

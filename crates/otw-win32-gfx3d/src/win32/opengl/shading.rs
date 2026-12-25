@@ -205,8 +205,10 @@ impl Bindings for Bound<'_> {
         t.sample(coord, lod, compare, offset)
     }
 
-    fn load(&self, texture: u32, coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
+    fn load(&self, texture: u32, coord: [i32; 4], offset: [i32; 3]) -> [u32; 4] {
         let Some(t) = self.texture(texture) else { return [0; 4] };
+        // texelFetchOffset's offset (0 otherwise; an array's layer has none).
+        let coord = [coord[0].wrapping_add(offset[0]), coord[1].wrapping_add(offset[1]), coord[2].wrapping_add(offset[2]), coord[3]];
         if t.samples > 0 {
             // A multisample texture's: the fourth coordinate is the sample.
             return t.fetch_sample(coord[0], coord[1], coord[2], coord[3]).unwrap_or([0; 4]);
