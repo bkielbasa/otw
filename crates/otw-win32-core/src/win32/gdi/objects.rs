@@ -10,9 +10,9 @@ use super::*;
 /// A packed DIB (a BITMAPINFO and its bits after it, as
 /// CreateDIBPatternBrushPt takes it) as a surface.
 pub(super) fn packed_dib_surface(memory: &mut dyn GuestMemory, va: u32, usage: u32) -> Option<Surface> {
-    let info = read_dib_info(memory, va, usage, &default_palette())?;
-    let table = if info.bpp <= 8 { info.color_count as u32 * if usage == 1 { 2 } else { 4 } } else { 0 };
-    let bits = memory.read_bytes(info.table_va + table, info.image_size()).unwrap_or_default();
+    let info = read_dib_info(memory, u64::from(va), usage, &default_palette())?;
+    let table = if info.bpp <= 8 { info.color_count as u64 * if usage == 1 { 2 } else { 4 } } else { 0 };
+    let bits = memory.read_bytes_at(info.table_va + table, info.image_size()).unwrap_or_default();
     let mut surface = Surface::new(info.width.abs(), info.height.abs(), 24);
     decode_dib(&info, &bits, &mut surface, 0, info.height.unsigned_abs() as usize);
     Some(surface)

@@ -8,8 +8,9 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-pub(super) fn read_logfont(memory: &mut dyn GuestMemory, va: u32) -> Option<LogFont> {
-    let bytes = memory.read_bytes(va, 60)?;
+/// (`va` whole: a 64-bit program's LOGFONTA may be above 4 GiB, #2028.)
+pub(super) fn read_logfont(memory: &mut dyn GuestMemory, va: u64) -> Option<LogFont> {
+    let bytes = memory.read_bytes_at(va, 60)?;
     let v = |i: usize| i32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     let face_bytes = &bytes[28..60];
     let end = face_bytes.iter().position(|b| *b == 0).unwrap_or(32);

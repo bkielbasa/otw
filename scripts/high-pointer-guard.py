@@ -282,6 +282,17 @@ GUARDED = {
     "wvsprintfA", "UnpackDDElParam", "GetMessageA", "PeekMessageA", "TranslateMessage",
     "DispatchMessageA", "BeginPaint", "EndPaint", "GetScrollRange", "GetScrollInfo", "SetScrollInfo",
     "CharPrevW",
+    # GDI32: DCs by name, pens, brushes, fonts, bitmaps and DIBs, regions,
+    # palettes, points, text and its metrics (#2028).
+    "CreateDCA", "CreateICA", "CreatePenIndirect", "CreateBrushIndirect", "CreateFontIndirectA",
+    "CreateFontA", "CreateBitmap", "CreateDIBitmap", "CreateDIBSection", "CreateRectRgnIndirect",
+    "CreateEllipticRgnIndirect", "CreatePolygonRgn", "GetRgnBox", "GetRegionData", "RectInRegion",
+    "GetPaletteEntries", "CreatePalette", "SetPaletteEntries", "GetObjectA", "GetMiterLimit",
+    "ScaleWindowExtEx", "ScaleViewportExtEx", "GetDCOrgEx", "LPtoDP", "DPtoLP", "GetClipBox",
+    "PtVisible", "RectVisible", "MoveToEx", "StretchDIBits", "SetDIBits", "GetDIBits",
+    "GetDIBColorTable", "SetDIBColorTable", "GetTextExtentPointA", "GetTextExtentPoint32A",
+    "GetTextMetricsA", "GetTextFaceA", "GetCharWidthA", "GetCharWidthW", "GetCharWidth32A",
+    "EnumFontFamiliesA", "EnumFontFamiliesExA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

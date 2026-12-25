@@ -21,8 +21,8 @@ pub struct DibInfo {
     pub colors: Vec<Rgb>,
     pub color_count: usize,
     pub masks: Option<(u32, u32, u32)>,
-    /// Address of the colour table in guest memory.
-    pub table_va: u32,
+    /// Address of the colour table in guest memory, whole (#2028).
+    pub table_va: u64,
 }
 
 impl DibInfo {
@@ -45,35 +45,26 @@ impl DibInfo {
     }
 }
 
-pub(super) fn read_u16(memory: &mut dyn GuestMemory, va: u32) -> u16 {
-    memory
-        .read_bytes(va, 2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .unwrap_or(0)
-}
-
-pub(super) fn read_i32(memory: &mut dyn GuestMemory, va: u32) -> i32 {
-    memory.read_u32(va).unwrap_or(0) as i32
-}
-
 /// Read a BITMAPINFO (or BITMAPCOREINFO) and its colour table. `usage` 1
 /// (`DIB_PAL_COLORS`) maps 16-bit palette indexes through `palette`.
+/// `va` is whole: a 64-bit program's BITMAPINFO may be above 4 GiB (#2028).
 pub fn read_dib_info(
     memory: &mut dyn GuestMemory,
-    va: u32,
+    va: u64,
     usage: u32,
     palette: &[Rgb],
 ) -> Option<DibInfo> {
     if va == 0 {
         return None;
     }
-    let header_size = memory.read_u32(va)?;
+    let u16_at = |memory: &mut dyn GuestMemory, at: u64| memory.read_u16_at(at).unwrap_or(0);
+    let header_size = memory.read_u32_at(va)?;
     let (width, height, bpp, compression, size_image, clr_used, table_va, quad) =
         if header_size == 12 {
             (
-                read_u16(memory, va + 4) as i16 as i32,
-                read_u16(memory, va + 6) as i16 as i32,
-                read_u16(memory, va + 10),
+                u16_at(memory, va + 4) as i16 as i32,
+                u16_at(memory, va + 6) as i16 as i32,
+                u16_at(memory, va + 10),
                 0,
                 0,
                 0,
@@ -82,13 +73,13 @@ pub fn read_dib_info(
             )
         } else {
             (
-                read_i32(memory, va + 4),
-                read_i32(memory, va + 8),
-                read_u16(memory, va + 14),
-                memory.read_u32(va + 16)?,
-                memory.read_u32(va + 20)?,
-                memory.read_u32(va + 32)?,
-                va + header_size,
+                memory.read_u32_at(va + 4).unwrap_or(0) as i32,
+                memory.read_u32_at(va + 8).unwrap_or(0) as i32,
+                u16_at(memory, va + 14),
+                memory.read_u32_at(va + 16)?,
+                memory.read_u32_at(va + 20)?,
+                memory.read_u32_at(va + 32)?,
+                va + u64::from(header_size),
                 true,
             )
         };
@@ -115,11 +106,11 @@ pub fn read_dib_info(
         // The masks are where a BITMAPINFO's colours start, even in a
         // BITMAPV4/V5 header (its bV4RedMask..bV4BlueMask are there);
         // what follows them starts after the larger of the two (#269).
-        let r = memory.read_u32(va + 40)?;
-        let g = memory.read_u32(va + 44)?;
-        let b = memory.read_u32(va + 48)?;
+        let r = memory.read_u32_at(va + 40)?;
+        let g = memory.read_u32_at(va + 44)?;
+        let b = memory.read_u32_at(va + 48)?;
         masks = Some((r, g, b));
-        table_va = va + header_size.max(52);
+        table_va = va + u64::from(header_size.max(52));
     }
     let color_count = if bpp <= 8 {
         if clr_used == 0 || clr_used > (1 << bpp) {
@@ -139,12 +130,12 @@ pub fn read_dib_info(
     if bpp <= 8 {
         if usage == 1 {
             for index in 0..color_count {
-                let entry = read_u16(memory, table_va + index as u32 * 2) as usize;
+                let entry = u16_at(memory, table_va + index as u64 * 2) as usize;
                 colors.push(palette.get(entry).copied().unwrap_or(0));
             }
         } else {
             let entry_size = if quad { 4 } else { 3 };
-            let bytes = memory.read_bytes(table_va, color_count * entry_size)?;
+            let bytes = memory.read_bytes_at(table_va, color_count * entry_size)?;
             for chunk in bytes.chunks(entry_size) {
                 colors.push((chunk[2] as u32) << 16 | (chunk[1] as u32) << 8 | chunk[0] as u32);
             }
@@ -173,13 +164,13 @@ pub fn surface_from_dib(
     va: u32,
     bits_va: Option<u32>,
 ) -> Option<Surface> {
-    let info = read_dib_info(memory, va, 0, &default_palette())?;
+    let info = read_dib_info(memory, u64::from(va), 0, &default_palette())?;
     let table = if info.bpp <= 8 {
         info.color_count as u32 * if info.header_size == 12 { 3 } else { 4 }
     } else {
         0
     };
-    let bits_va = bits_va.unwrap_or(info.table_va + table);
+    let bits_va = bits_va.unwrap_or(info.table_va as u32 + table);
     let size = if info.compression == 1 || info.compression == 2 {
         info.size_image as usize
     } else {

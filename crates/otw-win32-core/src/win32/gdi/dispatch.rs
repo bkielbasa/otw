@@ -20,6 +20,9 @@ pub fn dispatch(
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let a = |i: usize| args[i] as i32;
+    // A pointer argument whole: a 64-bit program's may be above 4 GiB
+    // (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
 
     match name {
         // ── DC lifetime ──
@@ -28,8 +31,8 @@ pub fn dispatch(
             ok(handle)
         }
         "CreateDCA" | "CreateICA" => {
-            let driver = read_cstr(memory, args[0]).to_ascii_uppercase();
-            let device = read_cstr(memory, args[1]).to_ascii_uppercase();
+            let driver = read_cstr_at(memory, arg(0)).to_ascii_uppercase();
+            let device = read_cstr_at(memory, arg(1)).to_ascii_uppercase();
             // The display by driver name, or a monitor by device name
             // (\\.\DISPLAY1, as GetMonitorInfo gives it).
             let target =
@@ -127,7 +130,7 @@ pub fn dispatch(
             let (style, width, color) = if name == "CreatePen" {
                 (args[0], a(1), args[2])
             } else {
-                (memory.read_u32(args[0]).unwrap_or(0), memory.read_u32(args[0] + 4).unwrap_or(1) as i32, memory.read_u32(args[0] + 12).unwrap_or(0))
+                (memory.read_u32_at(arg(0)).unwrap_or(0), memory.read_u32_at(arg(0) + 4).unwrap_or(1) as i32, memory.read_u32_at(arg(0) + 12).unwrap_or(0))
             };
             ok(create_pen(ctx, style, width, color))
         }
@@ -149,9 +152,9 @@ pub fn dispatch(
             ok(handle)
         }
         "CreateBrushIndirect" => {
-            let style = memory.read_u32(args[0]).unwrap_or(0);
-            let color = memory.read_u32(args[0] + 4).unwrap_or(0);
-            let hatch = memory.read_u32(args[0] + 8).unwrap_or(0);
+            let style = memory.read_u32_at(arg(0)).unwrap_or(0);
+            let color = memory.read_u32_at(arg(0) + 4).unwrap_or(0);
+            let hatch = memory.read_u32_at(arg(0) + 8).unwrap_or(0);
             let mut shared = ctx.shared.borrow_mut();
             let brush = match style {
                 0 => Brush::Solid(color),
@@ -188,9 +191,9 @@ pub fn dispatch(
                 .insert(GdiObject::Brush(Brush::Pattern(surface)));
             ok(handle)
         }
-        "CreateFontIndirectA" => match read_logfont(memory, args[0]) {
+        "CreateFontIndirectA" => match read_logfont(memory, arg(0)) {
             Some(font) => {
-                let styles = memory.read_bytes(args[0] + 20, 3).and_then(|b| <[u8; 3]>::try_from(b).ok());
+                let styles = memory.read_bytes_at(arg(0) + 20, 3).and_then(|b| <[u8; 3]>::try_from(b).ok());
                 let mut shared = ctx.shared.borrow_mut();
                 let handle = shared.gdi.insert(GdiObject::Font(font));
                 shared.gdi.font_styles.extend(styles.map(|s| (handle, s)));
@@ -199,7 +202,7 @@ pub fn dispatch(
             None => ok(0),
         },
         "CreateFontA" => {
-            let face = read_cstr(memory, args[13]);
+            let face = read_cstr_at(memory, arg(13));
             let font = LogFont {
                 height: a(0),
                 width: a(1),
@@ -237,10 +240,10 @@ pub fn dispatch(
                 ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
                 return ok(0);
             };
-            if args[4] != 0 {
+            if arg(4) != 0 {
                 let bits_per_pixel = if mono { 1 } else { bpp.max(1) };
                 let stride = ((width as usize * bits_per_pixel as usize + 15) / 16) * 2;
-                if let Some(bytes) = memory.read_bytes(args[4], stride * height as usize) {
+                if let Some(bytes) = memory.read_bytes_at(arg(4), stride * height as usize) {
                     for y in 0..height as usize {
                         for x in 0..width as usize {
                             let row = &bytes[y * stride..];
@@ -318,7 +321,7 @@ pub fn dispatch(
                     .unwrap_or_default();
                 shared.gdi.palette_of(&attrs)
             };
-            let Some(header) = read_dib_info(memory, args[1], 0, &palette) else {
+            let Some(header) = read_dib_info(memory, arg(1), 0, &palette) else {
                 return ok(0);
             };
             // As CreateCompatibleBitmap: the display's 32 bits with alpha
@@ -329,14 +332,14 @@ pub fn dispatch(
             } else {
                 Surface::with_alpha(width, height)
             };
-            if args[2] & 4 != 0 && args[3] != 0 {
-                if let Some(info) = read_dib_info(memory, args[4], args[5], &palette) {
+            if args[2] & 4 != 0 && arg(3) != 0 {
+                if let Some(info) = read_dib_info(memory, arg(4), args[5], &palette) {
                     let size = if info.compression == 1 || info.compression == 2 {
                         info.size_image as usize
                     } else {
                         info.image_size()
                     };
-                    let bits = memory.read_bytes(args[3], size).unwrap_or_default();
+                    let bits = memory.read_bytes_at(arg(3), size).unwrap_or_default();
                     decode_dib(
                         &info,
                         &bits,
@@ -355,7 +358,7 @@ pub fn dispatch(
         }
         "CreateDIBSection" => {
             let palette = default_palette();
-            let Some(mut info) = read_dib_info(memory, args[1], args[2], &palette) else {
+            let Some(mut info) = read_dib_info(memory, arg(1), args[2], &palette) else {
                 return ok(0);
             };
             // BI_BITFIELDS: no DIB_PAL_COLORS, no mask of 0 (any other
@@ -394,8 +397,8 @@ pub fn dispatch(
                 let _ = memory.write_bytes(bits, &vec![0u8; size as usize]);
                 bits
             };
-            if args[3] != 0 {
-                let _ = memory.write_ptr(args[3], bits as u64);
+            if arg(3) != 0 {
+                let _ = memory.write_ptr_at(arg(3), bits as u64);
             }
             let colors = if info.bpp <= 8 {
                 info.colors.clone()
@@ -450,7 +453,7 @@ pub fn dispatch(
             ok(handle)
         }
         "CreateRectRgnIndirect" => {
-            let rect = read_rect(memory, args[0]).unwrap_or_default().normalized();
+            let rect = read_rect_at(memory, arg(0)).unwrap_or_default().normalized();
             let handle = ctx
                 .shared
                 .borrow_mut()
@@ -462,7 +465,7 @@ pub fn dispatch(
         // an ellipse is a round rectangle with corners its whole size.
         "CreateEllipticRgn" | "CreateEllipticRgnIndirect" | "CreateRoundRectRgn" => {
             let rect = if name == "CreateEllipticRgnIndirect" {
-                read_rect(memory, args[0]).unwrap_or_default()
+                read_rect_at(memory, arg(0)).unwrap_or_default()
             } else {
                 Rect::new(a(0), a(1), a(2), a(3))
             };
@@ -472,7 +475,7 @@ pub fn dispatch(
             ok(handle)
         }
         "CreatePolygonRgn" => {
-            let points = read_points(memory, args[0], args[1]);
+            let points = read_points(memory, arg(0), args[1]);
             let spans = gfx::polygon_spans(&points, args[2] == 2);
             let handle = ctx
                 .shared
@@ -527,7 +530,7 @@ pub fn dispatch(
                 Some(GdiObject::Region(region)) => region.clone(),
                 _ => return ok(0),
             };
-            let _ = write_rect(memory, args[1], region.bounds());
+            let _ = write_rect_at(memory, arg(1), region.bounds());
             ok(region_kind(&region))
         }
         // GetRegionData(region, size, RGNDATA*): the RGNDATAHEADER (dwSize
@@ -542,7 +545,7 @@ pub fn dispatch(
                 return ok(0);
             };
             let needed = 32 + 16 * rects.len() as u32;
-            if args[2] == 0 {
+            if arg(2) == 0 {
                 return ok(needed);
             }
             if args[1] < needed {
@@ -558,7 +561,7 @@ pub fn dispatch(
                     data.extend_from_slice(&value.to_le_bytes());
                 }
             }
-            ok(if memory.write_bytes(args[2], &data).is_some() { args[1] } else { 0 })
+            ok(if memory.write_bytes_at(arg(2), &data).is_some() { args[1] } else { 0 })
         }
         // ExtCreateRegion(XFORM*, size, RGNDATA*): a region of the
         // rectangles (nCount of them after the 32-byte header), each moved
@@ -578,7 +581,7 @@ pub fn dispatch(
         // RectInRegion(region, RECT*): whether any of the rectangle is in
         // the region (WPF's dirty regions).
         "RectInRegion" => {
-            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let rect = read_rect_at(memory, arg(1)).unwrap_or_default();
             let inside = match ctx.shared.borrow().gdi.objects.get(&args[0]) {
                 Some(GdiObject::Region(region)) => region.intersects_rect(&rect),
                 _ => false,
@@ -593,9 +596,10 @@ pub fn dispatch(
             ok(inside as u32)
         }
         "CreatePalette" => {
-            let count = read_u16(memory, args[0] + 2) as usize;
+            // (The LOGPALETTE whole, #2028.)
+            let count = memory.read_u16_at(arg(0) + 2).unwrap_or(0) as usize;
             let bytes = memory
-                .read_bytes(args[0] + 4, count * 4)
+                .read_bytes_at(arg(0) + 4, count * 4)
                 .unwrap_or_default();
             let entries = bytes
                 .chunks_exact(4)
@@ -621,7 +625,7 @@ pub fn dispatch(
                 Some(GdiObject::Palette(entries)) => entries.clone(),
                 _ => return ok(0),
             };
-            if args[3] == 0 {
+            if arg(3) == 0 {
                 return ok(entries.len() as u32);
             }
             let start = args[1] as usize;
@@ -635,12 +639,12 @@ pub fn dispatch(
                     0,
                 ]);
             }
-            let _ = memory.write_bytes(args[3], &bytes);
+            let _ = memory.write_bytes_at(arg(3), &bytes);
             ok(end.saturating_sub(start) as u32)
         }
         "SetPaletteEntries" => {
             let bytes = memory
-                .read_bytes(args[3], args[2] as usize * 4)
+                .read_bytes_at(arg(3), args[2] as usize * 4)
                 .unwrap_or_default();
             let mut shared = ctx.shared.borrow_mut();
             if let Some(GdiObject::Palette(entries)) = shared.gdi.objects.get_mut(&args[0]) {
@@ -808,7 +812,8 @@ pub fn dispatch(
             ok(kind)
         }
         "GetObjectA" => {
-            let (handle, size, out) = (args[0], args[1] as usize, args[2]);
+            // (The buffer whole, #2028.)
+            let (handle, size, out) = (args[0], args[1] as usize, arg(2));
             let object = ctx.shared.borrow().gdi.objects.get(&handle).cloned();
             let bytes: Vec<u8> = match object {
                 Some(GdiObject::Pen(pen)) => {
@@ -818,7 +823,7 @@ pub fn dispatch(
                         return ok(pen_object_bytes(&pen, usize::MAX, x64).map_or(0, |b| b.len()) as u32);
                     }
                     let Some(bytes) = pen_object_bytes(&pen, size, x64) else { return ok(0) };
-                    let _ = memory.write_bytes(out, &bytes);
+                    let _ = memory.write_bytes_at(out, &bytes);
                     return ok(bytes.len() as u32);
                 }
                 Some(GdiObject::Brush(brush)) => {
@@ -923,7 +928,7 @@ pub fn dispatch(
                 return ok(bytes.len() as u32);
             }
             let length = bytes.len().min(size);
-            let _ = memory.write_bytes(out, &bytes[..length]);
+            let _ = memory.write_bytes_at(out, &bytes[..length]);
             ok(length as u32)
         }
 
@@ -1038,8 +1043,8 @@ pub fn dispatch(
         "GetMiterLimit" => {
             let limit = ctx.shared.borrow().gdi.dcs.get(&args[0]).map(|dc| dc.attrs.miter_limit);
             let Some(limit) = limit else { return ok(0) };
-            if args[1] != 0 {
-                let _ = memory.write_u32(args[1], limit.to_bits());
+            if arg(1) != 0 {
+                let _ = memory.write_u32_at(arg(1), limit.to_bits());
             }
             ok(1)
         }
@@ -1078,7 +1083,7 @@ pub fn dispatch(
                 dc.attrs.fix_isotropic();
             }
             drop(shared);
-            write_point(memory, args[3], previous);
+            write_point(memory, arg(3), previous);
             ok(1)
         }
         "ScaleWindowExtEx" | "ScaleViewportExtEx" => {
@@ -1097,7 +1102,7 @@ pub fn dispatch(
                 dc.attrs.fix_isotropic();
             }
             drop(shared);
-            write_point(memory, args[5], previous);
+            write_point(memory, arg(5), previous);
             ok(1)
         }
         "GetWindowOrgEx"
@@ -1118,7 +1123,7 @@ pub fn dispatch(
                     _ => dc.attrs.pos,
                 }
             };
-            write_point(memory, args[1], value);
+            write_point(memory, arg(1), value);
             ok(1)
         }
         "GetDCOrgEx" => {
@@ -1138,7 +1143,7 @@ pub fn dispatch(
                     })
                     .unwrap_or((0, 0))
             };
-            write_point(memory, args[1], origin);
+            write_point(memory, arg(1), origin);
             ok(1)
         }
         "LPtoDP" | "DPtoLP" => {
@@ -1153,7 +1158,7 @@ pub fn dispatch(
             let Some(attrs) = attrs else {
                 return ok(0);
             };
-            let points = read_points(memory, args[1], args[2]);
+            let points = read_points(memory, arg(1), args[2]);
             // (A 32-bit program's gdi32 cuts LPtoDP's sixteenths down, #1454.)
             let wide = crate::win32::ptr_size(ctx) == 8;
             for (index, (x, y)) in points.into_iter().enumerate() {
@@ -1162,7 +1167,7 @@ pub fn dispatch(
                 } else {
                     attrs.dp_to_lp_api(x, y)
                 };
-                write_point(memory, args[1] + index as u32 * 8, point);
+                write_point(memory, arg(1) + index as u64 * 8, point);
             }
             ok(1)
         }
@@ -1311,7 +1316,7 @@ pub fn dispatch(
                 (bounds, attrs)
             };
             let rect = bounds.bounds();
-            let _ = write_rect(memory, args[1], attrs.rect_to_lp(rect));
+            let _ = write_rect_at(memory, arg(1), attrs.rect_to_lp(rect));
             ok(region_kind(&bounds))
         }
         "GetClipRgn" => {
@@ -1344,7 +1349,7 @@ pub fn dispatch(
                 resolved.clip.contains(x, y)
             } else {
                 drop(shared);
-                let rect = read_rect(memory, args[1]).unwrap_or_default();
+                let rect = read_rect_at(memory, arg(1)).unwrap_or_default();
                 let shared = ctx.shared.borrow();
                 let Some(resolved) = resolve(&shared, args[0]) else {
                     return ok(0);
@@ -1369,7 +1374,7 @@ pub fn dispatch(
             let Some(previous) = previous else {
                 return ok(0);
             };
-            write_point(memory, args[3], previous);
+            write_point(memory, arg(3), previous);
             update_pos(ctx, args[0], (a(1), a(2)));
             ok(1)
         }
@@ -1385,13 +1390,13 @@ pub fn dispatch(
             // Each polyline on its own (its own caps and dashes); a count
             // under two fails the call, as Wine's test_emf_PolyPolyline
             // shows Windows does.
-            let counts: Vec<u32> = memory.read_bytes(args[2], args[3].min(1 << 16) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let counts: Vec<u32> = memory.read_bytes_at(arg(2), args[3].min(1 << 16) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             if counts.is_empty() || counts.iter().any(|&c| c < 2) {
                 ctx.shared.borrow_mut().last_error = 87;
                 return ok(0);
             }
             let total = counts.iter().fold(0u32, |a, &c| a.saturating_add(c));
-            let points = read_points(memory, args[1], total);
+            let points = read_points(memory, arg(1), total);
             with_dc(ctx, memory, args[0], |target, dctx| {
                 let mut at = 0usize;
                 for &count in &counts {
@@ -1403,7 +1408,7 @@ pub fn dispatch(
             ok(1)
         }
         "Polyline" | "PolylineTo" | "PolyBezier" | "PolyBezierTo" | "PolyDraw" => {
-            let points = read_points(memory, args[1], args[2]);
+            let points = read_points(memory, arg(1), args[2]);
             let mut last = None;
             with_dc(ctx, memory, args[0], |target, dctx| {
                 let mut logical = Vec::new();
@@ -1456,10 +1461,10 @@ pub fn dispatch(
             let counts: Vec<u32> = if name == "Polygon" {
                 vec![args[2]]
             } else {
-                memory.read_bytes(args[2], args[3].min(1 << 14) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+                memory.read_bytes_at(arg(2), args[3].min(1 << 14) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
             };
             let total = counts.iter().fold(0u32, |a, &c| a.saturating_add(c));
-            let points = read_points(memory, args[1], total);
+            let points = read_points(memory, arg(1), total);
             with_dc(ctx, memory, args[0], |target, dctx| {
                 // A wide pen in GM_ADVANCED: the path's points in
                 // sixteenths, widened (#1232).
@@ -1744,7 +1749,7 @@ pub fn dispatch(
         }
         // PlgBlt(dest, POINT[3], src, sx, sy, w, h, mask, mx, my).
         "PlgBlt" => {
-            let p = read_points(memory, args[1], 3);
+            let p = read_points(memory, arg(1), 3);
             if p.len() < 3 {
                 return ok(0);
             }
@@ -1777,13 +1782,14 @@ pub fn dispatch(
                     a(6),
                     a(7),
                     a(8),
-                    args[9],
-                    args[10],
+                    arg(9),
+                    arg(10),
                     args[11],
                     args[12],
                 )
             } else {
-                (a(5), a(6), w, h, args[9], args[10], args[11], 0x00CC_0020)
+                // (The bits and the BITMAPINFO whole, #2028.)
+                (a(5), a(6), w, h, arg(9), arg(10), args[11], 0x00CC_0020)
             };
             let palette = {
                 let shared = ctx.shared.borrow();
@@ -1803,7 +1809,7 @@ pub fn dispatch(
             } else {
                 info.image_size()
             };
-            let bits = memory.read_bytes(bits_va, size).unwrap_or_default();
+            let bits = memory.read_bytes_at(bits_va, size).unwrap_or_default();
             let mut source = Surface::new(info.width.abs(), info.height.abs(), 24);
             // A 32-bit DIB's alpha bytes go into a destination that keeps
             // them, as a copy from a 32-bit section does (#264).
@@ -1888,8 +1894,9 @@ pub fn dispatch(
         "GetBitmapBits" => ok(get_bitmap_bits(ctx, memory, args[0], args[1] as i32, args[2]) as u32),
         "SetBitmapBits" => ok(set_bitmap_bits(ctx, memory, args[0], args[1] as i32, args[2]) as u32),
         "SetDIBits" => {
+            // (The bits and the BITMAPINFO whole, #2028.)
             let (hdc, hbm, start, lines, bits_va, info_va, usage) = (
-                args[0], args[1], args[2], args[3], args[4], args[5], args[6],
+                args[0], args[1], args[2], args[3], arg(4), arg(5), args[6],
             );
             let palette = {
                 let shared = ctx.shared.borrow();
@@ -1915,7 +1922,7 @@ pub fn dispatch(
             } else {
                 info.stride() * lines as usize
             };
-            let bits = memory.read_bytes(bits_va, size).unwrap_or_default();
+            let bits = memory.read_bytes_at(bits_va, size).unwrap_or_default();
             let mut shared = ctx.shared.borrow_mut();
             let shared = &mut *shared;
             sync_in(memory, shared, hbm);
@@ -1943,8 +1950,9 @@ pub fn dispatch(
             ok(lines)
         }
         "GetDIBits" => {
+            // (The bits and the BITMAPINFO whole, #2028.)
             let (hdc, hbm, start, lines, bits_va, info_va, usage) = (
-                args[0], args[1], args[2], args[3], args[4], args[5], args[6],
+                args[0], args[1], args[2], args[3], arg(4), arg(5), args[6],
             );
             {
                 let mut shared = ctx.shared.borrow_mut();
@@ -1960,8 +1968,8 @@ pub fn dispatch(
                 _ => return ok(0),
             };
             let _ = hdc;
-            let header_size = memory.read_u32(info_va).unwrap_or(40);
-            let requested_bpp = read_u16(memory, info_va + 14);
+            let header_size = memory.read_u32_at(info_va).unwrap_or(40);
+            let requested_bpp = memory.read_u16_at(info_va + 14).unwrap_or(0);
             if bits_va == 0 && requested_bpp == 0 {
                 // Fill in the header describing the bitmap: BI_BITFIELDS
                 // for 16 and 32 bits, the masks not yet (Wine's tests).
@@ -1979,7 +1987,7 @@ pub fn dispatch(
                 for v in [compression, stride * surface.height as u32, 0, 0, 0, 0] {
                     header.extend_from_slice(&v.to_le_bytes());
                 }
-                let _ = memory.write_bytes(info_va, &header[..(header_size as usize).min(40)]);
+                let _ = memory.write_bytes_at(info_va, &header[..(header_size as usize).min(40)]);
                 return ok(1);
             }
             let bpp = if requested_bpp == 0 {
@@ -1987,9 +1995,9 @@ pub fn dispatch(
             } else {
                 requested_bpp
             };
-            let width = read_i32(memory, info_va + 4);
-            let height = read_i32(memory, info_va + 8);
-            let compression = memory.read_u32(info_va + 16).unwrap_or(0);
+            let width = memory.read_u32_at(info_va + 4).unwrap_or(0) as i32;
+            let height = memory.read_u32_at(info_va + 8).unwrap_or(0) as i32;
+            let compression = memory.read_u32_at(info_va + 16).unwrap_or(0);
             if compression == 3 && bpp != 16 && bpp != 32 {
                 return ok(0);
             }
@@ -2007,7 +2015,7 @@ pub fn dispatch(
             let masks = if usage == 0 && bpp == source_bpp && matches!(bpp, 16 | 32) {
                 Some(masks_of(source_bpp, source_masks))
             } else if compression == 3 {
-                let mut read = |at: u32| memory.read_u32(info_va + at).unwrap_or(0);
+                let mut read = |at: u64| memory.read_u32_at(info_va + at).unwrap_or(0);
                 let caller = (read(40), read(44), read(48));
                 Some(if caller.0 != 0 && caller.1 != 0 && caller.2 != 0 { caller } else { masks_of(bpp, None) })
             } else {
@@ -2022,7 +2030,7 @@ pub fn dispatch(
             // 0xC0000409 when it made a message box's icon (#383).
             if let Some((r, g, b)) = masks.filter(|_| header_size >= 40 && (compression == 3 || header_size >= 52)) {
                 for (at, mask) in [(40, r), (44, g), (48, b)] {
-                    let _ = memory.write_u32(info_va + at, mask);
+                    let _ = memory.write_u32_at(info_va + at, mask);
                 }
             }
             let colors = match bpp {
@@ -2038,7 +2046,7 @@ pub fn dispatch(
                 8 => halftone_palette(),
                 _ => Vec::new(),
             };
-            let table_va = info_va + header_size;
+            let table_va = info_va + u64::from(header_size);
             // Write the colour table.
             if bpp <= 8 {
                 let mut table = Vec::new();
@@ -2054,7 +2062,7 @@ pub fn dispatch(
                         ]);
                     }
                 }
-                let _ = memory.write_bytes(table_va, &table);
+                let _ = memory.write_bytes_at(table_va, &table);
             }
             let info = DibInfo {
                 width: if width == 0 { surface.width } else { width },
@@ -2069,19 +2077,20 @@ pub fn dispatch(
                 table_va,
             };
             // Update biSizeImage / biClrUsed.
-            let _ = memory.write_u32(info_va + 20, info.image_size() as u32);
+            let _ = memory.write_u32_at(info_va + 20, info.image_size() as u32);
             if bits_va == 0 {
                 return ok(lines);
             }
             // (No more lines than the picture has after `start`.)
             let lines = lines.min(info.height.unsigned_abs().saturating_sub(start));
             let bits = encode_dib(&info, &surface, start as usize, lines as usize);
-            let _ = memory.write_bytes(bits_va, &bits);
+            let _ = memory.write_bytes_at(bits_va, &bits);
             ok(lines.min(info.height.unsigned_abs().saturating_sub(start)))
         }
         "GetDIBColorTable" | "SetDIBColorTable" => {
+            // (The RGBQUADs whole, #2028.)
             let (hdc, start, entries, table) =
-                (args[0], args[1] as usize, args[2] as usize, args[3]);
+                (args[0], args[1] as usize, args[2] as usize, arg(3));
             let bitmap = ctx
                 .shared
                 .borrow()
@@ -2109,10 +2118,10 @@ pub fn dispatch(
                         0,
                     ]);
                 }
-                let _ = memory.write_bytes(table, &bytes);
+                let _ = memory.write_bytes_at(table, &bytes);
                 ok(end.saturating_sub(start) as u32)
             } else {
-                let bytes = memory.read_bytes(table, entries * 4).unwrap_or_default();
+                let bytes = memory.read_bytes_at(table, entries * 4).unwrap_or_default();
                 let mut shared = ctx.shared.borrow_mut();
                 let shared = &mut *shared;
                 let mut changed = 0;
@@ -2136,28 +2145,29 @@ pub fn dispatch(
         // ── Text ──
         "TextOutA" | "ExtTextOutA" | "ExtTextOutW" => {
             let (hdc, x, y) = (args[0], a(1), a(2));
+            // (The rectangle, the text and the advances whole, #2028.)
             let (options, rect_va, text_va, length, dx_va) = if name == "TextOutA" {
-                (0, 0, args[3], args[4], 0)
+                (0, 0, arg(3), args[4], 0)
             } else {
-                (args[3], args[4], args[5], args[6], args[7])
+                (args[3], arg(4), arg(5), args[6], arg(7))
             };
             let length = length.min(4096) as usize;
             let text: Vec<u8> = if name == "ExtTextOutW" {
                 memory
-                    .read_bytes(text_va, length * 2)
+                    .read_bytes_at(text_va, length * 2)
                     .unwrap_or_default()
                     .chunks_exact(2)
                     .map(|c| if c[1] == 0 { c[0] } else { b'?' })
                     .collect()
             } else {
-                memory.read_bytes(text_va, length).unwrap_or_default()
+                memory.read_bytes_at(text_va, length).unwrap_or_default()
             };
-            let rect = read_rect(memory, rect_va);
+            let rect = read_rect_at(memory, rect_va);
             // ETO_PDY: lpDx holds pairs, each character's x and how far
             // up the pen moves after it.
             let pdy = options & crate::win32::ttfont::ETO_PDY != 0;
             let read: Option<Vec<i32>> = if dx_va != 0 {
-                memory.read_bytes(dx_va, length * if pdy { 8 } else { 4 }).map(|bytes| {
+                memory.read_bytes_at(dx_va, length * if pdy { 8 } else { 4 }).map(|bytes| {
                     bytes
                         .chunks_exact(4)
                         .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -2249,13 +2259,13 @@ pub fn dispatch(
         }
         "GetTextExtentPointA" | "GetTextExtentPoint32A" => {
             let text = memory
-                .read_bytes(args[1], (args[2] as usize).min(4096))
+                .read_bytes_at(arg(1), (args[2] as usize).min(4096))
                 .unwrap_or_default();
             // (No text is no extent: 0 by 0, not the font's height, #1405.
             // GetTextExtentPoint counts tmOverhang once, ...32 not, #1476.)
             let (w, h) = if text.is_empty() { (0, 0) } else { text_extent_point(ctx, args[0], &text) };
             let w = if name == "GetTextExtentPointA" && !text.is_empty() { w + dc_overhang(ctx, args[0]) } else { w };
-            write_point(memory, args[3], (w, h));
+            write_point(memory, arg(3), (w, h));
             ok(1)
         }
         "GetTextMetricsA" => {
@@ -2275,7 +2285,7 @@ pub fn dispatch(
                 let height = i32::from_le_bytes([metrics[0], metrics[1], metrics[2], metrics[3]]);
                 eprintln!("[gdi] GetTextMetrics dc={:#x} face={:?} height={height}", args[0], String::from_utf8_lossy(&font.face));
             }
-            let _ = memory.write_bytes(args[1], &metrics);
+            let _ = memory.write_bytes_at(arg(1), &metrics);
             ok(1)
         }
         "GetTextFaceA" => {
@@ -2295,9 +2305,9 @@ pub fn dispatch(
                     None => font.face,
                 }
             };
-            if args[2] != 0 {
+            if arg(2) != 0 {
                 face.truncate((args[1] as usize).saturating_sub(1));
-                let _ = write_cstr(memory, args[2], &face);
+                let _ = write_cstr_at(memory, arg(2), &face);
             }
             ok(face.len() as u32 + 1)
         }
@@ -2316,15 +2326,17 @@ pub fn dispatch(
             for code in args[1]..=args[2].min(args[1] + 1024) {
                 bytes.extend_from_slice(&face.advance(code.min(255) as u8).to_le_bytes());
             }
-            let _ = memory.write_bytes(args[3], &bytes);
+            let _ = memory.write_bytes_at(arg(3), &bytes);
             ok(1)
         }
         "GetTextCharset" => ok(0),
         "EnumFontFamiliesA" | "EnumFontFamiliesExA" => {
-            let filter = if name == "EnumFontFamiliesA" && args[1] != 0 {
-                Some(read_cstr(memory, args[1]))
-            } else if name == "EnumFontFamiliesExA" && args[1] != 0 {
-                let face = memory.read_bytes(args[1] + 28, 32).unwrap_or_default();
+            // (The face name or LOGFONTA whole, #2028.)
+            let given = arg(1);
+            let filter = if name == "EnumFontFamiliesA" && given != 0 {
+                Some(read_cstr_at(memory, given))
+            } else if name == "EnumFontFamiliesExA" && given != 0 {
+                let face = memory.read_bytes_at(given + 28, 32).unwrap_or_default();
                 let end = face.iter().position(|b| *b == 0).unwrap_or(face.len());
                 Some(face[..end].to_vec())
             } else {
@@ -2333,7 +2345,7 @@ pub fn dispatch(
             let (call, charset) = if name == "EnumFontFamiliesA" {
                 (EnumCall::Families, 1)
             } else {
-                (EnumCall::Ex, if args[1] != 0 { memory.read_bytes(args[1] + 23, 1).map_or(1, |b| b[0]) } else { 1 })
+                (EnumCall::Ex, if given != 0 { memory.read_bytes_at(given + 23, 1).map_or(1, |b| b[0]) } else { 1 })
             };
             ok(enum_font_families(ctx, memory, &EnumRequest::new(call, filter, charset), args[2], args[3], false))
         }

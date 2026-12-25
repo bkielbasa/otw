@@ -2081,9 +2081,11 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     let path = &mut added;
     match name {
         "MoveToEx" => {
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], attrs.pos.0 as u32);
-                let _ = memory.write_u32(args[3] + 4, attrs.pos.1 as u32);
+            // (The previous position's POINT whole, #2028.)
+            let previous = crate::win32::x64::whole_arg(ctx, args, 3);
+            if previous != 0 {
+                let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, previous, attrs.pos.0 as u32);
+                let _ = crate::win32::GuestMemoryAt::write_u32_at(memory, previous + 4, attrs.pos.1 as u32);
             }
             path.new_stroke = true;
             path.pos = dev((a(1), a(2)));

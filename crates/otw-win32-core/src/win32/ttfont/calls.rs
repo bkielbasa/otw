@@ -435,7 +435,10 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
 /// faces cannot draw (`beyond_bitmap`) in any font. The rest stays with
 /// the bitmap faces.
 pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    use crate::win32::GuestMemoryAt;
     let wide = name.ends_with('W');
+    // An out pointer whole: a 64-bit program's may be above 4 GiB (#2028).
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         "ExtTextOutW" | "ExtTextOutA" if args.len() >= 8 => {
             let glyphs = args[3] & ETO_GLYPH_INDEX != 0;
@@ -494,7 +497,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             // ...32 not: hfont1255.c round ita1476, #1476.)
             let overhang = if name.contains("32") || units.is_empty() { 0 } else { gdi::dc_overhang(ctx, args[0]) };
             let width: i32 = advances.iter().sum::<i32>() + overhang;
-            let ok = args[3] != 0 && memory.write_u32(args[3], width as u32).is_some() && memory.write_u32(args[3] + 4, height as u32).is_some();
+            let size = arg(3);
+            let ok = size != 0 && memory.write_u32_at(size, width as u32).is_some() && memory.write_u32_at(size + 4, height as u32).is_some();
             Some(ApiOutcome::new(u32::from(ok), 4))
         }
         // (dc, text, length, max width, &fit, extents, &size)
@@ -531,7 +535,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             let (font, _) = truetype_dc(ctx, args[0])?;
             let tm = font.text_metrics();
             let bytes = if wide { tm.bytes_w() } else { tm.bytes_a() };
-            Some(ApiOutcome::new(u32::from(args[1] != 0 && memory.write_bytes(args[1], &bytes).is_some()), 2))
+            Some(ApiOutcome::new(u32::from(arg(1) != 0 && memory.write_bytes_at(arg(1), &bytes).is_some()), 2))
         }
         // (dc, first, last, widths): each character's advance as text by
         // character draws it.
@@ -540,7 +544,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 return bitmap_char_widths(ctx, memory, args);
             }
             let (font, attrs) = truetype_dc(ctx, args[0])?;
-            let (first, last, va) = (args[1], args[2], args[3]);
+            let (first, last, va) = (args[1], args[2], arg(3));
             if last < first || va == 0 || last - first > 0xFFFF {
                 return Some(ApiOutcome::new(0, 4));
             }
@@ -552,12 +556,12 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                     (if g.visible { linked.fonts[g.font].advance(g.glyph) } else { 0 }).to_le_bytes()
                 })
                 .collect();
-            Some(ApiOutcome::new(u32::from(memory.write_bytes(va, &out).is_some()), 4))
+            Some(ApiOutcome::new(u32::from(memory.write_bytes_at(va, &out).is_some()), 4))
         }
         // (dc, first, last, ABC*)
         "GetCharABCWidthsW" | "GetCharABCWidthsA" if args.len() >= 4 => {
             let (font, attrs) = truetype_dc(ctx, args[0])?;
-            let (first, last, va) = (args[1], args[2], args[3]);
+            let (first, last, va) = (args[1], args[2], arg(3));
             if last < first || va == 0 || last - first > 0xFFFF {
                 return Some(ApiOutcome::new(0, 4));
             }
@@ -570,7 +574,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 out.extend_from_slice(&b.to_le_bytes());
                 out.extend_from_slice(&c.to_le_bytes());
             }
-            Some(ApiOutcome::new(u32::from(memory.write_bytes(va, &out).is_some()), 4))
+            Some(ApiOutcome::new(u32::from(memory.write_bytes_at(va, &out).is_some()), 4))
         }
         _ => None,
     }

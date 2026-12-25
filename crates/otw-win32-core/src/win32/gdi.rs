@@ -78,6 +78,8 @@ mod compose_tests;
 #[cfg(test)]
 mod dib_tests;
 #[cfg(test)]
+mod high_tests;
+#[cfg(test)]
 pub(crate) mod dib_view_tests;
 #[cfg(test)]
 mod dc_tests;
@@ -99,7 +101,7 @@ use crate::{
         PatternPixel, Rect, Region, Rgb, Stroke, Surface, Target,
     },
     win32::gradient,
-    win32::{gdipen, name_of, read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, SharedState},
+    win32::{gdipen, name_of, read_cstr_at, write_cstr_at, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt, SharedState},
 };
 
 /// Handles of the stock objects returned by `GetStockObject(index)`.
@@ -1961,9 +1963,10 @@ fn update_pos(ctx: &ApiContext, hdc: u32, pos: (i32, i32)) {
     }
 }
 
-fn read_points(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<(i32, i32)> {
+/// `count` POINTs at `va`, a whole address (#2028).
+fn read_points(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Vec<(i32, i32)> {
     let count = count.min(1 << 16) as usize;
-    let bytes = memory.read_bytes(va, count * 8).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, count * 8).unwrap_or_default();
     bytes
         .chunks_exact(8)
         .map(|c| {
@@ -2006,9 +2009,10 @@ pub fn write_rect_at(memory: &mut dyn GuestMemory, va: u64, rect: Rect) -> Optio
     memory.write_bytes_at(va, &bytes)
 }
 
-fn write_point(memory: &mut dyn GuestMemory, va: u32, point: (i32, i32)) {
+/// A POINT at `va`, a whole address (#2028).
+fn write_point(memory: &mut dyn GuestMemory, va: u64, point: (i32, i32)) {
     if va != 0 {
-        let _ = memory.write_u32(va, point.0 as u32);
-        let _ = memory.write_u32(va + 4, point.1 as u32);
+        let _ = memory.write_u32_at(va, point.0 as u32);
+        let _ = memory.write_u32_at(va + 4, point.1 as u32);
     }
 }

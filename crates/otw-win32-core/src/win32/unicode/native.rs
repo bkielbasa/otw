@@ -916,7 +916,9 @@ pub(super) fn native(
         }
         "GetObjectW" => {
             // Fonts return a LOGFONTW; other objects are the same in A and W.
-            let size = call_a(ctx, memory, dll, "GetObjectA", &[args[0], 0, 0], caller);
+            // (As calls of OTW's own: GetObjectA takes its buffer whole,
+            // and the program's call has as many arguments.)
+            let size = crate::win32::x64::as_call(ctx, &[u64::from(args[0]), 0, 0], || call_a(ctx, memory, dll, "GetObjectA", &[args[0], 0, 0], caller)); // guard: values (a handle)
             // (An extended pen with nine style entries is 60 bytes too.)
             let font = matches!(ctx.shared.borrow().gdi.objects.get(&args[0]), Some(crate::win32::gdi::GdiObject::Font(_)));
             if size == 60 && font {
@@ -924,7 +926,7 @@ pub(super) fn native(
                     92
                 } else {
                     let temp = temps.zeroed(ctx, memory, 60);
-                    call_a(ctx, memory, dll, "GetObjectA", &[args[0], 60, temp], caller);
+                    crate::win32::x64::as_call(ctx, &[u64::from(args[0]), 60, u64::from(temp)], || call_a(ctx, memory, dll, "GetObjectA", &[args[0], 60, temp], caller)); // guard: values (a handle, a low copy)
                     let ansi = memory.read_bytes(temp, 60).unwrap_or_else(|| vec![0; 60]);
                     let wide = logfont_a_to_w(&ansi);
                     let _ = memory.write_bytes_at(w(2), &wide[..wide.len().min(args[1] as usize)]);
