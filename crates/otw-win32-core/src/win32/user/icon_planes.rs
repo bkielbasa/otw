@@ -196,6 +196,24 @@ impl IconPlanes {
         })
     }
 
+    /// An icon OTW has only an image of (the system's): its pixels
+    /// shown with the mask 0, the rest black with the mask 1.
+    pub fn of_image(image: &crate::win32::icon::IconImage) -> IconPlanes {
+        let (width, height) = (image.width.max(0), image.height.max(0));
+        let pixel = |at: usize| image.pixels.get(at).copied().flatten();
+        let count = (width * height) as usize;
+        IconPlanes {
+            width,
+            height,
+            and: (0..count).map(|at| pixel(at).is_none()).collect(),
+            image: (0..count).map(|at| pixel(at).unwrap_or(0)).collect(),
+            alpha: false,
+            premultiplied: false,
+            mono: false,
+            hot: None,
+        }
+    }
+
     /// What it draws at its pixel (x, y) over `under` (0x00RRGGBB) with
     /// DrawIconEx's `flags` (none of DI_MASK and DI_IMAGE: DI_NORMAL).
     pub fn pixel(&self, x: i32, y: i32, under: u32, flags: u32) -> u32 {
@@ -236,6 +254,31 @@ struct KeptIconPlanes(HashMap<u32, Arc<IconPlanes>>);
 /// image there.
 #[derive(Default)]
 struct KeptSmallIconPlanes(HashMap<u32, Arc<IconPlanes>>);
+
+/// Where an icon or cursor of a module's resources came from, as
+/// GetIconInfoEx tells it (#2111, measured: `icon2111.c`): its resource
+/// id (0 for a name), its module's whole path (GetModuleFileNameW's; the
+/// system's icons: `USER32`), its resource name (empty for an id). A
+/// copy, one of an icon image's bytes or of a file has none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IconOrigin {
+    pub id: u16,
+    pub module: Vec<u16>,
+    pub name: Vec<u16>,
+}
+
+#[derive(Default)]
+struct KeptIconOrigins(HashMap<u32, IconOrigin>);
+
+/// Keep where icon or cursor `handle` came from.
+pub fn remember_icon_origin(ctx: &ApiContext, handle: u32, origin: IconOrigin) {
+    ctx.shared.borrow_mut().ext.get_mut::<KeptIconOrigins>().0.insert(handle, origin);
+}
+
+/// Where icon or cursor `handle` came from, if OTW knows.
+pub fn icon_origin(ctx: &ApiContext, handle: u32) -> Option<IconOrigin> {
+    ctx.shared.borrow().ext.find::<KeptIconOrigins>()?.0.get(&handle).cloned()
+}
 
 /// Keep `planes` as icon or cursor `handle`'s.
 pub fn remember_icon_planes(ctx: &ApiContext, handle: u32, planes: IconPlanes) {
@@ -292,6 +335,7 @@ pub fn forget_icon_planes(ctx: &ApiContext, handle: u32) {
     let mut shared = ctx.shared.borrow_mut();
     shared.ext.get_mut::<KeptIconPlanes>().0.remove(&handle);
     shared.ext.get_mut::<KeptSmallIconPlanes>().0.remove(&handle);
+    shared.ext.get_mut::<KeptIconOrigins>().0.remove(&handle);
 }
 
 /// DrawIconEx(dc, x, y, icon, cx, cy, step, brush, flags) and DrawIcon
@@ -314,10 +358,25 @@ pub fn draw_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
 /// bitmaps of them, as Windows gives them (icon2106.c): a 1-bit mask the
 /// icon's size and a 32-bit colour bitmap, or for a monochrome one no
 /// colour bitmap and a mask twice as tall, AND above XOR; an icon's hot
-/// spot its centre. `ex`: GetIconInfoExW's (true) or ExA's; its resource
-/// id and names are left empty (not kept). False when `handle` has none.
+/// spot its centre. `ex`: GetIconInfoExW's (true) or ExA's, also of an
+/// icon with an image alone (the system's), with its resource id and
+/// names where OTW knows them ([`IconOrigin`]; ExA cuts the module's to
+/// its first character, as Windows does, icon2111.c); its cbSize less
+/// than ICONINFOEX's: FALSE, ERROR_INVALID_PARAMETER. False when
+/// `handle` has none.
 pub fn icon_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, out: u64, ex: Option<bool>) -> bool {
-    let Some(planes) = icon_planes(ctx, handle) else { return false };
+    if let Some(wide) = ex {
+        // ICONINFOEX: 16 bytes, two handles, a WORD and two MAX_PATH
+        // strings, padded to a handle.
+        let ptr = memory.ptr_size() as u32;
+        let size = (16 + 2 * ptr + 2 + 2 * 260 * if wide { 2 } else { 1 }).next_multiple_of(ptr);
+        if memory.read_u32_at(out).is_some_and(|given| given < size) {
+            ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+            return false;
+        }
+    }
+    let image_planes = || ctx.shared.borrow().gui.icons.get(&handle).map(|icon| Arc::new(IconPlanes::of_image(&icon.large)));
+    let Some(planes) = icon_planes(ctx, handle).or_else(|| ex.and_then(|_| image_planes())) else { return false };
     let (w, h) = (planes.width, planes.height);
     let mut mask = Surface::new(w, if planes.mono { 2 * h } else { h }, 1);
     let mut colour = (!planes.mono).then(|| Surface::try_with_alpha(w, h)).flatten();
@@ -357,8 +416,8 @@ pub fn icon_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ou
     if let Some(wide) = ex {
         // wResID, szModName[MAX_PATH], szResName[MAX_PATH] after the
         // bitmaps.
-        let names = 2 * 260 * if wide { 2 } else { 1 };
-        let _ = memory.write_bytes_at(out + bitmaps + 2 * memory.ptr_size() as u64, &vec![0; 2 + names]);
+        let origin = icon_origin(ctx, handle).unwrap_or_default();
+        let _ = memory.write_bytes_at(out + bitmaps + 2 * memory.ptr_size() as u64, &origin_bytes(&origin, wide));
     }
     let words = [is_icon, hot.0 as u32, hot.1 as u32];
     for (n, word) in words.iter().enumerate() {
@@ -373,6 +432,32 @@ pub fn icon_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ou
         }
     }
     true
+}
+
+/// ICONINFOEX's wResID, szModName and szResName of `origin`, wide or not:
+/// each name cut to MAX_PATH with its NUL, the rest zeros. ExA's module
+/// has a NUL for its second character (Windows Server 2022 and 2025 both
+/// give "D\0\\a\\..." of "D:\\a\\...", and "U\0ER32" of "USER32").
+pub fn origin_bytes(origin: &IconOrigin, wide: bool) -> Vec<u8> {
+    let mut bytes = origin.id.to_le_bytes().to_vec();
+    let mut name = |units: &[u16], first: bool| {
+        let units = &units[..units.len().min(259)];
+        let mut field: Vec<u8> = if wide {
+            units.iter().flat_map(|u| u.to_le_bytes()).collect()
+        } else {
+            let mut text = crate::win32::unicode::wide_to_ansi(units);
+            text.truncate(259);
+            if first && text.len() > 1 {
+                text[1] = 0;
+            }
+            text
+        };
+        field.resize(260 * if wide { 2 } else { 1 }, 0);
+        bytes.extend(field);
+    };
+    name(&origin.module, true);
+    name(&origin.name, false);
+    bytes
 }
 
 /// CopyIcon, DuplicateIcon, CopyImage(IMAGE_ICON or IMAGE_CURSOR): another

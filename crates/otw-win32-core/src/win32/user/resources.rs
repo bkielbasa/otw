@@ -258,6 +258,23 @@ pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32
     copied as u32
 }
 
+/// Keep where icon or cursor `handle` of resource `name` (the program's
+/// name at `name_va` when it is a string, in its own case; else the one
+/// looked up) of module `instance` came from, for GetIconInfoEx (#2111,
+/// measured: `icon2111.c`): its id or name, its module's whole path, the
+/// system's (`instance` 0) `USER32`.
+fn remember_origin(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, instance: u32, name: &ResName, name_va: Option<u32>) {
+    let module = if instance == 0 { "USER32".encode_utf16().collect() } else { crate::win32::unicode::ansi_to_wide(&crate::win32::kernel32::module_path(ctx, instance)) };
+    let (id, name) = match name {
+        ResName::Id(id) => (*id as u16, Vec::new()),
+        ResName::Name(looked_up) => {
+            let given = name_va.filter(|&va| va >= 0x10000).map(|va| read_cstr(memory, va)).unwrap_or_else(|| looked_up.as_bytes().to_vec());
+            (0, crate::win32::unicode::ansi_to_wide(&given))
+        }
+    };
+    super::icon_planes::remember_icon_origin(ctx, handle, super::icon_planes::IconOrigin { id, module, name });
+}
+
 /// Load a bitmap resource as a GDI bitmap handle.
 /// `LoadIconA`: a handle whose images come from the module's icon
 /// resources, or the system icons for a null instance. A handle is returned
@@ -281,6 +298,8 @@ pub fn load_icon(
         if let Some(name) = &name {
             crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, name, 32, true);
         }
+        let name = name.unwrap_or(ResName::Id(name_va));
+        remember_origin(ctx, memory, handle, instance, &name, Some(name_va));
     }
     handle
 }
@@ -299,6 +318,7 @@ pub fn load_icon_sized(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance:
     let handle = ctx.shared.borrow_mut().alloc_user_handle();
     ctx.shared.borrow_mut().gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
     crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, &name, size, false);
+    remember_origin(ctx, memory, handle, instance, &name, Some(name_va));
     handle
 }
 
@@ -346,6 +366,7 @@ pub fn load_icon_named(
     let handle = ctx.shared.borrow_mut().alloc_user_handle();
     ctx.shared.borrow_mut().gui.icons.insert(handle, images);
     crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, name, 32, true);
+    remember_origin(ctx, memory, handle, instance, name, None);
     Some(handle)
 }
 
@@ -454,6 +475,7 @@ pub(super) fn cursor_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, in
     let image = crate::win32::cursor::PointerImage::from_cursor_dib(data.get(4..)?, hot)?;
     let handle = new_cursor(ctx, Some(image));
     super::icon_planes::remember_loaded_planes(ctx, handle, &data[4..], 0, Some(hot), None);
+    remember_origin(ctx, memory, handle, instance, name, None);
     Some(handle)
 }
 
