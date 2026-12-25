@@ -1,5 +1,5 @@
 //! KERNEL32's processor topology, error mode, DLL directories, thread
-//! times and fibres as the MinGW and Rust runtimes (Git, rustup) and
+//! times as the MinGW and Rust runtimes (Git, rustup) and
 //! Python ask at start-up. OTW's machine is the one GetSystemInfo
 //! describes: one processor in one NUMA node, no large pages.
 
@@ -12,7 +12,7 @@ use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "GetLargePageMinimum" | "IsThreadAFiber" | "GetErrorMode" => 0,
+        "GetLargePageMinimum" | "GetErrorMode" => 0,
         "GetNumaHighestNodeNumber" | "GetActiveProcessorCount" | "GetMaximumProcessorCount"
         | "GetActiveProcessorGroupCount" | "RemoveDllDirectory" | "AddDllDirectory" | "NeedCurrentDirectoryForExePathW"
         | "NeedCurrentDirectoryForExePathA" => 1,
@@ -57,8 +57,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "GetActiveProcessorGroupCount" => 1,
-        // Threads are not fibres here (ConvertThreadToFiber makes none).
-        "IsThreadAFiber" => 0,
         // What SetErrorMode last set.
         "GetErrorMode" => u64::from(ctx.shared.borrow().error_mode),
         // Directories added to the DLL search: a cookie, not yet searched.
@@ -143,7 +141,6 @@ mod tests {
         assert_eq!(m.read_u64(0x200), Some(1));
         assert_eq!(call(&ctx, &mut m, "GetNumaNodeProcessorMask", &[1, 0x200]), Some(0));
         assert_eq!(call(&ctx, &mut m, "GetActiveProcessorCount", &[0xFFFF]), Some(1));
-        assert_eq!(call(&ctx, &mut m, "IsThreadAFiber", &[]), Some(0));
         assert_eq!(call(&ctx, &mut m, "GetLargePageMinimum", &[]), Some(0));
         let first = call(&ctx, &mut m, "AddDllDirectory", &[0x300]).unwrap();
         assert_ne!(first, 0);

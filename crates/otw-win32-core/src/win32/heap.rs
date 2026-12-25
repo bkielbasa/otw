@@ -187,6 +187,11 @@ impl GuestHeap {
         self.blocks_now().used.get(&address).map(|&(_, size)| size)
     }
 
+    /// The largest free range of the heap's (`HeapCompact`, #2152).
+    pub fn largest_free(&self) -> u32 {
+        self.blocks_now().free.values().copied().max().unwrap_or(0)
+    }
+
     /// How much of the heap a block takes: its size rounded up to 16
     /// bytes, what it can grow to where it is.
     pub fn extent_of(&self, address: u32) -> Option<u32> {

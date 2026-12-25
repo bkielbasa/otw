@@ -1,0 +1,86 @@
+x64 certtime notbefore-1: -1 err 0
+x64 certtime notafter-1: 0
+x64 certtime notbefore+0: 0 err 0
+x64 certtime notafter+0: 0
+x64 certtime notbefore+1: 0 err 0
+x64 certtime notafter+1: 1
+x64 certtime now-in-2019-2022: 1
+x64 certtime now-before-far-end: 0
+x64 certtime now-before-far-start: -1
+x64 certtime equal-bounds-at: 0
+x64 certtime reversed-bounds-between: -1
+x64 crypt sethash-hashval: ret 1 err 0x0
+x64 crypt gethash-after-set: ret 1 len 32 same 1
+x64 crypt hashdata-after-set: ret 0 err 0x8009000c
+x64 crypt sethash-again: ret 1 err 0x0
+x64 crypt sethash-param-99: ret 0 err 0x8009000a
+x64 crypt sethash-flags-1: ret 0 err 0x80090009
+x64 crypt sethash-hmac-info: ret 0 err 0x8009000a
+x64 crypt sethash-hashsize: ret 0 err 0x8009000a
+x64 crypt sethash-algid: ret 0 err 0x8009000a
+x64 crypt sethash-null-hash: ret 0 err 0x57
+x64 crypt sethash-null-data: ret 0 err 0x57
+x64 crypt sethash-after-data: ret 1 err 0x0 len 16 same 1
+x64 crypt sign-signature: ret 0 err 0x80090016 len 64
+x64 crypt sign-keyexchange: ret 0 err 0x80090016 len 64
+x64 crypt sign-spec-7: ret 0 err 0x80090008
+x64 crypt sign-description: ret 0 err 0x80090016
+x64 crypt sign-flags-80: ret 0 err 0x80090009
+x64 crypt sign-null-hash: ret 0 err 0x57
+x64 crypt sign-rsa-full: ret 0 err 0x80090016
+x64 ncrypt free-zero: 0x80090026
+x64 ncrypt free-bogus: exception 0xc0000005
+x64 ncrypt sign-zero: 0x80090026 len 0
+x64 ncrypt sign-bogus: exception 0xc0000005
+x64 ncrypt open-ksp: 0x00000000
+x64 ncrypt sign-provider-handle: 0x80090026
+x64 ncrypt free-ksp: 0x00000000
+x64 bcrypt verify-null-key: 0xc0000008
+x64 bcrypt aes-key: 0x00000000
+x64 bcrypt verify-aes-key: 0xc00000bb
+x64 bcrypt verify-aes-key-nulls: 0xc000000d
+x64 bcrypt verify-ecdh-key: 0xc00000bb
+x64 bcrypt verify-ecdh-key-pkcs1: 0xc00000bb
+x86 certtime notbefore-1: -1 err 0
+x86 certtime notafter-1: 0
+x86 certtime notbefore+0: 0 err 0
+x86 certtime notafter+0: 0
+x86 certtime notbefore+1: 0 err 0
+x86 certtime notafter+1: 1
+x86 certtime now-in-2019-2022: 1
+x86 certtime now-before-far-end: 0
+x86 certtime now-before-far-start: -1
+x86 certtime equal-bounds-at: 0
+x86 certtime reversed-bounds-between: -1
+x86 crypt sethash-hashval: ret 1 err 0x0
+x86 crypt gethash-after-set: ret 1 len 32 same 1
+x86 crypt hashdata-after-set: ret 0 err 0x8009000c
+x86 crypt sethash-again: ret 1 err 0x0
+x86 crypt sethash-param-99: ret 0 err 0x8009000a
+x86 crypt sethash-flags-1: ret 0 err 0x80090009
+x86 crypt sethash-hmac-info: ret 0 err 0x8009000a
+x86 crypt sethash-hashsize: ret 0 err 0x8009000a
+x86 crypt sethash-algid: ret 0 err 0x8009000a
+x86 crypt sethash-null-hash: ret 0 err 0x57
+x86 crypt sethash-null-data: ret 0 err 0x57
+x86 crypt sethash-after-data: ret 1 err 0x0 len 16 same 1
+x86 crypt sign-signature: ret 0 err 0x80090016 len 64
+x86 crypt sign-keyexchange: ret 0 err 0x80090016 len 64
+x86 crypt sign-spec-7: ret 0 err 0x80090008
+x86 crypt sign-description: ret 0 err 0x80090016
+x86 crypt sign-flags-80: ret 0 err 0x80090009
+x86 crypt sign-null-hash: ret 0 err 0x57
+x86 crypt sign-rsa-full: ret 0 err 0x80090016
+x86 ncrypt free-zero: 0x80090026
+x86 ncrypt free-bogus: exception 0xc0000005
+x86 ncrypt sign-zero: 0x80090026 len 0
+x86 ncrypt sign-bogus: exception 0xc0000005
+x86 ncrypt open-ksp: 0x00000000
+x86 ncrypt sign-provider-handle: 0x80090026
+x86 ncrypt free-ksp: 0x00000000
+x86 bcrypt verify-null-key: 0xc0000008
+x86 bcrypt aes-key: 0x00000000
+x86 bcrypt verify-aes-key: 0xc00000bb
+x86 bcrypt verify-aes-key-nulls: 0xc000000d
+x86 bcrypt verify-ecdh-key: 0xc00000bb
+x86 bcrypt verify-ecdh-key-pkcs1: 0xc00000bb

@@ -23,7 +23,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{fail, own_process};
-use crate::win32::{vmem, ApiContext, GuestMemory};
+use crate::win32::{vmem, ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -71,16 +71,18 @@ impl Requirements {
 /// The extended parameters (`count` of them at `at`, 16 bytes each in
 /// 32-bit and 64-bit processes alike): the address requirements, or the
 /// Win32 error they earn. `top` is the highest user address (inclusive).
-pub fn parameters(memory: &mut dyn GuestMemory, at: u32, count: u32, top: u64) -> Result<Requirements, u32> {
+/// The parameters and the requirements they point to at their whole
+/// addresses: a 64-bit program's may be above 4 GiB (#2152).
+pub fn parameters(memory: &mut dyn GuestMemory, at: u64, count: u32, top: u64) -> Result<Requirements, u32> {
     let mut found = Requirements { lowest: 0, highest: 0, alignment: 0 };
     if count != 0 && at == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
     let mut seen = 0u32;
     for index in 0..count.min(64) {
-        let entry = at + index * 16;
-        let kind = memory.read_u64(entry).ok_or(ERROR_INVALID_PARAMETER)? & 0xFF;
-        let value = memory.read_u64(entry + 8).ok_or(ERROR_INVALID_PARAMETER)?;
+        let entry = at + u64::from(index) * 16;
+        let kind = memory.read_u64_at(entry).ok_or(ERROR_INVALID_PARAMETER)? & 0xFF;
+        let value = memory.read_u64_at(entry + 8).ok_or(ERROR_INVALID_PARAMETER)?;
         // Each type at most once.
         if kind >= 32 || seen & (1 << kind) != 0 {
             return Err(ERROR_INVALID_PARAMETER);
@@ -89,9 +91,9 @@ pub fn parameters(memory: &mut dyn GuestMemory, at: u32, count: u32, top: u64) -
         match kind {
             ADDRESS_REQUIREMENTS => {
                 // MEM_ADDRESS_REQUIREMENTS: two pointers and a SIZE_T.
-                let pointer = value as u32;
-                let width = memory.ptr_size();
-                let mut field = |index: u32| memory.read_ptr(pointer + index * width).ok_or(ERROR_INVALID_PARAMETER);
+                let pointer = if memory.ptr_size() == 8 { value } else { u64::from(value as u32) };
+                let width = u64::from(memory.ptr_size());
+                let mut field = |index: u64| memory.read_ptr_at(pointer + index * width).ok_or(ERROR_INVALID_PARAMETER);
                 let (lowest, highest, alignment) = (field(0)?, field(1)?, field(2)?);
                 if alignment != 0 && (!alignment.is_power_of_two() || alignment < GRANULARITY) {
                     return Err(ERROR_INVALID_PARAMETER);
@@ -225,9 +227,10 @@ impl Space for Remote<'_> {
     }
 }
 
-/// VirtualAlloc or VirtualAllocEx (`name`) of a 64-bit process (`nt`) or
-/// a 32-bit one (KERNEL32's): the address, or 0 with the last error set.
-fn allocate(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u64 {
+/// VirtualAlloc or VirtualAllocEx (`name`; VirtualFree for `fiber`) of a
+/// 64-bit process (`nt`) or a 32-bit one (KERNEL32's): the address, or 0
+/// with the last error set.
+pub(super) fn allocate(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u64 {
     if ctx.shared.borrow().x64 {
         return crate::win32::nt::call(ctx, memory, name, args).and_then(|o| o.wide).unwrap_or(0);
     }
@@ -259,7 +262,7 @@ pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
     let (process, address, size) = (a[0], a[1], a[2]);
     let (kind, protect) = (a[3] as u32, a[4] as u32);
     let top = user_top(ctx, memory);
-    let wanted = match parameters(memory, a[5] as u32, a[6] as u32, top) {
+    let wanted = match parameters(memory, a[5], a[6] as u32, top) {
         Ok(wanted) => wanted,
         Err(code) => return fail(ctx, code),
     };

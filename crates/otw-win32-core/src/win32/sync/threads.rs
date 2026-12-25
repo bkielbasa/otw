@@ -210,6 +210,10 @@ pub fn tls64(ctx: &ApiContext, memory: &mut dyn GuestMemory, teb: u32, name: &st
             for teb in tebs {
                 let _ = memory.write_u64(teb + TEB_TLS_SLOTS + index * 8, 0);
             }
+            // (A fiber-local slot: each fiber's values, `nt6::fiber`.)
+            if name == "FlsAlloc" {
+                crate::win32::nt6::fiber::fls_allocated(ctx, index, args.wide(0));
+            }
             Some(ApiOutcome::new(index, count))
         }
         "TlsFree" | "FlsFree" => {
@@ -217,6 +221,10 @@ pub fn tls64(ctx: &ApiContext, memory: &mut dyn GuestMemory, teb: u32, name: &st
             match shared.tls_slots.get_mut(index as usize) {
                 Some(slot @ Some(_)) => {
                     *slot = None;
+                    drop(shared);
+                    if name == "FlsFree" {
+                        crate::win32::nt6::fiber::fls_freed(ctx, index);
+                    }
                     Some(ApiOutcome::new(1, count))
                 }
                 _ => {

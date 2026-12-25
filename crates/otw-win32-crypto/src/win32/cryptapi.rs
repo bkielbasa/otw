@@ -38,7 +38,14 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_MORE_DATA: u32 = 234;
 const NTE_BAD_ALGID: u32 = 0x8009_0008;
 const NTE_BAD_TYPE: u32 = 0x8009_000A;
-const NTE_BAD_HASH_STATE: u32 = 0x8009_000B;
+/// (0x8009000B is NTE_BAD_KEY_STATE: `fib2152.c crypt hashdata-after-set`
+/// gave this one, #2152.)
+const NTE_BAD_HASH_STATE: u32 = 0x8009_000C;
+const NTE_BAD_FLAGS: u32 = 0x8009_0009;
+const NTE_BAD_KEYSET: u32 = 0x8009_0016;
+/// CryptSignHash's key specs: AT_KEYEXCHANGE, AT_SIGNATURE.
+const AT_KEYEXCHANGE: u32 = 1;
+const AT_SIGNATURE: u32 = 2;
 /// CRYPT_E_BAD_ENCODE: an encoding other than X.509's.
 const CRYPT_E_BAD_ENCODE: u32 = 0x8009_2002;
 
@@ -547,7 +554,8 @@ pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, n
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "CryptVerifySignatureA" | "CryptVerifySignatureW" | "CryptImportKey" | "CryptExportKey" => 6,
+        "CryptVerifySignatureA" | "CryptVerifySignatureW" | "CryptImportKey" | "CryptExportKey" | "CryptSignHashA" | "CryptSignHashW" => 6,
+        "CryptSetHashParam" => 4,
         "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptCreateHash" | "CryptGetHashParam" | "CryptGetKeyParam"
         | "CryptGetDefaultProviderW" | "CryptGetDefaultProviderA" => 5,
         "CryptHashData" | "CryptDuplicateHash" => 4,
@@ -699,6 +707,50 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_bytes_at(arg(2), &bytes);
             ok(1)
         }
+        // (hash, parameter, data, flags) (#2152, `fib2152.c crypt`): the
+        // value HP_HASHVAL gives, set (no data may be hashed after it, as
+        // after a value read); no other parameter of a plain hash's
+        // (HP_HMAC_INFO is an HMAC's): NTE_BAD_TYPE. A NULL hash or data:
+        // ERROR_INVALID_PARAMETER.
+        "CryptSetHashParam" => {
+            if args[0] == 0 || arg(2) == 0 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let Some(mut hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
+                return fail(ERROR_INVALID_HANDLE);
+            };
+            if args[3] != 0 {
+                return fail(NTE_BAD_FLAGS);
+            }
+            if args[1] != HP_HASHVAL {
+                return fail(NTE_BAD_TYPE);
+            }
+            hash.value = Some(memory.read_bytes_at(arg(2), hash.size() as usize).unwrap_or_default());
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
+            ok(1)
+        }
+        // (hash, key spec, description, flags, signature, &length)
+        // (#2152): the provider's key pair of that spec signs; OTW's
+        // providers hold none, as a CRYPT_VERIFYCONTEXT one holds none:
+        // NTE_BAD_KEYSET, the length left alone. A spec other than
+        // AT_KEYEXCHANGE and AT_SIGNATURE: NTE_BAD_ALGID; a flag other
+        // than CRYPT_NOHASHOID, CRYPT_TYPE2_FORMAT and CRYPT_X931_FORMAT:
+        // NTE_BAD_FLAGS; a NULL hash: ERROR_INVALID_PARAMETER.
+        "CryptSignHashA" | "CryptSignHashW" => {
+            if args[0] == 0 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            if !ctx.shared.borrow().ext.get::<CryptState>().hashes.contains_key(&args[0]) {
+                return fail(ERROR_INVALID_HANDLE);
+            }
+            if args[3] & !0x7 != 0 {
+                return fail(NTE_BAD_FLAGS);
+            }
+            if args[1] != AT_KEYEXCHANGE && args[1] != AT_SIGNATURE {
+                return fail(NTE_BAD_ALGID);
+            }
+            fail(NTE_BAD_KEYSET)
+        }
         // (hash, signature, length, key, description, flags): the
         // signature, little-endian, is the key's RSA PKCS#1 v1.5 signature
         // of the hash's value. The hash is finished by it.
@@ -825,24 +877,33 @@ impl crate::win32::dlls::Dll for Crypto {
     }
 
     fn nt6_arg_count(&self, name: &str) -> Option<usize> {
-        use crate::win32::nt6::{credman, crypt, dpapi, wintrust};
-        wintrust::arg_count(name).or_else(|| crypt::arg_count(name)).or_else(|| dpapi::arg_count(name)).or_else(|| credman::arg_count(name))
+        use crate::win32::nt6::{credman, crypt, dpapi, ncrypt, wintrust};
+        wintrust::arg_count(name)
+            .or_else(|| crypt::arg_count(name))
+            .or_else(|| dpapi::arg_count(name))
+            .or_else(|| credman::arg_count(name))
+            .or_else(|| ncrypt::arg_count(name))
     }
 
     fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-        use crate::win32::nt6::{credman, crypt, dpapi, wintrust};
+        use crate::win32::nt6::{credman, crypt, dpapi, ncrypt, wintrust};
         wintrust::call(ctx, memory, name, a)
             .or_else(|| crypt::call(ctx, memory, name, a))
             .or_else(|| dpapi::call(ctx, memory, name, a))
             .or_else(|| credman::call(ctx, memory, name, a))
+            .or_else(|| ncrypt::call(ctx, memory, name, a))
     }
 
     fn nt6_for_32_bit(&self, name: &str) -> bool {
         // The stores too: Windows 9x programs open them (IE5's setup runs
         // `rundll32` on a DLL that calls CertOpenSystemStoreA, #388).
         // DPAPI and the Credential Manager (#1053): written for both.
-        use crate::win32::nt6::{credman, crypt, dpapi, wintrust};
-        wintrust::FUNCTIONS.contains(&name) || crypt::arg_count(name).is_some() || dpapi::arg_count(name).is_some() || credman::arg_count(name).is_some()
+        use crate::win32::nt6::{credman, crypt, dpapi, ncrypt, wintrust};
+        wintrust::FUNCTIONS.contains(&name)
+            || crypt::arg_count(name).is_some()
+            || dpapi::arg_count(name).is_some()
+            || credman::arg_count(name).is_some()
+            || ncrypt::FUNCTIONS.contains(&name)
     }
 
     fn publisher(&self, file: &[u8]) -> Option<String> {

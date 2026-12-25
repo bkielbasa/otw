@@ -2861,6 +2861,7 @@ pub use disconnect::flush_error;
 pub(crate) mod mailslot;
 mod message;
 mod not_pipe;
+pub mod ntpipe;
 mod pipe_info;
 mod quota;
 mod turn;

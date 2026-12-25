@@ -1,0 +1,540 @@
+x64 fiber before: fiberdata 0x1e00 isfiber 0
+x64 fiber convert-back-not-fiber: ret 0 err 1281
+x64 fiber convert-ex-flags2: ret null err 87
+x64 fiber convert-ex-flags10: ret null err 87
+x64 fiber convert: ret fiber err 0 fiberdata 0x1234 first-field 0x1234 fls-after 0xa1
+x64 fiber main: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x4000 base-dealloc 0x100000 guarantee 0x0 exlist 0x0 fls set
+x64 fiber convert-again: ret null err 1280 same 0
+x64 fiber create-ex-flags2: ret null err 87
+x64 fiber create-null-routine: ret fiber err 0 first-field 0x5
+x64 fiber create: ret fiber err 0 first-field 0xb0 isfiber-still 1
+x64 fiber b-start: param 0xb0 fiberdata==param 1 first-field==param 1 ret-slot%16 8 ret-in KERNELBASE.dll
+x64 fiber b: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x3000 base-dealloc 0x100000 guarantee 0x0 exlist 0x0 fls null
+x64 fiber b-fls: get 0x0
+x64 fiber b-mxcsr: 0x1f80
+x64 fiber back-in-main: fiberdata 0x1234 current==main 1 fls 0xa1 mxcsr 0x3f80
+x64 fiber main-after: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x4000 base-dealloc 0x100000 guarantee 0x0 exlist 0x0 fls set
+x64 fiber b-again: param 0xb0
+x64 fiber back-in-main-2: ok
+x64 fiber switch-to-self: ok
+x64 fiber delete-b: calls-before 0
+x64 fiber fls-callback: value 0xb2 calls 1
+x64 fiber delete-b-done: calls 1
+x64 fiber float-start: flags 0 mxcsr 0x1f80
+x64 fiber float-back: flags 0 mxcsr 0x3f80
+x64 fiber float-start: flags 1 mxcsr 0x1f80
+x64 fiber float-back: flags 1 mxcsr 0x3f80
+x64 fiber stack-default: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x1000 base-dealloc 0x100000 guarantee 0x0 exlist 0x0 fls null
+x64 fiber stack-10000: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x10000 base-dealloc 0x100000 guarantee 0x0 exlist 0x0 fls null
+x64 fiber stack-ex-3000-40000: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x3000 base-dealloc 0x40000 guarantee 0x0 exlist 0x0 fls null
+x64 fiber stack-ex-50000-20000: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x50000 base-dealloc 0x100000 guarantee 0x0 exlist 0x0 fls null
+x64 fiber stack-ex-1234-12345: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x424 base-limit 0x2000 base-dealloc 0x20000 guarantee 0x0 exlist 0x0 fls null
+x64 fiber routine-returns: thread exit 0x0
+x64 fiber routine-returns-7: thread exit 0x0
+x64 fiber delete-current: thread exit 0x1
+x64 fiber thread-delete-created: came back
+x64 fiber delete-created: thread exit 0x62
+x64 fiber convert-back: ret 1 err 0 isfiber 0 fls 0xc3
+x64 fiber after-convert-back: fiberdata 0x0 (is fiber 1) current==fiberdata 1 isfiber 0 hasfiberdata 0 sametebflags 0x0 base-limit 0x3000 base-dealloc 0x100000 guarantee 0x0 exlist 0x0 fls set
+x64 fiber fls-callback: value 0xc3 calls 2
+x64 fiber convert-back: thread exit 0x0
+x64 fiber main-convert-back: calls-before 2
+x64 fiber main-convert-back: ret 1 err 0 calls 2 fls 0xa1
+x64 fiber main-after-back: fiberdata 0x0 isfiber 0
+x64 fiber create-not-fiber: ret fiber err 0
+x64 bintype self: ret 1 type 0x6 err 0
+x64 bintype system-cmd: ret 1 type 0x6 err 0
+x64 bintype system-kernel32-dll: ret 0 type 0xdead err 193
+x64 bintype syswow64-cmd: ret 1 type 0x0 err 0
+x64 bintype sysnative-cmd: ret 0 type 0xdead err 3
+x64 bintype missing: ret 0 type 0xdead err 2
+x64 bintype directory: ret 0 type 0xdead err 5
+x64 bintype text-txt: ret 0 type 0xdead err 193
+x64 bintype text-exe: ret 1 type 0x1 err 0
+x64 bintype text-com: ret 1 type 0x1 err 0
+x64 bintype text-bat: ret 0 type 0xdead err 193
+x64 bintype text-cmd: ret 0 type 0xdead err 193
+x64 bintype text-pif: ret 1 type 0x3 err 0
+x64 bintype empty-exe: ret 0 type 0xdead err 193
+x64 bintype mz-only: ret 1 type 0x1 err 0
+x64 bintype mz-ne: ret 1 type 0x1 err 0
+x64 bintype mz-le: ret 1 type 0x1 err 0
+x64 bintype mz-lx: ret 1 type 0x1 err 0
+x64 bintype mz-pe-broken: ret 1 type 0x1 err 0
+x64 bintype mz-com: ret 1 type 0x1 err 0
+x64 bintype self-as-dat: ret 1 type 0x6 err 0
+x64 bintype self-as-com: ret 1 type 0x6 err 0
+x64 bintype relative-name: ret 0 type 0xdead err 2
+x64 heap validate-process-whole: ret 1 err 0 exception 0x0
+x64 heap validate-private-whole: ret 1 err 0 exception 0x0
+x64 heap validate-block: ret 1 err 0 exception 0x0
+x64 heap validate-block-noserialize: ret 1 err 0 exception 0x0
+x64 heap validate-block-flags-ff: ret 1 err 0 exception 0x0
+x64 heap validate-inside-block: ret 0 err 0 exception 0x0
+x64 heap validate-other-heap-block: ret 0 err 0 exception 0x0
+x64 heap validate-large-block: ret 1 err 0 exception 0x0
+x64 heap validate-freed-block: ret 0 err 0 exception 0x0
+x64 heap validate-null-heap: ret 2 err 0 exception 0xc0000005
+x64 heap compact-process: zero 0 size%8 0 err 48879 exception 0x0
+x64 heap compact-private: zero 0 size%8 0 err 48879 exception 0x0
+x64 heap compact-private-noserialize: zero 0 size%8 0 err 48879 exception 0x0
+x64 heap compact-fixed: zero 0 size%8 0 err 48879 exception 0x0
+x64 heap compact-fixed-half: zero 0 size%8 0 err 48879 exception 0x0
+x64 heap compact-fixed-half-size: 0x7870
+x64 heap compact-fixed-empty-size: 0xf880
+x64 heap compact-null-heap: zero 0 size%8 5 err 48879 exception 0xc0000005
+x64 reopen read: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x64 reopen read-share-read: ret invalid err 32
+x64 reopen read-share-none: ret invalid err 32
+x64 reopen readwrite: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x64 reopen overlapped: ret handle err 0 type 1 pos 0 read 0 got 0 text  same 0
+x64 reopen attribute-normal: ret invalid err 87
+x64 reopen attribute-hidden: ret invalid err 87
+x64 reopen flag-sequential: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x64 reopen flag-write-through: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x64 reopen access-zero: ret handle err 0 type 1 pos 0 read 0 got 0 text  same 0
+x64 reopen security-flags: ret invalid err 87
+x64 reopen readonly-for-write: ret handle err 0 type 1 pos 0 read 0 got 0 text  same 0
+x64 reopen readonly-for-read: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x64 reopen exclusive: ret invalid err 32
+x64 reopen invalid-handle: ret invalid err 6
+x64 reopen null-handle: ret invalid err 161
+x64 reopen bogus-handle: ret invalid err 6
+x64 reopen pipe-read-end: ret invalid err 231
+x64 reopen event: ret invalid err 6
+x64 reopen directory: ret invalid err 5
+x64 reopen directory-backup: ret invalid err 5
+x64 ntterm limited-handle: status 0xc0000022
+x64 ntterm child: status 0x00000000 exit 0x3
+x64 ntterm child-again: status 0xc000010a exit 0x3
+x64 ntterm bogus-handle: status 0xc0000008
+x64 ntterm event-handle: status 0xc0000024
+x64 ntterm in-child-null: status 0x00000000 other-thread-exit 0x9
+x64 ntterm child-null: exit 0x9
+x64 ntterm child-self: exit 0x5
+x64 ntpipe open-fs: status 0x00000000 info 0x1 type 3
+x64 ntpipe open-fs-no-slash: status 0x00000000 info 0x1
+x64 ntpipe rust-ours: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 65536 in 65536 max 1 state 1 0x0 instances 1
+x64 ntpipe rust-theirs: status 0x00000000 info 0x1 type 3 info 1 flags 0x0 out 65536 in 65536 max 1 state 1 0x0 instances 1
+x64 ntpipe rust-io: write 1 read 1 err 0 got 3 text abc
+x64 ntpipe rust-third-open: status 0xc00000ac info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe rust-after-close: read 0 err 109
+x64 ntpipe rust-ours-write: status 0x00000000 info 0x2 type 3 info 0 flags 0x0 out 0 in 0 max 0 state 0 0x0 instances 0
+x64 ntpipe named-message: status 0x00000000 info 0x2 type 3 info 1 flags 0x5 out 2048 in 1024 max 2 state 1 0x2 instances 1
+x64 ntpipe named-second-create: status 0xc0000022 info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe named-second-open-if: status 0x00000000 info 0x1 type 3 info 1 flags 0x5 out 2048 in 1024 max 2 state 1 0x2 instances 2
+x64 ntpipe named-third-over-max: status 0x00000000 info 0x1 type 3 info 1 flags 0x5 out 2048 in 1024 max 2 state 1 0x2 instances 2
+x64 ntpipe named-client: handle err 0
+x64 ntpipe named-io: write 1 read 1 got 3 setmode 1
+x64 ntpipe named-open-gone: status 0xc0000034 info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe bad-type-2: status 0x00000000 info 0x2 type 3 info 1 flags 0x9 out 0 in 0 max 1 state 1 0x0 instances 1
+x64 ntpipe bad-readmode-message-of-bytes: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe bad-readmode-2: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe bad-completion-2: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe max-0: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe max-unlimited: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 0 in 0 max 255 state 1 0x0 instances 1
+x64 ntpipe disposition-supersede: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe disposition-overwrite: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe disposition-open-missing: status 0xc0000034 info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe share-0: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe share-delete: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe share-read-write: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 0 in 0 max 1 state 1 0x0 instances 1
+x64 ntpipe options-directory: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe nonblocking: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 0 in 0 max 1 state 1 0x1 instances 1
+x64 ntpipe timeout-null: status 0xc000000d info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe not-pipe-fs: status 0xc0000010 info 0x5a5a5a5a5a5a5a5a
+x64 ntpipe no-name-no-root: status 0xc000003b info 0x5a5a5a5a5a5a5a5a
+x64 sdcontrol set-bit-0: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-0: ret 0 err 87 control 0x0
+x64 sdcontrol set-bit-1: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-1: ret 0 err 87 control 0x0
+x64 sdcontrol set-bit-2: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-2: ret 0 err 87 control 0x0
+x64 sdcontrol set-bit-3: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-3: ret 0 err 87 control 0x0
+x64 sdcontrol set-bit-4: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-4: ret 0 err 87 control 0x0
+x64 sdcontrol set-bit-5: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-5: ret 0 err 87 control 0x0
+x64 sdcontrol set-bit-6: ret 1 err 0 control 0x40
+x64 sdcontrol clear-bit-6: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-7: ret 1 err 0 control 0x80
+x64 sdcontrol clear-bit-7: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-8: ret 1 err 0 control 0x100
+x64 sdcontrol clear-bit-8: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-9: ret 1 err 0 control 0x200
+x64 sdcontrol clear-bit-9: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-10: ret 1 err 0 control 0x400
+x64 sdcontrol clear-bit-10: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-11: ret 1 err 0 control 0x800
+x64 sdcontrol clear-bit-11: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-12: ret 1 err 0 control 0x1000
+x64 sdcontrol clear-bit-12: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-13: ret 1 err 0 control 0x2000
+x64 sdcontrol clear-bit-13: ret 1 err 0 control 0x0
+x64 sdcontrol set-bit-14: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-14: ret 0 err 87 control 0x0
+x64 sdcontrol set-bit-15: ret 0 err 87 control 0x0
+x64 sdcontrol clear-bit-15: ret 0 err 87 control 0x0
+x64 sdcontrol mask-two-set-one: ret 1 err 0 control 0x1000
+x64 sdcontrol mask-zero-bits-set: ret 0 err 87 control 0x1000
+x64 sdcontrol mask-with-present: ret 0 err 87 control 0x1000
+x64 sdcontrol all-settable: ret 0 err 87 control 0x1000
+x64 sdcontrol self-relative: ret 1 err 0 control 0x9000
+x64 sdcontrol revision-0: ret 1 err 0 control 0x1000
+x64 sdcontrol revision-2: ret 1 err 0 control 0x1000
+x64 rtl shutdown: 0
+x64 rtl fastpeblock: set in ntdll.dll inside-peb 0
+x64 rtl before: lockcount -1 recursion 0 owner-is-me 0 owner-null 1
+x64 rtl held: lockcount -2 recursion 1 owner-is-me 1 owner-null 0
+x64 rtl held-twice: lockcount -2 recursion 2 owner-is-me 1 owner-null 0
+x64 rtl after: lockcount -1 recursion 0 owner-is-me 0 owner-null 1
+x64 rtl tryenter: 1
+x64 rtl tryentered: lockcount -2 recursion 1 owner-is-me 1 owner-null 0
+x64 va2 exports: fromapp 1 kernel32-fromapp 0 ntex 1
+x64 va2 fromapp-rw: ret ptr err 0 %64k 0 region 0x10000 state 0x1000 protect 0x4
+x64 va2 fromapp-current-process: ret ptr err 0 %64k 0 region 0x3000 state 0x1000 protect 0x4
+x64 va2 fromapp-rwx: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x64 va2 fromapp-rx: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x64 va2 fromapp-x: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x64 va2 fromapp-size-0: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x64 va2 fromapp-aligned: ret ptr err 0 %64k 0 region 0x10000 state 0x1000 protect 0x4
+x64 va2 fromapp-aligned-1m: 1
+x64 va2 fromapp-bogus-process: ret null err 6 %64k 0 region 0x0 state 0x0 protect 0x0
+x64 va2 ntex-rw: status 0x00000000 size 0x2000
+x64 va2 ntex-rw: ret ptr err 0 %64k 0 region 0x2000 state 0x1000 protect 0x4
+x64 va2 ntex-aligned: status 0x00000000 size 0x10000 aligned 1
+x64 va2 ntex-size-0: status 0xc000000d
+x64 va2 ntex-protect-0: status 0xc0000045
+x64 va2 ntex-rwx: status 0x00000000
+x64 va2 ntex-bogus-process: status 0xc0000008
+x64 va2 ntex-params-count-0: status 0xc000000d
+x64 va2 ntex-null-params-count-1: status 0xc000000d
+x64 va2 ntex-bad-type: status 0xc000000d
+x64 d3d12 load: 1 1
+x64 d3d12 check-11_0: 0x00000001
+x64 d3d12 create-11_0: 0x00000000 dev untouched
+x64 d3d12 create-12_0: 0x00000000 dev untouched
+x64 d3d12 create-9_1: 0x80070057 dev untouched
+x64 d3d12 create-level-0: 0x80070057 dev untouched
+x64 d3d12 create-bogus-iid: 0x80004002 dev untouched
+x64 etw open-missing-file: handle 0xffffffffffffffff err 2
+x64 etw open-missing-session: handle valid err 0
+x64 etw process-missing-session: 4201 err 4201
+x64 etw close-missing-session: 0
+x64 etw close-again: 6
+x64 etw open-no-name: handle invalid err 3
+x64 etw open-null: handle invalid err 87
+x64 etw process-invalid: 6 err 0
+x64 etw open-not-a-log: handle invalid err 1392
+x64 etw process-count-65: 6
+x64 etw open-session-not-real-time: handle invalid err 3
+x64 etw process-bogus: 6
+x64 etw process-count-0: 24
+x64 etw process-null: 87
+x64 etw close-invalid: 6
+x64 etw close-bogus: 6
+x64 etw close-zero: 6
+x64 tdh zero-record-size: 87 size 0x1234
+x64 tdh zero-record-buffer: 1168 size 0x100
+x64 tdh null-record: 87 size 0x1234
+x64 tdh null-size: 87
+x64 tdh bogus-provider: 1168 size 0x0
+x64 tdh context-count-1-null: 87
+x64 pss capture-none: 0 snap set
+x64 pss marker-create: 0 marker set
+x64 pss walk-threads-none: 24
+x64 pss walk-handles-none: 24
+x64 pss walk-va-none: 24
+x64 pss walk-aux-none: 24
+x64 pss walk-class-9: 87
+x64 pss sizes: aux 0x50 va 0x50 handle 0x88 thread 0x78
+x64 pss walk-threads-none-exact: 1168
+x64 pss walk-handles-none-exact: 1168
+x64 pss walk-va-none-exact: 1168
+x64 pss walk-aux-none-exact: 1168
+x64 pss walk-threads-none-bigger: 24
+x64 pss query-process-none: 0 pid-is-me 1
+x64 pss query-thread-none: 1168
+x64 pss free: 0
+x64 pss capture-threads: 0
+x64 pss walk-threads: entries 4 end 259
+x64 pss walk-threads-small: 24
+x64 pss free-threads: 0
+x64 pss marker-free: 0
+x64 pss free-bogus: exception 0xc0000008
+x64 pss marker-free-bogus: exception 0xc0000008
+x64 pss capture-handles: 0
+x64 pss capture-va-clone: 0
+x64 pss capture-bogus-process: 6 snap null
+x86 fiber before: fiberdata 0x1e00 isfiber 0
+x86 fiber convert-back-not-fiber: ret 0 err 1281
+x86 fiber convert-ex-flags2: ret null err 87
+x86 fiber convert-ex-flags10: ret null err 87
+x86 fiber convert: ret fiber err 0 fiberdata 0x1234 first-field 0x1234 fls-after 0xa1
+x86 fiber main: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x3000 base-dealloc 0x100000 guarantee 0x0 exlist ptr fls set
+x86 fiber convert-again: ret null err 1280 same 0
+x86 fiber create-ex-flags2: ret null err 87
+x86 fiber create-null-routine: ret fiber err 0 first-field 0x5
+x86 fiber create: ret fiber err 0 first-field 0xb0 isfiber-still 1
+x86 fiber b-start: param 0xb0 fiberdata==param 1 first-field==param 1 ret-slot%16 4 ret-in KERNELBASE.dll
+x86 fiber b: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x2000 base-dealloc 0x100000 guarantee 0x0 exlist ptr fls null
+x86 fiber b-fls: get 0x0
+x86 fiber b-mxcsr: 0x3f80
+x86 fiber back-in-main: fiberdata 0x1234 current==main 1 fls 0xa1 mxcsr 0x5f80
+x86 fiber main-after: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x3000 base-dealloc 0x100000 guarantee 0x0 exlist ptr fls set
+x86 fiber b-again: param 0xb0
+x86 fiber back-in-main-2: ok
+x86 fiber switch-to-self: ok
+x86 fiber delete-b: calls-before 0
+x86 fiber fls-callback: value 0xb2 calls 1
+x86 fiber delete-b-done: calls 1
+x86 fiber float-start: flags 0 mxcsr 0x3f80
+x86 fiber float-back: flags 0 mxcsr 0x5f80
+x86 fiber float-start: flags 1 mxcsr 0x1f80
+x86 fiber float-back: flags 1 mxcsr 0x5f80
+x86 fiber float-start: flags 0 mxcsr 0x3f80
+x86 fiber x87-back: flags 0 rc 0x300
+x86 fiber stack-default: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x1000 base-dealloc 0x100000 guarantee 0x0 exlist ptr fls null
+x86 fiber stack-10000: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x10000 base-dealloc 0x100000 guarantee 0x0 exlist ptr fls null
+x86 fiber stack-ex-3000-40000: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x3000 base-dealloc 0x40000 guarantee 0x0 exlist ptr fls null
+x86 fiber stack-ex-50000-20000: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x50000 base-dealloc 0x100000 guarantee 0x0 exlist ptr fls null
+x86 fiber stack-ex-1234-12345: fiberdata ptr (is fiber 1) current==fiberdata 1 isfiber 1 hasfiberdata 1 sametebflags 0x624 base-limit 0x2000 base-dealloc 0x20000 guarantee 0x0 exlist ptr fls null
+x86 fiber routine-returns: thread exit 0x0
+x86 fiber routine-returns-7: thread exit 0x0
+x86 fiber delete-current: thread exit 0x1
+x86 fiber thread-delete-created: came back
+x86 fiber delete-created: thread exit 0x62
+x86 fiber convert-back: ret 1 err 0 isfiber 0 fls 0xc3
+x86 fiber after-convert-back: fiberdata 0x0 (is fiber 1) current==fiberdata 1 isfiber 0 hasfiberdata 0 sametebflags 0x200 base-limit 0x2000 base-dealloc 0x100000 guarantee 0x0 exlist ptr fls set
+x86 fiber fls-callback: value 0xc3 calls 2
+x86 fiber convert-back: thread exit 0x0
+x86 fiber main-convert-back: calls-before 2
+x86 fiber main-convert-back: ret 1 err 0 calls 2 fls 0xa1
+x86 fiber main-after-back: fiberdata 0x0 isfiber 0
+x86 fiber create-not-fiber: ret fiber err 0
+x86 bintype self: ret 1 type 0x0 err 0
+x86 bintype system-cmd: ret 1 type 0x0 err 0
+x86 bintype system-kernel32-dll: ret 0 type 0xdead err 193
+x86 bintype syswow64-cmd: ret 1 type 0x0 err 0
+x86 bintype sysnative-cmd: ret 1 type 0x6 err 0
+x86 bintype missing: ret 0 type 0xdead err 2
+x86 bintype directory: ret 0 type 0xdead err 5
+x86 bintype text-txt: ret 0 type 0xdead err 193
+x86 bintype text-exe: ret 1 type 0x1 err 0
+x86 bintype text-com: ret 1 type 0x1 err 0
+x86 bintype text-bat: ret 0 type 0xdead err 193
+x86 bintype text-cmd: ret 0 type 0xdead err 193
+x86 bintype text-pif: ret 1 type 0x3 err 0
+x86 bintype empty-exe: ret 0 type 0xdead err 193
+x86 bintype mz-only: ret 1 type 0x1 err 0
+x86 bintype mz-ne: ret 1 type 0x1 err 0
+x86 bintype mz-le: ret 1 type 0x1 err 0
+x86 bintype mz-lx: ret 1 type 0x1 err 0
+x86 bintype mz-pe-broken: ret 1 type 0x1 err 0
+x86 bintype mz-com: ret 1 type 0x1 err 0
+x86 bintype self-as-dat: ret 1 type 0x0 err 0
+x86 bintype self-as-com: ret 1 type 0x0 err 0
+x86 bintype relative-name: ret 0 type 0xdead err 2
+x86 heap validate-process-whole: ret 1 err 0 exception 0x0
+x86 heap validate-private-whole: ret 1 err 0 exception 0x0
+x86 heap validate-block: ret 1 err 0 exception 0x0
+x86 heap validate-block-noserialize: ret 1 err 0 exception 0x0
+x86 heap validate-block-flags-ff: ret 1 err 0 exception 0x0
+x86 heap validate-inside-block: ret 0 err 0 exception 0x0
+x86 heap validate-other-heap-block: ret 0 err 0 exception 0x0
+x86 heap validate-large-block: ret 1 err 0 exception 0x0
+x86 heap validate-freed-block: ret 0 err 0 exception 0x0
+x86 heap validate-null-heap: ret 2 err 0 exception 0xc0000005
+x86 heap compact-process: zero 0 size%8 0 err 48879 exception 0x0
+x86 heap compact-private: zero 0 size%8 0 err 48879 exception 0x0
+x86 heap compact-private-noserialize: zero 0 size%8 0 err 48879 exception 0x0
+x86 heap compact-fixed: zero 0 size%8 0 err 48879 exception 0x0
+x86 heap compact-fixed-half: zero 0 size%8 0 err 48879 exception 0x0
+x86 heap compact-fixed-half-size: 0x7b30
+x86 heap compact-fixed-empty-size: 0xfb38
+x86 heap compact-null-heap: zero 0 size%8 5 err 48879 exception 0xc0000005
+x86 reopen read: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x86 reopen read-share-read: ret invalid err 32
+x86 reopen read-share-none: ret invalid err 32
+x86 reopen readwrite: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x86 reopen overlapped: ret handle err 0 type 1 pos 0 read 0 got 0 text  same 0
+x86 reopen attribute-normal: ret invalid err 87
+x86 reopen attribute-hidden: ret invalid err 87
+x86 reopen flag-sequential: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x86 reopen flag-write-through: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x86 reopen access-zero: ret handle err 0 type 1 pos 0 read 0 got 0 text  same 0
+x86 reopen security-flags: ret invalid err 87
+x86 reopen readonly-for-write: ret handle err 0 type 1 pos 0 read 0 got 0 text  same 0
+x86 reopen readonly-for-read: ret handle err 0 type 1 pos 0 read 1 got 5 text hello same 0
+x86 reopen exclusive: ret invalid err 32
+x86 reopen invalid-handle: ret invalid err 6
+x86 reopen null-handle: ret invalid err 161
+x86 reopen bogus-handle: ret invalid err 6
+x86 reopen pipe-read-end: ret invalid err 231
+x86 reopen event: ret invalid err 6
+x86 reopen directory: ret invalid err 5
+x86 reopen directory-backup: ret invalid err 5
+x86 ntterm limited-handle: status 0xc0000022
+x86 ntterm child: status 0x00000000 exit 0x3
+x86 ntterm child-again: status 0xc000010a exit 0x3
+x86 ntterm bogus-handle: status 0xc0000008
+x86 ntterm event-handle: status 0xc0000024
+x86 ntterm in-child-null: status 0x00000000 other-thread-exit 0x9
+x86 ntterm child-null: exit 0x9
+x86 ntterm child-self: exit 0x5
+x86 ntpipe open-fs: status 0x00000000 info 0x1 type 3
+x86 ntpipe open-fs-no-slash: status 0x00000000 info 0x1
+x86 ntpipe rust-ours: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 65536 in 65536 max 1 state 1 0x0 instances 1
+x86 ntpipe rust-theirs: status 0x00000000 info 0x1 type 3 info 1 flags 0x0 out 65536 in 65536 max 1 state 1 0x0 instances 1
+x86 ntpipe rust-io: write 1 read 1 err 0 got 3 text abc
+x86 ntpipe rust-third-open: status 0xc00000ac info 0x5a5a5a5a
+x86 ntpipe rust-after-close: read 0 err 109
+x86 ntpipe rust-ours-write: status 0x00000000 info 0x2 type 3 info 0 flags 0x0 out 0 in 0 max 0 state 0 0x0 instances 0
+x86 ntpipe named-message: status 0x00000000 info 0x2 type 3 info 1 flags 0x5 out 2048 in 1024 max 2 state 1 0x2 instances 1
+x86 ntpipe named-second-create: status 0xc0000022 info 0x5a5a5a5a
+x86 ntpipe named-second-open-if: status 0x00000000 info 0x1 type 3 info 1 flags 0x5 out 2048 in 1024 max 2 state 1 0x2 instances 2
+x86 ntpipe named-third-over-max: status 0x00000000 info 0x1 type 3 info 1 flags 0x5 out 2048 in 1024 max 2 state 1 0x2 instances 2
+x86 ntpipe named-client: handle err 0
+x86 ntpipe named-io: write 1 read 1 got 3 setmode 1
+x86 ntpipe named-open-gone: status 0xc0000034 info 0x5a5a5a5a
+x86 ntpipe bad-type-2: status 0x00000000 info 0x2 type 3 info 1 flags 0x9 out 0 in 0 max 1 state 1 0x0 instances 1
+x86 ntpipe bad-readmode-message-of-bytes: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe bad-readmode-2: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe bad-completion-2: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe max-0: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe max-unlimited: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 0 in 0 max 255 state 1 0x0 instances 1
+x86 ntpipe disposition-supersede: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe disposition-overwrite: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe disposition-open-missing: status 0xc0000034 info 0x5a5a5a5a
+x86 ntpipe share-0: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe share-delete: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe share-read-write: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 0 in 0 max 1 state 1 0x0 instances 1
+x86 ntpipe options-directory: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe nonblocking: status 0x00000000 info 0x2 type 3 info 1 flags 0x1 out 0 in 0 max 1 state 1 0x1 instances 1
+x86 ntpipe timeout-null: status 0xc000000d info 0x5a5a5a5a
+x86 ntpipe not-pipe-fs: status 0xc0000010 info 0x5a5a5a5a
+x86 ntpipe no-name-no-root: status 0xc000003b info 0x5a5a5a5a
+x86 sdcontrol set-bit-0: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-0: ret 0 err 87 control 0x0
+x86 sdcontrol set-bit-1: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-1: ret 0 err 87 control 0x0
+x86 sdcontrol set-bit-2: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-2: ret 0 err 87 control 0x0
+x86 sdcontrol set-bit-3: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-3: ret 0 err 87 control 0x0
+x86 sdcontrol set-bit-4: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-4: ret 0 err 87 control 0x0
+x86 sdcontrol set-bit-5: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-5: ret 0 err 87 control 0x0
+x86 sdcontrol set-bit-6: ret 1 err 0 control 0x40
+x86 sdcontrol clear-bit-6: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-7: ret 1 err 0 control 0x80
+x86 sdcontrol clear-bit-7: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-8: ret 1 err 0 control 0x100
+x86 sdcontrol clear-bit-8: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-9: ret 1 err 0 control 0x200
+x86 sdcontrol clear-bit-9: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-10: ret 1 err 0 control 0x400
+x86 sdcontrol clear-bit-10: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-11: ret 1 err 0 control 0x800
+x86 sdcontrol clear-bit-11: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-12: ret 1 err 0 control 0x1000
+x86 sdcontrol clear-bit-12: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-13: ret 1 err 0 control 0x2000
+x86 sdcontrol clear-bit-13: ret 1 err 0 control 0x0
+x86 sdcontrol set-bit-14: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-14: ret 0 err 87 control 0x0
+x86 sdcontrol set-bit-15: ret 0 err 87 control 0x0
+x86 sdcontrol clear-bit-15: ret 0 err 87 control 0x0
+x86 sdcontrol mask-two-set-one: ret 1 err 0 control 0x1000
+x86 sdcontrol mask-zero-bits-set: ret 0 err 87 control 0x1000
+x86 sdcontrol mask-with-present: ret 0 err 87 control 0x1000
+x86 sdcontrol all-settable: ret 0 err 87 control 0x1000
+x86 sdcontrol self-relative: ret 1 err 0 control 0x9000
+x86 sdcontrol revision-0: ret 1 err 0 control 0x1000
+x86 sdcontrol revision-2: ret 1 err 0 control 0x1000
+x86 rtl shutdown: 0
+x86 rtl fastpeblock: set in ntdll.dll inside-peb 0
+x86 rtl before: lockcount -1 recursion 0 owner-is-me 0 owner-null 1
+x86 rtl held: lockcount -2 recursion 1 owner-is-me 1 owner-null 0
+x86 rtl held-twice: lockcount -2 recursion 2 owner-is-me 1 owner-null 0
+x86 rtl after: lockcount -1 recursion 0 owner-is-me 0 owner-null 1
+x86 rtl tryenter: 1
+x86 rtl tryentered: lockcount -2 recursion 1 owner-is-me 1 owner-null 0
+x86 va2 exports: fromapp 1 kernel32-fromapp 0 ntex 1
+x86 va2 fromapp-rw: ret ptr err 0 %64k 0 region 0x10000 state 0x1000 protect 0x4
+x86 va2 fromapp-current-process: ret ptr err 0 %64k 0 region 0x3000 state 0x1000 protect 0x4
+x86 va2 fromapp-rwx: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x86 va2 fromapp-rx: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x86 va2 fromapp-x: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x86 va2 fromapp-size-0: ret null err 87 %64k 0 region 0x0 state 0x0 protect 0x0
+x86 va2 fromapp-aligned: ret ptr err 0 %64k 0 region 0x10000 state 0x1000 protect 0x4
+x86 va2 fromapp-aligned-1m: 1
+x86 va2 fromapp-bogus-process: ret null err 6 %64k 0 region 0x0 state 0x0 protect 0x0
+x86 va2 ntex-rw: status 0x00000000 size 0x2000
+x86 va2 ntex-rw: ret ptr err 0 %64k 0 region 0x2000 state 0x1000 protect 0x4
+x86 va2 ntex-aligned: status 0x00000000 size 0x10000 aligned 1
+x86 va2 ntex-size-0: status 0xc000000d
+x86 va2 ntex-protect-0: status 0xc0000045
+x86 va2 ntex-rwx: status 0x00000000
+x86 va2 ntex-bogus-process: status 0xc0000008
+x86 va2 ntex-params-count-0: status 0xc000000d
+x86 va2 ntex-null-params-count-1: status 0xc000000d
+x86 va2 ntex-bad-type: status 0xc000000d
+x86 d3d12 load: 1 1
+x86 d3d12 check-11_0: 0x00000001
+x86 d3d12 create-11_0: 0x00000000 dev untouched
+x86 d3d12 create-12_0: 0x00000000 dev untouched
+x86 d3d12 create-9_1: 0x80070057 dev untouched
+x86 d3d12 create-level-0: 0x80070057 dev untouched
+x86 d3d12 create-bogus-iid: 0x80004002 dev untouched
+x86 etw open-missing-file: handle 0xffffffff err 2
+x86 etw open-missing-session: handle valid err 0
+x86 etw process-missing-session: 4201 err 4201
+x86 etw close-missing-session: 0
+x86 etw close-again: 6
+x86 etw open-no-name: handle invalid err 3
+x86 etw open-null: handle invalid err 87
+x86 etw process-invalid: 6 err 0
+x86 etw open-not-a-log: handle invalid err 1392
+x86 etw process-count-65: 6
+x86 etw open-session-not-real-time: handle invalid err 3
+x86 etw process-bogus: 6
+x86 etw process-count-0: 24
+x86 etw process-null: 87
+x86 etw close-invalid: 6
+x86 etw close-bogus: 6
+x86 etw close-zero: 6
+x86 tdh zero-record-size: 87 size 0x1234
+x86 tdh zero-record-buffer: 1168 size 0x100
+x86 tdh null-record: 87 size 0x1234
+x86 tdh null-size: 87
+x86 tdh bogus-provider: 1168 size 0x0
+x86 tdh context-count-1-null: 87
+x86 pss capture-none: 0 snap set
+x86 pss marker-create: 0 marker set
+x86 pss walk-threads-none: 24
+x86 pss walk-handles-none: 24
+x86 pss walk-va-none: 24
+x86 pss walk-aux-none: 24
+x86 pss walk-class-9: 87
+x86 pss sizes: aux 0x30 va 0x34 handle 0x68 thread 0x5c
+x86 pss walk-threads-none-exact: 1168
+x86 pss walk-handles-none-exact: 1168
+x86 pss walk-va-none-exact: 1168
+x86 pss walk-aux-none-exact: 1168
+x86 pss walk-threads-none-bigger: 24
+x86 pss query-process-none: 0 pid-is-me 1
+x86 pss query-thread-none: 1168
+x86 pss free: 0
+x86 pss capture-threads: 0
+x86 pss walk-threads: entries 4 end 259
+x86 pss walk-threads-small: 24
+x86 pss free-threads: 0
+x86 pss marker-free: 0
+x86 pss free-bogus: exception 0xc0000008
+x86 pss marker-free-bogus: exception 0xc0000008
+x86 pss capture-handles: 0
+x86 pss capture-va-clone: 0
+x86 pss capture-bogus-process: 6 snap null

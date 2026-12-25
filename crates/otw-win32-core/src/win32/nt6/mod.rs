@@ -23,6 +23,9 @@ use crate::{
 };
 
 mod alloc2;
+pub mod fiber;
+pub mod kernelbase;
+pub mod absent;
 pub mod apartment;
 #[cfg(test)]
 pub(crate) mod apartment_world;
@@ -129,10 +132,21 @@ pub struct State {
     pub dbghelp: crate::win32::dbghelp::State,
     /// SetProcessWorkingSetSizeEx's limits, once set (`working_set`).
     pub working_set: Option<working_set::Limits>,
+    /// The process's fibers and its fiber-local storage's slots (`fiber`).
+    pub fibers: fiber::Fibers,
+    /// The process's handles to the named pipe file system
+    /// (`\Device\NamedPipe\`, `ipc::ntpipe`).
+    pub pipe_fs: std::collections::BTreeSet<u32>,
+    /// The trace handles, process snapshots and walk markers given out
+    /// (`absent`).
+    pub absent: absent::Handles,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
     process::arg_count(name)
+        .or_else(|| fiber::arg_count(name))
+        .or_else(|| kernelbase::arg_count(name))
+        .or_else(|| absent::arg_count(name))
         .or_else(|| volume::arg_count(name))
         .or_else(|| working_set::arg_count(name))
         .or_else(|| geo::arg_count(name))
@@ -187,11 +201,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     if name == "BaseThreadInitThunk" {
         return win10::thread_returned(ctx, memory, a[0]);
     }
+    if let Some(outcome) = fiber::exits(ctx, memory, name, &a).or_else(|| kernelbase::exits(ctx, memory, name, &a)) {
+        return Some(outcome);
+    }
     // A proxy's method takes its own arguments off a 32-bit caller's stack.
     if let Some(outcome) = proxy::call(ctx, memory, name, &a) {
         return Some(outcome);
     }
     let value = process::call(ctx, memory, name, &a)
+        .or_else(|| fiber::call(ctx, memory, name, &a))
+        .or_else(|| kernelbase::call(ctx, memory, name, &a))
+        .or_else(|| absent::call(ctx, memory, name, &a))
         .or_else(|| volume::call(ctx, memory, name, &a))
         .or_else(|| working_set::call(ctx, memory, name, &a))
         .or_else(|| geo::call(ctx, memory, name, &a))

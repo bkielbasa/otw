@@ -536,7 +536,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "BCryptDestroyKey" => 1,
         "BCryptSetProperty" | "BCryptDuplicateKey" => 5,
         "BCryptKeyDerivation" => 6,
-        "BCryptGenerateSymmetricKey" | "BCryptExportKey" => 7,
+        "BCryptGenerateSymmetricKey" | "BCryptExportKey" | "BCryptVerifySignature" => 7,
         "BCryptImportKey" => 9,
         "BCryptEncrypt" | "BCryptDecrypt" => 10,
         // cIterations a ULONGLONG: two slots (x64.rs splits it).
@@ -579,6 +579,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "BCryptDecrypt" => crate::win32::cng_crypt::crypt(ctx, memory, args, true),
         "BCryptKeyDerivation" => key_derivation(ctx, memory, args),
         "BCryptDeriveKeyPBKDF2" => derive_pbkdf2(ctx, memory, args),
+        // (key, padding, hash, its size, signature, its size, flags)
+        // (#2152, `fib2152.c bcrypt`): a symmetric key signs nothing,
+        // STATUS_NOT_SUPPORTED (with no hash or signature,
+        // STATUS_INVALID_PARAMETER); OTW has no signing keys (RSA, ECDSA,
+        // DSA) for any other handle: STATUS_INVALID_HANDLE.
+        "BCryptVerifySignature" => match key(ctx, args[0]) {
+            Some(_) if whole(ctx, args, 2) == 0 || whole(ctx, args, 4) == 0 => STATUS_INVALID_PARAMETER,
+            Some(_) => STATUS_NOT_SUPPORTED,
+            None => STATUS_INVALID_HANDLE,
+        },
         _ => return None,
     })
 }

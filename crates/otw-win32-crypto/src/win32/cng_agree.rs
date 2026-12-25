@@ -180,7 +180,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // No symmetric keys of an ECDH provider; an ECDH key encrypts
         // nothing (the size not written).
         "BCryptImportKey" | "BCryptGenerateSymmetricKey" if provider(ctx, args[0]).is_some() => STATUS_NOT_SUPPORTED,
-        "BCryptEncrypt" | "BCryptDecrypt" | "BCryptDuplicateKey" | "BCryptKeyDerivation" if mine_key(args[0]) => STATUS_NOT_SUPPORTED,
+        // An ECDH key signs nothing either (`fib2152.c bcrypt
+        // verify-ecdh-key`, #2152).
+        "BCryptEncrypt" | "BCryptDecrypt" | "BCryptDuplicateKey" | "BCryptKeyDerivation" | "BCryptVerifySignature" if mine_key(args[0]) => STATUS_NOT_SUPPORTED,
         _ => return None,
     })
 }

@@ -220,6 +220,7 @@ pub(crate) fn names(shared: &SharedState, value: u32) -> bool {
         || shared.pinned.contains(&value)
         || shared.procs.snapshots.contains_key(&value)
         || crate::win32::keyed::is_event(&shared.keyed, value)
+        || shared.nt6.pipe_fs.contains(&value)
         || shared.std_handles.contains(&value)
         // (A completion port: its queue stays after its handle closes
         // while something posts to it or waits on it, #1490.)

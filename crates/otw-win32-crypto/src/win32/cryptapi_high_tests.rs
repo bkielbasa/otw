@@ -152,3 +152,38 @@ fn pbkdf2_password_salt_and_key_above_4_gib_are_whole() {
     assert_eq!(bcrypt(&ctx, &mut m, "BCryptDeriveKeyPBKDF2", &[algorithm, password, 8, salt, 4, 2, 0, 20, 0]) as u32, 0xC000_000D);
     low_half_untouched(&m);
 }
+
+/// #2152: a hash's value set from above 4 GiB, a signature's length
+/// there, a key's hash and signature there, a certificate's validity
+/// there.
+#[test]
+fn a_hashs_value_signatures_and_validity_above_4_gib_are_whole() {
+    let (ctx, mut m) = x64();
+    let advapi = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| call(ctx, m, "ADVAPI32.dll", name, args);
+    assert_eq!(advapi(&ctx, &mut m, "CryptAcquireContextW", &[HEAP, 0, 0, 24, 0xF000_0000]), 1);
+    let provider = m.read_u64_at(HEAP).unwrap();
+    assert_eq!(advapi(&ctx, &mut m, "CryptCreateHash", &[provider, 0x800C, 0, 0, HEAP + 8]), 1);
+    let hash = m.read_u64_at(HEAP + 8).unwrap();
+    let (value, back, length) = (HEAP + 0x100, HEAP + 0x200, HEAP + 0x300);
+    m.write_bytes_at(value, &[0x5C; 32]).unwrap();
+    assert_eq!(advapi(&ctx, &mut m, "CryptSetHashParam", &[hash, 2, value, 0]), 1);
+    m.write_u32_at(length, 32).unwrap();
+    assert_eq!(advapi(&ctx, &mut m, "CryptGetHashParam", &[hash, 2, back, length, 0]), 1);
+    assert_eq!(m.read_bytes_at(back, 32), Some(vec![0x5C; 32]), "the value read whole");
+    // No key signs it; the length left as it was.
+    m.write_u32_at(length, 64).unwrap();
+    assert_eq!(advapi(&ctx, &mut m, "CryptSignHashW", &[hash, 2, 0, 0, back, length]), 0);
+    assert_eq!(m.read_u32_at(length), Some(64));
+    // BCryptVerifySignature of an AES key: its hash and signature there.
+    let bcrypt = |ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]| call(ctx, m, "bcrypt.dll", name, args);
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptGenerateSymmetricKey", &[0x1A1, HEAP + 0x10, 0, 0, value, 16, 0]), 0);
+    let key = m.read_u64_at(HEAP + 0x10).unwrap();
+    assert_eq!(bcrypt(&ctx, &mut m, "BCryptVerifySignature", &[key, 0, value, 32, back, 64, 0]) as u32, 0xC000_00BB);
+    // CertVerifyTimeValidity: the time and the CERT_INFO up there.
+    let (time, info) = (HEAP + 0x400, HEAP + 0x500);
+    m.write_u64_at(time, 5).unwrap();
+    m.write_u64_at(info + 0x40, 10).unwrap();
+    m.write_u64_at(info + 0x48, 20).unwrap();
+    assert_eq!(call(&ctx, &mut m, "CRYPT32.dll", "CertVerifyTimeValidity", &[time, info]) as u32, u32::MAX, "before NotBefore");
+    low_half_untouched(&m);
+}

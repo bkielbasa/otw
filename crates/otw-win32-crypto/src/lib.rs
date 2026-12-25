@@ -76,6 +76,8 @@ pub mod win32 {
         pub mod catadmin;
         pub mod certprops;
         pub mod certusage;
+        pub mod certtime;
+        pub mod ncrypt;
         pub mod schannel;
 
         // What the core's `nt6` imports for its children (`super::...`).

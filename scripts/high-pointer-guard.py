@@ -831,6 +831,13 @@ GUARDED = {
     # (nt6/dispconfig.rs, #2160).
     "GetDisplayConfigBufferSizes", "QueryDisplayConfig", "DisplayConfigGetDeviceInfo",
     "DisplayConfigSetDeviceInfo", "SetDisplayConfig", "EnumDisplayDevicesA",
+    # #2152: copilot-runtime's addon's (nt6/kernelbase.rs, nt6/absent.rs,
+    # ipc/ntpipe.rs; the crypto crate's cryptapi.rs, cng_keys.rs,
+    # nt6/certtime.rs).
+    "SetSecurityDescriptorControl", "NtAllocateVirtualMemoryEx", "NtCreateNamedPipeFile",
+    "OpenTraceW", "ProcessTrace", "TdhGetEventInformation",
+    "PssCaptureSnapshot", "PssWalkMarkerCreate", "PssWalkSnapshot",
+    "CryptSetHashParam", "CryptSignHashW", "BCryptVerifySignature", "CertVerifyTimeValidity",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

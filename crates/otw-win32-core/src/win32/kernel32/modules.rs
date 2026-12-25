@@ -316,7 +316,9 @@ pub const KERNELBASE_HANDLE: u32 = crate::kernel::memory::KERNELBASE_HANDLE32;
 const KERNELBASE_ONLY: &[&str] =
     &["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll", "MapViewOfFileNuma2", "MapViewOfFile2", "UnmapViewOfFile2",
         // (`dl2128.c`, #2128.)
-        "QueryOptionalDelayLoadedAPI"];
+        "QueryOptionalDelayLoadedAPI",
+        // (`fib2152.c va2 exports: fromapp 1 kernel32-fromapp 0`, #2152.)
+        "VirtualAlloc2FromApp"];
 
 /// Whether GetProcAddress finds `name` in the subsystem's DLL `dll`
 /// (as `system_module_name` names it): not KERNELBASE's own functions in

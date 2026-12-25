@@ -82,6 +82,9 @@ pub fn status_of(error: u32) -> u32 {
         80 | 183 => STATUS_OBJECT_NAME_COLLISION,
         487 => 0xC000_0018, // STATUS_CONFLICTING_ADDRESSES
         123 => STATUS_OBJECT_NAME_INVALID,
+        // ERROR_PIPE_BUSY: STATUS_PIPE_NOT_AVAILABLE (`fib2152.c ntpipe
+        // rust-third-open`, #2152).
+        231 => 0xC000_00AC,
         _ => STATUS_INVALID_PARAMETER,
     }
 }
@@ -157,7 +160,7 @@ fn object_name(memory: &mut dyn GuestMemory, attributes: u64) -> Option<String> 
 
 /// OBJECT_ATTRIBUTES' ObjectName as it is (relative to its RootDirectory,
 /// if it has one; empty when it has none).
-fn relative_name(memory: &mut dyn GuestMemory, attributes: u64) -> Option<String> {
+pub(crate) fn relative_name(memory: &mut dyn GuestMemory, attributes: u64) -> Option<String> {
     let ptr = u64::from(memory.ptr_size());
     let name = memory.read_ptr_at(attributes + 2 * ptr).unwrap_or(0);
     if name == 0 {
@@ -189,6 +192,11 @@ fn object_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) 
         return object_name(memory, attributes);
     }
     let name = relative_name(memory, attributes)?;
+    // In the named pipe file system, or a pipe's server end (its client
+    // opens so, #2152).
+    if let Some(native) = crate::win32::ipc::ntpipe::rooted(ctx, root, &name) {
+        return Some(native);
+    }
     let folder = ctx.shared.borrow().file_paths.get(&root).cloned()?;
     let folder = String::from_utf8_lossy(&folder).trim_end_matches('\\').to_string();
     if name.starts_with('\\') {
@@ -235,7 +243,7 @@ fn free(ctx: &ApiContext, at: u32) {
 }
 
 /// The IO_STATUS_BLOCK at a whole address (#1960).
-fn write_io_status(memory: &mut dyn GuestMemory, at: u64, status: u32, information: u64) {
+pub(crate) fn write_io_status(memory: &mut dyn GuestMemory, at: u64, status: u32, information: u64) {
     if at != 0 {
         query::write_io_status_at(memory, at, status, information);
     }
@@ -519,6 +527,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(native) = object_path(ctx, memory, arg(2)) else {
                 return done(STATUS_OBJECT_NAME_INVALID);
             };
+            // The named pipe file system itself, where Rust's std makes its
+            // pipes (`fib2152.c ntpipe open-fs`: FILE_OPENED, #2152).
+            if crate::win32::ipc::ntpipe::is_pipe_fs(&native) {
+                let Some(handle) = crate::win32::ipc::ntpipe::open_fs(ctx) else {
+                    return done(0xC000_009A); // STATUS_INSUFFICIENT_RESOURCES
+                };
+                let _ = memory.write_ptr_at(arg(0), u64::from(handle));
+                write_io_status(memory, arg(3), 0, 1);
+                return done(0);
+            }
             let Some(path) = win32_path(&native) else {
                 return done(STATUS_OBJECT_PATH_NOT_FOUND);
             };
@@ -575,7 +593,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             if handle == u32::MAX {
                 let status = status_of(ctx.shared.borrow().last_error);
-                write_io_status(memory, arg(3), status, 0);
+                // A pipe's leaves the status block as it was
+                // (`fib2152.c ntpipe rust-third-open`, #2152).
+                if !pipe {
+                    write_io_status(memory, arg(3), status, 0);
+                }
                 return done(status);
             }
             let _ = memory.write_ptr_at(arg(0), u64::from(handle));

@@ -891,3 +891,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         _ => None,
     }
 }
+
+/// NtTerminateProcess(NULL, code) (#2152): every thread of the process
+/// but the calling one ends with `code`, as TerminateThread ends another
+/// thread; the caller goes on (`fib2152.c ntterm`: the other thread's
+/// exit code is the code, the call returns STATUS_SUCCESS).
+pub fn end_other_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) {
+    let me = memory.current_thread();
+    let others: Vec<u32> = live_threads(&ctx.shared.borrow().sync).filter(|&id| id != me).collect();
+    for id in others {
+        crate::kernel::terminate::mark(id, code);
+        if memory.terminate_thread(id) {
+            thread_exited(ctx, id, code);
+            crate::win32::ucrt::thread_exited(ctx, id);
+        } else {
+            let pid = ctx.shared.borrow().pid;
+            crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_THREAD | u64::from(id));
+        }
+    }
+}

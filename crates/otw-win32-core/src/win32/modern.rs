@@ -226,8 +226,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ctx.shared.borrow_mut().file_apis_oem = name == "SetFileApisToOEM";
             ok(0)
         }
-        // Fiber-local storage is thread-local storage (no fibers).
-        "FlsAlloc" => ok(call(ctx, memory, "KERNEL32.dll", "TlsAlloc", &[])),
+        // Fiber-local storage is a thread-local slot whose values each
+        // fiber has of its own (`nt6::fiber` switches them, and calls the
+        // callback for a deleted fiber's values, #2152).
+        "FlsAlloc" => {
+            let index = call(ctx, memory, "KERNEL32.dll", "TlsAlloc", &[]);
+            if index != u32::MAX {
+                crate::win32::nt6::fiber::fls_allocated(ctx, index, crate::win32::x64::whole_arg(ctx, args, 0));
+            }
+            ok(index)
+        }
         "FlsGetValue" => ok(call(ctx, memory, "KERNEL32.dll", "TlsGetValue", &[args[0]])),
         "FlsSetValue" => ok(call(ctx, memory, "KERNEL32.dll", "TlsSetValue", &[args[0], args[1]])),
         // FlsGetValue2 (Windows 11 24H2): the last error stays as it was.
@@ -237,7 +245,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ctx.shared.borrow_mut().last_error = error;
             ok(value)
         }
-        "FlsFree" => ok(call(ctx, memory, "KERNEL32.dll", "TlsFree", &[args[0]])),
+        "FlsFree" => {
+            let freed = call(ctx, memory, "KERNEL32.dll", "TlsFree", &[args[0]]);
+            if freed != 0 {
+                crate::win32::nt6::fiber::fls_freed(ctx, args[0]);
+            }
+            ok(freed)
+        }
         // (The initialisers write at the whole address: Chromium's locks
         // and condition variables are in its heap above 4 GiB, and one
         // written at the low half cleared other memory.)
