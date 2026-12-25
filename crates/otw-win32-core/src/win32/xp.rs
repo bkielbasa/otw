@@ -139,17 +139,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
-    let write_u64 = |memory: &mut dyn GuestMemory, va: u32, value: u64| {
-        let _ = memory.write_bytes(va, &value.to_le_bytes());
+    // A 64-bit program's pointers whole: above 4 GiB with a low half of 0
+    // is no NULL (#2028).
+    let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+    let write_u64 = |memory: &mut dyn GuestMemory, va: u64, value: u64| {
+        let _ = memory.write_bytes_at(va, &value.to_le_bytes());
     };
     match name {
         "QueryPerformanceCounter" => {
             let micros = crate::win32::clock::uptime_us();
-            write_u64(memory, args[0], micros);
+            write_u64(memory, w(0), micros);
             ok(1)
         }
         "QueryPerformanceFrequency" => {
-            write_u64(memory, args[0], 1_000_000);
+            write_u64(memory, w(0), 1_000_000);
             ok(1)
         }
         "IsDebuggerPresent" => ok(debugger_present(ctx) as u32),
@@ -192,7 +195,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     info[7 + 2 * index] = last;
                 }
             }
-            let _ = memory.write_bytes(args[1], &info);
+            let _ = memory.write_bytes_at(w(1), &info);
             ok(1)
         }
         "GetConsoleMode" | "ReadConsoleW" | "WriteConsoleW" => ok(0),
@@ -238,7 +241,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
             let days = era * 146097 + doe - 719468;
             let secs = days * 86400 + hour * 3600 + minute * 60 + second;
-            write_u64(memory, args[2], filetime(std::time::Duration::from_secs(secs.max(0) as u64)));
+            write_u64(memory, w(2), filetime(std::time::Duration::from_secs(secs.max(0) as u64)));
             ok(1)
         }
         "VirtualProtect" => {
@@ -255,7 +258,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             }
         }
-        "EncodePointer" | "DecodePointer" => ok(args[0]),
+        // The pointer itself, given back whole.
+        "EncodePointer" | "DecodePointer" => ok(crate::win32::x64::give_back(ctx, w(0))),
         "InitializeCriticalSectionAndSpinCount" => ok(1),
         "HeapQueryInformation" => ok(0),
         "GetFileType" => {
@@ -404,8 +408,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "MapViewOfFile" | "MapViewOfFileEx" => {
             // MapViewOfFile(mapping, access, offset high, offset low,
             // bytes[, address])
-            let wanted = if name == "MapViewOfFileEx" { args[5] } else { 0 };
+            let wanted = if name == "MapViewOfFileEx" { w(5) } else { 0 };
             let Some((file, size)) = ctx.shared.borrow().file_mappings.get(&args[0]).copied() else {
+                return ok(0);
+            };
+            // A 64-bit program's address above 4 GiB: the views are placed
+            // below it, never at its low half (#2028).
+            let Ok(wanted) = u32::try_from(wanted) else {
+                ctx.shared.borrow_mut().last_error = crate::win32::mapped_file::ERROR_INVALID_ADDRESS;
                 return ok(0);
             };
             // A view the handle has not the rights for, or the mapping's
@@ -541,13 +551,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" => {
             // A folder on a share (#479).
-            if args[0] != 0 {
-                let path = if name.ends_with('W') { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, args[0])) } else { crate::win32::crt::read_path(ctx, memory, args[0]) };
+            if w(0) != 0 {
+                let path = if name.ends_with('W') { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, w(0))) } else { crate::win32::crt::read_path_at(ctx, memory, w(0)) };
                 match crate::win32::netfs::disk_space(ctx, &path) {
                     Some(Ok((available, total, free))) => {
                         for (index, value) in [(1, available), (2, total), (3, free)] {
-                            if args[index] != 0 {
-                                write_u64(memory, args[index], value);
+                            if w(index) != 0 {
+                                write_u64(memory, w(index), value);
                             }
                         }
                         return ok(1);
@@ -564,8 +574,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let letter = crate::win32::crt::root_letter(memory, crate::win32::x64::whole_arg(ctx, args, 0), name.ends_with('W'));
             let (free, total) = crate::win32::crt::drive_space(letter).map_or((8u64 << 30, 16u64 << 30), |(free, total, _)| (free, total));
             for (index, value) in [(1, free), (2, total), (3, free)] {
-                if args[index] != 0 {
-                    write_u64(memory, args[index], value);
+                if w(index) != 0 {
+                    write_u64(memory, w(index), value);
                 }
             }
             ok(1)
@@ -574,8 +584,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // threads run on (#468), DWORD_PTRs.
         "GetProcessAffinityMask" => {
             let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8));
-            let _ = memory.write_ptr(args[1], mask);
-            let _ = memory.write_ptr(args[2], mask);
+            let _ = memory.write_ptr_at(w(1), mask);
+            let _ = memory.write_ptr_at(w(2), mask);
             ok(1)
         }
         "GetUserDefaultLCID" | "GetSystemDefaultLCID" => ok(0x0409),
@@ -610,7 +620,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetLogicalDrives" => ok(crate::win32::crt::drive_letters()), // C: (D:, ...)
         "SetHandleCount" => ok(args[0]),
         // Kept for GetDllDirectory (#1941).
-        "SetDllDirectoryW" | "SetDllDirectoryA" => ok(crate::win32::smallapi::set_dll_directory(ctx, memory, args[0], name.ends_with('W'))),
+        "SetDllDirectoryW" | "SetDllDirectoryA" => ok(crate::win32::smallapi::set_dll_directory(ctx, memory, w(0), name.ends_with('W'))),
         "InterlockedExchangeAdd" => {
             let add = args[1];
             ok(crate::win32::kernel32::interlocked_update(memory, crate::win32::x64::whole_arg(ctx, args, 0), |value| value.wrapping_add(add)))
@@ -627,7 +637,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(block)
         }
         "FreeEnvironmentStringsA" => {
-            ctx.shared.borrow_mut().heap.free(args[0]);
+            // (A block above 4 GiB is no block of OTW's heap: the one at
+            // its low half stays, #2028.)
+            if let Ok(block) = u32::try_from(w(0)) {
+                ctx.shared.borrow_mut().heap.free(block);
+            }
             ok(1)
         }
         // Events: there is one thread, so nothing ever waits on them.
@@ -643,9 +657,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // value as given.
             let wide = name.ends_with('W');
             let value = if wide {
-                crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, args[2]))
+                crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr_at(memory, w(2)))
             } else {
-                crate::win32::read_cstr(memory, args[2])
+                crate::win32::read_cstr_at(memory, w(2))
             };
             let needed = value.len() as u32 + 1;
             if args[5] == 0 {
@@ -656,9 +670,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             if wide {
-                crate::win32::unicode::write_wide(memory, args[4], &crate::win32::unicode::ansi_to_wide(&value), true);
+                crate::win32::unicode::write_wide_at(memory, w(4), &crate::win32::unicode::ansi_to_wide(&value), true);
             } else {
-                let _ = crate::win32::write_cstr(memory, args[4], &value);
+                let _ = crate::win32::write_cstr_at(memory, w(4), &value);
             }
             ok(needed)
         }
@@ -1244,6 +1258,10 @@ mod tests {
         assert_eq!(ctx.shared.borrow().last_error, 8);
     }
 }
+
+#[cfg(all(test, feature = "std"))]
+#[path = "xp_high_tests.rs"]
+mod high_tests;
 
 #[cfg(test)]
 mod feature_tests {

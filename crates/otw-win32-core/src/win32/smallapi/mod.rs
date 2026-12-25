@@ -104,6 +104,25 @@ fn forward(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str
     crate::win32::dispatch_forwarded(ctx, memory, dll, &import, args, 0).or_else(|| native(ctx, memory, dll, &import, args)).map_or(0, |o| o.value)
 }
 
+/// [`api`] as a call of OTW's own whose arguments are `own`, whole: the
+/// handler takes a 64-bit program's pointers among them whole
+/// (`x64::whole_arg`), the narrow ones are their low halves (#2028).
+fn api_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, own: &[u64]) -> u32 {
+    let narrow: Vec<u32> = own.iter().map(|&value| value as u32).collect();
+    crate::win32::x64::as_call(ctx, own, || api(ctx, memory, dll, name, &narrow))
+}
+
+/// [`forward`] with the whole arguments `own` ([`api_whole`]).
+fn forward_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, own: &[u64]) -> u32 {
+    let narrow: Vec<u32> = own.iter().map(|&value| value as u32).collect();
+    crate::win32::x64::as_call(ctx, own, || forward(ctx, memory, dll, name, &narrow))
+}
+
+/// Argument `index` of the program's call whole (`x64::whole_arg`).
+fn whole(ctx: &ApiContext, args: &[u32], index: usize) -> u64 {
+    crate::win32::x64::whole_arg(ctx, args, index)
+}
+
 fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
 }
@@ -179,18 +198,21 @@ fn release(ctx: &ApiContext, va: u32) {
 
 /// An A function's string argument as UTF-16 in scratch memory, for the W
 /// function it becomes: NULL and an atom (below 0x10000) passed as they
-/// are. The scratch has room for `room` characters.
-fn wide_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, room: usize) -> u32 {
+/// are. The scratch has room for `room` characters. `va` whole: a 64-bit
+/// program's may be above 4 GiB with a low half below 0x10000, which is
+/// no atom (#2028).
+fn wide_arg_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, room: usize) -> u32 {
     if va < 0x10000 {
-        return va;
+        return va as u32;
     }
-    let units = read_text(memory, va, false);
+    let units = read_text_at(memory, va, false);
     scratch_wide(ctx, memory, &units, room)
 }
 
-/// [`release`] for what [`wide_arg`] made.
-fn release_arg(ctx: &ApiContext, original: u32, made: u32) {
-    if made != original {
+/// [`release`] for what [`wide_arg_at`] made (`original` the whole
+/// argument).
+fn release_arg_at(ctx: &ApiContext, original: u64, made: u32) {
+    if u64::from(made) != original {
         release(ctx, made);
     }
 }

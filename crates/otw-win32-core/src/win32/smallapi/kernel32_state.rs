@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 
 use crate::win32::{ApiContext, GuestMemory};
 
-use super::{read_text, set_error, write_text};
+use super::{read_text_at, set_error, write_text};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -89,8 +89,8 @@ pub fn set_thread_error_mode(ctx: &ApiContext, memory: &mut dyn GuestMemory, thr
 
 /// SetDllDirectoryA or W(path): the directory kept (NULL or "": none;
 /// `xp` serves the call).
-pub fn set_dll_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: u32, wide: bool) -> u32 {
-    let units = if path == 0 { Vec::new() } else { read_text(memory, path, wide) };
+pub fn set_dll_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: u64, wide: bool) -> u32 {
+    let units = if path == 0 { Vec::new() } else { read_text_at(memory, path, wide) };
     with(ctx, |s| s.dll_directory = (!units.is_empty()).then_some(units));
     1
 }
