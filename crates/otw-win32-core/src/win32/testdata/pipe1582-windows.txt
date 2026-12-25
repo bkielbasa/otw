@@ -1,0 +1,74 @@
+# pipe1582.exe (scripts/windows-oracle/pipe1582.c), run 51690628089 (2026-12-25): DisconnectNamedPipe of a pipe's client end,
+# and of an anonymous pipe's ends, as Windows Server 2022 and 2025 answered, built x64 and x86 (the four printed the same).
+# Measured on Windows; scripts/windows-oracle/notes/pipe1582.md.
+byte-setup: server=1 client=1
+byte: ret=0 gle=535
+byte-server-write: ret=1 gle=0 n=5
+byte-client-write: ret=1 gle=0 n=3
+byte-client-disconnect: ret=0 gle=1
+byte-client-peek: ret=1 gle=0 n=5 avail=5 left=4294967291
+byte-client-read: ret=1 gle=0 n=5 data="hello"
+byte-client-write-after: ret=1 gle=0 n=1
+byte-client-state: ret=1 gle=0 state=0 instances=1
+byte-client-info: ret=1 gle=0 flags=0 out=512 in=512 max=4
+byte-server-peek: ret=1 gle=0 n=4 avail=4 left=4294967292
+byte-server-read: ret=1 gle=0 n=4 data="abcx"
+byte-server-read-2: skipped (nothing to read)
+byte-server-write-after: ret=1 gle=0 n=1
+byte-client-flush: ret=1 gle=0
+byte-client-disconnect-again: ret=0 gle=1
+byte-server-state: ret=1 gle=0 state=0 instances=1
+byte-server-connect-again: ret=0 gle=535
+byte-server-disconnect: ret=1 gle=0
+byte-client-after-server-disconnect: ret=0 gle=233
+byte-client-write-after-server-disconnect: ret=0 gle=233 n=0
+byte-setup: server=1 client=1
+byte: ret=0 gle=535
+byte-quiet-client-disconnect: ret=0 gle=1
+byte-quiet-server-write: ret=1 gle=0 n=1
+byte-quiet-client-peek: ret=1 gle=0 n=1 avail=1 left=4294967295
+byte-quiet-server-peek: ret=1 gle=0 n=0 avail=0 left=0
+byte-quiet-client-close: ret=1 gle=0
+byte-quiet-server-write-after-close: ret=0 gle=232 n=0
+byte-quiet-server-peek-after-close: ret=0 gle=109 n=57005 avail=57005 left=57005
+byte-quiet-server-disconnect: ret=1 gle=0
+msg-setup: server=1 client=1
+msg: ret=0 gle=535
+msg-server-write: ret=1 gle=0 n=5
+msg-client-write: ret=1 gle=0 n=3
+msg-client-disconnect: ret=0 gle=1
+msg-client-peek: ret=1 gle=0 n=5 avail=5 left=0
+msg-client-read: ret=1 gle=0 n=5 data="hello"
+msg-client-write-after: ret=1 gle=0 n=1
+msg-client-state: ret=1 gle=0 state=0 instances=1
+msg-client-info: ret=1 gle=0 flags=4 out=512 in=512 max=4
+msg-server-peek: ret=1 gle=0 n=3 avail=4 left=0
+msg-server-read: ret=1 gle=0 n=3 data="abc"
+msg-server-read-2: ret=1 gle=0 n=1 data="x"
+msg-server-write-after: ret=1 gle=0 n=1
+msg-client-flush: ret=1 gle=0
+msg-client-disconnect-again: ret=0 gle=1
+msg-server-state: ret=1 gle=0 state=2 instances=1
+msg-server-connect-again: ret=0 gle=535
+msg-server-disconnect: ret=1 gle=0
+msg-client-after-server-disconnect: ret=0 gle=233
+msg-client-write-after-server-disconnect: ret=0 gle=233 n=0
+msg-setup: server=1 client=1
+msg: ret=0 gle=535
+msg-quiet-client-disconnect: ret=0 gle=1
+msg-quiet-server-write: ret=1 gle=0 n=1
+msg-quiet-client-peek: ret=1 gle=0 n=1 avail=1 left=0
+msg-quiet-server-peek: ret=1 gle=0 n=0 avail=0 left=0
+msg-quiet-client-close: ret=1 gle=0
+msg-quiet-server-write-after-close: ret=0 gle=232 n=0
+msg-quiet-server-peek-after-close: ret=0 gle=109 n=57005 avail=57005 left=57005
+msg-quiet-server-disconnect: ret=1 gle=0
+anon-write-end-first-disconnect: ret=0 gle=1
+anon-write-end-first-disconnect-again: ret=0 gle=1
+anon-write-after-own-disconnect: ret=1 gle=0 n=1
+anon-read-end-disconnect: ret=1 gle=0
+anon-write-end-disconnect: ret=0 gle=233
+event-disconnect: ret=0 gle=6
+file-disconnect: ret=0 gle=1
+invalid-disconnect: ret=0 gle=6
+null-disconnect: ret=0 gle=6

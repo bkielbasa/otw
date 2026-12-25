@@ -213,3 +213,75 @@ fn query_dos_device_a_and_w_write_the_list_to_the_guest() {
         assert_eq!(m.read_bytes(BUFFER, 14).unwrap(), b"\\Device\\Null\0\0");
     }
 }
+
+const SIZES64: &str = include_str!("../testdata/dos1535-windows-x64.txt");
+const SIZES32: &str = include_str!("../testdata/dos1535-windows-x86.txt");
+
+/// A kept run's name lengths and its (size, characters stored) steps of
+/// the W function and of the A function.
+fn size_steps(kept: &str) -> (Vec<usize>, Vec<(usize, usize)>, Vec<(usize, usize)>) {
+    let lengths = kept.lines().find(|l| l.starts_with("dos names=")).and_then(|l| l.split("lengths:").nth(1)).unwrap();
+    let lengths: Vec<usize> = lengths.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let steps = |prefix: &str| -> Vec<(usize, usize)> {
+        kept.lines()
+            .filter_map(|l| l.strip_prefix(prefix))
+            .filter_map(|l| l.split_whitespace().next())
+            .map(|step| {
+                let (size, written) = step.split_once('=').unwrap();
+                (size.parse().unwrap(), written.parse().unwrap())
+            })
+            .collect()
+    };
+    (lengths, steps("  w "), steps("  a "))
+}
+
+fn names_of(lengths: &[usize]) -> Vec<Vec<u16>> {
+    lengths.iter().map(|&n| vec![u16::from(b'a'); n]).collect()
+}
+
+/// QueryDosDevice(NULL, buffer, size) of a list of 148 names on Windows
+/// Server 2022 (64- and 32-bit processes): nothing below the first name
+/// (6 characters) with its NUL and 6 more (29 more in a 32-bit process),
+/// then that name, up to the size where Windows' first block of the
+/// directory fits, which OTW's one block of names does not have; the whole
+/// list from its length (#1535). The A function: nothing until the whole.
+#[test]
+fn a_short_buffer_gets_the_first_name_as_on_windows() {
+    for (kept, x64) in [(SIZES64, true), (SIZES32, false)] {
+        let (lengths, w, a) = size_steps(kept);
+        let names = names_of(&lengths);
+        let whole = lengths.iter().map(|n| n + 1).sum::<usize>() + 1;
+        let first_block = w.iter().find(|(_, written)| *written > lengths[0] + 1).map(|(size, _)| *size).unwrap();
+        assert!(first_block > 1000, "the first name stays alone for a buffer of 1000");
+        for size in (0..first_block).chain([whole, whole + 1, whole + 100]) {
+            let at = w.iter().rev().find(|(from, _)| *from <= size).map_or(0, |(_, written)| *written);
+            let (stored, is_whole) = dos_list_stored(&names, size, true, x64);
+            let expected = if size >= whole { whole } else { at };
+            assert_eq!(stored.len(), expected, "W size {size}, 64-bit {x64}");
+            assert_eq!(is_whole, size >= whole);
+        }
+        assert_eq!(w.last().copied(), Some((whole, whole)));
+        for size in [0, 1, 7, 13, 36, 100, 1000, whole - 1, whole, whole + 1] {
+            let at = a.iter().rev().find(|(from, _)| *from <= size).map_or(0, |(_, written)| *written);
+            assert_eq!(dos_list_stored(&names, size, false, x64).0.len(), at, "A size {size}");
+        }
+    }
+}
+
+/// OTW's own list: a W buffer of 10 characters gets the first name in a
+/// 64-bit process (a 32-bit one needs 33: the buffer of 20 that stored
+/// nothing there on Windows, #1535), anything short of the list the first
+/// name only, the whole list the list.
+#[test]
+fn the_first_name_comes_with_6_characters_to_spare_and_32_bit_with_29() {
+    let names = dos_device_names().len();
+    let full = dos_query(None, 65536, true).0 as usize;
+    assert!(names > 3 && full > 40);
+    for (x64, small, room) in [(true, 9usize, 10usize), (false, 32, 33)] {
+        assert_eq!(dos_query_in(None, small as u32, true, x64), (0, 122, Vec::new()));
+        assert_eq!(dos_query_in(None, room as u32, true, x64), (0, 122, vec![u16::from(b'N'), u16::from(b'U'), u16::from(b'L'), 0]));
+        assert_eq!(dos_query_in(None, (full - 1) as u32, true, x64).2.len(), 4);
+        assert_eq!(dos_query_in(None, full as u32, true, x64).0 as usize, full);
+        assert_eq!(dos_query_in(None, (full - 1) as u32, false, x64), (0, 122, Vec::new()));
+    }
+}

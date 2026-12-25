@@ -32,6 +32,7 @@ use super::*;
 use crate::win32::kobj::Pipe;
 
 pub(super) const ERROR_PIPE_NOT_CONNECTED: u32 = 233;
+const ERROR_INVALID_FUNCTION: u32 = 1;
 pub(super) const STATUS_PIPE_DISCONNECTED: u64 = 0xC000_00B0;
 
 /// The writes waiting for room that a disconnect ended (`quota`): their
@@ -53,10 +54,12 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
         if p.disconnected {
             return Err(ERROR_PIPE_NOT_CONNECTED);
         }
-        // (A client end still connected: left as it was, as before; not
-        // measured.)
+        // A client end still connected, of a named pipe or an anonymous
+        // one's write end: ERROR_INVALID_FUNCTION, nothing changes
+        // (`pipe1582.c` `byte-client-disconnect`, `anon-write-end-first-
+        // disconnect`, #1582; once the server end disconnected, 233 above).
         if side != 0 {
-            return Ok(false);
+            return Err(ERROR_INVALID_FUNCTION);
         }
         let client_open = !p.closed[1] && p.handles[1] > 0;
         let mut ended: Vec<u64> = p.stalled.iter().flatten().map(|s| s.id).collect();

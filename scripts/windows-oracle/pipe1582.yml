@@ -1,0 +1,55 @@
+# DisconnectNamedPipe of a client end (#1582) and QueryDosDevice(NULL) buffer sizes (#1535).
+name: pipe1582
+on:
+  push:
+    branches: [ci-1535]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT pipe1582.c /Febin/pipe1582-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process -PassThru -NoNewWindow -RedirectStandardOutput out\pipe1582-x86.txt bin\pipe1582-x86.exe
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); "TIMEOUT" | Add-Content out\pipe1582-x86.txt }
+          $p = Start-Process -PassThru -NoNewWindow -RedirectStandardOutput out\pipe1582-x86-nt.txt bin\pipe1582-x86.exe nt
+          if (-not $p.WaitForExit(200000)) { $p.Kill(); "TIMEOUT" | Add-Content out\pipe1582-x86-nt.txt }
+          $p = Start-Process -PassThru -NoNewWindow -RedirectStandardOutput out\pipe1582-x86-dos.txt bin\pipe1582-x86.exe dos
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); "TIMEOUT" | Add-Content out\pipe1582-x86-dos.txt }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT pipe1582.c /Febin/pipe1582-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process -PassThru -NoNewWindow -RedirectStandardOutput out\pipe1582-x64.txt bin\pipe1582-x64.exe
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); "TIMEOUT" | Add-Content out\pipe1582-x64.txt }
+          $p = Start-Process -PassThru -NoNewWindow -RedirectStandardOutput out\pipe1582-x64-nt.txt bin\pipe1582-x64.exe nt
+          if (-not $p.WaitForExit(200000)) { $p.Kill(); "TIMEOUT" | Add-Content out\pipe1582-x64-nt.txt }
+          $p = Start-Process -PassThru -NoNewWindow -RedirectStandardOutput out\pipe1582-x64-dos.txt bin\pipe1582-x64.exe dos
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); "TIMEOUT" | Add-Content out\pipe1582-x64-dos.txt }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipe1582-${{ matrix.os }}
+          path: scripts/windows-oracle/out
