@@ -12,4 +12,5 @@ upstream = "ArtCraft.LightCraft"
 architectures = ["x64"]
 kind = "msi"
 status = "untested"
-notes = "Installs and starts on OTW (#2010), drawing on the processor because OTW offers it no graphics card it can use, which it says in a message first; slow. Importing and developing photos has not been tried."
+checked_on = "0.6"
+notes = "Installs and opens its library of sample photos on OTW (#2010), rendering on the processor because OTW offers it no graphics card it can use, which it says in a message first. In OTW's headless runner, which runs a program on one emulated processor, the photos and their thumbnails were still rendering after ten minutes, so developing a photo has not been seen yet."

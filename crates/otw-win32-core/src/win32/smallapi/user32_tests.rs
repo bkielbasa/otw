@@ -111,3 +111,52 @@ fn the_other_forms_answer_as_the_functions_they_stand_for() {
         same(&ctx, &mut m, ("LookupIconIdFromDirectory", &[TEXT, 1]), ("LookupIconIdFromDirectoryEx", &[TEXT, 1, 0, 0, 0]));
     }
 }
+
+/// A function of one POINT by value at (x, y), as each program passes it:
+/// two stack arguments from a 32-bit one, one 64-bit register from a
+/// 64-bit one.
+fn at_point(ctx: &ApiContext, m: &mut Sparse, name: &str, x: i32, y: i32) -> u32 {
+    if m.1 == 8 {
+        let packed = u64::from(x as u32) | u64::from(y as u32) << 32;
+        let args = crate::kernel::syscall::Args::new(vec![packed], true);
+        let import = crate::kernel::pe::ImportName::ByName(name.into());
+        crate::win32::x64::call(ctx, m, U32, &import, &args, 0).unwrap_or_else(|| panic!("{name} (64-bit)")).value
+    } else {
+        api(ctx, m, U32, name, &[x as u32, y as u32])
+    }
+}
+
+#[test]
+fn window_from_physical_point_is_window_from_point() {
+    // cursor2010.c on Windows Server 2025 (#2010): the same window over a
+    // window and elsewhere, NULL off the screen, x86 and x64 alike.
+    for (ctx, mut m) in both() {
+        with_window(&ctx);
+        for (x, y) in [(5, 5), (9, 2), (11, 11), (300, 200), (-100_000, -100_000)] {
+            let theirs = at_point(&ctx, &mut m, "WindowFromPoint", x, y);
+            assert_eq!(at_point(&ctx, &mut m, "WindowFromPhysicalPoint", x, y), theirs, "at {x},{y}");
+        }
+        assert_eq!(at_point(&ctx, &mut m, "WindowFromPhysicalPoint", 5, 5), HWND, "the window there");
+    }
+}
+
+#[test]
+fn the_cursor_is_confined_to_the_virtual_screen_when_nothing_confines_it() {
+    // cursor2010.c (#2010): unconfined, GetClipCursor gives the virtual
+    // screen (0,0,1024,768 there) and TRUE, the last error untouched;
+    // without a rectangle FALSE and ERROR_NOACCESS.
+    for (ctx, mut m) in both() {
+        let metric = |m: &mut Sparse, i: u32| api(&ctx, m, U32, "GetSystemMetrics", &[i]) as i32;
+        let (x, y, cx, cy) = (metric(&mut m, 76), metric(&mut m, 77), metric(&mut m, 78), metric(&mut m, 79));
+        assert!(cx > 0 && cy > 0);
+        let _ = m.write_bytes(BUF, &[0xEE; 20]);
+        ctx.shared.borrow_mut().last_error = 0xDEAD;
+        assert_eq!(api(&ctx, &mut m, U32, "GetClipCursor", &[BUF]), 1);
+        let rect: Vec<i32> = m.read_bytes(BUF, 16).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        assert_eq!(rect, [x, y, x + cx, y + cy]);
+        assert_eq!(m.read_bytes(BUF + 16, 4).unwrap(), [0xEE; 4], "a RECT and no more");
+        assert_eq!(ctx.shared.borrow().last_error, 0xDEAD);
+        assert_eq!(api(&ctx, &mut m, U32, "GetClipCursor", &[0]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 998);
+    }
+}

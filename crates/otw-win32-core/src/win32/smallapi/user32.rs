@@ -14,19 +14,25 @@ use crate::platform::prelude::*;
 
 use crate::win32::{unicode, ApiContext, GuestMemory};
 
-use super::{api, forward};
+use super::{api, forward, set_error};
 
 const U32: &str = "USER32.dll";
 const GCW_ATOM: i32 = -32;
 const GWLP_HINSTANCE: u32 = -6i32 as u32;
 /// QS_KEY | QS_MOUSEBUTTON: what GetInputState asks the queue for.
 const INPUT: u32 = 0x1 | 0x4;
+const ERROR_NOACCESS: u32 = 998;
+const SM_XVIRTUALSCREEN: u32 = 76;
+const SM_YVIRTUALSCREEN: u32 = 77;
+const SM_CXVIRTUALSCREEN: u32 = 78;
+const SM_CYVIRTUALSCREEN: u32 = 79;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetInputState" | "DisableProcessWindowsGhosting" | "IsWow64Message" => 0,
-        "IsCharAlphaA" | "IsCharAlphaNumericA" | "IsCharLowerA" | "IsCharUpperA" | "GetPhysicalCursorPos" | "GetSystemDpiForProcess" => 1,
-        "GetClassWord" | "LookupIconIdFromDirectory" => 2,
+        "IsCharAlphaA" | "IsCharAlphaNumericA" | "IsCharLowerA" | "IsCharUpperA" | "GetPhysicalCursorPos" | "GetSystemDpiForProcess"
+        | "GetClipCursor" => 1,
+        "GetClassWord" | "LookupIconIdFromDirectory" | "WindowFromPhysicalPoint" => 2,
         "CharToOemBuffA" | "CharToOemBuffW" | "OemToCharBuffA" | "OemToCharBuffW" | "GetWindowModuleFileNameA"
         | "GetWindowModuleFileNameW" | "RealGetWindowClassA" | "RealGetWindowClassW" | "EnumDesktopWindows" => 3,
         "MessageBoxExA" | "MessageBoxExW" => 5,
@@ -92,6 +98,30 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // The cursor where the program sees it: OTW does not scale a
         // program's coordinates.
         "GetPhysicalCursorPos" => forward(ctx, memory, U32, "GetCursorPos", &args[..1]),
+        // (point by value): the window there, as WindowFromPoint finds it.
+        // winit's egui programs ask on each click (#2010).
+        "WindowFromPhysicalPoint" => forward(ctx, memory, U32, "WindowFromPoint", &args[..2]),
+        // (rect): where the cursor is confined. OTW's ClipCursor confines
+        // it nowhere, so it is the whole virtual screen, as Windows
+        // answers when the cursor is not confined (cursor2010.c: TRUE, the
+        // last error untouched; no rectangle: FALSE, ERROR_NOACCESS).
+        // winit asks on each click and focus change to know whether to
+        // free it (#2010).
+        "GetClipCursor" => {
+            if args[0] == 0 {
+                set_error(ctx, ERROR_NOACCESS);
+                return Some(0);
+            }
+            let mut metric = |index: u32| api(ctx, memory, U32, "GetSystemMetrics", &[index]) as i32;
+            let (x, y) = (metric(SM_XVIRTUALSCREEN), metric(SM_YVIRTUALSCREEN));
+            let (cx, cy) = (metric(SM_CXVIRTUALSCREEN), metric(SM_CYVIRTUALSCREEN));
+            let rect: Vec<u8> = [x, y, x + cx, y + cy].iter().flat_map(|v| v.to_le_bytes()).collect();
+            if memory.write_bytes(args[0], &rect).is_none() {
+                set_error(ctx, ERROR_NOACCESS);
+                return Some(0);
+            }
+            1
+        }
         "DisableProcessWindowsGhosting" => 0,
         // No 32-bit program sends a 64-bit one's messages through WOW64.
         "IsWow64Message" => 0,

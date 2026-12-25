@@ -1,0 +1,36 @@
+name: cursor2010
+on:
+  push:
+    branches: [ci-2010b]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: GetClipCursor and WindowFromPhysicalPoint (#2010)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 cursor2010.c user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "cursor2010.exe > out\cursor2010.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\cursor2010.txt
+          Write-Host "cursor2010.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cursor2010-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

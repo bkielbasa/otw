@@ -75,7 +75,13 @@ winget id and, if tried, what happened on which OTW.
 | Notepad++ (x86) | works, 0.5 | `tests/notepadpp_unicode.rs` (npp.8.9.9.1.Installer.exe) |
 | 7-Zip (x64) | untested | none yet (#613 dropped its VM check) |
 | PhotoCraft (x64 MSI) | works with notes, 0.6 | #2010 (photocraft-0.24.6: installs, new document, brush stroke; slow) |
-| ArtCraft's other Craft programs (x64 MSIs): FigCraft, PdfCraft, LightCraft, EffectCraft, TextureCraft, WordCraft, GridCraft, VectorCraft, DesignCraft, MaterialCraft, DeckCraft, CADCraft, SoundCraft, FilmCraft, Craft Anything | untested | #2010: what each does on OTW today is in its notes (some start, five need Direct3D 12, #2050) |
+| WordCraft (x64 MSI) | works with notes, 0.6 | #2010 (wordcraft-0.21.0: installs, blank document, typing; slow) |
+| GridCraft (x64 MSI) | works with notes, 0.6 | #2010 (gridcraft-0.20.0: installs, a number typed into a cell; slow) |
+| MaterialCraft (x64 MSI) | works with notes, 0.6 | #2010 (materialcraft-0.5.0: installs, new graph, a node added; slow) |
+| VectorCraft (x64 MSI) | works with notes, 0.6 | #2010 (vectorcraft-0.27.0: installs, new Letter document, a rectangle drawn; slow) |
+| DesignCraft (x64 MSI) | works with notes, 0.6 | #2010 (designcraft-0.23.0: installs, new Letter document, a rectangle drawn; slow) |
+| PdfCraft (x64 MSI) | works with notes, 0.6 | #2010 (pdfcraft-0.23.2: installs, blank PDF, a freehand line and a comment; slow) |
+| ArtCraft's other Craft programs (x64 MSIs): FigCraft, LightCraft, EffectCraft, TextureCraft, DeckCraft, CADCraft, SoundCraft, FilmCraft, Craft Anything | untested | #2010: what each does on OTW today is in its notes (some start but do not take clicks yet, #2054; five need Direct3D 12, #2050) |
 
 ArtCraft publishes each Craft program with its own MSI on its GitHub
 releases (`storytold/<name>`) and its own winget manifest

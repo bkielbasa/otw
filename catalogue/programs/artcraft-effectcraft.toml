@@ -12,4 +12,5 @@ upstream = "ArtCraft.EffectCraft"
 architectures = ["x64"]
 kind = "msi"
 status = "untested"
-notes = "Installs and shows its welcome screen on OTW (#2010), slowly; making and playing a composition has not been tried."
+checked_on = "0.6"
+notes = "Installs and shows its welcome screen on OTW (#2010), but its buttons (New Project, New Composition) do not act on a click yet: a frame takes over a second on OTW's software renderer, longer than the program allows between a button's press and its release (#2054)."

@@ -12,4 +12,5 @@ upstream = "ArtCraft.TextureCraft"
 architectures = ["x64"]
 kind = "msi"
 status = "untested"
-notes = "Installs and shows its main window with its material library on OTW (#2010), slowly; loading a model and painting has not been tried."
+checked_on = "0.6"
+notes = "Installs and shows its main window with its material library on OTW (#2010), but its menus do not open on a click yet: a frame takes over a second on OTW's software renderer, longer than the program allows between a press and its release (#2054). Ctrl+N made no project either."
