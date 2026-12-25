@@ -741,6 +741,31 @@ GUARDED = {
     "DialogBoxParamA", "CreateDialogParamA", "DialogBoxIndirectParamA",
     "CreateDialogIndirectParamA", "SetDlgItemTextA", "GetDlgItemTextA", "GetDlgItemInt",
     "MapDialogRect",
+    # Round 16c (#2028): process attributes, printers and their DEVMODE
+    # (#2126), GDI bits, MUI, packages, RPC, SHLWAPI/SHELL32/USER32 small
+    # calls, the clipboard, keyboard layouts, VERSION, GEO and jobs.
+    "InitializeProcThreadAttributeList", "UpdateProcThreadAttribute", "VirtualAllocEx",
+    "GetDefaultPrinterW", "OpenPrinterW", "DocumentPropertiesW", "EnumPrintersW",
+    "CreateDCA", "CreateICA", "CreateDIBPatternBrushPt", "ExtCreateRegion", "GetBitmapBits",
+    "SetBitmapBits", "QueryDosDeviceW", "EnumDisplayMonitors", "GetCurrentPackageId",
+    "GetCurrentPackageFamilyName", "GetCurrentPackagePath", "GetCurrentPackageInfo",
+    "PrefetchVirtualMemory", "SetProcessInformation", "GetProcessInformation",
+    "GetProcessPreferredUILanguages", "SetProcessPreferredUILanguages",
+    "GetThreadPreferredUILanguages", "SetThreadPreferredUILanguages",
+    "GetUserPreferredUILanguages", "GetSystemPreferredUILanguages", "UuidCreate",
+    "UuidCreateSequential", "UuidToStringA", "IUnknown_QueryInterface_Proxy", "NdrOleFree",
+    "SHEnumKeyExA", "SHEnumKeyExW", "SHEnumValueA", "SHEnumValueW", "SHQueryInfoKeyA",
+    "SHQueryInfoKeyW", "CharToOemBuffA", "CharToOemBuffW", "OemToCharBuffA", "OemToCharBuffW",
+    "GetClipCursor", "LookupIconIdFromDirectory", "GetWindowModuleFileNameW",
+    "SHGetFolderLocation", "DoEnvironmentSubstA", "DoEnvironmentSubstW", "IsLFNDriveW",
+    "GetDllDirectoryA", "GetDllDirectoryW", "GetProcessPriorityBoost", "GetThreadPriorityBoost",
+    "GetUpdatedClipboardFormats", "GetPriorityClipboardFormat", "GetClipboardFormatNameA",
+    "GetClipboardFormatNameW", "DragQueryFileA", "DragQueryFileW", "GetKeyboardLayoutList",
+    "LoadKeyboardLayoutA", "LoadKeyboardLayoutW", "GetKeyboardLayoutNameA",
+    "GetKeyboardLayoutNameW", "VerLanguageNameA", "VerLanguageNameW", "VerFindFileA",
+    "VerInstallFileA", "GetUserDefaultGeoName", "GetGeoInfoA", "GetGeoInfoW",
+    "SetInformationJobObject", "QueryInformationJobObject", "GetWindowsDirectoryA",
+    "GetSystemDirectoryA", "EnumResourceNamesW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
