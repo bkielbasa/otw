@@ -2123,6 +2123,7 @@ fn changed() {
     let (count, condvar) = changes();
     *count.lock().unwrap_or_else(|p| p.into_inner()) += 1;
     condvar.notify_all();
+    wake(0, KEY_CHANGE);
 }
 
 /// Data was written for `side` of `pipe`: wake only the process that
@@ -2221,6 +2222,24 @@ pub const KEY_APC: u64 = 7 << 56;
 /// Word for a thread itself (TerminateThread, #582), by thread id: its
 /// wait ends, for it to end.
 pub const KEY_THREAD: u64 = 8 << 56;
+/// Any key of the process: the thread that runs the process's threads off
+/// the CPU wakes whenever one of them is woken, whatever it waits for
+/// (`sync::idle`, #2251).
+pub const KEY_ANY: u64 = 9 << 56;
+/// Something happened to a socket (`socket_activity`, #2254): one waiting
+/// thread of each process whose network leaf watches sockets looks at
+/// them for the whole process.
+pub const KEY_SOCKET: u64 = 10 << 56;
+/// ... and every thread waiting where it stands in a socket call of its
+/// own (`select`, a blocking `recv`).
+pub const KEY_SOCKET_WAIT: u64 = KEY_SOCKET | 1;
+/// Any change of the shared objects (`changed`: what `generation`
+/// counts), registered for process 0: a thread waiting where it stands
+/// for one (`sync::wait_in_place`).
+pub const KEY_CHANGE: u64 = 11 << 56;
+
+mod net;
+pub use net::{socket_activity, socket_generation};
 
 #[derive(Default)]
 pub struct Parker {
@@ -2346,7 +2365,7 @@ pub fn park(timeout: std::time::Duration) -> bool {
         let woken = std::mem::replace(&mut *woken, false);
         count(3, 1);
         count(4, woken as u64);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         PARKS.with(|parks| {
             let (by_wake, ran_out) = parks.get();
             parks.set((by_wake + woken as u32, ran_out + !woken as u32));
@@ -2355,28 +2374,29 @@ pub fn park(timeout: std::time::Duration) -> bool {
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 thread_local! {
     static PARKS: core::cell::Cell<(u32, u32)> = core::cell::Cell::new((0, 0));
 }
 
 /// How many of this thread's parks a wake ended, and how many ran out:
 /// what tells a test that a wake ended a park without measuring time.
-#[cfg(test)]
-pub(crate) fn parks_of_this_thread() -> (u32, u32) {
+#[cfg(any(test, feature = "testing"))]
+pub fn parks_of_this_thread() -> (u32, u32) {
     PARKS.with(|parks| parks.get())
 }
 
 /// Whether a thread of process `pid` waits for `key` now (a test's look
 /// that another process's thread has come into its wait, #2133).
-#[cfg(test)]
-pub(crate) fn waited_for(pid: u32, key: u64) -> bool {
+#[cfg(any(test, feature = "testing"))]
+pub fn waited_for(pid: u32, key: u64) -> bool {
     registry().get(&(pid, key)).is_some_and(|parkers| !parkers.is_empty())
 }
 
-/// Wake the threads waiting for `key` of process `pid`.
+/// Wake the threads waiting for `key` of process `pid`, and the one that
+/// waits for any of its keys (`KEY_ANY`).
 pub fn wake(pid: u32, key: u64) {
-    let n = unpark_picked(|registry, unpark| registry.get(&(pid, key)).into_iter().flatten().for_each(unpark));
+    let n = unpark_picked(|registry, unpark| registry.get(&(pid, key)).into_iter().chain(registry.get(&(pid, KEY_ANY))).flatten().for_each(unpark));
     count(2, n as u64);
 }
 

@@ -19,6 +19,10 @@ pub(super) const PARK_LIMIT_MS: u64 = 1000;
 /// the desktop changed) is seen within this.
 pub const MESSAGE_PARK_LIMIT_MS: u64 = 10;
 
+/// The longest a thread waiting on a handle the process does not keep
+/// itself sleeps before looking again.
+const UNKNOWN_PARK_LIMIT_MS: u64 = 50;
+
 /// How long a thread waiting for messages may sleep from `now` (ticks):
 /// until the first of its window timers is due, at most
 /// [`MESSAGE_PARK_LIMIT_MS`].
@@ -39,15 +43,27 @@ pub(super) fn message_park_ms(gui: &crate::win32::GuiState, thread: u32, now: u6
 /// up (#440).
 pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, filter: crate::win32::user::MessageFilter) {
     let pid = ctx.shared.borrow().pid;
-    // (Interest first: what comes after this last look wakes the park.)
-    let _interest = crate::win32::kobj::interest(pid, &[crate::win32::kobj::KEY_MESSAGES]);
-    if messages_waiting_for(ctx, thread, filter) || memory.stopping() {
+    // (Interest first: what comes after this last look wakes the park.
+    // Its own messages and end, and what wakes the threads it runs and
+    // the sockets its process watches, #2251.)
+    let own = [crate::win32::kobj::KEY_MESSAGES, crate::win32::kobj::KEY_THREAD | u64::from(thread)];
+    let _interest = crate::win32::kobj::interest(pid, &own);
+    let extra = idle::extra(ctx, &*memory);
+    let _extra = crate::win32::kobj::interest(pid, extra.keys());
+    if !extra.keys().is_empty() {
+        // (What the leaves did meanwhile: a selected socket's message.)
+        crate::win32::dlls::registry::poll(ctx, &mut *memory);
+    }
+    if messages_waiting_for(ctx, thread, filter) || memory.stopping() || idle::others_ready(ctx, memory) {
         return;
     }
-    let ms = {
+    let (ms, fallback) = {
         let shared = ctx.shared.borrow();
         let now = shared.ticks();
-        crate::win32::user::next_timer_due_for(&shared.gui, thread, filter).map_or(MESSAGE_PARK_LIMIT_MS, |due| due.saturating_sub(now).min(MESSAGE_PARK_LIMIT_MS))
+        match crate::win32::user::next_timer_due_for(&shared.gui, thread, filter).map(|due| due.saturating_sub(now)) {
+            Some(left) if left <= MESSAGE_PARK_LIMIT_MS => (left, false),
+            _ => (MESSAGE_PARK_LIMIT_MS, true),
+        }
     };
     if ms == 0 {
         return;
@@ -63,23 +79,36 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     let wait = Wait { messages: true, win32u: Some(super::asleep::GET_MESSAGE), ..Wait::default() };
     super::asleep::frame(ctx, memory, thread, &wait);
     super::asleep::sleeps(ctx, thread, &wait);
-    crate::kernel::lock::unlocked(|| {
+    let now = ctx.shared.borrow().ticks();
+    let (ms, fallback) = idle::limit(ctx, &*memory, now, ms, fallback);
+    let woken = crate::kernel::lock::unlocked(|| {
         memory.sync_memory();
-        crate::win32::kobj::park(std::time::Duration::from_millis(ms))
+        crate::win32::kobj::park(std::time::Duration::from_millis(ms.max(1)))
     });
+    idle::slept(woken, fallback);
+    idle::trace("GetMessage", ms, fallback, woken);
     super::asleep::woke(ctx, thread);
     memory.sync_memory();
+    // (A message that came with no wake, found at the fallback's look.)
+    if !woken && fallback && messages_waiting_for(ctx, thread, filter) {
+        idle::found(|| format!("thread {thread}'s messages (GetMessage)"));
+    }
 }
 
-/// Whether a wait is on a handle this process does not keep itself.
+/// Whether a wait is on a handle whose changes may not wake it: one the
+/// process does not keep itself, and that is not an object processes
+/// share either (an event, mutex, semaphore, timer, process or thread
+/// another process has too: every change of those wakes the waiters,
+/// `Kernel::wake_waiters`, so a wait on one sleeps as long as on the
+/// process's own, where it was looked at every 50 ms, #2251).
 fn waits_on_unknown(ctx: &ApiContext, wait: &Wait) -> bool {
     let shared = ctx.shared.borrow();
-    wait.handles.iter().any(|h| !shared.sync.objects.contains_key(h))
+    wait.handles.iter().any(|h| !shared.sync.objects.contains_key(h) && !shared.sync.shared.contains_key(h))
 }
 
 /// The first due time (in ticks) of the waitable timers a wait is on
 /// (shared ones too).
-fn next_timer(ctx: &ApiContext, wait: &Wait) -> Option<u64> {
+pub(super) fn next_timer(ctx: &ApiContext, wait: &Wait) -> Option<u64> {
     let shared = ctx.shared.borrow();
     let sync = &shared.sync;
     let shared_timers: Vec<(u32, u32)> = wait.handles.iter().filter_map(|&h| sync.shared.get(&h).map(|&pid| (pid, h))).collect();
@@ -367,7 +396,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // TerminateThread on it (#582).
         keys.push(KEY_THREAD | u64::from(thread));
         // Data from another process (pipes), or another process's end.
+        // (And a console's input: what is typed is such a change.)
         let shared_objects = crate::win32::ipc::has_pending(ctx)
+            || !wait.inputs.is_empty()
             || wait.handles.iter().any(|h| matches!(ctx.shared.borrow().sync.objects.get(h), Some(crate::win32::sync::Object::Process { .. })));
         if shared_objects {
             keys.push(KEY_SHARED);
@@ -375,9 +406,14 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         keys.done()
     };
     let pid = ctx.shared.borrow().pid;
+    idle::begin();
     loop {
         let doing = std::doing("wait: interest");
         let _interest = crate::win32::kobj::interest(pid, keys);
+        // ... and what wakes it for the threads it runs, and for the
+        // sockets the network leaf watches (#2251, #2254).
+        let extra = idle::extra(ctx, &*memory);
+        let _extra = crate::win32::kobj::interest(pid, extra.keys());
         drop(doing);
         // SuspendThread on the waiting thread (#642): its wait takes
         // nothing while it is suspended (what it waits for stays for
@@ -407,11 +443,19 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // (Suspended, its process still shares what another asks of
             // it, as on Windows: `xproc1380.c` round pull1450, #1450; and
             // its memory is read, written and queried, #1528.)
-            crate::win32::remote::serve(ctx, memory);
-            crate::kernel::lock::unlocked(|| {
+            if crate::win32::remote::serve(ctx, memory) {
+                continue;
+            }
+            // (Until ResumeThread or a request wakes it, `KEY_THREAD`,
+            // or a thread it runs can go on: not every 10 ms, #2251.)
+            let now = ctx.shared.borrow().ticks();
+            let (ms, fallback) = idle::limit(ctx, &*memory, now, PARK_LIMIT_MS, true);
+            let woken = crate::kernel::lock::unlocked(|| {
                 memory.sync_memory();
-                crate::win32::kobj::park(std::time::Duration::from_millis(10))
+                crate::win32::kobj::park(std::time::Duration::from_millis(ms.max(1)))
             });
+            idle::slept(woken, fallback);
+            idle::trace("a suspended thread", ms, fallback, woken);
             continue;
         }
         if wait.until_resumed {
@@ -471,7 +515,11 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if wait.alertable && ctx.shared.borrow_mut().sync.apcs.take_alert(thread) && wait.native {
             return Outcome::ThreadAlerted;
         }
+        // (A wait that ends at a look the slow fallback brought, not a
+        // wake, lacks a wake: counted, #2251.)
+        let found = |wait: &Wait, how: &str| idle::found(|| format!("thread {thread}'s own wait, {how}: {wait:?}"));
         if wait.alertable && apc_pending(ctx, thread) {
+            found(&wait, "a completion routine");
             return Outcome::Alerted;
         }
         // How many of the started programs it waits for were running at
@@ -481,19 +529,25 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.now = shared.ticks();
             if let Some((index, abandoned)) = try_wait(&mut shared.sync, &wait, thread) {
+                drop(shared);
+                found(&wait, "an object");
                 return if abandoned { Outcome::Abandoned(index) } else { Outcome::Signaled(index) };
             }
         }
         if wait.section != 0 && section_free(memory, wait.section, thread) {
+            found(&wait, "its critical section");
             return Outcome::Signaled(0);
         }
         if wait.srw != 0 && srw_take(memory, wait.srw, wait.srw_exclusive) {
+            found(&wait, "its SRW lock");
             return Outcome::Signaled(0);
         }
         if woken(&mut ctx.shared.borrow_mut().sync, &wait) {
+            found(&wait, "a wake-up of its address");
             return Outcome::Signaled(0);
         }
         if address_changed(memory, &wait) {
+            found(&wait, "its address's value");
             return Outcome::Signaled(0);
         }
         if wait.messages && !memory.has_host() && ctx.shared.borrow().x64 {
@@ -512,6 +566,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             }
         }
         if wait.messages && messages_waiting(ctx, thread) {
+            found(&wait, "a message");
             return Outcome::Signaled(wait.handles.len() as u32);
         }
         let now = ctx.shared.borrow().ticks();
@@ -606,7 +661,10 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if memory.stopping() {
             return give_way();
         }
-        if wait.messages && !memory.parks_for_messages() {
+        // (The host's window system is pumped for its input, and the
+        // headless runner's counted rounds are 10 ms of it; any other
+        // wait for messages sleeps until one comes, #2251.)
+        if wait.messages && !memory.parks_for_messages() && (memory.has_host() || crate::win32::user::counts_rounds(ctx, &*memory)) {
             memory.pump(true);
         } else {
             // With threads on other CPUs, the changes that end waits wake
@@ -619,23 +677,40 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // (`KEY_MESSAGES`), and looks again every
             // `MESSAGE_PARK_LIMIT_MS` for what comes without one: it used
             // to take the lock back every millisecond (#176).
-            let cap = if wait.messages {
-                message_park_ms(&ctx.shared.borrow().gui, thread, now)
-            } else if !memory.others_running() {
-                10
+            //
+            // A thread that runs the others of its process (they take
+            // turns on its host thread) sleeps as long: it is woken by
+            // what ends their waits too (`idle::extra`) and at the first
+            // of their deadlines (`idle::limit`), where it used to look
+            // at them every 10 ms (#2251).
+            let fallback = if wait.messages {
+                MESSAGE_PARK_LIMIT_MS
             } else if waits_on_unknown(ctx, &wait) {
-                50
+                UNKNOWN_PARK_LIMIT_MS
             } else {
-                PARK_LIMIT_MS
+                idle::fallback_ms()
             };
-            let cap = next_timer(ctx, &wait).map_or(cap, |due| due.saturating_sub(now).min(cap));
-            let next_apc = if wait.alertable { ctx.shared.borrow().sync.apcs.next_due(thread) } else { None };
-            let cap = next_apc.map_or(cap, |due| due.saturating_sub(now).min(cap));
-            // Playing sound is looked at often (its events are due every
-            // few milliseconds).
-            let busy = crate::win32::dlls::registry::busy(ctx) || (wait.alertable && crate::win32::io_routines::busy(ctx));
-            let cap = if busy { cap.min(3) } else { cap };
-            let remaining = wait.deadline.map(|d| d.saturating_sub(now)).unwrap_or(cap).min(cap);
+            // (The limit is the fallback's until a deadline is nearer.)
+            let mut cap = (fallback, true);
+            let mut shorten = |to: Option<u64>| {
+                if let Some(to) = to.filter(|&to| to <= cap.0) {
+                    cap = (to, false);
+                }
+            };
+            if wait.messages {
+                let left = message_park_ms(&ctx.shared.borrow().gui, thread, now);
+                shorten((left < MESSAGE_PARK_LIMIT_MS).then_some(left));
+            }
+            shorten(next_timer(ctx, &wait).map(|due| due.saturating_sub(now)));
+            if wait.alertable {
+                shorten(ctx.shared.borrow().sync.apcs.next_due(thread).map(|due| due.saturating_sub(now)));
+                // Completion routines of I/O under way are looked at
+                // often.
+                shorten(crate::win32::io_routines::busy(ctx).then_some(3));
+            }
+            shorten(wait.deadline.map(|d| d.saturating_sub(now)));
+            // (Playing sound too: `idle::limit`.)
+            let (remaining, by_fallback) = idle::limit(ctx, &*memory, now, cap.0, cap.1);
             // Until another process changes something, or a while.
             let _ = generation;
             let doing = std::doing("wait: park");
@@ -643,7 +718,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // Windows', #1602.)
             super::asleep::frame(ctx, memory, thread, &wait);
             super::asleep::sleeps(ctx, thread, &wait);
-            crate::kernel::lock::unlocked(|| {
+            let woken = crate::kernel::lock::unlocked(|| {
                 // Keep up with other threads' memory changes meanwhile,
                 // without the lock. Not again once it is taken back: the
                 // changes made while this thread waited for it are applied
@@ -656,6 +731,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 memory.sync_memory();
                 crate::win32::kobj::park(std::time::Duration::from_millis(remaining.max(1)))
             });
+            idle::slept(woken, by_fallback);
+            idle::trace(if wait.messages { "a wait with messages" } else if wait.handles.is_empty() { "a sleep or lock" } else { "a wait for objects" }, remaining, by_fallback, woken);
             super::asleep::woke(ctx, thread);
             drop(doing);
         }

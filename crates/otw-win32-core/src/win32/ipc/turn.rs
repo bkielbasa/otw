@@ -101,10 +101,6 @@ fn count_closings(t: &Table) {
     CLOSINGS.store(t.closing.len() + t.deferred.len(), std::sync::atomic::Ordering::Relaxed);
 }
 
-/// At most this long in place between looks if a wake is missed (tests:
-/// only the wake).
-const FALLBACK: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 10_000 } else { 50 });
-
 /// The calling thread's blocking call on `handle` holds the handle's end
 /// (a synchronous one) until `release`.
 pub(super) fn hold(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32, write: bool) {
@@ -228,9 +224,11 @@ pub(super) fn wait_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, dead
         if sync::run_ready_threads(ctx, memory) {
             continue;
         }
-        crate::win32::remote::serve(ctx, memory);
-        let wait = deadline.map_or(FALLBACK, |d| FALLBACK.min(d - now));
-        crate::kernel::lock::unlocked(|| kobj::wait_change(generation, wait));
+        // (Asleep until the next change, a wake for a thread it runs, a
+        // request of another process, or the deadline: `sync::idle`. It
+        // looked again every 50 ms in case, #2251.)
+        let left = deadline.map(|d| d.saturating_duration_since(now).as_millis() as u64);
+        sync::wait_in_place(ctx, memory, &[], Some(generation), None, left);
     }
 }
 

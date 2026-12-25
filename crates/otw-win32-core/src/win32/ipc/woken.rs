@@ -141,12 +141,37 @@ pub(super) fn completed(ctx: &ApiContext, handle: u32, overlapped: u64, event: u
 /// now, and makes its call again).
 pub(super) fn over(ctx: &ApiContext, thread: u32) -> bool {
     let pid = pid(ctx);
-    let Some(until) = parked().iter().find(|x| (x.pid, x.thread) == (pid, thread)).map(|x| x.until) else { return false };
-    if !came(ctx, thread, until) {
+    if !would_end(ctx, thread) {
         return false;
     }
     parked().retain(|x| (x.pid, x.thread) != (pid, thread));
     true
+}
+
+/// `over`, the note kept: a look that does not run the thread.
+fn would_end(ctx: &ApiContext, thread: u32) -> bool {
+    let pid = pid(ctx);
+    let Some(until) = parked().iter().find(|x| (x.pid, x.thread) == (pid, thread)).map(|x| x.until) else { return false };
+    came(ctx, thread, until)
+}
+
+/// Whether thread `thread`, off the CPU in a pipe call that waits for an
+/// instance to listen or for its handle's turn, may go on (#1577, #1578),
+/// or in a ReadDirectoryChangesW for a change (#1831), or in a blocking
+/// connect, read or write for what ends it (#2231): the scheduler's look
+/// before it runs the thread.
+pub fn wait_over(ctx: &ApiContext, thread: u32) -> bool {
+    over(ctx, thread) || others_over(ctx, thread)
+}
+
+/// `wait_over` for a look that does not run the thread (a thread about
+/// to sleep asks whether one it runs can go on, #2251).
+pub fn wait_would_end(ctx: &ApiContext, thread: u32) -> bool {
+    would_end(ctx, thread) || others_over(ctx, thread)
+}
+
+fn others_over(ctx: &ApiContext, thread: u32) -> bool {
+    turn::over(pid(ctx), thread) || wait_named::over(pid(ctx), thread) || crate::win32::dirwatch::over(pid(ctx), thread)
 }
 
 /// Whether a thread of process `pid` waits off the CPU in a blocking pipe

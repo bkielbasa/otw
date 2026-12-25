@@ -33,6 +33,8 @@ mod remote_threads;
 mod files;
 mod quoted_program;
 pub mod asleep;
+pub mod idle;
+pub use self::idle::wait_in_place;
 pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
 pub(crate) use self::launch::*;
 

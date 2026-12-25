@@ -472,7 +472,9 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         }
         let started = std::time::Instant::now();
         crate::win32::procs::waits(ctx, thread);
-        if memory.parks_for_messages() {
+        // (So does the headless runner outside its counted rounds: no
+        // host window system brings it input, #2251.)
+        if memory.parks_for_messages() || (!memory.has_host() && !counts_rounds(ctx, &*memory)) {
             // Sleep without the process's lock until a message can have
             // come. The pump below only slept a millisecond, and the wait
             // after it slept up to 10 ms more with the lock held: VLC's

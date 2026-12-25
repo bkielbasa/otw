@@ -241,6 +241,21 @@ pub trait Dll: Sync {
         None
     }
 
+    /// How long until a thread in the leaf's wait (`wait_ready`) goes on
+    /// by time alone, in milliseconds (`Some(None)`: no time limit); None
+    /// when it is not waiting for the leaf (#2251).
+    fn wait_due(&self, _shared: &mut SharedState, _thread: u32) -> Option<Option<u64>> {
+        None
+    }
+
+    /// Whether the leaf has waits that socket activity ends
+    /// (`kobj::socket_activity`: selected sockets, receives under way, a
+    /// thread off the CPU in `select`): a waiting thread of the process
+    /// then sleeps until there is some, and runs the leaf's poll (#2254).
+    fn socket_waits(&self, _ctx: &ApiContext) -> bool {
+        false
+    }
+
     /// MessageBeep: played by the leaf that plays sound; whether it did.
     fn message_beep(&self, _ctx: &ApiContext) -> bool {
         false
@@ -717,6 +732,16 @@ pub fn busy(ctx: &ApiContext) -> bool {
 /// The first leaf's answer at [`Dll::wait_ready`].
 pub fn wait_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
     dlls().iter().find_map(|leaf| leaf.wait_ready(shared, thread))
+}
+
+/// The first leaf's answer at [`Dll::wait_due`].
+pub fn wait_due(shared: &mut SharedState, thread: u32) -> Option<Option<u64>> {
+    dlls().iter().find_map(|leaf| leaf.wait_due(shared, thread))
+}
+
+/// Whether any leaf has [`Dll::socket_waits`].
+pub fn socket_waits(ctx: &ApiContext) -> bool {
+    dlls().iter().any(|leaf| leaf.socket_waits(ctx))
 }
 
 /// MessageBeep, by the first leaf that plays it.

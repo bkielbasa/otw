@@ -588,6 +588,20 @@ pub fn idle_limit(gui: &mut GuiState) -> Option<u32> {
     *gui.idle_limit.get_or_insert_with(|| std::env::var("OTW_IDLE_EXIT").ok().and_then(|v| v.parse::<u32>().ok()))
 }
 
+/// Whether the headless runner counts this process's idle rounds: it has
+/// an input script (`OTW_INPUT`, whose `w n` waits n rounds) or an idle
+/// exit (`OTW_IDLE_EXIT=n`). Its waiting threads then look every 10 ms,
+/// as each round always was; any other process sleeps until it is woken
+/// (#2251).
+pub fn counts_rounds(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    if memory.has_host() {
+        return false;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    idle_limit(gui).is_some() || gui.script_wait > 0 || gui.script_until.is_some() || gui.script_lent || gui.script.as_ref().is_some_and(|s| !s.is_empty()) || std::env::var_os("OTW_INPUT").is_some()
+}
+
 /// Whether a round of `thread`'s wait counts towards the headless idle
 /// exit (`idle_round`) when nothing came during it: an endless wait for
 /// messages only (no handles: a wait for an object waits for something),

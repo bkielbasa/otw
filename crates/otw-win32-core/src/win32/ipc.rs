@@ -528,14 +528,6 @@ pub fn has_pending(ctx: &ApiContext) -> bool {
     !ctx.shared.borrow().ipc.pending.is_empty() || turn::waiting(pid(ctx)) || wait_named::waiting(pid(ctx)) || woken::waiting(pid(ctx)) || crate::win32::dirwatch::has_pending(ctx)
 }
 
-/// Whether thread `thread`, off the CPU in a pipe call that waits for an
-/// instance to listen or for its handle's turn, may go on (#1577, #1578),
-/// or in a ReadDirectoryChangesW for a change (#1831), or in a blocking
-/// connect, read or write for what ends it (#2231).
-pub fn wait_over(ctx: &ApiContext, thread: u32) -> bool {
-    woken::over(ctx, thread) || turn::over(pid(ctx), thread) || wait_named::over(pid(ctx), thread) || crate::win32::dirwatch::over(pid(ctx), thread)
-}
-
 /// Wait a moment for another process (the thread gives way to others);
 /// false, at once, if the process is ending: the caller's loop must end
 /// then (a wait returns at once without giving the lock up, #472).
@@ -2896,7 +2888,7 @@ pub mod volume;
 mod wait_named;
 pub mod runtime_write;
 mod woken;
-pub use woken::off_cpu_for_read;
+pub use woken::{off_cpu_for_read, wait_over, wait_would_end};
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]

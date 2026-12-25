@@ -9,6 +9,12 @@ use super::*;
 
 /// Whether a thread that is off the CPU can go on.
 pub(super) fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64) -> bool {
+    can_go(ctx, memory, thread, now, true)
+}
+
+/// [`ready`]; `run`: the thread is run if so (a pipe call's note of what
+/// it waits for goes), else it is only looked at (`idle::others_ready`).
+pub(super) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64, run: bool) -> bool {
     let wait = {
         // Suspended (SuspendThread, or created suspended): not run (#642).
         if crate::kernel::suspend::asked(thread) {
@@ -32,7 +38,7 @@ pub(super) fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32,
         return true;
     }
     if wait.ipc {
-        return crate::win32::ipc::wait_over(ctx, thread);
+        return if run { crate::win32::ipc::wait_over(ctx, thread) } else { crate::win32::ipc::wait_would_end(ctx, thread) };
     }
     if wait.alertable && ctx.shared.borrow().sync.apcs.pending(thread, now) {
         return true;
@@ -124,6 +130,14 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
         if terminated.is_none() && !ready(ctx, memory, thread, now) {
             continue;
         }
+        // (Found at a look the slow fallback brought, not a wake or its
+        // deadline: its wait lacks a wake, #2251.)
+        idle::found(|| {
+            let shared = ctx.shared.borrow();
+            let wait = shared.sync.waits.get(&thread);
+            let objects: Vec<_> = wait.iter().flat_map(|wait| &wait.handles).map(|handle| (handle, shared.sync.objects.get(handle), shared.sync.shared.contains_key(handle))).collect();
+            format!("thread {thread} off the CPU, waiting for {wait:?}, its objects (shared with other processes?) {objects:?}")
+        });
         // Each thread keeps its own last error.
         let last_error = {
             let mut shared = ctx.shared.borrow_mut();
