@@ -145,7 +145,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DAD_DragLeave" | "SHFlushClipboard" | "SHFreeUnusedLibraries" => 0,
         "PathIsExe" | "DriveType" | "IsNetDrive" | "SignalFileOpen" | "IsLFNDrive"
         | "SHSetInstanceExplorer" | "ILCreateFromPathA" | "SHRevokeDragDrop" => 1,
-        "SHRegisterDragDrop" | "SHAppBarMessage" | "SHGetPathFromIDListA" => 2,
+        "SHRegisterDragDrop" | "SHAppBarMessage" | "SHGetPathFromIDListA" | "SHGetPathFromIDList" => 2,
         "SHGetSetSettings" | "SHGetRealIDL" | "ILAppendID" | "SHILCreateFromPath" | "SHCreateDirectoryExW"
         | "SHCreateDirectoryExA" => 3,
         "ParseField" | "CIDLData_CreateFromIDArray" | "SHBindToParent" | "SHFind_InitMenuPopup" | "ShellAboutW" => 4,
@@ -541,14 +541,20 @@ pub fn dispatch(
             let _ = memory.write_u32(args[1], pidl);
             S_OK
         }
-        "SHGetPathFromIDListA" => match unicode::pidl_path(memory, args[0]) {
+        // The export without a suffix is the ANSI one, the same address
+        // (sgp2015.c, #2015: Total Commander 64-bit imports it).
+        "SHGetPathFromIDListA" | "SHGetPathFromIDList" => match unicode::pidl_path(memory, args[0]) {
             Some(path) => {
                 // (In the code page, a best fit or '?' for what it lacks, #703, #707.)
                 let path = crate::win32::crt::path_out(ctx, memory, path.as_bytes());
                 let _ = crate::win32::write_cstr(memory, args[1], &path);
                 1
             }
-            None => 0,
+            // A list with no path (My Computer) leaves an empty string.
+            None => {
+                let _ = memory.write_bytes(args[1], &[0]);
+                0
+            }
         },
         "SHGetRealIDL" => {
             // (folder, pidl, &real): the same list.
@@ -791,3 +797,7 @@ mod tests {
 #[cfg(test)]
 #[path = "shell_dir_tests.rs"]
 mod dir_tests;
+
+#[cfg(test)]
+#[path = "shell_plain_tests.rs"]
+mod plain_tests;
