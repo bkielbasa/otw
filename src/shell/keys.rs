@@ -88,9 +88,12 @@ impl Shell {
     /// A key press. Returns whether the shell consumed it; when a program
     /// has the focus, only shell-wide keys are taken.
     pub fn key(&mut self, key: Key, mods: Mods) -> bool {
+        self.dialog_settle();
         let handled = self.key_now(key, mods);
         // The Menu goes when something else took over (#1797).
         self.grid_settle();
+        // The dialog it was open over is the shell's again (#2297).
+        self.dialog_settle();
         handled
     }
 
@@ -192,7 +195,10 @@ impl Shell {
             // The Menu (#1797).
             if self.grid_open() {
                 self.close_grid();
-            } else if self.dialog.is_none() {
+            } else {
+                // (Over a dialog of the shell's too, which waits under
+                // it: `dialog_under`, #2297.)
+                self.dialog_goes_under();
                 self.open_menu(MenuOwner::Start, None, false);
             }
             return true;

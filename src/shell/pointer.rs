@@ -42,9 +42,12 @@ impl Shell {
             return PointerOutcome::Handled;
         }
         let before = self.text_box_place();
+        self.dialog_settle();
         let outcome = self.pointer_down_outer(x, y, button, program_hit, tasks);
         // The Menu goes when something else took over (#1797).
         self.grid_settle();
+        // The dialog it was open over is the shell's again (#2297).
+        self.dialog_settle();
         // A press that gave a text box the keyboard put the caret there.
         if button == Button::Left && !self.text_drag {
             self.text_box_follow(x, y, before);
@@ -133,6 +136,8 @@ impl Shell {
         program_hit: bool,
         tasks: &[Task],
     ) -> PointerOutcome {
+        // Outside the Menu that is open over a dialog: the dialog's (#2297).
+        self.menu_over_dialog_press(x, y);
         // In a dialog's text box: the caret, a selection, its menu.
         if self.text_box_press(x, y, button, TextAt::Dialog) {
             return PointerOutcome::Handled;

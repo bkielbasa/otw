@@ -32,6 +32,7 @@ mod commands;
 mod compressed;
 mod conflict;
 mod dialog_move;
+mod dialog_under;
 mod dragfiles;
 pub use dragfiles::FileDrop;
 pub mod datetime;
@@ -619,6 +620,9 @@ pub struct Shell {
     hand_on: bool,
     menu: Option<OpenMenu>,
     dialog: Option<Dialog>,
+    /// The dialogs that wait under the Menu or under the dialog a Menu
+    /// command showed, the oldest first (`dialog_under`, #2297).
+    dialogs_under: Vec<Dialog>,
     rename: Option<Rename>,
     clip: Option<Clip>,
     drag: Option<(i32, i32)>,
@@ -1049,6 +1053,7 @@ impl Shell {
             hand_on: false,
             menu: None,
             dialog: None,
+            dialogs_under: Vec::new(),
             rename: None,
             clip: None,
             drag: None,
@@ -1248,7 +1253,7 @@ impl Shell {
     /// a program's window (or from the shell's other window, which keeps
     /// what that one took).
     fn note_over_program(&mut self) {
-        let program_in_use = self.focus == Focus::Program && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && self.dialog.is_none();
+        let program_in_use = self.focus == Focus::Program && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && !self.dialog_up();
         self.over_program = match self.focus {
             Focus::Explorer | Focus::Settings => self.over_program,
             _ => program_in_use,
@@ -1409,7 +1414,7 @@ impl Shell {
     /// Whether something of the shell's is in use under those screens
     /// (`has_focus` without them).
     fn in_use_under_screens(&self) -> bool {
-        self.focus != Focus::Program || self.dialog.is_some() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
+        self.focus != Focus::Program || self.dialog_up() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
     }
 
     /// Whether the shell has the keyboard only for a dialog over the
@@ -1428,7 +1433,7 @@ impl Shell {
     pub fn dialog_over_program(&self) -> bool {
         let plain = self.elevation.is_none() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused();
         let window_over = self.over_program && matches!(self.focus, Focus::Explorer | Focus::Settings);
-        let over = plain && ((self.dialog.is_some() && self.focus == Focus::Program) || window_over);
+        let over = plain && ((self.dialog_up() && self.focus == Focus::Program) || window_over);
         over || (self.screen_over_session() && !self.in_use_under_screens())
     }
 
@@ -1443,7 +1448,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.clip_open() || self.overflow_open()
+        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog_up() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.clip_open() || self.overflow_open()
             // The screenshot overlay, coming or up; the markup window.
             || self.capture_has_keyboard() || self.markup_focused() || self.viewer_focused()
             // The notification centre, and the cards after Win+Shift+V

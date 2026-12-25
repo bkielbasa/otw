@@ -29,7 +29,7 @@ impl Shell {
             login::Login::log_on(accounts.list().iter().map(|a| login::Tile { name: a.name.clone(), admin: a.is_admin() }).collect())
         });
         self.menu = None;
-        self.dialog = None;
+        self.drop_dialogs();
         self.rename = None;
         self.quick = None;
         self.tray_focus = None;
@@ -61,7 +61,7 @@ impl Shell {
     pub fn show_power(&mut self, screen: Option<power::Screen>) {
         if screen.is_some() {
             self.menu = None;
-            self.dialog = None;
+            self.drop_dialogs();
         }
         self.power = screen;
     }

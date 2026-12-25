@@ -100,6 +100,8 @@ impl Shell {
                 self.paint_panel(&mut p);
                 self.paint_centre(&mut p);
                 self.paint_notice(&mut p);
+                // The dialogs the Menu is open over (#2297).
+                self.paint_dialogs_under(&mut p);
                 // The Menu (#1797), under its own menus.
                 self.paint_grid(&mut p);
                 if let Some(open) = self.menu.as_ref().filter(|m| m.owner != MenuOwner::Field) {

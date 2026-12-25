@@ -292,6 +292,7 @@ impl Shell {
         if let Some(mut window) = self.job.take() {
             window.job.cancel();
             self.dialog = None;
+            self.drop_job_question_under();
             self.refresh();
         }
     }
