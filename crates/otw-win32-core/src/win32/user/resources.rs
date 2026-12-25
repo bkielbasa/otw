@@ -248,19 +248,27 @@ pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
 /// 0, a pointer to the read-only text in the resource (not terminated)
 /// stored in the buffer and the entry's full length returned.
 pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], caller: u32) -> u32 {
-    let (instance, id, buffer, capacity) = (args[0], args[1], args[2], args[3]);
+    // (The buffer whole and the module as the subsystem knows it: a
+    // 64-bit program's buffer may be above 4 GiB, its module's high view
+    // too, #2171.)
+    let (id, capacity) = (args[1], args[3]);
+    let buffer = crate::win32::x64::whole_arg(ctx, args, 2);
+    let instance = crate::win32::vmem::images::internal_address(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0));
     if buffer == 0 {
         return 0;
     }
     let entry = load_string_entry(ctx, memory, instance, id, caller);
     if capacity == 0 {
+        // A pointer to the text: pointer-sized, where the program sees
+        // its module.
         let Some((va, units)) = entry else { return 0 };
-        let _ = memory.write_ptr(buffer, u64::from(va));
+        let text = crate::win32::vmem::images::public_address(ctx, memory, va);
+        let _ = memory.write_ptr_at(buffer, text);
         return units.len() as u32;
     }
     let units = entry.map(|(_, units)| units).unwrap_or_default();
     let copied = units.len().min(capacity as usize - 1);
-    crate::win32::unicode::write_wide(memory, buffer, &units[..copied], true);
+    crate::win32::unicode::write_wide_at(memory, buffer, &units[..copied], true);
     copied as u32
 }
 

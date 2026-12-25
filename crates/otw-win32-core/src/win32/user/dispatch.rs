@@ -1934,7 +1934,9 @@ pub(super) fn dispatch_call(
 
         // ── Resources ──
         "LoadStringA" => {
-            let text = load_string_entry(ctx, memory, args[0], args[1], caller)
+            // (The module as the subsystem knows it, #2171.)
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            let text = load_string_entry(ctx, memory, instance, args[1], caller)
                 .map(|(_, units)| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units))
                 .unwrap_or_default();
             if arg(2) == 0 || args[3] == 0 {
@@ -1945,14 +1947,16 @@ pub(super) fn dispatch_call(
             ok(copied as u32)
         }
         "LoadStringW" => ok(load_string_w(ctx, memory, args, caller)),
+        // A resource's name whole (a 64-bit program's above 4 GiB whose
+        // low half is under 0x10000 is no ID), a file's path whole, the
+        // module as the subsystem knows it (#2171).
         "LoadCursorA" => {
             // A cursor of the program's own resources shows its image
             // (#709).
-            // (The name whole: a 64-bit program's above 4 GiB whose low
-            // half is under 0x10000 is no ID, #2028.)
-            if args[0] != 0 {
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            if instance != 0 {
                 let name = res_name_at(memory, arg(1));
-                if let Some(handle) = cursor_resource(ctx, memory, args[0], &name) {
+                if let Some(handle) = cursor_resource(ctx, memory, instance, &name) {
                     return ok(handle);
                 }
             }
@@ -1964,14 +1968,18 @@ pub(super) fn dispatch_call(
             let mut shared = ctx.shared.borrow_mut();
             ok(shared.alloc_user_handle())
         }
-        "LoadIconA" => ok(load_icon_at(ctx, memory, args[0], arg(1))),
+        "LoadIconA" => {
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            ok(load_icon_at(ctx, memory, instance, arg(1)))
+        }
         "LoadImageA" => {
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
             // LR_LOADFROMFILE: the name is a path to a .bmp file.
             if args[2] == 0 && args[5] & 0x10 != 0 {
                 return ok(load_bitmap_file(ctx, memory, arg(1), args[3] as i32, args[4] as i32));
             }
             if args[2] == 0 {
-                let handle = load_bitmap_at(ctx, memory, args[0], arg(1));
+                let handle = load_bitmap_at(ctx, memory, instance, arg(1));
                 return ok(handle);
             }
             if args[2] == 1 {
@@ -1983,18 +1991,18 @@ pub(super) fn dispatch_call(
                     return ok(load_icon_file(ctx, memory, arg(1), if size > 0 { size } else { 32 }));
                 }
                 if size > 0 {
-                    return ok(load_icon_sized_at(ctx, memory, args[0], arg(1), size));
+                    return ok(load_icon_sized_at(ctx, memory, instance, arg(1), size));
                 }
-                return ok(load_icon_at(ctx, memory, args[0], arg(1)));
+                return ok(load_icon_at(ctx, memory, instance, arg(1)));
             }
             // IMAGE_CURSOR from a .cur or .ani file, or the program's
             // resources (#709).
             if args[2] == 2 && args[5] & 0x10 != 0 {
                 return ok(load_cursor_file(ctx, memory, arg(1), (args[3] as i32, args[4] as i32)));
             }
-            if args[2] == 2 && args[0] != 0 {
+            if args[2] == 2 && instance != 0 {
                 let name = res_name_at(memory, arg(1));
-                if let Some(handle) = cursor_resource(ctx, memory, args[0], &name) {
+                if let Some(handle) = cursor_resource(ctx, memory, instance, &name) {
                     return ok(handle);
                 }
             }
@@ -2007,7 +2015,10 @@ pub(super) fn dispatch_call(
             let mut shared = ctx.shared.borrow_mut();
             ok(shared.alloc_user_handle())
         }
-        "LoadBitmapA" => ok(load_bitmap_at(ctx, memory, args[0], arg(1))),
+        "LoadBitmapA" => {
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            ok(load_bitmap_at(ctx, memory, instance, arg(1)))
+        }
         "DestroyCursor" | "DestroyIcon" => {
             ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.remove(&args[0]);
             super::icon_planes::forget_icon_planes(ctx, args[0]);

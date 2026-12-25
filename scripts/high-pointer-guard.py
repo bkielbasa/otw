@@ -851,6 +851,10 @@ GUARDED = {
     # SendDlgItemMessage's relayed lParam.
     "SetDlgItemTextA", "SetDlgItemTextW", "GetDlgItemTextA", "GetDlgItemTextW", "GetDlgItemInt",
     "MapDialogRect", "IsDialogMessageW", "SendDlgItemMessageA",
+    # #2171: icon, image, cursor and bitmap names and file paths,
+    # LoadStringW's buffer.
+    "LoadIconA", "LoadIconW", "LoadImageA", "LoadImageW", "LoadCursorA", "LoadCursorW",
+    "LoadBitmapA", "LoadBitmapW", "LoadCursorFromFileA", "LoadCursorFromFileW", "LoadStringW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

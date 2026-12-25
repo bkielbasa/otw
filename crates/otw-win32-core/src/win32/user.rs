@@ -152,6 +152,8 @@ mod icon_loaded_tests;
 #[cfg(test)]
 mod icon_high_tests;
 #[cfg(test)]
+mod resources_high_tests;
+#[cfg(test)]
 mod thread_tests;
 #[cfg(test)]
 mod pointer_tests;
