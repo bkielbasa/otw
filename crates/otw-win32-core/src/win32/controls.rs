@@ -655,6 +655,9 @@ mod dir_list_tests;
 #[cfg(test)]
 mod statics_text_tests;
 
+#[cfg(test)]
+mod dlg_item_high_tests;
+
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
 /// layout: CtlType, CtlID, itemID, itemAction, itemState, hwndItem, hDC,
 /// rcItem (0, 0, width, height), itemData 0.

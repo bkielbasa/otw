@@ -846,6 +846,11 @@ GUARDED = {
     "GetMenuItemInfoA", "GetMenuItemInfoW", "GetMenuStringA", "GetMenuStringW", "TrackPopupMenuEx",
     "GetMenuInfo", "SetMenuInfo", "CopyAcceleratorTableA", "CopyAcceleratorTableW",
     "TranslateAcceleratorA", "TranslateAcceleratorW",
+    # #2169: dialog items' texts and buffers, GetDlgItemInt's
+    # lpTranslated, MapDialogRect's RECT, IsDialogMessageW's MSG,
+    # SendDlgItemMessage's relayed lParam.
+    "SetDlgItemTextA", "SetDlgItemTextW", "GetDlgItemTextA", "GetDlgItemTextW", "GetDlgItemInt",
+    "MapDialogRect", "IsDialogMessageW", "SendDlgItemMessageA",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
