@@ -279,7 +279,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 if mask & 4 != 0 {
                     set_lvi_param_at(memory, at, item.lparam);
                 }
-                if mask & LVIF_IMAGE != 0 {
+                // A subitem's iImage is left as the program had it, in
+                // both versions (#2234; lv2222.c, run 51851142525: 77
+                // given for subitems 1 and 2 comes back, "-> 1 text
+                // "cb2.1" image 77", of a list that asks its parent for
+                // its items too).
+                if mask & LVIF_IMAGE != 0 && sub == 0 {
                     // (I_IMAGECALLBACK asked of the parent, #1920.)
                     let image = display_image(ctx, memory, hwnd, index);
                     set_lvi_at(memory, at, 7, image as u32);
@@ -714,7 +719,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             } else {
                 let (columns, top) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top));
                 let row = wparam as i32 - top as i32;
-                report_layout(ctx, hwnd, &columns).cell(row, sub).map(|cell| if code == LVIR_ICON { crate::win32::gfx::Rect::new(cell.left, cell.top, cell.left, cell.bottom) } else { cell })
+                // A subitem's LVIR_ICON is empty in version 6; version
+                // 5's is as wide as the small images (#2234; lv2222.c,
+                // run 51851142525, small images of 16: "item 0 sub 1
+                // bounds 1 100 19 160 36 icon 1 100 19 116 36", version
+                // 6 "icon 1 100 24 100 43").
+                let small = with_list(ctx, hwnd, |list| list.images[1]);
+                let icon = if small != 0 && !crate::win32::uxtheme::themed(ctx) { ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&small).map_or(0, |l| l.width) } else { 0 };
+                report_layout(ctx, hwnd, &columns).cell(row, sub).map(|cell| if code == LVIR_ICON { crate::win32::gfx::Rect::new(cell.left, cell.top, cell.left + icon, cell.bottom) } else { cell })
             };
             let Some(rect) = rect else { return 0 };
             let _ = crate::win32::gdi::write_rect_at(memory, at, rect);
@@ -849,7 +861,13 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             _ => 0,
         },
-        0x1028 => visible_rows(ctx, hwnd) as u32,
+        // (The icon and small icon views answer the number of items, in
+        // both versions: #2234; lv2222.c, run 51851142525, "count 5 per
+        // page 5" where the report and the list view have 10.)
+        0x1028 => match view_of(ctx, hwnd) {
+            LVS_ICON | LVS_SMALLICON => with_list(ctx, hwnd, |list| list.items.len() as u32),
+            _ => visible_rows(ctx, hwnd) as u32,
+        },
         // LVM_SETITEMCOUNT: a list that asks its parent for its items
         // (LVS_OWNERDATA) has that many; others only make room.
         0x102F => {

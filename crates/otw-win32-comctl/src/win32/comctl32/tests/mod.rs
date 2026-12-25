@@ -67,6 +67,7 @@ mod list_paint_dc;
 mod paint_dc;
 // The three-way comparison's list view (#2222).
 mod list_2222;
+mod list_2234;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
 mod lparam_high;
