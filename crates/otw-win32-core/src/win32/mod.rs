@@ -55,6 +55,7 @@ pub mod smallapi;
 pub mod strret;
 pub mod uxtheme;
 pub mod native;
+pub mod native_dlls;
 pub mod x64;
 pub mod x86;
 pub mod clock;

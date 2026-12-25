@@ -239,6 +239,7 @@ pub(super) fn install_hooks<'a>(
                 thunk_calls.arg_count(&entry.dll, &entry.name)
             };
             let Some(arg_count) = arg_count else {
+                thunk_calls.missing_called(&entry.dll, &entry.name, return_address);
                 // A 64-bit program may go on past a function OTW lacks when
                 // the subsystem stubs it (OTW_STUB_MISSING: `win32::stubs`,
                 // which records it and chooses what it returns).

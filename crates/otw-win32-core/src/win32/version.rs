@@ -15,8 +15,12 @@ use crate::win32::{crt, ApiContext, ApiOutcome, GuestMemory};
 /// A program file's version (VS_FIXEDFILEINFO's file version), from its
 /// bytes.
 pub fn file_version_of(bytes: &[u8]) -> Option<[u32; 4]> {
-    let image = crate::kernel::pe::PeImage::parse(bytes.to_vec()).ok()?;
-    let info = crate::kernel::resources::find(&image, 16, Some(1))?;
+    image_file_version(&crate::kernel::pe::PeImage::parse(bytes.to_vec()).ok()?)
+}
+
+/// [`file_version_of`] an image already parsed.
+pub fn image_file_version(image: &crate::kernel::pe::PeImage) -> Option<[u32; 4]> {
+    let info = crate::kernel::resources::find(image, 16, Some(1))?;
     let at = info.windows(4).position(|w| w == 0xFEEF_04BDu32.to_le_bytes())?;
     let u32_at = |o: usize| info.get(at + o..at + o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let (ms, ls) = (u32_at(8)?, u32_at(12)?);

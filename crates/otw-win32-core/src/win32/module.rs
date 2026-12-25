@@ -165,16 +165,20 @@ fn load_library_from(
     if let Some(base) = find_loaded(ctx, &file) {
         return Ok(base);
     }
-    if subsystem_only(&file) {
+    // A native DLL override (#2124): the developer's file, named or not.
+    let native = native_file(ctx, memory, &file);
+    if native.is_none() && subsystem_only(&file) {
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     }
+    let is_native = native.is_some();
     // A data file may be of either kind; a DLL to run, the process's.
     let process = Bitness::of(memory);
     let wanted = (flags & AS_DATAFILE == 0).then_some(process);
     // A big DLL loaded to run where its image's pages can be shared is
     // read in parts, as its pages are touched (#1952).
     let in_parts = memory.can_share_pages() && flags & AS_DATAFILE == 0;
-    let Some(found) = find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest), in_parts) else {
+    let found = native.or_else(|| find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest), in_parts));
+    let Some(found) = found else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     };
@@ -192,7 +196,7 @@ fn load_library_from(
     // Everything it needs is there, or nothing of it is loaded.
     if flags & AS_DATAFILE == 0 {
         if let Some(missing) = missing_dependency(ctx, memory, &image) {
-            if trace() {
+            if trace() || is_native {
                 eprintln!("[module] {file}: {missing}");
             }
             return Err(missing.error());
@@ -221,6 +225,7 @@ fn load_library_from(
     }
     let mut module = LoadedModule::at(file.clone(), &image, base);
     module.path = found.guest;
+    let native_host = is_native.then(|| found.host.clone());
     if flags & AS_DATAFILE != 0 {
         // Nothing of it runs: not even for new threads (an IL-only
         // assembly's entry jumps through an import left unbound).
@@ -234,8 +239,10 @@ fn load_library_from(
         return Ok(base);
     }
 
+    // A native DLL's imports no DLL gave (#2124).
+    let mut unbound = Vec::new();
     for dll in &image.imports {
-        let target = if subsystem_only(&dll.dll) {
+        let target = if subsystem_only(&dll.dll) && !crate::win32::native_dlls::overridden(&dll.dll) {
             None
         } else {
             match load_library(ctx, memory, &dll.dll, 0) {
@@ -249,6 +256,9 @@ fn load_library_from(
                 .and_then(|handle| proc_address(ctx, memory, handle, name, 0));
             if genuine.is_none() && trace() && !crate::win32::has_implementation(&dll.dll, name) {
                 eprintln!("[module] {file}: missing {}!{}", dll.dll, name.display());
+            }
+            if genuine.is_none() && native_host.is_some() {
+                unbound.push((dll.dll.clone(), name.clone()));
             }
             // MSVCRT's variables are data, not functions (libvlccore's
             // `_sys_errlist`, #158).
@@ -272,6 +282,9 @@ fn load_library_from(
                 .wrapping_add(index as u32 * size);
             memory.write_ptr(slot, u64::from(address));
         }
+    }
+    if let Some(host) = &native_host {
+        crate::win32::native_dlls::note_loaded(ctx, &file, &image, base, host, &unbound);
     }
     // Relocated and bound: its pages get their sections' rights before any
     // of its code runs (#1433; the TLS index below is OTW's own write).
@@ -548,6 +561,18 @@ fn find_dll(
     None
 }
 
+/// The developer's file for `file` when it is a native DLL override
+/// (#2124, `native_dlls`): read whole, of the process's width (comctl32
+/// version 6 for a program whose manifest asks for it). Said to live in
+/// the system folder of its width.
+fn native_file(ctx: &ApiContext, memory: &dyn GuestMemory, file: &str) -> Option<FoundDll> {
+    let natives = crate::win32::native_dlls::active()?;
+    let host = natives.file(file, memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx))?;
+    let bytes = std::sync::Arc::new(std::fs::read(&host).ok()?);
+    let guest = crate::win32::native_dlls::guest_path_of(&host).unwrap_or_default();
+    Some(FoundDll { guest, bytes, identity: None, file: None, host })
+}
+
 /// A DLL `find_dll` found: its guest path, its bytes (its first page alone
 /// when it is read in parts), for a big one what tells its file apart
 /// (path, size, time), under which processes share its image
@@ -776,7 +801,7 @@ pub fn proc_address(
         None => ImportName::ByName(symbol.to_owned()),
     };
     let dll = format!("{dll}.dll");
-    if subsystem_only(&dll) {
+    if subsystem_only(&dll) && !crate::win32::native_dlls::overridden(&dll) {
         return Some(import_thunk(ctx, &dll, &symbol));
     }
     let target = load_library(ctx, memory, &dll, 0).ok()?;

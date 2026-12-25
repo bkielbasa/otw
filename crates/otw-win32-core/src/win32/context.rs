@@ -772,6 +772,10 @@ impl SystemCalls for ApiContext {
         Some(stubs::stub(self, memory, &dll, &name))
     }
 
+    fn missing_called(&self, dll: &str, name: &ImportName, return_address: u64) {
+        crate::win32::native_dlls::missing_called(self, &self.describe(dll, name), return_address);
+    }
+
     fn ended(&self) {
         stubs::ended(self);
         // What its views of files wrote is in the files, however it ended

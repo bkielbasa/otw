@@ -93,6 +93,12 @@ impl Vm {
         }
     }
 
+    /// Says the native DLL overrides mapped at start and what of their
+    /// imports OTW lacks (#2124; nothing when the mode is off).
+    pub fn note_native_dlls(&self) -> Vec<win32::native_dlls::Loaded> {
+        win32::native_dlls::note_start(&self.api_ctx, &self.image.modules, &self.image.iat.entries)
+    }
+
     /// The executable.
     pub fn image(&self) -> &PeImage {
         self.image.main()
@@ -220,7 +226,13 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
     let mut seen = std::collections::HashSet::new();
     let mut pending: VecDeque<String> = image.imports.iter().map(|dll| dll.dll.clone()).collect();
     while let Some(dll) = pending.pop_front() {
-        if !seen.insert(dll.to_ascii_lowercase()) || win32::is_rust_backed_dll(&dll) {
+        if !seen.insert(dll.to_ascii_lowercase()) {
+            continue;
+        }
+        // A native DLL override (#2124): the developer's file, whatever
+        // OTW's own is.
+        let native = win32::native_dlls::companion(&dll, image);
+        if native.is_none() && win32::is_rust_backed_dll(&dll) {
             continue;
         }
         // The program's folder, then the system's (where the subsystem's
@@ -230,14 +242,14 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
         if !win32::module::subsystem_only(&dll) {
             dirs.extend(system_dirs.iter().cloned());
         }
-        let found = dirs.iter().filter_map(|dir| find_in(dir, &dll)).find_map(|path| {
+        let found = native.or_else(|| dirs.iter().filter_map(|dir| find_in(dir, &dll)).find_map(|path| {
             let bytes = fs::read(&path).ok()?;
             match PeImage::parse(bytes.clone()) {
                 Ok(parsed) if parsed.is64 != image.is64 || parsed.machine != image.machine => None,
                 Ok(parsed) => Some((path, bytes, parsed.imports.iter().map(|import| import.dll.clone()).collect::<Vec<_>>())),
                 Err(_) => Some((path, bytes, Vec::new())),
             }
-        });
+        }));
         let Some((path, bytes, imports)) = found else {
             continue;
         };
@@ -335,7 +347,7 @@ impl Vm {
         for (dll, dll_host, bytes) in companion_modules(&host, &inputs[0].1) {
             match PeImage::parse(bytes) {
                 Ok(image) => {
-                    if let Some(guest) = win32::crt::guest_path_of(&dll_host) {
+                    if let Some(guest) = win32::crt::guest_path_of(&dll_host).or_else(|| win32::native_dlls::guest_path_of(&dll_host)) {
                         paths.push((dll.clone(), guest));
                     }
                     inputs.push((dll, image));
@@ -352,6 +364,7 @@ impl Vm {
         for (dll, guest) in paths {
             vm.set_module_path(&dll, &guest);
         }
+        vm.note_native_dlls();
         // A console program gets its console (its parent's, or a new one).
         win32::console::process_starting(vm.api_context(), vm.image().subsystem() == 3, &String::from_utf8_lossy(path));
         if std::env::var_os("OTW_TRACE_MODULES").is_some() {
@@ -516,6 +529,10 @@ impl Launcher for NestedLauncher {
         Ok(pid)
     }
 }
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_native_tests.rs"]
+mod native_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {

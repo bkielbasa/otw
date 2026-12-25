@@ -13,6 +13,10 @@
 //! the run and the folder stays as it was. OTW_DRIVE_D=<folder> makes the
 //! folder itself drive D:, written to as the program asks.
 //!
+//! OTW_NATIVE_DLLS=<folder> OTW_NATIVE=comctl32,... loads those DLLs from
+//! the developer's folder instead of OTW's own, for diagnosis
+//! (docs/native-dll-overrides.md).
+//!
 //! A headless runner for tests and debugging: OTW itself is the bare-metal
 //! kernel in baremetal/.
 
@@ -270,7 +274,7 @@ fn main() -> ExitCode {
         match PeImage::parse(bytes) {
             Ok(dll) => {
                 println!("companion DLL: {name} ({})", path.display());
-                if let Some(guest) = otw_vm::win32::crt::guest_path_of(&path) {
+                if let Some(guest) = otw_vm::win32::crt::guest_path_of(&path).or_else(|| otw_vm::win32::native_dlls::guest_path_of(&path)) {
                     module_paths.push((name.clone(), guest));
                 }
                 inputs.push((name, dll));
@@ -369,6 +373,7 @@ fn main() -> ExitCode {
     for (name, path) in &module_paths {
         machine.set_module_path(name, path);
     }
+    machine.note_native_dlls();
     let implemented = machine.implemented_imports();
     println!(
         "mapped {} bytes; {} IAT thunks installed; {} imports have Rust handlers",
@@ -408,6 +413,10 @@ fn main() -> ExitCode {
         // The run lasts until the last program the first one started
         // (or they did) has ended (#238).
         otw_vm::win32::spawn::wait_for_descendants(poll);
+    }
+    // The native DLL overrides' summary (#2124).
+    if let Some(summary) = otw_vm::win32::native_dlls::summary() {
+        eprintln!("{summary}");
     }
 
     match result {

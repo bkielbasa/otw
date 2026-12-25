@@ -195,6 +195,12 @@ pub trait SystemCalls {
         None
     }
 
+    /// An import the subsystem lacks was called, to return to
+    /// `return_address`: the subsystem may note who called it (the native
+    /// DLL overrides' diagnostics, #2124). What happens next is
+    /// [`missing`](Self::missing)'s.
+    fn missing_called(&self, _dll: &str, _name: &ImportName, _return_address: u64) {}
+
     /// The process ended (however it did): the subsystem tells what it
     /// noticed (the functions it stubbed).
     fn ended(&self) {}
