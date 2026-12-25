@@ -486,7 +486,7 @@ pub(super) fn native(
             // FindResourceExW(module, type, name, language) -> FindResourceA(module, name, type)
             let kind = ansi_arg_at(ctx, memory, &mut temps, w(1));
             let resource = ansi_arg_at(ctx, memory, &mut temps, w(2));
-            call_a(ctx, memory, dll, "FindResourceA", &[args[0], resource, kind], caller)
+            call_a(ctx, memory, dll, "FindResourceA", &[args[0], resource, kind], caller) // guard: values (a module handle, OTW's copies)
         }
         "FindFirstFileW" | "FindNextFileW" => {
             // WIN32_FIND_DATAA (320 bytes) to WIN32_FIND_DATAW (592 bytes),

@@ -196,32 +196,35 @@ pub fn arrange_iconic(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u3
 }
 
 /// A RECT in guest memory (0: none).
-fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<Rect> {
+fn read_rect(memory: &mut dyn GuestMemory, va: u64) -> Option<Rect> {
     if va == 0 {
         return None;
     }
     let mut v = [0i32; 4];
     for (i, slot) in v.iter_mut().enumerate() {
-        *slot = memory.read_u32(va + 4 * i as u32)? as i32;
+        *slot = crate::win32::GuestMemoryAt::read_u32_at(memory, va + 4 * i as u64)? as i32;
     }
     Some(Rect { left: v[0], top: v[1], right: v[2], bottom: v[3] })
 }
 
 /// An array of `count` window handles (pointer-sized) in guest memory.
-fn read_kids(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Option<Vec<u32>> {
+fn read_kids(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Option<Vec<u32>> {
     if va == 0 || count == 0 {
         return None;
     }
-    let step = memory.ptr_size() as u32;
-    Some((0..count.min(4096)).map(|i| memory.read_u32(va + step * i).unwrap_or(0)).collect())
+    let step = u64::from(memory.ptr_size());
+    Some((0..u64::from(count.min(4096))).map(|i| crate::win32::GuestMemoryAt::read_u32_at(memory, va + step * i).unwrap_or(0)).collect())
 }
 
 /// user32's arranging functions: (name, the value returned), None if not one.
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
     Some(match name {
         "TileWindows" | "CascadeWindows" => {
-            let rect = read_rect(memory, args[2]);
-            let kids = read_kids(memory, args[4], args[3]);
+            // (The rectangle and the list whole: a 64-bit program's may be
+            // above 4 GiB, #2028; the windows in it are handles.)
+            let whole = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+            let rect = read_rect(memory, whole(2));
+            let kids = read_kids(memory, whole(4), args[3]);
             if name == "TileWindows" {
                 tile(ctx, memory, args[0], args[1], rect, kids)
             } else {
@@ -234,3 +237,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod high_tests;

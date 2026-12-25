@@ -721,3 +721,24 @@ fn locale_string_functions_reach_strings_in_a_dotnet_gc_heap_above_4_gib() {
     assert_eq!(wide(&mut m, HEAP + 0x700), "viewModel");
     low_half_untouched(&m);
 }
+
+/// RtlFreeHeap and RtlReAllocateHeap of a block above 4 GiB whose low
+/// half is one of the heap's (Round 18 of #2028): HeapFree and HeapReAlloc
+/// were handed the low half and freed or moved that block.
+#[test]
+fn rtl_heap_calls_hand_on_a_block_above_4_gib_whole() {
+    let (ctx, mut m) = x64();
+    let heap = call(&ctx, &mut m, "KERNEL32.dll", "GetProcessHeap", &[]);
+    let block = ntdll(&ctx, &mut m, "RtlAllocateHeap", &[heap, 0, 24]);
+    assert!(block != 0 && block < 1 << 32);
+    m.write_bytes_at(block, b"kept").unwrap();
+    let alias = (1 << 32) | block;
+    ntdll(&ctx, &mut m, "RtlFreeHeap", &[heap, 0, alias]);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "HeapSize", &[heap, 0, block]), 24, "the heap's block is still there");
+    let moved = ntdll(&ctx, &mut m, "RtlReAllocateHeap", &[heap, 0, alias, 64]);
+    assert_ne!(moved, block, "not the heap's block");
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "HeapSize", &[heap, 0, block]), 24, "not moved");
+    assert_eq!(m.read_bytes_at(block, 4).unwrap(), b"kept");
+    assert_eq!(ntdll(&ctx, &mut m, "RtlFreeHeap", &[heap, 0, block]), 1);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", "HeapSize", &[heap, 0, block]) as u32, u32::MAX, "freed");
+}

@@ -235,7 +235,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtOpenProcessToken" | "NtOpenProcessTokenEx" => {
             let out = if name == "NtOpenProcessToken" { arg(2) } else { arg(3) };
             let token = slot_for(ctx, out);
-            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenProcessToken", &[p(0), p(1), token]) != 0;
+            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenProcessToken", &[p(0), p(1), token]) != 0; // guard: values (a handle, the access, OTW's slot)
             give_slot(ctx, memory, token, opened.then_some(out));
             done(if opened { STATUS_SUCCESS } else { STATUS_INVALID_HANDLE })
         }
@@ -243,7 +243,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtOpenThreadToken" | "NtOpenThreadTokenEx" => {
             let out = if name == "NtOpenThreadToken" { arg(3) } else { arg(4) };
             let token = slot_for(ctx, out);
-            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenThreadToken", &[p(0), p(1), p(2), token]) != 0;
+            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenThreadToken", &[p(0), p(1), p(2), token]) != 0; // guard: values (a handle, the access, a BOOL, OTW's slot)
             give_slot(ctx, memory, token, opened.then_some(out));
             if opened {
                 return done(STATUS_SUCCESS);
@@ -269,7 +269,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtQueryInformationToken" => {
             // (ADVAPI32 takes the buffer and the count whole, `with_whole`.)
             let given = crate::win32::x64::with_whole(ctx, &[arg(0), arg(1), arg(2), arg(3), arg(4)], || {
-                win32(ctx, memory, "ADVAPI32.dll", "GetTokenInformation", &[p(0), p(1), p(2), p(3), p(4)])
+                win32(ctx, memory, "ADVAPI32.dll", "GetTokenInformation", &[p(0), p(1), p(2), p(3), p(4)]) // guard: values (whole in the scope)
             });
             if given != 0 {
                 return done(STATUS_SUCCESS);
@@ -288,7 +288,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtAdjustPrivilegesToken" => {
             ctx.shared.borrow_mut().last_error = 0;
             let adjusted = crate::win32::x64::with_whole(ctx, &[arg(0), arg(1), arg(2), arg(3), arg(4), arg(5)], || {
-                win32(ctx, memory, "ADVAPI32.dll", "AdjustTokenPrivileges", &[p(0), p(1), p(2), p(3), p(4), p(5)])
+                win32(ctx, memory, "ADVAPI32.dll", "AdjustTokenPrivileges", &[p(0), p(1), p(2), p(3), p(4), p(5)]) // guard: values (whole in the scope)
             });
             if adjusted == 0 {
                 return done(match last_error(ctx) {

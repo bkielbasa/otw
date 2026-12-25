@@ -17,7 +17,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
 const STATUS_TIMEOUT: u32 = 0x102;
@@ -139,7 +139,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 shared.keyed.events.insert(handle, handle);
                 handle
             };
-            let _ = memory.write_ptr(p(0), u64::from(handle));
+            // (The handle's out whole: a 64-bit program's may be above
+            // 4 GiB, #2028.)
+            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
             done(STATUS_SUCCESS)
         }
         // (event, key, alertable, &timeout).
@@ -186,6 +188,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod high_tests;
 
 #[cfg(test)]
 mod tests {

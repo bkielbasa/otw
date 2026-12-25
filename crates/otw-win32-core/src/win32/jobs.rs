@@ -242,14 +242,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             match job {
                 Some(mut job) => {
                     let action = job.step(ctx, &mut *memory, args[1]);
-                    post(ctx, memory, args[0], Some(job), action);
+                    post(ctx, memory, args[0], Some(job), action); // guard: values (OTW's own job block, below 4 GiB)
                 }
-                None => post(ctx, memory, args[0], None, Action::Finish(0)),
+                None => post(ctx, memory, args[0], None, Action::Finish(0)), // guard: values (OTW's own job block)
             }
             0
         }
         "End" => {
-            let value = memory.read_u32(args[0] + 44).unwrap_or(0);
+            let value = memory.read_u32(args[0] + 44).unwrap_or(0); // guard: values (OTW's own job block, below 4 GiB)
             ctx.shared.borrow_mut().heap.free(args[0]);
             value
         }

@@ -378,9 +378,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_INVALID_PARAMETER);
             }
             // A one-shot timer that made its call is not set again.
-            if memory.read_u64(timer + DUE_AT) != Some(NEVER) {
+            if memory.read_u64(timer + DUE_AT) != Some(NEVER) { // guard: values (OTW's own block, under 4 GiB)
                 let now = ctx.shared.borrow().ticks();
-                set_due(ctx, memory, timer, now + u64::from(p(2)), p(3));
+                set_due(ctx, memory, timer, now + u64::from(p(2)), p(3)); // guard: values (OTW's own block)
             }
             ok(1)
         }
@@ -392,7 +392,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_INVALID_PARAMETER);
             }
             let completion = if name == "DeleteTimerQueueTimer" { p(2) } else { 0 };
-            match delete_timer(ctx, memory, timer, completion) {
+            match delete_timer(ctx, memory, timer, completion) { // guard: values (OTW's own block, an event)
                 Deleted::OffCpu => ok(0),
                 Deleted::Done => ok(1),
             }
@@ -465,13 +465,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (work, cancel pending callbacks)
         "WaitForThreadpoolWorkCallbacks" => {
             if p(1) != 0 {
-                cancel_pending(ctx, memory, p(0));
+                cancel_pending(ctx, memory, p(0)); // guard: values (OTW's own block, under 4 GiB)
             }
             wait_idle(ctx, memory, p(0));
             ok(0)
         }
         "CloseThreadpoolWork" => {
-            close(ctx, memory, p(0));
+            close(ctx, memory, p(0)); // guard: values (OTW's own block, under 4 GiB)
             ok(0)
         }
         // (callback, context, environment): a thread that waits to be set.
@@ -499,7 +499,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "IsThreadpoolTimerSet" => {
             let timer = p(0);
-            let set = is_pool(ctx, memory, timer, Kind::PoolTimer) && memory.read_u64(timer + DUE_AT).is_some_and(|due| due < IDLE);
+            let set = is_pool(ctx, memory, timer, Kind::PoolTimer) && memory.read_u64(timer + DUE_AT).is_some_and(|due| due < IDLE); // guard: values (OTW's own block, under 4 GiB)
             ok(u64::from(set))
         }
         // (wait, object or NULL, &timeout or NULL): one callback, when the
@@ -532,8 +532,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let block = p(0);
             if object(ctx, block).is_some() {
                 // Its thread stops; a callback under way goes on.
-                crate::win32::waits::unregister(ctx, memory, block, 0);
-                close(ctx, memory, block);
+                crate::win32::waits::unregister(ctx, memory, block, 0); // guard: values (OTW's own block, under 4 GiB)
+                close(ctx, memory, block); // guard: values (OTW's own block, under 4 GiB)
             }
             ok(0)
         }

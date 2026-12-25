@@ -780,7 +780,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // wait on the browser process with an event (#207).
         "UnregisterWait" | "UnregisterWaitEx" => {
             let completion = if name == "UnregisterWaitEx" { p(1) } else { 0 };
-            crate::win32::waits::unregister(ctx, memory, p(0), completion);
+            crate::win32::waits::unregister(ctx, memory, p(0), completion); // guard: values (OTW's wait handle, an event)
             ok(1)
         }
         // ── Another process's memory (a sandbox's broker and its target) ──
@@ -1094,8 +1094,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── Heaps, errors, strings of the native API ──
         "RtlAllocateHeap" => ok(win32(ctx, memory, "KERNEL32.dll", "HeapAlloc", &[p(0), p(1), p(2)]) as u64),
-        "RtlFreeHeap" => ok(win32(ctx, memory, "KERNEL32.dll", "HeapFree", &[p(0), p(1), p(2)]) as u64),
-        "RtlReAllocateHeap" => ok(win32(ctx, memory, "KERNEL32.dll", "HeapReAlloc", &[p(0), p(1), p(2), p(3)]) as u64),
+        // (The block whole: HeapFree and HeapReAlloc are not to take the
+        // heap's block at the low half of one above 4 GiB, #2028.)
+        "RtlFreeHeap" => ok(win32_whole(ctx, memory, "KERNEL32.dll", "HeapFree", &[arg(0), arg(1), arg(2)]) as u64),
+        "RtlReAllocateHeap" => ok(win32_whole(ctx, memory, "KERNEL32.dll", "HeapReAlloc", &[arg(0), arg(1), arg(2), arg(3)]) as u64),
         "RtlGetLastWin32Error" => ok(ctx.shared.borrow().last_error as u64),
         "RtlSetLastWin32Error" => {
             set_error(ctx, p(0));

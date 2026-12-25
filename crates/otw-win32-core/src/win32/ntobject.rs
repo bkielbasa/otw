@@ -309,7 +309,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if (p(4) as i32) <= 0 || (p(3) as i32) < 0 || p(3) > p(4) {
                 return done(STATUS_INVALID_PARAMETER);
             }
-            done(make(ctx, memory, "CreateSemaphoreW", arg(0), arg(2), &[p(3), p(4)], true))
+            done(make(ctx, memory, "CreateSemaphoreW", arg(0), arg(2), &[p(3), p(4)], true)) // guard: values (the counts)
         }
         // (&handle, access, attributes, &maximum size or NULL, page
         // protection, SEC_ flags, file or NULL): CreateFileMapping's
@@ -383,7 +383,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (The previous count through a slot of OTW's, then to the
             // program's whole address.)
             let previous = if arg(2) != 0 { ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0) } else { 0 };
-            let released = kernel(ctx, memory, "ReleaseSemaphore", &[p(0), p(1), previous]) != 0;
+            let released = kernel(ctx, memory, "ReleaseSemaphore", &[p(0), p(1), previous]) != 0; // guard: values (a handle, a count, OTW's slot)
             if previous != 0 {
                 let count = memory.read_u32(previous).unwrap_or(0);
                 if released {
