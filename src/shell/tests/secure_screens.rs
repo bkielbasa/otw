@@ -38,6 +38,10 @@ const ESC: u32 = 0x1B;
 const ENTER: u32 = 0x0D;
 const F4: u32 = 0x73;
 const T: u32 = 0x54;
+const TAB: u32 = 0x09;
+const SPACE: u32 = 0x20;
+const UP: u32 = 0x26;
+const DOWN: u32 = 0x28;
 
 const PROC: u32 = 0x40_9000;
 const MAIN: u32 = 0x10;
@@ -144,6 +148,9 @@ impl Bench {
                 ENTER => Key::Enter,
                 DEL => Key::Delete,
                 F4 => Key::F4,
+                TAB => Key::Tab,
+                UP => Key::Up,
+                DOWN => Key::Down,
                 _ => Key::Char(char::from_u32(vk).unwrap().to_ascii_lowercase()),
             };
             self.f.shell.key(key, mods);
@@ -254,6 +261,40 @@ fn ctrl_alt_del_then_esc_gives_the_program_its_keyboard_back() {
     b.keys(&[(ESC, true), (ESC, false)]);
     assert!(b.f.shell.power_screen().is_none());
     b.takes_the_next_keys("Esc");
+}
+
+/// #2097: the security screen's Cancel has the keyboard focus when it
+/// opens, so Enter closes it, and the program is in front again.
+#[test]
+fn ctrl_alt_del_then_enter_presses_cancel_and_gives_the_program_its_keyboard_back() {
+    let mut b = Bench::new("sas-enter");
+    b.ctrl_alt_del();
+    let screen = b.f.shell.power_screen().cloned().unwrap();
+    let (_, buttons) = screen.layout(b.f.shell.screen);
+    assert_eq!(screen.focused(), Some(buttons.len() - 1), "Cancel, the last button");
+    b.keys(&[(ENTER, true), (ENTER, false)]);
+    assert!(b.f.shell.power_screen().is_none(), "Enter pressed Cancel");
+    b.takes_the_next_keys("Enter");
+}
+
+/// Tab and the arrows move the focus round the buttons (each a redraw),
+/// Space presses the focused one.
+#[test]
+fn ctrl_alt_del_then_tab_and_arrows_move_the_focus_and_space_presses_it() {
+    let mut b = Bench::new("sas-tab");
+    b.ctrl_alt_del();
+    let count = b.f.shell.power_screen().cloned().unwrap().layout(b.f.shell.screen).1.len();
+    let focused = |b: &Bench| b.f.shell.power_screen().and_then(|s| s.focused());
+    b.keys(&[(TAB, true), (TAB, false)]);
+    assert_eq!(focused(&b), Some(0), "round to the first button");
+    b.keys(&[(DOWN, true), (DOWN, false)]);
+    assert_eq!(focused(&b), Some(1));
+    b.keys(&[(UP, true), (UP, false), (UP, true), (UP, false)]);
+    assert_eq!(focused(&b), Some(count - 1), "back round to Cancel");
+    assert!(!b.in_front(), "the screen still up");
+    b.keys(&[(SPACE, true), (SPACE, false)]);
+    assert!(b.f.shell.power_screen().is_none(), "Space pressed Cancel");
+    b.takes_the_next_keys("Space");
 }
 
 /// The same with the screen's Cancel clicked.

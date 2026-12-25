@@ -55,8 +55,9 @@ pub enum Holding {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
     /// Ctrl+Alt+Del: what the user can do (`user`: someone is logged on,
-    /// who can lock the computer or log off).
-    Options { sleep: bool, user: bool },
+    /// who can lock the computer or log off); `focus`: the button with the
+    /// keyboard focus (an index into its buttons; Cancel at first).
+    Options { sleep: bool, user: bool, focus: usize },
     /// The session ends: programs are being closed.
     Ending { ending: Ending, programs: usize },
     /// Programs hold it up.
@@ -83,10 +84,29 @@ const CARD_WIDTH: i32 = 380;
 const BUTTON_HEIGHT: i32 = 30;
 
 impl Screen {
+    /// The security screen, its Cancel the default button (Enter on it
+    /// closes the screen).
+    pub fn options(sleep: bool, user: bool) -> Self {
+        let mut screen = Screen::Options { sleep, user, focus: 0 };
+        let cancel = screen.buttons().len() - 1;
+        if let Screen::Options { focus, .. } = &mut screen {
+            *focus = cancel;
+        }
+        screen
+    }
+
+    /// The button with the keyboard focus, if the screen has one.
+    pub fn focused(&self) -> Option<usize> {
+        match self {
+            Screen::Options { focus, .. } => Some(*focus),
+            _ => None,
+        }
+    }
+
     /// The buttons and what each chooses, top to bottom.
     fn buttons(&self) -> Vec<(&'static str, Choice)> {
         match self {
-            Screen::Options { sleep, user } => {
+            Screen::Options { sleep, user, .. } => {
                 let mut list = if *user { vec![("Lock", Choice::Lock), ("Log off", Choice::LogOff)] } else { Vec::new() };
                 if *sleep {
                     list.push(("Sleep", Choice::Sleep));
@@ -161,8 +181,27 @@ impl Screen {
         }
     }
 
-    pub fn key(&self, key: Key, _mods: Mods) -> Choice {
-        match (self, key) {
+    pub fn key(&mut self, key: Key, mods: Mods) -> Choice {
+        let count = self.buttons().len();
+        if let Screen::Options { focus, .. } = self {
+            // Tab and the arrows move the focus round the buttons; Enter
+            // and Space press the one that has it.
+            let step = match key {
+                Key::Tab if mods.shift => Some(count - 1),
+                Key::Tab | Key::Down | Key::Right => Some(1),
+                Key::Up | Key::Left => Some(count - 1),
+                _ => None,
+            };
+            if let Some(step) = step {
+                *focus = (*focus + step) % count;
+                return Choice::Redraw;
+            }
+            if matches!(key, Key::Enter | Key::Char(' ')) {
+                let at = *focus;
+                return self.buttons().get(at).map_or(Choice::Nothing, |b| b.1);
+            }
+        }
+        match (&*self, key) {
             (Screen::Ending { .. }, _) => Choice::Nothing,
             (_, Key::Escape) => Choice::Cancel,
             (Screen::Blocked { .. }, Key::Enter) => Choice::Force,
@@ -196,6 +235,10 @@ impl Screen {
                 theme::rounded_box(p, *rect, s.px(4), theme::raised(), theme::border());
             }
             p.utext_sized(rect.left + (rect.width() - glyphs::width_sized(label, false, size)) / 2, rect.top + s.px(8), label, if strong { 0xFFFFFF } else { theme::text() }, false, size);
+            // The keyboard's button: the shell's focus ring round it.
+            if self.focused() == Some(index) {
+                theme::outline(p, rect.inflate(s.px(2), s.px(2)), theme::accent());
+            }
         }
     }
 }
@@ -210,7 +253,7 @@ mod tests {
 
     #[test]
     fn options_buttons_and_keys() {
-        let screen = Screen::Options { sleep: true, user: true };
+        let mut screen = Screen::options(true, true);
         let (_, rects) = screen.layout((1024, 768));
         let labels: Vec<_> = screen.buttons().into_iter().map(|(l, _)| l).collect();
         assert_eq!(labels, ["Lock", "Log off", "Sleep", "Restart", "Shut down", "Cancel"]);
@@ -220,20 +263,78 @@ mod tests {
         assert_eq!(screen.key(Key::Escape, Mods::default()), Choice::Cancel);
         assert_eq!(screen.key(Key::Char('r'), Mods::default()), Choice::Restart);
         // Without S3 there is no Sleep.
-        let screen = Screen::Options { sleep: false, user: true };
+        let mut screen = Screen::options(false, true);
         assert!(!screen.buttons().iter().any(|(_, c)| *c == Choice::Sleep));
         assert_eq!(screen.key(Key::Char('s'), Mods::default()), Choice::Nothing);
         // No one logged on: nothing to lock.
-        let screen = Screen::Options { sleep: false, user: false };
+        let mut screen = Screen::options(false, false);
         assert_eq!(screen.buttons()[0].0, "Restart");
         assert_eq!(screen.key(Key::Char('l'), Mods::default()), Choice::Nothing);
+    }
+
+    /// The security screen's keyboard focus: Cancel at first, so Enter
+    /// (and Space) closes the screen; Tab and Down / Right move it to the
+    /// next button, Shift+Tab and Up / Left to the one before, round the
+    /// ends; Enter then presses the focused button.
+    #[test]
+    fn the_security_screen_has_a_focused_button_the_keys_move_and_press() {
+        let none = Mods::default();
+        let shift = Mods { shift: true, ..Mods::default() };
+        let mut screen = Screen::options(true, true);
+        assert_eq!(screen.focused(), Some(5), "Cancel");
+        assert_eq!(screen.clone().key(Key::Enter, none), Choice::Cancel);
+        assert_eq!(screen.clone().key(Key::Char(' '), none), Choice::Cancel);
+        assert_eq!(screen.key(Key::Tab, none), Choice::Redraw);
+        assert_eq!(screen.focused(), Some(0), "round to Lock");
+        assert_eq!(screen.clone().key(Key::Enter, none), Choice::Lock);
+        assert_eq!(screen.key(Key::Down, none), Choice::Redraw);
+        assert_eq!(screen.key(Key::Right, none), Choice::Redraw);
+        assert_eq!(screen.focused(), Some(2));
+        assert_eq!(screen.clone().key(Key::Char(' '), none), Choice::Sleep);
+        assert_eq!(screen.key(Key::Tab, shift), Choice::Redraw);
+        assert_eq!(screen.key(Key::Up, none), Choice::Redraw);
+        assert_eq!(screen.key(Key::Left, none), Choice::Redraw);
+        assert_eq!(screen.focused(), Some(5), "round back to Cancel");
+        // Without a user and Sleep: three buttons, Cancel the third.
+        let mut screen = Screen::options(false, false);
+        assert_eq!(screen.focused(), Some(2));
+        screen.key(Key::Up, none);
+        assert_eq!(screen.key(Key::Enter, none), Choice::ShutDown);
+        // The letters still choose whatever has the focus.
+        assert_eq!(screen.key(Key::Char('r'), none), Choice::Restart);
+        // The other screens have no focus to move.
+        let mut blocked = Screen::Blocked { ending: Ending::LogOff, programs: Vec::new() };
+        assert_eq!((blocked.focused(), blocked.key(Key::Tab, none)), (None, Choice::Nothing));
+    }
+
+    /// The focus ring: drawn round the focused button only, in the
+    /// shell's accent, outside the button.
+    #[test]
+    fn the_focused_button_is_drawn_with_a_ring_round_it() {
+        use crate::win32::gfx::{Region, Surface};
+        crate::win32::dpi::set_shell_dpi(96);
+        let size = (800, 600);
+        let mut screen = Screen::options(false, true);
+        let (_, rects) = screen.layout(size);
+        let ring_at = |screen: &Screen, rect: Rect| {
+            let mut surface = Surface::new(size.0, size.1, 24);
+            let mut p = Painter { clip: Region::from_rect(Rect::sized(0, 0, size.0, size.1)), surface: &mut surface, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
+            screen.paint(&mut p, size);
+            surface.get(rect.left - 2, rect.top + rect.height() / 2)
+        };
+        let cancel = *rects.last().unwrap();
+        assert_eq!(ring_at(&screen, cancel), Some(theme::accent()), "Cancel's ring");
+        assert_ne!(ring_at(&screen, rects[0]), Some(theme::accent()), "none round Lock");
+        screen.key(Key::Tab, Mods::default());
+        assert_eq!(ring_at(&screen, rects[0]), Some(theme::accent()), "the ring moved to Lock");
+        assert_ne!(ring_at(&screen, cancel), Some(theme::accent()));
     }
 
     #[test]
     fn the_screens_are_laid_out_at_the_shells_scale_and_clicked_where_drawn() {
         use crate::win32::dpi;
         let size = (1920, 1080);
-        let screen = Screen::Options { sleep: true, user: true };
+        let screen = Screen::options(true, true);
         dpi::set_shell_dpi(96);
         assert_eq!(screen.layout(size).0.width(), CARD_WIDTH);
         for (dpi, percent) in [(120, 125), (144, 150)] {
@@ -253,7 +354,7 @@ mod tests {
 
     #[test]
     fn blocked_names_the_programs() {
-        let screen = Screen::Blocked { ending: Ending::Restart, programs: vec![("Notepad".into(), Holding::Refused), ("Hung".into(), Holding::NotResponding)] };
+        let mut screen = Screen::Blocked { ending: Ending::Restart, programs: vec![("Notepad".into(), Holding::Refused), ("Hung".into(), Holding::NotResponding)] };
         let (title, lines) = screen.lines();
         assert_eq!(title, "Programs are still running");
         assert!(lines[0].contains("These 2 programs"));
@@ -264,7 +365,7 @@ mod tests {
         assert_eq!(screen.buttons()[0].0, "Restart anyway");
         assert_eq!(screen.key(Key::Enter, Mods::default()), Choice::Force);
         // While programs close, nothing to press.
-        let ending = Screen::Ending { ending: Ending::ShutDown, programs: 2 };
+        let mut ending = Screen::Ending { ending: Ending::ShutDown, programs: 2 };
         assert_eq!(ending.key(Key::Escape, Mods::default()), Choice::Nothing);
         assert_eq!(ending.lines().0, "Shutting down...");
     }

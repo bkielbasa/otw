@@ -52,7 +52,7 @@ impl Shell {
         if self.login.is_none() && self.power.is_none() {
             self.commit_rename();
             self.menu = None;
-            self.power = Some(power::Screen::Options { sleep: self.can_sleep, user: self.user.is_some() });
+            self.power = Some(power::Screen::options(self.can_sleep, self.user.is_some()));
         }
     }
 

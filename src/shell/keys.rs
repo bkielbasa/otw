@@ -97,7 +97,7 @@ impl Shell {
     fn key_now(&mut self, key: Key, mods: Mods) -> bool {
         // A text box's caret shows at once, its blink begun again (#647).
         self.caret_restart();
-        if let Some(screen) = &self.power {
+        if let Some(screen) = &mut self.power {
             let choice = screen.key(key, mods);
             return self.power_chosen(choice);
         }
