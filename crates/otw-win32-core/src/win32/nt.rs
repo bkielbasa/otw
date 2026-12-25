@@ -2067,7 +2067,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(done, 0);
             let function = if write { "WriteFile" } else { "ReadFile" };
             let whole = [arg(0), arg(5), u64::from(p(6)), u64::from(done), 0];
-            let succeeded = crate::win32::x64::with_whole(ctx, &whole, || win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(5), p(6), done, 0])) != 0;
+            // (A pipe's end is `ipc`'s: KERNEL32's plain ReadFile read it
+            // as an empty file, STATUS_END_OF_FILE, #2131.)
+            let succeeded = crate::win32::x64::with_whole(ctx, &whole, || match crate::win32::ipc::call(ctx, memory, function, &whole) {
+                Some(outcome) => outcome.wide.map_or(outcome.value, |w| w as u32),
+                None => win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(5), p(6), done, 0]),
+            }) != 0;
             let count = memory.read_u32(done).unwrap_or(0);
             ctx.shared.borrow_mut().heap.free(done);
             let status = match (succeeded, write) {
@@ -2086,8 +2091,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // (eof1191.c measured ReadFile so; NtReadFile is what it calls.)
                 crate::win32::crt::seek_file(ctx, p(0), before as i64, 0);
             }
-            // IO_STATUS_BLOCK: the status (pointer-sized), the bytes moved.
-            if arg(4) != 0 {
+            // IO_STATUS_BLOCK: the status (pointer-sized), the bytes moved;
+            // a pipe whose other end closed leaves it as it was
+            // (`pipe2131.c` ntread).
+            if arg(4) != 0 && status != 0xC000_014B {
                 crate::win32::ntfile::query::write_io_status_at(memory, arg(4), status as u32, u64::from(count));
             }
             ok(status)

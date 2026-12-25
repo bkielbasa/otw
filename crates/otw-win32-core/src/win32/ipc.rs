@@ -2876,6 +2876,8 @@ mod mailslot_high_tests;
 #[cfg(test)]
 mod pipe_high_tests;
 #[cfg(test)]
+mod libuv2131_tests;
+#[cfg(test)]
 mod message_tests;
 #[cfg(test)]
 mod overlapped1913_tests;

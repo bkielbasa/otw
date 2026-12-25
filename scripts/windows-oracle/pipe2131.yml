@@ -1,0 +1,44 @@
+# A pipe's reads when its other end goes away, RtlNtStatusToDosError, and
+# the memory and thread calls V8 relies on (#2131).
+name: pipe2131
+on:
+  push:
+    branches: [ci-2131]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT pipe2131.c /Febin/pipe2131-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT vm2131.c /Febin/vm2131-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\pipe2131-x64.exe > out\pipe2131-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\pipe2131-x64.txt
+          cmd /c "bin\pipe2131-x64.exe status > out\status2131-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\status2131-x64.txt
+          cmd /c "bin\pipe2131-x64.exe dlls > out\dlls2131-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dlls2131-x64.txt
+          cmd /c "bin\vm2131-x64.exe > out\vm2131-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\vm2131-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipe2131-${{ matrix.os }}
+          path: scripts/windows-oracle/out

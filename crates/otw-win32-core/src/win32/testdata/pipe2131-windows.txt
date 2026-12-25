@@ -1,0 +1,23 @@
+pending-zero read ret=0 gle=997 got=0 internal=00000103 high=0
+pending-zero gqcs ret=0 gle=109 bytes=0 key=2131 ours=1 internal=c000014b dos=109
+pending-zero gor ret=0 gle=109 got=0 internal=c000014b high=0
+pending-zero again ret=0 gle=109 got=0 internal=00000103 high=0
+pending-zero gqcs ret=0 gle=258 bytes=43690 key=0 ours=0 internal=00000000 dos=0
+late-zero read ret=0 gle=109 got=0 internal=00000103 high=0
+late-zero gqcs ret=0 gle=258 bytes=43690 key=0 ours=0 internal=00000000 dos=0
+late-data read ret=0 gle=109 got=0 internal=00000103 high=0
+late-data gqcs ret=0 gle=258 bytes=43690 key=0 ours=0 internal=00000000 dos=0
+data-then-close zero ret=1 gle=0 got=0 internal=00000000 high=0
+data-then-close gqcs ret=1 gle=0 bytes=0 key=2131 ours=1 internal=00000000 dos=0
+data-then-close peek ret=1 gle=0 avail=5
+data-then-close data ret=1 gle=0 got=5 internal=00000000 high=5
+data-then-close gqcs ret=1 gle=0 bytes=5 key=2131 ours=1 internal=00000000 dos=0
+data-then-close zero2 ret=0 gle=109 got=0 internal=00000103 high=0
+data-then-close gqcs ret=0 gle=258 bytes=43690 key=0 ours=0 internal=00000000 dos=0
+data-then-close peek2 ret=0 gle=109 avail=43690
+child-exit read ret=0 gle=997 got=0 internal=00000103 high=0
+child-exit gqcs ret=0 gle=109 bytes=0 key=2131 ours=1 internal=c000014b dos=109
+sync-zero read ret=0 gle=109 got=0 internal=00000000 high=0
+sync-data read ret=0 gle=109 got=0 internal=00000000 high=0
+peek ret=0 gle=109 avail=43690
+ntread status=c000014b iosb=00001111 info=2222
