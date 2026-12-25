@@ -88,9 +88,9 @@ pub fn input_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: Gu
         Some(WH_KEYBOARD) => {
             // wParam: the virtual key; lParam: the key message's.
             let vk = message.wparam & 0xFFFF;
-            let refused = call_hooks(ctx, memory, WH_KEYBOARD, code, vk, message.lparam).is_some_and(|r| r != 0);
+            let refused = call_hooks(ctx, memory, WH_KEYBOARD, code, vk, u64::from(message.lparam)).is_some_and(|r| r != 0);
             if refused && hooked(ctx, memory, WH_CBT) {
-                let _ = call_hooks(ctx, memory, WH_CBT, HCBT_KEYSKIPPED, vk, message.lparam);
+                let _ = call_hooks(ctx, memory, WH_CBT, HCBT_KEYSKIPPED, vk, u64::from(message.lparam));
             }
             refused
         }
@@ -99,12 +99,13 @@ pub fn input_refused(ctx: &ApiContext, memory: &mut dyn GuestMemory, message: Gu
             if hook == 0 {
                 return false;
             }
+            // (MOUSEHOOKSTRUCTEX in OTW's scratch memory, below 4 GiB.)
             write_mouse_hook(ctx, memory, hook, message);
-            let refused = call_hooks(ctx, memory, WH_MOUSE, code, message.message, hook).is_some_and(|r| r != 0);
+            let refused = call_hooks(ctx, memory, WH_MOUSE, code, message.message, u64::from(hook)).is_some_and(|r| r != 0);
             if refused && hooked(ctx, memory, WH_CBT) {
                 // Filled again: the hook may have changed it (Wine's).
                 write_mouse_hook(ctx, memory, hook, message);
-                let _ = call_hooks(ctx, memory, WH_CBT, HCBT_CLICKSKIPPED, message.message, hook);
+                let _ = call_hooks(ctx, memory, WH_CBT, HCBT_CLICKSKIPPED, message.message, u64::from(hook));
             }
             user::free_scratch(ctx, hook);
             refused
@@ -150,8 +151,8 @@ pub fn filtered(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
 /// CallMsgFilter(msg, code): WH_SYSMSGFILTER hooks, then (unless one took
 /// it) WH_MSGFILTER ones, with the MSG at `msg`. Whether one took it
 /// (answered nonzero): the loop then neither translates nor dispatches
-/// it.
-pub fn call_msg_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, code: u32) -> bool {
+/// it. `msg` whole: a 64-bit program's may be above 4 GiB (#2062).
+pub fn call_msg_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u64, code: u32) -> bool {
     if !filtered(ctx, memory) {
         return false;
     }
@@ -159,7 +160,7 @@ pub fn call_msg_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32,
         || (hooked(ctx, memory, WH_MSGFILTER) && call_hooks(ctx, memory, WH_MSGFILTER, code, 0, msg).is_some_and(|r| r != 0));
     if taken {
         // A key the hook took is never translated: its characters go.
-        let message = user::read_message(memory, msg);
+        let message = user::read_message_at(memory, msg);
         if matches!(message.message, user::WM_KEYDOWN | user::WM_SYSKEYDOWN) {
             user::drop_key_chars(&mut ctx.shared.borrow_mut().gui, message.hwnd, message.lparam);
         }
@@ -178,7 +179,7 @@ pub fn filter_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32,
         return false;
     }
     user::write_message(ctx, memory, msg, message);
-    let taken = call_msg_filter(ctx, memory, msg, code);
+    let taken = call_msg_filter(ctx, memory, u64::from(msg), code);
     user::free_scratch(ctx, msg);
     taken
 }

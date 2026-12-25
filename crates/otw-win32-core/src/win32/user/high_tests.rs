@@ -266,3 +266,72 @@ fn string_calls_read_write_and_return_pointers_above_4_gib_whole() {
     assert_eq!((m.read_u64_at(lo), m.read_u64_at(hi)), (Some(1), Some(2)));
     low_half_untouched(&m);
 }
+
+/// The hook procedures get a 64-bit program's MSG above 4 GiB whole
+/// (WH_GETMESSAGE from PeekMessage, WH_MSGFILTER from CallMsgFilter and
+/// IsDialogMessage; DispatchMessage reads it there, and a wide wParam or
+/// lParam in it reaches the window procedure whole), CallNextHookEx hands
+/// on its wParam and lParam whole,
+/// WH_CALLWNDPROC's CWPSTRUCT (x64: lParam at 0, wParam at 8, message at
+/// 16, hwnd at 24) holds a message's whole values, and HCBT_CREATEWND's
+/// CBT_CREATEWND, in OTW's scratch memory, points at its CREATESTRUCT
+/// zero-extended (#2062).
+#[test]
+fn hooks_are_given_and_hand_on_structures_above_4_gib_whole() {
+    const GETMSG_FIRST: u64 = 0x40_2000;
+    const GETMSG_LAST: u64 = 0x40_2100;
+    const FILTER: u64 = 0x40_2200;
+    const CALLWNDPROC: u64 = 0x40_2300;
+    const CBT: u64 = 0x40_2400;
+    let (ctx, mut m) = x64();
+    let hwnd = high_window(&ctx, &mut m);
+    let me = u64::from(m.current_thread());
+    let first = user32(&ctx, &mut m, "SetWindowsHookExA", &[3, GETMSG_FIRST, 0, me]);
+    let last = user32(&ctx, &mut m, "SetWindowsHookExA", &[3, GETMSG_LAST, 0, me]);
+    assert!(first != 0 && last != 0);
+    assert_eq!(user32(&ctx, &mut m, "PostMessageA", &[hwnd, 0x0401, 7, 9]), 1);
+    let msg = HEAP + 0x800;
+    m.write_bytes_at(msg, &[0xAA; 48]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "PeekMessageA", &[msg, hwnd, 0x0401, 0x0401, 1]), 1);
+    let calls = m.take_calls();
+    assert!(calls.contains(&(GETMSG_LAST, vec![0, 1, msg])), "{calls:x?}");
+    // DispatchMessage reads the MSG up there, not at its low half.
+    let _ = user32(&ctx, &mut m, "DispatchMessageA", &[msg]);
+    assert_eq!(m.take_calls(), vec![(0x40_1000, vec![hwnd, 0x0401, 7, 9])]);
+    let other = HEAP + 0x880;
+    m.write_bytes_at(other, &[0; 48]).unwrap();
+    for (offset, value) in [(0, hwnd), (8, 0x0403), (16, HEAP + 1), (24, HEAP + 2)] {
+        m.write_u64_at(other + offset, value).unwrap();
+    }
+    let _ = user32(&ctx, &mut m, "DispatchMessageA", &[other]);
+    assert_eq!(m.take_calls(), vec![(0x40_1000, vec![hwnd, 0x0403, HEAP + 1, HEAP + 2])]);
+    // CallNextHookEx outside the hooks: the ones after `last`, with the
+    // program's values whole.
+    let wide = HEAP + 0x55;
+    let _ = user32(&ctx, &mut m, "CallNextHookEx", &[last, 0, wide, msg]);
+    assert_eq!(m.take_calls(), vec![(GETMSG_FIRST, vec![0, wide, msg])]);
+    // WH_MSGFILTER (-1): CallMsgFilterA's MSG and IsDialogMessageA's.
+    assert_ne!(user32(&ctx, &mut m, "SetWindowsHookExA", &[u64::MAX, FILTER, 0, me]), 0);
+    assert_eq!(user32(&ctx, &mut m, "CallMsgFilterA", &[msg, 0x4000]), 1);
+    assert_eq!(m.take_calls(), vec![(FILTER, vec![0x4000, 0, msg])]);
+    assert_eq!(user32(&ctx, &mut m, "IsDialogMessageA", &[hwnd, msg]), 1);
+    assert!(m.take_calls().contains(&(FILTER, vec![0, 0, msg])));
+    // WH_CALLWNDPROC: the CWPSTRUCT holds SendMessage's values whole.
+    assert_ne!(user32(&ctx, &mut m, "SetWindowsHookExA", &[4, CALLWNDPROC, 0, me]), 0);
+    let (w, l) = (HEAP + 0x11, HEAP + 0x22);
+    let _ = user32(&ctx, &mut m, "SendMessageA", &[hwnd, 0x0402, w, l]);
+    let calls = m.take_calls();
+    let cwp = calls.iter().find(|c| c.0 == CALLWNDPROC).map(|c| c.1[2]).expect("the hook is called");
+    assert!(cwp < 1 << 32, "OTW's own structure: {cwp:#x}");
+    assert_eq!((m.read_u64_at(cwp), m.read_u64_at(cwp + 8)), (Some(l), Some(w)));
+    assert_eq!((m.read_u32_at(cwp + 16), m.read_u64_at(cwp + 24)), (Some(0x0402), Some(hwnd)));
+    // WH_CBT's HCBT_CREATEWND (it answers 1: the window is refused).
+    assert_ne!(user32(&ctx, &mut m, "SetWindowsHookExA", &[5, CBT, 0, me]), 0);
+    let class = put(&mut m, HEAP + 0xA00, "OtwHighClass");
+    assert_eq!(user32(&ctx, &mut m, "CreateWindowExA", &[0, class, 0, 0, 0, 0, 10, 10, 0, 0, 0, 0]), 0);
+    let calls = m.take_calls();
+    let cbt = calls.iter().find(|c| c.0 == CBT && c.1[0] == 3).map(|c| c.1[2]).expect("HCBT_CREATEWND");
+    let cs = m.read_u64_at(cbt).unwrap();
+    assert!(cs != 0 && cs < 1 << 32, "lpcs zero-extended: {cs:#x}");
+    low_half_untouched(&m);
+}

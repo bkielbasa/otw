@@ -636,9 +636,10 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) -> u3
     if std::env::var_os("OTW_TRACE_HOOKS").is_some() {
         eprintln!("[hook] low-level {} w={:#x} {:?} on thread {}", request.kind, request.wparam, request.fields, request.thread);
     }
-    // (No hook of the kind left here: the threads after it, #815.)
-    let answer = crate::win32::user::call_hooks(ctx, memory, request.kind, 0, request.wparam, at)
-        .or_else(|| hand_on(ctx, memory, request.kind, request.wparam, at))
+    // (No hook of the kind left here: the threads after it, #815. The
+    // structure is in OTW's scratch memory, below 4 GiB.)
+    let answer = crate::win32::user::call_hooks(ctx, memory, request.kind, 0, request.wparam, u64::from(at))
+        .or_else(|| hand_on(ctx, memory, request.kind, request.wparam, u64::from(at)))
         .unwrap_or(0);
     crate::win32::user::free_scratch(ctx, at);
     answer
@@ -662,7 +663,9 @@ const HAND_ON_NAP_MS: u32 = 2;
 /// hook handed it on, and the calling thread waits for their answer,
 /// which CallNextHookEx returns. None outside such a request, or with no
 /// thread after it: the chain ends here (CallNextHookEx returns 0).
-pub fn hand_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, wparam: u32, lparam: u32) -> Option<u32> {
+/// `lparam` whole: a 64-bit hook may hand on a copy of its own above
+/// 4 GiB (#2062).
+pub fn hand_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, wparam: u32, lparam: u64) -> Option<u32> {
     if !pending() {
         return None;
     }
@@ -672,7 +675,7 @@ pub fn hand_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, wparam
         0 => None,
         at => {
             let layout = if kind == WH_KEYBOARD_LL { KBDLLHOOKSTRUCT } else { MSLLHOOKSTRUCT };
-            let view = crate::win32::x64::View::new(memory, &layout, at);
+            let view = crate::win32::x64::View::new_at(memory, &layout, at);
             let count = if kind == WH_KEYBOARD_LL { 5 } else { 6 };
             Some((0..count).map(|index| if index == count - 1 { view.get(memory, index) } else { u64::from(view.get32(memory, index)) }).collect::<Vec<u64>>())
         }

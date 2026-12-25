@@ -241,13 +241,13 @@ fn program_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temp
 /// (WM_NCCREATE, WM_CREATE, a WH_CBT hook's HCBT_CREATEWND) with its
 /// window name in its program form (`program_form`), #788. The structure
 /// is the window's own: what the call changes in it stays.
-pub fn with_program_names<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cs: u32, call: impl FnOnce(&mut dyn GuestMemory) -> R) -> R {
+pub fn with_program_names<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cs: u64, call: impl FnOnce(&mut dyn GuestMemory) -> R) -> R {
     if cs < 0x10000 || ctx.shared.borrow().gui.wide_arg.is_none() {
         return call(memory);
     }
     let mut temps = Temps::default();
     let layout = crate::win32::x64::CREATESTRUCT;
-    let view = crate::win32::x64::View::new(memory, &layout, cs);
+    let view = crate::win32::x64::View::new_at(memory, &layout, cs);
     let mut swapped = Vec::new();
     let mut previous = None;
     for index in [9, 10] {
@@ -280,10 +280,17 @@ pub fn with_program_names<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cs:
 /// (CreateWindowExW's whole, an ANSI caller's through the code page), as
 /// Windows gives a hook set with SetWindowsHookExW (Wine's
 /// call_hook_AtoW). What the hook changes in the copy (place, size,
-/// style, hwndInsertAfter) goes back to the window's own.
-pub fn with_wide_create<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cbt: u32, call: impl FnOnce(&mut dyn GuestMemory, u32) -> R) -> R {
+/// style, hwndInsertAfter) goes back to the window's own. `cbt` whole: a
+/// 64-bit program may hand CallNextHookEx one of its own above 4 GiB
+/// (#2062); one whose CREATESTRUCT is above 4 GiB is handed as it is (the
+/// conversion takes 32-bit addresses). The copies are in OTW's scratch
+/// memory below 4 GiB, their pointers zero-extended.
+pub fn with_wide_create<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cbt: u64, call: impl FnOnce(&mut dyn GuestMemory, u64) -> R) -> R {
     let layout = crate::win32::x64::CBT_CREATEWND;
-    let cs = crate::win32::x64::View::new(memory, &layout, cbt).get32(memory, 0);
+    let cs = crate::win32::x64::View::new_at(memory, &layout, cbt).get(memory, 0);
+    let Ok(cs) = u32::try_from(cs) else {
+        return call(memory, cbt);
+    };
     let mut temps = Temps::default();
     let size = layout.size(memory.ptr_size() == 8);
     let copy = if cs < 0x10000 { 0 } else { temps.zeroed(ctx, memory, size) };
@@ -293,13 +300,13 @@ pub fn with_wide_create<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cbt: 
     }
     let mut result = None;
     convert_message(ctx, memory, true, 0, WM_CREATE, 0, cs, |memory, _, wide_cs| {
-        let original = crate::win32::x64::View::new(memory, &layout, cbt);
+        let original = crate::win32::x64::View::new_at(memory, &layout, cbt);
         let view = crate::win32::x64::View::new(memory, &layout, copy);
-        view.set(memory, 0, wide_cs);
+        view.set_wide(memory, 0, u64::from(wide_cs));
         let after = original.get(memory, 1);
         view.set_wide(memory, 1, after);
-        result = Some(call(memory, copy));
-        create_fields_back(memory, copy, cbt);
+        result = Some(call(memory, u64::from(copy)));
+        create_fields_back(memory, u64::from(copy), cbt);
         0
     });
     temps.free(ctx);
@@ -309,20 +316,20 @@ pub fn with_wide_create<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, cbt: 
 /// Copy what a hook may change in a CBT_CREATEWND (hwndInsertAfter) and
 /// its CREATESTRUCT (all but the names) from the one at `from` to the one
 /// at `to`: a Unicode hook's copy and the window's own (#793).
-pub fn create_fields_back(memory: &mut dyn GuestMemory, from: u32, to: u32) {
+pub fn create_fields_back(memory: &mut dyn GuestMemory, from: u64, to: u64) {
     if from == to || from < 0x10000 || to < 0x10000 {
         return;
     }
     let cbt = crate::win32::x64::CBT_CREATEWND;
-    let (source, target) = (crate::win32::x64::View::new(memory, &cbt, from), crate::win32::x64::View::new(memory, &cbt, to));
+    let (source, target) = (crate::win32::x64::View::new_at(memory, &cbt, from), crate::win32::x64::View::new_at(memory, &cbt, to));
     let after = source.get(memory, 1);
     target.set_wide(memory, 1, after);
-    let (from_cs, to_cs) = (source.get32(memory, 0), target.get32(memory, 0));
+    let (from_cs, to_cs) = (source.get(memory, 0), target.get(memory, 0));
     if from_cs == to_cs || from_cs < 0x10000 || to_cs < 0x10000 {
         return;
     }
     let layout = crate::win32::x64::CREATESTRUCT;
-    let (source, target) = (crate::win32::x64::View::new(memory, &layout, from_cs), crate::win32::x64::View::new(memory, &layout, to_cs));
+    let (source, target) = (crate::win32::x64::View::new_at(memory, &layout, from_cs), crate::win32::x64::View::new_at(memory, &layout, to_cs));
     for index in (0..12).filter(|index| !matches!(index, 9 | 10)) {
         let value = source.get(memory, index);
         target.set_wide(memory, index, value);
@@ -419,7 +426,7 @@ fn program_text(
         temps.free(ctx);
         result
     } else if lparam != 0 && matches!(msg, WM_CREATE | WM_NCCREATE) {
-        with_program_names(ctx, memory, lparam, |memory| call(memory, lparam))
+        with_program_names(ctx, memory, u64::from(lparam), |memory| call(memory, lparam))
     } else if lparam != 0 && matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT) {
         ctx.shared.borrow_mut().gui.wide_reply = None;
         let result = call(memory, lparam);

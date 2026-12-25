@@ -1427,7 +1427,8 @@ pub(super) fn dispatch_call(
         }
         "CallNextHookEx" => ok(call_next_hook(ctx, memory, args).unwrap_or(0)),
         // WH_SYSMSGFILTER, then WH_MSGFILTER (#802).
-        "CallMsgFilterA" => ok(u32::from(crate::win32::inputhook::call_msg_filter(ctx, memory, args[0], args[1]))),
+        // (The MSG whole, #2062.)
+        "CallMsgFilterA" => ok(u32::from(crate::win32::inputhook::call_msg_filter(ctx, memory, arg(0), args[1]))),
         "SetTimer" => {
             // A UINT_PTR: a 64-bit program's id whole (#307).
             let id = crate::win32::x64::whole(ctx, args[1]);

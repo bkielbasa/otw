@@ -286,6 +286,8 @@ GUARDED = {
     "wvsprintfA", "UnpackDDElParam", "GetMessageA", "PeekMessageA", "TranslateMessage",
     "DispatchMessageA", "BeginPaint", "EndPaint", "GetScrollRange", "GetScrollInfo", "SetScrollInfo",
     "CharPrevW",
+    # USER32: the hooks' MSGs and CallNextHookEx's values (#2062).
+    "CallNextHookEx", "CallMsgFilterA", "CallMsgFilterW", "IsDialogMessageA",
     # GDI32: DCs by name, pens, brushes, fonts, bitmaps and DIBs, regions,
     # palettes, points, text and its metrics (#2028).
     "CreateDCA", "CreateICA", "CreatePenIndirect", "CreateBrushIndirect", "CreateFontIndirectA",

@@ -744,16 +744,23 @@ fn retrieves_msg(name: &str, args: &[u64]) -> Option<bool> {
 /// message posted or sent with a wide parameter is noted in flight.
 fn wide_args(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Vec<u64> {
     if let Some(index) = reads_msg(name) {
-        // (The MSG whole: it may be above 4 GiB, #2028.)
+        // (The MSG whole: it may be above 4 GiB, #2028.) A wide wParam or
+        // lParam of its message is in flight for the window procedure it
+        // is delivered to; the call's own arguments are kept for
+        // `whole_arg`, so that the MSG's pointer above 4 GiB is read whole
+        // too (#2062: they were the message's alone, or none, and
+        // DispatchMessage and IsDialogMessage read a MSG up there at its
+        // low half).
         let msg = args.get(index).copied().unwrap_or(0);
         if msg != 0 {
             let view = View::new_at(memory, &MSG, msg);
             let (wparam, lparam) = (view.get(memory, 2), view.get(memory, 3));
             if !fits(wparam) || !fits(lparam) {
-                return vec![view.get(memory, 0), view.get(memory, 1), wparam, lparam];
+                let (hwnd, message) = (view.get32(memory, 0), view.get32(memory, 1));
+                in_flight(ctx, hwnd, message, wparam, lparam);
             }
         }
-        return Vec::new();
+        return if args.iter().all(|&value| fits(value)) { Vec::new() } else { args.to_vec() };
     }
     if args.iter().all(|&value| fits(value)) {
         return Vec::new();
@@ -1278,24 +1285,10 @@ pub fn call_proc(
 
 /// Call a 64-bit hook procedure: CBT window creation passes a structure
 /// pointing to a CREATESTRUCT; window-procedure hooks pass the message.
-pub fn call_hook(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    proc_va: u32,
-    _kind: i32,
-    code: u32,
-    wparam: u32,
-    lparam: u32,
-) -> Option<u32> {
-    // CallNextHookEx(hook, code, wParam, lParam) hands on the program's
-    // values whole (#283).
-    let (wparam, lparam) = {
-        let shared = ctx.shared.borrow();
-        let args = &shared.wide_data.args;
-        args.windows(3)
-            .find(|w| w[0] as u32 == code && w[1] as u32 == wparam && w[2] as u32 == lparam)
-            .map_or((u64::from(wparam), u64::from(lparam)), |w| (w[1], w[2]))
-    };
+/// wParam and lParam whole as the chain has them: CallNextHookEx hands on
+/// the program's (#283), WH_GETMESSAGE and WH_MSGFILTER the program's MSG
+/// wherever it is (#2062).
+pub fn call_hook(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_va: u32, code: u32, wparam: u64, lparam: u64) -> Option<u32> {
     let result = memory.call_guest_wide(proc_va, &[u64::from(code), wparam, lparam])?;
     Some(give_back(ctx, result))
 }

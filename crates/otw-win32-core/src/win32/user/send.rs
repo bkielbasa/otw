@@ -1209,8 +1209,7 @@ pub(super) fn get_message_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
         }
     }
     if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
-        // (The hooks take a 32-bit lParam: a MSG above 4 GiB reaches a
-        // 64-bit hook cut, #2028's follow-up.)
-        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, u32::from(remove), msg as u32);
+        // (The MSG whole to the hooks too, #2062.)
+        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, u32::from(remove), msg);
     }
 }

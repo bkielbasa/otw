@@ -453,9 +453,10 @@ pub fn create_window(
     // WH_CBT HCBT_CREATEWND lets MFC subclass the window before WM_NCCREATE.
     let cbt = cs + crate::win32::x64::CREATESTRUCT.size(memory.ptr_size() == 8);
     let cbt_view = crate::win32::x64::View::new(memory, &crate::win32::x64::CBT_CREATEWND, cbt);
-    cbt_view.set(memory, 0, cs);
+    // (Both in OTW's scratch memory, below 4 GiB: lpcs zero-extended.)
+    cbt_view.set_wide(memory, 0, u64::from(cs));
     cbt_view.set(memory, 1, 0);
-    if let Some(result) = call_hooks(ctx, memory, WH_CBT, HCBT_CREATEWND, hwnd, cbt) {
+    if let Some(result) = call_hooks(ctx, memory, WH_CBT, HCBT_CREATEWND, hwnd, u64::from(cbt)) {
         if result != 0 {
             destroy_window_record(ctx, hwnd);
             free_scratch(ctx, cs);

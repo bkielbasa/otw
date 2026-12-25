@@ -535,10 +535,12 @@ pub fn dispatch(
             if !is_window(ctx, args[0]) {
                 return ok(0);
             }
-            if crate::win32::inputhook::call_msg_filter(ctx, memory, args[1], crate::win32::inputhook::MSGF_DIALOGBOX) {
+            // (The MSG whole: a 64-bit program's may be above 4 GiB, #2062.)
+            let msg = crate::win32::x64::whole_arg(ctx, args, 1);
+            if crate::win32::inputhook::call_msg_filter(ctx, memory, msg, crate::win32::inputhook::MSGF_DIALOGBOX) {
                 return ok(1);
             }
-            let message = user::read_message(memory, args[1]);
+            let message = user::read_message_at(memory, msg);
             ok(is_dialog_message(ctx, memory, args[0], message) as u32)
         }
         "MapDialogRect" => {

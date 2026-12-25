@@ -636,9 +636,10 @@ pub struct RunningHook {
     pub thread: u32,
     pub handle: u32,
     pub kind: i32,
-    /// The lParam the hook was given, and the one the chain started with.
-    pub handed: u32,
-    pub original: u32,
+    /// The lParam the hook was given, and the one the chain started with
+    /// (whole: a 64-bit program's may be above 4 GiB, #2062).
+    pub handed: u64,
+    pub original: u64,
 }
 
 /// A `SetTimer` registration.
