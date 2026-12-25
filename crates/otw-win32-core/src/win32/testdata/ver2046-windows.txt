@@ -1,0 +1,22 @@
+kernel32 size=nonzero err=0 handle=0
+kernel32 get=1 err=0
+kernel32 fixed length=52 sig=0xfeef04bd struc=0x10000 file=10.0.26100.34029 product=10.0.26100.34029 mask=0x3f flags=0x0 os=0x40004 type=2 subtype=0 date=0x0:0x0
+kernel32 translation 040904b0 has=CompanyName,FileDescription,FileVersion,InternalName,LegalCopyright,OriginalFilename,ProductName,ProductVersion,
+kernelbase size=nonzero err=0 handle=0
+kernelbase get=1 err=0
+kernelbase fixed length=52 sig=0xfeef04bd struc=0x10000 file=10.0.26100.34029 product=10.0.26100.34029 mask=0x3f flags=0x0 os=0x40004 type=2 subtype=0 date=0x0:0x0
+kernelbase translation 040904b0 has=CompanyName,FileDescription,FileVersion,InternalName,LegalCopyright,OriginalFilename,ProductName,ProductVersion,
+ntdll size=nonzero err=0 handle=0
+ntdll get=1 err=0
+ntdll fixed length=52 sig=0xfeef04bd struc=0x10000 file=10.0.26100.34029 product=10.0.26100.34029 mask=0x3f flags=0x0 os=0x40004 type=2 subtype=0 date=0x0:0x0
+ntdll translation 040904b0 has=CompanyName,FileDescription,FileVersion,InternalName,LegalCopyright,OriginalFilename,ProductName,ProductVersion,
+user32 size=nonzero err=0 handle=0
+user32 get=1 err=0
+user32 fixed length=52 sig=0xfeef04bd struc=0x10000 file=10.0.26100.34029 product=10.0.26100.34029 mask=0x3f flags=0x0 os=0x40004 type=2 subtype=0 date=0x0:0x0
+user32 translation 040904b0 has=CompanyName,FileDescription,FileVersion,InternalName,LegalCopyright,OriginalFilename,ProductName,ProductVersion,
+kernel32-path size=nonzero err=0 handle=0
+kernel32-path get=1 err=0
+kernel32-path fixed length=52 sig=0xfeef04bd struc=0x10000 file=6.2.26100.34029 product=10.0.26100.34029 mask=0x3f flags=0x0 os=0x40004 type=2 subtype=0 date=0x0:0x0
+kernel32-path translation 040904b0 has=CompanyName,FileDescription,FileVersion,InternalName,LegalCopyright,OriginalFilename,ProductName,ProductVersion,
+missing size=0 err=2 handle=0
+os 10.0.26100 ubr=34034

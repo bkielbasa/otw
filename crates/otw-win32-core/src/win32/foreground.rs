@@ -428,7 +428,7 @@ mod tests {
     fn kernel() -> Kernel {
         let mut k = Kernel::default();
         for (pid, parent) in [(0x100, 0), (0x200, 0x100), (0x300, 0x200), (0x400, 0)] {
-            k.processes.insert(pid, kobj::Process { exit: None, suspended: false, parent, terminated: false, image: String::new(), released: false });
+            k.processes.insert(pid, kobj::Process { parent, ..kobj::Process::default() });
         }
         k
     }

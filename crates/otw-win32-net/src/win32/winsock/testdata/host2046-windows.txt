@@ -1,0 +1,13 @@
+before startup gethostname: ret=-1 err=10093
+before startup GetHostNameW: ret=-1 err=10093
+found=1
+gethostname length: ret=-1 err=10014 first=untouched
+GetHostNameW length: ret=-1 err=10014 same=0 len=0 first=untouched
+gethostname length+1: ret=0 err=0 first=written
+GetHostNameW length+1: ret=0 err=0 same=1 len=13 first=written
+gethostname 256: ret=0 err=0 first=written
+GetHostNameW 256: ret=0 err=0 same=1 len=13 first=written
+gethostname 0: ret=-1 err=10014 first=untouched
+GetHostNameW 0: ret=-1 err=10014 same=0 len=0 first=untouched
+gethostname null: ret=-1 err=10014 first=written
+GetHostNameW null: ret=-1 err=10014 same=0 len=0 first=written

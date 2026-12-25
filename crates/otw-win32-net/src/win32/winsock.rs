@@ -715,7 +715,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WSADuplicateSocketA" | "WSADuplicateSocketW" => 3,
         "WSASend" | "WSARecv" => 7,
         "listen" | "shutdown" | "getservbyname" | "getservbyport" | "WSAStartup"
-        | "gethostname" | "__WSAFDIsSet" => 2,
+        | "gethostname" | "GetHostNameW" | "__WSAFDIsSet" => 2,
         "socket" | "connect" | "bind" | "accept" | "ioctlsocket" | "gethostbyaddr"
         | "getpeername" | "getsockname" => 3,
         "send" | "recv" | "WSARecvEx" | "WSAAsyncSelect" => 4,
@@ -1373,15 +1373,25 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                 }
             }
         }
-        "gethostname" => {
+        "gethostname" | "GetHostNameW" => {
             // The computer's DNS host name (Settings' Network page).
-            let name = crate::win32::netcfg::host_name();
+            // GetHostNameW: the same in UTF-16, its size in characters
+            // (`host2046.c`, #2046: libuv's uv_os_gethostname looks it up
+            // with GetProcAddress, and VS Code's start ended without it).
+            let host = crate::win32::netcfg::host_name();
             let capacity = args[1] as usize;
             let buffer = whole_arg_in(&shared, args, 0);
-            if buffer == 0 || capacity <= name.len() {
+            if buffer == 0 || capacity <= host.len() {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
             }
-            let bytes = name.as_bytes();
+            if name == "GetHostNameW" {
+                let units: Vec<u8> = host.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                if memory.write_bytes_at(buffer, &units).is_none() {
+                    return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
+                }
+                return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+            }
+            let bytes = host.as_bytes();
             let length = bytes.len();
             if memory
                 .write_bytes_at(buffer, &bytes[..length])
@@ -2491,6 +2501,8 @@ mod ports_tests;
 mod bound_connect_tests;
 #[cfg(test)]
 mod nonblocking_connect_tests; // (#2045)
+#[cfg(test)]
+mod host_name_tests; // (#2046)
 #[cfg(test)]
 #[path = "winsock/wsaconnect_tests.rs"]
 mod wsaconnect_tests;

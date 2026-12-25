@@ -598,6 +598,9 @@ GUARDED = {
     # Windows Error Reporting (nt6/wer.rs, #2028).
     "WerGetFlags", "WerReportCreate", "WerReportSubmit", "WerRegisterFile",
     "WerUnregisterFile", "WerRegisterCustomMetadata", "WerUnregisterCustomMetadata",
+    # VERSION: Chromium's names of kernel32.dll in its heap (#2046).
+    "GetFileVersionInfoSizeA", "GetFileVersionInfoSizeW",
+    "GetFileVersionInfoA", "GetFileVersionInfoW", "VerQueryValueA", "VerQueryValueW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

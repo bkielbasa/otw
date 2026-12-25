@@ -270,6 +270,10 @@ pub struct Process {
     /// its handles closed, it does nothing more. A process another ended
     /// has ended (`exit`) before that.
     pub released: bool,
+    /// When it was made and when it ended (Unix microseconds; 0 while it
+    /// runs): GetProcessTimes of a handle to it once it ended (#2046).
+    pub started: i64,
+    pub ended_at: i64,
 }
 
 /// What a job's completion port is told (JOB_OBJECT_MSG_*).
@@ -1206,6 +1210,7 @@ impl Kernel {
             return false;
         }
         process.exit = Some(code);
+        process.ended_at = crate::win32::clock::now_us();
         let terminated = process.terminated;
         crate::win32::tid::process_ended(pid);
         // The threads of every process waiting on a handle to it here
@@ -1301,7 +1306,7 @@ impl Kernel {
     pub fn new_pid(&mut self, parent: u32, suspended: bool) -> u32 {
         // From the counter thread ids come from too (`tid`).
         let pid = crate::win32::tid::next_id();
-        self.processes.insert(pid, Process { exit: None, suspended, parent, terminated: false, image: String::new(), released: false });
+        self.processes.insert(pid, Process { suspended, parent, started: crate::win32::clock::now_us(), ..Process::default() });
         // An IDLE or BELOW_NORMAL parent's class is its child's
         // (`api1884.c` `prio-get in-child`, #1853).
         if let Some(&class) = self.priorities.get(&parent).filter(|&&class| class == 0x40 || class == 0x4000) {

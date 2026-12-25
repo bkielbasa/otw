@@ -1,0 +1,18 @@
+register machine: ret 1 err 0
+register machine wait: 258
+register user: ret 1 err 0
+register user wait: 258
+register machine again: ret 1 err 0
+register machine as user: ret 1 err 0
+register null: ret 0 err 87
+register invalid: ret 0 err 6
+register mutex: ret 1 err 0
+unregister machine: ret 1 err 0
+unregister machine again: ret 1 err 0
+unregister user: ret 1 err 0
+unregister spare (never registered): ret 0 err 2
+unregister null: ret 0 err 2
+unregister invalid: ret 0 err 2
+unregister mutex: ret 1 err 0
+register spare: ret 1 err 0
+unregister spare closed: ret 1 err 0

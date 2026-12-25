@@ -684,3 +684,6 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod open_tests;
+
+#[cfg(test)]
+mod times_tests;

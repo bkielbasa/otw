@@ -589,12 +589,26 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
         }
         // (process, &creation, &exit, &kernel, &user)
         "GetProcessTimes" => {
-            let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
+            let Some(pid) = target(ctx, a[0]) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
-            let (user, kernel) = times(&info);
+            // A running process: its start, exit 0. One that ended, a
+            // handle to it still open: its start and its end (`pt2046.c`,
+            // #2046: Chromium CHECKs this of a child that ended). (One
+            // not yet in the table, or gone from it: `kobj`'s word.)
+            let (created, exited, (user, kernel)) = match info_of(ctx, memory, pid) {
+                Some(info) => (clock::filetime_of_us(info.created), 0, times(&info)),
+                None => match crate::win32::kobj::with(|k| k.processes.get(&pid).map(|p| (p.started, p.exit.map(|_| p.ended_at)))) {
+                    Some((started, ended)) => (
+                        clock::filetime_of_us(started),
+                        ended.map_or(0, clock::filetime_of_us),
+                        load::process_times(pid).map_or((0, 0), |(user, kernel)| (user * 10, kernel * 10)),
+                    ),
+                    None => return Some(fail(ctx, ERROR_INVALID_HANDLE)),
+                },
+            };
             // (The four FILETIMEs whole, #2007.)
-            for (va, value) in [(a[1], clock::filetime_of_us(info.created)), (a[2], 0), (a[3], kernel), (a[4], user)] {
+            for (va, value) in [(a[1], created), (a[2], exited), (a[3], kernel), (a[4], user)] {
                 if va != 0 {
                     let _ = memory.write_u64_at(va, value);
                 }

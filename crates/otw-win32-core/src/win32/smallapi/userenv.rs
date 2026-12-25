@@ -23,7 +23,8 @@ const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "GetProfileType" | "DestroyEnvironmentBlock" => 1,
+        "GetProfileType" | "DestroyEnvironmentBlock" | "UnregisterGPNotification" => 1,
+        "RegisterGPNotification" => 2,
         "GetProfilesDirectoryA" | "GetProfilesDirectoryW" | "GetAllUsersProfileDirectoryA" | "GetAllUsersProfileDirectoryW"
         | "GetDefaultUserProfileDirectoryA" | "GetDefaultUserProfileDirectoryW" => 2,
         "CreateEnvironmentBlock" => 3,
@@ -40,6 +41,42 @@ fn folder(ctx: &ApiContext, name: &str) -> String {
     } else {
         format!("{}\\Default", profile::USERS)
     }
+}
+
+/// The events processes registered with RegisterGPNotification: (process,
+/// handle), once per registration.
+static GP_EVENTS: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether `handle` is one of this process's open handles to an event,
+/// mutex, semaphore, timer or other object of `sync`, or to one of `kobj`.
+fn is_open(ctx: &ApiContext, handle: u32) -> bool {
+    let me = ctx.shared.borrow().pid;
+    crate::win32::sync::object_kind(ctx, handle).is_some() || crate::win32::kobj::with(|k| k.owns(me, handle))
+}
+
+/// RegisterGPNotification (`register`) or UnregisterGPNotification of
+/// process `pid`'s `handle` in `events`, as Windows answered `gp2046.c`
+/// (testdata/gp2046-windows.txt, the same on Server 2025 and 2022, 64-bit
+/// and 32-bit): registering takes any open handle (an event, a mutex),
+/// the same one again and for machine and user alike, each counted; a
+/// null one is ERROR_INVALID_PARAMETER, one not open ERROR_INVALID_HANDLE.
+/// Unregistering takes one registration of the handle away, closed since
+/// or not; one with none left (never registered, null, not open) is
+/// ERROR_FILE_NOT_FOUND.
+fn gp_notification(events: &mut Vec<(u32, u32)>, pid: u32, register: bool, handle: u32, open: bool) -> Result<(), u32> {
+    if register {
+        if handle == 0 {
+            return Err(87);
+        }
+        if !open {
+            return Err(6);
+        }
+        events.push((pid, handle));
+        return Ok(());
+    }
+    let at = events.iter().position(|&entry| entry == (pid, handle)).ok_or(2u32)?;
+    events.remove(at);
+    Ok(())
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
@@ -93,6 +130,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             1
         }
         "DestroyEnvironmentBlock" => u32::from(api(ctx, memory, "KERNEL32.dll", "LocalFree", &[args[0]]) == 0),
+        // (event, machine): OTW has no group policy to change, so the
+        // event is never set; VS Code's start stopped on the failure
+        // (#2046). As Windows answered `gp2046.c`: see `gp_notification`.
+        "RegisterGPNotification" | "UnregisterGPNotification" => {
+            let pid = ctx.shared.borrow().pid;
+            let open = name == "RegisterGPNotification" && is_open(ctx, args[0]);
+            match gp_notification(&mut GP_EVENTS.lock().unwrap_or_else(|e| e.into_inner()), pid, name == "RegisterGPNotification", args[0], open) {
+                Ok(()) => 1,
+                Err(error) => {
+                    set_error(ctx, error);
+                    0
+                }
+            }
+        }
         _ => return None,
     })
 }

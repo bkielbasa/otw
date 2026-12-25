@@ -1340,7 +1340,7 @@ fn scripted_input_goes_to_the_family_member_whose_window_is_the_foreground_one()
     use crate::win32::kobj::{Kernel, Process};
     let mut k = Kernel::default();
     for (pid, parent) in [(0x100, 1), (0x200, 0x100), (0x300, 0)] {
-        k.processes.insert(pid, Process { exit: None, suspended: false, parent, terminated: false, image: String::new(), released: false });
+        k.processes.insert(pid, Process { parent, ..Process::default() });
     }
     k.set_foreground(0x100, 0x1010);
     assert_eq!(script_destination(&k, 0x200, "kd 0x12"), Some(0x100));

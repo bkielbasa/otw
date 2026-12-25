@@ -89,3 +89,52 @@ fn an_environment_block_is_the_processes_variables() {
         assert!(!crate::win32::env::for_user(&ctx.shared.borrow().token).iter().any(|(k, _)| k == "OTW1941"));
     }
 }
+
+/// RegisterGPNotification and UnregisterGPNotification, replayed against
+/// Windows' answers to `gp2046.c` (testdata/gp2046-windows.txt, #2046):
+/// VS Code stops its start when the machine's registration fails.
+#[test]
+fn group_policy_notifications_register_and_unregister_as_on_windows() {
+    const WINDOWS: &str = include_str!("../testdata/gp2046-windows.txt");
+    for (ctx, mut m) in both() {
+        let mut out = Vec::new();
+        let mut call = |m: &mut _, what: &str, name: &str, args: &[u32]| {
+            ctx.shared.borrow_mut().last_error = 0;
+            let ret = api(&ctx, m, USERENV, name, args);
+            out.push(format!("{what}: ret {ret} err {}", error(&ctx)));
+        };
+        let event = |m: &mut _, manual: u32| api(&ctx, m, "KERNEL32.dll", "CreateEventW", &[0, manual, 0, 0]);
+        let (machine, user, spare) = (event(&mut m, 0), event(&mut m, 1), event(&mut m, 0));
+        let mutex = api(&ctx, &mut m, "KERNEL32.dll", "CreateMutexW", &[0, 0, 0]);
+        let mut waits = Vec::new();
+        call(&mut m, "register machine", "RegisterGPNotification", &[machine, 1]);
+        waits.push(api(&ctx, &mut m, "KERNEL32.dll", "WaitForSingleObject", &[machine, 0]));
+        call(&mut m, "register user", "RegisterGPNotification", &[user, 0]);
+        waits.push(api(&ctx, &mut m, "KERNEL32.dll", "WaitForSingleObject", &[user, 0]));
+        call(&mut m, "register machine again", "RegisterGPNotification", &[machine, 1]);
+        call(&mut m, "register machine as user", "RegisterGPNotification", &[machine, 0]);
+        call(&mut m, "register null", "RegisterGPNotification", &[0, 1]);
+        call(&mut m, "register invalid", "RegisterGPNotification", &[0x1234_5678, 1]);
+        call(&mut m, "register mutex", "RegisterGPNotification", &[mutex, 1]);
+        call(&mut m, "unregister machine", "UnregisterGPNotification", &[machine]);
+        call(&mut m, "unregister machine again", "UnregisterGPNotification", &[machine]);
+        call(&mut m, "unregister user", "UnregisterGPNotification", &[user]);
+        call(&mut m, "unregister spare (never registered)", "UnregisterGPNotification", &[spare]);
+        call(&mut m, "unregister null", "UnregisterGPNotification", &[0]);
+        call(&mut m, "unregister invalid", "UnregisterGPNotification", &[0x1234_5678]);
+        call(&mut m, "unregister mutex", "UnregisterGPNotification", &[mutex]);
+        call(&mut m, "register spare", "RegisterGPNotification", &[spare, 1]);
+        api(&ctx, &mut m, "KERNEL32.dll", "CloseHandle", &[spare]);
+        call(&mut m, "unregister spare closed", "UnregisterGPNotification", &[spare]);
+        // (The waits' lines go after the registrations', as the probe
+        // prints them.)
+        out.insert(1, format!("register machine wait: {}", waits[0]));
+        out.insert(3, format!("register user wait: {}", waits[1]));
+        let windows: Vec<&str> = WINDOWS.lines().collect();
+        assert_eq!(out, windows);
+        // The machine's third registration is left: taken away for the
+        // next round.
+        assert_eq!(api(&ctx, &mut m, USERENV, "UnregisterGPNotification", &[machine]), 1);
+        assert_eq!(api(&ctx, &mut m, USERENV, "UnregisterGPNotification", &[machine]), 0);
+    }
+}

@@ -10,7 +10,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{crt, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{crt, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// A program file's version (VS_FIXEDFILEINFO's file version), from its
 /// bytes.
@@ -99,11 +99,11 @@ fn version_block(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// A file's path: UTF-8, whole from a W caller, from the code page from
 /// an A one (#706).
-fn path_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
+fn path_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u8> {
     if wide {
-        crt::wide_path(&crate::win32::unicode::read_wstr(memory, va))
+        crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, va))
     } else {
-        crt::read_path(ctx, memory, va)
+        crt::read_path_at(ctx, memory, va)
     }
 }
 
@@ -122,12 +122,97 @@ fn file_block(ctx: &ApiContext, path: &[u8]) -> Result<Vec<u8>, u32> {
         return Err(NO_VERSION);
     }
     let bytes = if path.iter().any(|&b| matches!(b, b'\\' | b'/' | b':')) {
-        let host = crt::host_path_in(ctx, path).filter(|host| host.is_file()).ok_or(NOT_FOUND)?;
-        std::sync::Arc::new(std::fs::read(host).map_err(|_| NOT_FOUND)?)
+        match crt::host_path_in(ctx, path).filter(|host| host.is_file()) {
+            Some(host) => std::sync::Arc::new(std::fs::read(host).map_err(|_| NOT_FOUND)?),
+            None => return system_dll_in_folder(ctx, path).and_then(|name| system_block(ctx, &name)).ok_or(NOT_FOUND),
+        }
     } else {
-        crate::win32::module::find_data_file(ctx, &String::from_utf8_lossy(path)).ok_or(NOT_FOUND)?.1
+        let name = String::from_utf8_lossy(path).into_owned();
+        match crate::win32::module::find_data_file(ctx, &name) {
+            Some((_, bytes)) => bytes,
+            None => return system_block(ctx, &name).ok_or(NOT_FOUND),
+        }
     };
     version_block(&bytes).ok_or(NO_VERSION)
+}
+
+/// The DLL a path in a system folder names (`C:\Windows\System32\x.dll`;
+/// `SYSTEM` is the folder OTW tells 64-bit programs), for
+/// [`system_block`]. (Windows answers such a path of kernel32.dll with a
+/// file version of 6.2 to a program with no manifest, unlike the bare
+/// name: not done here.)
+fn system_dll_in_folder(ctx: &ApiContext, path: &[u8]) -> Option<String> {
+    let path = String::from_utf8_lossy(&crt::absolute(ctx, path)).replace('/', "\\");
+    let (folder, name) = path.rsplit_once('\\')?;
+    ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS\\SYSWOW64"]
+        .iter()
+        .any(|system| folder.eq_ignore_ascii_case(system))
+        .then(|| name.to_owned())
+}
+
+/// A version node: wLength, wValueLength, wType (1 for text), its key in
+/// UTF-16, the value and the children, each on 32 bits.
+fn node(key: &str, value: &[u8], value_length: u16, text: bool, children: &[Vec<u8>]) -> Vec<u8> {
+    let pad = |bytes: &mut Vec<u8>| bytes.resize(bytes.len().next_multiple_of(4), 0);
+    let mut bytes = vec![0u8; 6];
+    bytes.extend(key.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    pad(&mut bytes);
+    bytes.extend_from_slice(value);
+    for child in children {
+        pad(&mut bytes);
+        bytes.extend_from_slice(child);
+    }
+    let length = bytes.len() as u16;
+    bytes[0..2].copy_from_slice(&length.to_le_bytes());
+    bytes[2..4].copy_from_slice(&value_length.to_le_bytes());
+    bytes[4..6].copy_from_slice(&u16::from(text).to_le_bytes());
+    bytes
+}
+
+/// The version block of one of OTW's own system DLLs, which has no file:
+/// laid out as Windows' (`ver2046.c`, testdata/ver2046-windows.txt, #2046:
+/// kernel32, kernelbase, ntdll and user32 alike): file and product
+/// version the system's (Windows': its build's and the file's revision;
+/// OTW's: its version, revision 0), flags mask 0x3F, no flags,
+/// VOS_NT_WINDOWS32, VFT_DLL, no date; one translation, US English and
+/// Unicode (040904b0), with the eight usual strings (OTW's own words).
+/// Chromium reads kernel32.dll's (else kernelbase.dll's) and stops
+/// without (`base::win::OSInfo`). None for a DLL OTW does not provide.
+fn system_block(ctx: &ApiContext, name: &str) -> Option<Vec<u8>> {
+    if !crate::win32::dlls::builtin_dll(name) {
+        return None;
+    }
+    let os = crate::win32::unicode::os_version(ctx);
+    let (ms, ls) = ((os.major << 16) | os.minor, os.build << 16);
+    let mut fixed = Vec::with_capacity(52);
+    for word in [0xFEEF_04BD, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, 2, 0, 0, 0] {
+        fixed.extend_from_slice(&u32::to_le_bytes(word));
+    }
+    let lower = name.to_ascii_lowercase();
+    let file = if lower.ends_with(".dll") { lower } else { format!("{lower}.dll") };
+    let stem = file.trim_end_matches(".dll").to_owned();
+    let version = format!("{}.{}.{}.0", os.major, os.minor, os.build);
+    let strings: Vec<Vec<u8>> = [
+        ("CompanyName", "OTW".to_owned()),
+        ("FileDescription", format!("OTW {file}")),
+        ("FileVersion", version.clone()),
+        ("InternalName", stem),
+        ("LegalCopyright", "OTW contributors".to_owned()),
+        ("OriginalFilename", file.clone()),
+        ("ProductName", "OTW".to_owned()),
+        ("ProductVersion", version),
+    ]
+    .iter()
+    .map(|(key, value)| {
+        let text: Vec<u8> = value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        node(key, &text, (text.len() / 2) as u16, true, &[])
+    })
+    .collect();
+    let table = node("040904b0", &[], 0, true, &strings);
+    let string_info = node("StringFileInfo", &[], 0, true, &[table]);
+    let translation = node("Translation", &[0x09, 0x04, 0xB0, 0x04], 4, false, &[]);
+    let var_info = node("VarFileInfo", &[], 0, true, &[translation]);
+    Some(node("VS_VERSION_INFO", &fixed, 52, false, &[string_info, var_info]))
 }
 
 /// A child block of `block` (a version structure) by key, as (start, length,
@@ -196,19 +281,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // like, which change nothing here).
     if let Some(plain) = name.strip_prefix("GetFileVersionInfo").and_then(|rest| rest.strip_prefix("SizeEx").map(|w| ("GetFileVersionInfoSize", w)).or_else(|| rest.strip_prefix("Ex").map(|w| ("GetFileVersionInfo", w)))) {
         let plain = format!("{}{}", plain.0, plain.1);
-        let outcome = dispatch(ctx, memory, &plain, args.get(1..).unwrap_or_default())?;
+        // (The plain form's arguments whole, at their own places.)
+        let whole = crate::win32::x64::whole_args(ctx, args);
+        let outcome = crate::win32::x64::with_whole(ctx, whole.get(1..).unwrap_or_default(), || dispatch(ctx, memory, &plain, args.get(1..).unwrap_or_default()))?;
         return Some(ApiOutcome::new(outcome.value, count));
     }
     let wide = name.ends_with('W');
+    // A 64-bit program's names, blocks and buffers whole: Chromium's
+    // (VS Code's) are above 4 GiB (#2046).
+    let a = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     let value = match name {
         "GetFileVersionInfoSizeA" | "GetFileVersionInfoSizeW" => {
-            let path = path_arg(ctx, memory, args[0], wide);
+            let path = path_arg(ctx, memory, a(0), wide);
             let block = file_block(ctx, &path);
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] version of {:?}: {:?}", String::from_utf8_lossy(&path), block.as_ref().map(Vec::len));
             }
-            if args[1] != 0 {
-                let _ = memory.write_u32(args[1], 0);
+            if a(1) != 0 {
+                let _ = memory.write_u32_at(a(1), 0);
             }
             // Found, the last error is 0.
             let (size, error) = match block {
@@ -220,11 +310,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetFileVersionInfoA" | "GetFileVersionInfoW" => {
             // (path, handle, size, buffer)
-            let path = path_arg(ctx, memory, args[0], wide);
+            let path = path_arg(ctx, memory, a(0), wide);
             match file_block(ctx, &path) {
                 Ok(block) => {
                     let length = block.len().min(args[2] as usize);
-                    let _ = memory.write_bytes(args[3], &block[..length]);
+                    let _ = memory.write_bytes_at(a(3), &block[..length]);
                     1
                 }
                 Err(error) => {
@@ -254,9 +344,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "VerQueryValueA" | "VerQueryValueW" => {
             // (block, sub-block, &pointer, &length)
-            let total = memory.read_bytes(args[0], 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
-            let block = memory.read_bytes(args[0], total as usize).unwrap_or_default();
-            let path = String::from_utf8_lossy(&path_arg(ctx, memory, args[1], wide)).into_owned();
+            let total = memory.read_u16_at(a(0)).unwrap_or(0);
+            let block = memory.read_bytes_at(a(0), total as usize).unwrap_or_default();
+            let path = String::from_utf8_lossy(&path_arg(ctx, memory, a(1), wide)).into_owned();
             match query(&block, &path) {
                 Some((offset, length, text)) if !block.is_empty() => {
                     let (pointer, size) = if text && !wide {
@@ -269,13 +359,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         let ansi = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units);
                         let copy = ctx.shared.borrow_mut().heap.alloc(ansi.len() as u32 + 1).unwrap_or(0);
                         let _ = memory.write_bytes(copy, &[ansi.as_slice(), &[0]].concat());
-                        (copy, ansi.len() as u32 + 1)
+                        (u64::from(copy), ansi.len() as u32 + 1)
                     } else {
-                        (args[0] + offset as u32, if text { length as u32 / 2 } else { length as u32 })
+                        (a(0) + offset as u64, if text { length as u32 / 2 } else { length as u32 })
                     };
-                    let _ = memory.write_ptr(args[2], pointer as u64);
-                    if args[3] != 0 {
-                        let _ = memory.write_u32(args[3], size);
+                    let _ = memory.write_ptr_at(a(2), pointer);
+                    if a(3) != 0 {
+                        let _ = memory.write_u32_at(a(3), size);
                     }
                     1
                 }
@@ -335,6 +425,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     };
     Some(ApiOutcome::new(value, count))
 }
+
+#[cfg(test)]
+#[path = "version_system_tests.rs"]
+mod system_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
@@ -462,7 +556,8 @@ mod tests {
         // size") when OTW looked in the current folder alone (#1916).
         // What Windows answered: scripts/windows-oracle/qt1916.c, the
         // same on Server 2025 and 2022, 32- and 64-bit. (Its "loaded"
-        // cases name KERNEL32.dll, which OTW has no file of.)
+        // cases name KERNEL32.dll, which OTW has no file of: its block
+        // is made, #2046.)
         let root = crate::win32::crt::TestDir::drive("version-search").kept();
         let mut block = vec![0u8; 92];
         block[0..2].copy_from_slice(&92u16.to_le_bytes());
@@ -490,9 +585,14 @@ mod tests {
             let mut memories: [Box<dyn GuestMemory>; 2] = [Box::new(Sparse::default()), Box::new(Narrow::default())];
             for m in memories.iter_mut() {
                 let mut seen = 0;
-                for line in windows.lines().filter_map(|l| l.strip_prefix("vfi-")).filter(|l| !l.starts_with("loaded")) {
+                for line in windows.lines().filter_map(|l| l.strip_prefix("vfi-")) {
                     let label = line.split(' ').next().unwrap();
                     let name = match label {
+                        // (OTW's own KERNEL32, which has no file: its
+                        // version block made, #2046.)
+                        "loaded" => "kernel32.dll",
+                        "loaded-upper" => "KERNEL32.DLL",
+                        "loaded-noext" => "kernel32",
                         "system" => "shlwapi.dll",
                         "system-noext" => "shlwapi",
                         "msvcp140" => "msvcp140.dll",
@@ -518,7 +618,7 @@ mod tests {
                     assert_eq!(got, line, "wide={wide} ptr={}", m.ptr_size());
                     seen += 1;
                 }
-                assert_eq!(seen, 11);
+                assert_eq!(seen, 14);
             }
         }
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);

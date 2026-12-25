@@ -1,0 +1,12 @@
+suspended: ret 1 err 0 creation set exit 0 kernel 0 user 0
+running: ret 1 err 0 creation set exit 0 kernel 0 user 0
+wait: 0
+exit code: 3
+ended: ret 1 err 0 creation set exit set kernel set user set exit>=creation 1
+ended limited copy: ret 1 err 0 creation set exit set kernel set user set exit>=creation 1
+ended synchronize copy: ret 0 err 5 creation seed exit seed kernel seed user seed
+ended thread closed: ret 1 err 0 creation set exit set kernel set user set exit>=creation 1
+ended copy after original closed: ret 1 err 0 creation set exit set kernel set user set exit>=creation 1
+closed handle: ret 0 err 6 creation seed exit seed kernel seed user seed
+null: ret 0 err 6 creation seed exit seed kernel seed user seed
+self: ret 1 err 0 creation set exit 0 kernel 0 user 0
