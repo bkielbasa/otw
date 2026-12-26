@@ -2269,8 +2269,6 @@
 245 CreateMutexExA
 246 CreateMutexExW
 247 CreateMutexW
-248 CreateNamedPipeA
-249 CreateNamedPipeW
 251 CreatePipe
 254 CreateProcessA
 255 CreateProcessAsUserA
@@ -3269,7 +3267,6 @@
 230 CreateMutexExA
 231 CreateMutexExW
 232 CreateMutexW
-233 CreateNamedPipeW
 234 CreatePipe
 236 CreatePrivateObjectSecurity
 237 CreatePrivateObjectSecurityEx
@@ -4390,8 +4387,19 @@
 [msvcp_win.dll]
 [msvcrt.dll]
 19 ??1type_info@@UEAA@XZ
+20 ??2@YAPEAX_K@Z
+22 ??3@YAXPEAX@Z
+35 ??_U@YAPEAX_K@Z
+37 ??_V@YAXPEAX@Z
 50 __uncaught_exception
+53 ?_query_new_handler@@YAP6AH_K@ZXZ
+54 ?_query_new_mode@@YAHXZ
+55 ?_set_new_handler@@YAP6AH_K@ZP6AH0@Z@Z
+56 ?_set_new_mode@@YAHH@Z
+57 ?_set_se_translator@@YAP6AXIPEAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z
+62 ?set_new_handler@@YAP6AXXZP6AXXZ@Z
 63 ?set_terminate@@YAP6AXXZP6AXXZ@Z
+64 ?set_unexpected@@YAP6AXXZP6AXXZ@Z
 65 ?terminate@@YAXXZ
 93 _CxxThrowException
 94 _Getdays
@@ -4408,11 +4416,16 @@
 110 __CxxFrameHandler2
 111 __CxxFrameHandler3
 113 __DestructExceptionObject
+114 __RTCastToVoid
+115 __RTDynamicCast
+116 __RTtypeid
+117 __STRINGTOLD
 119 ___lc_codepage_func
 120 ___lc_collate_cp_func
 122 ___mb_cur_max_func
 125 __argc
 126 __argv
+127 __badioinfo
 134 __daylight
 135 __dllonexit
 136 __doserrno
@@ -4424,12 +4437,15 @@
 148 __lconv_init
 149 __mb_cur_max
 150 __pctype_func
+151 __pioinfo
 153 __pxcptinfoptrs
 154 __set_app_type
 156 __setusermatherr
 157 __strncnt
 158 __threadhandle
 159 __threadid
+161 __unDName
+162 __unDNameEx
 164 __wargv
 168 __wgetmainargs
 169 __winitenv
@@ -4442,6 +4458,7 @@
 185 _amsg_exit
 186 _assert
 187 _atodbl
+189 _atof_l
 191 _atoi64
 198 _beginthread
 199 _beginthreadex
@@ -4452,13 +4469,10 @@
 213 _chmod
 214 _chsize
 215 _chsize_s
-218 _clearfp
 219 _close
 220 _commit
 221 _commode
-222 _control87
 223 _controlfp
-224 _controlfp_s
 225 _copysign
 226 _copysignf
 233 _cputs
@@ -4498,7 +4512,6 @@
 305 _flushall
 306 _fmode
 307 _fpclass
-309 _fpreset
 314 _fputchar
 315 _fputwchar
 317 _free_locale
@@ -4517,6 +4530,8 @@
 351 _get_fmode
 352 _get_heap_handle
 353 _get_osfhandle
+359 _get_terminate
+360 _get_unexpected
 361 _get_wenviron
 366 _getch
 367 _getche
@@ -4568,6 +4583,7 @@
 499 _localtime64_s
 500 _lock
 501 _locking
+502 _logb
 508 _lseek
 509 _lseeki64
 511 _ltoa_s
@@ -4577,6 +4593,8 @@
 517 _mbbtombc
 519 _mbbtype
 521 _mbccpy
+523 _mbccpy_s
+524 _mbccpy_s_l
 525 _mbcjistojms
 527 _mbcjmstojis
 529 _mbclen
@@ -4585,11 +4603,13 @@
 535 _mbctolower
 537 _mbctombb
 539 _mbctoupper
+541 _mbctype
 542 _mblen_l
 543 _mbsbtype
 545 _mbscat
 548 _mbschr
 550 _mbscmp
+551 _mbscmp_l
 554 _mbscpy
 557 _mbscspn
 559 _mbsdec
@@ -4599,12 +4619,19 @@
 568 _mbslen
 570 _mbslwr
 584 _mbsnbcpy
+586 _mbsnbcpy_s
 588 _mbsnbicmp
 602 _mbsncmp
 606 _mbsncpy
+607 _mbsncpy_l
+608 _mbsncpy_s
+609 _mbsncpy_s_l
 610 _mbsnextc
+611 _mbsnextc_l
 612 _mbsnicmp
 616 _mbsninc
+618 _mbsnlen
+619 _mbsnlen_l
 624 _mbspbrk
 626 _mbsrchr
 628 _mbsrev
@@ -4612,6 +4639,8 @@
 636 _mbsspnp
 638 _mbsstr
 640 _mbstok
+641 _mbstok_l
+643 _mbstok_s_l
 644 _mbstowcs_l
 645 _mbstowcs_s_l
 646 _mbstrlen
@@ -4633,6 +4662,8 @@
 670 _onexit
 671 _open
 672 _open_osfhandle
+673 _osplatform
+674 _osver
 675 _pclose
 677 _pgmptr
 678 _pipe
@@ -4647,6 +4678,7 @@
 694 _resetstkoflw
 695 _rmdir
 697 _rotl
+701 _scalb
 705 _scprintf
 708 _scwprintf
 711 _searchenv
@@ -4667,7 +4699,6 @@
 758 _splitpath_s
 764 _stat
 766 _stati64
-767 _statusfp
 768 _strcmpi
 769 _strcoll_l
 770 _strdate
@@ -4683,6 +4714,8 @@
 787 _strnicmp_l
 788 _strnicoll
 789 _strnicoll_l
+791 _strnset_s
+794 _strset_s
 795 _strtime
 796 _strtime_s
 797 _strtod_l
@@ -4740,6 +4773,8 @@
 931 _wcsnicmp
 933 _wcsnicoll
 934 _wcsnicoll_l
+936 _wcsnset_s
+939 _wcsset_s
 940 _wcstod_l
 941 _wcstoi64
 944 _wcstombs_l
@@ -4763,6 +4798,9 @@
 986 _wgetdcwd
 987 _wgetenv
 988 _wgetenv_s
+989 _winmajor
+990 _winminor
+992 _winver
 993 _wmakepath
 995 _wmkdir
 996 _wmktemp
@@ -6735,10 +6773,18 @@
 26 _W_Gettnames
 27 _Wcsftime
 31 __C_specific_handler
+33 __CxxDetectRethrow
+34 __CxxExceptionFilter
 35 __CxxFrameHandler
 36 __CxxFrameHandler2
 37 __CxxFrameHandler3
+39 __CxxQueryExceptionSize
+40 __CxxRegisterExceptionObject
+41 __CxxUnregisterExceptionObject
 42 __DestructExceptionObject
+47 __RTCastToVoid
+48 __RTDynamicCast
+49 __RTtypeid
 51 ___lc_codepage_func
 52 ___lc_collate_cp_func
 53 ___lc_locale_name_func
@@ -6770,6 +6816,10 @@
 100 __setusermatherr
 101 __std_exception_copy
 102 __std_exception_destroy
+104 __std_type_info_compare
+105 __std_type_info_destroy_list
+106 __std_type_info_hash
+107 __std_type_info_name
 108 __stdio_common_vfprintf
 110 __stdio_common_vfprintf_s
 111 __stdio_common_vfscanf
@@ -6793,6 +6843,8 @@
 130 __threadid
 131 __timezone
 133 __tzname
+134 __unDName
+135 __unDNameEx
 136 __uncaught_exception
 142 _access
 144 _aligned_free
@@ -6801,6 +6853,7 @@
 150 _aligned_realloc
 152 _assert
 153 _atodbl
+155 _atof_l
 158 _atoi64
 166 _beginthread
 167 _beginthreadex
@@ -6812,15 +6865,12 @@
 184 _chmod
 185 _chsize
 186 _chsize_s
-187 _clearfp
 188 _close
 189 _commit
 190 _configthreadlocale
 191 _configure_narrow_argv
 192 _configure_wide_argv
-193 _control87
 194 _controlfp
-195 _controlfp_s
 196 _copysign
 197 _copysignf
 198 _cputs
@@ -6864,7 +6914,6 @@
 278 _finite
 280 _flushall
 281 _fpclass
-284 _fpreset
 285 _fputc_nolock
 286 _fputchar
 288 _fputwchar
@@ -6889,8 +6938,10 @@
 325 _get_narrow_winmain_command_line
 326 _get_osfhandle
 330 _get_stream_buffer_pointers
+331 _get_terminate
 332 _get_thread_local_invalid_parameter_handler
 333 _get_timezone
+335 _get_unexpected
 336 _get_wide_winmain_command_line
 338 _getc_nolock
 339 _getch
@@ -6955,6 +7006,7 @@
 505 _lock_file
 506 _lock_locales
 507 _locking
+508 _logb
 514 _lseek
 515 _lseeki64
 517 _ltoa_s
@@ -6966,6 +7018,8 @@
 525 _mbbtype
 526 _mbbtype_l
 528 _mbccpy
+530 _mbccpy_s
+531 _mbccpy_s_l
 532 _mbcjistojms
 534 _mbcjmstojis
 536 _mbclen
@@ -6978,6 +7032,7 @@
 549 _mbsbtype
 553 _mbschr
 555 _mbscmp
+556 _mbscmp_l
 561 _mbscspn
 563 _mbsdec
 565 _mbsdup
@@ -6986,12 +7041,19 @@
 572 _mbslen
 574 _mbslwr
 588 _mbsnbcpy
+590 _mbsnbcpy_s
 592 _mbsnbicmp
 606 _mbsncmp
 610 _mbsncpy
+611 _mbsncpy_l
+612 _mbsncpy_s
+613 _mbsncpy_s_l
 614 _mbsnextc
+615 _mbsnextc_l
 616 _mbsnicmp
 620 _mbsninc
+622 _mbsnlen
+623 _mbsnlen_l
 628 _mbspbrk
 630 _mbsrchr
 632 _mbsrev
@@ -6999,6 +7061,8 @@
 640 _mbsspnp
 642 _mbsstr
 644 _mbstok
+645 _mbstok_l
+647 _mbstok_s_l
 648 _mbstowcs_l
 649 _mbstowcs_s_l
 650 _mbstrlen
@@ -7048,6 +7112,8 @@
 709 _o___pctype_func
 711 _o___std_exception_copy
 712 _o___std_exception_destroy
+713 _o___std_type_info_destroy_list
+714 _o___std_type_info_name
 715 _o___stdio_common_vfprintf
 717 _o___stdio_common_vfprintf_s
 718 _o___stdio_common_vfscanf
@@ -7072,6 +7138,7 @@
 741 _o__aligned_offset_malloc
 744 _o__aligned_realloc
 746 _o__atodbl
+748 _o__atof_l
 751 _o__atoi64
 759 _o__beginthread
 760 _o__beginthreadex
@@ -7087,7 +7154,6 @@
 776 _o__configthreadlocale
 777 _o__configure_narrow_argv
 778 _o__configure_wide_argv
-779 _o__controlfp_s
 780 _o__cputs
 781 _o__cputws
 782 _o__creat
@@ -7147,6 +7213,7 @@
 890 _o__get_narrow_winmain_command_line
 891 _o__get_osfhandle
 893 _o__get_stream_buffer_pointers
+894 _o__get_terminate
 895 _o__get_thread_local_invalid_parameter_handler
 896 _o__get_timezone
 898 _o__get_wide_winmain_command_line
@@ -7203,6 +7270,7 @@
 1030 _o__localtime64_s
 1031 _o__lock_file
 1032 _o__locking
+1033 _o__logb
 1037 _o__lseek
 1038 _o__lseeki64
 1040 _o__ltoa_s
@@ -7214,6 +7282,8 @@
 1048 _o__mbbtype
 1049 _o__mbbtype_l
 1050 _o__mbccpy
+1052 _o__mbccpy_s
+1053 _o__mbccpy_s_l
 1054 _o__mbcjistojms
 1056 _o__mbcjmstojis
 1058 _o__mbclen
@@ -7226,6 +7296,7 @@
 1071 _o__mbsbtype
 1075 _o__mbschr
 1077 _o__mbscmp
+1078 _o__mbscmp_l
 1083 _o__mbscspn
 1085 _o__mbsdec
 1087 _o__mbsicmp
@@ -7233,12 +7304,19 @@
 1093 _o__mbslen
 1095 _o__mbslwr
 1109 _o__mbsnbcpy
+1111 _o__mbsnbcpy_s
 1113 _o__mbsnbicmp
 1127 _o__mbsncmp
 1131 _o__mbsncpy
+1132 _o__mbsncpy_l
+1133 _o__mbsncpy_s
+1134 _o__mbsncpy_s_l
 1135 _o__mbsnextc
+1136 _o__mbsnextc_l
 1137 _o__mbsnicmp
 1141 _o__mbsninc
+1143 _o__mbsnlen
+1144 _o__mbsnlen_l
 1149 _o__mbspbrk
 1151 _o__mbsrchr
 1153 _o__mbsrev
@@ -7246,6 +7324,8 @@
 1161 _o__mbsspnp
 1163 _o__mbsstr
 1165 _o__mbstok
+1166 _o__mbstok_l
+1168 _o__mbstok_s_l
 1169 _o__mbstowcs_l
 1170 _o__mbstowcs_s_l
 1171 _o__mbstrlen
@@ -7280,6 +7360,7 @@
 1210 _o__register_onexit_function
 1211 _o__resetstkoflw
 1212 _o__rmdir
+1214 _o__scalb
 1216 _o__searchenv
 1217 _o__searchenv_s
 1218 _o__seh_filter_dll
@@ -7314,6 +7395,8 @@
 1265 _o__strnicmp_l
 1266 _o__strnicoll
 1267 _o__strnicoll_l
+1268 _o__strnset_s
+1269 _o__strset_s
 1270 _o__strtime
 1271 _o__strtime_s
 1272 _o__strtod_l
@@ -7359,6 +7442,8 @@
 1344 _o__wcsnicmp
 1346 _o__wcsnicoll
 1347 _o__wcsnicoll_l
+1349 _o__wcsnset_s
+1351 _o__wcsset_s
 1352 _o__wcstod_l
 1353 _o__wcstof_l
 1354 _o__wcstoi64
@@ -7520,6 +7605,7 @@
 1585 _o_log1pf
 1587 _o_log2
 1588 _o_log2f
+1590 _o_logb
 1593 _o_logf
 1594 _o_lrint
 1595 _o_lrintf
@@ -7567,6 +7653,7 @@
 1653 _o_roundf
 1658 _o_scalbn
 1659 _o_scalbnf
+1661 _o_set_terminate
 1662 _o_setbuf
 1663 _o_setlocale
 1664 _o_setvbuf
@@ -7639,6 +7726,8 @@
 1743 _putenv_s
 1746 _putwch
 1748 _putws
+1750 _query_new_handler
+1751 _query_new_mode
 1752 _read
 1754 _recalloc
 1755 _register_onexit_function
@@ -7646,6 +7735,7 @@
 1757 _resetstkoflw
 1758 _rmdir
 1760 _rotl
+1764 _scalb
 1766 _searchenv
 1767 _searchenv_s
 1768 _seh_filter_dll
@@ -7668,7 +7758,6 @@
 1793 _sopen_s
 1802 _splitpath
 1803 _splitpath_s
-1808 _statusfp
 1809 _strcoll_l
 1810 _strdate
 1811 _strdate_s
@@ -7683,6 +7772,8 @@
 1827 _strnicmp_l
 1828 _strnicoll
 1829 _strnicoll_l
+1831 _strnset_s
+1834 _strset_s
 1835 _strtime
 1836 _strtime_s
 1837 _strtod_l
@@ -7733,6 +7824,8 @@
 1916 _wcsnicmp
 1918 _wcsnicoll
 1919 _wcsnicoll_l
+1921 _wcsnset_s
+1924 _wcsset_s
 1925 _wcstod_l
 1926 _wcstof_l
 1927 _wcstoi64
@@ -7832,16 +7925,8 @@
 2167 expm1f
 2169 fabs
 2170 fclose
-2174 feclearexcept
-2175 fegetenv
-2176 fegetexceptflag
-2177 fegetround
 2179 feof
 2180 ferror
-2181 fesetenv
-2182 fesetexceptflag
-2183 fesetround
-2184 fetestexcept
 2185 fflush
 2186 fgetc
 2187 fgetpos
@@ -7922,6 +8007,7 @@
 2281 log1pf
 2283 log2
 2284 log2f
+2286 logb
 2289 logf
 2290 longjmp
 2291 lrint
@@ -7976,6 +8062,8 @@
 2360 roundf
 2365 scalbn
 2366 scalbnf
+2368 set_terminate
+2369 set_unexpected
 2370 setbuf
 2371 setjmp
 2372 setlocale
