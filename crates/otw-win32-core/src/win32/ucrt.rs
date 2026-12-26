@@ -138,12 +138,17 @@ mod cxx2386_tests;
 mod complex;
 #[cfg(test)]
 mod complex2399_tests;
+// _mbstok and its forms (#2401).
+mod mbstok;
+#[cfg(test)]
+mod mbstok2401_tests;
 
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
     cxx_classes::arg_count(name)
         .or_else(|| cxx_helpers::arg_count(name))
         .or_else(|| complex::arg_count(name))
+        .or_else(|| mbstok::arg_count(name))
         .or_else(|| bounded::arg_count(name))
         .or_else(|| typeinfo::arg_count(name))
         .or_else(|| time32::arg_count(name))
@@ -160,6 +165,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
     cxx_classes::call(ctx, memory, name, a)
         .or_else(|| cxx_helpers::call(ctx, memory, name, a))
         .or_else(|| complex::call(memory, name, a))
+        .or_else(|| mbstok::call(ctx, memory, name, a))
         .or_else(|| bounded::call(ctx, memory, name, a))
         .or_else(|| typeinfo::call(ctx, memory, name, a))
         .or_else(|| time32::call(ctx, memory, name, a))
@@ -175,7 +181,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
 /// `_setmbcp`'s code page (`mbcs`): 32-bit MSVCRT takes them from here,
 /// not from the older C library.
 pub(crate) fn is_mbcs(name: &str) -> bool {
-    mbcs::arg_count(name).is_some() || name == "_getmbcp" || bounded::is_mbs(name)
+    mbcs::arg_count(name).is_some() || name == "_getmbcp" || bounded::is_mbs(name) || mbstok::is(name)
 }
 pub(crate) mod jump;
 // #2165.
