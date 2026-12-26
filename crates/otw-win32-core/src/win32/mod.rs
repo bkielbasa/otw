@@ -25,6 +25,8 @@ pub mod devinfo;
 pub mod devinfo_prop;
 #[cfg(test)]
 pub mod gui2261b_lines;
+#[cfg(test)]
+pub mod gui2366_lines;
 pub mod cfgmgr;
 pub mod devnode;
 pub mod monitor;

@@ -1,0 +1,55 @@
+# Where three of Wine's user32 conformance tests stopped on OTW (#2366,
+# #2367, #2368): GetMessage / PeekMessage with a window filter that is no
+# window and with message ranges, WM_CANCELMODE and MN_GETHMENU with a popup
+# menu tracked, GetWindowWord / SetWindowWord, and a window procedure that
+# is no code. Built x64 and x86, run on Server 2025 and 2022.
+name: gui2366
+on:
+  push:
+    branches: [ci-2366]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT gui2366.c /Febin/gui2366-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'getwindow','range','cancelmenu','winword','badproc:return:all','badproc:return:restore','badproc:search:send','badproc:search:post','badproc:search:text','badproc:search:show','badproc:search:destroy') {
+            cmd /c "bin\gui2366-x86.exe $s >> out\gui2366-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\gui2366-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT gui2366.c /Febin/gui2366-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'getwindow','range','cancelmenu','winword','badproc:return:all','badproc:return:restore','badproc:search:send','badproc:search:post','badproc:search:text','badproc:search:show','badproc:search:destroy') {
+            cmd /c "bin\gui2366-x64.exe $s >> out\gui2366-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\gui2366-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui2366-${{ matrix.os }}
+          path: scripts/windows-oracle/out

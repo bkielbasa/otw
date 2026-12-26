@@ -45,10 +45,72 @@ pub struct MessageFilter {
     pub max: u32,
 }
 
+/// Whether a GetMessage or PeekMessage call with the range `min`, `max`
+/// takes a message numbered `message`, as Windows does for posted
+/// messages, input, WM_PAINT and WM_TIMER alike (#2367,
+/// `scripts/windows-oracle/gui2366.c`, part `range`, run 51925434994,
+/// Server 2025 and 2022, 32-bit and 64-bit programs): both 0, every
+/// message; a maximum of 0, those from the minimum up (1..0 all but
+/// WM_NULL, 0xFFFF..0 the messages 0xFFFF and 0x18001); a minimum above
+/// the maximum, those outside the two, neither of them (0x8002..0x8001
+/// all but WM_APP+1 and WM_APP+2; 0x113..0xF neither WM_PAINT, a key
+/// nor WM_TIMER); else those from the minimum to the maximum. The
+/// numbers are compared whole (0..0xFFFF leaves a message 0x18001).
+/// OTW took nothing with a minimum above the maximum, and a GetMessage
+/// with one waited without end.
+pub fn in_range(min: u32, max: u32, message: u32) -> bool {
+    match (min, max) {
+        (0, 0) => true,
+        (_, 0) => message >= min,
+        _ if min > max => message < max || message > min,
+        _ => (min..=max).contains(&message),
+    }
+}
+
+/// The window a GetMessage or PeekMessage call names, as the fetch
+/// knows it: 0 any; (HWND)-1, 1 and 0xFFFF (HWND_BROADCAST) the
+/// thread's own messages (`u32::MAX`); a window; None for a value that
+/// is no window (2, 0xFFFE, -2, -3, a destroyed one), which PeekMessage
+/// answers FALSE and GetMessage -1 for, with
+/// ERROR_INVALID_WINDOW_HANDLE, at once, whatever waits. The desktop
+/// window and another thread's are windows: nothing of theirs ever
+/// comes, and GetMessage waits (#2367, gui2366.c parts `peekwindow` and
+/// `getwindow`, run 51925434994). OTW's GetMessage waited for a window
+/// 0xFFFF with the thread's message there.
+pub fn window_filter(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
+    match hwnd {
+        0 => Some(0),
+        1 | HWND_BROADCAST | u32::MAX => Some(u32::MAX),
+        _ => (!names_no_window(ctx, hwnd)).then_some(hwnd),
+    }
+}
+
+/// What GetMessage answers at once for arguments Windows refuses: FALSE
+/// with ERROR_INVALID_PARAMETER for a range with a bit above 0x1FFFF in
+/// its minimum or in its maximum, but for a maximum of 0xFFFFFFFF
+/// (0x20000..0, 0..0x20000, 0xFFFFFFFF..0, 0..0x80000000; not
+/// 0..0xFFFFFFFF, 0x10000..0x1FFFF; PeekMessage takes them all as
+/// numbers); -1 with ERROR_INVALID_WINDOW_HANDLE for a window that is
+/// none ([`window_filter`]). gui2366.c parts `getrange` and `getwindow`
+/// (the two together were not measured: the range is looked at first
+/// here).
+pub fn get_refused(ctx: &ApiContext, hwnd: u32, min: u32, max: u32) -> Option<u32> {
+    const ABOVE: u32 = 0xFFFE_0000;
+    if min & ABOVE != 0 || (max & ABOVE != 0 && max != u32::MAX) {
+        ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+        return Some(0);
+    }
+    if window_filter(ctx, hwnd).is_none() {
+        ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+        return Some(u32::MAX);
+    }
+    None
+}
+
 impl MessageFilter {
     /// Whether a message numbered `message` is in the range.
     fn wants(&self, message: u32) -> bool {
-        self.min == 0 && self.max == 0 || (self.min..=self.max).contains(&message)
+        in_range(self.min, self.max, message)
     }
 
     /// Whether the window timer `timer` gives this call its WM_TIMER.
@@ -153,10 +215,7 @@ pub(super) fn matches_filter(message: &GuestMessage, hwnd: u32, min: u32, max: u
     } else if hwnd != 0 && message.hwnd != hwnd && !is_descendant(gui, message.hwnd, hwnd) {
         return false;
     }
-    if min == 0 && max == 0 {
-        return true;
-    }
-    message.message >= min && message.message <= max
+    in_range(min, max, message.message)
 }
 
 /// Core of GetMessageA/PeekMessageA. Returns the message, or `None` when
@@ -216,9 +275,10 @@ pub fn look_answers(filter: MessageFilter, kinds: u32) -> bool {
 /// (PostQuitMessage: after messages posted after it, before input that
 /// came before it); then input; then WM_PAINT; then WM_TIMER.
 pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: MessageFilter, kinds: u32, remove: bool, block: bool) -> Option<GuestMessage> {
-    // ((HWND)1 is (HWND)-1, the thread's own messages: gui2261b.c
-    // `peekfilter`, #2261. GetMessage for it waited for a window 1.)
-    let filter = MessageFilter { hwnd: if filter.hwnd == 1 { u32::MAX } else { filter.hwnd }, ..filter };
+    // ((HWND)1 and 0xFFFF are (HWND)-1, the thread's own messages:
+    // gui2261b.c `peekfilter`, #2261; gui2366.c, #2367. GetMessage for
+    // them waited for a window 1 or 0xFFFF.)
+    let filter = MessageFilter { hwnd: if matches!(filter.hwnd, 1 | HWND_BROADCAST) { u32::MAX } else { filter.hwnd }, ..filter };
     let MessageFilter { hwnd, min, max } = filter;
     let mut idle_rounds = 0u32;
     let thread = memory.current_thread();
@@ -373,7 +433,7 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
             route_input(ctx, memory, event);
             continue;
         }
-        let wants_paint = kinds & QS_KINDS_PAINT != 0 && (min == 0 && max == 0 || (min..=max).contains(&WM_PAINT));
+        let wants_paint = kinds & QS_KINDS_PAINT != 0 && in_range(min, max, WM_PAINT);
         if wants_paint {
             let target = next_paint(&mut ctx.shared.borrow_mut(), hwnd, thread);
             if let Some(target) = target {
@@ -393,7 +453,7 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
                 return Some(message);
             }
         }
-        let wants_timer = kinds & QS_KINDS_TIMER != 0 && (min == 0 && max == 0 || (min..=max).contains(&WM_TIMER));
+        let wants_timer = kinds & QS_KINDS_TIMER != 0 && in_range(min, max, WM_TIMER);
         if wants_timer {
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
@@ -639,3 +699,7 @@ mod tests;
 #[cfg(test)]
 #[path = "hung_tests.rs"]
 mod hung_tests;
+
+#[cfg(test)]
+#[path = "fetch_filter_tests.rs"]
+mod filter_tests;

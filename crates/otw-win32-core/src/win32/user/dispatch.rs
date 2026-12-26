@@ -1164,6 +1164,11 @@ pub(super) fn dispatch_call(
         "GetMessageA" => {
             // (Through GetMessageW: characters as UTF-16, #691.)
             let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
+            // (A window that is none, a range Windows refuses: at once,
+            // the MSG untouched, #2367.)
+            if let Some(refused) = get_refused(ctx, args[1], args[2], args[3]) {
+                return ok(refused);
+            }
             // The MSG whole, taken before the wait runs other calls (#2028).
             let msg = arg(0);
             // On a shared desktop, wait by yielding to the other programs:
@@ -1207,6 +1212,15 @@ pub(super) fn dispatch_call(
             let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
             let msg = arg(0);
             let remove = args[4] & 1 != 0;
+            // For a window that is not there (destroyed, #445; a value
+            // that never was one, #2367): nothing, whatever waits.
+            if window_filter(ctx, args[1]).is_none() {
+                // (The host's events all the same, as a look that found
+                // nothing takes them: a loop of such calls stops nothing.)
+                memory.pump(false);
+                ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+                return ok(0);
+            }
             // (PM_QS_*: only those kinds, #1687.)
             match fetch_filtered(ctx, memory, MessageFilter { hwnd: args[1], min: args[2], max: args[3] }, peek_kinds(args[4]), remove, false) {
                 Some(message) => {
@@ -1214,13 +1228,7 @@ pub(super) fn dispatch_call(
                     get_message_hooks(ctx, memory, msg, remove);
                     ok(1)
                 }
-                None => {
-                    // For a window that is not there (destroyed, #445).
-                    if args[1] != 0 && args[1] != u32::MAX && !is_window(ctx, args[1]) {
-                        ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
-                    }
-                    ok(0)
-                }
+                None => ok(0),
             }
         }
         "WaitMessage" => {

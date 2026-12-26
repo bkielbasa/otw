@@ -1,0 +1,311 @@
+# Measured by scripts/windows-oracle/gui2366.c on GitHub's windows-2025 runner, 64-bit program, run 51925434994 (#2366, #2367, #2368). A part of its lines (of cancelmenu's cases, the owner's messages, the look right after the action and the result); windows-2022 and the 32-bit program printed the same for these, but for "the set gave the old procedure=0" in the 32-bit program's badproc lines.
+peekwindow 0x2, a thread message and a window's waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow 0x2, a thread message waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow 0x2, a window's message waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow 0x2, nothing waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow 0xffff, a thread message and a window's waiting: ok=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+peekwindow 0xffff, a thread message waiting: ok=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+peekwindow 0xffff, a window's message waiting: ok=0 message=WM_NULL for=NULL err=0xdeadbeef
+peekwindow 0xffff, nothing waiting: ok=0 message=WM_NULL for=NULL err=0xdeadbeef
+peekwindow 0xfffffffe, a thread message and a window's waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow 0xfffffffe, a thread message waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow 0xfffffffe, a window's message waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow 0xfffffffe, nothing waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow a destroyed window, a thread message and a window's waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow a destroyed window, a thread message waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow a destroyed window, a window's message waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow a destroyed window, nothing waiting: ok=0 message=WM_NULL for=NULL err=0x578
+peekwindow the desktop window, a thread message and a window's waiting: ok=0 message=WM_NULL for=NULL err=0xdeadbeef
+peekwindow the desktop window, a thread message waiting: ok=0 message=WM_NULL for=NULL err=0xdeadbeef
+peekwindow the desktop window, a window's message waiting: ok=0 message=WM_NULL for=NULL err=0xdeadbeef
+peekwindow the desktop window, nothing waiting: ok=0 message=WM_NULL for=NULL err=0xdeadbeef
+getwindow 0x2, a thread message and a window's waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow 0x2, a thread message waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow 0x2, a window's message waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow 0x2, nothing waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow 0xffff, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getwindow 0xffff, a thread message waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getwindow 0xffff, a window's message waiting: waits; returned after a thread message WM_APP+3: ret=1 message=WM_APP+3 for=NULL err=0xdeadbeef
+getwindow 0xffff, nothing waiting: waits; returned after a thread message WM_APP+3: ret=1 message=WM_APP+3 for=NULL err=0xdeadbeef
+getwindow its own window, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+2 for=its window err=0xdeadbeef
+getwindow its own window, a thread message waiting: waits; returned after a message WM_APP+4 to its window: ret=1 message=WM_APP+4 for=its window err=0xdeadbeef
+getwindow its own window, a window's message waiting: returned at once: ret=1 message=WM_APP+2 for=its window err=0xdeadbeef
+getwindow its own window, nothing waiting: waits; returned after a message WM_APP+4 to its window: ret=1 message=WM_APP+4 for=its window err=0xdeadbeef
+getwindow a destroyed window, a thread message and a window's waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow a destroyed window, a thread message waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow a destroyed window, a window's message waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow a destroyed window, nothing waiting: returned at once: ret=-1 message=WM_NULL for=NULL err=0x578
+getwindow another thread's window, a thread message and a window's waiting: waits, and through a thread message, a window's and WM_QUIT
+getwindow another thread's window, a thread message waiting: waits, and through a thread message, a window's and WM_QUIT
+getwindow another thread's window, a window's message waiting: waits, and through a thread message, a window's and WM_QUIT
+getwindow another thread's window, nothing waiting: waits, and through a thread message, a window's and WM_QUIT
+range posted, timer, paint 0..0: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left nothing
+range posted, timer, paint 0..0xffffffff: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left nothing
+range posted, timer, paint 0xffffffff..0: took nothing (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER
+range posted, timer, paint 0..0xffff: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff WM_PAINT WM_TIMER (then err=0xdeadbeef); left 0x18001
+range posted, timer, paint 0xffff..0xffff: took 0xffff (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0x18001 WM_PAINT WM_TIMER
+range posted, timer, paint 0xffff..0: took 0xffff 0x18001 (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL WM_PAINT WM_TIMER
+range posted, timer, paint 0x1..0: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left WM_NULL
+range posted, timer, paint 0x8002..0x8001: took WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2
+range posted, timer, paint 0x8001..0x8002: took WM_APP+1 thread:WM_APP+2 (then err=0xdeadbeef); left WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER
+range posted, timer, paint 0x113..0xf: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_NULL 0xffff 0x18001 (then err=0xdeadbeef); left WM_KEYDOWN(A) WM_TIMER WM_PAINT
+range posted, timer, paint 0xf..0x113: took WM_KEYDOWN(A) WM_PAINT WM_TIMER (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_NULL 0xffff 0x18001
+range posted, timer, paint 0xf..0xf: took WM_PAINT (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_TIMER
+range posted, timer, paint 0x113..0x113: took WM_TIMER (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT
+range posted, timer, paint 0x100..0x109: took WM_KEYDOWN(A) (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER
+range posted, timer, paint 0x109..0x100: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left WM_KEYDOWN(A)
+range posted, timer, paint 0x8001..0x18001: took WM_APP+1 thread:WM_APP+2 0xffff 0x18001 (then err=0xdeadbeef); left WM_USER+5 WM_KEYDOWN(A) WM_NULL WM_PAINT WM_TIMER
+range posted, timer, paint 0x1..0xffffffff: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left WM_NULL
+range posted, timer, paint 0x8001..0: took WM_APP+1 thread:WM_APP+2 0xffff 0x18001 (then err=0xdeadbeef); left WM_USER+5 WM_KEYDOWN(A) WM_NULL WM_PAINT WM_TIMER
+range posted, timer, paint 0x8002..0: took thread:WM_APP+2 0xffff 0x18001 (then err=0xdeadbeef); left WM_APP+1 WM_USER+5 WM_KEYDOWN(A) WM_NULL WM_PAINT WM_TIMER
+range posted, timer, paint 0x10..0: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) 0xffff 0x18001 WM_TIMER (then err=0xdeadbeef); left WM_NULL WM_PAINT
+range posted, timer, paint 0x2..0x1: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left nothing
+range posted, timer, paint 0x8002..0x1: took WM_NULL 0xffff 0x18001 (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_PAINT WM_TIMER
+range posted, timer, paint 0x20000..0: took nothing (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER
+range posted, timer, paint 0xffffffff..0x1: took WM_NULL (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) 0xffff 0x18001 WM_PAINT WM_TIMER
+range posted, timer, paint 0xffffffff..0x8001: took WM_USER+5 WM_KEYDOWN(A) WM_NULL WM_PAINT WM_TIMER (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 0xffff 0x18001
+range posted, timer, paint 0x8001..0xffffffff: took WM_APP+1 thread:WM_APP+2 0xffff 0x18001 (then err=0xdeadbeef); left WM_USER+5 WM_KEYDOWN(A) WM_NULL WM_PAINT WM_TIMER
+range posted, timer, paint 0x18001..0: took 0x18001 (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff WM_PAINT WM_TIMER
+range with a key typed 0..0: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_KEYDOWN(B) WM_KEYUP(B) WM_PAINT WM_TIMER (then err=0xdeadbeef); left nothing
+range with a key typed 0x101..0x100: took WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER (then err=0xdeadbeef); left WM_KEYDOWN(A) WM_KEYDOWN(B) WM_KEYUP(B)
+range with a key typed 0x100..0x101: took WM_KEYDOWN(A) WM_KEYDOWN(B) WM_KEYUP(B) (then err=0xdeadbeef); left WM_APP+1 thread:WM_APP+2 WM_USER+5 WM_NULL 0xffff 0x18001 WM_PAINT WM_TIMER
+range with a key typed 0x8001..0x8001: took WM_APP+1 (then err=0xdeadbeef); left thread:WM_APP+2 WM_USER+5 WM_KEYDOWN(A) WM_NULL 0xffff 0x18001 WM_KEYDOWN(B) WM_KEYUP(B) WM_PAINT WM_TIMER
+range 0..0, a message another thread sent waiting: carried out before the call=0 by the call=1
+range 0x5..0x1, a message another thread sent waiting: carried out before the call=0 by the call=1
+range 0xffff..0xffff, a message another thread sent waiting: carried out before the call=0 by the call=1
+range 0x8001..0x8001, a message another thread sent waiting: carried out before the call=0 by the call=1
+getrange 0xffffffff..0, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0x8005..0x8001, a thread message and a window's waiting: waits; returned after a posted WM_QUIT: ret=0 message=WM_QUIT for=NULL err=0xdeadbeef
+getrange 0xffff..0xffff, a thread message and a window's waiting: waits, and through a thread message, a window's and WM_QUIT
+getrange 0..0xffff, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getrange 0x8003..0x8004, a thread message and a window's waiting: waits; returned after a thread message WM_APP+3: ret=1 message=WM_APP+3 for=NULL err=0xdeadbeef
+getrange 0..0xffffffff, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getrange 0x8004..0x8003, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getrange 0x1..0, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getrange 0xffffffff..0xffffffff, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0xffffffff..0x1, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0xfffffffe..0, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0x80000000..0, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0x20000..0, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0x10000..0, a thread message and a window's waiting: waits, and through a thread message, a window's and WM_QUIT
+getrange 0x1ffff..0, a thread message and a window's waiting: waits, and through a thread message, a window's and WM_QUIT
+getrange 0..0x20000, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0..0xfffffffe, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0x8001..0xffffffff, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getrange 0x8001..0, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+1 for=NULL err=0xdeadbeef
+getrange 0x8002..0, a thread message and a window's waiting: returned at once: ret=1 message=WM_APP+2 for=its window err=0xdeadbeef
+getrange 0x8003..0, a thread message and a window's waiting: waits; returned after a thread message WM_APP+3: ret=1 message=WM_APP+3 for=NULL err=0xdeadbeef
+getrange 0x8004..0, a thread message and a window's waiting: waits; returned after a message WM_APP+4 to its window: ret=1 message=WM_APP+4 for=its window err=0xdeadbeef
+getrange 0x10000..0x1ffff, a thread message and a window's waiting: waits, and through a thread message, a window's and WM_QUIT
+getrange 0x8000..0x20000, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0x20000..0x8002, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0x7fffffff..0, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+getrange 0..0x80000000, a thread message and a window's waiting: returned at once: ret=0 message=WM_NULL for=NULL err=0x57
+cancelmenu WM_CANCELMODE posted to the owner:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE posted to the owner: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE posted to the owner, no TPM_RETURNCMD:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE posted to the owner, no TPM_RETURNCMD: TrackPopupMenu=1 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE posted to the owner, TPM_NONOTIFY:
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu WM_CANCELMODE posted to the owner, TPM_NONOTIFY: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE sent to the owner:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu   right after the action: menu windows of the thread=0 capture=NULL
+cancelmenu WM_CANCELMODE sent to the owner: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE sent to the owner, which keeps it:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   owner: WM_CANCELMODE (not given to DefWindowProc)
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   still tracked 10 ticks later: EndMenu
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE sent to the owner, which keeps it: TrackPopupMenu=0 err=0 ended by the probe=1 timer ticks after the action=10 actions=1 idles after the first action=none
+cancelmenu DefWindowProc(owner, WM_CANCELMODE) called:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu   right after the action: menu windows of the thread=0 capture=NULL
+cancelmenu DefWindowProc(owner, WM_CANCELMODE) called: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE sent to the menu's window:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   still tracked 10 ticks later: EndMenu
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE sent to the menu's window: TrackPopupMenu=0 err=0 ended by the probe=1 timer ticks after the action=10 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE posted to another window of the thread:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   other window: WM_CANCELMODE
+cancelmenu   still tracked 10 ticks later: EndMenu
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE posted to another window of the thread: TrackPopupMenu=0 err=0 ended by the probe=1 timer ticks after the action=10 actions=1 idles after the first action=one
+cancelmenu WM_CANCELMODE posted to the owner's child:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   child: WM_CANCELMODE
+cancelmenu   still tracked 10 ticks later: EndMenu
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE posted to the owner's child: TrackPopupMenu=0 err=0 ended by the probe=1 timer ticks after the action=10 actions=1 idles after the first action=one
+cancelmenu WM_CANCELMODE posted to the owner from the first WM_ENTERIDLE:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE posted to the owner from the first WM_ENTERIDLE: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE sent to the owner from the first WM_ENTERIDLE:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu   right after the action: menu windows of the thread=0 capture=NULL
+cancelmenu WM_CANCELMODE sent to the owner from the first WM_ENTERIDLE: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE posted to the owner from every WM_ENTERIDLE:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE posted to the owner from every WM_ENTERIDLE: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu WM_CANCELMODE posted to the owner from every WM_ENTERIDLE, which keeps it:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE (not given to DefWindowProc)
+cancelmenu   owner: WM_CANCELMODE (not given to DefWindowProc)
+cancelmenu   owner: WM_CANCELMODE (not given to DefWindowProc)
+cancelmenu   owner: WM_CANCELMODE (not given to DefWindowProc)
+cancelmenu   still tracked 10 ticks later: EndMenu
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu WM_CANCELMODE posted to the owner from every WM_ENTERIDLE, which keeps it: TrackPopupMenu=0 err=0 ended by the probe=1 timer ticks after the action=10 actions=4 idles after the first action=more
+cancelmenu the submenu open, WM_CANCELMODE posted to the owner:
+cancelmenu   owner: WM_ENTERMENULOOP popup=1
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0x90 top
+cancelmenu   owner: WM_INITMENUPOPUP sub
+cancelmenu   owner: WM_MENUSELECT item=0x4567 flags=0x80 sub
+cancelmenu   right after the action: menu windows of the thread=2 [MN_GETHMENU=sub visible=1] [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP sub
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=1
+cancelmenu the submenu open, WM_CANCELMODE posted to the owner: TrackPopupMenu=0 err=0 ended by the probe=0 timer ticks after the action=0 actions=1 idles after the first action=none
+cancelmenu a menu bar's popup, WM_CANCELMODE posted to the owner:
+cancelmenu   owner: WM_ENTERMENULOOP popup=0
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0x90 bar
+cancelmenu   owner: WM_INITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0x88 flags=0x80 top
+cancelmenu   right after the action: menu windows of the thread=1 [MN_GETHMENU=top visible=1] capture=owner
+cancelmenu   owner: WM_CANCELMODE
+cancelmenu   owner: WM_CAPTURECHANGED to=NULL
+cancelmenu   owner: WM_UNINITMENUPOPUP top
+cancelmenu   owner: WM_MENUSELECT item=0 flags=0xffff NULL
+cancelmenu   owner: WM_EXITMENULOOP popup=0
+cancelmenu a menu bar's popup, WM_CANCELMODE posted to the owner: WM_SYSCOMMAND SC_KEYMENU gave 0 ended by the probe=0 timer ticks after the action=0
+winword -4: GetWindowLongPtr err=0xdeadbeef; GetWindowWord is the value's low word=0 zero=1 err=0x585; SetWindowWord(0xbeef) gave the old low word=0 zero=1 err=0x585; after: the value changed=0 its low word is 0xbeef=0 the rest changed=0; messages: none
+winword -6: GetWindowLongPtr err=0xdeadbeef; GetWindowWord is the value's low word=1 zero=1 err=0x585; SetWindowWord(0xbeef) gave the old low word=1 zero=1 err=0x585; after: the value changed=0 its low word is 0xbeef=0 the rest changed=0; messages: none
+winword -8: GetWindowLongPtr err=0xdeadbeef; GetWindowWord is the value's low word=0 zero=1 err=0x585; SetWindowWord(0xbeef) gave the old low word=0 zero=1 err=0x585; after: the value changed=0 its low word is 0xbeef=0 the rest changed=0; messages: none
+winword -12: GetWindowLongPtr err=0xdeadbeef; GetWindowWord is the value's low word=0 zero=1 err=0x585; SetWindowWord(0xbeef) gave the old low word=0 zero=1 err=0x585; after: the value changed=0 its low word is 0xbeef=0 the rest changed=0; messages: none
+winword -16: GetWindowLongPtr err=0xdeadbeef; GetWindowWord is the value's low word=1 zero=1 err=0x585; SetWindowWord(0xbeef) gave the old low word=1 zero=1 err=0xdeadbeef; after: the value changed=1 its low word is 0xbeef=1 the rest changed=0; messages: none
+winword -20: GetWindowLongPtr err=0xdeadbeef; GetWindowWord is the value's low word=1 zero=1 err=0x585; SetWindowWord(0xbeef) gave the old low word=1 zero=1 err=0x585; after: the value changed=0 its low word is 0xbeef=0 the rest changed=0; messages: none
+winword -21: GetWindowLongPtr err=0xdeadbeef; GetWindowWord is the value's low word=1 zero=0 err=0xdeadbeef; SetWindowWord(0xbeef) gave the old low word=1 zero=0 err=0xdeadbeef; after: the value changed=1 its low word is 0xbeef=1 the rest changed=0; messages: none
+winword -3: GetWindowLongPtr err=0x585; GetWindowWord is the value's low word=1 zero=1 err=0x585; SetWindowWord(0xbeef) gave the old low word=1 zero=1 err=0x585; after: the value changed=0 its low word is 0xbeef=0 the rest changed=0; messages: none
+winword offset 0 of 12 extra bytes 11 22 .. cc: GetWindowWord=0x2211 err=0xdeadbeef; SetWindowWord(0xbeef)=0x2211 err=0xdeadbeef; then the longs at 0, 4, 8: 0x4433beef 0x88776655 0xccbbaa99
+winword offset 1 of 12 extra bytes 11 22 .. cc: GetWindowWord=0x3322 err=0xdeadbeef; SetWindowWord(0xbeef)=0x3322 err=0xdeadbeef; then the longs at 0, 4, 8: 0x44beef11 0x88776655 0xccbbaa99
+winword offset 2 of 12 extra bytes 11 22 .. cc: GetWindowWord=0x4433 err=0xdeadbeef; SetWindowWord(0xbeef)=0x4433 err=0xdeadbeef; then the longs at 0, 4, 8: 0xbeef2211 0x88776655 0xccbbaa99
+winword offset 4 of 12 extra bytes 11 22 .. cc: GetWindowWord=0x6655 err=0xdeadbeef; SetWindowWord(0xbeef)=0x6655 err=0xdeadbeef; then the longs at 0, 4, 8: 0x44332211 0x8877beef 0xccbbaa99
+winword offset 9 of 12 extra bytes 11 22 .. cc: GetWindowWord=0xbbaa err=0xdeadbeef; SetWindowWord(0xbeef)=0xbbaa err=0xdeadbeef; then the longs at 0, 4, 8: 0x44332211 0x88776655 0xccbeef99
+winword offset 10 of 12 extra bytes 11 22 .. cc: GetWindowWord=0xccbb err=0xdeadbeef; SetWindowWord(0xbeef)=0xccbb err=0xdeadbeef; then the longs at 0, 4, 8: 0x44332211 0x88776655 0xbeefaa99
+winword offset 11 of 12 extra bytes 11 22 .. cc: GetWindowWord=0 err=0x585; SetWindowWord(0xbeef)=0 err=0x585; then the longs at 0, 4, 8: 0x44332211 0x88776655 0xccbbaa99
+winword offset 12 of 12 extra bytes 11 22 .. cc: GetWindowWord=0 err=0x585; SetWindowWord(0xbeef)=0 err=0x585; then the longs at 0, 4, 8: 0x44332211 0x88776655 0xccbbaa99
+winword offset 13 of 12 extra bytes 11 22 .. cc: GetWindowWord=0 err=0x585; SetWindowWord(0xbeef)=0 err=0x585; then the longs at 0, 4, 8: 0x44332211 0x88776655 0xccbbaa99
+winword offset 100 of 12 extra bytes 11 22 .. cc: GetWindowWord=0 err=0x585; SetWindowWord(0xbeef)=0 err=0x585; then the longs at 0, 4, 8: 0x44332211 0x88776655 0xccbbaa99
+winword no window: GetWindowWord=0 err=0xdeadbeef
+winword no window: SetWindowWord=0 err=0xdeadbeef
+badproc return all A: the set gave the old procedure=1 zero=0 err=0xdeadbeef; read back is 0xdeadbeef=1; IsWindow=1
+badproc   called at 0xdeadbeef: WM_NULL for the window=1
+badproc return all A, send: result=0 err=0xdeadbeef calls=1; IsWindow=1
+badproc   called at 0xdeadbeef: WM_APP+1 for the window=1
+badproc return all A, post: result=0 err=0xdeadbeef calls=1; IsWindow=1
+badproc   called at 0xdeadbeef: WM_SETTEXT for the window=1
+badproc return all A, text: result=1 err=0xdeadbeef calls=1; IsWindow=1
+badproc   called at 0xdeadbeef: WM_SHOWWINDOW for the window=1
+badproc   called at 0xdeadbeef: WM_WINDOWPOSCHANGING for the window=1
+badproc   called at 0xdeadbeef: WM_NCPAINT for the window=1
+badproc   called at 0xdeadbeef: WM_ERASEBKGND for the window=1
+badproc   called at 0xdeadbeef: WM_WINDOWPOSCHANGED for the window=1
+badproc return all A, show: result=0 err=0 calls=5; IsWindow=1
+badproc   called at 0xdeadbeef: 0x90 for the window=1
+badproc   called at 0xdeadbeef: WM_WINDOWPOSCHANGING for the window=1
+badproc   called at 0xdeadbeef: WM_WINDOWPOSCHANGED for the window=1
+badproc   called at 0xdeadbeef: WM_DESTROY for the window=1
+badproc   called at 0xdeadbeef: WM_NCDESTROY for the window=1
+badproc return all A, destroy: result=1 err=0 calls=5; IsWindow=0
+exit badproc:return:all=0
+exit badproc:return:restore=0
+badproc search send A: the set gave the old procedure=1 zero=0 err=0xdeadbeef; read back is 0xdeadbeef=1; IsWindow=1
+badproc   called at 0xdeadbeef: WM_NULL for the window=1
+badproc search send A, send: exception 0xc0000005 reached the caller
+badproc search send A, send: result=-1 err=0xdeadbeef calls=1; IsWindow=1
+exit badproc:search:send=0
+exit badproc:search:post=0
+exit badproc:search:text=-1073740771
+exit badproc:search:show=-1073740771
+exit badproc:search:destroy=-1073740771
