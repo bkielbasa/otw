@@ -1,0 +1,15 @@
+# cxx2327.c on Windows Server 2025 (run 51920611702), x64 build: the lines that differ from the x86 build's and that OTW's tests replay (#2327). Server 2022 printed the same.
+classes msvcrt.dll exception sizes: 24 16
+classes msvcrt.dll rtti exception: signature=1 offset=0 cdoffset=0 type=.?AVexception@@ vt=type_info spare=NULL self=the locator
+classes msvcrt.dll rtti bad_cast: signature=1 offset=0 cdoffset=0 type=.?AVbad_cast@@ vt=type_info spare=NULL self=the locator
+classes msvcrt.dll rtti bad_typeid: signature=1 offset=0 cdoffset=0 type=.?AVbad_typeid@@ vt=type_info spare=NULL self=the locator
+classes msvcrt.dll rtti __non_rtti_object: signature=1 offset=0 cdoffset=0 type=.?AV__non_rtti_object@@ vt=type_info spare=NULL self=the locator
+typeinfo msvcrt.dll type_info sizes: name at 8, mangled at 16
+typeinfo msvcrt.dll rtti type_info: signature=1 offset=0 cdoffset=0 type=.?AVtype_info@@ vt=type_info spare=NULL self=the locator
+stdtypeinfo ucrtbase.dll name's node: the string is 16 bytes after it
+stdtypeinfo ucrtbase.dll hash ".H": 0xaf64054c2966377b
+stdtypeinfo ucrtbase.dll hash ".?AVa@@": 0xd82eb116e5e5ba1
+stdtypeinfo ucrtbase.dll hash ".?AVtest1@@": 0x531cc3e685b1602e
+stdtypeinfo ucrtbase.dll hash ".?AVbad_cast@@": 0x75614a874945a405
+stdtypeinfo ucrtbase.dll hash ".": 0xcbf29ce44fd0bfc1
+stdtypeinfo ucrtbase.dll hash "": 0xcbf29ce44fd0bfc1

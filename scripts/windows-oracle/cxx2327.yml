@@ -1,0 +1,61 @@
+# The C++ run-time exports of msvcrt.dll, ucrtbase.dll and
+# vcruntime140.dll (#2327: exception, bad_cast, bad_typeid,
+# __non_rtti_object, type_info, __RTtypeid, __RTDynamicCast, __unDName,
+# __std_type_info_*), the C functions of #2328 (_mbsncpy, _mbsncpy_s,
+# __STRINGTOLD, _logb...) and what #2329 needed (the locale structure,
+# the environment, setlocale). Built x64 and x86, run on Server 2025 and
+# 2022.
+name: cxx2327
+on:
+  push:
+    branches: [ci-2327]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT cxx2327.c /Febin/cxx2327-x86.exe dbghelp.lib ntdll.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll','vcruntime140.dll') {
+            foreach ($s in 'exports','classes','typeinfo','runtime','handlers','undname','stdtypeinfo','mbs','strings','stringtold','locale','tnames','wild','environment','ioinfo','temporary') {
+              cmd /c "bin\cxx2327-x86.exe $s $d >> out\cxx2327-x86.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\cxx2327-x86.txt
+            }
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT cxx2327.c /Febin/cxx2327-x64.exe dbghelp.lib ntdll.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll','vcruntime140.dll') {
+            foreach ($s in 'exports','classes','typeinfo','runtime','handlers','undname','stdtypeinfo','mbs','strings','stringtold','locale','tnames','wild','environment','ioinfo','temporary') {
+              cmd /c "bin\cxx2327-x64.exe $s $d >> out\cxx2327-x64.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\cxx2327-x64.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cxx2327-${{ matrix.os }}
+          path: scripts/windows-oracle/out

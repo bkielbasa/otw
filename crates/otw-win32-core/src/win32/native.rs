@@ -504,6 +504,10 @@ pub fn address(
         if let Some(native) = crate::win32::msvcrt::x87_native(dll, name) {
             return place(ctx, memory, name, native, thunk);
         }
+        // Its C++ classes' member functions: `this` from ECX (#2327).
+        if let Some(native) = crate::win32::msvcrt::thiscall_native(dll, name) {
+            return place(ctx, memory, name, native, thunk);
+        }
         // A leaf's own code: DirectWrite's FLOAT getters put the result
         // on the x87 stack (#207).
         if let Some(native) = crate::win32::dlls::registry::native32(dll, name) {

@@ -838,7 +838,7 @@ impl SystemCalls for ApiContext {
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::x86::native(name.as_str()?);
         }
-        if let Some(native) = name.as_str().and_then(|text| msvcrt::x87_native(dll, text)) {
+        if let Some(native) = name.as_str().and_then(|text| msvcrt::x87_native(dll, text).or_else(|| msvcrt::thiscall_native(dll, text))) {
             return Some(native);
         }
         match &*name {
