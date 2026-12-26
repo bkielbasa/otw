@@ -284,7 +284,10 @@ fn file_name_is_cmb13_in_an_explorer_style_dialog_and_edt1_in_an_old_one() {
     let combo = controls::dialog_item_of(&ctx, dialog, FILE_COMBO_ID);
     let class_and_parent = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.class.clone(), w.parent)).unwrap();
     assert_eq!(class_and_parent(combo), ("ComboBoxEx32".to_string(), dialog));
-    assert_eq!(class_and_parent(edit), ("Edit".to_string(), combo));
+    // (The ComboBoxEx32 holds a ComboBox, and that the Edit, #2343.)
+    let inner = controls::combo_ex_inner_of(&ctx, combo);
+    assert_eq!(class_and_parent(inner), ("ComboBox".to_string(), combo));
+    assert_eq!(class_and_parent(edit), ("Edit".to_string(), inner));
     // (CBEM_GETEDITCONTROL: what a program asks cmb13 for.)
     assert_eq!(user::send(&ctx, &mut memory, combo, 0x0407, 0, 0), edit);
     assert_eq!((controls::dialog_item_of(&ctx, dialog, FILE_EDIT_ID), name_edit(&ctx, dialog)), (0, edit));

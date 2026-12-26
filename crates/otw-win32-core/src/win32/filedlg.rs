@@ -1203,6 +1203,13 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     fill_list(ctx, memory, dialog);
     if !split {
         controls::use_shell_font(ctx, dialog);
+        // (cmb13's Edit takes its place for that font, 14 high, #2343.)
+        match controls::dialog_item_of(ctx, dialog, FILE_COMBO_ID) {
+            0 => {}
+            combo => {
+                user::send(ctx, memory, combo, user::WM_SIZE, 0, 0);
+            }
+        }
         bars::shown(ctx, memory, dialog);
     }
 
@@ -2367,3 +2374,7 @@ mod placed_tests;
 #[cfg(test)]
 #[path = "filedlg_layout_tests.rs"]
 mod layout_tests;
+
+#[cfg(test)]
+#[path = "filedlg_combo_tests.rs"]
+mod combo_tests;

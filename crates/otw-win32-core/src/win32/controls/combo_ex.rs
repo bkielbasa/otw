@@ -98,9 +98,13 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     let whole = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at).get(memory, index);
     let field = |memory: &mut dyn GuestMemory, index: usize| whole(memory, index) as u32;
     match msg {
-        // CBEM_GETCOMBOCONTROL: the control itself; CBEM_GETEDITCONTROL:
-        // its edit (#861).
-        0x0406 => hwnd,
+        // CBEM_GETCOMBOCONTROL: the ComboBox it holds (#2343; a
+        // CBS_SIMPLE one's the control itself); CBEM_GETEDITCONTROL: its
+        // edit (#861).
+        0x0406 => match super::combo_ex_inner::inner_of(ctx, hwnd) {
+            0 => hwnd,
+            inner => inner,
+        },
         0x0407 => edit_of(ctx, hwnd),
         // CBEM_INSERTITEMA/W: the text, at iItem (-1: the end).
         0x0401 | 0x040B => {

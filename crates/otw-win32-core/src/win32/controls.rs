@@ -29,6 +29,9 @@ mod list_box;
 mod dir_list;
 mod dlg_dir;
 mod combo_ex;
+// The ComboBox a ComboBoxEx32 holds (#2343).
+mod combo_ex_inner;
+pub use combo_ex_inner::inner_of as combo_ex_inner_of;
 mod progress;
 mod combo;
 mod scroll_bar;

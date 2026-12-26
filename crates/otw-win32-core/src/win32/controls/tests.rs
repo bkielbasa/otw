@@ -347,10 +347,13 @@ fn extended_combo_boxes_take_items_and_text() {
         ..Default::default()
     });
     assert!(is_combo_class("comboboxex32"));
-    assert_eq!(combo_ex_proc(&ctx, &mut memory, hwnd, 0x0406, 0, 0), hwnd, "CBEM_GETCOMBOCONTROL");
-    // CBEM_GETEDITCONTROL: its edit (#861).
+    // CBEM_GETCOMBOCONTROL: the ComboBox it holds (#2343).
+    let inner = combo_ex_proc(&ctx, &mut memory, hwnd, 0x0406, 0, 0);
+    assert_eq!(ctx.shared.borrow().gui.window(inner).map(|w| (w.class.clone(), w.parent)), Some(("ComboBox".into(), hwnd)), "CBEM_GETCOMBOCONTROL");
+    // CBEM_GETEDITCONTROL: its edit (#861), the ComboBox's child with
+    // the control's id.
     let edit = combo_ex_proc(&ctx, &mut memory, hwnd, 0x0407, 0, 0);
-    assert_eq!(ctx.shared.borrow().gui.window(edit).map(|w| (w.class.clone(), w.parent, w.id)), Some(("Edit".into(), hwnd, 1001)));
+    assert_eq!(ctx.shared.borrow().gui.window(edit).map(|w| (w.class.clone(), w.parent, w.id)), Some(("Edit".into(), inner, 0)));
     // CBEM_INSERTITEMW with a COMBOBOXEXITEM (32-bit layout).
     let (item, text) = (0x2_1000, 0x2_1100);
     let units: Vec<u8> = "C:\\".encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();

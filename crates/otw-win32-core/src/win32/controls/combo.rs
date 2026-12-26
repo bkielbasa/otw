@@ -27,10 +27,23 @@ const COMBO_FIELD_FRAME: i32 = 6;
 /// WM_SETFONT draws in. `hwnd` 0 or a window not made yet: the System
 /// font's.
 pub fn combo_field_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    // (The ComboBox a ComboBoxEx32 holds has that one's field, #2343.)
+    let hwnd = super::combo_ex_inner::holder(ctx, hwnd).unwrap_or(hwnd);
     let shared = ctx.shared.borrow();
     match shared.gui.window(hwnd).map(|w| w.control.field_height) {
         Some(set) if set > 0 => set,
-        _ => font_cell_height(&shared, control_font(&shared, hwnd)) + 2,
+        _ => font_field_height(&shared, hwnd),
+    }
+}
+
+/// The field height a combo box's font gives it: its cell and two
+/// pixels; a ComboBoxEx32's 16 at least (`combo_ex_inner`, #2343).
+fn font_field_height(shared: &crate::win32::SharedState, hwnd: u32) -> i32 {
+    let cell = font_cell_height(shared, control_font(shared, hwnd));
+    if shared.gui.window(hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32")) {
+        super::combo_ex_inner::field_height(cell)
+    } else {
+        cell + 2
     }
 }
 
@@ -164,7 +177,13 @@ fn combo_edit_rect(ctx: &ApiContext, hwnd: u32) -> Option<Rect> {
     let closed = combo_closed_height(ctx, hwnd);
     let button = if style & 3 == CBS_SIMPLE { 0 } else { user::SCROLL_SIZE };
     // (A ComboBoxEx32's right of its images, #2214.)
-    let left = 3 + super::combo_ex_images::field_shift(ctx, hwnd);
+    let shift = super::combo_ex_images::field_shift(ctx, hwnd);
+    // (A ComboBoxEx32's own, in the ComboBox it holds, #2343.)
+    if super::combo_ex_inner::holds_combo(ctx, hwnd) {
+        let own = font_field_height(&ctx.shared.borrow(), hwnd);
+        return Some(super::combo_ex_inner::edit_rect(width, combo_field_height(ctx, hwnd), own, shift));
+    }
+    let left = 3 + shift;
     Some(Rect::new(left, 3, (width - 3 - button).max(left), (closed - 3).max(3)))
 }
 
@@ -291,6 +310,8 @@ fn place_combo_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 
 /// Put a combo box's edit where `combo_edit_rect` says.
 pub(super) fn place_combo_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    // (The ComboBox a ComboBoxEx32 holds covers it, #2343.)
+    super::combo_ex_inner::follow(ctx, memory, hwnd);
     let edit = edit_of(ctx, hwnd);
     if let (true, Some(rect)) = (edit != 0, combo_edit_rect(ctx, hwnd)) {
         user::set_window_pos(ctx, memory, edit, 0, rect.left, rect.top, rect.width(), rect.height(), 0x4 | 0x10);
@@ -367,17 +388,22 @@ pub(super) fn ensure_combo_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     // it): class Edit, id
     // 1001, ES_NOHIDESEL and Windows' 0x200 (style 50000300; 50000380
     // with CBS_AUTOHSCROLL), in the combo's font.
+    // A ComboBoxEx32 with a drop-down holds a ComboBox with its id, and
+    // its edit is that one's child, with the id too (#2343).
+    let inner = if super::combo_ex_inner::holds_combo(ctx, hwnd) { super::combo_ex_inner::make(ctx, memory, hwnd) } else { 0 };
     if matches!(style & 3, 1 | 2) {
         let rect = combo_edit_rect(ctx, hwnd).unwrap_or_default();
+        let scrolls = if style & CBS_AUTOHSCROLL != 0 { ES_AUTOHSCROLL } else { 0 };
+        let id = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.id);
         let params = CreateParams {
             class: "Edit".into(),
-            style: WS_CHILD | WS_VISIBLE | ES_NOHIDESEL | ES_COMBOBOX | if style & CBS_AUTOHSCROLL != 0 { ES_AUTOHSCROLL } else { 0 },
+            style: if inner != 0 { super::combo_ex_inner::EDIT_STYLE | scrolls } else { WS_CHILD | WS_VISIBLE | ES_NOHIDESEL | ES_COMBOBOX | scrolls },
             x: rect.left,
             y: rect.top,
             width: rect.width(),
             height: rect.height(),
-            parent: hwnd,
-            menu: COMBO_EDIT_ID,
+            parent: if inner != 0 { inner } else { hwnd },
+            menu: if inner != 0 { id } else { COMBO_EDIT_ID },
             wide,
             ..Default::default()
         };
@@ -970,6 +996,10 @@ pub(super) fn combo_proc(
     wparam: u32,
     lparam: u32,
 ) -> u32 {
+    // (The ComboBox a ComboBoxEx32 holds: that one is the combo, #2343.)
+    if let Some(ex) = super::combo_ex_inner::holder(ctx, hwnd) {
+        return super::combo_ex_inner::inner_proc(ctx, memory, hwnd, ex, msg, wparam, lparam);
+    }
     ensure_combo_parts(ctx, memory, hwnd, msg);
     // Its items and selection are its list window's (#861): CB_* go on
     // to it as LB_*, sent, as Windows' combo sends them (a program that
