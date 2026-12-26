@@ -1074,11 +1074,16 @@ fn first_pass(token: &Token, object: &Object, desired: u32, mapping: Mapping, ki
 /// (the first pass): allowing entries for its enabled SIDs, denying ones
 /// for those and its deny-only ones.
 fn user_rights(token: &Token, aces: &[Ace], mapping: Mapping) -> (u32, u32) {
-    let granting = token.granting_sids();
-    let mut denying = granting.clone();
+    rights_and_denials(aces, &token.granting_sids(), &denying_sids(token), mapping)
+}
+
+/// The SIDs a denying entry names `token` by: its enabled ones and its
+/// deny-only ones.
+fn denying_sids(token: &Token) -> Vec<Sid> {
+    let mut denying = token.granting_sids();
     denying.extend(token.groups().into_iter().filter(|(_, a)| a & super::token::GROUP_USE_FOR_DENY_ONLY != 0).map(|(sid, _)| sid));
     denying.extend(token.limits.deny_only.iter().cloned());
-    rights_and_denials(aces, &granting, &denying, mapping)
+    denying
 }
 
 /// The DACL a lowbox token gives what its process makes without a
@@ -1519,7 +1524,8 @@ fn rights_and_denials(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: 
 /// `desired` (generic rights mapped with `mapping`; MAXIMUM_ALLOWED for
 /// all the DACL grants): (the rights granted, whether every right asked
 /// for is). The owner may always read and change the DACL (READ_CONTROL,
-/// WRITE_DAC) unless an entry denies it.
+/// WRITE_DAC), whatever an entry denies, unless the DACL has entries for
+/// OWNER RIGHTS, which then say what the owner has.
 pub fn access_check(token: &Token, dacl: Option<&[u8]>, owner: Option<&Sid>, desired: u32, mapping: Mapping) -> (u32, bool) {
     const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
     const OWNER_RIGHTS: u32 = 0x0006_0000;
@@ -1529,11 +1535,28 @@ pub fn access_check(token: &Token, dacl: Option<&[u8]>, owner: Option<&Sid>, des
         None => mapping.all | wanted,
         Some(dacl) => {
             let aces = acl::parse(dacl).unwrap_or_default();
-            let (mut granted, denied) = user_rights(token, &aces, mapping);
-            if owner.is_some_and(|owner| token.granting_sids().contains(owner)) {
-                granted |= OWNER_RIGHTS & !denied;
+            let (granted, _) = user_rights(token, &aces, mapping);
+            if !owner.is_some_and(|owner| token.granting_sids().contains(owner)) {
+                granted
+            } else {
+                // The owner (tokacc2335.c, #2335): entries for OWNER
+                // RIGHTS (S-1-3-4) are its own, and with one there it has
+                // no more than the entries give; with none it may read
+                // the descriptor and write the DACL whatever an entry
+                // denies.
+                let owner_rights = Sid::parse("S-1-3-4");
+                let named = aces.iter().any(|ace| ace.sid.is_some() && ace.sid == owner_rights && ace.flags & INHERIT_ONLY == 0);
+                match owner_rights.filter(|_| named) {
+                    Some(owner_rights) => {
+                        let mut granting = token.granting_sids();
+                        granting.push(owner_rights.clone());
+                        let mut denying = denying_sids(token);
+                        denying.push(owner_rights);
+                        rights_granted(&aces, &granting, &denying, mapping)
+                    }
+                    None => granted | OWNER_RIGHTS,
+                }
             }
-            granted
         }
     };
     let all = wanted & !available == 0 && (!maximum || available != 0);

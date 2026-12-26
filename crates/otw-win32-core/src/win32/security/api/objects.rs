@@ -82,6 +82,14 @@ pub fn any_handle_object(ctx: &ApiContext, handle: u32) -> Option<super::super::
     handle_object(ctx, handle, SE_KERNEL_OBJECT).or_else(|| handle_object(ctx, handle, SE_FILE_OBJECT)).or_else(|| handle_object(ctx, handle, SE_REGISTRY_KEY))
 }
 
+/// Whether the process's `handle` is an event with no name (one of its
+/// own, that no other process was given): its descriptor is empty on
+/// Windows (#2335).
+pub fn unnamed_event(ctx: &ApiContext, handle: u32) -> bool {
+    let local = matches!(ctx.shared.borrow().sync.objects.get(&handle), Some(crate::win32::sync::Object::Event { .. }));
+    local && handle_object(ctx, handle, SE_KERNEL_OBJECT).is_none()
+}
+
 /// An ACL a program holds at `at`, as long as its header says.
 pub(super) fn read_acl(memory: &mut dyn GuestMemory, at: impl Into<u64>) -> Option<Vec<u8>> {
     // (A whole address, #2019.)

@@ -30,6 +30,8 @@ pub mod sha256;
 pub mod sid;
 pub mod store;
 pub mod token;
+/// The access of a token's handle (#2335).
+pub mod tokaccess;
 
 pub use access::{Decision, FileOp, RegOp};
 pub use accounts::{Account, AccountError, AccountType, Accounts};

@@ -303,6 +303,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // A pointer argument whole: a 64-bit program's buffers and outs may
     // be above 4 GiB (#1919).
     let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+    // A token's handle without the right the call needs (#2335).
+    if super::tokaccess::refused(ctx, name, args) {
+        return Some(ApiOutcome::new(fail(ctx, ACCESS_DENIED), count));
+    }
     let value = match name {
         // Windows 95 has none of these.
         "OpenProcessToken" | "GetTokenInformation" | "AdjustTokenPrivileges" | "AllocateAndInitializeSid" | "LookupPrivilegeValueA" | "LookupPrivilegeValueW"
@@ -320,9 +324,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(pid) = pid else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
+            // The handle has the rights asked for (`tokaccess`, #2335).
+            let Some(granted) = super::tokaccess::on_open(args[1]) else {
+                return Some(ApiOutcome::new(fail(ctx, ACCESS_DENIED), count));
+            };
             let Some(handle) = super::handles::process_handle(ctx, pid) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
             };
+            super::tokaccess::keep(ctx, handle, granted);
             let _ = memory.write_ptr_at(w(2), u64::from(handle));
             1
         }
@@ -609,6 +618,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(token) = token else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
+            // A handle to a process's token, a primary one:
+            // ERROR_NO_IMPERSONATION_TOKEN (tokacc2335.c, #2335).
+            let opened = args[0] < 0xFFFF_FFF0 && matches!(super::handles::target(ctx, args[0]), Some(super::handles::Target::Process(_)));
+            if token.limits.impersonation.is_none() && opened {
+                return Some(ApiOutcome::new(fail(ctx, 1309), count));
+            }
             let member = token.is_member(&sid);
             let _ = memory.write_u32_at(w(2), u32::from(member));
             1
@@ -1047,34 +1062,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // TRUE with the verdict in *status (FALSE: ERROR_ACCESS_DENIED),
         // FALSE when the call itself is wrong. LibreOffice asks it whether
         // it may write to its folders and files as it starts (#482).
+        // (descriptor, client token, desired access, &GENERIC_MAPPING,
+        // privilege set, &its length, &granted, &verdict): NtAccessCheck
+        // with its statuses as errors (`ntaccess`, #2335).
         "AccessCheck" => {
-            let Some(token) = token_of(ctx, args[1]) else {
-                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
-            };
-            let Some(parts) = descriptor_parts(ctx, memory, w(0)) else {
-                return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
-            };
-            let words = memory.read_bytes_at(w(3), 16).filter(|_| w(3) != 0 && w(6) != 0 && w(7) != 0);
-            let Some(words) = words else {
-                return Some(ApiOutcome::new(fail(ctx, NOACCESS), count));
-            };
-            let word = |i: usize| u32::from_le_bytes([words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3]]);
-            let mapping = super::object_acl::Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) };
-            // The privileges used: none. The buffer must hold an empty set.
-            if w(5) != 0 {
-                if memory.read_u32_at(w(5)).unwrap_or(0) < PRIVILEGE_SET_SIZE || w(4) == 0 {
-                    let _ = memory.write_u32_at(w(5), PRIVILEGE_SET_SIZE);
-                    return Some(ApiOutcome::new(fail(ctx, INSUFFICIENT_BUFFER), count));
-                }
-                let _ = memory.write_bytes_at(w(4), &[0; 8]);
+            let whole: Vec<u64> = (0..8).map(w).collect();
+            match ntaccess::win32(ctx, memory, &whole) {
+                Ok(()) => 1,
+                Err(code) => fail(ctx, code),
             }
-            let dacl = (parts.control & descriptor::SE_DACL_PRESENT != 0 && parts.dacl != 0).then(|| acl_bytes(memory, parts.dacl));
-            let owner = read_sid(memory, parts.owner);
-            let (granted, allowed) = super::object_acl::access_check(&token, dacl.as_deref(), owner.as_ref(), args[2], mapping);
-            let _ = memory.write_u32_at(w(6), granted);
-            let _ = memory.write_u32_at(w(7), allowed as u32);
-            set_error(ctx, if allowed { 0 } else { ACCESS_DENIED });
-            1
         }
         // MapGenericMask(&mask, &GENERIC_MAPPING), no result: each generic
         // bit set becomes its rights and is cleared, every other bit
@@ -1296,9 +1292,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
             token.limits.impersonation = (!primary).then_some(level);
+            // DuplicateToken's handle may impersonate and query;
+            // DuplicateTokenEx's has what was asked, the source's when
+            // that is nothing (`tokaccess`, #2335).
+            let granted = match (name, args[1]) {
+                ("DuplicateToken", _) => super::tokaccess::TOKEN_IMPERSONATE | super::tokaccess::TOKEN_QUERY,
+                (_, 0) => super::tokaccess::granted(ctx, args[0]).unwrap_or(super::tokaccess::TOKEN_ALL_ACCESS),
+                (_, desired) => super::tokaccess::on_open(desired).unwrap_or(super::tokaccess::TOKEN_ALL_ACCESS),
+            };
             let Some(handle) = super::handles::new_handle(ctx, token) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
             };
+            super::tokaccess::keep(ctx, handle, granted);
             let _ = memory.write_ptr_at(out, u64::from(handle));
             1
         }

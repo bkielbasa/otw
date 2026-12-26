@@ -153,6 +153,91 @@ fn nt_access_check_answers_as_windows() {
     }
 }
 
+impl Process {
+    /// The probe's `win32` line for `label`: ADVAPI32's AccessCheck.
+    fn ask_win32(&mut self, label: &str, sd: u32, token: u32, want: u32, length: u32, with_set: bool) -> String {
+        self.m.write_bytes(SET, &[0xAA; 64]).unwrap();
+        for (at, value) in [(LEN, length), (GRANTED, 0xAAAA_AAAA), (STATUS, 0x5555_5555)] {
+            self.m.write_u32(at, value).unwrap();
+        }
+        self.ctx.shared.borrow_mut().last_error = 0xdead;
+        let args = [sd, token, want, MAP, if with_set { SET } else { 0 }, LEN, GRANTED, STATUS];
+        let ret = crate::win32::dispatch_with_memory(&self.ctx, &mut self.m, "ADVAPI32.dll", &ImportName::ByName("AccessCheck".into()), &args, 0).unwrap().value;
+        let gle = self.ctx.shared.borrow().last_error;
+        let mut word = |at: u32| self.m.read_u32(at).unwrap();
+        format!(
+            "{label} win32={ret} granted=0x{:08x} verdict=0x{:08x} len={} set={:08x} {:08x} gle={gle}",
+            word(GRANTED), word(STATUS), word(LEN), word(SET), word(SET + 4)
+        )
+    }
+}
+
+/// ADVAPI32's AccessCheck (#2335): the probe's `win32=` lines, with the
+/// event that has no name and the token opened without TOKEN_QUERY, which
+/// NtAccessCheck answers as Windows now too.
+#[test]
+fn access_check_answers_as_windows() {
+    let line = |label: &str, api: &str| WINDOWS.lines().find(|l| l.starts_with(&format!("{label} {api}="))).unwrap_or_else(|| panic!("{label} {api}")).to_string();
+    for ptr in [4, 8] {
+        let mut p = Process { ctx: context(ptr), m: Sparse::new(ptr) };
+        p.m.write_bytes(MAP, &mapping()).unwrap();
+        let user = token(&p.ctx, Some(2));
+        // An event with no name: its descriptor has no owner, group or
+        // DACL, and is none to check against.
+        let unnamed = crate::win32::dispatch_with_memory(&p.ctx, &mut p.m, "KERNEL32.dll", &ImportName::ByName("CreateEventA".into()), &[0, 1, 0, 0], 0).unwrap().value;
+        assert_eq!(p.nt("NtQuerySecurityObject", &[unnamed, 7, SD, 4096, LEN]), 0);
+        assert_eq!(p.m.read_bytes(SD + 4, 16), Some(vec![0; 16]), "unnamed-event-sd owner=0 group=0 dacl=0");
+        assert_eq!(p.ask("unnamed-event", SD, user, MODIFY, 64, true), line("unnamed-event", "nt"), "{ptr}");
+        assert_eq!(p.ask_win32("unnamed-event", SD, user, MODIFY, 64, true), line("unnamed-event", "win32"), "{ptr}");
+        // A named one's, as the runtime reads it.
+        p.m.write_bytes(NAME, format!("acc2335-{}\0", crate::win32::tid::next_id()).as_bytes()).unwrap();
+        let event = crate::win32::dispatch_with_memory(&p.ctx, &mut p.m, "KERNEL32.dll", &ImportName::ByName("CreateEventA".into()), &[0, 1, 0, NAME], 0).unwrap().value;
+        assert_eq!(p.nt("NtQuerySecurityObject", &[event, 7, SD, 4096, LEN]), 0);
+        // A token's handle that may be duplicated and no more.
+        let narrow = token(&p.ctx, Some(2));
+        super::super::super::tokaccess::keep(&p.ctx, narrow, super::super::super::tokaccess::TOKEN_DUPLICATE);
+        assert_eq!(p.ask("token-no-query", SD, narrow, MODIFY, 64, true), line("token-no-query", "nt"), "{ptr}");
+        let mut got = vec![
+            p.ask_win32("modify", SD, user, MODIFY, 64, true),
+            p.ask_win32("both", SD, user, MODIFY | QUERY, 64, true),
+            p.ask_win32("nothing", SD, user, 0, 64, true),
+            p.ask_win32("maximum", SD, user, 0x0200_0000, 64, true),
+            p.ask_win32("generic", SD, user, 0x8000_0000, 64, true),
+            p.ask_win32("len20", SD, user, MODIFY, 20, true),
+            p.ask_win32("len19", SD, user, MODIFY, 19, true),
+            p.ask_win32("len8", SD, user, MODIFY, 8, true),
+            p.ask_win32("len0", SD, user, MODIFY, 0, true),
+            p.ask_win32("no-set", SD, user, MODIFY, 0, false),
+            p.ask_win32("no-sd", 0, user, MODIFY, 64, true),
+        ];
+        for (label, level) in [("primary-token", None), ("identification-token", Some(1)), ("anonymous-token", Some(0))] {
+            let other = token(&p.ctx, level);
+            got.push(p.ask_win32(label, SD, other, MODIFY, 64, true));
+        }
+        got.push(p.ask_win32("token-no-query", SD, narrow, MODIFY, 64, true));
+        got.push(p.ask_win32("event-as-token", SD, event, MODIFY, 64, true));
+        got.push(p.ask_win32("null-token", SD, 0, MODIFY, 64, true));
+        let owner = alice().user.sid.to_bytes();
+        p.m.write_bytes(OWNER, &owner).unwrap();
+        p.m.write_bytes(ACL, &[2, 0, 8, 0, 0, 0, 0, 0]).unwrap();
+        p.own(0, 0, 0, 0);
+        got.push(p.ask_win32("sd-no-owner", OWN, user, MODIFY, 64, true));
+        p.own(0, OWNER, 0, 0);
+        got.push(p.ask_win32("sd-no-group", OWN, user, MODIFY, 64, true));
+        p.own(0, OWNER, OWNER, 0);
+        got.push(p.ask_win32("sd-no-dacl", OWN, user, MODIFY, 64, true));
+        p.own(4, OWNER, OWNER, 0); // SE_DACL_PRESENT
+        got.push(p.ask_win32("sd-null-dacl", OWN, user, MODIFY, 64, true));
+        p.own(4, OWNER, OWNER, ACL);
+        got.push(p.ask_win32("sd-empty-dacl", OWN, user, MODIFY, 64, true));
+        got.push(p.ask_win32("sd-empty-dacl-owner-right", OWN, user, 0x2_0000, 64, true));
+        for got in got {
+            let label = got.split(' ').next().unwrap();
+            assert_eq!(got, line(label, "win32"), "{ptr}");
+        }
+    }
+}
+
 /// The 64-bit runtime's heap and stack are above 4 GiB: every address is
 /// read and written whole.
 #[test]

@@ -1,0 +1,35 @@
+# A token handle's access and AccessCheck's owner (#2335). Built x64 and x86, run on Server 2025 and 2022.
+name: tokacc2335
+on:
+  push:
+    branches: [ci-2332]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT tokacc2335.c /Fetokacc2335.exe
+          if ($LASTEXITCODE) { exit 1 }
+          .\tokacc2335.exe > out\tokacc2335-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tokacc2335-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

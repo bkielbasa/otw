@@ -1070,6 +1070,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .or_else(|| access::object_granted(ctx, p(0)))
                 // A file's (#1400).
                 .or_else(|| access::file_of(ctx, p(0)))
+                // A token's (#2335).
+                .or_else(|| crate::win32::security::tokaccess::granted(ctx, p(0)))
                 .or_else(|| crate::win32::kobj::with(|k| k.get(me, p(0)).map(|_| 0x001F_FFFF)));
             let Some(access) = access else { return ok(STATUS_NOT_IMPLEMENTED) };
             // (The buffer and the out whole, #2007.)

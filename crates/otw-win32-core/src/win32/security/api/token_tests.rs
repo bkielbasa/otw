@@ -135,17 +135,24 @@ fn access_check_as_libreoffice_makes_it() {
         let result = call(&ctx, memory, "AccessCheck", &[0x400, token, desired, 0x200, 0x240, 0x220, 0x230, 0x234]);
         (result, memory.read_u32(0x230).unwrap(), memory.read_u32(0x234).unwrap())
     };
-    // A NULL DACL, as OTW gives a file's: FILE_GENERIC_WRITE granted.
-    let open = descriptor::self_relative(None, None, Some(&[]));
-    assert_eq!(check(&mut memory, &open, 0x4000_0000), (1, 0x0012_0116, 1));
+    // A NULL DACL, as OTW gives a file's: FILE_GENERIC_WRITE granted
+    // (asked as its rights: a generic one is ERROR_GENERIC_NOT_MAPPED,
+    // and a descriptor has an owner and a group, #2335).
+    let system = Sid::parse(sid::LOCAL_SYSTEM).unwrap();
+    let open = descriptor::self_relative(Some(&system), Some(&system), Some(&[]));
+    assert_eq!(check(&mut memory, &open, 0x0012_0116), (1, 0x0012_0116, 1));
+    assert_eq!(check(&mut memory, &open, 0x4000_0000).0, 0);
+    assert_eq!(ctx.shared.borrow().last_error, 1360);
+    assert_eq!(check(&mut memory, &descriptor::self_relative(None, None, Some(&[])), 0x0012_0116).0, 0);
+    assert_eq!(ctx.shared.borrow().last_error, 1338);
     // A DACL that grants someone else only: denied, and said so.
     let other = super::super::acl::build(&[super::super::acl::Ace::new(0, 0, 0x1000_0000, Sid::parse("S-1-5-21-1-1-1-500").unwrap())]);
-    let closed = descriptor::self_relative(None, None, Some(&other));
-    assert_eq!(check(&mut memory, &closed, 0x4000_0000), (1, 0, 0));
+    let closed = descriptor::self_relative(Some(&system), Some(&system), Some(&other));
+    assert_eq!(check(&mut memory, &closed, 0x0012_0116), (1, 0, 0));
     assert_eq!(ctx.shared.borrow().last_error, 5);
     // Too small a privilege set: how big it must be.
     memory.write_u32(0x220, 4).unwrap();
-    assert_eq!(check(&mut memory, &open, 0x4000_0000).0, 0);
+    assert_eq!(check(&mut memory, &open, 0x0012_0116).0, 0);
     assert_eq!(memory.read_u32(0x220), Some(20));
     assert_eq!(call(&ctx, &mut memory, "AccessCheck", &[0x400, 0x1234, 1, 0x200, 0x240, 0x220, 0x230, 0x234]), 0, "not a token");
 }
@@ -158,13 +165,18 @@ fn a_duplicated_token_names_the_same_user_and_profile() {
     ctx.shared.borrow_mut().token = alice(false);
     let mut memory = Sparse::new(8);
     let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
-    assert_eq!(call(&ctx, &mut memory, "OpenProcessToken", &[0xFFFF_FFFF, 8, 0x100]), 1);
+    // (TOKEN_QUERY | TOKEN_DUPLICATE: a duplicate needs the second.)
+    assert_eq!(call(&ctx, &mut memory, "OpenProcessToken", &[0xFFFF_FFFF, 0xA, 0x100]), 1);
     let process = memory.read_u32(0x100).unwrap();
     // Qt duplicates its token for access checks (SecurityImpersonation).
     assert_eq!(call(&ctx, &mut memory, "DuplicateToken", &[process, 2, 0x108]), 1);
     let copy = memory.read_u32(0x108).unwrap();
     assert!(is_token(&ctx, copy) && copy != process);
-    assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[copy, 0, 0, 2, 2, 0x110]), 1);
+    // (DuplicateToken's handle may impersonate and query, not be
+    // duplicated: ERROR_ACCESS_DENIED, #2335.)
+    assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[copy, 0, 0, 2, 2, 0x110]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 5);
+    assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[process, 0, 0, 2, 2, 0x110]), 1);
     // Its user's profile folder; too small a buffer says how big.
     memory.write_u32(0x200, 4).unwrap();
     assert_eq!(call(&ctx, &mut memory, "GetUserProfileDirectoryW", &[copy, 0x300, 0x200]), 0);

@@ -1,0 +1,333 @@
+# tokacc2335.c on Windows Server 2025 and 2022, x64 and x86: the same lines (#2335).
+open 0x00000000: err 5
+open 0x00000001: granted=0x000001 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000001)
+open 0x00000002: granted=0x000002 user=err 5 source=err 5 type=err 5 duplicate=ok(0x00000c) duplicate-ex=ok(0x000002) duplicate-max=ok(0x0f01ff) adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000002)
+open 0x00000004: granted=0x000004 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000004)
+open 0x00000008: granted=0x000008 user=ok source=err 5 type=ok duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 1309 restricted=0/57005 security=err 5 handle-copy=ok(0x000008)
+open 0x00000010: granted=0x000010 user=err 5 source=ok type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000010)
+open 0x00000020: granted=0x000020 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=ok impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000020)
+open 0x00000040: granted=0x000040 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000040)
+open 0x00000080: granted=0x000080 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000080)
+open 0x00000100: granted=0x000100 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000100)
+open 0x00020000: granted=0x020000 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=ok handle-copy=ok(0x020000)
+open 0x00020008: granted=0x020008 user=ok source=err 5 type=ok duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 1309 restricted=0/57005 security=ok handle-copy=ok(0x020008)
+open 0x000200e0: granted=0x0200e0 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=ok impersonate=err 5 member=err 5 restricted=0/57005 security=ok handle-copy=ok(0x0200e0)
+open 0x00020000: granted=0x020000 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=ok handle-copy=ok(0x020000)
+open 0x0000000a: granted=0x00000a user=ok source=err 5 type=ok duplicate=ok(0x00000c) duplicate-ex=ok(0x00000a) duplicate-max=ok(0x0f01ff) adjust=err 5 impersonate=ok member=err 1309 restricted=0/57005 security=err 5 handle-copy=ok(0x00000a)
+open 0x0000000c: granted=0x00000c user=ok source=err 5 type=ok duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 1309 restricted=0/57005 security=err 5 handle-copy=ok(0x00000c)
+open 0x00000006: granted=0x000006 user=err 5 source=err 5 type=err 5 duplicate=ok(0x00000c) duplicate-ex=ok(0x000006) duplicate-max=ok(0x0f01ff) adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=err 5 handle-copy=ok(0x000006)
+open 0x000f01ff: granted=0x0f01ff user=ok source=ok type=ok duplicate=ok(0x00000c) duplicate-ex=ok(0x0f01ff) duplicate-max=ok(0x0f01ff) adjust=ok impersonate=ok member=err 1309 restricted=0/57005 security=ok handle-copy=ok(0x0f01ff)
+open 0x00000200: err 5
+open 0x00100000: err 5
+open 0x80000000: granted=0x02001a user=ok source=ok type=ok duplicate=ok(0x00000c) duplicate-ex=ok(0x02001a) duplicate-max=ok(0x0f01ff) adjust=err 5 impersonate=ok member=err 1309 restricted=0/57005 security=ok handle-copy=ok(0x02001a)
+open 0x40000000: granted=0x0201e0 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=ok impersonate=err 5 member=err 5 restricted=0/57005 security=ok handle-copy=ok(0x0201e0)
+open 0x20000000: granted=0x020005 user=err 5 source=err 5 type=err 5 duplicate=err 5 duplicate-ex=err 5 duplicate-max=err 5 adjust=err 5 impersonate=err 5 member=err 5 restricted=0/57005 security=ok handle-copy=ok(0x020005)
+open 0x10000000: granted=0x0f01ff user=ok source=ok type=ok duplicate=ok(0x00000c) duplicate-ex=ok(0x0f01ff) duplicate-max=ok(0x0f01ff) adjust=ok impersonate=ok member=err 1309 restricted=0/57005 security=ok handle-copy=ok(0x0f01ff)
+open 0x02000000: granted=0x0f01ff user=ok source=ok type=ok duplicate=ok(0x00000c) duplicate-ex=ok(0x0f01ff) duplicate-max=ok(0x0f01ff) adjust=ok impersonate=ok member=err 1309 restricted=0/57005 security=ok handle-copy=ok(0x0f01ff)
+dup 0x00000000: granted=0x00000a member=ok set-thread=err 5
+dup 0x00000000 check want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+dup 0x00000008: granted=0x000008 member=ok set-thread=err 5
+dup 0x00000008 check want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+dup 0x00000002: granted=0x000002 member=err 5 set-thread=err 5
+dup 0x00000002 check want=0x00000001: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=5
+dup 0x00000004: granted=0x000004 member=err 5 set-thread=ok
+dup 0x00000004 check want=0x00000001: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=5
+dup 0x0000000c: granted=0x00000c member=ok set-thread=ok
+dup 0x0000000c check want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+dup 0x00020008: granted=0x020008 member=ok set-thread=err 5
+dup 0x00020008 check want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+dup 0x00020000: granted=0x020000 member=err 5 set-thread=err 5
+dup 0x00020000 check want=0x00000001: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=5
+dup 0x000f01ff: granted=0x0f01ff member=ok set-thread=ok
+dup 0x000f01ff check want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+dup 0x02000000: granted=0x0f01ff member=ok set-thread=ok
+dup 0x02000000 check want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+dup 0x80000000: granted=0x02001a member=ok set-thread=err 5
+dup 0x80000000 check want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+dup 0x20000000: granted=0x020005 member=err 5 set-thread=ok
+dup 0x20000000 check want=0x00000001: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=5
+check own-allow-all want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-allow-all want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-allow-all want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-allow-all want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-allow-all want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-allow-all want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-allow-all want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-allow-all want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-allow-all want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-allow-all want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-allow-all want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-allow-all want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-allow-all want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-allow-all want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-allow-all want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-empty want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x00000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-empty want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-empty want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-empty want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x02000000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-empty want=0x02020000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-empty want=0x02000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-empty want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-empty want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-none want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-none want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-none want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-none want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-none want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-none want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-none want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-none want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-none want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-none want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-none want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-none want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-none want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-none want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-none want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-null want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-null want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-null want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-null want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-null want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-null want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-null want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-null want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-null want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-null want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-null want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-null want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-null want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-null want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-null want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-allow-read want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-allow-read want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-allow-read want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-allow-read want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-allow-read want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-allow-read want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-allow-read want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-allow-read want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-allow-read want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-allow-read want=0x02000000: ret=1 granted=0x00160089 verdict=0x00000001 gle=57005
+check own-allow-read want=0x02020000: ret=1 granted=0x00160089 verdict=0x00000001 gle=57005
+check own-allow-read want=0x02000001: ret=1 granted=0x00160089 verdict=0x00000001 gle=57005
+check own-allow-read want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-allow-read want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-allow-read want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-deny-owner-rights want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-owner-rights want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-owner-rights want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-deny-owner-rights want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-owner-rights want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-deny-all want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x00000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-deny-all want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-deny-all want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-all want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x02000000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-all want=0x02020000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-all want=0x02000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-deny-all want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-deny-all-generic want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x00000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-deny-all-generic want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-deny-all-generic want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-all-generic want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x02000000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-all-generic want=0x02020000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-all-generic want=0x02000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-deny-all-generic want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-all-generic want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-deny-read-control want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-read-control want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-read-control want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-deny-read-control want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-read-control want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-deny-after-allow want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-after-allow want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-deny-after-allow want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-deny-after-allow want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-deny-after-allow want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-owner-rights-allow-data want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data want=0x00020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x00040000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x00060000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x02000000: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data want=0x02020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x02000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-owner-rights-allow-data want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-owner-rights-allow-data-all want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data-all want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check own-owner-rights-allow-data-all want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-owner-rights-allow-data-all want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-data-all want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-owner-rights-deny-dac want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-deny-dac want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x00040000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-deny-dac want=0x00060000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-deny-dac want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-deny-dac want=0x02000000: ret=1 granted=0x001b01ff verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x02020000: ret=1 granted=0x001b01ff verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x02000001: ret=1 granted=0x001b01ff verdict=0x00000001 gle=57005
+check own-owner-rights-deny-dac want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-owner-rights-deny-dac want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-deny-dac want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check own-owner-rights-allow-read-control want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x00000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-read-control want=0x00040000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x00060000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x02000000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-read-control want=0x02020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check own-owner-rights-allow-read-control want=0x02000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check own-owner-rights-allow-read-control want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check own-owner-rights-allow-read-control want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check system-allow-all want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-all want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check system-allow-all want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check system-allow-all want=0x00040000: ret=1 granted=0x00040000 verdict=0x00000001 gle=57005
+check system-allow-all want=0x00060000: ret=1 granted=0x00060000 verdict=0x00000001 gle=57005
+check system-allow-all want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check system-allow-all want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check system-allow-all want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check system-allow-all want=0x001f01ff: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check system-allow-all want=0x02000000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check system-allow-all want=0x02020000: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check system-allow-all want=0x02000001: ret=1 granted=0x001f01ff verdict=0x00000001 gle=57005
+check system-allow-all want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check system-allow-all want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-all want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check system-empty want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x00000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x00020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x00040000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x00060000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x02000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x02020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x02000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check system-empty want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-empty want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check system-allow-read want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-read want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check system-allow-read want=0x00020000: ret=1 granted=0x00020000 verdict=0x00000001 gle=57005
+check system-allow-read want=0x00040000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-read want=0x00060000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-read want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-read want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-read want=0x00020001: ret=1 granted=0x00020001 verdict=0x00000001 gle=57005
+check system-allow-read want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-read want=0x02000000: ret=1 granted=0x00120089 verdict=0x00000001 gle=57005
+check system-allow-read want=0x02020000: ret=1 granted=0x00120089 verdict=0x00000001 gle=57005
+check system-allow-read want=0x02000001: ret=1 granted=0x00120089 verdict=0x00000001 gle=57005
+check system-allow-read want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check system-allow-read want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-allow-read want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check system-deny-owner-rights want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x00000001: ret=1 granted=0x00000001 verdict=0x00000001 gle=57005
+check system-deny-owner-rights want=0x00020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x00040000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x00060000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x00080000: ret=1 granted=0x00080000 verdict=0x00000001 gle=57005
+check system-deny-owner-rights want=0x00010000: ret=1 granted=0x00010000 verdict=0x00000001 gle=57005
+check system-deny-owner-rights want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x02000000: ret=1 granted=0x001901ff verdict=0x00000001 gle=57005
+check system-deny-owner-rights want=0x02020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x02000001: ret=1 granted=0x001901ff verdict=0x00000001 gle=57005
+check system-deny-owner-rights want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check system-deny-owner-rights want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-deny-owner-rights want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360
+check system-owner-rights-allow want=0x00000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x00000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x00020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x00040000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x00060000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x00080000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x00010000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x00020001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x001f01ff: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x02000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x02020000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x02000001: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x01000000: ret=1 granted=0x00000000 verdict=0x00000000 gle=1314
+check system-owner-rights-allow want=0x00200000: ret=1 granted=0x00000000 verdict=0x00000000 gle=5
+check system-owner-rights-allow want=0x80000000: ret=0 granted=0xaaaaaaaa verdict=0x55555555 gle=1360

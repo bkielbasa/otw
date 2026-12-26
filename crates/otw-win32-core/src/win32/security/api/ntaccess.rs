@@ -18,8 +18,11 @@
 //! - The privilege set is empty (count and control 0); the count is
 //!   cleared before anything else is looked at.
 //!
-//! What OTW does not do: the rights a token's handle was opened with
-//! (Windows: TOKEN_QUERY, else STATUS_ACCESS_DENIED).
+//! - A token's handle opened without TOKEN_QUERY: STATUS_ACCESS_DENIED
+//!   (`tokaccess`, #2335).
+//! - ACCESS_SYSTEM_SECURITY asked for: *status STATUS_PRIVILEGE_NOT_HELD
+//!   (AccessCheck's ERROR_PRIVILEGE_NOT_HELD with a verdict of FALSE,
+//!   `tokacc2335.c`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -40,7 +43,12 @@ const STATUS_NO_IMPERSONATION_TOKEN: u32 = 0xC000_005C;
 const STATUS_INVALID_SECURITY_DESCR: u32 = 0xC000_0079;
 const STATUS_BAD_IMPERSONATION_LEVEL: u32 = 0xC000_00A5;
 const STATUS_GENERIC_NOT_MAPPED: u32 = 0xC000_00E6;
+const STATUS_PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
 const GENERIC_RIGHTS: u32 = 0xF000_0000;
+const ACCESS_SYSTEM_SECURITY: u32 = 0x0100_0000;
+/// The bits between the standard rights and ACCESS_SYSTEM_SECURITY: no
+/// right of any object (0x00200000 was the one asked).
+const NO_RIGHT: u32 = 0x00E0_0000;
 /// SecurityIdentification: the least a token may be checked at.
 const SECURITY_IDENTIFICATION: u32 = SECURITY_IMPERSONATION - 1;
 
@@ -72,6 +80,10 @@ fn check(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Result<()
         return Err(STATUS_GENERIC_NOT_MAPPED);
     }
     let token = token_of(ctx, handle).ok_or_else(|| if crate::win32::no_handle::is_no_handle(ctx, handle) { STATUS_INVALID_HANDLE } else { STATUS_OBJECT_TYPE_MISMATCH })?;
+    // (A handle opened without TOKEN_QUERY, #2335.)
+    if super::super::tokaccess::lacks(ctx, handle, super::super::tokaccess::TOKEN_QUERY) {
+        return Err(STATUS_ACCESS_DENIED);
+    }
     let level = token.limits.impersonation.ok_or(STATUS_NO_IMPERSONATION_TOKEN)?;
     if level < SECURITY_IDENTIFICATION {
         return Err(STATUS_BAD_IMPERSONATION_LEVEL);
@@ -86,10 +98,49 @@ fn check(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Result<()
     let dacl = (parts.control & descriptor::SE_DACL_PRESENT != 0 && parts.dacl != 0).then(|| acl_bytes(memory, parts.dacl));
     let owner = read_sid(memory, parts.owner);
     let (granted, allowed) = access_check(&token, dacl.as_deref(), owner.as_ref(), desired, mapping);
-    let allowed = allowed && desired != 0;
+    // Asked for nothing, or for a bit that is no right (tokacc2335.c:
+    // 0x00200000): denied. ACCESS_SYSTEM_SECURITY needs a privilege the
+    // token has not.
+    let allowed = allowed && desired != 0 && desired & NO_RIGHT == 0;
+    let verdict = match allowed {
+        _ if desired & ACCESS_SYSTEM_SECURITY != 0 => STATUS_PRIVILEGE_NOT_HELD,
+        true => STATUS_SUCCESS,
+        false => STATUS_ACCESS_DENIED,
+    };
     let _ = memory.write_bytes_at(set, &[0; 8]);
-    let _ = memory.write_u32_at(granted_at, if allowed { granted } else { 0 });
-    let _ = memory.write_u32_at(status_at, if allowed { STATUS_SUCCESS } else { STATUS_ACCESS_DENIED });
+    let _ = memory.write_u32_at(granted_at, if verdict == STATUS_SUCCESS { granted } else { 0 });
+    let _ = memory.write_u32_at(status_at, verdict);
+    Ok(())
+}
+
+/// ADVAPI32's AccessCheck, over the same check (pipeimp2210.c's `win32=`
+/// lines, tokacc2335.c): the call fails with the status' error
+/// (ERROR_GENERIC_NOT_MAPPED, ERROR_INVALID_HANDLE for no token's handle,
+/// ERROR_ACCESS_DENIED for one without TOKEN_QUERY,
+/// ERROR_NO_IMPERSONATION_TOKEN, ERROR_BAD_IMPERSONATION_LEVEL,
+/// ERROR_INVALID_SECURITY_DESCR, ERROR_INSUFFICIENT_BUFFER); else TRUE
+/// with the verdict a BOOL, the last error left alone when it is granted
+/// and the verdict's error (ERROR_ACCESS_DENIED, ERROR_PRIVILEGE_NOT_HELD)
+/// when it is not.
+pub(super) fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Result<(), u32> {
+    check(ctx, memory, a).map_err(|status| match status {
+        STATUS_GENERIC_NOT_MAPPED => 1360,
+        STATUS_INVALID_HANDLE | STATUS_OBJECT_TYPE_MISMATCH => 6,
+        STATUS_ACCESS_DENIED => ACCESS_DENIED,
+        STATUS_NO_IMPERSONATION_TOKEN => 1309,
+        STATUS_BAD_IMPERSONATION_LEVEL => 1346,
+        STATUS_INVALID_SECURITY_DESCR => INVALID_SECURITY_DESCR,
+        STATUS_BUFFER_TOO_SMALL => INSUFFICIENT_BUFFER,
+        _ => NOACCESS,
+    })?;
+    let verdict_at = a.get(7).copied().unwrap_or(0);
+    let verdict = memory.read_u32_at(verdict_at).unwrap_or(STATUS_ACCESS_DENIED);
+    let _ = memory.write_u32_at(verdict_at, u32::from(verdict == STATUS_SUCCESS));
+    match verdict {
+        STATUS_SUCCESS => {}
+        STATUS_PRIVILEGE_NOT_HELD => set_error(ctx, 1314),
+        _ => set_error(ctx, ACCESS_DENIED),
+    }
     Ok(())
 }
 

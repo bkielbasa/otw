@@ -232,8 +232,18 @@ fn descriptors_private_objects_and_tokens_above_4_gib_are_used_whole() {
         let _ = m.write_u32_at(HEAP + 0xB0 + 4 * i as u64, word);
     }
     let _ = m.write_u32_at(HEAP + 0xC0, 20);
+    // (AccessCheck wants a descriptor with an owner and a group, #2335:
+    // above 4 GiB too, for this call.)
+    let everyone = Sid::parse(sid::EVERYONE).unwrap().to_bytes();
+    let _ = m.write_bytes_at(HEAP + 0x4000, &everyone);
+    for part in [8, 16] {
+        let _ = m.write_u64_at(descriptor + part, HEAP + 0x4000);
+    }
     assert_eq!(advapi(&mut m, "AccessCheck", &[descriptor, token, 1, HEAP + 0xB0, HEAP + 0xD0, HEAP + 0xC0, HEAP + 0xC4, HEAP + 0xC8]), 1);
     assert_eq!((m.read_u32_at(HEAP + 0xC4), m.read_u32_at(HEAP + 0xC8)), (Some(1), Some(1)), "granted");
+    for part in [8, 16] {
+        let _ = m.write_u64_at(descriptor + part, 0);
+    }
     // CreatePrivateObjectSecurity(NULL, creator, &new, FALSE, NULL,
     // &mapping), GetPrivateObjectSecurity, DestroyPrivateObjectSecurity.
     assert_eq!(advapi(&mut m, "CreatePrivateObjectSecurity", &[0, descriptor, HEAP + 0xE0, 0, 0, HEAP + 0xB0]), 1);

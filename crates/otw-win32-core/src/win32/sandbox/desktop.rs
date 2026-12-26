@@ -519,6 +519,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let information = if name == "GetUserObjectSecurity" { memory.read_u32_at(at(1)).unwrap_or(0) } else { p(1) };
             let bytes = if object.is_some() {
                 descriptor(ctx, information)
+            } else if crate::win32::security::tokaccess::lacks(ctx, p(0), 0x0002_0000) {
+                // A token's handle without READ_CONTROL (#2335).
+                return fail(ERROR_ACCESS_DENIED);
+            } else if crate::win32::security::api::unnamed_event(ctx, p(0)) {
+                // An event with no name has no owner, group or DACL
+                // (pipeimp2210.c, #2335).
+                crate::win32::security::descriptor::self_relative(None, None, None)
             } else {
                 use crate::win32::security::api;
                 api::shown_descriptor(ctx, api::any_handle_object(ctx, p(0)).as_ref(), information)
