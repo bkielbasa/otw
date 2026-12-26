@@ -1,0 +1,73 @@
+# What ucrtbase.dll and msvcrt.dll do with an invalid parameter (#2424):
+# the handler's calls, the answers and errno with a handler set, and the
+# exit code of a program without one. Built x64 and x86, run on Server
+# 2025 and 2022.
+name: inv2424
+on:
+  push:
+    branches: [ci-2424]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: no error reporting windows
+        shell: pwsh
+        run: |
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v DontShowUI /t REG_DWORD /d 1 /f
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v Disabled /t REG_DWORD /d 1 /f
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT inv2424.c /Febin/inv2424-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT inv2424.c /Febin/inv2424-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          $jobs = @()
+          foreach ($w in 'x86','x64') {
+            $exe = (Resolve-Path "bin\inv2424-$w.exe").Path
+            foreach ($s in @('ucrtbase.dll','h'), @('ucrtbase.dll','n'), @('msvcrt.dll','n'), @('msvcrt.dll','h')) {
+              $name = "inv2424-$w-$($s[0].Split('.')[0])-$($s[1])"
+              $jobs += Start-Process -FilePath $exe -ArgumentList 'all', $s[0], $s[1] -NoNewWindow -PassThru `
+                -RedirectStandardOutput "out\$name.txt" -RedirectStandardError "out\$name.err"
+            }
+          }
+          $jobs | Wait-Process -Timeout 2000 -ErrorAction SilentlyContinue
+          foreach ($w in 'x86','x64') {
+            foreach ($d in 'ucrtbase.dll','msvcrt.dll') {
+              cmd /c "bin\inv2424-$w.exe handlers $d >> out\inv2424-$w-handlers.txt 2>&1"
+              "exit handlers $d=$LASTEXITCODE" | Add-Content out\inv2424-$w-handlers.txt
+              cmd /c "bin\inv2424-$w.exe some $d >> out\inv2424-$w-some.txt 2>&1"
+              "exit some $d=$LASTEXITCODE" | Add-Content out\inv2424-$w-some.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inv2424-${{ matrix.os }}
+          path: scripts/windows-oracle/out
