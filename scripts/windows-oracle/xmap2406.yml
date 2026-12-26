@@ -1,0 +1,53 @@
+# A system DLL's file and its exports, finding and opening it, views of an
+# image section, NtMapViewOfSectionEx and the last error after a call that
+# succeeds (#2406). Built x64 and x86, run on Server 2025 and 2022.
+name: xmap2406
+on:
+  push:
+    branches: [ci-2406]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT xmap2406.c /Febin/xmap2406-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /LD xmap2406dll.c /Febin/fixed-x86.dll /link /DYNAMICBASE:NO /BASE:0x6A000000
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /LD xmap2406dll.c /Febin/aslr-x86.dll
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\xmap2406-x86.exe > out\xmap2406-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\xmap2406-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT xmap2406.c /Febin/xmap2406-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /LD xmap2406dll.c /Febin/fixed-x64.dll /link /DYNAMICBASE:NO /BASE:0x6A000000
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /LD xmap2406dll.c /Febin/aslr-x64.dll
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\xmap2406-x64.exe > out\xmap2406-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\xmap2406-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xmap2406-${{ matrix.os }}
+          path: scripts/windows-oracle/out
