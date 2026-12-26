@@ -376,6 +376,40 @@ static void path(const WCHAR *text, DWORD room, int no_buffer)
     printf("\n");
 }
 
+/* What the .NET Framework's loader calls beside the conversions, with
+ * characters that are not ASCII: `NAME FLAGS "TEXT" -> HRESULT "RESULT"`. */
+static void others(void)
+{
+    static const WCHAR *texts[] = {
+        L"C:\\\x00e9 \x017c\x20ac%.txt", L"file:///C:/\x00e9 \x017c\x20ac%.txt", L"http://h/\x00e9 \x017c\x20ac%.txt", L"file:///C:/%C3%A9%E9%20%C5%BC", L"http://h/%C3%A9%E9%20%C5%BC",
+        L"C:\\a#b?c%41&[d].txt", L"C:\\g.html#p", L"file:///C:/a#b?c%41&[d].txt",
+    };
+    static const DWORD flags[] = { 0, URL_ESCAPE_UNSAFE, URL_ESCAPE_SPACES_ONLY, URL_UNESCAPE, URL_FILE_USE_PATHURL, URL_ESCAPE_PERCENT, 0x40000 };
+    WCHAR out[400], in[400];
+    char name[800], text[2000];
+    DWORD size;
+    HRESULT hr;
+    int i, f;
+    printf("== others\n");
+    for (i = 0; i < sizeof texts / sizeof *texts; i++) for (f = 0; f < 7; f++) {
+        quote_w(name, texts[i]);
+        out[0] = 0; size = 400;
+        hr = UrlCanonicalizeW(texts[i], out, &size, flags[f]);
+        quote_w(text, out);
+        printf("UrlCanonicalize %08lx %s -> %08lx %s\n", flags[f], name, hr, text);
+        out[0] = 0; size = 400;
+        hr = UrlEscapeW(texts[i], out, &size, flags[f]);
+        quote_w(text, out);
+        printf("UrlEscape %08lx %s -> %08lx %s\n", flags[f], name, hr, text);
+        if (flags[f] && flags[f] != 0x40000) continue;
+        out[0] = 0; size = 400;
+        wcscpy(in, texts[i]);
+        hr = UrlUnescapeW(in, out, &size, flags[f]);
+        quote_w(text, out);
+        printf("UrlUnescape %08lx %s -> %08lx %s\n", flags[f], name, hr, text);
+    }
+}
+
 /* Every character from 1 to U+017F in a path, and every byte escaped in a
  * file URL: the ones changed, and to what. */
 static void characters(void)
@@ -428,6 +462,7 @@ static void characters(void)
         if (outa[1] != (char)c || size != 3) { quote_a(text, outa); printf(" %X=%s", c, text); }
     }
     printf("\n");
+    others();
 }
 
 /* ---- what the cases need ---- */
@@ -546,6 +581,8 @@ int main(void)
         L"C:\\a\\..\\b.txt", L"C:\\a\\.\\b.txt", L"C:\\a\\\\b.txt", L" C:\\a.txt", L"C:\\a.txt ", L"\\\\server\\share\\a b.txt", L"\\\\server", L"\\\\server\\", L"//server/share/a", L"\\\\?\\C:\\a.txt",
         L"\\\\localhost\\c$\\a", L"a.txt", L"a b\\c.txt", L"\\a.txt", L"/a.txt", L"", L".", L"file:///C:/a b", L"file:C:\\a", L"http://h/a b", L"http:x", L"x:y", L"xy:z", L"mailto:a@b", L"C|\\a.txt",
         L"C:\\a%20b", L"C:\\a%", L"  C:\\a  b  ", L"\tC:\\a\t", L"\nC:\\a", L" file:///C:/a", L" a", L"\\\\localhost", L"\\\\localhost\\", L"\\\\LocalHost\\C:\\a", L"\\\\localhostx\\a", L"\\\\server\\share", L"\\\\server\\share\\", L"\\\\server\\\\share", L"\\\\\\server\\a", L"\\\\", L"\\", L"\\\\?\\UNC\\s\\h", L"\\\\.\\COM1", L"\\\\ser ver\\a", L"1:\\a", L"C:\\.", L"C:\\..", L"..", L"..\\a", L".\\a", L"a\\.", L"a\\..", L"a\\b\\..\\c", L"a\\.\\c", L"a/./c", L"\\a\\..\\b", L"C:.", L"\\\\s\\h\\..\\x", L"C:/a?b#c", L"a#b", L"a;b", L"a:b", L"ab:c", L"ab c:d", L"C:\\a:b", L"C:\\\x00e9\x017c.txt", L"C:\\\x0100", L"C:\\\x00ff\x0080",
+        L"C:\\g.html#p", L"C:\\g.html#a b\\c", L"g.htm#p", L"C:\\g.html\\#p", L"C:\\a#b.html", L"C:\\x#g.html#p", L"C:\\g.xml#p", L"C:\\g.pdf#p", L"C:\\g.hta#p", L"C:\\g.txt#p", L"C:\\a?b#c?d#e f", L"C:\\a?b c/d\\e", L"C:\\a?%&[\x00e9", L"C:\\a#b?c#d", L"C:\\g.html?a#b", L"C:\\g.html#a?b", L"C:\\?", L"C:\\#", L"\\\\s\\g.html#p", L"\\\\s\\h?x#y",
+        L"\\\\\\\\server\\a", L"\\\\\\\\\\server\\a", L"\\\\\\C:\\a", L"\\C:\\a", L"\\\\C:\\a", L"\\\\C:", L"\\\\s\\C:\\a", L"\\\\s\\.", L"\\\\s\\..", L"\\.", L"\\..", L"\\\\.", L"C:\\a\\.\\", L"\x00e9:\\a", L"\x0001" L"a\x0001", L"\ra\r", L"a\r\n\tb",
     };
     static const WCHAR *more[] = {
         L"", L"C:\\a.txt", L"\\\\server\\a", L"a.txt", L"http://h/a.txt", L"http:", L"http", L"https://h/", L"https://h/?q", L"mailto:a@b", L"shell:startup", L"about:blank", L"javascript:x", L"news:x", L"res://x/y", L"ftp://h/d/",
@@ -564,6 +601,10 @@ int main(void)
         /* what UrlIs says */
         L"http://h", L"http://h#x", L"http://h/#x", L"http://h/a/#x", L"http://h/d/?q#x", L"http://h/a#b?q", L"http://h/a?", L"http://h/a?#x", L"http://h/a#", L"http://h?q", L"http://h/?", L"http://h\\", L"http:a/", L"http:/", L"http://", L"mailto:", L"mailto:a/", L"mailto:a?b", L"about:", L"about:a/", L"res://x/y/", L"r35none:", L"r35none:a/", L"r35none:?x", L"r35none:a/?x", L"r35none:a/#x", L"file:///C:/a/?x#y", L"file:///C:/a?x/", L"file:///C:/a#x/", L"http://h/a?x/", L"http://h/a#x/", L"file:///C:\\a\\", L"http://h/a\\",
         L"vbscript:x", L"livescript:x", L"data:x", L"tel:x", L"sip:x", L"ldap://x", L"local:x", L"ms-help://x", L"ms-its:x", L"mk:@x", L"https:x", L"ftp:x", L"gopher:x", L"wais:x", L"nntp:x", L"snews:x", L"telnet:x", L"search:x", L"search-ms:x", L"knownfolder:x", L"ms-settings:x", L"view-source:x", L"hcp:x", L"ms-appx:x", L"MAILTO:x", L"Shell:x", L"JavaScript:x", L"res:x", L"wysiwyg:x", L"microsoft-edge:x",
+        L"www.example.com", L"www.example.com/", L"ftp.example.com", L"//h/a", L"example.com", L"mk:@x/a", L"mk:@x/a/", L"mk:x", L"mk:/x", L"file:a/", L"file://C:", L"file://C:/", L"file://a#b/c", L"file:/a#b/", L"file:g.html#a/",
+        L"file:///C:/g.xml#a/", L"javascript:a?b", L"res://x/y?z", L"about:?x",
+        L"file://server/C:/a", L"file://server/C|/a", L"file:///server/", L"file:////server/", L"file:////server/C:/a", L"file:////////C:/a", L"file:////////server/a", L"file://///localhost/C:/a", L"file://////localhost/C:/a", L"file:///////localhost/a", L"file://localhost//C:/a", L"file:////C|/a",
+        L"file:///C:/a?%00", L"file:///C:/g.html#%00", L"file:///C:/%00", L"file:///C:/a%2", L"file:///C:/x#y/z?w", L"file:///C:/x#y\\z",
     };
     /* Paths a file system finds and a file: URL may not. */
     static const WCHAR *last[] = {
