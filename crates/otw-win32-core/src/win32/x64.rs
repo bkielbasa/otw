@@ -509,8 +509,9 @@ fn returns_image_address(name: &str) -> bool {
 // another address (#283). The subsystem stays 32-bit; what it needs to
 // give such a value back whole it keeps as a `u64`, and gets it here:
 //
-// - `whole`: an argument of the program's call in progress, from the
-//   call's own arguments (kept only for a call with one that does not fit);
+// - `whole_arg`: an argument of the program's call in progress, by its
+//   place among the call's own arguments (kept only for a call with one
+//   that does not fit); `message_lparam` for a message's lParam;
 // - `message_params`: a message's wParam and lParam, from the call that
 //   relays it (SendMessage, CallWindowProc, DispatchMessage, ...) or from
 //   the messages in flight (posted, or sent to another thread);
@@ -553,13 +554,36 @@ fn fits(value: u64) -> bool {
     value <= u64::from(u32::MAX)
 }
 
-/// A pointer-sized argument of the 64-bit program's call in progress,
-/// whole: the argument whose low half is `narrow`, if one did not fit 32
-/// bits (a sign-extended value included), else `narrow`.
-pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
+/// A value of the call in progress found by its low half: the first
+/// argument that does not fit 32 bits (a sign-extended value included)
+/// and whose low half is `narrow`, else `narrow`. Which argument that is
+/// the value cannot tell: another one with the same low half (a 32-bit
+/// one whose upper half is whatever was there, #2307) is taken as
+/// readily, so a handler given the program's argument list takes its
+/// argument by its place ([`whole_arg`], #2365). Left for a message's
+/// parameter that no call relays as a message ([`message_lparam`],
+/// [`message_params`]'s WM_INITDIALOG): private, and
+/// `scripts/high-pointer-guard.py` refuses a caller anywhere else.
+fn carried(data: &WideData, narrow: u32) -> u64 {
+    data.args.iter().copied().find(|&value| !fits(value) && value as u32 == narrow).unwrap_or(u64::from(narrow))
+}
+
+/// A message's lParam whole, for a procedure of the subsystem's that is
+/// given it as its low half (an edit's text, a list box's item data):
+/// the lParam of the message the call in progress relays (its arguments
+/// hold the message, wParam and lParam side by side: SendMessage,
+/// CallWindowProc, SendDlgItemMessage, a message OTW sends with its
+/// parameters whole), by its place there, so that a wParam with the
+/// same low half is not taken for it (#2365). A message the call does
+/// not relay as it is (SetWindowText's WM_SETTEXT, a combo box's CB_*
+/// sent on to its list as LB_*) has its lParam among the call's
+/// arguments under no known place: found by its low half ([`carried`]).
+pub fn message_lparam(ctx: &ApiContext, msg: u32, wparam: u32, lparam: u32) -> u64 {
     let shared = ctx.shared.borrow();
-    shared.wide_data.offered.set(false);
-    shared.wide_data.args.iter().copied().find(|&value| !fits(value) && value as u32 == narrow).unwrap_or(u64::from(narrow))
+    let data = &shared.wide_data;
+    data.offered.set(false);
+    let relayed = data.args.windows(3).find(|w| w[0] == u64::from(msg) && w[1] as u32 == wparam && w[2] as u32 == lparam);
+    relayed.map_or_else(|| carried(data, lparam), |w| w[2])
 }
 
 /// The arguments of the 64-bit program's call in progress, whole:
@@ -600,12 +624,15 @@ pub fn whole_arg(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
     whole_arg_in(&ctx.shared.borrow(), narrow, index)
 }
 
-/// Argument `index` of `narrow` whole for a function the subsystem also
-/// calls itself with one whole value to carry (`with_whole`): the
-/// program's own call's argument by its place ([`whole_arg`]), so that
-/// another argument with the same low half (a 32-bit one whose upper
-/// half is whatever was there, #2307) is not taken for it; else the
-/// value carried ([`whole`]).
+/// [`carried`] for the handlers not yet moved to [`whole_arg`] (#2365).
+pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
+    let shared = ctx.shared.borrow();
+    shared.wide_data.offered.set(false);
+    carried(&shared.wide_data, narrow)
+}
+
+/// [`whole_arg`] where the call's list is laid out as `narrow`, else
+/// [`whole`]: CreateThread's, until what OTW carries to it is (#2365).
 pub fn whole_placed(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
     let placed = ctx.shared.borrow().wide_data.args.len() == narrow.len();
     if placed { whole_arg(ctx, narrow, index) } else { whole(ctx, narrow.get(index).copied().unwrap_or(0)) }
@@ -710,9 +737,27 @@ pub fn message_params(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam
         return (w, l);
     }
     if msg == crate::win32::user::WM_INITDIALOG {
-        return (narrow.0, whole(ctx, lparam));
+        // The dialog's parameter: the last argument of the function that
+        // makes it (DialogBoxParam, CreateDialogIndirectParam, ...: the
+        // instance, the template, the owner, the procedure, the
+        // parameter), by its place; else found by its low half (#2365).
+        let shared = ctx.shared.borrow();
+        let data = &shared.wide_data;
+        data.offered.set(false);
+        let last = data.args.last().copied().filter(|&value| value as u32 == lparam);
+        return (narrow.0, last.unwrap_or_else(|| carried(data, lparam)));
     }
     narrow
+}
+
+/// The result a window procedure just gave back whole ([`give_back`]),
+/// for its low half `low`, left where it is for the call in progress to
+/// return (unlike [`result_whole`]); else `low`.
+pub fn given_back(ctx: &ApiContext, low: u32) -> u64 {
+    match ctx.shared.borrow().wide_data.result {
+        Some((narrow, value)) if narrow == low => value,
+        _ => u64::from(low),
+    }
 }
 
 /// A message's wParam and lParam as the 64-bit program's call in progress
@@ -2186,6 +2231,9 @@ mod scope_tests;
 
 #[cfg(test)]
 mod heap_route_tests;
+
+#[cfg(test)]
+mod by_place_tests;
 
 #[cfg(test)]
 mod heap_calls {
