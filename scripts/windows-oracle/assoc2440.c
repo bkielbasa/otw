@@ -281,7 +281,7 @@ static DWORD WINAPI give_up(void *p)
 
 static void clean(void)
 {
-    static const char *CLASS_KEYS[] = { ".a40", ".a41", ".a42", ".a43", ".a44", ".a45", ".a46", ".a47", "a40doc", "a42doc", "a45doc", "a40url", "a40link", "a42link", "a43link", "Applications\\a45app.exe", "Applications\\a40app.exe" };
+    static const char *CLASS_KEYS[] = { ".a40", ".a41", ".a42", ".a43", ".a44", ".a45", ".a46", ".a47", ".a48", "a40doc", "a42doc", "a45doc", "a40url", "a40link", "a42link", "a43link", "Applications\\a45app.exe", "Applications\\a40app.exe" };
     static const char *CHOICES[] = { ".a40", ".a41", ".a42", ".a43", ".a44", ".a45", ".a46", ".a47" };
     static const char *LINKS[] = { "a40link", "a41link", "a42link", "a43link" };
     char key[300];
@@ -361,6 +361,8 @@ int main(int argc, char **argv)
     set(CLASSES "a42link\\shell\\open\\command", "", command);
     set(CLASSES "a40url", "", "A40 URL");
     set(CLASSES "a40url", "URL Protocol", "");
+    /* (Its own command, so that it shows which class opens a40link.) */
+    sprintf(command, "\"%s\\a45app.exe\" -app \"%%1\"", work);
     set(CLASSES "a40url\\shell\\open\\command", "", command);
 
     /* The application. */
@@ -369,6 +371,9 @@ int main(int argc, char **argv)
     set("Software\\A40App\\Capabilities", "ApplicationDescription", "The probe's test application");
     set("Software\\A40App\\Capabilities\\FileAssociations", ".a40", "a40doc");
     set("Software\\A40App\\Capabilities\\FileAssociations", ".a44", "a40doc");
+    /* (.a48: class a45doc, and the application's capabilities name a40doc.) */
+    set(CLASSES ".a48", "", "a45doc");
+    set("Software\\A40App\\Capabilities\\FileAssociations", ".a48", "a40doc");
     set("Software\\A40App\\Capabilities\\URLAssociations", "a40link", "a40url");
     set("Software\\A40App\\Capabilities\\URLAssociations", "a43link", "a40url");
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
@@ -455,6 +460,9 @@ int main(int argc, char **argv)
         current(".a43", AT_FILEEXTENSION);
         current(".a44", AT_FILEEXTENSION);
         current(".a46", AT_FILEEXTENSION);
+        current(".a48", AT_FILEEXTENSION);
+        queries(".a48");
+        handlers(".a48", ASSOC_FILTER_RECOMMENDED);
         current("a40link", AT_URLPROTOCOL);
         current("a41link", AT_URLPROTOCOL);
         current("a42link", AT_URLPROTOCOL);
