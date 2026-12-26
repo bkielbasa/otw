@@ -1,0 +1,66 @@
+# The floating-point control functions of msvcrt.dll and ucrtbase.dll with
+# the processor's own words read after each call (#2385), the C++
+# exception helpers (#2386), the complex-number functions (#2399) and
+# _mbstok (#2401). Built x64 and x86, run on Server 2025 and 2022.
+name: fp2385
+on:
+  push:
+    branches: [ci-2385]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT /arch:SSE2 fp2385.c /Febin/fp2385-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll','vcruntime140.dll') {
+            foreach ($s in 'exports','fpstart','fpctl','fpround','fpstatus','fenv','complex','mbstok','destruct','destructraising0','destructraising1','cxx','cxxnested') {
+              cmd /c "bin\fp2385-x86.exe $s $d >> out\fp2385-x86.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\fp2385-x86.txt
+            }
+            foreach ($n in 0..21) {
+              cmd /c "bin\fp2385-x86.exe cxxfilter $d $n >> out\fp2385-x86.txt 2>&1"
+              "exit cxxfilter $n $d=$LASTEXITCODE" | Add-Content out\fp2385-x86.txt
+            }
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT fp2385.c /Febin/fp2385-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll','vcruntime140.dll') {
+            foreach ($s in 'exports','fpstart','fpctl','fpround','fpstatus','fenv','complex','mbstok','destruct','destructraising0','destructraising1','cxx','cxxnested') {
+              cmd /c "bin\fp2385-x64.exe $s $d >> out\fp2385-x64.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\fp2385-x64.txt
+            }
+            foreach ($n in 0..21) {
+              cmd /c "bin\fp2385-x64.exe cxxfilter $d $n >> out\fp2385-x64.txt 2>&1"
+              "exit cxxfilter $n $d=$LASTEXITCODE" | Add-Content out\fp2385-x64.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fp2385-${{ matrix.os }}
+          path: scripts/windows-oracle/out

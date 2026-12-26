@@ -399,6 +399,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         ] {
             self.uc.reg_write(register, value as u64).ok()?;
         }
+        start_floating_point(self.uc).ok()?;
         let mut context = self.uc.context_alloc().ok()?;
         self.uc.context_save(&mut context).ok()?;
         let current_tib = {

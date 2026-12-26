@@ -124,6 +124,12 @@ mod crt2329_tests;
 // MSVCRT's `__pioinfo` and `__badioinfo` (#2329).
 mod ioinfo;
 pub(crate) use ioinfo::{adopt_pioinfo, msvcrt_badioinfo, msvcrt_pioinfo, sync as sync_pioinfo};
+// The floating-point control and status functions (#2385).
+pub(crate) mod fpenv;
+#[cfg(test)]
+mod fp2385_tests;
+#[cfg(test)]
+mod fp2385_cpu_tests;
 
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
@@ -134,6 +140,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| chars::arg_count(name))
         .or_else(|| mbcs::arg_count(name))
         .or_else(|| tempname::arg_count(name))
+        .or_else(|| fpenv::arg_count(name))
         .or_else(|| fcvt::arg_count(name))
         .or_else(|| begin::arg_count(name))
 }
@@ -147,6 +154,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| chars::call(ctx, memory, name, a))
         .or_else(|| mbcs::call(ctx, memory, name, a))
         .or_else(|| tempname::call(ctx, memory, name, a))
+        .or_else(|| fpenv::call(ctx, memory, name, a))
         .or_else(|| fcvt::call(ctx, memory, name, a))
         .or_else(|| begin::call(ctx, memory, name, a))
 }
@@ -296,9 +304,10 @@ pub struct State {
     adopted: bool,
     /// The multibyte code page `_setmbcp` set: 0 for none (`mbcs`, #2256).
     mbcp: u32,
-    /// The floating-point control word `_controlfp` set, once it has been
-    /// (`fpctl`, #2256), and how many names `tmpnam` and `_tempnam` gave.
-    fp_control: Option<u32>,
+    /// The floating-point control and status of the threads whose calls
+    /// do not come with the processor's own (`fpenv`, #2385), and how
+    /// many names `tmpnam` and `_tempnam` gave.
+    fp_words: HashMap<u32, fpenv::Words>,
     temp_names: u32,
 }
 
@@ -348,14 +357,14 @@ pub fn arg_count(name: &str) -> Option<usize> {
     }
     Some(match name {
         "_get_initial_narrow_environment" | "_get_initial_wide_environment" | "__p___argc" | "__p___argv"
-        | "__p___wargv" | "__p__environ" | "__p__wenviron" | "__p__commode" | "__p__fmode" | "_fpreset"
+        | "__p___wargv" | "__p__environ" | "__p__wenviron" | "__p__commode" | "__p__fmode"
         | "_get_wide_winmain_command_line" | "__p__acmdln" | "__p__wcmdln" | "__p__pgmptr" | "__p__wpgmptr"
         | "_get_narrow_winmain_command_line" | "_initialize_narrow_environment" | "_initialize_wide_environment"
         | "_cexit" | "_c_exit" | "abort" | "terminate" | "_errno" | "__doserrno" | "_invalid_parameter_noinfo"
         | "_invalid_parameter_noinfo_noreturn" | "_purecall" | "localeconv" | "__pctype_func" | "___lc_codepage_func"
         | "___lc_collate_cp_func" | "___lc_locale_name_func" | "___mb_cur_max_func" | "_lock_locales"
         | "_unlock_locales" | "rand" | "clock" | "_tzset" | "__timezone" | "__tzname" | "__daylight" | "__dstbias" | "_getpid"
-        | "_clearfp" | "_getdrives" | "_resetstkoflw" | "fegetround" | "_Getdays" | "_Getmonths" | "_Gettnames"
+        | "_getdrives" | "_resetstkoflw" | "_Getdays" | "_Getmonths" | "_Gettnames"
         | "_W_Getdays" | "_W_Getmonths" | "_W_Gettnames" | "_endthreadex" | "_get_invalid_parameter_handler"
         | "__acrt_iob_func" | "_set_app_type" | "_configure_narrow_argv" | "_configure_wide_argv" | "_set_fmode"
         | "_configthreadlocale" | "_set_new_mode" | "__setusermatherr" | "_set_invalid_parameter_handler"
@@ -370,7 +379,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "asctime" | "_ftime64" | "getenv" | "_wgetenv" | "_putenv" | "_wputenv" | "_free_locale" | "_close" | "_isatty"
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"
         | "ferror" | "clearerr" | "rewind" | "_fileno" | "_lock_file" | "_unlock_file" | "perror" | "remove" | "_wremove"
-        | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "fesetround" | "_wcslwr" | "nan" | "nanf"
+        | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "_wcslwr" | "nan" | "nanf"
         | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" | "_msize" | "_ctime64" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
         | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp" | "strcoll" | "wcscoll"
@@ -382,7 +391,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
         | "__std_exception_copy" | "_rotl" | "div"
         | "_difftime64" | "_wcsupr_s" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf" | "modff"
-        | "_control87" | "strchr" | "strrchr" | "wcschr" | "wcsrchr" | "strstr" | "wcsstr" => 2,
+        | "strchr" | "strrchr" | "wcschr" | "wcsrchr" | "strstr" | "wcsstr" => 2,
         "_set_errno" | "_set_doserrno" => 1,
         "_aligned_realloc" | "_aligned_offset_malloc"
         | "_recalloc" | "strcpy_s" | "wcscpy_s" | "strcat_s" | "wcscat_s" | "strncmp" | "wcsncmp" | "_strnicmp"
@@ -391,7 +400,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "wcstok_s" | "_wcsicmp_l" | "_strcoll_l" | "_wcscoll_l" | "_stricoll_l" | "_wcsicoll_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
         | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr" | "_swab"
         | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
-        | "_wassert" | "_controlfp_s" | "lldiv" | "imaxdiv" | "_mbsdec"
+        | "_wassert" | "lldiv" | "imaxdiv" | "_mbsdec"
         | "_open" | "_wopen" => 3,
         "_sopen" | "_wsopen" => 4,
         "_mbsinc" | "iswupper" | "iswlower" | "iswascii" => 1,
@@ -493,7 +502,10 @@ const ERRNO_BLOCK: u64 = 24;
 
 /// A thread has ended: its `errno` goes, and its signal handlers.
 pub fn thread_exited(ctx: &ApiContext, thread: u32) {
-    state(ctx, |s| s.thread_signals.retain(|&(owner, _), _| owner != thread));
+    state(ctx, |s| {
+        s.thread_signals.retain(|&(owner, _), _| owner != thread);
+        s.fp_words.remove(&thread);
+    });
     let gone = ctx.shared.borrow().heap.set_errno_of(thread, None);
     if let Some(va) = gone {
         release(ctx, va);

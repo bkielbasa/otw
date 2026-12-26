@@ -19,14 +19,9 @@
 //! - `_atodbl(&value, text)`: the number at the start of the text (0 for
 //!   none); 3 (_OVERFLOW) for one too large, with infinity written, 4
 //!   (_UNDERFLOW) for one too small, with 0, else 0.
-//! - `_controlfp(new, mask)`: the control word, 0x8001F in a 64-bit
-//!   program and 0x9001F in a 32-bit one, with the masked bits it can
-//!   change set: the exception masks (0x1F), the rounding (0x300), the
-//!   denormal control (0x03000000) and, in a 32-bit program, the
-//!   precision (0x30000) and infinity (0x40000) controls. OTW keeps the
-//!   word and gives it back; it does not change how the processor
-//!   rounds. `_statusfp` and the `fe*except` functions report no
-//!   exception raised.
+//!
+//! (The control word's functions, `_controlfp` and the others, are
+//! `fpenv`'s, #2385.)
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -38,10 +33,8 @@ use super::*;
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "_statusfp" => 0,
-        "feclearexcept" | "fetestexcept" | "feraiseexcept" | "fegetenv" | "fesetenv" => 1,
-        "_atodbl" | "_controlfp" | "fegetexceptflag" | "fesetexceptflag" => 2,
-        "_ecvt" | "_fcvt" | "__control87_2" => 4,
+        "_atodbl" => 2,
+        "_ecvt" | "_fcvt" => 4,
         _ => return None,
     })
 }
@@ -108,26 +101,9 @@ pub(super) fn fcvt(value: f64, count: i32) -> (String, i32) {
     (text, point + i32::from(carried))
 }
 
-/// The bits of the control word a program of `pointer` bytes can change.
-fn changeable(pointer: u32) -> u32 {
-    if pointer == 8 {
-        0x0300_031F
-    } else {
-        0x0307_031F
-    }
-}
-
-/// The control word after `_controlfp(new, mask)` on `word`.
-pub(super) fn controlled(word: u32, new: u32, mask: u32, pointer: u32) -> u32 {
-    let mask = mask & changeable(pointer);
-    (word & !mask) | (new & mask)
-}
-
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
-    let pointer = memory.ptr_size();
-    let start = if pointer == 8 { 0x0008_001F } else { 0x0009_001F };
     let value: u64 = match name {
         "_ecvt" | "_fcvt" => {
             let value = f64_arg(memory, 0);
@@ -152,39 +128,6 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 (true, false) => 4,
                 _ => 0,
             }
-        }
-        "_controlfp" => {
-            let word = state(ctx, |s| s.fp_control).unwrap_or(start);
-            let word = controlled(word, arg(0) as u32, arg(1) as u32, pointer);
-            state(ctx, |s| s.fp_control = Some(word));
-            u64::from(word)
-        }
-        // (new, mask, &x87 word, &SSE word): a 32-bit program's two words.
-        "__control87_2" => {
-            let word = state(ctx, |s| s.fp_control).unwrap_or(start);
-            let word = controlled(word, arg(0) as u32, arg(1) as u32, pointer);
-            state(ctx, |s| s.fp_control = Some(word));
-            if arg(2) != 0 {
-                let _ = memory.write_u32_at(arg(2), word);
-            }
-            if arg(3) != 0 {
-                let _ = memory.write_u32_at(arg(3), word & !0x0001_0000);
-            }
-            1
-        }
-        "_statusfp" | "feclearexcept" | "fetestexcept" | "feraiseexcept" | "fesetenv" | "fesetexceptflag" => 0,
-        "fegetexceptflag" => {
-            if arg(0) != 0 {
-                let _ = memory.write_u32_at(arg(0), 0);
-            }
-            0
-        }
-        // { control, status }: every exception masked, none raised.
-        "fegetenv" => {
-            if arg(0) != 0 && pointer == 8 {
-                let _ = memory.write_bytes_at(arg(0), &0x3F00_003Fu64.to_le_bytes());
-            }
-            0
         }
         _ => return None,
     };

@@ -43,6 +43,11 @@ pub(super) fn x87(name: &str) -> bool {
 /// The machine code a 32-bit program's import of MSVCRT's `name` runs
 /// as: for the maths functions, what loads the result onto the x87 stack.
 pub fn x87_native(dll: &str, name: &str) -> Option<Native> {
+    // The floating-point control and status functions: what stores and
+    // loads the processor's own (#2385).
+    if super::is_msvcrt(dll) && ucrt::fpenv::is(name) {
+        return ucrt::fpenv::native_x86(name);
+    }
     if !super::is_msvcrt(dll) || !x87(name) || crate::win32::msvcrt20::arg_count(name).is_some() {
         return None;
     }

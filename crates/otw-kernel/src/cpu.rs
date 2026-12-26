@@ -76,6 +76,8 @@ mod high_stack_tests;
 mod discard_tests;
 #[cfg(test)]
 mod guard_page_tests;
+#[cfg(test)]
+mod fp_tests;
 pub use self::{process::*};
 pub(crate) use self::{guest_calls::*, host_stack::*, state::*};
 use self::{build::*, diagnostics::*, emulate::*, fault::*, hooks::*, registers::*, thread_setup::*, win95::*, workers::*};

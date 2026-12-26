@@ -355,6 +355,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
         for (register, value) in [(Reg::RSP, rsp as u64), (Reg::RIP, entry as u64), (Reg::RCX, param as u64), (Reg::EFLAGS, 0x202)] {
             self.uc.reg_write(register, value).ok()?;
         }
+        start_floating_point(self.uc).ok()?;
         let mut context = self.uc.context_alloc().ok()?;
         self.uc.context_save(&mut context).ok()?;
         self.uc.context_restore(&current).ok()?;

@@ -120,8 +120,7 @@ fn floating_point(name: &str) -> bool {
     matches!(
         name,
         "atof" | "strtod" | "strtof" | "wcstod" | "wcstof" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf"
-            | "modff" | "_difftime64" | "nan" | "nanf" | "_dtest" | "_fdtest" | "_ldtest" | "fesetround"
-            | "fegetround" | "_control87" | "_controlfp_s" | "_clearfp"
+            | "modff" | "_difftime64" | "nan" | "nanf" | "_dtest" | "_fdtest" | "_ldtest"
     ) || ucrt::is_math(name)
 }
 
@@ -183,7 +182,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if let Some(count) = ucrt::member_arg_count(name) {
         return Some(count);
     }
-    if ucrt_stream(name) {
+    // The floating-point control and status (#2385), before the older C
+    // library's `_controlfp`.
+    if ucrt_stream(name) || ucrt::fpenv::is(name) {
         return ucrt::x86::arg_count(name);
     }
     if let Some(ucrt_name) = alias(name) {
@@ -213,6 +214,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     }
     let outcome = if let Some(length) = arg_count(text).and_then(|_| ucrt::runtime::msvcrt_length(ctx, memory, text, &wide_args)) {
         Some(ApiOutcome::cdecl(length as u32))
+    } else if ucrt::fpenv::is(text) {
+        ucrt::fpenv::msvcrt_call(ctx, memory, text, &wide_args)
     } else if ucrt_stream(text) {
         ucrt::x86::call(ctx, memory, text, args)
     } else if let Some(ucrt_name) = alias(text) {

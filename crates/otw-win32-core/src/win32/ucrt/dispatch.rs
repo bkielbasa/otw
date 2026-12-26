@@ -76,9 +76,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             expand_arguments(ctx, p(0) == 2);
             ok(0)
         }
-        "_configthreadlocale" | "_callnewh" | "fegetround"
-        | "fesetround" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func"
-        | "_clearfp" => ok(0),
+        "_configthreadlocale" | "_callnewh" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func" => ok(0),
         // The mode and the handler before (#2327).
         "_set_new_mode" => ok(cxx_classes::new_mode(ctx, memory, Some(arg(0)))),
         "_set_new_handler" => ok(cxx_classes::set_new_handler(ctx, memory, arg(0))),
@@ -137,8 +135,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "__p__commode" => ok(static_block(ctx, memory, "commode", 4) as u64),
         // The default file mode (0: text), which MinGW's start-up sets.
         "__p__fmode" => ok(static_block(ctx, memory, "fmode", 4) as u64),
-        // The x87 unit is as programs start with it.
-        "_fpreset" => ok(0),
         "_get_wide_winmain_command_line" | "_get_narrow_winmain_command_line" => {
             // The command line after the program's name.
             let line = command_line(ctx, memory);
@@ -874,13 +870,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "_fdtest" => {
             let v = f32::from_bits(memory.read_u32_at(arg(0)).unwrap_or(0));
             signed(classify(v as f64) as i64)
-        }
-        "_control87" => ok(0x0009_001F),
-        "_controlfp_s" => {
-            if arg(0) != 0 {
-                let _ = memory.write_u32_at(arg(0), 0x0009_001F);
-            }
-            ok(0)
         }
         // ── Locale: "C" until the program sets another (`locale`, #782) ──
         "setlocale" | "_wsetlocale" => {
