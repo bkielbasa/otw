@@ -1,0 +1,39 @@
+name: run2413
+on:
+  push:
+    branches: [ci-2413]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: How ShellExecute and FindExecutable fail (#2413)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 50
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $work = "$env:RUNNER_TEMP\r2413w"
+          New-Item -ItemType Directory -Force $work | Out-Null
+          cl /nologo /W3 run2413.c shell32.lib advapi32.lib user32.lib ole32.lib shlwapi.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "run2413.exe $work > out\run2413.txt 2>&1"
+          Write-Host "run2413.exe exited with $LASTEXITCODE"
+          Get-Content out\run2413.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run2413-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,145 @@
+# Measured by OTW's own probe scripts/windows-oracle/run2413.c (#2413), GitHub Actions run 51940084164, Windows Server 2025 and 2022, 32-bit and 64-bit builds (all four the same).
+# Condensed (scripts/windows-oracle/notes/run2413.md): VERB "FILE" [in "LPDIRECTORY"] -> hInstApp and the last error of ShellExecuteA and W and of ShellExecuteExA and W with SEE_MASK_FLAG_NO_UI (42: done, by a program, a folder window or the "Open with" picker) | what ShellExecuteExA and W show without that flag when they fail, the last error then being 1223 and hInstApp the same (a box is titled with the file as given, unless said; waits: another window, which the probe could not close).
+# "find" lines: FindExecutableA and W, the value and the last error, or 42 and the program.
+# The current folder is {work}. Classes: .r13ok and r13url: open with r13ok.exe; .r13edit: edit only; .r13bare and r13prot: none; .r13gone and r13goneurl: open with a program that is not there; r13plain: as r13url without "URL Protocol"; .r13none and r13none: no class.
+== nowhere
+NULL "r13nothing" -> 2 2 | box
+"open" "r13nothing" -> 2 2 | box
+"r13verb" "r13nothing" -> 2 2 | box
+"runas" "r13nothing" -> 2 2 | box
+"open" "r13nothing.exe" -> 2 2 | box
+"open" "r13nothing.txt" -> 2 2 | box
+"open" "r13nothing.r13none" -> 2 2 | box
+"open" "{work}\r13nothing.exe" -> 2 2 | box
+"open" "{work}\r13nothing.txt" -> 2 2 | box
+"open" "{work}\r13nothing.r13none" -> 2 2 | box
+"r13verb" "{work}\r13nothing.txt" -> 2 2 | box
+== a missing folder, a missing drive
+NULL "{work}\r13gone\r13nothing.exe" -> 2 2 | box
+"open" "{work}\r13gone\r13nothing.exe" -> 2 2 | box
+"r13verb" "{work}\r13gone\r13nothing.exe" -> 2 2 | box
+"open" "{work}\r13gone\r13nothing.txt" -> 2 2 | box
+"open" "{work}\r13gone\" -> 2 2 | box
+"explore" "{work}\r13gone" -> 2 2 | box
+"open" "r13gone\r13nothing.exe" -> 2 2 | box
+"open" "Q:\r13nothing.exe" -> 5 15 | box
+"open" "Q:\" -> 5 15 | box
+"open" "{work}\r13ok.exe" in "{work}\r13gone" -> 42
+"open" "r13nothing" in "{work}\r13gone" -> 2 2 | box
+== a file nothing is associated with
+NULL "{work}\r13a.r13none" -> 42 picker
+"open" "{work}\r13a.r13none" -> 42 picker
+"r13verb" "{work}\r13a.r13none" -> 31 1155 | box
+"open" "r13a.r13none" -> 42 picker
+"open" "{work}\r13noext" -> 42 picker
+"r13verb" "{work}\r13noext" -> 31 1155 | box
+NULL "{work}\r13a.r13bare" -> 31 1155 | box
+"open" "{work}\r13a.r13bare" -> 31 1155 | box
+"r13verb" "{work}\r13a.r13bare" -> 31 1155 | box
+== a class whose program is gone, one with another verb only
+NULL "{work}\r13a.r13gone" -> 5 2147746293 | picker
+"open" "{work}\r13a.r13gone" -> 5 2147746293 | picker
+NULL "{work}\r13a.r13edit" -> 42
+"open" "{work}\r13a.r13edit" -> 31 1155 | box
+== an unknown verb
+"r13verb" "{work}\r13a.r13ok" -> 31 1155 | box
+"print" "{work}\r13a.r13ok" -> 31 1155 | box
+"r13verb" "{work}\r13ok.exe" -> 31 1155 | box
+"print" "{work}\r13ok.exe" -> 31 1155 | box
+"runas" "{work}\r13a.r13ok" -> 31 1155 | box
+"runas" "{work}\r13a.r13none" -> 31 1155 | box
+== a folder
+NULL "{work}\r13dir" -> 42 folder "{work}\r13dir"
+"open" "{work}\r13dir" -> 42 folder "{work}\r13dir"
+"open" "{work}\r13dir " -> 42 folder "{work}\r13dir"
+"r13verb" "{work}\r13dir" -> 31 1155 | box
+"print" "{work}\r13dir" -> 31 1155 | box
+"runas" "{work}\r13dir" -> 31 1155 | box
+== no file
+NULL "" -> 42 folder "{work}"
+"open" "" -> 42 folder "{work}"
+"r13verb" "" -> 31 1155 | box titled "{work}"
+NULL NULL -> 42 folder "Documents"
+"open" NULL -> 42 folder "Documents"
+"r13verb" NULL -> 31 1155 | box titled "run2413.exe"
+"explore" NULL -> 42 folder "Documents"
+"open" NULL in "{work}\r13dir" -> 42 folder "{work}\r13dir"
+"open" "" in "{work}\r13gone" -> 42 folder "the drive of {work}"
+"open" " " -> 2 2 | box titled "{work}\ "
+"open" """" -> 42 folder "This PC"
+== a URL
+NULL "r13none:bar" -> 42 picker
+"open" "r13none:bar" -> 42 picker
+"r13verb" "r13none:bar" -> 31 1155 | box
+"open" "r13none://bar/" -> 42 picker
+"open" "r13none:" -> 42 picker
+NULL "r13prot:bar" -> 42 picker
+"open" "r13prot:bar" -> 31 1155 | box
+"r13verb" "r13prot:bar" -> 31 1155 | box
+"open" "r13goneurl:bar" -> 31 1155 | box
+"open" "r13goneurl://bar/" -> 31 1155 | box
+NULL "r13goneurl:bar" -> 5 2147746293 | box
+"open" "r13url:bar" -> 42
+"r13verb" "r13url:bar" -> 31 1155 | box
+"open" "r13plain:bar" -> 31 1155 | box
+NULL "r13plain:bar" -> 42 picker
+"open" " r13url:bar " -> 2 2 | box
+"open" " r13none:bar " -> 2 2 | box
+NULL "mailto:r13@r13.invalid" -> 42 picker
+"open" "mailto:r13@r13.invalid" -> 42 picker
+"r13verb" "mailto:r13@r13.invalid" -> 31 1155 | box
+== not allowed, in use, no program
+"open" "{work}\r13denied.exe" -> 5 5 | box
+"open" "{work}\r13shared.exe" -> 26 32 | box
+"open" "{work}\r13bad.exe" -> 5 216 | waits
+"open" "{work}\r13mz.exe" -> 5 216 | waits
+== spaces and quotes around
+"open" "r13ok" -> 42
+"open" " r13ok" -> 2 2 | box
+"open" "r13ok " -> 2 2 | box
+"open" "r13ok.exe " -> 42
+"open" " r13ok.exe " -> 2 2 | box
+"open" ""r13ok"" -> 42
+"open" "" r13ok"" -> 2 2 | box titled " r13ok"
+"open" " "r13ok" " -> 2 2 | box
+"open" " {work}\r13ok.exe" -> 2 2 | box
+"open" "{work}\r13ok.exe " -> 42
+"open" ""{work}\r13ok.exe"" -> 42
+"open" " {work}\r13a.r13ok" -> 2 2 | box
+"open" "{work}\r13a.r13ok " -> 42
+"open" " {work}\r13dir " -> 2 2 | box
+== FindExecutable
+find "r13nothing" -> 2 2
+find "r13nothing.exe" -> 2 2
+find "{work}\r13nothing.txt" -> 2 2
+find "{work}\r13nothing.r13ok" -> 2 2
+find "{work}\r13gone\r13nothing.exe" -> 2 3
+find "{work}\r13gone\r13nothing.txt" -> 2 3
+find "Q:\r13nothing.exe" -> 2 3
+find "{work}\r13a.r13none" -> 31 0
+find "{work}\r13noext" -> 31 18
+find "{work}\r13a.r13bare" -> 31 0
+find "{work}\r13a.r13gone" -> 31 2
+find "{work}\r13a.r13edit" -> 42 "{work}\r13ok.exe"
+find "{work}\r13a.r13ok" -> 42 "{work}\r13ok.exe"
+find "r13a.r13ok" -> 42 "{work}\r13ok.exe"
+find "r13a.r13ok" in "{work}" -> 42 "{work}\r13ok.exe"
+find "r13a.r13ok" in "{work}\r13dir" -> 2 2
+find "r13a.r13ok" in "{work}\r13gone" -> 2 2
+find "{work}\r13a b.r13none" -> 31 0
+find "{work}\r13ok.exe" -> 42 "{work}\r13ok.exe"
+find "r13ok.exe" -> 42 "{work}\r13ok.exe"
+find "r13ok" -> 42 "{work}\r13ok.exe"
+find " r13ok.exe " -> 2 2
+find ""{work}\r13a.r13ok"" -> 42 "{work}\r13ok.exe"
+find "{work}\r13bad.exe" -> 42 "{work}\r13bad.exe"
+find "{work}\r13dir" -> 31 18
+find "" -> 31 18
+find "" in "{work}\r13dir" -> 31 18
+find "notepad" -> 42 "{sys}\notepad.exe"
+find "notepad.exe" in "{work}\r13dir" -> 42 "{sys}\notepad.exe"
+find "r13none:bar" -> 2 2
+find "r13url:bar" -> 2 2
+find "r13url://bar/" -> 2 2
+find "mailto:r13@r13.invalid" -> 2 2
+find "http://r13.invalid/" -> 2 2

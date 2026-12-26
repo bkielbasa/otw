@@ -1133,45 +1133,12 @@ pub(super) fn native(
             // (The texts at their whole addresses, #2028.)
             let operation = if w(1) == 0 { String::new() } else { String::from_utf8_lossy(&wide_to_ansi(&read_wstr_at(memory, w(1)))).into_owned() };
             // (The file and the folder are paths: UTF-8, whole, #706.)
-            let file = String::from_utf16_lossy(&read_wstr_at(memory, w(2)));
-            let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
+            let file = (w(2) != 0).then(|| String::from_utf16_lossy(&read_wstr_at(memory, w(2))).into_bytes());
             // (The parameters too: the program's command line whole, #726.)
             let parameters = if w(3) == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr_at(memory, w(3))) };
             let directory = if w(4) == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr_at(memory, w(4))) };
-            // A shortcut: its target, with its arguments and folder (#1820).
-            // (And its show command, #1829.)
-            let (file, parameters, directory, show, link) = crate::win32::lnk::for_shell_execute(ctx, file.into_bytes(), parameters, directory, args[5]);
-            let file = String::from_utf8_lossy(&file).into_owned();
-            // A folder: the shell's folder window (#122).
-            if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {
-                return ok(42);
-            }
-            // A document: the program associated with it opens it.
-            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters, &directory);
-            // A picture no program that is there opens: the shell's picture
-            // viewer (#1031). Explorer, Task Manager: the shell (#2400).
-            if crate::win32::explorer::open_picture(ctx, operation.as_bytes(), file.as_bytes(), &directory, &opened) || crate::win32::explorer::open_shell_program(ctx, operation.as_bytes(), file.as_bytes(), &directory, &opened, &parameters) {
-                return ok(42);
-            }
-            let file = String::from_utf8_lossy(&opened).into_owned();
-            if opens && crate::win32::sync::is_program(file.as_bytes()) {
-                let started = crate::win32::sync::shell_start(ctx, memory, operation.as_bytes(), file.as_bytes(), &parameters, &directory, show, link);
-                let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
-                if error != 0 {
-                    ctx.shared.borrow_mut().last_error = error;
-                }
-                return ok(value);
-            }
-            // The shell asks which registered program opens it (#593).
-            if crate::win32::explorer::offer_url_choice(ctx, operation.as_bytes(), file.as_bytes()) {
-                return ok(42);
-            }
-            if crate::win32::assoc::unopened_url(file.as_bytes()) {
-                ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
-                return ok(31); // SE_ERR_NOASSOC
-            }
-            eprintln!("[shell] ShellExecute {operation:?} {file:?} (only programs are started)");
-            42 // > 32: success
+            let call = crate::win32::shellexec::Call { verb: operation.into_bytes(), file, parameters, directory, show: args[5], owner: args[0], tells: false };
+            crate::win32::shellexec::execute(ctx, memory, &call).value
         }
         // ── OLE32, OLEACC, WINSPOOL ──
         "CoCreateGuid" => {

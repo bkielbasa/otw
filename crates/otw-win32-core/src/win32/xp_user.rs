@@ -1113,79 +1113,23 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let params = path(memory, params_va, params);
             // SEE_MASK_IDLIST (or INVOKEIDLIST) without a file: the item
             // is lpIDList's.
-            let file = if file.is_empty() && info.get32(memory, 1) & 0x4 != 0 {
+            let mask = info.get32(memory, 1);
+            let file = if file.is_empty() && mask & 0x4 != 0 {
                 let pidl = info.get(memory, 9);
-                crate::win32::shellfolder::pidl_path_at(memory, pidl).map(String::into_bytes).unwrap_or_default()
+                // (One with no path, `::`, is not there.)
+                Some(crate::win32::shellfolder::pidl_path_at(memory, pidl).map_or_else(|| b"::".to_vec(), String::into_bytes))
             } else {
-                file
+                (file_va != 0).then_some(file)
             };
-            // A shortcut: its target, with its arguments and folder (#1820).
-            // (And its show command: nShow, or the shortcut's, #1829.)
-            let n_show = info.get32(memory, 7);
-            let (file, params, directory, show, link) = crate::win32::lnk::for_shell_execute(ctx, file, params, directory, n_show);
-            // A folder opens in the shell's folder window (#122), an
-            // `ms-settings:` link in Settings.
-            if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
-                info.set(memory, 8, 42);
-                info.set(memory, 14, 0);
-                return ok(1);
-            }
-            // A document: the program associated with it opens it.
-            let (opened, params) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &params, &directory);
-            // A picture no program that is there opens: the shell's picture
-            // viewer (#1031). Explorer, Task Manager: the shell (#2400).
-            if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) || crate::win32::explorer::open_shell_program(ctx, &verb, &file, &directory, &opened, &params) {
-                info.set(memory, 8, 42);
-                info.set(memory, 14, 0);
-                return ok(1);
-            }
-            let file = opened;
-            // Programs start (opening one, a downloaded installer say);
-            // other files have no program to open them yet.
-            let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
-            if opens && crate::win32::sync::is_program(&file) {
-                let process = match crate::win32::sync::shell_start(ctx, memory, &verb, &file, &params, &directory, show, link) {
-                    Ok(process) => process,
-                    Err(code) => {
-                        // Declined: SE_ERR_ACCESSDENIED, ERROR_CANCELLED.
-                        let (value, error) = crate::win32::security::elevation::shell_execute_result(Err(code));
-                        info.set(memory, 8, value);
-                        ctx.shared.borrow_mut().last_error = error;
-                        return ok(0);
-                    }
-                };
-                info.set(memory, 8, 42);
-                // SEE_MASK_NOCLOSEPROCESS: the caller gets the process.
-                let mask = info.get32(memory, 1);
-                info.set(memory, 14, if mask & 0x40 != 0 { process } else { 0 });
-                return ok(1);
-            }
-            // A URL no program is chosen for, that registered ones
-            // could open: the shell asks which (#593).
-            if crate::win32::explorer::offer_url_choice(ctx, &verb, &file) {
-                info.set(memory, 8, 42);
-                return ok(1);
-            }
-            // What nothing opens fails as on Windows: a URL or document
-            // with no program (SE_ERR_NOASSOC), a missing file (SE_ERR_FNF).
-            let found = if crate::win32::assoc::unopened_url(&file) {
-                None
-            } else {
-                let path = String::from_utf8_lossy(&file).trim().trim_matches('"').as_bytes().to_vec();
-                crt::host_path_in(ctx, &path).filter(|p| p.exists()).map(|p| p.is_dir())
-            };
-            if let Some((value, error)) = crate::win32::assoc::unopened_failure(&file, found) {
-                info.set(memory, 8, value);
-                ctx.shared.borrow_mut().last_error = error;
+            // SEE_MASK_FLAG_NO_UI: a failure is not told in a box.
+            let call = crate::win32::shellexec::Call { verb, file, parameters: params, directory, show: info.get32(memory, 7), owner: info.get32(memory, 2), tells: mask & 0x400 == 0 };
+            let done = crate::win32::shellexec::execute(ctx, memory, &call);
+            info.set(memory, 8, done.value);
+            if done.value <= 32 {
                 return ok(0);
             }
-            eprintln!(
-                "[shell] ShellExecuteEx {} {} {} (only programs and folders are opened)",
-                String::from_utf8_lossy(&verb),
-                String::from_utf8_lossy(&file),
-                String::from_utf8_lossy(&params)
-            );
-            info.set(memory, 8, 42);
+            // SEE_MASK_NOCLOSEPROCESS: the caller gets the process.
+            info.set(memory, 14, if mask & 0x40 != 0 { done.process } else { 0 });
             ok(1)
         }
         "SHFileOperationW" | "SHFileOperationA" => {

@@ -604,33 +604,76 @@ pub fn arguments(template: &str, file: &str, parameters: &str) -> String {
     out.trim().to_string()
 }
 
-/// A URL's scheme (`https` of `https://example.com`); None for a path.
+/// A URL's scheme (`https` of `https://example.com`, `mailto` of
+/// `mailto:ann@example.com`); None for a path, and for the shell's own
+/// names (`shell:startup`), which no program opens.
 pub fn url_scheme(file: &str) -> Option<&str> {
-    let (scheme, _) = file.split_once("://")?;
-    (scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-')).then_some(scheme)
+    let (scheme, rest) = file.split_once(':')?;
+    let named = scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-');
+    (named && (rest.starts_with("//") || !scheme.eq_ignore_ascii_case("shell"))).then_some(scheme)
 }
 
-/// For `ShellExecute`: `file` is a URL that nothing opens (it stayed as
-/// it was): SE_ERR_NOASSOC, ERROR_NO_ASSOCIATION, as Windows fails.
-pub fn unopened_url(file: &[u8]) -> bool {
-    url_scheme(&String::from_utf8_lossy(file)).is_some()
-}
-
-/// For `ShellExecute` of what no program opens (`file`, which is `found`
-/// on the drive as a folder (`Some(true)`), a file (`Some(false)`), or
-/// not at all): the failure, as hInstApp and the error code, or None when
-/// it opens without a program (a folder). A URL whose scheme nothing
-/// handles and a document nothing is associated with: SE_ERR_NOASSOC,
-/// ERROR_NO_ASSOCIATION; a file that is not there: SE_ERR_FNF,
-/// ERROR_FILE_NOT_FOUND.
-pub fn unopened_failure(file: &[u8], found: Option<bool>) -> Option<(u32, u32)> {
-    if unopened_url(file) {
-        return Some((31, 1155));
+/// `ShellExecute`'s and `FindExecutable`'s file name without the quotes
+/// around it. None for one that is nowhere by its spelling (measured,
+/// testdata/run2413-windows.txt): a space before the name, or after a bare
+/// one without an extension. Spaces after any other name do not count, as
+/// in every path.
+pub fn spelled(file: &str) -> Option<String> {
+    let name = if file.starts_with('"') { file.trim_end() } else { file }.trim_matches('"');
+    if file.starts_with(' ') || name.starts_with(' ') || (name.ends_with(' ') && !name.contains(['\\', '/', ':', '.'])) {
+        return None;
     }
-    match found {
-        Some(true) => None,
-        Some(false) => Some((31, 1155)),
-        None => Some((2, 2)),
+    Some(name.trim_end().to_string())
+}
+
+/// What opens a file or URL with a verb.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// Its class's command.
+    With(String),
+    /// Its class has no such verb.
+    NoVerb,
+    /// No class is there for it.
+    Unknown,
+}
+
+/// The command of class `prog_id` for `verb`: its default one for none
+/// ([`command`]), and only the verb itself's when one is named (measured,
+/// #2413: `open` of a class that has only `edit` fails).
+fn exact_command(prog_id: &str, verb: &str, hkcu: &str) -> Option<String> {
+    if verb.is_empty() { command(prog_id, "open", hkcu) } else { class_value(hkcu, &format!("{prog_id}\\shell\\{verb}\\command"), "") }
+}
+
+/// What opens a URL of `scheme` with `verb` (lower case; empty: none) for
+/// the user: the class they chose, else the scheme's own, which counts
+/// only with its `URL Protocol` value (measured, #2413). Without a verb a
+/// class that cannot open it is as none.
+pub fn url_opens(scheme: &str, verb: &str, hkcu: &str) -> Opens {
+    let chosen = string(&format!("{hkcu}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\{scheme}\\UserChoice"), "ProgId").filter(|id| class_exists(hkcu, id));
+    let is_protocol = chosen.is_some() || class_has(hkcu, scheme, "URL Protocol");
+    let class = chosen.unwrap_or_else(|| scheme.to_ascii_lowercase());
+    match exact_command(&class, verb, hkcu).filter(|_| is_protocol) {
+        Some(command) => Opens::With(command),
+        // (`file:` URLs are the shell's own: no program is asked for.)
+        None if scheme.eq_ignore_ascii_case("file") => Opens::NoVerb,
+        None if verb.is_empty() || !class_exists(hkcu, &class) => Opens::Unknown,
+        None => Opens::NoVerb,
+    }
+}
+
+/// What opens the document at `path` with `verb` (lower case; empty: none)
+/// for the user: its class ([`prog_id`]), else Windows 95's WIN.INI, which
+/// only opens. A batch file runs (`open`, `runas`).
+pub fn document_opens(path: &str, verb: &str, hkcu: &str) -> Opens {
+    let opens = verb.is_empty() || verb == "open";
+    let Some(ext) = extension(path) else { return Opens::Unknown };
+    if is_batch(path) && (opens || verb == "runas") {
+        return Opens::With(COMSPEC.to_string());
+    }
+    match prog_id(&ext, hkcu) {
+        Some(class) if !class_exists(hkcu, &class) => Opens::Unknown,
+        Some(class) => exact_command(&class, verb, hkcu).map_or(Opens::NoVerb, Opens::With),
+        None => win_ini(&ext).filter(|_| opens).map_or(Opens::Unknown, |handler| Opens::With(handler.command)),
     }
 }
 
@@ -808,8 +851,9 @@ const PROGRAM_EXTENSIONS: [&str; 5] = [".pif", ".com", ".exe", ".bat", ".cmd"];
 /// whether a full path is a file. None for a name with a path in it (the
 /// caller opens that as it is) and for what is nowhere.
 pub fn find_program(name: &str, dirs: &[String], hkcu: Option<&str>, is_file: &dyn Fn(&str) -> bool) -> Option<AppPath> {
-    let name = name.trim().trim_matches('"');
-    if name.is_empty() || name.contains(['\\', '/', ':']) || url_scheme(name).is_some() {
+    // (A name with spaces around it is not looked for, #2413.)
+    let name = &spelled(name)?;
+    if name.is_empty() || name.contains(['\\', '/', ':']) {
         return None;
     }
     // The first root with a key for it decides: when that one's program is
@@ -860,7 +904,7 @@ pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8
         return (file.to_vec(), parameters.to_vec());
     }
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
-    let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_string();
+    let Some(text) = spelled(&String::from_utf8_lossy(file)) else { return (file.to_vec(), parameters.to_vec()) };
     // A bare name (`firefox`, `vlc.exe`): App Paths, then the folders
     // (#581, #2400).
     if let Some(found) = shell_execute_search(ctx, &text, &hkcu, directory) {
@@ -874,9 +918,9 @@ pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8
         return (file.to_vec(), parameters.to_vec());
     }
     // A document's path in full (the program starts elsewhere).
-    let text = if text.contains("://") { text } else { String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, text.as_bytes())).into_owned() };
+    let text = if url_scheme(&text).is_some() { text } else { String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, text.as_bytes())).into_owned() };
     let verb = String::from_utf8_lossy(verb).to_ascii_lowercase();
-    let verb = if verb.is_empty() || verb == "runas" { "open".to_string() } else { verb };
+    let verb = if verb.is_empty() || (verb == "runas" && is_batch(&text)) {"open".to_string() } else { verb };
     match open_command(&text, &verb, &String::from_utf8_lossy(parameters), &hkcu) {
         // A batch file runs in the caller's command interpreter, its
         // `%ComSpec%` (#659: a 32-bit program's is SysWOW64's cmd).
@@ -892,7 +936,7 @@ pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8
 /// Where `ShellExecute` finds bare name `name` for the process of `ctx`
 /// ([`find_program`] in `directory`, its `lpDirectory`, or its current
 /// folder, the Windows folders and its `PATH`).
-fn shell_execute_search(ctx: &crate::win32::ApiContext, name: &str, hkcu: &str, directory: &[u8]) -> Option<AppPath> {
+pub(super) fn shell_execute_search(ctx: &crate::win32::ApiContext, name: &str, hkcu: &str, directory: &[u8]) -> Option<AppPath> {
     if name.contains(['\\', '/', ':']) {
         return None;
     }
@@ -936,11 +980,13 @@ mod tests {
     }
 
     #[test]
-    fn shell_execute_fails_as_windows_for_what_nothing_opens() {
-        assert_eq!(unopened_failure(b"https://example.com/", None), Some((31, 1155)));
-        assert_eq!(unopened_failure(b"C:\\a.xyz", Some(false)), Some((31, 1155)));
-        assert_eq!(unopened_failure(b"C:\\nothing.txt", None), Some((2, 2)));
-        assert_eq!(unopened_failure(b"C:\\WINDOWS", Some(true)), None);
+    fn a_urls_scheme_ends_at_its_colon() {
+        for (url, scheme) in [("https://example.com/", "https"), ("mailto:ann@example.com", "mailto"), ("foo:bar", "foo"), ("foo:", "foo"), ("shell://x", "shell")] {
+            assert_eq!(url_scheme(url), Some(scheme), "{url}");
+        }
+        for path in ["C:\\WINDOWS", "c:a.txt", "a.txt", "a.txt:stream", "C:\\a b:c", "shell:startup", "::{20D04FE0}", "", ":x"] {
+            assert_eq!(url_scheme(path), None, "{path}");
+        }
     }
 
     #[test]
@@ -989,10 +1035,9 @@ mod tests {
     #[test]
     fn a_url_opens_in_the_browser_the_user_chose() {
         let root = drive("url");
-        // Nothing opens https yet: ShellExecute fails as Windows does.
+        // Nothing opens https yet.
         assert_eq!(open_command("https://www.mozilla.org/", "open", "", HKCU), None);
-        assert!(unopened_url(b"https://www.mozilla.org/"));
-        assert!(!unopened_url(b"C:\\WINDOWS\\NOTEPAD.EXE"));
+        assert_eq!(url_opens("https", "open", HKCU), Opens::Unknown);
         // Firefox registers its class and makes itself the default.
         class(MACHINE, "FirefoxURL-1", "\"C:\\ff\\firefox.exe\" -osint -url \"%1\"");
         crate::win32::userchoice::choose(HKCU, "https", "FirefoxURL-1");
