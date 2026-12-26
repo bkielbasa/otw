@@ -191,7 +191,7 @@ impl Job {
             context,
             path,
             callback: args[4],
-            user: crate::win32::x64::whole(ctx, args[6]),
+            user: crate::win32::x64::whole_arg(ctx, args, 6),
             x64: ctx.shared.borrow().x64,
             phase: Phase::Open,
             handle: 0,
@@ -739,5 +739,23 @@ mod tests {
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].0, "dir\\b.bin");
         assert_eq!(kinds, [CABINET_INFO, COPY_FILE, COPY_FILE, CLOSE_FILE_INFO]);
+    }
+
+    /// #2365: FDICopy(context, cabinet, path, flags, notify, decrypt,
+    /// user), the flags an int with something in their upper half: the
+    /// program's pointer is its own argument, not the flags (no pointer
+    /// was the flags) nor the cabinet's name 4 GiB above it.
+    #[test]
+    fn the_programs_pointer_is_its_own_argument() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut memory = Sparse::new(8);
+        let context = Context { open: OPEN, read: READ, write: WRITE, close: CLOSE, seek: SEEK, erf: 0x3000 };
+        for (cabinet, flags, user) in [(0x2000u64, 0x5348_0000_0000u64, 0u64), (0x1_0000_2000, 0, 0x2000), (0x2000, 0x5348_0000_0000, USER64)] {
+            let wide = [1, cabinet, 0x2100, flags, u64::from(NOTIFY), 0, user];
+            let args = wide.map(|value| value as u32);
+            let job = crate::win32::x64::as_call(&ctx, &wide, || Job::new(&ctx, &mut memory, context, &args));
+            assert_eq!(job.user, user, "{wide:x?}");
+        }
     }
 }

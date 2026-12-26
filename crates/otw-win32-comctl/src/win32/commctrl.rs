@@ -214,12 +214,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (hwnd, procedure, id, reference data): the id and the data
         // pointer-sized.
         "SetWindowSubclass" => {
-            let (id, data) = (crate::win32::x64::whole(ctx, args[2]), crate::win32::x64::whole(ctx, args[3]));
+            let (id, data) = (crate::win32::x64::whole_arg(ctx, args, 2), crate::win32::x64::whole_arg(ctx, args, 3));
             ok(set_subclass(ctx, args[0], args[1], id, data))
         }
-        "RemoveWindowSubclass" => ok(remove_subclass(ctx, args[0], args[1], crate::win32::x64::whole(ctx, args[2]))),
+        "RemoveWindowSubclass" => ok(remove_subclass(ctx, args[0], args[1], crate::win32::x64::whole_arg(ctx, args, 2))),
         "GetWindowSubclass" => {
-            let id = crate::win32::x64::whole(ctx, args[2]);
+            let id = crate::win32::x64::whole_arg(ctx, args, 2);
             let data = ctx
                 .shared
                 .borrow()

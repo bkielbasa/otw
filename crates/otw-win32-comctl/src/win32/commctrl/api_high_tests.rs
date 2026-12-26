@@ -58,6 +58,25 @@ fn get_window_subclass_writes_its_reference_data_above_4_gib_whole() {
     assert_eq!(answers, [1, 1, 0xDEAD_BEEF_0000_1234u64 as i64]);
 }
 
+/// #2365: (window, procedure, id, reference data), the id and the data
+/// each by its place: an id that is the low half of the data (a small id
+/// beside a pointer) was the data, and the subclass was not found again
+/// under its id.
+#[test]
+fn a_subclass_id_is_not_its_reference_data_4_gib_above_it() {
+    let answers = low_and_high("Static", 0x5000_0000, (10, 10), |ctx, m, hwnd, base| {
+        let (proc, data) = (0x7000_1000u64, 0x1_0000_0005u64);
+        let mut out = vec![i64::from(call(ctx, m, "SetWindowSubclass", &[u64::from(hwnd), proc, 5, data]))];
+        let at = structure(m, base, 8, &[]);
+        out.push(i64::from(call(ctx, m, "GetWindowSubclass", &[u64::from(hwnd), proc, 5, at])));
+        out.push(m.read_u64_at(at).unwrap() as i64);
+        out.push(i64::from(call(ctx, m, "RemoveWindowSubclass", &[u64::from(hwnd), proc, data])));
+        out.push(i64::from(call(ctx, m, "RemoveWindowSubclass", &[u64::from(hwnd), proc, 5])));
+        out
+    });
+    assert_eq!(answers, [1, 1, 0x1_0000_0005, 0, 1], "set, got with its data, not removed under the data, removed under its id");
+}
+
 /// A 64-bit process whose OTW procedures are at addresses of their own
 /// (so CreateWindowExA finds ToolbarWindow32's), with a parent window.
 fn process() -> (ApiContext, High) {
