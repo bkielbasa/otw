@@ -75,11 +75,19 @@ pub(crate) fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &cra
 /// LVS_SHOWSELALWAYS, version 6's ILD_BLEND25, a quarter of the
 /// highlight and three of the image, down (0e4576), version 5's image
 /// as it is. Not the state image; not with version 6's Explorer theme.
+/// (Those are lists of 32 bits; what the other depths do, a cut item and
+/// a drop target: `listview_looks`, #2378. `Sparse`: version 6's quarter
+/// of a list of 24 bits, the colour at every other pixel of every other
+/// row; `Faded`: a cut image of version 6's list of 32 bits, at half its
+/// opacity over what is under it, each channel's sum halved up: 133557
+/// over the Explorer theme's cce8ff is 708fab.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ImageBlend {
     Checkered(u32),
     Half(u32),
     Quarter(u32),
+    Sparse(u32),
+    Faded,
 }
 
 /// The blend of a selected (`selected`, as custom drawing left it)
@@ -106,7 +114,15 @@ pub(super) fn blended(pixel: u32, column: i32, row: i32, blend: ImageBlend) -> u
         ImageBlend::Checkered(colour) => if (column + row) & 1 == 0 { colour } else { pixel },
         ImageBlend::Half(colour) => mix(pixel, colour, 2),
         ImageBlend::Quarter(colour) => mix(pixel, colour, 3),
+        ImageBlend::Sparse(colour) => if column & 1 == 0 && row & 1 == 0 { colour } else { pixel },
+        // (Over what is under it: `paint_item_image`.)
+        ImageBlend::Faded => pixel,
     }
+}
+
+/// `pixel` at half its opacity over `under` (`ImageBlend::Faded`).
+pub(super) fn faded(pixel: u32, under: u32) -> u32 {
+    (0..3).fold(0, |out, shift| out | ((((pixel >> (shift * 8)) & 0xFF) + ((under >> (shift * 8)) & 0xFF) + 1) / 2) << (shift * 8))
 }
 
 /// Draw a list item's image with its top left at (x, y), blended with
@@ -117,6 +133,23 @@ fn paint_item_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::wi
     let Some(blend) = blend else { return paint_image(p, x, y, image) };
     let mut image = image.clone();
     let width = image.width.max(1);
+    if blend == ImageBlend::Faded {
+        // Each pixel shown at half over the one under it (one kept by
+        // its alpha: at half that).
+        let left = p.place(x, image.width);
+        for (at, pixel) in image.image.pixels.iter_mut().enumerate() {
+            let (column, row) = (at as i32 % width, at as i32 / width);
+            if let (Some(pixel), Some(under)) = (pixel.as_mut(), p.surface.get(left + column + p.ox, y + row + p.oy)) {
+                *pixel = faded(*pixel & 0xFF_FFFF, under & 0xFF_FFFF);
+            }
+        }
+        if let Some(alpha) = image.alpha.as_mut() {
+            for pixel in alpha.pixels.iter_mut() {
+                *pixel = (*pixel >> 1) & 0x7F7F_7F7F;
+            }
+        }
+        return paint_image(p, x, y, &image);
+    }
     let place = |at: usize| (at as i32 % width, at as i32 / width);
     for (at, pixel) in image.image.pixels.iter_mut().enumerate() {
         if let Some(pixel) = pixel.as_mut() {
@@ -438,8 +471,13 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             let highlight = highlight_rect(rects, view, item_font.width(label));
             // (Version 6's Explorer theme draws a selected item's
             // selection over its bounds first, the images over it, #1284.)
-            let theme_selection = (explorer && selected).then(|| explorer_selection(focused, show_always));
-            let blend = image_blend(themed, explorer, selected, focused, show_always);
+            // (A drop target as a selected item; the overlay image, a cut
+            // item's and a drop target's image: `listview_looks`, #2378.)
+            let drop = state & LVIS_DROPHILITED != 0;
+            let theme_selection = (explorer && (selected || drop)).then(|| explorer_selection(focused, show_always));
+            let (list_flags, overlay) = overlay_of(ctx, layout.list, *state);
+            let blend = item_blend(themed, explorer, list_flags, *state, selected, focused, show_always, cut_background(background));
+            let lit = lit_colour(selection_colour(focused, show_always).filter(|_| selected), *state);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
@@ -455,8 +493,11 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                     }
                     if let Some(image) = image {
                         paint_item_image(p, image_at.0, image_at.1, image, blend);
+                        if let Some(overlay) = &overlay {
+                            paint_image(p, image_at.0, image_at.1, overlay);
+                        }
                     }
-                    match (theme_selection, selection_colour(focused, show_always).filter(|_| selected)) {
+                    match (theme_selection, lit) {
                         (Some(_), _) => {}
                         (None, Some(colour)) => p.fill(highlight, colour),
                         (None, None) => {
@@ -469,11 +510,13 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             }
             // (The Explorer theme's selected label in the text colour,
             // black on its selection.)
-            let highlighted = selected && !explorer;
+            // (A label on the highlight colour, a drop target's too, in
+            // the highlight's text colour.)
+            let highlighted = !explorer && lit == Some(sys_color(13));
             let (item_font, label) = item_label(item_font, view, themed, label, rects.label.width());
             let lines = layout.label_lines(*index, &label, &item_font);
-            let mut texts = icon_texts(&item_font, &[(lines, *rects, highlighted)], focused);
-            if let Some(colour) = text.filter(|_| !(highlighted && focused)) {
+            let mut texts = icon_texts(&item_font, &[(lines, *rects, highlighted)], true);
+            if let Some(colour) = text.filter(|_| !highlighted) {
                 texts.iter_mut().for_each(|t| t.color = colour);
             }
             draw_texts(ctx, memory, hwnd, hdc, &item_font, &texts);
@@ -1092,7 +1135,11 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             let mut cell_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0).like(&font) } else { ListFont::of(ctx, hwnd) };
             // Version 6's Explorer theme's selection, once over the row's
             // part before its cells (#1284).
-            let theme_selection = (layout.explorer && is_selected && spec.1 & CDIS_SELECTED != 0).then(|| explorer_selection(focused, show_always));
+            // (A drop target as a selected row; the overlay image:
+            // `listview_looks`, #2378.)
+            let drop = item.state & LVIS_DROPHILITED != 0;
+            let (list_flags, overlay) = overlay_of(ctx, small_images, item.state);
+            let theme_selection = (layout.explorer && ((is_selected && spec.1 & CDIS_SELECTED != 0) || drop)).then(|| explorer_selection(focused, show_always));
             if let Some(look) = theme_selection {
                 let at = report_selection_rect(&layout.item(row as i32, cell_font.width(label)), layout.first_end(), full_row);
                 let mut shared = ctx.shared.borrow_mut();
@@ -1155,14 +1202,14 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 // either (#1318; lv1318 "Vreport O S16 d1 E h2 f1 x2":
                 // 98..126 white, the subitem's cell 100..123 among them).
                 let covered = theme_selection.is_some();
-                let highlight = row_highlight(first, full_row, selected, focused, show_always).filter(|_| !layout.explorer);
+                let highlight = lit_colour(row_highlight(first, full_row, selected, focused, show_always), if first || full_row { item.state } else { 0 }).filter(|_| !layout.explorer);
                 // (Version 6's Explorer theme fills each cell 2 short of
                 // its right, lv1318 "Vreport O S16 d1 E h2" 20..97 and
                 // 100..121 in columns of 100 and 24.)
                 let cell_right = cell.right - if layout.explorer { 2 } else { 0 };
                 let label_cell = Rect::new(rects.label.left, cell.top, cell_right, cell.bottom);
                 let filled = if first { report_label_fill(themed, full_row, highlight.is_some(), item.state & LVIS_FOCUSED != 0, label_cell, fill_text) } else { Rect::new(cell.left, cell.top, cell_right, cell.bottom) };
-                let blend = image_blend(themed, layout.explorer, selected, focused, show_always);
+                let blend = item_blend(themed, layout.explorer, list_flags, item.state, selected, focused, show_always, cut_background(background));
                 {
                     let mut shared = ctx.shared.borrow_mut();
                     user::with_painter(&mut shared, hwnd, true, |p| {
@@ -1195,10 +1242,14 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                         }
                         if let (Some((_, ih)), Some(image)) = (layout.image, &row_image) {
                             paint_item_image(p, rects.icon.left, y + (row_height - ih) / 2, image, blend);
+                            if let Some(overlay) = &overlay {
+                                paint_image(p, rects.icon.left, y + (row_height - ih) / 2, overlay);
+                            }
                         }
                     });
                 }
-                let highlighted = highlight.is_some() && focused;
+                // (On the highlight colour, a drop target's too.)
+                let highlighted = highlight == Some(sys_color(13));
                 // (A highlighted cell's text is the highlight text colour, or
                 // with LVS_SHOWSELALWAYS and no focus the window text colour,
                 // the parent's colour or not: #1329, lv1329 "y1 r1 f0 x1" and
@@ -1212,7 +1263,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                     // structure's own again after it.
                     let held = if themed { draw.as_ref().map(|d| d.colours(memory)) } else { None };
                     if let (Some(d), Some(held)) = (&draw, held) {
-                        d.set_colours(memory, report_drawn_colours(held, highlight, focused, theme_selection.is_some()));
+                        d.set_colours(memory, report_drawn_colours(held, highlight, highlighted, theme_selection.is_some()));
                     }
                     ask(memory, CDDS_ITEMPOSTPAINT | CDDS_SUBITEM, cd_cell, spec, sub as u32);
                     if let (Some(d), Some(held)) = (&draw, held) {

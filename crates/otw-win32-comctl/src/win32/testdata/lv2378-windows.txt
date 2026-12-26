@@ -1,0 +1,252 @@
+# Windows Server 2025 x64, comctl32 5.82: lines of scripts/windows-oracle/lv2378.c's output (GitHub Actions run 51927488933), the ones comctl32::tests::list_2378 replays; lines between them left out (of a "pix" its first rows).
+report:
+  create kept SysListView32 style 50010001 ex 200
+  picture kept with the focus 416 x 326:
+    stage item 0 state 200 text ff000000 bk ff000000
+    stage item 1 state 200 text ff000000 bk ff000000
+    stage item 2 state 200 text ff000000 bk ff000000
+    stage item 3 state 200 text ff000000 bk ff000000
+    stage item 4 state 200 text ff000000 bk ff000000
+    stage item 5 state 200 text ff000000 bk ff000000
+    stage item 6 state 200 text ff000000 bk ff000000
+    stage item 7 state 201 text ff000000 bk ff000000
+    stage item 8 state 201 text ff000000 bk ff000000
+    stage item 9 state 201 text ff000000 bk ff000000
+    stage item 10 state 200 text ff000000 bk ff000000
+    stage item 11 state 200 text ff000000 bk ff000000
+    stage item 12 state 200 text ff000000 bk ff000000
+    pix icon0 2 19 18 36: a=133557 b=ffffff
+      16a *16
+      16b
+    fill label0 18 19 150 36: ffffff 2069 ffffb6 34 66003a 22 90dbff 21 of 22
+    pix icon1 2 36 18 53: a=133557 b=e04020 c=ffffff
+      16a *8
+      8b8a *8
+    fill label1 18 36 150 53: ffffff 2080 ffffb6 38 b6ffff 20 66003a 20 of 25
+    pix icon2 2 53 18 70: a=133557 b=20c060 c=ffffff
+      10a6b *6
+      16a *10
+    fill label2 18 53 150 70: ffffff 2078 ffffb6 33 90dbff 22 66003a 21 of 26
+    pix icon3 2 70 18 87: a=ffffff b=133557
+      abababababababab
+      babababababababa
+    fill label3 18 70 150 87: ffffff 2076 ffffb6 34 66003a 21 90dbff 21 of 27
+    pix icon4 2 87 18 104: a=0078d4 b=133557 c=ffffff
+      abababababababab
+      babababababababa
+    fill label4 18 87 150 104: ffffff 1564 0078d4 521 0078e2 33 b6fff7 20 of 27
+    pix icon5 2 104 18 121: a=ffffff b=133557 c=e04020
+      abababababababab
+      babababababababa
+      abababababababab
+      babababababababa
+      abababababababab
+      babababababababa
+      abababababababab
+      babababababababa
+      8cabababab
+      8cbabababa
+      8cabababab
+      8cbabababa
+      8cabababab
+      8cbabababa
+      8cabababab
+      8cbabababa
+      16a
+    fill label5 18 104 150 121: ffffff 2080 ffffb6 33 90dbff 22 66003a 21 of 26
+    pix icon6 2 121 18 138: a=133557 b=ffffff
+      16a *16
+      16b
+    fill label6 18 121 150 138: ffffff 2071 ffffb6 33 90dbff 22 66003a 21 of 27
+    pix icon7 2 138 18 155: a=0078d4 b=133557 c=e04020 d=ffffff
+      abababababababab
+      babababababababa
+      abababababababab
+      babababababababa
+      abababababababab
+      babababababababa
+      abababababababab
+      babababababababa
+      8cabababab
+      8cbabababa
+      8cabababab
+      8cbabababa
+      8cabababab
+      8cbabababa
+      8cabababab
+      8cbabababa
+      16d
+    fill label7 18 138 150 155: ffffff 1564 0078d4 535 0078e2 33 9090d4 21 of 25
+    pix icon8 2 155 18 172: a=ffffff b=133557
+      abababababababab
+      babababababababa
+    fill label8 18 155 150 172: ffffff 1565 0078d4 519 0078e2 34 b6fff7 22 of 25
+    pix icon9 2 172 18 189: a=0078d4 b=133557 c=ffffff
+      abababababababab
+      babababababababa
+    fill label9 18 172 150 189: ffffff 1564 0078d4 523 0078e2 33 b6fff7 21 of 26
+    pix icon10 2 189 18 206: a=ffffff b=80a0c0
+      9abababab
+      8ababababa
+    fill label10 18 189 150 206: ffffff 2040 ffffb6 41 b6ffff 22 66003a 22 of 25
+    pix icon11 2 206 18 223: a=ffffff b=80a0c0 c=e04020
+      8a8b *8
+      8c8b *8
+    fill label11 18 206 150 223: ffffff 2051 ffffb6 45 b6ffff 29 660066 25 of 25
+    pix icon12 2 223 18 240: a=ffffff b=133557 c=20c060
+      ababababab6c
+      bababababa6c
+    fill label12 18 223 150 240: ffffff 1464 0078d4 604 0078e2 40 9090d4 22 of 27
+  create always SysListView32 style 50010009 ex 200
+  picture always without the focus 416 x 326:
+    stage item 7 state 201 text ff000000 bk ff000000
+    stage item 9 state 201 text ff000000 bk ff000000
+    stage item 12 state 201 text ff000000 bk ff000000
+    pix icon7 2 138 18 155: a=133557 b=e04020 c=ffffff
+      16a *8
+      8b8a *8
+    fill label7 18 138 150 155: ffffff 1547 f0f0f0 535 f0f0ab 33 87cef0 21 of 26
+    pix icon9 2 172 18 189: a=0078d4 b=133557 c=ffffff
+      abababababababab
+      babababababababa
+    fill label9 18 172 150 189: ffffff 1547 f0f0f0 523 f0f0ab 33 600036 21 of 27
+    pix icon12 2 223 18 240: a=ffffff b=133557 c=20c060
+      ababababab6c
+      bababababa6c
+    fill label12 18 223 150 240: ffffff 1464 0078d4 604 0078e2 40 9090d4 22 of 27
+  create virtual-plain SysListView32 style 50011001 ex 200
+  picture virtual-plain with the focus 416 x 326:
+    stage item 1 state 200 text ff000000 bk ff000000
+    stage item 3 state 200 text ff000000 bk ff000000
+    pix icon1 2 36 18 53: a=133557 b=ffffff
+      16a *16
+      16b
+    fill label1 18 36 150 53: ffffff 2102 ffffb6 22 b6ffff 14 66003a 11 of 26
+    pix icon3 2 70 18 87: a=133557 b=ffffff
+      16a *16
+      16b
+    fill label3 18 70 150 87: ffffff 2098 ffffb6 18 000000 16 66003a 12 of 27
+  create fullrow SysListView32 style 50010001 ex 200
+  picture fullrow with the focus 416 x 326:
+    stage item 4 state 200 text ff000000 bk ff000000
+    pix icon4 2 89 18 106: a=0078d4 b=133557 c=ffffff
+      abababababababab
+      babababababababa
+    fill label4 18 89 150 106: 0078d4 2068 0078e2 33 b6fff7 20 9090d4 20 of 27
+    fill row4 0 89 230 106: 0078d4 3414 133557 128 ffffff 78 0078e2 53 of 33
+  create bk SysListView32 style 50010001 ex 200
+  picture bk with the focus 416 x 326:
+    stage item 3 state 200 text ff000000 bk ff000000
+    pix icon3 2 70 18 87: a=204080 b=133557
+      abababababababab
+      babababababababa
+    fill label3 18 70 150 87: ffffff 2076 ffffb6 34 66003a 21 90dbff 21 of 27
+  create deep SysListView32 style 50010001 ex 200
+  picture deep with the focus 416 x 326:
+    stage item 3 state 200 text ff000000 bk ff000000
+    stage item 4 state 200 text ff000000 bk ff000000
+    stage item 7 state 201 text ff000000 bk ff000000
+    pix icon3 2 70 18 87: a=ffffff b=133557
+      abababababababab
+      babababababababa
+    fill label3 18 70 150 87: ffffff 2076 ffffb6 34 66003a 21 90dbff 21 of 27
+    pix icon4 2 87 18 104: a=0078d4 b=133557 c=ffffff
+      abababababababab
+      babababababababa
+    fill label4 18 87 150 104: ffffff 1564 0078d4 521 0078e2 33 b6fff7 20 of 27
+    pix icon7 2 138 18 155: a=0078d4 b=133557 c=e04020 d=ffffff
+      abababababababab
+      babababababababa
+    fill label7 18 138 150 155: ffffff 1564 0078d4 535 0078e2 33 9090d4 21 of 25
+  create deep-always SysListView32 style 50010009 ex 200
+  picture deep-always without the focus 416 x 326:
+    stage item 7 state 201 text ff000000 bk ff000000
+    pix icon7 2 138 18 155: a=133557 b=e04020 c=ffffff
+      16a *8
+      8b8a *8
+    fill label7 18 138 150 155: ffffff 1547 f0f0f0 535 f0f0ab 33 87cef0 21 of 26
+small:
+  create kept SysListView32 style 50010002 ex 200
+  picture kept with the focus 416 x 326:
+    stage item 12 state 200 text ff000000 bk ff000000
+    stage item 5 state 200 text ff000000 bk ff000000
+    stage item 4 state 200 text ff000000 bk ff000000
+    pix icon4 112 17 128 34: a=0078d4 b=133557 c=ffffff
+      abababababababab
+      babababababababa
+    fill label4 128 17 165 34: 0078d4 454 0078e2 33 b6fff7 20 9090d4 20 of 27
+    pix icon5 224 17 240 34: a=ffffff b=133557 c=e04020
+      abababababababab
+      babababababababa
+    fill label5 240 17 277 34: ffffff 465 ffffb6 33 90dbff 22 66003a 21 of 26
+    pix icon12 0 68 16 85: a=ffffff b=133557 c=20c060
+      ababababab6c
+      bababababa6c
+    fill label12 16 68 59 85: 0078d4 536 0078e2 40 9090d4 22 6678d4 21 of 27
+  create depth8 SysListView32 style 5001000a ex 200
+  picture depth8 without the focus 416 x 326:
+    stage item 7 state 201 text ff000000 bk ff000000
+    stage item 4 state 201 text ff000000 bk ff000000
+    stage item 3 state 201 text ff000000 bk ff000000
+    stage item 0 state 201 text ff000000 bk ff000000
+    pix icon0 0 0 16 17: a=006699 b=ffffff
+      16a *16
+      16b
+    fill label0 16 0 53 17: ffffff 454 ffffb6 34 66003a 22 90dbff 21 of 22
+    pix icon3 0 17 16 34: a=7fb2cc b=ffffff
+      16a *16
+      16b
+    fill label3 16 17 53 34: ffffff 461 ffffb6 34 66003a 21 90dbff 21 of 27
+    pix icon4 112 17 128 34: a=006fb6 b=ffffff
+      16a *16
+      16b
+    fill label4 128 17 165 34: 0078d4 454 0078e2 33 b6fff7 20 9090d4 20 of 27
+    pix icon7 112 34 128 51: a=006699 b=cc6633 c=ffffff
+      16a *8
+      8b8a *8
+    fill label7 128 34 165 51: f0f0f0 468 f0f0ab 33 87cef0 21 600036 20 of 25
+  create ddb SysListView32 style 5001000a ex 200
+  picture ddb without the focus 416 x 326:
+    stage item 7 state 201 text ff000000 bk ff000000
+    stage item 3 state 201 text ff000000 bk ff000000
+    pix icon3 0 17 16 34: a=ffffff b=133557
+      abababababababab
+      babababababababa
+    fill label3 16 17 53 34: ffffff 461 ffffb6 34 66003a 21 90dbff 21 of 27
+    pix icon7 112 34 128 51: a=133557 b=e04020 c=ffffff
+      16a *8
+      8b8a *8
+    fill label7 128 34 165 51: f0f0f0 468 f0f0ab 33 87cef0 21 600036 20 of 25
+list:
+  create kept SysListView32 style 50010003 ex 200
+  picture kept with the focus 416 x 326:
+    stage item 4 state 200 text ff000000 bk ff000000
+    stage item 7 state 201 text ff000000 bk ff000000
+    pix icon4 0 68 16 85: a=0078d4 b=133557 c=ffffff
+      abababababababab
+      babababababababa
+    fill label4 16 68 112 85: ffffff 1020 0078d4 453 0078e2 33 b6fff7 20 of 27
+    pix icon7 0 119 16 136: a=0078d4 b=133557 c=e04020 d=ffffff
+      abababababababab
+      babababababababa
+    fill label7 16 119 112 136: ffffff 1020 0078d4 467 0078e2 33 9090d4 21 of 25
+icon:
+  create kept SysListView32 style 50010000 ex 200
+  picture kept with the focus 416 x 326:
+    stage item 4 state 200 text ff000000 bk ff000000
+    stage item 3 state 200 text ff000000 bk ff000000
+    stage item 1 state 200 text ff000000 bk ff000000
+    pix icon1 88 0 136 36: a=ffffff b=133557 c=e04020
+      48a *2
+      8a32b8a *16
+      8a16c16b8a *16
+      48a *2
+    fill label1 94 38 131 55: ffffff 465 ffffb6 38 b6ffff 20 66003a 20 of 25
+    pix icon3 238 0 286 36: a=ffffff b=133557
+      48a *2
+      9abababababababababababababababab8a
+    fill label3 244 38 281 55: ffffff 461 ffffb6 34 66003a 21 90dbff 21 of 27
+    pix icon4 313 0 361 36: a=ffffff b=0078d4 c=133557
+      48a *2
+      8abcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc8a
+    fill label4 319 38 356 55: 0078d4 454 0078e2 33 b6fff7 20 9090d4 20 of 27

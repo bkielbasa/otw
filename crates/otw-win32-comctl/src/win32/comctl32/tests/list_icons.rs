@@ -128,7 +128,10 @@ fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
 
 /// An image list of `size` by `size` (no images in it).
 pub(super) fn image_list_of(ctx: &ApiContext, handle: u32, size: i32) -> u32 {
-    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(handle, crate::win32::commctrl::ImageList { width: size, height: size, ..Default::default() });
+    // (ILC_COLOR32, as the probes' lists are: lv1066.c's
+    // ImageList_Create(size, size, ILC_COLOR32, 3, 1). How a list view
+    // blends an image goes by it, #2378.)
+    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(handle, crate::win32::commctrl::ImageList { width: size, height: size, flags: 0x20, ..Default::default() });
     handle
 }
 
