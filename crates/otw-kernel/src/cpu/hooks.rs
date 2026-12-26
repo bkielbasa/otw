@@ -144,6 +144,9 @@ pub(super) fn install_hooks<'a>(
         .map_err(|error| RunError::Unicorn("installing instruction trace hook", error))?;
     }
     let mut last_pump = std::time::Instant::now();
+    // Calls that need nothing of the process go without its lock (#2372).
+    let lockless = super::lockless::enabled(&state.borrow().process, trace_api || trace_results || stack_at.is_some());
+    let thunk_slots = (thunk_end.saturating_sub(THUNK_BASE) / iat::THUNK_STRIDE) as usize;
     uc.add_code_hook(
         THUNK_BASE as u64,
         (thunk_end - 1) as u64,
@@ -151,6 +154,10 @@ pub(super) fn install_hooks<'a>(
             let Some(entry) = thunk_iat.entry_for_thunk(address as u32) else {
                 return;
             };
+            let thunk_index = ((address as u32).wrapping_sub(THUNK_BASE) / iat::THUNK_STRIDE) as usize;
+            if lockless && super::lockless::answered(uc, &thunk_state, thunk_index, || last_pump.elapsed() >= std::time::Duration::from_millis(30)) {
+                return;
+            }
             std::blocks::note();
             let _entry = HookEntry::new(uc, &thunk_state, &thunk_lock);
             // The process is ending (another thread ended it).
@@ -267,6 +274,10 @@ pub(super) fn install_hooks<'a>(
                 );
                 return;
             };
+            if lockless {
+                // (What the import is, for its next calls: with the lock.)
+                thunk_state.borrow().process.lockless.learn(thunk_index, thunk_slots, &*thunk_calls, entry);
+            }
 
             // x64: the first four arguments in RCX, RDX, R8 and R9, the rest
             // on the stack above the return address and the 32-byte home

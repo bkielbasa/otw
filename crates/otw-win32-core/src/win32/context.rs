@@ -654,6 +654,16 @@ impl ApiContext {
 
 /// Win32 is the environment subsystem of its processes.
 impl SystemCalls for ApiContext {
+    // The calls answered without the process's lock (#2372): `lockless`.
+    fn lockless_code(&self, dll: &str, name: &ImportName) -> u8 {
+        crate::win32::lockless::code(&self.describe(dll, name))
+    }
+
+    fn lockless_calls(&self) -> Option<std::sync::Arc<dyn crate::kernel::lockless::Calls>> {
+        let waiters = self.shared.borrow().sync.address_waiters.clone();
+        Some(crate::win32::lockless::shared::Shared::new(waiters))
+    }
+
     fn windows_version(&self) -> (u32, u32, u32) {
         let version = unicode::os_version(self);
         (version.major, version.minor, version.build)

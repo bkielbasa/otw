@@ -47,6 +47,8 @@ pub(crate) struct ProcessShared {
     /// OTW_STALL_DUMP: the stall watchdog asks the CPU for its view of
     /// the threads at its next API call.
     pub(super) dump_due: AtomicBool,
+    /// The imports that are calls answered without the lock (#2372).
+    pub(super) lockless: super::lockless::Table,
 }
 
 impl ProcessShared {
@@ -68,6 +70,7 @@ impl ProcessShared {
             data: Mutex::new(Vec::new()),
             recent: Mutex::new(super::recent::Recent::from_env()),
             dump_due: AtomicBool::new(false),
+            lockless: super::lockless::Table::default(),
         })
     }
 

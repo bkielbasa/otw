@@ -67,6 +67,35 @@ const CALLS: &[&str] = &[
     "OutputDebugStringW",
     // A barrier on the processors (the kernel's, not the process's state).
     "FlushProcessWriteBuffers",
+    // ── #2372 (`pure`): each reads the machine's clock or the caller's
+    // memory and nothing of the process. ──
+    // The microseconds since the machine started (`clock::uptime_us`,
+    // one clock for every process, no state of this one), written to
+    // the caller's LARGE_INTEGER where it is there and writable; NULL
+    // or a place not there goes the usual way.
+    "QueryPerformanceCounter",
+    "RtlQueryPerformanceCounter",
+    // A constant (a million a second), written the same way.
+    "QueryPerformanceFrequency",
+    // Both of the above for NTDLL's caller; a NULL counter (its
+    // STATUS_ACCESS_VIOLATION) goes the usual way.
+    "NtQueryPerformanceCounter",
+    // The wall clock (`clock::now_filetime`: the kernel's, or the
+    // host's) as a FILETIME to the caller's memory; a place that cannot
+    // be written (the call's STATUS_ACCESS_VIOLATION) the usual way.
+    "NtQuerySystemTime",
+    // The uptime in 100 ns (`clock::uptime_ms`), written the same way.
+    "QueryUnbiasedInterruptTime",
+    "QueryUnbiasedInterruptTimePrecise",
+    // Reads the caller's fd_set (a count and that many sockets) and
+    // compares: no socket is looked up, no error is set; a set that is
+    // not all there goes the usual way.
+    "__WSAFDIsSet",
+    // A byte swap of the argument: no memory, no state.
+    "htonl",
+    "htons",
+    "ntohl",
+    "ntohs",
 ];
 
 /// How many arguments a call takes, for those taking more than the four in
@@ -91,8 +120,11 @@ const REALLOC_COPY_MAX: u32 = 4 << 20;
 fn system_dll(dll: &str) -> bool {
     let dll = dll.to_ascii_lowercase();
     dll.starts_with("api-ms-win-")
-        || ["kernel32.dll", "kernelbase.dll", "winmm.dll", "bcryptprimitives.dll", "ntdll.dll", "msvcrt.dll", "ucrtbase.dll"].contains(&dll.as_str())
+        || ["kernel32.dll", "kernelbase.dll", "winmm.dll", "bcryptprimitives.dll", "ntdll.dll", "msvcrt.dll", "ucrtbase.dll", "ws2_32.dll", "wsock32.dll"].contains(&dll.as_str())
 }
+
+pub mod pure;
+pub mod shared;
 
 /// Whether `dll!name` is answered without the lock (for a 64-bit program).
 pub fn handles(dll: &str, name: &str) -> bool {
@@ -135,6 +167,10 @@ impl AddressWaiters {
     /// A thread waits on `address` (from before its last look at it).
     pub fn enter(&self, address: u64) {
         self.bucket(address).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // The count stored before the waiter's look at its address (a
+        // plain load the store may otherwise pass on a machine where an
+        // atomic add is no full barrier: ARM64), as the waker's fence.
+        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
     }
 
     /// It no longer does.
@@ -276,6 +312,8 @@ pub const NOT_HANDLED: u8 = 0xFF;
 /// tables), and every one of them took the lock (#102).
 pub fn code(described: &str) -> u8 {
     let Some((dll, name)) = described.rsplit_once('!') else { return NOT_HANDLED };
+    // (WinSock's imports by ordinal, as Firefox's are.)
+    let name = pure::winsock_ordinal(dll, name).unwrap_or(name);
     match CALLS.iter().position(|&call| call == name) {
         Some(index) if system_dll(dll) => index as u8 + 1,
         _ => NOT_HANDLED,
@@ -476,7 +514,7 @@ pub fn call(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
             memory.write(buffer, &bytes)?;
             Some(1)
         }
-        _ => None,
+        _ => pure::call(name, true, args, memory),
     }
 }
 

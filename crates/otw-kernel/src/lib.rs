@@ -54,6 +54,7 @@ pub mod levels;
 pub mod image;
 pub mod loader;
 pub mod lock;
+pub mod lockless;
 pub mod memory;
 pub mod page_rights;
 pub mod pe;

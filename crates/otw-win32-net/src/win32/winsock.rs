@@ -2597,6 +2597,9 @@ mod fionread_tests; // (#2022)
 #[cfg(test)]
 #[path = "winsock/ordinals_tests.rs"]
 mod ordinals_tests;
+#[cfg(test)]
+#[path = "winsock/lockless_tests.rs"]
+mod lockless_tests; // (#2372)
 
 #[cfg(test)]
 mod tests;

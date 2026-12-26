@@ -48,6 +48,7 @@ mod hooks;
 mod host_stack;
 mod hwbreak;
 mod interpret;
+mod lockless;
 mod process;
 mod registers;
 mod state;

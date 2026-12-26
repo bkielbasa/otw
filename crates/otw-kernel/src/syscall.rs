@@ -247,6 +247,19 @@ pub trait SystemCalls {
     /// let the others have their turns. It was stopped between
     /// instructions and goes on there.
     fn slice_ended(&self, _memory: &mut dyn GuestMemory) {}
+
+    /// Which call answered without the process's lock the import is
+    /// (`lockless`, #2372): asked with the lock, once an import, as it
+    /// resolves. [`NOT_HANDLED`](crate::lockless::NOT_HANDLED): none.
+    fn lockless_code(&self, _dll: &str, _name: &ImportName) -> u8 {
+        crate::lockless::NOT_HANDLED
+    }
+
+    /// What answers those calls, with no lock held and on any thread
+    /// (asked with the lock, once a process).
+    fn lockless_calls(&self) -> Option<std::sync::Arc<dyn crate::lockless::Calls>> {
+        None
+    }
 }
 
 /// The arguments of a call: one 64-bit value per argument from 64-bit
