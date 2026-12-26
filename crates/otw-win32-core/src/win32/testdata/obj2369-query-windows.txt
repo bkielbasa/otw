@@ -1,0 +1,100 @@
+# scripts/windows-oracle/obj2369.c, its "mutant" and "semaphore" lines: GitHub Actions run 51931453194 (2026-12-26), Windows Server 2025 and 2022 alike. The x64 program's lines; where the x86 program's line differs it follows, after "x86: ".
+mutant free class=0 len=8: status=0x00000000 ret=8 count=1 owned=0 abandoned=0
+mutant free class=1 len=2p+0: status=0x00000000 ret=2p process=0 thread=0
+mutant free release: status=0xc0000046 previous=57005
+mutant wait 0
+mutant owned once class=0 len=8: status=0x00000000 ret=8 count=0 owned=1 abandoned=0
+mutant owned once class=1 len=2p+0: status=0x00000000 ret=2p process=own thread=own
+mutant wait 0
+mutant owned twice class=0 len=8: status=0x00000000 ret=8 count=-1 owned=1 abandoned=0
+mutant wait 0
+mutant owned three times class=0 len=8: status=0x00000000 ret=8 count=-2 owned=1 abandoned=0
+mutant owned three times release: status=0x00000000 previous=-2
+mutant owned twice release: status=0x00000000 previous=-1
+mutant owned once again class=0 len=8: status=0x00000000 ret=8 count=0 owned=1 abandoned=0
+mutant owned once release: status=0x00000000 previous=0
+mutant released class=0 len=8: status=0x00000000 ret=8 count=1 owned=0 abandoned=0
+mutant released release: status=0xc0000046 previous=57005
+mutant worker holds 0
+mutant another thread's class=0 len=8: status=0x00000000 ret=8 count=0 owned=0 abandoned=0
+mutant another thread's class=1 len=2p+0: status=0x00000000 ret=2p process=own thread=other
+mutant another thread's release: status=0xc0000046 previous=57005
+mutant wait 258
+mutant worker ended 0
+mutant abandoned class=0 len=8: status=0x00000000 ret=8 count=1 owned=0 abandoned=1
+mutant abandoned class=1 len=2p+0: status=0x00000000 ret=2p process=0 thread=0
+mutant wait 128
+mutant abandoned, taken class=0 len=8: status=0x00000000 ret=8 count=0 owned=1 abandoned=0
+mutant abandoned, taken class=1 len=2p+0: status=0x00000000 ret=2p process=own thread=own
+mutant abandoned, taken release: status=0x00000000 previous=0
+mutant abandoned, released class=0 len=8: status=0x00000000 ret=8 count=1 owned=0 abandoned=0
+mutant wait 0
+mutant taken again class=0 len=8: status=0x00000000 ret=8 count=0 owned=1 abandoned=0
+mutant taken again release: status=0x00000000 previous=0
+mutant made owned class=0 len=8: status=0x00000000 ret=8 count=0 owned=1 abandoned=0
+mutant made owned release: status=0x00000000 previous=0
+mutant length class=0 len=0: status=0xc0000004 ret=57005
+mutant length class=0 len=1: status=0xc0000004 ret=57005
+mutant length class=0 len=4: status=0xc0000004 ret=57005
+mutant length class=0 len=7: status=0xc0000004 ret=57005
+mutant length class=0 len=8: status=0x00000000 ret=8 count=1 owned=0 abandoned=0
+mutant length class=0 len=9: status=0xc0000004 ret=57005
+mutant length class=0 len=16: status=0xc0000004 ret=57005
+mutant length class=1 len=0p+0: status=0xc0000004 ret=untouched
+x86: mutant length class=1 len=0p+0: status=0xc0000004 ret=1073741822p
+mutant length class=1 len=1p+0: status=0xc0000004 ret=untouched
+x86: mutant length class=1 len=1p+0: status=0xc0000004 ret=1073741822p
+mutant length class=1 len=2p+1: status=0xc0000004 ret=untouched
+x86: mutant length class=1 len=2p+1: status=0xc0000004 ret=1073741822p
+mutant length class=1 len=3p+0: status=0xc0000004 ret=untouched
+x86: mutant length class=1 len=3p+0: status=0xc0000004 ret=1073741822p
+mutant class class=2 len=8: status=0xc0000003 ret=57005
+mutant class class=3 len=8: status=0xc0000003 ret=57005
+mutant class class=-1 len=8: status=0xc0000003 ret=57005
+mutant no returned length: status=0x00000000
+mutant no buffer: status=0xc0000005
+mutant may wait class=0 len=8: status=0xc0000022 ret=57005
+mutant may wait class=0 len=4: status=0xc0000004 ret=57005
+mutant may wait class=2 len=8: status=0xc0000003 ret=57005
+mutant may wait class=1 len=2p+0: status=0xc0000022 ret=untouched
+x86: mutant may wait class=1 len=2p+0: status=0xc0000022 ret=1073741822p
+mutant may query class=0 len=8: status=0x00000000 ret=8 count=1 owned=0 abandoned=0
+mutant may query class=1 len=2p+0: status=0x00000000 ret=2p process=0 thread=0
+mutant an event class=0 len=8: status=0xc0000024 ret=57005
+mutant an event class=0 len=4: status=0xc0000004 ret=57005
+mutant an event class=2 len=8: status=0xc0000003 ret=57005
+mutant no handle class=0 len=8: status=0xc0000008 ret=57005
+mutant no handle class=0 len=4: status=0xc0000004 ret=57005
+mutant no handle class=2 len=8: status=0xc0000003 ret=57005
+mutant a closed handle class=0 len=8: status=0xc0000008 ret=57005
+semaphore made class=0 len=8: status=0x00000000 ret=8 count=1 maximum=3
+semaphore wait 0
+semaphore taken class=0 len=8: status=0x00000000 ret=8 count=0 maximum=3
+semaphore release 1
+semaphore full class=0 len=8: status=0x00000000 ret=8 count=3 maximum=3
+semaphore wait 0
+semaphore one taken class=0 len=8: status=0x00000000 ret=8 count=2 maximum=3
+semaphore length class=0 len=0: status=0xc0000004 ret=57005
+semaphore length class=0 len=1: status=0xc0000004 ret=57005
+semaphore length class=0 len=4: status=0xc0000004 ret=57005
+semaphore length class=0 len=7: status=0xc0000004 ret=57005
+semaphore length class=0 len=8: status=0x00000000 ret=8 count=2 maximum=3
+semaphore length class=0 len=9: status=0xc0000004 ret=57005
+semaphore length class=0 len=16: status=0xc0000004 ret=57005
+semaphore class class=1 len=8: status=0xc0000003 ret=57005
+semaphore class class=2 len=8: status=0xc0000003 ret=57005
+semaphore class class=-1 len=8: status=0xc0000003 ret=57005
+semaphore no returned length: status=0x00000000
+semaphore no buffer: status=0xc0000005
+semaphore may wait class=0 len=8: status=0xc0000022 ret=57005
+semaphore may wait class=0 len=4: status=0xc0000004 ret=57005
+semaphore may wait class=1 len=8: status=0xc0000003 ret=57005
+semaphore may query class=0 len=8: status=0x00000000 ret=8 count=2 maximum=3
+semaphore may release class=0 len=8: status=0xc0000022 ret=57005
+semaphore an event class=0 len=8: status=0xc0000024 ret=57005
+semaphore an event class=0 len=4: status=0xc0000004 ret=57005
+semaphore an event class=1 len=8: status=0xc0000003 ret=57005
+semaphore no handle class=0 len=8: status=0xc0000008 ret=57005
+semaphore no handle class=0 len=4: status=0xc0000004 ret=57005
+semaphore no handle class=1 len=8: status=0xc0000003 ret=57005
+semaphore a closed handle class=0 len=8: status=0xc0000008 ret=57005

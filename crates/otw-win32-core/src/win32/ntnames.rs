@@ -37,9 +37,27 @@
 //!   asked or a bit outside them (SYNCHRONIZE too) STATUS_ACCESS_DENIED.
 //! - The system's directories open: [`SYSTEM`].
 //!
-//! Not followed: an object in a directory whose last handle closed can
-//! still be opened by its path here (Windows: the path is not found), and
-//! a handle a child inherited or another process was given holds nothing.
+//! Across processes and in directories that went (#2369,
+//! `scripts/windows-oracle/obj2369.c`, kept as
+//! `testdata/obj2369-dirs-windows.txt`):
+//!
+//! - A handle a child inherited (OBJ_INHERIT, or SetHandleInformation
+//!   afterwards) and one DuplicateHandle put into another process, or
+//!   that process took for itself, hold the name as any handle does,
+//!   with the source's access; the name goes when that process closes
+//!   the handle or ends. DUPLICATE_CLOSE_SOURCE from another process
+//!   closes the source's (its own NtClose then: STATUS_INVALID_HANDLE).
+//! - What is in a directory whose last handle closed is no more found by
+//!   its path: an object STATUS_OBJECT_PATH_NOT_FOUND, and a directory
+//!   made anew by the name holds none of it. A directory in it that has
+//!   a handle still works through that handle (what is in it is opened,
+//!   made and listed), though no path leads to it.
+//!
+//! So the registry is one for all processes: each name with the handles
+//! that hold it ([`Holder`]), a handle another process was given held for
+//! that process by its id until it first asks ([`knows`]). A directory
+//! that went has what was below it named below a name of its own that no
+//! path meets ([`let_go`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -61,6 +79,7 @@ const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
 const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
 const STATUS_OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
 const STATUS_OBJECT_PATH_SYNTAX_BAD: u32 = 0xC000_003B;
+const OBJ_INHERIT: u32 = 0x2;
 const OBJ_OPENIF: u32 = 0x80;
 const DIRECTORY_ALL_ACCESS: u32 = 0x000F_000F;
 
@@ -83,13 +102,22 @@ const SYSTEM: &[&str] = &[
     "\\driver",
 ];
 
-/// A handle to a directory or a link: (process, handle, granted access).
-type Holder = (usize, u32, u32);
+/// A handle to a directory or a link.
+struct Holder {
+    /// The process it is a handle of ([`owner`]); 0: one of process
+    /// `pid` that it inherited or was given and has not asked about yet.
+    owner: usize,
+    pid: u32,
+    handle: u32,
+    /// The access it has (a directory's).
+    granted: u32,
+}
 
 /// A directory (by its native path in lower case) or a link (by its
 /// KERNEL32-style name in lower case, as `ntobject` keys them) that
 /// processes made.
 struct Named {
+    /// Empty: one of the system's, there with no handle.
     key: String,
     /// The path as it was made.
     name: String,
@@ -99,6 +127,11 @@ struct Named {
 }
 
 static NAMES: std::sync::Mutex<Vec<Named>> = std::sync::Mutex::new(Vec::new());
+/// The holders no process has asked about yet (`owner` 0): none, and a
+/// handle a process does not know is none of these.
+static GIVEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Numbers the names of what was below directories that went.
+static GONE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn names() -> std::sync::MutexGuard<'static, Vec<Named>> {
     NAMES.lock().unwrap_or_else(|e| e.into_inner())
@@ -110,14 +143,49 @@ fn owner(ctx: &ApiContext) -> usize {
     Rc::as_ptr(&ctx.shared) as *const () as usize
 }
 
+/// A directory that went, to be let go of once the registry's lock is
+/// ([`let_go`]): its key and the name what was below it has from now on.
+type Went = (String, String);
+
+/// The holders `gone` names hold nothing more: the names none holds now
+/// go, and what is below a directory among them is named apart.
+fn release(names: &mut Vec<Named>, gone: impl Fn(&Holder) -> bool) -> Vec<Went> {
+    use std::sync::atomic::Ordering::Relaxed;
+    for named in names.iter_mut() {
+        let given = named.holders.iter().filter(|holder| gone(holder) && holder.owner == 0).count();
+        GIVEN.fetch_sub(given, Relaxed);
+        named.holders.retain(|holder| !gone(holder));
+    }
+    let mut went = Vec::new();
+    names.retain(|named| {
+        if named.holders.is_empty() && named.target.is_none() && !named.key.is_empty() {
+            went.push((named.key.clone(), format!("\\\u{1}gone\\{}", GONE.fetch_add(1, Relaxed))));
+        }
+        !named.holders.is_empty()
+    });
+    for (key, apart) in &went {
+        let below = format!("{key}\\");
+        for named in names.iter_mut().filter(|named| named.key.starts_with(&below)) {
+            named.name = format!("{apart}{}", &named.name[key.len()..]);
+            named.key = format!("{apart}{}", &named.key[key.len()..]);
+        }
+    }
+    went
+}
+
+/// The objects below the directories that went are found by their paths
+/// no more.
+fn let_go(went: Vec<Went>) {
+    if !went.is_empty() {
+        crate::win32::kobj::with(|k| went.iter().for_each(|(key, apart)| k.move_names(key, apart)));
+    }
+}
+
 /// A process ended: what only its handles held is gone.
 pub fn process_ended(ctx: &ApiContext) {
-    let owner = owner(ctx);
-    let mut names = names();
-    for named in names.iter_mut() {
-        named.holders.retain(|holder| holder.0 != owner);
-    }
-    names.retain(|named| !named.holders.is_empty());
+    let (owner, pid) = (owner(ctx), ctx.shared.borrow().pid);
+    let went = release(&mut names(), |holder| holder.owner == owner || (holder.owner == 0 && holder.pid == pid));
+    let_go(went);
 }
 
 /// The links' names (what NtQueryDirectoryObject lists, #2210).
@@ -130,18 +198,81 @@ pub fn link_target(key: &str) -> Option<String> {
     names().iter().find(|named| named.key == key).and_then(|named| named.target.clone())
 }
 
-/// The process's `handle` holds the link `key`, made now to `target`
-/// when it is not there. (One with no name is found by nothing.)
-pub fn hold_link(ctx: &ApiContext, key: &str, target: Option<&str>, handle: u32) {
-    ctx.shared.borrow_mut().nt.links.insert(handle, key.to_string());
-    if key.is_empty() {
-        return;
+/// Whether `handle` is a directory's or a link's of this process. One it
+/// inherited or was given by another process is its own from now on.
+fn knows(ctx: &ApiContext, handle: u32) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    {
+        let shared = ctx.shared.borrow();
+        if shared.nt.directories.contains_key(&handle) || shared.nt.links.contains_key(&handle) {
+            return true;
+        }
     }
-    let pid = owner(ctx);
+    if GIVEN.load(Relaxed) == 0 {
+        return false;
+    }
+    let (owner, pid) = (owner(ctx), ctx.shared.borrow().pid);
+    let mut found = None;
+    for named in names().iter_mut() {
+        if let Some(holder) = named.holders.iter_mut().find(|holder| holder.owner == 0 && holder.pid == pid && holder.handle == handle) {
+            holder.owner = owner;
+            GIVEN.fetch_sub(1, Relaxed);
+            found = Some((named.target.is_some(), named.name.clone()));
+        }
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    match found {
+        Some((true, name)) => shared.nt.links.insert(handle, name),
+        Some((false, name)) => shared.nt.directories.insert(handle, name),
+        None => return false,
+    };
+    true
+}
+
+/// What the process's `handle` holds: a directory's path as it is named
+/// now (`link` false) or a link's key.
+fn held(ctx: &ApiContext, handle: u32, link: bool) -> Option<String> {
+    if !knows(ctx, handle) {
+        return None;
+    }
+    let owner = owner(ctx);
+    names().iter().filter(|named| named.target.is_some() == link).find(|named| named.holders.iter().any(|holder| holder.owner == owner && holder.handle == handle)).map(|named| named.name.clone())
+}
+
+/// The native path of the directory the process's `handle` is to; None
+/// for any other handle.
+pub fn directory_of(ctx: &ApiContext, handle: u32) -> Option<String> {
+    held(ctx, handle, false)
+}
+
+/// The key of the link the process's `handle` is to; None for any other
+/// handle.
+pub fn link_of(ctx: &ApiContext, handle: u32) -> Option<String> {
+    held(ctx, handle, true)
+}
+
+/// The process's `handle` is a new one: what is kept as held by it was
+/// held by a process that went without saying so (a unit test's), whose
+/// place in memory and whose handle's value were given out again.
+fn new_handle(ctx: &ApiContext, handle: u32) {
+    let owner = owner(ctx);
+    let went = release(&mut names(), |holder| holder.owner == owner && holder.handle == handle);
+    let_go(went);
+}
+
+/// The process's `handle` holds the link `key`, made now to `target`
+/// when it is not there. (One with no name is found by nothing: it is
+/// kept by a name of its own.)
+pub fn hold_link(ctx: &ApiContext, key: &str, target: Option<&str>, handle: u32) {
+    new_handle(ctx, handle);
+    let (owner, pid) = (owner(ctx), ctx.shared.borrow().pid);
+    let key = if key.is_empty() { format!("\\\u{1}unnamed\\{owner}-{handle}.link") } else { key.to_string() };
+    ctx.shared.borrow_mut().nt.links.insert(handle, key.clone());
+    let holder = Holder { owner, pid, handle, granted: 0 };
     let mut names = names();
     match names.iter_mut().find(|named| named.target.is_some() && named.key == key) {
-        Some(named) => named.holders.push((pid, handle, 0)),
-        None => names.push(Named { key: key.to_string(), name: key.to_string(), target: Some(target.unwrap_or_default().to_string()), holders: vec![(pid, handle, 0)] }),
+        Some(named) => named.holders.push(holder),
+        None => names.push(Named { name: key.clone(), key, target: Some(target.unwrap_or_default().to_string()), holders: vec![holder] }),
     }
 }
 
@@ -154,97 +285,171 @@ fn made(path: &str) -> Option<String> {
 
 /// The process's `handle` holds the directory `path` with `granted`.
 fn hold_directory(ctx: &ApiContext, path: &str, handle: u32, granted: u32) {
-    let pid = owner(ctx);
+    new_handle(ctx, handle);
+    let holder = Holder { owner: owner(ctx), pid: ctx.shared.borrow().pid, handle, granted };
     ctx.shared.borrow_mut().nt.directories.insert(handle, path.to_string());
     if SYSTEM.contains(&path.to_ascii_lowercase().as_str()) || session_directory(path) {
         // (The system's are there with no handle; the access is kept.)
-        names().push(Named { key: String::new(), name: String::new(), target: None, holders: vec![(pid, handle, granted)] });
+        names().push(Named { key: String::new(), name: path.to_string(), target: None, holders: vec![holder] });
         return;
     }
     let key = path.to_ascii_lowercase();
     let mut names = names();
     match names.iter_mut().find(|named| named.target.is_none() && named.key == key) {
-        Some(named) => named.holders.push((pid, handle, granted)),
-        None => names.push(Named { key, name: path.to_string(), target: None, holders: vec![(pid, handle, granted)] }),
+        Some(named) => named.holders.push(holder),
+        None => names.push(Named { key, name: path.to_string(), target: None, holders: vec![holder] }),
     }
 }
 
 /// The access of the process's directory handle `handle` (what
 /// NtQueryObject tells); None for any other handle.
 pub fn granted(ctx: &ApiContext, handle: u32) -> Option<u32> {
-    let pid = owner(ctx);
-    names().iter().filter(|named| named.target.is_none()).flat_map(|named| named.holders.iter()).find(|holder| holder.0 == pid && holder.1 == handle).map(|holder| holder.2)
+    if !knows(ctx, handle) {
+        return None;
+    }
+    let owner = owner(ctx);
+    names().iter().filter(|named| named.target.is_none()).flat_map(|named| named.holders.iter()).find(|holder| holder.owner == owner && holder.handle == handle).map(|holder| holder.granted)
 }
 
 /// The process closed `handle`.
 pub fn closed(ctx: &ApiContext, handle: u32) {
+    if !knows(ctx, handle) {
+        return;
+    }
     {
         let mut shared = ctx.shared.borrow_mut();
-        let directory = shared.nt.directories.remove(&handle).is_some();
-        let link = shared.nt.links.remove(&handle).is_some();
-        if !directory && !link {
-            return;
-        }
+        shared.nt.directories.remove(&handle);
+        shared.nt.links.remove(&handle);
     }
-    let pid = owner(ctx);
-    let mut names = names();
-    for named in names.iter_mut() {
-        named.holders.retain(|holder| !(holder.0 == pid && holder.1 == handle));
-    }
-    names.retain(|named| !named.holders.is_empty());
+    let owner = owner(ctx);
+    let went = release(&mut names(), |holder| holder.owner == owner && holder.handle == handle);
+    let_go(went);
 }
 
-/// The process's handle `copy` is a duplicate of its `source`.
-fn duplicated(ctx: &ApiContext, source: u32, copy: u32) {
-    let pid = owner(ctx);
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        let directory = shared.nt.directories.get(&source).cloned();
-        let link = shared.nt.links.get(&source).cloned();
-        match (directory, link) {
-            (None, None) => return,
-            (directory, link) => {
-                if let Some(path) = directory {
-                    shared.nt.directories.insert(copy, path);
-                }
-                if let Some(key) = link {
-                    shared.nt.links.insert(copy, key);
-                }
+/// A process of a DuplicateHandle call: this one, or another by its id.
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+    Me,
+    Process(u32),
+}
+
+/// The process the handle `process` of a DuplicateHandle call names.
+fn process_of(ctx: &ApiContext, process: u64) -> Option<Of> {
+    if process as u32 == u32::MAX {
+        return Some(Of::Me);
+    }
+    let pid = crate::win32::sync::process_id(ctx, process as u32)?;
+    Some(if pid == ctx.shared.borrow().pid { Of::Me } else { Of::Process(pid) })
+}
+
+/// `to`'s handle `copy` is a duplicate of `from`'s `source`: it holds
+/// what that holds, with its access.
+fn duplicated(ctx: &ApiContext, from: Of, source: u32, to: Of, copy: u32) {
+    if from == Of::Me && !knows(ctx, source) {
+        return;
+    }
+    let (owner, pid) = (owner(ctx), ctx.shared.borrow().pid);
+    let is_source = |holder: &Holder| {
+        holder.handle == source
+            && match from {
+                Of::Me => holder.owner == owner,
+                Of::Process(pid) => holder.pid == pid,
+            }
+    };
+    if to == Of::Me {
+        new_handle(ctx, copy);
+    }
+    let mut mine = None;
+    for named in names().iter_mut() {
+        let Some(granted) = named.holders.iter().find(|holder| is_source(holder)).map(|holder| holder.granted) else {
+            continue;
+        };
+        match to {
+            Of::Me => {
+                named.holders.push(Holder { owner, pid, handle: copy, granted });
+                mine = Some((named.target.is_some(), named.name.clone()));
+            }
+            Of::Process(pid) => {
+                named.holders.push(Holder { owner: 0, pid, handle: copy, granted });
+                GIVEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
         }
     }
-    let mut names = names();
-    for named in names.iter_mut() {
-        if let Some(&(_, _, granted)) = named.holders.iter().find(|holder| holder.0 == pid && holder.1 == source) {
-            named.holders.push((pid, copy, granted));
-        }
+    let mut shared = ctx.shared.borrow_mut();
+    match mine {
+        Some((true, name)) => shared.nt.links.insert(copy, name),
+        Some((false, name)) => shared.nt.directories.insert(copy, name),
+        None => None,
+    };
+}
+
+/// The child `pid` this process starts inherits its `handles` at their
+/// values: those to directories and links hold them for it too.
+pub fn inherited(ctx: &ApiContext, pid: u32, handles: &[u32]) {
+    for &handle in handles {
+        duplicated(ctx, Of::Me, handle, Of::Process(pid), handle);
     }
 }
 
 /// The program's call `name` returned `outcome`: a closed handle holds
-/// nothing more, a duplicate holds what its source does.
+/// nothing more, a duplicate holds what its source does, in whichever
+/// process it is.
 pub fn after_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64], outcome: &ApiOutcome) {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     match name {
         "CloseHandle" if outcome.value != 0 => closed(ctx, arg(0) as u32),
         "NtClose" if outcome.value == 0 => closed(ctx, arg(0) as u32),
         "DuplicateHandle" if outcome.value != 0 => {
-            let own = |process: u64| process as u32 == u32::MAX;
-            if !own(arg(0)) {
+            let Some(from) = process_of(ctx, arg(0)) else {
                 return;
-            }
-            if own(arg(2)) && arg(3) != 0 {
+            };
+            if let (Some(to), true) = (process_of(ctx, arg(2)), arg(3) != 0) {
                 if let Some(copy) = memory.read_ptr_at(arg(3)) {
-                    duplicated(ctx, arg(1) as u32, copy as u32);
+                    duplicated(ctx, from, arg(1) as u32, to, copy as u32);
                 }
             }
             // (DUPLICATE_CLOSE_SOURCE.)
             if arg(6) & 1 != 0 {
-                closed(ctx, arg(1) as u32);
+                match from {
+                    Of::Me => closed(ctx, arg(1) as u32),
+                    Of::Process(pid) => {
+                        let source = arg(1) as u32;
+                        let is_source = |holder: &Holder| holder.pid == pid && holder.handle == source;
+                        if !names().iter().any(|named| named.holders.iter().any(is_source)) {
+                            return;
+                        }
+                        let went = release(&mut names(), is_source);
+                        let_go(went);
+                        // (Also when the copy goes nowhere, which `ipc`
+                        // leaves alone: that process's own close of it
+                        // fails from now on.)
+                        crate::win32::kobj::with(|k| k.revoke(pid, source));
+                    }
+                }
             }
         }
         _ => {}
     }
+}
+
+/// The status of opening the object `key` (`ntobject`'s) that is not
+/// there, `status`: below a directory that went, or below a name that is
+/// none in a directory a process made, the path is not found.
+pub fn missing(key: Option<&str>, status: u32) -> u32 {
+    let Some(parent) = key.filter(|key| status == STATUS_OBJECT_NAME_NOT_FOUND && key.starts_with('\\')).and_then(|key| key.rfind('\\').map(|at| &key[..at])) else {
+        return status;
+    };
+    let mut above = parent;
+    let made_above = loop {
+        if made(above).is_some() {
+            break true;
+        }
+        match above.rfind('\\') {
+            Some(at) if at > 0 => above = &above[..at],
+            _ => break false,
+        }
+    };
+    if made_above && matches!(at(parent), At::Missing | At::NoPath) { STATUS_OBJECT_PATH_NOT_FOUND } else { status }
 }
 
 /// Whether `path` is `\Sessions\N` or `\Sessions\N\BaseNamedObjects` of
@@ -325,9 +530,24 @@ fn access(path: &str, desired: u32) -> Option<u32> {
 }
 
 /// A handle standing for a directory or a link (an unnamed event never
-/// signalled: closed and duplicated as any handle).
-pub fn stand_in(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u32> {
-    Some(kernel(ctx, memory, "CreateEventW", &[0, 1, 0, 0])).filter(|&handle| handle != 0)
+/// signalled: closed and duplicated as any handle), one every process may
+/// be given; with OBJ_INHERIT among the OBJECT_ATTRIBUTES' flags a child
+/// inherits it.
+pub fn stand_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -> Option<u32> {
+    let handle = Some(kernel(ctx, memory, "CreateEventW", &[0, 1, 0, 0])).filter(|&handle| handle != 0)?;
+    crate::win32::sync::share(ctx, handle);
+    if flags_of(memory, attributes) & OBJ_INHERIT != 0 {
+        kernel(ctx, memory, "SetHandleInformation", &[handle, 1, 1]);
+    }
+    Some(handle)
+}
+
+/// OBJECT_ATTRIBUTES' Attributes.
+fn flags_of(memory: &mut dyn GuestMemory, attributes: u64) -> u32 {
+    if attributes == 0 {
+        return 0;
+    }
+    memory.read_u32_at(attributes + 3 * u64::from(memory.ptr_size())).unwrap_or(0)
 }
 
 /// The path OBJECT_ATTRIBUTES name, or the status of what they name
@@ -341,7 +561,7 @@ fn path_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -> R
             Some(_) => Err(STATUS_OBJECT_PATH_SYNTAX_BAD),
         };
     }
-    let Some(parent) = ctx.shared.borrow().nt.directories.get(&root).cloned() else {
+    let Some(parent) = directory_of(ctx, root) else {
         return Err(if crate::win32::no_handle::is_no_handle(ctx, root) { STATUS_INVALID_HANDLE } else { STATUS_OBJECT_TYPE_MISMATCH });
     };
     match name {
@@ -374,7 +594,7 @@ pub fn open_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, 
     let Some(granted) = access(&path, desired) else {
         return STATUS_ACCESS_DENIED;
     };
-    let Some(handle) = stand_in(ctx, memory) else {
+    let Some(handle) = stand_in(ctx, memory, attributes) else {
         return STATUS_NO_MEMORY;
     };
     hold_directory(ctx, &path, handle, granted);
@@ -389,7 +609,7 @@ pub fn create_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64
         Ok(path) => path,
         Err(status) => return status,
     };
-    let flags = if attributes == 0 { 0 } else { memory.read_u32_at(attributes + 3 * u64::from(memory.ptr_size())).unwrap_or(0) };
+    let flags = flags_of(memory, attributes);
     let found = path.as_deref().map(at);
     let (path, status) = match (path, found) {
         (Some(_), Some(At::Directory(path))) if flags & OBJ_OPENIF != 0 => (path, STATUS_OBJECT_NAME_EXISTS),
@@ -399,7 +619,7 @@ pub fn create_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64
         // One with no name: nothing is found by it.
         (None, _) => (String::new(), STATUS_SUCCESS),
     };
-    let Some(handle) = stand_in(ctx, memory) else {
+    let Some(handle) = stand_in(ctx, memory, attributes) else {
         return STATUS_NO_MEMORY;
     };
     // (What a maker is granted was not measured: what it asked, every

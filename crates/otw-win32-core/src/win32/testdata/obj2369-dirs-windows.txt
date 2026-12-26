@@ -1,0 +1,87 @@
+# scripts/windows-oracle/obj2369.c, its "dirs" lines: GitHub Actions run 51931453194 (2026-12-26), Windows Server 2025 and 2022, x64 and x86 alike.
+create 0x00000000
+inh 0x00000000
+inh granted=0xf000f
+inh event 0x00000000
+inh.link 0x00000000
+flagged 0x00000000
+flagged set inherit 1
+plain 0x00000000
+dup 0x00000000
+dup event 0x00000000
+dup.link 0x00000000
+moved 0x00000000
+pulled 0x00000000
+taken 0x00000000
+child started 0
+dup given 1
+dup.link given 1
+moved given 1
+child's turn 0
+child inherited dir granted=0xf000f
+child event by inherited root 0x00000000
+child inherited dir list status=0x00000000: inside:Event
+child inherited link target status=0x00000000 target-inh
+child dir inherited by flag list status=0x8000001a:
+child duplicated dir granted=0xf000f
+child event by duplicated root 0x00000000
+child duplicated dir list status=0x00000000: inside:Event
+child duplicated link target status=0x00000000 target-dup
+child moved dir list status=0x8000001a:
+child pulls 1
+child pulled dir list status=0x8000001a:
+child takes 1
+taken, closed by the child status=0xc0000034
+taken's handle closed here 0xc0000008
+moved's handle closed here 0xc0000008
+inh, the child's handle status=0x00000000
+flagged, the child's handle status=0x00000000
+plain, the child's handle status=0xc0000034
+dup, the child's handle status=0x00000000
+moved, the child's handle status=0x00000000
+pulled, the child's handle status=0x00000000
+inh.link, the child's handle 0x00000000
+dup.link, the child's handle 0x00000000
+inh's event by path 0x00000000
+dup's event by path 0x00000000
+the child's handles list status=0x00000000: dup.link:SymbolicLink dup:Directory flagged:Directory inh.link:SymbolicLink inh:Directory moved:Directory pulled:Directory
+child's turn 0
+child event in inherited dir 0x00000000
+child event by inherited root, parent's closed 0x00000000
+child inherited dir, parent's closed list status=0x00000000: by.child:Event inside:Event
+child closes moved 0x00000000
+child closes duplicated link 0x00000000
+the child's event by path 0x00000000
+moved, closed by the child status=0xc0000034
+dup.link, closed by the child 0xc0000034
+the child closed two list status=0x00000000: dup:Directory flagged:Directory inh.link:SymbolicLink inh:Directory pulled:Directory
+child over 0
+child ended 0x00000000
+inh, child ended status=0xc0000034
+flagged, child ended status=0xc0000034
+plain, child ended status=0xc0000034
+dup, child ended status=0xc0000034
+moved, child ended status=0xc0000034
+pulled, child ended status=0xc0000034
+inh.link, child ended 0xc0000034
+inh's event by path, child ended 0xc000003a
+the child's event by path, child ended 0xc000003a
+child ended list status=0x8000001a:
+outer 0x00000000
+nested 0x00000000
+deep 0x00000000
+nested by path, outer closed status=0xc000003a
+deep by path, outer closed 0xc000003a
+deep by nested's handle, outer closed 0x00000000
+an event in nested, outer closed 0x00000000
+the event by nested's handle 0x00000000
+nested, outer closed list status=0x00000000: deep:Event fresh:Event
+a directory in nested, outer closed 0x00000000
+outer anew 0x00000000
+nested by path, outer anew status=0xc0000034
+outer anew list status=0x8000001a:
+nested anew 0x00000000
+deep by path, both anew 0xc0000034
+nested anew list status=0x8000001a:
+nested of old list status=0x00000000: deep:Event fresh:Event
+at the end list status=0x8000001a:

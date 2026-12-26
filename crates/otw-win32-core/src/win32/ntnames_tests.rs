@@ -13,10 +13,10 @@ use crate::win32::nt6::testing::Sparse;
 /// `scripts/windows-oracle/ntdir2334.c`'s output (runs in its notes).
 const WINDOWS: &str = include_str!("testdata/ntdir2334-windows.txt");
 
-/// The lines OTW does not follow (see the module's documentation): an
-/// object in a directory whose last handle closed is still found by its
-/// path.
-const NOT_FOLLOWED: &[&str] = &["dir with an object, closed list ", "object by path, dir closed ", "object by path, dir anew ", "dir anew list "];
+/// Handles in another process and directories that went (#2369).
+#[path = "ntnames_shared_tests.rs"]
+mod shared;
+
 /// The lines about the probe's child process itself.
 const THE_PROBES: &[&str] = &["child made ", "child ended 0x"];
 
@@ -450,7 +450,7 @@ fn probe(ptr: u32) -> Vec<String> {
 }
 
 fn replay(ptr: u32) {
-    let skipped = |line: &&str| !line.starts_with('#') && !THE_PROBES.iter().chain(NOT_FOLLOWED).any(|label| line.starts_with(label));
+    let skipped = |line: &&str| !line.starts_with('#') && !THE_PROBES.iter().any(|label| line.starts_with(label));
     let windows: Vec<&str> = WINDOWS.lines().filter(skipped).collect();
     let otw = probe(ptr);
     let otw: Vec<&str> = otw.iter().map(String::as_str).filter(skipped).collect();

@@ -578,6 +578,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         }
         (pid, sync_handles)
     });
+    // The object directories and links among them are held by the child
+    // too (#2369).
+    crate::win32::ntnames::inherited(parent, pid, &sync_handles);
     // The priority class its flags name (#1853).
     crate::win32::procs::priority::created(pid, options.creation_flags);
     // Its standard handles (`std1209.c`, #1209): the values STARTUPINFO

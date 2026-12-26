@@ -116,7 +116,7 @@ fn object_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -
         }
         return Ok(Some(win32_name(&name)));
     }
-    let directory = ctx.shared.borrow().nt.directories.get(&root).cloned().ok_or(STATUS_INVALID_HANDLE)?;
+    let directory = crate::win32::ntnames::directory_of(ctx, root).ok_or(STATUS_INVALID_HANDLE)?;
     Ok(Some(win32_name(&format!("{directory}\\{name}"))))
 }
 
@@ -212,7 +212,8 @@ pub(crate) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &st
         free(ctx, text);
     }
     if handle == 0 {
-        return status_of(error);
+        // (Below a directory that went the path is not found, #2369.)
+        return crate::win32::ntnames::missing(key.as_deref(), status_of(error));
     }
     let existed = creates && key.is_some() && error == 183;
     if existed && flags & OBJ_OPENIF == 0 {
@@ -275,9 +276,10 @@ fn link_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -> 
 
 /// A handle standing for the link `key` (an unnamed event never
 /// signalled, as a directory's), written to `out`: the link is there
-/// while it is open, made to `target` when it was not.
-fn give_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, key: String, target: Option<&str>) -> u32 {
-    let Some(handle) = crate::win32::ntnames::stand_in(ctx, memory) else {
+/// while it is open, made to `target` when it was not; a child inherits
+/// it when the `attributes` say OBJ_INHERIT.
+fn give_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, attributes: u64, key: String, target: Option<&str>) -> u32 {
+    let Some(handle) = crate::win32::ntnames::stand_in(ctx, memory, attributes) else {
         return STATUS_NO_MEMORY;
     };
     crate::win32::ntnames::hold_link(ctx, &key, target, handle);
@@ -420,7 +422,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // A link a process made (NtCreateSymbolicLinkObject) opens.
         "NtOpenSymbolicLinkObject" if link_key(ctx, memory, arg(2)).is_some_and(|key| link_target(&key).is_some()) => {
             let key = link_key(ctx, memory, arg(2)).unwrap_or_default();
-            done(give_link(ctx, memory, arg(0), key, None))
+            done(give_link(ctx, memory, arg(0), arg(2), key, None))
         }
         // (&handle, access, attributes, &target): the link, named as any
         // object is and seen by every process (the MSYS2 runtime names
@@ -441,12 +443,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !key.is_empty() && link_target(&key).is_some() && flags & OBJ_OPENIF == 0 {
                 return done(STATUS_OBJECT_NAME_COLLISION);
             }
-            done(give_link(ctx, memory, arg(0), key, Some(&target)))
+            done(give_link(ctx, memory, arg(0), arg(2), key, Some(&target)))
         }
         // (handle, &target UNICODE_STRING (MaximumLength, Buffer in),
         // &returned bytes or NULL): the link's target.
         "NtQuerySymbolicLinkObject" => {
-            let Some(key) = ctx.shared.borrow().nt.links.get(&p(0)).cloned() else {
+            let Some(key) = crate::win32::ntnames::link_of(ctx, p(0)) else {
                 return done(STATUS_INVALID_HANDLE);
             };
             let target: Vec<u8> = link_target(&key).unwrap_or_default().encode_utf16().flat_map(u16::to_le_bytes).collect();

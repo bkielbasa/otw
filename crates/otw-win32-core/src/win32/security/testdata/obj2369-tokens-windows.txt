@@ -1,0 +1,192 @@
+# scripts/windows-oracle/obj2369.c, its "tokens" lines: GitHub Actions run 51931453194 (2026-12-26), Windows Server 2025 and 2022, x64 and x86 alike.
+source every right len=16: ok need=16 name=User32\x20\x00 luid=set
+source every right len=64: ok need=16 name=User32\x20\x00 luid=set
+source every right len=15: err 122 need=16
+source every right len=8: err 122 need=16
+source every right len=0: err 122 need=16
+source may query len=16: err 5 need=57005
+source may query len=0: err 5 need=57005
+source may query the source len=16: ok need=16 name=User32\x20\x00 luid=set
+source may query the source len=0: err 122 need=16
+source an impersonation copy len=16: ok need=16 name=User32\x20\x00 luid=set
+source a primary copy len=16: ok need=16 name=User32\x20\x00 luid=set
+source an event len=16: err 6 need=57005
+nt-source every right len=16: status=0x00000000 need=16
+nt-source every right len=64: status=0x00000000 need=16
+nt-source every right len=15: status=0xc0000023 need=16
+nt-source every right len=0: status=0xc0000023 need=16
+nt-source may query len=16: status=0xc0000022 need=57005
+nt-source may query len=0: status=0xc0000022 need=57005
+nt-source may query the source len=16: status=0x00000000 need=16
+nt-process-token 0x00000000: status=0xc0000022
+nt-process-token 0x00000001: status=0x00000000 granted=0x000001 inherit=0
+nt-process-token 0x00000002: status=0x00000000 granted=0x000002 inherit=0
+nt-process-token 0x00000004: status=0x00000000 granted=0x000004 inherit=0
+nt-process-token 0x00000008: status=0x00000000 granted=0x000008 inherit=0
+nt-process-token 0x00000010: status=0x00000000 granted=0x000010 inherit=0
+nt-process-token 0x00000020: status=0x00000000 granted=0x000020 inherit=0
+nt-process-token 0x00000040: status=0x00000000 granted=0x000040 inherit=0
+nt-process-token 0x00000080: status=0x00000000 granted=0x000080 inherit=0
+nt-process-token 0x00000100: status=0x00000000 granted=0x000100 inherit=0
+nt-process-token 0x00020000: status=0x00000000 granted=0x020000 inherit=0
+nt-process-token 0x00020008: status=0x00000000 granted=0x020008 inherit=0
+nt-process-token 0x000200e0: status=0x00000000 granted=0x0200e0 inherit=0
+nt-process-token 0x00020000: status=0x00000000 granted=0x020000 inherit=0
+nt-process-token 0x0000000a: status=0x00000000 granted=0x00000a inherit=0
+nt-process-token 0x000f01ff: status=0x00000000 granted=0x0f01ff inherit=0
+nt-process-token 0x00000200: status=0xc0000022
+nt-process-token 0x00100000: status=0xc0000022
+nt-process-token 0x00000208: status=0xc0000022
+nt-process-token 0x01000000: status=0xc0000061
+nt-process-token 0x80000000: status=0x00000000 granted=0x02001a inherit=0
+nt-process-token 0x40000000: status=0x00000000 granted=0x0201e0 inherit=0
+nt-process-token 0x20000000: status=0x00000000 granted=0x020005 inherit=0
+nt-process-token 0x10000000: status=0x00000000 granted=0x0f01ff inherit=0
+nt-process-token 0x02000000: status=0x00000000 granted=0x0f01ff inherit=0
+nt-process-token 0x02000200: status=0xc0000022
+nt-process-token-ex 0x00000000: status=0xc0000022
+nt-process-token-ex 0x00000008: status=0x00000000 granted=0x000008 inherit=0
+nt-process-token-ex 0x00000200: status=0xc0000022
+nt-process-token-ex 0x80000000: status=0x00000000 granted=0x02001a inherit=0
+nt-process-token-ex 0x02000000: status=0x00000000 granted=0x0f01ff inherit=0
+nt-process-token-ex inherit 0x00000008: status=0x00000000 granted=0x000008 inherit=1
+nt-process-token-ex kernel-handle 0x00000008: status=0x00000000 granted=0x000008 inherit=0
+nt-process-token-ex bad-attributes 0x00000008: status=0x00000000 granted=0x000008 inherit=0
+thread-token none 0x00000000: err 1008
+nt-thread-token none 0x00000000: status=0xc000007c
+thread-token none 0x00000008: err 1008
+nt-thread-token none 0x00000008: status=0xc000007c
+thread-token none 0x00000200: err 1008
+nt-thread-token none 0x00000200: status=0xc000007c
+thread-token none 0x80000000: err 1008
+nt-thread-token none 0x80000000: status=0xc000007c
+thread-token none 0x02000000: err 1008
+nt-thread-token none 0x02000000: status=0xc000007c
+impersonates 1
+thread-token 0x00000000: err 5
+thread-token 0x00000001: granted=0x000001
+thread-token 0x00000002: granted=0x000002
+thread-token 0x00000004: granted=0x000004
+thread-token 0x00000008: granted=0x000008
+thread-token 0x00000010: granted=0x000010
+thread-token 0x00000020: granted=0x000020
+thread-token 0x00000040: granted=0x000040
+thread-token 0x00000080: granted=0x000080
+thread-token 0x00000100: granted=0x000100
+thread-token 0x00020000: granted=0x020000
+thread-token 0x00020008: granted=0x020008
+thread-token 0x000200e0: granted=0x0200e0
+thread-token 0x00020000: granted=0x020000
+thread-token 0x0000000a: granted=0x00000a
+thread-token 0x000f01ff: granted=0x0f01ff
+thread-token 0x00000200: err 5
+thread-token 0x00100000: err 5
+thread-token 0x00000208: err 5
+thread-token 0x01000000: err 1314
+thread-token 0x80000000: granted=0x02001a
+thread-token 0x40000000: granted=0x0201e0
+thread-token 0x20000000: granted=0x020005
+thread-token 0x10000000: granted=0x0f01ff
+thread-token 0x02000000: granted=0x0f01ff
+thread-token 0x02000200: err 5
+nt-thread-token 0x00000000: status=0xc0000022
+nt-thread-token 0x00000001: status=0x00000000 granted=0x000001 inherit=0
+nt-thread-token 0x00000002: status=0x00000000 granted=0x000002 inherit=0
+nt-thread-token 0x00000004: status=0x00000000 granted=0x000004 inherit=0
+nt-thread-token 0x00000008: status=0x00000000 granted=0x000008 inherit=0
+nt-thread-token 0x00000010: status=0x00000000 granted=0x000010 inherit=0
+nt-thread-token 0x00000020: status=0x00000000 granted=0x000020 inherit=0
+nt-thread-token 0x00000040: status=0x00000000 granted=0x000040 inherit=0
+nt-thread-token 0x00000080: status=0x00000000 granted=0x000080 inherit=0
+nt-thread-token 0x00000100: status=0x00000000 granted=0x000100 inherit=0
+nt-thread-token 0x00020000: status=0x00000000 granted=0x020000 inherit=0
+nt-thread-token 0x00020008: status=0x00000000 granted=0x020008 inherit=0
+nt-thread-token 0x000200e0: status=0x00000000 granted=0x0200e0 inherit=0
+nt-thread-token 0x00020000: status=0x00000000 granted=0x020000 inherit=0
+nt-thread-token 0x0000000a: status=0x00000000 granted=0x00000a inherit=0
+nt-thread-token 0x000f01ff: status=0x00000000 granted=0x0f01ff inherit=0
+nt-thread-token 0x00000200: status=0xc0000022
+nt-thread-token 0x00100000: status=0xc0000022
+nt-thread-token 0x00000208: status=0xc0000022
+nt-thread-token 0x01000000: status=0xc0000061
+nt-thread-token 0x80000000: status=0x00000000 granted=0x02001a inherit=0
+nt-thread-token 0x40000000: status=0x00000000 granted=0x0201e0 inherit=0
+nt-thread-token 0x20000000: status=0x00000000 granted=0x020005 inherit=0
+nt-thread-token 0x10000000: status=0x00000000 granted=0x0f01ff inherit=0
+nt-thread-token 0x02000000: status=0x00000000 granted=0x0f01ff inherit=0
+nt-thread-token 0x02000200: status=0xc0000022
+thread-token not-as-self 0x00000000: err 5
+nt-thread-token-ex 0x00000000: status=0xc0000022
+thread-token not-as-self 0x00000008: granted=0x000008
+nt-thread-token-ex 0x00000008: status=0x00000000 granted=0x000008 inherit=0
+thread-token not-as-self 0x00000200: err 5
+nt-thread-token-ex 0x00000200: status=0xc0000022
+thread-token not-as-self 0x80000000: granted=0x02001a
+nt-thread-token-ex 0x80000000: status=0x00000000 granted=0x02001a inherit=0
+thread-token not-as-self 0x02000000: granted=0x0f01ff
+nt-thread-token-ex 0x02000000: status=0x00000000 granted=0x0f01ff inherit=0
+nt-thread-token-ex inherit 0x00000008: status=0x00000000 granted=0x000008 inherit=1
+thread-token by a thread handle 0x00100000: err 5
+nt-thread-token by a thread handle 0x00100000: status=0xc0000022
+thread-token by a thread handle 0x00000800: ok
+nt-thread-token by a thread handle 0x00000800: status=0x00000000
+thread-token by a thread handle 0x00000040: ok
+nt-thread-token by a thread handle 0x00000040: status=0x00000000
+thread-token by a thread handle 0x00000080: err 5
+nt-thread-token by a thread handle 0x00000080: status=0xc0000022
+thread-token by a thread handle 0x00000100: err 5
+nt-thread-token by a thread handle 0x00000100: status=0xc0000022
+thread-token by a thread handle 0x00000200: err 5
+nt-thread-token by a thread handle 0x00000200: status=0xc0000022
+thread-token by a thread handle 0x001fffff: ok
+nt-thread-token by a thread handle 0x001fffff: status=0x00000000
+reverts 1
+process-token by a process handle 0x00100000: err 5
+nt-process-token by a process handle 0x00100000: status=0xc0000022
+process-token by a process handle 0x00001000: ok
+nt-process-token by a process handle 0x00001000: status=0x00000000
+process-token by a process handle 0x00000400: ok
+nt-process-token by a process handle 0x00000400: status=0x00000000
+process-token by a process handle 0x00000010: err 5
+nt-process-token by a process handle 0x00000010: status=0xc0000022
+process-token by a process handle 0x00000040: err 5
+nt-process-token by a process handle 0x00000040: status=0xc0000022
+process-token by a process handle 0x001fffff: ok
+nt-process-token by a process handle 0x001fffff: status=0x00000000
+process-token no handle 0x00000008: err 6
+process-token an event 0x00000008: err 6
+nt-process-token no handle 0x00000008: status=0xc0000008
+nt-process-token an event 0x00000008: status=0xc0000024
+thread-token no handle 0x00000008: err 6
+thread-token an event 0x00000008: err 6
+nt-thread-token no handle 0x00000008: status=0xc0000008
+nt-thread-token an event 0x00000008: status=0xc0000024
+process-token no handle 0x00000000: err 6
+process-token an event 0x00000000: err 6
+nt-process-token no handle 0x00000000: status=0xc0000008
+nt-process-token an event 0x00000000: status=0xc0000024
+thread-token no handle 0x00000000: err 6
+thread-token an event 0x00000000: err 6
+nt-thread-token no handle 0x00000000: status=0xc0000008
+nt-thread-token an event 0x00000000: status=0xc0000024
+process-token no place: err 998
+nt-process-token no place: status=0xc0000005
+dup-ex 0x00000200: granted=0x000000
+dup-ex 0x00000400: granted=0x000000
+dup-ex 0x00008000: granted=0x000000
+dup-ex 0x0000ffff: granted=0x0001ff
+dup-ex 0x00100000: granted=0x100000
+dup-ex 0x00100008: granted=0x100008
+dup-ex 0x00000208: granted=0x000008
+dup-ex 0x00010000: granted=0x010000
+dup-ex 0x00040000: granted=0x040000
+dup-ex 0x000f0000: granted=0x0f0000
+dup-ex 0x001f01ff: granted=0x1f01ff
+dup-ex 0x01000000: err 1314
+dup-ex 0x40000000: granted=0x0201e0
+dup-ex 0x10000000: granted=0x0f01ff
+dup-ex 0x02000200: granted=0x0f01ff
+dup-ex 0x02000008: granted=0x0f01ff
+dup-ex 0x00000020: granted=0x000020
+dup-ex 0x00000001: granted=0x000001
+dup-ex 0x00000010: granted=0x000010

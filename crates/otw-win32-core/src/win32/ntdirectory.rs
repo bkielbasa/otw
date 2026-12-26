@@ -130,7 +130,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let x64 = memory.ptr_size() == 8;
     let (buffer, room, single, restart) = (arg(1), p(2), p(3) & 0xFF != 0, p(4) & 0xFF != 0);
     let (context, returned) = (arg(5), arg(6));
-    let Some(path) = ctx.shared.borrow().nt.directories.get(&p(0)).cloned() else {
+    let Some(path) = crate::win32::ntnames::directory_of(ctx, p(0)) else {
         if !x64 && returned != 0 {
             let _ = memory.write_u32_at(returned, 0);
         }

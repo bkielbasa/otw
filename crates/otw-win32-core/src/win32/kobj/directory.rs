@@ -66,4 +66,18 @@ impl Kernel {
         let named = self.names.iter().filter_map(|(key, id)| Some((key.as_str(), type_name(self.objects.get(id)?)?)));
         list(path, named, links)
     }
+
+    /// The directory `path` went with its last handle (#2369): the objects
+    /// named below it live on by their handles, named below `apart` from
+    /// now on, which no path meets (a directory made anew by the name
+    /// holds none of them).
+    pub fn move_names(&mut self, path: &str, apart: &str) {
+        let below = |key: &str| key.len() > path.len() && key.as_bytes()[path.len()] == b'\\' && key.get(..path.len()).is_some_and(|start| start.eq_ignore_ascii_case(path));
+        let moved: Vec<String> = self.names.keys().filter(|key| below(key)).cloned().collect();
+        for key in moved {
+            if let Some(id) = self.names.remove(&key) {
+                self.names.insert(format!("{apart}{}", &key[path.len()..]), id);
+            }
+        }
+    }
 }
