@@ -1,6 +1,14 @@
-# Printed by scripts/windows-oracle/cbex2362.c (built with a manifest: comctl32 6.16) on Windows Server 2025 (GitHub Actions run 51935443477, 2026-12-26, x64, 96 DPI): OTW's own measurement. The windows of each round with the font and with the images, and round d's Edit with and without CBES_EX_NOEDITIMAGEINDENT, as printed.
+# Printed by scripts/windows-oracle/cbex2362.c (built with a manifest: comctl32 6.16) on Windows Server 2025 (GitHub Actions run 51935443477, 2026-12-26, x64, 96 DPI): OTW's own measurement. The windows of each round with the font and with the images, and round d's Edit with and without CBES_EX_NOEDITIMAGEINDENT, as printed; with #2422 each round's windows and item heights as it is made (no font yet) and GetComboBoxInfo with the font.
 program cbex2362: comctl32 6.16, pointer 8 bytes, DPI 96
 round d CBS_DROPDOWN | CBS_AUTOHSCROLL: style 50000042, height 241
+  made: ComboBoxEx32 id 77 at 10,10 246x21 client 246x21 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
+  made: child depth 1 ComboBox id 77 at 0,0 246x21 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  made: child depth 2 Edit id 77 at 4,3 222x15 style 54000080 exstyle 00000000, CBEM_GETEDITCONTROL
+  made: the list ComboLBox id 1000 at 0,21 246x219 style 44808111 exstyle 00000080 visible 0, GetParent #32769, owner none
+  made: CB_GETITEMHEIGHT -1 comboex 15 combo 15, 0 comboex 15 combo 15
+  with the font: GetComboBoxInfo of the comboex: fails, error 0
+  with the font: GetComboBoxInfo of the combo: item 3,3 223x16 button 230,1 15x20 stateButton 0 hwndCombo combo hwndItem combo hwndList list
+  with the font: GetComboBoxInfo of the edit: fails, error 0
   with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
   with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
   with the font: child depth 2 Edit id 77 at 4,5 222x13 style 54000080 exstyle 00000000, CBEM_GETEDITCONTROL
@@ -10,11 +18,24 @@ round d CBS_DROPDOWN | CBS_AUTOHSCROLL: style 50000042, height 241
   CBES_EX_NOEDITIMAGEINDENT: edit at 4,5 222x13
   no extended style: edit at 24,5 202x13
 round l CBS_DROPDOWNLIST: style 50000003, height 241
+  made: ComboBoxEx32 id 77 at 10,10 246x21 client 246x21 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  made: child depth 1 ComboBox id 77 at 0,0 246x21 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  made: the list ComboLBox id 1000 at 0,21 246x219 style 44808111 exstyle 00000080 visible 0, GetParent #32769, owner none
+  made: CB_GETITEMHEIGHT -1 comboex 15 combo 15, 0 comboex 15 combo 15
+  with the font: GetComboBoxInfo of the comboex: fails, error 0
+  with the font: GetComboBoxInfo of the combo: item 3,3 223x16 button 230,1 15x20 stateButton 0 hwndCombo combo hwndItem combo hwndList list
   with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
   with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
   with the images: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
   with the images: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
 round s CBS_SIMPLE: style 50000001, height 120
+  made: ComboBoxEx32 id 77 at 10,10 246x119 client 246x119 style 50000001 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  made: child depth 1 ComboBox id 77 at 0,0 246x119 style 56000411 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  made: child depth 2 ComboLBox id 1000 at 0,21 246x98 style 54008111 exstyle 00000200, the list
+  made: child depth 2 Edit id 1001 at 3,3 240x15 style 50000300 exstyle 00000000
+  made: CB_GETITEMHEIGHT -1 comboex 15 combo 15, 0 comboex 15 combo 15
+  with the font: GetComboBoxInfo of the comboex: fails, error 0
+  with the font: GetComboBoxInfo of the combo: item 3,3 240x16 button 1,1 -2x-2 stateButton 8000 hwndCombo combo hwndItem edit hwndList list
   with the font: ComboBoxEx32 id 77 at 10,10 246x120 client 246x120 style 50000001 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
   with the font: child depth 1 ComboBox id 77 at 0,0 246x120 style 56000411 exstyle 00000000, CBEM_GETCOMBOCONTROL
   with the font: child depth 2 ComboLBox id 1000 at 0,22 246x98 style 54008111 exstyle 00000200, the list

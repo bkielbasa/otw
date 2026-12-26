@@ -1017,6 +1017,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some((w, h, style, edit, list)) = combo else { return ok(0) };
             let closed = crate::win32::controls::combo_closed_height(ctx, args[0]);
             let info = combo_box_info(style, w, h, closed, edit, list);
+            // (Version 6's ComboBox of a ComboBoxEx32, #2422.)
+            let in_ex = {
+                let shared = ctx.shared.borrow();
+                let parent = shared.gui.window(args[0]).map_or(0, |w| w.parent);
+                shared.gui.window(parent).is_some_and(|p| p.class.eq_ignore_ascii_case("ComboBoxEx32"))
+            };
+            let info = if in_ex && crate::win32::uxtheme::themed(ctx) { combo_box_info_v6(info, style, w, h, args[0]) } else { info };
             // (The COMBOBOXINFO whole.)
             let at = whole(1);
             let _ = gdi::write_rect_at(memory, at + 4, info.item);
@@ -1421,6 +1428,19 @@ pub fn combo_box_info(style: u32, width: i32, height: i32, closed: i32, edit: u3
     }
 }
 
+/// What comctl32 version 6's ComboBox says where 5.82's says `info`, as
+/// measured of the one a ComboBoxEx32 holds (#2422, cbex2362.c, run
+/// 51935443477; 246 x 22: button 230,1 to 245,21): the button from 16 to
+/// 1 left of its right edge, a pixel inside its top and bottom, and the
+/// ComboBox `hwnd` itself the item's window where it has no edit
+/// control; a CBS_SIMPLE one's button 1,1 to -1,-1.
+pub fn combo_box_info_v6(info: ComboBoxInfo, style: u32, width: i32, height: i32, hwnd: u32) -> ComboBoxInfo {
+    if style & 3 == 1 {
+        return ComboBoxInfo { button: Rect::new(1, 1, -1, -1), ..info };
+    }
+    ComboBoxInfo { button: Rect::new(width - 16, 1, width - 1, height - 1), hwnd_item: if info.hwnd_item == 0 { hwnd } else { info.hwnd_item }, ..info }
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -1441,6 +1461,17 @@ mod tests {
         assert_eq!((list.item, list.hwnd_item, list.hwnd_list), (Rect::new(3, 3, 130, 21), 0, 0x30), "a drop-down list has no item window");
         let simple = combo_box_info(1, 150, 120, 24, 0x22, 0x30);
         assert_eq!((simple.item, simple.button, simple.button_state), (Rect::new(3, 3, 147, 21), Rect::new(0, 0, 0, 0), 0x8000), "no button");
+    }
+
+    /// Version 6's of a ComboBoxEx32's ComboBox, 246 x 22 (#2422, run
+    /// 51935443477): button 230,1 15x20 and itself as hwndItem; a
+    /// CBS_SIMPLE one's button 1,1 -2x-2 and its edit.
+    #[test]
+    fn combo_box_info_of_version_6_is_windows() {
+        let list = combo_box_info_v6(combo_box_info(3, 246, 22, 22, 0, 0x30), 3, 246, 22, 0x44);
+        assert_eq!((list.item, list.button, list.button_state, list.hwnd_item, list.hwnd_list), (Rect::new(3, 3, 226, 19), Rect::new(230, 1, 245, 21), 0, 0x44, 0x30));
+        let simple = combo_box_info_v6(combo_box_info(1, 246, 120, 22, 0x22, 0x30), 1, 246, 120, 0x44);
+        assert_eq!((simple.item, simple.button, simple.button_state, simple.hwnd_item), (Rect::new(3, 3, 243, 19), Rect::new(1, 1, -1, -1), 0x8000, 0x22));
     }
 
     #[test]

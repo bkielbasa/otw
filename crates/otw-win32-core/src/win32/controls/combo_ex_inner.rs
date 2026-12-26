@@ -26,7 +26,13 @@
 //! * The field and the rows are as high as the font's cell and two
 //!   pixels, 16 at least (CB_SETITEMHEIGHT -1 and 0 to the ComboBox each
 //!   time the font or the images change): 16 in MS Shell Dlg 8 (a
-//!   control 22 high), 18 in the System font (24).
+//!   control 22 high), 18 in the System font (24); version 6's control
+//!   with no font yet has 15 (21 high, its Edit 15 high at 4,3; #2422).
+//! * A CBS_SIMPLE control is as high as its field and its list, the list
+//!   what it was made with past its first field less a pixel (246 x 120:
+//!   119 at once, 95 below the System font's 24 or 98 below version 6's
+//!   21), kept as the font changes the field (117 and 120 in MS Shell
+//!   Dlg 8; #2422).
 //! * The ids are the one the control was made with: SetWindowLong(GWL_ID)
 //!   of the ComboBoxEx32 later changes neither.
 //!
@@ -56,6 +62,7 @@ pub(super) const INNER_STYLE: u32 = 0x5600_0413;
 pub(super) const EDIT_STYLE: u32 = 0x5400_0000;
 /// The field's least height: room for a small image.
 const LEAST_FIELD: i32 = 16;
+const V6_FIELD_WITHOUT_FONT: i32 = 15;
 pub(super) const CBES_EX_NOEDITIMAGEINDENT: u32 = 0x2;
 pub(super) const CBES_EX_CASESENSITIVE: u32 = 0x10;
 
@@ -104,8 +111,10 @@ pub(super) fn field_height(cell: i32) -> i32 {
 /// taking `shift`; `v6`: comctl32 version 6's place.
 pub(super) fn edit_rect(width: i32, field: i32, cell: i32, shift: i32, v6: bool) -> Rect {
     if v6 {
+        // (No higher than the field: 15 in the 15 of a control with no
+        // font yet, whose cell is the System font's 16; #2422.)
         let (left, top) = (4 + shift, 3 + (field - cell + 1).max(0) / 2);
-        return Rect::new(left, top, (width - 20).max(left), top + cell);
+        return Rect::new(left, top, (width - 20).max(left), top + cell.min(field));
     }
     let left = 3 + shift;
     Rect::new(left, 3 + field - (field_height(cell) - 2), (width - 19).max(left), 3 + field)
@@ -114,6 +123,28 @@ pub(super) fn edit_rect(width: i32, field: i32, cell: i32, shift: i32, v6: bool)
 fn font_cell(ctx: &ApiContext, ex: u32) -> i32 {
     let shared = ctx.shared.borrow();
     super::combo::font_cell_height(&shared, control_font(&shared, ex))
+}
+
+/// The field a ComboBoxEx32 gives its ComboBox: its font's
+/// (`field_height`); 15 in version 6 while it has no font (no WM_SETFONT
+/// yet: a control 21 high, cbex2362.c, #2422).
+fn own_field(ctx: &ApiContext, ex: u32) -> i32 {
+    let fontless = ctx.shared.borrow().gui.window(ex).is_some_and(|w| w.font == 0);
+    if fontless && crate::win32::uxtheme::themed(ctx) {
+        V6_FIELD_WITHOUT_FONT
+    } else {
+        field_height(font_cell(ctx, ex))
+    }
+}
+
+/// A CBS_SIMPLE control was sized: its list's room is what is past its
+/// field.
+pub(super) fn sized(ctx: &ApiContext, ex: u32) {
+    let inner = inner_of(ctx, ex);
+    let closed = super::combo::combo_closed_height(ctx, inner);
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(ex).filter(|w| inner != 0 && w.style & 3 == super::combo::CBS_SIMPLE) {
+        w.control.drop_height = (w.height - closed).max(0);
+    }
 }
 
 /// Make what a ComboBoxEx32 holds, with its first message: its ComboBox
@@ -148,6 +179,27 @@ pub(super) fn ensure(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32, ms
         if let Some(w) = shared.gui.window_mut(ex) {
             w.control.combo_list = if list != inner { list } else { 0 };
             w.control.drop_height = room;
+        }
+    }
+    // (A CBS_SIMPLE control's list is what the control was made with
+    // past its first field, less a pixel: 246 x 120 gives 95 below the
+    // System font's 24, 98 below version 6's 21. It keeps that list as
+    // the font changes the field: cbex2362.c, #2422.)
+    if style & 3 == super::combo::CBS_SIMPLE {
+        let first = own_field(ctx, ex) + super::combo::COMBO_FIELD_FRAME;
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(ex) {
+            w.control.drop_height = (w.height - first - 1).max(0);
+        }
+    } else {
+        // (A drop-down's list has the room past the control's first
+        // field too: version 6's without a font is lower than the System
+        // font's its ComboBox counted with, 246 x 241 gives 219.)
+        let more = field_height(font_cell(ctx, ex)) - own_field(ctx, ex);
+        let mut shared = ctx.shared.borrow_mut();
+        for part in [inner, ex] {
+            if let Some(w) = shared.gui.window_mut(part) {
+                w.control.drop_height += more;
+            }
         }
     }
     if style & 3 == 2 {
@@ -235,12 +287,19 @@ pub(super) fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32) {
     if inner == 0 {
         return;
     }
+    let Some((simple, width, height, room)) = ctx.shared.borrow().gui.window(ex).map(|w| (w.style & 3 == super::combo::CBS_SIMPLE, w.width, w.height, w.control.drop_height)) else { return };
     follow(ctx, memory, ex);
-    let field = field_height(font_cell(ctx, ex));
+    let field = own_field(ctx, ex);
     let images = super::combo_ex_images::image_list(ctx, ex);
     let rows = field.max(super::combo_ex_images::image_size(ctx, memory, images).1);
     send(ctx, memory, inner, 0x0153, u32::MAX, field as u32);
     send(ctx, memory, inner, 0x0153, 0, rows as u32);
+    // (A CBS_SIMPLE control: as high as its field and the list it has.)
+    let whole = super::combo::combo_closed_height(ctx, inner) + room;
+    if simple && whole != height {
+        // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+        user::set_window_pos(ctx, memory, ex, 0, 0, 0, width, whole, 0x2 | 0x4 | 0x10);
+    }
     follow(ctx, memory, ex);
     place_edit(ctx, memory, ex);
 }

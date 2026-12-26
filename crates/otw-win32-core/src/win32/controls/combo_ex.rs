@@ -552,6 +552,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             0
         }
         user::WM_SIZE => {
+            super::combo_ex_inner::sized(ctx, hwnd);
             super::combo_ex_inner::follow(ctx, memory, hwnd);
             super::combo_ex_inner::place_edit(ctx, memory, hwnd);
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)

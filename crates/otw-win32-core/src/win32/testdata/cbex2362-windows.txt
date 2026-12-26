@@ -2,6 +2,11 @@
 program cbex2362: comctl32 5.82, pointer 8 bytes, DPI 96
 round d CBS_DROPDOWN | CBS_AUTOHSCROLL: style 50000042, height 241
   made:
+  made: ComboBoxEx32 id 77 at 10,10 246x24 client 246x24 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
+  made: child depth 1 ComboBox id 77 at 0,0 246x24 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  made: child depth 2 Edit id 77 at 3,5 224x16 style 54000080 exstyle 00000000, CBEM_GETEDITCONTROL
+  made: the list ComboLBox id 1000 at 0,24 246x216 style 44808111 exstyle 00000080 visible 0, GetParent #32769, owner none
+  made: CB_GETITEMHEIGHT -1 comboex 18 combo 18, 0 comboex 18 combo 18
   WM_SETFONT to the comboex:
   with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
   with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
@@ -148,6 +153,10 @@ round d CBS_DROPDOWN | CBS_AUTOHSCROLL: style 50000042, height 241
   CB_GETITEMDATA 1 to the comboex:
   CB_GETITEMDATA 1: comboex 77, combo big
 round l CBS_DROPDOWNLIST: style 50000003, height 241
+  made: ComboBoxEx32 id 77 at 10,10 246x24 client 246x24 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  made: child depth 1 ComboBox id 77 at 0,0 246x24 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  made: the list ComboLBox id 1000 at 0,24 246x216 style 44808111 exstyle 00000080 visible 0, GetParent #32769, owner none
+  made: CB_GETITEMHEIGHT -1 comboex 18 combo 18, 0 comboex 18 combo 18
   with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
   with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
   with the font: GetComboBoxInfo of the comboex: fails, error 0
@@ -160,6 +169,11 @@ round l CBS_DROPDOWNLIST: style 50000003, height 241
   CB_SETCURSEL 2 to the comboex:
   after it: CB_GETCURSEL comboex 2 combo 2, CB_GETCOUNT comboex 4 combo 4, text comboex "" combo other edit none, dropped comboex 0 combo 0, focus none, CBEM_HASEDITCHANGED 0
 round s CBS_SIMPLE: style 50000001, height 120
+  made: ComboBoxEx32 id 77 at 10,10 246x119 client 246x119 style 50000001 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  made: child depth 1 ComboBox id 77 at 0,0 246x119 style 56000411 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  made: child depth 2 ComboLBox id 1000 at 0,24 246x95 style 54008111 exstyle 00000200, the list
+  made: child depth 2 Edit id 1001 at 3,3 240x18 style 50000300 exstyle 00000000
+  made: CB_GETITEMHEIGHT -1 comboex 18 combo 18, 0 comboex 18 combo 18
   with the font: ComboBoxEx32 id 77 at 10,10 246x117 client 246x117 style 50000001 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
   with the font: child depth 1 ComboBox id 77 at 0,0 246x117 style 56000411 exstyle 00000000, CBEM_GETCOMBOCONTROL
   with the font: child depth 2 ComboLBox id 1000 at 0,22 246x95 style 54008111 exstyle 00000200, the list

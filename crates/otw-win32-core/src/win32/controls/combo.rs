@@ -18,7 +18,7 @@ pub(super) fn font_cell_height(shared: &crate::win32::SharedState, font: u32) ->
 /// The frame round a combo box's field: its window is the field and
 /// three pixels above and below (2 x SM_CYFIXEDFRAME, as WinForms'
 /// `GetComboHeight` adds it up after user32).
-const COMBO_FIELD_FRAME: i32 = 6;
+pub(super) const COMBO_FIELD_FRAME: i32 = 6;
 
 /// A combo box's field height (CB_GETITEMHEIGHT -1): the one
 /// CB_SETITEMHEIGHT -1 set, else its font's cell and two pixels, as

@@ -259,12 +259,7 @@ impl Program<'_> {
             // not compared: its size, id and styles are.)
             let kept = rect_after(line, " at ");
             let place = if placed { (window.x, window.y) } else { (kept.0, kept.1) };
-            // (Nor how high a CBS_SIMPLE control, its ComboBox and that
-            // one's list are in version 5.82: Windows makes 119, then
-            // 117 of 120 there, the list kept 95 high, which OTW does
-            // not do yet; version 6's are 120 with the font.)
-            let height = if self.round == "s" && self.data == V5 && class != "Edit" { kept.3 } else { window.height };
-            assert_eq!((window.id, (place.0, place.1, window.width, height)), (word(line, " id ").parse().unwrap(), kept), "{what}: {line:?}");
+            assert_eq!((window.id, (place.0, place.1, window.width, window.height)), (word(line, " id ").parse().unwrap(), kept), "{what}: {line:?}");
             // (The dropped list is a popup here that says WS_CHILD, as
             // `combo_tests` has it.)
             let style = user::full_style(window);
@@ -413,15 +408,21 @@ impl Program<'_> {
 /// The probe's round `round` begun: a ComboBoxEx32 of `style` and
 /// `height` in its window, then WM_SETFONT of MS Shell Dlg.
 fn begun<'a>(ctx: &'a ApiContext, ptr: u32, data: &'static str, round: &'static str) -> Program<'a> {
+    let mut p = made(ctx, ptr, data, round);
+    let font = shell_dialog_font(ctx);
+    p.send(p.ex, WM_SETFONT, font, 1);
+    p.log.clear();
+    p
+}
+
+/// The round's control as it is made: no font yet.
+fn made<'a>(ctx: &'a ApiContext, ptr: u32, data: &'static str, round: &'static str) -> Program<'a> {
     let mut p = Program { ctx, memory: Sparse::new(ptr), log: Vec::new(), eats: None, ex: 0, data, round };
     let heading = data.lines().find(|l| l.starts_with(&format!("round {round} "))).unwrap();
     let (style, height) = (u32::from_str_radix(word(heading, ": style "), 16).unwrap(), word(heading, " height ").parse().unwrap());
     let params = CreateParams { class: "ComboBoxEx32".into(), style: style & !WS_VISIBLE | WS_VISIBLE, x: 10, y: 10, width: 246, height, parent: TOP, menu: 77, wide: true, ..Default::default() };
     p.ex = user::create_window(ctx, &mut p, params);
     assert_ne!(p.ex, 0);
-    let font = shell_dialog_font(ctx);
-    p.send(p.ex, WM_SETFONT, font, 1);
-    p.log.clear();
     p
 }
 
@@ -442,7 +443,8 @@ fn filled(p: &mut Program<'_>, what: &str) {
 }
 
 /// The windows of the three kinds of control, in version 5.82 and in
-/// version 6, with the font and with the image list: the ComboBoxEx32,
+/// version 6, as made, with the font and with the image list (a
+/// CBS_SIMPLE one's heights among them, #2422): the ComboBoxEx32,
 /// the ComboBox in it, the Edit in that (a CBS_SIMPLE one's ComboBox has
 /// its own Edit and list), and what GetComboBoxInfo says of each.
 #[test]
@@ -452,7 +454,11 @@ fn the_windows_of_a_comboex_are_windows_ones() {
             for ptr in [4, 8] {
                 let what = format!("round {round}, ptr {ptr}, v6 {v6}");
                 let ctx = context(ptr, v6);
-                let mut p = begun(&ctx, ptr, data, round);
+                // (As it is made, with no font yet: #2422.)
+                let mut p = made(&ctx, ptr, data, round);
+                p.windows("made", &what);
+                let font = shell_dialog_font(&ctx);
+                p.send(p.ex, WM_SETFONT, font, 1);
                 p.windows("with the font", &what);
                 p.infos("with the font", &what);
                 if round != "s" {
