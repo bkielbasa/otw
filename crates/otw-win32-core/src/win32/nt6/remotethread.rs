@@ -33,8 +33,8 @@ use crate::win32::{ApiContext, GuestMemory};
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
-const CREATE_SUSPENDED: u64 = 0x4;
-const STACK_SIZE_PARAM_IS_A_RESERVATION: u64 = 0x1_0000;
+const CREATE_SUSPENDED: u32 = 0x4;
+const STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 0x1_0000;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     (name == "CreateRemoteThreadEx").then_some(8)
@@ -56,7 +56,9 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: boo
         Some(false) => return fail(ctx, ERROR_ACCESS_DENIED),
         _ => return fail(ctx, ERROR_INVALID_HANDLE),
     }
-    let flags = arg(5);
+    // A DWORD: the upper half of a 64-bit program's argument is whatever
+    // was in its stack slot, and no part of the flags (#2380).
+    let flags = arg(5) as u32;
     if flags & !(CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION) != 0 {
         return fail(ctx, ERROR_INVALID_PARAMETER);
     }
@@ -65,11 +67,14 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: boo
     // start routine as 64-bit code runs from the subsystem's side and the
     // others whole.
     let start = crate::win32::x64::code(ctx, memory, arg(3));
-    let whole = [arg(1), arg(2), u64::from(start), arg(4), u64::from(flags as u32), id_at];
-    let narrow = [arg(1) as u32, arg(2) as u32, start, arg(4) as u32, flags as u32, id_at as u32];
+    let whole = [arg(1), arg(2), u64::from(start), arg(4), u64::from(flags), id_at];
+    let narrow = [arg(1) as u32, arg(2) as u32, start, arg(4) as u32, flags, id_at as u32];
     u64::from(crate::win32::x64::with_whole(ctx, &whole, || win32(ctx, memory, "KERNEL32.dll", "CreateThread", &narrow)))
 }
 
 #[cfg(test)]
 #[path = "remotethread_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "remotethread_high_tests.rs"]
+mod high_tests;
