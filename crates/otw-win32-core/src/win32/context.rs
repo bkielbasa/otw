@@ -175,6 +175,13 @@ impl ApiContext {
                     builtin.insert(format!("__variable_{name}"), variable);
                 }
             }
+            // And the blocks its first call fills in (#2328).
+            if let Some(name) = entry.name.as_str().filter(|n| msvcrt::fills_at_first_call(n)) {
+                if let Some(variable) = image.read_u32(entry.slot_va) {
+                    builtin.insert(format!("__variable_{name}"), variable);
+                    builtin.insert(msvcrt::IMPORTED_BLOCKS.to_owned(), 1);
+                }
+            }
         }
         builtin.insert(
             "__dynamic_base".to_owned(),

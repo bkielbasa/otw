@@ -99,9 +99,25 @@ pub(crate) fn is_cxx(name: &str) -> bool {
     cxx_classes::arg_count(name).is_some() || typeinfo::arg_count(name).is_some()
 }
 
+// The counted multibyte copies, the bounded fills, `_logb`, MSVCRT's
+// `__STRINGTOLD` and `tmpnam` (#2328).
+mod bounded;
+#[cfg(test)]
+mod crt2328_tests;
+pub(crate) use bounded::stringtold;
+pub(crate) use tempname::msvcrt_tmpnam;
+pub(crate) use cxx_classes::adopt as adopt_vtable;
+pub(crate) use mbcs::adopt as adopt_mbctype;
+
+/// Whether this is the first time `what` is asked of the process.
+pub(crate) fn first_time(ctx: &ApiContext, what: &str) -> bool {
+    state(ctx, |s| s.statics.insert(what.into(), 0).is_none())
+}
+
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
     cxx_classes::arg_count(name)
+        .or_else(|| bounded::arg_count(name))
         .or_else(|| typeinfo::arg_count(name))
         .or_else(|| time32::arg_count(name))
         .or_else(|| chars::arg_count(name))
@@ -114,6 +130,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
 /// [`call`] of the functions #2256 and #2257 added.
 fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     cxx_classes::call(ctx, memory, name, a)
+        .or_else(|| bounded::call(ctx, memory, name, a))
         .or_else(|| typeinfo::call(ctx, memory, name, a))
         .or_else(|| time32::call(ctx, memory, name, a))
         .or_else(|| chars::call(ctx, memory, name, a))
@@ -127,7 +144,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
 /// `_setmbcp`'s code page (`mbcs`): 32-bit MSVCRT takes them from here,
 /// not from the older C library.
 pub(crate) fn is_mbcs(name: &str) -> bool {
-    mbcs::arg_count(name).is_some() || name == "_getmbcp"
+    mbcs::arg_count(name).is_some() || name == "_getmbcp" || bounded::is_mbs(name)
 }
 pub(crate) mod jump;
 // #2165.

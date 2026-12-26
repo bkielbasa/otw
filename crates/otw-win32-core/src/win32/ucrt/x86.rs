@@ -99,6 +99,9 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         "_strtod_l" | "_wcstod_l" => ("iii", Double),
         "_strtof_l" | "_wcstof_l" => ("iii", Float),
         "atof" | "nan" => ("i", Double),
+        // (#2328.)
+        "_atof_l" => ("ii", Double),
+        "_logb" | "logb" => ("d", Double),
         "nanf" => ("i", Float),
         "_difftime64" => ("qq", Double),
         "_fseeki64" | "_lseeki64" => ("iqi", Int),

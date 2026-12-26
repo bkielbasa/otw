@@ -36,6 +36,50 @@ fn version(ctx: &ApiContext, name: &str) -> Option<u32> {
     })
 }
 
+/// Set in the context when the program's own import table names one of
+/// the blocks [`fill_imported`] fills in.
+pub const IMPORTED_BLOCKS: &str = "__msvcrt_imported_blocks";
+
+/// Whether `name` is data the loader leaves room for and the runtime
+/// fills in at the program's first call (`data_import`'s `Zeroed`).
+pub fn fills_at_first_call(name: &str) -> bool {
+    matches!(super::data_import(name), Some(crate::kernel::syscall::DataImport::Zeroed { .. }))
+}
+
+/// At the program's first call into MSVCRT: the data its import table
+/// names, which the loader left room for, is filled in and from then on
+/// the runtime's own (#2328): `_osver`, `_winver` and their kin, the
+/// `_mbctype` table that `_setmbcp` changes, and the vtables of the C++
+/// classes (#2327). Until then a program that reads them finds zeroes;
+/// its start-up calls into the runtime before its own code runs.
+pub(crate) fn fill_imported(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    if !ctx.builtin.contains_key(IMPORTED_BLOCKS) || !ucrt::first_time(ctx, IMPORTED_BLOCKS) {
+        return;
+    }
+    let block = |name: &str| ctx.builtin.get(&format!("__variable_{name}")).copied();
+    for name in ["_osver", "_winver", "_winmajor", "_winminor", "_osplatform"] {
+        if let (Some(at), Some(value)) = (block(name), version(ctx, name)) {
+            let _ = memory.write_u32(at, value);
+            ctx.shared.borrow_mut().ucrt.native.insert(format!("MSVCRT.dll!{name}"), at);
+        }
+    }
+    if let Some(at) = block("_mbctype") {
+        ucrt::adopt_mbctype(ctx, memory, at);
+    }
+    let mut adopted = None;
+    for class in ["exception", "bad_cast", "bad_typeid", "__non_rtti_object"] {
+        let name = format!("??_7{class}@@6B@");
+        if let (Some(at), Some(class)) = (block(&name), ucrt::exported_vtable(&name)) {
+            ucrt::adopt_vtable(ctx, memory, class, at);
+            adopted = Some(class);
+        }
+    }
+    // Filled in once each is in its place: they refer to each other.
+    if let Some(class) = adopted {
+        ucrt::class_vtable(ctx, memory, class);
+    }
+}
+
 /// The address of one of these variables; `None` for another name.
 pub(super) fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
     if name == "_mbctype" {
