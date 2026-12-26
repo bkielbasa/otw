@@ -115,6 +115,26 @@ fn list_and_combo_item_data_is_kept_whole() {
     nothing_low(&m);
 }
 
+/// #2365: LB_SETITEMDATA(index, data) and CB_SETITEMDATA with an index
+/// that holds something above its 32 bits: the data is the lParam, not
+/// the first of the two that does not fit 32 bits and has its low half.
+#[test]
+fn item_data_is_the_lparam_not_an_index_with_its_low_half() {
+    let (ctx, mut m) = x64();
+    let list = control(&ctx, &mut m, "ListBox", LBS_OWNERDRAWVARIABLE);
+    assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[list, 0x0180, 0, DATA]), 0, "LB_ADDSTRING");
+    let combo = control(&ctx, &mut m, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE);
+    assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[combo, 0x0143, 0, DATA]), 0, "CB_ADDSTRING");
+    // Item 0, with 1 above its index.
+    let index = 0x1_0000_0000;
+    for data in [0, 0x2_0000_0000, 0x1_0000_0000] {
+        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[list, 0x019A, index, data]), 1, "LB_SETITEMDATA {data:#x}");
+        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[list, 0x0199, 0, 0]), data, "LB_GETITEMDATA {data:#x}");
+        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[combo, 0x0151, index, data]), 1, "CB_SETITEMDATA {data:#x}");
+        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[combo, 0x0150, 0, 0]), data, "CB_GETITEMDATA {data:#x}");
+    }
+}
+
 #[test]
 fn combo_box_ex_items_lparam_and_text_above_4_gib_are_whole() {
     let ctx = ApiContext::default();

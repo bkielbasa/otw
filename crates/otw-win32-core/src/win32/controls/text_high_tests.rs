@@ -138,3 +138,33 @@ fn controls_take_text_and_buffers_above_4_gib_whole() {
     assert_eq!(wide_at(&mut m, buffer), "Frame title");
     nothing_low(&m);
 }
+
+/// #2365: WM_SETTEXT with no text (lParam 0) and a wParam, unused, that
+/// holds something whose low half is 0 too: no text. The text was read
+/// from the first argument of the call with the lParam's low half that
+/// does not fit 32 bits, the wParam.
+#[test]
+fn no_text_is_no_text_whatever_the_wparam_holds() {
+    let (ctx, mut m) = x64();
+    let other = ansi(&mut m, HEAP, "Not the text");
+    let before = ansi(&mut m, HEAP + 0x100, "Before");
+    let buffer = HEAP + 0x400;
+    for (class, style) in [("Edit", 0), ("Edit", ES_MULTILINE), ("ComboBox", CBS_DROPDOWN)] {
+        let window = control(&ctx, &mut m, class, style);
+        let _ = user32(&ctx, &mut m, "SendMessageA", &[window, 0x000C, 0, before]);
+        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[window, 0x000D, 16, buffer]), 6, "{class}");
+        let _ = user32(&ctx, &mut m, "SendMessageA", &[window, 0x000C, other, 0]);
+        assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[window, 0x000D, 16, buffer]), 0, "{class}: no text");
+    }
+    let _ = user32(&ctx, &mut m, "DefWindowProcA", &[0x20, 0x000C, 0, before]);
+    let _ = user32(&ctx, &mut m, "DefWindowProcA", &[0x20, 0x000C, other, 0]);
+    assert_eq!(user32(&ctx, &mut m, "DefWindowProcA", &[0x20, 0x000D, 32, buffer]), 0, "DefWindowProc: no title");
+    // WM_GETTEXT(count, buffer): a count with something above it that
+    // has the buffer's low half is not where the text goes.
+    let _ = user32(&ctx, &mut m, "DefWindowProcA", &[0x20, 0x000C, 0, before]);
+    let count = 0x9_0000_0000 | (buffer & 0xFFFF_FFFF);
+    m.write_bytes_at(count, &[0xAA; 8]).unwrap();
+    assert_eq!(user32(&ctx, &mut m, "DefWindowProcA", &[0x20, 0x000D, count, buffer]), 6);
+    assert_eq!(ansi_at(&mut m, buffer), "Before");
+    assert_eq!(m.read_bytes_at(count, 8).unwrap(), [0xAA; 8], "nothing written there");
+}

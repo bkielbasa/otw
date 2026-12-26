@@ -1005,7 +1005,10 @@ pub(super) fn combo_proc(
         if lb == 0x0186 {
             return combo_select(ctx, memory, hwnd, wparam);
         }
-        let result = part_send(ctx, memory, list, lb, wparam, lparam);
+        // (Its parameters whole beside the LB_* message, where the list
+        // finds its lParam by its place, #2365.)
+        let whole = [u64::from(lb), crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).0, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam)];
+        let result = crate::win32::x64::with_whole(ctx, &whole, || part_send(ctx, memory, list, lb, wparam, lparam));
         // (An item added to a variable owner-drawn combo: its list asks
         // the combo's parent how high it is, #941, #997.)
         match lb {
@@ -1205,7 +1208,7 @@ pub(super) fn combo_proc(
         }
         WM_SETTEXT => {
             // (A W caller's text whole, #677; at its whole address, #2076.)
-            let units = crate::win32::unicode::text_units(ctx, &crate::win32::read_cstr_at(memory, crate::win32::x64::whole(ctx, lparam)));
+            let units = crate::win32::unicode::text_units(ctx, &crate::win32::read_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam)));
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 set_edit_units(w, units);
             }
@@ -1226,7 +1229,7 @@ pub(super) fn combo_proc(
             let (mut text, mut units) = (text, units);
             text.truncate(wparam as usize - 1);
             units.truncate(text.len());
-            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::whole(ctx, lparam), &text);
+            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam), &text);
             // (The UTF-16 text for a W caller, #677.)
             crate::win32::unicode::wide_reply(ctx, &text, &units);
             text.len() as u32

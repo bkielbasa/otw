@@ -156,7 +156,7 @@ pub fn def_window_proc(
         WM_SETTEXT => {
             // (A W caller's text whole, #677; at its whole address, a
             // 64-bit program's may be above 4 GiB, #2076.)
-            let text = crate::win32::read_cstr_at(memory, crate::win32::x64::whole(ctx, lparam));
+            let text = crate::win32::read_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam));
             let title = String::from_utf16_lossy(&crate::win32::unicode::text_units(ctx, &text));
             if std::env::var_os("OTW_TRACE_TITLES").is_some() {
                 eprintln!("[title] {hwnd:#x} {title}");
@@ -187,7 +187,7 @@ pub fn def_window_proc(
             units.truncate(wparam as usize - 1);
             // (Best fit for what the code page lacks, #707.)
             let title = crate::win32::unicode::fit_per_unit(&units);
-            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::whole(ctx, lparam), &title);
+            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam), &title);
             // (The UTF-16 title for a W caller, #677.)
             crate::win32::unicode::wide_reply(ctx, &title, &units);
             title.len() as u32

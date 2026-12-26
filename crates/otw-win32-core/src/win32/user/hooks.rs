@@ -239,7 +239,7 @@ pub(super) fn send_hooked(
         let ret = scratch(ctx, 64);
         if ret != 0 {
             let view = crate::win32::x64::View::new(memory, &crate::win32::x64::CWPRETSTRUCT, ret);
-            view.set_wide(memory, 0, crate::win32::x64::whole(ctx, result));
+            view.set_wide(memory, 0, crate::win32::x64::given_back(ctx, result));
             view.set_wide(memory, 1, whole_l);
             view.set_wide(memory, 2, whole_w);
             view.set(memory, 3, msg);

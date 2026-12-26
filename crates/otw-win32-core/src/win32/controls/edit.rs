@@ -564,7 +564,7 @@ fn edit_window_proc(
         WM_SETTEXT => {
             // (A W caller's text whole, #668; at its whole address, a
             // 64-bit program's may be above 4 GiB, #2076.)
-            let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::whole(ctx, lparam));
+            let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam));
             let units = edit_text_units(ctx, hwnd, &text);
             edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
@@ -589,7 +589,7 @@ fn edit_window_proc(
             let (mut text, mut units) = (text, units);
             text.truncate(wparam as usize - 1);
             units.truncate(text.len());
-            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::whole(ctx, lparam), &text);
+            let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam), &text);
             // (The UTF-16 text for a W caller, #668.)
             crate::win32::unicode::wide_reply(ctx, &text, &units);
             text.len() as u32
@@ -913,7 +913,7 @@ fn edit_window_proc(
         }
         0x00C2 => {
             // (Whole, #2076.)
-            let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::whole(ctx, lparam));
+            let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam));
             let units = edit_text_units(ctx, hwnd, &text);
             edit_replace(ctx, memory, hwnd, &units, true);
             0
@@ -930,7 +930,7 @@ fn edit_window_proc(
                     .unwrap_or((0, 0))
             };
             // (The buffer whole, #2076.)
-            let buffer = crate::win32::x64::whole(ctx, lparam);
+            let buffer = crate::win32::x64::message_lparam(ctx, msg, wparam, lparam);
             let max = memory
                 .read_bytes_at(buffer, 2)
                 .map(|b| u16::from_le_bytes([b[0], b[1]]))
@@ -1047,7 +1047,7 @@ fn edit_window_proc(
         // number field) ends its right-aligned text left of its arrows so.
         0x00B3 | 0x00B4 => {
             // (The RECT whole, #2082.)
-            let given = crate::win32::x64::whole(ctx, lparam);
+            let given = crate::win32::x64::message_lparam(ctx, msg, wparam, lparam);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window(hwnd) else {
@@ -1085,7 +1085,7 @@ fn edit_window_proc(
                 let (left, right) = edit_rect_x(w);
                 if let Some(rect) = w.control.format_rect.filter(|_| layout.multiline) {
                     // (The RECT whole, #2082.)
-                    let _ = gdi::write_rect_at(memory, crate::win32::x64::whole(ctx, lparam), rect);
+                    let _ = gdi::write_rect_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam), rect);
                     return 0;
                 }
                 // (A multiline one's ends with its last whole line; a
@@ -1093,7 +1093,7 @@ fn edit_window_proc(
                 let lines = if layout.multiline { ((ch - 2 * layout.y) / layout.font.height.max(1)).max(1) } else { 1 };
                 Rect::new(left, layout.y, right, (layout.y + lines * layout.font.height).min((ch - layout.y).max(layout.y)))
             };
-            let _ = gdi::write_rect_at(memory, crate::win32::x64::whole(ctx, lparam), rect);
+            let _ = gdi::write_rect_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam), rect);
             0
         }
         0x00CE => ctx

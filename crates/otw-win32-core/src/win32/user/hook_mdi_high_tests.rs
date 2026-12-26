@@ -255,3 +255,35 @@ fn next_menu_and_nccreate_structures_above_4_gib_are_whole() {
     assert_eq!(ctx.shared.borrow().gui.window(frame as u32).map(|w| w.title.clone()).as_deref(), Some("Renamed"));
     nothing_low(&m);
 }
+
+/// #2365: a WH_CALLWNDPROCRET hook's lResult is what the procedure
+/// answered, not an argument of the call that has its low half (it was
+/// looked for among them: an lParam 4 GiB above the answer was the
+/// answer).
+#[test]
+fn a_callwndprocret_hooks_result_is_the_procedures_not_an_argument_with_its_low_half() {
+    const RET_HOOK: u64 = 0x40_5100;
+    const WM_USER: u64 = 0x400;
+    let ctx = super::mdi_tests::context();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    register(&ctx, &mut m, HEAP + 0x1000, "OtwHighChild", CHILD_PROC);
+    m.low.result = 1;
+    let class = ansi(&mut m, HEAP + 0x1400, "OtwHighChild");
+    let window = user32(&ctx, &mut m, "CreateWindowExA", &[0, class, 0, 0, 0, 0, 400, 300, 0, 0, 0, 0]);
+    assert_ne!(window, 0);
+    let me = u64::from(m.current_thread());
+    assert_ne!(user32(&ctx, &mut m, "SetWindowsHookExW", &[12, RET_HOOK, 0, me]), 0);
+    // CWPRETSTRUCT: lResult 0, lParam 8, wParam 16, message 24.
+    m.seen.clear();
+    m.peeks = vec![(RET_HOOK, 2, None, 28)];
+    m.low.result = 0x42;
+    assert_eq!(user32(&ctx, &mut m, "SendMessageA", &[window, WM_USER, 0, 0x1_0000_0042]), 0x42);
+    let told: Vec<(u64, u64)> = m
+        .seen
+        .iter()
+        .filter(|(_, _, bytes)| bytes[24..28] == (WM_USER as u32).to_le_bytes())
+        .map(|(_, _, bytes)| (u64::from_le_bytes(bytes[..8].try_into().unwrap()), u64::from_le_bytes(bytes[8..16].try_into().unwrap())))
+        .collect();
+    assert_eq!(told, [(0x42, 0x1_0000_0042)], "the result, and the lParam whole");
+}

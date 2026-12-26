@@ -451,10 +451,10 @@ pub(super) fn list_message(
     Some(match lb_msg {
         0x0180 | 0x0181 => {
             // (A W caller's text whole, #677.)
-            let units = if has_strings { read_text(ctx, memory, lparam) } else { Vec::new() };
+            let units = if has_strings { read_text(ctx, memory, lb_msg, wparam, lparam) } else { Vec::new() };
             // (Without LBS_HASSTRINGS the lParam is the item's data,
             // pointer-sized: a 64-bit program's whole, #2082.)
-            let data = item_data(ctx, lparam);
+            let data = item_data(ctx, lb_msg, wparam, lparam);
             let item = list_item(units, if has_strings { 0 } else { data });
             // (LBS_SORT: a combo box's list has it for CBS_SORT, #861.)
             let sorted = window_style(ctx, hwnd) & 0x2 != 0 && lb_msg == 0x0180;
@@ -463,11 +463,11 @@ pub(super) fn list_message(
         }
         // LB_DIR and LB_ADDFILE (#1566).
         0x018D => {
-            let path = read_text(ctx, memory, lparam);
+            let path = read_text(ctx, memory, lb_msg, wparam, lparam);
             super::dir_list::list_dir(ctx, memory, hwnd, wparam, &path)
         }
         0x0196 => {
-            let name = read_text(ctx, memory, lparam);
+            let name = read_text(ctx, memory, lb_msg, wparam, lparam);
             super::dir_list::add_file(ctx, memory, hwnd, &name)
         }
         _ => return list_message_rest(ctx, memory, hwnd, lb_msg, wparam, lparam, has_strings),
@@ -496,8 +496,8 @@ pub(super) fn sorts_before(new: &[u16], item: &[u16]) -> bool {
 /// An item's data a list box is given as `lparam` (LB_SETITEMDATA,
 /// LB_ADDSTRING without LBS_HASSTRINGS): a ULONG_PTR, a 64-bit
 /// program's whole (#2082).
-pub(super) fn item_data(ctx: &ApiContext, lparam: u32) -> u64 {
-    crate::win32::x64::whole(ctx, lparam)
+pub(super) fn item_data(ctx: &ApiContext, lb_msg: u32, wparam: u32, lparam: u32) -> u64 {
+    crate::win32::x64::message_lparam(ctx, lb_msg, wparam, lparam)
 }
 
 /// An item's data as the LRESULT of LB_GETITEMDATA: a 64-bit program
@@ -511,10 +511,10 @@ fn data_result(ctx: &ApiContext, memory: &dyn GuestMemory, data: u64) -> u32 {
 }
 
 /// The text at `va` a list box is given (a W caller's whole, #677).
-fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
+fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, lb_msg: u32, wparam: u32, va: u32) -> Vec<u16> {
     // (Whole: a 64-bit program's text may be above 4 GiB, its low half
     // anything, 0 included, #2076.)
-    let va = crate::win32::x64::whole(ctx, va);
+    let va = crate::win32::x64::message_lparam(ctx, lb_msg, wparam, va);
     if va == 0 {
         return Vec::new();
     }
@@ -713,7 +713,7 @@ fn list_message_rest(
                     marked.sort_unstable();
                     marked.truncate(wparam as usize);
                     // (The array whole, #2076.)
-                    let array = crate::win32::x64::whole(ctx, lparam);
+                    let array = crate::win32::x64::message_lparam(ctx, lb_msg, wparam, lparam);
                     for (i, &item) in marked.iter().enumerate() {
                         let _ = memory.write_u32_at(array + i as u64 * 4, item as u32);
                     }
@@ -800,7 +800,7 @@ fn list_message_rest(
                 Some(item) => {
                     let (text, data) = (&item.0, item.1);
                     // (The buffer whole, #2076.)
-                    let buffer = crate::win32::x64::whole(ctx, lparam);
+                    let buffer = crate::win32::x64::message_lparam(ctx, lb_msg, wparam, lparam);
                     if has_strings {
                         let _ = crate::win32::write_cstr_at(memory, buffer, text);
                         // (The UTF-16 text for a W caller, #677.)
@@ -838,7 +838,7 @@ fn list_message_rest(
             .window(hwnd)
             .map(|w| w.control.items.len() as u32)?,
         0x018C | 0x018F | 0x01A2 => {
-            let text = read_text(ctx, memory, lparam);
+            let text = read_text(ctx, memory, lb_msg, wparam, lparam);
             let items = ctx
                 .shared
                 .borrow()
@@ -886,7 +886,7 @@ fn list_message_rest(
             data.map_or(err, |data| data_result(ctx, memory, data))
         }
         0x019A => {
-            let data = item_data(ctx, lparam);
+            let data = item_data(ctx, lb_msg, wparam, lparam);
             let mut shared = ctx.shared.borrow_mut();
             let w = shared.gui.window_mut(hwnd)?;
             match w.control.items.get_mut(wparam as usize) {
@@ -916,7 +916,7 @@ fn list_message_rest(
                 Rect::new(0, top, client_size(w).0, top + lb_row_height(w, wparam as i32))
             };
             // (The RECT whole, #2076.)
-            let _ = gdi::write_rect_at(memory, crate::win32::x64::whole(ctx, lparam), rect);
+            let _ = gdi::write_rect_at(memory, crate::win32::x64::message_lparam(ctx, lb_msg, wparam, lparam), rect);
             1
         }
         // LB_SETITEMHEIGHT: (index, height); a fixed-height list's items
