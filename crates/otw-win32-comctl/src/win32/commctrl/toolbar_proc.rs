@@ -243,7 +243,8 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // (#1028; nc1018.c, run 50516485587: not when TB_SETSTYLE or
         // SetWindowLong gives it the style later).
         user::WM_NCCREATE => {
-            created_style(ctx, hwnd);
+            let given = (at != 0).then(|| crate::win32::x64::View::new_at(memory, &crate::win32::x64::CREATESTRUCT, at).get32(memory, 8));
+            created_style(ctx, memory, hwnd, given);
             sync_divider(ctx, hwnd);
             if style_of(ctx, hwnd) & TBSTYLE_LIST != 0 {
                 with_toolbar(ctx, hwnd, |t| t.button_size = (23 + LIST_GAP, 22));
@@ -687,26 +688,32 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         0x435 => with_toolbar(ctx, hwnd, |t| t.hot_list),
         0x436 => with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.disabled_list, lparam)),
         0x437 => with_toolbar(ctx, hwnd, |t| t.disabled_list),
-        // TB_SETSTYLE, TB_GETSTYLE
+        // TB_SETSTYLE: the toolbar's own style, all of it as given (none of
+        // it added or kept: TBSTYLE_TRANSPARENT goes unless it is there);
+        // the window's stays and nothing is told (#2342; tb2342.c `set`
+        // and `show`, run 51916797299, both versions).
         0x438 => {
-            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                window.style = (window.style & 0xFFFF_0000) | (lparam & 0xFFFF);
+            with_toolbar(ctx, hwnd, |t| t.style = Some(lparam));
+            sync_divider(ctx, hwnd);
+            invalidate(ctx, hwnd);
+            0
+        }
+        // WM_STYLECHANGED: SetWindowLong's style is the toolbar's own from
+        // then on, as given (#2342); CCS_NODIVIDER given or taken (#1027).
+        user::WM_STYLECHANGED => {
+            if wparam as i32 == -16 && at != 0 {
+                let new = memory.read_u32_at(at + 4).unwrap_or(0);
+                with_toolbar(ctx, hwnd, |t| t.style = Some(new));
             }
             sync_divider(ctx, hwnd);
             invalidate(ctx, hwnd);
             0
         }
-        // WM_STYLECHANGED: CCS_NODIVIDER given or taken (#1027).
-        user::WM_STYLECHANGED => {
-            sync_divider(ctx, hwnd);
-            invalidate(ctx, hwnd);
-            0
-        }
-        // The whole window style, WS_CHILD and WS_VISIBLE with it, in both
-        // versions (#2222; tb2222.c, run 51827440447: 50000001, 50008801):
-        // what GetWindowLong(GWL_STYLE) answers, the bits OTW keeps apart
-        // from the window's style in it (#2303: 40000001 without them).
-        0x439 => ctx.shared.borrow().gui.window(hwnd).map_or(0, user::full_style),
+        // TB_GETSTYLE: the toolbar's own style, whole, WS_CHILD and the
+        // WS_VISIBLE it was made with too (#2222; tb2222.c, run
+        // 51827440447: 50000001, 50008801); ShowWindow does not change it
+        // (#2342).
+        0x439 => style_of(ctx, hwnd),
         // TB_GETBUTTONSIZE
         0x43A => {
             let m = metrics(ctx, hwnd);

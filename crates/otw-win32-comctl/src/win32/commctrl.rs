@@ -70,6 +70,8 @@ mod toolbar_width_tests;
 #[cfg(test)]
 mod toolbar_tests_2236;
 #[cfg(test)]
+mod toolbar_style_tests;
+#[cfg(test)]
 mod system_lists_tests;
 // The bars as the three-way comparison found them (#2222).
 mod toolbar_mouse;

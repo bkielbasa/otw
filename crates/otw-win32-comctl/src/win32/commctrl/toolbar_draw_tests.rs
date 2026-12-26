@@ -329,18 +329,17 @@ fn a_transparent_toolbars_parent_draws_its_background() {
     }
 }
 
-/// #780, as Wine's TOOLBAR_NCCreate: a TBSTYLE_FLAT toolbar made
-/// with neither CCS_TOP nor CCS_NOMOVEY gets TBSTYLE_TRANSPARENT (and
-/// CCS_TOP); with either (CCS_BOTTOM is both), or not flat, it keeps
-/// its style but for CCS_TOP.
+/// #780, #2342 (every style replayed in `toolbar_style_tests`): a
+/// TBSTYLE_FLAT toolbar is TBSTYLE_TRANSPARENT whatever its place; one
+/// made with neither CCS_TOP nor CCS_NOMOVEY gets CCS_TOP.
 #[test]
 fn a_flat_toolbar_is_made_transparent() {
     for (given, wanted) in [
         (TBSTYLE_FLAT, TBSTYLE_FLAT | TBSTYLE_TRANSPARENT | CCS_TOP),
         (TBSTYLE_FLAT | TBSTYLE_LIST | CCS_NORESIZE, TBSTYLE_FLAT | TBSTYLE_LIST | CCS_NORESIZE | TBSTYLE_TRANSPARENT | CCS_TOP),
-        (TBSTYLE_FLAT | CCS_TOP, TBSTYLE_FLAT | CCS_TOP),
-        (TBSTYLE_FLAT | CCS_NOMOVEY, TBSTYLE_FLAT | CCS_NOMOVEY),
-        (TBSTYLE_FLAT | CCS_TOP | CCS_NOMOVEY, TBSTYLE_FLAT | CCS_TOP | CCS_NOMOVEY),
+        (TBSTYLE_FLAT | CCS_TOP, TBSTYLE_FLAT | TBSTYLE_TRANSPARENT | CCS_TOP),
+        (TBSTYLE_FLAT | CCS_NOMOVEY, TBSTYLE_FLAT | TBSTYLE_TRANSPARENT | CCS_NOMOVEY),
+        (TBSTYLE_FLAT | CCS_TOP | CCS_NOMOVEY, TBSTYLE_FLAT | TBSTYLE_TRANSPARENT | CCS_TOP | CCS_NOMOVEY),
         (TBSTYLE_LIST, TBSTYLE_LIST | CCS_TOP),
     ] {
         let ctx = ApiContext::default();

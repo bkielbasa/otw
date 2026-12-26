@@ -165,24 +165,31 @@ fn a_toolbars_tb_isbutton_answers_are_its_state_bits_as_on_windows() {
 }
 
 #[test]
-fn tb_getstyle_answers_the_whole_window_style_as_on_windows() {
-    // "count 7 ... style 50000001": WS_CHILD | WS_VISIBLE and CCS_TOP.
-    let windows = section(TB_V5, "plain").into_iter().find(|l| l.contains(" count 7 ")).unwrap();
-    assert!(windows.contains(" style 50000001 "), "{windows}");
-    let (ctx, mut program) = toolbar(false);
-    // The window as CreateWindowEx and ShowWindow leave it: OTW keeps
-    // WS_VISIBLE apart from the style (#2303: TB_GETSTYLE answered the
-    // style without it, 40000001).
-    let shown = |ctx: &ApiContext, visible: bool| {
-        let mut shared = ctx.shared.borrow_mut();
-        let window = shared.gui.window_mut(TB_HWND).unwrap();
-        (window.style, window.visible) = (0x4000_0001, visible);
-    };
-    shown(&ctx, true);
-    assert_eq!(format!(" style {:08x} ", program.send(&ctx, 0x439, 0, 0)), " style 50000001 ");
-    assert_eq!(ctx.shared.borrow().gui.window(TB_HWND).map(user::full_style), Some(0x5000_0001), "GetWindowLong(GWL_STYLE)'s");
-    shown(&ctx, false);
-    assert_eq!(program.send(&ctx, 0x439, 0, 0), 0x4000_0001, "hidden");
+fn tb_getstyle_answers_the_toolbars_whole_style_as_on_windows() {
+    // "count 7 ... style 50000001": WS_CHILD | WS_VISIBLE and CCS_TOP;
+    // 50008801 of a flat one, 50009801 with TBSTYLE_LIST (#2342).
+    for (oracle, v6) in [(TB_V5, false), (TB_V6, true)] {
+        for (name, given) in [("plain", 0), ("flat", TBSTYLE_FLAT), ("flat list", TBSTYLE_FLAT | TBSTYLE_LIST), ("flat with arrows", TBSTYLE_FLAT)] {
+            let windows: Vec<&str> = section(oracle, name).into_iter().filter(|l| l.contains(" count 7 ")).collect();
+            assert!(!windows.is_empty(), "{name}");
+            let (ctx, mut program) = toolbar(v6);
+            // The window as CreateWindowEx makes it: OTW keeps WS_VISIBLE
+            // apart from the style (#2303: TB_GETSTYLE answered the style
+            // without it, 40000001).
+            let window = |ctx: &ApiContext, visible: bool| {
+                let mut shared = ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(TB_HWND).unwrap();
+                (window.style, window.visible) = (0x4000_0000 | CCS_TOP | given, visible);
+            };
+            window(&ctx, true);
+            program.send(&ctx, user::WM_NCCREATE, 0, 0);
+            let style = format!(" style {:08x} ", program.send(&ctx, 0x439, 0, 0));
+            assert!(windows.iter().all(|l| l.contains(&style)), "{name}, v6 {v6}: {style}, not {windows:?}");
+            assert_eq!(ctx.shared.borrow().gui.window(TB_HWND).map(user::full_style), Some(0x5000_0001 | given), "GetWindowLong(GWL_STYLE)'s");
+            window(&ctx, false);
+            assert_eq!(style, format!(" style {:08x} ", program.send(&ctx, 0x439, 0, 0)), "{name}: hidden, the same");
+        }
+    }
 }
 
 #[test]

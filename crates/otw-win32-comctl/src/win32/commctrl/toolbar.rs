@@ -181,6 +181,10 @@ pub struct Toolbar {
     /// the buttons) and is not up yet: its release tells NM_CLICK
     /// (#2222, `toolbar_mouse`).
     pub(super) left_down: Option<i32>,
+    /// The style the toolbar goes by and TB_GETSTYLE answers, apart from
+    /// the window's (#2342): the one it was created with (`created_style`),
+    /// then TB_SETSTYLE's or SetWindowLong's.
+    pub(super) style: Option<u32>,
 }
 
 impl Default for Toolbar {
@@ -213,6 +217,7 @@ impl Default for Toolbar {
             line: 0,
             added_images: 0,
             left_down: None,
+            style: None,
         }
     }
 }
@@ -958,8 +963,12 @@ pub(super) fn client(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
         .unwrap_or((0, 0))
 }
 
+/// The style a toolbar goes by, its own (`Toolbar::style`); a status
+/// bar's, and that of a toolbar not given one, the window's.
 pub(super) fn style_of(ctx: &ApiContext, hwnd: u32) -> u32 {
-    ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0)
+    let shared = ctx.shared.borrow();
+    let own = shared.gui.ext.get::<crate::win32::comctl32::Controls>().toolbars.get(&hwnd).and_then(|t| t.style);
+    own.or_else(|| shared.gui.window(hwnd).map(user::full_style)).unwrap_or(0)
 }
 
 /// How far down the client area the first row of buttons is: 2, a
@@ -990,9 +999,9 @@ pub(super) fn top_margin(style: u32) -> i32 {
 /// 50516485587: a toolbar 40 high has a client area of 38 starting 2
 /// down, a WS_BORDER one's 3 down).
 pub(super) fn sync_divider(ctx: &ApiContext, hwnd: u32) {
+    let top = if style_of(ctx, hwnd) & CCS_NODIVIDER == 0 { 2 } else { 0 };
     let mut shared = ctx.shared.borrow_mut();
     let Some(window) = shared.gui.window_mut(hwnd) else { return };
-    let top = if window.style & CCS_NODIVIDER == 0 { 2 } else { 0 };
     if window.nc_extra_top != top {
         window.nc_extra_top = top;
         window.nc_dirty = true;

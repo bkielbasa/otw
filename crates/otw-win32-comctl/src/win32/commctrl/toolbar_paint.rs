@@ -596,20 +596,29 @@ fn draw_blended(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32
     });
 }
 
-/// The style a toolbar is created with, as Windows' (Wine's
-/// TOOLBAR_NCCreate, #780): one with neither CCS_TOP nor CCS_NOMOVEY gets
-/// CCS_TOP, and TBSTYLE_TRANSPARENT too when it is TBSTYLE_FLAT, so a
-/// flat toolbar shows its parent's background round its buttons. Only at
-/// creation: a style set later is kept as given.
-pub(super) fn created_style(ctx: &ApiContext, hwnd: u32) {
-    let mut shared = ctx.shared.borrow_mut();
-    let Some(window) = shared.gui.window_mut(hwnd) else { return };
-    if window.style & (CCS_TOP | CCS_NOMOVEY) == 0 {
-        window.style |= CCS_TOP;
-        if window.style & TBSTYLE_FLAT != 0 {
-            window.style |= TBSTYLE_TRANSPARENT;
-        }
+/// The styles a toolbar is created with (#780, #2342: Windows Server 2025
+/// and 2022, comctl32 versions 5 and 6 alike, tb2342.c `create`, run
+/// 51916797299). The one it goes by itself, TB_GETSTYLE's
+/// (`Toolbar::style`), is the one given (`given`: the CREATESTRUCT's, at
+/// WM_NCCREATE) and TBSTYLE_TRANSPARENT whenever it is TBSTYLE_FLAT, so a
+/// flat toolbar shows its parent's background round its buttons. One with
+/// neither CCS_TOP nor CCS_NOMOVEY gets CCS_TOP, and only then is the
+/// window's own style changed too, to the same (WM_STYLECHANGING and
+/// WM_STYLECHANGED): 40000800 becomes 40008801, 40000801 stays while
+/// TB_GETSTYLE says 40008801. Only at creation: a style set later is kept
+/// as given.
+pub(super) fn created_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, given: Option<u32>) {
+    let Some(window) = ctx.shared.borrow().gui.window(hwnd).map(user::full_style) else { return };
+    let given = given.unwrap_or(window);
+    let top = if given & (CCS_TOP | CCS_NOMOVEY) == 0 { CCS_TOP } else { 0 };
+    let style = given | top | if given & TBSTYLE_FLAT != 0 { TBSTYLE_TRANSPARENT } else { 0 };
+    if top != 0 {
+        // (The CREATESTRUCT's WS_VISIBLE with it: a window made with it
+        // has it from here on, 40000800 becoming 50008801.)
+        const GWL_STYLE: i32 = -16;
+        user::set_style(ctx, memory, hwnd, GWL_STYLE, style);
     }
+    with_toolbar(ctx, hwnd, |t| t.style = Some(style));
 }
 
 /// Whether the toolbar draws its parent's background under its buttons:
