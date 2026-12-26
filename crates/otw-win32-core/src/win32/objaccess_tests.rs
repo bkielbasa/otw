@@ -167,9 +167,15 @@ impl Process {
                 line += &format!(" pulse={}", self.res("PulseEvent", &[handle]));
                 line += &format!(" query={:#010x}", self.nt("NtQueryEvent", &[handle, 0, info, 8, out]));
             }
-            // (NtQueryMutant and NtQuerySemaphore: OTW has neither yet.)
-            1 => line += &format!(" release={}", self.res("ReleaseMutex", &[handle])),
-            2 => line += &format!(" release={}", self.res("ReleaseSemaphore", &[handle, 1, 0])),
+            // (NtQueryMutant and NtQuerySemaphore: #2370.)
+            1 => {
+                line += &format!(" release={}", self.res("ReleaseMutex", &[handle]));
+                line += &format!(" query={:#010x}", self.nt("NtQueryMutant", &[handle, 0, info, 8, out]));
+            }
+            2 => {
+                line += &format!(" release={}", self.res("ReleaseSemaphore", &[handle, 1, 0]));
+                line += &format!(" query={:#010x}", self.nt("NtQuerySemaphore", &[handle, 0, info, 8, out]));
+            }
             _ => {
                 self.m.write_bytes(DUE, &(-36_000_000_000i64).to_le_bytes()).unwrap();
                 line += &format!(" set={}", self.res("SetWaitableTimer", &[handle, DUE.into(), 0, 0, 0, 0]));
@@ -224,8 +230,6 @@ fn replay(x64: bool) {
             continue; // (The names that open nothing: below.)
         };
         let access = u64::from_str_radix(&words[2][2..], 16).unwrap();
-        // (OTW has no NtQueryMutant or NtQuerySemaphore to ask.)
-        let windows = if matches!(kind, 1 | 2) { windows.split(" query=").next().unwrap() } else { windows };
         // The lines the kept file leaves out say the same: NtOpen as
         // Open (no NtOpenTimer here), a copy of a handle that may only
         // wait as a copy of the maker's.

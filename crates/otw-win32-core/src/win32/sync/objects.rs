@@ -823,6 +823,46 @@ pub fn event_state(sync: &SyncState, handle: u32) -> Option<(bool, bool)> {
     }
 }
 
+/// A mutex as NtQueryMutant tells it (#2370).
+pub struct MutexState {
+    /// The thread that holds it and that thread's process; 0: free.
+    pub owner: u32,
+    pub owner_pid: u32,
+    /// How many times its owner took it.
+    pub count: u32,
+    /// Its owner ended holding it, and no wait took it since.
+    pub abandoned: bool,
+}
+
+/// The mutex behind this process's `handle`; not a mutex: None.
+pub fn mutex_state(ctx: &ApiContext, handle: u32) -> Option<MutexState> {
+    let shared = ctx.shared.borrow();
+    if let Some(&Object::Mutex { owner, count, abandoned }) = shared.sync.objects.get(&handle) {
+        return Some(MutexState { owner, owner_pid: if owner != 0 { shared.pid } else { 0 }, count, abandoned });
+    }
+    // (A shared one: also a copy DuplicateHandle made here, which this
+    // process has not used yet.)
+    let pid = shared.sync.shared.get(&handle).copied().unwrap_or(shared.pid);
+    crate::win32::kobj::with(|k| match k.get(pid, handle) {
+        Some(&crate::win32::kobj::Object::Mutex { owner, owner_pid, count, abandoned }) => Some(MutexState { owner, owner_pid, count, abandoned }),
+        _ => None,
+    })
+}
+
+/// A semaphore's (count, maximum), as NtQuerySemaphore tells them
+/// (#2370); not a semaphore: None.
+pub fn semaphore_state(ctx: &ApiContext, handle: u32) -> Option<(u32, u32)> {
+    let shared = ctx.shared.borrow();
+    if let Some(&Object::Semaphore { count, max }) = shared.sync.objects.get(&handle) {
+        return Some((count, max));
+    }
+    let pid = shared.sync.shared.get(&handle).copied().unwrap_or(shared.pid);
+    crate::win32::kobj::with(|k| match k.get(pid, handle) {
+        Some(&crate::win32::kobj::Object::Semaphore { count, max }) => Some((count, max)),
+        _ => None,
+    })
+}
+
 /// The process a process handle of this process names (not a started
 /// program's thread handle: on Windows GetProcessId of one fails, #1327).
 pub fn process_id(ctx: &ApiContext, handle: u32) -> Option<u32> {

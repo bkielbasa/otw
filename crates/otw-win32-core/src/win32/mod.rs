@@ -62,6 +62,8 @@ pub mod ntobject;
 pub mod nttimer;
 // NtQueryEvent and NtQueryDirectoryObject (#2210).
 pub mod ntevent;
+/// NtQueryMutant and NtQuerySemaphore (#2370).
+pub mod ntmutant;
 /// NtOpenProcessToken's and NtOpenThreadToken's answers (#2371).
 pub mod tokopen;
 /// The access of an opened event, mutex, semaphore or timer (#2332).

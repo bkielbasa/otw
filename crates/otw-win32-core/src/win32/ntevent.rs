@@ -33,7 +33,8 @@ const BASIC_SIZE: u32 = 8;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NtQueryEvent" => 5,
-        _ => return None,
+        // (NtQueryMutant and NtQuerySemaphore, #2370: asked here too.)
+        _ => return crate::win32::ntmutant::arg_count(name),
     })
 }
 
@@ -62,6 +63,9 @@ pub fn query(ctx: &ApiContext, handle: u32, class: u32, length: u32) -> (u32, Op
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    if name != "NtQueryEvent" {
+        return crate::win32::ntmutant::call(ctx, memory, name, a);
+    }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     // (event, class, buffer, length, &returned)

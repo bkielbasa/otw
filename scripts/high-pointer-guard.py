@@ -2903,5 +2903,9 @@ def self_test_low_half():
     assert check_low_half_text(home, "    if !fits(wparam) || !fits(lparam) {\n        Some(&value) if value as u32 == low => value,\n") == []
 
 
+# NtQueryMutant and NtQuerySemaphore (#2370).
+GUARDED |= {"NtQueryMutant", "NtQuerySemaphore"}
+
+
 if __name__ == "__main__":
     sys.exit(main())

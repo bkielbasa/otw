@@ -387,12 +387,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             done(STATUS_SUCCESS)
         }
-        // (mutant, &previous count or NULL): the previous count is not
-        // written (what Windows writes there was not measured; KERNEL32's
-        // ReleaseMutex and Cygwin pass NULL).
+        // (mutant, &previous count or NULL; `obj2369.c`: left alone when
+        // the release fails.)
         "NtReleaseMutant" => {
+            // (What NtQueryMutant told as its count before, to the
+            // program's whole address when it is released: #2370.)
+            let before = crate::win32::sync::mutex_state(ctx, p(0)).map(|mutex| crate::win32::ntmutant::current_count(mutex.count));
             if kernel(ctx, memory, "ReleaseMutex", &[p(0)]) == 0 {
                 return done(handle_status(last_error(ctx)));
+            }
+            if let Some(before) = before.filter(|_| arg(1) != 0) {
+                let _ = memory.write_u32_at(arg(1), before as u32);
             }
             done(STATUS_SUCCESS)
         }
