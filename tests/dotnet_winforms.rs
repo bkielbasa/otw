@@ -497,12 +497,18 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
             assert!(ink as i32 >= node[2] / 3, "node {i}'s label is drawn in its row ({ink} inked columns): {report}");
         }
         // #734: ShowLines, ShowRootLines (TVS_HASLINES, TVS_LINESATROOT):
-        // the top nodes' column (client x 9, the indent's middle) runs
-        // dotted through Fruit's children's rows down to Vegetables, as
-        // Windows draws it: COLOR_GRAYTEXT on every other pixel.
+        // the top nodes' column runs dotted through Fruit's children's
+        // rows down to Vegetables, as Windows draws it: COLOR_GRAYTEXT on
+        // every other pixel. The column is at client x 12: the indent's
+        // middle, 9, and the 3 that comctl32 version 6 (the program has
+        // visual styles on) leaves free left of every row; version 5 has
+        // it at 9 (#2305: scripts/windows-oracle/tv2305b.c, "winforms",
+        // this tree; rows 18 to 54 of otw-win32-comctl's
+        // testdata/tv2305bv6-windows.txt are "WWWWWWWWWWWWGWWW" and all
+        // "W" in turn, tv2305b-windows.txt's "WWWWWWWWWGWWW").
         for y in tree_height..3 * tree_height {
             let expected = if y % 2 == 0 { 0x6D6D6D } else { 0xFFFFFF };
-            assert_eq!(at(tx + 9, ty + y), expected, "the tree's line at client y {y}: {report}");
+            assert_eq!(at(tx + 12, ty + y), expected, "the tree's line at client y {y}: {report}");
         }
         let (list_width, list_pixels) = read_ppm(&list_shot);
         let at = |x: i32, y: i32| list_pixels[y as usize * list_width + x as usize];

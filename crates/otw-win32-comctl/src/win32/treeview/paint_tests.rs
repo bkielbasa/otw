@@ -11,7 +11,7 @@ use super::test_support::*;
 /// #734, as Windows draws them (Wine's TREEVIEW_DrawItemLines, its
 /// pixels checked against native): TVS_HASLINES joins the rows with
 /// dotted lines, every other pixel, in COLOR_GRAYTEXT, at the middle
-/// of each row rounded to a dot (row 0..16: y 10) from the label's
+/// of each row on a dot (row 0..16: y 8, #2305's tv2305b) from the label's
 /// column (x 19 at the top) left to the button's middle (x 9); the
 /// column of a parent whose sibling follows runs on through its
 /// children's rows; the first item has no line above it, the last
@@ -26,34 +26,34 @@ fn lines_join_the_rows_dotted_as_on_windows() {
     let s = drawn(&program, style, false);
     let (line, white, black) = (sys_color(17), 0xFFFFFF, 0x000000);
     // A's column from A1's row down to B's: dots on even rows.
-    for y in 16..58 {
+    for y in 16..56 {
         assert_eq!(at(&s, 9, y), if y % 2 == 0 { line } else { white }, "x 9, y {y}");
     }
-    // B's line in: from x 9 to short of 19, on odd x, at y 58 (#2305:
+    // B's line in: from x 9 to short of 19, on odd x, at y 56 (#2305:
     // tv2305's "check boxes", a column 28..38, dots at 28 to 36 and none
     // at 38); nothing below.
     for x in 8..22 {
-        assert_eq!(at(&s, x, 58), if (9..19).contains(&x) && x % 2 == 1 { line } else { white }, "B's row, x {x}");
+        assert_eq!(at(&s, x, 56), if (9..19).contains(&x) && x % 2 == 1 { line } else { white }, "B's row, x {x}");
     }
-    assert_eq!((at(&s, 9, 60), at(&s, 9, 62)), (white, white), "B is the last");
+    assert_eq!((at(&s, 9, 58), at(&s, 9, 60)), (white, white), "B is the last");
     // A1's: its own column (x 28) from its row's top down to A2's.
     for y in 16..=32 {
         assert_eq!(at(&s, 28, y), if y % 2 == 0 { line } else { white }, "x 28, y {y}");
     }
     for x in 28..=38 {
-        assert_eq!(at(&s, x, 26), if x % 2 == 0 && x < 38 { line } else { white }, "A1's row, x {x}");
+        assert_eq!(at(&s, x, 24), if x % 2 == 0 && x < 38 { line } else { white }, "A1's row, x {x}");
     }
-    // A's button over its lines: 9 x 9 at (5, 6), a minus; nothing
+    // A's button over its lines: 9 x 9 at (5, 4), a minus; nothing
     // above it (the first item).
     for i in 0..9 {
-        for (x, y) in [(5 + i, 6), (5 + i, 14), (5, 6 + i), (13, 6 + i)] {
+        for (x, y) in [(5 + i, 4), (5 + i, 12), (5, 4 + i), (13, 4 + i)] {
             assert_eq!(at(&s, x, y), line, "A's box at {x}, {y}");
         }
     }
-    assert_eq!((at(&s, 7, 10), at(&s, 11, 10), at(&s, 6, 10), at(&s, 9, 8)), (black, black, white, white), "a minus");
-    assert_eq!((at(&s, 9, 4), at(&s, 9, 2)), (white, white), "nothing above the first item");
-    // A2's: a plus at (24, 38), its sign's middle at (28, 42).
-    assert_eq!((at(&s, 24, 38), at(&s, 32, 46), at(&s, 28, 40), at(&s, 28, 44), at(&s, 26, 42)), (line, line, black, black, black), "a plus");
+    assert_eq!((at(&s, 7, 8), at(&s, 11, 8), at(&s, 6, 8), at(&s, 9, 6)), (black, black, white, white), "a minus");
+    assert_eq!((at(&s, 9, 2), at(&s, 9, 0)), (white, white), "nothing above the first item");
+    // A2's: a plus at (24, 36), its sign's middle at (28, 40).
+    assert_eq!((at(&s, 24, 36), at(&s, 32, 44), at(&s, 28, 38), at(&s, 28, 42), at(&s, 26, 40)), (line, line, black, black, black), "a plus");
     // A2's child is not shown (collapsed): no row 5.
     assert_eq!(at(&s, 9, 66), white);
 }
@@ -84,12 +84,12 @@ fn the_line_colour_the_indent_and_the_styles_shape_the_lines() {
     program.send(0x1107, 19, 0);
     let s19 = drawn(&program, TVS_HASLINES | TVS_HASBUTTONS, false);
     assert_eq!(at(&s19, 9, 16), sys_color(17), "A1's column at the left");
-    assert_eq!((at(&s19, 5, 6), at(&s19, 9, 10)), (0xFFFFFF, 0xFFFFFF), "no box, no line for A");
+    assert_eq!((at(&s19, 5, 6), at(&s19, 9, 8)), (0xFFFFFF, 0xFFFFFF), "no box, no line for A");
     assert_eq!(at(&s, 15, 16), sys_color(17), "indent 30 without TVS_LINESATROOT");
     let s = drawn(&program, TVS_HASBUTTONS | TVS_LINESATROOT, false);
     assert_eq!((at(&s, 9, 16), at(&s, 9, 20)), (0xFFFFFF, 0xFFFFFF), "no lines");
     // (Where it is with lines, #2305: tv2305's "buttons without lines".)
-    assert_eq!((at(&s, 5, 6), at(&s, 13, 14), at(&s, 7, 10)), (sys_color(17), sys_color(17), 0x000000), "A's box at the row's middle");
+    assert_eq!((at(&s, 5, 4), at(&s, 13, 12), at(&s, 7, 8)), (sys_color(17), sys_color(17), 0x000000), "A's box at the row's middle");
 }
 
 /// #746: TVM_SETBKCOLOR and TVM_SETTEXTCOLOR keep their colours,
@@ -148,9 +148,9 @@ fn a_tree_paints_in_the_colours_it_was_given() {
     assert_eq!((at(&s, 150, 200), at(&s, 199, 299)), (back, back), "behind the rows");
     assert!(in_rect(&s, (19, 0, 40, 16), text) > 5, "A's label in the text colour");
     assert_eq!(in_rect(&s, (19, 0, 40, 16), 0x000000), 0, "no black text");
-    // A's box at (5, 6), a minus; A2's at (24, 38), a plus.
-    assert_eq!((at(&s, 5, 6), at(&s, 6, 7), at(&s, 6, 10), at(&s, 7, 10), at(&s, 9, 8)), (sys_color(17), back, back, text, back), "A's button");
-    assert_eq!((at(&s, 24, 38), at(&s, 28, 40), at(&s, 26, 42), at(&s, 25, 39)), (sys_color(17), text, text, back), "A2's button");
+    // A's box at (5, 4), a minus; A2's at (24, 36), a plus.
+    assert_eq!((at(&s, 5, 4), at(&s, 6, 5), at(&s, 6, 10), at(&s, 7, 8), at(&s, 9, 6)), (sys_color(17), back, back, text, back), "A's button");
+    assert_eq!((at(&s, 24, 36), at(&s, 28, 38), at(&s, 26, 40), at(&s, 25, 37)), (sys_color(17), text, text, back), "A2's button");
     assert_eq!((at(&s, 9, 16), at(&s, 9, 17)), (sys_color(17), back), "the dotted lines in the line colour");
     // A1 selected: unfocused, then focused.
     program.send(0x110B, 9, a1);
@@ -166,7 +166,7 @@ fn a_tree_paints_in_the_colours_it_was_given() {
     program.send(0x111D, 0, CLR_NONE);
     program.send(0x111E, 0, CLR_NONE);
     let s = painted(&mut program);
-    assert_eq!((at(&s, 150, 200), at(&s, 6, 7), at(&s, 7, 10)), (sys_color(5), sys_color(5), sys_color(8)), "the system's again");
+    assert_eq!((at(&s, 150, 200), at(&s, 6, 5), at(&s, 7, 8)), (sys_color(5), sys_color(5), sys_color(8)), "the system's again");
     assert!(in_rect(&s, (19, 0, 40, 16), sys_color(8)) > 5, "A's label in COLOR_WINDOWTEXT");
 }
 
@@ -179,7 +179,7 @@ fn a_themed_tree_wears_the_themes_glyphs() {
     let mut program = Program::new(&ctx, 4);
     lines_tree(&mut program);
     let s = drawn(&program, TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT, true);
-    for (state, (x, y)) in [(2, (5, 6)), (1, (24, 38))] {
+    for (state, (x, y)) in [(2, (5, 4)), (1, (24, 36))] {
         let mut glyph = crate::win32::gfx::Surface::new(9, 9, 32);
         let mut p = user::Painter { surface: &mut glyph, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 9, 9)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         p.fill(Rect::new(0, 0, 9, 9), 0xFFFFFF);
@@ -602,8 +602,8 @@ fn tvsorts_coloured_tree_answers_and_paints_as_on_windows() {
         let s = paint_of(&mut program);
         let (back, text, line, red) = (0x10_2040, 0xFF_FF00, crate::win32::gdi::sys_color(17), 0xFF_0000);
         assert_eq!((at(&s, 150, 70), at(&s, 190, 199)), (back, back), "{ptr_size}: the background");
-        assert_eq!((at(&s, 5, 6), at(&s, 6, 7), at(&s, 7, 10), at(&s, 11, 10), at(&s, 9, 8)), (line, back, text, text, back), "{ptr_size}: Night's button, a yellow minus");
-        assert_eq!((at(&s, 5, 54), at(&s, 9, 56), at(&s, 7, 58), at(&s, 6, 55)), (line, text, text, back), "{ptr_size}: Day's button, a yellow plus");
+        assert_eq!((at(&s, 5, 4), at(&s, 6, 5), at(&s, 7, 8), at(&s, 11, 8), at(&s, 9, 6)), (line, back, text, text, back), "{ptr_size}: Night's button, a yellow minus");
+        assert_eq!((at(&s, 5, 52), at(&s, 9, 54), at(&s, 7, 56), at(&s, 6, 53)), (line, text, text, back), "{ptr_size}: Day's button, a yellow plus");
         assert_eq!((at(&s, 9, 16), at(&s, 9, 17)), (line, back), "{ptr_size}: the dotted line");
         for (name, x, y) in [("Night", 19, 0), ("owl", 38, 16), ("Day", 19, 48)] {
             assert!(count_in(&s, (x, y, x + 40, y + 16), text) > 10, "{ptr_size}: {name}'s label in yellow");

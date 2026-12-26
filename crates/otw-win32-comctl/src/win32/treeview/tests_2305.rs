@@ -4,6 +4,9 @@
 //! row's parts lie in comctl32 versions 5 and 6, what the parent is asked
 //! (TVN_GETDISPINFO, WM_CTLCOLOREDIT, WM_NOTIFYFORMAT) and when, how far
 //! an expanded item scrolls the tree, and the classic picture's places.
+//! The lines and buttons of a tree without an image list, in rows of any
+//! height, against `scripts/windows-oracle/tv2305b.c` (run 51919657869;
+//! `testdata/tv2305b-windows.txt` and `tv2305bv6-windows.txt`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -261,16 +264,16 @@ fn the_parents_brush_fills_what_the_rows_leave_free() {
 }
 
 /// The classic picture's places (tv2305, "pictures"; rows 18 high there,
-/// 16 here): the button and the lines' column half an image in with an
-/// image list ("lines and buttons", images of 16: the first row's box
-/// 4..12 across), the middle of the indent without ("buttons without
-/// lines": 5..13); the line from the column's middle to short of the
-/// row's parts; with images, version 5's first of several top items
-/// upside down ("lines and buttons": its box 4..12 down, rows of 18,
-/// where its child's is 24..32 and version 6's first 6..14); the
-/// selected label of a tree with the focus has a focus rectangle, every
-/// other pixel ("kid2 selected with the focus": "TxTxTx" over
-/// "xHHH...HT").
+/// 16 here, whose middle is 8 down, tv2305b's "heights"): the button and
+/// the lines' column half an image in with an image list ("lines and
+/// buttons", images of 16: the first row's box 4..12 across), the middle
+/// of the indent without ("buttons without lines": 5..13); the line from
+/// the column's middle to short of the row's parts; version 5's first of
+/// several top items upside down ("lines and buttons": its box 4..12
+/// down, rows of 18, where its child's is 24..32 and version 6's first
+/// 6..14); the selected label of a tree with the focus has a focus
+/// rectangle, every other pixel ("kid2 selected with the focus":
+/// "TxTxTx" over "xHHH...HT").
 #[test]
 fn the_classic_buttons_and_lines_are_where_windows_draws_them() {
     let ctx = ApiContext::default();
@@ -278,25 +281,114 @@ fn the_classic_buttons_and_lines_are_where_windows_draws_them() {
     lines_tree(&mut program);
     let line = crate::win32::gdi::sys_color(17);
     let style = TVS_HASLINES | TVS_HASBUTTONS | TVS_LINESATROOT;
-    // Without images: A's box 5..13 across, 6..14 down (rows of 16).
+    // Without images: A's box 5..13 across, 4..12 down (rows of 16).
     let s = drawn(&program, style, false);
-    assert_eq!((at(&s, 5, 6), at(&s, 13, 14), at(&s, 4, 6), at(&s, 5, 5)), (line, line, 0xFF_FFFF, 0xFF_FFFF), "no images");
-    // Images of 16: one further left, and upside down in the first row:
-    // its middle 16 - 10 down.
+    assert_eq!((at(&s, 5, 4), at(&s, 13, 12), at(&s, 4, 4), at(&s, 5, 3)), (line, line, 0xFF_FFFF, 0xFF_FFFF), "no images");
+    // Images of 16: one further left.
     ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(IMAGES, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
     program.send(0x1109, 0, IMAGES);
     let s = drawn(&program, style, false);
-    assert_eq!((at(&s, 4, 2), at(&s, 12, 10), at(&s, 3, 2), at(&s, 4, 1)), (line, line, 0xFF_FFFF, 0xFF_FFFF), "images: A's box");
-    assert_eq!((at(&s, 6, 6), at(&s, 10, 6), at(&s, 8, 4)), (0, 0, 0xFF_FFFF), "a minus in its middle");
-    assert_eq!((at(&s, 14, 6), at(&s, 16, 6), at(&s, 18, 6), at(&s, 15, 6)), (line, line, line, 0xFF_FFFF), "the line on to the row's parts");
-    // A1, its child on the second row: the middle 10 down its row.
-    assert_eq!((at(&s, 27, 26), at(&s, 29, 26), at(&s, 28, 26)), (line, line, 0xFF_FFFF), "A1's line at its row's middle");
-    // Version 6: the first row like the others.
+    assert_eq!((at(&s, 4, 4), at(&s, 12, 12), at(&s, 3, 4), at(&s, 4, 3)), (line, line, 0xFF_FFFF, 0xFF_FFFF), "images: A's box");
+    assert_eq!((at(&s, 6, 8), at(&s, 10, 8), at(&s, 8, 6)), (0, 0, 0xFF_FFFF), "a minus in its middle");
+    assert_eq!((at(&s, 14, 8), at(&s, 16, 8), at(&s, 18, 8), at(&s, 15, 8)), (line, line, line, 0xFF_FFFF), "the line on to the row's parts");
+    // A1, its child on the second row: the middle 8 down its row.
+    assert_eq!((at(&s, 27, 24), at(&s, 29, 24), at(&s, 28, 24)), (line, line, 0xFF_FFFF), "A1's line at its row's middle");
+    // Version 6: 3 further right.
     ctx.shared.borrow_mut().uxtheme.themed = true;
     let tree = with_tree(&ctx, program.hwnd, |tree| tree.clone());
     let mut surface = crate::win32::gfx::Surface::new(120, 100, 32);
     let mut p = user::Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 120, 100)), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
     p.fill(Rect::new(0, 0, 120, 100), 0xFF_FFFF);
     draw_lines(&mut p, &tree, style, rows(&tree)[0], 0, 16, false);
-    assert_eq!((at(&surface, 7, 6), at(&surface, 15, 14)), (line, line), "version 6: 3 further right, 6..14 down");
+    assert_eq!((at(&surface, 7, 4), at(&surface, 15, 12)), (line, line), "version 6: 3 further right");
+}
+
+const B5: &str = include_str!("../testdata/tv2305b-windows.txt");
+const B6: &str = include_str!("../testdata/tv2305bv6-windows.txt");
+
+/// tv2305b's tree, as a WinForms TreeView with ShowLines and
+/// ShowRootLines has it: no image list, the top items "Fruit" (expanded,
+/// with two children) and "Vegetables"; its rows drawn `height` high on
+/// a white surface 60 wide.
+fn fruit(v6: bool, height: i32, themed: bool) -> crate::win32::gfx::Surface {
+    let ctx = ApiContext::default();
+    let style = TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS;
+    let mut program = tree(&ctx, v6, style);
+    let top = program.insert(TVI_ROOT, TVI_LAST, "Fruit", 0);
+    program.insert(top, TVI_LAST, "Apple", 0);
+    program.insert(top, TVI_LAST, "Mmm wide pear", 0);
+    program.insert(TVI_ROOT, TVI_LAST, "Vegetables", 0);
+    program.send(0x1102, 2, top);
+    let tree = with_tree(&ctx, program.hwnd, |tree| tree.clone());
+    let shown = rows(&tree);
+    assert_eq!(shown.len(), 4);
+    let size = Rect::new(0, 0, 60, 4 * height);
+    let mut surface = crate::win32::gfx::Surface::new(60, 4 * height, 32);
+    let mut p = user::Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(size), ox: 0, oy: 0, mirror: None, zoom: Default::default() };
+    p.fill(size, 0xFF_FFFF);
+    for (row, &item) in shown.iter().enumerate() {
+        draw_lines(&mut p, &tree, style, item, row as i32 * height, height, themed);
+    }
+    surface
+}
+
+/// tv2305b's "heights", every line kept, in both versions: the same tree
+/// in rows 15 to 31 high, and where the line colour is down the top
+/// items' column, 8 right of it and in the children's lines. A row's
+/// middle is half the row and one more, on a dot counted from the row's
+/// top; the dots are every other pixel from each row's top; version 5
+/// draws the first top item upside down, and version 6's line under it
+/// is half a row long.
+#[test]
+fn the_lines_of_rows_of_any_height_are_where_windows_draws_them() {
+    let line = crate::win32::gdi::sys_color(17);
+    for (v6, data) in [(false, B5), (true, B6)] {
+        let lines = section(data, "heights:");
+        assert_eq!(lines.len(), 48, "twelve heights");
+        for block in lines.chunks(4) {
+            let height: i32 = block[0].trim().strip_prefix("rows of ").unwrap().split(':').next().unwrap().parse().unwrap();
+            let s = fruit(v6, height, false);
+            for windows in &block[1..] {
+                let (what, _) = windows.rsplit_once(':').unwrap();
+                let x: i32 = what.rsplit_once(' ').unwrap().1.parse().unwrap();
+                let dots: Vec<String> = (0..4 * height).filter(|&y| at(&s, x, y) == line).map(|y| y.to_string()).collect();
+                assert_eq!(format!("{what}: {}", dots.join(" ")), *windows, "version 6 {v6}, rows of {height}");
+            }
+        }
+    }
+    assert_eq!([15, 16, 17, 18, 21, 22, 30, 31].map(row_middle), [8, 8, 8, 10, 10, 12, 16, 16]);
+}
+
+/// tv2305b's "winforms" picture, left of the first label (19 across in
+/// version 5, 22 in version 6): the line colour where Windows has it and
+/// nowhere else, and in version 5 the box's minus sign too. The top
+/// items' column is 9 across in version 5 and 12 in version 6, dotted on
+/// the even rows from under the first button down to "Vegetables"; this
+/// is the tree of tests/dotnet_winforms.rs, whose program has version 6.
+/// (Version 6's themed button, 8..16 by 6..14, is the theme's picture:
+/// only its place is compared.)
+#[test]
+fn a_winforms_trees_lines_are_where_windows_draws_them() {
+    let line = crate::win32::gdi::sys_color(17);
+    for (v6, data) in [(false, B5), (true, B6)] {
+        let grid: Vec<&str> = section(data, "case winforms:").into_iter().filter_map(|l| l.split_once(" |")).map(|l| l.1).collect();
+        assert_eq!(grid.len(), 67, "rows 0 to 66");
+        let s = fruit(v6, 18, v6);
+        for (y, windows) in grid.iter().enumerate() {
+            for x in 0..if v6 { 22 } else { 19 } {
+                let (letter, ours) = (windows.as_bytes()[x as usize] as char, at(&s, x, y as i32));
+                if v6 && (8..17).contains(&x) && (6..15).contains(&y) {
+                    assert_ne!(letter, 'W', "the button's place at {x}, {y}");
+                    continue;
+                }
+                assert_eq!(ours == line, letter == 'G', "version 6 {v6}: the line colour at {x}, {y}");
+                if !v6 {
+                    assert_eq!(ours == 0, letter == 'T', "the minus sign at {x}, {y}");
+                }
+            }
+        }
+        // (The column the program test reads: rows 18 to 54.)
+        let x = if v6 { 12 } else { 9 };
+        assert!((18..54).all(|y| at(&s, x, y) == if y % 2 == 0 { line } else { 0xFF_FFFF }), "version 6 {v6}");
+    }
 }

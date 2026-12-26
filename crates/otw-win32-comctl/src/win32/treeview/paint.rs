@@ -23,6 +23,15 @@ pub(super) fn dotted(p: &mut user::Painter<'_>, (x0, y0): (i32, i32), (x1, y1): 
     }
 }
 
+/// How far down a row `height` high its line and its button's middle
+/// are: half the row and one more, on a dot counted from the row's top,
+/// in both versions (#2305; tv2305b, "heights", the children's lines:
+/// 8 down rows of 15, 16 and 17, 10 down rows of 18 to 21, 12 down rows
+/// of 22 to 24, 16 down rows of 30 and 31).
+pub(super) fn row_middle(height: i32) -> i32 {
+    (height / 2 + 1) & !1
+}
+
 /// The lines and the button of the row of `handle` at `depth`, from `top`
 /// `row_height` high, as Wine's TREEVIEW_DrawItemLines draws them like
 /// Windows (#734): none for a top item but with TVS_LINESATROOT. With
@@ -53,37 +62,46 @@ pub(super) fn draw_lines(p: &mut user::Painter<'_>, tree: &TreeView, style: u32,
     // right, 7..15 and 26..34).
     let half = if tree.normal_images != 0 && tree.image_width > 0 { tree.image_width / 2 } else { tree.indent / 2 };
     let x = column(depth) + half;
-    // The row's middle, on a dot (Wine: +2, not +1, matches Windows
-    // pixel for pixel), with lines or without (#2305; tv2305, "buttons
-    // without lines": the boxes 6..14 and 24..32 down, rows of 18).
-    let mut y = (top + row_height / 2 + 2) & !1;
     let bottom = top + row_height;
-    // Version 5 with an image list draws the first of several top items
-    // upside down, its line going down only: the middle as far from the
-    // row's bottom as the others' is from the top (tv2305, "lines and
-    // buttons", images of 16: the box of the first row 4..12 down and
-    // its child's 24..32, rows of 18; "rows 30 high": 10..18 and 42..50;
-    // version 6's first row 6..14; not measured without images, where a
-    // top item alone, "check boxes", has 6..14).
-    if style & TVS_HASLINES != 0 && !tree.v6 && half != tree.indent / 2 && item.parent == 0 && siblings(item, handle) == (false, true) {
-        y = top + row_height - (y - top);
-    }
+    // The first of several top items.
+    let first = item.parent == 0 && siblings(item, handle) == (false, true);
+    // Version 5 draws the first of several top items upside down, its
+    // line going down only: the middle as far from the row's bottom as
+    // the others' is from the top, with an image list or without
+    // (tv2305, "lines and buttons", images of 16: the box of the first
+    // row 4..12 down and its child's 24..32, rows of 18; tv2305b,
+    // "winforms", no images: 4..12 down too, and "heights": the first
+    // row's line 7 down rows of 15, 9 down rows of 17, 14 down rows of
+    // 30; a top item alone, "one top item", has 6..14; version 6's first
+    // row 6..14 either way).
+    let flipped = style & TVS_HASLINES != 0 && !tree.v6 && first;
+    let y = top + if flipped { row_height - row_middle(row_height) } else { row_middle(row_height) };
     if style & TVS_HASLINES != 0 {
         // (From the column's middle towards the row's parts: tv2305,
         // "pictures", dots at 14, 16 and 18 right of the button 4..12.)
         dotted(p, (x, y), (column(depth) + tree.indent, y), line);
         let (before, after) = siblings(item, handle);
+        // The dots are every other pixel from the row's top, whatever
+        // the row's place in the window (tv2305b, "heights", rows of 17:
+        // the top items' column has 17 19 .. 33, then 34 36 .. 50, then
+        // 51 53; "odd rows", scrolled one row: the same from 0).
         if before || item.parent != 0 {
             dotted(p, (x, top), (x, y), line);
         }
         if after {
-            dotted(p, (x, y), (x, bottom + 1), line);
+            // Version 6's first top item's line is half a row long, so
+            // in rows of 17 and 21 it ends two short of the next row's
+            // (tv2305b, "heights", version 6: rows of 17 "4 12 14 17 19",
+            // of 21 "6 14 16 18 21", of 19 "6 14 16 18 19"); version 5's
+            // is counted from the row's bottom (rows of 17: "5 13 15 17").
+            let end = if first && !flipped { (y + row_height / 2).min(bottom) } else { bottom };
+            dotted(p, (x, y), (x, end), line);
         }
         let (mut up, mut up_depth) = (item.parent, depth - 1);
         while let Some(ancestor) = tree.items.get(&up) {
             if siblings(ancestor, up).1 && (lar || up_depth > 0) {
                 let ax = column(up_depth) + half;
-                dotted(p, (ax, top), (ax, bottom + 1), line);
+                dotted(p, (ax, top), (ax, bottom), line);
             }
             (up, up_depth) = (ancestor.parent, up_depth - 1);
         }
