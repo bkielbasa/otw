@@ -705,7 +705,13 @@ fn the_read_only_box_is_returned_in_the_flags() {
 
     let hidden = Request { flags: OFN_HIDEREADONLY | OFN_EXPLORER, ..request };
     let (dialog, _) = open(&ctx, &mut memory, &hidden, 0).unwrap();
-    assert_eq!(controls::dialog_item_of(&ctx, dialog, READ_ONLY_ID), 0);
+    // Hidden, the box is still there (as on Windows, #2316), not ticked.
+    let check = controls::dialog_item_of(&ctx, dialog, READ_ONLY_ID);
+    assert!(check != 0 && !ctx.shared.borrow().gui.window(check).unwrap().visible);
+    let hidden = Request { flags: OFN_HIDEREADONLY | OFN_EXPLORER | OFN_READONLY, ..hidden };
+    let (dialog, _) = open(&ctx, &mut memory, &hidden, 0).unwrap();
+    let check = controls::dialog_item_of(&ctx, dialog, READ_ONLY_ID);
+    assert_eq!(user::send(&ctx, &mut memory, check, BM_GETCHECK, 0, 0), 0, "not ticked while hidden by OFN_HIDEREADONLY");
 }
 
 /// Several files chosen in the list (OFN_ALLOWMULTISELECT, a list of

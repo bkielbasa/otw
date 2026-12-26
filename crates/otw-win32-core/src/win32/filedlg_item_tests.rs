@@ -44,22 +44,27 @@ fn item_dialog(ctx: &ApiContext, memory: &mut Memory, owner: u32, save: bool) ->
 /// the types as wide as it leaves them, the buttons at its right.
 fn assert_laid_out(ctx: &ApiContext, dialog: u32, what: &str) {
     let (cw, ch) = client(ctx, dialog);
-    let (dx, dy) = (cw - 346, ch - 264);
+    let (dx, dy) = (cw - 555, ch - 385);
     let item = |id: u32| place(ctx, controls::dialog_item_of(ctx, dialog, id));
-    assert_eq!(item(FILE_LIST_ID), (8, 36, 330 + dx, 156 + dy), "{what}: the list fills the dialog");
-    assert_eq!(item(FILE_COMBO_ID), (98, 200 + dy, 158 + dx, 22), "{what}: File name");
-    assert_eq!(item(1), (263 + dx, 199 + dy, 75, 23), "{what}: Save");
-    assert_eq!(item(2), (263 + dx, 229 + dy, 75, 23), "{what}: Cancel");
+    assert_eq!(item(FILE_LIST_ID), (99, 36, 450 + dx, 283 + dy), "{what}: the list fills the dialog");
+    assert_eq!(item(FILE_COMBO_ID), (195, 328 + dy, 246 + dx, 22), "{what}: File name");
+    assert_eq!(item(1), (474 + dx, 328 + dy, 75, 23), "{what}: Save");
+    assert_eq!(item(2), (474 + dx, 354 + dy, 75, 23), "{what}: Cancel");
     let types = item(TYPE_ID);
-    assert_eq!((types.0, types.1, types.2), (98, 230 + dy, 158 + dx), "{what}: the types");
-    assert_eq!(item(LOOK_IN_ID).1, 8, "{what}: Look in stays at the top");
-    // Nothing reaches past the client area, and the last row ends 12
+    assert_eq!((types.0, types.1, types.2), (195, 356 + dy, 246 + dx), "{what}: the types");
+    assert_eq!(item(LOOK_IN_ID), (99, 7, 261, 22), "{what}: Look in stays at the top");
+    // Both combo boxes still drop a list with rows after the sizing.
+    for id in [FILE_COMBO_ID, TYPE_ID] {
+        let room = ctx.shared.borrow().gui.window(controls::dialog_item_of(ctx, dialog, id)).unwrap().control.drop_height;
+        assert!(room >= 100, "{what}: the list of {id:#x} has {room} to drop into");
+    }
+    // Nothing reaches past the client area, and the last row ends 8
     // above its bottom, as in the dialog's own size.
     for control in user::children(&ctx.shared.borrow().gui, dialog) {
         let (x, y, w, _) = place(ctx, control);
         assert!(x >= 0 && y >= 0 && x + w <= cw, "{what}: a control at {x},{y} {w} wide in {cw}");
     }
-    assert_eq!(item(2).1 + item(2).3, ch - 12, "{what}: the last row");
+    assert_eq!(item(2).1 + item(2).3, ch - 8, "{what}: the last row");
 }
 
 /// An item dialog comes up half the screen each way (625 x 480 at
@@ -146,7 +151,7 @@ fn an_explorer_style_dialog_comes_up_at_its_owners_client_corner() {
     let (plain, _) = open(&ctx, &mut memory, &request, 0).unwrap();
     let (x, y, w, h) = place(&ctx, plain);
     assert_eq!((x, y), (0, 0), "no owner: the screen's corner");
-    assert_eq!(client(&ctx, plain), (346, 264));
+    assert_eq!((client(&ctx, plain), (w, h)), ((555, 385), (571, 424)), "Windows' size");
 
     let owner = owner_at(&ctx, &mut memory, (700, 320, 1200, 700));
     let corner = user::client_screen_origin(&ctx.shared.borrow().gui, owner);
@@ -217,15 +222,17 @@ fn a_hook_that_measures_a_row_by_cmb13_makes_the_dialog_a_row_taller() {
         }
         let request = read_request(&ctx, &mut memory, OFN, true, true);
         let (dialog, _) = open(&ctx, &mut memory, &request, owner).unwrap();
-        assert_eq!(row.get(), 30, "a row of the dialog: File name's top to the types'");
-        assert_eq!(place(&ctx, dialog), (corner.0, corner.1, plain_w + 1, plain_h + 30), "ptr {ptr}: a row taller, where it was");
-        assert!(plain_h + 30 < 400, "nowhere near the screen's height");
+        // (Windows: "the row is 28; MoveWindow to 572x452",
+        // testdata/filedlg2253-windows.txt.)
+        assert_eq!(row.get(), 28, "a row of the dialog: File name's top to the types'");
+        assert_eq!(place(&ctx, dialog), (corner.0, corner.1, plain_w + 1, plain_h + 28), "ptr {ptr}: a row taller, where it was");
+        assert_eq!((plain_w + 1, plain_h + 28), (572, 452), "as on Windows");
         let types = place(&ctx, controls::dialog_item_of(&ctx, dialog, TYPE_ID));
         assert_eq!(types, plain_types, "the standard controls stay");
-        assert!(types.3 <= 30, "the types' box is a row high, not its list: {types:?}");
+        assert_eq!(types, (195, 356, 246, 21), "the types' box is a row high, not its list");
         // The row below the types is free: nothing of the dialog's shows there.
         let (_, ch) = client(&ctx, dialog);
-        assert!(types.1 + 30 + types.3 <= ch, "room for the program's row");
+        assert!(types.1 + 28 + types.3 <= ch, "room for the program's row");
         let check = controls::dialog_item_of(&ctx, dialog, READ_ONLY_ID);
         assert!(check != 0 && !ctx.shared.borrow().gui.window(check).unwrap().visible, "Read only is there, not shown");
         // Sized later, the controls follow from the grown size.
@@ -249,12 +256,12 @@ fn save_as_never_shows_the_read_only_box() {
         (check != 0, ctx.shared.borrow().gui.window(check).is_some_and(|w| w.visible))
     };
     let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
-    assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, true), (346, 290)), "Open");
+    assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, true), (555, 382)), "Open");
     let (dialog, _) = open(&ctx, &mut memory, &Request { save: true, ..request.clone() }, 0).unwrap();
-    assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, false), (346, 264)), "Save As");
+    assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, false), (555, 385)), "Save As");
     accept_named(&ctx, &mut memory, dialog);
     let (dialog, _) = open(&ctx, &mut memory, &Request { save: true, flags: OFN_EXPLORER | OFN_SHOWHELP, ..request.clone() }, 0).unwrap();
-    assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, false), (346, 290)), "Save As with Help: Help's row");
+    assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, false), (555, 385)), "Save As with Help: Help's row");
 }
 
 /// Save As's hidden box still carries OFN_READONLY through.
@@ -273,7 +280,13 @@ fn file_name_is_cmb13_in_an_explorer_style_dialog_and_edt1_in_an_old_one() {
     let mut memory = Memory::new(4);
     let request = Request { wide: true, file: "C:\\Dokumenty\\".into(), flags: OFN_EXPLORER, ..Request::default() };
     let (dialog, edit) = open(&ctx, &mut memory, &request, 0).unwrap();
-    assert_eq!(controls::dialog_item_of(&ctx, dialog, FILE_COMBO_ID), edit);
+    // cmb13 is a ComboBoxEx32, File name the edit control inside it.
+    let combo = controls::dialog_item_of(&ctx, dialog, FILE_COMBO_ID);
+    let class_and_parent = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.class.clone(), w.parent)).unwrap();
+    assert_eq!(class_and_parent(combo), ("ComboBoxEx32".to_string(), dialog));
+    assert_eq!(class_and_parent(edit), ("Edit".to_string(), combo));
+    // (CBEM_GETEDITCONTROL: what a program asks cmb13 for.)
+    assert_eq!(user::send(&ctx, &mut memory, combo, 0x0407, 0, 0), edit);
     assert_eq!((controls::dialog_item_of(&ctx, dialog, FILE_EDIT_ID), name_edit(&ctx, dialog)), (0, edit));
     memory.write_bytes(0x4_8000, &"wynik.txt\0".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
     for id in [FILE_EDIT_ID, FILE_COMBO_ID] {
@@ -282,7 +295,7 @@ fn file_name_is_cmb13_in_an_explorer_style_dialog_and_edt1_in_an_old_one() {
         assert_eq!(file_name(&ctx, dialog), "wynik.txt", "id {id:#x}");
     }
     assert_eq!(custom_message(&ctx, &mut memory, dialog, CDM_HIDECONTROL, FILE_EDIT_ID, 0), Some(1));
-    assert!(!ctx.shared.borrow().gui.window(edit).unwrap().visible);
+    assert!(!ctx.shared.borrow().gui.window(combo).unwrap().visible);
 
     let old = Request { flags: OFN_ENABLEHOOK, ..request };
     let (dialog, edit) = open(&ctx, &mut memory, &old, 0).unwrap();

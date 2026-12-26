@@ -47,9 +47,10 @@ use crate::win32::{read_cstr_at, ApiContext, GuestMemory};
 /// one has none: its File name is cmb13 (`FILE_COMBO_ID`), and a program
 /// that says edt1 to CDM_SETCONTROLTEXT or CDM_HIDECONTROL means that.
 pub const FILE_EDIT_ID: u32 = 0x480;
-/// File name in an Explorer-style dialog (cmb13; a combo box on Windows,
-/// an edit here). Windows has no edt1 there (filedlg2253.c, #2253): a
-/// hook that measures the dialog's rows takes cmb13's place.
+/// File name in an Explorer-style dialog (cmb13): a ComboBoxEx32 whose
+/// edit control is typed in (`name_edit`) and whose list holds the files
+/// chosen lately (#2316). Windows has no edt1 there (filedlg2253.c,
+/// #2253): a hook that measures the dialog's rows takes cmb13's place.
 pub const FILE_COMBO_ID: u32 = 0x47C;
 /// The file list (lst1).
 pub const FILE_LIST_ID: u32 = 0x460;
@@ -131,7 +132,10 @@ const DS_CONTROL: u32 = 0x400;
 const WM_NOTIFY: u32 = 0x004E;
 const LBN_SELCHANGE: u32 = 1;
 const LBN_DBLCLK: u32 = 2;
+const WS_GROUP: u32 = 0x0002_0000;
 const CBN_SELCHANGE: u32 = 1;
+const CBN_DROPDOWN: u32 = 7;
+const CB_SETITEMHEIGHT: u32 = 0x0153;
 const CB_SETCURSEL: u32 = 0x014E;
 const CB_GETCURSEL: u32 = 0x0147;
 const BM_GETCHECK: u32 = 0x00F0;
@@ -1171,7 +1175,10 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     set_file_name(ctx, dialog, &name);
     let check = controls::dialog_item_of(ctx, dialog, READ_ONLY_ID);
     if check != 0 {
-        user::send(ctx, memory, check, BM_SETCHECK, u32::from(flags & OFN_READONLY != 0), 0);
+        // (An Explorer-style dialog's box is there, hidden, also with
+        // OFN_HIDEREADONLY: not ticked then, as when it was not there.)
+        let ticked = flags & OFN_READONLY != 0 && (split || flags & OFN_HIDEREADONLY == 0);
+        user::send(ctx, memory, check, BM_SETCHECK, u32::from(ticked), 0);
     }
     if split {
         // The template's Read only box and Help as the flags have them.
@@ -1275,7 +1282,13 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
     // OFN_ENABLESIZING (an Explorer-style dialog's): a sizing border.
     let sizing = if request.explorer() && flags & OFN_ENABLESIZING != 0 { user::WS_THICKFRAME } else { 0 };
     let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME | sizing;
-    let (cw, ch) = (346, if third_row { 290 } else { 264 });
+    // Windows' places at 96 DPI (filedlg2314.c, `group controls`, kept
+    // in testdata/filedlg2316-windows.txt): a client area of 555 x 385
+    // (382 with the Read only box and no Help under it); with a third
+    // row the list is 29 lower and File name and the types 29 higher.
+    let help = flags & OFN_SHOWHELP != 0;
+    let (cw, ch) = (555, if read_only_shown && !help { 382 } else { 385 });
+    let up = if third_row { 29 } else { 0 };
     let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
     let (w, h) = (cw + l + r, ch + t + b);
     let (title, title_wide) = titled(caption);
@@ -1328,27 +1341,45 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
             },
         )
     };
-    child(memory, "Static", "Look &in:", 0, (8, 12, 58, 16), LOOK_IN_LABEL_ID);
-    // CBS_DROPDOWNLIST | WS_VSCROLL.
-    child(memory, "ComboBox", "", WS_TABSTOP | 0x3 | user::WS_VSCROLL, (70, 8, 268, 220), LOOK_IN_ID);
+    // (SS_RIGHT | SS_NOTIFY, WS_GROUP: the labels' styles there.)
+    child(memory, "Static", if request.save { "Save &in:" } else { "Look &in:" }, WS_GROUP | 0x102, (6, 11, 86, 13), LOOK_IN_LABEL_ID);
+    // CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL; its field 16 high,
+    // so the combo is 22 (Windows' draws a folder's icon in it).
+    let look_in = child(memory, "ComboBox", "", WS_TABSTOP | 0x203 | user::WS_VSCROLL, (99, 7, 261, 488), LOOK_IN_ID);
+    user::send(ctx, memory, look_in, CB_SETITEMHEIGHT, u32::MAX, 16);
+    // (Left of the list Windows has its bar of places, 6,36 87 x 338,
+    // and right of Look in a toolbar: OTW has neither yet.)
     let several = if flags & OFN_ALLOWMULTISELECT != 0 { LBS_EXTENDEDSEL } else { 0 };
-    child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, (8, 36, 330, 156), FILE_LIST_ID);
-    child(memory, "Static", "File &name:", 0, (8, 204, 86, 16), FILE_LABEL_ID);
-    child(memory, "Edit", "", WS_TABSTOP | 0x80, (98, 200, 158, 22), if request.explorer() { FILE_COMBO_ID } else { FILE_EDIT_ID });
-    child(memory, "Button", if request.save { "&Save" } else { "&Open" }, WS_TABSTOP | 1, (263, 199, 75, 23), 1);
+    child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, (99, 36, 450, 283 - up), FILE_LIST_ID);
+    child(memory, "Static", "File &name:", WS_GROUP | 0x100, (101, 333 - up, 87, 13), FILE_LABEL_ID);
+    if request.explorer() {
+        // cmb13: a ComboBoxEx32 (CBS_DROPDOWN | CBS_AUTOHSCROLL) whose
+        // edit is File name and whose list, filled as it drops, is the
+        // files chosen lately (`fill_recent`); 22 high as Windows'.
+        let name = child(memory, "ComboBoxEx32", "", WS_TABSTOP | 0x42, (195, 328 - up, 246, 241), FILE_COMBO_ID);
+        user::send(ctx, memory, name, CB_SETITEMHEIGHT, u32::MAX, 16);
+    } else {
+        child(memory, "Edit", "", WS_TABSTOP | 0x80, (195, 328 - up, 246, 22), FILE_EDIT_ID);
+    }
     let label = if request.save { "Save as &type:" } else { "Files of &type:" };
-    child(memory, "Static", label, 0, (8, 234, 86, 16), TYPE_LABEL_ID);
-    child(memory, "ComboBox", "", WS_TABSTOP | 0x3 | user::WS_VSCROLL, (98, 230, 158, 160), TYPE_ID);
-    child(memory, "Button", "Cancel", WS_TABSTOP, (263, 229, 75, 23), 2);
-    if flags & OFN_HIDEREADONLY == 0 {
-        // BS_AUTOCHECKBOX, ticked with OFN_READONLY.
-        let check = child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, (98, 260, 158, 18), READ_ONLY_ID);
+    child(memory, "Static", label, WS_GROUP | 0x100, (101, 359 - up, 87, 13), TYPE_LABEL_ID);
+    child(memory, "ComboBox", "", WS_TABSTOP | 0x203 | user::WS_VSCROLL, (195, 356 - up, 246, 160), TYPE_ID);
+    // The Read only box (BS_AUTOCHECKBOX, ticked with OFN_READONLY) and
+    // Help are always there, hidden when not shown, as on Windows; an
+    // old-style hook's dialog has them only when asked for.
+    if request.explorer() || flags & OFN_HIDEREADONLY == 0 {
+        let check = child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, (195, 353, 240, 13), READ_ONLY_ID);
         if !read_only_shown {
             user::show_window(ctx, memory, check, 0);
         }
     }
-    if flags & OFN_SHOWHELP != 0 {
-        child(memory, "Button", "&Help", WS_TABSTOP, (263, 259, 75, 23), HELP_ID);
+    child(memory, "Button", if request.save { "&Save" } else { "&Open" }, WS_GROUP | WS_TABSTOP | 1, (474, 328 - up, 75, 23), 1);
+    child(memory, "Button", "Cancel", WS_GROUP | WS_TABSTOP, (474, 354 - up, 75, 23), 2);
+    if request.explorer() || help {
+        let button = child(memory, "Button", "&Help", WS_GROUP | WS_TABSTOP, (474, 354, 75, 23), HELP_ID);
+        if !help {
+            user::show_window(ctx, memory, button, 0);
+        }
     }
     dialog
 }
@@ -1562,7 +1593,13 @@ pub fn resized(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wpar
         let (x, y, cw, ch) = place(ctx, control);
         if y > view_bottom {
             match id {
-                FILE_EDIT_ID | FILE_COMBO_ID | TYPE_ID => resize(ctx, memory, control, x, y + dy, cw + dx, ch),
+                // (A combo box's height here is its field's and its
+                // list's room: sized to the field alone its list would
+                // drop with no row.)
+                FILE_EDIT_ID | FILE_COMBO_ID | TYPE_ID => {
+                    let room = ctx.shared.borrow().gui.window(control).map_or(0, |w| w.control.drop_height);
+                    resize(ctx, memory, control, x, y + dy, cw + dx, ch + room);
+                }
                 1 | 2 | HELP_ID => move_to(ctx, memory, control, x + dx, y + dy),
                 _ => move_to(ctx, memory, control, x, y + dy),
             }
@@ -1760,14 +1797,43 @@ pub fn type_index(ctx: &ApiContext, dialog: u32) -> Option<u32> {
     with_state(ctx, dialog, |s| filter_index_out(s)).flatten()
 }
 
-/// A dialog's File name: cmb13 in an Explorer-style one, edt1 in an
-/// old-style one (a template's too).
+/// A dialog's File name, the edit control typed in: the one of cmb13 (a
+/// ComboBoxEx32) in an Explorer-style dialog, edt1 in an old-style one
+/// (a template's too).
 pub fn name_edit(ctx: &ApiContext, dialog: u32) -> u32 {
     match controls::dialog_item_of(ctx, dialog, FILE_COMBO_ID) {
         0 => controls::dialog_item_of(ctx, dialog, FILE_EDIT_ID),
-        combo => combo,
+        combo => ctx.shared.borrow().gui.window(combo).map(|w| w.control.combo_edit).filter(|&edit| edit != 0).unwrap_or(combo),
     }
 }
+
+/// File name's list drops (CBN_DROPDOWN of cmb13): it is filled then,
+/// with the files chosen lately that the type shown lists, whole paths,
+/// the latest first, 20 at most (filedlg2314.c, groups names and
+/// names2; until it drops the list is empty).
+fn fill_recent(ctx: &ApiContext, dialog: u32) {
+    let combo = controls::dialog_item_of(ctx, dialog, FILE_COMBO_ID);
+    let Some(patterns) = with_state(ctx, dialog, |s| patterns(s)) else {
+        return;
+    };
+    let names = recent_of(&filedlg_kept::names(ctx), &patterns);
+    // (A combo box's items are its list window's, #861. Not through
+    // CB_RESETCONTENT, which empties the field too.)
+    let list = controls::list_of(ctx, combo);
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(list) {
+        window.control.items = names.iter().map(|name| controls::list_item(name.encode_utf16().collect(), 0)).collect();
+        window.control.selected = -1;
+    }
+}
+
+/// Of the files chosen lately (`names`, the latest first), those whose
+/// name one of `patterns` matches: 20 at most.
+fn recent_of(names: &[String], patterns: &[String]) -> Vec<String> {
+    names.iter().filter(|path| patterns.iter().any(|pattern| pattern_matches(pattern, file_part(path)))).take(RECENT_SHOWN).cloned().collect()
+}
+
+/// How many files File name's list shows at most.
+const RECENT_SHOWN: usize = 20;
 
 /// The control a hook means by `id` in CDM_SETCONTROLTEXT and
 /// CDM_HIDECONTROL: File name for edt1 where the dialog has cmb13.
@@ -1852,6 +1918,7 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: 
     match (id, code) {
         (1, _) => accept(ctx, memory, dialog),
         (2, _) => controls::end_dialog_with(ctx, dialog, 2),
+        (FILE_COMBO_ID, CBN_DROPDOWN) => fill_recent(ctx, dialog),
         (FILE_LIST_ID, LBN_SELCHANGE) => selection_changed(ctx, memory, dialog),
         (FILE_LIST_ID, LBN_DBLCLK) => match selected_entry(ctx, dialog) {
             Some((name, true)) => {
@@ -2148,6 +2215,10 @@ fn conclude(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, paths: 
             filedlg_kept::keep_folder(ctx, client, folder);
         }
     }
+    // And File name's list has the files chosen (`fill_recent`).
+    if state.kept.is_some() {
+        filedlg_kept::keep_names(ctx, &choice.paths);
+    }
     with_state(ctx, dialog, |s| s.chosen = Some(choice));
     controls::end_dialog_with(ctx, dialog, 1);
 }
@@ -2276,3 +2347,7 @@ mod folder_tests;
 #[cfg(test)]
 #[path = "filedlg_placed_tests.rs"]
 mod placed_tests;
+
+#[cfg(test)]
+#[path = "filedlg_layout_tests.rs"]
+mod layout_tests;

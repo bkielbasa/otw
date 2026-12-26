@@ -13,6 +13,8 @@
 //!   template have another of their own.
 //! * Where an item dialog was and how big when it closed (`Places`,
 //!   #2315), by the same program name or GUID.
+//! * The files chosen lately, the user's in every program (`names`,
+//!   #2316): File name's list.
 //!
 //! Windows keeps this in the user's registry hive; so does OTW, under a
 //! key of its own (`Software\OTW\FileDialogs` of the user's hive): it
@@ -42,6 +44,10 @@ pub enum Client {
 
 const FOLDERS: &str = "Software\\OTW\\FileDialogs\\Folders";
 const PLACES: &str = "Software\\OTW\\FileDialogs\\Places";
+const RECENT: &str = "Software\\OTW\\FileDialogs\\Recent";
+/// The value of `RECENT` that holds the files' paths, a line each.
+const NAMES: &str = "Files";
+const NAMES_KEPT: usize = 200;
 const REG_BINARY: u32 = 3;
 
 /// A GUID as text: `{6C1F2314-0001-4E5A-9110-231400000001}`.
@@ -173,6 +179,27 @@ pub fn keep_place(ctx: &ApiContext, client: &Client, save: bool, place: Place, o
     let mut all = places(ctx, client);
     all.closed(save, place, open_least);
     set_value(ctx, PLACES, client, &all.bytes());
+}
+
+/// The files chosen lately in the user's file dialogs, whole paths, the
+/// latest first: what File name's list shows (#2316; filedlg2314.c,
+/// groups names and names2: every program's and every kind of dialog's,
+/// a file chosen again moves to the front). Windows shows 20 of a type;
+/// how many it keeps in all was not measured, OTW keeps `NAMES_KEPT`.
+pub fn names(ctx: &ApiContext) -> Vec<String> {
+    let data = registry::query(&key(ctx, RECENT), NAMES).filter(|(kind, _)| *kind == REG_BINARY).map(|(_, data)| data);
+    data.and_then(|data| String::from_utf8(data).ok()).map(|text| text.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// Files were chosen: `paths`, in the order given.
+pub fn keep_names(ctx: &ApiContext, paths: &[String]) {
+    let mut all = names(ctx);
+    for path in paths.iter().filter(|p| !p.is_empty() && !p.contains('\n')) {
+        all.retain(|kept| kept.to_lowercase() != path.to_lowercase());
+        all.insert(0, path.clone());
+    }
+    all.truncate(NAMES_KEPT);
+    registry::set(&key(ctx, RECENT), NAMES, REG_BINARY, all.join("\n").as_bytes());
 }
 
 /// IFileDialog::ClearClientData: what `client`'s dialogs kept is gone.

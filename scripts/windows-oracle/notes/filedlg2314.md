@@ -5,13 +5,14 @@ prints: "Which folder a file dialog opens in when the program names none: the it
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/filedlg2314-windows.txt
   - crates/otw-win32-core/src/win32/testdata/filedlg2315-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/filedlg2316-windows.txt
 ---
 
 # filedlg2314: `filedlg2314.c`
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `filedlg2314.c` (`cl /MT filedlg2314.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib advapi32.lib comctl32.lib`), 64-bit, run by `filedlg2314.yml` on branch `ci-2314`, Windows Server 2025 and 2022 in a matrix | Each round shows one dialog. A second thread waits for its window (told by the first OnFolderChange or CDN_INITDONE, else found among the thread's windows), prints what the round is about 1.2 s after it is visible, and closes it with WM_CLOSE, or accepts it with WM_COMMAND IDOK from its default button (the name was given before it came up). Each group of rounds runs from a copy of the program with a name of its own, since what Windows keeps belongs to the program's file name; `folder2`, `place-again`, `initdir-again` and `kind-again` are a second copy or the same copy started again. The probe makes its folders itself: `C:\fd2314\a`, `b`, `c` (a text file in each), `cwd-txt` (a text file) and `cwd-empty`. | `crates/otw-win32-core/src/win32/testdata/filedlg2314-windows.txt` (Server 2025's: the folder each dialog of the groups `folder`, `folder2`, `classic`, `classic-empty`, `nohook`, `initdir`, `initdir-again` and `initdir2` opened in; whole lines of the output); `crates/otw-win32-core/src/win32/testdata/filedlg2315-windows.txt` (where each item dialog of the groups `place`, `place-again`, `kind`, `kind-again`, `kind2` and `kind3` came up and was closed, after `filedlg2253.c`'s rounds seq-1 to seq-9 of run 51858480066) |
+| `filedlg2314.c` (`cl /MT filedlg2314.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib advapi32.lib comctl32.lib`), 64-bit, run by `filedlg2314.yml` on branch `ci-2314`, Windows Server 2025 and 2022 in a matrix | Each round shows one dialog. A second thread waits for its window (told by the first OnFolderChange or CDN_INITDONE, else found among the thread's windows), prints what the round is about 1.2 s after it is visible, and closes it with WM_CLOSE, or accepts it with WM_COMMAND IDOK from its default button (the name was given before it came up). Each group of rounds runs from a copy of the program with a name of its own, since what Windows keeps belongs to the program's file name; `folder2`, `place-again`, `initdir-again` and `kind-again` are a second copy or the same copy started again. The probe makes its folders itself: `C:\fd2314\a`, `b`, `c` (a text file in each), `cwd-txt` (a text file) and `cwd-empty`. | `crates/otw-win32-core/src/win32/testdata/filedlg2314-windows.txt` (Server 2025's: the folder each dialog of the groups `folder`, `folder2`, `classic`, `classic-empty`, `nohook`, `initdir`, `initdir-again` and `initdir2` opened in; whole lines of the output); `crates/otw-win32-core/src/win32/testdata/filedlg2315-windows.txt` (where each item dialog of the groups `place`, `place-again`, `kind`, `kind-again`, `kind2` and `kind3` came up and was closed, after `filedlg2253.c`'s rounds seq-1 to seq-9 of run 51858480066); `crates/otw-win32-core/src/win32/testdata/filedlg2316-windows.txt` (the groups `controls`, `names` and `names2`: the Explorer-style dialog's controls and File name's list) |
 
 Run 51863868633 (2026-12-26), branch `ci-2314`, is the one kept. (Runs
 51862182733 and 51862919247, the same day, were the probe with fewer
@@ -88,7 +89,42 @@ SetWindowPos and closes it with WM_CLOSE, so every one was cancelled):
 * WM_GETMINMAXINFO (filedlg2253.c): ptMinTrackSize 625 x 182 for Save
   As and 625 x 306 for Open, ptMaxTrackSize the work area's size.
 
+What it settled about the Explorer-style dialog (#2316; GetOpenFileNameW
+/ GetSaveFileNameW with a hook, 96 DPI, the font MS Shell Dlg -11):
+
+* The window is 571 x 424, its client area 555 x 385; an Open dialog
+  that shows the Read only box without Help is 571 x 421 (555 x 382).
+* Without a third row (Save As without Help; Open with OFN_HIDEREADONLY
+  and no Help; with OFN_ALLOWMULTISELECT the same): Look in's label
+  (stc4) 6,11 86 x 13, Look in (cmb2) 99,7 261 x 22, the list (lst1,
+  hidden under the folder view) 99,36 450 x 283, File name's label
+  (stc3) 101,333 87 x 13, File name (cmb13) 195,328 246 x 22, the
+  types' label (stc2) 101,359, the types (cmb1) 195,356 246 x 21, Open /
+  Save 474,328 75 x 23, Cancel 474,354. The Read only box (chx1,
+  195,353 240 x 13) and Help (474,354) are always there, hidden.
+* With a third row (the Read only box shown, or OFN_SHOWHELP; Save As
+  never shows the box, #2253): the list is 254 high and File name, the
+  types, Open and Cancel are 29 higher (299, 327, 299, 325); the box
+  and Help stay at 353 and 354.
+* cmb13 is a ComboBoxEx32 (style CBS_DROPDOWN | CBS_AUTOHSCROLL,
+  extended style 0x40, no image list) holding a ComboBox with the same
+  id and that an Edit with the same id (198,333 224 x 14); its field is
+  16 high. The label says "Save &in:" in Save As.
+* Beside these Windows has a toolbar right of Look in (372,7 120 x 23,
+  id 0x440), a bar of places left of the list (6,36 87 x 338, id 0x4A0),
+  and the folder view (SHELLDLL_DefView, id 0x461) over lst1.
+* File name's list is empty (CB_GETCOUNT 0) until it is dropped; then
+  it holds whole paths of the files chosen lately in file dialogs, the
+  latest first: of every program of the user's, of item dialogs and of
+  hooked ones alike, a file chosen again once, at the front; only those
+  the type shown lists (`*.txt`: no `two.log`; `*.*`: all); 20 at most
+  (`m5`, after 27 more were chosen).
+
+Not measured: other DPIs, a dialog with OFN_ENABLESIZING beyond what
+`filedlg2253.c` printed, how many files Windows keeps in all.
+
 Tests that replay it: `filedlg_folder_tests.rs` (every kept round shown
 in OTW in its order, the folder compared), `filedlg_kept_tests.rs`,
 `filedlg_place_tests.rs` (every kept place), `filedlg_placed_tests.rs`,
-all in `crates/otw-win32-core/src/win32/`.
+`filedlg_layout_tests.rs` (every kept dialog's controls, File name's
+list round by round), all in `crates/otw-win32-core/src/win32/`.
