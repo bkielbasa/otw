@@ -16,6 +16,9 @@ pub(super) fn write_new_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, out:
     let _ = memory.write_ptr_at(out.into(), u64::from(at));
 }
 
+/// TOKEN_SOURCE's SourceIdentifier (a LUID).
+const TOKEN_SOURCE_ID: u64 = 0x0001_0000;
+
 /// What GetTokenInformation returns for an information class, laid out
 /// at `base`; `None` for a class it does not answer.
 pub fn token_information(token: &Token, class: u32, base: u64, ptr: u32) -> Option<Vec<u8>> {
@@ -39,6 +42,15 @@ pub fn token_information(token: &Token, class: u32, base: u64, ptr: u32) -> Opti
             let acl = token.limits.default_dacl.clone().unwrap_or_else(|| super::super::acl::build(&super::super::private::default_dacl(token)));
             let mut out = (base + u64::from(ptr)).to_le_bytes()[..ptr as usize].to_vec();
             out.extend_from_slice(&acl);
+            Some(out)
+        }
+        // TokenSource (#2371, `obj2369.c`): who made the token, eight
+        // characters ("User32 " and a NUL for a logon at the screen, also
+        // of a copy), and the source's own LUID, which is not zero (its
+        // value is the logon's: one fixed here).
+        7 => {
+            let mut out = b"User32 \0".to_vec();
+            out.extend_from_slice(&TOKEN_SOURCE_ID.to_le_bytes());
             Some(out)
         }
         // TokenType: primary 1, impersonation 2.

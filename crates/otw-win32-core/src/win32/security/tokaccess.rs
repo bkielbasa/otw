@@ -41,35 +41,85 @@ const READ_CONTROL: u32 = 0x0002_0000;
 /// GetTokenInformation's class TokenSource.
 const TOKEN_SOURCE: u32 = 7;
 
-/// What opening a token asking for `desired` grants; None:
-/// ERROR_ACCESS_DENIED.
-pub fn on_open(desired: u32) -> Option<u32> {
-    const GENERIC: u32 = 0xF000_0000;
-    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
-    let plain = desired & !(GENERIC | MAXIMUM_ALLOWED);
-    if plain & !TOKEN_ALL_ACCESS != 0 {
-        return None;
-    }
-    let mut granted = plain;
-    // (Read, write, execute, all and MAXIMUM_ALLOWED.)
+const GENERIC: u32 = 0xF000_0000;
+const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+const ACCESS_SYSTEM_SECURITY: u32 = 0x0100_0000;
+const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
+/// What a token's handle may have: its rights and SYNCHRONIZE, which
+/// DuplicateTokenEx grants when asked (#2371).
+const HANDLE_RIGHTS: u32 = 0x001F_01FF;
+
+/// What the generic rights and MAXIMUM_ALLOWED among `desired` are of a
+/// token's: read, write, execute, all.
+fn mapped(desired: u32) -> u32 {
+    let mut granted = 0;
     for (bit, rights) in [(0x8000_0000, 0x0002_001A), (0x4000_0000, 0x0002_01E0), (0x2000_0000, 0x0002_0005), (0x1000_0000 | MAXIMUM_ALLOWED, TOKEN_ALL_ACCESS)] {
         if desired & bit != 0 {
             granted |= rights;
         }
     }
-    (granted != 0).then_some(granted)
+    granted
+}
+
+/// What opening a token asking for `desired` grants (OpenProcessToken,
+/// OpenThreadToken and NTDLL's four, `obj2369.c`), or the error:
+/// ERROR_PRIVILEGE_NOT_HELD for ACCESS_SYSTEM_SECURITY, else
+/// ERROR_ACCESS_DENIED.
+pub fn on_open(desired: u32) -> Result<u32, u32> {
+    if desired & ACCESS_SYSTEM_SECURITY != 0 {
+        return Err(ERROR_PRIVILEGE_NOT_HELD);
+    }
+    let plain = desired & !(GENERIC | MAXIMUM_ALLOWED);
+    if plain & !TOKEN_ALL_ACCESS != 0 {
+        return Err(ERROR_ACCESS_DENIED);
+    }
+    match plain | mapped(desired) {
+        0 => Err(ERROR_ACCESS_DENIED),
+        granted => Ok(granted),
+    }
+}
+
+/// What DuplicateTokenEx asked for `desired` grants its new handle, the
+/// source's handle having `source` (#2371, `obj2369.c`'s "dup-ex"
+/// lines): the source's when nothing is asked; else what is asked of a
+/// token's rights and the standard ones (SYNCHRONIZE too, and rights the
+/// source's handle has not), the bits that are no right dropped (a
+/// handle with none may come of it), every right of a token for
+/// MAXIMUM_ALLOWED whatever is asked with it. ACCESS_SYSTEM_SECURITY:
+/// ERROR_PRIVILEGE_NOT_HELD.
+pub fn on_duplicate(source: u32, desired: u32) -> Result<u32, u32> {
+    if desired & ACCESS_SYSTEM_SECURITY != 0 {
+        return Err(ERROR_PRIVILEGE_NOT_HELD);
+    }
+    Ok(match desired {
+        0 => source,
+        desired if desired & MAXIMUM_ALLOWED != 0 => TOKEN_ALL_ACCESS,
+        desired => (desired & HANDLE_RIGHTS) | mapped(desired),
+    })
+}
+
+/// Whether a handle with `access` to a process (`thread` false) or a
+/// thread lets its token be opened: PROCESS_QUERY_INFORMATION or
+/// PROCESS_QUERY_LIMITED_INFORMATION, THREAD_QUERY_INFORMATION or
+/// THREAD_QUERY_LIMITED_INFORMATION (#2371).
+pub fn may_open_through(access: u32, thread: bool) -> bool {
+    access & if thread { 0x0040 | 0x0800 } else { 0x0400 | 0x1000 } != 0
 }
 
 /// The access of the process's token handle `handle`; None for a handle
 /// that is no token's (a pseudo-handle too: it has every right).
 pub fn granted(ctx: &ApiContext, handle: u32) -> Option<u32> {
     super::handles::target(ctx, handle)?;
-    Some(crate::win32::sync::access::of(ctx, handle) & TOKEN_ALL_ACCESS)
+    let access = crate::win32::sync::access::of(ctx, handle);
+    // (None kept: every right of a token.)
+    let every = access & crate::win32::sync::access::ALL_ACCESS == crate::win32::sync::access::ALL_ACCESS;
+    Some(if every { TOKEN_ALL_ACCESS } else { access & HANDLE_RIGHTS })
 }
 
 /// The process's new token handle `handle` has `granted`.
 pub fn keep(ctx: &ApiContext, handle: u32, granted: u32) {
-    crate::win32::sync::access::set(ctx, handle, granted & TOKEN_ALL_ACCESS);
+    crate::win32::sync::access::set(ctx, handle, granted & HANDLE_RIGHTS);
 }
 
 /// Whether `handle` is a token's without every right of `rights`.

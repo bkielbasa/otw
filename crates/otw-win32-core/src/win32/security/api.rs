@@ -316,17 +316,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // OpenProcessToken(process, access, &token).
         "OpenProcessToken" => {
+            // (No place for the token: ERROR_NOACCESS, #2371.)
             if w(2) == 0 {
-                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+                return Some(ApiOutcome::new(fail(ctx, NOACCESS), count));
             }
             let me = ctx.shared.borrow().pid;
             let pid = if args[0] == u32::MAX { Some(me) } else { crate::win32::sync::process_id(ctx, args[0]) };
             let Some(pid) = pid else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
-            // The handle has the rights asked for (`tokaccess`, #2335).
-            let Some(granted) = super::tokaccess::on_open(args[1]) else {
-                return Some(ApiOutcome::new(fail(ctx, ACCESS_DENIED), count));
+            // The process's handle may query it (#2371), and the token's
+            // has the rights asked for (`tokaccess`, #2335).
+            let through = super::tokaccess::may_open_through(crate::win32::sync::access::of(ctx, args[0]), false);
+            let granted = match super::tokaccess::on_open(args[1]) {
+                Ok(granted) if through || args[0] == u32::MAX => granted,
+                Ok(_) => return Some(ApiOutcome::new(fail(ctx, ACCESS_DENIED), count)),
+                Err(error) => return Some(ApiOutcome::new(fail(ctx, error), count)),
             };
             let Some(handle) = super::handles::process_handle(ctx, pid) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));
@@ -342,17 +347,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some((pid, thread)) = thread_of(ctx, args[0]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
-            match super::handles::thread_token(pid, thread) {
+            // The thread's handle may query it; a thread that impersonates
+            // no one has none whatever is asked; then the handle has the
+            // rights asked for, as OpenProcessToken's (#2371).
+            if args[0] != u32::MAX - 1 && !super::tokaccess::may_open_through(crate::win32::sync::access::of(ctx, args[0]), true) {
+                return Some(ApiOutcome::new(fail(ctx, ACCESS_DENIED), count));
+            }
+            match (super::handles::thread_token(pid, thread), super::tokaccess::on_open(args[1])) {
+                (None, _) => fail(ctx, NO_TOKEN),
                 // ERROR_CANT_OPEN_ANONYMOUS (pipeimp2210.c, #2210).
-                Some(token) if token.limits.impersonation == Some(0) => fail(ctx, 1347),
-                Some(token) => match super::handles::new_handle(ctx, token) {
+                (Some(token), _) if token.limits.impersonation == Some(0) => fail(ctx, 1347),
+                (Some(_), Err(error)) => fail(ctx, error),
+                (Some(token), Ok(granted)) => match super::handles::new_handle(ctx, token) {
                     Some(handle) => {
+                        super::tokaccess::keep(ctx, handle, granted);
                         let _ = memory.write_ptr_at(w(3), u64::from(handle));
                         1
                     }
                     None => fail(ctx, NO_SYSTEM_RESOURCES),
                 },
-                None => fail(ctx, NO_TOKEN),
             }
         }
         // GetTokenInformation(token, class, buffer, length, &needed).
@@ -1294,11 +1307,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             token.limits.impersonation = (!primary).then_some(level);
             // DuplicateToken's handle may impersonate and query;
             // DuplicateTokenEx's has what was asked, the source's when
-            // that is nothing (`tokaccess`, #2335).
-            let granted = match (name, args[1]) {
-                ("DuplicateToken", _) => super::tokaccess::TOKEN_IMPERSONATE | super::tokaccess::TOKEN_QUERY,
-                (_, 0) => super::tokaccess::granted(ctx, args[0]).unwrap_or(super::tokaccess::TOKEN_ALL_ACCESS),
-                (_, desired) => super::tokaccess::on_open(desired).unwrap_or(super::tokaccess::TOKEN_ALL_ACCESS),
+            // that is nothing (`tokaccess`, #2335, #2371).
+            let granted = if name == "DuplicateToken" {
+                super::tokaccess::TOKEN_IMPERSONATE | super::tokaccess::TOKEN_QUERY
+            } else {
+                let source = super::tokaccess::granted(ctx, args[0]).unwrap_or(super::tokaccess::TOKEN_ALL_ACCESS);
+                match super::tokaccess::on_duplicate(source, args[1]) {
+                    Ok(granted) => granted,
+                    Err(error) => return Some(ApiOutcome::new(fail(ctx, error), count)),
+                }
             };
             let Some(handle) = super::handles::new_handle(ctx, token) else {
                 return Some(ApiOutcome::new(fail(ctx, NO_SYSTEM_RESOURCES), count));

@@ -20,7 +20,6 @@ const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
 const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
-const STATUS_NO_TOKEN: u32 = 0xC000_007C;
 const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -113,19 +112,6 @@ fn slot(ctx: &ApiContext) -> u32 {
 
 pub(crate) fn free(ctx: &ApiContext, at: u32) {
     ctx.shared.borrow_mut().heap.free(at);
-}
-
-/// The pointer-sized value in `slot` to the program's `out` (its whole
-/// address), if any; the slot freed.
-fn give_slot(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u32, out: Option<u64>) {
-    if slot == 0 {
-        return;
-    }
-    if let Some(out) = out.filter(|&out| out != 0) {
-        let value = memory.read_ptr(slot).unwrap_or(0);
-        let _ = memory.write_ptr_at(out, value);
-    }
-    free(ctx, slot);
 }
 
 /// A slot for what a call gives through the program's out pointer `out`,
@@ -238,27 +224,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             done(STATUS_SUCCESS)
         }
         // (process, access, [attributes,] &token).
+        // The handle's access, the statuses and the Ex calls' OBJ_INHERIT:
+        // `tokopen` (#2371).
         "NtOpenProcessToken" | "NtOpenProcessTokenEx" => {
-            let out = if name == "NtOpenProcessToken" { arg(2) } else { arg(3) };
+            let (out, attributes) = if name == "NtOpenProcessToken" { (arg(2), 0) } else { (arg(3), p(2)) };
             let token = slot_for(ctx, out);
             let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenProcessToken", &[p(0), p(1), token]) != 0; // guard: values (a handle, the access, OTW's slot)
-            give_slot(ctx, memory, token, opened.then_some(out));
-            done(if opened { STATUS_SUCCESS } else { STATUS_INVALID_HANDLE })
+            done(crate::win32::tokopen::opened(ctx, memory, opened, p(0), token, out, attributes))
         }
         // (thread, access, as self, [attributes,] &token).
         "NtOpenThreadToken" | "NtOpenThreadTokenEx" => {
-            let out = if name == "NtOpenThreadToken" { arg(3) } else { arg(4) };
+            let (out, attributes) = if name == "NtOpenThreadToken" { (arg(3), 0) } else { (arg(4), p(3)) };
             let token = slot_for(ctx, out);
-            let opened = win32(ctx, memory, "ADVAPI32.dll", "OpenThreadToken", &[p(0), p(1), p(2), token]) != 0; // guard: values (a handle, the access, a BOOL, OTW's slot)
-            give_slot(ctx, memory, token, opened.then_some(out));
-            if opened {
-                return done(STATUS_SUCCESS);
-            }
-            done(match last_error(ctx) {
-                1008 => STATUS_NO_TOKEN,
-                1347 => 0xC000_00A6, // STATUS_CANT_OPEN_ANONYMOUS
-                _ => STATUS_INVALID_HANDLE,
-            })
+            let opened = out != 0 && win32(ctx, memory, "ADVAPI32.dll", "OpenThreadToken", &[p(0), p(1), p(2), token]) != 0; // guard: values (a handle, the access, a BOOL, OTW's slot)
+            done(crate::win32::tokopen::opened(ctx, memory, opened, p(0), token, out, attributes))
         }
         // (thread, class, information, length): ThreadImpersonationToken
         // (5) is SetThreadToken; the rest (hiding from debuggers, …) is

@@ -153,10 +153,7 @@ impl Process {
         };
         let mut line = format!("open {access:#010x}: granted={:#08x}", self.granted_of(h));
         line += &format!(" user={}", self.res("GetTokenInformation", &[h, 1, INFO, 256, LEN]));
-        // (OTW has no TokenSource to give, ERROR_INVALID_PARAMETER where
-        // Windows gives it: what is replayed is whether it is refused.)
-        let source = self.res("GetTokenInformation", &[h, 7, INFO, 256, LEN]);
-        line += &format!(" source={}", if source == "err 87" { "ok" } else { source.as_str() });
+        line += &format!(" source={}", self.res("GetTokenInformation", &[h, 7, INFO, 256, LEN]));
         line += &format!(" type={}", self.res("GetTokenInformation", &[h, 8, INFO, 256, LEN]));
         line += &format!(" duplicate={}", self.copy("DuplicateToken", &[h, 2, COPY]));
         line += &format!(" duplicate-ex={}", self.copy("DuplicateTokenEx", &[h, 0, 0, 2, 2, COPY]));
@@ -254,11 +251,35 @@ fn token_handles_in_a_64_bit_process_as_on_windows() {
 
 #[test]
 fn what_an_open_grants() {
-    assert_eq!(on_open(0), None);
-    assert_eq!(on_open(0x200), None);
-    assert_eq!(on_open(0x0010_0000), None, "SYNCHRONIZE is no right of a token");
-    assert_eq!(on_open(0x8000_0000), Some(0x0002_001A));
-    assert_eq!(on_open(0x4000_0000), Some(0x0002_01E0));
-    assert_eq!(on_open(0x2000_0000), Some(0x0002_0005));
-    assert_eq!(on_open(0x0200_0000), Some(TOKEN_ALL_ACCESS));
+    assert_eq!(on_open(0), Err(5));
+    assert_eq!(on_open(0x200), Err(5));
+    assert_eq!(on_open(0x0010_0000), Err(5), "SYNCHRONIZE is no right of a token");
+    assert_eq!(on_open(0x0200_0200), Err(5), "nor is 0x200 with MAXIMUM_ALLOWED");
+    assert_eq!(on_open(0x0100_0000), Err(1314), "ACCESS_SYSTEM_SECURITY needs a privilege");
+    assert_eq!(on_open(0x8000_0000), Ok(0x0002_001A));
+    assert_eq!(on_open(0x4000_0000), Ok(0x0002_01E0));
+    assert_eq!(on_open(0x2000_0000), Ok(0x0002_0005));
+    assert_eq!(on_open(0x0200_0000), Ok(TOKEN_ALL_ACCESS));
+}
+
+/// DuplicateTokenEx drops what OpenProcessToken refuses (#2371).
+#[test]
+fn what_a_duplicate_grants() {
+    assert_eq!(on_duplicate(0xA, 0), Ok(0xA), "nothing asked: the source's");
+    assert_eq!(on_duplicate(0xA, 0x200), Ok(0), "a bit that is no right: a handle with none");
+    assert_eq!(on_duplicate(0xA, 0xFFFF), Ok(0x1FF));
+    assert_eq!(on_duplicate(0xA, 0x0010_0008), Ok(0x0010_0008), "SYNCHRONIZE is granted");
+    assert_eq!(on_duplicate(0xA, 0x20), Ok(0x20), "a right the source's handle has not");
+    assert_eq!(on_duplicate(0xA, 0x0200_0200), Ok(TOKEN_ALL_ACCESS));
+    assert_eq!(on_duplicate(0xA, 0x4000_0000), Ok(0x0002_01E0));
+    assert_eq!(on_duplicate(0xA, 0x0100_0000), Err(1314));
+}
+
+#[test]
+fn the_handle_a_token_is_opened_through() {
+    assert!(!may_open_through(0x0010_0000, false), "SYNCHRONIZE");
+    assert!(may_open_through(0x1000, false) && may_open_through(0x400, false));
+    assert!(!may_open_through(0x10, false) && !may_open_through(0x40, false));
+    assert!(may_open_through(0x800, true) && may_open_through(0x40, true));
+    assert!(!may_open_through(0x80, true) && !may_open_through(0x100, true) && !may_open_through(0x200, true));
 }
