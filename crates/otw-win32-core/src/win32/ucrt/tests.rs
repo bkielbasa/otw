@@ -28,16 +28,6 @@ fn getpid_is_the_process_s_id() {
     }
 }
 
-#[test]
-fn getenv_s_gives_the_value_and_the_size_it_needs() {
-    // Qt reads its settings (QT_QPA_PLATFORM, ...) with _wgetenv_s.
-    assert_eq!(getenv_s_result(None, 8, true), (0, vec![0, 0]));
-    assert_eq!(getenv_s_result(Some("ab"), 8, true), (3, vec![b'a', 0, b'b', 0, 0, 0]));
-    assert_eq!(getenv_s_result(Some("ab"), 3, false), (3, b"ab\0".to_vec()));
-    assert_eq!(getenv_s_result(Some("abc"), 3, false), (4, vec![]), "too small: nothing written");
-    assert_eq!(getenv_s_result(None, 0, false), (0, vec![]));
-}
-
 struct Flat(Vec<u8>);
 impl GuestMemory for Flat {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {

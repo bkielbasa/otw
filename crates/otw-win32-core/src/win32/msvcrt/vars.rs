@@ -66,6 +66,12 @@ pub(crate) fn fill_imported(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if let Some(at) = block("_mbctype") {
         ucrt::adopt_mbctype(ctx, memory, at);
     }
+    if let Some(at) = block("__pioinfo") {
+        ucrt::adopt_pioinfo(ctx, memory, at);
+    }
+    if let Some(at) = block("__badioinfo") {
+        ucrt::msvcrt_badioinfo(ctx, memory, Some(at));
+    }
     let mut adopted = None;
     for class in ["exception", "bad_cast", "bad_typeid", "__non_rtti_object"] {
         let name = format!("??_7{class}@@6B@");
@@ -84,6 +90,12 @@ pub(crate) fn fill_imported(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 pub(super) fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
     if name == "_mbctype" {
         return Some(ucrt::mbctype(ctx, memory));
+    }
+    // The table of descriptors (#2329).
+    match name {
+        "__pioinfo" => return Some(ucrt::msvcrt_pioinfo(ctx, memory)),
+        "__badioinfo" => return Some(ucrt::msvcrt_badioinfo(ctx, memory, None)),
+        _ => {}
     }
     // The vtables of the C++ classes (#2327).
     if let Some(class) = ucrt::exported_vtable(name) {

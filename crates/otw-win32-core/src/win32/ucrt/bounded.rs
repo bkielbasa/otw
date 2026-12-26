@@ -63,7 +63,7 @@ pub(super) fn is_mbs(name: &str) -> bool {
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "_logb" | "logb" => 1,
-        "_mbsnlen" | "_mbscmp" | "_mbsnextc_l" | "_atof_l" => 2,
+        "_mbsnlen" | "_mbscmp" | "_mbsnextc_l" | "_atof_l" | "_mbscspn" | "_mbspbrk" | "_scalb" | "strtok" => 2,
         "_mbsncpy" | "_mbsnbcpy" | "_mbsnlen_l" | "_mbscmp_l" | "_strset_s" | "_wcsset_s" => 3,
         "_mbsncpy_s" | "_mbsnbcpy_s" | "_mbccpy_s" | "_mbsncpy_l" | "_strnset_s" | "_wcsnset_s" => 4,
         "_mbsncpy_s_l" | "_mbccpy_s_l" => 5,
@@ -481,6 +481,29 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 core::cmp::Ordering::Greater => 1,
             }
         }
+        // The first character of the text that is one of the set's
+        // (#2329: 64-bit MSVCRT and the UCRT lacked them): its offset in
+        // bytes (the text's length when there is none), or where it is.
+        "_mbscspn" | "_mbspbrk" => {
+            let (text, set) = (cstr(memory, arg(0)), cstr(memory, arg(1)));
+            let members: Vec<&[u8]> = mbcs::characters(page, &set).iter().map(|&(at, length)| &set[at..at + length]).collect();
+            let found = mbcs::characters(page, &text).into_iter().find(|&(at, length)| members.contains(&&text[at..at + length]));
+            match (name, found) {
+                ("_mbscspn", Some((at, _))) => at as u64,
+                ("_mbscspn", None) => text.len() as u64,
+                (_, Some((at, _))) => arg(0) + at as u64,
+                (_, None) => 0,
+            }
+        }
+        // strtok(text, delimiters): strtok_s with the runtime's own
+        // place for where it stopped (#2329: 64-bit MSVCRT and the UCRT
+        // lacked it).
+        "strtok" => {
+            let context = static_block(ctx, memory, "strtok", 8);
+            return super::call(ctx, memory, "strtok_s", &[arg(0), arg(1), u64::from(context)]).map(|outcome| ApiOutcome::wide(outcome.wide.unwrap_or(0), count));
+        }
+        // _scalb(x, n): x times 2 to the n, as ldexp.
+        "_scalb" => return super::call(ctx, memory, "ldexp", a),
         "_mbsnextc_l" => return mbcs::call(ctx, memory, "_mbsnextc", &[arg(0)]).map(|outcome| ApiOutcome::wide(outcome.wide.unwrap_or(0), count)),
         "_mbccpy_s" | "_mbccpy_s_l" => {
             let (to, room, copied, from) = (arg(0), size(memory, arg(1)), arg(2), arg(3));

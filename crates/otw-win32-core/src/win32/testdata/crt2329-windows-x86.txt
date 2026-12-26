@@ -1,0 +1,53 @@
+# cxx2327.c on Windows Server 2025 (run 51922742538), x86 build, msvcrt.dll's lines of the locale, tnames and ioinfo sections that differ from the x64 build's (crt2329-windows-x64.txt)
+locale msvcrt.dll sizes: locinfo 216, mb_cur_max at 172, lconv at 188, pctype at 200, lc_time_curr at 212; mbcinfo 544, mbctype at 28, mbcasemap at 285
+locale msvcrt.dll current: refcount 3 codepage 0 collate 0 clike 1 mb_cur_max 1
+locale msvcrt.dll current ctype: ctype1 NULL, pctype -1 entries after it, __pctype_func's; ['A'] 0x81 [' '] 0x48 [-1] 0
+locale msvcrt.dll current mbcinfo: refcount 3 codepage 1252 ismbcodepage 0 lcid 0 ulinfo 0 0 0 0 0 0 type[0x81+1] 0 case['A'] 0x61
+tnames msvcrt.dll _Gettnames: a block of 619 bytes
+tnames msvcrt.dll _Gettnames [0]: "Sun" at 356
+tnames msvcrt.dll _Gettnames [1]: "Mon" at 367
+tnames msvcrt.dll _Gettnames [2]: "Tue" at 378
+tnames msvcrt.dll _Gettnames [3]: "Wed" at 390
+tnames msvcrt.dll _Gettnames [4]: "Thu" at 404
+tnames msvcrt.dll _Gettnames [5]: "Fri" at 417
+tnames msvcrt.dll _Gettnames [6]: "Sat" at 428
+tnames msvcrt.dll _Gettnames [7]: "Sunday" at 360
+tnames msvcrt.dll _Gettnames [8]: "Monday" at 371
+tnames msvcrt.dll _Gettnames [9]: "Tuesday" at 382
+tnames msvcrt.dll _Gettnames [10]: "Wednesday" at 394
+tnames msvcrt.dll _Gettnames [11]: "Thursday" at 408
+tnames msvcrt.dll _Gettnames [12]: "Friday" at 421
+tnames msvcrt.dll _Gettnames [13]: "Saturday" at 432
+tnames msvcrt.dll _Gettnames [14]: "Jan" at 441
+tnames msvcrt.dll _Gettnames [15]: "Feb" at 453
+tnames msvcrt.dll _Gettnames [16]: "Mar" at 466
+tnames msvcrt.dll _Gettnames [17]: "Apr" at 476
+tnames msvcrt.dll _Gettnames [18]: "May" at 486
+tnames msvcrt.dll _Gettnames [19]: "Jun" at 494
+tnames msvcrt.dll _Gettnames [20]: "Jul" at 503
+tnames msvcrt.dll _Gettnames [21]: "Aug" at 512
+tnames msvcrt.dll _Gettnames [22]: "Sep" at 523
+tnames msvcrt.dll _Gettnames [23]: "Oct" at 537
+tnames msvcrt.dll _Gettnames [24]: "Nov" at 549
+tnames msvcrt.dll _Gettnames [25]: "Dec" at 562
+tnames msvcrt.dll _Gettnames [26]: "January" at 445
+tnames msvcrt.dll _Gettnames [27]: "February" at 457
+tnames msvcrt.dll _Gettnames [28]: "March" at 470
+tnames msvcrt.dll _Gettnames [29]: "April" at 480
+tnames msvcrt.dll _Gettnames [30]: "May" at 490
+tnames msvcrt.dll _Gettnames [31]: "June" at 498
+tnames msvcrt.dll _Gettnames [32]: "July" at 507
+tnames msvcrt.dll _Gettnames [33]: "August" at 516
+tnames msvcrt.dll _Gettnames [34]: "September" at 527
+tnames msvcrt.dll _Gettnames [35]: "October" at 541
+tnames msvcrt.dll _Gettnames [36]: "November" at 553
+tnames msvcrt.dll _Gettnames [37]: "December" at 566
+tnames msvcrt.dll _Gettnames [38]: "AM" at 575
+tnames msvcrt.dll _Gettnames [39]: "PM" at 578
+tnames msvcrt.dll _Gettnames [40]: "MM/dd/yy" at 581
+tnames msvcrt.dll _Gettnames [41]: "dddd, MMMM dd, yyyy" at 590
+tnames msvcrt.dll _Gettnames [42]: "HH:mm:ss" at 610
+ioinfo msvcrt.dll an entry: 36 bytes; file 3's is 108 bytes into the block
+ioinfo msvcrt.dll text: flags 0x81 pipe byte 0xa; after the lock: 00 00 00 00 00 00 00 00 00 00 00 00 a0 0f 00 00
+ioinfo msvcrt.dll text closed: handle 0xffffffff flags 0
+ioinfo msvcrt.dll __badioinfo: handle 0xffffffff flags 0x80

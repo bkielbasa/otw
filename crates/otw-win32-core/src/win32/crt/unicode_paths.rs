@@ -378,8 +378,10 @@ fn getenv_gives_the_code_page_and_wgetenv_the_whole_value() {
         let wide_name = p.wide(ARG2, "USERPROFILE");
         let value = p.call(dll, "_wgetenv", &[wide_name]);
         assert_eq!(p.read_wide(value), "C:\\Users\\Łukasz Żółw");
-        let (name, value) = (p.ansi(ARG, b"X\xC9"), p.ansi(ARG2, b"caf\xE9"));
-        assert_eq!(p.kernel32("SetEnvironmentVariableA", &[name, value]), 1);
+        // (Set through the runtime: what SetEnvironmentVariable sets
+        // after the runtime has its list, `getenv` does not see, #2329.)
+        let (name, both) = (p.ansi(ARG, b"X\xC9"), p.ansi(ARG2, b"X\xC9=caf\xE9"));
+        assert_eq!(p.call(dll, "_putenv", &[both]), 0);
         let value = p.call(dll, "getenv", &[name]);
         assert_eq!(narrow_at(&mut p, value), b"caf\xE9");
     });

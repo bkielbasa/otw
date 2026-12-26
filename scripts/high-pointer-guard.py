@@ -1120,6 +1120,8 @@ GUARDED = {
     # The counted multibyte copies and the bounded fills (#2328).
     "_mbsncpy_s", "_mbsnbcpy_s", "_mbsnlen", "_mbscmp_l", "_mbsnextc_l", "_mbccpy_s", "_strnset_s", "_strset_s",
     "_wcsnset_s", "_wcsset_s", "_atof_l", "__STRINGTOLD",
+    # (#2329.)
+    "_mbscspn", "_mbspbrk", "strtok",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

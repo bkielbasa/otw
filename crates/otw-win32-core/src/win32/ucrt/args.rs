@@ -21,6 +21,95 @@ pub(super) fn command_line(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Ve
     crate::win32::command_line_wide(ctx, memory)
 }
 
+/// Set (`statics`) while the arguments are to have their wildcards
+/// expanded.
+const EXPANDED: &str = "argv expanded";
+
+/// `_configure_narrow_argv(2)`, `__getmainargs(.., 1, ..)`: the arguments
+/// are made anew with their wildcards expanded (or, `expand` false, as
+/// they were typed).
+pub(super) fn expand_arguments(ctx: &ApiContext, expand: bool) {
+    state(ctx, |s| {
+        if s.statics.contains_key(EXPANDED) == expand {
+            return;
+        }
+        for key in ["argv", "wargv", "argc"] {
+            s.statics.remove(key);
+        }
+        if expand {
+            s.statics.insert(EXPANDED.into(), 1);
+        } else {
+            s.statics.remove(EXPANDED);
+        }
+    });
+}
+
+/// The files and folders `pattern` names, but "." and "..", by name
+/// whatever its case.
+fn matches(ctx: &ApiContext, memory: &mut dyn GuestMemory, pattern: &[u16]) -> Vec<Vec<u16>> {
+    // WIN32_FIND_DATAW, and where its name is.
+    const DATA: u32 = 592;
+    const NAME: u32 = 44;
+    let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
+        let import = crate::kernel::pe::ImportName::ByName(function.into());
+        let whole: Vec<u64> = args.iter().map(|&value| u64::from(value)).collect();
+        crate::win32::x64::as_call(ctx, &whole, || {
+            crate::win32::dispatch_forwarded(ctx, memory, "KERNEL32.dll", &import, args, 0).map_or(0, |o| o.value)
+        })
+    };
+    let text = alloc(ctx, pattern.len() as u64 * 2 + 2);
+    let data = alloc(ctx, u64::from(DATA));
+    if text == 0 || data == 0 {
+        return Vec::new();
+    }
+    put_w(memory, text, pattern);
+    let error = ctx.shared.borrow().last_error;
+    let mut found = Vec::new();
+    let search = kernel32(memory, "FindFirstFileW", &[text, data]);
+    if search != u32::MAX {
+        loop {
+            let name = wstr(memory, u64::from(data + NAME));
+            if name != [u16::from(b'.')] && name != [u16::from(b'.'); 2] {
+                found.push(name);
+            }
+            if kernel32(memory, "FindNextFileW", &[search, data]) == 0 {
+                break;
+            }
+        }
+        kernel32(memory, "FindClose", &[search]);
+    }
+    ctx.shared.borrow_mut().last_error = error;
+    release(ctx, text);
+    release(ctx, data);
+    found.sort_by_key(|name| String::from_utf16_lossy(name).to_lowercase());
+    found
+}
+
+/// The arguments with their wildcards expanded (#2329), as Windows'
+/// runtimes do it (testdata/crt2329-windows-x64.txt, `wildchild`): an
+/// argument after the program's with `*` or `?` in it, quoted or not,
+/// becomes the files and folders it names, each after what the argument
+/// has up to its last `\` or `/` as it was typed; one that names nothing
+/// stays as it is.
+fn expanded(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
+    let wild = |unit: &u16| *unit == u16::from(b'*') || *unit == u16::from(b'?');
+    let mut all = Vec::new();
+    for (index, arg) in args.into_iter().enumerate() {
+        if index == 0 || !arg.iter().any(wild) {
+            all.push(arg);
+            continue;
+        }
+        let names = matches(ctx, memory, &arg);
+        if names.is_empty() {
+            all.push(arg);
+            continue;
+        }
+        let folder = arg.iter().rposition(|&unit| [b'\\', b'/', b':'].contains(&(unit as u8)) && unit < 0x80).map_or(0, |at| at + 1);
+        all.extend(names.into_iter().map(|name| arg[..folder].iter().copied().chain(name).collect()));
+    }
+    all
+}
+
 /// argv (and argc) in guest memory, wide or narrow.
 pub(super) fn argv(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> (u32, u32) {
     let key = if wide { "wargv" } else { "argv" };
@@ -29,7 +118,10 @@ pub(super) fn argv(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -
         return (va, count);
     }
     let line = command_line(ctx, memory);
-    let args = split_command_line(&line);
+    let mut args = split_command_line(&line);
+    if state(ctx, |s| s.statics.contains_key(EXPANDED)) {
+        args = expanded(ctx, memory, args);
+    }
     let size = memory.ptr_size();
     let table = alloc(ctx, (args.len() as u64 + 1) * size as u64);
     for (index, arg) in args.iter().enumerate() {
@@ -59,40 +151,5 @@ pub(super) fn argv(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -
 /// start-up, then NULL. MinGW programs (Git) take their whole environment
 /// from it.
 pub(super) fn environment(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> u32 {
-    let key = if wide { "wenviron" } else { "environ" };
-    if let Some(table) = state(ctx, |s| s.statics.get(key).copied()) {
-        return table;
-    }
-    let size = memory.ptr_size();
-    // (Not the drives' `=X:` ones, as the C runtime leaves them out,
-    // #1586.)
-    let variables: Vec<String> = crate::win32::env::block(ctx).into_iter().filter(|v| !v.starts_with('=')).collect();
-    let table = alloc(ctx, (variables.len() as u64 + 1) * size as u64);
-    for (index, variable) in variables.iter().enumerate() {
-        let units: Vec<u16> = variable.encode_utf16().collect();
-        let text = if wide { static_wstr(ctx, memory, &units) } else { static_cstr(ctx, memory, &unicode::wide_to_cp(unicode::ACP, &units)) };
-        let _ = memory.write_ptr(table + index as u32 * size, text as u64);
-    }
-    let _ = memory.write_ptr(table + variables.len() as u32 * size, 0);
-    state(ctx, |s| s.statics.insert(key.into(), table));
-    table
-}
-
-/// What getenv_s and _wgetenv_s answer for a variable's `value` and a
-/// buffer of `size` characters: the size needed (with the zero; 0 when the
-/// variable is not set) and what goes into the buffer (empty: too small,
-/// nothing written but an empty string).
-pub fn getenv_s_result(value: Option<&str>, size: usize, wide: bool) -> (usize, Vec<u8>) {
-    let unit = if wide { 2 } else { 1 };
-    let Some(value) = value else {
-        return (0, vec![0; unit.min(size * unit)]);
-    };
-    // (Narrow: in the code page with best fits, #783.)
-    let mut bytes: Vec<u8> = if wide { value.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { unicode::string_to_cp(value) };
-    let required = bytes.len() / unit + 1;
-    if required > size {
-        return (required, Vec::new());
-    }
-    bytes.extend(std::iter::repeat_n(0, unit));
-    (required, bytes)
+    environ::list(ctx, memory, wide)
 }

@@ -490,7 +490,19 @@ pub fn parse(name: &str) -> Option<(String, Ctype)> {
     Some((text, ctype))
 }
 
+/// The LANGID of the language a locale's name (as setlocale gives it
+/// back) is of; None for "C".
+pub fn langid_of(name: &str) -> Option<u32> {
+    let language = name.split(['_', '.']).next()?;
+    LANGUAGES.iter().find(|(english, _, iso, _)| language.eq_ignore_ascii_case(english) || name.eq_ignore_ascii_case(iso)).map(|l| l.3)
+}
+
 impl Locales {
+    /// The categories' names, LC_COLLATE to LC_TIME.
+    pub fn names(&self) -> &[String; 5] {
+        &self.names
+    }
+
     /// How LC_CTYPE converts.
     pub fn ctype(&self) -> Ctype {
         self.ctype

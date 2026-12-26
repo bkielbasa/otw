@@ -97,6 +97,15 @@ pub(super) fn decode(block: &[u8], width: usize) -> Vec<Slot> {
 
 /// The slot the caller's descriptor `fd` makes.
 fn slot_of(ctx: &ApiContext, fd: i32) -> Slot {
+    match entry_of(ctx, fd) {
+        slot if slot.flags & FNOINHERIT != 0 => Slot::NONE,
+        slot => slot,
+    }
+}
+
+/// What the C runtime's own table says of descriptor `fd` (MSVCRT's
+/// `__pioinfo`, `ioinfo`): as a child's slot, and FNOINHERIT with it.
+pub(super) fn entry_of(ctx: &ApiContext, fd: i32) -> Slot {
     if std_lost(ctx, fd) {
         return Slot::NONE;
     }
@@ -104,9 +113,6 @@ fn slot_of(ctx: &ApiContext, fd: i32) -> Slot {
         return Slot::NONE;
     };
     let (mode, kept) = state(ctx, |s| s.fd_text.get(&fd).map_or((textmode::Mode::Text, 0), |t| (t.mode, t.flags)));
-    if kept & FNOINHERIT != 0 {
-        return Slot::NONE;
-    }
     let text = if mode == textmode::Mode::Binary { 0 } else { FTEXT };
     let (kind, handle) = match open {
         // The console's: GetStdHandle's value.
@@ -115,7 +121,7 @@ fn slot_of(ctx: &ApiContext, fd: i32) -> Slot {
         Fd::File(handle) if is_pipe(ctx, fd) => (FPIPE, handle),
         Fd::File(handle) => (0, handle),
     };
-    Slot { flags: FOPEN | kind | text | (kept & FAPPEND), handle: handle as i32 as i64 as u64 }
+    Slot { flags: FOPEN | kind | text | (kept & (FAPPEND | FNOINHERIT)), handle: handle as i32 as i64 as u64 }
 }
 
 /// The block a child gets of the caller's descriptors (`detach`:

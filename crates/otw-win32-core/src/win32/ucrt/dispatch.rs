@@ -66,8 +66,17 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
             ok(0)
         }
-        "_configure_narrow_argv" | "_configure_wide_argv" | "_initialize_narrow_environment"
-        | "_initialize_wide_environment" | "_configthreadlocale" | "_callnewh" | "fegetround"
+        // The runtime's list, made (#2329: `_wenviron` is NULL before).
+        "_initialize_narrow_environment" | "_initialize_wide_environment" => {
+            environment(ctx, memory, name.contains("wide"));
+            ok(0)
+        }
+        // _configure_narrow_argv(mode): 2 expands the wildcards (#2329).
+        "_configure_narrow_argv" | "_configure_wide_argv" => {
+            expand_arguments(ctx, p(0) == 2);
+            ok(0)
+        }
+        "_configthreadlocale" | "_callnewh" | "fegetround"
         | "fesetround" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func"
         | "_clearfp" => ok(0),
         // The mode and the handler before (#2327).
@@ -101,7 +110,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(environment(ctx, memory, name.contains("wide")) as u64)
         }
         "__p__environ" | "__p__wenviron" => {
-            let table = environment(ctx, memory, name == "__p__wenviron");
+            // (`_wenviron` is NULL until the program's first wide call
+            // makes the wide list, #2329.)
+            let table = if name == "__p__wenviron" { environ::made(ctx, true).unwrap_or(0) } else { environment(ctx, memory, false) };
             let slot = static_block(ctx, memory, name, size);
             let _ = memory.write_ptr(slot, table as u64);
             ok(slot as u64)
@@ -901,6 +912,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // (NULL: nothing. A locale is a block of OTW's heap: a pointer
             // above 4 GiB is none, and frees none at its low half, #2247.)
             if let Some(block) = heap_block(arg(0)) {
+                if state(ctx, |s| s.created.contains_key(&block)) {
+                    locinfo::freed(ctx, memory, block);
+                }
                 state(ctx, |s| s.created.remove(&block));
                 release(ctx, block);
             }
@@ -956,12 +970,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // page with best fits, as the C runtime's narrow environment
             // has it (#783).
             let key = path_arg(ctx, memory, arg(0), wide);
-            let value = crate::win32::env::get_for_crt(ctx, &String::from_utf8_lossy(&key));
-            let answer = match value {
-                Some(value) if wide => static_wstr(ctx, memory, &value.encode_utf16().collect::<Vec<_>>()),
-                Some(value) => static_cstr(ctx, memory, &unicode::string_to_cp(&value)),
-                None => 0,
-            };
+            // From the runtime's own list, a pointer into its string
+            // (#2329).
+            let name: Vec<u16> = String::from_utf8_lossy(&key).encode_utf16().collect();
+            let answer = environ::find(ctx, memory, &name, wide).map_or(0, |(at, _)| at);
             // The same answer, until the environment changes, for a
             // 64-bit program's next getenv of the name without the
             // process's lock (`lockless::heap_call`, #213): the string is
@@ -975,32 +987,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // getenv_s(&required, buffer, size, name): the value and its
             // size in characters (with its zero; 0 when not set), or ERANGE
             // (34) when the buffer is too small.
-            let wide = name == "_wgetenv_s";
-            let key = String::from_utf8_lossy(&path_arg(ctx, memory, arg(3), wide)).into_owned();
-            let value = crate::win32::env::get_for_crt(ctx, &key);
-            let (required, result) = getenv_s_result(value.as_deref(), arg(2) as usize, wide);
-            let _ = memory.write_ptr_at(arg(0), required as u64);
-            if arg(1) != 0 && arg(2) > 0 {
-                let _ = memory.write_bytes_at(arg(1), &result);
-            }
-            ok(if result.is_empty() && required > arg(2) as usize { 34 } else { 0 })
+            ok(environ::getenv_s(ctx, memory, [arg(0), arg(1), arg(2), arg(3)], name == "_wgetenv_s"))
         }
-        "_putenv" | "_wputenv" => {
-            // "NAME=value"; an empty value removes the variable.
-            let text = String::from_utf8_lossy(&path_arg(ctx, memory, arg(0), name == "_wputenv")).into_owned();
-            let Some((key, value)) = text.split_once('=') else {
-                return ok(u32::MAX as u64);
-            };
-            crate::win32::env::set(ctx, key, (!value.is_empty()).then_some(value));
-            ok(0)
-        }
-        "_putenv_s" | "_wputenv_s" => {
-            let wide = name == "_wputenv_s";
-            let key = String::from_utf8_lossy(&path_arg(ctx, memory, arg(0), wide)).into_owned();
-            let value = String::from_utf8_lossy(&path_arg(ctx, memory, arg(1), wide)).into_owned();
-            crate::win32::env::set(ctx, &key, (!value.is_empty()).then_some(value.as_str()));
-            ok(0)
-        }
+        // "NAME=value"; an empty value removes the variable.
+        "_putenv" | "_wputenv" => ok(environ::putenv(ctx, memory, arg(0), name == "_wputenv")),
+        "_putenv_s" | "_wputenv_s" => ok(environ::putenv_s(ctx, memory, arg(0), arg(1), name == "_wputenv_s")),
         // ── Time ──
         "_time64" => {
             let (secs, _) = now();
@@ -1280,6 +1271,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             None => signed(-1),
         },
         "_open_osfhandle" => {
+            // No handle (0, INVALID_HANDLE_VALUE): EBADF (#2329; Windows
+            // says the same of any value that is no handle of the
+            // process's, which is not checked here).
+            if p(0) == 0 || p(0) == u32::MAX {
+                set_errno(ctx, memory, EBADF);
+                return signed(-1);
+            }
             let fd = new_fd(ctx, Fd::File(p(0)));
             set_fd_mode(ctx, fd, textmode::Mode::of_open_flags(p(1)).unwrap_or_default());
             ok(fd as u64)
