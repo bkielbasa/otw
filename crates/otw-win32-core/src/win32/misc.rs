@@ -960,7 +960,7 @@ pub fn dispatch(
             crate::win32::user::write_send_result_at(memory, arg(6), whole);
             1
         }
-        "ShowWindowAsync" => call(ctx, memory, "USER32.dll", "ShowWindow", &args[..2]),
+        "ShowWindowAsync" => u32::from(call(ctx, memory, "USER32.dll", "ShowWindow", &args[..2]) != 0),
         // ChildWindowFromPointEx(parent, POINT, flags)
         "ChildWindowFromPointEx" => crate::win32::user::child_window_from_point(&ctx.shared.borrow().gui, args[0], args[1] as i32, args[2] as i32, args[3]),
         "InvalidateRgn" => call(ctx, memory, "USER32.dll", "InvalidateRect", &[args[0], 0, args[2]]), // guard: values (the window, erase)

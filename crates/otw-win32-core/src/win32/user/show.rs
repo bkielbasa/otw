@@ -72,10 +72,11 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 Rect::sized(w.x, w.y, w.width, w.height),
                 w.maximized,
                 w.minimized,
+                w.visible && w.redraw_off,
             )
         })
     };
-    let Some((was_visible, style, parent, rect, maximized, minimized)) = info else {
+    let Some((was_visible, style, parent, rect, maximized, minimized, redraw_off)) = info else {
         return false;
     };
     let child = style & WS_CHILD != 0;
@@ -236,7 +237,12 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
     }
     // Shown and activated (not by SW_SHOWNA and its like).
     let already_active = !child && ctx.shared.borrow().gui.active_hwnd == hwnd;
-    let activating = show && !child && !matches!(cmd, 4 | 7 | 8) && !(already_active && !was_visible);
+    // (Nor by SW_SHOW of a window on show already, which does nothing: a
+    // popup given WS_VISIBLE by WM_SETREDRAW or SetWindowLong and not
+    // active stays so. #2330, vis2303.c `setredraw hidden` and
+    // `setwindowlong`. A minimized one was not measured.)
+    let nothing_to_show = cmd == 5 && was_visible && !minimized;
+    let activating = show && !child && !matches!(cmd, 4 | 7 | 8) && !(already_active && !was_visible) && !nothing_to_show;
     let mut activated = false;
     if show != was_visible {
         // (ShowWindow's alone: SetWindowPos's SWP_SHOWWINDOW and
@@ -250,8 +256,11 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
         let tell = tell && !(child && !is_visible_chain(&ctx.shared.borrow().gui, parent));
         let wp = if tell { scratch(ctx, 48) } else { 0 };
         // (A hidden window that is the active one already, as a dialog
-        // made hidden is, is shown as a child is: 0x0057 and 0x1857.)
-        let flags = show_flags(child || (show && already_active), show, if show { activating } else { already_active });
+        // made hidden is, is shown as a child is: 0x0057 and 0x1857; but
+        // 0x0043 and 0x1847 when WM_SETREDRAW FALSE hid it. #2330.)
+        let shown_again = show && already_active && redraw_off;
+        let quiet = child || (show && already_active && !redraw_off) || (show && cmd == 4);
+        let flags = show_flags(quiet, show, if show { activating || shown_again } else { already_active });
         if tell {
             let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
             for (index, value) in [hwnd, 0, 0, 0, 0, 0, flags].iter().enumerate() {
@@ -296,6 +305,11 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 // now, with no message. IrfanView's Print Preview, which
                 // sets the focus in its WM_INITDIALOG.)
                 activate_told(ctx, memory, hwnd, 1, PosTold::Nothing);
+            } else if show && !child && cmd == 8 {
+                // (SW_SHOWNA puts it above the other windows without
+                // activating it: 0x1853 when that moved it, and 0x1847
+                // when it is activated later. #2330, vis2303.c `show`.)
+                raised = raise(&mut ctx.shared.borrow_mut().gui, hwnd);
             }
             let device = {
                 let shared = ctx.shared.borrow();
@@ -303,7 +317,9 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             };
             if let Some((x, y, w, h)) = device {
                 let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
-                let changed = changed_flags(if raised { flags } else { flags | 0x4 }, false, false);
+                let changed = changed_flags(if raised { flags } else { flags | 0x4 }, false, false)
+                    | shown_bits(child, show)
+                    | if shown_again && !child { SHOWN_AGAIN } else { 0 };
                 for (index, value) in [hwnd, 0, x as u32, y as u32, w as u32, h as u32, changed].iter().enumerate() {
                     view.set(memory, index, *value);
                 }
@@ -517,6 +533,37 @@ fn window_behind_another(gui: &GuiState, top: u32) -> bool {
     gui.windows.iter().skip_while(|w| w.hwnd != top).any(|w| w.style & WS_CHILD == 0 && w.visible && !owned(w))
 }
 
+/// Brings the top-level window `top` and its owned popups to the top of
+/// the z-order, under the topmost windows. Whether that put it above
+/// another window on show.
+fn raise(gui: &mut GuiState, top: u32) -> bool {
+    let above = |gui: &GuiState| -> Vec<u32> {
+        let others = gui.windows.iter().skip_while(|w| w.hwnd != top).skip(1);
+        others.filter(|w| w.style & WS_CHILD == 0 && w.visible && w.owner != top).map(|w| w.hwnd).collect()
+    };
+    let before = above(gui);
+    let owned: Vec<u32> = gui.windows.iter().filter(|w| w.owner == top && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
+    for hwnd in core::iter::once(top).chain(owned) {
+        if let Some(index) = gui.windows.iter().position(|w| w.hwnd == hwnd) {
+            let mut window = gui.windows.remove(index);
+            // (At the top: no longer at the bottom, #1858.)
+            crate::win32::zorder::set_lowered(&mut window, false);
+            gui.windows.push(window);
+        }
+    }
+    // Topmost windows stay above.
+    let topmost: Vec<u32> = gui.windows.iter().filter(|w| w.ex_style & WS_EX_TOPMOST != 0 && w.parent == 0).map(|w| w.hwnd).collect();
+    for hwnd in topmost {
+        if let Some(index) = gui.windows.iter().position(|w| w.hwnd == hwnd) {
+            let window = gui.windows.remove(index);
+            gui.windows.push(window);
+        }
+    }
+    gui.mark_dirty();
+    let after = above(gui);
+    before.iter().any(|hwnd| !after.contains(hwnd))
+}
+
 /// Which of the window position messages an activation sends the window
 /// before its WM_NCACTIVATE (#860: Windows Server 2022 and 2025, run
 /// 50366315121): a window being shown, or placed by SetWindowPos, gets
@@ -578,45 +625,7 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             flashing.push(top);
         }
     }
-    // Bring the window and its owned popups to the top of the z-order.
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == top) {
-            let mut window = shared.gui.windows.remove(index);
-            // (At the top: no longer at the bottom, #1858.)
-            crate::win32::zorder::set_lowered(&mut window, false);
-            shared.gui.windows.push(window);
-        }
-        let owned: Vec<u32> = shared
-            .gui
-            .windows
-            .iter()
-            .filter(|w| w.owner == top && w.style & WS_CHILD == 0)
-            .map(|w| w.hwnd)
-            .collect();
-        for popup in owned {
-            if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == popup) {
-                let mut window = shared.gui.windows.remove(index);
-                crate::win32::zorder::set_lowered(&mut window, false);
-                shared.gui.windows.push(window);
-            }
-        }
-        // Topmost windows stay above.
-        let topmost: Vec<u32> = shared
-            .gui
-            .windows
-            .iter()
-            .filter(|w| w.ex_style & WS_EX_TOPMOST != 0 && w.parent == 0)
-            .map(|w| w.hwnd)
-            .collect();
-        for hwnd in topmost {
-            if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {
-                let window = shared.gui.windows.remove(index);
-                shared.gui.windows.push(window);
-            }
-        }
-        shared.gui.mark_dirty();
-    }
+    raise(&mut ctx.shared.borrow_mut().gui, top);
     if previous == top {
         return;
     }

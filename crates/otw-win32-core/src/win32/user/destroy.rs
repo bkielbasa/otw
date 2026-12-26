@@ -253,11 +253,14 @@ pub(super) fn forget_messages(gui: &mut GuiState, hwnd: u32) {
     }
 }
 
-pub fn destroy_window(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    hwnd: u32,
-) -> bool {
+pub fn destroy_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
+    destroy_window_as(ctx, memory, hwnd, false)
+}
+
+/// DestroyWindow, or (`with_owner`) the end of a window whose owner is
+/// destroyed, whose WM_WINDOWPOSCHANGED has none of `shown_bits`: 0x1897
+/// (#2330: ncmouse1600.c's round r1651, run 51331086673).
+fn destroy_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, with_owner: bool) -> bool {
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -350,7 +353,7 @@ pub fn destroy_window(
             shared.gui.window(hwnd).map(|w| (rtl::device_left(&shared.gui, w), w.y, w.width, w.height))
         };
         if let (true, Some((x, y, w, h))) = (told, device) {
-            for (index, value) in [hwnd, 0, x as u32, y as u32, w as u32, h as u32, 0x1897].iter().enumerate() {
+            for (index, value) in [hwnd, 0, x as u32, y as u32, w as u32, h as u32, 0x1897 | shown_bits(child || with_owner, false)].iter().enumerate() {
                 view.set(memory, index, *value);
             }
             send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
@@ -390,7 +393,7 @@ pub fn destroy_window(
             .collect()
     };
     for popup in owned {
-        destroy_window(ctx, memory, popup);
+        destroy_window_as(ctx, memory, popup, true);
     }
     if !is_window(ctx, hwnd) {
         return true;
@@ -438,7 +441,7 @@ fn send_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         // (A popup a child owns goes before the child, whole.)
         let owned: Vec<u32> = ctx.shared.borrow().gui.windows.iter().filter(|w| w.owner == kid && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
         for popup in owned {
-            destroy_window(ctx, memory, popup);
+            destroy_window_as(ctx, memory, popup, true);
         }
         send_destroy(ctx, memory, kid);
     }

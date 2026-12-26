@@ -551,9 +551,6 @@ fn round_r1651_a_menus_owner_destroyed_ends_it_first() {
     round(&mut p);
     let all: Vec<Step> = kept_steps(KEPT_R1651).into_iter().filter(|s| s.name.starts_with("1651: ")).collect();
     let mut differ = Vec::new();
-    // (A top-level window's WM_WINDOWPOSCHANGED as it is hidden carries
-    // a flag no header names, 0x20000000, on Windows; left out.)
-    let compared = |lines: &[String]| lines.iter().map(|l| l.replace("WM_WINDOWPOSCHANGED 20001897", "WM_WINDOWPOSCHANGED 1897")).collect::<Vec<_>>();
     // (The thread's steps from its menu on: how its window is activated
     // over the main thread's, and when the main thread hears it lost the
     // activation, is #1691's.)
@@ -565,8 +562,8 @@ fn round_r1651_a_menus_owner_destroyed_ends_it_first() {
         lines.into_iter().skip_while(|l| !l.contains("WM_ENTERMENULOOP")).filter(|l| !deactivated.iter().any(|d| l.starts_with(d))).collect()
     };
     for step in &all {
-        let ours = thread_part(&step.name, compared(&do_step(&mut p, &step.name)));
-        let theirs = thread_part(&step.name, compared(&step.lines));
+        let ours = thread_part(&step.name, do_step(&mut p, &step.name));
+        let theirs = thread_part(&step.name, step.lines.clone());
         if ours != theirs {
             differ.push(format!("step {}:\n  Windows:\n    {}\n  OTW:\n    {}", step.name, theirs.join("\n    "), ours.join("\n    ")));
         }

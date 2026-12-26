@@ -186,7 +186,7 @@ fn show_window_sends_the_window_pos_messages() {
     show_window(&ctx, &mut program, 0x10, 5);
     // (#860: activated between them, it gets a second
     // WM_WINDOWPOSCHANGING, 0x0003.)
-    assert_eq!(pos(&program), [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x43), (WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x3), (WM_WINDOWPOSCHANGED, (100, 100, 400, 300), 0x1847)]);
+    assert_eq!(pos(&program), [(WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x43), (WM_WINDOWPOSCHANGING, (0, 0, 0, 0), 0x3), (WM_WINDOWPOSCHANGED, (100, 100, 400, 300), 0x1000_1847)]);
     assert_eq!((show_flags(true, true, true), show_flags(true, false, false), show_flags(false, true, true), show_flags(false, false, false)), (0x57, 0x97, 0x43, 0x97));
     assert_eq!((show_flags(false, true, false), show_flags(false, false, true), show_flags(true, true, false), show_flags(true, false, true)), (0x53, 0x83, 0x57, 0x97), "SW_SHOWNA; the active window hidden");
     assert_eq!((changed_flags(0x4, true, false), changed_flags(0x4, false, true), changed_flags(0x27, false, false)), (0x805, 0x1006, 0x1827));

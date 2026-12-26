@@ -1,4 +1,4 @@
-//! `vis2303.c` (#2303) replayed step for step against what Windows
+//! `vis2303.c` (#2303, #2330) replayed step for step against what Windows
 //! printed (`testdata/vis2303-windows.txt`: Server 2025 and 2022, x64 and
 //! x86 alike, run 51860926788), as a 32-bit and as a 64-bit program: when
 //! a window's style has WS_VISIBLE and what IsWindowVisible says, in each
@@ -157,12 +157,9 @@ impl Probe<'_> {
         hwnd
     }
 
-    /// (ShowWindow answers 24 on Windows for a window that had
-    /// WS_VISIBLE, where OTW answers TRUE as 1 (#2330): the probe's line
-    /// says Windows' number for any answer that is not 0.)
     fn show(&mut self, hwnd: u32, cmd: u32, what: &str) {
         let was = self.api("ShowWindow", &[hwnd, cmd]);
-        self.after(&format!("ShowWindow {what}"), hwnd, if was != 0 { 24 } else { 0 });
+        self.after(&format!("ShowWindow {what}"), hwnd, was);
     }
 
     fn pos(&mut self, hwnd: u32, flags: u32, what: &str) {
@@ -347,40 +344,14 @@ fn windows() -> Vec<String> {
     WINDOWS.lines().filter(|l| !l.starts_with('#')).skip(1).map(str::to_string).collect()
 }
 
-/// The lines as they are compared. The children's are whole. Of the
-/// popup's and the overlapped window's, two things are left out, which
-/// are the activation's and not the style's (#2330): the flags of their
-/// WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED (Windows' have bits
-/// above 0xffff, and SWP_NOZORDER and SWP_NOACTIVATE where OTW's lack
-/// them or the other way), and the two messages the window activated
-/// in their place gets (`shown`). The style and IsWindowVisible in each
-/// of their messages, and every other line, are compared.
-fn compared(lines: &[String]) -> Vec<String> {
-    let mut top_level = false;
-    let mut out = Vec::new();
-    for line in lines {
-        if !line.starts_with(' ') {
-            top_level = line.starts_with("popup") || line.starts_with("overlapped");
-        }
-        if !top_level {
-            out.push(line.clone());
-        } else if line.starts_with("    shown ") {
-            continue;
-        } else if let (true, Some(at)) = (line.contains(" WM_WINDOWPOSCHANG"), line.find(" flags=")) {
-            let rest = line[at + 1..].find(' ').map_or("", |end| &line[at + 1 + end..]);
-            out.push(format!("{}{rest}", &line[..at]));
-        } else {
-            out.push(line.clone());
-        }
-    }
-    out
-}
-
+/// Every line whole: the messages with their flags and the style in each,
+/// ShowWindow's answers, and the messages of the window activated in
+/// place of the popup and the overlapped one (#2330).
 #[test]
-fn ws_visible_is_in_the_style_when_windows_has_it_there() {
-    let windows = steps(&compared(&windows()));
+fn windows_are_shown_and_hidden_line_for_line_as_on_windows() {
+    let windows = steps(&windows());
     for ptr_size in [4, 8] {
-        let otw = steps(&compared(&run(ptr_size)));
+        let otw = steps(&run(ptr_size));
         let apart: Vec<String> = windows
             .iter()
             .zip(&otw)

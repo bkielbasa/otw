@@ -281,7 +281,8 @@ fn a_frame_change_that_leaves_the_client_area_sends_no_size_and_no_paint() {
 /// a second WM_WINDOWPOSCHANGING 0x0003, WM_NCACTIVATE and
 /// WM_ACTIVATE 1, the focus, and WM_WINDOWPOSCHANGED 0x1847; an
 /// overlapped one then its first WM_SIZE and WM_MOVE, a WS_POPUP one
-/// none (it got them as it was made).
+/// none (it got them as it was made). (The probes of #860 printed the
+/// flags' low word; the bits above it are #2330's, `vis2303_tests`.)
 #[test]
 fn a_shown_top_level_window_is_activated_before_its_window_pos_changed() {
     for (style, sized) in [(0, true), (FRAME_WINDOW, true), (WS_POPUP, false), (WS_POPUP | WS_CAPTION, false)] {
@@ -298,7 +299,7 @@ fn a_shown_top_level_window_is_activated_before_its_window_pos_changed() {
             (0x20, WM_ACTIVATE, 1),
             (0x10, WM_KILLFOCUS, 0x20),
             (0x20, WM_SETFOCUS, 0x10),
-            (0x20, WM_WINDOWPOSCHANGED, 0x1847),
+            (0x20, WM_WINDOWPOSCHANGED, 0x1000_1847),
         ];
         if sized {
             expected.extend([(0x20, WM_SIZE, 0), (0x20, WM_MOVE, 0)]);
@@ -315,7 +316,7 @@ fn a_shown_top_level_window_is_activated_before_its_window_pos_changed() {
             [
                 (0x20, WM_SHOWWINDOW, 0),
                 (0x20, WM_WINDOWPOSCHANGING, 0x83),
-                (0x20, WM_WINDOWPOSCHANGED, 0x1887),
+                (0x20, WM_WINDOWPOSCHANGED, 0x2000_1887),
                 (0x20, WM_NCACTIVATE, 0),
                 (0x20, WM_ACTIVATE, 0),
                 (0x10, WM_WINDOWPOSCHANGING, 0x3),
@@ -331,7 +332,7 @@ fn a_shown_top_level_window_is_activated_before_its_window_pos_changed() {
         // WM_WINDOWPOSCHANGED says 0x1843; no WM_SIZE or WM_MOVE.
         program.seen.clear();
         show_window(&ctx, &mut program, 0x20, 5);
-        assert_eq!(program.seen.last(), Some(&(0x20, WM_WINDOWPOSCHANGED, 0x1843)), "style {style:#x}");
+        assert_eq!(program.seen.last(), Some(&(0x20, WM_WINDOWPOSCHANGED, 0x1000_1843)), "style {style:#x}");
         assert!(!program.seen.iter().any(|m| matches!(m.1, WM_SIZE | WM_MOVE)), "style {style:#x}");
     }
 }
@@ -345,14 +346,49 @@ fn show_na_shows_without_activating() {
     let ctx = ApiContext::default();
     let mut program = order_program(&ctx, FRAME_WINDOW);
     show_window(&ctx, &mut program, 0x20, 8);
-    assert_eq!(program.seen, [(0x20, WM_SHOWWINDOW, 1), (0x20, WM_WINDOWPOSCHANGING, 0x53), (0x20, WM_WINDOWPOSCHANGED, 0x1857), (0x20, WM_SIZE, 0), (0x20, WM_MOVE, 0)]);
+    assert_eq!(program.seen, [(0x20, WM_SHOWWINDOW, 1), (0x20, WM_WINDOWPOSCHANGING, 0x53), (0x20, WM_WINDOWPOSCHANGED, 0x1000_1857), (0x20, WM_SIZE, 0), (0x20, WM_MOVE, 0)]);
     program.seen.clear();
     show_window(&ctx, &mut program, 0x20, 0);
-    assert_eq!(program.seen, [(0x20, WM_SHOWWINDOW, 0), (0x20, WM_WINDOWPOSCHANGING, 0x97), (0x20, WM_WINDOWPOSCHANGED, 0x1897)]);
+    assert_eq!(program.seen, [(0x20, WM_SHOWWINDOW, 0), (0x20, WM_WINDOWPOSCHANGING, 0x97), (0x20, WM_WINDOWPOSCHANGED, 0x2000_1897)]);
     program.seen.clear();
     show_window(&ctx, &mut program, 0x20, 5);
-    assert_eq!(program.seen.last(), Some(&(0x20, WM_WINDOWPOSCHANGED, 0x1847)), "it was above the active window already");
+    assert_eq!(program.seen.last(), Some(&(0x20, WM_WINDOWPOSCHANGED, 0x1000_1847)), "it was above the active window already");
     assert!(!program.seen.iter().any(|m| matches!(m.1, WM_SIZE | WM_MOVE)));
+}
+
+/// #2330 (vis2303.c, run 51860926788): SW_SHOWNA puts a window under the
+/// active one above it (0x1853) and leaves it unactivated;
+/// SW_SHOWNOACTIVATE leaves it where it is (0x0057, 0x1857). A topmost
+/// window stays above both.
+#[test]
+fn show_na_raises_a_window_and_show_no_activate_does_not() {
+    for (cmd, changing, changed, order) in [(8, 0x53, 0x1000_1853, [0x10, 0x20, 0x30]), (4, 0x57, 0x1000_1857, [0x20, 0x10, 0x30])] {
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, WS_POPUP);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.swap(0, 1);
+            shared.gui.windows.push(GuestWindow { hwnd: 0x30, class: "Topmost".into(), style: WS_POPUP, ex_style: WS_EX_TOPMOST, visible: true, width: 10, height: 10, ..Default::default() });
+        }
+        show_window(&ctx, &mut program, 0x20, cmd);
+        assert_eq!(program.seen, [(0x20, WM_SHOWWINDOW, 1), (0x20, WM_WINDOWPOSCHANGING, changing), (0x20, WM_WINDOWPOSCHANGED, changed)], "{cmd}");
+        let shared = ctx.shared.borrow();
+        assert_eq!(shared.gui.windows.iter().map(|w| w.hwnd).collect::<Vec<_>>(), order, "{cmd}");
+        assert_eq!(shared.gui.active_hwnd, 0x10, "{cmd}");
+    }
+}
+
+/// #2330 (vis2303.c, `setredraw hidden` and `setwindowlong`): SW_SHOW of
+/// a window on show and not active answers that it was and does nothing:
+/// no message and no activation.
+#[test]
+fn sw_show_of_a_window_on_show_does_not_activate_it() {
+    let ctx = ApiContext::default();
+    let mut program = order_program(&ctx, WS_POPUP);
+    ctx.shared.borrow_mut().gui.window_mut(0x20).unwrap().visible = true;
+    assert!(show_window(&ctx, &mut program, 0x20, 5));
+    assert_eq!(program.seen, []);
+    assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x10);
 }
 
 /// #860 (run 50366315121): SetWindowPos's SWP_SHOWWINDOW sends no
@@ -363,7 +399,7 @@ fn set_window_pos_shows_without_show_window_or_a_size() {
     let ctx = ApiContext::default();
     let mut program = order_program(&ctx, FRAME_WINDOW);
     set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 0, 0, 0x57);
-    assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x57), (0x20, WM_WINDOWPOSCHANGED, 0x1857)]);
+    assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x57), (0x20, WM_WINDOWPOSCHANGED, 0x1000_1857)]);
     assert!(ctx.shared.borrow().gui.window(0x20).unwrap().visible);
 }
 
@@ -415,7 +451,7 @@ fn the_children_of_a_destroyed_window_are_not_told_they_are_hidden() {
     let child: Vec<u32> = program.seen.iter().filter(|m| m.0 == 0x30).map(|m| m.1).collect();
     assert_eq!(child, [WM_DESTROY, WM_NCDESTROY]);
     let top: Vec<(u32, u32)> = program.seen.iter().filter(|m| m.0 == 0x20 && matches!(m.1, WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED)).map(|m| (m.1, m.2)).collect();
-    assert_eq!(top, [(WM_WINDOWPOSCHANGING, 0x97), (WM_WINDOWPOSCHANGED, 0x1897)]);
+    assert_eq!(top, [(WM_WINDOWPOSCHANGING, 0x97), (WM_WINDOWPOSCHANGED, 0x2000_1897)]);
 }
 
 /// #860 (run 50366315121): a hidden top-level window that is the
@@ -431,7 +467,7 @@ fn a_hidden_active_window_is_shown_without_activation() {
         shared.gui.windows.swap(0, 1);
     }
     show_window(&ctx, &mut program, 0x20, 5);
-    assert_eq!(program.seen, [(0x20, WM_SHOWWINDOW, 1), (0x20, WM_WINDOWPOSCHANGING, 0x57), (0x20, WM_WINDOWPOSCHANGED, 0x1857)]);
+    assert_eq!(program.seen, [(0x20, WM_SHOWWINDOW, 1), (0x20, WM_WINDOWPOSCHANGING, 0x57), (0x20, WM_WINDOWPOSCHANGED, 0x1000_1857)]);
     // It is above the other window from then on.
     assert_eq!(ctx.shared.borrow().gui.windows.last().map(|w| w.hwnd), Some(0x20));
 }
@@ -454,7 +490,7 @@ fn destroy_window_hides_the_active_window_and_passes_the_activation_on_first() {
         program.seen,
         [
             (0x20, WM_WINDOWPOSCHANGING, 0x97),
-            (0x20, WM_WINDOWPOSCHANGED, 0x1897),
+            (0x20, WM_WINDOWPOSCHANGED, 0x2000_1897),
             (0x20, WM_NCACTIVATE, 0),
             (0x20, WM_ACTIVATE, 0),
             (0x10, WM_WINDOWPOSCHANGING, 0x3),
@@ -634,7 +670,7 @@ fn a_hidden_windows_control_taking_the_focus_activates_it_hidden() {
     assert_eq!((ctx.shared.borrow().gui.active_hwnd, ctx.shared.borrow().gui.focus_hwnd), (dialog, control));
     program.seen.clear();
     show_window(&ctx, &mut program, dialog, 5);
-    assert_eq!(program.seen, [(dialog, WM_SHOWWINDOW, 1), (dialog, WM_WINDOWPOSCHANGING, 0x57), (dialog, WM_WINDOWPOSCHANGED, 0x1857)]);
+    assert_eq!(program.seen, [(dialog, WM_SHOWWINDOW, 1), (dialog, WM_WINDOWPOSCHANGING, 0x57), (dialog, WM_WINDOWPOSCHANGED, 0x1000_1857)]);
 }
 
 /// #882: a press on a child tells the child's parent first

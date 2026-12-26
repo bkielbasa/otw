@@ -29,7 +29,8 @@ pub fn changed_flags(flags: u32, moved: bool, sized: bool) -> u32 {
 /// ShowWindow's own WM_WINDOWPOSCHANGING flags (#844, run 50324295889;
 /// #860, run 50366315121): SWP_NOSIZE | SWP_NOMOVE and SWP_SHOWWINDOW or
 /// SWP_HIDEWINDOW. A child's also SWP_NOZORDER | SWP_NOACTIVATE (0x57,
-/// 0x97). A top-level window's being shown and activated (`active`)
+/// 0x97), as those of a top-level window shown by SW_SHOWNOACTIVATE
+/// (#2330). A top-level window's being shown and activated (`active`)
 /// neither (0x43), shown without (SW_SHOWNA) SWP_NOACTIVATE (0x53);
 /// being hidden neither when it is the active window (0x83), else both
 /// (0x97). WM_WINDOWPOSCHANGED's are these with SWP_NOZORDER (unless
@@ -42,6 +43,23 @@ pub fn show_flags(child: bool, show: bool, active: bool) -> u32 {
     };
     0x3 | if show { 0x40 } else { 0x80 } | quiet
 }
+
+/// The bits no header names that WM_WINDOWPOSCHANGED's flags have for a
+/// top-level window shown (0x10001847) or hidden (0x20001897), by
+/// ShowWindow, SetWindowPos or DestroyWindow; none for a child nor in
+/// WM_WINDOWPOSCHANGING (#2330: Windows Server 2025 and 2022, vis2303.c,
+/// run 51860926788).
+pub(super) fn shown_bits(child: bool, show: bool) -> u32 {
+    match (child, show) {
+        (true, _) => 0,
+        (false, true) => 0x1000_0000,
+        (false, false) => 0x2000_0000,
+    }
+}
+
+/// Another such bit: the active window, whose WS_VISIBLE WM_SETREDRAW
+/// FALSE took, shown by ShowWindow (0x50001847, #2330, vis2303.c).
+pub(super) const SHOWN_AGAIN: u32 = 0x4000_0000;
 
 /// Whether a window gets its first WM_SIZE and WM_MOVE as it is made (a
 /// WS_CHILD or WS_POPUP one) and not when ShowWindow first shows it (an
@@ -655,6 +673,9 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
     // #897, run 50468784227.)
     let insets = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
     let mut told = changed_flags(flags | if unseen { SWP_NOREDRAW } else { 0 }, moved, sized);
+    if shown {
+        told |= shown_bits(p.style & WS_CHILD != 0, flags & SWP_SHOWWINDOW != 0);
+    }
     if let (Some(before), Some(now)) = (insets_before, insets) {
         if before != now {
             told &= !0x800;

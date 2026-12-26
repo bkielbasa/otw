@@ -241,7 +241,9 @@ pub(super) fn dispatch_call(
             }
             ok(destroy_window(ctx, memory, args[0]) as u32)
         }
-        "ShowWindow" => ok(show_window(ctx, memory, args[0], args[1]) as u32),
+        // (A window that had WS_VISIBLE: 24, not 1. #2330: Windows Server
+        // 2025 and 2022, x86 and x64, vis2303.c, run 51860926788.)
+        "ShowWindow" => ok(if show_window(ctx, memory, args[0], args[1]) { 24 } else { 0 }),
         "IsWindow" => ok((is_window(ctx, args[0]) || window_owner(ctx, args[0]).0 != 0) as u32),
         "IsWindowVisible" => {
             if let Some(geometry) = foreign_geometry(ctx, args[0]) {
