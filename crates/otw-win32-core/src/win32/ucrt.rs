@@ -134,11 +134,16 @@ mod fp2385_cpu_tests;
 mod cxx_helpers;
 #[cfg(test)]
 mod cxx2386_tests;
+// C99's complex numbers (#2399).
+mod complex;
+#[cfg(test)]
+mod complex2399_tests;
 
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
     cxx_classes::arg_count(name)
         .or_else(|| cxx_helpers::arg_count(name))
+        .or_else(|| complex::arg_count(name))
         .or_else(|| bounded::arg_count(name))
         .or_else(|| typeinfo::arg_count(name))
         .or_else(|| time32::arg_count(name))
@@ -154,6 +159,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
 fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     cxx_classes::call(ctx, memory, name, a)
         .or_else(|| cxx_helpers::call(ctx, memory, name, a))
+        .or_else(|| complex::call(memory, name, a))
         .or_else(|| bounded::call(ctx, memory, name, a))
         .or_else(|| typeinfo::call(ctx, memory, name, a))
         .or_else(|| time32::call(ctx, memory, name, a))

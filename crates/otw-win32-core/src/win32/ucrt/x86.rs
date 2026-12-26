@@ -91,6 +91,10 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         };
         return Some((params, result));
     }
+    // C99's complex numbers (#2399).
+    if let Some(signature) = super::complex::signature_x86(name) {
+        return Some(signature);
+    }
     Some(match name {
         "ldexp" | "scalbn" | "frexp" | "modf" | "_scalb" => ("di", Double),
         "scalbnf" | "modff" => ("fi", Float),
@@ -248,6 +252,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, slots: &
         // XMM0 (and XMM1) in, XMM0 out: the 64-bit code's own convention.
         let outcome = super::call(ctx, memory, base, &[])?;
         return Some(ApiOutcome { arg_count: 0, ..outcome });
+    }
+    // A complex number is two stack arguments here (#2399).
+    if let Some(outcome) = super::complex::call_x86(memory, name, slots) {
+        return Some(outcome);
     }
     let outcome = match signature(name) {
         None => {

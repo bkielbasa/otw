@@ -1,0 +1,196 @@
+# Windows Server 2025 (x64 build), scripts/windows-oracle/fp2385.c, section complex, GitHub Actions run 51936623883: a selection of ucrtbase.dll's lines (every function of doubles; of the float and long double ones, which answer alike, some). msvcrt.dll and vcruntime140.dll have none of these functions.
+complex ucrtbase.dll sizes: _Dcomplex=16 _Fcomplex=8
+complex ucrtbase.dll _Cbuild(1.5,-2.25) called as (hidden, re, im): returns the hidden pointer, the block 000000000000f83f00000000000002c05a5a5a5a5a5a5a5a
+complex ucrtbase.dll _Cbuild(1.5,-2.25): re=3ff8000000000000 im=c002000000000000
+complex ucrtbase.dll _LCbuild(1.5,-2.25): re=3ff8000000000000 im=c002000000000000
+complex ucrtbase.dll _FCbuild(1.5,-2.25) called as returning a 64-bit integer: c01000003fc00000
+complex ucrtbase.dll _FCbuild(1.5,-2.25): re=3fc00000 im=c0100000
+complex ucrtbase.dll cabs called with a pointer to {3,4}: 4014000000000000
+complex ucrtbase.dll cabsf called with {3,4} as a 64-bit integer: 40a00000
+complex ucrtbase.dll conj called as (hidden, pointer to {3,4}): returns the hidden pointer, the block 000000000000084000000000000010c05a5a5a5a5a5a5a5a
+complex ucrtbase.dll conjf called with {3,4} as a 64-bit integer, returning one: c080000040400000
+complex ucrtbase.dll cacos(1.5,-2.25): re=3ff0358707c46b2b im=3ffb3c3765e5210f
+complex ucrtbase.dll cacos(-0.5,0.75): re=3fff8153f2dd4167 im=bfe7c947eb3081d5
+complex ucrtbase.dll cacos(0,0): re=3ff921fb54442d18 im=8000000000000000
+complex ucrtbase.dll cacos(3,4): re=3fedfa5e2064c552 im=c00271aeb80e9646
+complex ucrtbase.dll cacosh(1.5,-2.25): re=3ffb3c3765e5210f im=bff0358707c46b2b
+complex ucrtbase.dll cacosh(-0.5,0.75): re=3fe7c947eb3081d5 im=3fff8153f2dd4167
+complex ucrtbase.dll cacosh(0,0): re=0000000000000000 im=3ff921fb54442d18
+complex ucrtbase.dll cacosh(3,4): re=400271aeb80e9646 im=3fedfa5e2064c552
+complex ucrtbase.dll casin(1.5,-2.25): re=3fe1d8e898ff83da im=bffb3c3765e5210f
+complex ucrtbase.dll casin(-0.5,0.75): re=bfd97d627a64513c im=3fe7c947eb3081d5
+complex ucrtbase.dll casin(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll casin(3,4): re=3fe44998882394dd im=400271aeb80e9646
+complex ucrtbase.dll casinh(1.5,-2.25): re=3ffad17fea7f9154 im=bfee66d5e0285b82
+complex ucrtbase.dll casinh(-0.5,0.75): re=bfe36718a85df67a im=3fe5d49d692c3c38
+complex ucrtbase.dll casinh(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll casinh(3,4): re=4002663955298059 im=3fed5d1e04ece59d
+complex ucrtbase.dll catan(1.5,-2.25): re=3ff59562d05355ac im=bfd364e8d6c1359b
+complex ucrtbase.dll catan(-0.5,0.75): re=bfe62acbeaca61b8 im=3fe2e3076c2b7611
+complex ucrtbase.dll catan(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll catan(3,4): re=3ff72c43f4b1650a im=3fc45a051d35f1bd
+complex ucrtbase.dll catanh(1.5,-2.25): re=3fc82fe37a6f6107 im=bff42da1553d06d8
+complex ucrtbase.dll catanh(-0.5,0.75): re=bfd3de0e96e47aa7 im=3fe7249faa996a21
+complex ucrtbase.dll catanh(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll catanh(3,4): re=3fbe148a1a2726ce im=3ff68f095fdf593c
+complex ucrtbase.dll ccos(1.5,-2.25): re=3fd5b7059547ccfb im=4012b7b90e170116
+complex ucrtbase.dll ccos(-0.5,0.75): re=3ff22dd71c5fabb6 im=3fd93b38e869fbd1
+complex ucrtbase.dll ccos(0,0): re=3ff0000000000000 im=8000000000000000
+complex ucrtbase.dll ccos(3,4): re=c03b08f231ee57c1 im=c00ecf297ac72ef1
+complex ucrtbase.dll ccosh(1.5,-2.25): re=bff7a4bf7a5d22c9 im=bffa81fcd865907c
+complex ucrtbase.dll ccosh(-0.5,0.75): re=3fea66fc11437386 im=bfd6bb93922e1d63
+complex ucrtbase.dll ccosh(0,0): re=3ff0000000000000 im=0000000000000000
+complex ucrtbase.dll ccosh(3,4): re=c01a52995504a70e im=c01e53828febfb67
+complex ucrtbase.dll cexp(1.5,-2.25): re=c00685b0ec2c24f7 im=c00be58b52811fed
+complex ucrtbase.dll cexp(-0.5,0.75): re=3fdc6715702956bb im=3fda75b7438fb5eb
+complex ucrtbase.dll cexp(0,0): re=3ff0000000000000 im=0000000000000000
+complex ucrtbase.dll cexp(3,4): re=c02a41efdb2650ef im=c02e66cd389cd7f4
+complex ucrtbase.dll clog(1.5,-2.25): re=3fefd5574dc8aad9 im=bfef730bd281f69b
+complex ucrtbase.dll clog(-0.5,0.75): re=bfba93ed3c8ad9e3 im=400145385fa3af71
+complex ucrtbase.dll clog(0,0): re=fff0000000000000 im=0000000000000000
+complex ucrtbase.dll clog(3,4): re=3ff9c041f7ed8d33 im=3fedac670561bb4f
+complex ucrtbase.dll clog10(1.5,-2.25): re=3fdba66d7c89069e im=bfdb510cc39c3b28
+complex ucrtbase.dll clog10(-0.5,0.75): re=bfa715d0ce367afb im=3fee00723797d9ac
+complex ucrtbase.dll clog10(0,0): re=fff0000000000000 im=0000000000000000
+complex ucrtbase.dll clog10(3,4): re=3fe65df657b04300 im=3fd9c626bc5dcb73
+complex ucrtbase.dll conj(1.5,-2.25): re=3ff8000000000000 im=4002000000000000
+complex ucrtbase.dll conj(-0.5,0.75): re=bfe0000000000000 im=bfe8000000000000
+complex ucrtbase.dll conj(0,0): re=0000000000000000 im=8000000000000000
+complex ucrtbase.dll conj(3,4): re=4008000000000000 im=c010000000000000
+complex ucrtbase.dll cproj(1.5,-2.25): re=3ff8000000000000 im=c002000000000000
+complex ucrtbase.dll cproj(-0.5,0.75): re=bfe0000000000000 im=3fe8000000000000
+complex ucrtbase.dll cproj(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll cproj(3,4): re=4008000000000000 im=4010000000000000
+complex ucrtbase.dll csin(1.5,-2.25): re=401323619dccdda8 im=bfd53cde56207b16
+complex ucrtbase.dll csin(-0.5,0.75): re=bfe3dccf1e9f02a6 im=3fe717c3782fa9d6
+complex ucrtbase.dll csin(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll csin(3,4): re=400ed4749bc1b82e im=c03b044ddfa9441f
+complex ucrtbase.dll csinh(1.5,-2.25): re=bff566a25dfb2725 im=bffd4919cc9caf5d
+complex ucrtbase.dll csinh(-0.5,0.75): re=bfd866e2b25d9052 im=3fe898a56adee9a6
+complex ucrtbase.dll csinh(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll csinh(3,4): re=c01a31466147fad1 im=c01e7a17e14db481
+complex ucrtbase.dll csqrt(1.5,-2.25): re=3ff7329bf464acb6 im=bfe8d47e8fc83ca7
+complex ucrtbase.dll csqrt(-0.5,0.75): re=3fdcabd8f4bdc4d1 im=3feac950b37094a6
+complex ucrtbase.dll csqrt(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll csqrt(3,4): re=4000000000000000 im=3ff0000000000000
+complex ucrtbase.dll ctan(1.5,-2.25): re=3f6a4273d742ebc9 im=bff05b13412dc897
+complex ucrtbase.dll ctan(-0.5,0.75): re=bfd29dff9c4b6b77 im=3fe78e0063f3dc60
+complex ucrtbase.dll ctan(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll ctan(3,4): re=bf288e4ba4d1d311 im=3feffab9685bafd9
+complex ucrtbase.dll ctanh(1.5,-2.25): re=3ff042e8269e8782 im=3fb9635e8c0b500c
+complex ucrtbase.dll ctanh(-0.5,0.75): re=bfe74d82d5e1f2ba im=3fe3c772172efb06
+complex ucrtbase.dll ctanh(0,0): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll ctanh(3,4): re=3ff002e800a343fc im=3f741aae7e15657b
+complex ucrtbase.dll cabs(1.5,-2.25): 4005a22073490377
+complex ucrtbase.dll cabs(0,0): 0000000000000000
+complex ucrtbase.dll cabs(3,4): 4014000000000000
+complex ucrtbase.dll carg(1.5,-2.25): bfef730bd281f69b
+complex ucrtbase.dll carg(-0.5,0.75): 400145385fa3af71
+complex ucrtbase.dll carg(0,0): 0000000000000000
+complex ucrtbase.dll carg(3,4): 3fedac670561bb4f
+complex ucrtbase.dll cimag(1.5,-2.25): c002000000000000
+complex ucrtbase.dll cimag(-0.5,0.75): 3fe8000000000000
+complex ucrtbase.dll cimag(0,0): 0000000000000000
+complex ucrtbase.dll cimag(3,4): 4010000000000000
+complex ucrtbase.dll creal(1.5,-2.25): 3ff8000000000000
+complex ucrtbase.dll creal(-0.5,0.75): bfe0000000000000
+complex ucrtbase.dll creal(0,0): 0000000000000000
+complex ucrtbase.dll creal(3,4): 4008000000000000
+complex ucrtbase.dll norm(1.5,-2.25): 401d400000000000
+complex ucrtbase.dll norm(-0.5,0.75): 3fea000000000000
+complex ucrtbase.dll norm(0,0): 0000000000000000
+complex ucrtbase.dll norm(3,4): 4039000000000000
+complex ucrtbase.dll cpow(1.5,-2.25 to -0.5,0.75): re=3fda9c402918664d im=3ff336fe20dab44c
+complex ucrtbase.dll cpow(-0.5,0.75 to 0,0): re=3ff0000000000000 im=0000000000000000
+complex ucrtbase.dll cpow(0,0 to 3,4): re=0000000000000000 im=8000000000000000
+complex ucrtbase.dll _Cmulcc(1.5,-2.25 by -0.5,0.75): re=3fee000000000000 im=4002000000000000
+complex ucrtbase.dll _Cmulcc(-0.5,0.75 by 0,0): re=8000000000000000 im=0000000000000000
+complex ucrtbase.dll _Cmulcc(0,0 by 3,4): re=0000000000000000 im=0000000000000000
+complex ucrtbase.dll _Cmulcr(1.5,-2.25 by -3.5): re=c015000000000000 im=401f800000000000
+complex ucrtbase.dll _Cmulcr(-0.5,0.75 by -3.5): re=3ffc000000000000 im=c005000000000000
+complex ucrtbase.dll _Cmulcr(0,0 by -3.5): re=8000000000000000 im=8000000000000000
+complex ucrtbase.dll cexpf(1.5,-2.25): re=c0342d88 im=c05f2c5a
+complex ucrtbase.dll cexpf(-0.5,0.75): re=3ee338ab im=3ed3adbb
+complex ucrtbase.dll cexpf(0,0): re=3f800000 im=00000000
+complex ucrtbase.dll cexpf(3,4): re=c1520f7f im=c173366a
+complex ucrtbase.dll clogf(1.5,-2.25): re=3f7eaaba im=bf7b985f
+complex ucrtbase.dll clogf(-0.5,0.75): re=bdd49f6a im=400a29c3
+complex ucrtbase.dll clogf(0,0): re=ff800000 im=00000000
+complex ucrtbase.dll clogf(3,4): re=3fce0210 im=3f6d6338
+complex ucrtbase.dll conjf(1.5,-2.25): re=3fc00000 im=40100000
+complex ucrtbase.dll conjf(-0.5,0.75): re=bf000000 im=bf400000
+complex ucrtbase.dll conjf(0,0): re=00000000 im=80000000
+complex ucrtbase.dll conjf(3,4): re=40400000 im=c0800000
+complex ucrtbase.dll cprojf(1.5,-2.25): re=3fc00000 im=c0100000
+complex ucrtbase.dll cprojf(-0.5,0.75): re=bf000000 im=3f400000
+complex ucrtbase.dll cprojf(0,0): re=00000000 im=00000000
+complex ucrtbase.dll cprojf(3,4): re=40400000 im=40800000
+complex ucrtbase.dll csqrtf(1.5,-2.25): re=3fb994e0 im=bf46a3f4
+complex ucrtbase.dll csqrtf(-0.5,0.75): re=3ee55ec7 im=3f564a86
+complex ucrtbase.dll csqrtf(0,0): re=00000000 im=00000000
+complex ucrtbase.dll csqrtf(3,4): re=40000000 im=3f800000
+complex ucrtbase.dll cabsf(1.5,-2.25): 402d1104
+complex ucrtbase.dll cabsf(-0.5,0.75): 3f66c15a
+complex ucrtbase.dll cabsf(0,0): 00000000
+complex ucrtbase.dll cabsf(3,4): 40a00000
+complex ucrtbase.dll cargf(1.5,-2.25): bf7b985f
+complex ucrtbase.dll cargf(-0.5,0.75): 400a29c3
+complex ucrtbase.dll cargf(0,0): 00000000
+complex ucrtbase.dll cargf(3,4): 3f6d6338
+complex ucrtbase.dll cimagf(1.5,-2.25): c0100000
+complex ucrtbase.dll crealf(-0.5,0.75): bf000000
+complex ucrtbase.dll normf(1.5,-2.25): 40ea0000
+complex ucrtbase.dll normf(-0.5,0.75): 3f500000
+complex ucrtbase.dll normf(3,4): 41c80000
+complex ucrtbase.dll cpowf(1.5,-2.25 to -0.5,0.75): re=3ed4e1fe im=3f99b7f1
+complex ucrtbase.dll cpowf(-0.5,0.75 to 0,0): re=3f800000 im=00000000
+complex ucrtbase.dll cpowf(0,0 to 3,4): re=00000000 im=80000000
+complex ucrtbase.dll _FCmulcc(1.5,-2.25 by -0.5,0.75): re=3f700000 im=40100000
+complex ucrtbase.dll _FCmulcc(-0.5,0.75 by 0,0): re=80000000 im=00000000
+complex ucrtbase.dll _FCmulcc(0,0 by 3,4): re=00000000 im=00000000
+complex ucrtbase.dll _FCmulcr(1.5,-2.25 by -3.5): re=c0a80000 im=40fc0000
+complex ucrtbase.dll _FCmulcr(-0.5,0.75 by -3.5): re=3fe00000 im=c0280000
+complex ucrtbase.dll _FCmulcr(0,0 by -3.5): re=80000000 im=80000000
+complex ucrtbase.dll cpowl(1.5,-2.25 to -0.5,0.75): re=3fda9c402918664d im=3ff336fe20dab44c
+complex ucrtbase.dll _LCmulcc(1.5,-2.25 by -0.5,0.75): re=3fee000000000000 im=4002000000000000
+complex ucrtbase.dll _LCmulcr(1.5,-2.25 by -3.5): re=c015000000000000 im=401f800000000000
+complex ucrtbase.dll cabsl(3,4): 4014000000000000
+complex ucrtbase.dll cargl(3,4): 3fedac670561bb4f
+complex ucrtbase.dll cabs(7ff0000000000000,3ff0000000000000): 7ff0000000000000
+complex ucrtbase.dll norm(7ff0000000000000,3ff0000000000000): 7ff0000000000000
+complex ucrtbase.dll carg(7ff0000000000000,3ff0000000000000): 0000000000000000
+complex ucrtbase.dll cabs(3ff0000000000000,fff0000000000000): 7ff0000000000000
+complex ucrtbase.dll norm(3ff0000000000000,fff0000000000000): 7ff0000000000000
+complex ucrtbase.dll carg(3ff0000000000000,fff0000000000000): bff921fb54442d18
+complex ucrtbase.dll cabs(7ff8000000000000,7ff0000000000000): 7ff0000000000000
+complex ucrtbase.dll norm(7ff8000000000000,7ff0000000000000): 7ff8000000000000
+complex ucrtbase.dll carg(7ff8000000000000,7ff0000000000000): 7ff8000000000000
+complex ucrtbase.dll cabs(7ff8000000000000,3ff0000000000000): 7ff8000000000000
+complex ucrtbase.dll norm(7ff8000000000000,3ff0000000000000): 7ff8000000000000
+complex ucrtbase.dll carg(7ff8000000000000,3ff0000000000000): 7ff8000000000000
+complex ucrtbase.dll cabs(8000000000000000,8000000000000000): 0000000000000000
+complex ucrtbase.dll norm(8000000000000000,8000000000000000): 0000000000000000
+complex ucrtbase.dll carg(8000000000000000,8000000000000000): c00921fb54442d18
+complex ucrtbase.dll cabs(fff0000000000000,8000000000000000): 7ff0000000000000
+complex ucrtbase.dll norm(fff0000000000000,8000000000000000): 7ff0000000000000
+complex ucrtbase.dll carg(fff0000000000000,8000000000000000): c00921fb54442d18
+complex ucrtbase.dll cabs(7fefffffffffffff,7fefffffffffffff): 7ff0000000000000
+complex ucrtbase.dll norm(7fefffffffffffff,7fefffffffffffff): 7ff0000000000000
+complex ucrtbase.dll carg(7fefffffffffffff,7fefffffffffffff): 3fe921fb54442d18
+complex ucrtbase.dll cabs(0000000000000001,0000000000000001): 0000000000000001
+complex ucrtbase.dll norm(0000000000000001,0000000000000001): 0000000000000000
+complex ucrtbase.dll carg(0000000000000001,0000000000000001): 3fe921fb54442d18
+complex ucrtbase.dll cproj(7ff0000000000000,3ff0000000000000): re=7ff0000000000000 im=0000000000000000
+complex ucrtbase.dll conj(7ff0000000000000,3ff0000000000000): re=7ff0000000000000 im=bff0000000000000
+complex ucrtbase.dll cproj(7ff8000000000000,7ff0000000000000): re=7ff0000000000000 im=0000000000000000
+complex ucrtbase.dll conj(7ff8000000000000,7ff0000000000000): re=7ff8000000000000 im=fff0000000000000
+complex ucrtbase.dll cproj(7ff8000000000000,3ff0000000000000): re=7ff8000000000000 im=3ff0000000000000
+complex ucrtbase.dll conj(7ff8000000000000,3ff0000000000000): re=7ff8000000000000 im=bff0000000000000
+complex ucrtbase.dll cproj(8000000000000000,8000000000000000): re=8000000000000000 im=8000000000000000
+complex ucrtbase.dll conj(8000000000000000,8000000000000000): re=8000000000000000 im=0000000000000000
+complex ucrtbase.dll cproj(fff0000000000000,8000000000000000): re=7ff0000000000000 im=8000000000000000
+complex ucrtbase.dll conj(fff0000000000000,8000000000000000): re=fff0000000000000 im=0000000000000000
+complex ucrtbase.dll cproj(7fefffffffffffff,7fefffffffffffff): re=7fefffffffffffff im=7fefffffffffffff
+complex ucrtbase.dll conj(7fefffffffffffff,7fefffffffffffff): re=7fefffffffffffff im=ffefffffffffffff
+complex ucrtbase.dll cproj(0000000000000001,0000000000000001): re=0000000000000001 im=0000000000000001
+complex ucrtbase.dll conj(0000000000000001,0000000000000001): re=0000000000000001 im=8000000000000001
