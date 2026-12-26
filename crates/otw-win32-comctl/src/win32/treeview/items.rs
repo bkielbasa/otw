@@ -286,6 +286,109 @@ pub(super) fn tell_deleted(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     }
 }
 
+/// The item that takes the selection when `handle`, selected or above
+/// the selected item, is deleted (0: none): the next one beside it;
+/// without one, version 5 its parent and then the one before it,
+/// version 6 the one before it and then its parent.
+///
+/// Windows Server 2025 and 2022, x86 and x64 (#2354;
+/// `scripts/windows-oracle/tv2354.c`, "successor", run 51932768481: top
+/// items A (a1, a2, a3), B (b1) and C): "a1 selected, a1 deleted ...
+/// selection a2"; a3 deleted "selection A" in version 5 and "selection
+/// a2" in version 6; b1 deleted B; A deleted, also with a2 selected, B;
+/// C deleted B; an item beside or below the selection deleted leaves it;
+/// the only item "selection 0".
+pub(super) fn successor(tree: &TreeView, handle: u32) -> u32 {
+    let Some(item) = tree.items.get(&handle) else { return 0 };
+    let list = if item.parent == 0 { &tree.roots } else { tree.items.get(&item.parent).map_or(&tree.roots, |p| &p.children) };
+    let Some(at) = list.iter().position(|&s| s == handle) else { return 0 };
+    let next = list.get(at + 1).copied();
+    let before = at.checked_sub(1).map(|i| list[i]);
+    let parent = Some(item.parent).filter(|&p| p != 0);
+    if tree.v6 { next.or(before).or(parent) } else { next.or(parent).or(before) }.unwrap_or(0)
+}
+
+/// An item about to be deleted is no longer expanded, of which nobody is
+/// told (tv2354, version 6: the states a deleted item with children is
+/// told with are "new 42 old 40" where it was 60, expanded; one without
+/// children keeps it, "B new 60 old 62"). When every item goes (TVI_ROOT,
+/// the window destroyed) the top items are so before the first one
+/// goes: "A new 40 old 42", then "B new 42 old 40".
+pub(super) fn folded(tree: &mut TreeView, handle: u32) {
+    if let Some(item) = tree.items.get_mut(&handle).filter(|item| !item.children.is_empty()) {
+        item.state &= !TVIS_EXPANDED;
+    }
+}
+
+/// Delete every item (TVM_DELETEITEM of TVI_ROOT, WM_DESTROY, `quiet`):
+/// the top items one after the other (`delete_told`).
+pub(super) fn delete_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, quiet: bool) {
+    let roots = with_tree(ctx, hwnd, |tree| {
+        let roots = tree.roots.clone();
+        for &root in &roots {
+            folded(tree, root);
+        }
+        roots
+    });
+    for root in roots {
+        delete_told(ctx, memory, hwnd, root, quiet);
+    }
+}
+
+/// Delete `handle` and the items under it as TVM_DELETEITEM does, the
+/// parent told and the selection moved on (`quiet`: without
+/// TVN_SELCHANGING and TVN_SELCHANGED, as the window is destroyed).
+///
+/// Windows (tv2354, "destroyed" and "successor", runs 51931677757 and
+/// 51932768481): TVN_DELETEITEM for each item, an item's children
+/// before it; then, the selection having been on one of them,
+/// TVN_SELCHANGING and TVN_SELCHANGED "action 0 old 0 ... new" the
+/// successor. Version 6 tells of the states round it (TVN_ITEMCHANGING
+/// and TVN_ITEMCHANGED): the selected item below the deleted one "new 0
+/// old 2" and the deleted one "new 42 old 40" before the
+/// TVN_DELETEITEMs, the deleted one "new 40 old 42" after them. TVI_ROOT
+/// deletes the top items one after the other like this ("TVI_ROOT
+/// deleted": "DEL ... root", then TVN_SELCHANGING to "last", then its
+/// TVN_DELETEITEM), and so does a tree being destroyed, which tells of
+/// the states but of no selection.
+pub(super) fn delete_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, quiet: bool) {
+    let style = style(ctx, hwnd);
+    let (gone, selected, next) = with_tree(ctx, hwnd, |tree| {
+        folded(tree, handle);
+        let mut gone = Vec::new();
+        going(tree, handle, &mut gone);
+        let selected = Some(tree.selected).filter(|s| *s != 0 && gone.iter().any(|g| g.0 == *s));
+        (gone, selected, successor(tree, handle))
+    });
+    let lit = |ctx: &ApiContext, memory: &mut dyn GuestMemory, item: u32, on: bool| {
+        if let Some(state) = with_tree(ctx, hwnd, |tree| tree.items.get(&item).map(|i| i.state)) {
+            change_state(ctx, memory, hwnd, item, if on { state | TVIS_SELECTED } else { state & !TVIS_SELECTED }, true);
+        }
+    };
+    if let Some(selected) = selected.filter(|&s| s != handle) {
+        lit(ctx, memory, selected, false);
+        lit(ctx, memory, handle, true);
+    }
+    tell_deleted(ctx, memory, hwnd, &gone);
+    if selected.is_some() {
+        lit(ctx, memory, handle, false);
+    }
+    with_tree(ctx, hwnd, |tree| {
+        let going = rows_under(tree, handle, true);
+        rescan_if_widest(tree, style, &going);
+        delete(tree, handle);
+    });
+    if selected.is_none() || next == 0 {
+        return;
+    }
+    if quiet {
+        with_tree(ctx, hwnd, |tree| tree.selected = next);
+        lit(ctx, memory, next, true);
+    } else {
+        select(ctx, memory, hwnd, next, 0);
+    }
+}
+
 /// Select `handle`; false when the parent refused TVN_SELCHANGING
 /// (TVM_SELECTITEM then answers 0: tv2222, "(refused) tree
 /// TVM_SELECTITEM 9 ptr -> 0").

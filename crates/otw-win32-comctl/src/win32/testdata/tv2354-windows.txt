@@ -1,0 +1,369 @@
+# scripts/windows-oracle/tv2354.c (with ctl2222.h and ctl2304.h) on Windows Server 2025 (x64), run 51932768481, comctl32 version 5 (Windows Server 2022 and x86 printed these lines alike; run 51931677757 had all but "boxes steps" and "successor"); Windows' output, kept for #2354: the lines the tests replay, of the trees named here
+tv2354 sizeof(void*)=8
+check boxes:
+  boxes steps n16,n32:
+    after images of 16: state images 16 x 16, 3 of them
+    after images of 32: state images 16 x 16, 3 of them
+    after the items and a paint: state images 16 x 16, 3 of them
+    height 32 indent 35
+    root text 51 0 80 32
+    child text 86 32 118 64
+    hits y 5: 0:40 16:2 51:4 81:20
+    hits y 37: 0:8 35:40 51:2 86:4 119:20
+  boxes steps n32,n48:
+    after images of 32: state images 32 x 32, 3 of them
+    after images of 48: state images 32 x 32, 3 of them
+    after the items and a paint: state images 32 x 32, 3 of them
+    height 48 indent 51
+    root text 83 0 112 48
+    child text 134 48 166 96
+    hits y 5: 0:40 32:2 83:4 113:20
+    hits y 53: 0:8 51:40 83:2 134:4 167:20
+  boxes steps n48,n32:
+    after images of 48: state images 48 x 48, 3 of them
+    after images of 32: state images 48 x 48, 3 of them
+    after the items and a paint: state images 48 x 48, 3 of them
+    height 32 indent 51
+    root text 83 0 112 32
+    child text 134 32 166 64
+    hits y 5: 0:40 48:2 83:4 113:20
+    hits y 37: 0:8 51:40 99:2 134:4 167:20
+  boxes steps p,n16,n32:
+    after a paint: state images 16 x 16, 3 of them
+    after images of 16: state images 16 x 16, 3 of them
+    after images of 32: state images 16 x 16, 3 of them
+    after the items and a paint: state images 16 x 16, 3 of them
+    height 32 indent 35
+    root text 51 0 80 32
+    child text 86 32 118 64
+    hits y 5: 0:40 16:2 51:4 81:20
+    hits y 37: 0:8 35:40 51:2 86:4 119:20
+  boxes steps p,s16,n32:
+    after a paint: state images 16 x 16, 3 of them
+    after a state list of 16: state images 16 x 16, 3 of them
+    after images of 32: state images 32 x 32, 3 of them
+    after the items and a paint: state images 32 x 32, 3 of them
+    height 32 indent 35
+    root text 67 0 96 32
+    child text 102 32 134 64
+    hits y 5: 0:40 32:2 67:4 97:20
+    hits y 37: 0:8 35:40 67:2 102:4 135:20
+  boxes steps n32,s13,n32:
+    after images of 32: state images 32 x 32, 3 of them
+    after a state list of 13: state images 13 x 13, 3 of them
+    after images of 32: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 32 indent 35
+    root text 48 0 77 32
+    child text 83 32 115 64
+    hits y 5: 0:40 13:2 48:4 78:20
+    hits y 37: 0:8 35:40 48:2 83:4 116:20
+  boxes steps n32,s13,n48:
+    after images of 32: state images 32 x 32, 3 of them
+    after a state list of 13: state images 13 x 13, 3 of them
+    after images of 48: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 48 indent 51
+    root text 64 0 93 48
+    child text 115 48 147 96
+    hits y 5: 0:40 13:2 64:4 94:20
+    hits y 53: 0:8 51:40 64:2 115:4 148:20
+  boxes steps n32,n0,n16:
+    after images of 32: state images 32 x 32, 3 of them
+    after images of 0: state images 32 x 32, 3 of them
+    after images of 16: state images 16 x 16, 3 of them
+    after the items and a paint: state images 16 x 16, 3 of them
+    height 18 indent 35
+    root text 35 0 64 18
+    child text 70 18 102 36
+    hits y 5: 0:40 16:2 35:4 65:20
+    hits y 23: 0:8 35:40 51:2 70:4 103:20
+  boxes steps n32,s0,n16:
+    after images of 32: state images 32 x 32, 3 of them
+    after a state list of 0: state images none
+    after images of 16: state images none
+    after the items and a paint: state images 16 x 16, 3 of them
+    height 18 indent 35
+    root text 35 0 64 18
+    child text 70 18 102 36
+    hits y 5: 0:40 16:2 35:4 65:20
+    hits y 23: 0:8 35:40 51:2 70:4 103:20
+  boxes steps n32,s0,p,n16:
+    after images of 32: state images 32 x 32, 3 of them
+    after a state list of 0: state images none
+    after a paint: state images 32 x 32, 3 of them
+    after images of 16: state images 32 x 32, 3 of them
+    after the items and a paint: state images 32 x 32, 3 of them
+    height 18 indent 35
+    root text 51 0 80 18
+    child text 86 18 118 36
+    hits y 5: 0:40 32:2 51:4 81:20
+    hits y 23: 0:8 35:40 67:2 86:4 119:20
+  boxes steps s16,n32,n48:
+    after a state list of 16: state images 16 x 16, 3 of them
+    after images of 32: state images 32 x 32, 3 of them
+    after images of 48: state images 32 x 32, 3 of them
+    after the items and a paint: state images 32 x 32, 3 of them
+    height 48 indent 51
+    root text 83 0 112 48
+    child text 134 48 166 96
+    hits y 5: 0:40 32:2 83:4 113:20
+    hits y 53: 0:8 51:40 83:2 134:4 167:20
+  boxes steps s24,n16:
+    after a state list of 24: state images 24 x 24, 3 of them
+    after images of 16: state images 16 x 16, 3 of them
+    after the items and a paint: state images 16 x 16, 3 of them
+    height 18 indent 19
+    root text 35 0 64 18
+    child text 54 18 86 36
+    hits y 5: 0:40 16:2 35:4 65:20
+    hits y 23: 0:8 19:40 35:2 54:4 87:20
+  boxes steps s0,n32:
+    after a state list of 0: state images none
+    after images of 32: state images 32 x 32, 3 of them
+    after the items and a paint: state images 32 x 32, 3 of them
+    height 32 indent 35
+    root text 67 0 96 32
+    child text 102 32 134 64
+    hits y 5: 0:40 32:2 67:4 97:20
+    hits y 37: 0:8 35:40 67:2 102:4 135:20
+indents:
+  style 0 images 16 indent 0: height 18 indent 19
+    root text 19 0 48 18
+    child text 38 18 70 36
+    leaf text 57 36 83 54
+    hits y 5: 0:2 19:4 49:20
+    hits y 23: 0:8 19:2 38:4 71:20
+    hits y 41: 0:8 38:2 57:4 84:20
+  style 0 images 16 indent 5: height 18 indent 19
+    root text 19 0 48 18
+    child text 38 18 70 36
+    leaf text 57 36 83 54
+    hits y 5: 0:2 19:4 49:20
+    hits y 23: 0:8 19:2 38:4 71:20
+    hits y 41: 0:8 38:2 57:4 84:20
+  style 0 images 16 indent 10: height 18 indent 19
+    root text 19 0 48 18
+    child text 38 18 70 36
+    leaf text 57 36 83 54
+    hits y 5: 0:2 19:4 49:20
+    hits y 23: 0:8 19:2 38:4 71:20
+    hits y 41: 0:8 38:2 57:4 84:20
+  style 0 images 16 indent 30: height 18 indent 30
+    root text 19 0 48 18
+    child text 49 18 81 36
+    leaf text 79 36 105 54
+    hits y 5: 0:2 19:4 49:20
+    hits y 23: 0:8 30:2 49:4 82:20
+    hits y 41: 0:8 60:2 79:4 106:20
+  style 7 images 16 indent 5: height 18 indent 19
+    root text 38 0 67 18
+    child text 57 18 89 36
+    leaf text 76 36 102 54
+    hits y 5: 0:10 19:2 38:4 68:20
+    hits y 23: 0:8 19:10 38:2 57:4 90:20
+    hits y 41: 0:8 57:2 76:4 103:20
+  style 7 images 16 indent 30: height 18 indent 30
+    root text 49 0 78 18
+    child text 79 18 111 36
+    leaf text 109 36 135 54
+    hits y 5: 0:10 30:2 49:4 79:20
+    hits y 23: 0:8 30:10 60:2 79:4 112:20
+    hits y 41: 0:8 90:2 109:4 136:20
+  style 7 images 32 indent 0: height 32 indent 35
+    root text 70 0 99 32
+    child text 105 32 137 64
+    leaf text 140 64 166 96
+    hits y 5: 0:10 35:2 70:4 100:20
+    hits y 37: 0:8 35:10 70:2 105:4 138:20
+    hits y 69: 0:8 105:2 140:4 167:20
+  style 7 images 32 indent 5: height 32 indent 35
+    root text 70 0 99 32
+    child text 105 32 137 64
+    leaf text 140 64 166 96
+    hits y 5: 0:10 35:2 70:4 100:20
+    hits y 37: 0:8 35:10 70:2 105:4 138:20
+    hits y 69: 0:8 105:2 140:4 167:20
+  style 7 images 32 indent 50: height 32 indent 50
+    root text 85 0 114 32
+    child text 135 32 167 64
+    leaf text 185 64 211 96
+    hits y 5: 0:10 50:2 85:4 115:20
+    hits y 37: 0:8 50:10 100:2 135:4 168:20
+    hits y 69: 0:8 150:2 185:4 212:20
+  style 3 images 32 indent 5: height 32 indent 35
+    root text 35 0 64 32
+    child text 70 32 102 64
+    leaf text 105 64 131 96
+    hits y 5: 0:2 35:4 65:20
+    hits y 37: 0:10 35:2 70:4 103:20
+    hits y 69: 0:8 70:2 105:4 132:20
+destroyed:
+  destroyed style 0, the window:
+    kid2 selected
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+  destroyed style 0, TVI_ROOT deleted:
+    kid2 selected
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    TVI_ROOT deleted
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new last mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new last mask 1c state 2 lparam 7
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+    count 0 selection 0
+  deleted the selected item:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new root mask 1c state 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new root mask 1c state 62 lparam 7
+    count 3 selection root
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+  deleted the selected item's parent:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new last mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new last mask 1c state 2 lparam 7
+    count 1 selection last
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+  deleted the item before the selected one:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    count 3 selection kid2
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+successor:
+  a1 selected, a1 deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a1 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a1 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a2 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a2 mask 1c state 2 lparam 7
+    count 6 selection a2
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+  a3 selected, a3 deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a3 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a3 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new A mask 1c state 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new A mask 1c state 62 lparam 7
+    count 6 selection A
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+  b1 selected, b1 deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new b1 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new b1 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new B mask 1c state 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new B mask 1c state 62 lparam 7
+    count 6 selection B
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+  A selected, A deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new A mask 1c state 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new A mask 1c state 62 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new B mask 1c state 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new B mask 1c state 62 lparam 7
+    count 3 selection B
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+  C selected, C deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new C mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new C mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new B mask 1c state 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new B mask 1c state 62 lparam 7
+    count 6 selection B
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+  a2 selected, A deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a2 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a2 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new B mask 1c state 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new B mask 1c state 62 lparam 7
+    count 3 selection B
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+  a1 selected, a2 deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a1 mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a1 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    count 6 selection a1
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+  C selected, A deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new C mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new C mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    count 3 selection C
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+  A selected, A deleted, the only item:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new A mask 1c state 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new A mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    count 0 selection 0

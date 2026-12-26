@@ -1,0 +1,372 @@
+# scripts/windows-oracle/tv2354.c (with ctl2222.h and ctl2304.h) on Windows Server 2025 (x64), run 51932768481, comctl32 version 6 (Windows Server 2022 and x86 printed these lines alike; run 51931677757 had all but "boxes steps" and "successor"); Windows' output, kept for #2354: the lines the tests replay, of the trees named here ("h?" is a handle that is no item's)
+tv2354 sizeof(void*)=8
+check boxes:
+  boxes steps n16,n32:
+    notify tree TVN_ITEMCHANGINGW changed 8 item h? new 1060 old 60 lparam 0
+    notify tree TVN_ITEMCHANGEDW changed 8 item h? new 1060 old 60 lparam 0
+    after images of 16: state images 13 x 13, 3 of them
+    after images of 32: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 32 indent 35
+    root text 51 0 80 32
+    child text 86 32 118 64
+    hits y 5: 0:8 3:40 16:2 51:4 81:20
+    hits y 37: 0:8 38:40 51:2 86:4 119:20
+  boxes steps p,n16,n32:
+    after a paint: state images 13 x 13, 3 of them
+    after images of 16: state images 13 x 13, 3 of them
+    after images of 32: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 32 indent 35
+    root text 51 0 80 32
+    child text 86 32 118 64
+    hits y 5: 0:8 3:40 16:2 51:4 81:20
+    hits y 37: 0:8 38:40 51:2 86:4 119:20
+  boxes steps p,s16,n32:
+    after a paint: state images 13 x 13, 3 of them
+    after a state list of 16: state images 16 x 16, 3 of them
+    after images of 32: state images 16 x 16, 3 of them
+    after the items and a paint: state images 16 x 16, 3 of them
+    height 32 indent 35
+    root text 54 0 83 32
+    child text 89 32 121 64
+    hits y 5: 0:8 3:40 19:2 54:4 84:20
+    hits y 37: 0:8 38:40 54:2 89:4 122:20
+  boxes steps n32,s13,n32:
+    notify tree TVN_ITEMCHANGINGW changed 8 item h? new 1060 old 60 lparam 0
+    notify tree TVN_ITEMCHANGEDW changed 8 item h? new 1060 old 60 lparam 0
+    after images of 32: state images 13 x 13, 3 of them
+    after a state list of 13: state images 13 x 13, 3 of them
+    after images of 32: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 32 indent 35
+    root text 51 0 80 32
+    child text 86 32 118 64
+    hits y 5: 0:8 3:40 16:2 51:4 81:20
+    hits y 37: 0:8 38:40 51:2 86:4 119:20
+  boxes steps n32,n0,n16:
+    notify tree TVN_ITEMCHANGINGW changed 8 item h? new 1060 old 60 lparam 0
+    notify tree TVN_ITEMCHANGEDW changed 8 item h? new 1060 old 60 lparam 0
+    after images of 32: state images 13 x 13, 3 of them
+    after images of 0: state images 13 x 13, 3 of them
+    after images of 16: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 18 indent 35
+    root text 35 0 64 18
+    child text 70 18 102 36
+    hits y 5: 0:8 3:40 16:2 35:4 65:20
+    hits y 23: 0:8 38:40 51:2 70:4 103:20
+  boxes steps n32,s0,n16:
+    notify tree TVN_ITEMCHANGINGW changed 8 item h? new 1060 old 60 lparam 0
+    notify tree TVN_ITEMCHANGEDW changed 8 item h? new 1060 old 60 lparam 0
+    after images of 32: state images 13 x 13, 3 of them
+    after a state list of 0: state images none
+    after images of 16: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 18 indent 35
+    root text 35 0 64 18
+    child text 70 18 102 36
+    hits y 5: 0:8 3:40 16:2 35:4 65:20
+    hits y 23: 0:8 38:40 51:2 70:4 103:20
+  boxes steps n32,s0,p,n16:
+    notify tree TVN_ITEMCHANGINGW changed 8 item h? new 1060 old 60 lparam 0
+    notify tree TVN_ITEMCHANGEDW changed 8 item h? new 1060 old 60 lparam 0
+    after images of 32: state images 13 x 13, 3 of them
+    after a state list of 0: state images none
+    after a paint: state images 13 x 13, 3 of them
+    after images of 16: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 18 indent 35
+    root text 35 0 64 18
+    child text 70 18 102 36
+    hits y 5: 0:8 3:40 16:2 35:4 65:20
+    hits y 23: 0:8 38:40 51:2 70:4 103:20
+  boxes steps s24,n16:
+    after a state list of 24: state images 24 x 24, 3 of them
+    after images of 16: state images 24 x 24, 3 of them
+    after the items and a paint: state images 24 x 24, 3 of them
+    height 18 indent 19
+    root text 46 0 75 18
+    child text 65 18 97 36
+    hits y 5: 0:8 3:40 27:2 46:4 76:20
+    hits y 23: 0:8 22:40 46:2 65:4 98:20
+  boxes steps s0,n32:
+    after a state list of 0: state images none
+    notify tree TVN_ITEMCHANGINGW changed 8 item h? new 1060 old 60 lparam 0
+    notify tree TVN_ITEMCHANGEDW changed 8 item h? new 1060 old 60 lparam 0
+    after images of 32: state images 13 x 13, 3 of them
+    after the items and a paint: state images 13 x 13, 3 of them
+    height 32 indent 35
+    root text 51 0 80 32
+    child text 86 32 118 64
+    hits y 5: 0:8 3:40 16:2 51:4 81:20
+    hits y 37: 0:8 38:40 51:2 86:4 119:20
+indents:
+  style 0 images 16 indent 0: height 18 indent 19
+    root text 22 0 51 18
+    child text 41 18 73 36
+    leaf text 60 36 86 54
+    hits y 5: 0:8 3:2 22:4 52:20
+    hits y 23: 0:8 22:2 41:4 74:20
+    hits y 41: 0:8 41:2 60:4 87:20
+  style 0 images 16 indent 5: height 18 indent 5
+    root text 33 0 62 18
+    child text 38 18 70 36
+    leaf text 43 36 69 54
+    hits y 5: 0:8 14:2 33:4 63:20
+    hits y 23: 0:8 19:2 38:4 71:20
+    hits y 41: 0:8 24:2 43:4 70:20
+  style 0 images 16 indent 10: height 18 indent 10
+    root text 28 0 57 18
+    child text 38 18 70 36
+    leaf text 48 36 74 54
+    hits y 5: 0:8 9:2 28:4 58:20
+    hits y 23: 0:8 19:2 38:4 71:20
+    hits y 41: 0:8 29:2 48:4 75:20
+  style 0 images 16 indent 30: height 18 indent 30
+    root text 22 0 51 18
+    child text 52 18 84 36
+    leaf text 82 36 108 54
+    hits y 5: 0:8 3:2 22:4 52:20
+    hits y 23: 0:8 33:2 52:4 85:20
+    hits y 41: 0:8 63:2 82:4 109:20
+  style 7 images 16 indent 5: height 18 indent 5
+    root text 38 0 67 18
+    child text 43 18 75 36
+    leaf text 48 36 74 54
+    hits y 5: 0:8 3:10 19:2 38:4 68:20
+    hits y 23: 0:8 8:10 24:2 43:4 76:20
+    hits y 41: 0:8 29:2 48:4 75:20
+  style 7 images 16 indent 30: height 18 indent 30
+    root text 52 0 81 18
+    child text 82 18 114 36
+    leaf text 112 36 138 54
+    hits y 5: 0:8 17:10 33:2 52:4 82:20
+    hits y 23: 0:8 47:10 63:2 82:4 115:20
+    hits y 41: 0:8 93:2 112:4 139:20
+  style 7 images 32 indent 0: height 32 indent 35
+    root text 73 0 102 32
+    child text 108 32 140 64
+    leaf text 143 64 169 96
+    hits y 5: 0:8 6:10 38:2 73:4 103:20
+    hits y 37: 0:8 41:10 73:2 108:4 141:20
+    hits y 69: 0:8 108:2 143:4 170:20
+  style 7 images 32 indent 5: height 32 indent 5
+    root text 70 0 99 32
+    child text 75 32 107 64
+    leaf text 80 64 106 96
+    hits y 5: 0:8 3:10 35:2 70:4 100:20
+    hits y 37: 0:8 8:10 40:2 75:4 108:20
+    hits y 69: 0:8 45:2 80:4 107:20
+  style 7 images 32 indent 50: height 32 indent 50
+    root text 88 0 117 32
+    child text 138 32 170 64
+    leaf text 188 64 214 96
+    hits y 5: 0:8 21:10 53:2 88:4 118:20
+    hits y 37: 0:8 71:10 103:2 138:4 171:20
+    hits y 69: 0:8 153:2 188:4 215:20
+  style 3 images 32 indent 5: height 32 indent 5
+    root text 65 0 94 32
+    child text 70 32 102 64
+    leaf text 75 64 101 96
+    hits y 5: 0:8 30:2 65:4 95:20
+    hits y 37: 0:8 3:10 35:2 70:4 103:20
+    hits y 69: 0:8 40:2 75:4 102:20
+destroyed:
+  destroyed style 0, the window:
+    kid2 selected
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 0 old 2 lparam 7
+  destroyed style 0, TVI_ROOT deleted:
+    kid2 selected
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    TVI_ROOT deleted
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new last mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new last mask 1c state 2 lparam 7
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 0 old 2 lparam 7
+    count 0 selection 0
+  deleted the selected item:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid1 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid1 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid1 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid1 mask 1c state 2 lparam 7
+    count 3 selection kid1
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid1 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid1 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 0 old 2 lparam 7
+  deleted the selected item's parent:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_ITEMCHANGINGW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item kid2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 42 old 40 lparam 7
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item root new 40 old 42 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new last mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new last mask 1c state 2 lparam 7
+    count 1 selection last
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item last new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item last new 0 old 2 lparam 7
+successor:
+  a3 selected, a3 deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a3 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item a3 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item a3 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a3 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item a3 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item a3 new 0 old 2 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a2 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item a2 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item a2 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a2 mask 1c state 2 lparam 7
+    count 6 selection a2
+    notify tree TVN_ITEMCHANGINGW changed 8 item a2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item a2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item A new 42 old 40 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item A new 42 old 40 lparam 7
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item A new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item A new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item B new 42 old 40 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item B new 42 old 40 lparam 7
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item B new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item B new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item C new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item C new 2 old 0 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item C new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item C new 0 old 2 lparam 7
+  b1 selected, b1 deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new b1 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item b1 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item b1 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new b1 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item b1 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item b1 new 0 old 2 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new B mask 1c state 60 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item B new 62 old 60 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item B new 62 old 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new B mask 1c state 62 lparam 7
+    count 6 selection B
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item B new 60 old 62 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item B new 60 old 62 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item C new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item C new 2 old 0 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item C new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item C new 0 old 2 lparam 7
+  a2 selected, A deleted:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new a2 mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item a2 new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item a2 new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new a2 mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_ITEMCHANGINGW changed 8 item a2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item a2 new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item A new 42 old 40 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item A new 42 old 40 lparam 7
+    notify tree TVN_DELETEITEMA old a1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a2 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old a3 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item A new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item A new 40 old 42 lparam 7
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new B mask 1c state 60 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item B new 62 old 60 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item B new 62 old 60 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new B mask 1c state 62 lparam 7
+    count 3 selection B
+    notify tree TVN_DELETEITEMA old b1 mask 14 lparam 7
+    notify tree TVN_DELETEITEMA old B mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item B new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item B new 40 old 42 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item C new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item C new 2 old 0 lparam 7
+    notify tree TVN_DELETEITEMA old C mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item C new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item C new 0 old 2 lparam 7
+  A selected, A deleted, the only item:
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new A mask 1c state 0 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item A new 2 old 0 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item A new 2 old 0 lparam 7
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new A mask 1c state 2 lparam 7
+    deleting
+    notify tree TVN_DELETEITEMA old A mask 14 lparam 7
+    notify tree TVN_ITEMCHANGINGW changed 8 item A new 0 old 2 lparam 7
+    notify tree TVN_ITEMCHANGEDW changed 8 item A new 0 old 2 lparam 7
+    count 0 selection 0

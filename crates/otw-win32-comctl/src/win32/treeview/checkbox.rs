@@ -130,11 +130,40 @@ fn picture(palette: &[u32], rows: &[&str]) -> icon::IconImage {
     icon::IconImage { width, height: rows.len() as i32, pixels }
 }
 
+/// Version 5's check box in images `width` x `height`, other than 16 x
+/// 16: the box from 2 to one short of the image's end either way, its
+/// frame 2 thick and from images of 32 on an eighth of the width, the
+/// mark the 16 x 16 one's stretched over the inside. (tv2354, "check
+/// boxes", has where the box and its frame are in images of 24 and 32,
+/// "2 |WWxxxxxxxxxxxxxxxxxxxxxxxxxxxxxW" and "6 |WWxxxxWWW...WWWxxxxW";
+/// not their colours, the pixels at the frame's corners or the mark.)
+fn sized_box(width: i32, height: i32, checked: bool) -> icon::IconImage {
+    let frame = if width < 32 { 2 } else { width / 8 };
+    let (inside_x, inside_y) = (2 + frame, 2 + frame);
+    let (inside_w, inside_h) = ((width - 3 - 2 * frame).max(1), (height - 3 - 2 * frame).max(1));
+    let mut pixels = Vec::with_capacity((width * height) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let boxed = x >= 2 && x < width - 1 && y >= 2 && y < height - 1;
+            let inside = x >= inside_x && x < inside_x + inside_w && y >= inside_y && y < inside_y + inside_h;
+            let mark = || BOX_V5_2.1[(4 + (y - inside_y) * 9 / inside_h) as usize].as_bytes()[(4 + (x - inside_x) * 9 / inside_w) as usize] == b'c';
+            pixels.push(match (boxed, inside) {
+                (false, _) => None,
+                (true, false) => Some(0x808080),
+                (true, true) => Some(if checked && mark() { 0x000000 } else { 0xFFFFFF }),
+            });
+        }
+    }
+    icon::IconImage { width, height, pixels }
+}
+
 /// The three state images a TVS_CHECKBOXES tree makes: none, unchecked,
-/// checked; version 6's (`themed`) or 5's.
-fn check_images(themed: bool) -> Vec<icon::IconImage> {
+/// checked; version 6's (`themed`, 13 x 13) or 5's, `size` each.
+fn check_images(themed: bool, size: (i32, i32)) -> Vec<icon::IconImage> {
     let (unchecked, checked) = if themed {
         (picture(&BOX_V6_1.0, &BOX_V6_1.1), picture(&BOX_V6_2.0, &BOX_V6_2.1))
+    } else if size != (CHECK_SLOT, CHECK_SLOT) {
+        (sized_box(size.0, size.1, false), sized_box(size.0, size.1, true))
     } else {
         (picture(&BOX_V5_1.0, &BOX_V5_1.1), picture(&BOX_V5_2.0, &BOX_V5_2.1))
     };
@@ -150,19 +179,76 @@ pub(super) fn version6(ctx: &ApiContext) -> bool {
     ctx.shared.borrow().uxtheme.themed
 }
 
-/// A TVS_CHECKBOXES tree without a state image list makes its own.
+/// A TVS_CHECKBOXES tree without a state image list makes its own:
+/// version 6's 13 x 13, version 5's as large as its images (16 x 16
+/// without any).
 pub(super) fn ensure_check_boxes(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if style(ctx, hwnd) & TVS_CHECKBOXES == 0 || with_tree(ctx, hwnd, |tree| tree.state_images != 0) {
         return;
     }
-    let images = check_images(version6(ctx));
-    let side = images[0].width;
-    let mut list = crate::win32::commctrl::ImageList::new(side, side, 0x1 | 0x18, 3, 1); // ILC_MASK | ILC_COLOR24
+    let normal = with_tree(ctx, hwnd, |tree| tree.normal_images);
+    let size = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&normal).map_or((CHECK_SLOT, CHECK_SLOT), |l| (l.width, l.height));
+    let images = check_images(version6(ctx), size);
+    let (width, height) = (images[0].width, images[0].height);
+    let mut list = crate::win32::commctrl::ImageList::new(width, height, 0x1 | 0x18, 3, 1); // ILC_MASK | ILC_COLOR24
     list.push(images);
     let handle = crate::win32::commctrl::add_image_list(ctx, memory, list);
     with_tree(ctx, hwnd, |tree| {
-        (tree.state_images, tree.own_states, tree.state_width) = (handle, handle, side);
+        (tree.state_images, tree.own_states, tree.state_width, tree.root_boxed) = (handle, handle, width, true);
     });
+}
+
+/// The item of a tree that is never shown, the parent of its top items:
+/// what version 6's notifications of its state name. (Windows names a
+/// handle that is no item's and not TVI_ROOT.)
+pub(super) const HIDDEN_ROOT: u32 = 0x7FFF_FFF0;
+
+/// TVM_SETIMAGELIST gave a TVS_CHECKBOXES tree its images (`first`:
+/// it had none before).
+///
+/// Windows Server 2025 and 2022, x86 and x64 (#2354;
+/// `scripts/windows-oracle/tv2354.c`, "check boxes", runs 51931677757
+/// and 51932768481, kept as `testdata/tv2354-windows.txt` and
+/// `tv2354v6-windows.txt`):
+///
+/// * version 5 makes its check boxes anew, as large as the images,
+///   whenever a tree without images is given some, in place of a list
+///   of its own or of the program's ("boxes steps p,s16,n32": "after
+///   images of 32: state images 32 x 32"; "s24,n16": 16 x 16); not for
+///   later images ("n16,n32" stays 16 x 16, "n48,n32" 48 x 48) nor when
+///   they are taken away ("n32,n0"). Its first paint makes them as
+///   large as the images it has then ("n32,s0,p,n16": 32 x 32);
+/// * version 6 makes its 13 x 13 ones when it is given images, or none,
+///   and has no state images ("s0,n32"); a list it has stays ("p,s16,
+///   n32": 16 x 16). The first time it makes them other than in a
+///   paint, the parent hears TVN_ITEMCHANGINGW and TVN_ITEMCHANGEDW of
+///   an item that is not the program's, "new 1060 old 60 lparam 0"
+///   (`HIDDEN_ROOT`): once ("n32,s0,n16": none the second time).
+///   Whether a paint that makes them tells it was not measured (the
+///   probe keeps no notifications of a paint): here it does not.
+pub(super) fn images_given(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, first: bool) {
+    if style(ctx, hwnd) & TVS_CHECKBOXES == 0 {
+        return;
+    }
+    if version6(ctx) {
+        return check_boxes_made(ctx, memory, hwnd);
+    }
+    if first {
+        with_tree(ctx, hwnd, |tree| tree.state_images = 0);
+        ensure_check_boxes(ctx, memory, hwnd);
+    }
+}
+
+/// Version 6's own check boxes, the parent told of the hidden item's
+/// state the first time (`images_given`).
+fn check_boxes_made(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let told = with_tree(ctx, hwnd, |tree| tree.root_boxed);
+    ensure_check_boxes(ctx, memory, hwnd);
+    if version6(ctx) && !told && with_tree(ctx, hwnd, |tree| tree.root_boxed) {
+        for changing in [true, false] {
+            item_change(ctx, memory, hwnd, HIDDEN_ROOT, (0x60, 0x1060), changing);
+        }
+    }
 }
 
 /// Send the parent WM_NOTIFY `code` in a block of `size` bytes, its
@@ -276,10 +362,11 @@ pub(super) fn toggle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     change_state(ctx, memory, hwnd, handle, (state & !0xF000) | to << 12, false);
 }
 
-/// The style was given TVS_CHECKBOXES: the tree's own list, and state
-/// image 1 for every item without one.
+/// The style was given TVS_CHECKBOXES: the tree's own list (version 6
+/// telling of its hidden item first: tv2354, "boxes order 3"), and
+/// state image 1 for every item without one.
 pub(super) fn check_boxes_added(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    ensure_check_boxes(ctx, memory, hwnd);
+    check_boxes_made(ctx, memory, hwnd);
     let items = with_tree(ctx, hwnd, |tree| {
         let mut all: Vec<(u32, u32)> = tree.items.iter().map(|(&h, i)| (h, i.state)).collect();
         all.sort_unstable();

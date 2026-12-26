@@ -55,7 +55,11 @@ pub(super) fn lines_at_root(style: u32) -> bool {
 pub(super) fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     let root_offset = i32::from(lines_at_root(style));
     // (Scrolled sideways, the rows start left of the client area, #899.)
-    let base = (depth + root_offset) * tree.indent - tree.left + if tree.v6 { V6_MARGIN } else { 0 };
+    // (Version 6 with an indent narrower than its images: every row as
+    // much further right, #2354; tv2354, "indents", images of 16 and an
+    // indent of 5: "root text 33", 3 + 11 + 16 + 3, the child's at 38.)
+    let narrow = if tree.v6 && tree.normal_images != 0 { (tree.image_width - tree.indent).max(0) } else { 0 };
+    let base = (depth + root_offset) * tree.indent - tree.left + if tree.v6 { V6_MARGIN + narrow } else { 0 };
     let button = base - tree.indent;
     let width = |known: i32| if known > 0 { known } else { 16 };
     let mut x = base;
@@ -73,13 +77,21 @@ pub(super) fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32,
 /// What version 6 leaves free left of every row.
 pub(super) const V6_MARGIN: i32 = 3;
 
-/// The width a row keeps for its state image: its list's images', but
-/// 16 for a TVS_CHECKBOXES tree's own check boxes (version 6's are 13
-/// wide after its margin of 3, #984) or while it has none yet.
+/// The width a row keeps for its state image: its list's images', also
+/// a TVS_CHECKBOXES tree's own check boxes' (version 6's are 13 wide
+/// after its margin of 3, #984; version 5's 16 or as wide as its
+/// images, #2354: tv2354, "boxes style 0 images 32 x 32", "root text 67
+/// 0 96 32"), and 16 while it has none yet.
 pub(super) fn state_slot(tree: &TreeView, style: u32) -> i32 {
     let own = tree.state_images == 0 || tree.state_images == tree.own_states;
     if style & TVS_CHECKBOXES != 0 && own {
-        if tree.v6 { CHECK_SLOT - V6_MARGIN } else { CHECK_SLOT }
+        if tree.v6 {
+            CHECK_SLOT - V6_MARGIN
+        } else if tree.state_images != 0 && tree.state_width > 0 {
+            tree.state_width
+        } else {
+            CHECK_SLOT
+        }
     } else if tree.state_width > 0 {
         tree.state_width
     } else {
@@ -88,9 +100,14 @@ pub(super) fn state_slot(tree: &TreeView, style: u32) -> i32 {
 }
 
 /// The height of every row (#533): what TVM_SETITEMHEIGHT gave, else
-/// the font's and the images' as Windows makes it.
+/// the font's and the images' as Windows makes it. The state images'
+/// height is not in it (#2354; tv2354, "boxes steps", version 5 with
+/// check boxes of 48 and images of 32 "height 32", of 32 and images of
+/// 16 "height 18"; version 6 with a state list of 24 and images of 16
+/// "height 18". A tree with state images and no others was not
+/// measured: there their height still counts, as before).
 pub(super) fn item_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    let (set, lists) = with_tree(ctx, hwnd, |tree| (tree.item_height, [tree.normal_images, tree.state_images]));
+    let (set, lists) = with_tree(ctx, hwnd, |tree| (tree.item_height, if tree.normal_images != 0 { [tree.normal_images, 0] } else { [0, tree.state_images] }));
     if set > 0 {
         return set;
     }
@@ -183,9 +200,12 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // Version 6 with an image list: the button answers only as far
         // left of the row's parts as an image is wide (#2305; tv2305,
         // "layout": "0:8 3:10 22:4" without images, "0:8 6:10 22:2" with
-        // images of 16, "0:8 17:10 33:2" with an indent of 30).
+        // images of 16, "0:8 17:10 33:2" with an indent of 30; also with
+        // an indent narrower than the images, #2354: tv2354, "indents",
+        // images of 16 and an indent of 5 "0:8 3:10 19:2", the child's
+        // "0:8 8:10 24:2").
         if tree.v6 && tree.normal_images != 0 && tree.image_width > 0 {
-            parts.0 = parts.0.max(parts.0 + tree.indent - tree.image_width);
+            parts.0 = parts.1 - tree.image_width;
         }
         Some((handle, parts, item.text.clone(), button))
     });

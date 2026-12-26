@@ -47,6 +47,8 @@ mod font;
 mod tests_2235;
 #[cfg(test)]
 mod tests_2305;
+#[cfg(test)]
+mod tests_2354;
 use self::{items::*, layout::*, checkbox::*, paint::*};
 
 const TVI_ROOT: u32 = 0xFFFF_0000;
@@ -184,6 +186,8 @@ pub struct TreeView {
     /// The state image list a TVS_CHECKBOXES tree made itself (#984; 0:
     /// none), while it is `state_images`.
     own_states: u32,
+    /// It made check boxes of its own once (`images_given`).
+    root_boxed: bool,
     /// The font the tree made for itself (`font`; 0: it was given one,
     /// or was not made by WM_CREATE).
     own_font: u32,
@@ -436,19 +440,13 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // TVM_DELETEITEM
         0x1101 => {
-            let style = style(ctx, hwnd);
-            // (The parent told of each item first, #2235.)
+            // (The parent told of each item first, #2235; the top items
+            // one after the other, the selection going on as each goes,
+            // #2354.)
             let all = lparam == 0 || lparam == TVI_ROOT;
-            let gone = with_tree(ctx, hwnd, |tree| {
-                let mut gone = Vec::new();
-                for root in if all { tree.roots.clone() } else { vec![lparam] } {
-                    going(tree, root, &mut gone);
-                }
-                gone
-            });
-            tell_deleted(ctx, memory, hwnd, &gone);
-            with_tree(ctx, hwnd, |tree| {
-                if lparam == 0 || lparam == TVI_ROOT {
+            if all {
+                delete_all(ctx, memory, hwnd, false);
+                with_tree(ctx, hwnd, |tree| {
                     tree.rescan = true;
                     tree.items.clear();
                     tree.roots.clear();
@@ -456,12 +454,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     tree.top = 0;
                     tree.insert_mark = 0;
                     tree.drop = 0;
-                } else {
-                    let going = rows_under(tree, lparam, true);
-                    rescan_if_widest(tree, style, &going);
-                    delete(tree, lparam);
-                }
-            });
+                });
+            } else {
+                delete_told(ctx, memory, hwnd, lparam, false);
+            }
             sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             1
@@ -511,10 +507,16 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x1107 => {
             // (Version 5 keeps the indent at its images' width and 3:
             // tv2305, "layout", images of 32 and TVM_SETINDENT 30 leave
-            // "indent 35"; version 6 answers 30. #2305.)
+            // "indent 35"; version 6 answers 30, #2305, and with images
+            // of 16 and TVM_SETINDENT 5 "indent 5", the least one
+            // measured: tv2354, "indents", #2354.)
             with_tree(ctx, hwnd, |tree| {
-                let least = if !tree.v6 && tree.normal_images != 0 { tree.image_width + 3 } else { 8 };
-                tree.indent = (wparam as i32).max(least).max(8);
+                let least = match (tree.v6, tree.normal_images != 0) {
+                    (false, true) => (tree.image_width + 3).max(8),
+                    (true, true) => 5,
+                    (_, false) => 8,
+                };
+                tree.indent = (wparam as i32).max(least);
                 tree.rescan = true;
             });
             sync_scroll(ctx, memory, hwnd);
@@ -537,6 +539,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 tree.rescan = true;
                 std::mem::replace(&mut tree.normal_images, lparam)
             });
+            // (A check box tree's own boxes follow, #2354.)
+            if wparam != 2 && lparam != 0 {
+                images_given(ctx, memory, hwnd, old == 0);
+            }
             // (The rows' height follows the images.)
             sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
@@ -1030,14 +1036,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // item's children before it: tv2222, "destroy tree: notify tree
         // TVN_DELETEITEMA old b ..., old a ..., old c ..."; #2235.)
         user::WM_DESTROY => {
-            let gone = with_tree(ctx, hwnd, |tree| {
-                let mut gone = Vec::new();
-                for root in tree.roots.clone() {
-                    going(tree, root, &mut gone);
-                }
-                gone
-            });
-            tell_deleted(ctx, memory, hwnd, &gone);
+            delete_all(ctx, memory, hwnd, true);
             font::drop_own_font(ctx, hwnd);
             ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.remove(&hwnd);
             0

@@ -255,8 +255,8 @@ fn a_check_box_is_hit_where_windows_hits_it() {
 
 /// #984: TVS_CHECKBOXES added with SetWindowLong after the items
 /// gives each without a state image state image 1 (version 6
-/// telling TVN_ITEMCHANGING and TVN_ITEMCHANGED for each; Windows'
-/// hidden root item's, "item 9", has no twin here) and the tree its
+/// telling TVN_ITEMCHANGING and TVN_ITEMCHANGED for each, its hidden
+/// root item's first, "item 9": #2354) and the tree its
 /// list at once; taken off, the states stay. A list the program set
 /// stays the tree's; taken away, the next paint makes another. The
 /// parent's NM_TVSTATEIMAGECHANGING answered 1 keeps a version 6 box
@@ -293,7 +293,7 @@ fn the_style_and_the_parents_answers_shape_the_check_boxes_as_on_windows() {
         restyle(&mut program, true);
         told984(&mut program, &mut ours);
         ours.push(format!("    added again: states{}", states984(&mut program)));
-        let expected: Vec<String> = lines.iter().filter(|l| !l.contains("item 9") && !l.contains("state list")).map(|l| l.to_string()).collect();
+        let expected: Vec<String> = lines.iter().filter(|l| !l.contains("state list")).map(|l| l.to_string()).collect();
         let ours: Vec<String> = ours.into_iter().filter(|l| !l.contains("state list")).collect();
         assert_eq!(ours, expected, "v6 {v6}");
         let list = program.send(0x1108, 2, 0);
