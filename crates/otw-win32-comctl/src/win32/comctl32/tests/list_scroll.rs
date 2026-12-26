@@ -255,7 +255,7 @@ pub(super) fn drag_thumb(ctx: &ApiContext, program: &mut Program, list: u32, ver
 /// the style 50100003, the client 146 x 79, SB_HORZ 0..1 page 1; 30
 /// items 0..7. A line is a column, a page the columns that fit
 /// whole; the thumb goes where the bar's track position says, not
-/// the message; WM_VSCROLL does nothing; a notch of the wheel is a
+/// the message; WM_VSCROLL goes as WM_HSCROLL; a notch of the wheel is a
 /// column; LVM_ENSUREVISIBLE scrolls the least; LVM_SCROLL takes a
 /// part of a column for a whole one; after the program's own
 /// SetScrollInfo the list moves by what the bar does (its pos 3,
@@ -350,7 +350,9 @@ fn a_list_views_columns_scroll_under_its_windows_own_bar() {
     listview_proc(&ctx, &mut program, list, 0x0114, 6, 0);
     assert_eq!((pos(), top(&mut program), place(0)), (0, 0, (0, 0)), "SB_LEFT");
     listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
-    assert_eq!((pos(), top(&mut program), list_bar(&ctx, list, 1)), (0, 0, (0, 0, 0, 0)), "WM_VSCROLL");
+    // (WM_VSCROLL goes a column too: "after it pos 0, track pos 0, top
+    // index 4" are the vertical bar's and the list's, #2411.)
+    assert_eq!((pos(), top(&mut program), list_bar(&ctx, list, 1)), (1, rows, (0, 0, 0, 0)), "WM_VSCROLL");
     // The thumb dragged: to the bar's track position.
     drag_thumb(&ctx, &mut program, list, false, 3);
     assert_eq!((pos(), top(&mut program)), (3, 3 * rows));
@@ -563,7 +565,10 @@ fn small_icons_scroll_under_their_windows_own_bar() {
 
 /// #1539: a notch of the wheel over a report list scrolls the rows
 /// SPI_GETWHEELSCROLLLINES says (three), a page for WHEEL_PAGESCROLL,
-/// none for 0, never more than a page; half notches add up.
+/// none for 0, never more than a page; parts of a notch add up, and
+/// scroll when they make a whole one (#2411: Windows, lv2410.c "scroll",
+/// run 51939081007, "WM_MOUSEWHEEL -40" three times: the top row 9, 9,
+/// then 12).
 #[test]
 fn the_wheel_scrolls_a_report_list_the_rows_the_setting_says() {
     let (ctx, mut program, list) = program_list(4, LVS_REPORT);
@@ -589,8 +594,8 @@ fn the_wheel_scrolls_a_report_list_the_rows_the_setting_says() {
     }
     set(None);
     at(&mut program, 40);
-    for expect in [40, 41, 41, 42] {
-        listview_proc(&ctx, &mut program, list, 0x020A, u32::from((-20i16) as u16) << 16, 0);
+    for expect in [40, 40, 43, 43, 43, 46] {
+        listview_proc(&ctx, &mut program, list, 0x020A, u32::from((-40i16) as u16) << 16, 0);
         assert_eq!(top(&mut program), expect);
     }
 }

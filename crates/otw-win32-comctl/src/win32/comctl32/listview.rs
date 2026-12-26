@@ -494,6 +494,8 @@ pub struct ListView {
     /// An item an icon view brings into view when its bars next follow
     /// it (LVM_ENSUREVISIBLE, the keys: its place needs the labels).
     pub(super) reveal: Option<usize>,
+    /// The wheel's turn not yet a notch (`wheel_notches`, #2411).
+    pub(super) wheel_kept: i32,
     /// That item was found by a typed character: version 6's icon views
     /// bring it to the top (`revealed`, #2395).
     pub(super) reveal_top: bool,

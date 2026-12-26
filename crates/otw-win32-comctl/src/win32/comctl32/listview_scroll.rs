@@ -48,6 +48,85 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     }
 }
 
+/// The whole notches of a wheel turned by `delta`, as a delta: a list
+/// view keeps a turn of less than a notch until the turns make one, and
+/// scrolls for whole notches alone, in both versions (#2411; lv2410.c
+/// "scroll", a report: "WM_MOUSEWHEEL -40" three times leaves the top
+/// row at 9, 9 and then 12, with one pair of notifications). (A turn
+/// back before the notch is whole was not measured: it takes from what
+/// is kept.)
+pub(super) fn wheel_notches(ctx: &ApiContext, hwnd: u32, delta: i32) -> i32 {
+    with_list(ctx, hwnd, |list| {
+        let total = list.wheel_kept + delta;
+        list.wheel_kept = total % 120;
+        total - list.wheel_kept
+    })
+}
+
+/// Where the view is scrolled to, in what LVN_BEGINSCROLL counts
+/// (`tell_scrolled`): a report's pixels across and rows down, a list
+/// view's columns across, the icon views' pixels.
+pub(super) fn scrolled_to(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let view = view_of(ctx, hwnd);
+    with_list(ctx, hwnd, |list| match view {
+        LVS_REPORT => (list.left, list.top.min(i32::MAX as usize) as i32),
+        LVS_LIST => (list.scrolled, 0),
+        _ => (list.scrolled_across, list.scrolled),
+    })
+}
+
+/// Version 6's LVN_BEGINSCROLL and LVN_ENDSCROLL for a message that
+/// scrolled the view from `before` (`scrolled_to`), #2411: `message`
+/// is the message, its wParam and its answer.
+///
+/// Windows (lv2410.c "scroll", comctl32 6.16; version 5 sends neither
+/// anywhere): dx and dy are what the view moved by, a report's in
+/// pixels across and rows down ("WM_VSCROLL SB_PAGEDOWN": "dx 0 dy 8";
+/// "WM_HSCROLL SB_LINEDOWN": "dx 6 dy 0"), a list view's in columns,
+/// the icon views' in pixels.
+/// * WM_VSCROLL and WM_HSCROLL (the arrows, the track, top and bottom),
+///   the wheel either way and, in a report, the Left and Right keys
+///   tell of a move and of nothing when nothing moved (SB_LINEUP at the
+///   top, SB_ENDSCROLL, a thumb code sent with nobody dragging).
+/// * LVM_SCROLL that answers TRUE tells always, of "dx 0 dy 0" too;
+///   where an icon view shows no bar that way, and so does not move, it
+///   tells of the pixels asked for between 0 and 100, the range of a
+///   bar never given one ("LVM_SCROLL 30 0": "dx 30 dy 0", "5000 0":
+///   "dx 100", "-30 0": "dx 0", the origin where it was).
+/// * A report brought to an item by LVM_ENSUREVISIBLE, Down, End, Home,
+///   the page keys or a typed character, and a row deleted under a
+///   view at its end, tell nothing. (The other views': `notify_scrolled`
+///   from `sync_list_scroll`, #2395.)
+pub(super) fn tell_scrolled(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (msg, wparam, answer): (u32, u32, u32), before: (i32, i32)) {
+    if !user::is_window(ctx, hwnd) {
+        return;
+    }
+    let view = view_of(ctx, hwnd);
+    let now = scrolled_to(ctx, hwnd);
+    let mut moved = (now.0 - before.0, now.1 - before.1);
+    match msg {
+        // LVM_SCROLL
+        0x1014 => {
+            if answer == 0 {
+                return;
+            }
+            if matches!(view, LVS_ICON | LVS_SMALLICON) && list_style(ctx, hwnd) & user::WS_HSCROLL == 0 && moved.0 == 0 {
+                moved.0 = (wparam as i32).clamp(0, 100);
+            }
+        }
+        // WM_KEYDOWN: a report's keys across.
+        0x0100 => {
+            if view != LVS_REPORT || moved.0 == 0 {
+                return;
+            }
+            moved.1 = 0;
+        }
+        _ if moved == (0, 0) => return,
+        _ => {}
+    }
+    notify_scrolled(ctx, memory, hwnd, moved);
+}
+
 /// Where an icon view scrolled to `at` goes, one way, to show an item
 /// from `start` to `end` in a client area `page` long: by the least
 /// that shows it whole (Windows: LVM_ENSUREVISIBLE of the last of 30
@@ -888,7 +967,13 @@ pub(super) fn icon_line(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
 /// not the message's high word: sent SB_THUMBTRACK with a position while
 /// nobody drags the thumb, a list view stays where it is. The list moves
 /// by as much as the bar's position does, from where it is.
+///
+/// A list view takes WM_VSCROLL as WM_HSCROLL, in both versions
+/// (#2411; lv2410.c "scroll", part "list": "WM_VSCROLL SB_LINEDOWN 0"
+/// leaves "top 11 ... h 0..4 page 3 pos 1"; wrap897.c had it too, "top
+/// index 4" after "WM_VSCROLL code 1").
 pub(super) fn scroll_list(ctx: &ApiContext, hwnd: u32, vertical: bool, code: u32) {
+    let vertical = vertical && view_of(ctx, hwnd) != LVS_LIST;
     let Some((min, max, pos, page)) = ctx.shared.borrow().gui.window(hwnd).map(|w| w.scroll[vertical as usize]) else { return };
     let (line, turn) = match (view_of(ctx, hwnd), vertical) {
         (LVS_REPORT, true) => (1, visible_rows(ctx, hwnd) as i32),

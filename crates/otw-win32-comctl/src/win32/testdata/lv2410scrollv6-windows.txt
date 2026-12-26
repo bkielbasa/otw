@@ -1,0 +1,483 @@
+# scripts/windows-oracle/lv2410.c, section "scroll", comctl32 6.16 (the manifest's), Windows Server 2025 x64, GitHub Actions run 51939081007 (2026-12-26, branch ci-2410): the part "report" up to its last key, and "icon" and "list" up to their last LVM_SCROLL. Version 5 printed no notification in any part.
+scroll:
+  (-> the answer, the focused item, the top index, the origin, the bars)
+  create report
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_LINEDOWN 0
+    notify report LVN_BEGINSCROLL dx 0 dy 1
+    notify report LVN_ENDSCROLL dx 0 dy 1
+    -> 0 focus -1 top 1 origin 0 19 v 0..44 page 8 pos 1 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_LINEDOWN 0
+    notify report LVN_BEGINSCROLL dx 0 dy 1
+    notify report LVN_ENDSCROLL dx 0 dy 1
+    -> 0 focus -1 top 2 origin 0 38 v 0..44 page 8 pos 2 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_LINEUP 0
+    notify report LVN_BEGINSCROLL dx 0 dy -1
+    notify report LVN_ENDSCROLL dx 0 dy -1
+    -> 0 focus -1 top 1 origin 0 19 v 0..44 page 8 pos 1 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_LINEUP 0
+    notify report LVN_BEGINSCROLL dx 0 dy -1
+    notify report LVN_ENDSCROLL dx 0 dy -1
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_LINEUP 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_PAGEDOWN 0
+    notify report LVN_BEGINSCROLL dx 0 dy 8
+    notify report LVN_ENDSCROLL dx 0 dy 8
+    -> 0 focus -1 top 8 origin 0 152 v 0..44 page 8 pos 8 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_PAGEUP 0
+    notify report LVN_BEGINSCROLL dx 0 dy -8
+    notify report LVN_ENDSCROLL dx 0 dy -8
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_BOTTOM 0
+    notify report LVN_BEGINSCROLL dx 0 dy 37
+    notify report LVN_ENDSCROLL dx 0 dy 37
+    -> 0 focus -1 top 37 origin 0 703 v 0..44 page 8 pos 37 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_LINEDOWN 0
+    -> 0 focus -1 top 37 origin 0 703 v 0..44 page 8 pos 37 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_TOP 0
+    notify report LVN_BEGINSCROLL dx 0 dy -37
+    notify report LVN_ENDSCROLL dx 0 dy -37
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_THUMBTRACK 5
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_THUMBPOSITION 9
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_ENDSCROLL 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_VSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_HSCROLL SB_LINEDOWN 0
+    notify report LVN_BEGINSCROLL dx 6 dy 0
+    notify report LVN_ENDSCROLL dx 6 dy 0
+    -> 0 focus -1 top 0 origin 6 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 6
+  WM_HSCROLL SB_LINEUP 0
+    notify report LVN_BEGINSCROLL dx -6 dy 0
+    notify report LVN_ENDSCROLL dx -6 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_HSCROLL SB_PAGEDOWN 0
+    notify report LVN_BEGINSCROLL dx 101 dy 0
+    notify report LVN_ENDSCROLL dx 101 dy 0
+    -> 0 focus -1 top 0 origin 101 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 101
+  WM_HSCROLL SB_PAGEUP 0
+    notify report LVN_BEGINSCROLL dx -101 dy 0
+    notify report LVN_ENDSCROLL dx -101 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_HSCROLL SB_BOTTOM 0
+    notify report LVN_BEGINSCROLL dx 101 dy 0
+    notify report LVN_ENDSCROLL dx 101 dy 0
+    -> 0 focus -1 top 0 origin 101 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 101
+  WM_HSCROLL SB_TOP 0
+    notify report LVN_BEGINSCROLL dx -101 dy 0
+    notify report LVN_ENDSCROLL dx -101 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_HSCROLL SB_THUMBTRACK 20
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_HSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL -120
+    notify report LVN_BEGINSCROLL dx 0 dy 3
+    notify report LVN_ENDSCROLL dx 0 dy 3
+    -> 1 focus -1 top 3 origin 0 57 v 0..44 page 8 pos 3 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL -120
+    notify report LVN_BEGINSCROLL dx 0 dy 3
+    notify report LVN_ENDSCROLL dx 0 dy 3
+    -> 1 focus -1 top 6 origin 0 114 v 0..44 page 8 pos 6 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL 120
+    notify report LVN_BEGINSCROLL dx 0 dy -3
+    notify report LVN_ENDSCROLL dx 0 dy -3
+    -> 1 focus -1 top 3 origin 0 57 v 0..44 page 8 pos 3 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL 120
+    notify report LVN_BEGINSCROLL dx 0 dy -3
+    notify report LVN_ENDSCROLL dx 0 dy -3
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL 120
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL -360
+    notify report LVN_BEGINSCROLL dx 0 dy 9
+    notify report LVN_ENDSCROLL dx 0 dy 9
+    -> 1 focus -1 top 9 origin 0 171 v 0..44 page 8 pos 9 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 9 origin 0 171 v 0..44 page 8 pos 9 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 9 origin 0 171 v 0..44 page 8 pos 9 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL -40
+    notify report LVN_BEGINSCROLL dx 0 dy 3
+    notify report LVN_ENDSCROLL dx 0 dy 3
+    -> 1 focus -1 top 12 origin 0 228 v 0..44 page 8 pos 12 h 0..399 page 299 pos 0
+  WM_MOUSEWHEEL 1200
+    notify report LVN_BEGINSCROLL dx 0 dy -12
+    notify report LVN_ENDSCROLL dx 0 dy -12
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_MOUSEHWHEEL 120
+    notify report LVN_BEGINSCROLL dx 18 dy 0
+    notify report LVN_ENDSCROLL dx 18 dy 0
+    -> 1 focus -1 top 0 origin 18 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 18
+  WM_MOUSEHWHEEL -120
+    notify report LVN_BEGINSCROLL dx -18 dy 0
+    notify report LVN_ENDSCROLL dx -18 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  WM_HSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  LVM_SCROLL 0 40
+    notify report LVN_BEGINSCROLL dx 0 dy 2
+    notify report LVN_ENDSCROLL dx 0 dy 2
+    -> 1 focus -1 top 2 origin 0 38 v 0..44 page 8 pos 2 h 0..399 page 299 pos 0
+  LVM_SCROLL 0 -40
+    notify report LVN_BEGINSCROLL dx 0 dy -2
+    notify report LVN_ENDSCROLL dx 0 dy -2
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  LVM_SCROLL 30 0
+    notify report LVN_BEGINSCROLL dx 30 dy 0
+    notify report LVN_ENDSCROLL dx 30 dy 0
+    -> 1 focus -1 top 0 origin 30 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 30
+  LVM_SCROLL -30 0
+    notify report LVN_BEGINSCROLL dx -30 dy 0
+    notify report LVN_ENDSCROLL dx -30 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  LVM_SCROLL 0 0
+    notify report LVN_BEGINSCROLL dx 0 dy 0
+    notify report LVN_ENDSCROLL dx 0 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  LVM_SCROLL 0 5000
+    notify report LVN_BEGINSCROLL dx 0 dy 37
+    notify report LVN_ENDSCROLL dx 0 dy 37
+    -> 1 focus -1 top 37 origin 0 703 v 0..44 page 8 pos 37 h 0..399 page 299 pos 0
+  LVM_SCROLL 0 -5000
+    notify report LVN_BEGINSCROLL dx 0 dy -37
+    notify report LVN_ENDSCROLL dx 0 dy -37
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  LVM_SCROLL 5000 0
+    notify report LVN_BEGINSCROLL dx 101 dy 0
+    notify report LVN_ENDSCROLL dx 101 dy 0
+    -> 1 focus -1 top 0 origin 101 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 101
+  LVM_SCROLL -5000 0
+    notify report LVN_BEGINSCROLL dx -101 dy 0
+    notify report LVN_ENDSCROLL dx -101 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  LVM_ENSUREVISIBLE 30
+    -> 1 focus -1 top 23 origin 0 437 v 0..44 page 8 pos 23 h 0..399 page 299 pos 0
+  LVM_ENSUREVISIBLE 30
+    -> 1 focus -1 top 23 origin 0 437 v 0..44 page 8 pos 23 h 0..399 page 299 pos 0
+  LVM_ENSUREVISIBLE 44
+    -> 1 focus -1 top 37 origin 0 703 v 0..44 page 8 pos 37 h 0..399 page 299 pos 0
+  LVM_ENSUREVISIBLE 0
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  LVM_ENSUREVISIBLE 20
+    -> 1 focus -1 top 13 origin 0 247 v 0..44 page 8 pos 13 h 0..399 page 299 pos 0
+  LVM_ENSUREVISIBLE 0
+    -> 1 focus -1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 1 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 2 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 3 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 4 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 5 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 6 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 7 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 8 top 1 origin 0 19 v 0..44 page 8 pos 1 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 9 top 2 origin 0 38 v 0..44 page 8 pos 2 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 10 top 3 origin 0 57 v 0..44 page 8 pos 3 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 11 top 4 origin 0 76 v 0..44 page 8 pos 4 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 12 top 5 origin 0 95 v 0..44 page 8 pos 5 h 0..399 page 299 pos 0
+  key 40
+    -> 0 focus 13 top 6 origin 0 114 v 0..44 page 8 pos 6 h 0..399 page 299 pos 0
+  key 35
+    -> 0 focus 44 top 37 origin 0 703 v 0..44 page 8 pos 37 h 0..399 page 299 pos 0
+  key 36
+    -> 0 focus 0 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 34
+    -> 0 focus 7 top 0 origin 0 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 0
+  key 34
+    -> 0 focus 14 top 7 origin 0 133 v 0..44 page 8 pos 7 h 0..399 page 299 pos 0
+  key 33
+    -> 0 focus 7 top 7 origin 0 133 v 0..44 page 8 pos 7 h 0..399 page 299 pos 0
+  key 39
+    notify report LVN_BEGINSCROLL dx 6 dy 0
+    notify report LVN_ENDSCROLL dx 6 dy 0
+    -> 0 focus 7 top 7 origin 6 133 v 0..44 page 8 pos 7 h 0..399 page 299 pos 6
+  key 39
+    notify report LVN_BEGINSCROLL dx 6 dy 0
+    notify report LVN_ENDSCROLL dx 6 dy 0
+    -> 0 focus 7 top 7 origin 12 133 v 0..44 page 8 pos 7 h 0..399 page 299 pos 12
+  key 37
+    notify report LVN_BEGINSCROLL dx -6 dy 0
+    notify report LVN_ENDSCROLL dx -6 dy 0
+    -> 0 focus 7 top 7 origin 6 133 v 0..44 page 8 pos 7 h 0..399 page 299 pos 6
+  key 36
+    -> 0 focus 0 top 0 origin 6 0 v 0..44 page 8 pos 0 h 0..399 page 299 pos 6
+  create icon
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_LINEDOWN 0
+    notify icon LVN_BEGINSCROLL dx 0 dy 21
+    notify icon LVN_ENDSCROLL dx 0 dy 21
+    -> 0 focus -1 top 0 origin -1 21 v 0..324 page 196 pos 21 h -
+  WM_VSCROLL SB_LINEDOWN 0
+    notify icon LVN_BEGINSCROLL dx 0 dy 21
+    notify icon LVN_ENDSCROLL dx 0 dy 21
+    -> 0 focus -1 top 0 origin -1 42 v 0..324 page 196 pos 42 h -
+  WM_VSCROLL SB_LINEUP 0
+    notify icon LVN_BEGINSCROLL dx 0 dy -21
+    notify icon LVN_ENDSCROLL dx 0 dy -21
+    -> 0 focus -1 top 0 origin -1 21 v 0..324 page 196 pos 21 h -
+  WM_VSCROLL SB_LINEUP 0
+    notify icon LVN_BEGINSCROLL dx 0 dy -21
+    notify icon LVN_ENDSCROLL dx 0 dy -21
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_LINEUP 0
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_PAGEDOWN 0
+    notify icon LVN_BEGINSCROLL dx 0 dy 129
+    notify icon LVN_ENDSCROLL dx 0 dy 129
+    -> 0 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  WM_VSCROLL SB_PAGEUP 0
+    notify icon LVN_BEGINSCROLL dx 0 dy -129
+    notify icon LVN_ENDSCROLL dx 0 dy -129
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_BOTTOM 0
+    notify icon LVN_BEGINSCROLL dx 0 dy 129
+    notify icon LVN_ENDSCROLL dx 0 dy 129
+    -> 0 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  WM_VSCROLL SB_LINEDOWN 0
+    -> 0 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  WM_VSCROLL SB_TOP 0
+    notify icon LVN_BEGINSCROLL dx 0 dy -129
+    notify icon LVN_ENDSCROLL dx 0 dy -129
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_THUMBTRACK 5
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_THUMBPOSITION 9
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_ENDSCROLL 0
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_VSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_MOUSEWHEEL -120
+    notify icon LVN_BEGINSCROLL dx 0 dy 63
+    notify icon LVN_ENDSCROLL dx 0 dy 63
+    -> 1 focus -1 top 0 origin -1 63 v 0..324 page 196 pos 63 h -
+  WM_MOUSEWHEEL -120
+    notify icon LVN_BEGINSCROLL dx 0 dy 63
+    notify icon LVN_ENDSCROLL dx 0 dy 63
+    -> 1 focus -1 top 0 origin -1 126 v 0..324 page 196 pos 126 h -
+  WM_MOUSEWHEEL 120
+    notify icon LVN_BEGINSCROLL dx 0 dy -63
+    notify icon LVN_ENDSCROLL dx 0 dy -63
+    -> 1 focus -1 top 0 origin -1 63 v 0..324 page 196 pos 63 h -
+  WM_MOUSEWHEEL 120
+    notify icon LVN_BEGINSCROLL dx 0 dy -63
+    notify icon LVN_ENDSCROLL dx 0 dy -63
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_MOUSEWHEEL 120
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_MOUSEWHEEL -360
+    notify icon LVN_BEGINSCROLL dx 0 dy 129
+    notify icon LVN_ENDSCROLL dx 0 dy 129
+    -> 1 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  WM_MOUSEWHEEL 1200
+    notify icon LVN_BEGINSCROLL dx 0 dy -129
+    notify icon LVN_ENDSCROLL dx 0 dy -129
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_MOUSEHWHEEL 120
+    notify icon LVN_BEGINSCROLL dx 0 dy 63
+    notify icon LVN_ENDSCROLL dx 0 dy 63
+    -> 1 focus -1 top 0 origin -1 63 v 0..324 page 196 pos 63 h -
+  WM_MOUSEHWHEEL -120
+    notify icon LVN_BEGINSCROLL dx 0 dy -63
+    notify icon LVN_ENDSCROLL dx 0 dy -63
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  WM_HSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  LVM_SCROLL 0 40
+    notify icon LVN_BEGINSCROLL dx 0 dy 40
+    notify icon LVN_ENDSCROLL dx 0 dy 40
+    -> 1 focus -1 top 0 origin -1 40 v 0..324 page 196 pos 40 h -
+  LVM_SCROLL 0 -40
+    notify icon LVN_BEGINSCROLL dx 0 dy -40
+    notify icon LVN_ENDSCROLL dx 0 dy -40
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  LVM_SCROLL 30 0
+    notify icon LVN_BEGINSCROLL dx 30 dy 0
+    notify icon LVN_ENDSCROLL dx 30 dy 0
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  LVM_SCROLL -30 0
+    notify icon LVN_BEGINSCROLL dx 0 dy 0
+    notify icon LVN_ENDSCROLL dx 0 dy 0
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  LVM_SCROLL 0 0
+    notify icon LVN_BEGINSCROLL dx 0 dy 0
+    notify icon LVN_ENDSCROLL dx 0 dy 0
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  LVM_SCROLL 0 5000
+    notify icon LVN_BEGINSCROLL dx 0 dy 129
+    notify icon LVN_ENDSCROLL dx 0 dy 129
+    -> 1 focus -1 top 0 origin -1 129 v 0..324 page 196 pos 129 h -
+  LVM_SCROLL 0 -5000
+    notify icon LVN_BEGINSCROLL dx 0 dy -129
+    notify icon LVN_ENDSCROLL dx 0 dy -129
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  LVM_SCROLL 5000 0
+    notify icon LVN_BEGINSCROLL dx 100 dy 0
+    notify icon LVN_ENDSCROLL dx 100 dy 0
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  LVM_SCROLL -5000 0
+    notify icon LVN_BEGINSCROLL dx 0 dy 0
+    notify icon LVN_ENDSCROLL dx 0 dy 0
+    -> 1 focus -1 top 0 origin -1 0 v 0..324 page 196 pos 0 h -
+  create list
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_LINEDOWN 0
+    notify list LVN_BEGINSCROLL dx 1 dy 0
+    notify list LVN_ENDSCROLL dx 1 dy 0
+    -> 0 focus -1 top 11 origin 96 0 v - h 0..4 page 3 pos 1
+  WM_VSCROLL SB_LINEDOWN 0
+    notify list LVN_BEGINSCROLL dx 1 dy 0
+    notify list LVN_ENDSCROLL dx 1 dy 0
+    -> 0 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_VSCROLL SB_LINEUP 0
+    notify list LVN_BEGINSCROLL dx -1 dy 0
+    notify list LVN_ENDSCROLL dx -1 dy 0
+    -> 0 focus -1 top 11 origin 96 0 v - h 0..4 page 3 pos 1
+  WM_VSCROLL SB_LINEUP 0
+    notify list LVN_BEGINSCROLL dx -1 dy 0
+    notify list LVN_ENDSCROLL dx -1 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_LINEUP 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_PAGEDOWN 0
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 0 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_VSCROLL SB_PAGEUP 0
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_BOTTOM 0
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 0 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_VSCROLL SB_LINEDOWN 0
+    -> 0 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_VSCROLL SB_TOP 0
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_THUMBTRACK 5
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_THUMBPOSITION 9
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_ENDSCROLL 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_VSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_HSCROLL SB_LINEDOWN 0
+    notify list LVN_BEGINSCROLL dx 1 dy 0
+    notify list LVN_ENDSCROLL dx 1 dy 0
+    -> 0 focus -1 top 11 origin 96 0 v - h 0..4 page 3 pos 1
+  WM_HSCROLL SB_LINEUP 0
+    notify list LVN_BEGINSCROLL dx -1 dy 0
+    notify list LVN_ENDSCROLL dx -1 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_HSCROLL SB_PAGEDOWN 0
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 0 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_HSCROLL SB_PAGEUP 0
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_HSCROLL SB_BOTTOM 0
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 0 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_HSCROLL SB_TOP 0
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_HSCROLL SB_THUMBTRACK 20
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_HSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_MOUSEWHEEL -120
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_MOUSEWHEEL -120
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_MOUSEWHEEL 120
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_MOUSEWHEEL 120
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_MOUSEWHEEL 120
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_MOUSEWHEEL -360
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_MOUSEWHEEL -40
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_MOUSEWHEEL 1200
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_MOUSEHWHEEL 120
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  WM_MOUSEHWHEEL -120
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  WM_HSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  LVM_SCROLL 0 40
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  LVM_SCROLL 0 -40
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  LVM_SCROLL 30 0
+    notify list LVN_BEGINSCROLL dx 1 dy 0
+    notify list LVN_ENDSCROLL dx 1 dy 0
+    -> 1 focus -1 top 11 origin 96 0 v - h 0..4 page 3 pos 1
+  LVM_SCROLL -30 0
+    notify list LVN_BEGINSCROLL dx -1 dy 0
+    notify list LVN_ENDSCROLL dx -1 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  LVM_SCROLL 0 0
+    notify list LVN_BEGINSCROLL dx 0 dy 0
+    notify list LVN_ENDSCROLL dx 0 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  LVM_SCROLL 0 5000
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  LVM_SCROLL 0 -5000
+    -> 0 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0
+  LVM_SCROLL 5000 0
+    notify list LVN_BEGINSCROLL dx 2 dy 0
+    notify list LVN_ENDSCROLL dx 2 dy 0
+    -> 1 focus -1 top 22 origin 192 0 v - h 0..4 page 3 pos 2
+  LVM_SCROLL -5000 0
+    notify list LVN_BEGINSCROLL dx -2 dy 0
+    notify list LVN_ENDSCROLL dx -2 dy 0
+    -> 1 focus -1 top 0 origin 0 0 v - h 0..4 page 3 pos 0

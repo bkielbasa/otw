@@ -15,6 +15,10 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     if listed(ctx) {
         hold_arrangement(ctx, hwnd, msg, false);
     }
+    // (Where the view is before a message that may scroll it:
+    // `tell_scrolled`, #2411.)
+    let scrolls = matches!(msg, 0x0114 | 0x0115 | 0x020A | 0x020E | 0x1014 | 0x0100) && listed(ctx) && ctx.shared.borrow().uxtheme.themed;
+    let before = scrolls.then(|| scrolled_to(ctx, hwnd));
     let result = listview_proc_inner(ctx, memory, hwnd, msg, wparam, lparam);
     if listed(ctx) {
         hold_arrangement(ctx, hwnd, msg, true);
@@ -22,7 +26,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     // What may change the rows, the columns, the room or the place
     // scrolled to: the scroll bars follow at once (#881), as a tree
     // view's do (#759). Not WM_DESTROY and after, nor the paint.
-    let changes = matches!(msg, 0x0001 | 0x0005 | 0x0030 | 0x007D | 0x0114 | 0x0115 | 0x020A | 0x0100 | 0x004E | 0x000B | 0x0113 | 0x0201 | 0x0203)
+    let changes = matches!(msg, 0x0001 | 0x0005 | 0x0030 | 0x007D | 0x0114 | 0x0115 | 0x020A | 0x020E | 0x0100 | 0x004E | 0x000B | 0x0113 | 0x0201 | 0x0203)
         || (0x1000..0x1100).contains(&msg) && !matches!(msg, 0x1004 | 0x1005 | 0x100E | 0x1027 | 0x1028 | 0x1029 | 0x1032 | 0x102C | 0x104B | 0x1073 | 0x1038 | 0x1039);
     if changes && user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd)) {
         // (New images or a font: a version 6 list view's view rectangle
@@ -32,6 +36,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         widths_after(ctx, hwnd, msg, result);
         sync_list_scroll(ctx, memory, hwnd);
+        if let Some(before) = before {
+            tell_scrolled(ctx, memory, hwnd, (msg, wparam, result), before);
+        }
     }
     result
 }
@@ -1645,9 +1652,27 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // list view; in large and small icons three lines, or as many as
         // leave a line of the page in sight (#898: 63 of a page of 96,
         // 42 of one of 79; run 50468784227).
-        0x020A => {
-            let delta = (wparam >> 16) as i16 as i32;
+        //
+        // WM_MOUSEHWHEEL (#2411; lv2410.c "scroll"): version 6 alone
+        // takes it. A report goes three lines of 6 pixels across a
+        // notch, right for a positive turn ("WM_MOUSEHWHEEL 120":
+        // "origin 18 0"); the other views go as for the wheel turned
+        // the other way (large icons 63 down, a list view right).
+        // Both answer 1 when taken.
+        0x020A | 0x020E => {
+            let across = msg == 0x020E;
+            if across && !ctx.shared.borrow().uxtheme.themed {
+                return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            }
+            let turn = (wparam >> 16) as i16 as i32;
+            let delta = wheel_notches(ctx, hwnd, if across { -turn } else { turn });
             match view_of(ctx, hwnd) {
+                LVS_REPORT if across => {
+                    let step = user::wheel_lines(ctx, hwnd, delta, i32::MAX);
+                    let (_, max, pos, page) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0, 0, 0), |w| w.scroll[0]);
+                    let last = user::scroll_position(0, max, page, i32::MAX);
+                    move_list(ctx, hwnd, false, (pos - step * 6).clamp(0, last) - pos);
+                }
                 LVS_REPORT => {
                     let rows = visible_rows(ctx, hwnd);
                     let step = user::wheel_lines(ctx, hwnd, delta, rows as i32);
@@ -1657,10 +1682,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     });
                 }
                 LVS_LIST => {
-                    // A column a notch, as measured (#898); none when the
-                    // setting is 0.
-                    let step = user::wheel_lines(ctx, hwnd, delta, 1);
-                    move_list(ctx, hwnd, false, -step.signum());
+                    // The setting's lines of a column a notch, no more
+                    // than the columns that fit whole: a column where
+                    // one fits (#898), two to the end where three do
+                    // (#2411: lv2410.c "scroll", five columns, "h 0..4
+                    // page 3", "WM_MOUSEWHEEL -120": "dx 2 dy 0"); none
+                    // when the setting is 0.
+                    let (_, max, pos, page) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0, 0, 0), |w| w.scroll[0]);
+                    let step = user::wheel_lines(ctx, hwnd, delta, (page as i32).max(1));
+                    let last = user::scroll_position(0, max, page, i32::MAX);
+                    move_list(ctx, hwnd, false, (pos - step).clamp(0, last) - pos);
                 }
                 _ => {
                     let page = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[1].3 as i32);
@@ -1673,7 +1704,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
             }
             invalidate_control(ctx, hwnd);
-            0
+            1
         }
         // WM_VSCROLL, WM_HSCROLL: the window's own bars.
         0x0115 | 0x0114 => {
@@ -1725,6 +1756,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     // round, #845.)
                     let mirrored = ctx.shared.borrow().gui.window(hwnd).is_some_and(user::rtl::mirrored);
                     let vk = crate::win32::listselect::turned(wparam, mirrored);
+                    // (A report's Left and Right scroll it a line
+                    // across, 6 pixels, in both versions, and leave the
+                    // focus: lv2410.c "scroll", "key 39": "h 0..399 page
+                    // 299 pos 6", #2411.)
+                    if view_of(ctx, hwnd) == LVS_REPORT && matches!(vk, 0x25 | 0x27) {
+                        scroll_list(ctx, hwnd, false, if vk == 0x27 { 1 } else { 0 });
+                        return 0;
+                    }
                     let Some(next) = icon_key(ctx, hwnd, vk, focused).unwrap_or_else(|| grid_of(ctx, memory, hwnd).key(vk, focused)) else { return 0 };
                     next
                 }
