@@ -25,6 +25,7 @@ pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
         || input_waits_for(gui, thread)
         || activation_waits_for(gui, thread)
         || deactivation_waits_for(gui, thread)
+        || display_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
         || hover_for(gui, thread).is_some_and(|due| due <= now)
@@ -134,6 +135,7 @@ pub fn messages_for_filter(gui: &GuiState, now: u64, thread: u32, filter: Messag
         || input_waits_for(gui, thread)
         || activation_waits_for(gui, thread)
         || deactivation_waits_for(gui, thread)
+        || display_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread) && filter.takes_timer(t))
         || hover_for_filter(gui, thread, filter).is_some_and(|due| due <= now)
@@ -155,6 +157,15 @@ pub(super) fn activation_waits_for(gui: &GuiState, thread: u32) -> bool {
 /// NS_IsMainThread, or a null event queue in nsThread::DispatchToQueue).
 pub fn deactivation_waits_for(gui: &GuiState, thread: u32) -> bool {
     gui.pending_deactivate && owned_by(gui, gui.active_hwnd, thread)
+}
+
+/// Whether the screen's new size waits for `thread` (a top-level window
+/// of its own not told yet, `display_changed`): Windows sends
+/// WM_DISPLAYCHANGE, and a sent message ends a
+/// MsgWaitForMultipleObjects. It was woken and waited on until some
+/// other message came (#2374).
+fn display_waits_for(gui: &GuiState, thread: u32) -> bool {
+    gui.display_pending.iter().any(|&hwnd| owned_by(gui, hwnd, thread))
 }
 
 /// [`next_timer_due`], for a GetMessage call with this filter.

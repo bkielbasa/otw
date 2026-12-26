@@ -1252,7 +1252,7 @@ impl Kernel {
         crate::win32::llhook::process_ended(pid);
         // And its raw input registrations (#1612).
         crate::win32::rawinput::registry::process_ended(pid);
-        self.embed.process_ended(pid);
+        crate::win32::embed::process_ended(self, pid);
         self.windows.retain(|_, (owner, _)| *owner != pid);
         self.top_levels.retain(|w| w.pid != pid);
         self.stack.forget(pid);
@@ -1423,7 +1423,7 @@ impl Kernel {
     /// A window that was destroyed.
     pub fn remove_window(&mut self, hwnd: u32) {
         self.windows.remove(&hwnd);
-        self.embed.window_gone(hwnd);
+        crate::win32::embed::window_gone(self, hwnd);
         self.top_levels.retain(|w| w.hwnd != hwnd);
     }
 

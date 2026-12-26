@@ -228,7 +228,38 @@ pub fn route(ctx: &ApiContext, hwnd: u32) -> Option<(u32, u32, i32, i32)> {
 /// Another process's window `child` is now a child of our window
 /// `parent` (0: of none of ours).
 pub fn set_host(child: u32, parent: u32) {
-    kobj::with(|k| k.embed.host(child, parent));
+    kobj::with(|k| {
+        if k.embed.host_of(child) != Some(parent) {
+            wake_hosts_of(k, |_, c| c == child);
+        }
+        k.embed.host(child, parent);
+    });
+}
+
+/// Window `hwnd` was destroyed: a process that showed it in a window of
+/// its own drops what it drew there now, not when its thread next looks
+/// for messages for some other reason (#2374).
+pub fn window_gone(k: &mut kobj::Kernel, hwnd: u32) {
+    wake_hosts_of(k, |_, child| child == hwnd);
+    k.embed.window_gone(hwnd);
+}
+
+/// Process `pid` ended (its windows still in the kernel's list): the
+/// same for each of its windows shown in another process's.
+pub fn process_ended(k: &mut kobj::Kernel, pid: u32) {
+    wake_hosts_of(k, |k, child| k.window_process(child) == Some(pid));
+    k.embed.process_ended(pid);
+}
+
+/// Wake the message waits of the processes whose windows show those
+/// windows of other processes that `child` names: they look at what
+/// they still show ([`take`]).
+fn wake_hosts_of(k: &mut kobj::Kernel, child: impl Fn(&kobj::Kernel, u32) -> bool) {
+    let seen: &kobj::Kernel = k;
+    let owners: Vec<u32> = seen.embed.hosts.iter().filter(|(c, _)| child(seen, **c)).filter_map(|(_, &parent)| seen.window_process(parent)).collect();
+    for pid in owners {
+        k.wake_messages(pid);
+    }
 }
 
 /// Send a frame to `pid`'s window, and wake that process to show it.
@@ -448,6 +479,43 @@ mod tests {
         assert_eq!(shared.geometry(0x10).map(|g| g.client), Some((120, 10)));
         assert_eq!(shared.geometry(0x11), None);
         assert_eq!(shared.geometry(0x20).map(|g| g.client), Some((30, 10)));
+    }
+
+    /// #2374: the process that shows another's window is asleep for
+    /// messages when that window goes from it, is destroyed, or ends with
+    /// its process: it is woken to drop what it showed. (A park of no time
+    /// tells whether a wake came.)
+    #[test]
+    fn a_window_that_goes_from_its_host_wakes_the_hosts_message_waits() {
+        type Goes = fn(u32, u32);
+        let ways: [(&str, Goes); 3] = [
+            ("given back", |_, child| set_host(child, 0)),
+            ("destroyed", |_, child| kobj::remove_window(child)),
+            ("its process ended", |pid, _| {
+                kobj::with(|k| k.end(pid, 0));
+            }),
+        ];
+        for (what, goes) in ways {
+            let (host, drawer) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+            let (parent, child) = (0x4000_0000 | host, 0x4000_0000 | drawer);
+            kobj::with(|k| {
+                k.add_window(parent, host);
+                k.add_window(child, drawer);
+            });
+            let _interest = kobj::interest(host, &[kobj::KEY_MESSAGES]);
+            let woken = || kobj::park(core::time::Duration::ZERO);
+            set_host(child, parent);
+            // Another window of that process, shown nowhere here.
+            kobj::with(|k| k.add_window(0x2000_0000 | drawer, drawer));
+            kobj::remove_window(0x2000_0000 | drawer);
+            assert!(!woken(), "{what}: nothing went yet");
+            goes(drawer, child);
+            assert!(woken(), "{what}: no wake");
+            kobj::with(|k| {
+                k.end(drawer, 0);
+                k.end(host, 0);
+            });
+        }
     }
 
     #[test]

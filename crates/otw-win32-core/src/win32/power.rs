@@ -258,9 +258,15 @@ pub fn broadcast(event: u32) {
     use crate::win32::{kobj, xmsg};
     let pids: Vec<u32> = kobj::with(|k| k.processes.iter().filter(|(_, p)| p.exit.is_none() && !p.terminated).map(|(pid, _)| *pid).collect());
     for pid in pids {
-        let message = xmsg::Message { id: 0, high: (0, 0), from: 0, thread: 0, hwnd: xmsg::BROADCAST, message: WM_POWERBROADCAST, wparam: event, lparam: 0, wide: false, kind: xmsg::Kind::Notify, data: None };
-        xmsg::deliver_to(pid, message);
+        xmsg::deliver_to(pid, change_message(event));
     }
+}
+
+/// What [`broadcast`] sends each process: WM_POWERBROADCAST for all its
+/// top-level windows.
+pub fn change_message(event: u32) -> crate::win32::xmsg::Message {
+    use crate::win32::xmsg;
+    xmsg::Message { id: 0, high: (0, 0), from: 0, thread: 0, hwnd: xmsg::BROADCAST, message: WM_POWERBROADCAST, wparam: event, lparam: 0, wide: false, kind: xmsg::Kind::Notify, data: None }
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

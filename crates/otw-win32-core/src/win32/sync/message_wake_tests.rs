@@ -13,9 +13,12 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::run_tests::Flat;
 use super::*;
 use crate::win32::{GuestMessage, GuestTimer, GuestWindow, GuiState, RawInput, SentMessage};
+
+/// What another process does (#2374).
+#[path = "process_wake_tests.rs"]
+mod another_process;
 
 /// The waiting thread, another of its process, and the first's window.
 const WAITER: u32 = 5;
@@ -29,9 +32,10 @@ type Act = fn(&mut GuiState);
 /// its process's window system, as another thread would meanwhile; once
 /// a sleep of its ended, by a wake or not, it says stop (`stop`).
 struct Queues {
-    memory: Flat,
+    /// The program's memory: anywhere, 0 until written.
+    memory: std::collections::BTreeMap<u32, u8>,
     ctx: ApiContext,
-    act: core::cell::Cell<Option<Act>>,
+    act: core::cell::Cell<Option<Box<dyn FnOnce(&ApiContext)>>>,
     at: u32,
     asked: core::cell::Cell<u32>,
     stop: bool,
@@ -42,8 +46,13 @@ struct Queues {
 
 impl Queues {
     fn new(ctx: &ApiContext, at: u32, act: Act, stop: bool) -> Self {
+        Self::doing(ctx, at, Box::new(move |ctx: &ApiContext| act(&mut ctx.shared.borrow_mut().gui)), stop)
+    }
+
+    /// `act` is given the waiting process.
+    fn doing(ctx: &ApiContext, at: u32, act: Box<dyn FnOnce(&ApiContext)>, stop: bool) -> Self {
         Queues {
-            memory: Flat(vec![0; 0x200], WAITER, 0),
+            memory: Default::default(),
             ctx: ctx.clone(),
             act: core::cell::Cell::new(Some(act)),
             at,
@@ -63,13 +72,14 @@ impl Queues {
 
 impl GuestMemory for Queues {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        self.memory.read_bytes(va, len)
+        Some((va..).take(len).map(|at| self.memory.get(&at).copied().unwrap_or(0)).collect())
     }
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-        self.memory.write_bytes(va, bytes)
+        self.memory.extend((va..).zip(bytes.iter().copied()));
+        Some(())
     }
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
-        self.memory.write_u32(va, value)
+        self.write_bytes(va, &value.to_le_bytes())
     }
     fn ptr_size(&self) -> u32 {
         8
@@ -97,7 +107,7 @@ impl GuestMemory for Queues {
         self.asked.set(asked + 1);
         if asked == self.at {
             if let Some(act) = self.act.take() {
-                act(&mut self.ctx.shared.borrow_mut().gui);
+                act(&self.ctx);
             }
         }
         // (The second time it asks after a sleep: the look in between
@@ -135,7 +145,8 @@ fn on_a_thread<T: Send + 'static>(what: &'static str, run: impl FnOnce() -> T + 
 
 /// What ends a wait for messages (MsgWaitForMultipleObjects), each
 /// queued the way the code that brings it does.
-const ENDS_A_WAIT: [(&str, Act); 10] = [
+const ENDS_A_WAIT: [(&str, Act); 11] = [
+    ("the screen's new size", |gui| crate::win32::user::screen_changed(gui, 1234, 777)),
     ("a message posted to its window", |gui| gui.posted.push_back(message(0x400))),
     ("a message posted to the thread", |gui| gui.thread_posted.push_back((WAITER, message(0x401)))),
     ("an input message", |gui| gui.queue.push_back(message(0x100))),
@@ -194,14 +205,13 @@ fn a_wait_for_messages_with_nothing_queued_sleeps_until_its_timeout() {
 
 /// What GetMessage takes besides (it hands them out itself, or carries
 /// them out and goes on waiting).
-const ENDS_A_GET_MESSAGE_SLEEP: [(&str, Act); 4] = [
+const ENDS_A_GET_MESSAGE_SLEEP: [(&str, Act); 3] = [
     ("its window invalidated by another thread", |gui| crate::win32::user::invalidate(gui, WINDOW, None, true, false)),
     ("its window asked to paint", |gui| {
         if let Some(window) = gui.window_mut(WINDOW) {
             window.internal_paint = true;
         }
     }),
-    ("the screen's new size", |gui| crate::win32::user::screen_changed(gui, 1234, 777)),
     ("a timer set for its window, whichever thread set it", |gui| gui.timers.push(GuestTimer { hwnd: WINDOW, thread: 0, id: 9, interval: 50, proc_va: 0, due: 0 })),
 ];
 

@@ -121,6 +121,10 @@ pub(super) fn messages_waiting(ctx: &ApiContext, thread: u32) -> bool {
     // the wait's interest had no one to wake, #2319).
     crate::win32::xmsg::take(ctx);
     crate::win32::rawinput::take_delivered(ctx);
+    // The frame sizes or work area another process SET (#2374).
+    if crate::win32::user::refit_waits_for(ctx, thread) {
+        return true;
+    }
     let shared = ctx.shared.borrow();
     let now = shared.ticks();
     crate::win32::user::messages_for(&shared.gui, now, thread)
@@ -134,6 +138,9 @@ pub(super) fn messages_waiting_for(ctx: &ApiContext, thread: u32, filter: crate:
     }
     crate::win32::xmsg::take(ctx);
     crate::win32::rawinput::take_delivered(ctx);
+    if crate::win32::user::refit_waits_for(ctx, thread) {
+        return true;
+    }
     let shared = ctx.shared.borrow();
     let now = shared.ticks();
     crate::win32::user::messages_for_filter(&shared.gui, now, thread, filter)

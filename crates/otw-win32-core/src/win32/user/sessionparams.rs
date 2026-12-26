@@ -5,6 +5,16 @@
 //! started later starts with them, and each process's windows take new
 //! frame sizes when it next looks for messages.
 //!
+//! A thread of another process asleep in GetMessage or
+//! MsgWaitForMultipleObjects is woken for what its windows are owed (new
+//! frame sizes; the work area app bars left, for its maximised ones), and
+//! its wait ends (#2374): on Windows the placing messages are sent, and
+//! GetQueueStatus there has QS_SENDMESSAGE right after the SET, with no
+//! SPIF_SENDCHANGE too (`testdata/ncm1583-windows.txt`, "ncm changed
+//! fWinIni=0": queue=0x6A006A). For the other parameters nothing is owed
+//! to a process asleep: its next call reads them. (WM_SETTINGCHANGE goes
+//! by `xmsg::deliver_to`, which wakes.)
+//!
 //! One store for every process (a lock held only to copy in and out; the
 //! bare-metal kernel and the headless runner run every process against
 //! this crate's one copy of it, as `access`'s settings are), written by
@@ -68,32 +78,81 @@ fn session() -> (u64, KeptParameters) {
     (GENERATION.load(Ordering::Acquire), kept.clone().unwrap_or_default())
 }
 
-/// The session's parameters changed by `change`, counted.
-fn change_session(change: impl FnOnce(&mut KeptParameters)) -> (u64, KeptParameters) {
+/// The session's parameters changed by `change`: their SET count now,
+/// what they are, and whether other processes' windows are owed anything
+/// for it (`follow_session`'s `refit` and `remax`).
+fn change_session(change: impl FnOnce(&mut KeptParameters)) -> (u64, KeptParameters, bool) {
+    let changed = |kept: &mut Option<KeptParameters>| {
+        let kept = kept.get_or_insert_with(Default::default);
+        let before = (kept.frame, kept.bars_moved);
+        change(kept);
+        (kept.clone(), before != (kept.frame, kept.bars_moved))
+    };
     #[cfg(any(test, feature = "testing"))]
     if crate::unit_tests() {
         return TEST_SESSION.with(|s| {
             let mut s = s.borrow_mut();
-            change(s.1.get_or_insert_with(Default::default));
+            let (kept, owed) = changed(&mut s.1);
             s.0 += 1;
-            (s.0, s.1.clone().unwrap_or_default())
+            (s.0, kept, owed)
         });
     }
-    let mut kept = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
-    change(kept.get_or_insert_with(Default::default));
+    let mut session = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
+    let (kept, owed) = changed(&mut session);
     let generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-    (generation, kept.clone().unwrap_or_default())
+    (generation, kept, owed)
 }
 
 /// A SET of this process's (the one way the parameters are written): the
-/// session's changed by `change`, this process's copy made the session's.
-/// Returns what this process had before.
+/// session's changed by `change`, this process's copy made the session's,
+/// and the other processes woken for what their windows are owed. Returns
+/// what this process had before.
 pub fn keep(ctx: &ApiContext, change: impl FnOnce(&mut KeptParameters)) -> KeptParameters {
-    let (generation, kept) = change_session(change);
-    let mut shared = ctx.shared.borrow_mut();
-    let old = core::mem::replace(shared.gui.ext.get_mut::<KeptParameters>(), kept);
-    shared.gui.ext.get_mut::<SessionSeen>().generation = generation;
+    let (generation, kept, owed) = change_session(change);
+    let (old, me) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let old = core::mem::replace(shared.gui.ext.get_mut::<KeptParameters>(), kept);
+        shared.gui.ext.get_mut::<SessionSeen>().generation = generation;
+        (old, shared.pid)
+    };
+    if owed {
+        wake_others(me);
+    }
     old
+}
+
+/// Wake the message waits of the processes with windows but `me`: the
+/// parameters their windows' places come from changed.
+fn wake_others(me: u32) {
+    // (Another crate's unit tests share the system's processes with each
+    // other, and each has a session of its own: none.)
+    #[cfg(all(not(test), feature = "testing"))]
+    if crate::unit_tests() {
+        return;
+    }
+    crate::win32::kobj::with(|k| {
+        let mut pids = k.window_owners();
+        pids.retain(|&pid| pid != me && k.running(pid));
+        // (A test's reaches the processes it names.)
+        #[cfg(test)]
+        crate::win32::xmsg::TEST_REACH.with(|reach| pids.retain(|pid| reach.borrow().contains(pid)));
+        for pid in pids {
+            k.wake_messages(pid);
+        }
+    });
+}
+
+/// Whether a window of `thread`'s is still to take the frame sizes, or
+/// the work area, another process SET (`refit_if_told`, which the
+/// thread's next look for messages makes): it ends the thread's wait for
+/// messages, as the messages Windows sends for it do.
+pub fn refit_waits_for(ctx: &ApiContext, thread: u32) -> bool {
+    follow_session(ctx);
+    let shared = ctx.shared.borrow();
+    let gui = &shared.gui;
+    let Some(seen) = gui.ext.find::<SessionSeen>().copied().filter(|seen| seen.refit || seen.remax) else { return false };
+    let new = frame_metrics(gui);
+    gui.windows.iter().filter(|w| w.thread == 0 || w.thread == thread).any(|w| (seen.refit && w.metrics != new) || (seen.remax && w.maximized && !w.minimized))
 }
 
 /// This process's copy brought up to the session's, if another process
@@ -122,7 +181,8 @@ pub fn follow_session(ctx: &ApiContext) {
 /// display change (spi1590.c round `display`, #1540).
 pub fn screen_changed_session(gui: &mut GuiState) {
     let screen = gui.screen;
-    let (generation, kept) = change_session(|kept| kept.work_area = super::appbar::bars_work_area(&kept.app_bars, screen));
+    // (Nobody is owed anything: the host tells every process itself.)
+    let (generation, kept, _) = change_session(|kept| kept.work_area = super::appbar::bars_work_area(&kept.app_bars, screen));
     *gui.ext.get_mut::<KeptParameters>() = kept;
     gui.ext.get_mut::<SessionSeen>().generation = generation;
 }
