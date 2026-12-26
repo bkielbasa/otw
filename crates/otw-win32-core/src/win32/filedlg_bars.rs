@@ -364,12 +364,14 @@ fn window(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wide: boo
 }
 
 /// Make the dialog's toolbar (over its hidden Static) and its bar of
-/// places, after Look in as Windows has them.
-pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wide: bool) {
-    window(ctx, memory, dialog, wide, "Static", WS_CHILD, WS_EX_NOPARENTNOTIFY, TOOLBAR_RECT, TOOLBAR_ID);
-    let toolbar = window(ctx, memory, dialog, wide, "ToolbarWindow32", TOOLBAR_STYLE, 0, TOOLBAR_RECT, TOOLBAR_ID);
-    let places = window(ctx, memory, dialog, wide, "ToolbarWindow32", PLACES_STYLE, WS_EX_NOPARENTNOTIFY, PLACES_RECT, PLACES_ID);
-    let images = [image_list(ctx, memory, 32, &PLACE_ART), image_list(ctx, memory, 16, &TOOLBAR_ART)];
+/// places, after Look in as Windows has them. The dialog without the
+/// bar of places (#2359) has its toolbar at `toolbar_at` and no bar.
+pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wide: bool, toolbar_at: Option<(i32, i32, i32, i32)>, bar_of_places: bool) {
+    let toolbar_at = toolbar_at.unwrap_or(TOOLBAR_RECT);
+    window(ctx, memory, dialog, wide, "Static", WS_CHILD, WS_EX_NOPARENTNOTIFY, toolbar_at, TOOLBAR_ID);
+    let toolbar = window(ctx, memory, dialog, wide, "ToolbarWindow32", TOOLBAR_STYLE, 0, toolbar_at, TOOLBAR_ID);
+    let places = if bar_of_places { window(ctx, memory, dialog, wide, "ToolbarWindow32", PLACES_STYLE, WS_EX_NOPARENTNOTIFY, PLACES_RECT, PLACES_ID) } else { 0 };
+    let images = [if bar_of_places { image_list(ctx, memory, 32, &PLACE_ART) } else { 0 }, image_list(ctx, memory, 16, &TOOLBAR_ART)];
     with_bars(ctx, dialog, |b| b.images = images);
 
     user::send(ctx, memory, toolbar, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_DRAWDDARROWS);
@@ -378,6 +380,9 @@ pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, 
     let button = |image: u32, command: u32, state: u32, style: u8| Button { image, command, state, style, text: None };
     add_buttons(ctx, memory, toolbar, &[button(0, BACK, 0, 0), button(1, UP, TBSTATE_ENABLED, 0), button(2, NEW_FOLDER, TBSTATE_ENABLED, 0), button(3, VIEWS, TBSTATE_ENABLED, BTNS_WHOLEDROPDOWN)]);
 
+    if places == 0 {
+        return;
+    }
     // (The names are measured in the dialog's font.)
     let font = controls::shell_dialog_font(ctx);
     user::send(ctx, memory, places, WM_SETFONT, font, 0);
@@ -551,7 +556,7 @@ pub(super) fn shown(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32)
     for (command, state) in of_toolbar {
         user::send(ctx, memory, toolbar, TB_SETSTATE, command, state);
     }
-    for (command, state) in of_places {
+    for (command, state) in of_places.into_iter().filter(|_| places != 0) {
         user::send(ctx, memory, places, TB_SETSTATE, command, state);
     }
 }

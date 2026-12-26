@@ -91,6 +91,8 @@ pub const OFN_SHAREAWARE: u32 = 0x4000;
 pub const OFN_NOREADONLYRETURN: u32 = 0x8000;
 pub const OFN_EXPLORER: u32 = 0x8_0000;
 pub const OFN_ENABLESIZING: u32 = 0x80_0000;
+/// FlagsEx: no bar of places.
+pub const OFN_EX_NOPLACESBAR: u32 = 0x1;
 
 // ── Notifications, messages, errors ──────────────────────────────────────
 
@@ -194,9 +196,23 @@ pub struct Request {
     pub hook: u32,
     pub instance: u32,
     pub template: u64,
+    /// FlagsEx (OFN_EX_*), which only the whole OPENFILENAME has.
+    pub flags_ex: u32,
+    /// The OPENFILENAME is the short one (Windows NT 4's: lStructSize 76,
+    /// or 136 for a 64-bit program), without pvReserved, dwReserved and
+    /// FlagsEx.
+    pub short: bool,
 }
 
 impl Request {
+    /// The Explorer-style dialog without the bar of places (#2359), a
+    /// smaller dialog: asked for with OFN_EX_NOPLACESBAR, and what a
+    /// program that gives the short OPENFILENAME with a hook or a
+    /// template gets.
+    pub fn small(&self) -> bool {
+        self.explorer() && (self.flags_ex & OFN_EX_NOPLACESBAR != 0 || self.short && !shows_item(self.flags))
+    }
+
     /// Explorer-style: OFN_EXPLORER, or neither a hook, a template nor
     /// several files asked for (Wine's `is_win16_looks`).
     pub fn explorer(&self) -> bool {
@@ -513,6 +529,9 @@ pub fn read_request_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u64,
     let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, index);
     let whole = |memory: &mut dyn GuestMemory, index: usize| view.get(memory, index);
     let (owner, filter_index, flags) = (field(memory, 1), field(memory, 6), field(memory, 13));
+    // lStructSize: the whole structure or the short one.
+    let size = field(memory, 0);
+    let (short_size, whole_size) = if memory.ptr_size() == 8 { (136, 152) } else { (76, 88) };
     let whole_instance = view.get(memory, 2);
     let instance = crate::win32::vmem::images::internal_address(ctx, memory, whole_instance);
     let (filter, custom, file) = (whole(memory, 3), whole(memory, 4), whole(memory, 7));
@@ -538,6 +557,8 @@ pub fn read_request_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u64,
         hook,
         instance,
         template,
+        flags_ex: if size == whole_size { field(memory, 22) } else { 0 },
+        short: size == short_size,
     }
 }
 
@@ -1125,7 +1146,10 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     // and comes up at its own size (`filedlg_place`).
     let heard = listener.is_some() && request.explorer();
     let ask = ask.filter(|_| heard);
-    let item = heard || shows_item(flags);
+    // (OFN_EX_NOPLACESBAR is the small Explorer-style dialog also with
+    // no hook, sizable as an item dialog is: filedlg2345.c, round p2.)
+    let small = !heard && request.small();
+    let item = heard || shows_item(flags) && !small;
     // Whose folder it opens in and keeps (`filedlg_kept`).
     let kept = request.explorer().then(|| match &ask {
         Some(ask) => ask.client.map_or(Client::Program, Client::Guid),
@@ -1136,7 +1160,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     // the dialog opens where it would without it, and the path is what
     // is chosen.
     let name = if heard { request.file.clone() } else { file_part(&request.file).to_string() };
-    let flags = if item { flags | OFN_ENABLESIZING } else { flags };
+    let flags = if item || small && shows_item(flags) { flags | OFN_ENABLESIZING } else { flags };
     // Whose client area the dialog comes up at: the owner the program
     // named, none when it named none.
     let placed_by = if request.owner != 0 { owner_top } else { 0 };
@@ -1184,7 +1208,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
             }
         }
     } else {
-        standard_dialog(ctx, memory, request, owner_top, &caption, flags)
+        standard_dialog(ctx, memory, request, owner_top, &caption, flags, small)
     };
     if dialog == 0 {
         return None;
@@ -1298,24 +1322,23 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
 
 /// OTW's own dialog: Look in, the list (folders and files), File name,
 /// the types, Open and Cancel, Read only and Help.
-fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32, caption: &str, flags: u32) -> u32 {
+fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32, caption: &str, flags: u32, small: bool) -> u32 {
     // Rows: Look in; the list; File name and Open; the type and Cancel;
     // Read only and Help when either is shown. An Explorer-style Save As
     // has the Read only box but never shows it, whatever
     // OFN_HIDEREADONLY says (filedlg2253.c, #2253): a hook that adds a
     // row of its own below the types has the place free.
     let read_only_shown = flags & OFN_HIDEREADONLY == 0 && !(request.save && request.explorer());
-    let third_row = read_only_shown || flags & OFN_SHOWHELP != 0;
     // OFN_ENABLESIZING (an Explorer-style dialog's): a sizing border.
     let sizing = if request.explorer() && flags & OFN_ENABLESIZING != 0 { user::WS_THICKFRAME } else { 0 };
     let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME | sizing;
-    // Windows' places at 96 DPI (filedlg2314.c, `group controls`, kept
-    // in testdata/filedlg2316-windows.txt): a client area of 555 x 385
-    // (382 with the Read only box and no Help under it); with a third
-    // row the list is 29 lower and File name and the types 29 higher.
+    // Windows' places at 96 DPI (`filedlg_small`): the dialog with the
+    // bar of places, or the smaller one without it (#2359).
     let help = flags & OFN_SHOWHELP != 0;
-    let (cw, ch) = (555, if read_only_shown && !help { 382 } else { 385 });
-    let up = if third_row { 29 } else { 0 };
+    let at = if small { layout::small(read_only_shown, help, request.short) } else { layout::wide(read_only_shown, help) };
+    let (cw, ch) = at.client;
+    // (With the short OPENFILENAME File name is edt1.)
+    let file_combo = request.explorer() && !(small && request.short);
     let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
     let (w, h) = (cw + l + r, ch + t + b);
     let (title, title_wide) = titled(caption);
@@ -1368,19 +1391,20 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
             },
         )
     };
-    // (SS_RIGHT | SS_NOTIFY, WS_GROUP: the labels' styles there.)
-    child(memory, "Static", if request.save { "Save &in:" } else { "Look &in:" }, WS_GROUP | 0x102, (6, 11, 86, 13), LOOK_IN_LABEL_ID);
+    // (SS_NOTIFY, WS_GROUP, and SS_RIGHT with the bar of places: the
+    // labels' styles there.)
+    child(memory, "Static", if request.save { "Save &in:" } else { "Look &in:" }, WS_GROUP | 0x100 | at.look_label_right, at.look_label, LOOK_IN_LABEL_ID);
     // CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL; its field 16 high,
     // so the combo is 22 (Windows' draws a folder's icon in it).
-    let look_in = child(memory, "ComboBox", "", WS_TABSTOP | 0x203 | user::WS_VSCROLL, (99, 7, 261, 488), LOOK_IN_ID);
+    let look_in = child(memory, "ComboBox", "", WS_TABSTOP | 0x203 | user::WS_VSCROLL, at.look_in, LOOK_IN_ID);
     user::send(ctx, memory, look_in, CB_SETITEMHEIGHT, u32::MAX, 16);
     // Right of Look in the toolbar, left of the list the bar of places
     // (`filedlg_bars`).
     if request.explorer() {
-        bars::make(ctx, memory, dialog, request.wide);
+        bars::make(ctx, memory, dialog, request.wide, at.toolbar, at.bar_of_places);
     }
     let several = if flags & OFN_ALLOWMULTISELECT != 0 { LBS_EXTENDEDSEL } else { 0 };
-    let list_at = (99, 36, 450, 283 - up);
+    let list_at = at.list;
     let list = child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, list_at, FILE_LIST_ID);
     // An Explorer-style dialog shows its folder in a list view over
     // lst1, which is there hidden, as on Windows (`filedlg_view`).
@@ -1388,32 +1412,32 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
         user::show_window(ctx, memory, list, 0);
         view::make(ctx, memory, dialog, request.wide, list_at, several != 0);
     }
-    child(memory, "Static", "File &name:", WS_GROUP | 0x100, (101, 333 - up, 87, 13), FILE_LABEL_ID);
-    if request.explorer() {
+    child(memory, "Static", "File &name:", WS_GROUP | 0x100, at.file_label, FILE_LABEL_ID);
+    if file_combo {
         // cmb13: a ComboBoxEx32 (CBS_DROPDOWN | CBS_AUTOHSCROLL) whose
         // edit is File name and whose list, filled as it drops, is the
         // files chosen lately (`fill_recent`); 22 high as Windows'.
-        let name = child(memory, "ComboBoxEx32", "", WS_TABSTOP | 0x42, (195, 328 - up, 246, 241), FILE_COMBO_ID);
+        let name = child(memory, "ComboBoxEx32", "", WS_TABSTOP | 0x42, at.file, FILE_COMBO_ID);
         user::send(ctx, memory, name, CB_SETITEMHEIGHT, u32::MAX, 16);
     } else {
-        child(memory, "Edit", "", WS_TABSTOP | 0x80, (195, 328 - up, 246, 22), FILE_EDIT_ID);
+        child(memory, "Edit", "", WS_TABSTOP | 0x80, (at.file.0, at.file.1, at.file.2, at.edit_height), FILE_EDIT_ID);
     }
     let label = if request.save { "Save as &type:" } else { "Files of &type:" };
-    child(memory, "Static", label, WS_GROUP | 0x100, (101, 359 - up, 87, 13), TYPE_LABEL_ID);
-    child(memory, "ComboBox", "", WS_TABSTOP | 0x203 | user::WS_VSCROLL, (195, 356 - up, 246, 160), TYPE_ID);
+    child(memory, "Static", label, WS_GROUP | 0x100, at.type_label, TYPE_LABEL_ID);
+    child(memory, "ComboBox", "", WS_TABSTOP | 0x203 | user::WS_VSCROLL, at.types, TYPE_ID);
     // The Read only box (BS_AUTOCHECKBOX, ticked with OFN_READONLY) and
     // Help are always there, hidden when not shown, as on Windows; an
     // old-style hook's dialog has them only when asked for.
     if request.explorer() || flags & OFN_HIDEREADONLY == 0 {
-        let check = child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, (195, 353, 240, 13), READ_ONLY_ID);
+        let check = child(memory, "Button", "Open as &read-only", WS_TABSTOP | 0x3, at.read_only, READ_ONLY_ID);
         if !read_only_shown {
             user::show_window(ctx, memory, check, 0);
         }
     }
-    child(memory, "Button", if request.save { "&Save" } else { "&Open" }, WS_GROUP | WS_TABSTOP | 1, (474, 328 - up, 75, 23), 1);
-    child(memory, "Button", "Cancel", WS_GROUP | WS_TABSTOP, (474, 354 - up, 75, 23), 2);
+    child(memory, "Button", if request.save { "&Save" } else { "&Open" }, at.button_group | WS_TABSTOP | 1, at.open, 1);
+    child(memory, "Button", "Cancel", at.button_group | WS_TABSTOP, at.cancel, 2);
     if request.explorer() || help {
-        let button = child(memory, "Button", "&Help", WS_GROUP | WS_TABSTOP, (474, 354, 75, 23), HELP_ID);
+        let button = child(memory, "Button", "&Help", at.button_group | WS_TABSTOP, at.help, HELP_ID);
         if !help {
             user::show_window(ctx, memory, button, 0);
         }
@@ -2440,6 +2464,11 @@ pub fn notified(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, hea
 /// The bar of places, the toolbar and the size grip (#2345).
 #[path = "filedlg_bars.rs"]
 pub mod bars;
+
+/// Where the standard controls are, with the bar of places and
+/// without it (#2359).
+#[path = "filedlg_small.rs"]
+mod layout;
 
 /// The places that are no folders of the disk (#2361).
 #[path = "filedlg_shell.rs"]

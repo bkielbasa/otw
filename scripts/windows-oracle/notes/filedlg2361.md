@@ -4,6 +4,7 @@ issues: [2361, 2359]
 prints: "What the Explorer-style GetOpenFileNameW dialog (the one a hook gets) does past its bars' places and sizes, in groups: views (the folder view's list view - styles, view, columns, items - the menu the views button drops as GetMenuItemInfoW reports it, what each item does to the list view and which is marked after it, a WM_COMMAND of an item's id, the next dialog's view), tips (TTN_GETDISPINFOW and TBN_GETINFOTIPW for each button of the toolbar and of the bar of places, the tooltips' delays), newdir (New Folder: the folder made, the list's item, the Edit its name is typed in, what the hook hears, a name typed and Enter, Escape, a name that is there), places (each place that is no folder of the disk: CDM_GETFOLDERPATH, CDM_GETFOLDERIDLIST, Look in, the list, the bars' states, the hook's notifications, Up until it is greyed, Up from a drive's root and from a folder on the Desktop, Back, CDM_GETFILEPATH in This PC), short and short2 (the short OPENFILENAME and OFN_EX_NOPLACESBAR: the dialog's size and its controls, with the Read only box, Help, for Save As, sizable and sized)"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/filedlg2361-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/filedlg2359-windows.txt
 ---
 
 # filedlg2361: `filedlg2361.c`
@@ -76,6 +77,32 @@ What it settled (#2361):
 * Look in lists the shell's hierarchy (Recent Items, Desktop, the places
   gone through, This PC, its drives, the folders down to the one shown);
   its items were printed and are not kept.
+
+What it settled about the dialog without the bar of places (#2359;
+groups short and short2, kept with the rounds b2, b7 and p1 to p5 of
+`filedlg2345.c`, run 51916240820, in
+`crates/otw-win32-core/src/win32/testdata/filedlg2359-windows.txt`):
+
+* The short OPENFILENAME (lStructSize 136 for a 64-bit program) with a
+  hook, and OFN_EX_NOPLACESBAR with or without one, give a dialog whose
+  client area is 420 wide, without the bar of places: Look in's label
+  at 11,10, Look in at 54,5 (222 x 22), the toolbar at 279,5 (132 x
+  26), the list at 6,33 (408 x 138), File name at 81,180 and the types
+  at 81,210 (233 wide), Open at 333,179, Cancel at 333,208, the Read
+  only box at 81,241 and Help at 333,236.
+* Its client area is 267 high with Help, 265 with the Read only box
+  alone. With neither it is 239 for the short structure; for the whole
+  one it stays 267, the list 28 higher and File name, the types, Open
+  and Cancel 28 lower.
+* With the short structure File name is an Edit (edt1, 0x480, 233 x
+  20); with the whole one cmb13, a ComboBoxEx32.
+* OFN_EX_NOPLACESBAR with no hook is this dialog (not the item dialog)
+  with a sizing border and a grip also without OFN_ENABLESIZING; the
+  short structure with no hook is the item dialog.
+* Sized by 100 x 50 the toolbar and its Static widen, the folder view
+  grows, File name and the types widen and move down, the labels and
+  the Read only box move down, the buttons move right and down; lst1
+  stays. It is never smaller than it came up.
 
 Not asked: what CDM_GETFILEPATH says in Home, Libraries and Network;
 the bytes of a place's item ID list (only its size).
