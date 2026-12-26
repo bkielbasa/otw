@@ -476,11 +476,14 @@ pub mod testing {
         /// Where the next region is mapped (`map_region`).
         pub next_region: u32,
         pub arm64: bool,
+        /// ECX of each call a 32-bit program's function was made with
+        /// (`this` of a member function), in the order of `calls`.
+        pub this: Vec<Option<u32>>,
     }
 
     impl Calls {
         pub fn new(memory: Sparse) -> Self {
-            Self { memory, calls: Vec::new(), result: 0, threads: Vec::new(), next_region: 0x3000_0000, arm64: false }
+            Self { memory, calls: Vec::new(), result: 0, threads: Vec::new(), next_region: 0x3000_0000, arm64: false, this: Vec::new() }
         }
     }
 
@@ -504,8 +507,10 @@ pub mod testing {
         fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
             self.call_guest_at(func.into(), args)
         }
-        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, ecx: Option<u32>) -> Option<u32> {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            self.this.resize(self.calls.len(), None);
+            self.this.push(ecx);
             self.call_guest_at(func.into(), &wide).map(|value| value as u32)
         }
         fn map_region(&mut self, _preferred: u32, size: u32) -> Option<u32> {

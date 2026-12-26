@@ -2,8 +2,8 @@
 //! (7-Zip's 7zG.exe, 7zFM.exe, #2030): `_CxxThrowException` and the x64
 //! frame handler `__CxxFrameHandler` (`__CxxFrameHandler2`,
 //! `__CxxFrameHandler3`: one table format, FuncInfo magic 0x19930520 to
-//! 0x19930522), with `__uncaught_exception`, `__DestructExceptionObject`
-//! and `_is_exception_typeof`. A program built against vcruntime140.dll
+//! 0x19930522), with `__uncaught_exception` and `_is_exception_typeof`
+//! (`__DestructExceptionObject` is `ucrt::cxx_helpers`', #2386). A program built against vcruntime140.dll
 //! brings its own copy of all this; one built against msvcrt.dll does not.
 //!
 //! A throw is RaiseException(0xE06D7363, EXCEPTION_NONCONTINUABLE,
@@ -127,7 +127,7 @@ struct Thrown {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__uncaught_exception" => 0,
-        "__DestructExceptionObject" | "??1type_info@@UEAA@XZ" => 1,
+        "??1type_info@@UEAA@XZ" => 1,
         "_CxxThrowException" | IS_EXCEPTION_TYPEOF => 2,
         "__CxxFrameHandler" | "__CxxFrameHandler2" | "__CxxFrameHandler3" => 4,
         _ => return None,
@@ -144,12 +144,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "__uncaught_exception" => {
             let thread = memory.current_thread();
             ok(u64::from(ctx.shared.borrow().seh.cxx.unwinding.iter().any(|&(t, _)| t == thread)))
-        }
-        "__DestructExceptionObject" => {
-            if let Some(thrown) = thrown(memory, arg(0)) {
-                destroy(memory, &thrown);
-            }
-            ok(0)
         }
         IS_EXCEPTION_TYPEOF => ok(u64::from(is_exception_typeof(memory, arg(0), arg(1)))),
         // The undecorated name type_info::name caches is never made here.

@@ -1,0 +1,54 @@
+# Windows Server 2025 (x64 build), scripts/windows-oracle/fp2385.c, sections destruct, cxx, cxxnested and cxxfilter, GitHub Actions run 51936623883: ucrtbase.dll's lines, each once, without the one that prints an address. vcruntime140.dll's are the same.
+destruct ucrtbase.dll __DestructExceptionObject(a C++ exception with a destructor, 0): destructor calls=1 this=the object fault=0
+destruct ucrtbase.dll __DestructExceptionObject(a C++ exception with a destructor, 1): destructor calls=1 this=the object fault=0
+destruct ucrtbase.dll __DestructExceptionObject(a C++ exception without a destructor, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(a C++ exception that is an int, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(a C++ exception with no throw information, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(a C++ exception with no object, 0): destructor calls=1 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(an access violation with the same parameters, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(magic 19930521, 0): destructor calls=1 this=the object fault=0
+destruct ucrtbase.dll __DestructExceptionObject(magic 19930522, 0): destructor calls=1 this=the object fault=0
+destruct ucrtbase.dll __DestructExceptionObject(magic 01994000, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(magic 19930523, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(magic 12345678, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(one parameter fewer, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(one parameter more, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(no parameters, 0): destructor calls=0 this=NULL fault=0
+destruct ucrtbase.dll __DestructExceptionObject(NULL, 0): destructor calls=0 this=NULL fault=0
+cxx ucrtbase.dll __CxxQueryExceptionSize: 32
+cxx ucrtbase.dll __CxxDetectRethrow(a C++ exception): 0 current=0 context=0 processing=0 destructor calls=0 fault=0
+cxx ucrtbase.dll __CxxDetectRethrow(a rethrow): 1 current=0 context=0 processing=1 destructor calls=0 fault=0
+cxx ucrtbase.dll __CxxDetectRethrow(an access violation): 0 current=0 context=0 processing=1 destructor calls=0 fault=0
+cxx ucrtbase.dll __CxxDetectRethrow(NULL): 0 current=0 context=0 processing=1 destructor calls=0 fault=0
+cxx ucrtbase.dll __CxxRegisterExceptionObject(A, storage): 1 storage=[A's object][0][0][0] current=record A context=0 processing=0 destructor calls=0 fault=0
+cxx ucrtbase.dll __CxxRegisterExceptionObject(B, storage B) in a frame below the first's: 1 storage B=[B's object][the first storage][record A][0] current=record B processing=0 destructor calls=0 fault=0
+cxx ucrtbase.dll __CxxUnregisterExceptionObject(storage B, 0): destroyed B's object current=record A processing=0 destructor calls=1 fault=0
+cxx ucrtbase.dll __CxxUnregisterExceptionObject(storage, 0): destroyed A's object current=0 context=0 processing=0 destructor calls=1 fault=0
+cxx ucrtbase.dll register A, __CxxUnregisterExceptionObject(storage, 1): destroyed nothing current=0 context=0 processing=-1 destructor calls=0 fault=0
+cxx ucrtbase.dll then __CxxUnregisterExceptionObject(storage, 0): current=0 context=0 processing=0 destructor calls=0 fault=0
+cxx ucrtbase.dll __CxxRegisterExceptionObject(NULL, storage): 1 storage=[untouched][untouched][ffffffffffffffff][ffffffffffffffff] current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxnested ucrtbase.dll __CxxRegisterExceptionObject(A, storage): 1 storage=[A's object][0][0][0] current=record A context=0 processing=0 destructor calls=0 fault=0
+cxxnested ucrtbase.dll __CxxExceptionFilter(a rethrow while A is handled, catch (Obj &)): 1 copy=the object's address current=record A context=0 processing=1 destructor calls=0 fault=0
+cxxnested ucrtbase.dll __CxxDetectRethrow(a rethrow while A is handled): 1 current=record A context=0 processing=2 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(NULL, catch (Obj)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an access violation, catch (...)): 1 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an access violation, catch (...) flagged 0x40): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an access violation, catch (Obj)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (...)): 1 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (...) flagged 0x40): 1 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (Obj)): 1 copy=2222222211111111 copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (Obj &)): 1 copy=the object's address copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (Base)): 1 copy=111111115a5a5a5a copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (Base &)): 1 copy=the object's address + 4 copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (Other)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj, catch (int)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj with a copy constructor, catch (Obj)): 1 copy=2222222211111111 copy constructor calls=1 (the copy from the object) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an Obj with a copy constructor, catch (Obj &)): 1 copy=the object's address copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(a const Obj, catch (Obj &)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(a const Obj, catch (const Obj &)): 1 copy=the object's address copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an int, catch (int)): 1 copy=222222225a5a5a5a copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an int, catch (int) of another descriptor with the name): 1 copy=222222225a5a5a5a copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an int, catch (int &)): 1 copy=the object's address copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=1 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(an int, catch (Obj)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(a rethrow with nothing being handled, catch (...)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0
+cxxfilter ucrtbase.dll __CxxExceptionFilter(a rethrow with nothing being handled, catch (Obj)): 0 copy=untouched copy constructor calls=0 (nothing from nothing) current=0 context=0 processing=0 destructor calls=0 fault=0

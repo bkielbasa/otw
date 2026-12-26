@@ -130,10 +130,15 @@ pub(crate) mod fpenv;
 mod fp2385_tests;
 #[cfg(test)]
 mod fp2385_cpu_tests;
+// The C++ exception helpers of managed code's catch blocks (#2386).
+mod cxx_helpers;
+#[cfg(test)]
+mod cxx2386_tests;
 
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
     cxx_classes::arg_count(name)
+        .or_else(|| cxx_helpers::arg_count(name))
         .or_else(|| bounded::arg_count(name))
         .or_else(|| typeinfo::arg_count(name))
         .or_else(|| time32::arg_count(name))
@@ -148,6 +153,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
 /// [`call`] of the functions #2256 and #2257 added.
 fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     cxx_classes::call(ctx, memory, name, a)
+        .or_else(|| cxx_helpers::call(ctx, memory, name, a))
         .or_else(|| bounded::call(ctx, memory, name, a))
         .or_else(|| typeinfo::call(ctx, memory, name, a))
         .or_else(|| time32::call(ctx, memory, name, a))
