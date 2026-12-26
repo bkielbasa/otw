@@ -43,6 +43,8 @@ const TCS_VERTICAL: u32 = 0x0080;
 const TCS_MULTILINE: u32 = 0x0200;
 const TCS_FIXEDWIDTH: u32 = 0x0400;
 const TCS_FORCELABELLEFT: u32 = 0x0020;
+const TCS_FORCEICONLEFT: u32 = 0x0010;
+const TCS_FOCUSNEVER: u32 = 0x8000;
 const TCS_OWNERDRAWFIXED: u32 = 0x2000;
 
 const TCN_SELCHANGE: u32 = -551i32 as u32;
@@ -100,9 +102,12 @@ const NM_CLICK: u32 = -2i32 as u32;
 const NM_RELEASEDCAPTURE: u32 = -16i32 as u32;
 const WM_LBUTTONUP: u32 = 0x0202;
 
+mod classic;
 mod rows;
 #[cfg(test)]
 mod tests_2222;
+#[cfg(test)]
+mod tests_2304;
 
 #[derive(Clone, Debug, Default)]
 struct Tab {
@@ -152,11 +157,14 @@ pub struct Tabs {
     scrolling: bool,
     /// The tab under the pointer, in a themed program (TIS_HOT, #488).
     hot: Option<usize>,
+    /// The tabs selected since the rows of a TCS_MULTILINE control were
+    /// last laid out, oldest first, each once (#2304, `rows::steps`).
+    picked: Vec<usize>,
 }
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { tabs: Vec::new(), current: -1, focus: -1, pressed: None, image_list: 0, item_size: (FIXED_WIDTH, 0),min_width: None, min_default: true, extended: 0, padding: (PADDING, PADDING_Y), laid_pad: PADDING, recalc_pad: (PADDING, PADDING_Y), recalc_pending: false, first: 0, laid_first: 0, updown: 0, scrolling: false, hot: None }
+        Self { tabs: Vec::new(), current: -1, focus: -1, pressed: None, image_list: 0, item_size: (FIXED_WIDTH, 0),min_width: None, min_default: true, extended: 0, padding: (PADDING, PADDING_Y), laid_pad: PADDING, recalc_pad: (PADDING, PADDING_Y), recalc_pending: false, first: 0, laid_first: 0, updown: 0, scrolling: false, hot: None, picked: Vec::new() }
     }
 }
 
@@ -180,6 +188,25 @@ impl Tabs {
     /// The tabs laid out again (a tab inserted or deleted).
     fn relay(&mut self) {
         self.laid_pad = self.padding.0;
+        self.picked.clear();
+    }
+
+    /// The rows from the display area outwards, as `rows::steps` has
+    /// them: the tabs selected since they were laid out, then the one
+    /// selected now.
+    fn picks(&self) -> Vec<usize> {
+        let mut picks = self.picked.clone();
+        if let Ok(current) = usize::try_from(self.current) {
+            picks.retain(|&tab| tab != current);
+            picks.push(current);
+        }
+        picks
+    }
+
+    /// The selection as it is kept among the tabs selected (after
+    /// `current` changed).
+    fn pick(&mut self) {
+        self.picked = self.picks();
     }
 
     /// The least width and height worked out again, and the tabs laid
@@ -188,6 +215,7 @@ impl Tabs {
         self.recalc_pad = self.padding;
         self.laid_pad = self.padding.0;
         self.recalc_pending = false;
+        self.picked.clear();
     }
 
     /// A version 5 TCM_SETMINTABWIDTH worked out, as the tabs are asked
@@ -387,8 +415,7 @@ fn places(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
         let (client, client_height) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), user::client_size);
         let shape = rows::Shape { start: if buttons { 0 } else { 2 }, limit: client - 2, gap, justify: style & (TCS_RAGGEDRIGHT | TCS_FIXEDWIDTH) == 0 };
         let (laid, edges) = rows::laid(&natural, &shape);
-        let selected = usize::try_from(tabs.current).ok().filter(|_| !buttons);
-        let steps = rows::steps(&laid, selected);
+        let steps = rows::steps(&laid, &if buttons { Vec::new() } else { tabs.picks() });
         let count = laid.len() as i32;
         let mut rects = vec![Rect::new(0, 0, 0, 0); natural.len()];
         for (row, (tabs_of, step)) in laid.iter().zip(steps).enumerate() {
@@ -585,16 +612,34 @@ fn image_start(tabs: &Tabs, rect: &Rect) -> i32 {
     rect.left + tabs.pads().0.max(2)
 }
 
-/// Where a tab's label starts in its rectangle `rect`: after the padding
-/// and the image and one more padding; in a TCS_FIXEDWIDTH tab without
-/// an image, in the middle (tabs917's TCM_HITTEST: the label of a tab 50
-/// wide is 8 in for a text 36 wide, of one 54 wide 10 in).
-fn label_start(tabs: &Tabs, style: u32, tab: &Tab, rect: &Rect, label: i32, icon_width: i32) -> i32 {
+/// Whether the tabs are wider than they need: TCS_FIXEDWIDTH ones, and
+/// those of a TCS_MULTILINE control's rows stretched to its width.
+fn stretched(style: u32, tabs: &Tabs, rects: &[Rect]) -> bool {
+    let rows = rects.first().is_some_and(|first| rects.iter().any(|r| r.top != first.top));
+    fixed_width(style, tabs).is_some() || (style & TCS_MULTILINE != 0 && style & (TCS_RAGGEDRIGHT | TCS_BUTTONS) == 0 && rows)
+}
+
+/// Where a tab's image and its label start in its rectangle `rect`: the
+/// image after the padding, the label after it and one more padding; in
+/// a tab wider than it needs (`stretched`) the two in the middle
+/// (`classic::content_start`; tabs917's TCM_HITTEST: the label of a
+/// TCS_FIXEDWIDTH tab 50 wide is 8 in for a text 36 wide, of one 54 wide
+/// 10 in), but with TCS_FORCELABELLEFT at the padding as ever and with
+/// TCS_FORCEICONLEFT the image there and the label in the middle of the
+/// rest (#2304).
+fn starts(tabs: &Tabs, style: u32, tab: &Tab, rect: &Rect, label: i32, icon_width: i32, stretched: bool) -> (i32, i32) {
+    let pad = tabs.pads().0;
     let image = tabs.image_list != 0 && tab.image >= 0;
-    if fixed_width(style, tabs).is_some() && style & TCS_FORCELABELLEFT == 0 && !image {
-        return rect.left + ((rect.width() - label) / 2).max(0);
+    let lead = image_start(tabs, rect);
+    let after = if image { icon_width + pad } else { 0 };
+    if !stretched || style & TCS_FORCELABELLEFT != 0 {
+        (lead, lead + after)
+    } else if style & TCS_FORCEICONLEFT != 0 {
+        (lead, classic::label_after_icon(rect.left, rect.right, if image { icon_width + 2 * pad } else { 0 }, label))
+    } else {
+        let start = classic::content_start(rect.left, rect.right, after + label);
+        (start, start + after)
     }
-    image_start(tabs, rect) + if image { icon_width + tabs.pads().0 } else { 0 }
 }
 
 /// A TCITEM's text (LPSTR_TEXTCALLBACK, -1: none kept), at its whole
@@ -716,21 +761,33 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let images: Vec<Option<crate::win32::commctrl::ListImage>> = tabs.tabs.iter().map(|tab| tab_image(ctx, &tabs, tab)).collect();
     let icon_width = crate::win32::comctl32::list_image(ctx, tabs.image_list, -1).0.map_or(16, |(w, _)| w);
     let widths = label_widths(ctx, hwnd, &tabs);
-    let label_x = |index: usize, tab: &Tab, r: &Rect| label_start(&tabs, style, tab, r, widths[index], icon_width);
+    let wide = stretched(style, &tabs, &rects);
     // (TCS_BOTTOM: the strip under the body, the selected tab grown
     // down into it.)
-    let bottom = style & TCS_BOTTOM != 0 && style & TCS_BUTTONS == 0;
-    let tab_rect = |index: usize, rect: &Rect| match (index as i32 == tabs.current, bottom) {
-        (false, _) => *rect,
-        (true, false) => Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 1),
-        (true, true) => Rect::new(rect.left - 2, rect.top - 1, rect.right + 2, rect.bottom + 2),
+    let buttons = style & TCS_BUTTONS != 0;
+    let bottom = style & TCS_BOTTOM != 0 && !buttons;
+    // The classic picture (#2304, `classic`): what a tab shows starts
+    // where it does in the tab's own rectangle, selected or not, and
+    // stands 2 nearer the edge in the selected tab; the theme's tab is
+    // drawn, and its label placed, in the grown rectangle as before.
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd) && style & (TCS_BUTTONS | TCS_VERTICAL) == 0 && !bottom;
+    let tab_rect = |index: usize, rect: &Rect| if buttons { *rect } else { classic::grown(rect, index as i32 == tabs.current, bottom) };
+    let place = |index: usize, tab: &Tab, rect: &Rect| starts(&tabs, style, tab, if themed { rect } else { &rects[index] }, widths[index], icon_width, wide);
+    let label_x = |index: usize, tab: &Tab, r: &Rect| place(index, tab, r).1;
+    // (The System font's line: 3 down a tab and 2 more or less in the
+    // selected one, 4 down a button.)
+    let label_y = |index: usize, r: &Rect| match (themed, buttons, index as i32 == tabs.current && bottom) {
+        (true, ..) => r.top + 3,
+        (false, true, _) => r.top + 4,
+        (false, false, false) => r.top + 3,
+        (false, false, true) => r.top + 6,
     };
     let body = if bottom { Rect::new(0, 0, width, (height - strip).max(2)) } else { Rect::new(0, strip, width, height.max(strip + 2)) };
     // In a themed program the tabs and the page are the theme's
     // (TABP_TOPTABITEM, TABP_PANE, #488): the tab in its state, the
     // label in its colour. Tabs at the bottom, at the side or as buttons
     // keep the classic look.
-    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd) && style & (TCS_BUTTONS | TCS_VERTICAL) == 0 && !bottom;
+    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd && style & TCS_FOCUSNEVER == 0;
     let disabled = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.disabled);
     let tab_state = |index: usize| theme_tab_state(index as i32 == tabs.current, disabled, tabs.hot == Some(index));
     let label_colours: Vec<u32> = (0..tabs.tabs.len())
@@ -743,37 +800,49 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             p.fill(Rect::new(0, 0, width, height), sys_color(15));
             if themed {
                 draw::part(p, Class::Tab, TABP_PANE, 1, body);
-            } else {
+            } else if !buttons {
                 // The body's raised edge, open under the selected tab.
-                p.raised_button(body);
+                classic::body(p, body);
             }
-            // (Themed, the selected tab last: over its neighbours.)
+            // (The selected tab last: over its neighbours; buttons as
+            // they come.)
             let mut order: Vec<usize> = (0..tabs.tabs.len()).collect();
-            if themed {
+            if !buttons {
                 order.sort_by_key(|&index| index as i32 == tabs.current);
             }
             for index in order {
                 let (tab, rect) = (&tabs.tabs[index], &rects[index]);
                 let r = tab_rect(index, rect);
+                let selected = index as i32 == tabs.current;
                 if themed {
                     draw::part(p, Class::Tab, TABP_TOPTABITEM, tab_state(index), r);
+                } else if buttons {
+                    let flat = style & TCS_FLATBUTTONS != 0;
+                    classic::button(p, r, selected, flat);
+                    if flat && index + 1 < tabs.tabs.len() {
+                        classic::separator(p, r);
+                    }
                 } else {
-                    p.fill(r, sys_color(15));
-                    p.hline(r.left + 2, r.right - 2, r.top, sys_color(20));
-                    p.vline(r.left, r.top + 2, r.bottom, sys_color(20));
-                    p.vline(r.right - 1, r.top + 2, r.bottom, sys_color(16));
+                    classic::tab(p, r, selected, bottom, width);
                 }
                 if let (false, Some(image)) = (owner_drawn, &images[index]) {
-                    crate::win32::comctl32::paint_image(p, image_start(&tabs, &r), r.top + (r.height() - image.height) / 2, image);
+                    let top = if themed { r.top + (r.height() - image.height) / 2 } else { classic::image_top(rect, image.height, selected, bottom, buttons) };
+                    crate::win32::comctl32::paint_image(p, place(index, tab, &r).0, top, image);
                 }
                 if !owner_drawn && truetype.is_none() && !crate::win32::ttfont::beyond_bitmap(&tab.text) {
                     // (No font: the System font, as the tabs are measured.)
                     if font == 0 {
-                        p.text_in(crate::win32::gfx::system_face(), label_x(index, tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), label_colours[index]);
+                        p.text_in(crate::win32::gfx::system_face(), label_x(index, tab, &r), label_y(index, &r), &unicode::wide_to_ansi(&tab.text), label_colours[index]);
                     } else {
-                        p.text(label_x(index, tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), label_colours[index], false);
+                        p.text(label_x(index, tab, &r), label_y(index, &r), &unicode::wide_to_ansi(&tab.text), label_colours[index], false);
                     }
                 }
+            }
+            // The focus rectangle: the selected tab's, the button's that
+            // has the focus.
+            let at = if buttons { tabs.focus } else { tabs.current };
+            if let (true, false, false, Some(rect)) = (focused, themed, owner_drawn, usize::try_from(at).ok().and_then(|at| rects.get(at))) {
+                classic::focus(p, *rect, buttons);
             }
         });
     }
@@ -810,7 +879,15 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         }
     }
     if style & TCS_OWNERDRAWFIXED != 0 && parent != 0 {
-        for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
+        // (The selected tab's last, as it is drawn; buttons' as they
+        // come: tab2304, "owner draw": "item 1", "item 2", then "state 1
+        // ... item 0"; `classic::owner_rect`.)
+        let mut order: Vec<usize> = (0..tabs.tabs.len()).collect();
+        if !buttons {
+            order.sort_by_key(|&index| index as i32 == tabs.current);
+        }
+        for index in order {
+            let (tab, rect) = (&tabs.tabs[index], &rects[index]);
             let selected = index as i32 == tabs.current;
             let dis = user::scratch(ctx, 80);
             let _ = memory.write_bytes(dis, &[0u8; 80]);
@@ -819,8 +896,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             for (field, value) in [(0, 101), (1, id), (2, index as u32), (3, 1), (4, u32::from(selected)), (5, hwnd), (6, hdc)] {
                 view.set(memory, field, value);
             }
-            let r = if selected { Rect::new(rect.left, rect.top - 2, rect.right, rect.bottom) } else { *rect };
-            let _ = gdi::write_rect(memory, view.at(7), Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom));
+            let _ = gdi::write_rect(memory, view.at(7), classic::owner_rect(rect, selected, buttons));
             view.set_wide(memory, 8, tab.lparam);
             user::send(ctx, memory, parent, 0x002B, id, dis);
             user::free_scratch(ctx, dis);
@@ -901,6 +977,7 @@ fn click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32) 
         return;
     }
     with_tabs(ctx, hwnd, |t| {
+        t.pick();
         t.current = index;
         t.focus = index;
     });
@@ -958,11 +1035,12 @@ fn hit_flags(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (i32, u32) {
     if style(ctx, hwnd) & TCS_OWNERDRAWFIXED != 0 {
         return (index as i32, 6);
     }
-    let rect = rects(ctx, hwnd, &tabs)[index];
+    let all = rects(ctx, hwnd, &tabs);
+    let rect = all[index];
     let label = label_widths(ctx, hwnd, &tabs)[index];
     let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
-    let start = label_start(&tabs, style(ctx, hwnd), &tabs.tabs[index], &rect, label, icon_width);
-    let icon = image_start(&tabs, &rect);
+    let style = style(ctx, hwnd);
+    let (icon, start) = starts(&tabs, style, &tabs.tabs[index], &rect, label, icon_width, stretched(style, &tabs, &all));
     let on_icon = tabs.image_list != 0 && tabs.tabs[index].image >= 0 && x > icon && x < icon + icon_width;
     (index as i32, if on_icon { 2 } else if x > start && x < start + label { 4 } else { 6 })
 }
@@ -1022,6 +1100,7 @@ pub fn select_tab(ctx: &ApiContext, hwnd: u32, index: usize) {
         if index >= t.tabs.len() || t.current == index as i32 {
             return false;
         }
+        t.pick();
         t.current = index as i32;
         t.focus = index as i32;
         true
@@ -1200,6 +1279,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                     return None;
                 }
                 let old = t.current;
+                t.pick();
                 t.current = to;
                 if !buttons || t.focus == old {
                     t.focus = to;
@@ -1405,7 +1485,29 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // WM_GETDLGCODE: DLGC_WANTARROWS | DLGC_WANTCHARS, so that a
         // dialog leaves the arrows to it.
         0x0087 => 0x1 | 0x80,
+        // WM_CREATE: the parent asked which notifications it wants
+        // (WM_NOTIFYFORMAT, NF_QUERY), as every tab control made does
+        // (#2304; tab2304 and tab2222: "WM_NOTIFYFORMAT from
+        // <SysTabControl32> NF_QUERY", versions 5 and 6).
+        0x0001 => {
+            let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            if parent != 0 {
+                user::send(ctx, memory, parent, 0x0055, hwnd, 3);
+            }
+            answer
+        }
+        // WM_GETFONT: the stock System font until it is given one
+        // (tab2304: "font 'System' height 16 weight 700, the stock
+        // system font 1").
+        0x0031 => match ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font) {
+            0 => gdi::STOCK_BASE + 13 * 4,
+            font => font,
+        },
+        // (The rows of a TCS_MULTILINE control are in their own order
+        // again.)
         user::WM_SIZE => {
+            with_tabs(ctx, hwnd, |t| t.picked.clear());
             sync_scroll(ctx, memory, hwnd, true);
             invalidate(ctx, hwnd);
             0
@@ -2683,8 +2785,12 @@ mod tests {
             let (s, classic, ..) = paint_with(themed, off, Some(1));
             assert_eq!(classic, rects, "the same layout");
             assert_eq!(at(&s, hot.left + 3, hot.bottom - 2), sys_color(15), "themed {themed}, off {off}: the face");
-            assert_eq!(at(&s, hot.left, hot.bottom - 2), sys_color(20), "the classic tab's light left side");
-            assert_eq!(at(&s, 0, 100), sys_color(16), "the classic page's outline");
+            // (#2304, `classic`: a tab's left side and the page's are
+            // COLOR_3DHILIGHT; the selected tab's right side lies over
+            // its neighbour's left.)
+            assert_eq!(at(&s, normal.left, normal.bottom - 2), sys_color(20), "the classic tab's light left side");
+            assert_eq!(at(&s, hot.left, hot.bottom - 2), sys_color(16), "the selected tab's right side over the next tab");
+            assert_eq!(at(&s, 0, 100), sys_color(20), "the classic page's edge");
         }
     }
 }

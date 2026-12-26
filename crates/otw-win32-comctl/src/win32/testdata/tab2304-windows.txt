@@ -1,0 +1,67 @@
+# scripts/windows-oracle/tab2304.c (with ctl2222.h and ctl2304.h) on Windows Server 2025 (x64), run 51865895353, comctl32 version 5 (Windows Server 2022 printed these lines alike, x86 all but the first, version 6 all but the grids, which are the theme's there); Windows' output, kept for #2304: the lines the tests replay
+tab2304 sizeof(void*)=8
+picture without images:
+  grid tab the bottom left corner 0 138 12 150:
+    138 |WLFFFFFFFFFF|
+    139 |WLFFFFFFFFFF|
+    140 |WLFFFFFFFFFF|
+    141 |WLFFFFFFFFFF|
+    142 |WLFFFFFFFFFF|
+    143 |WLFFFFFFFFFF|
+    144 |WLFFFFFFFFFF|
+    145 |WLFFFFFFFFFF|
+    146 |WLFFFFFFFFFF|
+    147 |WLFFFFFFFFFF|
+    148 |WSSSSSSSSSSS|
+    149 |DDDDDDDDDDDD|
+  grid tab the bottom right corner 288 138 300 150:
+    138 |FFFFFFFFFFSD|
+    139 |FFFFFFFFFFSD|
+    140 |FFFFFFFFFFSD|
+    141 |FFFFFFFFFFSD|
+    142 |FFFFFFFFFFSD|
+    143 |FFFFFFFFFFSD|
+    144 |FFFFFFFFFFSD|
+    145 |FFFFFFFFFFSD|
+    146 |FFFFFFFFFFSD|
+    147 |FFFFFFFFFFSD|
+    148 |SSSSSSSSSSSD|
+    149 |DDDDDDDDDDDD|
+picture fixed width:
+    made: count 3 current 0 focus 0 rows 1: 2,2,98,23 98,2,194,23 194,2,290,23 display 4,25,296,146 up-down -1
+    hits y 12: 0:-1,1 2:0,6 14:0,2 29:0,6 36:0,4 86:0,6 98:1,6 101:1,4 194:2,6 208:2,2 223:2,6 230:2,4 277:2,6 290:-1,1
+picture multiline:
+    made: count 5 current 0 focus 0 rows 2: 2,23,127,44 127,23,298,44 2,2,114,23 114,2,207,23 207,2,298,23 display 4,46,296,146 up-down -1
+    hits y 33: 0:-1,1 2:0,6 29:0,2 44:0,6 51:0,4 101:0,6 127:1,6 154:1,4 272:1,6 298:-1,1
+picture icon left:
+    made: count 3 current 0 focus 0 rows 1: 2,2,98,23 98,2,194,23 194,2,290,23 display 4,25,296,146 up-down -1
+    hits y 12: 0:-1,1 2:0,6 9:0,2 24:0,6 39:0,4 89:0,6 98:1,4 194:2,6 201:2,2 216:2,6 233:2,4 280:2,6 290:-1,1
+owner draw:
+    made: count 3 current 0 focus 0 rows 1: 2,2,65,23 65,2,196,23 196,2,256,23 display 4,25,296,146 up-down -1
+  paint tab tab 0 selected 300 x 150:
+    WM_DRAWITEM wParam 531 type 101 action 1 state 0 id 531 item 1 from tab rc 67 2 194 21 data 501
+    WM_DRAWITEM wParam 531 type 101 action 1 state 0 id 531 item 2 from tab rc 198 2 254 21 data 502
+    WM_DRAWITEM wParam 531 type 101 action 1 state 1 id 531 item 0 from tab rc 0 0 67 25 data 500
+    tab 1 selected: count 3 current 1 focus 1 rows 1: 2,2,65,23 65,2,196,23 196,2,256,23 display 4,25,296,146 up-down -1
+  paint tab tab 1 selected with the focus 300 x 150:
+    WM_DRAWITEM wParam 531 type 101 action 1 state 0 id 531 item 0 from tab rc 4 2 63 21 data 500
+    WM_DRAWITEM wParam 531 type 101 action 1 state 0 id 531 item 2 from tab rc 198 2 254 21 data 502
+    WM_DRAWITEM wParam 531 type 101 action 1 state 1 id 531 item 1 from tab rc 63 0 198 25 data 501
+owner draw buttons:
+    made: count 3 current 0 focus 0 rows 1: 2,0,65,24 68,0,199,24 202,0,262,24 display 4,28,296,146 up-down -1
+    WM_DRAWITEM wParam 531 type 101 action 1 state 1 id 531 item 0 from tab rc 4 2 63 22 data 500
+    WM_DRAWITEM wParam 531 type 101 action 1 state 0 id 531 item 1 from tab rc 70 2 197 22 data 501
+    WM_DRAWITEM wParam 531 type 101 action 1 state 0 id 531 item 2 from tab rc 204 2 260 22 data 502
+rows of nine:
+    WM_NOTIFYFORMAT from <SysTabControl32> NF_QUERY
+    made: count 9 current 0 focus 0 rows 3: 2,44,116,65 116,44,298,65 2,2,105,23 105,2,202,23 202,2,298,23 2,23,76,44 76,23,150,44 150,23,224,44 224,23,298,44 display 4,67,296,146 up-down -1
+    selected 0: count 9 current 0 focus 0 rows 3: 2,44,116,65 116,44,298,65 2,2,105,23 105,2,202,23 202,2,298,23 2,23,76,44 76,23,150,44 150,23,224,44 224,23,298,44 display 4,67,296,146 up-down -1
+    selected 5: count 9 current 5 focus 5 rows 3: 2,23,116,44 116,23,298,44 2,2,105,23 105,2,202,23 202,2,298,23 2,44,76,65 76,44,150,65 150,44,224,65 224,44,298,65 display 4,67,296,146 up-down -1
+    selected 2: count 9 current 2 focus 2 rows 3: 2,2,116,23 116,2,298,23 2,44,105,65 105,44,202,65 202,44,298,65 2,23,76,44 76,23,150,44 150,23,224,44 224,23,298,44 display 4,67,296,146 up-down -1
+    selected 0: count 9 current 0 focus 0 rows 3: 2,44,116,65 116,44,298,65 2,23,105,44 105,23,202,44 202,23,298,44 2,2,76,23 76,2,150,23 150,2,224,23 224,2,298,23 display 4,67,296,146 up-down -1
+    selected 8: count 9 current 8 focus 8 rows 3: 2,23,116,44 116,23,298,44 2,2,105,23 105,2,202,23 202,2,298,23 2,44,76,65 76,44,150,65 150,44,224,65 224,44,298,65 display 4,67,296,146 up-down -1
+    selected 3: count 9 current 3 focus 3 rows 3: 2,2,116,23 116,2,298,23 2,44,105,65 105,44,202,65 202,44,298,65 2,23,76,44 76,23,150,44 150,23,224,44 224,23,298,44 display 4,67,296,146 up-down -1
+    selected 1: count 9 current 1 focus 1 rows 3: 2,44,116,65 116,44,298,65 2,23,105,44 105,23,202,44 202,23,298,44 2,2,76,23 76,2,150,23 150,2,224,23 224,2,298,23 display 4,67,296,146 up-down -1
+    selected 6: count 9 current 6 focus 6 rows 3: 2,23,116,44 116,23,298,44 2,2,105,23 105,2,202,23 202,2,298,23 2,44,76,65 76,44,150,65 150,44,224,65 224,44,298,65 display 4,67,296,146 up-down -1
+    1 wider: count 9 current 6 focus 6 rows 3: 2,2,117,23 117,2,299,23 2,23,105,44 105,23,202,44 202,23,299,44 2,44,77,65 77,44,151,65 151,44,225,65 225,44,299,65 display 4,67,297,146 up-down -1
+    as before: count 9 current 6 focus 6 rows 3: 2,2,116,23 116,2,298,23 2,23,105,44 105,23,202,44 202,23,298,44 2,44,76,65 76,44,150,65 150,44,224,65 224,44,298,65 display 4,67,296,146 up-down -1

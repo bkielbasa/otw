@@ -24,9 +24,12 @@ const IMAGES: u32 = 0x00A1_0001;
 
 /// The program: its memory and what its window was told, as `ctl2222.h`
 /// prints it.
-struct Host {
+pub(super) struct Host {
     memory: crate::win32::nt6::testing::Sparse,
-    log: Vec<String>,
+    pub(super) log: Vec<String>,
+    /// What its window was told while the control was made, and every
+    /// WM_DRAWITEM since (#2304).
+    pub(super) made: Vec<String>,
 }
 
 impl GuestMemory for Host {
@@ -44,6 +47,31 @@ impl GuestMemory for Host {
     }
     fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
         assert_eq!(func, PARENT_PROC);
+        // WM_NOTIFYFORMAT, NF_QUERY
+        if (args[1], args[3]) == (0x0055, 3) {
+            self.log.push("    WM_NOTIFYFORMAT from <SysTabControl32> NF_QUERY".to_string());
+        }
+        // WM_DRAWITEM, as `ctl2222.h` prints it.
+        if args[1] == 0x002B {
+            let item = View::new(&self.memory, &crate::win32::x64::DRAWITEMSTRUCT, args[3]);
+            let field = |host: &mut Self, index: usize| item.get32(host, index);
+            let rc = gdi::read_rect(self, item.at(7)).unwrap();
+            let line = format!(
+                "    WM_DRAWITEM wParam {} type {} action {} state {} id {} item {} from tab rc {} {} {} {} data {}",
+                args[2],
+                field(self, 0),
+                field(self, 3),
+                field(self, 4),
+                field(self, 1),
+                field(self, 2),
+                rc.left,
+                rc.top,
+                rc.right,
+                rc.bottom,
+                item.get(self, 8)
+            );
+            self.made.push(line);
+        }
         if args[1] != WM_NOTIFY {
             return Some(0);
         }
@@ -63,7 +91,7 @@ impl GuestMemory for Host {
     }
 }
 
-fn control(ptr_size: u32, themed: bool, style: u32, size: (i32, i32)) -> (ApiContext, Host, u32) {
+pub(super) fn control(ptr_size: u32, themed: bool, style: u32, size: (i32, i32)) -> (ApiContext, Host, u32) {
     const PROCS: [(u32, &str); 2] = [(0x7000_0300, "OTW_TabProc"), (0x7000_0304, "OTW_UpDownProc")];
     let ctx = ApiContext {
         builtin: std::rc::Rc::new(PROCS.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
@@ -76,17 +104,17 @@ fn control(ptr_size: u32, themed: bool, style: u32, size: (i32, i32)) -> (ApiCon
     ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, x: 100, y: 100, width: 700, height: 300, visible: true, class: "Program".into(), ..Default::default() });
     ctx.shared.borrow_mut().gui.active_hwnd = PARENT;
     ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(IMAGES, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
-    let mut host = Host { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), log: Vec::new() };
+    let mut host = Host { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), log: Vec::new(), made: Vec::new() };
     let params = user::CreateParams { class: "SysTabControl32".into(), style, parent: PARENT, x: 10, y: 10, width: size.0, height: size.1, menu: 500, ..Default::default() };
     let tabs = user::create_window(&ctx, &mut host, params);
     assert_ne!(tabs, 0);
-    host.log.clear();
+    host.made = core::mem::take(&mut host.log);
     (ctx, host, tabs)
 }
 
 /// TCM_INSERTITEMA of a tab labelled `text` at `at`, with image `image`
 /// when the control has images.
-fn insert(ctx: &ApiContext, host: &mut Host, tabs: u32, at: u32, text: &str, image: Option<i32>) {
+pub(super) fn insert(ctx: &ApiContext, host: &mut Host, tabs: u32, at: u32, text: &str, image: Option<i32>) {
     let mut bytes = text.as_bytes().to_vec();
     bytes.push(0);
     let _ = host.write_bytes(TEXT, &bytes);
@@ -98,7 +126,7 @@ fn insert(ctx: &ApiContext, host: &mut Host, tabs: u32, at: u32, text: &str, ima
 }
 
 /// tab2222's `rows_line`.
-fn rows_line(ctx: &ApiContext, host: &mut Host, tabs: u32, what: &str) -> String {
+pub(super) fn rows_line(ctx: &ApiContext, host: &mut Host, tabs: u32, what: &str) -> String {
     use core::fmt::Write;
     let answer = |host: &mut Host, msg: u32| user::send(ctx, host, tabs, msg, 0, 0) as i32;
     let count = answer(host, 0x1304);

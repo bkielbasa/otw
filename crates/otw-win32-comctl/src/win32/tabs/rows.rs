@@ -14,8 +14,8 @@
 //!   pass ends at the first row that takes none;
 //! * each row is then stretched to the room, its spare pixels shared
 //!   among its tabs, the odd ones to the first;
-//! * the row of the selected tab is the one next to the display area
-//!   and the rows after it come above it in turn (buttons stay put).
+//! * the row of the selected tab is the one next to the display area,
+//!   the others as they were (`steps`, #2304; buttons stay put).
 //!
 //! One of the 798 measured layouts is not this rule's ("grown multiline
 //! 400 wide", ten tabs: Windows has rows of 2, 4 and 4 where this gives
@@ -131,16 +131,27 @@ pub(super) fn laid(widths: &[i32], shape: &Shape) -> (Vec<Row>, Vec<(i32, i32)>)
     (rows, edges)
 }
 
-/// How many rows from the display area each row is: the selected tab's
-/// row 0 and the rows after it 1, 2, ... in turn, round to the row before
-/// it; without a selected tab the last row 0.
-pub(super) fn steps(rows: &[Row], selected: Option<usize>) -> Vec<usize> {
-    let count = rows.len();
-    let at = selected.and_then(|tab| rows.iter().position(|row| row.tabs.contains(&tab)));
-    (0..count)
-        .map(|row| match at {
-            Some(at) => count - 1 - (row + count - at - 1) % count,
-            None => count - 1 - row,
-        })
-        .collect()
+/// How many rows from the display area each row is. Laid out, the rows
+/// are in their own order, the last one next to the display area; a tab
+/// selected brings its row next to the display area and leaves the
+/// others in the order they are in. `picked`: the tabs selected since
+/// the rows were laid out, oldest first, the one selected now last
+/// (#2304; `scripts/windows-oracle/tab2304.c`, "rows of nine", rows A, B
+/// and C of tabs 0-1, 2-4 and 5-8, the first tab selected as they are
+/// made: selecting 5, 2, 0, 8 has them B A C, A C B, C B A, B A C from
+/// the top; "rows of twelve", six rows, tab 5 selected and the control
+/// made a pixel wider: 0 1 3 4 5 2).
+pub(super) fn steps(rows: &[Row], picked: &[usize]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    for tab in picked {
+        if let Some(row) = rows.iter().position(|row| row.tabs.contains(tab)) {
+            order.retain(|&other| other != row);
+            order.push(row);
+        }
+    }
+    let mut steps = vec![0; rows.len()];
+    for (place, &row) in order.iter().enumerate() {
+        steps[row] = rows.len() - 1 - place;
+    }
+    steps
 }
