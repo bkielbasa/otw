@@ -1,0 +1,482 @@
+# Printed by scripts/windows-oracle/filedlg2408.c on Windows Server 2025 (GitHub Actions run 51937773967, 2026-12-26, x64, 96 DPI): OTW's own measurement, lines of the groups lookin, rename, more, kept and kept-again as printed. Left out: the lists' items but for those named here, the bars' states, Look in's items after the steps that add none or only a folder's chain already shown here, the boxes' Statics (Microsoft's sentences, the two folders' pictures, names and dates), the items of the lists with a box up, the item ID lists of folders of the disk, round k0 and the controls of every round but k18, the dates of the two folders the probe made as it ran.
+group lookin: screen 1024x768, DPI 96, pointer 8 bytes, time zone bias 0 minutes
+round l1 open: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96c800c4 min track 571x424
+  Look in: style 50010213, item height 16
+  first: CDM_GETFOLDERPATH=12 "C:\fd2408\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2408\a"
+  first: Look in "a", item 5 of 6
+    Look in 0: "Recent Items" drawn from 3
+    Look in 1: "Desktop" drawn from 3
+    Look in 2: "This PC" drawn from 13
+    Look in 3: "Windows (C:)" drawn from 23
+    Look in 4: "fd2408" drawn from 33
+    Look in 5: "a" drawn from 43
+  the user's short date "M/d/yyyy" short time "h:mm tt" time "h:mm:ss tt"
+    date of item 2 "night": "?12/?31/?2025 ??12:30 AM", units 200e 0031 0032 002f 200e 0033 0031 002f 200e 0032 0030 0032 0035 0020 200f 200e 0031 0032 003a 0033 0030 0020 0041 004d
+    date of item 3 "noon": "?1/?2/?2025 ??12:00 PM", units 200e 0031 002f 200e 0032 002f 200e 0032 0030 0032 0035 0020 200f 200e 0031 0032 003a 0030 0030 0020 0050 004d
+    date of item 4 "one": "?3/?5/?2024 ??2:07 PM", units 200e 0033 002f 200e 0035 002f 200e 0032 0030 0032 0034 0020 200f 200e 0032 003a 0030 0037 0020 0050 004d
+    date of item 5 "two": "?11/?30/?2023 ??9:05 AM", units 200e 0031 0031 002f 200e 0033 0030 002f 200e 0032 0030 0032 0033 0020 200f 200e 0039 003a 0030 0035 0020 0041 004d
+  WM_COMMAND 41060 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=-1 "", File name ""
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Home" parsing name "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"
+  after the place: the item ID list's bytes: 14 00 1f 40 0e 31 74 f8 b7 b6 dc 47 bc 84 b9 e6 b3 8f 59 03 00 00
+  after the place: Look in "Home", item 2 of 7
+    Look in 0: "Recent Items" drawn from 3
+    Look in 1: "Desktop" drawn from 3
+    Look in 2: "Home" drawn from 13
+    Look in 3: "This PC" drawn from 13
+    Look in 4: "Windows (C:)" drawn from 23
+    Look in 5: "fd2408" drawn from 33
+    Look in 6: "a" drawn from 43
+  in the place, nothing typed: CDM_GETFILEPATH=-1 "" CDM_GETSPEC=1 ""
+  in the place, x.txt typed: CDM_GETFILEPATH=-1 "" CDM_GETSPEC=6 "x.txt"
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after Up: the item ID list's bytes: 00 00
+  after Up: Look in "Desktop", item 1 of 7
+    Look in 0: "Recent Items" drawn from 3
+    Look in 1: "Desktop" drawn from 3
+    Look in 2: "Home" drawn from 13
+    Look in 3: "This PC" drawn from 13
+    Look in 4: "Windows (C:)" drawn from 23
+    Look in 5: "fd2408" drawn from 33
+    Look in 6: "a" drawn from 43
+  File name C:\fd2408\a and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\a", File name ""
+  after it: CDM_GETFOLDERPATH=12 "C:\fd2408\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2408\a"
+  after it: Look in "a", item 6 of 7
+    Look in 0: "Recent Items" drawn from 3
+    Look in 1: "Desktop" drawn from 3
+    Look in 2: "Home" drawn from 13
+    Look in 3: "This PC" drawn from 13
+    Look in 4: "Windows (C:)" drawn from 23
+    Look in 5: "fd2408" drawn from 33
+    Look in 6: "a" drawn from 43
+  WM_COMMAND 41062 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=-1 "", File name ""
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Libraries" parsing name "::{031E4825-7B94-4DC3-B131-E946B44C8DD5}"
+  after the place: the item ID list's bytes: 14 00 1f 54 25 48 1e 03 94 7b c3 4d b1 31 e9 46 b4 4c 8d d5 00 00
+  after the place: Look in "Libraries", item 2 of 8
+    Look in 0: "Recent Items" drawn from 3
+    Look in 1: "Desktop" drawn from 3
+    Look in 2: "Libraries" drawn from 13
+    Look in 3: "Home" drawn from 13
+    Look in 4: "This PC" drawn from 13
+    Look in 5: "Windows (C:)" drawn from 23
+    Look in 6: "fd2408" drawn from 33
+    Look in 7: "a" drawn from 43
+  in the place, nothing typed: CDM_GETFILEPATH=-1 "" CDM_GETSPEC=1 ""
+  in the place, x.txt typed: CDM_GETFILEPATH=-1 "" CDM_GETSPEC=6 "x.txt"
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: Look in "Desktop", item 1 of 8
+    item 9: "Libraries" state 0003
+  File name C:\fd2408\a and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\a", File name ""
+  after it: Look in "a", item 7 of 8
+  WM_COMMAND 41063 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=-1 "", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=-1 "", File name ""
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "This PC" parsing name "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+  after the place: the item ID list's bytes: 14 00 1f 50 e0 4f d0 20 ea 3a 69 10 a2 d8 08 00 2b 30 30 9d 00 00
+  after the place: Look in "This PC", item 4 of 8
+    item 0: "Windows (C:)" state 0003
+  in the place, nothing typed: CDM_GETFILEPATH=4 "C:\" CDM_GETSPEC=1 ""
+  in the place, x.txt typed: CDM_GETFILEPATH=4 "C:\" CDM_GETSPEC=6 "x.txt"
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: Look in "Desktop", item 1 of 8
+    item 8: "This PC" state 0003
+  File name C:\fd2408\a and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\a", File name ""
+  after it: Look in "a", item 7 of 8
+  WM_COMMAND 41064 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=-1 "", File name ""
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Network" parsing name "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
+  after the place: the item ID list's bytes: 14 00 1f 58 0d 1a 2c f0 21 be 50 43 88 b0 73 67 fc 96 ef 3c 00 00
+  after the place: Look in "Network", item 2 of 9
+    Look in 0: "Recent Items" drawn from 3
+    Look in 1: "Desktop" drawn from 3
+    Look in 2: "Network" drawn from 13
+    Look in 3: "Libraries" drawn from 13
+    Look in 4: "Home" drawn from 13
+    Look in 5: "This PC" drawn from 13
+    Look in 6: "Windows (C:)" drawn from 23
+    Look in 7: "fd2408" drawn from 33
+    Look in 8: "a" drawn from 43
+  in the place, nothing typed: CDM_GETFILEPATH=-1 "" CDM_GETSPEC=1 ""
+  in the place, x.txt typed: CDM_GETFILEPATH=-1 "" CDM_GETSPEC=6 "x.txt"
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: Look in "Desktop", item 1 of 9
+    item 11: "Network" state 0003
+  File name C:\fd2408\a and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\a", File name ""
+  after it: Look in "a", item 8 of 9
+  WM_COMMAND 41061 (the Desktop place) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after the place: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after the place: the item ID list's bytes: 00 00
+  after the place: Look in "Desktop", item 1 of 9
+    item 8: "This PC" state 0003
+  in the place, nothing typed: CDM_GETFILEPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETSPEC=1 ""
+  in the place, x.txt typed: CDM_GETFILEPATH=35 "C:\Users\runneradmin\Desktop\x.txt" CDM_GETSPEC=6 "x.txt"
+  File name C:\ and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=4 "C:\", File name ""
+  after it: CDM_GETFOLDERPATH=4 "C:\" CDM_GETFOLDERIDLIST=47 shown as "Windows (C:)" parsing name "C:\"
+  after it: Look in "Windows (C:)", item 6 of 9
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=-1 "", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=-1 "", File name ""
+  after Up: Look in "This PC", item 5 of 9
+    item 0: "Windows (C:)" state 0003
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: Look in "Desktop", item 1 of 9
+    item 8: "This PC" state 0003
+  File name C:\Users\runneradmin\Desktop\fd2408sub\inner and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=45 "C:\Users\runneradmin\Desktop\fd2408sub\inner", File name ""
+  after it: CDM_GETFOLDERPATH=45 "C:\Users\runneradmin\Desktop\fd2408sub\inner" CDM_GETFOLDERIDLIST=561 shown as "inner" parsing name "C:\Users\runneradmin\Desktop\fd2408sub\inner"
+  after it: Look in "inner", item 11 of 14
+    Look in 0: "Recent Items" drawn from 3
+    Look in 1: "Desktop" drawn from 3
+    Look in 2: "Network" drawn from 13
+    Look in 3: "Libraries" drawn from 13
+    Look in 4: "Home" drawn from 13
+    Look in 5: "This PC" drawn from 13
+    Look in 6: "Windows (C:)" drawn from 23
+    Look in 7: "Users" drawn from 33
+    Look in 8: "runneradmin" drawn from 43
+    Look in 9: "Desktop" drawn from 53
+    Look in 10: "fd2408sub" drawn from 63
+    Look in 11: "inner" drawn from 73
+    Look in 12: "fd2408" drawn from 33
+    Look in 13: "a" drawn from 43
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+  after Up: Look in "fd2408sub", item 10 of 14
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: Look in "Desktop", item 9 of 14
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=21 "C:\Users\runneradmin", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=21 "C:\Users\runneradmin", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=21 "C:\Users\runneradmin", File name ""
+  after Up: Look in "runneradmin", item 8 of 14
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=9 "C:\Users", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=9 "C:\Users", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=9 "C:\Users", File name ""
+  after Up: Look in "Users", item 7 of 14
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=4 "C:\", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=4 "C:\", File name ""
+  after Up: Look in "Windows (C:)", item 6 of 14
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=-1 "", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=-1 "", File name ""
+  after Up: Look in "This PC", item 5 of 14
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: Look in "Desktop", item 1 of 14
+  File name C:\Users\runneradmin\Desktop and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after it: Look in "Desktop", item 9 of 14
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=21 "C:\Users\runneradmin", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=21 "C:\Users\runneradmin", File name ""
+  after Up: Look in "runneradmin", item 8 of 14
+  File name C:\Users\runneradmin\Documents\fd2408doc and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=41 "C:\Users\runneradmin\Documents\fd2408doc", File name ""
+  after it: Look in "fd2408doc", item 3 of 16
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=31 "C:\Users\runneradmin\Documents", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=31 "C:\Users\runneradmin\Documents", File name ""
+  after Up: Look in "Documents", item 2 of 16
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  after Up: Look in "Desktop", item 1 of 16
+  File name C:\fd2408\a\deep and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=17 "C:\fd2408\a\deep", File name ""
+  after it: Look in "deep", item 16 of 17
+end of group lookin
+group rename: screen 1024x768, DPI 96, pointer 8 bytes, time zone bias 0 minutes
+round r1 a folder's name, Yes: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  WM_COMMAND 40962 (New Folder) posted to the dialog:
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r1", File name ""
+  "mine" typed in it and Enter:
+  a box: class #32770 caption "Confirm Folder Replace" 496x365 at 264,177 from the dialog's corner, style=94c80acc, its owner is the dialog, DM_GETDEFID 534b id 6
+    box child class=Button id=6 visible=1 at 275,288 89x26 style=50010001 text of 4 characters "&Yes"
+    box child class=Button id=2 visible=1 at 376,288 89x26 style=50010000 text of 3 characters "&No"
+  with the box up: the focus is in a Button (parent #32770, id 6, style 50010001) text "&Yes" selection 0..0
+  the box's button 6 pressed (WM_COMMAND posted to it):
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r1", File name ""
+  the box is gone
+  no box in 2.5 s
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "taken.txt"
+    in mine: "inner.txt"
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0
+  after that: 2 items in the list, File name ""
+    item 0: "mine" state 0003
+    item 1: "taken" state 0000
+round r2 a folder's name, No: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  WM_COMMAND 40962 (New Folder) posted to the dialog:
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r2", File name ""
+  "mine" typed in it and Enter:
+  a box: class #32770 caption "Confirm Folder Replace" 496x365 at 264,177 from the dialog's corner, style=94c80acc, its owner is the dialog, DM_GETDEFID 534b id 6
+  the box's button 2 pressed (WM_COMMAND posted to it):
+  the box is gone
+  no box in 2.5 s
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+    in the folder: "taken.txt"
+    in mine: "inner.txt"
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0
+  after that: 3 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "taken" state 0000
+    item 2: "New folder" state 0003
+round r3 a folder's name, the box closed: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  WM_COMMAND 40962 (New Folder) posted to the dialog:
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r3", File name ""
+  "mine" typed in it and Enter:
+  a box: class #32770 caption "Confirm Folder Replace" 496x365 at 264,177 from the dialog's corner, style=94c80acc, its owner is the dialog, DM_GETDEFID 534b id 6
+  WM_CLOSE posted to the box:
+  the box is gone
+  no box in 2.5 s
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+    in the folder: "taken.txt"
+    in mine: "inner.txt"
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0
+  after that: 3 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "taken" state 0000
+    item 2: "New folder" state 0003
+round r4 a file's name, the box's default button, then its other one: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  WM_COMMAND 40962 (New Folder) posted to the dialog:
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r4", File name ""
+  "taken.txt" typed in it and Enter:
+  a box: class #32770 caption "Rename Folder" 448x204 at 288,258 from the dialog's corner, style=94c80acc, its owner is the dialog, DM_GETDEFID 534b id 4
+    box child class=Button id=4 visible=1 at 227,127 89x26 style=50010001 text of 10 characters "T&ry Again"
+    box child class=Button id=2 visible=1 at 328,127 89x26 style=50010000 text of 6 characters "Cancel"
+  with the box up: the focus is in a Button (parent #32770, id 4, style 50010001) text "T&ry Again" selection 0..0
+  the box's button 4 pressed (WM_COMMAND posted to it):
+  the box is gone
+  a box: class #32770 caption "Rename Folder" 448x204 at 288,258 from the dialog's corner, style=94c80acc, its owner is the dialog, DM_GETDEFID 534b id 4
+  the box's button 2 pressed (WM_COMMAND posted to it):
+  the box is gone
+  no box in 2.5 s
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+    in the folder: "taken.txt"
+    in mine: "inner.txt"
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0
+  after that: 3 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "taken" state 0000
+    item 2: "New folder" state 0003
+round r5 a folder's name in other case, Yes: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  WM_COMMAND 40962 (New Folder) posted to the dialog:
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r5", File name ""
+  "MINE" typed in it and Enter:
+  a box: class #32770 caption "Confirm Folder Replace" 496x365 at 264,177 from the dialog's corner, style=94c80acc, its owner is the dialog, DM_GETDEFID 534b id 6
+  the box's button 6 pressed (WM_COMMAND posted to it):
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r5", File name ""
+  the box is gone
+  no box in 2.5 s
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "taken.txt"
+    in mine: "inner.txt"
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0
+  after that: 2 items in the list, File name ""
+    item 0: "mine" state 0003
+    item 1: "taken" state 0000
+round r6 a name with a character no name has: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  WM_COMMAND 40962 (New Folder) posted to the dialog:
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=13 "C:\fd2408\r6", File name ""
+  "a?b" typed in it and Enter:
+  a box: class #32770 caption "Rename" 389x140 at 309,259 from the dialog's corner, style=96c80084, its owner is the dialog, DM_GETDEFID 534b id 1
+  with the box up: the focus is in a Button (parent CtrlNotifySink, id 0, style 50000001) text "OK" selection 0..0
+  the box's button 1 pressed (WM_COMMAND posted to it):
+  the box is gone
+  no box in 2.5 s
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+    in the folder: "taken.txt"
+    in mine: "inner.txt"
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0
+  after that: 3 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "taken" state 0000
+    item 2: "New folder" state 0003
+end of group rename
+group more: screen 1024x768, DPI 96, pointer 8 bytes, time zone bias 0 minutes
+round m1 open: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  File name C:\fd2408\b\c\d and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=16 "C:\fd2408\b\c\d", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=14 "C:\fd2408\b\c", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=14 "C:\fd2408\b\c", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=14 "C:\fd2408\b\c", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\b", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=12 "C:\fd2408\b", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\b", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=10 "C:\fd2408", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=10 "C:\fd2408", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=10 "C:\fd2408", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=4 "C:\", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=4 "C:\", File name ""
+  File name C:\fd2408\b\c\d and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=16 "C:\fd2408\b\c\d", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=14 "C:\fd2408\b\c", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=14 "C:\fd2408\b\c", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\b", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=12 "C:\fd2408\b", File name ""
+  File name C:\Users\runneradmin\Documents\fd2408doc\x and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=43 "C:\Users\runneradmin\Documents\fd2408doc\x", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=41 "C:\Users\runneradmin\Documents\fd2408doc", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=41 "C:\Users\runneradmin\Documents\fd2408doc", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=31 "C:\Users\runneradmin\Documents", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=31 "C:\Users\runneradmin\Documents", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  File name C:\Users\runneradmin\Desktop\fd2408sub\inner and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=45 "C:\Users\runneradmin\Desktop\fd2408sub\inner", File name ""
+  after it: CDM_GETFOLDERPATH=45 "C:\Users\runneradmin\Desktop\fd2408sub\inner" CDM_GETFOLDERIDLIST=561 shown as "inner" parsing name "C:\Users\runneradmin\Desktop\fd2408sub\inner"
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=21 "C:\Users\runneradmin", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=21 "C:\Users\runneradmin", File name ""
+  File name C:\Users\runneradmin\Desktop\fd2408sub\inner and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=45 "C:\Users\runneradmin\Desktop\fd2408sub\inner", File name ""
+  after it: CDM_GETFOLDERPATH=45 "C:\Users\runneradmin\Desktop\fd2408sub\inner" CDM_GETFOLDERIDLIST=232 shown as "inner" parsing name "C:\Users\runneradmin\Desktop\fd2408sub\inner"
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2408sub", File name ""
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop", File name ""
+  File name C:\fd2408\a\deep and IDOK:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=17 "C:\fd2408\a\deep", File name ""
+  before Backspace: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0
+  the foreground window is the dialog
+  Backspace pressed and let go (keybd_event):
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=12 "C:\fd2408\a", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=12 "C:\fd2408\a", File name ""
+  after Backspace: CDM_GETFOLDERPATH=12 "C:\fd2408\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2408\a"
+  WM_KEYDOWN and WM_KEYUP of Backspace posted to the list view:
+    the hook: WM_NOTIFY code -603, CDM_GETFOLDERPATH=10 "C:\fd2408", File name ""
+    the hook: WM_NOTIFY code -602, CDM_GETFOLDERPATH=10 "C:\fd2408", File name ""
+  after it: CDM_GETFOLDERPATH=10 "C:\fd2408" CDM_GETFOLDERIDLIST=131 shown as "fd2408" parsing name "C:\fd2408"
+end of group more
+group kept: screen 1024x768, DPI 96, pointer 8 bytes, time zone bias 0 minutes
+round k1 open, OFN_ENABLESIZING, moved to 40,50 640x460: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96cc00c4 min track 571x424
+  moved: window 40,50 640x460 client 624x421 style=96cc00c4 min track 571x424
+round k2 save, OFN_ENABLESIZING, after it: GetSaveFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 40,50 640x460 client 624x421 style=96cc00c4 min track 571x424
+round k3 open, not sizable, after it: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96c800c4 min track 571x424
+round k4 open, OFN_ENABLESIZING, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96cc00c4 min track 571x424
+round k5 open, OFN_ENABLESIZING, moved to 40,50 640x460, a file chosen: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96cc00c4 min track 571x424
+  moved: window 40,50 640x460 client 624x421 style=96cc00c4 min track 571x424
+round k6 open, OFN_ENABLESIZING, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 40,50 640x460 client 624x421 style=96cc00c4 min track 571x424
+round k7 open, not sizable, moved to 100,120: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96c800c4 min track 571x424
+  moved: window 100,120 571x424 client 555x385 style=96c800c4 min track 571x424
+round k8 open, OFN_ENABLESIZING, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 100,120 571x424 client 555x385 style=96cc00c4 min track 571x424
+round k9 open, not sizable, after it: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96c800c4 min track 571x424
+round k10 save, OFN_ENABLESIZING, moved to 40,50 640x460: GetSaveFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96cc00c4 min track 571x424
+  moved: window 40,50 640x460 client 624x421 style=96cc00c4 min track 571x424
+round k11 open, OFN_ENABLESIZING, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 40,50 640x460 client 624x421 style=96cc00c4 min track 571x424
+round k12 open, OFN_ENABLESIZING, with an owner, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, an owner at 200,100 400x300 whose client area is at 208,131
+  shown: window 208,131 640x460 client 624x421 style=96cc00c4 min track 571x424
+round k13 open, OFN_ENABLESIZING, with an owner, moved to 300,200 620x440: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, an owner at 200,100 400x300 whose client area is at 208,131
+  shown: window 208,131 640x460 client 624x421 style=96cc00c4 min track 571x424
+  moved: window 300,200 620x440 client 604x401 style=96cc00c4 min track 571x424
+round k14 open, OFN_ENABLESIZING, with the owner, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, an owner at 200,100 400x300 whose client area is at 208,131
+  shown: window 300,200 620x440 client 604x401 style=96cc00c4 min track 571x424
+round k15 open, OFN_ENABLESIZING, no owner, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 300,200 620x440 client 604x401 style=96cc00c4 min track 571x424
+round k16 open, OFN_ENABLESIZING, the owner moved to 250,150, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, an owner at 250,150 400x300 whose client area is at 258,181
+  shown: window 258,181 620x440 client 604x401 style=96cc00c4 min track 571x424
+round k17 open, not sizable, with the owner, after it: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152, an owner at 250,150 400x300 whose client area is at 258,181
+  shown: window 258,181 571x424 client 555x385 style=96c800c4 min track 571x424
+round k18 open, OFN_ENABLESIZING, OFN_EX_NOPLACESBAR, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000001, lStructSize 152, no owner
+  shown: window 258,181 571x424 client 555x385 style=96cc00c4 min track 436x306
+    child class=Static id=1091 visible=1 at 11,10 41x13 style=50020100 text="Look &in:"
+    child class=ComboBox id=1137 visible=1 at 54,5 222x22 style=50010213 text="a"
+    child class=Static id=1088 visible=0 at 279,5 267x26 style=40000000 text=""
+    child class=ToolbarWindow32 id=1088 visible=1 at 279,5 267x26 style=50038945 text=""
+    child class=ListBox id=1120 visible=0 at 6,33 408x166 style=40000303 text=""
+    child class=SHELLDLL_DefView id=1121 visible=1 at 6,33 543x284 style=56010000 text=""
+    child class=Static id=1090 visible=1 at 8,328 72x13 style=50020100 text="File &name:"
+    child class=ComboBoxEx32 id=1148 visible=1 at 81,326 368x22 style=50010042 text=""
+    child class=Static id=1089 visible=1 at 8,359 72x13 style=50020100 text="Files of &type:"
+    child class=ComboBox id=1136 visible=1 at 81,356 368x21 style=50010203 text="Text (*.txt)"
+    child class=Button id=1040 visible=0 at 81,359 111x16 style=48010003 text="Open as &read-only"
+    child class=Button id=1 visible=1 at 468,325 75x23 style=50010001 text="&Open"
+    child class=Button id=2 visible=1 at 468,354 75x23 style=50010000 text="Cancel"
+    child class=Button id=1038 visible=0 at 468,354 75x23 style=48010000 text="&Help"
+    child class=ScrollBar id=-1 visible=1 at 538,368 17x17 style=56020014 text=""
+round k19 open, OFN_ENABLESIZING, OFN_EX_NOPLACESBAR, moved to 60,70 500x400: GetOpenFileNameW, flags 00880024, FlagsEx 00000001, lStructSize 152, no owner
+  shown: window 258,181 571x424 client 555x385 style=96cc00c4 min track 436x306
+  moved: window 60,70 500x400 client 484x361 style=96cc00c4 min track 436x306
+round k20 open, OFN_ENABLESIZING, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 60,70 571x424 client 555x385 style=96cc00c4 min track 571x424
+round k21 open, OFN_EX_NOPLACESBAR, no hook, after it: GetOpenFileNameW, flags 00080004, FlagsEx 00000001, lStructSize 152, no owner
+  shown: window 60,70 571x424 client 555x385 style=96cc00c4 min track 436x306
+round k22 open, OFN_ENABLESIZING, the short OPENFILENAME, after it: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 136, no owner
+  shown: window 60,70 571x424 client 555x385 style=96cc00c4 min track 436x278
+round k23 open, OFN_EX_NOPLACESBAR, not sizable, after it: GetOpenFileNameW, flags 00080024, FlagsEx 00000001, lStructSize 152, no owner
+  shown: window 0,0 436x306 client 420x267 style=96c800c4 min track 436x306
+round k24 open, OFN_ENABLESIZING, moved to 10,20 900x650: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 0,0 571x424 client 555x385 style=96cc00c4 min track 571x424
+  moved: window 10,20 900x650 client 884x611 style=96cc00c4 min track 571x424
+end of group kept
+group kept-again: screen 1024x768, DPI 96, pointer 8 bytes, time zone bias 0 minutes
+round a1 open, OFN_ENABLESIZING, the program started again: GetOpenFileNameW, flags 00880024, FlagsEx 00000000, lStructSize 152, no owner
+  shown: window 10,20 900x650 client 884x611 style=96cc00c4 min track 571x424
+round a2 save, OFN_ENABLESIZING, OFN_EX_NOPLACESBAR, after it: GetSaveFileNameW, flags 00880024, FlagsEx 00000001, lStructSize 152, no owner
+  shown: window 10,20 900x650 client 884x611 style=96cc00c4 min track 436x306
+end of group kept-again

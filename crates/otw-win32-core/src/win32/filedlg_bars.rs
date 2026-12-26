@@ -472,14 +472,20 @@ pub(super) fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         }
         // Up: the folder left is selected where the dialog came to, and
         // the hook hears CDN_SELCHANGE after CDN_FOLDERCHANGE (when the
-        // one left is listed there: Home is not on the Desktop).
+        // one left is listed there: Home is not on the Desktop), and
+        // CDN_FOLDERCHANGE once more when no dialog of the user's had
+        // shown the folder before (`seen`).
         UP => {
             if let Some(up) = above(&folder) {
+                let first = !seen::known(ctx, &up);
                 enter_folder(ctx, memory, dialog, up);
                 let came = with_state(ctx, dialog, |s| s.targets.iter().position(|target| same_folder(target, &folder))).flatten();
                 if let Some(index) = came.filter(|_| with_state(ctx, dialog, |s| s.folder != folder).unwrap_or(false)) {
                     view::select(ctx, memory, dialog, index);
                     notify(ctx, memory, dialog, CDN_SELCHANGE);
+                    if first {
+                        notify_file(ctx, memory, dialog, CDN_FOLDERCHANGE, None);
+                    }
                 }
             }
         }
@@ -509,10 +515,19 @@ pub(super) fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         _ if (PLACE_FIRST..PLACE_FIRST + PLACES.len() as u32).contains(&id) => {
             if let Some(to) = place_folder((id - PLACE_FIRST) as usize) {
                 enter_folder(ctx, memory, dialog, to.to_string());
-                // (This PC comes up with its first drive selected, and
-                // the hook hears of it.)
-                if to == shell::THIS_PC && with_state(ctx, dialog, |s| s.folder == to && !s.entries.is_empty()).unwrap_or(false) {
-                    view::select(ctx, memory, dialog, 0);
+                // (A place above the folder left comes up with what
+                // leads to that folder selected - This PC on the Desktop,
+                // filedlg2408.c, group lookin - and This PC always with
+                // a drive, its first when it was not above the folder,
+                // filedlg2361.c; the hook hears of it.)
+                let chain = look::chain(&folder);
+                let child = chain.iter().position(|node| node.target == to).and_then(|at| chain.get(at + 1));
+                let listed = |s: &mut State| {
+                    let leading = child.and_then(|child| s.targets.iter().position(|target| same_folder(target, &child.target)));
+                    leading.or((to == shell::THIS_PC && !s.entries.is_empty()).then_some(0)).filter(|_| s.folder == to)
+                };
+                if let Some(index) = with_state(ctx, dialog, listed).flatten() {
+                    view::select(ctx, memory, dialog, index);
                     notify(ctx, memory, dialog, CDN_SELCHANGE);
                 }
             }

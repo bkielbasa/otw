@@ -57,7 +57,7 @@ pub fn name(folder: &str) -> Option<&'static str> {
 }
 
 /// A special folder of the user's that is there.
-fn known(ctx: &ApiContext, csidl: u32) -> Option<String> {
+pub(super) fn known(ctx: &ApiContext, csidl: u32) -> Option<String> {
     unicode::special_folder(ctx, csidl).filter(|path| is_folder(ctx, path))
 }
 
@@ -100,7 +100,7 @@ pub fn entries(ctx: &ApiContext, folder: &str, patterns: &[String]) -> Option<Ve
         DESKTOP => {
             let places = [THIS_PC, LIBRARIES, NETWORK].into_iter().map(|place| Entry { name: name(place).unwrap_or_default().to_string(), folder: true, target: place.to_string() });
             let held = disk(ctx, folder).map(|desktop| {
-                let listed = folder_entries(ctx, &desktop, patterns).into_iter().filter(|entry| entry.0 != "..");
+                let listed = folder_entries(ctx, &desktop, patterns).into_iter();
                 listed.map(|(name, is_folder)| Entry { target: join(&desktop, &name), name, folder: is_folder }).collect::<Vec<_>>()
             });
             places.chain(held.unwrap_or_default()).collect()
@@ -142,15 +142,26 @@ fn guid_bytes(place: &str) -> Option<[u8; 16]> {
     Some(bytes)
 }
 
+/// The byte before the GUID in a place's item ID (where the shell sorts
+/// it among the Desktop's; filedlg2408.c, group lookin).
+fn sort_byte(place: &str) -> u8 {
+    match place {
+        HOME => 0x40,
+        THIS_PC => 0x50,
+        LIBRARIES => 0x54,
+        NETWORK => 0x58,
+        _ => 0,
+    }
+}
+
 /// The dialog's folder as an item ID list with its terminator
 /// (CDM_GETFOLDERIDLIST): the Desktop an empty list (2 bytes); another
-/// place one item of 20 bytes holding its GUID (22 bytes; the byte
-/// before the GUID was not measured and is 0); a folder of the disk the
-/// shell's list of its path.
+/// place one item of 20 bytes (its type 0x1F, `sort_byte`, its GUID; 22
+/// bytes); a folder of the disk the shell's list of its path.
 pub fn id_list(folder: &str) -> Vec<u8> {
     let items = match folder {
         DESKTOP => Vec::new(),
-        place if is_place(place) => guid_bytes(place).map(|guid| crate::win32::shellfolder::item(0x1F, &[&[0u8][..], &guid].concat())).unwrap_or_default(),
+        place if is_place(place) => guid_bytes(place).map(|guid| crate::win32::shellfolder::item(0x1F, &[&[sort_byte(place)][..], &guid].concat())).unwrap_or_default(),
         folder => crate::win32::shellfolder::path_items("", folder).unwrap_or_default(),
     };
     [items, vec![0, 0]].concat()

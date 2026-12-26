@@ -104,6 +104,8 @@ const LVN_BEGINLABELEDITA: u32 = -105i32 as u32;
 const LVN_ENDLABELEDITA: u32 = -106i32 as u32;
 const LVN_BEGINLABELEDITW: u32 = -175i32 as u32;
 const LVN_ENDLABELEDITW: u32 = -176i32 as u32;
+const LVN_KEYDOWN: u32 = -155i32 as u32;
+const VK_BACK: u32 = 0x08;
 const NM_DBLCLK: u32 = -3i32 as u32;
 const NM_RETURN: u32 = -4i32 as u32;
 const TBN_DROPDOWN: u32 = -710i32 as u32;
@@ -240,12 +242,20 @@ fn modified_text(ctx: &ApiContext, host: &std::path::Path) -> String {
     let Some(since) = std::fs::metadata(host).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) else {
         return String::new();
     };
-    let local = crate::win32::clock::zone::to_local_us(&crate::win32::clock::zone::current(), since.as_micros() as i64);
-    let seconds = local.div_euclid(1_000_000);
-    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    let (year, month, day) = crate::win32::clock::civil_from_days(days);
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let format = crate::win32::clock::format::ClockFormat::load(&hkcu);
+    modified_shown(&format, &crate::win32::clock::zone::current(), since.as_micros() as i64)
+}
+
+/// A file time (microseconds since 1970, UTC) as Date modified shows it
+/// in `zone`: the user's short date, a space, their short time
+/// ("3/5/2024 2:07 PM" for Windows' M/d/yyyy and h:mm tt; filedlg2408.c,
+/// group lookin. Windows puts marks of the text's direction, U+200E and
+/// U+200F, before each number, which are not shown and are left out).
+pub(super) fn modified_shown(format: &crate::win32::clock::format::ClockFormat, zone: &crate::win32::clock::zone::Zone, utc_us: i64) -> String {
+    let seconds = crate::win32::clock::zone::to_local_us(zone, utc_us).div_euclid(1_000_000);
+    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    let (year, month, day) = crate::win32::clock::civil_from_days(days);
     format!("{} {}", format.short_date(day as i32, month as i32, year as i32), format.time((rest / 3600) as i32, (rest % 3600 / 60) as i32))
 }
 
@@ -296,7 +306,7 @@ pub(super) fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) 
     user::send(ctx, memory, list, LVM_DELETEALLITEMS, 0, 0);
     for (index, (name, is_dir)) in entries.iter().enumerate() {
         let target = targets.get(index).map(String::as_str).unwrap_or_default();
-        let host = Some(target).filter(|t| !t.is_empty() && !shell::is_place(t) && name != "..").and_then(|t| host_folder(ctx, t));
+        let host = Some(target).filter(|t| !t.is_empty() && !shell::is_place(t)).and_then(|t| host_folder(ctx, t));
         let info = file_info(ctx, memory, if host.is_some() { target } else { name }, *is_dir, true);
         let shown = if *is_dir || info.shown.is_empty() { name.clone() } else { info.shown.clone() };
         let item = index as u32;
@@ -466,12 +476,11 @@ pub(super) fn rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32
     }
 }
 
-/// Whether entry `index` can be renamed: something of the disk, not the
-/// way up.
+/// Whether entry `index` can be renamed: something of the disk.
 fn renamable(ctx: &ApiContext, dialog: u32, index: usize) -> bool {
     with_state(ctx, dialog, |s| match (s.entries.get(index), s.targets.get(index)) {
         // (What a place lists goes by the place's name for it.)
-        (Some((name, _)), Some(target)) => name != ".." && !shell::is_place(&s.folder) && !shell::is_place(target) && target.trim_end_matches('\\').len() > 2,
+        (Some(_), Some(target)) => !shell::is_place(&s.folder) && !shell::is_place(target) && target.trim_end_matches('\\').len() > 2,
         _ => false,
     })
     .unwrap_or(false)
@@ -479,11 +488,16 @@ fn renamable(ctx: &ApiContext, dialog: u32, index: usize) -> bool {
 
 /// A name was typed for entry `index`: the file or folder is renamed on
 /// the disk (a file whose extension the list does not show keeps it),
-/// and the entry is that name. False when it cannot be: no name, a path,
-/// a name that is there already.
+/// and the entry is that name. False when it cannot be: no name, a
+/// character no name has or a name that is there already (each said in
+/// a box, `filedlg_rename`).
 pub(super) fn renamed(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, index: usize, typed: &str) -> bool {
     let typed = typed.trim();
-    if typed.is_empty() || typed.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) || !renamable(ctx, dialog, index) {
+    if typed.is_empty() || !renamable(ctx, dialog, index) {
+        return false;
+    }
+    if typed.contains(naming::NOT_IN_A_NAME) {
+        naming::refused(ctx, memory, dialog);
         return false;
     }
     let Some(((old, is_dir), target)) = with_state(ctx, dialog, |s| (s.entries[index].clone(), s.targets[index].clone())) else {
@@ -500,7 +514,11 @@ pub(super) fn renamed(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
     let (Some(from_host), Some(to_host)) = (host_folder(ctx, &target), host_folder(ctx, &to)) else {
         return false;
     };
-    if to_host.exists() || std::fs::rename(from_host, to_host).is_err() {
+    // (A name that is there: Windows asks in a box, `filedlg_rename`.)
+    if to_host.exists() && !naming::taken(ctx, memory, dialog, is_dir, &name, (&from_host, &to_host), &to) {
+        return false;
+    }
+    if std::fs::rename(from_host, to_host).is_err() {
         return false;
     }
     with_state(ctx, dialog, |s| {
@@ -567,6 +585,12 @@ pub(super) fn notified(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u
             }
             Some(0)
         }
+        // NMLVKEYDOWN.wVKey: Backspace goes up as the Up button does
+        // (filedlg2408.c, group more).
+        LVN_KEYDOWN if memory.read_u32_at(after).map(|key| key & 0xFFFF) == Some(VK_BACK) => {
+            command(ctx, memory, dialog, bars::UP, 0);
+            Some(0)
+        }
         // (NMITEMACTIVATE.iItem: -1 for a double click on no item.)
         NM_DBLCLK if memory.read_u32_at(after) == Some(u32::MAX) => Some(0),
         NM_DBLCLK | NM_RETURN => {
@@ -596,3 +620,9 @@ pub(super) fn notified(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u
 #[cfg(test)]
 #[path = "filedlg_view_tests.rs"]
 mod tests;
+
+/// (The boxes of `filedlg_rename` and Backspace, with the list view of
+/// the tests above.)
+#[cfg(test)]
+#[path = "filedlg_rename_tests.rs"]
+mod rename_tests;

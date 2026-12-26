@@ -884,10 +884,10 @@ fn exists(ctx: &ApiContext, path: &str) -> bool {
     host_folder(ctx, path).is_some_and(|p| p.exists())
 }
 
-/// What the list shows for `folder`: `..` (below a drive's root), its
-/// folders, then its files that match `patterns`, each kind in name order
-/// without case. Names as the drive keeps them, whole (UTF-8 on the host,
-/// UTF-16 here).
+/// What the list shows for `folder`: its folders, then its files that
+/// match `patterns`, each kind in name order without case. Names as the
+/// drive keeps them, whole (UTF-8 on the host, UTF-16 here). No `..`:
+/// Windows' list has none (filedlg2408.c), Up and Backspace go up.
 fn folder_entries(ctx: &ApiContext, folder: &str, patterns: &[String]) -> Vec<(String, bool)> {
     let mut folders = Vec::new();
     let mut files = Vec::new();
@@ -904,38 +904,7 @@ fn folder_entries(ctx: &ApiContext, folder: &str, patterns: &[String]) -> Vec<(S
     }
     folders.sort_by_cached_key(|n| sort_key(n));
     files.sort_by_cached_key(|n| sort_key(n));
-    let up = (folder.trim_end_matches('\\').len() > 2).then(|| ("..".to_string(), true));
-    up.into_iter().chain(folders.into_iter().map(|n| (n, true))).chain(files.into_iter().map(|n| (n, false))).collect()
-}
-
-/// The Look in combo for `folder`: each drive's root, and under the
-/// folder's own drive the folders down to it, indented by depth:
-/// (shown text, path), and which is the folder.
-fn look_in_entries(ctx: &ApiContext, folder: &str) -> (Vec<(String, String)>, usize) {
-    // A place that is no folder of the disk: its name first, then the
-    // drives.
-    let place = shell::name(folder);
-    let drive = folder.chars().next().filter(|_| place.is_none()).map(|c| c.to_ascii_uppercase());
-    let mut entries: Vec<(String, String)> = place.map(|name| (name.to_string(), folder.to_string())).into_iter().collect();
-    let mut current = 0;
-    for letter in 'A'..='Z' {
-        let root = format!("{letter}:\\");
-        let letter = Some(letter);
-        if letter != drive && !is_folder(ctx, &root) {
-            continue;
-        }
-        entries.push((root.clone(), root.clone()));
-        if letter == drive {
-            current = entries.len() - 1;
-            let mut path = root.trim_end_matches('\\').to_string();
-            for (depth, part) in folder[3.min(folder.len())..].split('\\').filter(|p| !p.is_empty()).enumerate() {
-                path = format!("{path}\\{part}");
-                entries.push((format!("{}{part}", "   ".repeat(depth + 1)), path.clone()));
-                current = entries.len() - 1;
-            }
-        }
-    }
-    (entries, current)
+    folders.into_iter().map(|n| (n, true)).chain(files.into_iter().map(|n| (n, false))).collect()
 }
 
 /// A name's place in the list, roughly as Windows sorts names: without
@@ -1760,14 +1729,17 @@ fn registered(ctx: &ApiContext, name: &str) -> u32 {
 
 /// List the folder the dialog is in, and show it in Look in.
 fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
-    let Some((folder, patterns, split)) = with_state(ctx, dialog, |s| (s.folder.clone(), patterns(s), s.split)) else {
+    let Some((folder, patterns, split, old)) = with_state(ctx, dialog, |s| (s.folder.clone(), patterns(s), s.split, !explorer(s.flags))) else {
         return;
     };
+    // (An old-style dialog's list has `[..]` below a drive's root, as
+    // DlgDirList lists it: the way up there.)
+    let up = (old && folder.trim_end_matches('\\').len() > 2).then(|| ("..".to_string(), true));
     // (A place lists what it holds, each entry leading somewhere.)
     let (entries, targets): (Vec<(String, bool)>, Vec<String>) = match shell::entries(ctx, &folder, &patterns).filter(|_| !split) {
         Some(held) => held.into_iter().map(|entry| ((entry.name, entry.folder), entry.target)).unzip(),
         None => {
-            let entries = folder_entries(ctx, &folder, &patterns);
+            let entries: Vec<(String, bool)> = up.into_iter().chain(folder_entries(ctx, &folder, &patterns)).collect();
             let targets = entries.iter().map(|entry| join(&folder, &entry.0)).collect();
             (entries, targets)
         }
@@ -1785,7 +1757,8 @@ fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     }
     with_state(ctx, dialog, |s| (s.entries, s.targets) = (entries, targets));
     view::fill(ctx, memory, dialog);
-    let (look_in, current) = look_in_entries(ctx, &folder);
+    seen::mark(ctx, &folder);
+    let (look_in, current) = look::entries(ctx, dialog, &folder);
     let combo = controls::dialog_item_of(ctx, dialog, LOOK_IN_ID);
     let combo_list = controls::list_of(ctx, combo);
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(combo_list) {
@@ -1804,7 +1777,7 @@ fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
 /// letters.
 fn fill_split(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, folder: &str, entries: Vec<(String, bool)>) {
     let (folders, files): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| e.1);
-    let drives: Vec<char> = look_in_entries(ctx, folder).0.into_iter().filter(|(_, path)| path.len() == 3).filter_map(|(_, path)| path.chars().next()).collect();
+    let drives = look::drives(ctx, folder);
     let mut folder_items: Vec<(String, String)> = folders.iter().map(|(name, _)| (format!("[{name}]"), join(folder, name))).collect();
     folder_items.extend(drives.iter().map(|d| (format!("[-{}-]", d.to_ascii_lowercase()), format!("{d}:\\"))));
     let set_items = |hwnd: u32, items: Vec<String>| {
@@ -2350,9 +2323,9 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         CDM_GETFILEPATH if explorer(state.flags) => {
             let typed = file_name(ctx, dialog);
             let typed = typed.trim().trim_matches('"');
-            // (In This PC: the drive selected, whatever is typed,
-            // filedlg2361.c group places. The other places were not
-            // asked: no path, as CDM_GETFOLDERPATH there.)
+            // (In This PC: the drive selected, whatever is typed; in
+            // Home, Libraries and Network -1, typed or not, as
+            // CDM_GETFOLDERPATH there: filedlg2408.c, group lookin.)
             match (shell::disk(ctx, &state.folder), selected_target(ctx, dialog)) {
                 (Some(folder), _) => put(memory, &if typed.is_empty() { folder } else { join(&folder, typed) }),
                 (None, Some((drive, _))) if state.folder == shell::THIS_PC => put(memory, &drive),
@@ -2440,6 +2413,7 @@ pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
     let state = ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.remove(&dialog)?;
     bars::forget(ctx, dialog);
     view::forget(ctx, dialog);
+    look::forget(ctx, dialog);
     if let (true, Some(client)) = (state.item, &state.kept) {
         let rect = place(ctx, dialog);
         if rect.2 > 0 && rect.3 > 0 {
@@ -2478,6 +2452,18 @@ pub mod shell;
 /// the bars' tooltips (#2361).
 #[path = "filedlg_view.rs"]
 pub mod view;
+
+/// Look in's rows (#2408).
+#[path = "filedlg_look.rs"]
+pub mod look;
+
+/// A name typed in the list that is there already (#2408).
+#[path = "filedlg_rename.rs"]
+mod naming;
+
+/// The folders the user's dialogs have shown (#2408).
+#[path = "filedlg_seen.rs"]
+mod seen;
 
 #[cfg(test)]
 #[path = "filedlg_tests.rs"]

@@ -95,19 +95,23 @@ fn several_files_are_the_folder_and_their_names() {
 #[test]
 fn look_in_shows_the_folders_down_to_the_current_one() {
     let (ctx, _drive) = context();
-    let (entries, current) = look_in_entries(&ctx, "C:\\Dokumenty\\Żółw");
-    let c: Vec<(String, String)> = entries.into_iter().filter(|(_, p)| p.starts_with("C:")).collect();
+    let mut memory = Memory::new(4);
+    let request = Request { wide: true, initial_dir: "C:\\Dokumenty\\Żółw".into(), ..Request::default() };
+    let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
+    let (entries, current) = look::entries(&ctx, dialog, "C:\\Dokumenty\\Żółw");
+    assert_eq!(entries[current].1, "C:\\Dokumenty\\Żółw");
+    // (Under the Desktop and This PC; the drive by the shell's name.)
+    let c: Vec<(String, String)> = entries.into_iter().filter(|(_, p)| p.starts_with("C:\\D")).collect();
     assert_eq!(
         c,
         [
-            ("C:\\".to_string(), "C:\\".to_string()),
-            ("   Dokumenty".into(), "C:\\Dokumenty".into()),
-            ("      Żółw".into(), "C:\\Dokumenty\\Żółw".into())
+            ("         Dokumenty".to_string(), "C:\\Dokumenty".to_string()),
+            ("            Żółw".into(), "C:\\Dokumenty\\Żółw".into())
         ]
     );
-    let (entries, current_root) = look_in_entries(&ctx, "C:\\");
+    let (entries, current_root) = look::entries(&ctx, dialog, "C:\\");
     assert_eq!(entries[current_root].1, "C:\\");
-    let _ = current;
+    assert_eq!(entries.len(), 5, "the root was there: {entries:?}");
 }
 
 /// What a hook procedure of the test's does (it stands for the
@@ -316,11 +320,11 @@ fn a_pattern_in_lpstr_file_filters_the_current_folder() {
         window.control.items.iter().map(|item| String::from_utf16_lossy(&controls::item_units(item))).collect()
     };
     assert_eq!(file_name(&ctx, dialog), "*.bmp");
-    assert_eq!(items(), ["[..]", "[Żółw]", "obraz.bmp"]);
+    assert_eq!(items(), ["[Żółw]", "obraz.bmp"]);
     set_file_name(&ctx, dialog, "*.txt");
     accept(&ctx, &mut memory, dialog);
     assert!(with_state(&ctx, dialog, |s| s.chosen.is_none()).unwrap(), "a pattern chooses nothing");
-    assert_eq!(items(), ["[..]", "[Żółw]", "notatki.TXT", "Żaba.txt", "Zażółć gęślą.txt"]);
+    assert_eq!(items(), ["[Żółw]", "notatki.TXT", "Żaba.txt", "Zażółć gęślą.txt"]);
 }
 
 #[test]
@@ -350,7 +354,7 @@ fn the_dialog_lists_a_folders_unicode_names_and_shows_its_types() {
         let combo = window(controls::list_of(&ctx, controls::dialog_item_of(&ctx, dialog, LOOK_IN_ID)));
         String::from_utf16_lossy(&controls::item_units(&combo.control.items[combo.control.selected as usize])).trim().to_string()
     };
-    assert_eq!(items(FILE_LIST_ID), ["[..]", "[Żółw]", "notatki.TXT", "Żaba.txt", "Zażółć gęślą.txt"], "Ż beside Z, not after it");
+    assert_eq!(items(FILE_LIST_ID), ["[Żółw]", "notatki.TXT", "Żaba.txt", "Zażółć gęślą.txt"], "Ż beside Z, not after it");
     assert_eq!(items(TYPE_ID), ["Pliki tekstowe — ż", "Wszystkie"]);
     assert_eq!(look_in(), "Dokumenty");
     // Read only is shown without OFN_HIDEREADONLY.
@@ -361,24 +365,22 @@ fn the_dialog_lists_a_folders_unicode_names_and_shows_its_types() {
     let types = controls::dialog_item_of(&ctx, dialog, TYPE_ID);
     user::send(&ctx, &mut memory, types, CB_SETCURSEL, 1, 0);
     command(&ctx, &mut memory, dialog, TYPE_ID, CBN_SELCHANGE);
-    assert_eq!(items(FILE_LIST_ID), ["[..]", "[Żółw]", "notatki.TXT", "obraz.bmp", "Żaba.txt", "Zażółć gęślą.txt"]);
+    assert_eq!(items(FILE_LIST_ID), ["[Żółw]", "notatki.TXT", "obraz.bmp", "Żaba.txt", "Zażółć gęślą.txt"]);
     let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(list) {
-        w.control.selected = 5;
+        w.control.selected = 4;
     }
     command(&ctx, &mut memory, dialog, FILE_LIST_ID, LBN_SELCHANGE);
     assert_eq!(file_name(&ctx, dialog), "Zażółć gęślą.txt");
 
-    // A folder's name typed goes into it; `..` back up.
+    // A folder's name typed goes into it (its list has no `..`, as
+    // Windows' has none, #2408); Up goes back.
     set_file_name(&ctx, dialog, "Żółw");
     accept(&ctx, &mut memory, dialog);
     assert_eq!(look_in(), "Żółw");
-    assert_eq!(items(FILE_LIST_ID), ["[..]"]);
+    assert_eq!(items(FILE_LIST_ID), Vec::<String>::new());
     assert_eq!(file_name(&ctx, dialog), "");
-    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(list) {
-        w.control.selected = 0;
-    }
-    command(&ctx, &mut memory, dialog, FILE_LIST_ID, LBN_DBLCLK);
+    command(&ctx, &mut memory, dialog, bars::UP, 0);
     assert_eq!(look_in(), "Dokumenty");
 
     // Look in goes to a folder above.
@@ -396,7 +398,7 @@ fn the_dialog_lists_a_folders_unicode_names_and_shows_its_types() {
     // Wildcards list what they match.
     set_file_name(&ctx, dialog, "ż*");
     accept(&ctx, &mut memory, dialog);
-    assert_eq!(items(FILE_LIST_ID), ["[..]", "[Żółw]", "Żaba.txt"]);
+    assert_eq!(items(FILE_LIST_ID), ["[Żółw]", "Żaba.txt"]);
 
     // A name is chosen, with the type in effect.
     set_file_name(&ctx, dialog, "Nowy plik — ł");
@@ -544,7 +546,7 @@ fn a_folder_named_in_other_capitals_is_listed() {
     let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
     let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
     let items: Vec<String> = ctx.shared.borrow().gui.window(list).unwrap().control.items.iter().map(|item| String::from_utf16_lossy(&controls::item_units(item))).collect();
-    assert_eq!(items, ["[..]", "Ślimak.txt"]);
+    assert_eq!(items, ["Ślimak.txt"]);
 }
 
 /// lpstrFile too small: Err with the size it needs (in its
@@ -735,10 +737,12 @@ fn several_files_chosen_come_back_as_the_folder_and_their_names() {
                 let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
                 let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
                 assert!(controls::lb_multi(&ctx.shared.borrow().gui.window(list).cloned().unwrap()));
-                // [..] [Żółw] notatki.TXT obraz.bmp Żaba.txt Zażółć gęślą.txt:
-                // obraz.bmp and Żaba.txt.
-                user::send(&ctx, &mut memory, list, 0x0185, 1, 3);
-                user::send(&ctx, &mut memory, list, 0x0185, 1, 4);
+                // [Żółw] notatki.TXT obraz.bmp Żaba.txt Zażółć gęślą.txt
+                // (after [..] in the old-style dialog): obraz.bmp and
+                // Żaba.txt.
+                let first = if explorer { 2 } else { 3 };
+                user::send(&ctx, &mut memory, list, 0x0185, 1, first);
+                user::send(&ctx, &mut memory, list, 0x0185, 1, first + 1);
                 command(&ctx, &mut memory, dialog, FILE_LIST_ID, LBN_SELCHANGE);
                 assert_eq!(file_name(&ctx, dialog), "\"obraz.bmp\" \"Żaba.txt\"");
                 accept(&ctx, &mut memory, dialog);
@@ -797,7 +801,7 @@ fn the_custom_filter_is_the_first_type() {
     let (dialog, _) = open(&ctx, &mut memory, &request, 0).unwrap();
     let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
     let names: Vec<String> = ctx.shared.borrow().gui.window(list).unwrap().control.items.iter().map(|i| String::from_utf16_lossy(&controls::item_units(i))).collect();
-    assert_eq!(names, ["[..]", "[Żółw]", "obraz.bmp"]);
+    assert_eq!(names, ["[Żółw]", "obraz.bmp"]);
     set_file_name(&ctx, dialog, "*.txt");
     accept(&ctx, &mut memory, dialog);
     set_file_name(&ctx, dialog, "Żaba.txt");
@@ -892,7 +896,7 @@ fn a_hook_gets_the_notifications_and_asks_the_dialog() {
         user::send(&ctx, &mut memory, types, CB_SETCURSEL, 1, 0);
         command(&ctx, &mut memory, dialog, TYPE_ID, CBN_SELCHANGE);
         let list = controls::dialog_item_of(&ctx, dialog, FILE_LIST_ID);
-        user::send(&ctx, &mut memory, list, 0x0186, 4, 0);
+        user::send(&ctx, &mut memory, list, 0x0186, 3, 0);
         command(&ctx, &mut memory, dialog, FILE_LIST_ID, LBN_SELCHANGE);
         assert_eq!(asked.borrow()[1], ("C:\\Dokumenty\\Żaba.txt".into(), "C:\\Dokumenty".into(), "Żaba.txt".into()));
         accept(&ctx, &mut memory, dialog);

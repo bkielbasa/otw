@@ -1,0 +1,46 @@
+# The Explorer-style file dialog's Look in hierarchy, the box a new folder's rename to a name that is there brings, and the size and place it keeps (#2408, #2360).
+name: filedlg2408
+on:
+  push:
+    branches: [ci-2408]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = 'user32.lib', 'gdi32.lib', 'ole32.lib', 'uuid.lib', 'comdlg32.lib', 'shell32.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT filedlg2408.c @libs /Febin/filedlg2408.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = (Resolve-Path bin).Path
+          $log = (Resolve-Path out).Path + '\filedlg2408.txt'
+          # What Windows keeps belongs to the program's name: each group
+          # runs from a copy with a name of its own (kept-again from
+          # kept's, the program started again).
+          foreach ($group in 'lookin', 'rename', 'more', 'kept', 'kept-again') {
+            $exe = "$bin\fd2408-" + ($group -replace '-again', '') + '.exe'
+            Copy-Item "$bin\filedlg2408.exe" $exe -Force
+            "program fd2408-$group" | Add-Content $log
+            cmd /c "$exe $group >> $log 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $log
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filedlg2408-${{ matrix.os }}
+          path: scripts/windows-oracle/out

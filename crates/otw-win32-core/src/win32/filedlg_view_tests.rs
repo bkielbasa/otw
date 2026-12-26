@@ -15,26 +15,26 @@ use super::*;
 
 const WINDOWS: &str = include_str!("testdata/filedlg2361-windows.txt");
 /// Where the tests write a notification's structure.
-const NOTE: u32 = 0x6_0000;
-const TEXT: u32 = 0x6_1000;
+pub(super) const NOTE: u32 = 0x6_0000;
+pub(super) const TEXT: u32 = 0x6_1000;
 
-type Sent = std::rc::Rc<std::cell::RefCell<Vec<(u32, u32, u32)>>>;
-type Heard = std::rc::Rc<std::cell::RefCell<Vec<i32>>>;
+pub(super) type Sent = std::rc::Rc<std::cell::RefCell<Vec<(u32, u32, u32)>>>;
+pub(super) type Heard = std::rc::Rc<std::cell::RefCell<Vec<i32>>>;
 
 /// What the list view of the test answers: LVM_GETNEXTITEM by its
 /// `selected` item, LVM_SETVIEW as OTW's list (no tiles).
 #[derive(Clone, Default)]
-struct List {
+pub(super) struct List {
     /// The messages it was sent since the dialog came up: (message,
     /// wParam, lParam).
-    sent: Sent,
-    selected: std::rc::Rc<std::cell::Cell<i32>>,
+    pub(super) sent: Sent,
+    pub(super) selected: std::rc::Rc<std::cell::Cell<i32>>,
 }
 
 /// An Explorer-style dialog with a hook showing `folder` of `drive`'s
 /// context: the dialog, what its hook hears (WM_NOTIFY codes) and its
 /// list view.
-fn dialog(ctx: &ApiContext, memory: &mut Memory, folder: &str) -> (u32, Heard, List) {
+pub(super) fn dialog(ctx: &ApiContext, memory: &mut Memory, folder: &str) -> (u32, Heard, List) {
     ofn(memory, true, "", folder, 1);
     set_flags(memory, 0x8_0024);
     View::new(memory, &OPENFILENAME, OFN).set(memory, 18, HOOK);
@@ -204,13 +204,13 @@ fn the_views_menu_is_windows_menu() {
 }
 
 /// The index of the dialog's entry `name`.
-fn entry(ctx: &ApiContext, hwnd: u32, name: &str) -> u32 {
+pub(super) fn entry(ctx: &ApiContext, hwnd: u32, name: &str) -> u32 {
     with_state(ctx, hwnd, |s| s.entries.iter().position(|e| e.0 == name)).flatten().unwrap_or_else(|| panic!("no entry {name}")) as u32
 }
 
 /// Write a notification of the list view's: the NMHDR and, after it,
 /// `fields` of `layout` whole.
-fn note(memory: &mut Memory, list: u32, code: u32, layout: &crate::win32::x64::Layout, fields: &[(usize, u32)]) {
+pub(super) fn note(memory: &mut Memory, list: u32, code: u32, layout: &crate::win32::x64::Layout, fields: &[(usize, u32)]) {
     let size = layout.size(memory.ptr == 8) + 3 * memory.ptr;
     memory.write_bytes(NOTE, &vec![0; size as usize + 64]).unwrap();
     // (An NMLVDISPINFO's LVITEM is after the header; an NMLISTVIEW's
@@ -340,17 +340,14 @@ fn a_new_folder_is_named_in_the_list() {
         assert!(drive.join("fd2361/new/New folder").is_dir());
 
         let index = press(&ctx, &mut memory, "New folder (2)");
-        assert_eq!(typed(&mut memory, index, Some("mine")), Some(0), "ptr {ptr}: the name is there");
-        assert_eq!(typed(&mut memory, index, Some("a\\b")), Some(0), "ptr {ptr}: a path is no name");
+        // (A name that is there and a character no name has bring a box:
+        // `filedlg_rename_tests`.)
         assert_eq!(typed(&mut memory, index, Some("  ")), Some(0), "ptr {ptr}: no name");
         for name in ["mine", "New folder", "New folder (2)"] {
             assert!(drive.join("fd2361/new").join(name).is_dir(), "ptr {ptr}: {name}");
         }
-        // The way up is not renamed.
-        if let Some(up) = with_state(&ctx, hwnd, |s| s.entries.iter().position(|e| e.0 == "..")).flatten() {
-            note(&mut memory, view, LVN_BEGINLABELEDITW, &crate::win32::x64::LVITEM, &[(1, up as u32)]);
-            assert_eq!(notified(&ctx, &mut memory, hwnd, u64::from(NOTE)), Some(1));
-        }
+        // (No way up in the list, as Windows' has none: #2408.)
+        assert_eq!(with_state(&ctx, hwnd, |s| s.entries.iter().position(|e| e.0 == "..")).flatten(), None);
         finish(&ctx, hwnd);
         user::destroy_window(&ctx, &mut memory, hwnd);
     }

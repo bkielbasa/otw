@@ -137,10 +137,9 @@ fn the_places_are_windows_places() {
             heard.borrow_mut().clear();
             if step.action.starts_with("WM_COMMAND ") {
                 super::super::command(&ctx, &mut memory, hwnd, number(step.action, "WM_COMMAND ") as u32, 0);
-                // (Up from the Desktop folder and from the profile: a
-                // second CDN_FOLDERCHANGE on Windows, one here.)
-                let codes = if step.codes.len() == 3 { &step.codes[..2] } else { &step.codes[..] };
-                assert_eq!(*heard.borrow(), codes, "{what}");
+                // (Up into the Desktop folder and into the profile, which
+                // no dialog had shown: a second CDN_FOLDERCHANGE, #2408.)
+                assert_eq!(*heard.borrow(), step.codes, "{what}");
             } else if step.action.starts_with("File name ") {
                 let path = ours(step.action.strip_prefix("File name ").unwrap().strip_suffix(" and IDOK:").unwrap());
                 set_file_name(&ctx, hwnd, &path);
@@ -220,6 +219,8 @@ fn a_place_is_one_item_with_its_guid() {
     let list = id_list(THIS_PC);
     assert_eq!(list.len(), 22);
     assert_eq!(list[..3], [20, 0, 0x1F]);
+    // (The byte after the kind is each place's own, #2408.)
+    assert_eq!([HOME, THIS_PC, LIBRARIES, NETWORK].map(|place| id_list(place)[3]), [0x40, 0x50, 0x54, 0x58]);
     // {20D04FE0-3AEA-1069-A2D8-08002B30309D} in memory order.
     assert_eq!(list[4..20], [0xE0, 0x4F, 0xD0, 0x20, 0xEA, 0x3A, 0x69, 0x10, 0xA2, 0xD8, 0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D]);
     assert_eq!(list[20..], [0, 0]);
