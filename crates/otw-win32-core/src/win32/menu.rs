@@ -866,6 +866,8 @@ mod placing_tests;
 #[cfg(test)]
 mod tracking_tests;
 #[cfg(test)]
+mod cancel_tests;
+#[cfg(test)]
 mod by_command_tests;
 #[cfg(test)]
 mod unicode_text_tests;

@@ -260,8 +260,10 @@ pub fn def_window_proc(
             }
             0
         }
-        // WM_CANCELMODE: the window lets the mouse go (#940).
+        // WM_CANCELMODE: the window lets the mouse go (#940); a menu it
+        // owns ends first (#2368).
         WM_CANCELMODE => {
+            crate::win32::menu::end_for_cancel(ctx, memory, hwnd);
             release_held_capture(ctx, memory, hwnd);
             0
         }

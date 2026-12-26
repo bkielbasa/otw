@@ -101,12 +101,48 @@ pub fn end_for_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         state
     };
-    let stack = ctx.shared.borrow().gui.open_menus.iter().map(|&(menu, hwnd, hot)| OpenPopup { menu, hwnd, origin: (0, 0), layout: PopupLayout::default(), hot }).collect();
-    let mut tracker = Tracker { owner: state.owner, bar_hwnd: state.bar_hwnd, bar_menu: state.bar_menu, bar_hot: state.bar_hot, sys_menu: state.sys_menu, stack, notify: state.notify, rtl: false, mouse: false, dropped: false };
     if state.owner != hwnd {
-        close_silently(ctx, &mut tracker);
+        close_silently(ctx, &mut ended_tracker(ctx, state));
         return;
     }
+    end_told(ctx, memory, state);
+}
+
+/// DefWindowProc's WM_CANCELMODE for `hwnd`: a menu loop whose owner it
+/// is ends inside the call, the owner told what it is told when it is
+/// destroyed ([`end_for_destroy`]: WM_CAPTURECHANGED, WM_UNINITMENUPOPUP
+/// of each popup open, the innermost first, the closing WM_MENUSELECT,
+/// WM_EXITMENULOOP; with TPM_NONOTIFY the first and the third), and the
+/// popups' windows are gone when it returns; TrackPopupMenu then returns
+/// 0 with TPM_RETURNCMD, 1 without, the last error 0. So for the message
+/// posted or sent to the owner, or DefWindowProc called with it, for a
+/// popup tracked, its submenu open and a menu bar's popup. Nothing ends
+/// the menu when the owner's procedure keeps the message from
+/// DefWindowProc, nor does WM_CANCELMODE to the menu's own window, to
+/// another window of the thread, to the owner's child or to the thread
+/// (#2368, `scripts/windows-oracle/gui2366.c`, part `cancelmenu`, run
+/// 51925434994, Server 2025 and 2022). On OTW the message went by, and a
+/// program that posts it from each WM_ENTERIDLE until the menu is gone
+/// never left the menu.
+pub fn end_for_cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let state = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(state) = shared.gui.menu_loop.as_mut().filter(|state| !state.closed && state.owner == hwnd) else { return };
+        state.closed = true;
+        *state
+    };
+    end_told(ctx, memory, state);
+}
+
+/// The tracker of a loop ended from outside it: its popups as published.
+fn ended_tracker(ctx: &ApiContext, state: crate::win32::MenuLoop) -> Tracker {
+    let stack = ctx.shared.borrow().gui.open_menus.iter().map(|&(menu, hwnd, hot)| OpenPopup { menu, hwnd, origin: (0, 0), layout: PopupLayout::default(), hot }).collect();
+    Tracker { owner: state.owner, bar_hwnd: state.bar_hwnd, bar_menu: state.bar_menu, bar_hot: state.bar_hot, sys_menu: state.sys_menu, stack, notify: state.notify, rtl: false, mouse: false, dropped: false }
+}
+
+/// A loop ended from outside it (marked closed already), its owner told.
+fn end_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, state: crate::win32::MenuLoop) {
+    let mut tracker = ended_tracker(ctx, state);
     let_capture_go(ctx, memory, tracker.owner);
     close_to(ctx, memory, &mut tracker, 0);
     set_bar_hot(ctx, &mut tracker, -1);
