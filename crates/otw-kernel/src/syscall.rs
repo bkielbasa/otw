@@ -379,6 +379,12 @@ pub enum DataImport {
     /// library's error messages, which a program indexes with an errno
     /// below `_sys_nerr`.
     Strings(&'static [&'static str]),
+    /// `size` zeroed bytes, the export itself, with `before` more in
+    /// front of them: room the subsystem fills in before the program
+    /// reads it (a table that changes as the program runs, `_mbctype`; a
+    /// C++ class's vtable, whose run-time type information is found
+    /// through the pointer before it).
+    Zeroed { before: u32, size: u32 },
 }
 
 /// Bind every import to genuine DLL code when it is available.

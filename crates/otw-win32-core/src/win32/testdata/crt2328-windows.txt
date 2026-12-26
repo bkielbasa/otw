@@ -1,0 +1,251 @@
+# cxx2327.c on Windows Server 2025 (run 51922742538), x86 build, the mbs, strings, stringtold and temporary sections: the lines OTW's tests replay (#2328). The x64 build and Server 2022 printed the same, but for the process's number in tmpnam's names.
+mbs msvcrt.dll cp0 _mbsncpy s1 3: 61 81 40 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy s2 3: 61 62 81 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy s2 4: 61 62 81 00 78 78 78 78
+mbs msvcrt.dll cp0 _mbsnbcpy s1 2: 61 81 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsnbcpy s1 9: 61 81 40 62 82 a0 63 00 00 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 7 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 7 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 7 count 2: 0 errno 0: 61 81 00 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 7 count 3: 0 errno 0: 61 81 40 00 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 7 count 5: 0 errno 0: 61 81 40 62 82 00 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 7 count 9: 34 errno 34: 00 81 40 62 82 a0 63 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 7 count -1: 80 errno 0: 61 81 40 62 82 a0 00 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 3 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 3 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 3 count 2: 0 errno 0: 61 81 00 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 3 count 3: 34 errno 34: 00 81 40 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 3 count 5: 34 errno 34: 00 81 40 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 3 count 9: 34 errno 34: 00 81 40 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s size 3 count -1: 80 errno 0: 61 81 00 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsncpy_s s2: 0 errno 0: 61 62 81 00 78 78 78 78
+mbs msvcrt.dll cp0 _mbsnbcpy_s size 8 count 2: 0 errno 0: 61 81 00 78 78 78 78 78 78 78
+mbs msvcrt.dll cp0 _mbsnbcpy_s size 8 count 5: 0 errno 0: 61 81 40 62 82 00 78 78 78 78
+mbs msvcrt.dll cp0 _mbsnlen s1: 0 1 2 3 4 5 6 7 7 7
+mbs msvcrt.dll cp0 _mbsnlen s2: 0 1 2 3 3
+mbs msvcrt.dll cp0 _mbscmp_l: 0 1 -1 -1
+mbs msvcrt.dll cp0 _mbsnextc_l: 0x61 0x81 0x81 0
+mbs msvcrt.dll cp0 _mbccpy_s size 4: 0 copied 1 errno 0: 81 78 78 78
+mbs msvcrt.dll cp0 _mbccpy_s size 1: 0 copied 1 errno 0: 81 78 78 78
+mbs msvcrt.dll cp0 _mbccpy_s a lead byte alone: 0 copied 1 errno 0: 81 78 78 78
+mbs msvcrt.dll cp0 _ismbstrail s3: 0 0 0 0 0 0 0 0 0 0 0
+mbs msvcrt.dll cp0 _ismbstrail past the end: 0 0 0
+mbs msvcrt.dll cp0 _ismbslead past the end: 0 0 0
+mbs msvcrt.dll cp932 _mbsncpy s1 0: 78 78 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s1 1: 61 78 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s1 2: 61 81 40 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s1 3: 61 81 40 62 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s1 4: 61 81 40 62 82 a0 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s1 5: 61 81 40 62 82 a0 63 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s1 6: 61 81 40 62 82 a0 63 00 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s1 7: 61 81 40 62 82 a0 63 00 00 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s2 0: 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s2 1: 61 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s2 2: 61 62 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s2 3: 61 62 00 00 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy s2 4: 61 62 00 00 00 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 0: 78 78 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 1: 61 78 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 2: 61 00 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 3: 61 81 40 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 4: 61 81 40 62 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 5: 61 81 40 62 00 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 6: 61 81 40 62 82 a0 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 7: 61 81 40 62 82 a0 63 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 8: 61 81 40 62 82 a0 63 00 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy s1 9: 61 81 40 62 82 a0 63 00 00 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 8 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 8 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 8 count 2: 0 errno 0: 61 81 40 00 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 8 count 3: 0 errno 0: 61 81 40 62 00 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 8 count 5: 0 errno 0: 61 81 40 62 82 a0 63 00 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 8 count 9: 0 errno 0: 61 81 40 62 82 a0 63 00 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 8 count -1: 0 errno 0: 61 81 40 62 82 a0 63 00 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 7 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 7 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 7 count 2: 0 errno 0: 61 81 40 00 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 7 count 3: 0 errno 0: 61 81 40 62 00 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 7 count 5: 34 errno 34: 00 81 40 62 82 a0 63 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 7 count 9: 34 errno 34: 00 81 40 62 82 a0 63 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 7 count -1: 80 errno 0: 61 81 40 62 82 a0 00 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 4 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 4 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 4 count 2: 0 errno 0: 61 81 40 00 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 4 count 3: 34 errno 34: 00 81 40 62 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 4 count 5: 34 errno 34: 00 81 40 62 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 4 count 9: 34 errno 34: 00 81 40 62 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 4 count -1: 80 errno 0: 61 81 40 00 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 3 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 3 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 3 count 2: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 3 count 3: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 3 count 5: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 3 count 9: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 3 count -1: 80 errno 0: 61 00 40 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 2 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 2 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 2 count 2: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 2 count 3: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 2 count 5: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 2 count 9: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 2 count -1: 80 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 1 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 1 count 1: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 1 count 2: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 1 count 3: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 1 count 5: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 1 count 9: 34 errno 34: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 1 count -1: 80 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 0 count 0: 22 errno 22: 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 0 count 3: 22 errno 22: 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s size 0 count -1: 22 errno 22: 78 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s s2: 42 errno 42: 61 62 00 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s NULL destination: 22 errno 22
+mbs msvcrt.dll cp932 _mbsncpy_s NULL source: 22 errno 22: 00 78 78 78
+mbs msvcrt.dll cp932 _mbsncpy_s nothing: 0 errno 0
+mbs msvcrt.dll cp932 _mbsnbcpy_s size 8 count 0: 0 errno 0: 00 78 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy_s size 8 count 1: 0 errno 0: 61 00 78 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy_s size 8 count 2: 42 errno 42: 61 00 00 78 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy_s size 8 count 3: 0 errno 0: 61 81 40 00 78 78 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy_s size 8 count 5: 42 errno 42: 61 81 40 62 00 00 78 78 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy_s size 8 count 9: 0 errno 0: 61 81 40 62 82 a0 63 00 78 78
+mbs msvcrt.dll cp932 _mbsnbcpy_s size 8 count -1: 0 errno 0: 61 81 40 62 82 a0 63 00 78 78
+mbs msvcrt.dll cp932 _mbsnlen s1: 0 1 2 3 4 5 6 7 5 5
+mbs msvcrt.dll cp932 _mbsnlen s2: 0 1 2 3 2
+mbs msvcrt.dll cp932 _mbscmp_l: 0 1 -1 -1
+mbs msvcrt.dll cp932 _mbsnextc_l: 0x61 0x8140 0x81 0
+mbs msvcrt.dll cp932 _mbccpy_s size 4: 0 copied 2 errno 0: 81 40 78 78
+mbs msvcrt.dll cp932 _mbccpy_s one byte, size 4: 0 copied 1 errno 0: 61 78 78 78
+mbs msvcrt.dll cp932 _mbccpy_s size 2: 0 copied 2 errno 0: 81 40 78 78
+mbs msvcrt.dll cp932 _mbccpy_s one byte, size 2: 0 copied 1 errno 0: 61 78 78 78
+mbs msvcrt.dll cp932 _mbccpy_s size 1: 34 copied 0 errno 34: 00 78 78 78
+mbs msvcrt.dll cp932 _mbccpy_s one byte, size 1: 0 copied 1 errno 0: 61 78 78 78
+mbs msvcrt.dll cp932 _mbccpy_s size 0: 22 copied 0 errno 22: 78 78 78 78
+mbs msvcrt.dll cp932 _mbccpy_s one byte, size 0: 22 copied 0 errno 22: 78 78 78 78
+mbs msvcrt.dll cp932 _mbccpy_s a lead byte alone: 42 copied 1 errno 42: 00 78 78 78
+mbs msvcrt.dll cp932 _mbccpy_s no count: 0 errno 0
+mbs msvcrt.dll cp932 _mbccpy_s NULL destination: 22 copied 0 errno 22
+mbs msvcrt.dll cp932 _mbccpy_s NULL source: 22 copied 0 errno 22: 00 78 78 78
+mbs msvcrt.dll cp932 _ismbstrail s3: 0 -1 0 -1 0 -1 0 -1 0 -1 0
+mbs msvcrt.dll cp932 _ismbslead s3: -1 0 -1 0 -1 0 -1 0 -1 0 0
+mbs msvcrt.dll cp932 _ismbstrail past the end: -1 0 0
+mbs msvcrt.dll cp932 _ismbslead past the end: 0 0 0
+strings msvcrt.dll _strnset_s size 8 count 0: 0 errno 0: 68 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 8 count 2: 0 errno 0: 2a 2a 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 8 count 5: 0 errno 0: 2a 2a 2a 2a 2a 00 7a 7a
+strings msvcrt.dll _strnset_s size 8 count 9: 0 errno 0: 2a 2a 2a 2a 2a 00 7a 7a
+strings msvcrt.dll _strnset_s size 6 count 0: 0 errno 0: 68 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 6 count 2: 0 errno 0: 2a 2a 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 6 count 5: 0 errno 0: 2a 2a 2a 2a 2a 00 7a 7a
+strings msvcrt.dll _strnset_s size 6 count 9: 0 errno 0: 2a 2a 2a 2a 2a 00 7a 7a
+strings msvcrt.dll _strnset_s size 5 count 0: 22 errno 22: 00 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 5 count 2: 22 errno 22: 00 2a 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 5 count 5: 22 errno 22: 00 2a 2a 2a 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 5 count 9: 22 errno 22: 00 2a 2a 2a 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 3 count 0: 22 errno 22: 00 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 3 count 2: 22 errno 22: 00 2a 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 3 count 5: 22 errno 22: 00 2a 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 3 count 9: 22 errno 22: 00 2a 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 0 count 0: 22 errno 22: 68 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 0 count 2: 22 errno 22: 68 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 0 count 5: 22 errno 22: 68 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s size 0 count 9: 22 errno 22: 68 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strnset_s NULL: 22 errno 22
+strings msvcrt.dll _strnset_s NULL, nothing: 0 errno 0
+strings msvcrt.dll _strset_s size 8: 0 errno 0: 2a 2a 2a 2a 2a 00 7a 7a
+strings msvcrt.dll _strset_s size 6: 0 errno 0: 2a 2a 2a 2a 2a 00 7a 7a
+strings msvcrt.dll _strset_s size 5: 22 errno 22: 00 2a 2a 2a 6f 00 7a 7a
+strings msvcrt.dll _strset_s size 3: 22 errno 22: 00 2a 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _strset_s size 0: 22 errno 22: 68 65 6c 6c 6f 00 7a 7a
+strings msvcrt.dll _wcsnset_s size 6 count 0: 0 errno 0: 61 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 6 count 2: 0 errno 0: 2a 00 2a 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 6 count 3: 0 errno 0: 2a 00 2a 00 2a 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 6 count 9: 0 errno 0: 2a 00 2a 00 2a 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 4 count 0: 0 errno 0: 61 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 4 count 2: 0 errno 0: 2a 00 2a 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 4 count 3: 0 errno 0: 2a 00 2a 00 2a 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 4 count 9: 0 errno 0: 2a 00 2a 00 2a 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 3 count 0: 22 errno 22: 00 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 3 count 2: 22 errno 22: 00 00 2a 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 3 count 3: 22 errno 22: 00 00 2a 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 3 count 9: 22 errno 22: 00 00 2a 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 2 count 0: 22 errno 22: 00 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 2 count 2: 22 errno 22: 00 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 2 count 3: 22 errno 22: 00 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 2 count 9: 22 errno 22: 00 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 0 count 0: 22 errno 22: 61 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 0 count 2: 22 errno 22: 61 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 0 count 3: 22 errno 22: 61 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s size 0 count 9: 22 errno 22: 61 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsnset_s NULL: 22 errno 22
+strings msvcrt.dll _wcsset_s size 6: 0 errno 0: 2a 00 2a 00 2a 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsset_s size 4: 0 errno 0: 2a 00 2a 00 2a 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsset_s size 3: 22 errno 22: 00 00 2a 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsset_s size 2: 22 errno 22: 00 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsset_s size 0: 22 errno 22: 61 00 62 00 63 00 00 00 7a 00 7a 00
+strings msvcrt.dll _wcsset_s NULL: 22 errno 22
+strings msvcrt.dll _atof_l "1.5": 3ff8000000000000 errno 0
+strings msvcrt.dll _atof_l " 1.5x": 3ff8000000000000 errno 0
+strings msvcrt.dll _atof_l "1e3": 408f400000000000 errno 0
+strings msvcrt.dll _atof_l "1,5": 3ff0000000000000 errno 0
+strings msvcrt.dll _atof_l "-0": 8000000000000000 errno 0
+strings msvcrt.dll _atof_l "abc": 0000000000000000 errno 0
+strings msvcrt.dll _atof_l "": 0000000000000000 errno 0
+strings msvcrt.dll _atof_l "1e400": 7ff0000000000000 errno 0
+strings msvcrt.dll _atof_l ".5": 3fe0000000000000 errno 0
+strings msvcrt.dll _atof_l "+2.": 4000000000000000 errno 0
+strings ucrtbase.dll _atof_l "0x10": 4030000000000000 errno 0
+strings ucrtbase.dll _atof_l "inf": 7ff0000000000000 errno 0
+strings msvcrt.dll _logb 3ff0000000000000: 0000000000000000 errno 0
+strings msvcrt.dll _logb 4000000000000000: 3ff0000000000000 errno 0
+strings msvcrt.dll _logb 4008000000000000: 3ff0000000000000 errno 0
+strings msvcrt.dll _logb 3fe0000000000000: bff0000000000000 errno 0
+strings msvcrt.dll _logb 0000000000000000: fff0000000000000 errno 34
+strings msvcrt.dll _logb 8000000000000000: fff0000000000000 errno 34
+strings msvcrt.dll _logb c020000000000000: 4008000000000000 errno 0
+strings msvcrt.dll _logb 7ff0000000000000: 7ff0000000000000 errno 0
+strings msvcrt.dll _logb fff0000000000000: fff0000000000000 errno 0
+strings msvcrt.dll _logb 7ff8000000000000: 7ff8000000000000 errno 33
+strings msvcrt.dll _logb 7ff0000000000001: 7ff8000000000001 errno 33
+strings msvcrt.dll _logb 0000000000000001: c090c80000000000 errno 0
+strings msvcrt.dll _logb 000fffffffffffff: c08ff80000000000 errno 0
+strings msvcrt.dll _logb 0010000000000000: c08ff00000000000 errno 0
+strings msvcrt.dll _logb 7fefffffffffffff: 408ff80000000000 errno 0
+strings msvcrt.dll _logb 4090000000000000: 4024000000000000 errno 0
+strings msvcrt.dll _logb 3f50000000000000: c024000000000000 errno 0
+strings msvcrt.dll _logb 4024000000000000: 4008000000000000 errno 0
+strings ucrtbase.dll logb 3ff0000000000000: 0000000000000000 errno 0
+strings ucrtbase.dll logb 0000000000000000: fff0000000000000 errno 34
+strings ucrtbase.dll logb 8000000000000000: fff0000000000000 errno 34
+strings ucrtbase.dll logb 7ff0000000000000: 7ff0000000000000 errno 0
+strings ucrtbase.dll logb fff0000000000000: 7ff0000000000000 errno 0
+strings ucrtbase.dll logb 7ff8000000000000: 7ff8000000000000 errno 0
+strings ucrtbase.dll logb 0000000000000001: c090c80000000000 errno 0
+strings ucrtbase.dll logb 7fefffffffffffff: 408ff80000000000 errno 0
+stringtold msvcrt.dll __STRINGTOLD "1" flags 0: 0 end 1: 00 00 00 00 00 00 00 80 ff 3f 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1.5" flags 0: 0 end 3: 00 00 00 00 00 00 00 c0 ff 3f 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "0" flags 0: 0 end 1: 00 00 00 00 00 00 00 00 00 00 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "-2" flags 0: 0 end 2: 00 00 00 00 00 00 00 80 00 c0 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1e400" flags 0: 0 end 5: e6 f9 9f cb c8 3f 76 da 2f 45 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1e5000" flags 0: 0x2 end 6: 00 00 00 00 00 00 00 80 ff 7f 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1e-5000" flags 0: 0 end 7: 00 00 00 00 00 00 00 00 00 00 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "abc" flags 0: 0x4 end 0: 00 00 00 00 00 00 00 00 00 00 5a 5a
+stringtold msvcrt.dll __STRINGTOLD " 12x" flags 0: 0 end 3: 00 00 00 00 00 00 00 c0 02 40 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "inf" flags 0: 0x4 end 0: 00 00 00 00 00 00 00 00 00 00 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "0x10" flags 0: 0 end 1: 00 00 00 00 00 00 00 00 00 00 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "" flags 0: 0x4 end 0: 00 00 00 00 00 00 00 00 00 00 5a 5a
+stringtold msvcrt.dll __STRINGTOLD ".5" flags 0: 0 end 2: 00 00 00 00 00 00 00 80 fe 3f 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "+2.e1" flags 0: 0 end 5: 00 00 00 00 00 00 00 a0 03 40 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1d2" flags 0: 0 end 3: 00 00 00 00 00 00 00 c8 05 40 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "123456789012345678901234567890" flags 0: 0 end 30: 77 f0 b9 61 fb 87 74 c7 5f 40 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "-0" flags 0: 0 end 2: 00 00 00 00 00 00 00 00 00 80 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1e" flags 0: 0 end 1: 00 00 00 00 00 00 00 80 ff 3f 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1e+" flags 0: 0 end 1: 00 00 00 00 00 00 00 80 ff 3f 5a 5a
+stringtold msvcrt.dll __STRINGTOLD "1" flags 1: 0 end 1: 00 00 00 00 00 00 00 80 ff 3f 5a 5a
+temporary msvcrt.dll process 2308 (0x904)
+temporary msvcrt.dll tmpnam 0: \s284.
+temporary msvcrt.dll tmpnam 1: \s284.1
+temporary msvcrt.dll tmpnam 2: \s284.2
+temporary msvcrt.dll tmpnam 31: \s284.v
+temporary msvcrt.dll tmpnam 32: \s284.10
+temporary msvcrt.dll tmpnam 33: \s284.11

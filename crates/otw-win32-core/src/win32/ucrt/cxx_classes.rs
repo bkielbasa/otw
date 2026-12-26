@@ -290,6 +290,16 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     }
 }
 
+/// The block the loader left for the vtable a program imports by name
+/// (`at` its first function, room for the pointer before it) becomes
+/// `class`'s (#2328).
+pub(crate) fn adopt(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: Class, at: u32) {
+    if state(ctx, |s| s.statics.contains_key("cxx built")) {
+        return;
+    }
+    state(ctx, |s| s.statics.insert(key("table", class), at - memory.ptr_size()));
+}
+
 /// The address of `class`'s vtable (its first function).
 pub(crate) fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: Class) -> u64 {
     build(ctx, memory);

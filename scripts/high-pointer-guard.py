@@ -1081,6 +1081,9 @@ GUARDED = {
     # The C runtimes' C++ run-time functions (#2327).
     "__RTtypeid", "__RTCastToVoid", "__RTDynamicCast", "__unDName", "__unDNameEx", "__std_type_info_name",
     "__std_type_info_compare", "__std_type_info_hash", "__std_type_info_destroy_list",
+    # The counted multibyte copies and the bounded fills (#2328).
+    "_mbsncpy_s", "_mbsnbcpy_s", "_mbsnlen", "_mbscmp_l", "_mbsnextc_l", "_mbccpy_s", "_strnset_s", "_strset_s",
+    "_wcsnset_s", "_wcsset_s", "_atof_l", "__STRINGTOLD",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

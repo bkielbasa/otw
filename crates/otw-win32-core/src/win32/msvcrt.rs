@@ -36,6 +36,8 @@ pub use x86_more::x87_native;
 // More of its variables (#2256).
 mod vars;
 pub(crate) use vars::get_environ;
+pub(crate) use vars::fill_imported;
+pub use vars::{fills_at_first_call, IMPORTED_BLOCKS};
 
 /// Whether `dll` is MSVCRT.DLL.
 pub fn is_msvcrt(dll: &str) -> bool {
@@ -91,8 +93,9 @@ fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__p__wcmdln" | "__p___initenv" | "__p___winitenv" | "_crt_debugger_hook" | "__lconv_init"
         | "_endthread" | "__iob_func" | "__p__timezone" | "__p__daylight" | "__p__dstbias" => 0,
-        "_get_environ" | "_get_wenviron" => 1,
+        "_get_environ" | "_get_wenviron" | "tmpnam" | "_wtmpnam" => 1,
         "wcstok" => 2,
+        "__STRINGTOLD" => 4,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_wcsupr" | "_wtol" => 1,
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" => 2,
         "_itow" | "_beginthread" => 3,
@@ -200,6 +203,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// Call an MSVCRT function from 32-bit code.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
     let text = name.as_str()?;
+    vars::fill_imported(ctx, memory);
     let wide_args: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
     if ucrt::member_arg_count(text).is_some() {
         // `__thiscall`: the function removes its arguments (and `this`,
@@ -257,6 +261,13 @@ fn locale_printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: ucrt::runtim
 fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::cdecl(value));
     match name {
+        // MSVCRT's names for temporary files are in "\" and count from
+        // nothing, and it alone reads a `long double` (#2328).
+        "tmpnam" | "_wtmpnam" => ok(ucrt::msvcrt_tmpnam(ctx, memory, args[0].into(), name == "_wtmpnam") as u32),
+        "__STRINGTOLD" => {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            ok(ucrt::stringtold(memory, &wide) as u32)
+        }
         // MSVCRT knows fewer names than the UCRT (#796).
         "_create_locale" => {
             if args[1] != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1]))) {
@@ -620,6 +631,8 @@ pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> O
     } else {
         let value = match data {
             DataImport::Value(value) => value,
+            // (`vars::variable` has answered each of them.)
+            DataImport::Zeroed { .. } => return None,
             DataImport::CommandLine => ctx.command_line_va,
             DataImport::WideArguments => wide_globals(ctx, memory).argv,
             DataImport::EmptyList => wide_globals(ctx, memory).environment_block,
@@ -688,6 +701,13 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         // vlc_strerror_c) index themselves for an errno below the count.
         "_sys_errlist" => DataImport::Strings(crate::win32::ucrt::ERROR_MESSAGES),
         "_sys_nerr" => DataImport::Value(crate::win32::ucrt::ERROR_MESSAGES.len() as u32),
+        // What the runtime fills in at the program's first call into it
+        // (`vars::fill_imported`, #2328): the system's version, the table
+        // `_setmbcp` changes, and the C++ classes' vtables (#2327), each
+        // with room for the pointer before it.
+        "_osver" | "_winver" | "_winmajor" | "_winminor" | "_osplatform" => DataImport::Zeroed { before: 0, size: 4 },
+        "_mbctype" => DataImport::Zeroed { before: 0, size: 257 },
+        _ if ucrt::exported_vtable(name).is_some() => DataImport::Zeroed { before: 8, size: 16 },
         _ => return None,
     })
 }

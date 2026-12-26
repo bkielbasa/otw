@@ -100,6 +100,23 @@ fn temp_folder(ctx: &ApiContext, asked: &str) -> String {
     }
 }
 
+/// MSVCRT's `tmpnam(buffer)` and `_wtmpnam` (#2328): `\s`, the process's
+/// number in base 32 and a '.', then nothing the first time and the
+/// count of the calls before in base 32 after (`\s284.`, `\s284.1`, ...
+/// `\s284.v`, `\s284.10`: `cxx2327.c`, `temporary`), in the buffer or in
+/// the runtime's own.
+pub(crate) fn msvcrt_tmpnam(ctx: &ApiContext, memory: &mut dyn GuestMemory, buffer: u64, wide: bool) -> u64 {
+    let calls = static_block(ctx, memory, "msvcrt tmpnam calls", 4);
+    let before = memory.read_u32(calls).unwrap_or(0);
+    let _ = memory.write_u32(calls, before.wrapping_add(1));
+    let pid = ctx.shared.borrow().pid;
+    let number = if before == 0 { String::new() } else { base32(before) };
+    let units = units_of(&format!("\\s{}.{number}", base32(pid)), wide);
+    let at = if buffer != 0 { buffer } else { u64::from(static_block(ctx, memory, if wide { "wtmpnam" } else { "tmpnam" }, 600)) };
+    write_units(memory, at, &units, wide, true);
+    at
+}
+
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);

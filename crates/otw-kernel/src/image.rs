@@ -141,10 +141,11 @@ fn place_data_imports(
                 }
                 put(&mut main.memory, &bytes)
             }
+            DataImport::Zeroed { before, size } => put(&mut main.memory, &vec![0; (before + size) as usize]) + before,
         };
-        // An array (`_sys_errlist`) is the variable itself; the others
-        // are one value.
-        let variable = if let DataImport::Strings(_) = data { value } else { put(&mut main.memory, &word(value)) };
+        // An array (`_sys_errlist`) and a block are the variable itself;
+        // the others are one value.
+        let variable = if let DataImport::Strings(_) | DataImport::Zeroed { .. } = data { value } else { put(&mut main.memory, &word(value)) };
         // The slot, in whichever module imports it (a DLL's as well: VLC's
         // libvlccore indexes `_sys_errlist` itself).
         let within = |module: &MappedModule| {
@@ -393,6 +394,7 @@ mod tests {
                 "_sys_errlist" => Some(DataImport::Strings(&["No error", "Operation not permitted"])),
                 "_sys_nerr" => Some(DataImport::Value(2)),
                 "_pgmptr" => Some(DataImport::ProgramPath),
+                "_mbctype" => Some(DataImport::Zeroed { before: 8, size: 257 }),
                 _ => None,
             }
         }
@@ -428,6 +430,7 @@ mod tests {
             entry("__argc", 0x10C, 4),
             entry("printf", 0x110, 5),
             entry("_wpgmptr", 0x114, 6),
+            entry("_mbctype", 0x118, 7),
         ];
         let command_line_va = base + main.memory.len() as u32;
         let text = "\"C:\\SETUP.EXE\" /S";
@@ -459,6 +462,14 @@ mod tests {
         assert_eq!(program_of("C:\\A.EXE -x"), "C:\\A.EXE");
         // A function keeps its slot.
         assert_eq!(read(m, base, base + 0x110), function_slot);
+        // A block for the subsystem to fill in: the slot points past the
+        // room in front of it, all of it zero and inside the image's
+        // memory.
+        let block = read(m, base, base + 0x118);
+        let at = (block - base) as usize;
+        assert!(at >= 8 && m.len() >= at + 257);
+        assert!(m[at - 8..at + 257].iter().all(|&b| b == 0));
+        assert!(block > program, "after what was placed before it");
     }
 
     /// The command line is kept whole for the wide (UTF-16) readers and in

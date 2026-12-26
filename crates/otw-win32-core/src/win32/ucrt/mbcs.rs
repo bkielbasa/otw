@@ -330,7 +330,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let characters = characters(page, &text);
             let first = characters.iter().any(|&(at, length)| length == 2 && at == index)
                 || (lead(page, text.get(index).copied().unwrap_or(0)) && index + 1 == text.len() && characters.iter().all(|&(at, length)| at + length <= index));
-            let second = characters.iter().any(|&(at, length)| length == 2 && at + 1 == index);
+            // (The NUL after a lead byte that ends the string is its second
+            // byte: `cxx2327.c`, `_ismbstrail past the end`, #2328.)
+            let read: usize = characters.iter().map(|&(_, length)| length).sum();
+            let second = characters.iter().any(|&(at, length)| length == 2 && at + 1 == index)
+                || (read < text.len() && index == text.len());
             truth(if name == "_ismbslead" { first } else { second })
         }
         "_mbsrev" => {
@@ -371,6 +375,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         _ => return None,
     };
     Some(ApiOutcome::wide(value, count))
+}
+
+/// The block the loader left for the `_mbctype` a program imports by
+/// name becomes the table (#2328).
+pub(crate) fn adopt(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
+    state(ctx, |s| s.statics.insert("mbctype".into(), at));
+    let _ = memory.write_bytes(at, &table(current(ctx)));
 }
 
 /// The address of MSVCRT's `_mbctype` table, kept as `_setmbcp` changes

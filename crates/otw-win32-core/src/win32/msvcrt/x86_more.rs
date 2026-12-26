@@ -35,6 +35,8 @@ pub(super) fn x87(name: &str) -> bool {
         "sqrt" | "floor" | "ceil" | "pow" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "exp"
             | "log" | "log10" | "fabs" | "fmod" | "sinh" | "cosh" | "tanh" | "_hypot" | "_copysign" | "_isnan"
             | "_finite" | "_fpclass" | "ldexp" | "frexp" | "modf"
+            // (#2328.)
+            | "_logb" | "_atof_l"
     )
 }
 

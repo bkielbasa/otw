@@ -140,8 +140,9 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "__iob_func" | "__p___initenv" | "__p___winitenv" | "__p__acmdln" | "__p__wcmdln" | "__lconv_init"
         | "_crt_debugger_hook" => 0,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" | "_get_environ"
-        | "_get_wenviron" => 1,
+        | "_get_wenviron" | "tmpnam" | "_wtmpnam" => 1,
         "wcstok" => 2,
+        "__STRINGTOLD" => 4,
         "wcscat" | "wcsspn" | "wcscspn" | "iswctype" | "_setjmp" | "setjmp" | "longjmp" | "_setjmpex" | "_XcptFilter" => 2,
         "wcsncat" | "_assert" | "__dllonexit" => 3,
         "_filbuf" => 1,
@@ -190,6 +191,7 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
 
 /// Call an MSVCRT function from 64-bit code.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    crate::win32::msvcrt::fill_imported(ctx, memory);
     let outcome = dispatch(ctx, memory, name, a);
     if std::env::var_os("OTW_TRACE_MSVCRT").is_some() {
         eprintln!("[msvcrt] {name} {:x?} -> {:x?}", &a[..a.len().min(4)], outcome.and_then(|o| o.wide));
@@ -265,6 +267,10 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         // holds (#2256).
         "wcstok" => ok(ucrt::wcstok_static(ctx, memory, arg(0), arg(1))),
         "_get_environ" | "_get_wenviron" => ok(crate::win32::msvcrt::get_environ(ctx, memory, name, arg(0))),
+        // MSVCRT's names for temporary files are in "\" and count from
+        // nothing, and it alone reads a `long double` (#2328).
+        "tmpnam" | "_wtmpnam" => ok(ucrt::msvcrt_tmpnam(ctx, memory, arg(0), name == "_wtmpnam")),
+        "__STRINGTOLD" => ok(ucrt::stringtold(memory, a)),
         // MSVCRT's `_fmode` starts as 0 (the UCRT's as _O_TEXT), and its
         // `_setmode` calls UTF-8 _O_WTEXT too (#942, crtlocale.c's
         // streams).
