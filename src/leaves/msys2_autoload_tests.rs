@@ -97,7 +97,7 @@ const MISSING: &[&str] = &[
     "advapi32.dll!LsaStorePrivateData", "advapi32.dll!RegOpenUserClassesRoot",
     "iphlpapi.dll!GetIfEntry", "iphlpapi.dll!GetIpForwardTable", "iphlpapi.dll!GetTcpTable", "iphlpapi.dll!GetTcp6Table",
     "iphlpapi.dll!GetUdpTable",
-    "ntdll.dll!NtMapViewOfSectionEx", "ntdll.dll!RtlSetProcessPlaceholderCompatibilityMode",
+    "ntdll.dll!RtlSetProcessPlaceholderCompatibilityMode",
     "wldap32.dll!ldap_bind_s", "wldap32.dll!ldap_count_entries", "wldap32.dll!ldap_count_valuesW",
     "wldap32.dll!ldap_first_entry", "wldap32.dll!ldap_get_next_page_s", "wldap32.dll!ldap_get_valuesW",
     "wldap32.dll!ldap_get_values_lenW", "wldap32.dll!ldap_initW", "wldap32.dll!ldap_msgfree", "wldap32.dll!ldap_next_entry",
