@@ -16,7 +16,7 @@ use crate::win32::unicode;
 /// font file loader whose streams hand out the fonts' bytes. Its COM
 /// objects live in `memory`; their methods are "at" addresses that
 /// `call_guest_at` recognises, with every call noted.
-struct Program {
+pub(super) struct Program {
     memory: Sparse,
     /// The fonts' bytes, by the program's key (one byte).
     fonts: Vec<Vec<u8>>,
@@ -33,14 +33,14 @@ struct Program {
 }
 
 #[derive(Clone, Copy)]
-enum Given {
+pub(super) enum Given {
     Key(u8),
     Ours(u64),
 }
 
 /// Where the program's objects are: each is its vtable's address, a
 /// key byte after it; methods are at METHODS + kind * 0x100 + slot.
-const COLLECTION_LOADER: u32 = 0x1_0000;
+pub(super) const COLLECTION_LOADER: u32 = 0x1_0000;
 const ENUMERATOR: u32 = 0x1_1000;
 const FILE_LOADER: u32 = 0x1_2000;
 const STREAM: u32 = 0x1_3000;
@@ -61,7 +61,7 @@ const KINDS_OF_PROGRAM: [(&str, u32, &[&str]); 5] = [
 ];
 
 impl Program {
-    fn new(ptr_size: u32, fonts: Vec<Vec<u8>>, files: Vec<Given>) -> Self {
+    pub(super) fn new(ptr_size: u32, fonts: Vec<Vec<u8>>, files: Vec<Given>) -> Self {
         let mut program = Program { memory: Sparse::new(ptr_size), fonts, files, position: 0, calls: Vec::new(), refs: HashMap::new(), fail: None };
         for (kind, (_, at, _)) in KINDS_OF_PROGRAM.iter().enumerate() {
             let table = VTABLES + kind as u32 * 0x100;
@@ -179,12 +179,12 @@ fn three_fonts() -> Vec<Vec<u8>> {
     ["Caladea-Regular.ttf", "Caladea-Bold.ttf", "Gelasio-Regular.ttf"].iter().map(|n| committed_font(n)).collect()
 }
 
-fn dw(ctx: &ApiContext, memory: &mut Program, name: &str, args: &[u64]) -> u64 {
+pub(super) fn dw(ctx: &ApiContext, memory: &mut Program, name: &str, args: &[u64]) -> u64 {
     super::call(ctx, memory, name, args).and_then(|o| o.wide).unwrap_or_else(|| panic!("{name} not handled"))
 }
 
 /// The factory, with the program's collection and file loaders registered.
-fn factory_with_loaders(ctx: &ApiContext, m: &mut Program) -> u64 {
+pub(super) fn factory_with_loaders(ctx: &ApiContext, m: &mut Program) -> u64 {
     assert_eq!(dw(ctx, m, "DWriteCreateFactory", &[0, 0, 0x100]), S_OK);
     let factory = m.read_ptr(0x100).unwrap();
     assert_eq!(dw(ctx, m, "DW_Factory_RegisterFontCollectionLoader", &[factory, u64::from(COLLECTION_LOADER)]), S_OK);

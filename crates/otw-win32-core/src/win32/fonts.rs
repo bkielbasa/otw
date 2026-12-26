@@ -20,7 +20,11 @@ mod files;
 #[cfg(test)]
 mod files_tests;
 mod index;
+mod names;
+#[cfg(test)]
+mod names_tests;
 pub use files::{Disk, FontFiles};
+pub use names::name_table_with_families;
 use index::Stamp;
 
 #[derive(Debug)]

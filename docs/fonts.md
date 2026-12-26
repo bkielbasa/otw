@@ -73,6 +73,16 @@ family metrics are the stand-in's), all in
    first is always one of the set; the others are what a folder named in
    `OTW_FONT_DIRS` may have.
 
+A program may check the font it was given: Chromium (VS Code, Electron)
+finds "Consolas" in DirectWrite's system collection, reads the family's
+file itself, hands it back through its own font file loader and keeps the
+font only if a family name in its `name` table is "Consolas". So the
+`name` table DirectWrite hands out (`TryGetFontTable`) of a stand-in lists
+the Windows families it stands for as further family names after its own
+(`fonts/names.rs`), for a face of the system collection and for a file of
+the set that a program loaded itself (#2364). The files on disk are
+unchanged.
+
 Bare metal reads `C:\WINDOWS\FONTS`. The runner on a host (tests,
 `otw-vm --run`) reads the same files from `fonts/`, never the host's own
 fonts, so text is laid out alike everywhere and a click a test makes on a

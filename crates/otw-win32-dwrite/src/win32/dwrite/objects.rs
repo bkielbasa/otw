@@ -240,12 +240,32 @@ pub(super) fn face_data(ctx: &ApiContext, db: &FontDb, face: usize) -> std::sync
     db.cached_face_data(face).unwrap_or_else(|| crate::win32::slow::blocking(ctx, || db.face_data(face)))
 }
 
+/// The `name` table of a face that stands in for Windows families, with
+/// their names added (`fonts::name_table_with_families`): a face of the
+/// system's set, and one of a set made of a system font's file that the
+/// program read itself. Chromium finds "Consolas" in the system
+/// collection, loads the family's file through its own font file loader
+/// and keeps the font only if its `name` table says "Consolas" (#2364).
+/// None for any other face: its table is handed out as it is.
+fn windows_name_table(ctx: &ApiContext, set: usize, db: &FontDb, face: usize, table: &[u8]) -> Option<Vec<u8>> {
+    let system = fonts::db();
+    let stand_in = if set == SYSTEM {
+        face
+    } else {
+        let info = db.faces.get(face)?;
+        let bytes = db.file_data(info.file);
+        crate::win32::slow::blocking(ctx, || system.face_of_bytes(&bytes, info.index))?
+    };
+    fonts::name_table_with_families(table, &system.windows_names(stand_in))
+}
+
 /// Font table `tag` of `face` in guest memory: (address, length), or None
 /// when the face has no such table. Copied once per process and font-file
 /// place (faces of a collection share tables), then handed out again.
 pub(super) fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &FontDb, face: usize, tag: &[u8; 4]) -> Option<(u32, u32)> {
     let (at, table) = table_of(ctx, db, face, tag)?;
-    let table = table.as_slice();
+    let named = if tag == b"name" { windows_name_table(ctx, set, db, face, &table) } else { None };
+    let table = named.as_deref().unwrap_or(table.as_slice());
     let key = (set, db.faces[face].file, at, table.len());
     if let Some(&copied) = ctx.shared.borrow().ext.get::<State>().tables.get(&key) {
         return Some(copied);

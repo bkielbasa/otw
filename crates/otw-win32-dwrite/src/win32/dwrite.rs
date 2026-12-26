@@ -46,6 +46,8 @@ mod wide32_tests;
 #[cfg(test)]
 mod loader_tests;
 #[cfg(test)]
+mod names_tests;
+#[cfg(test)]
 mod face_tests;
 #[cfg(test)]
 mod colour_tests;
