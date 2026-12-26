@@ -1258,7 +1258,10 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         };
         with_state(ctx, dialog, |s| (s.size, s.track) = ((w, h), track));
         let left = kept.as_ref().filter(|_| item).and_then(|client| filedlg_kept::places(ctx, client).of(request.save));
-        filedlg_place::settle(ctx, memory, dialog, placed_by, item, left);
+        // (A sizable Explorer-style one comes up as the last one closed.)
+        if item || !sized::settle(ctx, memory, dialog, placed_by, request.explorer() && flags & OFN_ENABLESIZING != 0) {
+            filedlg_place::settle(ctx, memory, dialog, placed_by, item, left);
+        }
     }
     if custom {
         notify(ctx, memory, dialog, CDN_INITDONE);
@@ -2414,6 +2417,11 @@ pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
     bars::forget(ctx, dialog);
     view::forget(ctx, dialog);
     look::forget(ctx, dialog);
+    // (An Explorer-style dialog that is no item dialog leaves its place
+    // and size to the program's next sizable one, `filedlg_sized`.)
+    if explorer(state.flags) && !state.item && !state.split {
+        sized::closed(ctx, dialog, state.placed_by);
+    }
     if let (true, Some(client)) = (state.item, &state.kept) {
         let rect = place(ctx, dialog);
         if rect.2 > 0 && rect.3 > 0 {
@@ -2456,6 +2464,10 @@ pub mod view;
 /// Look in's rows (#2408).
 #[path = "filedlg_look.rs"]
 pub mod look;
+
+/// The size and place a dialog leaves to the next (#2360).
+#[path = "filedlg_sized.rs"]
+pub mod sized;
 
 /// A name typed in the list that is there already (#2408).
 #[path = "filedlg_rename.rs"]

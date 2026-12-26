@@ -174,12 +174,14 @@ fn a_file_dialog_is_sized_no_smaller_than_windows_lets_it() {
             } else {
                 assert_ne!(info.min_track, (w, h), "a dialog that cannot be sized says nothing");
             }
-            // An Explorer-style dialog keeps no place.
+            // A sizable Explorer-style dialog comes up where the last
+            // one closed; one that cannot be sized as itself (#2360,
+            // `filedlg_sized`).
             user::set_window_pos(&ctx, &mut memory, dialog, 0, 50, 60, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
             finish(&ctx, dialog);
             user::destroy_window(&ctx, &mut memory, dialog);
             let dialog = open(&ctx, &mut memory, &request, 0).unwrap().0;
-            assert_eq!(place(&ctx, dialog), (0, 0, w, h));
+            assert_eq!(place(&ctx, dialog), if sizing != 0 { (50, 60, w, h) } else { (0, 0, w, h) });
             finish(&ctx, dialog);
             user::destroy_window(&ctx, &mut memory, dialog);
         }
