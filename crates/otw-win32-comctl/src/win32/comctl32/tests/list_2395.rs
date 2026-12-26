@@ -23,10 +23,6 @@ use super::super::listview_scroll::revealed;
 const V6: &str = include_str!("../../testdata/lv2398iconv6-windows.txt");
 
 const LVS_SHOWSELALWAYS: u32 = 0x8;
-/// Known, #2410: the two steps whose key goes to another item on
-/// Windows than in OTW (End in the icon view to item 42, the first of
-/// the last row; Page Down in the list view to item 33). Left out.
-const OTHER_ITEM: [&str; 2] = ["icon-keys key 35", "list-keys key 34"];
 
 /// A "create", its list's height and its steps: (the line, the
 /// notifications under it, the state after it).
@@ -128,9 +124,7 @@ fn replay(ptr_size: u32, v6: bool, part: &Part) -> Vec<String> {
         }
         let ours = place(&ctx, program, list, shown);
         let told = scrolls(program);
-        if OTHER_ITEM.contains(line) {
-            // (Left out: see `OTHER_ITEM`.)
-        } else if !v6 {
+        if !v6 {
             // Version 5 sends neither.
             if !told.is_empty() {
                 wrong.push(format!("{what}: {line}: {told:?}"));

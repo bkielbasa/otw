@@ -614,18 +614,20 @@ pub(super) fn grid_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32)
 ///
 /// An icon view's page is its whole rows in version 5 (196 high: two
 /// rows of 75, eleven of 17) and the nearest number of them in version
-/// 6 (three rows of 75, ten of 19); a list view's the columns its
-/// client area shows any of (two of 160 in 316, three in 396). lv2325.c
-/// "keys"; the two heights and the two widths are all that was
-/// measured of the rounding.
+/// 6 (three rows of 75, ten of 19; lv2325.c "keys": the two heights
+/// are all that was measured of the rounding); a list view's the
+/// columns its client area shows, a third of the last one at least
+/// (`list_page_columns`, #2410). Home and End of the icon views go by
+/// the items' places too (`end_towards`, #2410).
 pub(super) fn icon_key(ctx: &ApiContext, hwnd: u32, vk: u32, focused: Option<usize>) -> Option<Option<usize>> {
-    use crate::win32::listselect::{VK_DOWN, VK_LEFT, VK_NEXT, VK_PRIOR, list_page, nearest_towards, page_towards};
+    use crate::win32::listselect::{VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, end_towards, list_page, list_page_columns, nearest_towards, page_towards};
     let from = focused?;
     let view = view_of(ctx, hwnd);
     let (count, kept) = with_list(ctx, hwnd, |list| (list.items.len(), !list.items.is_virtual()));
     let page = matches!(vk, VK_PRIOR | VK_NEXT);
+    let ends = matches!(vk, VK_HOME | VK_END);
     let icons = matches!(view, LVS_ICON | LVS_SMALLICON);
-    if !kept || from >= count || !(page && view == LVS_LIST || icons && (page || (VK_LEFT..=VK_DOWN).contains(&vk))) {
+    if !kept || from >= count || !(page && view == LVS_LIST || icons && (page || ends || (VK_LEFT..=VK_DOWN).contains(&vk))) {
         return None;
     }
     if icons {
@@ -636,16 +638,34 @@ pub(super) fn icon_key(ctx: &ApiContext, hwnd: u32, vk: u32, focused: Option<usi
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     let cell = (layout.cell.0.max(1), layout.cell.1.max(1));
     if view == LVS_LIST {
-        let columns = ((layout.size.0 + cell.0 - 1) / cell.0).max(1) as usize;
+        let columns = list_page_columns(layout.size.0, cell.0);
         return Some(Some(list_page(count, (layout.per_line as usize).max(1), columns, from, vk)));
     }
     let places: Vec<(i32, i32)> = (0..count).map(|index| layout.point(index)).collect();
+    // (Home and End by the items' places, the same from every item,
+    // #2410.)
+    if ends {
+        return Some(end_towards(&places, vk, layout.row_apart()));
+    }
     if !page {
         return Some(nearest_towards(&places, from, vk));
     }
     let themed = ctx.shared.borrow().uxtheme.themed;
     let rows = if themed { (2 * layout.size.1 + cell.1) / (2 * cell.1) } else { layout.size.1 / cell.1 };
-    Some(page_towards(&places, from, vk, rows.max(1) * cell.1, themed))
+    let page = rows.max(1) * cell.1;
+    // (Version 6's page above or under every item is where Home and
+    // End go: lv2410.c "keys", large icons with no images, Page Down
+    // from item 38 of 45 is item 42, the first of the last row.)
+    if themed {
+        let to = places[from].1 + if vk == VK_NEXT { page } else { -page };
+        if places.iter().all(|place| to > place.1) {
+            return Some(end_towards(&places, VK_END, layout.row_apart()));
+        }
+        if places.iter().all(|place| to < place.1) {
+            return Some(end_towards(&places, VK_HOME, layout.row_apart()));
+        }
+    }
+    Some(page_towards(&places, from, vk, page, themed))
 }
 
 pub(super) fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {

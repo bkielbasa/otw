@@ -1,0 +1,27 @@
+# scripts/windows-oracle/lv2410.c, section "keys", comctl32 5.82 (no manifest), Windows Server 2025 x64, GitHub Actions run 51939081007 (2026-12-26, branch ci-2410): eight widths of the "list pages" of columns of 96, three counts of three of the "ends" lists and one of the placed ones.
+keys:
+  list pages column 0 images 0 count 60
+  (next from 0, next from 13, prior from the last, prior from 40)
+    client 116 179 item 96 16 per column 11 per page 11: 11@top11 24@top22 48@top44 29@top22
+    client 128 179 item 96 16 per column 11 per page 11: 22@top22 35@top33 37@top33 18@top11
+    client 212 179 item 96 16 per column 11 per page 22: 22@top11 35@top22 37@top33 18@top11
+    client 224 179 item 96 16 per column 11 per page 22: 33@top22 46@top33 26@top22 7@top0
+    client 308 179 item 96 16 per column 11 per page 33: 33@top11 46@top22 26@top22 7@top0
+    client 320 179 item 96 16 per column 11 per page 33: 44@top22 57@top33 15@top11 7@top0
+    client 404 179 item 96 16 per column 11 per page 44: 44@top11 57@top22 15@top11 7@top0
+    client 416 179 item 96 16 per column 11 per page 44: 55@top22 57@top22 4@top0 7@top0
+  ends icon (from: end home)
+    count 36 per row 7: 0: 35@0,59 0@0,0 1: 35@0,59 0@0,0 3: 35@0,59 0@0,0 6: 35@0,59 0@0,0 18: 35@0,59 0@0,0 34: 35@0,59 0@0,0 35: 35@0,59 0@0,0
+    count 38 per row 7: 0: 35@0,59 0@0,0 1: 35@0,59 0@0,0 3: 35@0,59 0@0,0 6: 35@0,59 0@0,0 19: 35@0,59 0@0,0 36: 35@0,59 0@0,0 37: 35@0,59 0@0,0
+    count 45 per row 7: 0: 42@0,102 0@0,0 1: 42@0,102 0@0,0 3: 42@0,102 0@0,0 6: 42@0,102 0@0,0 22: 42@0,102 0@0,0 43: 42@0,102 0@0,0 44: 42@0,102 0@0,0
+  ends icon-images (from: end home)
+    count 36 per row 4: 0: 35@0,459 0@0,0 1: 35@0,459 0@0,0 3: 35@0,459 0@0,0 6: 35@0,459 0@0,0 18: 35@0,459 0@0,0 34: 35@0,459 0@0,0 35: 35@0,459 0@0,0
+    count 38 per row 4: 0: 37@0,534 0@0,0 1: 37@0,534 0@0,0 3: 37@0,534 0@0,0 6: 37@0,534 0@0,0 19: 37@0,534 0@0,0 36: 37@0,534 0@0,0 37: 37@0,534 0@0,0
+    count 45 per row 4: 0: 44@0,684 0@0,0 1: 44@0,684 0@0,0 3: 44@0,684 0@0,0 6: 44@0,684 0@0,0 22: 44@0,684 0@0,0 43: 44@0,684 0@0,0 44: 44@0,684 0@0,0
+  ends small (from: end home)
+    count 36 per row 3: 0: 35@0,0 0@0,0 1: 35@0,0 0@0,0 3: 35@0,0 0@0,0 6: 35@0,0 0@0,0 18: 35@0,0 0@0,0 34: 35@0,0 0@0,0 35: 35@0,0 0@0,0
+    count 38 per row 3: 0: 37@0,12 0@0,0 1: 37@0,12 0@0,0 3: 37@0,12 0@0,0 6: 37@0,12 0@0,0 19: 37@0,12 0@0,0 36: 37@0,12 0@0,0 37: 37@0,12 0@0,0
+    count 45 per row 3: 0: 44@0,44 0@0,0 1: 44@0,44 0@0,0 3: 44@0,44 0@0,0 6: 44@0,44 0@0,0 22: 44@0,44 0@0,0 43: 44@0,44 0@0,0 44: 44@0,44 0@0,0
+  ends large placed low (from: end home)
+    places: 250,150 150,20 21,2 80,90 200,100 30,140
+    0: 0@0,7 2@0,0 1: 0@0,7 2@0,0 2: 0@0,7 2@0,0 3: 0@0,7 2@0,0 4: 0@0,7 2@0,0 5: 0@0,7 2@0,0

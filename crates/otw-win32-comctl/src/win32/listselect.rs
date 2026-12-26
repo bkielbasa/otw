@@ -307,9 +307,65 @@ pub fn page_towards(places: &[(i32, i32)], from: usize, vk: u32, page: i32, them
     best.map(|(_, index)| index)
 }
 
+/// The item of an icon view (large or small icons; `places` the items'
+/// points) Home or End (`vk`) moves the focus to, wherever it is: Home
+/// the highest item, End the lowest; of those in one row the leftmost
+/// for Home and the rightmost for End, where a row is the items less
+/// than `row` apart down. None: no items, or another key.
+///
+/// Windows (#2410; lv2410.c "ends" and "nearest", both versions, the
+/// same from every item, and LVM_FINDITEM's LVFI_NEARESTXY the same
+/// from every point): `row` is the large icons' images' height and a
+/// small icon's row. So large icons with no image list have no rows,
+/// and End goes to the first item of the last row (45 items six to a
+/// row, the last row at 21,303 64,303 107,303: item 42; 38 items: item
+/// 36), where images of 32 make it the last (21,1052 96,1052 171,1052:
+/// item 44) as small icons do (0,266 96,266 192,266: item 44). Six
+/// items at 250,150 150,20 21,2 80,90 200,100 30,140: End goes to item
+/// 0, 10 lower than item 5 and right of it, and Home to item 2; at 21,2
+/// 150,20 250,2 80,90 200,100 30,150 End goes to item 5 and Home to
+/// item 0.
+pub fn end_towards(places: &[(i32, i32)], vk: u32, row: i32) -> Option<usize> {
+    let down = match vk {
+        VK_HOME => false,
+        VK_END => true,
+        _ => return None,
+    };
+    let mut best: Option<usize> = None;
+    for (index, &(x, y)) in places.iter().enumerate() {
+        let Some(at) = best else {
+            best = Some(index);
+            continue;
+        };
+        let (bx, by) = places[at];
+        // (How far past the best so far, down for End and up for Home.)
+        let (ahead, aside) = if down { (y - by, x - bx) } else { (by - y, bx - x) };
+        if ahead >= row.max(1) || (ahead.abs() < row && aside > 0) {
+            best = Some(index);
+        }
+    }
+    best
+}
+
+/// The columns a list view's Page Up and Page Down go: those its
+/// client area `width` wide shows of columns `column` wide, the one
+/// its right edge cuts counted when a third of it shows; one at least.
+///
+/// Windows (#2410; lv2410.c "list pages", both versions, client areas
+/// 116 to 512 wide in steps of 12): columns of 96 go one column in 116,
+/// two from 128, three from 224, four from 320, five from 416; columns
+/// of 112 two from 152, three from 272, four from 380, five from 488;
+/// columns of 150 two from 200, three from 356, four from 500; columns
+/// of 64 three from 152, four from 224, five from 284. (lv2325.c's two
+/// of 160 in 316 and three in 396, and lv2398.c's three of 96 in 316.)
+pub fn list_page_columns(width: i32, column: i32) -> usize {
+    let column = i64::from(column.max(1));
+    ((3 * i64::from(width.max(0)) + 2 * column) / (3 * column)).max(1) as usize
+}
+
 /// The item of a list view (LVS_LIST: `count` items, `per_column` down
-/// a column, `columns` of them in the client area, the one its right
-/// edge cuts counted) Page Up or Page Down moves the focus to from item
+/// a column, `columns` of them a page, `list_page_columns`) Page Up or
+/// Page Down moves the focus to from item
 /// `from`: as many columns to the left, no further than the first; as
 /// many to the right, or as many fewer as it takes to find an item.
 ///

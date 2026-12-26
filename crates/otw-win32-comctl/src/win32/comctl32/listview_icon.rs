@@ -679,6 +679,16 @@ impl IconLayout {
         self.content_cell(index).offset(-self.origin.0, self.top - self.origin.1)
     }
 
+    /// How far apart down two items are of one row for Home and End
+    /// (`end_towards`, #2410): the large icons' images' height (0 with
+    /// no image list), a small icon's row.
+    pub(super) fn row_apart(&self) -> i32 {
+        match self.view {
+            LVS_ICON => self.image.map_or(0, |image| image.1),
+            _ => self.cell.1,
+        }
+    }
+
     /// The columns `count` items of a list view take.
     pub(super) fn columns(&self, count: usize) -> i32 {
         (count as i32 + self.per_line - 1) / self.per_line

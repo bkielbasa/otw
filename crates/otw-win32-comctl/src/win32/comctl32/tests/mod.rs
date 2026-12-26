@@ -79,6 +79,7 @@ mod list_2394;
 mod list_2395;
 mod list_2396;
 mod list_2398;
+mod list_2410;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
 mod lparam_high;
