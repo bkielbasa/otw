@@ -1,0 +1,195 @@
+# Printed by scripts/windows-oracle/filedlg2345.c on Windows Server 2025 (GitHub Actions run 51916240820, 2026-12-26, x64, 96 DPI): OTW's own measurement, lines of the groups bars (rounds b1 and b3; b3's controls as it came up are b1's and the size grip), look and keep as printed.
+group bars: screen 1024x768, DPI 96, pointer 8 bytes, sizeof(TBBUTTON) 32
+round b1 open: GetOpenFileNameW, no owner, flags 00080024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96c800c4 exstyle=00010101 min track 571x424 max track 1024x720
+    child depth=0 class=Static id=1091 visible=1 at 6,11 86x13 style=50020102 exstyle=00001004 text="Look &in:"
+    child depth=0 class=ComboBox id=1137 visible=1 at 99,7 261x22 style=50010213 exstyle=00000004 text="a"
+    child depth=0 class=Static id=1088 visible=0 at 372,7 120x23 style=40000000 exstyle=00000004 text=""
+    child depth=0 class=ToolbarWindow32 id=1088 visible=1 at 372,7 120x23 style=50038945 exstyle=00000000 text=""
+    child depth=0 class=ToolbarWindow32 id=1184 visible=1 at 6,36 87x338 style=5001ab4d exstyle=00000004 text=""
+    child depth=0 class=ListBox id=1120 visible=0 at 99,36 450x283 style=40000303 exstyle=00000204 text=""
+    child depth=0 class=SHELLDLL_DefView id=1121 visible=1 at 99,36 450x283 style=56010000 exstyle=00000000 text=""
+    child depth=1 class=SysListView32 id=1 visible=1 at 99,36 450x283 style=5610134c exstyle=00000000 text="FolderView"
+    child depth=0 class=Static id=1090 visible=1 at 101,333 87x13 style=50020100 exstyle=00000004 text="File &name:"
+    child depth=0 class=ComboBoxEx32 id=1148 visible=1 at 195,328 246x22 style=50010042 exstyle=00000004 text=""
+    child depth=1 class=ComboBox id=1148 visible=1 at 195,328 246x22 style=56000413 exstyle=00000000 text=""
+    child depth=2 class=Edit id=1148 visible=1 at 198,333 224x14 style=54000080 exstyle=00000000 text=""
+    child depth=0 class=Static id=1089 visible=1 at 101,359 87x13 style=50020100 exstyle=00000004 text="Files of &type:"
+    child depth=0 class=ComboBox id=1136 visible=1 at 195,356 246x21 style=50010203 exstyle=00000004 text="Text (*.txt)"
+    child depth=0 class=Button id=1040 visible=0 at 195,353 240x13 style=48010003 exstyle=00000004 text="Open as &read-only"
+    child depth=0 class=Button id=1 visible=1 at 474,328 75x23 style=50030001 exstyle=00000004 text="&Open"
+    child depth=0 class=Button id=2 visible=1 at 474,354 75x23 style=50030000 exstyle=00000004 text="Cancel"
+    child depth=0 class=Button id=1038 visible=0 at 474,354 75x23 style=48030000 exstyle=00000004 text="&Help"
+    child depth=0 class=#32770 id=0 visible=1 at 0,0 0x385 style=5000044c exstyle=00010000 text=""
+  places: 5 buttons, button size 87x52, padding 7x6, TB_GETSTYLE 50012b4d, extended style 00000080, rows 5, max size 435x52, image list yes 32x32 of 56, bitmap size 00000000
+  places: font MS Shell Dlg -11 weight 400
+    button 0: command 41060 state 24 style 20 image 50 string -187374208 at 0,0 87x52 text="Home" tip=""
+    button 1: command 41061 state 24 style 20 image 34 string -187374048 at 0,52 87x52 text="Desktop" tip=""
+    button 2: command 41062 state 24 style 20 image 51 string -187375360 at 0,104 87x52 text="Libraries" tip=""
+    button 3: command 41063 state 24 style 20 image 15 string -187375424 at 0,156 87x52 text="This PC" tip=""
+    button 4: command 41064 state 04 style 20 image 17 string -187375488 at 0,208 87x52 text="Network" tip=""
+  toolbar: 4 buttons, button size 23x22, padding 7x6, TB_GETSTYLE 40038945, extended style 00000001, rows 1, max size 92x22, image list yes 16x16 of 17, bitmap size 00000000
+  toolbar: font Segoe UI -12 weight 400
+    button 0: command 40971 state 00 style 00 image 12 string -1 at 0,0 23x22 text="" tip=""
+    button 1: command 40961 state 04 style 00 image 8 string -1 at 23,0 23x22 text="" tip=""
+    button 2: command 40962 state 04 style 00 image 11 string -1 at 46,0 23x22 text="" tip=""
+    button 3: command 40970 state 04 style 80 image 2 string -1 at 69,0 32x22 text="" tip=""
+  first: CDM_GETFOLDERPATH=12 "C:\fd2345\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2345\a"
+  toolbar states: 40971=00 40961=04 40962=04 40970=04
+  WM_COMMAND 41060 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after 41060: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Home" parsing name "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"
+  places states: 41060=25 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 41061 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after 41061: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  places states: 41060=24 41061=25 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=00 40962=04 40970=04
+  WM_COMMAND 41062 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after 41062: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Libraries" parsing name "::{031E4825-7B94-4DC3-B131-E946B44C8DD5}"
+  places states: 41060=24 41061=24 41062=25 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 41063 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after 41063: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "This PC" parsing name "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+  places states: 41060=24 41061=24 41062=24 41063=25 41064=04
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 41064 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after 41064: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Network" parsing name "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=05
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  File name C:\fd2345\a\deep and IDOK:
+    the hook: WM_NOTIFY code -603 from id 0
+  after it: CDM_GETFOLDERPATH=17 "C:\fd2345\a\deep" CDM_GETFOLDERIDLIST=277 shown as "deep" parsing name "C:\fd2345\a\deep"
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40961 (the toolbar's second button) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after 40961: CDM_GETFOLDERPATH=12 "C:\fd2345\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2345\a"
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40961 (the toolbar's second button again) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+    the hook: WM_NOTIFY code -603 from id 0
+  after 40961: CDM_GETFOLDERPATH=10 "C:\fd2345" CDM_GETFOLDERIDLIST=131 shown as "fd2345" parsing name "C:\fd2345"
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40971 (the toolbar's first button) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after 40971: CDM_GETFOLDERPATH=10 "C:\fd2345" CDM_GETFOLDERIDLIST=131 shown as "fd2345" parsing name "C:\fd2345"
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40971 (the toolbar's first button again) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after 40971: CDM_GETFOLDERPATH=12 "C:\fd2345\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2345\a"
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+round b3 open, OFN_ENABLESIZING: GetOpenFileNameW, no owner, flags 00880024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96cc00c4 exstyle=00010101 min track 571x424 max track 1024x720
+    child depth=0 class=ScrollBar id=-1 visible=1 at 538,368 17x17 style=56020014 exstyle=00000000 text=""
+  sized by 100 x 50: window 0,0 671x474 client 655x435 visible=1 style=96cc00c4 exstyle=00010101 min track 571x424 max track 1024x720
+    child depth=0 class=Static id=1091 visible=1 at 6,11 86x13 style=50020102 exstyle=00001004 text="Look &in:"
+    child depth=0 class=ComboBox id=1137 visible=1 at 99,7 261x22 style=50010213 exstyle=00000004 text="a"
+    child depth=0 class=Static id=1088 visible=0 at 372,7 220x23 style=40000000 exstyle=00000004 text=""
+    child depth=0 class=ToolbarWindow32 id=1088 visible=1 at 372,7 220x23 style=50038945 exstyle=00000000 text=""
+    child depth=0 class=ToolbarWindow32 id=1184 visible=1 at 6,36 87x388 style=5001ab4d exstyle=00000004 text=""
+    child depth=0 class=ListBox id=1120 visible=0 at 99,36 450x283 style=40000303 exstyle=00000204 text=""
+    child depth=0 class=SHELLDLL_DefView id=1121 visible=1 at 99,36 550x333 style=56010000 exstyle=00000000 text=""
+    child depth=1 class=SysListView32 id=1 visible=1 at 99,36 550x333 style=5610134c exstyle=00000000 text="FolderView"
+    child depth=0 class=Static id=1090 visible=1 at 101,383 87x13 style=50020100 exstyle=00000004 text="File &name:"
+    child depth=0 class=ComboBoxEx32 id=1148 visible=1 at 195,378 346x22 style=50010042 exstyle=00000004 text=""
+    child depth=1 class=ComboBox id=1148 visible=1 at 195,378 346x22 style=56000413 exstyle=00000000 text=""
+    child depth=2 class=Edit id=1148 visible=1 at 198,383 324x14 style=54000080 exstyle=00000000 text=""
+    child depth=0 class=Static id=1089 visible=1 at 101,409 87x13 style=50020100 exstyle=00000004 text="Files of &type:"
+    child depth=0 class=ComboBox id=1136 visible=1 at 195,406 346x21 style=50010203 exstyle=00000004 text="Text (*.txt)"
+    child depth=0 class=Button id=1040 visible=0 at 195,403 240x13 style=48010003 exstyle=00000004 text="Open as &read-only"
+    child depth=0 class=Button id=1 visible=1 at 574,378 75x23 style=50030001 exstyle=00000004 text="&Open"
+    child depth=0 class=Button id=2 visible=1 at 574,404 75x23 style=50030000 exstyle=00000004 text="Cancel"
+    child depth=0 class=Button id=1038 visible=0 at 574,404 75x23 style=48030000 exstyle=00000004 text="&Help"
+    child depth=0 class=ScrollBar id=-1 visible=1 at 638,418 17x17 style=56020014 exstyle=00000000 text=""
+    child depth=0 class=#32770 id=0 visible=1 at 0,0 0x385 style=5000044c exstyle=00010000 text=""
+  sized to 100 x 100: window 0,0 571x424 client 555x385 visible=1 style=96cc00c4 exstyle=00010101 min track 571x424 max track 1024x720
+end of group bars
+group look: screen 1024x768, DPI 96, pointer 8 bytes, sizeof(TBBUTTON) 32
+round l1 OFN_EXPLORER | OFN_HIDEREADONLY: GetOpenFileNameW, no owner, flags 00080004, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round l2 no flags: GetOpenFileNameW, no owner, flags 00000000, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round l3 OFN_EXPLORER: GetOpenFileNameW, no owner, flags 00080000, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round l4 OFN_EXPLORER | OFN_ENABLESIZING: GetOpenFileNameW, no owner, flags 00880000, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round l5 OFN_EXPLORER | OFN_ENABLEHOOK: GetOpenFileNameW, no owner, flags 00080020, FlagsEx 00000000, lStructSize 152, lpfnHook NULL
+  shown: window 0,0 571x421 client 555x382 visible=1 style=96c800c4 exstyle=00010101 min track 571x421 max track 1024x720
+  look: Explorer style, bar of places, toolbar, cmb13
+round l6 OFN_ENABLEHOOK: GetOpenFileNameW, no owner, flags 00000020, FlagsEx 00000000, lStructSize 152
+  shown: window 54,39 418x257 client 402x218 visible=1 style=94c800c4 exstyle=00010101 min track 0x0 max track 0x0
+  look: old style (lst2 a list box)
+round l7 OFN_EXPLORER | OFN_ENABLETEMPLATEHANDLE: GetOpenFileNameW, no owner, flags 00080080, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x421 client 555x382 visible=1 style=96c800c4 exstyle=00010101 min track 571x421 max track 1024x720
+  look: Explorer style, bar of places, toolbar, cmb13
+round l8 OFN_EXPLORER | OFN_SHOWHELP: GetOpenFileNameW, no owner, flags 00080010, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round l9 OFN_EXPLORER | OFN_ALLOWMULTISELECT: GetOpenFileNameW, no owner, flags 00080200, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round l10 OFN_ALLOWMULTISELECT: GetOpenFileNameW, no owner, flags 00000200, FlagsEx 00000000, lStructSize 152
+  shown: window 54,39 418x257 client 402x218 visible=1 style=94c800c4 exstyle=00010101 min track 0x0 max track 0x0
+  look: old style (lst2 a list box)
+round l11 OFN_EXPLORER, OFN_EX_NOPLACESBAR: GetOpenFileNameW, no owner, flags 00080000, FlagsEx 00000001, lStructSize 152
+  shown: window 0,0 571x421 client 555x382 visible=1 style=96cc00c4 exstyle=00010101 min track 436x304 max track 1024x720
+  look: Explorer style, toolbar, size grip, cmb13
+round l12 OFN_EXPLORER, the short OPENFILENAME: GetOpenFileNameW, no owner, flags 00080000, FlagsEx 00000000, lStructSize 136
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round l13 save, OFN_EXPLORER | OFN_OVERWRITEPROMPT: GetSaveFileNameW, no owner, flags 00080002, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x182 max track 1024x720
+  look: item dialog, size grip
+round l14 save, no flags: GetSaveFileNameW, no owner, flags 00000000, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x182 max track 1024x720
+  look: item dialog, size grip
+round l16 OFN_EXPLORER | OFN_NODEREFERENCELINKS | OFN_NOCHANGEDIR | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_CREATEPROMPT: GetOpenFileNameW, no owner, flags 00183808, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+end of group look
+group keep: screen 1024x768, DPI 96, pointer 8 bytes, sizeof(TBBUTTON) 32
+round k1 open, moved to 30,40 700x500: GetOpenFileNameW, no owner, flags 00080004, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 625x480 client 609x441 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+  after SetWindowPos: window 30,40 700x500 client 684x461 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+round k2 open after it: GetOpenFileNameW, no owner, flags 00080004, FlagsEx 00000000, lStructSize 152
+  shown: window 30,40 700x500 client 684x461 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round k3 save after it: GetSaveFileNameW, no owner, flags 00080004, FlagsEx 00000000, lStructSize 152
+  shown: window 30,40 700x500 client 684x461 visible=1 style=96cc02c4 exstyle=00010101 min track 625x182 max track 1024x720
+  look: item dialog, size grip
+round k4 an item dialog after it: IFileOpenDialog
+  shown: window 30,40 700x500 client 684x461 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+  Show: 800704c7
+round k5 an item dialog moved to 60,70 800x520: IFileOpenDialog
+  shown: window 30,40 700x500 client 684x461 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+  after SetWindowPos: window 60,70 800x520 client 784x481 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  Show: 800704c7
+round k6 open after it: GetOpenFileNameW, no owner, flags 00080004, FlagsEx 00000000, lStructSize 152
+  shown: window 60,70 800x520 client 784x481 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+round k7 open with a hook after it: GetOpenFileNameW, no owner, flags 00080024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96c800c4 exstyle=00010101 min track 571x424 max track 1024x720
+  look: Explorer style, bar of places, toolbar, cmb13
+round k8 open, no flags, after it: GetOpenFileNameW, no owner, flags 00000000, FlagsEx 00000000, lStructSize 152
+  shown: window 60,70 800x520 client 784x481 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+end of group keep
+group keep-again: screen 1024x768, DPI 96, pointer 8 bytes, sizeof(TBBUTTON) 32
+round a1 open, the program started again: GetOpenFileNameW, no owner, flags 00080004, FlagsEx 00000000, lStructSize 152
+  shown: window 60,70 800x520 client 784x481 visible=1 style=96cc02c4 exstyle=00010101 min track 625x306 max track 1024x720
+  look: item dialog, size grip, cmb13
+end of group keep-again

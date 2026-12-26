@@ -1,0 +1,33 @@
+# Printed by scripts/windows-oracle/filedlg2345.c (group cbex, built without a manifest: comctl32 5.82) on Windows Server 2025 (GitHub Actions run 51916240820, 2026-12-26, x64, 96 DPI): OTW's own measurement, rounds c2 and c3 (its lines with the font) as printed.
+group cbex: screen 1024x768, DPI 96, pointer 8 bytes, sizeof(TBBUTTON) 32
+round c2 CBS_DROPDOWN | CBS_AUTOHSCROLL with a font: style 50010042, height 241, WM_SETFONT MS Shell Dlg -11
+  made: ComboBoxEx32 id 77 at 10,10 246x24 client 246x24 style 50010042 exstyle 00000000, CBEM_GETCOMBOCONTROL its child, CBEM_GETEDITCONTROL its child's child
+  made: GetDlgItem(comboex, id) the combo, GetDlgItem(combo, id) the edit, next child of the comboex none, next child of the combo none
+  made: combo class ComboBox id 77 at 0,0 246x24 style 56000413 exstyle 00000000 field height 18 item height 18 dropped 246x240
+  made: combo info item 3,3 223x18 button 227,2 17x20 hwndItem none hwndList ComboLBox id 1000
+  made: edit class Edit id 77 parent ComboBox at 3,5 224x16 style 54000080 exstyle 00000000
+  with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50010042 exstyle 00000000, CBEM_GETCOMBOCONTROL its child, CBEM_GETEDITCONTROL its child's child
+  with the font: GetDlgItem(comboex, id) the combo, GetDlgItem(combo, id) the edit, next child of the comboex none, next child of the combo none
+  with the font: combo class ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000 field height 16 item height 16 dropped 246x238
+  with the font: combo info item 3,3 223x16 button 227,2 17x18 hwndItem none hwndList ComboLBox id 1000
+  with the font: edit class Edit id 77 parent ComboBox at 3,5 224x14 style 54000080 exstyle 00000000
+  50 wider: ComboBoxEx32 id 77 at 10,10 296x22 client 296x22 style 50010042 exstyle 00000000, CBEM_GETCOMBOCONTROL its child, CBEM_GETEDITCONTROL its child's child
+  50 wider: GetDlgItem(comboex, id) the combo, GetDlgItem(combo, id) the edit, next child of the comboex none, next child of the combo none
+  50 wider: combo class ComboBox id 77 at 0,0 296x22 style 56000413 exstyle 00000000 field height 16 item height 16 dropped 296x238
+  50 wider: combo info item 3,3 273x16 button 277,2 17x18 hwndItem none hwndList ComboLBox id 1000
+  50 wider: edit class Edit id 77 parent ComboBox at 3,5 274x14 style 54000080 exstyle 00000000
+  id 99: ComboBoxEx32 id 99 at 10,10 296x22 client 296x22 style 50010042 exstyle 00000000, CBEM_GETCOMBOCONTROL its child, CBEM_GETEDITCONTROL its child's child
+  id 99: GetDlgItem(comboex, id) not the combo, GetDlgItem(combo, id) not the edit, next child of the comboex none, next child of the combo none
+  id 99: combo class ComboBox id 77 at 0,0 296x22 style 56000413 exstyle 00000000 field height 16 item height 16 dropped 296x238
+  id 99: combo info item 3,3 273x16 button 277,2 17x18 hwndItem none hwndList ComboLBox id 1000
+  id 99: edit class Edit id 77 parent ComboBox at 3,5 274x14 style 54000080 exstyle 00000000
+  CB_SETITEMHEIGHT -1 20: ComboBoxEx32 id 99 at 10,10 296x26 client 296x26 style 50010042 exstyle 00000000, CBEM_GETCOMBOCONTROL its child, CBEM_GETEDITCONTROL its child's child
+  CB_SETITEMHEIGHT -1 20: GetDlgItem(comboex, id) not the combo, GetDlgItem(combo, id) not the edit, next child of the comboex none, next child of the combo none
+  CB_SETITEMHEIGHT -1 20: combo class ComboBox id 77 at 0,0 296x26 style 56000413 exstyle 00000000 field height 20 item height 16 dropped 296x242
+  CB_SETITEMHEIGHT -1 20: combo info item 3,3 273x20 button 277,2 17x22 hwndItem none hwndList ComboLBox id 1000
+  CB_SETITEMHEIGHT -1 20: edit class Edit id 77 parent ComboBox at 3,9 274x14 style 54000080 exstyle 00000000
+round c3 CBS_DROPDOWNLIST with a font: style 50000003, height 241, WM_SETFONT MS Shell Dlg -11
+  with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL its child, CBEM_GETEDITCONTROL none
+  with the font: GetDlgItem(comboex, id) the combo, GetDlgItem(combo, id) not the edit, next child of the comboex none, next child of the combo none
+  with the font: combo class ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000 field height 16 item height 16 dropped 246x238
+  with the font: combo info item 3,3 223x16 button 227,2 17x18 hwndItem none hwndList ComboLBox id 1000

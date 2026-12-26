@@ -1096,6 +1096,7 @@ fn first_folder(ctx: &ApiContext, request: &Request, patterns: &[String], ask: O
 /// (CommDlgExtendedError says so).
 pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, owner_top: u32) -> Option<(u32, u32)> {
     let caption = request.caption.clone().unwrap_or_else(|| if request.save { "Save As" } else { "Open" }.into());
+    bars::sweep(ctx, memory);
     let flags = request.flags;
     let split = !request.explorer() && flags & (OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
     let heard = (request.ofn != 0).then(|| ctx.shared.borrow_mut().gui.ext.get_mut::<Listeners>().0.remove(&request.ofn)).flatten();
@@ -1202,6 +1203,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     fill_list(ctx, memory, dialog);
     if !split {
         controls::use_shell_font(ctx, dialog);
+        bars::shown(ctx, memory, dialog);
     }
 
     let custom = request.explorer() && flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
@@ -1347,8 +1349,11 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
     // so the combo is 22 (Windows' draws a folder's icon in it).
     let look_in = child(memory, "ComboBox", "", WS_TABSTOP | 0x203 | user::WS_VSCROLL, (99, 7, 261, 488), LOOK_IN_ID);
     user::send(ctx, memory, look_in, CB_SETITEMHEIGHT, u32::MAX, 16);
-    // (Left of the list Windows has its bar of places, 6,36 87 x 338,
-    // and right of Look in a toolbar: OTW has neither yet.)
+    // Right of Look in the toolbar, left of the list the bar of places
+    // (`filedlg_bars`).
+    if request.explorer() {
+        bars::make(ctx, memory, dialog, request.wide);
+    }
     let several = if flags & OFN_ALLOWMULTISELECT != 0 { LBS_EXTENDEDSEL } else { 0 };
     child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, (99, 36, 450, 283 - up), FILE_LIST_ID);
     child(memory, "Static", "File &name:", WS_GROUP | 0x100, (101, 333 - up, 87, 13), FILE_LABEL_ID);
@@ -1380,6 +1385,10 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
         if !help {
             user::show_window(ctx, memory, button, 0);
         }
+    }
+    // A dialog that can be sized has a size grip in its corner.
+    if sizing != 0 {
+        bars::make_grip(ctx, memory, dialog, request.wide);
     }
     dialog
 }
@@ -1586,7 +1595,7 @@ pub fn resized(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wpar
     resize(ctx, memory, list, lx, ly, lw + dx, lh + dy);
     let ours = user::children(&ctx.shared.borrow().gui, dialog);
     for control in ours {
-        if control == list || control == custom {
+        if control == list || control == custom || bars::sized(ctx, memory, control, (dx, dy)) {
             continue;
         }
         let id = ctx.shared.borrow().gui.window(control).map_or(0, |w| w.id);
@@ -1771,18 +1780,17 @@ fn enter_folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, fol
     if tell(ctx, memory, dialog, &Event::FolderChanging(&folder)) != 0 {
         return;
     }
-    let name = with_state(ctx, dialog, |s| {
-        s.folder = folder;
+    let (name, before) = with_state(ctx, dialog, |s| {
+        let before = core::mem::replace(&mut s.folder, folder);
         s.typed_patterns = None;
-        if s.split {
-            type_patterns(s)
-        } else {
-            String::new()
-        }
+        (if s.split { type_patterns(s) } else { String::new() }, before)
     })
     .unwrap_or_default();
     set_file_name(ctx, dialog, &name);
     fill_list(ctx, memory, dialog);
+    // (Back goes to the folder left; the buttons follow the folder.)
+    bars::left(ctx, dialog, &before);
+    bars::shown(ctx, memory, dialog);
     notify(ctx, memory, dialog, CDN_FOLDERCHANGE);
 }
 
@@ -1975,7 +1983,10 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: 
                 }
             }
         }
-        _ => {}
+        // The toolbar's buttons and the places (`filedlg_bars`).
+        _ => {
+            bars::command(ctx, memory, dialog, id);
+        }
     }
 }
 
@@ -2317,6 +2328,7 @@ pub fn min_max(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, info
 /// (`filedlg_kept::Places`).
 pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
     let state = ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.remove(&dialog)?;
+    bars::forget(ctx, dialog);
     if let (true, Some(client)) = (state.item, &state.kept) {
         let rect = place(ctx, dialog);
         if rect.2 > 0 && rect.3 > 0 {
@@ -2327,6 +2339,10 @@ pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
     }
     state.chosen
 }
+
+/// The bar of places, the toolbar and the size grip (#2345).
+#[path = "filedlg_bars.rs"]
+pub mod bars;
 
 #[cfg(test)]
 #[path = "filedlg_tests.rs"]

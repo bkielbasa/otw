@@ -1,0 +1,56 @@
+# The Explorer-style file dialog's bar of places, toolbar and size grip, a ComboBoxEx32's inner windows, and which GetOpenFileName calls get the item dialog (#2345, #2343, #2346).
+name: filedlg2345
+on:
+  push:
+    branches: [ci-2345]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = 'user32.lib', 'gdi32.lib', 'ole32.lib', 'uuid.lib', 'comdlg32.lib', 'shell32.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT filedlg2345.c @libs /Febin/filedlg2345.exe
+          if ($LASTEXITCODE) { exit 1 }
+          # (The manifest inside the program: it is run from copies.)
+          cl /nologo /W3 /MT /DCP_V6 filedlg2345.c @libs /Febin/filedlg2345v6.exe /link /MANIFEST:EMBED
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = (Resolve-Path bin).Path
+          $log = (Resolve-Path out).Path + '\filedlg2345.txt'
+          # What Windows keeps belongs to the program's name: each group
+          # runs from a copy with a name of its own (keep-again from keep's
+          # copy again).
+          $runs = @(
+            @('filedlg2345', 'fd2345-bars', 'bars'), @('filedlg2345', 'fd2345-newdir', 'newdir'), @('filedlg2345', 'fd2345-look', 'look'),
+            @('filedlg2345', 'fd2345-keep', 'keep'), @('filedlg2345', 'fd2345-keep', 'keep-again'),
+            @('filedlg2345', 'fd2345-sizes', 'sizes'), @('filedlg2345', 'fd2345-sizes', 'sizes-again'),
+            @('filedlg2345', 'fd2345-noplaces', 'noplaces'), @('filedlg2345', 'fd2345-oldhook', 'oldhook'),
+            @('filedlg2345', 'fd2345-cbex5', 'cbex'), @('filedlg2345v6', 'fd2345-cbex6', 'cbex')
+          )
+          foreach ($run in $runs) {
+            $exe = "$bin\$($run[1]).exe"
+            Copy-Item "$bin\$($run[0]).exe" $exe -Force
+            "program $($run[1]) (built as $($run[0]))" | Add-Content $log
+            cmd /c "$exe $($run[2]) >> $log 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $log
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filedlg2345-${{ matrix.os }}
+          path: scripts/windows-oracle/out

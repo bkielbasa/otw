@@ -599,7 +599,7 @@ pub fn shell_icon(kind: ShellIcon) -> Icon {
 
 /// 16x16 art (k black, w white, b blue, y yellow, o a folder's yellow, r
 /// red, g grey, G green, anything else clear) drawn at both sizes.
-fn from_art(art: &str) -> Icon {
+pub(crate) fn from_art(art: &str) -> Icon {
     let pixels = art
         .bytes()
         .map(|code| match code {
