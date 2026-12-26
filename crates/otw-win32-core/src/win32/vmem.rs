@@ -75,9 +75,22 @@ pub mod images;
 
 pub mod mapped_name;
 
+pub mod spans;
+
+mod high_pieces;
+pub use high_pieces::decommit_high;
+
 #[cfg(test)]
 #[path = "vmem/decommit_tests.rs"]
 mod decommit_tests;
+
+#[cfg(test)]
+#[path = "vmem/spans_tests.rs"]
+mod spans_tests;
+
+#[cfg(test)]
+#[path = "vmem/charge_tests.rs"]
+mod charge_tests;
 
 /// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
 pub fn runs(protect: u32) -> bool {
@@ -168,6 +181,10 @@ struct HighRegion {
     /// Bytes of its pieces past the window also mirrored at their own low
     /// halves (`commit_high`).
     extra_alias: u64,
+    /// The parts of the pieces decommitted since (they stay mapped; not
+    /// committed, for VirtualQuery, the working set and the commit
+    /// charge, until committed again: #2341).
+    decommitted: spans::Spans,
 }
 
 /// The most the pieces of high reservations past their windows are
@@ -186,6 +203,10 @@ fn find(state: &State, address: u32) -> Option<(u32, &Region)> {
 /// VirtualAlloc(address, size, type, protect): the region's address, or 0
 /// with the error.
 pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, kind: u32, protect: u32) -> Result<u32, u32> {
+    // MEM_RESET and MEM_RESET_UNDO: neither reserves nor commits (#2340).
+    if kind & crate::win32::reset::KINDS != 0 {
+        return crate::win32::reset::virtual_alloc(ctx, memory, u64::from(address), u64::from(size), kind, protect).map(|at| at as u32);
+    }
     if size == 0 {
         return Err(87);
     }
@@ -226,10 +247,6 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     // Committing inside a reservation.
     if address != 0 {
         if let Some((base, region)) = find(&shared.vmem, address) {
-            // MEM_RESET / MEM_RESET_UNDO: the contents may be discarded.
-            if kind & 0x0108_0000 != 0 {
-                return Ok(address);
-            }
             // Reserving what is reserved already fails, MEM_COMMIT or not:
             // an allocator asking for an address of its choosing must not
             // be handed someone else's memory (#172).
@@ -250,6 +267,9 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
                 *page = protect.max(1);
             }
             drop(shared);
+            // (Charged where the commit charge is counted, the pages not
+            // charged yet: #2341. Counted, never refused below 4 GiB.)
+            let _ = memory.commit_at(u64::from(start), u64::from(end - start));
             memory.protection_changed(start as u64, (end - start) as u64);
             guard::mark(ctx, memory, u64::from(start), u64::from(end), protect);
             return Ok(start);
@@ -270,6 +290,9 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     let committed = if kind & MEM_COMMIT != 0 { protect.max(1) } else { 0 };
     let region = Region { size: length, protect, pages: vec![committed; (length / PAGE) as usize] };
     ctx.shared.borrow_mut().vmem.regions.insert(base, region);
+    if committed != 0 {
+        let _ = memory.commit_at(u64::from(base), u64::from(length));
+    }
     if committed & guard::PAGE_GUARD != 0 {
         guard::mark(ctx, memory, u64::from(base), u64::from(base) + u64::from(length), committed);
     }
@@ -378,6 +401,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         shared.vmem.regions.remove(&base);
         drop(shared);
         guard::forget(ctx, memory, u64::from(base), u64::from(base) + u64::from(length));
+        crate::win32::reset::forget(ctx, u64::from(base), u64::from(base) + u64::from(length));
         memory.unmap(base, length);
         return Ok(());
     }
@@ -403,8 +427,10 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         }
         drop(shared);
         guard::forget(ctx, memory, u64::from(start), u64::from(start) + (last - first) as u64 * u64::from(PAGE));
+        crate::win32::reset::forget(ctx, u64::from(start), u64::from(start) + (last - first) as u64 * u64::from(PAGE));
+        // (Charged no longer, where the commit charge is counted: #2341.)
         for (from, to) in runs {
-            let _ = memory.zero_pages_at(u64::from(start + from as u32 * PAGE), (to - from) * PAGE as usize);
+            let _ = memory.decommit_pages_at(u64::from(start + from as u32 * PAGE), (to - from) * PAGE as usize);
         }
         return Ok(());
     }
@@ -695,7 +721,7 @@ pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
         let mut shared = ctx.shared.borrow_mut();
         shared.vmem.next_slot = shared.vmem.next_slot.max(((base + size) >> 32) + 1);
     }
-    ctx.shared.borrow_mut().vmem.high.insert(base, HighRegion { size, alias, chunks: BTreeMap::new(), protect, extra_alias: 0 });
+    ctx.shared.borrow_mut().vmem.high.insert(base, HighRegion { size, alias, chunks: BTreeMap::new(), protect, extra_alias: 0, decommitted: spans::Spans::default() });
     if kind & MEM_COMMIT != 0 {
         commit_high(ctx, memory, base, size)?;
     }
@@ -772,37 +798,8 @@ pub fn commit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64,
             region.extra_alias += extra;
         }
     }
+    high_pieces::recommit(ctx, memory, base, start, end)?;
     Ok(start)
-}
-
-/// Decommit pages of a high reservation (`size` 0: to its end): they stay
-/// mapped, but what was written there is gone, as on Windows, where pages
-/// committed again read as zeros (`va1995-windows-x64.txt`: "recommit";
-/// CoreCLR's GC and PartitionAlloc count on it). Only the committed pieces
-/// are touched.
-pub fn decommit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) {
-    let page = PAGE as u64;
-    let pieces: Vec<(u64, u64)> = {
-        let shared = ctx.shared.borrow();
-        let Some(base) = find_high(&shared.vmem, address) else { return };
-        let region = &shared.vmem.high[&base];
-        let start = address & !(page - 1);
-        let end = if size == 0 { base + region.size } else { (address + size + page - 1) & !(page - 1) }.min(base + region.size);
-        region.chunks.iter().map(|(&c, &l)| (c.max(start), (c + l).min(end))).filter(|&(from, to)| from < to).collect()
-    };
-    for (from, to) in pieces {
-        // Given back to the host (#2208); written a few MiB at a time
-        // where the memory cannot be.
-        if memory.discard_at(from, (to - from) as usize) {
-            continue;
-        }
-        let mut at = from;
-        while at < to {
-            let n = (to - at).min(0x40_0000);
-            let _ = memory.fill_bytes_at(at, 0, n as usize);
-            at += n;
-        }
-    }
 }
 
 /// Release a high reservation.
@@ -811,6 +808,7 @@ pub fn release_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
     // (The low halves mirrored past the window go with the pieces.)
     ctx.shared.borrow_mut().vmem.extra_alias -= region.extra_alias;
     guard::forget(ctx, memory, address, address + region.size);
+    crate::win32::reset::forget(ctx, address, address + region.size);
     for (&chunk, &length) in &region.chunks {
         memory.unmap_shared(chunk);
         if let Some(low) = region.alias.filter(|_| chunk + length <= address + ALIAS_SIZE as u64) {
@@ -832,14 +830,10 @@ pub fn query_high(ctx: &ApiContext, address: u64) -> Option<[u64; 7]> {
     let base = find_high(&shared.vmem, address)?;
     let region = &shared.vmem.high[&base];
     let page = address & !(PAGE as u64 - 1);
-    let containing = region.chunks.range(..=page).next_back().filter(|(&c, &l)| page < c + l);
-    let (size, state, protect) = match containing {
-        Some((&chunk, &length)) => {
-            // Adjacent pieces form one committed run.
-            let mut end = chunk + length;
-            while let Some(&next) = region.chunks.get(&end) {
-                end += next;
-            }
+    let (size, state, protect) = match region.run_at(base, page) {
+        // (Adjacent pieces form one committed run, up to where one was
+        // decommitted.)
+        (end, true) => {
             // Guard pages (#2073) are a run of their own.
             let guard = shared.vmem.guards.contains(&page);
             let other = if guard {
@@ -849,10 +843,7 @@ pub fn query_high(ctx: &ApiContext, address: u64) -> Option<[u64; 7]> {
             };
             (other.unwrap_or(end) - page, MEM_COMMIT, if guard { 4 | guard::PAGE_GUARD as u64 } else { 4 })
         }
-        None => {
-            let next = region.chunks.range(page..).next().map(|(&c, _)| c).unwrap_or(base + region.size);
-            (next - page, MEM_RESERVE, 0)
-        }
+        (next, false) => (next - page, MEM_RESERVE, 0),
     };
     Some([page, base, u64::from(region.protect), size, state as u64, protect, MEM_PRIVATE as u64])
 }
@@ -948,8 +939,8 @@ fn working_pages(state: &State, layout: &Layout) -> BTreeMap<u64, WorkingPage> {
         }
     }
     for region in state.high.values() {
-        for (&start, &length) in &region.chunks {
-            for page in (start..start + length).step_by(PAGE as usize) {
+        for (start, end) in region.committed() {
+            for page in (start..end).step_by(PAGE as usize) {
                 add(&mut pages, page, 0x04, false);
             }
         }
@@ -1043,7 +1034,7 @@ fn working_counts(state: &State, layout: &Layout) -> (u64, u64) {
         }
     }
     for region in state.high.values() {
-        reserved.extend(region.chunks.iter().filter(|(_, &length)| length > 0).map(|(&start, &length)| span(start, length)));
+        reserved.extend(region.committed().into_iter().map(|(start, end)| span(start, end - start)));
     }
     let images: Vec<(u64, u64)> = layout.images.iter().filter(|(_, size)| *size > 0).map(|&(base, size)| span(base as u64, size as u64)).collect();
     // The heap's blocks and the rest of what is mapped (private, after the
@@ -1486,7 +1477,7 @@ mod tests {
         let mut chunks = BTreeMap::new();
         chunks.insert(0x1_0000_0000u64, 0x3000u64);
         chunks.insert(0x1_0001_0000u64, 0x1800u64);
-        state.high.insert(0x1_0000_0000, HighRegion { size: 0x10_0000, alias: Some(0x0800_0000), chunks, protect: 4, extra_alias: 0 });
+        state.high.insert(0x1_0000_0000, HighRegion { size: 0x10_0000, alias: Some(0x0800_0000), chunks, protect: 4, extra_alias: 0, decommitted: spans::Spans::default() });
         // An image overlapping the reservation's last pages, heap blocks
         // (two in one page, one across pages) and mapped memory over all
         // of it.

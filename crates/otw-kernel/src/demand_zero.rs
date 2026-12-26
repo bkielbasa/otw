@@ -22,13 +22,22 @@
 //! 4 GiB through which the 32-bit parts of the subsystem reach it): both
 //! addresses find the same frame.
 //!
-//! The commit charge ([`Usage::charged`]) is counted as on Windows where
-//! the subsystem tells: a commit charges its pages, a release takes them
-//! off. A decommit and a discard reach this table as the same call
-//! (`GuestMemory::discard_at`), so both take the charge off the pages
-//! they cover, and a page touched again is charged again (Windows keeps
-//! the charge of a discarded page, and charges a recommit when it is
-//! made, not when it is touched).
+//! The commit charge ([`Usage::charged`]) is counted as Windows counts it
+//! (windows-oracle `reset2340.c`, its COUNT lines: #2341): a commit
+//! charges its pages whether touched or not, a discard and a reset
+//! ([`DemandZero::discard`]) give the frames back and keep the charge, a
+//! decommit ([`DemandZero::decommit`]) gives the frames back and takes
+//! the charge off, a commit of decommitted pages
+//! ([`DemandZero::recommit`]) charges them again when it is made, and a
+//! release takes off what is charged. The subsystem keeps a decommitted
+//! piece of a chunk mapped: a page of it touched with no commit before
+//! takes a frame and is charged then.
+//!
+//! Committed memory that is no chunk (below 4 GiB, where a page is made
+//! when touched by the kernel's own fault path) is charged here too, as
+//! ranges of pages with no frames of this table's:
+//! [`DemandZero::recommit`] of a range outside every chunk and
+//! [`DemandZero::uncharge`].
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -143,15 +152,17 @@ struct Chunk {
     /// (`set_page_access` reaches only the pages mapped: kept here for
     /// those mapped later), at the chunk's own address.
     rights: Ranges<PageAccess>,
-    /// The pages discarded and not touched since: not charged.
-    dropped: Ranges<()>,
+    /// The pages decommitted and neither committed nor touched since:
+    /// not charged.
+    decommitted: Ranges<()>,
 }
 
 /// What a process's committed memory costs (pages and frames of 4 KiB).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// The commit charge: pages committed, less those given back and not
-    /// touched since.
+    /// The commit charge: pages committed and not decommitted (a
+    /// discarded page stays charged), the committed pages outside the
+    /// chunks included.
     pub charged: u64,
     /// Frames held now (pages touched and not given back).
     pub present: u64,
@@ -200,6 +211,11 @@ pub struct DemandZero {
     chunks: BTreeMap<u64, Chunk>,
     /// Alias address → its chunk's address.
     aliases: BTreeMap<u64, u64>,
+    /// The committed pages outside the chunks: charged, with no frames
+    /// here.
+    plain: Ranges<()>,
+    /// How many pages `plain` holds.
+    plain_pages: u64,
     /// Hands a frame back to where frames come from.
     free: fn(u64),
     usage: Usage,
@@ -210,11 +226,17 @@ impl DemandZero {
     /// unmapped them: `give_back`; all that are left when the table is
     /// dropped).
     pub fn new(free: fn(u64)) -> Self {
-        Self { chunks: BTreeMap::new(), aliases: BTreeMap::new(), free, usage: Usage::default() }
+        Self { chunks: BTreeMap::new(), aliases: BTreeMap::new(), plain: Ranges::new(), plain_pages: 0, free, usage: Usage::default() }
     }
 
     pub fn usage(&self) -> Usage {
         self.usage
+    }
+
+    /// How many of the pages charged are outside the chunks (no frame of
+    /// this table's is ever behind those).
+    pub fn plain(&self) -> u64 {
+        self.plain_pages
     }
 
     /// Commit `[va, va + size)` (whole pages), seen at `alias` too: no
@@ -229,7 +251,9 @@ impl DemandZero {
             return false;
         }
         let pages = size / PAGE;
-        self.chunks.insert(va, Chunk { pages, alias, frames: BTreeMap::new(), rights: Ranges::new(), dropped: Ranges::new() });
+        // (What was charged there as plain pages is the chunk's now.)
+        self.uncharge(va, size);
+        self.chunks.insert(va, Chunk { pages, alias, frames: BTreeMap::new(), rights: Ranges::new(), decommitted: Ranges::new() });
         if let Some(low) = alias {
             self.aliases.insert(low, va);
         }
@@ -283,8 +307,10 @@ impl DemandZero {
         }
         let Some(frame) = zeroed() else { return Touch::NoMemory };
         chunk.frames.insert(page, frame);
-        if chunk.dropped.get(page).is_some() {
-            chunk.dropped.set(page, page + 1, None);
+        // (A decommitted page the subsystem left mapped, used with no
+        // commit before: it holds a frame, so it is charged.)
+        if chunk.decommitted.get(page).is_some() {
+            chunk.decommitted.set(page, page + 1, None);
             self.usage.charged += 1;
         }
         self.usage.present += 1;
@@ -307,19 +333,104 @@ impl DemandZero {
         }
     }
 
-    /// Take the frames of `[va, va + len)` out: its whole pages read as
-    /// zeros when next touched, and are no longer charged. None when some
-    /// of the range lies in no chunk (nothing is changed then).
-    pub fn discard(&mut self, va: u64, len: u64) -> Option<Dropped> {
-        let end = va.checked_add(len)?;
-        // Every byte in a chunk, the chunks one after another.
+    /// Whether every byte of `[va, end)` lies in a chunk (at its own
+    /// address), the chunks one after another.
+    fn in_chunks(&self, va: u64, end: u64) -> bool {
         let mut at = va;
         while at < end {
-            let (start, _, through_alias) = self.find(at)?;
-            if through_alias {
-                return None;
+            match self.find(at) {
+                Some((start, _, false)) => at = start + self.chunks[&start].pages * PAGE,
+                _ => return false,
             }
-            at = start + self.chunks[&start].pages * PAGE;
+        }
+        true
+    }
+
+    /// Take the frames of `[va, va + len)` out (DiscardVirtualMemory,
+    /// MEM_RESET): its whole pages read as zeros when next touched, and
+    /// stay charged. None when some of the range lies in no chunk
+    /// (nothing is changed then).
+    pub fn discard(&mut self, va: u64, len: u64) -> Option<Dropped> {
+        self.take_out(va, len, false)
+    }
+
+    /// Decommit `[va, va + len)` (MEM_DECOMMIT): as [`Self::discard`],
+    /// and its whole pages are no longer charged, until
+    /// [`Self::recommit`] (or a touch) charges them again.
+    pub fn decommit(&mut self, va: u64, len: u64) -> Option<Dropped> {
+        self.take_out(va, len, true)
+    }
+
+    /// How many pages a commit of `[va, va + len)` (the pages it
+    /// reaches) would charge: those decommitted, where the range lies in
+    /// chunks; those not yet charged, where it lies outside every chunk
+    /// and alias; none of a range that is partly in a chunk.
+    pub fn uncharged(&self, va: u64, len: u64) -> u64 {
+        let Some(end) = va.checked_add(len).and_then(|end| end.checked_add(PAGE - 1)) else { return 0 };
+        let (first, last) = (va & !(PAGE - 1), end & !(PAGE - 1));
+        if first >= last {
+            return 0;
+        }
+        if self.in_chunks(first, last) {
+            let mut pages = 0;
+            for (&start, chunk) in self.chunks.range(..last).rev() {
+                let chunk_end = start + chunk.pages * PAGE;
+                if chunk_end <= first {
+                    break;
+                }
+                pages += chunk.decommitted.held((first.max(start) - start) / PAGE, (last.min(chunk_end) - start) / PAGE);
+            }
+            return pages;
+        }
+        if self.overlaps(first, last) {
+            return 0;
+        }
+        (last - first) / PAGE - self.plain.held(first / PAGE, last / PAGE)
+    }
+
+    /// `[va, va + len)` is committed (again): the pages
+    /// [`Self::uncharged`] counts are charged. Their number.
+    pub fn recommit(&mut self, va: u64, len: u64) -> u64 {
+        let pages = self.uncharged(va, len);
+        if pages == 0 {
+            return 0;
+        }
+        let (first, last) = (va & !(PAGE - 1), (va + len + PAGE - 1) & !(PAGE - 1));
+        if self.in_chunks(first, last) {
+            for (&start, chunk) in self.chunks.range_mut(..last).rev() {
+                let chunk_end = start + chunk.pages * PAGE;
+                if chunk_end <= first {
+                    break;
+                }
+                chunk.decommitted.set((first.max(start) - start) / PAGE, (last.min(chunk_end) - start) / PAGE, None);
+            }
+        } else {
+            self.plain.set(first / PAGE, last / PAGE, Some(()));
+            self.plain_pages += pages;
+        }
+        self.usage.charged += pages;
+        pages
+    }
+
+    /// The committed pages outside the chunks that `[va, va + len)`
+    /// reaches are committed no longer (decommitted, or their region
+    /// released): their number, taken off the charge.
+    pub fn uncharge(&mut self, va: u64, len: u64) -> u64 {
+        let Some(end) = va.checked_add(len).and_then(|end| end.checked_add(PAGE - 1)) else { return 0 };
+        let (first, last) = (va / PAGE, end / PAGE);
+        let pages = self.plain.held(first, last);
+        if pages != 0 {
+            self.plain.set(first, last, None);
+            self.plain_pages -= pages;
+            self.usage.charged -= pages;
+        }
+        pages
+    }
+
+    fn take_out(&mut self, va: u64, len: u64, decommit: bool) -> Option<Dropped> {
+        let end = va.checked_add(len)?;
+        if !self.in_chunks(va, end) {
+            return None;
         }
         let (first, last, edges) = whole_pages(va, end);
         let mut dropped = Dropped { edges, ..Dropped::default() };
@@ -332,9 +443,11 @@ impl DemandZero {
                 break;
             }
             let (from, to) = ((first.max(start) - start) / PAGE, (last.min(chunk_end) - start) / PAGE);
-            let newly = (to - from) - chunk.dropped.held(from, to);
-            chunk.dropped.set(from, to, Some(()));
-            self.usage.charged -= newly;
+            if decommit {
+                let newly = (to - from) - chunk.decommitted.held(from, to);
+                chunk.decommitted.set(from, to, Some(()));
+                self.usage.charged -= newly;
+            }
             let pages: Vec<u64> = chunk.frames.range(from..to).map(|(&page, _)| page).collect();
             // Runs of pages one after another, unmapped together.
             let mut index = 0;
@@ -365,7 +478,7 @@ impl DemandZero {
             self.aliases.remove(&low);
         }
         let frames: Vec<u64> = chunk.frames.into_values().collect();
-        self.usage.charged -= chunk.pages - chunk.dropped.held(0, chunk.pages);
+        self.usage.charged -= chunk.pages - chunk.decommitted.held(0, chunk.pages);
         self.usage.present -= frames.len() as u64;
         Some(Released { size: chunk.pages * PAGE, alias: chunk.alias, frames })
     }
@@ -388,6 +501,9 @@ impl DemandZero {
                 self.give_back(released.frames);
             }
         }
+        self.usage.charged -= self.plain_pages;
+        self.plain = Ranges::new();
+        self.plain_pages = 0;
     }
 }
 

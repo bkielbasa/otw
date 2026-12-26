@@ -4,11 +4,17 @@
 //! page fault and the kernel's own reads and writes of the program's
 //! memory both come through `Runner::fault_in`, which takes a zeroed
 //! frame for the page then and maps it at the address touched (the
-//! chunk's own, or its window below 4 GiB). A decommit, a discard and a
-//! release (`discard_at`, `unmap_shared`) unmap the frames on every CPU
-//! and hand them back to the heap. Below 4 GiB a program's memory was
-//! made when touched already; a decommit there now frees its pages too
-//! instead of writing zeros over them.
+//! chunk's own, or its window below 4 GiB). A decommit, a discard (a
+//! reset too) and a release (`decommit_at`, `discard_at`, `unmap_shared`)
+//! unmap the frames on every CPU and hand them back to the heap. Below
+//! 4 GiB a program's memory was made when touched already; a decommit
+//! there now frees its pages too instead of writing zeros over them.
+//!
+//! The commit charge (#2341) is Windows': a commit charges its pages, a
+//! discard keeps the charge, a decommit takes it off and a commit of the
+//! decommitted pages charges them again; below 4 GiB VirtualAlloc's
+//! commits are charged as ranges (`commit_at`) and taken off at a
+//! decommit or when their region is unmapped.
 //!
 //! All of it is done with the process's lock, as every change of its
 //! page tables is.
@@ -24,6 +30,8 @@ use super::*;
 /// once, then) and the frames given back.
 static CHARGED: AtomicU64 = AtomicU64::new(0);
 static HELD: AtomicU64 = AtomicU64::new(0);
+/// Of the charge, the pages below 4 GiB (no frame is counted for them).
+static PLAIN: AtomicU64 = AtomicU64::new(0);
 static TAKEN: AtomicU64 = AtomicU64::new(0);
 static GIVEN_BACK: AtomicU64 = AtomicU64::new(0);
 /// A program's own pages below 4 GiB freed by a decommit or a discard.
@@ -32,6 +40,27 @@ static FREED_LOW: AtomicU64 = AtomicU64::new(0);
 /// A line in the log each time this many more frames were taken or given
 /// back (64 MiB).
 const REPORT_EVERY: u64 = 0x4000;
+
+/// The commit limit, the commit charge of all processes and how much of
+/// the charge has no memory behind it yet, in bytes
+/// (`platform::load::commit`: GlobalMemoryStatusEx's page file numbers).
+/// With no paging file the limit is the machine's memory. The charge is
+/// what programs committed with VirtualAlloc (a discard or a reset keeps
+/// it, a decommit takes it off, #2341); heaps, stacks and images are not
+/// in it. The part with no memory yet is counted above 4 GiB only, where
+/// the frames are this table's (committed and not touched, or discarded).
+pub(crate) fn commit_charge() -> (u64, u64, u64) {
+    let charged = CHARGED.load(Ordering::Relaxed);
+    let untouched = charged.saturating_sub(PLAIN.load(Ordering::Relaxed)).saturating_sub(HELD.load(Ordering::Relaxed));
+    (crate::memory().0 as u64, charged * PAGE, untouched * PAGE)
+}
+
+/// The pages charged above 4 GiB: what a commit there is refused
+/// against, as it was before the commits below 4 GiB were counted (those
+/// are counted and shown, and refuse nothing yet).
+fn charged_above() -> u64 {
+    CHARGED.load(Ordering::Relaxed).saturating_sub(PLAIN.load(Ordering::Relaxed))
+}
 
 /// The counts: (charged, held, taken, given back, freed below 4 GiB), in
 /// pages of 4 KiB.
@@ -47,8 +76,9 @@ fn report_if_moved(before: u64) {
     }
     let (charged, held, taken, given_back, freed_low) = committed_counts();
     log!(
-        "OTW kernel: [mem] committed memory made when touched: {} MiB charged, {} MiB held; so far {} MiB taken, {} MiB given back, {} MiB of decommitted pages below 4 GiB freed (heap: {} MiB free); {} unmaps waited for a reader of the frames (#2339)",
+        "OTW kernel: [mem] committed memory: {} MiB charged (commits less decommits, a discard keeps its charge; {} MiB of it below 4 GiB), {} MiB held of what is made when touched above 4 GiB; so far {} MiB taken, {} MiB given back, {} MiB of decommitted pages below 4 GiB freed (heap: {} MiB free); {} unmaps waited for a reader of the frames (#2339)",
         charged >> 8,
+        PLAIN.load(Ordering::Relaxed) >> 8,
         held >> 8,
         taken >> 8,
         given_back >> 8,
@@ -60,7 +90,14 @@ fn report_if_moved(before: u64) {
     );
 }
 
-fn moved(before: Usage, after: Usage) {
+/// A table's counts: its usage, and how many of the pages charged are
+/// outside its chunks.
+fn counts(table: &DemandZero) -> (Usage, u64) {
+    (table.usage(), table.plain())
+}
+
+fn moved((before, plain_before): (Usage, u64), (after, plain_after): (Usage, u64)) {
+    PLAIN.fetch_add(plain_after.wrapping_sub(plain_before), Ordering::Relaxed);
     let activity = TAKEN.load(Ordering::Relaxed) + GIVEN_BACK.load(Ordering::Relaxed) + FREED_LOW.load(Ordering::Relaxed);
     // (Two's complement: a count that fell is added as its difference.)
     CHARGED.fetch_add(after.charged.wrapping_sub(before.charged), Ordering::Relaxed);
@@ -100,9 +137,9 @@ impl Committed {
 
     fn with<R>(&self, change: impl FnOnce(&mut DemandZero) -> R) -> R {
         let mut table = self.table.borrow_mut();
-        let before = table.usage();
+        let before = counts(&table);
         let result = change(&mut table);
-        moved(before, table.usage());
+        moved(before, counts(&table));
         result
     }
 }
@@ -113,10 +150,10 @@ impl Drop for Committed {
         // its threads runs. A table a given-up thread was stopped in the
         // middle of stays as it is, with its frames.)
         let Ok(mut table) = self.table.try_borrow_mut() else { return };
-        let before = table.usage();
+        let before = counts(&table);
         table.clear();
         let usage = table.usage();
-        moved(before, usage);
+        moved(before, counts(&table));
         if usage.zeroed != 0 {
             log!(
                 "OTW kernel: process {:#x}'s committed memory made when touched: {} KiB taken in all, {} KiB given back",
@@ -134,8 +171,8 @@ impl Runner {
     /// committed already (Windows' commit limit, with no paging file).
     pub(super) fn commit(&self, va: u64, size: u64, alias: Option<u64>) -> bool {
         let limit = crate::memory().0 as u64 / PAGE;
-        if CHARGED.load(Ordering::Relaxed) + size / PAGE > limit {
-            log!("[mem] no memory to commit {size:#x} bytes at {va:#x}: {} MiB of {} committed", CHARGED.load(Ordering::Relaxed) >> 8, limit >> 8);
+        if charged_above() + size / PAGE > limit {
+            log!("[mem] no memory to commit {size:#x} bytes at {va:#x}: {} MiB of {} committed", charged_above() >> 8, limit >> 8);
             return false;
         }
         if !self.committed.with(|table| table.commit(va, size, alias)) {
@@ -199,13 +236,65 @@ impl Runner {
     }
 
     /// [va, va + len) reads as zeros and its whole pages are given back
-    /// (`GuestMemory::discard_at`: a decommit, DiscardVirtualMemory).
-    /// False where this cannot be done (nothing is changed then, and the
-    /// caller writes zeros).
+    /// (`GuestMemory::discard_at`: DiscardVirtualMemory, MEM_RESET),
+    /// still charged as committed (#2341). False where this cannot be
+    /// done (nothing is changed then, and the caller writes zeros).
     pub(super) fn discard(&self, va: u64, len: u64) -> bool {
         let Some(dropped) = self.committed.with(|table| table.discard(va, len)) else {
             return self.discard_own(va, len);
         };
+        self.drop_frames(dropped);
+        true
+    }
+
+    /// `discard`, of pages decommitted (`GuestMemory::decommit_at`):
+    /// they are charged no longer, given back or not.
+    pub(super) fn decommit(&self, va: u64, len: u64) -> bool {
+        let Some(dropped) = self.committed.with(|table| table.decommit(va, len)) else {
+            self.uncharge(va, len);
+            return self.discard_own(va, len);
+        };
+        self.drop_frames(dropped);
+        true
+    }
+
+    /// The committed pages outside the chunks that [va, va + len)
+    /// reaches are committed no longer (a decommit below 4 GiB, a region
+    /// released).
+    pub(super) fn uncharge(&self, va: u64, len: u64) {
+        // (Not while the table is in use: `unmap_range` is called on the
+        // way out of a chunk's release too, where nothing is charged.)
+        let Ok(mut table) = self.committed.table.try_borrow_mut() else { return };
+        let before = counts(&table);
+        table.uncharge(va, len);
+        moved(before, counts(&table));
+    }
+
+    /// The pages of [va, va + len) are committed (`GuestMemory::
+    /// commit_at`): those not charged are charged. False when a piece
+    /// above 4 GiB committed again would pass the machine's memory, as a
+    /// new piece there (`commit`); below 4 GiB a commit is counted and
+    /// never refused (as before it was counted: the touch finds out).
+    pub(super) fn commit_again(&self, va: u64, len: u64) -> bool {
+        let (pages, in_chunk) = {
+            let table = self.committed.table.borrow();
+            (table.uncharged(va, len), table.holds(va))
+        };
+        let limit = crate::memory().0 as u64 / PAGE;
+        if in_chunk && charged_above() + pages > limit {
+            log!("[mem] no memory to commit {len:#x} bytes at {va:#x} again: {} MiB of {} committed", charged_above() >> 8, limit >> 8);
+            return false;
+        }
+        if pages != 0 {
+            self.committed.with(|table| table.recommit(va, len));
+        }
+        true
+    }
+
+    /// What a discard or a decommit took out of the table goes: unmapped
+    /// on every CPU (waiting for the readers of the frames, #2339), then
+    /// handed back.
+    fn drop_frames(&self, dropped: demand_zero::Dropped) {
         // Off every CPU's translations before the frames go.
         self.space.unmap_runs(&dropped.runs);
         self.give_back(dropped.frames);
@@ -215,7 +304,6 @@ impl Runner {
                 log!("[mem] {length:#x} bytes at {at:#x} could not be zeroed");
             }
         }
-        true
     }
 
     /// `discard` of the program's own memory made by `fault_in` (below

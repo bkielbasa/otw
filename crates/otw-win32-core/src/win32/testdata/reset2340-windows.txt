@@ -1,0 +1,241 @@
+# What Windows answers to scripts/windows-oracle/reset2340.c (#2340, #2341):
+# VirtualAlloc's MEM_RESET and MEM_RESET_UNDO, and the commit charge and
+# working set through a block's life. OTW's own measurement on GitHub's
+# Windows runners: run 51922485213 (2026-12-26), Windows Server 2025, the
+# x64 build; rounds b (PART) and p (PRESSURE) follow the first. Server 2022
+# and the x86 build answered the same (round p is x64 only). Left out: the
+# size of the free range after a release (the machine's address space).
+ARGS reset committed: ret base+0 err 0
+ARGS reset committed: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS reset committed: pages same same same same
+ARGS reset committed: working set in in in in
+ARGS undo committed: ret base+0 err 0
+ARGS undo committed: pages same same same same
+ARGS protect 0: ret NULL err 87
+ARGS protect 0: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS protect noaccess: ret base+0 err 0
+ARGS protect noaccess: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS protect readonly: ret base+0 err 0
+ARGS protect readonly: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS protect readwrite: ret base+0 err 0
+ARGS protect readwrite: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS protect execute-readwrite: ret base+0 err 0
+ARGS protect execute-readwrite: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS protect readwrite guard: ret base+0 err 0
+ARGS protect readwrite guard: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS protect 0x12345: ret NULL err 50
+ARGS protect 0x12345: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS undo protect 0: ret NULL err 87
+ARGS undo protect noaccess: ret base+0 err 0
+ARGS undo protect readonly: ret base+0 err 0
+ARGS undo protect readwrite: ret base+0 err 0
+ARGS undo protect execute-readwrite: ret base+0 err 0
+ARGS undo protect readwrite guard: ret base+0 err 0
+ARGS undo protect 0x12345: ret NULL err 50
+ARGS reset one page: ret base+0x1000 err 0
+ARGS reset unaligned address: ret NULL err 487
+ARGS reset inside a page: ret NULL err 487
+ARGS reset unaligned size: ret NULL err 487
+ARGS reset a page and a half: ret base+0x1000 err 0
+ARGS reset size 0: ret NULL err 87
+ARGS reset null: ret NULL err 487
+ARGS reset past the block: ret NULL err 487
+ARGS reset past the allocation: ret NULL err 487
+ARGS undo size 0: ret NULL err 87
+ARGS undo null: ret NULL err 487
+ARGS undo unaligned address: ret NULL err 487
+ARGS undo past the allocation: ret NULL err 487
+ARGS reset with commit: ret NULL err 87
+ARGS reset with reserve: ret NULL err 87
+ARGS reset with undo: ret NULL err 87
+ARGS reset with top down: ret NULL err 87
+ARGS reset with write watch: ret NULL err 87
+ARGS reset with large pages: ret NULL err 87
+ARGS undo with commit: ret NULL err 87
+ARGS undo with reserve: ret NULL err 87
+ARGS undo with top down: ret NULL err 87
+ARGS after all: pages same same same same
+ARGS after all: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+ARGS reset readonly pages: ret base+0 err 0
+ARGS undo readonly pages: ret base+0 err 0
+ARGS readonly pages: query size 0x4000 state 0x1000 protect 0x2 type 0x20000
+ARGS reset noaccess pages: ret base+0 err 0
+ARGS undo noaccess pages: ret base+0 err 0
+ARGS reset execute-readwrite pages: ret base+0 err 0
+ARGS undo execute-readwrite pages: ret base+0 err 0
+ARGS reset guard pages: ret base+0 err 0
+ARGS guard pages after reset: query size 0x4000 state 0x1000 protect 0x104 type 0x20000
+ARGS undo guard pages: ret base+0 err 0
+ARGS reset pages of two protections: ret base+0 err 0
+ARGS undo pages of two protections: ret base+0 err 0
+KIND reset reserved: ret base+0 err 0
+KIND undo reserved: ret NULL err 170
+KIND reset committed then reserved: ret base+0 err 0
+KIND undo committed then reserved: ret NULL err 170
+KIND reset the committed page of them: ret base+0 err 0
+KIND reserved after reset: query size 0x3000 state 0x2000 protect 0 type 0x20000
+KIND reset decommitted: ret base+0 err 0
+KIND undo decommitted: ret NULL err 170
+KIND decommitted after reset: query size 0x4000 state 0x2000 protect 0 type 0x20000
+KIND reset freed: ret NULL err 487
+KIND undo freed: ret NULL err 487
+KIND reset across two allocations: ret NULL err 487
+KIND undo across two allocations: ret NULL err 487
+KIND reset a view of the paging file: ret base+0 err 0
+KIND reset a view of the paging file: pages same same same same
+KIND undo a view of the paging file: ret base+0 err 0
+KIND a view of the paging file after a trim: pages same same same same
+KIND reset a view of a file: ret NULL err 1224
+KIND undo a view of a file: ret NULL err 1224
+KIND a view of a file: pages same same same same
+KIND reset an image's data: ret NULL err 1224
+KIND undo an image's data: ret NULL err 1224
+KIND an image's data: its value kept
+KIND reset an image's headers: ret NULL err 1224
+KIND undo an image's headers: ret NULL err 1224
+KIND reset the heap's pages: ret the address err 0
+KIND undo the heap's pages: ret the address err 0
+KIND reset a page of the stack: ret the address err 0
+KIND undo a page of the stack: ret NULL err 170
+DATA undo never reset: ret NULL err 170
+DATA undo never reset: pages same same same same
+DATA undo never reset, never touched: ret NULL err 170
+DATA reset never touched: ret base+0 err 0
+DATA reset never touched: working set out out out out
+DATA undo of never touched: ret base+0 err 0
+DATA reset never touched again: ret base+0 err 0
+DATA undo of never touched after a trim: ret base+0 err 0
+DATA never touched after all: pages zero zero zero zero
+DATA reset then undo: ret base+0 err 0
+DATA reset then undo: ret base+0 err 0
+DATA a second undo: ret NULL err 170
+DATA reset then undo: pages same same same same
+DATA reset, undo, trim: pages same same same same
+DATA reset twice (1): ret base+0 err 0
+DATA reset twice (2): ret base+0 err 0
+DATA undo after two resets: ret base+0 err 0
+DATA undo again after two resets: ret NULL err 170
+DATA reset, trim: ret base+0 err 0
+DATA reset, before the trim: working set in in in in
+DATA reset, trim: working set out out out out
+DATA undo after reset, trim: ret base+0 err 0
+DATA after the undo after reset, trim: working set out out out out
+DATA after the undo after reset, trim: pages same same same same
+DATA a second undo after reset, trim: ret NULL err 170
+DATA written after the undo, trim: pages same same same same
+DATA reset, trim, read: ret base+0 err 0
+DATA reset, trim, read: pages same same same same
+DATA reset, trim, read: working set in in in in
+DATA undo after reset, trim, read: ret base+0 err 0
+DATA after undo after reset, trim, read: pages same same same same
+DATA reset, read, trim: ret base+0 err 0
+DATA reset, read: pages same same same same
+DATA reset, read, trim: pages same same same same
+DATA undo after reset, read, trim: ret base+0 err 0
+DATA reset, write two pages, trim: ret base+0 err 0
+DATA reset, write two pages, trim: written pages same same
+DATA reset, write two pages, trim: other pages same same
+DATA undo of the written pages: ret NULL err 170
+DATA undo of the other pages: ret base+0x2000 err 0
+DATA reset, write, undo: ret base+0 err 0
+DATA reset, write, undo: ret NULL err 170
+DATA reset, write, undo: pages same same same same
+DATA reset the middle pages: ret base+0x1000 err 0
+DATA undo all four: ret NULL err 170
+DATA reset the middle pages again: ret base+0x1000 err 0
+DATA undo the first page (not reset): ret NULL err 170
+DATA undo one of the middle pages: ret base+0x1000 err 0
+DATA undo the other middle page: ret base+0x2000 err 0
+DATA reset the middle pages a third time: ret base+0x1000 err 0
+DATA middle pages reset, trim: pages same same same same
+DATA undo the first page after the trim: ret NULL err 170
+DATA undo all four after the trim: ret NULL err 170
+DATA reset from the middle of page 1 for a page: ret NULL err 487
+DATA reset from the middle of page 1 for a page, trim: pages same same same same
+DATA reset 16 bytes in page 1: ret NULL err 487
+DATA reset 16 bytes in page 1, trim: pages same same same same
+DATA reset, protect: ret base+0 err 0
+DATA undo after reset, protect: ret base+0 err 0
+DATA reset, recommit: ret base+0 err 0
+DATA recommit of reset pages: ret base+0 err 0
+DATA undo after reset, recommit: ret base+0 err 0
+DATA after reset, recommit, undo: pages same same same same
+DATA reset, decommit, commit: ret base+0 err 0
+DATA undo after reset, decommit, commit: ret NULL err 170
+DATA after reset, decommit, commit: pages zero zero zero zero
+DATA discard: ret 0
+DATA undo after a discard: ret base+0 err 0
+DATA after a discard and the undo: pages zero zero zero zero
+DATA reset, discard: ret base+0 err 0
+DATA discard of reset pages: ret 0
+DATA undo after reset, discard: ret base+0 err 0
+DATA reset, offer: ret base+0 err 0
+DATA offer of reset pages: ret 0
+DATA reclaim of them: ret 0
+DATA after reset, offer, reclaim: pages same same same same
+DATA undo after reset, offer, reclaim: ret NULL err 170
+DATA offer: ret 0
+DATA reset of offered pages: ret base+0 err 0
+DATA undo of offered pages: ret base+0 err 0
+DATA reclaim after them: ret 170
+DATA reclaim of pages not offered: ret 87
+DATA reset before a reclaim: ret base+0 err 0
+DATA reclaim of reset pages: ret 87
+COUNT start: process charge +0/8 private usage the same system commit left +0/8
+COUNT reserved: process charge +0/8 private usage the same system commit left +0/8 in the working set 0/8
+COUNT committed: process charge +8/8 private usage the same system commit left -8/8 in the working set 0/8
+COUNT touched: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT reset: ret the address
+COUNT reset: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT reset: contents same
+COUNT reset, read: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT reset, trimmed: process charge +8/8 private usage the same system commit left -8/8 in the working set 0/8
+COUNT undo after the trim: ret the address err 0
+COUNT reset, trimmed, undone: process charge +8/8 private usage the same system commit left -8/8 in the working set 0/8
+COUNT reset, trimmed: contents same
+COUNT reset, trimmed, read: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT touched again: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT trimmed with no reset: process charge +8/8 private usage the same system commit left -8/8 in the working set 0/8
+COUNT trimmed with no reset: contents same
+COUNT discard: ret 0
+COUNT discarded: process charge +8/8 private usage the same system commit left -8/8 in the working set 0/8
+COUNT discarded: contents zero
+COUNT discarded, read: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT discarded, written: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT offer: ret 0
+COUNT offered: process charge +8/8 private usage the same system commit left -8/8 in the working set 0/8
+COUNT reclaim: ret 0
+COUNT reclaimed: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT reclaimed: contents same
+COUNT half decommitted: process charge +4/8 private usage the same system commit left -4/8 in the working set 4/8
+COUNT decommitted: process charge +0/8 private usage the same system commit left +0/8 in the working set 0/8
+COUNT committed again: process charge +8/8 private usage the same system commit left -8/8 in the working set 0/8
+COUNT committed again: contents zero
+COUNT committed again, read: process charge +8/8 private usage the same system commit left -8/8 in the working set 8/8
+COUNT released: process charge +0/8 private usage the same system commit left +0/8
+PART reset the middle pages: ret base+0x1000 err 0
+PART undo all four (the first not reset): ret NULL err 170
+PART undo the middle pages after it: ret NULL err 170
+PART reset the first two pages: ret base+0 err 0
+PART undo all four (the last two not reset): ret NULL err 170
+PART undo the first two after it: ret NULL err 170
+PART after them: pages same same same same
+PART discard: ret 0
+PART undo after a discard: ret base+0 err 0
+PART undo again after a discard: ret NULL err 170
+PART discard again: ret 0
+PART undo of discarded pages written: ret NULL err 170
+PART undo of discarded pages not written: ret base+0x2000 err 0
+PART discard a third time: ret 0
+PART discarded, read: pages zero zero zero zero
+PART undo of discarded pages read: ret NULL err 170
+PART reset then query: ret base+0 err 0
+PART reset then query: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+PART undo of half: ret base+0 err 0
+PART after the undo of half: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+PRESSURE reset: ret the address
+PRESSURE taken: more than the physical memory, all that was wanted
+PRESSURE undo: ret NULL err 170
+PRESSURE reset block: contents zero
+PRESSURE block not reset: contents same
+PRESSURE undo again: ret NULL err 170

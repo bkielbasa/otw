@@ -1,0 +1,62 @@
+# What VirtualAlloc's MEM_RESET and MEM_RESET_UNDO answer, what they do
+# to the pages' contents, and what a commit, a reset, a discard and a
+# decommit do to the commit charge and the working set (#2340, #2341).
+# Built x64 and x86, run on Server 2025 and 2022: the first round, round b
+# (an undo that fails part way, a discard and the reset state) and, x64
+# only, round p (an undo once the system needed the pages).
+name: reset2340
+on:
+  push:
+    branches: [ci-2340]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT reset2340.c /Febin/reset2340-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\reset2340-x86.exe > out\reset2340-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2340-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT reset2340.c /Febin/reset2340-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\reset2340-x64.exe > out\reset2340-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2340-x64.txt
+          cmd /c "bin\reset2340-x64.exe b > out\reset2340b-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2340b-x64.txt
+          cmd /c "bin\reset2340-x86.exe b > out\reset2340b-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2340b-x86.txt
+      # Round p takes as much memory as the machine has.
+      - name: x64 under memory pressure
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 15
+        continue-on-error: true
+        run: |
+          cmd /c "bin\reset2340-x64.exe p > out\reset2340p-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2340p-x64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reset2340-${{ matrix.os }}
+          path: scripts/windows-oracle/out

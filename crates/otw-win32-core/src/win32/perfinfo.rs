@@ -90,13 +90,14 @@ static PEAK: AtomicU64 = AtomicU64::new(0);
 pub fn pages(total: u64, free: u64, working: u64) -> Pages {
     let free = free.min(total);
     let used = total - free;
-    // (GlobalMemoryStatusEx's page file: the memory and 2 GiB more.)
-    let page_file = 2 << 30;
-    let commit_total = used / PAGE;
+    // (GlobalMemoryStatusEx's page file: the commit limit and charge the
+    // kernel counts, #2341, or the memory and 2 GiB more.)
+    let (limit, charge) = crate::win32::commitcharge::now(total, free);
+    let commit_total = charge / PAGE;
     let peak = PEAK.fetch_max(commit_total, Ordering::Relaxed).max(commit_total);
     Pages {
         commit_total,
-        commit_limit: (total + page_file) / PAGE,
+        commit_limit: limit / PAGE,
         commit_peak: peak,
         physical_total: total / PAGE,
         physical_available: free / PAGE,

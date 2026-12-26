@@ -1238,6 +1238,33 @@ pub trait GuestMemory {
         self.fill_bytes_at(va, 0, len)
     }
 
+    /// `[va, va + len)` is decommitted (MEM_DECOMMIT): as `discard_at`,
+    /// and where the commit charge is counted (the bare-metal kernel,
+    /// #2341) its pages are charged no longer, which a discard's stay.
+    /// False where the memory cannot be given back (the charge is taken
+    /// off all the same: the caller writes zeros).
+    fn decommit_at(&mut self, va: u64, len: usize) -> bool {
+        self.discard_at(va, len)
+    }
+
+    /// `decommit_at`, written with zeros where the memory cannot be
+    /// given back.
+    fn decommit_pages_at(&mut self, va: u64, len: usize) -> Option<()> {
+        if self.decommit_at(va, len) {
+            return Some(());
+        }
+        self.fill_bytes_at(va, 0, len)
+    }
+
+    /// The pages of `[va, va + len)` are committed: those not charged
+    /// yet are charged (new pages below 4 GiB, and decommitted pages
+    /// committed again anywhere; `map_shared` charges a new piece above
+    /// 4 GiB itself). False when the machine's memory is committed
+    /// already.
+    fn commit_at(&mut self, _va: u64, _len: u64) -> bool {
+        true
+    }
+
     /// Map `size` bytes at exactly `va` if that range is free.
     fn map_exact(&mut self, _va: u32, _size: u32) -> bool {
         false
@@ -1693,6 +1720,15 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn zero_pages_at(&mut self, va: u64, len: usize) -> Option<()> {
         self.0.zero_pages_at(va, len)
+    }
+    fn decommit_at(&mut self, va: u64, len: usize) -> bool {
+        self.0.decommit_at(va, len)
+    }
+    fn decommit_pages_at(&mut self, va: u64, len: usize) -> Option<()> {
+        self.0.decommit_pages_at(va, len)
+    }
+    fn commit_at(&mut self, va: u64, len: u64) -> bool {
+        self.0.commit_at(va, len)
     }
     fn map_exact(&mut self, va: u32, size: u32) -> bool {
         self.0.map_exact(va, size)

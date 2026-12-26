@@ -168,7 +168,10 @@ pub(super) fn memory_status_ex(total: u64, free: u64, top: u64) -> Vec<u8> {
     let virtual_free = virtual_total - virtual_total / 4;
     let mut bytes = 64u32.to_le_bytes().to_vec();
     bytes.extend_from_slice(&load.to_le_bytes());
-    for value in [total, free, total + (2 << 30), free + (2 << 30), virtual_total, virtual_free, 0] {
+    // The page file's numbers are the commit limit and what of it is not
+    // charged (#2341): 2 GiB over the memory where no charge is counted.
+    let (limit, charge) = crate::win32::commitcharge::now(total, free);
+    for value in [total, free, limit, limit.saturating_sub(charge), virtual_total, virtual_free, 0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes

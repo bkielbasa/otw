@@ -6,6 +6,8 @@
 use super::*;
 use ::std::cell::RefCell;
 
+mod charge;
+
 ::std::thread_local! {
     /// The frames handed back (each test runs on a thread of its own).
     static FREED: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
@@ -180,7 +182,8 @@ fn a_discard_takes_the_frames_out_and_the_pages_come_back_zeroed() {
     let again = table.touch(LOW + 0x3000, || frames.take());
     assert!(matches!(again, Touch::Page { fresh: true, .. }));
     assert!(!taken.contains(&frame_of(again)));
-    assert_eq!(table.usage(), Usage { charged: 16 - 8 + 1, present: 3, zeroed: 6, given_back: 3 });
+    // (A discard keeps the charge, #2341.)
+    assert_eq!(table.usage(), Usage { charged: 16, present: 3, zeroed: 6, given_back: 3 });
 }
 
 #[test]
@@ -190,6 +193,9 @@ fn a_discard_of_untouched_pages_unmaps_and_frees_nothing() {
     assert!(table.commit(HIGH, 8 * GIB, None));
     let dropped = table.discard(HIGH, 8 * GIB).unwrap();
     assert_eq!(dropped, Dropped::default());
+    assert_eq!(table.usage(), Usage { charged: 8 * GIB / PAGE, ..Usage::default() });
+    // Decommitted, it costs nothing.
+    assert_eq!(table.decommit(HIGH, 8 * GIB).unwrap(), Dropped::default());
     assert_eq!(table.usage(), Usage::default());
 }
 
@@ -228,7 +234,7 @@ fn a_discard_spans_chunks_that_touch() {
     let mut gone = dropped.frames;
     gone.sort_unstable();
     assert_eq!(gone, [first, second]);
-    assert_eq!(table.usage().charged, 8 - 4);
+    assert_eq!(table.usage().charged, 8);
 }
 
 #[test]
@@ -259,7 +265,7 @@ fn a_range_that_covers_pages_in_part_leaves_them_as_edges() {
 }
 
 #[test]
-fn the_charge_is_the_pages_committed_less_those_given_back_and_not_touched_since() {
+fn the_charge_is_the_pages_committed_less_those_decommitted_and_not_touched_since() {
     let mut frames = Frames::new();
     let mut table = DemandZero::new(free);
     assert!(table.commit(HIGH, 0x10000, None));
@@ -267,11 +273,11 @@ fn the_charge_is_the_pages_committed_less_those_given_back_and_not_touched_since
     table.touch(HIGH, || frames.take());
     // A touch of a committed page charges nothing more.
     assert_eq!(table.usage().charged, 16);
-    let dropped = table.discard(HIGH, 0x8000).unwrap();
+    let dropped = table.decommit(HIGH, 0x8000).unwrap();
     table.give_back(dropped.frames);
     assert_eq!(table.usage().charged, 8);
-    // The same pages given back twice are taken off once.
-    let dropped = table.discard(HIGH, 0xC000).unwrap();
+    // The same pages decommitted twice are taken off once.
+    let dropped = table.decommit(HIGH, 0xC000).unwrap();
     assert!(dropped.frames.is_empty());
     assert_eq!(table.usage().charged, 4);
     // Touched again: charged again, once.

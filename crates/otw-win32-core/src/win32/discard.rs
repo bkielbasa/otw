@@ -27,6 +27,10 @@
 //!   PAGE_READWRITE again; one not offered (or unaligned, reserved,
 //!   freed) is 87.
 //!
+//! A discard keeps the pages' commit charge (windows-oracle
+//! `reset2340.c`, #2341: only a decommit takes it off), so it goes to
+//! the kernel as a discard (`discard_at`), not as a decommit.
+//!
 //! OTW discards by giving the pages back to the host, which hands out
 //! zero pages again (`zero_pages_at`, #2208; written with zeros where the
 //! memory cannot be given back), and offers by protecting them
@@ -66,15 +70,26 @@ pub fn arg_count(name: &str) -> Option<usize> {
 #[derive(Debug, Default)]
 pub struct Offered(BTreeSet<u64>);
 
-/// MEMORY_BASIC_INFORMATION's base, size, state and protection at
-/// `address`, as VirtualQuery gives them.
-fn region(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<(u64, u64, u64, u64)> {
-    let values = if address > u64::from(u32::MAX) {
-        vmem::query_high(ctx, address).or_else(|| vmem::image_query_high(ctx, memory, address)).or_else(|| vmem::free_query_high(ctx, memory, address))?
+/// MEMORY_BASIC_INFORMATION's values at `address`, as VirtualQuery gives
+/// them: base, allocation base, allocation protection, size, state,
+/// protection, type.
+pub(crate) fn values(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<[u64; 7]> {
+    if address > u64::from(u32::MAX) {
+        vmem::query_high(ctx, address).or_else(|| vmem::image_query_high(ctx, memory, address)).or_else(|| vmem::free_query_high(ctx, memory, address))
     } else {
-        vmem::query(ctx, memory, address as u32).map(u64::from)
-    };
+        Some(vmem::query(ctx, memory, address as u32).map(u64::from))
+    }
+}
+
+/// Its base, size, state and protection.
+fn region(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<(u64, u64, u64, u64)> {
+    let values = values(ctx, memory, address)?;
     Some((values[0], values[3], values[4], values[5]))
+}
+
+/// Whether a page of `[start, end)` is offered.
+pub(crate) fn any_offered(ctx: &ApiContext, start: u64, end: u64) -> bool {
+    ctx.shared.borrow().ext.find::<Offered>().is_some_and(|offered| offered.0.range(start..end).next().is_some())
 }
 
 /// Whether `[address, address + size)` is pages Windows takes: aligned, a
@@ -112,6 +127,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return done(ERROR_INVALID_PARAMETER);
             }
             let _ = memory.zero_pages_at(address, size as usize);
+            // (Their contents are gone: not pages a reset left whole.)
+            crate::win32::reset::forget(ctx, address, address + size);
             ctx.shared.borrow_mut().last_error = ERROR_NOT_LOCKED;
             done(ERROR_SUCCESS)
         }
@@ -125,6 +142,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = vmem::virtual_protect(ctx, memory, address as u32, size as u32, PAGE_NOACCESS);
             }
             ctx.shared.borrow_mut().ext.get_mut::<Offered>().0.extend(pages(address, size));
+            // (Offered pages are reset no longer: `reset2340.c`.)
+            crate::win32::reset::forget(ctx, address, address + size);
             done(ERROR_SUCCESS)
         }
         // (address, size)

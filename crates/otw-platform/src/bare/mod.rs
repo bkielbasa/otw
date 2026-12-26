@@ -215,6 +215,11 @@ pub trait System: Send + Sync {
     fn memory(&self) -> Option<(u64, u64)> {
         None
     }
+    /// The commit limit, the commit charge of all processes and its part
+    /// with no memory yet, in bytes (see `platform::load::commit`).
+    fn commit(&self) -> Option<(u64, u64, u64)> {
+        None
+    }
     /// The volume holding `path`: its free and total bytes, and the
     /// bytes of its clusters (what a file takes at the least).
     fn disk_space(&self, _path: &str) -> Option<(u64, u64, u32)> {

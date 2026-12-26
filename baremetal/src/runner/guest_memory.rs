@@ -33,6 +33,8 @@ impl NativeMemory<'_> {
         }
         *reserved = kept;
         drop(reserved);
+        // (What was committed there is charged no longer, #2341.)
+        self.runner.uncharge(start, end - start);
         self.runner.space.unmap(start, end - start);
         self.runner.shared_pages.borrow_mut().retain(|&va, (pages, _)| va + pages.len() as u64 <= start || va >= end);
         true
@@ -167,6 +169,14 @@ impl GuestMemory for NativeMemory<'_> {
 
     fn discard_at(&mut self, va: u64, len: usize) -> bool {
         self.runner.discard(va, len as u64)
+    }
+
+    fn decommit_at(&mut self, va: u64, len: usize) -> bool {
+        self.runner.decommit(va, len as u64)
+    }
+
+    fn commit_at(&mut self, va: u64, len: u64) -> bool {
+        self.runner.commit_again(va, len)
     }
 
     fn unmap_shared(&mut self, va: u64) -> bool {

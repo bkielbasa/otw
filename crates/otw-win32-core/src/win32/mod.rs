@@ -175,6 +175,12 @@ mod perfinfo_tests;
 pub mod discard;
 #[cfg(test)]
 mod discard_tests;
+pub mod reset;
+#[cfg(test)]
+mod reset_tests;
+pub mod commitcharge;
+#[cfg(test)]
+mod commitcharge_tests;
 pub mod powernotify;
 pub mod procs;
 pub mod prompt;

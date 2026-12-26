@@ -549,6 +549,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if let Some(win32) = context_service(name) {
         return context_status(ctx, memory, win32, a);
     }
+    // MEM_RESET and MEM_RESET_UNDO, at any address (#2340).
+    if name == "VirtualAlloc" && crate::win32::reset::asked(a) { return crate::win32::reset::call(ctx, memory, a); }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;

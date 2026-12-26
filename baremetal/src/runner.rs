@@ -39,6 +39,7 @@ mod demand_zero;
 mod ending;
 mod launch;
 
+pub(crate) use self::demand_zero::commit_charge;
 pub use self::{diagnostics::*, ending::*};
 use self::launch::*;
 

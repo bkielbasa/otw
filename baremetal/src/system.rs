@@ -318,6 +318,10 @@ impl System for Kernel {
         Some((total as u64, free as u64))
     }
 
+    fn commit(&self) -> Option<(u64, u64, u64)> {
+        Some(crate::runner::commit_charge())
+    }
+
     fn disk_space(&self, path: &str) -> Option<(u64, u64, u32)> {
         // Drive C:'s free clusters (#482); read-only, what it keeps in
         // memory may grow to the memory free.

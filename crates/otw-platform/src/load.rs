@@ -126,6 +126,18 @@ pub fn memory() -> Option<(u64, u64)> {
     }
 }
 
+/// The commit limit, the commit charge of all processes and the part of
+/// the charge that has no memory behind it yet (committed and not
+/// touched, or discarded), in bytes (#2341): what the bare-metal kernel
+/// counts of the memory programs committed. With `std` there is no such
+/// count (`None`).
+pub fn commit() -> Option<(u64, u64, u64)> {
+    #[cfg(not(feature = "std"))]
+    return super::bare::system().commit();
+    #[cfg(feature = "std")]
+    None
+}
+
 /// The volume holding `path` (a directory on the system's drive): its
 /// free and total bytes, as a program may still write them, and the size
 /// of its clusters, the least a file takes (#482: `GetDiskFreeSpaceEx`
