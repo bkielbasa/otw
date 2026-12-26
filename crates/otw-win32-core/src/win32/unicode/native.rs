@@ -987,7 +987,7 @@ pub(super) fn native(
             // lfCharSet (DEFAULT_CHARSET where no LOGFONT is given).
             let charset = if w(1) != 0 { memory.read_bytes_at(w(1) + 23, 1).map_or(1, |b| b[0]) } else { 1 };
             let request = crate::win32::gdi::EnumRequest::new(crate::win32::gdi::EnumCall::Ex, filter, charset);
-            crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], args[3], true)
+            crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], w(3), true)
         }
         // ── SHLWAPI ──
         // (The paths whole, #2028; a pointer into one comes back whole

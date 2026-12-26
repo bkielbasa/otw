@@ -885,7 +885,7 @@ pub(super) const HWND_BROADCAST: u32 = 0xFFFF;
 pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> u32 {
     let (hwnd, message, wparam, lparam, callback) = (args[0], args[1], args[2], args[3], args[4]);
     // A 64-bit program's data, whole (#283).
-    let data = crate::win32::x64::whole(ctx, args[5]);
+    let data = crate::win32::x64::whole_arg(ctx, args, 5);
     let targets: Vec<u32> = if is_window(ctx, hwnd) {
         vec![hwnd]
     } else if let Some(sent) = crate::win32::xmsg::other_process(ctx, hwnd).and_then(|pid| crate::win32::xmsg::send_callback(ctx, memory, pid, wide, [hwnd, message, wparam, lparam])) {
@@ -1119,7 +1119,7 @@ fn broadcast_unwaited(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool
         }
         // Each of them by itself: its answer is the callback's.
         Some((callback, data)) => {
-            let data = crate::win32::x64::whole(ctx, data);
+            let data = crate::win32::x64::whole_arg(ctx, &[args[0], message, wparam, lparam, callback, data], 5);
             let me = ctx.shared.borrow().pid;
             for (hwnd, pid) in crate::win32::xmsg::broadcast_reach(me) {
                 let Some(sent) = crate::win32::xmsg::send_callback(ctx, memory, pid, wide, [hwnd, message, wparam, lparam]) else { continue };

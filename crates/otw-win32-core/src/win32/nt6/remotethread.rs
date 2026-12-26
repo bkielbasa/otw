@@ -65,7 +65,7 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: boo
     // start routine as 64-bit code runs from the subsystem's side and the
     // others whole.
     let start = crate::win32::x64::code(ctx, memory, arg(3));
-    let whole = [arg(1), arg(2), arg(4), id_at];
+    let whole = [arg(1), arg(2), u64::from(start), arg(4), u64::from(flags as u32), id_at];
     let narrow = [arg(1) as u32, arg(2) as u32, start, arg(4) as u32, flags as u32, id_at as u32];
     u64::from(crate::win32::x64::with_whole(ctx, &whole, || win32(ctx, memory, "KERNEL32.dll", "CreateThread", &narrow)))
 }

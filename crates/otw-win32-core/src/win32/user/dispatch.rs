@@ -455,7 +455,7 @@ pub(super) fn dispatch_call(
                 return ok(1);
             }
             let asked = if args[0] == 0 { memory.current_thread() } else { args[0] };
-            let (proc_va, lparam, list) = {
+            let (proc_va, _, list) = {
                 let shared = ctx.shared.borrow();
                 match name {
                     "EnumChildWindows" => {
@@ -490,7 +490,7 @@ pub(super) fn dispatch_call(
             };
             let list = if name == "EnumWindows" { crate::win32::zorder::enum_windows(ctx) } else { list };
             // A 64-bit program's lParam whole (#283).
-            let lparam = crate::win32::x64::whole(ctx, lparam);
+            let lparam = arg(if name == "EnumWindows" { 1 } else { 2 });
             for hwnd in list {
                 if memory.call_guest_wide(proc_va, &[u64::from(hwnd), lparam]).unwrap_or(0) as u32 == 0 {
                     break;
@@ -630,7 +630,7 @@ pub(super) fn dispatch_call(
             };
             window.wide_props.retain(|(k, _)| *k != key);
             drop(shared);
-            let whole = crate::win32::x64::whole(ctx, args[2]);
+            let whole = arg(2);
             let name_at = arg(1);
             let mut shared = ctx.shared.borrow_mut();
             // A property named by a string is a global atom on Windows:
@@ -659,7 +659,7 @@ pub(super) fn dispatch_call(
         // no window (`dc1913.c`, run 51602372777; Double Commander, #1913).
         "EnumPropsA" | "EnumPropsW" | "EnumPropsExA" | "EnumPropsExW" => {
             let wide = name.ends_with('W');
-            let lparam = name.contains("Ex").then(|| crate::win32::x64::whole(ctx, args[2]));
+            let lparam = name.contains("Ex").then(|| arg(2));
             let props: Vec<(String, u64)> = {
                 let shared = ctx.shared.borrow();
                 let Some(window) = shared.gui.window(args[0]) else {
@@ -1403,7 +1403,7 @@ pub(super) fn dispatch_call(
         "InSendMessage" => ok(u32::from(in_send_message_ex(ctx, memory.current_thread()) != 0)),
         // ReplyMessage(result): an LRESULT, a 64-bit program's whole.
         "ReplyMessage" => {
-            let result = crate::win32::x64::whole(ctx, args[0]);
+            let result = arg(0);
             ok(reply_message(ctx, memory, result))
         }
         "SetMessageQueue" => ok(1),
@@ -1471,7 +1471,7 @@ pub(super) fn dispatch_call(
         "CallMsgFilterA" => ok(u32::from(crate::win32::inputhook::call_msg_filter(ctx, memory, arg(0), args[1]))),
         "SetTimer" => {
             // A UINT_PTR: a 64-bit program's id whole (#307).
-            let id = crate::win32::x64::whole(ctx, args[1]);
+            let id = arg(1);
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
             let id = if args[0] == 0 {
@@ -1500,7 +1500,7 @@ pub(super) fn dispatch_call(
                 ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
                 return ok(0);
             }
-            let id = crate::win32::x64::whole(ctx, args[1]);
+            let id = arg(1);
             let mut shared = ctx.shared.borrow_mut();
             let before = shared.gui.timers.len();
             shared

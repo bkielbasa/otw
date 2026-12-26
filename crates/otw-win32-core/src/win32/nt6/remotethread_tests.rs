@@ -42,3 +42,20 @@ fn a_handle_that_is_no_process_is_refused() {
     let handle = create(&ctx, &mut m, &[0x1234, 0, 0, START, 0, 0, 0, 0], true);
     assert_eq!((handle, last_error(&ctx)), (0, 6));
 }
+
+#[test]
+fn the_threads_parameter_is_its_own_argument_not_another_with_its_low_half() {
+    // #2365: CreateRemoteThread(process, attributes, stack, start,
+    // parameter, flags, &id) carried its whole values to CreateThread in
+    // no order, and the parameter was the first of them with its low
+    // half: no parameter beside a stack size of 4 GiB was the stack size.
+    let (ctx, sparse) = x64();
+    let mut m = crate::win32::nt6::testing::Calls::new(sparse);
+    let own = u64::from(u32::MAX);
+    let parameter = || ctx.shared.borrow().sync.starts.values().next().map(|start| start.1);
+    assert_ne!(create(&ctx, &mut m, &[own, 0, 0x1_0000_0000, START, 0, 0, 0], false), 0);
+    assert_eq!(parameter(), Some(0));
+    ctx.shared.borrow_mut().sync.starts.clear();
+    assert_ne!(create(&ctx, &mut m, &[own, 0, 0x1_0001_0000, START, 0x2_0001_0000, 0, 0], false), 0);
+    assert_eq!(parameter(), Some(0x2_0001_0000));
+}

@@ -90,6 +90,102 @@ fn a_dialogs_parameter_is_the_last_argument_of_the_function_that_makes_it() {
     });
 }
 
+// ── The functions' own arguments ──
+
+use crate::kernel::pe::ImportName;
+use crate::win32::nt6::testing::{wide, x64, Calls, HIGH};
+use crate::win32::GuestWindow;
+
+/// The low half of `HIGH`, a value of its own.
+const LOW: u64 = HIGH & 0xFFFF_FFFF;
+const PROC: u32 = 0x0040_1000;
+const CALLBACK: u64 = 0x0040_5000;
+const WM_USER: u64 = 0x400;
+
+/// A 64-bit program with a window.
+fn program() -> (ApiContext, Calls) {
+    let (ctx, sparse) = x64();
+    let window = GuestWindow { hwnd: HWND as u32, class: "Plain".into(), wndproc: PROC, visible: true, width: 100, height: 100, ..Default::default() };
+    ctx.shared.borrow_mut().gui.windows.push(window);
+    (ctx, Calls::new(sparse))
+}
+
+/// The program's call, as its import makes it.
+fn api(ctx: &ApiContext, memory: &mut Calls, dll: &str, name: &str, args: &[u64]) -> u64 {
+    let args = crate::kernel::syscall::Args::new(args.to_vec(), true);
+    let outcome = call(ctx, memory, dll, &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name} not handled"));
+    outcome.wide.unwrap_or(u64::from(outcome.value))
+}
+
+#[test]
+fn a_timers_id_is_not_its_period_with_something_in_its_upper_half() {
+    // SetTimer(window, id, period, procedure): the period is a UINT.
+    let (ctx, mut memory) = program();
+    api(&ctx, &mut memory, "USER32.dll", "SetTimer", &[HWND, 0x42, STALE | 0x42, 0]);
+    assert_eq!(ctx.shared.borrow().gui.timers.last().map(|t| t.id), Some(0x42));
+    // An id above 4 GiB beside a period with its low half: the id.
+    api(&ctx, &mut memory, "USER32.dll", "SetTimer", &[HWND, 0x1_0000_0064, 0x64, 0]);
+    assert_eq!(ctx.shared.borrow().gui.timers.last().map(|t| t.id), Some(0x1_0000_0064));
+    assert_eq!(api(&ctx, &mut memory, "USER32.dll", "KillTimer", &[HWND, 0x42]), 1);
+    assert_eq!(api(&ctx, &mut memory, "USER32.dll", "KillTimer", &[HWND, 0x1_0000_0064]), 1);
+    assert!(ctx.shared.borrow().gui.timers.is_empty());
+}
+
+#[test]
+fn an_enumerations_lparam_is_not_its_callback_4_gib_above_it() {
+    let (ctx, mut memory) = program();
+    memory.result = 1;
+    // EnumWindows(callback, lParam): a callback above 4 GiB and an lParam
+    // that is its low half.
+    api(&ctx, &mut memory, "USER32.dll", "EnumWindows", &[HIGH, LOW]);
+    assert_eq!(memory.calls.last().map(|(_, args)| args.clone()), Some(vec![HWND, LOW]));
+    // EnumThreadWindows(thread, callback, lParam): the thread is a DWORD
+    // (0, this one's, with something above it), no lParam.
+    memory.calls.clear();
+    api(&ctx, &mut memory, "USER32.dll", "EnumThreadWindows", &[STALE, CALLBACK, 0]);
+    assert_eq!(memory.calls, [(CALLBACK, vec![HWND, 0])]);
+    // EnumDisplayMonitors(dc, clip, callback, data).
+    memory.calls.clear();
+    api(&ctx, &mut memory, "USER32.dll", "EnumDisplayMonitors", &[0, 0, HIGH, LOW]);
+    assert_eq!(memory.calls.last().map(|(_, args)| args[3]), Some(LOW));
+    // EnumFontFamiliesExW(dc, LOGFONTW, callback, lParam, flags): the
+    // flags are a DWORD.
+    memory.calls.clear();
+    api(&ctx, &mut memory, "GDI32.dll", "EnumFontFamiliesExW", &[0, 0, CALLBACK, 0, STALE]);
+    assert!(!memory.calls.is_empty(), "families enumerated");
+    assert!(memory.calls.iter().all(|(at, args)| *at == CALLBACK && args[3] == 0), "{:x?}", memory.calls);
+    // EnumUILanguagesW(callback, flags, lParam): so are these.
+    memory.calls.clear();
+    api(&ctx, &mut memory, "KERNEL32.dll", "EnumUILanguagesW", &[CALLBACK, STALE, 0]);
+    assert_eq!(memory.calls.last().map(|(at, args)| (*at, args[1])), Some((CALLBACK, 0)));
+}
+
+#[test]
+fn a_propertys_value_and_an_enumerations_lparam_are_not_another_argument_of_the_call() {
+    let (ctx, mut memory) = program();
+    let key: u32 = 0x2_0000;
+    memory.write_bytes(key, &wide("Mine")).unwrap();
+    // SetProp(window, name, value): a name above 4 GiB (nothing there)
+    // and a value that is its low half.
+    assert_eq!(api(&ctx, &mut memory, "USER32.dll", "SetPropW", &[HWND, 0x1_0000_0000 | u64::from(key), u64::from(key)]), 1);
+    assert!(ctx.shared.borrow().gui.window(HWND as u32).unwrap().wide_props.is_empty(), "a value that fits");
+    assert_eq!(api(&ctx, &mut memory, "USER32.dll", "SetPropW", &[HWND, u64::from(key), 5]), 1);
+    // EnumPropsEx(window, callback, lParam).
+    memory.result = 1;
+    api(&ctx, &mut memory, "USER32.dll", "EnumPropsExW", &[HWND, HIGH, LOW]);
+    let (_, args) = memory.calls.last().cloned().expect("called for the property");
+    assert_eq!(args.last(), Some(&LOW), "{args:x?}");
+}
+
+#[test]
+fn a_message_callbacks_data_is_not_the_messages_wparam() {
+    // SendMessageCallback(window, message, wParam, lParam, callback, data).
+    let (ctx, mut memory) = program();
+    memory.result = 7;
+    assert_eq!(api(&ctx, &mut memory, "USER32.dll", "SendMessageCallbackW", &[HWND, WM_USER, 0x1_0000_0033, 0, CALLBACK, 0x33]), 1);
+    assert_eq!(memory.calls.last().cloned(), Some((CALLBACK, vec![HWND, WM_USER, 0x33, 7])));
+}
+
 #[test]
 fn a_result_given_back_whole_is_read_without_taking_it() {
     let ctx = ApiContext::default();

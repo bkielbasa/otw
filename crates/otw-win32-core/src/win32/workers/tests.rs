@@ -94,6 +94,19 @@ fn a_work_item_is_a_thread_that_starts_in_its_function_with_its_context_whole() 
     assert_eq!(ctx.shared.borrow().sync.starts.values().copied().next(), Some((0x0040_1000, 0xFFFF_FFF0)));
 }
 
+#[test]
+fn a_work_items_context_reaches_createthread_by_its_place() {
+    // #2365: (function, context, flags), the flags a ULONG with something
+    // in their upper half: no context is none, and a context is itself.
+    let (ctx, sparse) = x64();
+    let mut memory = Calls::new(sparse);
+    assert_eq!(api(&ctx, &mut memory, "QueueUserWorkItem", &[0x0040_1000, 0, 0x5348_0000_0000]), 1);
+    assert_eq!(ctx.shared.borrow().sync.starts.values().copied().next(), Some((0x0040_1000, 0)));
+    ctx.shared.borrow_mut().sync.starts.clear();
+    assert_eq!(api(&ctx, &mut memory, "QueueUserWorkItem", &[0x0040_1000, DATA, 0x5348_0000_0000 | (DATA & 0xFFFF_FFFF)]), 1);
+    assert_eq!(ctx.shared.borrow().sync.starts.values().copied().next(), Some((0x0040_1000, DATA)));
+}
+
 // ── Timer queues ──
 
 fn timer_ctx(wide: bool) -> (ApiContext, Noting) {

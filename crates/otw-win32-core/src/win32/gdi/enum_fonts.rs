@@ -652,14 +652,13 @@ impl EnumCallback {
 /// ENUMLOGFONTEX*, NEWTEXTMETRICEX*, type, lparam)` for each callback
 /// `enum_callbacks` gives, with Unicode structures when `wide`, until one
 /// returns 0. Returns the last callback's value, 1 where none was made.
-pub fn enum_font_families(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &EnumRequest, callback: u32, lparam: u32, wide: bool) -> u32 {
+pub fn enum_font_families(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &EnumRequest, callback: u32, lparam: u64, wide: bool) -> u32 {
     let callbacks = enum_callbacks(ctx, request);
     let buffer = ctx.shared.borrow_mut().heap.alloc(512).unwrap_or(0);
     if buffer == 0 {
         return 0;
     }
     let tm_offset = if wide { 348 } else { 188 };
-    let lparam = crate::win32::x64::whole(ctx, lparam);
     let mut result = 1;
     for entry in callbacks {
         let _ = memory.write_bytes(buffer, &entry.elf_bytes(wide));

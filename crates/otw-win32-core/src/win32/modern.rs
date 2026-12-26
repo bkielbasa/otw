@@ -691,13 +691,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // injected (#803).
         "SendInput" => ok(crate::win32::inputhook::send_input(ctx, memory, args[0], whole(1), args[2])),
         "keybd_event" => {
-            let extra = crate::win32::x64::whole(ctx, args[3]);
+            let extra = whole(3);
             let key = crate::win32::inputhook::Injected::Key { vk: args[0] as u8 as u16, scan: args[1] as u8 as u16, flags: args[2] };
             crate::win32::inputhook::inject(ctx, &[(key, 0, extra)]);
             ok(0)
         }
         "mouse_event" => {
-            let extra = crate::win32::x64::whole(ctx, args[4]);
+            let extra = whole(4);
             let mouse = crate::win32::inputhook::Injected::Mouse { dx: args[1] as i32, dy: args[2] as i32, data: args[3], flags: args[0] };
             crate::win32::inputhook::inject(ctx, &[(mouse, 0, extra)]);
             ok(0)

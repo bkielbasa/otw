@@ -2380,7 +2380,7 @@ pub fn dispatch(
             } else {
                 (EnumCall::Ex, if given != 0 { memory.read_bytes_at(given + 23, 1).map_or(1, |b| b[0]) } else { 1 })
             };
-            ok(enum_font_families(ctx, memory, &EnumRequest::new(call, filter, charset), args[2], args[3], false))
+            ok(enum_font_families(ctx, memory, &EnumRequest::new(call, filter, charset), args[2], arg(3), false))
         }
 
         // ── Printing ──

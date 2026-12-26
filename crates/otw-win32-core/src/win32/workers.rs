@@ -314,7 +314,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // its start routine and the context its parameter, whole.
         "QueueUserWorkItem" => {
             let start = crate::win32::x64::code(ctx, memory, arg(0));
-            let thread = crate::win32::x64::with_whole(ctx, &[arg(1)], || win32(ctx, memory, "CreateThread", &[0, 0, start, p(1), 0, 0]));
+            let thread = crate::win32::x64::with_whole(ctx, &[0, 0, u64::from(start), arg(1), 0, 0], || win32(ctx, memory, "CreateThread", &[0, 0, start, p(1), 0, 0]));
             if thread == 0 {
                 return ok(0);
             }

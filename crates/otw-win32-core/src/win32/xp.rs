@@ -612,7 +612,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let _ = memory.write_bytes(va, &[text.as_bytes(), b"\0"].concat());
             }
             // A 64-bit program's lParam whole (#283).
-            let lparam = crate::win32::x64::whole(ctx, args[2]);
+            let lparam = w(2);
             let _ = memory.call_guest_wide(args[0], &[u64::from(va), lparam]);
             ctx.shared.borrow_mut().heap.free(va);
             ok(1)

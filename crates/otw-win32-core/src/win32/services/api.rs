@@ -556,7 +556,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "RegisterServiceCtrlHandlerW" | "RegisterServiceCtrlHandlerA" | "RegisterServiceCtrlHandlerExW" | "RegisterServiceCtrlHandlerExA" => {
             let ex = name.contains("Ex");
             let service = read_text(memory, whole(0), wide).unwrap_or_default();
-            let handler = Handler { function: args[1], context: if ex { crate::win32::x64::whole(ctx, args[2]) } else { 0 }, ex };
+            let handler = Handler { function: args[1], context: if ex { whole(2) } else { 0 }, ex };
             if args[1] == 0 {
                 fail(ctx, ERROR_INVALID_PARAMETER)
             } else {

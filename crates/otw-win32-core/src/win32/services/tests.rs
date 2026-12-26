@@ -1003,3 +1003,28 @@ fn a_64_bit_handler_above_4_gib_is_kept_whole() {
     assert_ne!(u64::from(handler.function), HIGH & 0xFFFF_FFFF, "not the low half");
     assert_eq!(handler.context, 0x1_0000_0042, "the context whole");
 }
+
+#[test]
+fn a_handlers_context_is_its_own_argument_not_the_handler_4_gib_above_it() {
+    // #2365: the context was the first argument with its low half that
+    // does not fit 32 bits, here the handler.
+    use crate::win32::nt6::testing::{Calls, HIGH};
+    let _drive = drive("lowcontext");
+    create(&service("LowCtxSvc")).unwrap();
+    let (ctx, sparse) = process(local_system(), 8);
+    let mut m = Calls::new(sparse);
+    let pid = ctx.shared.borrow().pid;
+    let Begin::Start(_) = begin_start("LowCtxSvc", (1, 1), &[]).unwrap() else { panic!() };
+    started("LowCtxSvc", pid);
+    connect(pid).unwrap();
+    let name = 0x1000;
+    let bytes: Vec<u8> = "LowCtxSvc".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    m.write_bytes(name, &bytes).unwrap();
+    let args = crate::kernel::syscall::Args::new(vec![u64::from(name), HIGH, HIGH & 0xFFFF_FFFF], true);
+    let import = ImportName::ByName("RegisterServiceCtrlHandlerExW".into());
+    let outcome = crate::win32::x64::call(&ctx, &mut m, "ADVAPI32.dll", &import, &args, 0).expect("handled");
+    assert_ne!(outcome.value, 0, "error {}", error(&ctx));
+    send_control("LowCtxSvc", SERVICE_CONTROL_INTERROGATE).unwrap();
+    let (_, handler, _, _) = take_control(pid).expect("a control for the handler");
+    assert_eq!(handler.context, HIGH & 0xFFFF_FFFF);
+}
