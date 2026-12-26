@@ -494,6 +494,8 @@ pub struct ListView {
     /// An item an icon view brings into view when its bars next follow
     /// it (LVM_ENSUREVISIBLE, the keys: its place needs the labels).
     pub(super) reveal: Option<usize>,
+    /// What was typed into it (`listview_search`, #2377).
+    pub(super) typed: Typed,
     /// The widths of an icon view's labels, in font `.0`: their cells'
     /// width and how far the items reach. Kept while no label, image
     /// list or font changes (`listview_proc`), so that a list filled

@@ -1679,6 +1679,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // goes up a folder on Backspace); arrows move, Space toggles the
         // checkbox, Enter opens.
         0x0100 => {
+            // (A key that moves ends the string typed, #2377: Home, Up
+            // and Down measured; a letter's key, Shift, Space and F5 do
+            // not.)
+            if (0x21..=0x28).contains(&wparam) {
+                forget_typed(ctx, hwnd);
+            }
             list_key_down(ctx, memory, hwnd, wparam);
             let total = count();
             if total == 0 {
@@ -1749,7 +1755,17 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // WM_GETDLGCODE: the arrow keys belong to the list.
         0x0087 => 0x1,
+        // WM_CHAR: the type-ahead (#2377), by the message's time.
+        0x0102 => {
+            let now = ctx.shared.borrow().gui.message_time;
+            typed(ctx, memory, hwnd, wparam, now);
+            0
+        }
         0x0007 | 0x0008 => {
+            // (The string typed ends with the focus, #2377.)
+            if msg == 0x0008 {
+                forget_typed(ctx, hwnd);
+            }
             invalidate_control(ctx, hwnd);
             let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
             // A report that asks its parent for its items, before it

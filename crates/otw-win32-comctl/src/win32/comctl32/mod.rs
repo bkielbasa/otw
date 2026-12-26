@@ -43,6 +43,8 @@ mod listview_focus;
 // The state bits a list's parent keeps (LVM_SETCALLBACKMASK, #2356).
 mod listview_state;
 mod listview_looks;
+// A list's type-ahead: WM_CHAR, LVN_INCREMENTALSEARCH (#2377).
+mod listview_search;
 
 pub use self::propsheet::*;
 pub use self::listview::*;
@@ -62,6 +64,7 @@ pub use self::listview_proc::*;
 use self::listview_scroll::*;
 use self::listview_state::*;
 use self::listview_looks::*;
+use self::listview_search::*;
 
 /// The common controls of a process's windows, by window (in its GUI
 /// state: `GuiState::ext`, #401).

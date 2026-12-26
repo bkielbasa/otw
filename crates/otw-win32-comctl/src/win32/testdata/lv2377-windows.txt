@@ -1,0 +1,592 @@
+# Windows Server 2025 x64, comctl32 5.82: lines of scripts/windows-oracle/lv2377.c's output (GitHub Actions run 51927488836), the parts comctl32::tests::list_2377 replays; lines between them left out (other parts; in a part each LVN_ITEMCHANGING, which the LVN_ITEMCHANGED after it repeats, WM_NOTIFYFORMAT and the list's end).
+kept:
+  create none from -1
+  char 'b'
+    -> focus -1 selected - mark -1 top 0
+  create cycle from 0
+  char 'b'
+    notify cycle LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify cycle LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  char 'b'
+    notify cycle LVN_INCREMENTALSEARCHA start 0 flags 26 text "bb" lparam -1
+    notify cycle LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  char 'b'
+    notify cycle LVN_INCREMENTALSEARCHA start 0 flags 26 text "bbb" lparam -1
+    notify cycle LVN_ITEMCHANGED item 3 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 3 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 0
+  char 'b'
+    notify cycle LVN_INCREMENTALSEARCHA start 0 flags 26 text "bbbb" lparam -1
+    notify cycle LVN_ITEMCHANGED item 4 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 4 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 7 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 7 selected 7 mark 7 top 0
+  char 'b'
+    notify cycle LVN_INCREMENTALSEARCHA start 0 flags 26 text "bbbbb" lparam -1
+    notify cycle LVN_ITEMCHANGED item 7 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 7 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 8 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 8 selected 8 mark 8 top 0
+  char 'b'
+    notify cycle LVN_INCREMENTALSEARCHA start 0 flags 26 text "bbbbbb" lparam -1
+    notify cycle LVN_ITEMCHANGED item 8 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 8 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 9 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 9 selected 9 mark 9 top 0
+  char 'b'
+    notify cycle LVN_INCREMENTALSEARCHA start 0 flags 26 text "bbbbbbb" lparam -1
+    notify cycle LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify cycle LVN_ITEMCHANGED item 9 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 9 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify cycle LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  create prefix from 2
+  char 'b'
+    notify prefix LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify prefix LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify prefix LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify prefix LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  char 'e'
+    notify prefix LVN_INCREMENTALSEARCHA start 0 flags 26 text "be" lparam -1
+    notify prefix LVN_ITEMCHANGED item 3 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify prefix LVN_ITEMCHANGED item 3 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  char 'r'
+    notify prefix LVN_INCREMENTALSEARCHA start 0 flags 26 text "ber" lparam -1
+    notify prefix LVN_ITEMCHANGED item 3 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify prefix LVN_ITEMCHANGED item 3 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  char 'x'
+    notify prefix LVN_INCREMENTALSEARCHA start 0 flags 26 text "berx" lparam -1
+    notify prefix LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 3 selected 3 mark 3 top 0
+  char 'r'
+    notify prefix LVN_INCREMENTALSEARCHA start 0 flags 26 text "berxr" lparam -1
+    notify prefix LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 3 selected 3 mark 3 top 0
+  create same from 10
+  char 'd'
+    notify same LVN_INCREMENTALSEARCHA start 0 flags 26 text "d" lparam -1
+    notify same LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify same LVN_ITEMCHANGED item 10 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify same LVN_ITEMCHANGED item 10 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 10 selected 10 mark 10 top 0
+  char 'd'
+    notify same LVN_INCREMENTALSEARCHA start 0 flags 26 text "dd" lparam -1
+    notify same LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify same LVN_ITEMCHANGED item 10 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify same LVN_ITEMCHANGED item 10 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 10 selected 10 mark 10 top 0
+  create blank from 0
+  char 'n'
+    notify blank LVN_INCREMENTALSEARCHA start 0 flags 26 text "n" lparam -1
+    notify blank LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify blank LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify blank LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 12 selected 12 mark 12 top 2
+  char 'e'
+    notify blank LVN_INCREMENTALSEARCHA start 0 flags 26 text "ne" lparam -1
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 12 selected 12 mark 12 top 2
+  char 'w'
+    notify blank LVN_INCREMENTALSEARCHA start 0 flags 26 text "new" lparam -1
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 12 selected 12 mark 12 top 2
+  char ' '
+    notify blank LVN_INCREMENTALSEARCHA start 0 flags 26 text "new " lparam -1
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 12 selected 12 mark 12 top 2
+  char 'j'
+    notify blank LVN_INCREMENTALSEARCHA start 0 flags 26 text "new j" lparam -1
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify blank LVN_ITEMCHANGED item 12 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify blank LVN_ITEMCHANGED item 13 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 13 selected 13 mark 13 top 3
+  create nothing from 0
+  char 'q'
+    notify nothing LVN_INCREMENTALSEARCHA start 0 flags 26 text "q" lparam -1
+    notify nothing LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 0 selected 0 mark 0 top 0
+  char 'b'
+    notify nothing LVN_INCREMENTALSEARCHA start 0 flags 26 text "qb" lparam -1
+    notify nothing LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 0 selected 0 mark 0 top 0
+  create back from 0
+  char 'b'
+    notify back LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify back LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify back LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify back LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    notify back LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1
+    notify back LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify back LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify back LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 0
+  char 8
+    -> focus 4 selected 4 mark 4 top 0
+  char 'e'
+    notify back LVN_INCREMENTALSEARCHA start 0 flags 26 text "e" lparam -1
+    notify back LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 4 selected 4 mark 4 top 0
+  create wrap from 44
+  char 'a'
+    notify wrap LVN_INCREMENTALSEARCHA start 0 flags 26 text "a" lparam -1
+    notify wrap LVN_ITEMCHANGED item 44 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify wrap LVN_ITEMCHANGED item 44 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify wrap LVN_ITEMCHANGED item 0 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 0 selected 0 mark 0 top 0
+  create far from 0
+  char 'z'
+    notify far LVN_INCREMENTALSEARCHA start 0 flags 26 text "z" lparam -1
+    notify far LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify far LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify far LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify far LVN_ITEMCHANGED item 44 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 44 selected 44 mark 44 top 34
+  create control from 0
+  char 'b'
+    notify control LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify control LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify control LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify control LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  char 27
+    -> focus 2 selected 2 mark 2 top 0
+  char 'e'
+    notify control LVN_INCREMENTALSEARCHA start 0 flags 26 text "e" lparam -1
+    notify control LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 2 selected 2 mark 2 top 0
+  char 9
+    -> focus 2 selected 2 mark 2 top 0
+  char 'r'
+    notify control LVN_INCREMENTALSEARCHA start 0 flags 26 text "r" lparam -1
+    notify control LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 2 selected 2 mark 2 top 0
+  char 13
+    -> focus 2 selected 2 mark 2 top 0
+  char 'b'
+    notify control LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify control LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify control LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify control LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  create many from 0
+  char 'c'
+    notify many LVN_INCREMENTALSEARCHA start 0 flags 26 text "c" lparam -1
+    notify many LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify many LVN_ITEMCHANGED item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify many LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify many LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify many LVN_ITEMCHANGED item 5 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 5 selected 5 mark 5 top 0
+  char 'b'
+    notify many LVN_INCREMENTALSEARCHA start 0 flags 26 text "cb" lparam -1
+    notify many LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify many LVN_ITEMCHANGED item 5 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify many LVN_ITEMCHANGED item 5 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify many LVN_ITEMCHANGED item 11 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 11 selected 11 mark 11 top 1
+  create single from 0
+  char 'b'
+    notify single LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify single LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify single LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify single LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  char 'b'
+    notify single LVN_INCREMENTALSEARCHA start 0 flags 26 text "bb" lparam -1
+    notify single LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify single LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify single LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  create arrow from 0
+  char 'b'
+    notify arrow LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify arrow LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify arrow LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify arrow LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  arrow key 40
+    notify arrow LVN_KEYDOWN key 40
+    notify arrow LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify arrow LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify arrow LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  char 'l'
+    notify arrow LVN_INCREMENTALSEARCHA start 0 flags 26 text "l" lparam -1
+    notify arrow LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 3 selected 3 mark 3 top 0
+  create shift from 0
+  char 'B'
+    notify shift LVN_INCREMENTALSEARCHA start 0 flags 26 text "B" lparam -1
+    notify shift LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify shift LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify shift LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  char 'B'
+    notify shift LVN_INCREMENTALSEARCHA start 0 flags 26 text "BB" lparam -1
+    notify shift LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify shift LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify shift LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  create unfocused from 0
+  char 'b'
+    notify unfocused LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify unfocused LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify unfocused LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify unfocused LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+search:
+  create answer5 from 2
+  char 'b'
+    notify answer5 LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1 answered 5
+    notify answer5 LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer5 LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify answer5 LVN_ITEMCHANGED item 5 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 5 selected 5 mark 5 top 0
+  char 'l'
+    notify answer5 LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1 answered 5
+    notify answer5 LVN_ITEMCHANGED item 5 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer5 LVN_ITEMCHANGED item 5 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 5 selected 5 mark 5 top 0
+  create answer-1 from 2
+  char 'b'
+    notify answer-1 LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1 answered -1
+    notify answer-1 LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer-1 LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify answer-1 LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0
+  char 'l'
+    notify answer-1 LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1 answered -1
+    notify answer-1 LVN_ITEMCHANGED item 3 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer-1 LVN_ITEMCHANGED item 3 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify answer-1 LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 0
+  create answer-2 from 2
+  char 'b'
+    notify answer-2 LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1 answered -2
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    notify answer-2 LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1 answered -2
+    -> focus 2 selected 2 mark 2 top 0
+  create answer99 from 2
+  char 'b'
+    notify answer99 LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1 answered 99
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    notify answer99 LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1 answered 99
+    -> focus 2 selected 2 mark 2 top 0
+  create answer0 from 2
+  char 'b'
+    notify answer0 LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1 answered 0
+    notify answer0 LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer0 LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify answer0 LVN_ITEMCHANGED item 0 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 0 selected 0 mark 0 top 0
+  char 'l'
+    notify answer0 LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1 answered 0
+    notify answer0 LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer0 LVN_ITEMCHANGED item 0 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    -> focus 0 selected 0 mark 0 top 0
+virtual:
+  create same from 0
+  char 'c'
+    notify same LVN_INCREMENTALSEARCHA start 0 flags 26 text "c" lparam -1
+    notify same LVN_ODFINDITEMA start 1 flags 26 text "c" answered 5
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify same LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify same LVN_ITEMCHANGED item 5 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    -> focus 5 selected 5 mark 5 top 0
+  char 'c'
+    notify same LVN_INCREMENTALSEARCHA start 0 flags 26 text "cc" lparam -1
+    notify same LVN_ODFINDITEMA start 6 flags 26 text "c" answered 7
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify same LVN_ITEMCHANGED item 5 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    notify same LVN_ITEMCHANGED item 7 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 7 sub 0 mask 10 max -1
+    -> focus 7 selected 7 mark 7 top 0
+  char 'c'
+    notify same LVN_INCREMENTALSEARCHA start 0 flags 26 text "ccc" lparam -1
+    notify same LVN_ODFINDITEMA start 8 flags 26 text "c" answered 9
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify same LVN_ITEMCHANGED item 7 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 7 sub 0 mask 10 max -1
+    notify same LVN_ITEMCHANGED item 9 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 9 sub 0 mask 10 max -1
+    -> focus 9 selected 9 mark 9 top 0
+  char 'd'
+    notify same LVN_INCREMENTALSEARCHA start 0 flags 26 text "cccd" lparam -1
+    notify same LVN_ODFINDITEMA start 9 flags 26 text "cccd" answered 5
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ODCACHEHINT from 0 to 11
+    notify same LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify same LVN_ITEMCHANGED item 9 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 9 sub 0 mask 10 max -1
+    notify same LVN_ITEMCHANGED item 5 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify same LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    -> focus 5 selected 5 mark 5 top 0
+  create word from 2
+  char 'c'
+    notify word LVN_INCREMENTALSEARCHA start 0 flags 26 text "c" lparam -1
+    notify word LVN_ODFINDITEMA start 3 flags 26 text "c" answered 5
+    notify word LVN_ODCACHEHINT from 0 to 11
+    notify word LVN_ODCACHEHINT from 0 to 11
+    notify word LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify word LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify word LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify word LVN_ITEMCHANGED item 5 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify word LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    -> focus 5 selected 5 mark 5 top 0
+  char 'b'
+    notify word LVN_INCREMENTALSEARCHA start 0 flags 26 text "cb" lparam -1
+    notify word LVN_ODFINDITEMA start 5 flags 26 text "cb" answered 5
+    notify word LVN_ODCACHEHINT from 0 to 11
+    notify word LVN_ODCACHEHINT from 0 to 11
+    notify word LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify word LVN_ITEMCHANGED item 5 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    notify word LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    -> focus 5 selected 5 mark 5 top 0
+  char 'x'
+    notify word LVN_INCREMENTALSEARCHA start 0 flags 26 text "cbx" lparam -1
+    notify word LVN_ODFINDITEMA start 5 flags 26 text "cbx" answered -1
+    -> focus 5 selected 5 mark 5 top 0
+  char 'a'
+    notify word LVN_INCREMENTALSEARCHA start 0 flags 26 text "cbxa" lparam -1
+    notify word LVN_ODFINDITEMA start 5 flags 26 text "cbxa" answered 8
+    notify word LVN_ODCACHEHINT from 0 to 11
+    notify word LVN_ODCACHEHINT from 0 to 11
+    notify word LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify word LVN_ITEMCHANGED item 5 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify word LVN_GETDISPINFOA item 5 sub 0 mask 10 max -1
+    notify word LVN_ITEMCHANGED item 8 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify word LVN_GETDISPINFOA item 8 sub 0 mask 10 max -1
+    -> focus 8 selected 8 mark 8 top 0
+  create none from -1
+  char 'q'
+    -> focus -1 selected - mark -1 top 0
+  char 'c'
+    -> focus -1 selected - mark -1 top 0
+  create ends from 44
+  char 'z'
+    notify ends LVN_INCREMENTALSEARCHA start 0 flags 26 text "z" lparam -1
+    notify ends LVN_ODFINDITEMA start 45 flags 26 text "z" answered 44
+    notify ends LVN_ODCACHEHINT from 0 to 11
+    notify ends LVN_ODCACHEHINT from 0 to 11
+    notify ends LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify ends LVN_ITEMCHANGED item 44 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    notify ends LVN_GETDISPINFOA item 44 sub 0 mask 10 max -1
+    -> focus 44 selected 44 mark 44 top 34
+  char 'a'
+    notify ends LVN_INCREMENTALSEARCHA start 0 flags 26 text "za" lparam -1
+    notify ends LVN_ODFINDITEMA start 44 flags 26 text "za" answered 0
+    notify ends LVN_ODCACHEHINT from 32 to 44
+    notify ends LVN_ODCACHEHINT from 32 to 44
+    notify ends LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify ends LVN_ITEMCHANGED item 44 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify ends LVN_GETDISPINFOA item 44 sub 0 mask 10 max -1
+    notify ends LVN_ITEMCHANGED item 0 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify ends LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    -> focus 0 selected 0 mark 0 top 0
+  char 'b'
+    notify ends LVN_INCREMENTALSEARCHA start 0 flags 26 text "zab" lparam -1
+    notify ends LVN_ODFINDITEMA start 45 flags 26 text "zab" answered 100
+    -> focus 0 selected 0 mark 0 top 0
+  char 'c'
+    notify ends LVN_INCREMENTALSEARCHA start 0 flags 26 text "zabc" lparam -1
+    notify ends LVN_ODFINDITEMA start 45 flags 26 text "zabc" answered -5
+    -> focus 0 selected 0 mark 0 top 0
+  create answer6 from 2
+  char 'c'
+    notify answer6 LVN_INCREMENTALSEARCHA start 0 flags 26 text "c" lparam -1 answered 6
+    notify answer6 LVN_ODCACHEHINT from 0 to 11
+    notify answer6 LVN_ODCACHEHINT from 0 to 11
+    notify answer6 LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer6 LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify answer6 LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify answer6 LVN_ITEMCHANGED item 6 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify answer6 LVN_GETDISPINFOA item 6 sub 0 mask 10 max -1
+    -> focus 6 selected 6 mark 6 top 0
+  char 'd'
+    notify answer6 LVN_INCREMENTALSEARCHA start 0 flags 26 text "cd" lparam -1 answered 6
+    notify answer6 LVN_ODCACHEHINT from 0 to 11
+    notify answer6 LVN_ODCACHEHINT from 0 to 11
+    notify answer6 LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify answer6 LVN_ITEMCHANGED item 6 sub 0 new 3 old 1 changed 8 pt 0 0 lparam 0
+    notify answer6 LVN_GETDISPINFOA item 6 sub 0 mask 10 max -1
+    -> focus 6 selected 6 mark 6 top 0
+views:
+  create icon-far from 0
+  char 'z'
+    notify icon-far LVN_INCREMENTALSEARCHA start 0 flags 26 text "z" lparam -1
+    notify icon-far LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify icon-far LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify icon-far LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify icon-far LVN_ITEMCHANGED item 44 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 44 selected 44 mark 44 top 0 at 91 156 123 179
+  char 'a'
+    notify icon-far LVN_INCREMENTALSEARCHA start 0 flags 26 text "za" lparam -1
+    notify icon-far LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 44 selected 44 mark 44 top 0 at 91 156 123 179
+  create small from 0
+  char 'b'
+    notify small LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify small LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify small LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify small LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0 at 192 0 235 16
+  char 'b'
+    notify small LVN_INCREMENTALSEARCHA start 0 flags 26 text "bb" lparam -1
+    notify small LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify small LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify small LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 3 top 0 at 0 16 31 32
+  create list-far from 0
+  char 'z'
+    notify list-far LVN_INCREMENTALSEARCHA start 0 flags 26 text "z" lparam -1
+    notify list-far LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    notify list-far LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify list-far LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify list-far LVN_ITEMCHANGED item 44 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 44 selected 44 mark 44 top 22 at 192 0 288 16
+  char 'a'
+    notify list-far LVN_INCREMENTALSEARCHA start 0 flags 26 text "za" lparam -1
+    notify list-far LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 44 selected 44 mark 44 top 22 at 192 0 288 16
+between:
+  create letter from 0
+  char 'b'
+    notify letter LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify letter LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify letter LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify letter LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  letter key 76
+    notify letter LVN_KEYDOWN key 76
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    notify letter LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1
+    notify letter LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify letter LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify letter LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 0
+  create home from 0
+  char 'b'
+    notify home LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify home LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify home LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify home LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  home key 36
+    notify home LVN_KEYDOWN key 36
+    notify home LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify home LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify home LVN_ITEMCHANGED item 0 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 0 selected 0 mark 0 top 0
+  char 'l'
+    notify home LVN_INCREMENTALSEARCHA start 0 flags 26 text "l" lparam -1
+    notify home LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 0 selected 0 mark 0 top 0
+  create space from 0
+  char 'b'
+    notify space LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify space LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify space LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify space LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  space key 32
+    notify space LVN_KEYDOWN key 32
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    notify space LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1
+    notify space LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify space LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify space LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 0
+  create click from 0
+  char 'b'
+    notify click LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify click LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify click LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify click LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  click left click 8 59
+    notify click NM_RELEASEDCAPTURE
+    notify click NM_CLICK item 2 sub 0 pt 8 59 keys 0
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    notify click LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1
+    notify click LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify click LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify click LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 0
+  create state from 0
+  char 'b'
+    notify state LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify state LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify state LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify state LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  LVM_SETITEMSTATE 3 focused and selected
+    notify state LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify state LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify state LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 3 selected 3 mark 2 top 0
+  char 'l'
+    notify state LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1
+    notify state LVN_ITEMCHANGED item 3 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify state LVN_ITEMCHANGED item 3 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify state LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 0
+  create focus from 0
+  char 'b'
+    notify focus LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify focus LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify focus LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify focus LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  the focus away and back
+    notify focus NM_KILLFOCUS
+    notify focus NM_SETFOCUS
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    notify focus LVN_INCREMENTALSEARCHA start 0 flags 26 text "l" lparam -1
+    notify focus LVN_GETDISPINFOA item 11 sub 0 mask 1 max 260
+    -> focus 2 selected 2 mark 2 top 0
+  create scroll from 0
+  char 'b'
+    notify scroll LVN_INCREMENTALSEARCHA start 0 flags 26 text "b" lparam -1
+    notify scroll LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify scroll LVN_ITEMCHANGED item 0 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify scroll LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 2 selected 2 mark 2 top 0
+  LVM_ENSUREVISIBLE 30
+    -> focus 2 selected 2 mark 2 top 20
+  char 'l'
+    notify scroll LVN_INCREMENTALSEARCHA start 0 flags 26 text "bl" lparam -1
+    notify scroll LVN_ITEMCHANGED item 2 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify scroll LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify scroll LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> focus 4 selected 4 mark 4 top 4

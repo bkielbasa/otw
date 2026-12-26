@@ -74,6 +74,7 @@ mod list_2306;
 mod list_2325;
 mod list_2356;
 mod list_2378;
+mod list_2377;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
 mod lparam_high;
@@ -274,6 +275,9 @@ struct Program {
     /// the text (#2357).
     found: u32,
     finds: Vec<(i32, u32, Option<String>)>,
+    /// What the parent leaves in LVN_INCREMENTALSEARCH's lParam, if
+    /// anything (#2377).
+    search_answer: Option<i32>,
 }
 
 /// `draw_colours`' clrText that leaves the structure's own.
@@ -284,7 +288,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new(), item_states: [0; 8], found: 0, finds: Vec::new() }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new(), item_states: [0; 8], found: 0, finds: Vec::new(), search_answer: None }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -615,6 +619,26 @@ impl GuestMemory for Program {
                 self.finds.push((start, flags, text.clone()));
                 self.seen.push(Seen(code, start, flags as i32, text));
                 return Some(self.found);
+            }
+            // LVN_INCREMENTALSEARCHA/W (an NMLVFINDITEM too): seen with
+            // its iStart, flags, text and lParam as lv2377.c prints
+            // them; `search_answer` left in its lParam (#2377).
+            -162 | -163 => {
+                let ptr = if x64 { 8 } else { 4 };
+                let start = self.memory.read_u32(NMHDR.size(x64) + lparam).unwrap() as i32;
+                let find = (NMHDR.size(x64) + 4).next_multiple_of(ptr) + lparam;
+                let flags = self.memory.read_u32(find).unwrap();
+                let text = self.memory.read_u32(find + ptr).unwrap();
+                let text = crate::win32::nt6::read_text(self, text, code == -163);
+                let param = self.memory.read_u32(find + 2 * ptr).unwrap() as i32;
+                self.seen.push(Seen(code, start, flags as i32, Some(format!("text \"{text}\" lparam {param}"))));
+                if let Some(answer) = self.search_answer {
+                    self.memory.write_u32(find + 2 * ptr, answer as u32).unwrap();
+                    if x64 {
+                        self.memory.write_u32(find + 2 * ptr + 4, (answer >> 31) as u32).unwrap();
+                    }
+                }
+                return Some(0);
             }
             // Version 6's code -189 (#1525): the DWORD after the header,
             // idFrom, and hwndFrom as text.
