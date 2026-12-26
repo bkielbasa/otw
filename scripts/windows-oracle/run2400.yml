@@ -1,0 +1,38 @@
+name: run2400
+on:
+  push:
+    branches: [ci-2400]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Where ShellExecuteEx finds a bare program name (#2400)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          New-Item -ItemType Directory -Force C:\r2400w | Out-Null
+          cl /nologo /W3 run2400.c shell32.lib advapi32.lib user32.lib ole32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "run2400.exe C:\r2400w > out\run2400.txt 2>&1"
+          Write-Host "run2400.exe exited with $LASTEXITCODE"
+          Get-Content out\run2400.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run2400-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

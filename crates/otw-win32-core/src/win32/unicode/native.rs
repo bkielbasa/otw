@@ -1147,10 +1147,10 @@ pub(super) fn native(
                 return ok(42);
             }
             // A document: the program associated with it opens it.
-            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters);
-            // A picture no program that is there opens: the shell's
-            // picture viewer (#1031).
-            if crate::win32::explorer::open_picture(ctx, operation.as_bytes(), file.as_bytes(), &directory, &opened) {
+            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters, &directory);
+            // A picture no program that is there opens: the shell's picture
+            // viewer (#1031). Explorer, Task Manager: the shell (#2400).
+            if crate::win32::explorer::open_picture(ctx, operation.as_bytes(), file.as_bytes(), &directory, &opened) || crate::win32::explorer::open_shell_program(ctx, operation.as_bytes(), file.as_bytes(), &directory, &opened, &parameters) {
                 return ok(42);
             }
             let file = String::from_utf8_lossy(&opened).into_owned();

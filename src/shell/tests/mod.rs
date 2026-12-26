@@ -320,6 +320,7 @@ mod notice_banners;
 mod picture_viewer;
 mod power_and_windows;
 mod run_dialog;
+mod run_names;
 mod scaling;
 mod scaling_windows;
 mod screenshots_markup;

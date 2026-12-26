@@ -291,6 +291,12 @@ impl Shell {
                 self.open_picture(path);
                 true
             }
+            // A program's ShellExecute of `explorer`, `taskmgr`, `control`
+            // (#2400).
+            Request::Program { name, arguments } => {
+                self.open_shell_program(name, &arguments);
+                true
+            }
             Request::Settings(page) => {
                 let (section, defaults) = settings::section_of_page(&page);
                 match section {
@@ -481,10 +487,11 @@ impl Shell {
     }
 
     /// The Run dialog: a program, folder, document or URL, with arguments,
-    /// as Windows' Run finds it (#581): `%NAME%`s expanded from the user's
-    /// environment; a bare name in the Windows folders, drive C:'s root
-    /// and PATH, then under `App Paths` (`firefox`, `vlc`); a URL in the
-    /// program of its scheme. What opened is remembered (RunMRU). `admin`
+    /// as Windows' Run finds it (#581, #2400): `%NAME%`s expanded from the
+    /// user's environment; a bare name under `App Paths` (`firefox`,
+    /// `vlc`), then in drive C:'s root, the Windows folders and PATH, then
+    /// among the shell's own (`explorer`, `taskmgr`, `control`); a URL in
+    /// the program of its scheme. What opened is remembered (RunMRU). `admin`
     /// (Ctrl+Shift+Enter): a program starts as administrator.
     pub(super) fn run_command(&mut self, typed: &str, admin: bool) {
         let typed = typed.trim();
@@ -506,6 +513,11 @@ impl Shell {
             return self.open_url(first, admin);
         }
         let Some((path, arguments)) = self.locate_run(&text) else {
+            // Explorer, Task Manager, the Control Panel: the shell's own.
+            if let Some(program) = crate::win32::explorer::shell_program(first) {
+                run::remember(&hkcu, typed);
+                return self.open_shell_program(program, run::split(&text).1);
+            }
             return self.message(first, &format!("Cannot find the file '{first}' (or one of its components). Make sure the path and filename are correct."));
         };
         run::remember(&hkcu, typed);
@@ -558,28 +570,28 @@ impl Shell {
 
     /// What a command typed in Run (its variables expanded) opens, and its
     /// arguments: an unquoted path with spaces that exists in full; a
-    /// path; a bare name found as `assoc::find_program` finds it (the
-    /// Windows folders, drive C:'s root, PATH, then App Paths); else a
-    /// folder of that name. None: nothing is there.
+    /// path; a bare name found as `assoc::find_program` finds it (App
+    /// Paths, drive C:'s root, the Windows folders, then PATH; on any
+    /// drive); else a folder of that name. None: nothing is there.
     pub(super) fn locate_run(&self, text: &str) -> Option<(VolPath, String)> {
         let volume = self.volume.as_ref()?;
         let whole = text.trim();
         let (first, rest) = run::split(whole);
-        if !whole.starts_with('"') && whole.contains(' ') && volume.exists(&parse_path(whole)) {
-            return Some((volume.canonical(&parse_path(whole)), String::new()));
+        if !whole.starts_with('"') && whole.contains(' ') && volume.exists(&volume::from_guest(whole)) {
+            return Some((volume.canonical(&volume::from_guest(whole)), String::new()));
         }
         if first.contains(['\\', ':', '/']) || first == "." || first == ".." {
-            let path = parse_path(first);
+            let path = volume::from_guest(first);
             return volume.exists(&path).then(|| (volume.canonical(&path), rest.to_string()));
         }
+        let user = self.user.clone().unwrap_or_else(Token::legacy);
         let hkcu = self.user_hkcu();
-        let vars = crate::win32::env::for_user(&self.user.clone().unwrap_or_else(Token::legacy));
-        let var = |name: &str| vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
-        let dirs = run::search_dirs(&var("PATH").unwrap_or_default(), &hkcu);
-        let extensions = crate::win32::assoc::path_extensions(&var("PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into()));
-        let is_file = |guest: &str| volume.entry(&parse_path(guest)).is_some_and(|e| !e.is_dir);
-        if let Some(program) = crate::win32::assoc::find_program(first, &dirs, &extensions, &hkcu, &is_file) {
-            return Some((volume.canonical(&parse_path(&program.program)), rest.to_string()));
+        let path = crate::win32::env::for_user(&user).into_iter().find(|(name, _)| name.eq_ignore_ascii_case("PATH")).map(|(_, value)| value);
+        let dirs = run::search_dirs(&path.unwrap_or_default(), &hkcu);
+        let is_file = |guest: &str| volume.entry(&volume::from_guest(guest)).is_some_and(|e| !e.is_dir);
+        let own = crate::win32::assoc::follows_user_app_paths(&user).then_some(hkcu.as_str());
+        if let Some(program) = crate::win32::assoc::find_program(first, &dirs, own, &is_file) {
+            return Some((volume.canonical(&volume::from_guest(&program.program)), rest.to_string()));
         }
         // A folder by its name (drive C:'s, the shell's current folder).
         let path = parse_path(first);

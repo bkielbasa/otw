@@ -1131,10 +1131,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(1);
             }
             // A document: the program associated with it opens it.
-            let (opened, params) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &params);
-            // A picture no program that is there opens: the shell's
-            // picture viewer (#1031).
-            if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) {
+            let (opened, params) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &params, &directory);
+            // A picture no program that is there opens: the shell's picture
+            // viewer (#1031). Explorer, Task Manager: the shell (#2400).
+            if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) || crate::win32::explorer::open_shell_program(ctx, &verb, &file, &directory, &opened, &params) {
                 info.set(memory, 8, 42);
                 info.set(memory, 14, 0);
                 return ok(1);

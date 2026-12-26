@@ -1,0 +1,99 @@
+# Measured by OTW's own probe scripts/windows-oracle/run2400.c (#2400), GitHub Actions run 51936315713, Windows Server 2025 and 2022 (the same), the 64-bit build.
+# Condensed (what is left out is in scripts/windows-oracle/notes/run2400.md): LABEL ROUND "NAME" -> the copy that ran, or the error. {work}\user\r24user.exe is what the keys under test name, {work}\machine\r24machine.exe what the other root's key names.
+=== elevated, the keys under HKEY_LOCAL_MACHINE
+bare 1 "r24x" -> {work}\machine\r24machine.exe
+bare 2 "r24x" -> {work}\cwd\r24x.exe
+bare 3 "r24x" -> {sys}\r24x.exe
+bare 4 "r24x" -> {win}\r24x.exe
+bare 5 "r24x" -> {work}\path1\r24x.exe
+bare 6 "r24x" -> {work}\path2\r24x.exe
+bare 7 "r24x" -> error 2
+exe 1 "r24x.exe" -> {work}\machine\r24machine.exe
+exe 2 "r24x.exe" -> {work}\cwd\r24x.exe
+exe 3 "r24x.exe" -> {sys}\r24x.exe
+exe 4 "r24x.exe" -> {win}\r24x.exe
+exe 5 "r24x.exe" -> {work}\path1\r24x.exe
+exe 6 "r24x.exe" -> {work}\path2\r24x.exe
+exe 7 "r24x.exe" -> error 2
+directory 1 "r24x" -> {work}\machine\r24machine.exe
+directory 2 "r24x" -> {work}\dir\r24x.exe
+directory 3 "r24x" -> {sys}\r24x.exe
+directory 4 "r24x" -> {win}\r24x.exe
+directory 5 "r24x" -> {work}\path1\r24x.exe
+directory 6 "r24x" -> {work}\path2\r24x.exe
+directory 7 "r24x" -> error 2
+extension 1 "r24e" -> {work}\cwd\r24e.pif
+extension 2 "r24e" -> {work}\cwd\r24e.com
+extension 3 "r24e" -> {work}\cwd\r24e.exe
+extension 4 "r24e" -> {work}\cwd\r24e.bat
+extension 5 "r24e" -> {work}\cwd\r24e.cmd
+extension 6 "r24e" -> error 2
+PATHEXT=.CMD;.EXE 1 "r24p" -> {work}\path1\r24p.com
+PATHEXT=.CMD;.EXE 2 "r24p" -> {work}\path1\r24p.exe
+PATHEXT=.CMD;.EXE 3 "r24p" -> {work}\path1\r24p.bat
+PATHEXT=.CMD;.EXE 4 "r24p" -> {work}\path1\r24p.cmd
+PATHEXT=.CMD;.EXE 5 "r24p" -> error 2
+cwd .cmd, path1 .exe 1 "r24f" -> {work}\cwd\r24f.cmd
+cwd .cmd, path1 .exe 2 "r24f" -> {work}\path1\r24f.exe
+cwd .cmd, path1 .exe 3 "r24f" -> error 2
+path1 .bat, path2 .com 1 "r24g" -> {work}\path1\r24g.bat
+path1 .bat, path2 .com 2 "r24g" -> {work}\path2\r24g.com
+path1 .bat, path2 .com 3 "r24g" -> error 2
+r24d1.5.exe on PATH 1 "r24d1.5" -> error 2
+r24d1.5.exe in cwd 1 "r24d1.5" -> error 2
+key r24d1.5.exe 1 "r24d1.5" -> error 2
+key r24d1.5.exe 1 "r24d1.5.exe" -> {work}\user\r24user.exe
+key r24d1.5 1 "r24d1.5" -> {work}\user\r24user.exe
+r24t.exe in cwd 1 "r24t." -> error 2
+key without .exe 1 "r24k" -> error 2
+key r24k.com 1 "r24k" -> error 2
+key r24k.com 1 "r24k.com" -> {work}\user\r24user.exe
+value in quotes 1 "r24k" -> {work}\user\r24user.exe
+REG_SZ with a variable 1 "r24k" -> error 2
+the program is gone 1 "r24k" -> error 2
+the program is gone, one in path1 1 "r24k" -> {work}\path1\r24k.exe
+gone here, there under the other root 1 "r24k" -> error 2
+empty here, there under the other root 1 "r24k" -> error 2
+only under the other root 1 "r24k" -> error 2
+a bare name and a Path value 1 "r24k" -> error 2
+nothing 1 "r24nothing" -> error 2
+nothing 1 "r24nothing.exe" -> error 2
+=== not elevated, the keys under HKEY_CURRENT_USER
+bare 1 "r24x" -> {work}\user\r24user.exe
+bare 2 "r24x" -> {work}\machine\r24machine.exe
+bare 3 "r24x" -> {work}\cwd\r24x.exe
+bare 4 "r24x" -> {sys}\r24x.exe
+bare 5 "r24x" -> {win}\r24x.exe
+bare 6 "r24x" -> {work}\path1\r24x.exe
+bare 7 "r24x" -> {work}\path2\r24x.exe
+bare 8 "r24x" -> error 2
+exe 1 "r24x.exe" -> {work}\user\r24user.exe
+exe 2 "r24x.exe" -> {work}\machine\r24machine.exe
+exe 3 "r24x.exe" -> {work}\cwd\r24x.exe
+exe 4 "r24x.exe" -> {sys}\r24x.exe
+exe 5 "r24x.exe" -> {win}\r24x.exe
+exe 6 "r24x.exe" -> {work}\path1\r24x.exe
+exe 7 "r24x.exe" -> {work}\path2\r24x.exe
+exe 8 "r24x.exe" -> error 2
+directory 1 "r24x" -> {work}\user\r24user.exe
+directory 2 "r24x" -> {work}\machine\r24machine.exe
+directory 3 "r24x" -> {work}\dir\r24x.exe
+directory 4 "r24x" -> {sys}\r24x.exe
+directory 5 "r24x" -> {win}\r24x.exe
+directory 6 "r24x" -> {work}\path1\r24x.exe
+directory 7 "r24x" -> {work}\path2\r24x.exe
+directory 8 "r24x" -> error 2
+key r24d1.5.exe 1 "r24d1.5" -> error 2
+key r24d1.5.exe 1 "r24d1.5.exe" -> {work}\user\r24user.exe
+key r24d1.5 1 "r24d1.5" -> {work}\user\r24user.exe
+key without .exe 1 "r24k" -> error 2
+key r24k.com 1 "r24k" -> error 2
+key r24k.com 1 "r24k.com" -> {work}\user\r24user.exe
+value in quotes 1 "r24k" -> {work}\user\r24user.exe
+REG_SZ with a variable 1 "r24k" -> error 2
+the program is gone 1 "r24k" -> error 2
+the program is gone, one in path1 1 "r24k" -> {work}\path1\r24k.exe
+gone here, there under the other root 1 "r24k" -> error 2
+empty here, there under the other root 1 "r24k" -> error 2
+only under the other root 1 "r24k" -> {work}\machine\r24machine.exe
+a bare name and a Path value 1 "r24k" -> error 2

@@ -46,6 +46,55 @@ pub enum Request {
     /// A picture (`C:\My Documents\a.png`) no program that is there is
     /// associated with: the shell's picture viewer shows it (#1031).
     Picture(String),
+    /// One of [`SHELL_PROGRAMS`] started by its name, with its arguments
+    /// (#2400).
+    Program { name: &'static str, arguments: String },
+}
+
+/// Windows' programs that OTW's shell is itself: no file on the drive, the
+/// shell opens its own window for each (the launcher's command for it).
+pub const SHELL_PROGRAMS: [&str; 3] = ["explorer", "taskmgr", "control"];
+
+/// The one of [`SHELL_PROGRAMS`] that bare name `name` (`taskmgr`,
+/// `Explorer.exe`) is.
+pub fn shell_program(name: &str) -> Option<&'static str> {
+    let name = name.trim().trim_matches('"').to_ascii_lowercase();
+    let stem = name.strip_suffix(".exe").unwrap_or(&name);
+    SHELL_PROGRAMS.into_iter().find(|program| *program == stem)
+}
+
+/// What `explorer.exe` is asked to show by its command line: the path
+/// (empty: none named), and whether it is to be selected in its folder
+/// (`/select,C:\a.txt`; `/e,`, `/n,` and `/root,` only change the window).
+pub fn explorer_arguments(arguments: &str) -> (bool, String) {
+    let mut rest = arguments.trim();
+    let mut select = false;
+    while rest.starts_with('/') {
+        let (switch, after) = rest.split_once(',').unwrap_or((rest, ""));
+        select |= switch.trim().eq_ignore_ascii_case("/select");
+        rest = after.trim();
+    }
+    (select, rest.trim_matches('"').to_string())
+}
+
+/// `ShellExecute(Ex)` "open" of one of [`SHELL_PROGRAMS`] by its bare name,
+/// after the lookup (`assoc::for_shell_execute`) found no such file
+/// (`resolved` is the name itself): the shell is asked to open its own,
+/// and the call succeeds (#2400). False when it is none, or no shell is
+/// there to ask (the call fails as for any file that is not there). A path
+/// given to Explorer is made full here, in the program's `directory`.
+pub fn open_shell_program(ctx: &ApiContext, verb: &[u8], file: &[u8], directory: &[u8], resolved: &[u8], parameters: &[u8]) -> bool {
+    if resolved != file || !(verb.is_empty() || verb.eq_ignore_ascii_case(b"open")) {
+        return false;
+    }
+    let Some(name) = shell_program(&String::from_utf8_lossy(file)) else { return false };
+    let mut arguments = String::from_utf8_lossy(parameters).trim().to_string();
+    if name == "explorer" {
+        let (select, path) = explorer_arguments(&arguments);
+        let full = if path.is_empty() || path.contains("://") { path } else { String::from_utf8_lossy(&full_path(ctx, path.as_bytes(), directory)).into_owned() };
+        arguments = if select { format!("/select,{full}") } else { full };
+    }
+    ask(Request::Program { name, arguments })
 }
 
 static REQUESTS: Mutex<VecDeque<Request>> = Mutex::new(VecDeque::new());
@@ -73,6 +122,7 @@ pub fn ask(request: Request) -> bool {
             Request::Settings(page) => eprintln!("[shell] Settings, page {page:?} (no desktop shell to show it)"),
             Request::OpenUrl(url) => eprintln!("[shell] which program opens {url}? (no desktop shell to ask)"),
             Request::Picture(path) => eprintln!("[shell] picture viewer {path} (no desktop shell to show it)"),
+            Request::Program { name, arguments } => eprintln!("[shell] {name} {arguments} (no desktop shell to open it)"),
         }
         return false;
     }
@@ -346,7 +396,7 @@ mod tests {
         ctx.shared.borrow_mut().current_dir = b"C:\\PICS".to_vec();
         let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
         let open = |verb: &[u8], file: &[u8], directory: &[u8]| {
-            let (resolved, _) = crate::win32::assoc::for_shell_execute(&ctx, verb, file, b"");
+            let (resolved, _) = crate::win32::assoc::for_shell_execute(&ctx, verb, file, b"", directory);
             open_picture(&ctx, verb, file, directory, &resolved)
         };
         // Nothing registered: the viewer, for `open` or no verb, by a

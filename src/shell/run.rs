@@ -173,17 +173,19 @@ pub fn split(text: &str) -> (&str, &str) {
     text.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((text, ""))
 }
 
-/// The folders the Run dialog looks for a bare name in, as guest paths:
-/// the Windows folder, its system folders, drive C:'s root (the shell's
-/// current folder), then `PATH` (the user's environment, with the
-/// folders installers add to the machine's and the user's `Path`).
+/// The folders the Run dialog looks for a bare name in, as guest paths, in
+/// ShellExecute's order (`assoc::search_order`): drive C:'s root (the
+/// shell's current folder), the system folders, the Windows folder, then
+/// `PATH` (the user's environment, with the folders installers add to the
+/// machine's and the user's `Path`). None twice.
 pub fn search_dirs(path: &str, hkcu: &str) -> Vec<String> {
-    let mut dirs: Vec<String> = ["C:\\WINDOWS", "C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYSTEM32", "C:\\"].iter().map(|d| d.to_string()).collect();
     let machine = text("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "Path").unwrap_or_default();
     let user = text(&format!("{hkcu}\\Environment"), "Path").unwrap_or_default();
-    for dir in [path, machine.as_str(), user.as_str()].iter().flat_map(|p| p.split(';')) {
-        let dir = dir.trim().trim_matches('"').trim_end_matches('\\');
-        if !dir.is_empty() && !dir.contains('%') && !dirs.iter().any(|d| d.trim_end_matches('\\').eq_ignore_ascii_case(dir)) {
+    let mut dirs: Vec<String> = Vec::new();
+    for dir in assoc::search_order("C:\\", &["C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS\\SYSTEM"], &format!("{path};{machine};{user}")) {
+        let dir = dir.trim().trim_matches('"');
+        let same = |other: &String| other.trim_end_matches('\\').eq_ignore_ascii_case(dir.trim_end_matches('\\'));
+        if !dir.is_empty() && !dir.contains('%') && !dirs.iter().any(same) {
             dirs.push(dir.to_string());
         }
     }
@@ -291,7 +293,7 @@ mod tests {
         registry::set_string("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "Path", b"C:\\WINDOWS;C:\\Tools\\bin");
         registry::set_string(&format!("{HKCU}\\Environment"), "Path", b"C:\\Users\\ann\\bin;%USERPROFILE%\\x");
         let dirs = search_dirs("C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND", HKCU);
-        assert_eq!(dirs, ["C:\\WINDOWS", "C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYSTEM32", "C:\\", "C:\\WINDOWS\\COMMAND", "C:\\Tools\\bin", "C:\\Users\\ann\\bin"]);
+        assert_eq!(dirs, ["C:\\", "C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS", "C:\\WINDOWS\\COMMAND", "C:\\Tools\\bin", "C:\\Users\\ann\\bin"]);
         let _ = std::fs::remove_dir_all(root);
     }
 }
