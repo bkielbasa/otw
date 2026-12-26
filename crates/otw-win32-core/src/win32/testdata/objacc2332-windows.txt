@@ -1,0 +1,212 @@
+# objacc2332.c on Windows Server 2025 and 2022, x64 and x86: the same lines (#2332). Left out: the "ntopen" lines (the "open" ones, err 5 as status 0xc0000022 and err 1314 as 0xc0000061) and the "dup-narrow" lines (the "dup" ones).
+made event 0x00000000: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+made-again event 0x000000b7: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+open event 0x00000000: err 5
+open event 0x00000001: granted=0x000001 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+open event 0x00000002: granted=0x000002 wait=err 5 set=ok reset=ok pulse=ok query=0xc0000022
+open event 0x00000003: granted=0x000003 wait=err 5 set=ok reset=ok pulse=ok query=0x00000000
+open event 0x00100000: granted=0x100000 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+open event 0x00100001: granted=0x100001 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+open event 0x00100002: granted=0x100002 wait=0 set=ok reset=ok pulse=ok query=0xc0000022
+open event 0x00020000: granted=0x020000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+open event 0x00010000: granted=0x010000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+open event 0x00040000: granted=0x040000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+open event 0x00080000: granted=0x080000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+open event 0x001f0003: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+open event 0x001f0001: granted=0x1f0001 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+open event 0x00000100: err 5
+open event 0x001f0fff: err 5
+open event 0x0000ffff: err 5
+open event 0x80000000: granted=0x020001 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+open event 0x40000000: granted=0x020002 wait=err 5 set=ok reset=ok pulse=ok query=0xc0000022
+open event 0x20000000: granted=0x120000 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+open event 0x10000000: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+open event 0x02000000: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+open event 0x02100000: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+open event 0x02000002: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+open event 0x01000000: err 1314
+dup event 0x00000000: granted=0x000000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x00000001: granted=0x000001 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+dup event 0x00000002: granted=0x000002 wait=err 5 set=ok reset=ok pulse=ok query=0xc0000022
+dup event 0x00000003: granted=0x000003 wait=err 5 set=ok reset=ok pulse=ok query=0x00000000
+dup event 0x00100000: granted=0x100000 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x00100001: granted=0x100001 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+dup event 0x00100002: granted=0x100002 wait=0 set=ok reset=ok pulse=ok query=0xc0000022
+dup event 0x00020000: granted=0x020000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x00010000: granted=0x010000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x00040000: granted=0x040000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x00080000: granted=0x080000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x001f0003: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+dup event 0x001f0001: granted=0x1f0001 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+dup event 0x00000100: granted=0x000000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x001f0fff: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+dup event 0x0000ffff: granted=0x000003 wait=err 5 set=ok reset=ok pulse=ok query=0x00000000
+dup event 0x80000000: granted=0x020001 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0x00000000
+dup event 0x40000000: granted=0x020002 wait=err 5 set=ok reset=ok pulse=ok query=0xc0000022
+dup event 0x20000000: granted=0x120000 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x10000000: granted=0x1f0003 wait=0 set=ok reset=ok pulse=ok query=0x00000000
+dup event 0x02000000: granted=0x000000 wait=err 5 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x02100000: granted=0x100000 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+dup event 0x02000002: granted=0x000002 wait=err 5 set=ok reset=ok pulse=ok query=0xc0000022
+dup event 0x01000000: err 1314
+dup-narrow-same event 0x00000000: granted=0x100000 wait=0 set=err 5 reset=err 5 pulse=err 5 query=0xc0000022
+made mutex 0x00000000: granted=0x1f0001 wait=0 release=ok query=0x00000000
+made-again mutex 0x000000b7: granted=0x1f0001 wait=0 release=ok query=0x00000000
+open mutex 0x00000000: err 5
+open mutex 0x00000001: granted=0x000001 wait=err 5 release=err 288 query=0x00000000
+open mutex 0x00000002: err 5
+open mutex 0x00000003: err 5
+open mutex 0x00100000: granted=0x100000 wait=0 release=ok query=0xc0000022
+open mutex 0x00100001: granted=0x100001 wait=0 release=ok query=0x00000000
+open mutex 0x00100002: err 5
+open mutex 0x00020000: granted=0x020000 wait=err 5 release=err 288 query=0xc0000022
+open mutex 0x00010000: granted=0x010000 wait=err 5 release=err 288 query=0xc0000022
+open mutex 0x00040000: granted=0x040000 wait=err 5 release=err 288 query=0xc0000022
+open mutex 0x00080000: granted=0x080000 wait=err 5 release=err 288 query=0xc0000022
+open mutex 0x001f0003: err 5
+open mutex 0x001f0001: granted=0x1f0001 wait=0 release=ok query=0x00000000
+open mutex 0x00000100: err 5
+open mutex 0x001f0fff: err 5
+open mutex 0x0000ffff: err 5
+open mutex 0x80000000: granted=0x020001 wait=err 5 release=err 288 query=0x00000000
+open mutex 0x40000000: granted=0x020000 wait=err 5 release=err 288 query=0xc0000022
+open mutex 0x20000000: granted=0x120000 wait=0 release=ok query=0xc0000022
+open mutex 0x10000000: granted=0x1f0001 wait=0 release=ok query=0x00000000
+open mutex 0x02000000: granted=0x1f0001 wait=0 release=ok query=0x00000000
+open mutex 0x02100000: granted=0x1f0001 wait=0 release=ok query=0x00000000
+open mutex 0x02000002: err 5
+open mutex 0x01000000: err 1314
+dup mutex 0x00000000: granted=0x000000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x00000001: granted=0x000001 wait=err 5 release=err 288 query=0x00000000
+dup mutex 0x00000002: granted=0x000000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x00000003: granted=0x000001 wait=err 5 release=err 288 query=0x00000000
+dup mutex 0x00100000: granted=0x100000 wait=0 release=ok query=0xc0000022
+dup mutex 0x00100001: granted=0x100001 wait=0 release=ok query=0x00000000
+dup mutex 0x00100002: granted=0x100000 wait=0 release=ok query=0xc0000022
+dup mutex 0x00020000: granted=0x020000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x00010000: granted=0x010000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x00040000: granted=0x040000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x00080000: granted=0x080000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x001f0003: granted=0x1f0001 wait=0 release=ok query=0x00000000
+dup mutex 0x001f0001: granted=0x1f0001 wait=0 release=ok query=0x00000000
+dup mutex 0x00000100: granted=0x000000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x001f0fff: granted=0x1f0001 wait=0 release=ok query=0x00000000
+dup mutex 0x0000ffff: granted=0x000001 wait=err 5 release=err 288 query=0x00000000
+dup mutex 0x80000000: granted=0x020001 wait=err 5 release=err 288 query=0x00000000
+dup mutex 0x40000000: granted=0x020000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x20000000: granted=0x120000 wait=0 release=ok query=0xc0000022
+dup mutex 0x10000000: granted=0x1f0001 wait=0 release=ok query=0x00000000
+dup mutex 0x02000000: granted=0x000000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x02100000: granted=0x100000 wait=0 release=ok query=0xc0000022
+dup mutex 0x02000002: granted=0x000000 wait=err 5 release=err 288 query=0xc0000022
+dup mutex 0x01000000: err 1314
+dup-narrow-same mutex 0x00000000: granted=0x100000 wait=0 release=ok query=0xc0000022
+made semaphore 0x00000000: granted=0x1f0003 wait=0 release=ok query=0x00000000
+made-again semaphore 0x000000b7: granted=0x1f0003 wait=0 release=ok query=0x00000000
+open semaphore 0x00000000: err 5
+open semaphore 0x00000001: granted=0x000001 wait=err 5 release=err 5 query=0x00000000
+open semaphore 0x00000002: granted=0x000002 wait=err 5 release=ok query=0xc0000022
+open semaphore 0x00000003: granted=0x000003 wait=err 5 release=ok query=0x00000000
+open semaphore 0x00100000: granted=0x100000 wait=0 release=err 5 query=0xc0000022
+open semaphore 0x00100001: granted=0x100001 wait=0 release=err 5 query=0x00000000
+open semaphore 0x00100002: granted=0x100002 wait=0 release=ok query=0xc0000022
+open semaphore 0x00020000: granted=0x020000 wait=err 5 release=err 5 query=0xc0000022
+open semaphore 0x00010000: granted=0x010000 wait=err 5 release=err 5 query=0xc0000022
+open semaphore 0x00040000: granted=0x040000 wait=err 5 release=err 5 query=0xc0000022
+open semaphore 0x00080000: granted=0x080000 wait=err 5 release=err 5 query=0xc0000022
+open semaphore 0x001f0003: granted=0x1f0003 wait=0 release=ok query=0x00000000
+open semaphore 0x001f0001: granted=0x1f0001 wait=0 release=err 5 query=0x00000000
+open semaphore 0x00000100: err 5
+open semaphore 0x001f0fff: err 5
+open semaphore 0x0000ffff: err 5
+open semaphore 0x80000000: granted=0x020001 wait=err 5 release=err 5 query=0x00000000
+open semaphore 0x40000000: granted=0x020002 wait=err 5 release=ok query=0xc0000022
+open semaphore 0x20000000: granted=0x120000 wait=0 release=err 5 query=0xc0000022
+open semaphore 0x10000000: granted=0x1f0003 wait=0 release=ok query=0x00000000
+open semaphore 0x02000000: granted=0x1f0003 wait=0 release=ok query=0x00000000
+open semaphore 0x02100000: granted=0x1f0003 wait=0 release=ok query=0x00000000
+open semaphore 0x02000002: granted=0x1f0003 wait=0 release=ok query=0x00000000
+open semaphore 0x01000000: err 1314
+dup semaphore 0x00000000: granted=0x000000 wait=err 5 release=err 5 query=0xc0000022
+dup semaphore 0x00000001: granted=0x000001 wait=err 5 release=err 5 query=0x00000000
+dup semaphore 0x00000002: granted=0x000002 wait=err 5 release=ok query=0xc0000022
+dup semaphore 0x00000003: granted=0x000003 wait=err 5 release=ok query=0x00000000
+dup semaphore 0x00100000: granted=0x100000 wait=0 release=err 5 query=0xc0000022
+dup semaphore 0x00100001: granted=0x100001 wait=0 release=err 5 query=0x00000000
+dup semaphore 0x00100002: granted=0x100002 wait=0 release=ok query=0xc0000022
+dup semaphore 0x00020000: granted=0x020000 wait=err 5 release=err 5 query=0xc0000022
+dup semaphore 0x00010000: granted=0x010000 wait=err 5 release=err 5 query=0xc0000022
+dup semaphore 0x00040000: granted=0x040000 wait=err 5 release=err 5 query=0xc0000022
+dup semaphore 0x00080000: granted=0x080000 wait=err 5 release=err 5 query=0xc0000022
+dup semaphore 0x001f0003: granted=0x1f0003 wait=0 release=ok query=0x00000000
+dup semaphore 0x001f0001: granted=0x1f0001 wait=0 release=err 5 query=0x00000000
+dup semaphore 0x00000100: granted=0x000000 wait=err 5 release=err 5 query=0xc0000022
+dup semaphore 0x001f0fff: granted=0x1f0003 wait=0 release=ok query=0x00000000
+dup semaphore 0x0000ffff: granted=0x000003 wait=err 5 release=ok query=0x00000000
+dup semaphore 0x80000000: granted=0x020001 wait=err 5 release=err 5 query=0x00000000
+dup semaphore 0x40000000: granted=0x020002 wait=err 5 release=ok query=0xc0000022
+dup semaphore 0x20000000: granted=0x120000 wait=0 release=err 5 query=0xc0000022
+dup semaphore 0x10000000: granted=0x1f0003 wait=0 release=ok query=0x00000000
+dup semaphore 0x02000000: granted=0x000000 wait=err 5 release=err 5 query=0xc0000022
+dup semaphore 0x02100000: granted=0x100000 wait=0 release=err 5 query=0xc0000022
+dup semaphore 0x02000002: granted=0x000002 wait=err 5 release=ok query=0xc0000022
+dup semaphore 0x01000000: err 1314
+dup-narrow-same semaphore 0x00000000: granted=0x100000 wait=0 release=err 5 query=0xc0000022
+made timer 0x00000000: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+made-again timer 0x000000b7: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+open timer 0x00000000: err 5
+open timer 0x00000001: granted=0x000001 wait=err 5 set=err 5 cancel=err 5 query=0x00000000
+open timer 0x00000002: granted=0x000002 wait=err 5 set=ok cancel=ok query=0xc0000022
+open timer 0x00000003: granted=0x000003 wait=err 5 set=ok cancel=ok query=0x00000000
+open timer 0x00100000: granted=0x100000 wait=258 set=err 5 cancel=err 5 query=0xc0000022
+open timer 0x00100001: granted=0x100001 wait=258 set=err 5 cancel=err 5 query=0x00000000
+open timer 0x00100002: granted=0x100002 wait=258 set=ok cancel=ok query=0xc0000022
+open timer 0x00020000: granted=0x020000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+open timer 0x00010000: granted=0x010000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+open timer 0x00040000: granted=0x040000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+open timer 0x00080000: granted=0x080000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+open timer 0x001f0003: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+open timer 0x001f0001: granted=0x1f0001 wait=258 set=err 5 cancel=err 5 query=0x00000000
+open timer 0x00000100: err 5
+open timer 0x001f0fff: err 5
+open timer 0x0000ffff: err 5
+open timer 0x80000000: granted=0x020001 wait=err 5 set=err 5 cancel=err 5 query=0x00000000
+open timer 0x40000000: granted=0x020002 wait=err 5 set=ok cancel=ok query=0xc0000022
+open timer 0x20000000: granted=0x120000 wait=258 set=err 5 cancel=err 5 query=0xc0000022
+open timer 0x10000000: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+open timer 0x02000000: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+open timer 0x02100000: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+open timer 0x02000002: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+open timer 0x01000000: err 1314
+dup timer 0x00000000: granted=0x000000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x00000001: granted=0x000001 wait=err 5 set=err 5 cancel=err 5 query=0x00000000
+dup timer 0x00000002: granted=0x000002 wait=err 5 set=ok cancel=ok query=0xc0000022
+dup timer 0x00000003: granted=0x000003 wait=err 5 set=ok cancel=ok query=0x00000000
+dup timer 0x00100000: granted=0x100000 wait=258 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x00100001: granted=0x100001 wait=258 set=err 5 cancel=err 5 query=0x00000000
+dup timer 0x00100002: granted=0x100002 wait=258 set=ok cancel=ok query=0xc0000022
+dup timer 0x00020000: granted=0x020000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x00010000: granted=0x010000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x00040000: granted=0x040000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x00080000: granted=0x080000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x001f0003: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+dup timer 0x001f0001: granted=0x1f0001 wait=258 set=err 5 cancel=err 5 query=0x00000000
+dup timer 0x00000100: granted=0x000000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x001f0fff: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+dup timer 0x0000ffff: granted=0x000003 wait=err 5 set=ok cancel=ok query=0x00000000
+dup timer 0x80000000: granted=0x020001 wait=err 5 set=err 5 cancel=err 5 query=0x00000000
+dup timer 0x40000000: granted=0x020002 wait=err 5 set=ok cancel=ok query=0xc0000022
+dup timer 0x20000000: granted=0x120000 wait=258 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x10000000: granted=0x1f0003 wait=258 set=ok cancel=ok query=0x00000000
+dup timer 0x02000000: granted=0x000000 wait=err 5 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x02100000: granted=0x100000 wait=258 set=err 5 cancel=err 5 query=0xc0000022
+dup timer 0x02000002: granted=0x000002 wait=err 5 set=ok cancel=ok query=0xc0000022
+dup timer 0x01000000: err 1314
+dup-narrow-same timer 0x00000000: granted=0x100000 wait=258 set=err 5 cancel=err 5 query=0xc0000022
+open event missing: err 2
+open event a mutex: err 6
+open mutex an event: err 6
+open semaphore a timer: err 6
+open timer a semaphore: err 6
+open event no name: err 87
+open event empty name: err 6

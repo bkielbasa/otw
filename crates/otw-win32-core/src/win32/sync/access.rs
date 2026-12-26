@@ -156,9 +156,9 @@ fn mapped(kind: Kind, desired: u32) -> u32 {
         // PROCESS_VM_WRITE with PROCESS_VM_OPERATION (both)
         // PROCESS_QUERY_LIMITED_INFORMATION too (#1364).
         Kind::Process => (0x0002_1410, 0x0002_3BEA, 0x0012_1001, &[(0x400, 0x1000), (0x200, 0x2000), (0x28, 0x1000)]),
-        // Standard read with the QUERY_STATE right (#1380); generic write
-        // and execute were not measured: every right.
-        Kind::Object => (0x0002_0001, ALL_ACCESS, ALL_ACCESS, &[]),
+        // Standard read with the QUERY_STATE right (#1380); write with
+        // MODIFY_STATE, execute with SYNCHRONIZE (`objaccess`, #2332).
+        Kind::Object => (0x0002_0001, 0x0002_0002, 0x0012_0000, &[]),
     };
     // (A section takes SYNCHRONIZE asked for, though its every right has
     // it not: `dacl2045.c`, #2045.)

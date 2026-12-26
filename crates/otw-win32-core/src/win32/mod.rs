@@ -57,6 +57,8 @@ pub mod ntobject;
 pub mod nttimer;
 // NtQueryEvent and NtQueryDirectoryObject (#2210).
 pub mod ntevent;
+/// The access of an opened event, mutex, semaphore or timer (#2332).
+pub mod objaccess;
 pub mod ntdirectory;
 pub mod own_code;
 pub mod keyed;

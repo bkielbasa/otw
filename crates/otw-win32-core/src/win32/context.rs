@@ -477,6 +477,14 @@ impl ApiContext {
             }
             return Some(ApiOutcome::new(value, count));
         }
+        // An event's or a timer's handle without the right the call needs
+        // (#2332).
+        if let Some(refused) = name.as_str().and_then(|text| crate::win32::objaccess::refused(self, text, args.all_wide())) {
+            if let Some(error) = refused.error {
+                self.set_thread_error(memory, args.x64(), error);
+            }
+            return Some(ApiOutcome::new(refused.value, refused.args));
+        }
         // A leaf's stand-in used as a file (a socket's ReadFile, WriteFile,
         // GetFileType, CloseHandle, DuplicateHandle, #1529), its last error
         // in the TEB of a 64-bit thread.
@@ -751,6 +759,18 @@ impl SystemCalls for ApiContext {
                 self.set_thread_error(memory, args.x64(), before);
             }
         }
+        // An event, mutex, semaphore or timer it opened: the handle has
+        // the access it asked for, or is none (#2332).
+        let outcome = match (outcome, name.as_str()) {
+            (Some(outcome), Some(text)) => {
+                let (outcome, error) = crate::win32::objaccess::opened(self, memory, text, args.all_wide(), outcome);
+                if let Some(error) = error {
+                    self.set_thread_error(memory, args.x64(), error);
+                }
+                Some(outcome)
+            }
+            (outcome, _) => outcome,
+        };
         // Another process ended this one meanwhile: it ends as the call
         // returns, as with ExitProcess, its program code run no more
         // (#770).

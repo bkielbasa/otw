@@ -427,13 +427,13 @@ fn a_wait_on_a_job_times_out() {
 }
 
 /// The grants of a duplicated event: the source's, or the rights asked for
-/// (GENERIC_READ mapped, #1380; generic write not measured: all).
+/// (GENERIC_READ mapped, #1380; GENERIC_WRITE, #2332).
 #[test]
 fn a_duplicated_events_access_is_what_was_asked_for() {
     use super::access::{on_duplicate_object, ALL_ACCESS};
     assert_eq!(on_duplicate_object(ALL_ACCESS, 2, 0), 2);
     assert_eq!(on_duplicate_object(2, 0, 2), 2);
     assert_eq!(on_duplicate_object(2, 0x8000_0000, 0), 0x0002_0001);
-    assert_eq!(on_duplicate_object(2, 0x4000_0000, 0), ALL_ACCESS);
+    assert_eq!(on_duplicate_object(2, 0x4000_0000, 0), 0x0002_0002);
     assert_eq!(on_duplicate_object(2, 0x0010_0000, 0), 0x0010_0000);
 }

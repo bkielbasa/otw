@@ -1,0 +1,35 @@
+# The access OpenEvent, OpenMutex, OpenSemaphore and OpenWaitableTimer grant (#2332). Built x64 and x86, run on Server 2025 and 2022.
+name: objacc2332
+on:
+  push:
+    branches: [ci-2332]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT objacc2332.c /Feobjacc2332.exe
+          if ($LASTEXITCODE) { exit 1 }
+          .\objacc2332.exe > out\objacc2332-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: objacc2332-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
