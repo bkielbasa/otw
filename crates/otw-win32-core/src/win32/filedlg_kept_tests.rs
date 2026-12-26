@@ -26,6 +26,42 @@ fn a_client_is_named_by_the_programs_file_name_or_its_guid() {
     assert_eq!(name(&ctx, &Client::Guid(guid)), "{6C1F2314-0001-4E5A-9110-231400000001}");
 }
 
+/// The places kept come back as they were (with and without an owner,
+/// either place missing), per client; a value that is not one is taken
+/// for none; ClearClientData leaves a GUID's place (filedlg2314.c, k11
+/// and k12).
+#[test]
+fn places_are_kept_whole_and_cleared_by_nothing() {
+    let _drive = crate::win32::crt::TestDir::drive("filedlg-kept");
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().program_path = b"C:\\WINDOWS\\NOTEPAD.EXE".to_vec();
+    let guid = Client::Guid([9; 16]);
+    assert_eq!(places(&ctx, &Client::Program), Places::default());
+    let open = Place { rect: (-5, 70, 650, 350), owner: None };
+    let low = Place { rect: (80, 80, 660, 250), owner: Some((-20, 10)) };
+    keep_place(&ctx, &Client::Program, false, open, 306);
+    assert_eq!(places(&ctx, &Client::Program), Places { large: Some(open), small: None, save_small: false });
+    keep_place(&ctx, &Client::Program, true, low, 306);
+    let both = Places { large: Some(open), small: Some(low), save_small: true };
+    assert_eq!(places(&ctx, &Client::Program), both);
+    assert_eq!((both.of(true), both.of(false)), (Some(low), Some(open)));
+    // A Save As closed high enough is Open's too, and Save As's again.
+    let high = Place { rect: (1, 2, 700, 306), owner: Some((0, 0)) };
+    keep_place(&ctx, &Client::Program, true, high, 306);
+    let after = places(&ctx, &Client::Program);
+    assert_eq!((after.of(true), after.of(false), after.small), (Some(high), Some(high), Some(low)));
+
+    assert_eq!(places(&ctx, &guid), Places::default(), "a GUID's are its own");
+    keep_place(&ctx, &guid, true, low, 306);
+    assert_eq!(places(&ctx, &guid).of(true), Some(low));
+    assert_eq!(places(&ctx, &guid).of(false), None, "Open has none from a low Save As");
+    clear(&ctx, &guid);
+    assert_eq!(places(&ctx, &guid).of(true), Some(low), "ClearClientData leaves the place");
+
+    set_value(&ctx, PLACES, &guid, &[1, 2, 3]);
+    assert_eq!(places(&ctx, &guid), Places::default(), "not a value of ours");
+}
+
 /// The folder kept is the program's (another program has none), a
 /// GUID's is any program's, the hooked dialogs' is apart; it is in the
 /// user's hive, so another user has none and the first one's is there

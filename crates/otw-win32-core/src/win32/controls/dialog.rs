@@ -115,6 +115,12 @@ pub fn def_dlg_proc(
             crate::win32::filedlg::resized(ctx, memory, hwnd, wparam);
             0
         }
+        // WM_GETMINMAXINFO: how small and large it can be sized.
+        0x0024 if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
+            let info = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
+            crate::win32::filedlg::min_max(ctx, memory, hwnd, info);
+            0
+        }
         // CDM_*: a file dialog's hook asks it.
         0x0464..=0x046A if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
             crate::win32::filedlg::custom_message(ctx, memory, hwnd, msg, wparam, lparam).unwrap_or(0)

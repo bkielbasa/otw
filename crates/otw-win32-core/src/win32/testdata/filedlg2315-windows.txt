@@ -1,0 +1,200 @@
+# scripts/windows-oracle/filedlg2253.c, run 51858480066, and scripts/windows-oracle/filedlg2314.c, run 51863868633 (2026-12-26), Windows Server 2025, 64-bit.
+# Lines of the probes' output, whole: where each item dialog came up and how big, where the probe
+# put it before it closed it (WM_CLOSE: cancelled), the owner it had, and the track sizes it gave
+# WM_GETMINMAXINFO. `group seq` (a line added here, the only one) is filedlg2253.c's rounds seq-1
+# to seq-9 (seq-4 to seq-6 with a client GUID: one, one, two); the other groups are filedlg2314.c's, each a program of its own
+# (`place-again` is `place`'s program started again, `kind-again` is `kind`'s). The screen is
+# 1024x768 at 96 DPI, its work area 0,0 1024x720. (Left out: the folders, the controls.)
+group seq
+  owner made: window 20,10 874x648 client 858x609 visible=1
+round seq-1 first: IFileSaveDialog, owner
+  shown: window 28,41 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+  after SetWindowPos 10,10 700x500: window 10,10 700x500 client 684x461 visible=1
+  after SetWindowPos 100x100: window 10,10 625x182 client 609x143 visible=1
+  after SetWindowPos 10,10 700x500 again: window 10,10 700x500 client 684x461 visible=1
+round seq-2 again after 10,10 700x500: IFileSaveDialog, owner
+  shown: window 10,10 700x500 client 684x461 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+round seq-3 open after the save dialog's: IFileOpenDialog, owner
+  shown: window 10,10 700x500 client 684x461 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x306 max track 1024x720 max size 0x0
+round seq-4 client guid one, first: IFileSaveDialog, owner
+  shown: window 28,41 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+  after SetWindowPos 200,150 640x480: window 200,150 640x480 client 624x441 visible=1
+round seq-5 client guid one again after 200,150 640x480: IFileSaveDialog, owner
+  shown: window 200,150 640x480 client 624x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+round seq-6 client guid two, first: IFileSaveDialog, owner
+  shown: window 28,41 625x480 client 609x441 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+round seq-7 no guid again: IFileSaveDialog, owner
+  shown: window 10,10 700x500 client 684x461 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+round seq-8 no guid, no owner: IFileSaveDialog, no owner
+  shown: window 10,10 700x500 client 684x461 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+  owner made: window 604,408 400x300 client 384x261 visible=1
+round seq-9 no guid, another owner: IFileSaveDialog, owner
+  shown: window 324,206 700x500 client 684x461 visible=1
+  monitor 0,0 1024x768 work 0,0 1024x720
+  WM_GETMINMAXINFO (from zeroes): min track 625x182 max track 1024x720 max size 0x0
+group place
+  owner made: window 20,10 874x648 client 858x609 visible=1
+round place-0 owner A, first: IFileSaveDialog, owner
+  shown: window 28,41 625x480 client 609x441 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+round place-1-a owner A again: IFileSaveDialog, owner
+  shown: window 10,10 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 300,100 600x500 client 584x461 visible=1
+round place-1-b another owner: IFileSaveDialog, owner
+  shown: window 308,131 625x200 client 609x161 visible=1
+round place-2-a owner A again: IFileSaveDialog, owner
+  shown: window 28,41 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 100,50 136x100 client 120x61 visible=1
+round place-2-b another owner: IFileSaveDialog, owner
+  shown: window 108,81 625x200 client 609x161 visible=1
+round place-3-a owner A again: IFileSaveDialog, owner
+  shown: window 28,41 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 20,10 500x400 client 484x361 visible=1
+round place-3-b another owner: IFileSaveDialog, owner
+  shown: window 10,10 625x200 client 609x161 visible=1
+round place-4-a owner A again: IFileSaveDialog, owner
+  shown: window 10,10 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 60,40 874x648 client 858x609 visible=1
+round place-4-b another owner: IFileSaveDialog, owner
+  shown: window 68,71 625x200 client 609x161 visible=1
+round place-5-a owner A again: IFileSaveDialog, owner
+  shown: window 28,41 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 604,408 400x300 client 384x261 visible=1
+round place-5-b another owner: IFileSaveDialog, owner
+  shown: window 360,206 625x200 client 609x161 visible=1
+round place-6-a owner A again: IFileSaveDialog, owner
+  shown: window 28,41 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 5,5 200x150 client 184x111 visible=1
+round place-6-b another owner: IFileSaveDialog, owner
+  shown: window 13,36 625x200 client 609x161 visible=1
+round place-7-a owner A again: IFileSaveDialog, owner
+  shown: window 28,41 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 30,10 874x648 client 858x609 visible=1
+round place-7-b another owner: IFileSaveDialog, owner
+  shown: window 38,41 625x200 client 609x161 visible=1
+round place-8-a owner A again: IFileSaveDialog, owner
+  shown: window 28,41 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+  owner made: window 20,30 874x648 client 858x609 visible=1
+round place-8-b another owner: IFileSaveDialog, owner
+  shown: window 28,61 625x200 client 609x161 visible=1
+round place-9-a owner A again: IFileSaveDialog, owner
+  shown: window 28,41 625x200 client 609x161 visible=1
+  after SetWindowPos: window 10,10 625x200 client 609x161 visible=1
+round place-9-b another owner: IFileSaveDialog, no owner
+  shown: window 10,10 625x200 client 609x161 visible=1
+round place-n0 no owner, moved: IFileSaveDialog, no owner
+  shown: window 10,10 625x200 client 609x161 visible=1
+  after SetWindowPos: window 300,200 700x400 client 684x361 visible=1
+round place-n1 owner A after it: IFileSaveDialog, owner
+  shown: window 28,41 700x400 client 684x361 visible=1
+round place-n2 no owner, moved again: IFileSaveDialog, no owner
+  shown: window 28,41 700x400 client 684x361 visible=1
+  after SetWindowPos: window 300,200 700x400 client 684x361 visible=1
+  owner made: window 604,408 400x300 client 384x261 visible=1
+round place-n3 another owner after it: IFileSaveDialog, owner
+  shown: window 324,206 700x400 client 684x361 visible=1
+round place-n4 no owner after it: IFileSaveDialog, no owner
+  shown: window 324,206 700x400 client 684x361 visible=1
+round place-m0 owner A, moved: IFileSaveDialog, owner
+  shown: window 28,41 700x400 client 684x361 visible=1
+  after SetWindowPos: window 40,60 640x300 client 624x261 visible=1
+  owner A moved: window 120,90 874x648 client 858x609 visible=1
+round place-m1 owner A after it moved: IFileSaveDialog, owner
+  shown: window 128,121 640x300 client 624x261 visible=1
+round place-m2 owner A again: IFileSaveDialog, owner
+  shown: window 128,121 640x300 client 624x261 visible=1
+  after SetWindowPos: window 40,60 640x300 client 624x261 visible=1
+group place-again
+round again-1 no owner: IFileSaveDialog, no owner
+  shown: window 40,60 640x300 client 624x261 visible=1
+round again-2 open, no owner: IFileOpenDialog, no owner
+  shown: window 324,206 700x400 client 684x361 visible=1
+round again-3 ClearClientData: IFileSaveDialog, no owner, ClearClientData
+  ClearClientData=80004005
+  shown: window 40,60 640x300 client 624x261 visible=1
+round again-4 after ClearClientData: IFileSaveDialog, no owner
+  shown: window 40,60 640x300 client 624x261 visible=1
+group kind
+round k1 save, moved to 50,50 700x400: IFileSaveDialog, no owner
+  shown: window 0,0 625x480 client 609x441 visible=1
+  after SetWindowPos: window 50,50 700x400 client 684x361 visible=1
+round k2 open after it: IFileOpenDialog, no owner
+  shown: window 50,50 700x400 client 684x361 visible=1
+round k3 save, moved to 60,60 640x300: IFileSaveDialog, no owner
+  shown: window 50,50 700x400 client 684x361 visible=1
+  after SetWindowPos: window 60,60 640x300 client 624x261 visible=1
+round k4 open after it: IFileOpenDialog, no owner
+  shown: window 50,50 700x400 client 684x361 visible=1
+round k5 save after it: IFileSaveDialog, no owner
+  shown: window 60,60 640x300 client 624x261 visible=1
+round k6 open, moved to 70,70 650x350: IFileOpenDialog, no owner
+  shown: window 50,50 700x400 client 684x361 visible=1
+  after SetWindowPos: window 70,70 650x350 client 634x311 visible=1
+round k7 save after it: IFileSaveDialog, no owner
+  shown: window 60,60 640x300 client 624x261 visible=1
+round k8 open after it: IFileOpenDialog, no owner
+  shown: window 70,70 650x350 client 634x311 visible=1
+round k9 save, moved to 80,80 660x250: IFileSaveDialog, no owner
+  shown: window 60,60 640x300 client 624x261 visible=1
+  after SetWindowPos: window 80,80 660x250 client 644x211 visible=1
+round k10 guid one, moved to 90,90 800x420: IFileSaveDialog, no owner, SetClientGuid
+  shown: window 0,0 625x480 client 609x441 visible=1
+  after SetWindowPos: window 90,90 800x420 client 784x381 visible=1
+round k11 guid one, ClearClientData: IFileSaveDialog, no owner, SetClientGuid, ClearClientData
+  ClearClientData=80004005
+  shown: window 90,90 800x420 client 784x381 visible=1
+round k12 guid one after it: IFileSaveDialog, no owner, SetClientGuid
+  shown: window 90,90 800x420 client 784x381 visible=1
+group kind-again
+round k13 the program again: open: IFileOpenDialog, no owner
+  shown: window 70,70 650x350 client 634x311 visible=1
+round k14 save: IFileSaveDialog, no owner
+  shown: window 80,80 660x250 client 644x211 visible=1
+round k15 open again: IFileOpenDialog, no owner
+  shown: window 70,70 650x350 client 634x311 visible=1
+group kind2
+round o1 open, moved to 55,55 720x410: IFileOpenDialog, no owner
+  shown: window 0,0 625x480 client 609x441 visible=1
+  after SetWindowPos: window 55,55 720x410 client 704x371 visible=1
+round o2 save after it: IFileSaveDialog, no owner
+  shown: window 55,55 720x410 client 704x371 visible=1
+round o3 open, moved to 75,75 730x330: IFileOpenDialog, no owner
+  shown: window 55,55 720x410 client 704x371 visible=1
+  after SetWindowPos: window 75,75 730x330 client 714x291 visible=1
+round o4 save after it: IFileSaveDialog, no owner
+  shown: window 75,75 730x330 client 714x291 visible=1
+round o5 open after it: IFileOpenDialog, no owner
+  shown: window 75,75 730x330 client 714x291 visible=1
+group kind3
+round p1 open, moved to 55,55 720x410: IFileOpenDialog, no owner
+  shown: window 0,0 625x480 client 609x441 visible=1
+  after SetWindowPos: window 55,55 720x410 client 704x371 visible=1
+round p2 open, moved to 75,75 730x330: IFileOpenDialog, no owner
+  shown: window 55,55 720x410 client 704x371 visible=1
+  after SetWindowPos: window 75,75 730x330 client 714x291 visible=1
+round p3 save after them: IFileSaveDialog, no owner
+  shown: window 75,75 730x330 client 714x291 visible=1

@@ -33,6 +33,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::controls::{self, DialogTemplate};
 use crate::win32::filedlg_kept::{self, Client};
+use crate::win32::filedlg_place;
 use crate::win32::unicode;
 use crate::win32::user::{self, CreateParams, WS_CHILD, WS_VISIBLE};
 use crate::win32::x64::{View, OPENFILENAME};
@@ -330,6 +331,13 @@ struct State {
     /// Whose folder a file chosen here is kept as (`filedlg_kept`); None
     /// for an old-style dialog, which keeps none.
     kept: Option<Client>,
+    /// An item dialog (the shell's): its place is kept as it closes.
+    item: bool,
+    /// The owner the dialog was placed by (0: none).
+    placed_by: u32,
+    /// The least a dialog that can be sized is sized to (its
+    /// ptMinTrackSize), and the most ((0, 0): the system's).
+    track: ((i32, i32), (i32, i32)),
 }
 
 /// The file dialogs up, by window.
@@ -1133,6 +1141,8 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         split,
         listener,
         kept: kept.clone(),
+        item,
+        placed_by,
         ..State::default()
     };
     state.folder = first_folder(ctx, request, &patterns(&state), ask.as_ref(), kept.as_ref());
@@ -1207,8 +1217,21 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         // this left them where they were, as on Windows); then its
         // place, and an item dialog's size.
         let (_, _, w, h) = place(ctx, dialog);
-        with_state(ctx, dialog, |s| s.size = (w, h));
-        crate::win32::filedlg_place::settle(ctx, memory, dialog, placed_by, item);
+        // What it can be sized to (`min_max`): an item dialog between
+        // its least size and the work area; an Explorer-style one no
+        // smaller than it comes up.
+        let track = if item {
+            let shared = ctx.shared.borrow();
+            let work = user::work_area(&shared.gui);
+            (filedlg_place::item_least(request.save, user::frame_metrics(&shared.gui).dpi), (work.width(), work.height()))
+        } else if flags & OFN_ENABLESIZING != 0 {
+            ((w, h), (0, 0))
+        } else {
+            Default::default()
+        };
+        with_state(ctx, dialog, |s| (s.size, s.track) = ((w, h), track));
+        let left = kept.as_ref().filter(|_| item).and_then(|client| filedlg_kept::places(ctx, client).of(request.save));
+        filedlg_place::settle(ctx, memory, dialog, placed_by, item, left);
     }
     if custom {
         notify(ctx, memory, dialog, CDN_INITDONE);
@@ -2205,9 +2228,32 @@ fn put_text(memory: &mut dyn GuestMemory, wide: bool, text: &str, size: u32, va:
     }
 }
 
+/// WM_GETMINMAXINFO of a file dialog that can be sized: its track sizes
+/// (`State::track`) into the MINMAXINFO at `info` (ptMinTrackSize at 24,
+/// ptMaxTrackSize at 32, in both layouts).
+pub fn min_max(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, info: u64) {
+    let Some((least, most)) = with_state(ctx, dialog, |s| s.track).filter(|(least, _)| *least != (0, 0)) else {
+        return;
+    };
+    let _ = memory.write_bytes_at(info + 24, &[least.0.to_le_bytes(), least.1.to_le_bytes()].concat());
+    if most != (0, 0) {
+        let _ = memory.write_bytes_at(info + 32, &[most.0.to_le_bytes(), most.1.to_le_bytes()].concat());
+    }
+}
+
 /// The dialog's outcome, its state let go: what was chosen, if anything.
+/// An item dialog's place is kept for the next one, chosen or cancelled
+/// (`filedlg_kept::Places`).
 pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
     let state = ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.remove(&dialog)?;
+    if let (true, Some(client)) = (state.item, &state.kept) {
+        let rect = place(ctx, dialog);
+        if rect.2 > 0 && rect.3 > 0 {
+            let owner = filedlg_place::owner_at(ctx, state.placed_by);
+            let dpi = user::frame_metrics(&ctx.shared.borrow().gui).dpi;
+            filedlg_kept::keep_place(ctx, client, state.save, filedlg_kept::Place { rect, owner }, filedlg_place::item_least(false, dpi).1);
+        }
+    }
     state.chosen
 }
 
@@ -2226,3 +2272,7 @@ mod item_tests;
 #[cfg(test)]
 #[path = "filedlg_folder_tests.rs"]
 mod folder_tests;
+
+#[cfg(test)]
+#[path = "filedlg_placed_tests.rs"]
+mod placed_tests;

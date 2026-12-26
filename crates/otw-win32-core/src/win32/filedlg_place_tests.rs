@@ -117,6 +117,134 @@ fn an_item_dialog_comes_up_half_the_screen_at_its_owners_client_corner() {
     assert_eq!(corner.shown, (960, 492, 960, 540));
 }
 
+const KEPT: &str = include_str!("testdata/filedlg2315-windows.txt");
+
+/// A window's place and its client area's corner, from a line with
+/// "window X,Y WxH client WxH".
+fn window_and_corner(line: &str) -> ((i32, i32), (i32, i32)) {
+    let (x, y, w, h) = rect_after(line, "window ").unwrap();
+    let (cw, ch) = size_after(line, "client ").unwrap();
+    let frame = (w - cw) / 2;
+    ((x, y), (x + frame, y + h - ch - frame))
+}
+
+/// One item dialog of the measurement of kept places.
+#[derive(Debug, Default)]
+struct KeptRound {
+    name: String,
+    /// Whose places it comes up by: the program (its group), or a GUID.
+    client: String,
+    save: bool,
+    /// Its owner's window's place and client corner.
+    owner: Option<((i32, i32), (i32, i32))>,
+    shown: (i32, i32, i32, i32),
+    /// Where it was when it closed.
+    closed: (i32, i32, i32, i32),
+    /// The track sizes it gave WM_GETMINMAXINFO, where asked.
+    track: Option<((i32, i32), (i32, i32))>,
+    /// Sized to 100 x 100, what it became.
+    least: Option<(i32, i32)>,
+}
+
+fn kept_rounds() -> Vec<KeptRound> {
+    let mut all: Vec<KeptRound> = Vec::new();
+    let mut program = "";
+    // The owner the group made first ("owner A") and the one made last.
+    let (mut first, mut last) = (None, None);
+    for line in KEPT.lines().filter(|l| !l.starts_with('#')) {
+        if let Some(group) = line.strip_prefix("group ") {
+            program = group.trim_end_matches("-again");
+            (first, last) = (None, None);
+        } else if line.starts_with("  owner made:") {
+            last = Some(window_and_corner(line));
+            first = first.or(last);
+        } else if line.starts_with("  owner A moved:") {
+            first = Some(window_and_corner(line));
+        } else if let Some(rest) = line.strip_prefix("round ") {
+            let (name, asked) = rest.rsplit_once(": ").unwrap();
+            let guid = ["guid one", "guid two"].into_iter().find(|g| name.contains(g));
+            let owner = if asked.contains("no owner") {
+                None
+            } else if name.contains("owner A") {
+                first
+            } else {
+                last
+            };
+            // (A GUID's places are any program's; the two probes' GUIDs
+            // are not the same ones.)
+            let client = match guid {
+                Some(guid) => format!("{} of {}", guid, if program == "seq" { "filedlg2253.c" } else { "filedlg2314.c" }),
+                None => program.to_string(),
+            };
+            all.push(KeptRound { name: name.into(), client, save: asked.contains("Save"), owner, ..KeptRound::default() });
+        } else {
+            let round = all.last_mut().unwrap();
+            if line.starts_with("  shown:") {
+                round.shown = rect_after(line, "window ").unwrap();
+                round.closed = round.shown;
+            } else if line.starts_with("  after SetWindowPos 100x100") {
+                let (_, _, w, h) = rect_after(line, "window ").unwrap();
+                round.least = Some((w, h));
+            } else if line.starts_with("  after SetWindowPos") {
+                round.closed = rect_after(line, "window ").unwrap();
+            } else if line.starts_with("  WM_GETMINMAXINFO") {
+                round.track = Some((size_after(line, "min track ").unwrap(), size_after(line, "max track ").unwrap()));
+            } else {
+                assert!(line.starts_with("  monitor 0,0 1024x768 work 0,0 1024x720") || line == "  ClearClientData=80004005", "a line the test does not know: {line}");
+            }
+        }
+    }
+    all
+}
+
+/// Every item dialog of the measurement comes up where and as big as
+/// Windows' did, each leaving its place as it closed (all were
+/// cancelled): the size is always the one left; the corner too without
+/// an owner or with an owner whose window is where the last dialog's
+/// was (a smaller one in the same place counts as the same), else the
+/// owner's client corner, pulled into the work area; a program started
+/// again, Open after Save As and Save As after Open find the place; a
+/// client GUID has its own, which ClearClientData leaves; a Save As
+/// closed lower than Open can be leaves Open's place alone and comes up
+/// as it was itself.
+#[test]
+fn an_item_dialog_comes_up_as_the_last_one_closed() {
+    use crate::win32::filedlg_kept::Places;
+    let all = kept_rounds();
+    assert_eq!(all.len(), 9 + 27 + 4 + 12 + 3 + 5 + 3, "the rounds kept");
+    let work = Rect::new(0, 0, 1024, 720);
+    let mut clients: std::collections::BTreeMap<String, Places> = std::collections::BTreeMap::new();
+    for round in &all {
+        let places = clients.entry(round.client.clone()).or_default();
+        let (at, corner) = (round.owner.map(|o| o.0), round.owner.map(|o| o.1));
+        let shown = match places.of(round.save) {
+            Some(kept) => item_place_kept(&kept, corner, at, work, 96),
+            None => item_place(corner, (1024, 768), work, 96),
+        };
+        assert_eq!(shown, round.shown, "{round:?} after {places:?}");
+        places.closed(round.save, Place { rect: round.closed, owner: at }, item_least(false, 96).1);
+        if let Some(track) = round.track {
+            assert_eq!(track, (item_least(round.save, 96), (work.width(), work.height())), "{round:?}");
+        }
+        if let Some(least) = round.least {
+            assert_eq!(least, item_least(true, 96), "{round:?}");
+        }
+    }
+    let shown = |name: &str| all.iter().find(|r| r.name.starts_with(name)).unwrap_or_else(|| panic!("no round {name}")).shown;
+    assert_eq!((shown("seq-1 "), shown("seq-2 "), shown("seq-3 ")), ((28, 41, 625, 480), (10, 10, 700, 500), (10, 10, 700, 500)));
+    assert_eq!((shown("seq-6 "), shown("seq-9 ")), ((28, 41, 625, 480), (324, 206, 700, 500)), "a new GUID; another owner");
+    assert_eq!((shown("place-3-b "), shown("place-7-b "), shown("place-n1 ")), ((10, 10, 625, 200), (38, 41, 625, 200), (28, 41, 700, 400)));
+    assert_eq!((shown("again-1 "), shown("again-2 ")), ((40, 60, 640, 300), (324, 206, 700, 400)), "the program again: Save As, Open");
+    assert_eq!((shown("k4 "), shown("k5 "), shown("k12 "), shown("o4 ")), ((50, 50, 700, 400), (60, 60, 640, 300), (90, 90, 800, 420), (75, 75, 730, 330)));
+}
+
+/// The least sizes follow the DPI, as the dialog's first size does.
+#[test]
+fn an_item_dialogs_least_size_is_saves_or_opens() {
+    assert_eq!((item_least(true, 96), item_least(false, 96)), ((625, 182), (625, 306)));
+    assert_eq!((item_least(true, 120), item_least(false, 192)), ((781, 228), (1250, 612)));
+}
+
 /// At 125 %: a program that is not DPI aware has a screen of 1536 x 864
 /// and sizes at 96 DPI; an aware one the whole 1920 x 1080 and the
 /// smallest size scaled (781 x 600). Never more than the work area.

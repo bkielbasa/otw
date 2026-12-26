@@ -11,6 +11,8 @@
 //!   dialogs and GetOpenFileName / GetSaveFileName without a hook or
 //!   template share one; the Explorer-style dialogs with a hook or
 //!   template have another of their own.
+//! * Where an item dialog was and how big when it closed (`Places`,
+//!   #2315), by the same program name or GUID.
 //!
 //! Windows keeps this in the user's registry hive; so does OTW, under a
 //! key of its own (`Software\OTW\FileDialogs` of the user's hive): it
@@ -39,6 +41,7 @@ pub enum Client {
 }
 
 const FOLDERS: &str = "Software\\OTW\\FileDialogs\\Folders";
+const PLACES: &str = "Software\\OTW\\FileDialogs\\Places";
 const REG_BINARY: u32 = 3;
 
 /// A GUID as text: `{6C1F2314-0001-4E5A-9110-231400000001}`.
@@ -89,9 +92,93 @@ pub fn keep_folder(ctx: &ApiContext, client: &Client, folder: &str) {
     set_value(ctx, FOLDERS, client, folder.as_bytes());
 }
 
+/// Where an item dialog was when it closed (its window on the screen),
+/// and where its owner's window was then (None: it had none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub rect: (i32, i32, i32, i32),
+    pub owner: Option<(i32, i32)>,
+}
+
+/// The places a client's item dialogs left (#2315; filedlg2253.c's
+/// rounds seq and filedlg2314.c's groups place and kind, kept in
+/// `testdata/filedlg2315-windows.txt`). Every dialog leaves its place as
+/// it closes, cancelled or not. Open and Save As share one (`large`),
+/// but a Save As closed lower than an Open dialog can be leaves its
+/// place apart (`small`): Open still comes up as the last dialog that
+/// was high enough for it did, and Save As as it was itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub large: Option<Place>,
+    pub small: Option<Place>,
+    /// The last Save As left `small`.
+    pub save_small: bool,
+}
+
+impl Places {
+    /// The place a Save As (`save`) or Open dialog comes up by.
+    pub fn of(&self, save: bool) -> Option<Place> {
+        if save && self.save_small {
+            self.small.or(self.large)
+        } else {
+            self.large
+        }
+    }
+
+    /// A dialog closed at `place`; `open_least` is the least height of
+    /// an Open dialog. (Measured: a Save As 300 high and lower left its
+    /// place apart, one 330 high and higher did not; an Open dialog is
+    /// 306 high at least, which is taken as the line.)
+    pub fn closed(&mut self, save: bool, place: Place, open_least: i32) {
+        let small = save && place.rect.3 < open_least;
+        if small {
+            self.small = Some(place);
+        } else {
+            self.large = Some(place);
+        }
+        if save {
+            self.save_small = small;
+        }
+    }
+
+    /// As kept: `save_small`, then each place as eight numbers (there or
+    /// not, the rectangle, an owner or not, the owner's corner), each
+    /// four bytes.
+    fn bytes(&self) -> Vec<u8> {
+        let place = |place: Option<Place>| match place {
+            Some(Place { rect: (x, y, w, h), owner }) => [1, x, y, w, h, i32::from(owner.is_some()), owner.map_or(0, |o| o.0), owner.map_or(0, |o| o.1)],
+            None => [0; 8],
+        };
+        let numbers = [&[i32::from(self.save_small)][..], &place(self.large), &place(self.small)].concat();
+        numbers.iter().flat_map(|n| n.to_le_bytes()).collect()
+    }
+
+    fn from_bytes(data: &[u8]) -> Option<Places> {
+        let numbers: Vec<i32> = data.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        if data.len() != 68 {
+            return None;
+        }
+        let place = |n: &[i32]| (n[0] != 0).then(|| Place { rect: (n[1], n[2], n[3], n[4]), owner: (n[5] != 0).then_some((n[6], n[7])) });
+        Some(Places { large: place(&numbers[1..9]), small: place(&numbers[9..17]), save_small: numbers[0] != 0 })
+    }
+}
+
+/// The places `client`'s item dialogs left.
+pub fn places(ctx: &ApiContext, client: &Client) -> Places {
+    value(ctx, PLACES, client).and_then(|data| Places::from_bytes(&data)).unwrap_or_default()
+}
+
+/// An item dialog of `client`'s closed at `place`.
+pub fn keep_place(ctx: &ApiContext, client: &Client, save: bool, place: Place, open_least: i32) {
+    let mut all = places(ctx, client);
+    all.closed(save, place, open_least);
+    set_value(ctx, PLACES, client, &all.bytes());
+}
+
 /// IFileDialog::ClearClientData: what `client`'s dialogs kept is gone.
-/// Windows does this for a client GUID's only (without one the next
-/// dialog still comes up where the last was).
+/// Windows does this for a client GUID's folder only: the place its
+/// dialogs come up at stays, and without a GUID the next dialog still
+/// opens where the last one chose a file.
 pub fn clear(ctx: &ApiContext, client: &Client) {
     if matches!(client, Client::Guid(_)) {
         delete_value(ctx, FOLDERS, client);
