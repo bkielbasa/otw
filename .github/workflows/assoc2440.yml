@@ -1,0 +1,39 @@
+name: assoc2440
+on:
+  push:
+    branches: [ci-2440]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: What Windows answers about default programs (#2440)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 20
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $work = "$env:RUNNER_TEMP\a2440w"
+          New-Item -ItemType Directory -Force $work | Out-Null
+          cl /nologo /W3 assoc2440.c shell32.lib advapi32.lib user32.lib ole32.lib shlwapi.lib uuid.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "assoc2440.exe $work > out\assoc2440.txt 2>&1"
+          Write-Host "assoc2440.exe exited with $LASTEXITCODE"
+          Get-Content out\assoc2440.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: assoc2440-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
