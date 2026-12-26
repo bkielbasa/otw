@@ -104,7 +104,7 @@ fn form_client() -> (i32, i32) {
 
 /// What a selected row of a list with the focus is drawn on
 /// (COLOR_HIGHLIGHT): the script waits for it after its clicks.
-const HIGHLIGHT: u32 = 0x0078D7;
+const HIGHLIGHT: u32 = 0x0078D4;
 
 /// An input script whose `m x y`, `p x y ...` and `c x y ...` steps are
 /// written in the form's client area, as the runner wants it: on the

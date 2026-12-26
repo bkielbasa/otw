@@ -30,6 +30,21 @@ fn section<'a>(oracle: &'a str, name: &str) -> Vec<&'a str> {
     oracle.lines().skip_while(|l| *l != start).skip(1).take_while(|l| l.starts_with(' ')).collect()
 }
 
+/// The probes' "colours" line: GetSysColor of the colours the controls
+/// are drawn in (#2352: the highlight was Server 2022's, d77800).
+#[test]
+fn the_colours_the_controls_draw_with_are_server_2025s() {
+    // COLOR_WINDOW, WINDOWTEXT, HIGHLIGHT, 3DFACE, 3DSHADOW, 3DDKSHADOW,
+    // GRAYTEXT, 3DLIGHT and HOTLIGHT, by ctl2222.h's letters.
+    let line = [("W", 5), ("T", 8), ("H", 13), ("F", 15), ("S", 16), ("D", 21), ("G", 17), ("L", 22), ("k", 26)]
+        .iter()
+        .map(|&(letter, index)| format!(" {letter} {:06x}", crate::win32::gfx::rgb_to_colorref(sys_color(index))))
+        .collect::<String>();
+    for oracle in [TB_V5, TB_V6, SB_V5, SB_V6] {
+        assert_eq!(oracle.lines().find(|l| l.starts_with("colours")), Some(format!("colours{line}").as_str()));
+    }
+}
+
 /// The notifications and commands told after `step` up to the next
 /// step, as names: "NM_CLICK 12" (the spec or item), "command 12".
 fn told_after(lines: &[&str], step: &str) -> Vec<String> {

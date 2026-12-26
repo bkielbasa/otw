@@ -42,7 +42,9 @@ pub fn sys_color(index: u32) -> Rgb {
         10 => theme::caption_active(),        // COLOR_ACTIVEBORDER
         11 => theme::caption_inactive(),      // COLOR_INACTIVEBORDER
         12 => theme::raised(),                // COLOR_APPWORKSPACE
-        13 => 0x0078D7,                     // COLOR_HIGHLIGHT
+        // (Windows Server 2025's; Server 2022's is 0078D7. #2352, runs
+        // 51865895353 and 50518402270.)
+        13 => 0x0078D4,                     // COLOR_HIGHLIGHT
         14 => 0xFFFFFF,                     // COLOR_HIGHLIGHTTEXT
         15 => 0xF0F0F0,                     // COLOR_BTNFACE
         16 => 0xA0A0A0,                     // COLOR_BTNSHADOW

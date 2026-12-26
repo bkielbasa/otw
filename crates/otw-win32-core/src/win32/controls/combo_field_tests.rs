@@ -101,9 +101,7 @@ fn windows_drew(round: &str, step: &str) -> Vec<String> {
     let lines: Vec<&str> = WINDOWS.lines().skip_while(|line| *line != round).skip(1).take_while(|line| line.starts_with("  ")).collect();
     let heading = format!("  {step}:");
     let at = lines.iter().position(|line| *line == heading).unwrap_or_else(|| panic!("no step {step} in {round}"));
-    // (The runner's COLOR_HIGHLIGHT, 0078D4, is not OTW's.)
-    let highlight = format!("bk {:06x}", gfx::rgb_to_colorref(sys_color(13)));
-    lines[at + 1..].iter().take_while(|line| line.starts_with("    ")).map(|line| line.trim()).filter(|line| line.starts_with("WM_DRAWITEM")).map(|line| line.replace("bk d47800", &highlight)).collect()
+    lines[at + 1..].iter().take_while(|line| line.starts_with("    ")).map(|line| line.trim()).filter(|line| line.starts_with("WM_DRAWITEM")).map(str::to_string).collect()
 }
 
 /// The probe's round of a combo box of `style` whose field the window

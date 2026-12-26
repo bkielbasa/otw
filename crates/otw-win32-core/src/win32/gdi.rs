@@ -47,6 +47,8 @@ use self::{blit::*, blend::*};
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
+mod colors_tests;
+#[cfg(test)]
 mod window_from_dc_tests;
 #[cfg(test)]
 mod text_tests;

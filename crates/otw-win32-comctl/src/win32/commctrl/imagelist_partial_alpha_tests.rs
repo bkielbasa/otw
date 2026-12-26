@@ -4,8 +4,8 @@
 //! (ReplaceIcon, Merge, Duplicate, Copy), with comctl32 6 and 5, replayed
 //! from Windows: `scripts/windows-oracle/il2105.c`, run 51738733437 of
 //! bkielbasa/otw on Windows Server 2022 x64 (Server 2025 printed the same
-//! but for its highlight colour, 0x0078D4 to OTW's and 2022's 0x0078D7);
-//! kept as `testdata/il2105v6-windows.txt`, `il2105v5-windows.txt` and
+//! but for its highlight colour, 0x0078D4 as OTW's, to 2022's 0x0078D7,
+//! which `Bench` therefore sets); kept as `testdata/il2105v6-windows.txt`, `il2105v5-windows.txt` and
 //! the "blend" runs `il2105v6blend-windows.txt`, `il2105v5blend-windows.txt`.
 
 #[allow(unused_imports)]
@@ -129,6 +129,9 @@ impl Bench {
     fn new(v6: bool, ptr: u32) -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().uxtheme.themed = v6;
+        // (COLOR_HIGHLIGHT of the machine the lines are from.)
+        assert!(V6.lines().any(|l| l == "highlight D77800"));
+        user::session_small::set_colour(13, 0x0078D7);
         let memory = Sparse::new(ptr);
         let mut bench = Bench { ctx, memory, ptr, dc: 0, target: 0, v6 };
         bench.dc = bench.gdi("CreateCompatibleDC", &[0]);
