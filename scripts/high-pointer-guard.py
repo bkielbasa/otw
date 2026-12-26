@@ -11,7 +11,11 @@ This script fails when one of their match arms uses a cut argument as an
 address again: `memory.read_u32(args[2])`, `write_wide(memory, p(1), ..)`,
 or hands one to a helper whose `u32` parameter there it uses as an
 address, itself or through the helpers it calls (`send_input(ctx, memory,
-args[0], args[1], args[2])`, #2084). It also fails on a handler table
+args[0], args[1], args[2])`, #2084), or hands the whole `args` slice to
+a handler that uses an element of it so (`"FormatMessageA" =>
+format_message(ctx, memory, args, false)`, #2375; at run time
+OTW_TRACE_HIGH=1 prints a `[high]` line for a call that wrote at a
+pointer's low half, `win32/high_trace.rs`). It also fails on a handler table
 called directly with a list of OTW's own outside `x64::as_call`, which
 runs in the scope of the call it is made in (#2066).
 
@@ -1093,6 +1097,23 @@ GUARDED = {
     "LocaleNameToLCID", "RtlLcidToLocaleName", "RtlLocaleNameToLcid",
     # NtOpenDirectoryObject (#2334).
     "NtOpenDirectoryObject",
+    # Handlers given the call's whole argument list, which took an element
+    # of it as an address (#2375): the path names (Node's realpath),
+    # SystemParametersInfo's pvParam, SHGetFileInfo's path and SHFILEINFO,
+    # ExtCreatePen's LOGBRUSH and entries, the dialog directory lists'
+    # buffers, FDICopy's names. And the functions a VS Code start is given
+    # pointers above 4 GiB in that were read and found whole.
+    "GetLongPathNameW", "GetLongPathNameA", "GetShortPathNameW", "GetShortPathNameA",
+    "SystemParametersInfoA",
+    "SHGetFileInfoW", "SHGetFileInfoA", "SHGetFileInfo", "ExtCreatePen",
+    "DlgDirListA", "DlgDirListW", "DlgDirListComboBoxA", "DlgDirListComboBoxW",
+    "DlgDirSelectExA", "DlgDirSelectExW", "DlgDirSelectComboBoxExA", "DlgDirSelectComboBoxExW",
+    "FDICopy",
+    "VirtualAlloc2", "GetFileAttributesW", "CreateDirectoryW", "CreateDirectoryA",
+    "FindFirstFileExW", "LoadLibraryExW", "MoveFileW", "MoveFileExW", "SetCurrentDirectoryW", "DeleteFileW",
+    "RtlCaptureStackBackTrace", "ProcessPrng", "CoCreateInstance", "RegisterDragDrop", "EventSetInformation",
+    "SetWindowTextW", "CreateWindowExW", "SetWindowPos", "IsValidSid", "RegNotifyChangeKeyValue",
+    "DeleteProcThreadAttributeList", "DeleteCriticalSection",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the
@@ -1514,7 +1535,8 @@ def helper_functions(text):
         close = closing(text, brace)
         if close is None:
             continue
-        yield m.group(1), (memory[0], names), text[brace + 1:close]
+        named = any(re.fullmatch(r"\s*(?:mut\s+)?[a-z_]\w*\s*:\s*&\s*(?:'\w+\s+)?str\s*", p) for p in params)
+        yield m.group(1), (memory[0], names, named), text[brace + 1:close]
 
 
 def body_calls(code):
@@ -1526,27 +1548,93 @@ def body_calls(code):
         end = closing(code, at)
         if end is None:
             continue
-        yield m.group(2), split_top(code[at + 1:end])
+        yield Callee(m.group(2), m.group(1)), split_top(code[at + 1:end])
+
+
+class Callee(str):
+    """A called function's name, with the path it is called by
+    (`crate::win32::dirwatch::`, `super::`, none)."""
+
+    def __new__(cls, name, path=""):
+        self = super().__new__(cls, name)
+        self.path = path
+        return self
+
+
+class Helpers(dict):
+    """`helper_index`'s, with `homes`: the modules of the helpers that use
+    their `&[u32]` parameter's elements as addresses, by the index's key.
+    A table's function is named as fifty others are (`dispatch`, `call`):
+    an arm handing `args` to `sync::dispatch` does not cut what
+    `jobs::dispatch` cuts (#2375)."""
+
+    homes = {}
+
+
+def module_name(path):
+    """`a/b/c.rs` is the module `c`, `a/b/mod.rs` the module `b`."""
+    parts = path.replace(os.sep, "/").split("/")
+    base = parts[-1][:-3] if parts[-1].endswith(".rs") else parts[-1]
+    return parts[-2] if base in ("mod", "lib") and len(parts) > 1 else base
+
+
+def parent_module(path):
+    """The module `path`'s is a child of."""
+    parts = path.replace(os.sep, "/").split("/")
+    if parts[-1] in ("mod.rs", "lib.rs"):
+        parts = parts[:-1]
+    return parts[-2] if len(parts) > 1 else ""
+
+
+def at_home(index, key, callee, here):
+    """Whether `callee`, called in `here` (its file, the functions that
+    file has), can be one of the helpers of `key` that cut their slice:
+    by the module its path names, else `here`'s own if it has one of the
+    name. A name from elsewhere (a `use`) can be any."""
+    homes = getattr(index, "homes", {}).get(key)
+    if not homes or here is None:
+        return True
+    path, defined = here
+    segments = [s for s in getattr(callee, "path", "").split("::") if s]
+    named = [s for s in segments if s not in ("crate", "self", "super")]
+    if named:
+        return named[-1] in homes
+    if "super" in segments:
+        return segments.count("super") > 1 or parent_module(path) in homes
+    return module_name(path) in homes if str(callee) in defined else True
+
+
+def here_of(path, text):
+    """`at_home`'s `here` for the file `path`."""
+    return (path, set(FN.findall(text)))
 
 
 def helper_index(texts):
     """{helper name: {arity: the positions of its u32 parameters it uses
     as a guest address}} over `texts`, through the helpers it passes them
     to in turn (#2084): `send_input(ctx, memory, count, at, size)` reading
-    `memory.read_bytes(at + i * size, ..)` has position 3."""
+    `memory.read_bytes(at + i * size, ..)` has position 3. `texts` are
+    sources, or (path, source) for the slices to be told apart by module
+    (`Helpers.homes`)."""
     found = []
-    for text in texts:
-        found += list(helper_functions(strip_comments(text)))
+    for item in texts:
+        path, text = (None, item) if isinstance(item, str) else item
+        text = strip_comments(text)
+        here = None if path is None else here_of(path, text)
+        found += [(here, name, signature, body) for name, signature, body in helper_functions(text)]
     # {(name, arity, the memory parameter's position): address positions}
-    index = {}
-    for name, (memory, params), body in found:
+    index = Helpers()
+    # The helpers that cut their slice: (file, key, the slice's position).
+    cutting = set()
+    for here, name, (memory, params, _), body in found:
         positions = set()
         for i, param in enumerate(params):
             if param is None:
                 continue
             if param.startswith(SLICE):
-                if any(p.search(body) for p in slice_patterns(slice_bound(body, param))):
+                if any(p.search(body) for p in slice_patterns(slice_bound(body, param))) or slice_cut(body, param):
                     positions.add(SLICE_AT + i)
+                    cutting.add((here and here[0], (name, len(params), memory), i))
                 continue
             cut = r"\b" + re.escape(param) + r"\b"
             uses = [re.compile(t.replace("{cut}", cut)) for t in HELPER_TEMPLATES]
@@ -1555,27 +1643,45 @@ def helper_index(texts):
         index.setdefault((name, len(params), memory), set()).update(positions)
     # Through the helpers a parameter is passed to.
     slices = {}
+
+    def homes():
+        """`Helpers.homes` of the slices found so far: a key's modules,
+        when each of its cutting helpers' file is known."""
+        out = {}
+        for path, key, _ in cutting:
+            out.setdefault(key, set()).add(path)
+        return {key: {module_name(path) for path in paths} for key, paths in out.items() if None not in paths}
+
     for _ in range(12):
         changed = False
-        for name, (memory, params), body in found:
-            have = index[(name, len(params), memory)]
+        index.homes = homes()
+        for here, name, (memory, params, named), body in found:
+            own = (name, len(params), memory)
+            have = index[own]
             for i, param in enumerate(params):
-                if param is None or not param.startswith(SLICE) or SLICE_AT + i in have:
+                if param is None or not param.startswith(SLICE) or (here and here[0], own, i) in cutting:
                     continue
                 key = (name, len(params), memory, i, body)
                 if key not in slices:
                     slices[key] = (slice_bound(body, param), outside_arms(body))
                 bound, top = slices[key]
-                if bound and cut_to_helper(body, bound, index, cuts=False) is not None:
+                # An element of it handed to a helper (a local bound to
+                # one anywhere, itself outside its arms), or the slice
+                # handed on whole outside its own arms. Not by a helper
+                # that takes a name with the slice (a table, a forwarder:
+                # `kernel(ctx, memory, name, args)`): what it hands on is
+                # whichever function's it was called for, and that
+                # function's own arm is checked itself.
+                if ((bound and cut_to_helper(body, bound, index, cuts=False, here=here) is not None)
+                        or cut_to_helper(slice_top(body, param), bound, index, slices=False, here=here) is not None
+                        or (not named and any(is_slice(args[at], param[len(SLICE):])
+                                              for callee, args in body_calls(top)
+                                              for at in helper_takes(index, callee, args, here)))):
                     have.add(SLICE_AT + i)
-                    changed = True
-                # (The slice handed on whole outside its own arms.)
-                elif any(is_slice(args[at], param[len(SLICE):])
-                         for callee, args in body_calls(top) for at in helper_takes(index, callee, args)):
-                    have.add(SLICE_AT + i)
+                    cutting.add((here and here[0], own, i))
                     changed = True
             for callee, args in body_calls(body):
-                for at in helper_takes(index, callee, args):
+                for at in helper_takes(index, callee, args, here):
                     for i, param in enumerate(params):
                         if param is None or param.startswith(SLICE):
                             continue
@@ -1584,7 +1690,9 @@ def helper_index(texts):
                             changed = True
         if not changed:
             break
-    return {key: p for key, p in index.items() if p}
+    out = Helpers((key, p) for key, p in index.items() if p)
+    out.homes = homes()
+    return out
 
 
 # A `&[u32]` parameter's name in `helper_functions`, and its position in
@@ -1605,15 +1713,43 @@ def slice_bound(body, param):
     what its arms hand on is the caller's cut argument. A slice element
     used inside such an arm is that arm's, which is checked itself (the
     tables a dispatch hands its `args` on to)."""
+    return bound_names(slice_top(body, param))
+
+
+def slice_top(body, param):
+    """A helper's code outside its own arms on names, its `&[u32]`
+    parameter `param` named `args` (and an element of it through a
+    closure, `let p = |i: usize| args[i];`, is `p(N)` as in an arm)."""
     name = param[len(SLICE):]
     top = outside_arms(body)
     if name != "args":
         top = re.sub(r"\b" + re.escape(name) + r"\s*\[", "args[", top)
-    # Only a window procedure's: the slice a message (hwnd, msg, wParam,
-    # lParam). The other helpers given `args` whole are #2246's.
-    if not WINDOW_MESSAGE.search(top):
-        return set()
-    return bound_names(top)
+    # An element taken with a default is the element (`path_name_api`'s
+    # `args.get(1).copied().unwrap_or(0)`, `args.first().copied()..`).
+    top = re.sub(r"\b" + re.escape(name) + r"\s*\.\s*get\(\s*(\d+)\s*\)\s*\.\s*copied\(\)\s*\.\s*unwrap_or(?:_default)?\(\s*0?\s*\)", r"args[\1]", top)
+    return re.sub(r"\b" + re.escape(name) + r"\s*\.\s*first\(\)\s*\.\s*copied\(\)\s*\.\s*unwrap_or(?:_default)?\(\s*0?\s*\)", "args[0]", top)
+
+
+def slice_cut(body, param):
+    """A helper uses an element of its `&[u32]` parameter as an address
+    outside its own arms on names (#2375): `fn format_message(ctx, memory,
+    args: &[u32], wide: bool)` writing `memory.write_u32(args[4], ..)`, or
+    through a local (`let buffer = args[4];`). An arm handing `args` on to
+    it cuts the pointer as if the code were its own."""
+    top = slice_top(body, param)
+    return any(p.search(top) for p in helper_patterns(bound_names(top)))
+
+
+_helper_compiled = {}
+
+
+def helper_patterns(bound):
+    """`patterns`, without the dispatch's (HELPER_TEMPLATES' reason)."""
+    key = tuple(sorted(bound))
+    if key not in _helper_compiled:
+        cut = CUT if not key else r"(?:" + CUT + "|" + "|".join(r"\b" + re.escape(n) + r"\b" for n in key) + r")"
+        _helper_compiled[key] = [re.compile(t.replace("{cut}", cut)) for t in TEMPLATES if "dispatch_and_finish" not in t]
+    return _helper_compiled[key]
 
 
 def outside_arms(body):
@@ -1623,11 +1759,6 @@ def outside_arms(body):
     for _, first, arm_lines in arms(lines):
         inside.update(range(first, first + len(arm_lines)))
     return "\n".join(line for i, line in enumerate(lines) if i not in inside)
-
-
-# A window procedure's slice taken as its message.
-WINDOW_MESSAGE = re.compile(r"\blet\s*\(\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*\)\s*=\s*"
-                            r"\(\s*args\[0\]\s*,\s*args\[1\]\s*,\s*args\[2\]\s*,\s*args\[3\]\s*\)")
 
 
 def slice_patterns(bound):
@@ -1650,32 +1781,37 @@ OWN_MESSAGE_LAYOUTS = ("CREATESTRUCT", "MDINEXTMENU", "NMHDR", "NMUPDOWN", "NMSE
 OWN_MESSAGE_VIEW = re.compile(r"\s*&\s*(?:\w+::)*(?:%s)\s*" % "|".join(OWN_MESSAGE_LAYOUTS))
 
 
-def helper_takes(index, callee, args):
+def helper_takes(index, callee, args, here=None):
     """The positions of `args` the helper `callee` uses as an address,
-    for a call that passes it guest memory where it takes it."""
+    for a call that passes it guest memory where it takes it. A slice's
+    only when the call, made in `here`, can be of a helper that cuts it
+    (`at_home`)."""
     if callee == "new" and len(args) == 3 and OWN_MESSAGE_VIEW.fullmatch(args[1]):
         return set()
     out = set()
     for at, arg in enumerate(args):
         if re.fullmatch(r"\s*(?:&\s*(?:mut\s+)?\*?)?(?:[a-z_]\w*\.)*(?:memory|m|mem)\s*", arg):
-            out |= index.get((callee, len(args), at), set())
+            key = (str(callee), len(args), at)
+            home = at_home(index, key, callee, here)
+            out |= {p for p in index.get(key, set()) if p < SLICE_AT or home}
     # (A `&[u32]` parameter's position is SLICE_AT on: an element of the
     # slice handed on is the address, not the slice; Round 20.)
     return {at - SLICE_AT if at >= SLICE_AT else at for at in out
             if at < SLICE_AT or re.fullmatch(r"\s*&?\s*[a-z_]\w*\s*(?:\[\s*\.\.\s*\])?\s*", args[at - SLICE_AT])}
 
 
-def cut_to_helper(code, bound, helpers, cuts=True):
+def cut_to_helper(code, bound, helpers, cuts=True, slices=True, here=None):
     """The helper a cut argument (or a local bound to one) is passed to as
     a `u32` it uses as an address (#2084), or None. The narrow `args`
     handed on as the slice to one that uses its elements so is a cut too
-    (Round 20). With `cuts` off only the locals `bound` count."""
+    (Round 20, #2375; not with `slices` off). With `cuts` off only the
+    locals `bound` count. `here` is the file of `code` (`here_of`)."""
     if not helpers:
         return None
     for callee, args in body_calls(code):
-        for at in sorted(helper_takes(helpers, callee, args)):
+        for at in sorted(helper_takes(helpers, callee, args, here)):
             arg = args[at]
-            if (cuts and (is_cut(arg) or is_slice(arg))) or any(is_name_plus(arg, name) for name in bound):
+            if (cuts and (is_cut(arg) or (slices and is_slice(arg)))) or any(is_name_plus(arg, name) for name in bound):
                 return callee
     return None
 
@@ -1684,6 +1820,7 @@ def found_in(path, text, survey, helpers=None, guarded_names=None):
     """(the arm's names, a cut pointer found in it) in `text`."""
     guarded_names = GUARDED if guarded_names is None else guarded_names
     lines = text.splitlines()
+    here = here_of(path, text)
     for names, first, body in arms(lines):
         if not survey and not guarded_names.intersection(names):
             continue
@@ -1704,7 +1841,7 @@ def found_in(path, text, survey, helpers=None, guarded_names=None):
                 yield names, f"{path}:{first + offset + 1}: {guarded} uses a cut argument as an address: {line.strip()}"
             elif passed_on(code):
                 yield names, f"{path}:{first + offset + 1}: {guarded} hands a cut argument on: {line.strip()}"
-            elif (callee := cut_to_helper(code, bound, helpers)) is not None:
+            elif (callee := cut_to_helper(code, bound, helpers, here=here)) is not None:
                 yield names, (f"{path}:{first + offset + 1}: {guarded} hands a cut argument to {callee}, "
                               f"which uses it as an address: {line.strip()}")
 
@@ -1917,7 +2054,7 @@ def check_tree(root, survey=False):
     own C runtimes) is not checked: there a u32 is the whole pointer, and
     a guarded name (strcpy, fread) may be one of its arms too (#2028)."""
     files = list(sources(root))
-    helpers = helper_index(text for _, text in files)
+    helpers = helper_index(files)
     guarded = GUARDED | split_names(root)
     problems = []
     for path, text in files:
@@ -1934,7 +2071,7 @@ def survey_tree(root):
             raise SystemExit(f"high-pointer-guard: {path} is gone: update X86_FILES / X86_ARMS / FIRST64")
     shadowed, first64 = first64_names(root)
     files = list(sources(root))
-    helpers = helper_index(text for _, text in files)
+    helpers = helper_index(files)
     found = []
     for path, text in files:
         found += survey_text(path, text, shadowed, first64, helpers)
@@ -2426,6 +2563,92 @@ pub fn clean(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
 ''', True, helpers)
     assert [f.split(":")[1] for f in found] == ["4"], found
     assert "DefWindowProcA/OTW_EditProc/OTW_CutProc hands a cut argument to builtin_proc" in found[0], found
+    # #2375: a handler given the narrow `args` whole (`"FormatMessageA" =>
+    # format_message(ctx, memory, args, false)`) is followed: an element
+    # of the slice it uses as an address itself, through a local, through
+    # a closure or by a helper, and the slice it hands on to another that
+    # does. One that takes its pointers whole is clean, and so is a
+    # forwarder (it takes a name with the slice). A table named as
+    # another module's (`dispatch`) is told apart by the call's path, by
+    # the file's own function of the name, or by `super::`.
+    misc = "crates/otw-win32-core/src/win32/misc.rs"
+    helpers = helper_index([(misc, '''
+pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    let flags = args[0];
+    let _ = memory.write_u32(args[4], block);
+}
+fn through_local(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: &[u32]) -> u32 {
+    let out = list[2];
+    let _ = memory.write_u32(out, 1);
+}
+fn through_closure(memory: &mut dyn GuestMemory, args: &[u32]) {
+    let p = |i: usize| args[i];
+    write_wide(memory, p(1), &text, true);
+}
+fn through_helper(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
+    put(ctx, memory, args[3], 1)
+}
+fn put(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, value: u32) {
+    let _ = memory.write_u32(out, value);
+}
+fn handed_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    format_message(ctx, memory, args, wide)
+}
+fn whole_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    let buffer = crate::win32::x64::whole_arg(ctx, args, 4);
+    let size = args[5];
+    let _ = memory.write_ptr_at(buffer, u64::from(size));
+}
+fn forwarder(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    crate::win32::jobs::dispatch(ctx, memory, name, args)
+}
+'''), ("crates/otw-win32-core/src/win32/jobs.rs", '''
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    if name == "CallIt" {
+        let _ = memory.read_u32(args[0]);
+    }
+}
+'''), ("crates/otw-win32-core/src/win32/sync/mod.rs", '''
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    0
+}
+''')])
+    for name, arity, memory, slice in (("format_message", 4, 1, 2), ("through_local", 3, 1, 2), ("through_closure", 2, 0, 1),
+                                       ("through_helper", 3, 1, 2), ("handed_on", 4, 1, 2), ("dispatch", 4, 1, 3)):
+        assert SLICE_AT + slice in helpers.get((name, arity, memory), set()), (name, helpers)
+    assert ("whole_message", 4, 1) not in helpers and ("forwarder", 4, 1) not in helpers, helpers
+    assert helpers.homes[("dispatch", 4, 1)] == {"jobs"} and helpers.homes[("format_message", 4, 1)] == {"misc"}, helpers.homes
+    arms = '''
+        "FormatMessageA" => format_message(ctx, memory, args, false),
+        "FormatMessageW" => ok(handed_on(ctx, memory, args, true)),
+        "ThroughLocal" => through_local(ctx, memory, args),
+        "ThroughClosure" => through_closure(memory, &args[..]),
+        "ThroughHelper" => through_helper(ctx, memory, args),
+        "Whole" => whole_message(ctx, memory, args, false),
+        "Sleep" => crate::win32::sync::dispatch(ctx, memory, "Sleep", args),
+        "CallIt" => crate::win32::jobs::dispatch(ctx, memory, name, args),
+        "Forwarded" => forwarder(ctx, memory, "Other", args),
+        "Imported" => dispatch(ctx, memory, name, args),
+'''
+    found = check_text(misc, arms, True, helpers)
+    assert [f.split(":")[1] for f in found] == ["2", "3", "4", "5", "6", "9", "11"], found
+    assert "FormatMessageA hands a cut argument to format_message, which uses it as an address" in found[0], found
+    # The same call where the file has its own function of the name, and
+    # from a child module of each.
+    own = '''
+fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    match name {
+        "Own" => dispatch(ctx, memory, "Other", args),
+        "Parent" => super::dispatch(ctx, memory, name, args),
+        _ => 0,
+    }
+}
+'''
+    for path, lines in (("crates/otw-win32-core/src/win32/sync/mod.rs", []), ("crates/otw-win32-core/src/win32/jobs.rs", ["4"]),
+                        ("crates/otw-win32-core/src/win32/sync/waits.rs", []), ("crates/otw-win32-core/src/win32/jobs/limits.rs", ["5"])):
+        found = check_text(path, own, True, helpers)
+        assert [f.split(":")[1] for f in found] == lines, (path, found)
+    assert (module_name("a/b/c.rs"), module_name("a/b/mod.rs"), parent_module("a/b/c.rs"), parent_module("a/b/mod.rs")) == ("c", "b", "b", "a")
 
 
 def self_test_reach():
