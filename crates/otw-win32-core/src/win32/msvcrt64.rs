@@ -167,6 +167,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     }
     own_arg_count(name)
         .or_else(|| seh64::cxx_arg_count(name))
+        .or_else(|| ucrt::member_arg_count(name))
         .or_else(|| ucrt::arg_count(alias(name).unwrap_or(name)))
         .or_else(|| seh64::arg_count(name).filter(|_| name == "__C_specific_handler"))
 }
@@ -198,6 +199,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // The C++ classes' member functions, `this` first (#2327).
+    if ucrt::member_arg_count(name).is_some() {
+        return ucrt::member_call(ctx, memory, name, a);
+    }
     // C++ exceptions: `throw`, `catch` (#2030).
     if seh64::cxx_arg_count(name).is_some() {
         return seh64::cxx_call(ctx, memory, name, a);

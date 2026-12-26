@@ -1,0 +1,315 @@
+# cxx2327.c on Windows Server 2025 (run 51920611702), x86 build: the lines OTW's tests replay (#2327). Server 2022 printed the same.
+classes msvcrt.dll exception sizes: 12 8
+classes msvcrt.dll exception deleting destructors: scalar exported vector exported
+classes msvcrt.dll exception vtable: [0]=vector deleting [1]=what
+classes msvcrt.dll rtti exception: signature=0 offset=0 cdoffset=0 type=.?AVexception@@ vt=type_info spare=NULL
+classes msvcrt.dll rtti exception hierarchy: signature=0 attributes=0 bases=1
+classes msvcrt.dll rtti exception base 0: type=.?AVexception@@ contained=0 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=the same
+classes msvcrt.dll exception(): vt=exception name=NULL free=0
+classes msvcrt.dll exception() returns: this
+classes msvcrt.dll exception().what: "Unknown exception"
+classes msvcrt.dll exception(&text): vt=exception name="hello" (its own) free=1
+classes msvcrt.dll exception(&text) returns: this
+classes msvcrt.dll exception(&text).what: "hello" its name
+classes msvcrt.dll copy of exception(&text): vt=exception name="hello" (its own) free=1
+classes msvcrt.dll copy returns: this
+classes msvcrt.dll destructor: vt=exception name kept free=1
+classes msvcrt.dll assigned exception(&text): vt=exception name="hello" (its own) free=1
+classes msvcrt.dll assignment returns: this
+classes msvcrt.dll assigned itself: vt=exception name="hello" (its own) free=1
+classes msvcrt.dll exception(&NULL): vt=exception name=NULL free=0
+classes msvcrt.dll exception(&NULL).what: "Unknown exception"
+classes msvcrt.dll exception(&text, 1): vt=exception name="hello" (the one given) free=0
+classes msvcrt.dll exception(&text, 0): vt=exception name="hello" (the one given) free=0
+classes msvcrt.dll copy of exception(&text, 0): vt=exception name="hello" (the one given) free=0
+classes msvcrt.dll assigned exception(&text, 0): vt=exception name="hello" (the one given) free=0
+classes msvcrt.dll vt[0](0): this vt=exception
+classes msvcrt.dll vt[0](1): this
+classes msvcrt.dll vt[0](2) of two: the block
+classes msvcrt.dll vt[0](3) of two: the block
+classes msvcrt.dll bad_cast vtable: [1]=exception's what
+classes msvcrt.dll rtti bad_cast: signature=0 offset=0 cdoffset=0 type=.?AVbad_cast@@ vt=type_info spare=NULL
+classes msvcrt.dll rtti bad_cast hierarchy: signature=0 attributes=0 bases=2
+classes msvcrt.dll rtti bad_cast base 0: type=.?AVbad_cast@@ contained=1 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=the same
+classes msvcrt.dll rtti bad_cast base 1: type=.?AVexception@@ contained=0 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=another
+classes msvcrt.dll bad_cast(text): vt=bad_cast name="hello" (its own) free=1
+classes msvcrt.dll bad_cast(text) returns: this
+classes msvcrt.dll bad_cast(text).what: "hello"
+classes msvcrt.dll copy of bad_cast(text): vt=bad_cast name="hello" (its own) free=1
+classes msvcrt.dll bad_cast destructor: vt=exception name kept free=1
+classes msvcrt.dll assigned bad_cast(text): vt=bad_cast name="hello" (its own) free=1
+classes msvcrt.dll bad_cast assignment returns: this
+classes msvcrt.dll bad_cast default: vt=bad_cast name="bad cast" (its own) free=1
+classes msvcrt.dll bad_cast(&text): vt=bad_cast name="hello" (its own) free=1
+classes msvcrt.dll bad_typeid vtable: [1]=exception's what
+classes msvcrt.dll rtti bad_typeid: signature=0 offset=0 cdoffset=0 type=.?AVbad_typeid@@ vt=type_info spare=NULL
+classes msvcrt.dll rtti bad_typeid hierarchy: signature=0 attributes=0 bases=2
+classes msvcrt.dll rtti bad_typeid base 0: type=.?AVbad_typeid@@ contained=1 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=the same
+classes msvcrt.dll rtti bad_typeid base 1: type=.?AVexception@@ contained=0 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=another
+classes msvcrt.dll bad_typeid(text): vt=bad_typeid name="hello" (its own) free=1
+classes msvcrt.dll bad_typeid(text) returns: this
+classes msvcrt.dll bad_typeid(text).what: "hello"
+classes msvcrt.dll copy of bad_typeid(text): vt=bad_typeid name="hello" (its own) free=1
+classes msvcrt.dll bad_typeid destructor: vt=exception name kept free=1
+classes msvcrt.dll assigned bad_typeid(text): vt=bad_typeid name="hello" (its own) free=1
+classes msvcrt.dll bad_typeid assignment returns: this
+classes msvcrt.dll bad_typeid default: vt=bad_typeid name="bad typeid" (its own) free=1
+classes msvcrt.dll __non_rtti_object vtable: [1]=exception's what
+classes msvcrt.dll rtti __non_rtti_object: signature=0 offset=0 cdoffset=0 type=.?AV__non_rtti_object@@ vt=type_info spare=NULL
+classes msvcrt.dll rtti __non_rtti_object hierarchy: signature=0 attributes=0 bases=3
+classes msvcrt.dll rtti __non_rtti_object base 0: type=.?AV__non_rtti_object@@ contained=2 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=the same
+classes msvcrt.dll rtti __non_rtti_object base 1: type=.?AVbad_typeid@@ contained=1 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=another
+classes msvcrt.dll rtti __non_rtti_object base 2: type=.?AVexception@@ contained=0 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=another
+classes msvcrt.dll __non_rtti_object(text): vt=__non_rtti_object name="hello" (its own) free=1
+classes msvcrt.dll __non_rtti_object(text) returns: this
+classes msvcrt.dll __non_rtti_object(text).what: "hello"
+classes msvcrt.dll copy of __non_rtti_object(text): vt=__non_rtti_object name="hello" (its own) free=1
+classes msvcrt.dll __non_rtti_object destructor: vt=exception name kept free=1
+classes msvcrt.dll assigned __non_rtti_object(text): vt=__non_rtti_object name="hello" (its own) free=1
+classes msvcrt.dll __non_rtti_object assignment returns: this
+typeinfo msvcrt.dll type_info sizes: name at 4, mangled at 8
+typeinfo msvcrt.dll rtti type_info: signature=0 offset=0 cdoffset=0 type=.?AVtype_info@@ vt=type_info spare=NULL
+typeinfo msvcrt.dll rtti type_info hierarchy: signature=0 attributes=0 bases=1
+typeinfo msvcrt.dll rtti type_info base 0: type=.?AVtype_info@@ contained=0 mdisp=0 pdisp=-1 vdisp=0 attributes=0x40 hierarchy=the same
+typeinfo msvcrt.dll name: "class test1" kept=in the object
+typeinfo msvcrt.dll name again: the same string
+typeinfo msvcrt.dll raw_name: the mangled name in the object
+typeinfo msvcrt.dll destructor: vt=type_info name kept
+typeinfo msvcrt.dll destructor again: name kept
+typeinfo msvcrt.dll vt[0](0): this name kept
+typeinfo msvcrt.dll compare ".?AVa@@" ".?AVa@@": == 1 != 0 before 0
+typeinfo msvcrt.dll compare ".?AVa@@" ".?AVb@@": == 0 != 1 before 1
+typeinfo msvcrt.dll compare ".?AVb@@" ".?AVa@@": == 0 != 1 before 0
+typeinfo msvcrt.dll compare "X?AVa@@" ".?AVa@@": == 1 != 0 before 0
+typeinfo msvcrt.dll compare ".?AVa@@" ".?AVab@@": == 0 != 1 before 1
+typeinfo msvcrt.dll compare ".H" ".I": == 0 != 1 before 1
+typeinfo msvcrt.dll compare ".?AVB@@" ".?AVa@@": == 0 != 1 before 1
+typeinfo msvcrt.dll name ".H" -> "int"
+typeinfo msvcrt.dll name ".PAH" -> "int *"
+typeinfo msvcrt.dll name ".PBD" -> "char const *"
+typeinfo msvcrt.dll name ".PEAH" -> "int * __ptr64"
+typeinfo msvcrt.dll name ".PEBD" -> "char const * __ptr64"
+typeinfo msvcrt.dll name ".X" -> "void"
+typeinfo msvcrt.dll name ".PAX" -> "void *"
+typeinfo msvcrt.dll name ".D" -> "char"
+typeinfo msvcrt.dll name ".C" -> "signed char"
+typeinfo msvcrt.dll name ".E" -> "unsigned char"
+typeinfo msvcrt.dll name ".F" -> "short"
+typeinfo msvcrt.dll name ".G" -> "unsigned short"
+typeinfo msvcrt.dll name ".I" -> "unsigned int"
+typeinfo msvcrt.dll name ".J" -> "long"
+typeinfo msvcrt.dll name ".K" -> "unsigned long"
+typeinfo msvcrt.dll name ".M" -> "float"
+typeinfo msvcrt.dll name ".N" -> "double"
+typeinfo msvcrt.dll name ".O" -> "long double"
+typeinfo msvcrt.dll name "._N" -> "bool"
+typeinfo msvcrt.dll name "._W" -> "wchar_t"
+typeinfo msvcrt.dll name "._J" -> "__int64"
+typeinfo msvcrt.dll name "._K" -> "unsigned __int64"
+typeinfo msvcrt.dll name ".PAPAD" -> "char * *"
+typeinfo msvcrt.dll name ".PBQBD" -> "char const * const *"
+typeinfo msvcrt.dll name ".QAH" -> "int * const"
+typeinfo msvcrt.dll name ".?AVtest1@@" -> "class test1"
+typeinfo msvcrt.dll name ".?AUs@ns@@" -> "struct ns::s"
+typeinfo msvcrt.dll name ".?ATu@@" -> "union u"
+typeinfo msvcrt.dll name ".?AW4color@@" -> "enum color"
+typeinfo msvcrt.dll name ".?AW4color@ns@@" -> "enum ns::color"
+typeinfo msvcrt.dll name ".PAVfoo@@" -> "class foo *"
+typeinfo msvcrt.dll name ".PEAVfoo@@" -> "class foo * __ptr64"
+typeinfo msvcrt.dll name ".PBVfoo@@" -> "class foo const *"
+typeinfo msvcrt.dll name ".?AVbad_cast@@" -> "class bad_cast"
+typeinfo msvcrt.dll name ".?AVinner@outer@ns@@" -> "class ns::outer::inner"
+typeinfo msvcrt.dll name ".?AV?$vec@H@@" -> "class vec<int>"
+typeinfo msvcrt.dll name ".?AV?$map@HN@std@@" -> "class std::map<int,double>"
+typeinfo msvcrt.dll name ".?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@" -> "class std::basic_string<char,struct std::char_traits<char>,class std::allocator<char> >"
+typeinfo msvcrt.dll name ".?AV?$pair@HH@std@@" -> "class std::pair<int,int>"
+typeinfo msvcrt.dll name ".?AV?$vec@V?$vec@H@@@@" -> "class vec<class vec<int> >"
+typeinfo msvcrt.dll name ".P6AHH@Z" -> "int (__cdecl*)(int)"
+typeinfo msvcrt.dll name ".P6GXPAD@Z" -> "void (__stdcall*)(char *)"
+typeinfo msvcrt.dll name ".P6AXXZ" -> "void (__cdecl*)(void)"
+typeinfo msvcrt.dll name ".P6AHHZZ" -> "int (__cdecl*)(int,...)"
+typeinfo msvcrt.dll name ".P6AXPAUs@@0@Z" -> "void (__cdecl*)(struct s *,struct s *)"
+typeinfo msvcrt.dll name ".$$BY02H" -> "int [3]"
+typeinfo msvcrt.dll name ".PAY02H" -> "int (*)[3]"
+typeinfo msvcrt.dll name ".P8foo@@AEHH@Z" -> "int (__thiscall foo::*)(int)"
+typeinfo msvcrt.dll name ".PQfoo@@H" -> "int foo::*"
+typeinfo msvcrt.dll name ".?BVfoo@@" -> "class foo const"
+typeinfo msvcrt.dll name ".?CVfoo@@" -> "class foo volatile"
+typeinfo msvcrt.dll name ".?AVfoo@1@" -> "?AVfoo@1@"
+typeinfo msvcrt.dll name ".?AV?$t@$0A@@@" -> "class t<0>"
+typeinfo msvcrt.dll name ".?AV?$t@$09@@" -> "class t<10>"
+typeinfo msvcrt.dll name ".?AV?$t@$0BA@@@" -> "class t<16>"
+typeinfo msvcrt.dll name ".?AV?$t@$0?0@@" -> "class t<-1>"
+typeinfo msvcrt.dll name ".?AV?$t@PAH@@" -> "class t<int *>"
+typeinfo msvcrt.dll name ".PAPAVfoo@@" -> "class foo * *"
+typeinfo msvcrt.dll name ".AAH" -> "int &"
+typeinfo msvcrt.dll name ".ABH" -> "int const &"
+typeinfo msvcrt.dll name ".PCH" -> "int volatile *"
+typeinfo msvcrt.dll name ".PDH" -> "int const volatile *"
+typeinfo msvcrt.dll name ".RAH" -> "int * volatile"
+typeinfo msvcrt.dll name ".SAH" -> "int * const volatile"
+typeinfo msvcrt.dll name "." -> " ??"
+typeinfo msvcrt.dll name "" -> " ??"
+typeinfo msvcrt.dll name "x" -> " ??"
+typeinfo msvcrt.dll name ".?AVname with space@@" -> "?AVname with space@@"
+typeinfo msvcrt.dll name ".?AUlong_struct_name_that_goes_on@some_namespace@@" -> "struct some_namespace::long_struct_name_that_goes_on"
+runtime msvcrt.dll __RTtypeid(bad_cast): .?AVbad_cast@@ its descriptor
+runtime msvcrt.dll __RTtypeid(NULL): threw 0xe06d7363 .?AVbad_typeid@@ "Attempted a typeid of NULL pointer!"
+runtime msvcrt.dll __RTtypeid(no vtable): threw 0xe06d7363 .?AV__non_rtti_object@@ "Access violation - no RTTI data!"
+runtime msvcrt.dll cast bad_cast to exception: NULL
+runtime msvcrt.dll cast its exception to bad_cast: the object
+runtime msvcrt.dll cast an exception to bad_cast: NULL
+runtime msvcrt.dll cast bad_cast to bad_typeid: NULL
+runtime msvcrt.dll cast NULL: NULL
+runtime msvcrt.dll cast a reference to an exception to bad_cast: threw 0xe06d7363 .?AVbad_cast@@ "Bad dynamic_cast!"
+runtime msvcrt.dll cast no vtable: threw 0xe06d7363 .?AV__non_rtti_object@@ "Access violation - no RTTI data!"
+runtime msvcrt.dll __RTCastToVoid(bad_cast): the object
+runtime msvcrt.dll __RTCastToVoid(NULL): returned NULL
+handlers msvcrt.dll set_terminate(a): NULL
+handlers msvcrt.dll set_terminate(b): a
+handlers msvcrt.dll _get_terminate: b
+handlers msvcrt.dll set_terminate(NULL): b
+handlers msvcrt.dll set_terminate(NULL) again: NULL
+handlers msvcrt.dll set_unexpected(a): NULL
+handlers msvcrt.dll set_unexpected(b): a
+handlers msvcrt.dll _get_unexpected: b
+handlers msvcrt.dll set_unexpected(NULL): b
+handlers msvcrt.dll _query_new_handler at first: NULL
+handlers msvcrt.dll _set_new_handler(new): NULL
+handlers msvcrt.dll _query_new_handler: new
+handlers msvcrt.dll _set_new_handler(NULL): new
+handlers msvcrt.dll _query_new_mode at first: 0
+handlers msvcrt.dll _set_new_mode(1): 0
+handlers msvcrt.dll _query_new_mode: 1
+handlers msvcrt.dll _set_new_mode(2): -1 errno 0
+handlers msvcrt.dll _set_new_mode(0): 1
+handlers msvcrt.dll _set_se_translator(a): NULL
+handlers msvcrt.dll _set_se_translator(NULL): a
+undname msvcrt.dll symbol 000000 "?f@@YAHH@Z" -> "int __cdecl f(int)"
+undname msvcrt.dll symbol 000000 "?g@@YGXPAD@Z" -> "void __stdcall g(char *)"
+undname msvcrt.dll symbol 000000 "?Method@Class@@QAEXXZ" -> "public: void __thiscall Class::Method(void)"
+undname msvcrt.dll symbol 000000 "?Method@Class@@QEAAXXZ" -> "public: void __cdecl Class::Method(void) __ptr64"
+undname msvcrt.dll symbol 000000 "??0Class@@QAE@XZ" -> "public: __thiscall Class::Class(void)"
+undname msvcrt.dll symbol 000000 "??1Class@@UAE@XZ" -> "public: virtual __thiscall Class::~Class(void)"
+undname msvcrt.dll symbol 000000 "?x@@3HA" -> "int x"
+undname msvcrt.dll symbol 000000 "?s@ns@@YAXPBD@Z" -> "void __cdecl ns::s(char const *)"
+undname msvcrt.dll symbol 000000 "??2@YAPAXI@Z" -> "void * __cdecl operator new(unsigned int)"
+undname msvcrt.dll symbol 000000 "??3@YAXPAX@Z" -> "void __cdecl operator delete(void *)"
+undname msvcrt.dll symbol 000000 "??_7Class@@6B@" -> "const Class::`vftable'"
+undname msvcrt.dll symbol 000000 "?get@Box@@QBEHXZ" -> "public: int __thiscall Box::get(void)const "
+undname msvcrt.dll symbol 000000 "?h@@YAXAAH@Z" -> "void __cdecl h(int &)"
+undname msvcrt.dll symbol 000000 "??$max@H@std@@YAHHH@Z" -> "int __cdecl std::max<int>(int,int)"
+undname msvcrt.dll symbol 000000 "??0exception@@QAE@ABQBD@Z" -> "public: __thiscall exception::exception(char const * const &)"
+undname msvcrt.dll symbol 000000 "??0exception@@QEAA@AEBQEBD@Z" -> "public: __cdecl exception::exception(char const * __ptr64 const & __ptr64) __ptr64"
+undname msvcrt.dll symbol 000000 "?what@exception@@UBEPBDXZ" -> "public: virtual char const * __thiscall exception::what(void)const "
+undname msvcrt.dll symbol 000000 "?what@exception@@UEBAPEBDXZ" -> "public: virtual char const * __ptr64 __cdecl exception::what(void)const __ptr64"
+undname msvcrt.dll symbol 000000 "??8type_info@@QBEHABV0@@Z" -> "public: int __thiscall type_info::operator==(class type_info const &)const "
+undname msvcrt.dll symbol 000000 "?name@type_info@@QEBAPEBDXZ" -> "public: char const * __ptr64 __cdecl type_info::name(void)const __ptr64"
+undname msvcrt.dll symbol 000000 "??_Gexception@@UAEPAXI@Z" -> "public: virtual void * __thiscall exception::`scalar deleting destructor'(unsigned int)"
+undname msvcrt.dll symbol 000000 "??_Eexception@@UAEPAXI@Z" -> "public: virtual void * __thiscall exception::`vector deleting destructor'(unsigned int)"
+undname msvcrt.dll symbol 000000 "??_Fbad_cast@@QAEXXZ" -> "public: void __thiscall bad_cast::`default constructor closure'(void)"
+undname msvcrt.dll symbol 000000 "??4exception@@QAEAAV0@ABV0@@Z" -> "public: class exception & __thiscall exception::operator=(class exception const &)"
+undname msvcrt.dll symbol 000000 "?terminate@@YAXXZ" -> "void __cdecl terminate(void)"
+undname msvcrt.dll symbol 000000 "?set_terminate@@YAP6AXXZP6AXXZ@Z" -> "void (__cdecl*__cdecl set_terminate(void (__cdecl*)(void)))(void)"
+undname msvcrt.dll symbol 000000 "?_query_new_handler@@YAP6AHI@ZXZ" -> "int (__cdecl*__cdecl _query_new_handler(void))(unsigned int)"
+undname msvcrt.dll symbol 000000 "?count@Class@@2HA" -> "public: static int Class::count"
+undname msvcrt.dll symbol 000000 "?count@Class@@0HA" -> "private: static int Class::count"
+undname msvcrt.dll symbol 000000 "?count@Class@@1HB" -> "protected: static int const Class::count"
+undname msvcrt.dll symbol 000000 "?p@@3PAHA" -> "int * p"
+undname msvcrt.dll symbol 000000 "?p@@3PBDB" -> "char const * const p"
+undname msvcrt.dll symbol 000000 "?a@@3QAHA" -> "int * a"
+undname msvcrt.dll symbol 000000 "?f@Class@@SAHH@Z" -> "public: static int __cdecl Class::f(int)"
+undname msvcrt.dll symbol 000000 "?f@Class@@MAEXXZ" -> "protected: virtual void __thiscall Class::f(void)"
+undname msvcrt.dll symbol 000000 "?f@Class@@AAEXXZ" -> "private: void __thiscall Class::f(void)"
+undname msvcrt.dll symbol 000000 "?f@Class@@IAEXXZ" -> "protected: void __thiscall Class::f(void)"
+undname msvcrt.dll symbol 000000 "?f@@YIXH@Z" -> "void __fastcall f(int)"
+undname msvcrt.dll symbol 000000 "?f@@YAXHZZ" -> "void __cdecl f(int,...)"
+undname msvcrt.dll symbol 000000 "?f@@YAXPAUs@@0@Z" -> "void __cdecl f(struct s *,struct s *)"
+undname msvcrt.dll symbol 000000 "?f@@YAXV?$vec@H@@0@Z" -> "void __cdecl f(class vec<int>,class vec<int>)"
+undname msvcrt.dll symbol 000000 "?f@@YA?AVfoo@@XZ" -> "class foo __cdecl f(void)"
+undname msvcrt.dll symbol 000000 "?f@@YAXW4color@@@Z" -> "void __cdecl f(enum color)"
+undname msvcrt.dll symbol 000000 "?f@@YAX_N_W_J_K@Z" -> "void __cdecl f(bool,wchar_t,__int64,unsigned __int64)"
+undname msvcrt.dll symbol 000000 "?f@@YAXMNO@Z" -> "void __cdecl f(float,double,long double)"
+undname msvcrt.dll symbol 000000 "?f@@YAXCEFGIJK@Z" -> "void __cdecl f(signed char,unsigned char,short,unsigned short,unsigned int,long,unsigned long)"
+undname msvcrt.dll symbol 000000 "?f@@YAXP6AHH@Z@Z" -> "void __cdecl f(int (__cdecl*)(int))"
+undname msvcrt.dll symbol 000000 "?f@@YAXPAY02H@Z" -> "void __cdecl f(int (*)[3])"
+undname msvcrt.dll symbol 000000 "?f@@YAXQAH@Z" -> "void __cdecl f(int * const)"
+undname msvcrt.dll symbol 000000 "?f@@YAXABV?$vec@H@@@Z" -> "void __cdecl f(class vec<int> const &)"
+undname msvcrt.dll symbol 000000 "?f@inner@outer@@YAXXZ" -> "void __cdecl outer::inner::f(void)"
+undname msvcrt.dll symbol 000000 "??Hfoo@@QAE?AV0@ABV0@@Z" -> "public: class foo __thiscall foo::operator+(class foo const &)"
+undname msvcrt.dll symbol 000000 "??Afoo@@QAEAAHH@Z" -> "public: int & __thiscall foo::operator[](int)"
+undname msvcrt.dll symbol 000000 "??Rfoo@@QAEHH@Z" -> "public: int __thiscall foo::operator()(int)"
+undname msvcrt.dll symbol 000000 "??_Ufoo@@SAPAXI@Z" -> "public: static void * __cdecl foo::operator new[](unsigned int)"
+undname msvcrt.dll symbol 000000 "??_Vfoo@@SAXPAX@Z" -> "public: static void __cdecl foo::operator delete[](void *)"
+undname msvcrt.dll symbol 000000 "??6@YAAAVostream@@AAV0@H@Z" -> "class ostream & __cdecl operator<<(class ostream &,int)"
+undname msvcrt.dll symbol 000000 "?f@@YAXPEAH@Z" -> "void __cdecl f(int * __ptr64)"
+undname msvcrt.dll symbol 000000 "?f@@YAXAEBH@Z" -> "void __cdecl f(int const & __ptr64)"
+undname msvcrt.dll symbol 000000 "?v@foo@@UEAAXXZ" -> "public: virtual void __cdecl foo::v(void) __ptr64"
+undname msvcrt.dll symbol 000000 "?f@?$t@H@@QAEXXZ" -> "public: void __thiscall t<int>::f(void)"
+undname msvcrt.dll symbol 000000 "??0?$t@H@@QAE@XZ" -> "public: __thiscall t<int>::t<int>(void)"
+undname msvcrt.dll symbol 000000 "??1?$t@H@@QAE@XZ" -> "public: __thiscall t<int>::~t<int>(void)"
+undname msvcrt.dll symbol 000000 "?f@@YAXPAPAH@Z" -> "void __cdecl f(int * *)"
+undname msvcrt.dll symbol 000000 "?f@@YAXPBQBH@Z" -> "void __cdecl f(int const * const *)"
+undname msvcrt.dll symbol 000000 "?f@@YAXUs@ns@@@Z" -> "void __cdecl f(struct ns::s)"
+undname msvcrt.dll symbol 000000 "?f@@YAXTu@@@Z" -> "void __cdecl f(union u)"
+undname msvcrt.dll symbol 000000 "?v@@3Vfoo@@A" -> "class foo v"
+undname msvcrt.dll symbol 000000 "?v@@3PAVfoo@@A" -> "class foo * v"
+undname msvcrt.dll symbol 000000 "?v@@3P6AHH@ZA" -> "int (__cdecl* v)(int)"
+undname msvcrt.dll symbol 000000 "?v@@3QBHB" -> "int const * const v"
+undname msvcrt.dll symbol 000000 "?f@@YAXXZ" -> "void __cdecl f(void)"
+undname msvcrt.dll symbol 000000 "?f@@YAHXZ" -> "int __cdecl f(void)"
+undname msvcrt.dll symbol 000000 "?f@@YGHH@Z" -> "int __stdcall f(int)"
+undname msvcrt.dll symbol 000000 "?f@@YAXH@Z" -> "void __cdecl f(int)"
+undname msvcrt.dll symbol 000000 "f" -> "f"
+undname msvcrt.dll symbol 000000 "_f@4" -> "_f@4"
+undname msvcrt.dll symbol 000000 "@f@4" -> "@f@4"
+undname msvcrt.dll symbol 000000 "?" -> ""
+undname msvcrt.dll symbol 000000 "" -> " ?? "
+undname msvcrt.dll symbol 000000 "??_C@_05CJBACGMB@hello?$AA@" -> "`string'"
+undname msvcrt.dll symbol 000000 "??$t@H@@YAXXZ" -> "void __cdecl t<int>(void)"
+undname msvcrt.dll symbol 000000 "__imp_?f@@YAHH@Z" -> "__imp_?f@@YAHH@Z"
+undname msvcrt.dll symbol 000000 "??_EClass@@UAEPAXI@Z" -> "public: virtual void * __thiscall Class::`vector deleting destructor'(unsigned int)"
+undname msvcrt.dll symbol 000000 "??_GClass@@UAEPAXI@Z" -> "public: virtual void * __thiscall Class::`scalar deleting destructor'(unsigned int)"
+undname msvcrt.dll symbol 000000 "??_DClass@@QAEXXZ" -> "public: void __thiscall Class::`vbase destructor'(void)"
+undname msvcrt.dll symbol 000000 "??_8Class@@7B@" -> "const Class::`vbtable'"
+undname msvcrt.dll buffer given: the buffer "int __cdecl f(int)" allocations 1 releases 1
+undname msvcrt.dll buffer of 1: the buffer bytes 00 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a
+undname msvcrt.dll buffer of 5: the buffer bytes 69 6e 74 20 00 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a
+undname msvcrt.dll buffer of 18: the buffer bytes 69 6e 74 20 5f 5f 63 64 65 63 6c 20 66 28 69 6e 74 00 5a 5a 5a 5a
+undname msvcrt.dll buffer of 19: the buffer bytes 69 6e 74 20 5f 5f 63 64 65 63 6c 20 66 28 69 6e 74 29 00 5a 5a 5a
+undname msvcrt.dll no allocator: NULL
+undname ucrtbase.dll type 0x2800 "PEAH" -> "int * __ptr64"
+undname ucrtbase.dll type 0x2802 "PEAH" -> "int *"
+undname ucrtbase.dll type 0x2800 "PEBD" -> "char const * __ptr64"
+undname ucrtbase.dll type 0x2802 "PEBD" -> "char const *"
+undname ucrtbase.dll type 0x2800 "PEAVfoo@@" -> "class foo * __ptr64"
+undname ucrtbase.dll type 0x2802 "PEAVfoo@@" -> "class foo *"
+undname ucrtbase.dll type 0x2800 "P6AHH@Z" -> "int (__cdecl*)(int)"
+undname ucrtbase.dll type 0x2802 "P6AHH@Z" -> "int (*)(int)"
+undname ucrtbase.dll type 0x2800 "P6GXPAD@Z" -> "void (__stdcall*)(char *)"
+undname ucrtbase.dll type 0x2802 "P6GXPAD@Z" -> "void (*)(char *)"
+undname ucrtbase.dll type 0x2800 "P8foo@@AEHH@Z" -> "int (__thiscall foo::*)(int)"
+undname ucrtbase.dll type 0x2802 "P8foo@@AEHH@Z" -> "int ( foo::*)(int)"
+undname ucrtbase.dll type 0x2800 "?BVfoo@@" -> "class foo const "
+undname ucrtbase.dll type 0x2800 "?CVfoo@@" -> "class foo volatile "
+undname ucrtbase.dll type 0x2800 "$$QAH" -> "int &&"
+undname ucrtbase.dll type 0x2800 "x" -> " ?? "
+stdtypeinfo ucrtbase.dll name: "class test1" kept=in the data list=1
+stdtypeinfo ucrtbase.dll name's node: the string is 4 bytes after it
+stdtypeinfo ucrtbase.dll name again: the same string list=1
+stdtypeinfo ucrtbase.dll name of another: "struct ns::s" list=1
+stdtypeinfo ucrtbase.dll destroy_list: list=0
+stdtypeinfo ucrtbase.dll compare ".?AVa@@" ".?AVa@@": 0
+stdtypeinfo ucrtbase.dll compare ".?AVa@@" ".?AVb@@": -1
+stdtypeinfo ucrtbase.dll compare ".?AVb@@" ".?AVa@@": 1
+stdtypeinfo ucrtbase.dll compare "X?AVa@@" ".?AVa@@": 0
+stdtypeinfo ucrtbase.dll compare ".?AVa@@" ".?AVab@@": -1
+stdtypeinfo ucrtbase.dll compare ".H" ".I": -1
+stdtypeinfo ucrtbase.dll compare ".?AVB@@" ".?AVa@@": -1
+stdtypeinfo ucrtbase.dll compare ".?AVa@@" ".?AVz@@": -1
+stdtypeinfo ucrtbase.dll hash ".H": 0xcd0c04f7
+stdtypeinfo ucrtbase.dll hash ".?AVa@@": 0x2471fc10
+stdtypeinfo ucrtbase.dll hash ".?AVtest1@@": 0x7a9190c8
+stdtypeinfo ucrtbase.dll hash ".?AVbad_cast@@": 0xfa725102
+stdtypeinfo ucrtbase.dll hash ".": 0x811c9dc5
+stdtypeinfo ucrtbase.dll hash "": 0x811c9dc5

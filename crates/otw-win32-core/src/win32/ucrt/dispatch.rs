@@ -67,9 +67,12 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "_configure_narrow_argv" | "_configure_wide_argv" | "_initialize_narrow_environment"
-        | "_initialize_wide_environment" | "_configthreadlocale" | "_set_new_mode" | "_callnewh" | "fegetround"
+        | "_initialize_wide_environment" | "_configthreadlocale" | "_callnewh" | "fegetround"
         | "fesetround" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func"
-        | "_set_new_handler" | "_clearfp" => ok(0),
+        | "_clearfp" => ok(0),
+        // The mode and the handler before (#2327).
+        "_set_new_mode" => ok(cxx_classes::new_mode(ctx, memory, Some(arg(0)))),
+        "_set_new_handler" => ok(cxx_classes::set_new_handler(ctx, memory, arg(0))),
         // The process's invalid parameter handler: set, the one before
         // (GLib's g_win32_pop_invalid_parameter_handler checks that it gets
         // back the one it pushed, #2003).

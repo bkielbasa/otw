@@ -1114,6 +1114,9 @@ GUARDED = {
     "RtlCaptureStackBackTrace", "ProcessPrng", "CoCreateInstance", "RegisterDragDrop", "EventSetInformation",
     "SetWindowTextW", "CreateWindowExW", "SetWindowPos", "IsValidSid", "RegNotifyChangeKeyValue",
     "DeleteProcThreadAttributeList", "DeleteCriticalSection",
+    # The C runtimes' C++ run-time functions (#2327).
+    "__RTtypeid", "__RTCastToVoid", "__RTDynamicCast", "__unDName", "__unDNameEx", "__std_type_info_name",
+    "__std_type_info_compare", "__std_type_info_hash", "__std_type_info_destroy_list",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

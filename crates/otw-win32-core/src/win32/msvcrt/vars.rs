@@ -41,6 +41,10 @@ pub(super) fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
     if name == "_mbctype" {
         return Some(ucrt::mbctype(ctx, memory));
     }
+    // The vtables of the C++ classes (#2327).
+    if let Some(class) = ucrt::exported_vtable(name) {
+        return Some(ucrt::class_vtable(ctx, memory, class) as u32);
+    }
     if memory.ptr_size() == 8 && matches!(name, "_environ" | "_wenviron") {
         // The variable the program imports, which its start-up fills in
         // (`msvcrt64`), else the runtime's own.

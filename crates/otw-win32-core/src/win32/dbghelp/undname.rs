@@ -36,8 +36,33 @@ pub fn undecorate(name: &str, flags: u32) -> Option<String> {
     if body.is_empty() {
         return None;
     }
+    // A string literal's name says nothing of its text.
+    if body.starts_with("?_C@") {
+        return Some(String::from("`string'"));
+    }
     let mut parser = Parser { s: body.as_bytes(), at: 0, names: Vec::new(), args: Vec::new(), flags };
     Some(parser.symbol().unwrap_or_else(|| String::from(name)))
+}
+
+/// UNDNAME_32_BIT_DECODE, which the C runtimes' `type_info::name` passes
+/// with [`TYPE_ONLY`]; a type alone reads the same with and without it
+/// (`cxx2327.c`: `P6AHH@Z` is `int (__cdecl*)(int)` with 0x2800 and
+/// with 0x2000, `int (*)(int)` with 0x2802).
+pub const DECODE_32_BIT: u32 = 0x0800;
+/// UNDNAME_TYPE_ONLY (UNDNAME_NO_ARGUMENTS): the name is a type's.
+pub const TYPE_ONLY: u32 = 0x2000;
+
+/// A decorated type alone (`?AVfoo@@`, `PAH`: a type_info's name after
+/// its dot) as the C runtimes' `__unDName` reads it with
+/// UNDNAME_TYPE_ONLY (`cxx2327.c`, the `type` lines): `class foo`,
+/// `int *`. What cannot be read stays as it is.
+pub fn undecorate_type(name: &str, flags: u32) -> String {
+    // (Nothing, or a first character no type begins with: `x`.)
+    if !name.starts_with(|c: char| c.is_ascii_uppercase() || matches!(c, '_' | '?' | '$')) {
+        return String::from(" ?? ");
+    }
+    let mut parser = Parser { s: name.as_bytes(), at: 0, names: Vec::new(), args: Vec::new(), flags };
+    parser.type_alone().filter(|_| parser.at == parser.s.len()).unwrap_or_else(|| String::from(name))
 }
 
 /// What a decorated type reads as: the text before the declarator and,
@@ -91,6 +116,55 @@ impl Parser<'_> {
 
     fn keywords(&self) -> bool {
         self.flags & NO_MS_KEYWORDS == 0
+    }
+
+    /// A type alone: `?A`, `?B`, `?C` and `?D` before a class give its
+    /// `const` and `volatile` (after it, with a space: `class foo const `).
+    fn type_alone(&mut self) -> Option<String> {
+        if self.eat(b'?') {
+            let cv = self.cv()?;
+            let mut text = self.data_type()?.text();
+            if !cv.is_empty() {
+                text.push(' ');
+                text.push_str(cv);
+                text.push(' ');
+            }
+            return Some(text);
+        }
+        Some(self.data_type()?.text())
+    }
+
+    /// An encoded number: a digit is one more than itself (`0` is 1),
+    /// else hexadecimal digits `A` to `P` up to an `@`; `?` first for a
+    /// negative one.
+    fn number(&mut self) -> Option<i64> {
+        let negative = self.eat(b'?');
+        let c = self.next()?;
+        let value = if c.is_ascii_digit() {
+            i64::from(c - b'0') + 1
+        } else {
+            let mut value = 0i64;
+            let mut c = c;
+            while c != b'@' {
+                if !(b'A'..=b'P').contains(&c) {
+                    return None;
+                }
+                value = value.checked_mul(16)?.checked_add(i64::from(c - b'A'))?;
+                c = self.next()?;
+            }
+            value
+        };
+        Some(if negative { -value } else { value })
+    }
+
+    /// An array's dimensions after its `Y`: `[3][4]`.
+    fn dimensions(&mut self) -> Option<String> {
+        let count = self.number()?;
+        let mut text = String::new();
+        for _ in 0..count {
+            text.push_str(&format!("[{}]", self.number()?));
+        }
+        Some(text)
     }
 
     /// The whole symbol (after its `?`).
@@ -187,6 +261,10 @@ impl Parser<'_> {
                 b'6' => "operator^=",
                 b'7' => "`vftable'",
                 b'8' => "`vbtable'",
+                b'D' => "`vbase destructor'",
+                b'E' => "`vector deleting destructor'",
+                b'F' => "`default constructor closure'",
+                b'G' => "`scalar deleting destructor'",
                 b'U' => "operator new[]",
                 b'V' => "operator delete[]",
                 _ => return None,
@@ -309,7 +387,8 @@ impl Parser<'_> {
             b'2' => "public: static ",
             _ => "",
         };
-        let t = self.data_type()?;
+        let top = self.peek();
+        let mut t = self.data_type()?;
         let cv = self.cv()?;
         let mut out = String::new();
         if self.flags & NO_ACCESS_SPECIFIERS != 0 {
@@ -317,8 +396,22 @@ impl Parser<'_> {
         } else {
             out.push_str(access);
         }
+        // A pointer variable is const by the letter after its type, not
+        // by its pointer's own (`cxx2327.c`: `?a@@3QAHA` is `int * a`,
+        // `?p@@3PBDB` `char const * const p`).
+        if t.pointer {
+            let own = match top {
+                Some(b'Q') => " const",
+                Some(b'R') => " volatile",
+                Some(b'S') => " const volatile",
+                _ => "",
+            };
+            if let Some(without) = t.left.strip_suffix(own).filter(|_| !own.is_empty()) {
+                t.left = String::from(without);
+            }
+        }
         out.push_str(&t.left);
-        if !t.pointer && !cv.is_empty() {
+        if !cv.is_empty() {
             out.push(' ');
             out.push_str(cv);
         }
@@ -372,9 +465,18 @@ impl Parser<'_> {
             out.push_str(access);
         }
         out.push_str(storage);
-        if let Some(t) = returns.as_ref().filter(|_| self.flags & NO_FUNCTION_RETURNS == 0) {
-            out.push_str(&t.text());
-            out.push(' ');
+        // A function that returns a pointer to a function is written
+        // inside that pointer's declarator: `void (__cdecl*__cdecl
+        // f(int))(void)` (`cxx2327.c`).
+        let returns = returns.filter(|_| self.flags & NO_FUNCTION_RETURNS == 0);
+        let around = returns.as_ref().filter(|t| !t.right.is_empty()).map(|t| t.right.clone());
+        if let Some(t) = &returns {
+            if around.is_some() {
+                out.push_str(&t.left);
+            } else {
+                out.push_str(&t.text());
+                out.push(' ');
+            }
         }
         if self.keywords() {
             out.push_str(convention);
@@ -385,6 +487,7 @@ impl Parser<'_> {
         out.push_str(&args);
         out.push(')');
         out.push_str(&this);
+        out.push_str(&around.unwrap_or_default());
         Some(out)
     }
 
@@ -470,11 +573,24 @@ impl Parser<'_> {
             b'P' | b'Q' | b'R' | b'S' => self.pointer(c, "*")?,
             b'A' | b'B' => self.pointer(c, "&")?,
             b'$' => {
-                // `$$Q`: an rvalue reference.
-                if !(self.eat(b'$') && self.eat(b'Q')) {
+                // `$0`: a template's integer argument.
+                if self.eat(b'0') {
+                    return Some(Type::simple(&self.number()?.to_string()));
+                }
+                if !self.eat(b'$') {
                     return None;
                 }
-                self.pointer(b'A', "&&")?
+                match self.next()? {
+                    // `$$Q`: an rvalue reference.
+                    b'Q' => self.pointer(b'A', "&&")?,
+                    // `$$BY`: an array itself (`int [3]`).
+                    b'B' if self.eat(b'Y') => {
+                        let dimensions = self.dimensions()?;
+                        let element = self.data_type()?;
+                        Type { left: element.left, right: format!(" {dimensions}{}", element.right), pointer: false }
+                    }
+                    _ => return None,
+                }
             }
             _ => return None,
         })
@@ -496,20 +612,60 @@ impl Parser<'_> {
             let convention = if self.keywords() { convention } else { "" };
             return Some(Type { left: format!("{} ({convention}{symbol}{own}", returns.text()), right: format!(")({args})"), pointer: true });
         }
+        if self.eat(b'8') {
+            // A pointer to a member function: its class, the function's
+            // `this` (cv), convention, return and arguments.
+            let class = self.type_name()?;
+            self.eat(b'E');
+            self.cv()?;
+            let convention = self.calling_convention()?;
+            let returns = self.data_type()?;
+            let args = self.arguments()?;
+            let convention = if self.keywords() { convention } else { "" };
+            return Some(Type { left: format!("{} ({convention} {class}::{symbol}{own}", returns.text()), right: format!(")({args})"), pointer: true });
+        }
         let ptr64 = self.eat(b'E');
+        if let Some(member @ (b'Q' | b'R' | b'S' | b'T')) = self.peek() {
+            // A pointer to a data member: its cv, its class, its type.
+            self.at += 1;
+            let cv = ["", "const", "volatile", "const volatile"][(member - b'Q') as usize];
+            let class = self.type_name()?;
+            let target = self.data_type()?;
+            let mut left = target.left;
+            if !cv.is_empty() {
+                left.push(' ');
+                left.push_str(cv);
+            }
+            left.push_str(&format!(" {class}::{symbol}{own}"));
+            return Some(Type { left, right: target.right, pointer: true });
+        }
         let cv = self.cv()?;
+        if self.eat(b'Y') {
+            // A pointer to an array: `int (*)[3]`.
+            let dimensions = self.dimensions()?;
+            let element = self.data_type()?;
+            let mut left = element.left;
+            if !cv.is_empty() {
+                left.push(' ');
+                left.push_str(cv);
+            }
+            left.push_str(&format!(" ({symbol}{own}"));
+            return Some(Type { left, right: format!("){dimensions}{}", element.right), pointer: true });
+        }
         let target = self.data_type()?;
         let mut left = target.left;
-        if !cv.is_empty() {
+        // (A const pointer says so itself, `Q`: `ABQBD` is `char const *
+        // const &`, the word once.)
+        if !cv.is_empty() && !(target.pointer && left.ends_with(cv)) {
             left.push(' ');
             left.push_str(cv);
         }
         left.push(' ');
         left.push_str(symbol);
-        left.push_str(own);
         if ptr64 && self.keywords() {
             left.push_str(" __ptr64");
         }
+        left.push_str(own);
         Some(Type { left, right: target.right, pointer: true })
     }
 }

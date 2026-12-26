@@ -25,7 +25,7 @@ use crate::{
     kernel::{
         memory::{ApiOutcome, GuestMemory},
         pe::ImportName,
-        syscall::DataImport,
+        syscall::{DataImport, Native},
     },
     win32::{ucrt, ApiContext},
 };
@@ -90,7 +90,7 @@ fn listed(name: &str) -> Option<(bool, bool)> {
 fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__p__wcmdln" | "__p___initenv" | "__p___winitenv" | "_crt_debugger_hook" | "__lconv_init"
-        | "??1type_info@@UAE@XZ" | "_endthread" | "__iob_func" | "__p__timezone" | "__p__daylight" | "__p__dstbias" => 0,
+        | "_endthread" | "__iob_func" | "__p__timezone" | "__p__daylight" | "__p__dstbias" => 0,
         "_get_environ" | "_get_wenviron" => 1,
         "wcstok" => 2,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_wcsupr" | "_wtol" => 1,
@@ -164,10 +164,21 @@ fn ucrt_stream(name: &str) -> bool {
             | "_get_osfhandle" | "_isatty" | "_close" | "_read" | "_write" | "_lseek" | "__p__fmode" | "setvbuf"
             | "setbuf" | "_flushall" | "_fcloseall"
     ) || ucrt::is_mbcs(name)
+        || ucrt::is_cxx(name)
+}
+
+/// The code a 32-bit program's import of one of the C++ classes' member
+/// functions runs as (#2327): `this` comes in ECX (`__thiscall`).
+pub fn thiscall_native(dll: &str, name: &str) -> Option<Native> {
+    (is_msvcrt(dll) && ucrt::member_arg_count(name).is_some()).then_some(Native { code: ucrt::THISCALL, slow: true })
 }
 
 /// How many stack slots an MSVCRT function reads; `None` if OTW lacks it.
 pub fn arg_count(name: &str) -> Option<usize> {
+    // The C++ classes' member functions, `this` first (#2327).
+    if let Some(count) = ucrt::member_arg_count(name) {
+        return Some(count);
+    }
     if ucrt_stream(name) {
         return ucrt::x86::arg_count(name);
     }
@@ -190,6 +201,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
     let text = name.as_str()?;
     let wide_args: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+    if ucrt::member_arg_count(text).is_some() {
+        // `__thiscall`: the function removes its arguments (and `this`,
+        // which the import's code put on the stack).
+        return ucrt::member_call(ctx, memory, text, &wide_args);
+    }
     let outcome = if let Some(length) = arg_count(text).and_then(|_| ucrt::runtime::msvcrt_length(ctx, memory, text, &wide_args)) {
         Some(ApiOutcome::cdecl(length as u32))
     } else if ucrt_stream(text) {
@@ -263,8 +279,7 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let before = ucrt::x86::call(ctx, memory, name, args)?.value;
             ok(if before == 0x4_0000 { 0x1_0000 } else { before })
         }
-        // type_info's destructor (this in ECX): nothing to free.
-        "__set_app_type" | "_lock" | "_unlock" | "_crt_debugger_hook" | "__lconv_init" | "??1type_info@@UAE@XZ" => ok(0),
+        "__set_app_type" | "_lock" | "_unlock" | "_crt_debugger_hook" | "__lconv_init" => ok(0),
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" | "_wcsupr" | "_wtol" | "_itow" => {
             ok(wide_string(memory, name, args))
         }

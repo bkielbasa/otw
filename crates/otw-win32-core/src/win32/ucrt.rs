@@ -84,10 +84,26 @@ mod time32;
 mod conf2256_tests;
 pub(crate) use chars::wcstok_static;
 pub(crate) use mbcs::mbctype;
+// The C++ classes and run-time functions MSVCRT and the UCRT export
+// (#2327).
+mod cxx_classes;
+mod typeinfo;
+#[cfg(test)]
+mod cxx2327_tests;
+pub(crate) use cxx_classes::{exported_vtable, member_arg_count, member_call, vtable as class_vtable, THISCALL};
+
+/// Whether `name` is one of the C++ run-time's functions here that
+/// 32-bit MSVCRT takes from the UCRT's side, not from the older C
+/// library (`set_terminate` and the others of `cxx_classes`).
+pub(crate) fn is_cxx(name: &str) -> bool {
+    cxx_classes::arg_count(name).is_some() || typeinfo::arg_count(name).is_some()
+}
 
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
-    time32::arg_count(name)
+    cxx_classes::arg_count(name)
+        .or_else(|| typeinfo::arg_count(name))
+        .or_else(|| time32::arg_count(name))
         .or_else(|| chars::arg_count(name))
         .or_else(|| mbcs::arg_count(name))
         .or_else(|| tempname::arg_count(name))
@@ -97,7 +113,9 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
 
 /// [`call`] of the functions #2256 and #2257 added.
 fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
-    time32::call(ctx, memory, name, a)
+    cxx_classes::call(ctx, memory, name, a)
+        .or_else(|| typeinfo::call(ctx, memory, name, a))
+        .or_else(|| time32::call(ctx, memory, name, a))
         .or_else(|| chars::call(ctx, memory, name, a))
         .or_else(|| mbcs::call(ctx, memory, name, a))
         .or_else(|| tempname::call(ctx, memory, name, a))
