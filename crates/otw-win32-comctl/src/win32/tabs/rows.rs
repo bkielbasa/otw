@@ -9,17 +9,21 @@
 //! * with more than one row, and neither TCS_RAGGEDRIGHT nor
 //!   TCS_FIXEDWIDTH, the rows are evened out: as many passes as there
 //!   are rows, each from the last row upwards and pass N over N rows at
-//!   most, a row taking the last tab of the row above while that fits
-//!   and the row above is wider by more than an eighth of the room; a
-//!   pass ends at the first row that takes none;
+//!   most. The last row takes the last tab of the row above when that
+//!   leaves 2 of the room free and the row above is wider than it by
+//!   more than an eighth of the client area's width; each row above
+//!   then takes one from the row above it, whatever their widths, when
+//!   it leaves 2 free. The first row that takes none ends it all (#2353;
+//!   `scripts/windows-oracle/tab2353.c`, "row fit", run 51931498941: of
+//!   2,810 layouts, sixty sets of labels in widths 200 to 470, all are
+//!   this rule's; kept as `testdata/tab2353-windows.txt`);
 //! * each row is then stretched to the room, its spare pixels shared
 //!   among its tabs, the odd ones to the first;
 //! * the row of the selected tab is the one next to the display area,
 //!   the others as they were (`steps`, #2304; buttons stay put).
-//!
-//! One of the 798 measured layouts is not this rule's ("grown multiline
-//! 400 wide", ten tabs: Windows has rows of 2, 4 and 4 where this gives
-//! 3, 3 and 4); the kept data has it out.
+//! * what a stretched tab shows lies in the middle of the tab as it was
+//!   before the odd pixels were shared out (`odd`, #2353: "stretched",
+//!   a tab 2..114 that got one, its image at 22 and not 23).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -80,18 +84,18 @@ fn wrapped(widths: &[i32], shape: &Shape) -> Vec<Row> {
     rows
 }
 
-/// The rows evened out.
+/// The rows evened out (see the module).
 fn evened(mut rows: Vec<Row>, widths: &[i32], shape: &Shape) -> Vec<Row> {
     let room = shape.limit - shape.start;
     let count = rows.len();
-    for pass in 1..=count {
-        for low in (1..count).rev().take(pass) {
+    'passes: for pass in 1..=count {
+        for (above_last, low) in (1..count).rev().take(pass).enumerate() {
             let (upper, lower) = (&rows[low - 1], &rows[low]);
-            let Some(&candidate) = upper.tabs.last() else { break };
+            let Some(&candidate) = upper.tabs.last() else { break 'passes };
             let (above, below) = (upper.width(widths, shape.gap), lower.width(widths, shape.gap));
-            let fits = below + widths[candidate] <= room;
-            if upper.tabs.len() < 2 || !fits || (above - below) * 8 <= room {
-                break;
+            let fits = below + widths[candidate] <= room - 2;
+            if upper.tabs.len() < 2 || !fits || (above_last == 0 && (above - below) * 8 <= shape.limit + 2) {
+                break 'passes;
             }
             let upper = &mut rows[low - 1];
             upper.tabs.pop();
@@ -129,6 +133,21 @@ pub(super) fn laid(widths: &[i32], shape: &Shape) -> (Vec<Row>, Vec<(i32, i32)>)
         }
     }
     (rows, edges)
+}
+
+/// Which tabs got one of their row's odd pixels as it was stretched.
+pub(super) fn odd(widths: &[i32], shape: &Shape) -> Vec<bool> {
+    let rows = laid(widths, shape).0;
+    let mut odd = vec![false; widths.len()];
+    if shape.justify && rows.len() > 1 {
+        for row in &rows {
+            let spare = (shape.limit - shape.start - row.width(widths, shape.gap)).max(0);
+            for &index in row.tabs.iter().take(spare as usize % row.tabs.len()) {
+                odd[index] = true;
+            }
+        }
+    }
+    odd
 }
 
 /// How many rows from the display area each row is. Laid out, the rows

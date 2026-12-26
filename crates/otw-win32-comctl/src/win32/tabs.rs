@@ -103,11 +103,17 @@ const NM_RELEASEDCAPTURE: u32 = -16i32 as u32;
 const WM_LBUTTONUP: u32 = 0x0202;
 
 mod classic;
+mod place;
 mod rows;
+mod scroll;
 #[cfg(test)]
 mod tests_2222;
 #[cfg(test)]
 mod tests_2304;
+#[cfg(test)]
+mod tests_2353;
+use place::{starts, stretched};
+use scroll::{first_showing, scroll_range};
 
 #[derive(Clone, Debug, Default)]
 struct Tab {
@@ -160,11 +166,16 @@ pub struct Tabs {
     /// The tabs selected since the rows of a TCS_MULTILINE control were
     /// last laid out, oldest first, each once (#2304, `rows::steps`).
     picked: Vec<usize>,
+    /// How far a button selected left its row scrolled (`scroll::picked`).
+    shift: Option<i32>,
+    /// A TCS_MULTILINE control's tabs were asked for: WM_GETFONT answers
+    /// the System font from then on (#2353).
+    asked: bool,
 }
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { tabs: Vec::new(), current: -1, focus: -1, pressed: None, image_list: 0, item_size: (FIXED_WIDTH, 0),min_width: None, min_default: true, extended: 0, padding: (PADDING, PADDING_Y), laid_pad: PADDING, recalc_pad: (PADDING, PADDING_Y), recalc_pending: false, first: 0, laid_first: 0, updown: 0, scrolling: false, hot: None, picked: Vec::new() }
+        Self { tabs: Vec::new(), current: -1, focus: -1, pressed: None, image_list: 0, item_size: (FIXED_WIDTH, 0),min_width: None, min_default: true, extended: 0, padding: (PADDING, PADDING_Y), laid_pad: PADDING, recalc_pad: (PADDING, PADDING_Y), recalc_pending: false, first: 0, laid_first: 0, updown: 0, scrolling: false, hot: None, picked: Vec::new(), shift: None, asked: false }
     }
 }
 
@@ -373,6 +384,21 @@ fn adjusted(ctx: &ApiContext, hwnd: u32, tabs: &Tabs, r: Rect, larger: bool) -> 
     }
 }
 
+/// Each tab's width before its row is stretched.
+fn natural(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<i32> {
+    let style = style(ctx, hwnd);
+    let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
+    let (pad, recalc_pad) = tabs.pads();
+    let least = match tabs.min_width {
+        Some(least) if !tabs.min_default => least.max(0),
+        _ => default_min_width(ctx, hwnd, recalc_pad.0),
+    };
+    // An image takes its width and one more padding (the label's padding
+    // either side, and between image and label).
+    let image = |tab: &Tab| if tabs.image_list != 0 && tab.image >= 0 { icon_width + pad } else { 0 };
+    tabs.tabs.iter().zip(label_widths(ctx, hwnd, tabs)).map(|(tab, label)| fixed_width(style, tabs).unwrap_or_else(|| (label + 2 * pad + image(tab)).max(least))).collect()
+}
+
 /// Each tab's rectangle were the tabs not scrolled, left to right along
 /// the top: the label in the control's font, the padding either side,
 /// and the image; no narrower than the least width. TCS_BUTTONS buttons
@@ -381,33 +407,14 @@ fn adjusted(ctx: &ApiContext, hwnd: u32, tabs: &Tabs, r: Rect, larger: bool) -> 
 /// default font make tabs 54, 56 and 140 wide and 21 high).
 fn places(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let style = style(ctx, hwnd);
-    let widths = label_widths(ctx, hwnd, tabs);
     let height = tab_height(ctx, hwnd, tabs);
-    let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
-    let (pad, recalc_pad) = tabs.pads();
-    let least = match tabs.min_width {
-        Some(least) if !tabs.min_default => least.max(0),
-        _ => default_min_width(ctx, hwnd, recalc_pad.0),
-    };
     let buttons = style & TCS_BUTTONS != 0;
     let (top, height, gap) = if buttons {
         (0, row_height(ctx, hwnd, tabs), if style & TCS_FLATBUTTONS != 0 { FLAT_BUTTON_GAP } else { BUTTON_GAP })
     } else {
         (tab_top(ctx, hwnd, height), height, 0)
     };
-    let natural: Vec<i32> = tabs
-        .tabs
-        .iter()
-        .zip(widths)
-        .map(|(tab, label)| {
-            fixed_width(style, tabs).unwrap_or_else(|| {
-                // An image takes its width and one more padding (the
-                // label's padding either side, and between image and label).
-                let image = if tabs.image_list != 0 && tab.image >= 0 { icon_width + pad } else { 0 };
-                (label + 2 * pad + image).max(least)
-            })
-        })
-        .collect();
+    let natural = natural(ctx, hwnd, tabs);
     if style & TCS_MULTILINE != 0 {
         // Rows of tabs (#2238, `rows`): the selected tab's row next to
         // the display area; rows of buttons from the top, 3 apart, and
@@ -449,42 +456,12 @@ fn places(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
 /// six tabs 54 wide scrolled by one, "tabs -52,2..2,22 2,2..56,22 ...").
 fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let mut rects = places(ctx, hwnd, tabs);
-    let by = if tabs.scrolling { rects.get(tabs.laid_first).map_or(0, |r| r.left - 2) } else { 0 };
+    let by = scroll::offset(tabs, &rects);
     for rect in &mut rects {
         rect.left -= by;
         rect.right -= by;
     }
     rects
-}
-
-/// The last tab that can be the first one shown, when the tabs need
-/// scrolling in a client area `width` wide (None: they fit). They need
-/// it when the last one's end is at or past the client area's (three
-/// tabs ending at 152: an up-down in a control 152 wide, none in one
-/// 153 wide), and can scroll until the last one ends left of the up-down
-/// (six tabs 54 wide: "range 0..5" in 120, "0..4" in 200, "0..3" in 250,
-/// "0..2" in 300).
-fn scroll_range(places: &[Rect], width: i32) -> Option<usize> {
-    let end = places.last()?.right;
-    if end < width {
-        return None;
-    }
-    let room = width - SCROLL_WIDTH;
-    Some(places.iter().position(|r| end - (r.left - 2) <= room).unwrap_or(places.len() - 1))
-}
-
-/// The first tab to show so that tab `selected` is in view, from
-/// `first`: itself when it is before the first one; else the tabs
-/// scrolled on by as few as bring its end left of the up-down (six tabs
-/// 54 wide in a control 200 wide, from the start: tab 1 stays, tab 2
-/// scrolls by one, tab 4 by three; going back from the end, tab 4 stays
-/// and tab 3 becomes the first).
-fn first_showing(places: &[Rect], first: usize, selected: usize, width: i32) -> usize {
-    if selected <= first {
-        return selected;
-    }
-    let room = width - SCROLL_WIDTH;
-    (first..selected).find(|&k| places[selected].right - (places[k].left - 2) <= room).unwrap_or(selected)
 }
 
 fn client_width(ctx: &ApiContext, hwnd: u32) -> i32 {
@@ -515,14 +492,20 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sized:
     // (One row of buttons scrolls as tabs do: tab2222, "scrolled buttons",
     // six in a control 200 wide, "child msctls_updown32 id 1 at
     // 160,4,200,24"; #2238. Six TCS_FIXEDWIDTH buttons in a control 120
-    // x 28 had none, tabs917: "TCS_BUTTONS, 120 x 28: ... no up-down";
-    // the two measured cases differ in TCS_FIXEDWIDTH and in the
-    // control's height, and it is the style that is taken to tell here.)
+    // x 28 had none, tabs917: "TCS_BUTTONS, 120 x 28: ... no up-down":
+    // TCS_FIXEDWIDTH buttons get theirs, and its range, only as the
+    // control is resized, tab2353, "fixed buttons": "1 wider ...
+    // up-down 3", a seventh button selected "up-down 5"; #2353. A row a
+    // button selected left scrolled starts at 2 again.)
     let flags = style(ctx, hwnd);
-    let fixed_buttons = flags & (TCS_BUTTONS | TCS_FIXEDWIDTH) == TCS_BUTTONS | TCS_FIXEDWIDTH;
-    let range = if flags & TCS_MULTILINE != 0 || fixed_buttons { None } else { scroll_range(&places(ctx, hwnd, &tabs), width) };
+    let late = flags & (TCS_BUTTONS | TCS_FIXEDWIDTH) == TCS_BUTTONS | TCS_FIXEDWIDTH && !sized;
+    let places = places(ctx, hwnd, &tabs);
+    with_tabs(ctx, hwnd, |t| (t.laid_first, t.shift) = (t.first, t.shift.and(places.get(t.first).map(|r| r.left - 2))));
+    if late && tabs.scrolling {
+        return;
+    }
+    let range = if flags & TCS_MULTILINE != 0 || late { None } else { scroll_range(&places, width) };
     let mut updown = if ctx.shared.borrow().gui.window(tabs.updown).is_some_and(|w| w.parent == hwnd) { tabs.updown } else { 0 };
-    with_tabs(ctx, hwnd, |t| t.laid_first = t.first);
     let Some(last) = range else {
         if updown != 0 && tabs.scrolling {
             user::show_window(ctx, memory, updown, 0);
@@ -530,7 +513,7 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sized:
         with_tabs(ctx, hwnd, |t| {
             t.scrolling = false;
             if sized {
-                t.first = 0;
+                (t.first, t.shift) = (0, None);
             }
             t.updown = updown;
         });
@@ -562,7 +545,7 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sized:
     with_tabs(ctx, hwnd, |t| {
         t.updown = updown;
         t.scrolling = true;
-        t.first = first;
+        (t.first, t.shift) = (first, None);
     });
     user::send(ctx, memory, updown, UDM_SETRANGE32, 0, last as u32);
     user::send(ctx, memory, updown, UDM_SETPOS32, 0, first as u32);
@@ -571,17 +554,25 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sized:
 /// Scroll the tabs so that `first` is the first one shown, the up-down
 /// told.
 fn scroll_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, first: usize) {
-    let updown = with_tabs(ctx, hwnd, |t| {
-        t.first = first;
-        t.laid_first = first;
-        t.updown
+    let at = places(ctx, hwnd, &with_tabs(ctx, hwnd, |t| t.clone())).get(first).map(|r| r.left - 2);
+    let (updown, scrolling) = with_tabs(ctx, hwnd, |t| {
+        (t.first, t.laid_first) = (first, first);
+        // (TCS_FIXEDWIDTH buttons without an up-down: the row itself.)
+        t.shift = at.filter(|_| !t.scrolling);
+        (t.updown, t.scrolling)
     });
-    user::send(ctx, memory, updown, crate::win32::updown::UDM_SETPOS32, 0, first as u32);
+    if scrolling {
+        user::send(ctx, memory, updown, crate::win32::updown::UDM_SETPOS32, 0, first as u32);
+    }
     invalidate(ctx, hwnd);
 }
 
-/// Bring the selected tab into view (a click, a key, TCM_SETCURSEL).
+/// Bring the selected tab into view (a click, a key, TCM_SETCURSEL); a
+/// button of a single row as `scroll::picked` has it.
 fn show_selected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if style(ctx, hwnd) & (TCS_BUTTONS | TCS_MULTILINE) == TCS_BUTTONS {
+        return scroll::show_button(ctx, memory, hwnd);
+    }
     let current = with_tabs(ctx, hwnd, |t| t.current);
     show_tab(ctx, memory, hwnd, current);
 }
@@ -591,7 +582,9 @@ fn show_selected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// (tab2222, "scrolled buttons").
 fn show_tab(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, shown: i32) {
     let tabs = with_tabs(ctx, hwnd, |t| t.clone());
-    if !tabs.scrolling || shown < 0 {
+    // (TCS_FIXEDWIDTH buttons scroll without an up-down too, #2353.)
+    let free = style(ctx, hwnd) & (TCS_BUTTONS | TCS_FIXEDWIDTH | TCS_MULTILINE) == TCS_BUTTONS | TCS_FIXEDWIDTH;
+    if !(tabs.scrolling || free) || shown < 0 {
         return;
     }
     let places = places(ctx, hwnd, &tabs);
@@ -599,46 +592,9 @@ fn show_tab(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, shown: i3
     if selected >= places.len() {
         return;
     }
-    let first = first_showing(&places, tabs.first, selected, client_width(ctx, hwnd));
+    let first = first_showing(&places, tabs.first, selected, scroll::room(&tabs, client_width(ctx, hwnd)));
     if first != tabs.first {
         scroll_to(ctx, memory, hwnd, first);
-    }
-}
-
-/// Where a tab's image starts in its rectangle `rect`: the padding in,
-/// but no less than 2 (#980, tabs980: with a padding of 0, 1 or 2 the
-/// label's hit zone starts 3 past the tab's left, with 3 4, with 16 17).
-fn image_start(tabs: &Tabs, rect: &Rect) -> i32 {
-    rect.left + tabs.pads().0.max(2)
-}
-
-/// Whether the tabs are wider than they need: TCS_FIXEDWIDTH ones, and
-/// those of a TCS_MULTILINE control's rows stretched to its width.
-fn stretched(style: u32, tabs: &Tabs, rects: &[Rect]) -> bool {
-    let rows = rects.first().is_some_and(|first| rects.iter().any(|r| r.top != first.top));
-    fixed_width(style, tabs).is_some() || (style & TCS_MULTILINE != 0 && style & (TCS_RAGGEDRIGHT | TCS_BUTTONS) == 0 && rows)
-}
-
-/// Where a tab's image and its label start in its rectangle `rect`: the
-/// image after the padding, the label after it and one more padding; in
-/// a tab wider than it needs (`stretched`) the two in the middle
-/// (`classic::content_start`; tabs917's TCM_HITTEST: the label of a
-/// TCS_FIXEDWIDTH tab 50 wide is 8 in for a text 36 wide, of one 54 wide
-/// 10 in), but with TCS_FORCELABELLEFT at the padding as ever and with
-/// TCS_FORCEICONLEFT the image there and the label in the middle of the
-/// rest (#2304).
-fn starts(tabs: &Tabs, style: u32, tab: &Tab, rect: &Rect, label: i32, icon_width: i32, stretched: bool) -> (i32, i32) {
-    let pad = tabs.pads().0;
-    let image = tabs.image_list != 0 && tab.image >= 0;
-    let lead = image_start(tabs, rect);
-    let after = if image { icon_width + pad } else { 0 };
-    if !stretched || style & TCS_FORCELABELLEFT != 0 {
-        (lead, lead + after)
-    } else if style & TCS_FORCEICONLEFT != 0 {
-        (lead, classic::label_after_icon(rect.left, rect.right, if image { icon_width + 2 * pad } else { 0 }, label))
-    } else {
-        let start = classic::content_start(rect.left, rect.right, after + label);
-        (start, start + after)
     }
 }
 
@@ -766,21 +722,22 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // down into it.)
     let buttons = style & TCS_BUTTONS != 0;
     let bottom = style & TCS_BOTTOM != 0 && !buttons;
-    // The classic picture (#2304, `classic`): what a tab shows starts
-    // where it does in the tab's own rectangle, selected or not, and
-    // stands 2 nearer the edge in the selected tab; the theme's tab is
-    // drawn, and its label placed, in the grown rectangle as before.
+    // What a tab shows (#2304, `classic`; #2353, the theme's tab too):
+    // it starts where it does in the tab's own rectangle, selected or
+    // not (`place::inner`), stands 2 nearer the edge in the selected tab
+    // and 1 right and down in a button selected or held down.
     let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd) && style & (TCS_BUTTONS | TCS_VERTICAL) == 0 && !bottom;
     let tab_rect = |index: usize, rect: &Rect| if buttons { *rect } else { classic::grown(rect, index as i32 == tabs.current, bottom) };
-    let place = |index: usize, tab: &Tab, rect: &Rect| starts(&tabs, style, tab, if themed { rect } else { &rects[index] }, widths[index], icon_width, wide);
-    let label_x = |index: usize, tab: &Tab, r: &Rect| place(index, tab, r).1;
-    // (The System font's line: 3 down a tab and 2 more or less in the
-    // selected one, 4 down a button.)
-    let label_y = |index: usize, r: &Rect| match (themed, buttons, index as i32 == tabs.current && bottom) {
-        (true, ..) => r.top + 3,
-        (false, true, _) => r.top + 4,
-        (false, false, false) => r.top + 3,
-        (false, false, true) => r.top + 6,
+    let inner = place::inner(ctx, hwnd, &tabs, &rects);
+    let down = |index: usize| index as i32 == tabs.current || (buttons && tabs.pressed == Some(index));
+    let push = |index: usize| classic::pushed(buttons && down(index));
+    let place = |index: usize, tab: &Tab| starts(&tabs, style, tab, &inner[index], widths[index], icon_width, wide);
+    let label_x = |index: usize, tab: &Tab| place(index, tab).1 + push(index);
+    // (The System font's line, 16 high; at the bottom 3 down a tab and 2
+    // more in the selected one, as #2304 had it: not measured since.)
+    let label_y = |index: usize, line: Option<i32>| match (line, bottom) {
+        (None, true) => rects[index].top + if down(index) { 5 } else { 3 },
+        _ => classic::label_top(&rects[index], line.unwrap_or(16), down(index), bottom, buttons),
     };
     let body = if bottom { Rect::new(0, 0, width, (height - strip).max(2)) } else { Rect::new(0, strip, width, height.max(strip + 2)) };
     // In a themed program the tabs and the page are the theme's
@@ -826,15 +783,15 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     classic::tab(p, r, selected, bottom, width);
                 }
                 if let (false, Some(image)) = (owner_drawn, &images[index]) {
-                    let top = if themed { r.top + (r.height() - image.height) / 2 } else { classic::image_top(rect, image.height, selected, bottom, buttons) };
-                    crate::win32::comctl32::paint_image(p, place(index, tab, &r).0, top, image);
+                    let top = classic::image_top(rect, image.height, selected, bottom, buttons) + push(index);
+                    crate::win32::comctl32::paint_image(p, place(index, tab).0 + push(index), top, image);
                 }
                 if !owner_drawn && truetype.is_none() && !crate::win32::ttfont::beyond_bitmap(&tab.text) {
                     // (No font: the System font, as the tabs are measured.)
                     if font == 0 {
-                        p.text_in(crate::win32::gfx::system_face(), label_x(index, tab, &r), label_y(index, &r), &unicode::wide_to_ansi(&tab.text), label_colours[index]);
+                        p.text_in(crate::win32::gfx::system_face(), label_x(index, tab), label_y(index, None), &unicode::wide_to_ansi(&tab.text), label_colours[index]);
                     } else {
-                        p.text(label_x(index, tab, &r), label_y(index, &r), &unicode::wide_to_ansi(&tab.text), label_colours[index], false);
+                        p.text(label_x(index, tab), label_y(index, None), &unicode::wide_to_ansi(&tab.text), label_colours[index], false);
                     }
                 }
             }
@@ -848,21 +805,20 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     if let (Some(truetype), false) = (&truetype, owner_drawn) {
         // Labels in a TrueType font: drawn with that face, as GDI draws
-        // it, in the middle of the tab.
+        // it, where `classic::label_top` has its line.
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
             dc.attrs.font = font;
         }
         let height = truetype.text_metrics().height;
         // (Version 6's label is DrawText's line, version 5's TextOut's.)
         let draw_text = crate::win32::uxtheme::themed(ctx);
-        for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
-            let r = tab_rect(index, rect);
-            let y = r.top + (r.height() - height) / 2;
+        for (index, tab) in tabs.tabs.iter().enumerate() {
+            let y = label_y(index, Some(height));
             let colour = crate::win32::gfx::rgb_to_colorref(label_colours[index]);
             if draw_text {
-                crate::win32::gdi::draw_text_line(ctx, memory, hdc, label_x(index, tab, &r), y, &tab.text, colour, None);
+                crate::win32::gdi::draw_text_line(ctx, memory, hdc, label_x(index, tab), y, &tab.text, colour, None);
             } else {
-                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab, &r), y, &tab.text, colour);
+                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab), y, &tab.text, colour);
             }
         }
     } else if !owner_drawn {
@@ -871,10 +827,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
             dc.attrs.font = font;
         }
-        for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
+        for (index, tab) in tabs.tabs.iter().enumerate() {
             if crate::win32::ttfont::beyond_bitmap(&tab.text) {
-                let r = tab_rect(index, rect);
-                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab, &r), r.top + 3, &tab.text, crate::win32::gfx::rgb_to_colorref(label_colours[index]));
+                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab), label_y(index, None), &tab.text, crate::win32::gfx::rgb_to_colorref(label_colours[index]));
             }
         }
     }
@@ -896,7 +851,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             for (field, value) in [(0, 101), (1, id), (2, index as u32), (3, 1), (4, u32::from(selected)), (5, hwnd), (6, hdc)] {
                 view.set(memory, field, value);
             }
-            let _ = gdi::write_rect(memory, view.at(7), classic::owner_rect(rect, selected, buttons));
+            let _ = gdi::write_rect(memory, view.at(7), classic::owner_rect(rect, selected, buttons, bottom));
             view.set_wide(memory, 8, tab.lparam);
             user::send(ctx, memory, parent, 0x002B, id, dis);
             user::free_scratch(ctx, dis);
@@ -1036,7 +991,7 @@ fn hit_flags(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (i32, u32) {
         return (index as i32, 6);
     }
     let all = rects(ctx, hwnd, &tabs);
-    let rect = all[index];
+    let rect = place::inner(ctx, hwnd, &tabs, &all)[index];
     let label = label_widths(ctx, hwnd, &tabs)[index];
     let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
     let style = style(ctx, hwnd);
@@ -1219,19 +1174,26 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 }
                 t.tabs.remove(index);
                 t.relay();
+                // (A tab before the first one shown: the same one stays
+                // first. tab2353, "fixed buttons": the seventh at 2, "the
+                // first deleted" leaves it there; #2353.)
+                t.first -= usize::from(index < t.first);
                 let index = index as i32;
                 // (The focus goes with the selection: with the selected
                 // tab deleted there is neither; buttons keep theirs where
                 // it was otherwise. tab2222: "TCM_DELETEITEM 1 ... 1
                 // deleted: count 5 current -1 focus -1"; "sizes buttons",
-                // "0 deleted: count 1 current -1 focus 1"; #2238.)
+                // "0 deleted: count 1 current -1 focus 1"; #2238. A
+                // button with both keeps both: "the first deleted: count
+                // 6 current 5 focus 5".)
+                let together = t.focus == t.current;
                 if t.current == index {
                     t.current = -1;
                     t.focus = -1;
                 } else if t.current > index {
                     t.current -= 1;
                 }
-                if !buttons {
+                if !buttons || (together && t.current >= 0) {
                     t.focus = t.current;
                 }
                 true
@@ -1253,7 +1215,10 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         }
         // TCM_GETITEMRECT
         0x130A => {
-            let tabs = with_tabs(ctx, hwnd, |t| t.clone());
+            let tabs = with_tabs(ctx, hwnd, |t| {
+                t.asked = true;
+                t.clone()
+            });
             match rects(ctx, hwnd, &tabs).get(wparam as usize) {
                 Some(rect) => {
                     // (The RECT whole, #2082.)
@@ -1334,7 +1299,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // from it as well).
         0x132B => {
             with_tabs(ctx, hwnd, |t| t.padding = ((lparam & 0xFFFF) as i32, (lparam >> 16) as i32));
-            sync_scroll(ctx, memory, hwnd, false);
+            scroll::sync_keeping(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             0
         }
@@ -1414,7 +1379,13 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             let covered = with_tabs(ctx, hwnd, |t| t.scrolling) && x >= client_width(ctx, hwnd) - SCROLL_WIDTH;
             // (A button is selected as the mouse button comes up on it.)
             if style(ctx, hwnd) & TCS_BUTTONS != 0 {
-                with_tabs(ctx, hwnd, |t| t.pressed = usize::try_from(index).ok().filter(|_| !covered));
+                // (Under the up-down the focus goes to the selected
+                // button: tab2353, "clicked 3: ... current 1 focus 1".)
+                with_tabs(ctx, hwnd, |t| {
+                    t.pressed = usize::try_from(index).ok().filter(|_| !covered);
+                    t.focus = if covered { t.current } else { t.focus };
+                });
+                invalidate(ctx, hwnd);
             } else if index >= 0 && !covered {
                 click(ctx, memory, hwnd, index);
             }
@@ -1430,6 +1401,9 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         WM_LBUTTONUP => {
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
             let pressed = with_tabs(ctx, hwnd, |t| t.pressed.take());
+            if pressed.is_some() {
+                invalidate(ctx, hwnd);
+            }
             notify(ctx, memory, hwnd, NM_CLICK);
             if let Some(index) = pressed.filter(|&index| hit(ctx, hwnd, x, y) == index as i32) {
                 click(ctx, memory, hwnd, index as i32);
@@ -1499,11 +1473,25 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         }
         // WM_GETFONT: the stock System font until it is given one
         // (tab2304: "font 'System' height 16 weight 700, the stock
-        // system font 1").
-        0x0031 => match ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font) {
-            0 => gdi::STOCK_BASE + 13 * 4,
-            font => font,
-        },
+        // system font 1"); a TCS_MULTILINE control has none until its
+        // tabs are first asked for (tab2353, "fonts multiline": "made:
+        // none", "after a tab: none", "after TCM_GETITEMRECT: the stock
+        // system font"; #2353).
+        0x0031 => {
+            let font = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+            let none = style(ctx, hwnd) & TCS_MULTILINE != 0 && !with_tabs(ctx, hwnd, |t| t.asked);
+            if font == 0 && !none { gdi::STOCK_BASE + 13 * 4 } else { font }
+        }
+        // WM_KILLFOCUS: the focus is the selected button's again (#2353;
+        // tab2353, "fixed buttons": the arrows leave "current 1 focus
+        // 3", the keyboard focus goes elsewhere, and TCM_SETCURSEL 4
+        // has "current 4 focus 4", where one that finds the focus on
+        // another button leaves it: "selected 3: ... current 3 focus 0").
+        0x0008 => {
+            with_tabs(ctx, hwnd, |t| t.focus = if t.current >= 0 { t.current } else { t.focus });
+            invalidate(ctx, hwnd);
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
         // (The rows of a TCS_MULTILINE control are in their own order
         // again.)
         user::WM_SIZE => {
@@ -1525,7 +1513,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 with_tabs(ctx, hwnd, Tabs::recalc);
             }
             let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
-            sync_scroll(ctx, memory, hwnd, false);
+            scroll::sync_keeping(ctx, memory, hwnd);
             answer
         }
         // The up-down's UDN_DELTAPOS goes on to the parent, whose answer

@@ -59,10 +59,13 @@ fn the_rows_keep_their_order_as_tabs_are_selected() {
     for (ptr_size, themed) in [(4, false), (8, false), (4, true), (8, true)] {
         let (ctx, mut host, tabs) = control(ptr_size, themed, STYLE | TCS_MULTILINE, (300, 150));
         assert_eq!(host.made, lines[..1], "{ptr_size} {themed}: as it is made");
-        assert_eq!(user::send(&ctx, &mut host, tabs, 0x0031, 0, 0), gdi::STOCK_BASE + 13 * 4, "WM_GETFONT: SYSTEM_FONT");
+        // (A TCS_MULTILINE control's once its tabs were asked for, #2353.)
+        assert_eq!(user::send(&ctx, &mut host, tabs, 0x0031, 0, 0), 0, "WM_GETFONT: none yet");
         for (at, name) in NAMES.iter().enumerate() {
             insert(&ctx, &mut host, tabs, at as u32, name, None);
         }
+        rows_line(&ctx, &mut host, tabs, "made");
+        assert_eq!(user::send(&ctx, &mut host, tabs, 0x0031, 0, 0), gdi::STOCK_BASE + 13 * 4, "WM_GETFONT: SYSTEM_FONT");
         for line in &lines[1..] {
             let what = line.trim_start().split_once(": count ").unwrap().0;
             match what {

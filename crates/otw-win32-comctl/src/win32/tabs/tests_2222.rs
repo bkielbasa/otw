@@ -223,8 +223,7 @@ fn grown(name: &str, lines: &[&str], ptr_size: u32, themed: bool) -> Vec<String>
 /// The rows of tabs, twelve put in one by one, each selected, the
 /// control made wider and narrower again, and the tabs taken out from
 /// the front: every rectangle, the row count and the display area, as
-/// Windows printed them. One layout of the 1,300 is not OTW's (see
-/// `rows`).
+/// Windows printed them.
 #[test]
 fn rows_of_tabs_are_windows() {
     for (ptr_size, themed) in [(4, false), (8, false), (4, true), (8, true)] {
@@ -235,11 +234,10 @@ fn rows_of_tabs_are_windows() {
             replayed += 1;
         }
         assert_eq!(replayed, 27);
-        // (Not OTW's: one row of buttons scrolled by TCM_SETCURSEL, which
-        // Windows moves by the buttons' widths without the gaps between
-        // them; and the one layout `rows` names.)
-        let known: Vec<String> = (3..12).map(|tab| format!("grown buttons / selected {tab}")).chain(["grown multiline 400 wide / deleted 1".to_string()]).collect();
-        assert_eq!(differ, known, "x{ptr_size} themed {themed}");
+        // (All of them since #2353: a row of buttons scrolled by
+        // TCM_SETCURSEL moves by the buttons' widths without the gaps
+        // between them, `scroll::picked`; the rows as `rows` has them.)
+        assert_eq!(differ, Vec::<String>::new(), "x{ptr_size} themed {themed}");
     }
 }
 
@@ -352,17 +350,16 @@ fn item_sizes_selection_and_focus_are_windows() {
 /// but only move the focus among buttons, where Space selects), clicks
 /// (a tab selected as the button goes down and NM_CLICK as it comes up;
 /// a button selected as it comes up, after NM_CLICK and before
-/// NM_RELEASEDCAPTURE), NM_RCLICK, and tabs deleted. Not Windows':
-/// buttons scrolled by TCM_SETCURSEL while the focus is elsewhere are
-/// one gap further right on Windows.
+/// NM_RELEASEDCAPTURE), NM_RCLICK, and tabs deleted; buttons scrolled
+/// by TCM_SETCURSEL one gap further right than the focus scrolls them
+/// (#2353).
 #[test]
 fn a_scrolled_row_of_tabs_or_buttons_is_windows() {
     for (ptr_size, themed) in [(4, false), (8, false), (4, true), (8, true)] {
         for (name, lines) in sections().iter().filter(|(name, _)| name.starts_with("scrolled")) {
             let ours = replayed(name, lines, ptr_size, themed);
             let differ: Vec<String> = differences(&ours, &kept(lines)).iter().map(|d| d.split(": count").next().unwrap().to_string()).collect();
-            let known: &[&str] = if *name == "scrolled tabs" { &[] } else { &["selected 5"] };
-            assert_eq!(differ, known, "{name} x{ptr_size} themed {themed}\n{}", differences(&ours, &kept(lines)).join("\n"));
+            assert_eq!(differ, Vec::<String>::new(), "{name} x{ptr_size} themed {themed}\n{}", differences(&ours, &kept(lines)).join("\n"));
         }
     }
 }

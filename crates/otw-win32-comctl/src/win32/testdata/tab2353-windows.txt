@@ -1,0 +1,338 @@
+# scripts/windows-oracle/tab2353.c (with ctl2222.h and ctl2304.h) on Windows Server 2025 (x64), run 51931498941, comctl32 version 5 (Windows Server 2022, x86 and version 6 printed these lines alike); Windows' output, kept for #2353: the lines the tests replay, of the sections and the label sets named here
+tab2353 sizeof(void*)=8
+scrolled buttons:
+    made: count 12 current 0 focus 0 rows 1: 2,0,56,24 59,0,143,24 146,0,200,24 203,0,348,24 351,0,405,24 408,0,462,24 465,0,570,24 573,0,627,24 630,0,733,24 736,0,790,24 793,0,850,24 853,0,943,24 display 4,28,296,146 up-down 0
+    selected 3: count 12 current 3 focus 3 rows 1: -136,0,-82,24 -79,0,5,24 8,0,62,24 65,0,210,24 213,0,267,24 270,0,324,24 327,0,432,24 435,0,489,24 492,0,595,24 598,0,652,24 655,0,712,24 715,0,805,24 display 4,28,296,146 up-down 2
+    1 wider: count 12 current 3 focus 3 rows 1: -142,0,-88,24 -85,0,-1,24 2,0,56,24 59,0,204,24 207,0,261,24 264,0,318,24 321,0,426,24 429,0,483,24 486,0,589,24 592,0,646,24 649,0,706,24 709,0,799,24 display 4,28,297,146 up-down 2
+    as before: count 12 current 3 focus 3 rows 1: -142,0,-88,24 -85,0,-1,24 2,0,56,24 59,0,204,24 207,0,261,24 264,0,318,24 321,0,426,24 429,0,483,24 486,0,589,24 592,0,646,24 649,0,706,24 709,0,799,24 display 4,28,296,146 up-down 2
+    selected 4: count 12 current 4 focus 4 rows 1: -196,0,-142,24 -139,0,-55,24 -52,0,2,24 5,0,150,24 153,0,207,24 210,0,264,24 267,0,372,24 375,0,429,24 432,0,535,24 538,0,592,24 595,0,652,24 655,0,745,24 display 4,28,296,146 up-down 3
+    one more: count 13 current 4 focus 4 rows 1: -199,0,-145,24 -142,0,-58,24 -55,0,-1,24 2,0,147,24 150,0,204,24 207,0,261,24 264,0,369,24 372,0,426,24 429,0,532,24 535,0,589,24 592,0,649,24 652,0,742,24 745,0,799,24 display 4,28,296,146 up-down 3
+    selected 6: count 13 current 6 focus 6 rows 1: -344,0,-290,24 -287,0,-203,24 -200,0,-146,24 -143,0,2,24 5,0,59,24 62,0,116,24 119,0,224,24 227,0,281,24 284,0,387,24 390,0,444,24 447,0,504,24 507,0,597,24 600,0,654,24 display 4,28,296,146 up-down 4
+    one fewer: count 12 current 6 focus 6 rows 1: -347,0,-293,24 -290,0,-206,24 -203,0,-149,24 -146,0,-1,24 2,0,56,24 59,0,113,24 116,0,221,24 224,0,278,24 281,0,384,24 387,0,441,24 444,0,501,24 504,0,594,24 display 4,28,296,146 up-down 4
+    selected 8: count 12 current 8 focus 8 rows 1: -560,0,-506,24 -503,0,-419,24 -416,0,-362,24 -359,0,-214,24 -211,0,-157,24 -154,0,-100,24 -97,0,8,24 11,0,65,24 68,0,171,24 174,0,228,24 231,0,288,24 291,0,381,24 display 4,28,296,146 up-down 7
+  tab left click 234 12
+    notify tab NM_CLICK
+    notify tab TCN_SELCHANGING
+    notify tab TCN_SELCHANGE
+    notify tab NM_RELEASEDCAPTURE
+    clicked 10: count 12 current 10 focus 10 rows 1: -614,0,-560,24 -557,0,-473,24 -470,0,-416,24 -413,0,-268,24 -265,0,-211,24 -208,0,-154,24 -151,0,-46,24 -43,0,11,24 14,0,117,24 120,0,174,24 177,0,234,24 237,0,327,24 display 4,28,296,146 up-down 8
+  tab left click 240 12
+    notify tab NM_CLICK
+    notify tab TCN_SELCHANGING
+    notify tab TCN_SELCHANGE
+    notify tab NM_RELEASEDCAPTURE
+    clicked 11: count 12 current 11 focus 11 rows 1: -717,0,-663,24 -660,0,-576,24 -573,0,-519,24 -516,0,-371,24 -368,0,-314,24 -311,0,-257,24 -254,0,-149,24 -146,0,-92,24 -89,0,14,24 17,0,71,24 74,0,131,24 134,0,224,24 display 4,28,296,146 up-down 9
+    selected 2: count 12 current 2 focus 2 rows 1: -142,0,-88,24 -85,0,-1,24 2,0,56,24 59,0,204,24 207,0,261,24 264,0,318,24 321,0,426,24 429,0,483,24 486,0,589,24 592,0,646,24 649,0,706,24 709,0,799,24 display 4,28,296,146 up-down 2
+    selected 5: count 12 current 5 focus 5 rows 1: -341,0,-287,24 -284,0,-200,24 -197,0,-143,24 -140,0,5,24 8,0,62,24 65,0,119,24 122,0,227,24 230,0,284,24 287,0,390,24 393,0,447,24 450,0,507,24 510,0,600,24 display 4,28,296,146 up-down 4
+  focus tab
+    focus is tab
+    with the focus: count 12 current 5 focus 5 rows 1: -341,0,-287,24 -284,0,-200,24 -197,0,-143,24 -140,0,5,24 8,0,62,24 65,0,119,24 122,0,227,24 230,0,284,24 287,0,390,24 393,0,447,24 450,0,507,24 510,0,600,24 display 4,28,296,146 up-down 4
+  tab key 39
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    right: count 12 current 5 focus 6 rows 1: -341,0,-287,24 -284,0,-200,24 -197,0,-143,24 -140,0,5,24 8,0,62,24 65,0,119,24 122,0,227,24 230,0,284,24 287,0,390,24 393,0,447,24 450,0,507,24 510,0,600,24 display 4,28,296,146 up-down 4
+  tab key 39
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    right: count 12 current 5 focus 7 rows 1: -404,0,-350,24 -347,0,-263,24 -260,0,-206,24 -203,0,-58,24 -55,0,-1,24 2,0,56,24 59,0,164,24 167,0,221,24 224,0,327,24 330,0,384,24 387,0,444,24 447,0,537,24 display 4,28,296,146 up-down 5
+  tab key 32
+    notify tab TCN_KEYDOWN
+    notify tab TCN_SELCHANGING
+    notify tab TCN_SELCHANGE
+    space: count 12 current 7 focus 7 rows 1: -404,0,-350,24 -347,0,-263,24 -260,0,-206,24 -203,0,-58,24 -55,0,-1,24 2,0,56,24 59,0,164,24 167,0,221,24 224,0,327,24 330,0,384,24 387,0,444,24 447,0,537,24 display 4,28,296,146 up-down 5
+  tab key 35
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    end: count 12 current 7 focus 11 rows 1: -732,0,-678,24 -675,0,-591,24 -588,0,-534,24 -531,0,-386,24 -383,0,-329,24 -326,0,-272,24 -269,0,-164,24 -161,0,-107,24 -104,0,-1,24 2,0,56,24 59,0,116,24 119,0,209,24 display 4,28,296,146 up-down 9
+  tab key 32
+    notify tab TCN_KEYDOWN
+    notify tab TCN_SELCHANGING
+    notify tab TCN_SELCHANGE
+    space: count 12 current 11 focus 11 rows 1: -732,0,-678,24 -675,0,-591,24 -588,0,-534,24 -531,0,-386,24 -383,0,-329,24 -326,0,-272,24 -269,0,-164,24 -161,0,-107,24 -104,0,-1,24 2,0,56,24 59,0,116,24 119,0,209,24 display 4,28,296,146 up-down 9
+    selected 1: count 12 current 1 focus 1 rows 1: -55,0,-1,24 2,0,86,24 89,0,143,24 146,0,291,24 294,0,348,24 351,0,405,24 408,0,513,24 516,0,570,24 573,0,676,24 679,0,733,24 736,0,793,24 796,0,886,24 display 4,28,296,146 up-down 1
+    selected 7: count 12 current 7 focus 7 rows 1: -392,0,-338,24 -335,0,-251,24 -248,0,-194,24 -191,0,-46,24 -43,0,11,24 14,0,68,24 71,0,176,24 179,0,233,24 236,0,339,24 342,0,396,24 399,0,456,24 459,0,549,24 display 4,28,296,146 up-down 5
+    the font set: count 12 current 7 focus 7 rows 1: -392,0,-338,24 -335,0,-251,24 -248,0,-194,24 -191,0,-46,24 -43,0,11,24 14,0,68,24 71,0,176,24 179,0,233,24 236,0,339,24 342,0,396,24 399,0,456,24 459,0,549,24 display 4,28,296,146 up-down 5
+    selected 9: count 12 current 9 focus 9 rows 1: -551,0,-497,24 -494,0,-410,24 -407,0,-353,24 -350,0,-205,24 -202,0,-148,24 -145,0,-91,24 -88,0,17,24 20,0,74,24 77,0,180,24 183,0,237,24 240,0,297,24 300,0,390,24 display 4,28,296,146 up-down 7
+    the padding set: count 12 current 9 focus 9 rows 1: -551,0,-497,24 -494,0,-410,24 -407,0,-353,24 -350,0,-205,24 -202,0,-148,24 -145,0,-91,24 -88,0,17,24 20,0,74,24 77,0,180,24 183,0,237,24 240,0,297,24 300,0,390,24 display 4,28,296,146 up-down 7
+fixed buttons 120 x 28, 50 wide:
+    six: count 6 current 0 focus 0 rows 1: 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 267,0,317,20 display 4,24,116,24 up-down -1
+    selected 5: count 6 current 5 focus 5 rows 1: -198,0,-148,20 -145,0,-95,20 -92,0,-42,20 -39,0,11,20 14,0,64,20 67,0,117,20 display 4,24,116,24 up-down -1
+    selected 2: count 6 current 2 focus 2 rows 1: -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 display 4,24,116,24 up-down -1
+    selected 4: count 6 current 4 focus 4 rows 1: -154,0,-104,20 -101,0,-51,20 -48,0,2,20 5,0,55,20 58,0,108,20 111,0,161,20 display 4,24,116,24 up-down -1
+    notify tab TCN_FOCUSCHANGE
+    focus 5: count 6 current 4 focus 5 rows 1: -210,0,-160,20 -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 display 4,24,116,24 up-down -1
+    notify tab TCN_FOCUSCHANGE
+    focus 0: count 6 current 4 focus 0 rows 1: 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 267,0,317,20 display 4,24,116,24 up-down -1
+    selected 3: count 6 current 3 focus 0 rows 1: -98,0,-48,20 -45,0,5,20 8,0,58,20 61,0,111,20 114,0,164,20 167,0,217,20 display 4,24,116,24 up-down -1
+    1 wider: count 6 current 3 focus 0 rows 1: -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 display 4,24,117,24 up-down 2
+    as before: count 6 current 3 focus 0 rows 1: -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 display 4,24,116,24 up-down 2
+    selected 5: count 6 current 5 focus 0 rows 1: -263,0,-213,20 -210,0,-160,20 -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 display 4,24,116,24 up-down 5
+    selected 1: count 6 current 1 focus 0 rows 1: -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 display 4,24,116,24 up-down 1
+  tab left click 111 10
+    notify tab NM_CLICK
+    clicked 3: count 6 current 1 focus 1 rows 1: -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 display 4,24,116,24 up-down 1
+  tab left click 111 10
+    notify tab NM_CLICK
+    clicked 3: count 6 current 1 focus 1 rows 1: -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 display 4,24,116,24 up-down 1
+  focus tab
+    focus is tab
+    with the focus: count 6 current 1 focus 1 rows 1: -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 display 4,24,116,24 up-down 1
+  tab key 35
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    end: count 6 current 1 focus 5 rows 1: -263,0,-213,20 -210,0,-160,20 -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 display 4,24,116,24 up-down 5
+  tab key 36
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    home: count 6 current 1 focus 0 rows 1: 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 267,0,317,20 display 4,24,116,24 up-down 0
+  tab key 39
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    right: count 6 current 1 focus 1 rows 1: -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 214,0,264,20 display 4,24,116,24 up-down 1
+  tab key 39
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    right: count 6 current 1 focus 2 rows 1: -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 161,0,211,20 display 4,24,116,24 up-down 2
+  tab key 39
+    notify tab TCN_KEYDOWN
+    notify tab TCN_FOCUSCHANGE
+    right: count 6 current 1 focus 3 rows 1: -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 display 4,24,116,24 up-down 3
+    selected 4: count 6 current 4 focus 4 rows 1: -210,0,-160,20 -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 display 4,24,116,24 up-down 4
+    one more: count 7 current 4 focus 4 rows 1: -210,0,-160,20 -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 55,0,105,20 108,0,158,20 display 4,24,116,24 up-down 4
+    selected 6: count 7 current 6 focus 6 rows 1: -316,0,-266,20 -263,0,-213,20 -210,0,-160,20 -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 display 4,24,116,24 up-down 5
+    the first deleted: count 6 current 5 focus 5 rows 1: -263,0,-213,20 -210,0,-160,20 -157,0,-107,20 -104,0,-54,20 -51,0,-1,20 2,0,52,20 display 4,24,116,24 up-down 5
+stretched:
+    5 tabs 300 wide: count 5 current 0 focus 0 rows 2: 2,23,127,44 127,23,298,44 2,2,114,23 114,2,207,23 207,2,298,23 display 4,46,296,146 up-down -1
+    hits y 33: 0:-1,1 2:0,6 29:0,2 44:0,6 51:0,4 101:0,6 127:1,6 154:1,4 272:1,6 298:-1,1
+    hits y 12: 0:-1,1 2:2,6 23:2,2 38:2,6 45:2,4 92:2,6 114:3,6 135:3,2 150:3,6 157:3,4 185:3,6 207:4,6 228:4,2 243:4,6 250:4,4 277:4,6 298:-1,1
+    5 tabs 301 wide: count 5 current 0 focus 0 rows 2: 2,23,128,44 128,23,299,44 2,2,114,23 114,2,207,23 207,2,299,23 display 4,46,297,146 up-down -1
+    hits y 33: 0:-1,1 2:0,6 29:0,2 44:0,6 51:0,4 101:0,6 128:1,6 155:1,4 273:1,6 299:-1,1
+    hits y 12: 0:-1,1 2:2,6 24:2,2 39:2,6 46:2,4 93:2,6 114:3,6 136:3,2 151:3,6 158:3,4 186:3,6 207:4,6 229:4,2 244:4,6 251:4,4 278:4,6 299:-1,1
+    5 tabs 302 wide: count 5 current 0 focus 0 rows 2: 2,23,128,44 128,23,300,44 2,2,115,23 115,2,208,23 208,2,300,23 display 4,46,298,146 up-down -1
+    hits y 33: 0:-1,1 2:0,6 29:0,2 44:0,6 51:0,4 101:0,6 128:1,6 155:1,4 273:1,6 300:-1,1
+    hits y 12: 0:-1,1 2:2,6 24:2,2 39:2,6 46:2,4 93:2,6 115:3,6 137:3,2 152:3,6 159:3,4 187:3,6 208:4,6 230:4,2 245:4,6 252:4,4 279:4,6 300:-1,1
+    5 tabs 304 wide: count 5 current 0 focus 0 rows 2: 2,23,129,44 129,23,302,44 2,2,115,23 115,2,209,23 209,2,302,23 display 4,46,300,146 up-down -1
+    hits y 33: 0:-1,1 2:0,6 30:0,2 45:0,6 52:0,4 102:0,6 129:1,6 157:1,4 275:1,6 302:-1,1
+    hits y 12: 0:-1,1 2:2,6 24:2,2 39:2,6 46:2,4 93:2,6 115:3,6 137:3,2 152:3,6 159:3,4 187:3,6 209:4,6 231:4,2 246:4,6 253:4,4 280:4,6 302:-1,1
+    9 tabs 300 wide: count 9 current 0 focus 0 rows 3: 2,44,127,65 127,44,298,65 2,2,114,23 114,2,207,23 207,2,298,23 2,23,66,44 66,23,150,44 150,23,226,44 226,23,298,44 display 4,67,296,146 up-down -1
+    hits y 54: 0:-1,1 2:0,6 29:0,2 44:0,6 51:0,4 101:0,6 127:1,6 154:1,4 272:1,6 298:-1,1
+    hits y 12: 0:-1,1 2:2,6 23:2,2 38:2,6 45:2,4 92:2,6 114:3,6 135:3,2 150:3,6 157:3,4 185:3,6 207:4,6 228:4,2 243:4,6 250:4,4 277:4,6 298:-1,1
+    hits y 33: 0:-1,1 2:5,6 13:5,2 28:5,6 35:5,4 55:5,6 66:6,6 77:6,2 92:6,6 99:6,4 139:6,6 150:7,6 161:7,2 176:7,6 183:7,4 215:7,6 226:8,6 237:8,2 252:8,6 259:8,4 288:8,6 298:-1,1
+    9 tabs 303 wide: count 9 current 0 focus 0 rows 3: 2,44,88,65 88,44,219,65 219,44,301,65 2,2,105,23 105,2,207,23 207,2,301,23 2,23,108,44 108,23,206,44 206,23,301,44 display 4,67,299,146 up-down -1
+    hits y 54: 0:-1,1 2:0,6 9:0,2 24:0,6 31:0,4 81:0,6 88:1,6 95:1,4 213:1,6 219:2,6 226:2,2 241:2,6 248:2,4 295:2,6 301:-1,1
+    hits y 12: 0:-1,1 2:3,6 28:3,2 43:3,6 50:3,4 78:3,6 105:4,6 131:4,2 146:4,6 153:4,4 180:4,6 207:5,6 233:5,2 248:5,6 255:5,4 275:5,6 301:-1,1
+    hits y 33: 0:-1,1 2:6,6 24:6,2 39:6,6 46:6,4 86:6,6 108:7,6 130:7,2 145:7,6 152:7,4 184:7,6 206:8,6 228:8,2 243:8,6 250:8,4 279:8,6 301:-1,1
+owner draw at the bottom:
+    made: count 3 current 0 focus 0 rows 1: 2,127,65,148 65,127,196,148 196,127,256,148 display 4,4,296,125 up-down -1
+  paint tab tab 0 selected 300 x 150:
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 1 from tab rc 67 129 194 148 data 501
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 2 from tab rc 198 129 254 148 data 502
+    WM_DRAWITEM wParam 544 type 101 action 1 state 1 id 544 item 0 from tab rc 0 125 67 150 data 500
+    tab 1 selected: count 3 current 1 focus 1 rows 1: 2,127,65,148 65,127,196,148 196,127,256,148 display 4,4,296,125 up-down -1
+  paint tab tab 1 selected with the focus 300 x 150:
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 0 from tab rc 4 129 63 148 data 500
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 2 from tab rc 198 129 254 148 data 502
+    WM_DRAWITEM wParam 544 type 101 action 1 state 1 id 544 item 1 from tab rc 63 125 198 150 data 501
+    none selected: count 3 current -1 focus -1 rows 1: 2,127,65,148 65,127,196,148 196,127,256,148 display 4,4,296,125 up-down -1
+  paint tab none selected 300 x 150:
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 0 from tab rc 4 129 63 148 data 500
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 1 from tab rc 67 129 194 148 data 501
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 2 from tab rc 198 129 254 148 data 502
+owner draw multiline at the bottom:
+    made: count 5 current 0 focus 0 rows 2: 2,106,116,127 116,106,298,127 2,127,105,148 105,127,202,148 202,127,298,148 display 4,4,296,104 up-down -1
+  paint tab tab 0 selected 300 x 150:
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 1 from tab rc 118 108 296 127 data 501
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 2 from tab rc 4 129 103 148 data 502
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 3 from tab rc 107 129 200 148 data 503
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 4 from tab rc 204 129 296 148 data 504
+    WM_DRAWITEM wParam 544 type 101 action 1 state 1 id 544 item 0 from tab rc 0 104 118 129 data 500
+    tab 1 selected: count 5 current 1 focus 1 rows 2: 2,106,116,127 116,106,298,127 2,127,105,148 105,127,202,148 202,127,298,148 display 4,4,296,104 up-down -1
+  paint tab tab 1 selected with the focus 300 x 150:
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 0 from tab rc 4 108 114 127 data 500
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 2 from tab rc 4 129 103 148 data 502
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 3 from tab rc 107 129 200 148 data 503
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 4 from tab rc 204 129 296 148 data 504
+    WM_DRAWITEM wParam 544 type 101 action 1 state 1 id 544 item 1 from tab rc 114 104 300 129 data 501
+    none selected: count 5 current -1 focus -1 rows 2: 2,106,116,127 116,106,298,127 2,127,105,148 105,127,202,148 202,127,298,148 display 4,4,296,104 up-down -1
+  paint tab none selected 300 x 150:
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 0 from tab rc 4 108 114 127 data 500
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 1 from tab rc 118 108 296 127 data 501
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 2 from tab rc 4 129 103 148 data 502
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 3 from tab rc 107 129 200 148 data 503
+    WM_DRAWITEM wParam 544 type 101 action 1 state 0 id 544 item 4 from tab rc 204 129 296 148 data 504
+fonts:
+  fonts plain:
+    made: the stock system font
+    after the messages: the stock system font
+    after TCM_GETITEMCOUNT: the stock system font
+    after a tab: the stock system font
+    after TCM_GETITEMRECT: the stock system font
+    after WM_SETFONT 0: the stock system font
+  fonts multiline:
+    made: none
+    after the messages: none
+    after TCM_GETITEMCOUNT: none
+    after a tab: none
+    after TCM_GETITEMRECT: the stock system font
+    after WM_SETFONT 0: the stock system font
+  fonts multiline buttons:
+    made: none
+    after the messages: none
+    after TCM_GETITEMCOUNT: none
+    after a tab: none
+    after TCM_GETITEMRECT: the stock system font
+    after WM_SETFONT 0: the stock system font
+  fonts ragged right:
+    made: none
+    after the messages: none
+    after TCM_GETITEMCOUNT: none
+    after a tab: none
+    after TCM_GETITEMRECT: the stock system font
+    after WM_SETFONT 0: the stock system font
+row fit:
+  set a, ten:
+    widths: 54 145 54 54 105 54 103 54 57 90
+    371: 3 3 4
+    377: 3 3 4
+    378: 2 4 4
+    416: 2 4 4
+    417: 5 5
+    420: 5 5
+  set 0, 6 tabs:
+    widths: 117 61 73 144 94 54
+    200: 2 1 1 2
+    218: 2 1 1 2
+    224: 2 2 2
+    254: 2 2 2
+    260: 3 1 2
+    296: 3 1 2
+    302: 3 3
+    470: 3 3
+  set 2, 13 tabs:
+    widths: 54 54 58 63 66 132 54 54 163 100 54 81 54
+    200: 3 2 2 1 1 2 2
+    218: 3 2 2 1 1 2 2
+    224: 3 2 2 2 2 2
+    230: 3 2 2 2 2 2
+    236: 4 2 2 1 2 2
+    254: 4 2 2 1 2 2
+    260: 4 3 2 2 2
+    290: 4 3 2 2 2
+    296: 4 3 2 4
+    302: 5 3 1 4
+    320: 5 3 1 4
+    326: 5 2 2 4
+    398: 5 2 2 4
+    404: 4 2 3 4
+    410: 5 4 4
+    452: 5 4 4
+    458: 4 4 5
+    470: 4 4 5
+  set 4, 12 tabs:
+    widths: 54 54 54 156 86 101 149 71 111 168 54 54
+    200: 3 1 2 1 2 1 2
+    224: 3 1 2 1 2 1 2
+    230: 3 1 2 2 1 1 2
+    242: 3 1 2 2 1 1 2
+    248: 3 2 1 2 1 1 2
+    254: 3 2 1 2 1 1 2
+    260: 3 2 2 2 1 2
+    278: 3 2 2 2 1 2
+    284: 3 2 2 2 3
+    320: 3 2 2 2 3
+    326: 4 2 2 1 3
+    332: 4 2 2 1 3
+    338: 4 2 3 3
+    344: 4 3 2 3
+    404: 4 3 2 3
+    410: 5 3 4
+    470: 5 3 4
+  set 6, 11 tabs:
+    widths: 54 54 61 54 54 150 95 150 79 66 74
+    200: 3 2 1 1 1 1 2
+    218: 3 2 1 1 1 1 2
+    224: 3 2 1 1 1 3
+    230: 4 2 1 1 3
+    248: 4 2 1 1 3
+    254: 4 2 2 3
+    278: 4 2 2 3
+    284: 5 2 1 3
+    296: 5 2 1 3
+    302: 5 1 2 3
+    368: 5 1 2 3
+    374: 5 2 4
+    428: 5 2 4
+    434: 4 3 4
+    464: 4 3 4
+    470: 6 5
+  set 7, 13 tabs:
+    widths: 54 54 54 120 136 153 162 174 78 78 130 68 64
+    200: 3 1 1 1 1 1 2 1 2
+    254: 3 1 1 1 1 1 2 1 2
+    260: 3 1 1 1 1 2 2 2
+    266: 3 2 1 1 2 2 2
+    272: 3 2 1 1 2 1 3
+    278: 3 2 1 1 2 1 3
+    284: 3 2 1 1 1 2 3
+    290: 4 1 1 1 1 2 3
+    296: 4 2 1 1 2 3
+    332: 4 2 1 1 2 3
+    338: 4 2 1 3 3
+    344: 4 2 2 2 3
+    356: 4 2 2 2 3
+    362: 4 2 1 2 4
+    416: 4 2 1 2 4
+    422: 4 2 3 4
+    428: 5 2 2 4
+    464: 5 2 2 4
+    470: 5 1 2 5
+  set 8, 9 tabs:
+    widths: 62 54 54 167 89 74 102 54 54
+    200: 3 1 2 1 2
+    212: 3 1 2 1 2
+    218: 3 1 2 3
+    284: 3 1 2 3
+    290: 3 2 4
+    338: 3 2 4
+    344: 2 3 4
+    374: 2 3 4
+    380: 4 5
+    470: 4 5
+  set 10, 11 tabs:
+    widths: 125 84 54 92 104 92 61 75 68 54 96
+    200: 1 2 1 1 2 2 2
+    206: 1 2 2 2 2 2
+    212: 1 2 2 2 2 2
+    218: 2 2 2 3 2
+    224: 2 2 2 2 3
+    254: 2 2 2 2 3
+    260: 2 3 3 3
+    266: 2 3 3 3
+    272: 3 2 3 3
+    350: 3 2 3 3
+    356: 3 4 4
+    362: 4 3 4
+    404: 4 3 4
+    410: 2 4 5
+    446: 2 4 5
+    452: 3 4 4
+    458: 3 4 4
+    464: 5 6
+    470: 5 6
+  set 11, 10 tabs:
+    widths: 174 54 75 54 92 75 54 117 54 54
+    200: 1 3 2 2 2
+    224: 1 3 2 2 2
+    230: 1 3 3 3
+    236: 2 3 2 3
+    296: 2 3 2 3
+    302: 2 4 4
+    308: 3 3 4
+    356: 3 3 4
+    362: 4 3 3
+    392: 4 3 3
+    398: 2 4 4
+    404: 3 4 3
+    446: 3 4 3
+    452: 4 6
+    470: 4 6

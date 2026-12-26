@@ -167,19 +167,61 @@ pub(super) fn image_top(rect: &Rect, image_height: i32, selected: bool, bottom: 
 }
 
 /// The rectangle a TCS_OWNERDRAWFIXED tab's WM_DRAWITEM names (rcItem):
-/// the tab's own less 2 at its sides and its far edge, the selected
-/// one's 2 more all round; a button's 2 in all round, selected or not
-/// (tab2304, "owner draw": tabs 2,2,65,23 and 65,2,196,23 give "item 1
-/// ... rc 67 2 194 21" and "item 0 ... rc 0 0 67 25"; "owner draw
-/// buttons": 2,0,65,24 gives "rc 4 2 63 22").
-pub(super) fn owner_rect(rect: &Rect, selected: bool, button: bool) -> Rect {
+/// the tab's own less 2 at its sides and at the edge next to the display
+/// area, the selected one's 2 more all round; a button's 2 in all round,
+/// selected or not (tab2304, "owner draw": tabs 2,2,65,23 and 65,2,196,23
+/// give "item 1 ... rc 67 2 194 21" and "item 0 ... rc 0 0 67 25"; "owner
+/// draw buttons": 2,0,65,24 gives "rc 4 2 63 22"; tab2353, "owner draw
+/// at the bottom", TCS_BOTTOM: 65,127,196,148 gives "rc 67 129 194 148",
+/// the selected 2,127,65,148 "rc 0 125 67 150"; #2353).
+pub(super) fn owner_rect(rect: &Rect, selected: bool, button: bool, bottom: bool) -> Rect {
     if button {
         Rect::new(rect.left + 2, rect.top + 2, rect.right - 2, rect.bottom - 2)
     } else if selected {
         Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 2)
+    } else if bottom {
+        Rect::new(rect.left + 2, rect.top + 2, rect.right - 2, rect.bottom)
     } else {
         Rect::new(rect.left + 2, rect.top, rect.right - 2, rect.bottom - 2)
     }
+}
+
+/// Where the line of a tab's label, `line` high (the font's height),
+/// goes down its rectangle: one under the middle of a tab, 2 nearer the
+/// edge in the selected one, mirrored in a TCS_BOTTOM tab; in a button,
+/// in the middle of the button less its bottom edge, and one further
+/// down (and right, `pushed`) in the selected one and in one held down.
+///
+/// Windows (#2353; `scripts/windows-oracle/tab2353.c`, "labels ...",
+/// run 51931498941, where the label's ink is and where the same text's
+/// is when drawn at 0,0; comctl32 version 5 and the themed version 6
+/// alike): Tahoma 8 (13 high) in tabs 2..20 at 5 and the selected one's
+/// at 3, with images in tabs 2..21 at 6; Segoe UI 9 (15) in tabs 2..22
+/// at 5; at the bottom, Segoe UI in tabs 128..148 at 130 and the
+/// selected one's at 132, Tahoma in tabs 130..148 at 132; in buttons,
+/// System (16) in 0..24 at 3, Tahoma in 0..21 at 3 and with images in
+/// 0..22 at 4, Segoe UI in 0..23 at 3, the selected one's each 1 more.
+pub(super) fn label_top(rect: &Rect, line: i32, selected: bool, bottom: bool, button: bool) -> i32 {
+    let height = rect.bottom - rect.top;
+    if button {
+        return rect.top + (height - line - 1) / 2 + pushed(selected);
+    }
+    let off = (height - line) / 2 + 1;
+    match (bottom, selected) {
+        (false, false) => rect.top + off,
+        (false, true) => rect.top + off - 2,
+        (true, false) => rect.bottom - off - line,
+        (true, true) => rect.bottom - off - line + 2,
+    }
+}
+
+/// How far right and down a button's image and label stand when it is
+/// selected or held down (tab2353, "labels tahoma 8 buttons with
+/// images": the selected button's image at 9,3 where the others' are 6
+/// and 2 in, its label 1 right and 1 down; "button 2 held": the same in
+/// a button the mouse went down on, before it is selected).
+pub(super) fn pushed(down: bool) -> i32 {
+    i32::from(down)
 }
 
 /// Where what a tab wider than it needs shows (its image, a padding and
