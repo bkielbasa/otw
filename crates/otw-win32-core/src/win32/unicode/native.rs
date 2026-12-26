@@ -529,6 +529,7 @@ pub(super) fn native(
             if let Some(done) = crate::win32::netfs::attributes_ex(ctx, memory, &path, w(2)) {
                 return ok(done);
             }
+            crate::win32::system_files::provide(ctx, &path); // (#2349)
             let paths = crate::win32::crt::Paths::of(ctx);
             let found = crate::win32::slow::io(ctx, || {
                 // (A link: its own attributes and times, 0 bytes, #1680.)

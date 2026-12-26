@@ -47,6 +47,7 @@ fn joined(name: &str) -> &'static [usize] {
         "EtwEventWrite" | "EtwEventUnregister" | "EtwEventSetInformation" | "EtwEventWriteTransfer" | "EtwEventEnabled" => &[0],
         // The view's offset in the section (a ULONG64).
         "MapViewOfFileNuma2" | "MapViewOfFile2" => &[2],
+        "MapViewOfFile3" | "MapViewOfFile3FromApp" => &[3],
         // NTDLL's 64-bit values (#2255).
         _ if !crate::win32::ntdll_more::joined(name).is_empty() => crate::win32::ntdll_more::joined(name),
         // DBGHELP's addresses (DWORD64), #1613.

@@ -319,6 +319,8 @@ pub const KERNELBASE_HANDLE: u32 = crate::kernel::memory::KERNELBASE_HANDLE32;
 /// sets up the condition variables it then uses (#126).
 const KERNELBASE_ONLY: &[&str] =
     &["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll", "MapViewOfFileNuma2", "MapViewOfFile2", "UnmapViewOfFile2",
+        // (`va1995.c`: KERNELBASE's; #2349.)
+        "MapViewOfFile3", "MapViewOfFile3FromApp",
         // (`dl2128.c`, #2128.)
         "QueryOptionalDelayLoadedAPI",
         // (`fib2152.c va2 exports: fromapp 1 kernel32-fromapp 0`, #2152.)

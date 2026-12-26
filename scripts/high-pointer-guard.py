@@ -1122,6 +1122,8 @@ GUARDED = {
     "_wcsnset_s", "_wcsset_s", "_atof_l", "__STRINGTOLD",
     # (#2329.)
     "_mbscspn", "_mbspbrk", "strtok",
+    # KERNELBASE's views in any process: the base, offset and size (#2349).
+    "MapViewOfFile3", "MapViewOfFile3FromApp", "MapViewOfFileNuma2", "MapViewOfFile2",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

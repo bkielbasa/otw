@@ -1,0 +1,94 @@
+# OTW's own measurement: scripts/windows-oracle/xmap2349.c, built x64, on
+# GitHub Actions' windows-2025 runner (Windows Server 2025), workflow
+# xmap2349.yml on branch ci-2349, run 51928433276 (2026-12-26). The x86
+# build and the Server 2022 runs printed the same but for the pointer
+# size and the sizes of the two system DLLs' images.
+# Left out: the pointer size and exit code, the line "paging at a free
+# address" (the probe's own allocation had taken the address), and the
+# sizes of version.dll's and ntdll.dll's whole images (Windows' files'
+# own; written `IMAGE` here).
+paging rw whole: status 0x00000000; on64k 1; same 0; size 0x23000; offset 0x0; query base+0x0 alloc+0x0 ap 0x4 size 0x23000 state 0x1000 prot 0x4 type 0x40000
+paging shared: read 1 "from the parent" 16; write 1 15 "from the child"
+paging ro 0x800 bytes: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000
+paging offset 0x1000: status 0xC0000220; base unchanged; size 0x1000
+paging offset 0x10000 rest: status 0x00000000; on64k 1; same 0; size 0x13000; offset 0x10000; query base+0x0 alloc+0x0 ap 0x4 size 0x13000 state 0x1000 prot 0x4 type 0x40000
+paging offset past the end: status 0xC000001F; base unchanged; size 0x0
+paging size past the end: status 0xC000001F; base unchanged; size 0x24000
+paging execute of rw: status 0xC0000022; base unchanged; size 0x0
+paging writecopy: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x8 size 0x1000 state 0x1000 prot 0x8 type 0x40000
+paging noaccess: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x1 size 0x1000 state 0x1000 prot 0x1 type 0x40000
+paging protection 0: status 0xC0000045; base unchanged; size 0x1000
+paging at a view: status 0xC0000018; base unchanged; size 0x1000
+paging at base+0x1000: status 0xC0000220; base unchanged; size 0x1000
+unmap inside: status 0x00000000
+unmap inside again: status 0xC0000019
+unmap base: status 0x00000000
+unmap base again: status 0xC0000019
+unmap null: status 0xC0000019
+unmap private memory: status 0xC0000019
+unmap handle 0x12344: status 0xC0000008
+unmap handle null: status 0xC0000008
+process handle 0x12344: status 0xC0000008; base unchanged; size 0x0
+process handle null: status 0xC0000008; base unchanged; size 0x0
+process handle an event: status 0xC0000024; base unchanged; size 0x0
+process query only: status 0xC0000022; base unchanged; size 0x1000
+process vm_operation: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x4 size 0x1000 state 0x1000 prot 0x4 type 0x40000
+unmap process vm_operation: status 0x00000000
+process vm_read vm_write: status 0xC0000022; base unchanged; size 0x1000
+section handle 0x12344: status 0xC0000008; base unchanged; size 0x0
+section handle an event: status 0xC0000024; base unchanged; size 0x0
+section map_read rw: status 0xC0000022; base unchanged; size 0x1000
+section map_read ro: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000
+paging section closed: read 1 "from the parent"
+unmap after close: status 0x00000000
+file ro whole: status 0x00000000; on64k 1; same 0; size 0x13000; offset 0x0; query base+0x0 alloc+0x0 ap 0x2 size 0x13000 state 0x1000 prot 0x2 type 0x40000
+file shared: read 1 "in the file"
+file ro mapped rw: status 0xC0000022; base unchanged; size 0x0
+file ro writecopy: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x8 size 0x1000 state 0x1000 prot 0x8 type 0x40000
+file ro offset 0x10000: status 0x00000000; on64k 1; same 0; size 0x3000; offset 0x10000; query base+0x0 alloc+0x0 ap 0x2 size 0x3000 state 0x1000 prot 0x2 type 0x40000
+file offset: read 1 "second part"
+unmap file view: status 0x00000000
+file rw whole: status 0x00000000; on64k 1; same 0; size 0x13000; offset 0x0; query base+0x0 alloc+0x0 ap 0x4 size 0x13000 state 0x1000 prot 0x4 type 0x40000
+file written there: write 1; my view "by the child"; the file "by the child"
+version.dll file: attributes 0x20; find 1 "version.dll" attributes 0x20 nonempty 1; open for writing 0 err 5; open for reading 1 err 0; starts "MZ"; version info 1
+version.dll image section: 1 err 0
+version.dll image ro: status 0x00000000; on64k 1; same 0; size IMAGE; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+version.dll image there: read 1 "MZ"
+version.dll image ro again: status 0x40000003; on64k 1; same 0; size IMAGE; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+version.dll image rw: status 0xC0000022; base unchanged; size 0x0
+version.dll image execute_read: status 0xC0000022; base unchanged; size 0x0
+version.dll image 0x1000 bytes: status 0x40000003; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+version.dll image here: status 0x40000003; on64k 1; same 0; size IMAGE; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+unmap version.dll image: status 0x00000000
+version.dll data ro: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000
+ntdll.dll file: attributes 0x20; find 1 "ntdll.dll" attributes 0x20 nonempty 1; open for writing 0 err 5; open for reading 1 err 0; starts "MZ"; version info 1
+ntdll.dll image section: 1 err 0
+ntdll.dll image ro: status 0x40000003; on64k 1; same 0; size IMAGE; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+ntdll.dll image there: read 1 "MZ"
+ntdll.dll image ro again: status 0x40000003; on64k 1; same 0; size IMAGE; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+ntdll.dll image rw: status 0xC0000022; base unchanged; size 0x0
+ntdll.dll image execute_read: status 0xC0000022; base unchanged; size 0x0
+ntdll.dll image 0x1000 bytes: status 0x40000003; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+ntdll.dll image here: status 0x40000003; on64k 1; same 0; size IMAGE; offset 0x0; query base+0x0 alloc+0x0 ap 0x80 size 0x1000 state 0x1000 prot 0x2 type 0x1000000
+unmap ntdll.dll image: status 0x00000000
+ntdll.dll data ro: status 0x00000000; on64k 1; same 0; size 0x1000; offset 0x0; query base+0x0 alloc+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000
+kernelbase: MapViewOfFile3 1 MapViewOfFileNuma2 1 UnmapViewOfFile2 1
+numa2 whole: 1 on64k 1 err 57005; query base+0x0 alloc+0x0 ap 0x4 size 0x23000 state 0x1000 prot 0x4 type 0x40000
+map3 offset 0x10000 0x800 bytes ro: 1 on64k 1 err 57005; query base+0x0 alloc+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000
+numa2 offset 0x1000: 0 err 1132; map3 0 err 1132
+numa2 size past the end: 0 err 5; map3 0 err 5
+numa2 execute of rw: 0 err 5; map3 0 err 5
+numa2 process 0x12344: 0 err 6; map3 0 err 6
+numa2 process null: 0 err 6; map3 1 err 57005
+numa2 section 0x12344: 0 err 6; map3 0 err 6
+numa2 at a view: 0 err 487; map3 0 err 487
+numa2 at base+0x1000: 0 err 1132; map3 0 err 1132
+unmap2 inside: 1 err 57005; again 0 err 487; handle 0x12344 0 err 6; base 1 err 57005
+read committed: 1 err 57005 count 0x1000; nt 0x00000000 count 0x1000; write 1 err 57005 count 0x1000; nt 0x00000000 count 0x1000
+read across the end: 0 err 299 count 0x0; nt 0x8000000D count 0x0; write 0 err 299 count 0x800; nt 0x8000000D count 0x800
+read reserved: 0 err 299 count 0x0; nt 0x8000000D count 0x0; write 0 err 998 count 0xDEAD; nt 0x8000000D count 0x0
+read no bytes: 1 err 57005 count 0x0; nt 0x00000000 count 0x0; write 1 err 57005 count 0x0; nt 0x00000000 count 0x0
+read no bytes reserved: 1 err 57005 count 0x0; nt 0x00000000 count 0x0; write 0 err 998 count 0xDEAD; nt 0x00000000 count 0x0
+read null buffer: 0 err 299 count 0x0; nt 0x8000000D count 0x0; write 0 err 299 count 0x0; nt 0x8000000D count 0x0
+read null buffer no bytes: 1 err 57005 count 0x0; nt 0x00000000 count 0x0; write 1 err 57005 count 0x0; nt 0x00000000 count 0x0
+read address null: 0 err 299 count 0x0; handle 0x12344 0 err 6 count 0x0; nt 0xC0000008 count 0x0

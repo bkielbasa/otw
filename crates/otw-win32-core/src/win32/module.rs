@@ -707,7 +707,10 @@ fn read_dll(host: &std::path::Path, in_parts: bool) -> Option<(std::sync::Arc<Ve
     }
     let (len, modified) = (metadata.len(), metadata.modified().ok());
     if len < CACHE_FROM {
-        return std::fs::read(host).ok().map(|bytes| (std::sync::Arc::new(bytes), None, None));
+        // (OTW's own file of a DLL it provides, which a program opened as
+        // a file, is no DLL to load: `system_files`, #2349.)
+        let bytes = std::fs::read(host).ok().filter(|bytes| !crate::win32::system_files::is_own(bytes))?;
+        return Some((std::sync::Arc::new(bytes), None, None));
     }
     let identity = Some(format!("{host:?} {len} {modified:?}"));
     if in_parts {

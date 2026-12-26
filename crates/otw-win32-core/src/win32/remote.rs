@@ -64,7 +64,9 @@ pub enum Request {
     /// handle to the section (given to it for the request), the view's
     /// page protection, offset, size (0: the rest of the section) and
     /// address (0: anywhere). The answer is the view's address and size.
-    MapView { section: u32, protect: u32, offset: u64, size: u64, address: u64 },
+    /// `image`: the handle is to an executable's file mapped as an image
+    /// (SEC_IMAGE, #2349).
+    MapView { section: u32, protect: u32, offset: u64, size: u64, address: u64, image: bool },
     /// Unmap the view at `address` there (NtUnmapViewOfSection).
     UnmapView { address: u64 },
     /// Share its own event, mutex, semaphore or waitable timer `handle`
@@ -384,7 +386,12 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             if (memory.ptr_size() == 8 || address >> 32 == 0) && memory.write_bytes_at(address, &bytes).is_some() {
                 Reply::Value(bytes.len() as u64)
             } else {
-                Reply::Failed(PARTIAL_COPY)
+                // (The pages before the first it cannot write are
+                // written, and counted: `xmap2349.c`, #2349.)
+                match crate::win32::xview::write_pages(memory, address, &bytes) {
+                    0 => Reply::Failed(PARTIAL_COPY),
+                    written => Reply::Value(written),
+                }
             }
         }
         Request::Alloc { address, size, kind, protect } => {
@@ -435,8 +442,8 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             let (teb, start) = crate::win32::sync::thread_facts(ctx, memory, id);
             Reply::Bytes([teb.to_le_bytes(), start.to_le_bytes()].concat())
         }
-        Request::MapView { section, protect, offset, size, address } => {
-            match crate::win32::ntfile::map_here(ctx, memory, section, protect, offset, size, address) {
+        Request::MapView { section, protect, offset, size, address, image } => {
+            match crate::win32::xview::map_given(ctx, memory, section, protect, offset, size, address, image) {
                 Ok((view, length)) => {
                     let mut bytes = view.to_le_bytes().to_vec();
                     bytes.extend_from_slice(&length.to_le_bytes());
@@ -478,16 +485,14 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
 /// and maps it as NtMapViewOfSection would there. (The view's address and
 /// size), or the Win32 error.
 pub fn map_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, section: u32, pid: u32, protect: u32, offset: u64, size: u64, address: u64) -> Result<(u64, u64), u32> {
-    let me = ctx.shared.borrow().pid;
-    // Only the sections processes share (`ipc`'s, in the paging file)
-    // can be mapped in another.
-    let shared = kobj::with(|k| matches!(k.get(me, section), Some(kobj::Object::Section { .. } | kobj::Object::ReservedSection { .. })));
-    if !shared {
-        return Err(6); // ERROR_INVALID_HANDLE
+    // A section processes share (`ipc`'s, in the paging file), or a
+    // file's mapping, an executable's too (#2349: `xview::lend`), which
+    // the process takes in for the view and closes itself.
+    let (theirs, image, closes) = crate::win32::xview::lend(ctx, section, pid)?;
+    let reply = ask(ctx, memory, pid, Request::MapView { section: theirs, protect, offset, size, address, image });
+    if !closes || reply.is_none() {
+        kobj::with(|k| k.close(pid, theirs));
     }
-    let theirs = kobj::with(|k| k.duplicate(me, section, pid, None)).ok_or(6u32)?;
-    let reply = ask(ctx, memory, pid, Request::MapView { section: theirs, protect, offset, size, address });
-    kobj::with(|k| k.close(pid, theirs));
     if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
         eprintln!("[remote] NtMapViewOfSection {section:#x} in {pid:#x} at {address:#x}: {reply:x?}");
     }

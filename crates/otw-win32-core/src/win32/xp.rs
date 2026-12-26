@@ -737,6 +737,48 @@ pub fn give_mapping(ctx: &ApiContext, handle: u32) -> Option<crate::win32::kobj:
     Some(crate::win32::kobj::Object::FileMapping { file: std::sync::Arc::new(clone), path, size, protect })
 }
 
+/// [`give_mapping`] for a view of it in another process (#2349,
+/// `xview`): an executable's (SEC_IMAGE) too, which is the true half of
+/// the answer. The other process has it for as long as the view takes to
+/// map ([`take_in_image`]).
+pub fn give_for_view(ctx: &ApiContext, handle: u32) -> Option<(crate::win32::kobj::Object, bool)> {
+    if !ctx.shared.borrow().image_mappings.contains(&handle) {
+        return give_mapping(ctx, handle).map(|mapping| (mapping, false));
+    }
+    let shared = ctx.shared.borrow();
+    let (file, size) = shared.file_mappings.get(&handle).copied().filter(|&(file, _)| file != 0)?;
+    let protect = shared.file_mapping_protect.get(&handle).copied().unwrap_or(2) & 0xFF;
+    let clone = shared.files.get(&file).and_then(|f| f.try_clone().ok())?;
+    let path = shared.file_paths.get(&file).cloned().unwrap_or_default();
+    Some((crate::win32::kobj::Object::FileMapping { file: std::sync::Arc::new(clone), path, size, protect }, true))
+}
+
+/// [`take_in_mapping`] for an executable's (SEC_IMAGE, [`give_for_view`]):
+/// the mapping's file stays open here under the number returned, which
+/// the caller lets go once the view is mapped (an image's view is laid
+/// out from the file).
+pub fn take_in_image(ctx: &ApiContext, handle: u32, file: &std::fs::File, path: &[u8], size: u32, protect: u32) -> Option<u32> {
+    let clone = file.try_clone().ok()?;
+    let mut shared = ctx.shared.borrow_mut();
+    let inner = shared.alloc_kernel_handle()?;
+    shared.files.insert(inner, clone.into());
+    shared.file_paths.insert(inner, path.to_vec());
+    shared.file_mappings.insert(handle, (inner, size));
+    shared.file_mapping_protect.insert(handle, protect);
+    shared.image_mappings.insert(handle);
+    Some(inner)
+}
+
+/// The address the executable of this process's mapping `handle`
+/// (SEC_IMAGE) was linked for; None for another handle.
+pub fn image_preferred_base(ctx: &ApiContext, handle: u32) -> Option<u64> {
+    let file = {
+        let shared = ctx.shared.borrow();
+        shared.image_mappings.contains(&handle).then(|| shared.file_mappings.get(&handle).map(|&(file, _)| file))??
+    };
+    image_of_file(ctx, file, true).map(|image| image.preferred_base)
+}
+
 /// Take in a file's mapping another process gave this one as its handle
 /// `handle` (#1400: `give_mapping`): a mapping of this process's own of
 /// the same file from now on, the handle keeping the access it was given

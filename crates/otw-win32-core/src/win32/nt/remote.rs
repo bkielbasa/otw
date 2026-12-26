@@ -27,13 +27,31 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         set_error(ctx, code);
         Some(ApiOutcome::wide(if native { 0xC000_0005 } else { 0 }, count))
     };
+    let copies = matches!(name, "ReadProcessMemory" | "NtReadVirtualMemory" | "WriteProcessMemory" | "NtWriteVirtualMemory");
+    // No bytes: done, whatever the addresses (`xmap2349.c`, #2349).
+    if copies && arg(3) == 0 {
+        if arg(4) != 0 {
+            let _ = memory.write_ptr_at(arg(4), 0);
+        }
+        return Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count));
+    }
+    // A copy that did not all get there: ERROR_PARTIAL_COPY or
+    // STATUS_PARTIAL_COPY with the count of what did (a read is all or
+    // nothing: 0), as measured on Windows (`xmap2349.c`).
+    let partial = |ctx: &ApiContext, memory: &mut dyn GuestMemory, copied: u64| {
+        if arg(4) != 0 {
+            let _ = memory.write_ptr_at(arg(4), copied);
+        }
+        set_error(ctx, 299);
+        Some(ApiOutcome::wide(if native { 0x8000_000D } else { 0 }, count))
+    };
     let request = match name {
         "ReadProcessMemory" | "NtReadVirtualMemory" => Request::Read { address: arg(1), size: arg(3).min(64 << 20) as u32 },
         "WriteProcessMemory" | "NtWriteVirtualMemory" => {
             // (This process's buffers and outs whole: a 64-bit program's
             // may be above 4 GiB, #2007.)
             let Some(bytes) = memory.read_bytes_at(arg(2), arg(3).min(64 << 20) as usize) else {
-                return failure(ctx, 998);
+                return partial(ctx, memory, 0);
             };
             Request::Write { address: arg(1), bytes }
         }
@@ -65,16 +83,21 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
     match (name, reply) {
         // An address past the process's space, as here.
         ("NtQueryVirtualMemory", Reply::Failed(_)) => Some(ApiOutcome::wide(0xC000_000D, count)),
+        ("ReadProcessMemory" | "NtReadVirtualMemory" | "NtWriteVirtualMemory", Reply::Failed(299)) => partial(ctx, memory, 0),
+        // (Nothing of it can be written there: ERROR_NOACCESS, the count
+        // left as it was.)
+        ("WriteProcessMemory", Reply::Failed(299)) => failure(ctx, 998),
         (_, Reply::Failed(code)) => failure(ctx, code),
         ("ReadProcessMemory" | "NtReadVirtualMemory", Reply::Bytes(bytes)) => {
             if memory.write_bytes_at(arg(2), &bytes).is_none() {
-                return failure(ctx, 998);
+                return partial(ctx, memory, 0);
             }
             if arg(4) != 0 {
                 let _ = memory.write_ptr_at(arg(4), bytes.len() as u64);
             }
             Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count))
         }
+        ("WriteProcessMemory" | "NtWriteVirtualMemory", Reply::Value(written)) if written < arg(3).min(64 << 20) => partial(ctx, memory, written),
         ("WriteProcessMemory" | "NtWriteVirtualMemory", Reply::Value(written)) => {
             if arg(4) != 0 {
                 let _ = memory.write_ptr_at(arg(4), written);

@@ -123,7 +123,15 @@ fn file_block(ctx: &ApiContext, path: &[u8]) -> Result<Vec<u8>, u32> {
     }
     let bytes = if path.iter().any(|&b| matches!(b, b'\\' | b'/' | b':')) {
         match crt::host_path_in(ctx, path).filter(|host| host.is_file()) {
-            Some(host) => std::sync::Arc::new(std::fs::read(host).map_err(|_| NOT_FOUND)?),
+            Some(host) => {
+                let bytes = std::fs::read(host).map_err(|_| NOT_FOUND)?;
+                // OTW's own file of a DLL it provides (`system_files`,
+                // #2349): the block as this process is told its system.
+                if crate::win32::system_files::is_own(&bytes) {
+                    return system_dll_in_folder(ctx, path).and_then(|name| system_block(ctx, &name)).ok_or(NOT_FOUND);
+                }
+                std::sync::Arc::new(bytes)
+            }
             None => return system_dll_in_folder(ctx, path).and_then(|name| system_block(ctx, &name)).ok_or(NOT_FOUND),
         }
     } else {
@@ -178,7 +186,7 @@ fn node(key: &str, value: &[u8], value_length: u16, text: bool, children: &[Vec<
 /// Unicode (040904b0), with the eight usual strings (OTW's own words).
 /// Chromium reads kernel32.dll's (else kernelbase.dll's) and stops
 /// without (`base::win::OSInfo`). None for a DLL OTW does not provide.
-fn system_block(ctx: &ApiContext, name: &str) -> Option<Vec<u8>> {
+pub(crate) fn system_block(ctx: &ApiContext, name: &str) -> Option<Vec<u8>> {
     if !crate::win32::dlls::builtin_dll(name) {
         return None;
     }

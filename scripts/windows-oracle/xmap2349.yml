@@ -1,0 +1,45 @@
+# Views of a section mapped into another process, a system DLL as a file and
+# ReadProcessMemory of another process where it fails (#2349).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: xmap2349
+on:
+  push:
+    branches: [ci-2349]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT xmap2349.c /Febin/xmap2349-x86.exe version.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\xmap2349-x86.exe > out\xmap2349-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\xmap2349-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT xmap2349.c /Febin/xmap2349-x64.exe version.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\xmap2349-x64.exe > out\xmap2349-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\xmap2349-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xmap2349-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -625,6 +625,8 @@ fn dispatch_call(
         // ── Files ──
         "CreateFileA" => {
             let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
+            // (A DLL OTW provides has a file to open, #2349.)
+            crate::win32::system_files::provide(ctx, &path);
             let access = args[1];
             let disposition = args[4];
             // A file on a share (#479).
@@ -1428,6 +1430,7 @@ fn dispatch_call(
             if let Some(attributes) = crate::win32::netfs::attributes(ctx, &path) {
                 return ok(attributes);
             }
+            crate::win32::system_files::provide(ctx, &path); // (#2349)
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 let found = crt::host_path_in(ctx, &path).is_some_and(|p| p.exists());
                 eprintln!("[file] GetFileAttributes {:?}: {}", String::from_utf8_lossy(&path), if found { "found" } else { "missing" });
@@ -1742,6 +1745,7 @@ fn dispatch_call(
                 set_error(ctx, 3);
                 return ok(INVALID);
             }
+            crate::win32::system_files::provide(ctx, &path); // (#2349)
             // A drive-relative path (`X:*.txt`, `C:`) is looked for in its
             // drive's folder, as on Windows (#1586, lbdir1566.c rounds 3
             // and 5: `C:` finds the current directory, `X:` nothing).

@@ -51,6 +51,9 @@ pub mod ucrt;
 pub mod theme;
 pub mod access;
 pub mod remote;
+// Views in another process and the system DLLs as files (#2349).
+pub mod xview;
+pub mod system_files;
 pub mod ntfile;
 pub mod ntnative;
 pub mod delayload;
