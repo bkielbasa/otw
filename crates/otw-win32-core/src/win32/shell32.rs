@@ -16,6 +16,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         "DragQueryFileA" => 4,
         "ShellAboutA" => 4,
         "ShellExecuteA" => 6,
+        "FindExecutableA" | "FindExecutableW" => 3,
         "Shell_NotifyIcon" | "Shell_NotifyIconA" => 2,
         _ => return None,
     })
@@ -48,9 +49,7 @@ pub(super) fn dispatch(
         }
         "ShellAboutA" => 0,
         "ShellExecuteA" => {
-            // (hwnd, verb, file, parameters, directory, show): programs
-            // start (asking to elevate them when they need it, or the
-            // verb is "runas"); other files have nothing to open them.
+            // (hwnd, verb, file, parameters, directory, show)
             // (The texts whole: a 64-bit program's may be above 4 GiB,
             // #2028.)
             let read = |memory: &mut dyn GuestMemory, index: usize| match crate::win32::x64::whole_arg(ctx, args, index) {
@@ -62,38 +61,14 @@ pub(super) fn dispatch(
             let (file, directory) = (crate::win32::crt::path_in(ctx, memory, file), crate::win32::crt::path_in(ctx, memory, directory));
             // (The parameters as the child's command line is kept: UTF-8, #726.)
             let parameters = crate::win32::crt::path_in(ctx, memory, parameters);
-            // A shortcut: its target, with its arguments and folder (#1820).
-            // (And its show command, #1829, and its path, #1845.)
-            let (file, parameters, directory, show, link) = crate::win32::lnk::for_shell_execute(ctx, file, parameters, directory, args[5]);
-            if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
-                // A folder: the shell's folder window (#122).
-                return Some(ApiOutcome::new(42, count));
-            }
-            // A document: the program associated with it opens it.
-            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &parameters, &directory);
-            // A picture no program that is there opens: the shell's picture
-            // viewer (#1031). Explorer, Task Manager: the shell (#2400).
-            if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) || crate::win32::explorer::open_shell_program(ctx, &verb, &file, &directory, &opened, &parameters) {
-                return Some(ApiOutcome::new(42, count));
-            }
-            let file = opened;
-            let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
-            if opens && crate::win32::sync::is_program(&file) {
-                let started = crate::win32::sync::shell_start(ctx, memory, &verb, &file, &parameters, &directory, show, link);
-                let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
-                if error != 0 {
-                    ctx.shared.borrow_mut().last_error = error;
-                }
-                value
-            } else if crate::win32::explorer::offer_url_choice(ctx, &verb, &file) {
-                // The shell asks which registered program opens it (#593).
-                42
-            } else if crate::win32::assoc::unopened_url(&file) {
-                ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
-                31 // SE_ERR_NOASSOC
-            } else {
-                42
-            }
+            let file = (crate::win32::x64::whole_arg(ctx, args, 2) != 0).then_some(file);
+            let call = crate::win32::shellexec::Call { verb, file, parameters, directory, show: args[5], owner: args[0], tells: false };
+            crate::win32::shellexec::execute(ctx, memory, &call).value
+        }
+        // (file, directory, the program's path: MAX_PATH characters)
+        "FindExecutableA" | "FindExecutableW" => {
+            let whole = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+            crate::win32::shellexec::find_executable_call(ctx, memory, (whole(0), whole(1), whole(2)), name.ends_with('W'))
         }
         _ => return None,
     };
