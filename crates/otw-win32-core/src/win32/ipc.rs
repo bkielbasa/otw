@@ -538,8 +538,8 @@ fn process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
 
 /// CancelIo, CancelIoEx: the handle's operations (that one, if
 /// `overlapped`) end with STATUS_CANCELLED. `closed`: the handle is being
-/// closed: a read under way then ends with STATUS_PIPE_BROKEN, as measured
-/// (`bind1246.c pipe2-closed-pending`, #1246), its packet posted.
+/// closed: a read or connect under way then ends with STATUS_PIPE_BROKEN, as measured
+/// (`bind1246.c pipe2-closed-pending`, #1246; `pipe2382.c ov`), its packet posted.
 fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>, closed: bool) -> bool {
     let cancelled: Vec<Pending> = {
         let mut shared = ctx.shared.borrow_mut();
@@ -559,7 +559,7 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
         if let (Op::Read { .. }, Some((pipe, side))) = (&op.op, pipe_end(ctx, op.handle)) {
             handed::forget(pipe, side, (pid(ctx), reader_key(op.overlapped)));
         }
-        let status = if closed && matches!(op.op, Op::Read { .. }) { STATUS_PIPE_BROKEN } else { STATUS_CANCELLED };
+        let status = if closed && matches!(op.op, Op::Read { .. } | Op::Connect) { STATUS_PIPE_BROKEN } else { STATUS_CANCELLED };
         complete(ctx, memory, op.handle, op.overlapped, status, 0, false);
     }
     !cancelled.is_empty()
@@ -986,6 +986,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
     if let Some(outcome) = pipe_info::call(ctx, memory, name, a).or_else(|| mailslot::call(ctx, memory, name, a)).or_else(|| impersonate::call(ctx, name, a)) {
         return Some(outcome);
     }
+    // CreateNamedPipe (#2382).
+    if let Some(outcome) = create::call(ctx, memory, name, a) {
+        return Some(outcome);
+    }
     match name {
         // ── Pipes ──
         "CreatePipe" => {
@@ -1038,95 +1042,6 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             }
             set_error(ctx, 0);
             ok(1)
-        }
-        "CreateNamedPipeW" | "CreateNamedPipeA" => {
-            // (name, open mode, pipe mode, instances, out size, in size, timeout, attributes)
-            let Some(pipe_name) = pipe_name_in(memory, arg(0), name.ends_with('W')).map(|n| pipe_key(ctx, &n)) else {
-                return fail(123, INVALID_HANDLE_VALUE);
-            };
-            let shown = pipe_info::shown_name(&name_in(memory, arg(0), name.ends_with('W')));
-            // Message read mode of a byte pipe (`pipe1518.c
-            // byte-create-msgmode`).
-            let pipe_mode = p(2);
-            if pipe_mode & message::PIPE_READMODE_MESSAGE != 0 && pipe_mode & message::PIPE_TYPE_MESSAGE == 0 {
-                return fail(ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE);
-            }
-            let first = p(1) & 0x8_0000 != 0;
-            // Another instance of a pipe that is there asks its security
-            // for FILE_CREATE_PIPE_INSTANCE; a new name, the pipe file
-            // system's (#442).
-            let existing = pipe_instance(&pipe_name);
-            let allowed = match existing {
-                Some(_) if first => false,
-                Some(other) => may_use_pipe(ctx, other, object_acl::FILE_CREATE_PIPE_INSTANCE),
-                // An AppContainer makes new pipes only in its own
-                // directory (#447: elsewhere ERROR_ACCESS_DENIED, a
-                // capability or not).
-                None => match package(ctx) {
-                    Some(package) => pipe_name.starts_with(&kobj::pipe_directory(&package)),
-                    None => object_acl::may_create_pipe(&crate::win32::security::handles::effective(ctx)),
-                },
-            };
-            if !allowed {
-                return fail(ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE);
-            }
-            let made = kobj::with(|k| {
-                let pipe = k.new_pipe(&pipe_name);
-                if let Some(made) = k.pipes.get_mut(&pipe) {
-                    made.message = pipe_mode & message::PIPE_TYPE_MESSAGE != 0;
-                    made.mode[0] = pipe_mode & (message::PIPE_READMODE_MESSAGE | message::PIPE_NOWAIT);
-                    made.sizes = [p(4), p(5)];
-                    made.max_instances = p(3);
-                    made.timeout = p(6);
-                    made.shown = shown.clone();
-                    made.pids[0] = me;
-                }
-                let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 0 }) else {
-                    // (No value left, #1479.)
-                    k.pipes.remove(&pipe);
-                    return None;
-                };
-                // Without FILE_FLAG_OVERLAPPED in its open mode (#1251).
-                if p(1) & FILE_FLAG_OVERLAPPED == 0 {
-                    k.set_synchronous(me, end);
-                }
-                Some((end, pipe))
-            });
-            let Some((handle, pipe)) = made else {
-                return fail(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES, INVALID_HANDLE_VALUE);
-            };
-            // (The attributes whole: a 64-bit program's may be above 4 GiB, #2103.)
-            if inherits(memory, arg(7)) {
-                kobj::with(|k| k.set_inheritable(me, handle, true));
-            }
-            let object = object_acl::Object::Kernel(pipe);
-            match existing {
-                // Every instance has the pipe's security.
-                Some(other) => {
-                    let other = object_acl::Object::Kernel(other);
-                    if let Some(dacl) = object_acl::dacl(&other) {
-                        let _ = object_acl::set(object.clone(), dacl.as_deref(), false);
-                    }
-                    if let Some(label) = object_acl::label(&other) {
-                        object_acl::set_label(object, label);
-                    }
-                }
-                None => {
-                    let token = crate::win32::security::handles::effective(ctx);
-                    let _ = object_acl::set(object.clone(), Some(&object_acl::named_pipe_dacl(&token)), false);
-                    if let Some(label) = object_acl::creator_label(&token) {
-                        object_acl::set_label(object.clone(), label);
-                    }
-                    crate::win32::security::api::secure_new_object(ctx, memory, object, arg(7));
-                }
-            }
-            if trace(ctx) {
-                eprintln!("[ipc {me}] CreateNamedPipe {pipe_name} = {handle:#x}");
-            }
-            // (A WaitNamedPipe of the name looks again, #1577.)
-            kobj::notify();
-            set_error(ctx, 0);
-            ok(handle as u64)
         }
         // (CreateFileA of a pipe's name went to the files and found none,
         // #1506.)
@@ -2870,6 +2785,7 @@ pub fn export_all(ctx: &ApiContext) {
 }
 
 mod cancel;
+mod create;
 mod disconnect;
 mod handed;
 pub mod impersonate;

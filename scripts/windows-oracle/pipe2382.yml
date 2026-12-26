@@ -1,0 +1,55 @@
+# A named pipe's client that opens it too early or too late, a server that
+# asks for one instance too many, a process that ends while its threads
+# wait, and Ctrl events to a child process (#2382). Built x86 and x64, run
+# on Server 2025 and 2022; each section in a process of its own that ends
+# itself if it stalls.
+name: pipe2382
+on:
+  push:
+    branches: [ci-2382]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT pipe2382.c /Febin/pipe2382-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'open','ov','inst','call','exits','ctrl','ctrl2') {
+            cmd /c "bin\pipe2382-x86.exe $s >> out\pipe2382-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\pipe2382-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT pipe2382.c /Febin/pipe2382-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'open','ov','inst','call','exits','ctrl','ctrl2') {
+            cmd /c "bin\pipe2382-x64.exe $s >> out\pipe2382-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\pipe2382-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipe2382-${{ matrix.os }}
+          path: scripts/windows-oracle/out

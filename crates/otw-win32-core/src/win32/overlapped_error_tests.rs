@@ -93,7 +93,10 @@ impl Process {
 fn ovgle2336(me: &mut Process) {
     let (n, buffer) = (u64::from(N), u64::from(BUFFER));
     me.m.write_bytes(PATH, b"C:\\ovgle2336.data\0").unwrap();
-    me.m.write_bytes(PIPE, b"\\\\.\\pipe\\otw-ovgle2336\0").unwrap();
+    // (A name of its own: the 32-bit and 64-bit tests run at once, and the
+    // pipe has one instance, #2382.)
+    let pipe = if me.x64 { "\\\\.\\pipe\\otw-ovgle2336-w\0" } else { "\\\\.\\pipe\\otw-ovgle2336-n\0" };
+    me.m.write_bytes(PIPE, pipe.as_bytes()).unwrap();
     let path = u64::from(PATH);
 
     // A file opened for overlapped I/O.

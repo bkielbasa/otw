@@ -802,7 +802,11 @@ fn share_rounds(me: &mut Me) -> Vec<String> {
         moved.push(if waited != 0 { u64::from(me.m.read_u32(COUNT as u32).unwrap()) } else { 900 + u64::from(me.error()) });
     }
     me.ctx.shared.borrow_mut().pid = pid;
-    crate::win32::kobj::with(|k| k.end(child, 0));
+    // (Its handles close as it ends: the pipe has one instance, #2382.)
+    crate::win32::kobj::with(|k| {
+        k.end(child, 0);
+        k.close_all(child);
+    });
     let mut line = format!("{:<44} write {}, read {}", "the child's inherited handle", moved[0], moved[1]);
     for _ in 0..3 {
         line += &me.drain(port, false);

@@ -30,6 +30,7 @@ pub mod cmdhost;
 pub mod codepage;
 pub mod condrv;
 pub mod conio;
+mod groups;
 pub mod host;
 pub mod input;
 pub mod pseudo;
@@ -347,6 +348,10 @@ struct Process {
     exit_code: Option<u32>,
     /// Handled in Rust (OTW's own programs): events only wake its reads.
     internal: bool,
+    /// The process that made it, and the process group it is in (0: its
+    /// maker's is not known), `groups`.
+    parent: u32,
+    group: u32,
 }
 
 /// What a console handle names.
@@ -680,6 +685,7 @@ pub fn set_title(ctx: &ApiContext, title: &str) {
 pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool, title: Option<String>) {
     with(|s| {
         let parent_console = s.console_of(parent);
+        s.child_group(parent, child, flags);
         s.starting.insert(child, Starting { parent_console, flags, hidden, title, pseudo: None });
     });
 }
@@ -2236,13 +2242,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "GenerateConsoleCtrlEvent" => {
-            // (event, process group: 0 for all of the console's)
+            // (event, process group: 0 for all of the console's; `groups`)
             let Some(console) = with(|s| s.console_of(me)) else { return fail(ERROR_INVALID_HANDLE) };
-            if p(0) > CTRL_BREAK_EVENT {
-                return fail(ERROR_INVALID_PARAMETER);
+            match groups::generate(console, p(0), p(1)) {
+                Ok(()) => ok(1),
+                Err(code) => fail(code),
             }
-            raise_for(console, p(0), (p(1) != 0).then_some(p(1)));
-            ok(1)
         }
         "OTW_CtrlRoutine" => match ctrl_thread(ctx, memory, p(0)) {
             Some(code) => {
@@ -2496,3 +2501,5 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
 mod tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod exits_tests;

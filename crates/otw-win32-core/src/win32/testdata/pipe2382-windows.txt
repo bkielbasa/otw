@@ -1,0 +1,209 @@
+# scripts/windows-oracle/pipe2382.c on Windows Server 2025, x64 (GitHub Actions run 51931472952, 2026-12-26;
+# OTW's own measurement; a selection: Server 2022 and the x86 build answered the same but for the handle slot of a failed
+# NtOpenFile/NtCreateFile, which the x86 build found 0, and the `ctrl2` lines left out here, which differed from run to run).
+open none CreateFileA: 0 error 2
+open none NtOpenFile: status C0000034 handle untouched information 55555555
+open none NtCreateFile: status C0000034 handle untouched information 55555555
+open none WaitNamedPipeA default: 0 error 2
+open none WaitNamedPipeA 1 ms: 0 error 2
+open none WaitNamedPipeA for ever: 0 error 2
+open none CallNamedPipeA: 0 error 2 count AAAA bytes ''
+open create: 1 error 0
+open listening WaitNamedPipeA default: 1 error 57005
+open listening WaitNamedPipeA 1 ms: 1 error 57005
+open listening WaitNamedPipeA for ever: 1 error 57005
+open listening CreateFileA: 1 error 0
+open connected WaitNamedPipeA default: 0 error 121
+open connected WaitNamedPipeA 1 ms: 0 error 121
+open connected WaitNamedPipeA for ever: waits
+open connected WaitNamedPipeA for ever cancelled: 1, 0 error 995
+open connected CreateFileA: 0 error 231
+open connected NtOpenFile: status C00000AC handle untouched information 55555555
+open connected NtCreateFile: status C00000AC handle untouched information 55555555
+open connected ConnectNamedPipe: 0 error 535
+open connected ConnectNamedPipe again: 0 error 535
+open client closed ConnectNamedPipe: 0 error 232
+open client closed ConnectNamedPipe again: 0 error 232
+open client closed CreateFileA: 0 error 231
+open client closed WaitNamedPipeA default: 0 error 121
+open client closed WaitNamedPipeA 1 ms: 0 error 121
+open client closed WaitNamedPipeA for ever: waits
+open client closed WaitNamedPipeA for ever cancelled: 1, 0 error 995
+open DisconnectNamedPipe: 1 error 57005
+open disconnected CreateFileA: 0 error 231
+open disconnected NtOpenFile: status C00000AC handle untouched information 55555555
+open disconnected NtCreateFile: status C00000AC handle untouched information 55555555
+open disconnected WaitNamedPipeA default: 0 error 121
+open disconnected WaitNamedPipeA 1 ms: 0 error 121
+open disconnected WaitNamedPipeA for ever: waits
+open disconnected WaitNamedPipeA for ever cancelled: 1, 0 error 995
+open DisconnectNamedPipe again: 0 error 233
+open reconnect ConnectNamedPipe before the client: waits
+open reconnecting WaitNamedPipeA default: 1 error 57005
+open reconnecting WaitNamedPipeA 1 ms: 1 error 57005
+open reconnecting WaitNamedPipeA for ever: 1 error 57005
+open reconnecting CreateFileA: 1 error 0
+open reconnect ConnectNamedPipe: 1 error 57005
+open reconnected client WriteFile: 1 error 57005 count 3
+open reconnected server ReadFile: 1 error 57005 count 3 bytes 'abc'
+open reconnected ConnectNamedPipe: 0 error 535
+open early client CreateFileA: 1 error 0
+open early client ConnectNamedPipe: 0 error 535
+open both closed CreateFileA: 0 error 2
+open server closed CreateFileA: 0 error 2
+open server closed NtOpenFile: status C0000034 handle untouched information 55555555
+open server closed NtCreateFile: status C0000034 handle untouched information 55555555
+open server closed WaitNamedPipeA default: 0 error 2
+open server closed WaitNamedPipeA 1 ms: 0 error 2
+open server closed WaitNamedPipeA for ever: 0 error 2
+open server closed client ReadFile: 0 error 109 count 0
+open server closed client WriteFile: 0 error 232 count 0
+open create again: 1 error 0
+ov create: 1 error 0
+ov listening ConnectNamedPipe: 0 error 997 event 0 (was 1) internal 103
+ov listening ConnectNamedPipe GetOverlappedResult: 0 error 996 count AAAA
+ov listening CreateFileA: 1 error 0
+ov listening then the client: event 1, GetOverlappedResult 1 error 0 count 0 internal 0
+ov connected ConnectNamedPipe: 0 error 535 event 0 (was 0) internal 103
+ov connected ConnectNamedPipe GetOverlappedResult: 0 error 996 count AAAA
+ov connected ConnectNamedPipe event set: 0 error 535 event 0 (was 1) internal 103
+ov connected ConnectNamedPipe event set GetOverlappedResult: 0 error 996 count AAAA
+ov client closed ConnectNamedPipe: 0 error 232 event 0 (was 0) internal 103
+ov client closed ConnectNamedPipe GetOverlappedResult: 0 error 996 count AAAA
+ov DisconnectNamedPipe: 1 error 57005
+ov disconnected ConnectNamedPipe: 0 error 997 event 0 (was 0) internal 103
+ov disconnected ConnectNamedPipe GetOverlappedResult: 0 error 996 count AAAA
+ov CancelIo: 1 error 57005
+ov cancelled: event 1, GetOverlappedResult 0 error 995 count 0 internal C0000120
+ov cancelled CreateFileA: 1 error 0
+ov again ConnectNamedPipe: 0 error 535 event 0 (was 0) internal 103
+ov again ConnectNamedPipe GetOverlappedResult: 0 error 996 count AAAA
+ov again CreateFileA: 0 error 231
+ov again then the client: event 0, GetOverlappedResult 0 error 996 count AAAA internal 103
+ov not listening CreateFileA: 0 error 231
+ov last ConnectNamedPipe: 0 error 997 event 0 (was 0) internal 103
+ov last ConnectNamedPipe GetOverlappedResult: 0 error 996 count AAAA
+ov closed while pending: event 1 internal C000014B
+ov early client CreateFileA: 1 error 0
+ov early client ConnectNamedPipe: 0 error 535 event 0 (was 0) internal 103
+ov early client ConnectNamedPipe GetOverlappedResult: 0 error 996 count AAAA
+ov early client ConnectNamedPipe event set: 0 error 535 event 0 (was 1) internal 103
+ov early client ConnectNamedPipe event set GetOverlappedResult: 0 error 996 count AAAA
+inst no name: 0 error 3
+inst empty name: 0 error 3
+inst a name that is no pipe's: 0 error 123
+inst the pipes' folder alone: 0 error 123
+inst no instances: 0 error 87
+inst 256 instances: 0 error 87
+inst 255 instances: 1 error 0
+inst no access: 0 error 87
+inst sizes 0: 1 error 0
+inst one of 1: 1 error 0
+inst two of 1: 0 error 231
+inst two of 1 asking for 2: 0 error 231
+inst two of 1, inbound: 0 error 231
+inst two of 1, first instance flag: 0 error 231
+inst one of 1 client: 1 error 0
+inst two of 1, the first connected: 0 error 231
+inst one of 1 again, the old client open: 1 error 0
+inst one of 2: 1 error 0
+inst two of 2: 1 error 183
+inst three of 2: 0 error 231
+inst three of 2 asking for 3: 0 error 231
+inst two of 2 again: 1 error 183
+inst second the same: 1 error 183
+inst second the same info: 1 flags 1 out 1024 in 1024 instances 4
+inst second asking for 1: 1 error 183
+inst second asking for 1 info: 1 flags 1 out 1024 in 1024 instances 4
+inst second asking for 2: 1 error 183
+inst second asking for 2 info: 1 flags 1 out 1024 in 1024 instances 4
+inst second asking for 8: 1 error 183
+inst second asking for 8 info: 1 flags 1 out 1024 in 1024 instances 4
+inst second asking for 255: 1 error 183
+inst second asking for 255 info: 1 flags 1 out 1024 in 1024 instances 4
+inst second asking for 0: 0 error 87
+inst second inbound of duplex: 0 error 5
+inst second outbound of duplex: 0 error 5
+inst second duplex of inbound: 0 error 5
+inst second outbound of inbound: 0 error 5
+inst second message type of byte: 1 error 183
+inst second message type of byte info: 1 flags 1 out 1024 in 1024 instances 4
+inst second byte type of message: 1 error 183
+inst second byte type of message info: 1 flags 5 out 1024 in 1024 instances 4
+inst second message read mode of message: 1 error 183
+inst second message read mode of message info: 1 flags 5 out 1024 in 1024 instances 4
+inst second no wait: 1 error 183
+inst second no wait info: 1 flags 1 out 1024 in 1024 instances 4
+inst second overlapped: 1 error 183
+inst second overlapped info: 1 flags 1 out 1024 in 1024 instances 4
+inst second other sizes: 1 error 183
+inst second other sizes info: 1 flags 1 out 100 in 5000 instances 4
+inst second other timeout: 1 error 183
+inst second other timeout info: 1 flags 1 out 1024 in 1024 instances 4
+inst second first instance flag: 0 error 5
+inst second reject remote clients: 1 error 183
+inst second reject remote clients info: 1 flags 1 out 1024 in 1024 instances 4
+call transact client: 1 error 0
+call transact, byte read mode: 0 error 230 count AAAA bytes ''
+call busy CallNamedPipeA: 0 error 231 count AAAA bytes ''
+call byte CallNamedPipeA: 0 error 87 count AAAA bytes ''
+call byte transact client: 1 error 0
+call byte transact: 0 error 230 count AAAA bytes ''
+exits conin return: ended, exit code 41
+exits conin exit: ended, exit code 42
+exits conin terminate: ended, exit code 43
+exits conin thread: runs on, exit code 259
+exits conrc return: ended, exit code 41
+exits conrc exit: ended, exit code 42
+exits conrc terminate: ended, exit code 43
+exits pipe return: ended, exit code 41
+exits pipe exit: ended, exit code 42
+exits pipe terminate: ended, exit code 43
+exits connect return: ended, exit code 41
+exits connect exit: ended, exit code 42
+exits connect terminate: ended, exit code 43
+exits waitpipe return: ended, exit code 41
+exits waitpipe exit: ended, exit code 42
+exits waitpipe terminate: ended, exit code 43
+exits event return: ended, exit code 41
+exits event exit: ended, exit code 42
+exits event terminate: ended, exit code 43
+exits event thread: runs on, exit code 259
+exits short thread: ended, exit code 45
+ctrl same group child d, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+ctrl same group child d, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 1 Break 0
+ctrl same group child d, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+ctrl same group child d, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 1
+ctrl same group child e, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+ctrl same group child e, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 1 Break 0
+ctrl same group child e, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+ctrl same group child e, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 1
+ctrl same group child h, Ctrl+C to group 0: 1 error 57005, child ended 17, sender saw C 1 Break 0
+ctrl same group child h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 1 Break 0
+ctrl same group child h, Ctrl+Break to group 0: 1 error 57005, child ended 47, sender saw C 0 Break 1
+ctrl same group child h, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 1
+ctrl new group child d, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+ctrl new group child d, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+ctrl new group child d, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+ctrl new group child d, Ctrl+Break to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+ctrl new group child e, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+ctrl new group child e, Ctrl+C to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+ctrl new group child e, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+ctrl new group child e, Ctrl+Break to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+ctrl new group child h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+ctrl new group child h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+ctrl new group child h, Ctrl+Break to group 0: 1 error 57005, child ended 47, sender saw C 0 Break 1
+ctrl new group child h, Ctrl+Break to group the child: 1 error 57005, child ended 47, sender saw C 0 Break 0
+ctrl same group child i, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+ctrl same group child i, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+ctrl same group child d, Ctrl+C to group nothing's: 0 error 87, child ended 7, sender saw C 0 Break 0
+ctrl same group child d, Ctrl+Break to group nothing's: 0 error 87, child ended 7, sender saw C 0 Break 0
+ctrl same group child d (parent ignored Ctrl+C), Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+ctrl same group child e (parent ignored Ctrl+C), Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+ctrl same group child d (parent ignored Ctrl+C), Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+ctrl event 2: 0 error 87
+ctrl event 7: 0 error 87
+ctrl2 a child to its parent's id: child 107, its sibling 7, their parent saw Break 0
+ctrl2 the parent to its own id: 0 error 87, child 7, the parent saw Break 0
+ctrl2 the parent to a group's leader: 1 error 57005, leader 47, its sibling 7, their parent saw Break 0
+ctrl2 a leader to its own group: leader 47, its sibling 7, their parent saw Break 0
