@@ -7,7 +7,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{no_word, pointer_only};
+use super::pointer_only;
 use crate::win32::gui2261b_lines::{api, both, c_hex, windows, windows_for, Sparse};
 use crate::win32::user::{fetch_filtered, post, MessageFilter};
 use crate::win32::{ApiContext, GuestMemory, GuestMessage, GuestWindow};
@@ -76,7 +76,6 @@ fn get_window_word_has_no_procedure_or_parent() {
             let word = api(&ctx, &mut m, U32, "GetWindowWord", &[WINDOW, index as u32]);
             assert_eq!(format!("zero={} err={:#x}", u32::from(word == 0), ctx.shared.borrow().last_error), windows(&format!("winlong GetWindowWord {name}")));
         }
-        assert!(no_word(-4i32 as u32) && !no_word(-6i32 as u32) && !no_word(-12i32 as u32));
     }
 }
 

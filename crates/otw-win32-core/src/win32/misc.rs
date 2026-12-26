@@ -771,17 +771,9 @@ pub fn dispatch(
             _ => 12,
         },
         "ExcludeUpdateRgn" => 1, // NULLREGION
-        // (The procedure and the parent are no words, #2261.)
-        "GetWindowWord" if crate::win32::user::long_index::no_word(args[1]) => {
-            ctx.shared.borrow_mut().last_error = crate::win32::user::long_index::ERROR_INVALID_INDEX;
-            0
-        }
-        "GetWindowWord" => call(ctx, memory, "USER32.dll", "GetWindowLongA", &args[..2]) & 0xFFFF,
-        "SetWindowWord" => {
-            let old = call(ctx, memory, "USER32.dll", "GetWindowLongA", &args[..2]);
-            call(ctx, memory, "USER32.dll", "SetWindowLongA", &[args[0], args[1], (old & 0xFFFF_0000) | (args[2] & 0xFFFF)]);
-            old & 0xFFFF
-        }
+        // (The words Windows reaches, #2261, #2366.)
+        "GetWindowWord" => crate::win32::user::long_index::get_word(ctx, args[0], args[1]),
+        "SetWindowWord" => crate::win32::user::long_index::set_word(ctx, args[0], args[1], args[2]),
         "DdeFreeDataHandle" | "DdeUnaccessData" => 1,
         "DdeAccessData" | "DdeGetLastError" => 0,
         // (The other WNet functions are the redirector's, #479:
