@@ -100,6 +100,40 @@ pub(super) fn lit_colour(selection: Option<u32>, state: u32) -> Option<u32> {
     selection.or_else(|| (state & LVIS_DROPHILITED != 0).then(|| crate::win32::gdi::sys_color(13)))
 }
 
+/// How a report's subitem (not the first column's) is a drop target:
+/// the state its cell is highlighted by with LVS_EX_FULLROWSELECT, and
+/// whether its text alone is highlighted without it (#2396; Windows
+/// Server 2025, `scripts/windows-oracle/lv2398.c` "drop", run
+/// 51933430720, both versions). `answered`: LVIS_DROPHILITED of what the
+/// parent answered for the subitem itself, under a callback mask that
+/// has the bit (`drawn_subitem`).
+///
+/// * A list that keeps the state draws its subitems plain ("kept-text"
+///   row 4: "2-59", the label alone), and with LVS_EX_FULLROWSELECT as
+///   the item (#2378).
+/// * Under the mask the subitem goes by its own answer: its text is on
+///   the highlight colour when the answer says so ("callback-text" row
+///   4: "2-59 150-187"; `subitem_drop_rect`) and plain when the parent
+///   answers the state for subitem 0 alone ("callback-sub0-text":
+///   "2-59"); with LVS_EX_FULLROWSELECT its whole cell
+///   ("fullrow-callback-text": "2-230"; "fullrow-callback-sub0-text":
+///   "2-150", the first column alone).
+pub(super) fn subitem_lit(full_row: bool, item_state: u32, answered: Option<u32>) -> (u32, bool) {
+    match answered {
+        None => (if full_row { item_state } else { 0 }, false),
+        Some(bits) if full_row => (item_state & !LVIS_DROPHILITED | bits & LVIS_DROPHILITED, false),
+        Some(bits) => (0, bits & LVIS_DROPHILITED != 0),
+    }
+}
+
+/// The highlight under a drop target subitem's text: from its cell's
+/// left edge to 12 past its text's width, the row high, inside the cell
+/// (lv2398.c "drop": "150-187" for "sub4", "150-193" for "sub12",
+/// "150-190" for the parent's "cb4.1", in a column from 150 to 230).
+pub(super) fn subitem_drop_rect(cell: crate::win32::gfx::Rect, text_width: i32) -> crate::win32::gfx::Rect {
+    crate::win32::gfx::Rect::new(cell.left, cell.top, (cell.left + text_width + 12).min(cell.right), cell.bottom)
+}
+
 /// Image list `list`'s ILC_* flags, and the image `state`'s overlay
 /// bits name in it (INDEXTOOVERLAYMASK: overlay 1 to 4, the image
 /// ImageList_SetOverlayImage gave it), if any.

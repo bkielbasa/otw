@@ -114,15 +114,17 @@ pub(super) fn drawn_row(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
 /// the parent keeps it (`callback`), and under a callback mask the
 /// state with it, of every subitem ("sub 1 mask 9 max 260 statemask
 /// ff00"; "sub 1 mask 8 max -1 statemask ff00" of a text the list
-/// keeps). The text given, None for the list's own.
-pub(super) fn drawn_subitem(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, callback: bool) -> Option<Vec<u16>> {
+/// keeps). The text given, None for the list's own; and, when the mask
+/// has LVIS_DROPHILITED, that bit of the answer: the subitem is drawn a
+/// drop target by its own answer (`subitem_lit`, #2396).
+pub(super) fn drawn_subitem(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, callback: bool) -> (Option<Vec<u16>>, Option<u32>) {
     let state_mask = callback_mask(ctx, hwnd);
     let mask = if callback { LVIF_TEXT } else { 0 } | if state_mask != 0 { LVIF_STATE } else { 0 };
     if mask == 0 {
-        return None;
+        return (None, None);
     }
     let asked = ask_row(ctx, memory, hwnd, index, sub, mask, state_mask, DRAWN_TEXT);
-    callback.then_some(asked.text)
+    (callback.then_some(asked.text), (state_mask & LVIS_DROPHILITED != 0).then_some(asked.state & LVIS_DROPHILITED))
 }
 
 /// The rows a report shows, as LVN_ODCACHEHINT names them: the top one

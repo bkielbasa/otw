@@ -143,7 +143,7 @@ pub(super) fn images(ctx: &ApiContext, handle: u32, size: i32, flags: u32) -> u3
 /// images, thirteen items "Item N" of `STATES` (items 10 and 11 of image
 /// 3); `masked`: under the callback mask f0c, the parent keeping those
 /// bits.
-fn look(ptr_size: u32, v6: bool, name: &str, style: u32, masked: bool) -> (ApiContext, Program, u32) {
+pub(super) fn look(ptr_size: u32, v6: bool, name: &str, style: u32, masked: bool) -> (ApiContext, Program, u32) {
     let view = style & 3;
     let (ctx, mut program, first) = program_list(ptr_size, view);
     ctx.shared.borrow_mut().uxtheme.themed = v6;
@@ -212,7 +212,7 @@ fn look(ptr_size: u32, v6: bool, name: &str, style: u32, masked: bool) -> (ApiCo
 }
 
 /// The list's client pixels of a rectangle, as painted, row by row.
-fn painted(ctx: &ApiContext, list: u32, [left, top, right, bottom]: [i32; 4]) -> Vec<Vec<u32>> {
+pub(super) fn painted(ctx: &ApiContext, list: u32, [left, top, right, bottom]: [i32; 4]) -> Vec<Vec<u32>> {
     let mut shared = ctx.shared.borrow_mut();
     let (ox, oy) = user::with_painter(&mut shared, list, true, |p| (p.ox, p.oy)).unwrap();
     let surface = shared.gdi.surfaces.get(&PARENT).unwrap();

@@ -1159,8 +1159,11 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 let cd_cell = report_draw_rect(themed, layout.explorer, cell, (sub == 0).then_some(rects.icon.left));
                 // (Under a callback mask the state is asked with each
                 // subitem: `drawn_subitem`.)
+                let mut answered = None;
                 if sub != 0 && sub < columns {
-                    if let Some(value) = drawn_subitem(ctx, memory, hwnd, index, sub, item.is_callback(sub)) {
+                    let (value, state) = drawn_subitem(ctx, memory, hwnd, index, sub, item.is_callback(sub));
+                    answered = state;
+                    if let Some(value) = value {
                         if item.texts.len() <= sub {
                             item.texts.resize(sub + 1, Vec::new());
                         }
@@ -1202,7 +1205,11 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 // either (#1318; lv1318 "Vreport O S16 d1 E h2 f1 x2":
                 // 98..126 white, the subitem's cell 100..123 among them).
                 let covered = theme_selection.is_some();
-                let highlight = lit_colour(row_highlight(first, full_row, selected, focused, show_always), if first || full_row { item.state } else { 0 }).filter(|_| !layout.explorer);
+                // (A subitem a drop target by its own answer under a
+                // callback mask: `subitem_lit`, #2396.)
+                let (lit_state, lit_text) = if first { (item.state, false) } else { subitem_lit(full_row, item.state, answered) };
+                let highlight = lit_colour(row_highlight(first, full_row, selected, focused, show_always), lit_state).filter(|_| !layout.explorer);
+                let drop_text = (lit_text && highlight.is_none() && !layout.explorer).then(|| subitem_drop_rect(cell, cell_font.width(item.texts.get(sub).map_or(&[][..], |t| &t[..]))));
                 // (Version 6's Explorer theme fills each cell 2 short of
                 // its right, lv1318 "Vreport O S16 d1 E h2" 20..97 and
                 // 100..121 in columns of 100 and 24.)
@@ -1223,6 +1230,9 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                         // `report_selection_rect`.)
                         if let Some(colour) = highlight {
                             p.fill(if !first { cell } else if full_row { label_cell } else { rects.text }, colour);
+                        }
+                        if let Some(at) = drop_text {
+                            p.fill(at, sys_color(13));
                         }
                         if !first {
                             return;
@@ -1249,7 +1259,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                     });
                 }
                 // (On the highlight colour, a drop target's too.)
-                let highlighted = highlight == Some(sys_color(13));
+                let highlighted = highlight == Some(sys_color(13)) || drop_text.is_some();
                 // (A highlighted cell's text is the highlight text colour, or
                 // with LVS_SHOWSELALWAYS and no focus the window text colour,
                 // the parent's colour or not: #1329, lv1329 "y1 r1 f0 x1" and

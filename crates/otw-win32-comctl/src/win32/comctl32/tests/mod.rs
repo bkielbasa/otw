@@ -76,6 +76,7 @@ mod list_2356;
 mod list_2378;
 mod list_2377;
 mod list_2395;
+mod list_2396;
 mod list_2398;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
@@ -273,6 +274,9 @@ struct Program {
     /// `iItem & 7`, every bit of it whatever the stateMask, as lv2356.c's
     /// parent (#2356).
     item_states: [u32; 8],
+    /// That state answered for subitem 0 alone, 0 for the others
+    /// (lv2398.c's "-sub0" parents, #2396).
+    first_states: bool,
     /// LVN_ODFINDITEM's answer, and those seen: iStart, the flags and
     /// the text (#2357).
     found: u32,
@@ -290,7 +294,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new(), item_states: [0; 8], found: 0, finds: Vec::new(), search_answer: None }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new(), item_states: [0; 8], first_states: false, found: 0, finds: Vec::new(), search_answer: None }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -591,7 +595,7 @@ impl GuestMemory for Program {
                 let state_mask = if mask & 8 != 0 { lvitem.get32(self, 4) } else { 0 };
                 self.asked_states.push(state_mask);
                 if mask & 8 != 0 {
-                    let state = self.item_states[index as usize & 7];
+                    let state = if self.first_states && sub != 0 { 0 } else { self.item_states[index as usize & 7] };
                     lvitem.set(self, 3, state);
                 }
                 let (text, image, extra) = self.dispinfo.clone();

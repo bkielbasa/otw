@@ -241,7 +241,7 @@ fn kept_report(ptr_size: u32, v6: bool, ex_style: u32) -> (ApiContext, Program, 
 }
 
 /// LVM_SETITEMTEXTW.
-fn set_text(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, sub: u32, text: &str) {
+pub(super) fn set_text(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, sub: u32, text: &str) {
     let (at, buffer) = (0x5_1000, 0x5_2000);
     program.write_bytes(buffer, &crate::win32::nt6::testing::wide(text)).unwrap();
     let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVITEM, at);

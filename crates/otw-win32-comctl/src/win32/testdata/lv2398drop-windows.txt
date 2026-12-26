@@ -1,0 +1,44 @@
+# scripts/windows-oracle/lv2398.c, section "drop", comctl32 5.82, Windows Server 2025 x64, GitHub Actions run 51933430720 (2026-12-26, branch ci-2398): six of its lists, each one's picture without the focus (with it the lines are the same). Without what the parent is asked.
+drop:
+  create kept-text
+  picture kept-text without the focus 416 x 326:
+    highlight row0 0 19 230 36: pixels 0
+    highlight row3 0 70 230 87: pixels 0
+    highlight row4 0 87 230 104: 2-59 pixels 649
+    highlight row9 0 172 230 189: 2-59 pixels 651
+    highlight row12 0 223 230 240: 18-65 pixels 604
+  create callback
+  picture callback without the focus 416 x 326:
+    highlight row0 0 19 230 36: pixels 0
+    highlight row3 0 70 230 87: pixels 0
+    highlight row4 0 87 230 104: 2-59 150-190 pixels 1187
+    highlight row9 0 172 230 189: 2-59 150-190 pixels 1190
+    highlight row12 0 223 230 240: 18-65 150-196 pixels 1224
+  create callback-text
+  picture callback-text without the focus 416 x 326:
+    highlight row0 0 19 230 36: pixels 0
+    highlight row3 0 70 230 87: pixels 0
+    highlight row4 0 87 230 104: 2-59 150-187 pixels 1137
+    highlight row9 0 172 230 189: 2-59 150-187 pixels 1140
+    highlight row12 0 223 230 240: 18-65 150-193 pixels 1174
+  create callback-sub0-text
+  picture callback-sub0-text without the focus 416 x 326:
+    highlight row0 0 19 230 36: pixels 0
+    highlight row3 0 70 230 87: pixels 0
+    highlight row4 0 87 230 104: 2-59 pixels 649
+    highlight row9 0 172 230 189: 2-59 pixels 651
+    highlight row12 0 223 230 240: 18-65 pixels 604
+  create fullrow-callback-text
+  picture fullrow-callback-text without the focus 416 x 326:
+    highlight row0 0 21 230 38: pixels 0
+    highlight row3 0 72 230 89: pixels 0
+    highlight row4 0 89 230 106: 2-230 pixels 3415
+    highlight row9 0 174 230 191: 2-230 pixels 3418
+    highlight row12 0 225 230 242: 18-230 pixels 3248
+  create fullrow-callback-sub0-text
+  picture fullrow-callback-sub0-t without the focus 416 x 326:
+    highlight row0 0 21 230 38: pixels 0
+    highlight row3 0 72 230 89: pixels 0
+    highlight row4 0 89 230 106: 2-150 pixels 2196
+    highlight row9 0 174 230 191: 2-150 pixels 2198
+    highlight row12 0 225 230 242: 18-150 pixels 2049

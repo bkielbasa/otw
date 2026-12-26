@@ -1,0 +1,44 @@
+# scripts/windows-oracle/lv2398.c, section "drop", comctl32 6.16 (ctl2222v6.rc's manifest), Windows Server 2025 x64, GitHub Actions run 51933430720 (2026-12-26, branch ci-2398): six of its lists, each one's picture without the focus (with it the lines are the same). Without what the parent is asked.
+drop:
+  create kept-text
+  picture kept-text without the focus 416 x 326:
+    highlight row0 0 24 230 43: pixels 0
+    highlight row3 0 81 230 100: pixels 0
+    highlight row4 0 100 230 119: 4-61 pixels 731
+    highlight row9 0 195 230 214: 4-61 pixels 733
+    highlight row12 0 252 230 271: 20-67 pixels 698
+  create callback
+  picture callback without the focus 416 x 326:
+    highlight row0 0 24 230 43: pixels 0
+    highlight row3 0 81 230 100: pixels 0
+    highlight row4 0 100 230 119: 4-61 150-190 pixels 1349
+    highlight row9 0 195 230 214: 4-61 150-190 pixels 1352
+    highlight row12 0 252 230 271: 20-67 150-196 pixels 1410
+  create callback-text
+  picture callback-text without the focus 416 x 326:
+    highlight row0 0 24 230 43: pixels 0
+    highlight row3 0 81 230 100: pixels 0
+    highlight row4 0 100 230 119: 4-61 150-187 pixels 1294
+    highlight row9 0 195 230 214: 4-61 150-187 pixels 1296
+    highlight row12 0 252 230 271: 20-67 150-193 pixels 1354
+  create callback-sub0-text
+  picture callback-sub0-text without the focus 416 x 326:
+    highlight row0 0 24 230 43: pixels 0
+    highlight row3 0 81 230 100: pixels 0
+    highlight row4 0 100 230 119: 4-61 pixels 731
+    highlight row9 0 195 230 214: 4-61 pixels 733
+    highlight row12 0 252 230 271: 20-67 pixels 698
+  create fullrow-callback-text
+  picture fullrow-callback-text without the focus 416 x 326:
+    highlight row0 0 24 230 43: pixels 0
+    highlight row3 0 81 230 100: pixels 0
+    highlight row4 0 100 230 119: 4-230 pixels 3801
+    highlight row9 0 195 230 214: 4-230 pixels 3804
+    highlight row12 0 252 230 271: 20-230 pixels 3634
+  create fullrow-callback-sub0-text
+  picture fullrow-callback-sub0-t without the focus 416 x 326:
+    highlight row0 0 24 230 43: pixels 0
+    highlight row3 0 81 230 100: pixels 0
+    highlight row4 0 100 230 119: 4-150 pixels 2422
+    highlight row9 0 195 230 214: 4-150 pixels 2424
+    highlight row12 0 252 230 271: 20-150 pixels 2275
