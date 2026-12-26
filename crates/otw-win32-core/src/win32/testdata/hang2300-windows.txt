@@ -1,0 +1,102 @@
+# What Windows Server 2025 answered scripts/windows-oracle/hang2300.c (x86 build), GitHub Actions run
+# 51865890983 (2026-12-25); Server 2022 answered the same, and the x64 build the same without the `step` lines.
+# OTW's own measurement; a selection: the console's lines, the byte pipe's, the other pipes' listening lines, the
+# steps and the raised exceptions (57005 and AAAA: not set; 5555: the size's slot as it was).
+con open: in=1 out=1 error 0
+con GetFileType in: 2 error 57005
+con GetFileSize in: FFFFFFFF error 1
+con GetFileSize high in: FFFFFFFF high AAAA error 1
+con GetFileSizeEx in: 0 size 5555 error 1
+con SetFilePointer in: 0 error 57005
+con SetFilePointerEx in: 1 error 57005
+con SetEndOfFile in: 0 error 1
+con FlushFileBuffers in: 1 error 57005
+con GetFileInformationByHandle in: 0 error 1
+con LockFile in: 0 error 1
+con GetConsoleMode in: 1 mode 1F7 error 57005
+con GetFileType out: 2 error 57005
+con GetFileSize out: FFFFFFFF error 1
+con GetFileSize high out: FFFFFFFF high AAAA error 1
+con GetFileSizeEx out: 0 size 5555 error 1
+con SetFilePointer out: 0 error 57005
+con SetFilePointerEx out: 1 error 57005
+con SetEndOfFile out: 0 error 1
+con FlushFileBuffers out: 0 error 6
+con GetFileInformationByHandle out: 0 error 1
+con LockFile out: 0 error 1
+con GetConsoleMode out: 1 mode 7 error 57005
+conread open: in=1 error 0
+conread events waiting: 1 0
+conread ReadFile huge: 0 error 998 count 0
+conread ReadConsoleA huge: 0 error 998 count AAAA
+conread ReadFile from output: 0 error 6 count 0
+conread WriteFile to input: 0 error 6 count 0
+conread ReadFile no buffer: 0 error 998 count 0
+conread ReadFile no bytes: 0 error 35 count 0
+conread ReadFile 16: blocked
+pipe byte create: 1 error 0
+pipe byte listening WriteFile: 0 error 536 count 0
+pipe byte listening WriteFile no bytes: 0 error 536 count 0
+pipe byte listening ReadFile: 0 error 536 count 0
+pipe byte listening ReadFile no bytes: 0 error 536 count 0
+pipe byte listening PeekNamedPipe: 0 error 230 count AAAA available AAAA left AAAA
+pipe byte listening FlushFileBuffers: 1 error 57005
+pipe byte listening GetNamedPipeHandleState: 1 error 57005 state 0 instances 1
+pipe byte listening GetFileSize: 0 error 57005
+pipe byte client: 1 error 0
+pipe byte client WriteFile: 1 error 57005 count 3
+pipe byte client closed with data WriteFile: 0 error 232 count 0
+pipe byte client closed with data WriteFile no bytes: 0 error 232 count 0
+pipe byte client closed with data ReadFile: 1 error 57005 count 3
+pipe byte client closed with data ReadFile no bytes: 0 error 109 count 0
+pipe byte client closed with data PeekNamedPipe: 0 error 109 count AAAA available AAAA left AAAA
+pipe byte client closed with data FlushFileBuffers: 1 error 57005
+pipe byte client closed with data GetNamedPipeHandleState: 1 error 57005 state 0 instances 1
+pipe byte client closed with data GetFileSize: 0 error 57005
+pipe byte client closed WriteFile: 0 error 232 count 0
+pipe byte client closed WriteFile no bytes: 0 error 232 count 0
+pipe byte client closed ReadFile: 0 error 109 count 0
+pipe byte client closed ReadFile no bytes: 0 error 109 count 0
+pipe byte client closed PeekNamedPipe: 0 error 109 count AAAA available AAAA left AAAA
+pipe byte client closed FlushFileBuffers: 1 error 57005
+pipe byte client closed GetNamedPipeHandleState: 1 error 57005 state 0 instances 1
+pipe byte client closed GetFileSize: 0 error 57005
+pipe byte DisconnectNamedPipe: 1 error 57005
+pipe byte disconnected WriteFile: 0 error 233 count 0
+pipe byte disconnected WriteFile no bytes: 0 error 233 count 0
+pipe byte disconnected ReadFile: 0 error 233 count 0
+pipe byte disconnected ReadFile no bytes: 0 error 233 count 0
+pipe byte disconnected PeekNamedPipe: 0 error 230 count AAAA available AAAA left AAAA
+pipe byte disconnected FlushFileBuffers: 1 error 57005
+pipe byte disconnected GetNamedPipeHandleState: 1 error 57005 state 0 instances 1
+pipe byte disconnected GetFileSize: 0 error 57005
+pipe message listening WriteFile: 0 error 536 count 0
+pipe message listening WriteFile no bytes: 0 error 536 count 0
+pipe message listening ReadFile: 0 error 536 count 0
+pipe message listening ReadFile no bytes: 0 error 536 count 0
+pipe message listening PeekNamedPipe: 0 error 230 count AAAA available AAAA left AAAA
+pipe nowait listening WriteFile: 0 error 536 count 0
+pipe nowait listening WriteFile no bytes: 0 error 536 count 0
+pipe nowait listening ReadFile: 0 error 536 count 0
+pipe nowait listening ReadFile no bytes: 0 error 536 count 0
+pipe nowait listening PeekNamedPipe: 0 error 230 count AAAA available AAAA left AAAA
+pipe overlapped listening WriteFile: 0 error 536 count 0
+pipe overlapped listening WriteFile no bytes: 0 error 536 count 0
+pipe overlapped listening ReadFile: 0 error 536 count 0
+pipe overlapped listening ReadFile no bytes: 0 error 536 count 0
+pipe overlapped listening PeekNamedPipe: 0 error 230 count AAAA available AAAA left AAAA
+pipe inbound listening WriteFile: 0 error 5 count 0
+pipe outbound listening ReadFile: 0 error 5 count 0
+step 1: code 80000004 flags 0 params 0 address=eip 1 eip-after-popfd 1 trap 0 dr6 0 dr7 0 contextflags 1007F
+step: 1 exceptions for one trap flag
+step 2: code 80000004 flags 0 params 0 address=eip 1 eip-after-popfd 2 trap 0 dr6 0 dr7 0 contextflags 1007F
+step 3: code 80000004 flags 0 params 0 address=eip 1 eip-after-popfd 3 trap 0 dr6 0 dr7 0 contextflags 1007F
+step 4: code 80000004 flags 0 params 0 address=eip 1 eip-after-popfd 4 trap 0 dr6 0 dr7 0 contextflags 1007F
+step 5: code 80000004 flags 0 params 0 address=eip 1 eip-after-popfd 5 trap 0 dr6 0 dr7 0 contextflags 1007F
+step: 5 exceptions when the handler sets it again four times
+raise 1: code 80000004 flags 0 params 0 address +1 pc +1 trap 0 dr6 0 dr7 0
+raise F1: 1 exceptions
+raise 2: code 80000004 flags 0 params 0 address +2 pc +2 trap 0 dr6 0 dr7 0
+raise F1, then the trap flag: 2 exceptions
+raise 1: code C0000005 flags 0 params 2 address +0 pc +0 trap 0 dr6 0 dr7 0
+raise int 1: 1 exceptions

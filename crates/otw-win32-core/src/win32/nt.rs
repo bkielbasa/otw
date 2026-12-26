@@ -29,7 +29,7 @@ mod exports;
 pub mod win32u;
 mod security;
 mod remote;
-mod own_memory;
+pub(crate) mod own_memory;
 mod thread_info;
 #[cfg(test)]
 pub(crate) mod thread_info_tests;

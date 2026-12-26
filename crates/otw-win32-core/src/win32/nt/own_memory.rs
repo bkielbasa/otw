@@ -94,6 +94,26 @@ fn region(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, scratch: u32)
     Some(Region { end: base.saturating_add(length), state, protect })
 }
 
+/// Whether every page of the `size` bytes at `address` is committed and
+/// may be used, as VirtualQuery tells them: not one that is free,
+/// reserved, no-access or a guard page, nor one past the address space.
+/// For a caller that must know before it waits for something to put
+/// there (`console::unusable`, #2300).
+pub(crate) fn committed(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> bool {
+    let top = if memory.ptr_size() == 8 { 1 << 47 } else { 1 << 32 };
+    let Some(end) = address.checked_add(size).filter(|&end| end <= top) else { return false };
+    let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(48) else { return true };
+    let mut at = address;
+    while at < end {
+        match region(ctx, memory, at, scratch) {
+            Some(Region { end: next, state, protect }) if state == MEM_COMMIT && protect & (PAGE_NOACCESS | PAGE_GUARD) == 0 && next > at => at = next,
+            _ => break,
+        }
+    }
+    ctx.shared.borrow_mut().heap.free(scratch);
+    at >= end
+}
+
 /// Write `bytes` at `to` a page at a time: how many were written before
 /// the first page that took none.
 fn write_pages(memory: &mut dyn GuestMemory, to: u64, bytes: &[u8]) -> u64 {

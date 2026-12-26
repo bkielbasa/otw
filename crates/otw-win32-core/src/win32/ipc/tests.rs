@@ -575,6 +575,9 @@ fn a_blocking_pipe_call_ends_when_its_process_does() {
     memory.limit = 1000;
     assert_eq!(wide(call(&server, &mut memory, "ConnectNamedPipe", &[pipe as u64, 0])), 0, "the connect gave up");
     assert_eq!(server.shared.borrow().last_error, ERROR_OPERATION_ABORTED);
+    // (A client, so that the read waits: a listening end refuses it at
+    // once, #2300.)
+    assert_ne!(wide(call(&server, &mut memory, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0, 0])) as u32, u32::MAX);
     memory.looks.set(0);
     assert_eq!(wide(call(&server, &mut memory, "ReadFile", &[pipe as u64, 0x600, 16, 0x610, 0])), 0, "the read gave up");
     assert_eq!(server.shared.borrow().last_error, ERROR_OPERATION_ABORTED);

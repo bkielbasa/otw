@@ -241,6 +241,27 @@ fn replay(wide: bool) {
     p.read("readonly source", readonly, 0x10, true);
 }
 
+/// #2300: what a console read looks at before it waits.
+#[test]
+fn committed_memory_is_told_from_reserved_free_and_guarded_memory() {
+    for wide in [true, false] {
+        let mut p = Process::new(wide);
+        let large = p.alloc(0, 0x20_0000, MEM_COMMIT | MEM_RESERVE, READWRITE);
+        assert!(super::committed(&p.ctx, &mut p.m, large, 0x20_0000), "two megabytes, committed");
+        assert!(super::committed(&p.ctx, &mut p.m, large + 0x800, 0x1000));
+        // Half of it reserved only.
+        let region = p.alloc(0, 0x20_0000, MEM_RESERVE, NOACCESS);
+        assert_eq!(p.alloc(region, 0x10_0000, MEM_COMMIT, READWRITE), region);
+        assert!(super::committed(&p.ctx, &mut p.m, region, 0x10_0000));
+        assert!(!super::committed(&p.ctx, &mut p.m, region, 0x10_0001));
+        // A guard page in it, and a range past the address space.
+        p.protect(large + 0x10_0000, PAGE, READWRITE | GUARD);
+        assert!(!super::committed(&p.ctx, &mut p.m, large, 0x20_0000));
+        assert!(!super::committed(&p.ctx, &mut p.m, large, 0xFFFF_FFFF_FFFF_0000));
+        assert_eq!(super::committed(&p.ctx, &mut p.m, large, 0xFFFF_FF80), false, "more than is there");
+    }
+}
+
 #[test]
 fn a_64_bit_process_reads_and_writes_its_own_memory_as_windows_does() {
     replay(true);

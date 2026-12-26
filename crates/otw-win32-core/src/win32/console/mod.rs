@@ -34,6 +34,7 @@ pub mod host;
 pub mod input;
 pub mod pseudo;
 pub mod screen;
+mod unusable;
 pub mod vt;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -1656,6 +1657,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
+        "ReadConsoleA" | "ReadConsoleW" if input_of(p(0)).is_some() && unusable::refused(ctx, memory, name, a) => ok(0),
         "ReadConsoleA" | "ReadConsoleW" => {
             // (handle, buffer, characters, &read, control)
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
@@ -2360,6 +2362,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         }
                     }
                 }
+                "ReadFile" if matches!(target, Target::Input(_)) && unusable::refused(ctx, memory, name, a) => ok(0),
                 "ReadFile" => match read_bytes(ctx, memory, handle, p(2) as usize)? {
                     Ok(bytes) => {
                         let _ = memory.write_bytes_at(arg(1), &bytes);

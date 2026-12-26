@@ -223,15 +223,14 @@ pub(super) fn put((pipe, side): (u64, usize), bytes: &[u8], stalled: Stalled) ->
         if p.closed[to] {
             return Err(ERROR_NO_DATA);
         }
-        if p.mode[side] & message::PIPE_NOWAIT != 0 {
-            // A server end no client has come to: ERROR_PIPE_LISTENING
-            // (`pipe1518.c cn-nowait-none-write`, #1543).
-            if listening(p, side) {
-                return Err(ERROR_PIPE_LISTENING);
-            }
-            if !p.fits(to, bytes.len()) {
-                return Ok(Put::Done(0));
-            }
+        // A server end no client has come to: ERROR_PIPE_LISTENING
+        // (`pipe1518.c cn-nowait-none-write`, #1543), in wait mode too:
+        // nothing is kept for a client to come (`hang2300.c`, #2300).
+        if listening(p, side) {
+            return Err(ERROR_PIPE_LISTENING);
+        }
+        if p.mode[side] & message::PIPE_NOWAIT != 0 && !p.fits(to, bytes.len()) {
+            return Ok(Put::Done(0));
         }
         if !p.waiting(to) {
             p.written[to] = Some(std::time::Instant::now());

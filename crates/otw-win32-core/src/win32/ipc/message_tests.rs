@@ -1081,6 +1081,8 @@ fn a_transaction_is_answered_by_another_process() {
             let s = wide(call(&ctx, &mut m, "CreateNamedPipeA", &[0x100, 3, MSG, 4, 512, 512, 0, 0]));
             assert_ne!(s as u32, u32::MAX);
             ready.send(()).unwrap();
+            // (The client first: a listening end reads nothing, #2300.)
+            call(&ctx, &mut m, "ConnectNamedPipe", &[s, 0]);
             assert_eq!(wide(call(&ctx, &mut m, "ReadFile", &[s, 0x200, 64, 0x300, 0])), 1);
             let n = m.read_u32(0x300).unwrap();
             let mut reply = b"R:".to_vec();
@@ -1133,6 +1135,8 @@ fn call_named_pipe_transacts_once_with_another_process() {
         for _ in 0..2 {
             let s = wide(call(&ctx, &mut m, "CreateNamedPipeA", &[0x100, 3, MSG, 4, 512, 512, 0, 0]));
             ready.send(()).unwrap();
+            // (The client first: a listening end reads nothing, #2300.)
+            call(&ctx, &mut m, "ConnectNamedPipe", &[s, 0]);
             assert_eq!(wide(call(&ctx, &mut m, "ReadFile", &[s, 0x200, 64, 0x300, 0])), 1);
             m.write_bytes(0x400, b"R:q").unwrap();
             assert_eq!(wide(call(&ctx, &mut m, "WriteFile", &[s, 0x400, 3, 0x300, 0])), 1);

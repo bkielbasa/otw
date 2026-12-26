@@ -248,9 +248,9 @@ fn take_locked(pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>
         if p.closed[1 - side] || p.closed[side] {
             return Some(Err(ERROR_BROKEN_PIPE));
         }
-        if !peek && p.mode[side] & message::PIPE_NOWAIT != 0 {
+        if !peek && (p.mode[side] & message::PIPE_NOWAIT != 0 || quota::listening(p, side)) {
             // (A server end no client came to: ERROR_PIPE_LISTENING,
-            // `pipe1518.c cn-nowait-none-read`, #1543.)
+            // `pipe1518.c cn-nowait-none-read`, #1543; in wait mode too, #2300.)
             return Some(Err(if quota::listening(p, side) { quota::ERROR_PIPE_LISTENING } else { ERROR_NO_DATA }));
         }
         None
@@ -1341,9 +1341,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // copied (#1518). No pipe: `not_pipe`'s error, the outputs
             // untouched (#1851).
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Control), 0) };
-            // (A PIPE_NOWAIT server end no client came to: ERROR_BAD_PIPE,
-            // its outputs untouched, `pipe1518.c cn-nowait-none-peek`.)
-            if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.mode[side] & message::PIPE_NOWAIT != 0 && quota::listening(p, side))) {
+            // (A server end no client came to: ERROR_BAD_PIPE, its outputs
+            // untouched, `pipe1518.c cn-nowait-none-peek`; any mode, #2300.)
+            if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| quota::listening(p, side))) {
                 return fail(ERROR_BAD_PIPE, 0);
             }
             if let Some(code) = disconnect::query_error(pipe, side, true) {
@@ -2896,6 +2896,8 @@ mod mailslot_high_tests;
 mod pipe_high_tests;
 #[cfg(test)]
 mod libuv2131_tests;
+#[cfg(test)]
+mod listening_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]
