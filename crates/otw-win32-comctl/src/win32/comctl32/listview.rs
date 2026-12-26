@@ -32,6 +32,8 @@ pub(super) const LIST_COLUMN: i32 = 96;
 pub(super) const LVS_AUTOARRANGE: u32 = 0x100;
 pub(super) const LVS_ALIGNLEFT: u32 = 0x800;
 pub(super) const LVS_EX_CHECKBOXES: u32 = 0x4;
+/// Lines between a report's rows and columns (`grid_lines`, #2325).
+pub(super) const LVS_EX_GRIDLINES: u32 = 0x1;
 /// LVCOLUMN's fmt: where a column's texts go (#606).
 pub(super) const LVCFMT_RIGHT: u32 = 0x1;
 pub(super) const LVCFMT_CENTER: u32 = 0x2;

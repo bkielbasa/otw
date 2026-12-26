@@ -1213,6 +1213,22 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 ask(memory, CDDS_ITEMPOSTPAINT, last, spec, 0);
             }
         }
+        // LVS_EX_GRIDLINES' lines, over the rows (`grid_lines`): none
+        // for a parent that answers CDRF_SKIPDEFAULT to the first
+        // stage, all of them where it answers that to every item, and
+        // before the last stage (lv2325.c "grid").
+        if with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_GRIDLINES != 0) {
+            let (uprights, levels) = grid_lines(&layout, (width, height));
+            let mut shared = ctx.shared.borrow_mut();
+            user::with_painter(&mut shared, hwnd, true, |p| {
+                for x in uprights {
+                    p.fill(Rect::new(x, 0, x + 1, height), sys_color(15));
+                }
+                for y in levels {
+                    p.fill(Rect::new(0, y, width, y + 1), sys_color(15));
+                }
+            });
+        }
     }
     if flags & CDRF_NOTIFYPOSTPAINT != 0 {
         ask(memory, CDDS_POSTPAINT, client, (0, 0, 0), 0);

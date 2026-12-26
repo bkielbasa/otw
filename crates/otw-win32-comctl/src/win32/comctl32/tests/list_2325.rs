@@ -8,14 +8,17 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::list_columns::list_pixel;
 use super::list_icons::{image_list_of, lv_origin, lv_position, lv_rect, set_position, sized_list};
 use super::*;
+use crate::win32::gdi::sys_color;
 use crate::win32::header::{CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
 use crate::win32::listselect::{list_page, nearest_towards, page_towards, VK_DOWN, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP};
 
 const V5: &str = include_str!("../../testdata/lv2325-windows.txt");
 const V6: &str = include_str!("../../testdata/lv2325v6-windows.txt");
 
+const LVS_EX_GRIDLINES: u32 = 1;
 const KEYS: [u32; 6] = [VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_PRIOR, VK_NEXT];
 
 fn numbers(text: &str) -> Vec<i32> {
@@ -45,6 +48,137 @@ fn set_state(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, sta
         view.set(program, field, value);
     }
     assert_eq!(listview_proc(ctx, program, list, 0x102B, index, item), 1);
+}
+
+/// The dump `tag` of the probe's list `name`: the client area's size
+/// and, for each run of rows, the x of its pixels in COLOR_BTNFACE.
+fn dump(oracle: &str, name: &str, tag: &str) -> ((i32, i32), Vec<(i32, i32, Vec<bool>)>) {
+    let mut lines = section(oracle, "grid:").skip_while(|l| *l != format!("  list {name}")).skip(1).skip_while(|l| !l.starts_with(&format!("  grid {tag} ")));
+    let heading = numbers(&lines.next().unwrap_or_else(|| panic!("{name}: {tag}"))[tag.len() + 7..]);
+    let rows = lines
+        .take_while(|l| l.starts_with("    y "))
+        .map(|l| {
+            let (ys, runs) = l[6..].split_once(": ").unwrap();
+            let ys = numbers(&ys.replace('-', " "));
+            let face = runs.split(' ').flat_map(|run| core::iter::repeat_n(run.starts_with('F'), run[1..].parse().unwrap())).collect();
+            (ys[0], ys[1], face)
+        })
+        .collect();
+    ((heading[0], heading[1]), rows)
+}
+
+/// The probe's `grid_list`: a report of three columns (`widths`; one
+/// under 0: not made), small images of `images` (0: none), `items`
+/// items, and LVS_EX_GRIDLINES.
+fn grid_list(ptr_size: u32, v6: bool, style: u32, images: i32, items: usize, widths: [i32; 3]) -> (ApiContext, Program, u32) {
+    let (ctx, mut program, list) = list_of(ptr_size, v6, LVS_REPORT | style, 320);
+    let columns: Vec<(&str, i32)> = widths.iter().filter(|w| **w >= 0).map(|w| ("", *w)).collect();
+    fill(&ctx, &mut program, list, &columns, &[]);
+    if images != 0 {
+        listview_proc(&ctx, &mut program, list, 0x1003, 1, image_list_of(&ctx, 0x00A1_0010, images));
+    }
+    listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_GRIDLINES, LVS_EX_GRIDLINES);
+    fill(&ctx, &mut program, list, &[], &vec!["  "; items]);
+    (ctx, program, list)
+}
+
+/// The list painted has COLOR_BTNFACE where the dump has it and nowhere
+/// else, from row `from` down (the header's band is the header's).
+fn assert_lines(ctx: &ApiContext, program: &mut Program, list: u32, (size, rows): &((i32, i32), Vec<(i32, i32, Vec<bool>)>), from: i32, what: &str) {
+    listview_proc(ctx, program, list, 0x000F, 0, 0);
+    assert_eq!(client_size(ctx, list), *size, "{what}: the client area");
+    let face = sys_color(15);
+    for (first, last, wanted) in rows {
+        assert_eq!(wanted.len() as i32, size.0, "{what}");
+        for y in (*first..=*last).filter(|y| *y >= from) {
+            let got: Vec<bool> = (0..size.0).map(|x| list_pixel(ctx, list, x, y) == face).collect();
+            let differs = (0..wanted.len()).find(|&x| got[x] != wanted[x]);
+            assert_eq!(differs, None, "{what}: row {y} (rows {first} to {last}), x of the first pixel that differs");
+        }
+    }
+}
+
+/// #2325: LVS_EX_GRIDLINES draws a report's lines in COLOR_BTNFACE: an
+/// upright one a pixel wide at each column's right edge (scrolled with
+/// the columns; one for two columns that end at the same place), from
+/// the client area's top to its bottom, and a level one across the whole
+/// client area under each row's place, items or not, down to the
+/// bottom: the first a pixel above the rows (20 under version 5's
+/// header, 23 under version 6's; 1 and 18 with no header), then a row
+/// apart (17 and 19; 33 with images of 32). Rows scrolled stay where
+/// they are. The row cut by the client area's bottom is drawn.
+#[test]
+fn a_reports_grid_lines_are_where_windows_draws_them() {
+    for (oracle, v6) in [(V5, false), (V6, true)] {
+        let rows_top = if v6 { 23 } else { 20 };
+        for ptr_size in [4, 8] {
+            let what = |name: &str| format!("{name}, {ptr_size} {v6}");
+            let (ctx, mut program, list) = grid_list(ptr_size, v6, 0, 16, 3, [100, 60, 80]);
+            assert_lines(&ctx, &mut program, list, &dump(oracle, "images of 16, 3 items", "as made"), rows_top, &what("as made"));
+            // The style taken away: no line left.
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_GRIDLINES, 0);
+            assert_lines(&ctx, &mut program, list, &dump(oracle, "images of 16, 3 items", "the style taken away"), rows_top, &what("taken away"));
+
+            let (ctx, mut program, list) = grid_list(ptr_size, v6, LVS_NOCOLUMNHEADER, 16, 3, [100, 60, 80]);
+            assert_lines(&ctx, &mut program, list, &dump(oracle, "no header", "as made"), 0, &what("no header"));
+
+            let (ctx, mut program, list) = grid_list(ptr_size, v6, 0, 32, 3, [100, 60, 80]);
+            assert_lines(&ctx, &mut program, list, &dump(oracle, "images of 32", "as made"), rows_top, &what("images of 32"));
+
+            if !v6 {
+                let (ctx, mut program, list) = grid_list(ptr_size, v6, 0, 16, 3, [100, 0, 80]);
+                assert_lines(&ctx, &mut program, list, &dump(oracle, "a column of no width", "as made"), rows_top, &what("no width"));
+
+                let (ctx, mut program, list) = grid_list(ptr_size, v6, 0, 16, 30, [100, 60, 80]);
+                listview_proc(&ctx, &mut program, list, 0x1014, 0, 40);
+                assert_eq!(listview_proc(&ctx, &mut program, list, 0x1027, 0, 0), 2, "scrolled by whole rows");
+                assert_lines(&ctx, &mut program, list, &dump(oracle, "30 items", "scrolled down by 40"), rows_top, &what("scrolled down"));
+
+                let (ctx, mut program, list) = grid_list(ptr_size, v6, 0, 16, 3, [200, 200, 80]);
+                listview_proc(&ctx, &mut program, list, 0x1014, 30, 0);
+                assert_lines(&ctx, &mut program, list, &dump(oracle, "wide columns", "scrolled across by 30"), rows_top, &what("scrolled across"));
+
+                // A list view has none.
+                let (ctx, mut program, list) = grid_list(ptr_size, v6, 0, 16, 3, [100, 60, 80]);
+                {
+                    let mut shared = ctx.shared.borrow_mut();
+                    let window = shared.gui.window_mut(list).unwrap();
+                    window.style = window.style & !3 | LVS_LIST;
+                }
+                assert_lines(&ctx, &mut program, list, &dump(oracle, "to the other views", "list view"), 0, &what("list view"));
+            }
+        }
+    }
+}
+
+/// A parent that answers CDRF_SKIPDEFAULT to the first stage of the
+/// custom drawing gets no grid line (lv2325.c "the first stage answered
+/// CDRF_SKIPDEFAULT": every pixel the window's colour).
+#[test]
+fn a_report_the_parent_draws_all_of_has_no_grid_lines() {
+    for (oracle, v6) in [(V5, false), (V6, true)] {
+        let (_, rows) = dump(oracle, "images of 16, 3 items", "the first stage answered CDRF_SKIPDEFAULT");
+        assert!(rows.iter().all(|(_, _, face)| !face.contains(&true)));
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = grid_list(ptr_size, v6, 0, 16, 3, [100, 60, 80]);
+            program.draw_answers.insert(CDDS_PREPAINT, crate::win32::header::CDRF_SKIPDEFAULT);
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            let face = sys_color(15);
+            for y in 24..196 {
+                assert!((0..316).all(|x| list_pixel(&ctx, list, x, y) != face), "{ptr_size} {v6}: row {y}");
+            }
+        }
+    }
+}
+
+/// The pure rule: the lines of a layout (`grid_lines`).
+#[test]
+fn grid_lines_are_the_columns_right_edges_and_a_line_above_each_row() {
+    let lines = |left: i32, rows_top: i32, size: (i32, i32)| grid_lines_of([100, 0, 80].into_iter(), left, rows_top, 17, size);
+    assert_eq!(lines(0, 21, (316, 60)), (vec![100, 100, 180], vec![20, 37, 54]));
+    assert_eq!(lines(30, 2, (160, 40)).0, vec![70, 70, 150]);
+    assert_eq!(lines(30, 2, (150, 40)), (vec![70, 70], vec![1, 18, 35]));
+    assert_eq!(lines(0, 0, (50, 40)), (vec![], vec![16, 33]));
 }
 
 /// A key section's lists: the items' places and, for each item, where

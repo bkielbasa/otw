@@ -237,6 +237,46 @@ pub(super) fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<
     }
 }
 
+/// LVS_EX_GRIDLINES' lines in a client area of `size`: the x of each
+/// upright one and the y of each level one, a pixel thick, in
+/// COLOR_BTNFACE, drawn over the rows (a selected row's highlight and
+/// the focus rectangle too), in both versions of comctl32.
+///
+/// Windows (#2325; `scripts/windows-oracle/lv2325.c` "grid", run
+/// 51869346725, `testdata/lv2325-windows.txt` and
+/// `lv2325v6-windows.txt`, columns of 100, 60 and 80 in a client area of
+/// 316 x 196): an upright line at each column's right edge, the first
+/// pixel after it, less what is scrolled out at the left (100, 160 and
+/// 240; 170 scrolled across by 30; one at 180 after a column of no
+/// width), from the client's top to its bottom, under the header and
+/// below the last item too; a level line across the whole client area
+/// (past the last column) on the pixel above the first row and then
+/// every row's height down to the client's bottom, items there or not
+/// (version 5, rows of 17 from 21: 20, 37, 54 ... 190; version 6, rows
+/// of 19 from 24: 23, 42 ... 194; with LVS_NOCOLUMNHEADER 1, 18 ... in
+/// version 5, whose rows start 2 down, and 18, 37 ... in version 6,
+/// whose first line would be above the client). Rows of 33 (images of
+/// 32) have theirs 33 apart. The rows scroll by whole rows, so the
+/// lines stay where they are. No lines in the other views.
+pub(super) fn grid_lines(layout: &ReportLayout, size: (i32, i32)) -> (Vec<i32>, Vec<i32>) {
+    let widths = layout.order.iter().filter_map(|&index| Some(layout.columns.get(index)?.1));
+    grid_lines_of(widths, layout.left, layout.header + layout.gap, layout.row_height, size)
+}
+
+/// [`grid_lines`] of columns of `widths`, left to right, scrolled
+/// `left` across, over rows of `row_height` from `rows_top` down.
+pub(super) fn grid_lines_of(widths: impl Iterator<Item = i32>, left: i32, rows_top: i32, row_height: i32, (width, height): (i32, i32)) -> (Vec<i32>, Vec<i32>) {
+    let mut right = -left;
+    let uprights = widths
+        .filter_map(|column| {
+            right += column;
+            (0..width).contains(&right).then_some(right)
+        })
+        .collect();
+    let levels = (0..).map(|row| rows_top - 1 + row * row_height.max(1)).take_while(|&y| y < height).filter(|&y| y >= 0).collect();
+    (uprights, levels)
+}
+
 /// What LVM_SUBITEMHITTEST finds of a report's subitem `sub` (a column
 /// after the first) at x: LVHT_ONITEMICON from its cell's left to as
 /// far as the small images are wide, LVHT_ONITEMLABEL after it (#1265;
