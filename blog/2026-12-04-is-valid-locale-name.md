@@ -48,8 +48,13 @@ index and for a bad one.
 
 ## IsValidLocaleName: "valid" needs a list
 
-`IsValidLocaleName(L"pl-PL")` is TRUE; `IsValidLocaleName(L"pl_PL")` and
-`IsValidLocaleName(L"xx-YY")` are FALSE. A function that said TRUE to
+`IsValidLocaleName(L"pl-PL")` is TRUE. (Correction: this post first said
+that `IsValidLocaleName(L"pl_PL")` and `IsValidLocaleName(L"xx-YY")` are
+FALSE, which is wrong: measured later on Windows Server 2025 and 2022
+(2026-12-25), both are TRUE: `pl_PL` is taken as `pl-PL`, and
+any well-formed name is a valid locale there, with the identifier `0x1000`.
+What Windows refuses is a name that is not well formed, such as one with a
+space in it.) A function that said TRUE to
 everything would let a program pick a locale Windows would have refused,
 and one that knew only `en-US` would push every non-English user to a
 fallback. OTW had neither the list nor the data: `LocaleNameToLCID` answered
