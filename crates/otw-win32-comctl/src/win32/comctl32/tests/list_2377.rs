@@ -106,7 +106,7 @@ fn told(program: &mut Program) -> Vec<String> {
 }
 
 /// The keyboard focus given to the list, or taken from it.
-fn focus(ctx: &ApiContext, program: &mut Program, list: u32, given: bool) {
+pub(super) fn focus(ctx: &ApiContext, program: &mut Program, list: u32, given: bool) {
     ctx.shared.borrow_mut().gui.focus_hwnd = if given { list } else { PARENT };
     send(ctx, program, list, if given { 0x0007 } else { 0x0008 }, PARENT, 0);
 }
@@ -124,37 +124,7 @@ fn fresh(ptr_size: u32, v6: bool, part: &Part) -> (ApiContext, Program, u32) {
     };
     let owner = part.section == "virtual";
     let style = view | LVS_SHOWSELALWAYS | if part.name == "single" { LVS_SINGLESEL } else { 0 } | if owner { LVS_OWNERDATA } else { 0 };
-    let (ctx, mut program, first) = program_list(ptr_size, 0);
-    ctx.shared.borrow_mut().uxtheme.themed = v6;
-    ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
-    let list = sized_list(&ctx, &mut program, style, 320, 200);
-    fill(&ctx, &mut program, list, &[("Name", 200)], &[]);
-    if owner {
-        assert_eq!(listview_proc(&ctx, &mut program, list, 0x102F, COUNT, 0), 1);
-        program.dispinfo = ("cb".into(), 0, 0);
-    } else {
-        for index in 0..COUNT {
-            let text = match index {
-                0..=13 => TEXTS[index as usize].map(String::from),
-                44 => Some("zebra".to_string()),
-                _ => Some(format!("item{index}")),
-            };
-            let (at, buffer) = (0x5_1000, 0x5_2000);
-            if let Some(text) = &text {
-                program.write_bytes(buffer, &crate::win32::nt6::testing::wide(text)).unwrap();
-            }
-            let item = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, at);
-            for (field, value) in [(0, 1), (1, index), (2, 0), (5, if text.is_some() { buffer } else { u32::MAX })] {
-                item.set(&mut program, field, value);
-            }
-            assert_eq!(listview_proc(&ctx, &mut program, list, 0x104D, 0, at), index);
-        }
-        program.dispinfo = ("cb11.0".into(), 0, 0);
-    }
-    focus(&ctx, &mut program, list, true);
-    if part.start >= 0 {
-        set_item_state(&ctx, &mut program, list, part.start as u32, 3, 3);
-    }
+    let (ctx, mut program, list) = probe_list(ptr_size, v6, style, COUNT, 200, part.start);
     // The parts' own: three items selected; Shift held; the keyboard
     // focus elsewhere; the parent's answer to LVN_INCREMENTALSEARCH.
     match part.name {
@@ -170,10 +140,51 @@ fn fresh(ptr_size: u32, v6: bool, part: &Part) -> (ApiContext, Program, u32) {
     (ctx, program, list)
 }
 
+/// The probes' list (lv2377.c and lv2398.c `fresh`) of `style`
+/// (LVS_OWNERDATA: the parent's items), 320 wide and `height` high with
+/// a client edge, a column of 200, `count` items, the keyboard focus,
+/// and item `start` focused and selected (-1: none).
+pub(super) fn probe_list(ptr_size: u32, v6: bool, style: u32, count: u32, height: i32, start: i32) -> (ApiContext, Program, u32) {
+    let owner = style & LVS_OWNERDATA != 0;
+    let (ctx, mut program, first) = program_list(ptr_size, 0);
+    ctx.shared.borrow_mut().uxtheme.themed = v6;
+    ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+    let list = sized_list(&ctx, &mut program, style, 320, height);
+    fill(&ctx, &mut program, list, &[("Name", 200)], &[]);
+    if owner {
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x102F, count, 0), 1);
+        program.dispinfo = ("cb".into(), 0, 0);
+    } else {
+        for index in 0..count {
+            let text = match index {
+                0..=13 => TEXTS[index as usize].map(String::from),
+                last if last == count - 1 => Some("zebra".to_string()),
+                _ => Some(format!("item{index}")),
+            };
+            let (at, buffer) = (0x5_1000, 0x5_2000);
+            if let Some(text) = &text {
+                program.write_bytes(buffer, &crate::win32::nt6::testing::wide(text)).unwrap();
+            }
+            let item = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, at);
+            for (field, value) in [(0, 1), (1, index), (2, 0), (5, if text.is_some() { buffer } else { u32::MAX })] {
+                item.set(&mut program, field, value);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x104D, 0, at), index);
+        }
+        program.dispinfo = ("cb11.0".into(), 0, 0);
+    }
+    focus(&ctx, &mut program, list, true);
+    if start >= 0 {
+        set_item_state(&ctx, &mut program, list, start as u32, 3, 3);
+    }
+    told(&mut program);
+    (ctx, program, list)
+}
+
 /// The list's state as the probe's `report` prints it: the focused
 /// item, the selected ones, the selection mark, the top index and, in
 /// the views that are no report, the focused item's bounds.
-fn state(ctx: &ApiContext, program: &mut Program, list: u32, place: bool) -> String {
+pub(super) fn state(ctx: &ApiContext, program: &mut Program, list: u32, place: bool) -> String {
     let focused = listview_proc(ctx, program, list, 0x100C, u32::MAX, 1) as i32;
     let mut selected = String::new();
     let mut at = u32::MAX;
@@ -250,12 +261,10 @@ fn replay(ptr_size: u32, v6: bool, part: &Part) -> Vec<String> {
         let hint = |note: &str| if odd_hint && note.starts_with("LVN_ODCACHEHINT") { "LVN_ODCACHEHINT".to_string() } else { note.to_string() };
         let theirs: Vec<String> = step.notes.iter().copied().filter(|n| compared(n)).map(hint).collect();
         let ours: Vec<String> = told(program).into_iter().filter(|n| compared(n)).map(|n| hint(&n)).collect();
-        // (Known, #2398: Windows' click on the focused, selected item's
-        // label here told of no change; OTW's deselects and selects it.
-        // What the click tells is left out: the step is here for the
-        // string, which goes on after it.)
-        let click = step.line.starts_with("click ");
-        if ours != theirs && !click {
+        // (The click on the focused, selected item's label tells of no
+        // change: the item is selected again when the double-click time
+        // is over, #2398, `list_2398`.)
+        if ours != theirs {
             wrong.push(format!("{what}: {}:\n  Windows: {theirs:#?}\n  OTW: {ours:#?}", step.line));
         }
         let ours = state(&ctx, program, list, !report);

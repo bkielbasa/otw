@@ -454,19 +454,61 @@ pub(super) fn keep_pressed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
 /// Whether a click on item `index`'s label is selected again after
 /// NM_CLICK (`reselect`), as Windows' list (lv1237, lv1243): when the list
 /// had the keyboard focus and the item was selected (version 6: and
-/// focused) before the click; not after a click on its image or state
-/// image.
-pub(super) fn reselects(had_focus: bool, on_label: bool, state_before: u32, version_6: bool) -> bool {
+/// focused, and the only one selected: lv2398.c "click", "real-many")
+/// before the click; not after a click on its image or state image.
+/// Not at once: when the wait for a double click is over, by the timer
+/// that edits the label of a list with LVS_EDITLABELS (#2398; lv2398.c
+/// "click": NM_CLICK, then nothing until the list's WM_TIMER 42 half a
+/// second later, then "new 0 old 2" and "new 3 old 1", however the click
+/// came: sent, posted or real, the pointer over the item or not).
+pub(super) fn reselects(had_focus: bool, on_label: bool, state_before: u32, version_6: bool, others_selected: bool) -> bool {
     let wanted = if version_6 { LVIS_SELECTED | LVIS_FOCUSED } else { LVIS_SELECTED };
-    had_focus && on_label && state_before & wanted == wanted
+    had_focus && on_label && state_before & wanted == wanted && !(version_6 && others_selected)
 }
 
-/// After NM_CLICK of a press on a selected item's label (`reselects`):
-/// it is selected alone, as Windows' (lv1237, lv1243: a second
-/// click on a selected item's label deselects it, "new 0 old 2", and
-/// selects it again, "new 3 old 1").
-pub(super) fn reselect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
-    set_selection(ctx, memory, hwnd, index);
+/// The item the timer of a click on item `clicked`'s label (`reselects`)
+/// selects again, `focused` being the focused item when it comes
+/// (lv2398.c "after"): version 5 the focused item, whichever it is by
+/// then ("char-found": item 5 after "c" went there; "state-other");
+/// version 6 the item clicked while it still has the focus (nothing
+/// after a character, a key or LVM_SETITEMSTATE moved the focus).
+pub(super) fn reselected(version_6: bool, clicked: usize, focused: Option<usize>) -> Option<usize> {
+    focused.filter(|&item| !version_6 || item == clicked)
+}
+
+/// What forgets the click whose timer `reselects` started, in version 5
+/// (lv2398.c "after": no change after "delete", "delete-other", "bar"
+/// and "right"; version 6 selects again after each of them): an item
+/// deleted, WM_VSCROLL, the right button. Another click and a double
+/// click forget it in both. Characters, keys, the focus going and
+/// coming, LVM_SETITEMSTATE and LVM_ENSUREVISIBLE do not. (A list with
+/// LVS_EDITLABELS, whose timer edits the label, was not measured: it
+/// keeps its click.)
+pub(super) fn forget_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let editable = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0);
+    if ctx.shared.borrow().uxtheme.themed || editable {
+        return;
+    }
+    with_list(ctx, hwnd, |list| list.slow_click = None);
+    edit_timer(ctx, memory, hwnd, false);
+}
+
+/// When the timer of a click on a selected item's label comes
+/// (`reselects`, `reselected`): the item is selected alone, as Windows'
+/// (lv1237, lv1243, lv2398: "new 0 old 2" and "new 3 old 1"; one not
+/// selected any more "new 3 old 1" alone; with others selected by then,
+/// each deselected first). `clicked`: the item the click was on.
+pub(super) fn reselect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, clicked: usize) {
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    if let Some(index) = reselected(themed, clicked, focused_item(ctx, hwnd)) {
+        // (The selection mark stays: "state-other", "mark 2" still with
+        // item 5 selected again.)
+        let mark = with_list(ctx, hwnd, |list| list.mark);
+        set_selection(ctx, memory, hwnd, index);
+        if is_window(ctx, hwnd) {
+            with_list(ctx, hwnd, |list| list.mark = mark);
+        }
+    }
 }
 
 /// A key moved to item `index` (Space: on it), as Windows' list selects

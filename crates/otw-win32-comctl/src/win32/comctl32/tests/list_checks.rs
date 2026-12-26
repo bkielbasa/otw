@@ -244,6 +244,9 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                     listview_proc(&ctx, program, lv, 0x0203, 1, point);
                     listview_proc(&ctx, program, lv, 0x0202, 0, point);
                 }
+                // (The double-click time the probe waits out after each:
+                // the list's timer of a click on a selected label, #2398.)
+                listview_proc(&ctx, program, lv, 0x0113, super::super::listview_header::EDIT_TIMER, 0);
                 pending = Some((step.to_string(), Vec::new(), told_by_otw(program)));
                 clicks += 1;
                 continue;

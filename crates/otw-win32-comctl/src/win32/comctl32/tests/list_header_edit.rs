@@ -364,7 +364,8 @@ fn f2_and_a_slow_second_click_edit_a_label() {
         // The second: the timer, then the edit.
         send(&ctx, &mut program, list, 0x0201, 1, on_label);
         send(&ctx, &mut program, list, 0x0202, 0, on_label);
-        assert_eq!(timer(&ctx), editable);
+        // (Without LVS_EDITLABELS too: it selects the item again, #2398.)
+        assert!(timer(&ctx));
         send(&ctx, &mut program, list, 0x0113, EDIT_TIMER, 0);
         assert!(!timer(&ctx));
         let edit = listview_proc(&ctx, &mut program, list, 0x1018, 0, 0);
@@ -382,9 +383,11 @@ fn f2_and_a_slow_second_click_edit_a_label() {
         assert_eq!(listview_proc(&ctx, &mut program, list, 0x1018, 0, 0), 0);
         // Let go off the label: no edit.
         send(&ctx, &mut program, list, 0x0201, 1, on_label);
-        assert_eq!(timer(&ctx), editable);
+        assert!(timer(&ctx));
         send(&ctx, &mut program, list, 0x0202, 0, at(second.right + 20, second.top + 3));
-        assert!(!timer(&ctx));
+        // (A list without LVS_EDITLABELS selects the item again all the
+        // same: lv2398.c "up-off", #2398.)
+        assert_eq!(timer(&ctx), !editable);
         // WinForms keeps WM_LBUTTONUP from the list (Windows' list
         // takes it in WM_LBUTTONDOWN's loop): the press alone is the
         // second click.

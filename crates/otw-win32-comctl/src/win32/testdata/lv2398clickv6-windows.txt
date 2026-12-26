@@ -1,0 +1,140 @@
+# scripts/windows-oracle/lv2398.c, sections "click" and "after", comctl32 6.16 (ctl2222v6.rc's manifest), Windows Server 2025 x64, GitHub Actions run 51933430720 (2026-12-26, branch ci-2398): the parts that are not version 5's (lv2398click-windows.txt) but for where the click is, and three that are. Without the LVN_ITEMCHANGING lines, the search's, the focus's, the mouse's and LVN_BEGINSCROLL and LVN_ENDSCROLL; "msg WM_TIMER 42" is the list's own timer coming.
+click:
+  create real from 2
+  click real pointer over at 10 71
+    notify real NM_CLICK item 2 sub 0 pt 10 71 keys 0
+    -> focus 2 selected 2 mark 2 top 0
+  later
+    msg WM_TIMER 42
+    notify real LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify real LVN_ITEMCHANGED item 2 sub 0 new 3 old 1
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    -> focus 2 selected 2 mark 2 top 0
+  create real-many from 2
+  click real pointer over at 10 71
+    notify real-many LVN_ITEMCHANGED item 1 sub 0 new 0 old 2
+    notify real-many LVN_ITEMCHANGED item 3 sub 0 new 0 old 2
+    notify real-many NM_CLICK item 2 sub 0 pt 10 71 keys 0
+    -> focus 2 selected 2 mark 2 top 0
+  later
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    -> focus 2 selected 2 mark 2 top 0
+  create real-edit from 2
+  click real pointer over at 10 71
+    notify real-edit NM_CLICK item 2 sub 0 pt 10 71 keys 0
+    -> focus 2 selected 2 mark 2 top 0
+  later
+    msg WM_TIMER 42
+    notify real-edit LVN_BEGINLABELEDITA
+    -> focus 2 selected 2 mark 2 top 0
+  char 'l'
+    -> focus 2 selected 2 mark 2 top 0
+after:
+  create nothing from 2
+  click sent item 2 at 10 71
+    notify nothing NM_CLICK item 2 sub 0 pt 10 71 keys 0
+    -> focus 2 selected 2 mark 2 top 0
+  later
+    msg WM_TIMER 42
+    notify nothing LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify nothing LVN_ITEMCHANGED item 2 sub 0 new 3 old 1
+    -> focus 2 selected 2 mark 2 top 0
+  create char-found from 2
+  click sent item 2 at 10 71
+    notify char-found NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  char 'c'
+    notify char-found LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify char-found LVN_ITEMCHANGED item 2 sub 0 new 0 old 1
+    notify char-found LVN_ITEMCHANGED item 5 sub 0 new 3 old 0
+    -> focus 5 selected 5 mark 5 top 0
+    -> focus 5 selected 5 mark 5 top 0
+  later
+    msg WM_TIMER 42
+    -> focus 5 selected 5 mark 5 top 0
+  create key-down from 2
+  click sent item 2 at 10 71
+    notify key-down NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  key-down key 40
+    notify key-down LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify key-down LVN_ITEMCHANGED item 2 sub 0 new 0 old 1
+    notify key-down LVN_ITEMCHANGED item 3 sub 0 new 3 old 0
+    -> focus 3 selected 3 mark 3 top 0
+  later
+    -> focus 3 selected 3 mark 3 top 0
+  create click-other from 2
+  click sent item 2 at 10 71
+    notify click-other NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  click sent item 4 at 10 109
+    notify click-other LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify click-other LVN_ITEMCHANGED item 2 sub 0 new 0 old 1
+    notify click-other LVN_ITEMCHANGED item 4 sub 0 new 3 old 0
+    notify click-other NM_CLICK item 4 sub 0 pt 10 109 keys 0
+    -> focus 4 selected 4 mark 4 top 0
+  later
+    msg WM_TIMER 42
+    -> focus 4 selected 4 mark 4 top 0
+  create state-other from 2
+  click sent item 2 at 10 71
+    notify state-other NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  LVM_SETITEMSTATE 5 focused and selected
+    notify state-other LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify state-other LVN_ITEMCHANGED item 2 sub 0 new 0 old 1
+    notify state-other LVN_ITEMCHANGED item 5 sub 0 new 3 old 0
+    -> focus 5 selected 5 mark 2 top 0
+  later
+    msg WM_TIMER 42
+    -> focus 5 selected 5 mark 2 top 0
+  create state-off from 2
+  click sent item 2 at 10 71
+    notify state-off NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  LVM_SETITEMSTATE 2 not selected
+    notify state-off LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    -> focus 2 selected - mark 2 top 0
+  later
+    msg WM_TIMER 42
+    notify state-off LVN_ITEMCHANGED item 2 sub 0 new 3 old 1
+    -> focus 2 selected 2 mark 2 top 0
+  create delete from 2
+  click sent item 2 at 10 71
+    notify delete NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  LVM_DELETEITEM 2
+    notify delete LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify delete LVN_ITEMCHANGED item 2 sub 0 new 0 old 1
+    notify delete LVN_ITEMCHANGED item 3 sub 0 new 1 old 0
+    -> focus 2 selected - mark 2 top 0
+  later
+    msg WM_TIMER 42
+    notify delete LVN_ITEMCHANGED item 2 sub 0 new 3 old 1
+    -> focus 2 selected 2 mark 2 top 0
+  create delete-other from 2
+  click sent item 2 at 10 71
+    notify delete-other NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  LVM_DELETEITEM 0
+    -> focus 1 selected 1 mark 1 top 0
+  later
+    msg WM_TIMER 42
+    -> focus 1 selected 1 mark 1 top 0
+  create bar from 2
+  click sent item 2 at 10 71
+    notify bar NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  WM_VSCROLL SB_LINEDOWN
+    -> focus 2 selected 2 mark 2 top 1
+  later
+    msg WM_TIMER 42
+    notify bar LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify bar LVN_ITEMCHANGED item 2 sub 0 new 3 old 1
+    -> focus 2 selected 2 mark 2 top 1
+  create right from 2
+  click sent item 2 at 10 71
+    notify right NM_CLICK item 2 sub 0 pt 10 71 keys 0
+  a right click sent on item 2
+    notify right LVN_ITEMCHANGED item 2 sub 0 new 0 old 2
+    notify right LVN_ITEMCHANGED item 2 sub 0 new 0 old 1
+    notify right LVN_ITEMCHANGED item 1 sub 0 new 3 old 0
+    notify right NM_RCLICK item 1 sub 0 pt 30 59 keys 0
+    -> focus 1 selected 1 mark 1 top 0
+  later
+    msg WM_TIMER 42
+    -> focus 1 selected 1 mark 1 top 0

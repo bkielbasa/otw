@@ -195,6 +195,10 @@ fn step(ctx: &ApiContext, program: &mut Program, lv: u32, step: &str, point: Opt
             let point = (x as u32 & 0xFFFF) | (y as u32) << 16;
             listview_proc(ctx, program, lv, 0x0201, 1 | keys, point);
             listview_proc(ctx, program, lv, 0x0202, keys, point);
+            // (The probe waits the double-click time out after each
+            // click: the list's timer of a click on a selected label,
+            // #2398.)
+            listview_proc(ctx, program, lv, 0x0113, super::super::listview_header::EDIT_TIMER, 0);
             ctx.shared.borrow_mut().gui.keys[0x10] = 0;
             ctx.shared.borrow_mut().gui.keys[0x11] = 0;
         }
@@ -428,9 +432,13 @@ fn a_refused_change_keeps_the_state_and_tells_nothing() {
 /// selected (version 6: and focused) before it.
 #[test]
 fn a_second_click_on_a_label_selects_again_as_windows() {
-    assert!(reselects(true, true, LVIS_SELECTED, false));
-    assert!(!reselects(true, true, LVIS_SELECTED, true));
-    assert!(reselects(true, true, LVIS_SELECTED | LVIS_FOCUSED, true));
-    assert!(!reselects(false, true, LVIS_SELECTED | LVIS_FOCUSED, false));
-    assert!(!reselects(true, false, LVIS_SELECTED | LVIS_FOCUSED, false));
+    assert!(reselects(true, true, LVIS_SELECTED, false, false));
+    assert!(!reselects(true, true, LVIS_SELECTED, true, false));
+    assert!(reselects(true, true, LVIS_SELECTED | LVIS_FOCUSED, true, false));
+    assert!(!reselects(false, true, LVIS_SELECTED | LVIS_FOCUSED, false, false));
+    assert!(!reselects(true, false, LVIS_SELECTED | LVIS_FOCUSED, false, false));
+    // (Others selected too, lv2398.c "real-many": version 5 does,
+    // version 6 does not.)
+    assert!(reselects(true, true, LVIS_SELECTED | LVIS_FOCUSED, false, true));
+    assert!(!reselects(true, true, LVIS_SELECTED | LVIS_FOCUSED, true, true));
 }

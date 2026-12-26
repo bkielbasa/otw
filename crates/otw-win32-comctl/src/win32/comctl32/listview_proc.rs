@@ -338,6 +338,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_DELETEITEM, LVM_DELETEALLITEMS
         0x1008 => {
+            forget_click(ctx, memory, hwnd);
             if with_list(ctx, hwnd, |list| list.edit.is_some_and(|e| e.item == wparam as usize)) {
                 end_label_edit(ctx, memory, hwnd, false);
             }
@@ -1522,7 +1523,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 notify_at(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, (x, y));
                 return 0;
             }
-            let before = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
+            let (before, others) = with_list(ctx, hwnd, |list| (list.items.state(index).unwrap_or(0), list.items.selected_count() > 1));
             let (mark, rows_marquee) = (with_list(ctx, hwnd, |list| list.mark), marquee_from_row(ctx, memory, hwnd, (x, y), flags));
             // (With Ctrl alone, or a marquee's keys, the selection waits
             // for the button: a drag selects otherwise, `drag_from_item`.)
@@ -1562,10 +1563,13 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             notify_at(ctx, memory, hwnd, NM_CLICK, index as i32, (x, y));
             // A second click on a selected item's label selects it again
-            // (lv1237, lv1243).
+            // (lv1237, lv1243) when the wait for a double click is over
+            // (`reselect`, #2398): the timer that edits the label of a
+            // list with LVS_EDITLABELS.
             let version_6 = ctx.shared.borrow().uxtheme.themed;
-            if keep && is_window(ctx, hwnd) && reselects(had_focus, flags & LVHT_ONITEMLABEL != 0, before, version_6) {
-                reselect(ctx, memory, hwnd, index);
+            if keep && is_window(ctx, hwnd) && again.is_none() && reselects(had_focus, flags & LVHT_ONITEMLABEL != 0, before, version_6, others) {
+                with_list(ctx, hwnd, |list| list.slow_click = Some((index, true)));
+                edit_timer(ctx, memory, hwnd, true);
             }
             0
         }
@@ -1576,6 +1580,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // loop: WM_RBUTTONUP never comes after it.
         0x0204 => {
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+            forget_click(ctx, memory, hwnd);
             user::set_focus(ctx, memory, hwnd);
             let index = match pressed_item(ctx, memory, hwnd, x, y) {
                 Pressed::Scrolled => return 0,
@@ -1672,6 +1677,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // WM_VSCROLL, WM_HSCROLL: the window's own bars.
         0x0115 | 0x0114 => {
+            if msg == 0x0115 {
+                forget_click(ctx, memory, hwnd);
+            }
             scroll_list(ctx, hwnd, msg == 0x0115, wparam & 0xFFFF);
             0
         }
@@ -1946,6 +1954,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if let Some((index, true)) = with_list(ctx, hwnd, |list| list.slow_click.take()) {
                 if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0) {
                     begin_label_edit(ctx, memory, hwnd, index);
+                } else {
+                    reselect(ctx, memory, hwnd, index);
                 }
             }
             0
@@ -1956,7 +1966,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if let Some((index, true)) = with_list(ctx, hwnd, |list| list.slow_click) {
                 let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
                 let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
-                if hit != index as i32 || flags & LVHT_ONITEMLABEL == 0 {
+                // (A list without LVS_EDITLABELS selects the item again
+                // all the same: lv2398.c "up-off", #2398.)
+                let editable = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0);
+                if editable && (hit != index as i32 || flags & LVHT_ONITEMLABEL == 0) {
                     with_list(ctx, hwnd, |list| list.slow_click = None);
                     edit_timer(ctx, memory, hwnd, false);
                 }

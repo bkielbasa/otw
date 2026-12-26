@@ -35,7 +35,6 @@ pub(super) const LVIF_STATE: u32 = 0x8;
 /// The timer of a slow second click on a label (the double-click time:
 /// a double click is no edit).
 pub(super) const EDIT_TIMER: u32 = 0x4C45;
-const DOUBLE_CLICK_TIME: u32 = 500;
 pub(super) const EN_KILLFOCUS: u32 = 0x0200;
 pub(super) const VK_RETURN: u32 = 0x0D;
 pub(super) const VK_ESCAPE: u32 = 0x1B;
@@ -416,7 +415,13 @@ pub(super) fn begin_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     if !is_window(ctx, hwnd) || index >= with_list(ctx, hwnd, |list| list.items.len()) {
         return 0;
     }
-    set_selection(ctx, memory, hwnd, index);
+    // (Nothing told of an item that is the focused one and the only one
+    // selected already: lv2398.c "real-edit", the timer of a click on
+    // its label tells LVN_BEGINLABELEDIT alone, #2398.)
+    let alone = with_list(ctx, hwnd, |list| list.items.selected_count() == 1 && list.items.state(index).unwrap_or(0) & (LVIS_SELECTED | LVIS_FOCUSED) == LVIS_SELECTED | LVIS_FOCUSED);
+    if !alone {
+        set_selection(ctx, memory, hwnd, index);
+    }
     ensure_visible(ctx, hwnd, index);
     // (An icon view comes to the item as its bars follow it.)
     sync_list_scroll(ctx, memory, hwnd);
@@ -521,8 +526,11 @@ pub(super) fn edit_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.timers.retain(|t| !(t.hwnd == hwnd && t.id == u64::from(EDIT_TIMER)));
     if on {
-        let due = shared.ticks() + u64::from(DOUBLE_CLICK_TIME);
-        shared.gui.timers.push(crate::win32::GuestTimer { hwnd, thread, id: u64::from(EDIT_TIMER), interval: DOUBLE_CLICK_TIME, proc_va: 0, due });
+        // (The double-click time: lv2398.c "after", the list's timer 500
+        // ms after the click and, after SetDoubleClickTime(200), 200.)
+        let wait = user::session_small::double_click_time();
+        let due = shared.ticks() + u64::from(wait);
+        shared.gui.timers.push(crate::win32::GuestTimer { hwnd, thread, id: u64::from(EDIT_TIMER), interval: wait, proc_va: 0, due });
     }
 }
 
