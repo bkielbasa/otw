@@ -154,9 +154,10 @@ fn the_window_icon_and_the_foreground_policy_answer_as_measured() {
         assert_eq!(icon(WINDOW, 3, true), windows("lookup InternalGetWindowIcon a window with no icon, type 3"));
         assert_eq!(icon(0, 0, false), windows("lookup InternalGetWindowIcon no window"));
         const CASE: &str = "lookup SetProcessLaunchForegroundPolicy";
-        ctx.shared.borrow_mut().pid = 0x2261;
+        let drawn = crate::win32::tid::next_id();
+        ctx.shared.borrow_mut().pid = drawn;
         let own = api(&ctx, &mut m, "KERNEL32.dll", "GetCurrentProcessId", &[]);
-        assert_eq!(own, 0x2261);
+        assert_eq!(own, drawn);
         for flags in [0, 2, 3] {
             assert_eq!(truth(&ctx, &mut m, U32, "SetProcessLaunchForegroundPolicy", &[own, flags], false), windows(&format!("{CASE} own process, {flags}")));
         }
