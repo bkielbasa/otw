@@ -809,6 +809,9 @@ mod tests {
         crate::win32::env::set(&ctx, "GIT_TRACE", Some("1"));
         let mut m = Sparse::default();
         let slot = value(&ctx, &mut m, "__p__wenviron", &[]) as u32;
+        // (NULL until the start-up makes the wide list, #2329.)
+        assert_eq!(m.read_ptr(slot), Some(0));
+        assert_eq!(value(&ctx, &mut m, "_initialize_wide_environment", &[]), 0);
         let table = m.read_ptr(slot).unwrap() as u32;
         let mut variables = Vec::new();
         for index in 0..200 {

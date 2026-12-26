@@ -92,7 +92,8 @@ fn listed(name: &str) -> Option<(bool, bool)> {
 fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__p__wcmdln" | "__p___initenv" | "__p___winitenv" | "_crt_debugger_hook" | "__lconv_init"
-        | "_endthread" | "__iob_func" | "__p__timezone" | "__p__daylight" | "__p__dstbias" => 0,
+        | "_endthread" | "__iob_func" | "__p__timezone" | "__p__daylight" | "__p__dstbias"
+        | "_get_current_locale" | "_Gettnames" => 0,
         "_get_environ" | "_get_wenviron" | "tmpnam" | "_wtmpnam" => 1,
         "wcstok" => 2,
         "__STRINGTOLD" => 4,
@@ -233,6 +234,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     } else {
         None
     }?;
+    // (`__pioinfo`, where the program reads it, #2329.)
+    ucrt::sync_pioinfo(ctx, memory);
     // cdecl: the caller removes the arguments.
     Some(ApiOutcome { arg_count: 0, ..outcome })
 }
@@ -273,8 +276,20 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             if args[1] != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1]))) {
                 return ok(0);
             }
-            ucrt::x86::call(ctx, memory, name, args)
+            let outcome = ucrt::x86::call(ctx, memory, name, args)?;
+            if args[1] != 0 {
+                // What a program reads through it (#2329).
+                let locale = String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1])).into_owned();
+                ucrt::msvcrt_object(ctx, memory, u64::from(outcome.value), Some((args[0], locale)));
+            }
+            Some(outcome)
         }
+        "_get_current_locale" => {
+            let object = ucrt::x86::call(ctx, memory, name, args)?.value;
+            ucrt::msvcrt_object(ctx, memory, u64::from(object), None);
+            ok(object)
+        }
+        "_Gettnames" => ok(ucrt::msvcrt_gettnames(ctx, memory)),
         // MSVCRT's `_fmode` starts as 0 (the UCRT's as _O_TEXT), and its
         // `_setmode` calls UTF-8 _O_WTEXT too (#942, #987: crtlocale.c's
         // streams, x86 as x64).
@@ -707,6 +722,9 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         // with room for the pointer before it.
         "_osver" | "_winver" | "_winmajor" | "_winminor" | "_osplatform" => DataImport::Zeroed { before: 0, size: 4 },
         "_mbctype" => DataImport::Zeroed { before: 0, size: 257 },
+        // The table of descriptors: 64 pointers; and one entry (#2329).
+        "__pioinfo" => DataImport::Zeroed { before: 0, size: 512 },
+        "__badioinfo" => DataImport::Zeroed { before: 0, size: 56 },
         _ if ucrt::exported_vtable(name).is_some() => DataImport::Zeroed { before: 8, size: 16 },
         _ => return None,
     })

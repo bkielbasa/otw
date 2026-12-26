@@ -138,7 +138,7 @@ fn alias(name: &str) -> Option<&'static str> {
 fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__iob_func" | "__p___initenv" | "__p___winitenv" | "__p__acmdln" | "__p__wcmdln" | "__lconv_init"
-        | "_crt_debugger_hook" => 0,
+        | "_crt_debugger_hook" | "_get_current_locale" | "_Gettnames" => 0,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" | "_get_environ"
         | "_get_wenviron" | "tmpnam" | "_wtmpnam" => 1,
         "wcstok" => 2,
@@ -193,6 +193,8 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     crate::win32::msvcrt::fill_imported(ctx, memory);
     let outcome = dispatch(ctx, memory, name, a);
+    // (`__pioinfo`, where the program reads it, #2329.)
+    ucrt::sync_pioinfo(ctx, memory);
     if std::env::var_os("OTW_TRACE_MSVCRT").is_some() {
         eprintln!("[msvcrt] {name} {:x?} -> {:x?}", &a[..a.len().min(4)], outcome.and_then(|o| o.wide));
     }
@@ -260,8 +262,20 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             if arg(1) != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, arg(1)))) {
                 return ok(0);
             }
-            ucrt::call(ctx, memory, name, a)
+            let outcome = ucrt::call(ctx, memory, name, a)?;
+            if name == "_create_locale" && arg(1) != 0 {
+                // What a program reads through it (#2329).
+                let locale = String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, arg(1))).into_owned();
+                ucrt::msvcrt_object(ctx, memory, outcome.wide.unwrap_or(0), Some((arg(0) as u32, locale)));
+            }
+            Some(outcome)
         }
+        "_get_current_locale" => {
+            let object = ucrt_value(ctx, memory, name, &[]);
+            ucrt::msvcrt_object(ctx, memory, object, None);
+            ok(object)
+        }
+        "_Gettnames" => ok(u64::from(ucrt::msvcrt_gettnames(ctx, memory))),
         "__iob_func" => ok(ucrt::msvcrt_iob(ctx, memory) as u64),
         // MSVCRT's `wcstok` keeps its own context, and what `_environ`
         // holds (#2256).
@@ -291,6 +305,10 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             // (&argc, &argv, &environment, expand wildcards, &start-up info)
             let wide = name == "__wgetmainargs";
             program_path_variables(ctx, memory);
+            // Its list is made now (`_wenviron` is NULL until a wide
+            // call), and the wildcards expanded if asked (#2329).
+            ucrt_value(ctx, memory, if wide { "_initialize_wide_environment" } else { "_initialize_narrow_environment" }, &[]);
+            ucrt_value(ctx, memory, if wide { "_configure_wide_argv" } else { "_configure_narrow_argv" }, &[if arg(3) != 0 { 2 } else { 1 }]);
             let argc = ucrt_value(ctx, memory, "__p___argc", &[]);
             let argv = ucrt_value(ctx, memory, if wide { "__p___wargv" } else { "__p___argv" }, &[]);
             let environment = ucrt_value(ctx, memory, if wide { "__p__wenviron" } else { "__p__environ" }, &[]);

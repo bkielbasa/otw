@@ -1,0 +1,199 @@
+# cxx2327.c on Windows Server 2025 (run 51922742538), x64 build, msvcrt.dll's lines of the locale, tnames, wildchild, environment and ioinfo sections (ucrtbase.dll's where they differ); <D> is the folder the child's arguments name
+locale msvcrt.dll sizes: locinfo 352, mb_cur_max at 268, lconv at 296, pctype at 320, lc_time_curr at 344; mbcinfo 544, mbctype at 28, mbcasemap at 285
+locale msvcrt.dll current: refcount 3 codepage 0 collate 0 clike 1 mb_cur_max 1
+locale msvcrt.dll current category 0: handle 0 id 0 0 0 locale NULL wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll current category 1: handle 0 id 0 0 0 locale "C" wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll current category 2: handle 0 id 0 0 0 locale "C" wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll current category 3: handle 0 id 0 0 0 locale "C" wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll current category 4: handle 0 id 0 0 0 locale "C" wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll current category 5: handle 0 id 0 0 0 locale "C" wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll current refcounts: intl NULL num NULL mon NULL ctype1 NULL
+locale msvcrt.dll current lconv: localeconv's decimal "."
+locale msvcrt.dll current ctype: ctype1 NULL, pctype -1 entries after it, __pctype_func's; ['A'] 0x81 [' '] 0x48 [-1] 0
+locale msvcrt.dll current maps: lower['A'] 0x61 lower[0xC0] 0xc0 upper['a'] 0x41 upper[0xE0] 0xe0
+locale msvcrt.dll current time: "Sun" "Sunday" "HH:mm:ss"
+locale msvcrt.dll current mbcinfo: refcount 3 codepage 1252 ismbcodepage 0 lcid 0 ulinfo 0 0 0 0 0 0 type[0x81+1] 0 case['A'] 0x61
+locale msvcrt.dll current again: another object, locinfo the same, refcount 4
+locale msvcrt.dll after _free_locale: refcount 3
+locale msvcrt.dll _create_locale(LC_ALL, "C"): locinfo its own, mbcinfo its own, refcount 1
+locale msvcrt.dll created C: refcount 1 codepage 0 collate 0 clike 1 mb_cur_max 1
+locale msvcrt.dll created C category 0: handle 0 id 0 0 0 locale NULL wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll created C category 1: handle 0 id 0 0 0 locale "C" wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll created C category 5: handle 0 id 0 0 0 locale "C" wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll created C refcounts: intl NULL num NULL mon NULL ctype1 NULL
+locale msvcrt.dll created C lconv: localeconv's decimal "."
+locale msvcrt.dll created C ctype: ctype1 NULL, pctype -1 entries after it, __pctype_func's; ['A'] 0x81 [' '] 0x48 [-1] 0
+locale msvcrt.dll created C maps: lower['A'] 0x61 lower[0xC0] 0xc0 upper['a'] 0x41 upper[0xE0] 0xe0
+locale msvcrt.dll created C time: "Sun" "Sunday" "HH:mm:ss"
+locale msvcrt.dll created C mbcinfo: refcount 1 codepage 0 ismbcodepage 0 lcid 0 ulinfo 0 0 0 0 0 0 type[0x81+1] 0 case['A'] 0x61
+locale msvcrt.dll created English: refcount 1 codepage 1252 collate 1252 clike 1 mb_cur_max 1
+locale msvcrt.dll created English category 0: handle 0 id 0 0 0 locale NULL wide NULL refcount NULL wrefcount NULL
+locale msvcrt.dll created English category 1: handle 0x409 id 0x409 0x409 1252 locale "English_United States.1252" wide NULL refcount set wrefcount NULL
+locale msvcrt.dll created English category 5: handle 0x409 id 0x409 0x409 1252 locale "English_United States.1252" wide NULL refcount set wrefcount NULL
+locale msvcrt.dll created English refcounts: intl set num set mon set ctype1 set
+locale msvcrt.dll created English lconv: another decimal "."
+locale msvcrt.dll created English ctype: ctype1 set, pctype 1 entries after it, another; ['A'] 0x381 [' '] 0x248 [-1] 0
+locale msvcrt.dll created English maps: lower['A'] 0x61 lower[0xC0] 0xe0 upper['a'] 0x41 upper[0xE0] 0xc0
+locale msvcrt.dll created English time: "Sun" "Sunday" "h:mm:ss tt"
+locale msvcrt.dll created English mbcinfo: refcount 1 codepage 1252 ismbcodepage 0 lcid 0 ulinfo 0 0 0 0 0 0 type[0x81+1] 0 case['A'] 0x61
+locale msvcrt.dll created Japanese: refcount 1 codepage 932 collate 932 clike 1 mb_cur_max 2
+locale msvcrt.dll created Japanese category 1: handle 0x411 id 0x411 0x411 932 locale "Japanese_Japan.932" wide NULL refcount set wrefcount NULL
+locale msvcrt.dll created Japanese refcounts: intl set num set mon set ctype1 set
+locale msvcrt.dll created Japanese ctype: ctype1 set, pctype 1 entries after it, another; ['A'] 0x381 [' '] 0x248 [-1] 0
+locale msvcrt.dll created Japanese mbcinfo: refcount 1 codepage 932 ismbcodepage 1 lcid 0x411 ulinfo 0x8260 0x8279 0x21 0 0 0 type[0x81+1] 0xc case['A'] 0x61
+tnames msvcrt.dll _Gettnames: a block of 967 bytes
+tnames msvcrt.dll _Gettnames [0]: "Sun" at 704
+tnames msvcrt.dll _Gettnames [1]: "Mon" at 715
+tnames msvcrt.dll _Gettnames [2]: "Tue" at 726
+tnames msvcrt.dll _Gettnames [3]: "Wed" at 738
+tnames msvcrt.dll _Gettnames [4]: "Thu" at 752
+tnames msvcrt.dll _Gettnames [5]: "Fri" at 765
+tnames msvcrt.dll _Gettnames [6]: "Sat" at 776
+tnames msvcrt.dll _Gettnames [7]: "Sunday" at 708
+tnames msvcrt.dll _Gettnames [8]: "Monday" at 719
+tnames msvcrt.dll _Gettnames [9]: "Tuesday" at 730
+tnames msvcrt.dll _Gettnames [10]: "Wednesday" at 742
+tnames msvcrt.dll _Gettnames [11]: "Thursday" at 756
+tnames msvcrt.dll _Gettnames [12]: "Friday" at 769
+tnames msvcrt.dll _Gettnames [13]: "Saturday" at 780
+tnames msvcrt.dll _Gettnames [14]: "Jan" at 789
+tnames msvcrt.dll _Gettnames [15]: "Feb" at 801
+tnames msvcrt.dll _Gettnames [16]: "Mar" at 814
+tnames msvcrt.dll _Gettnames [17]: "Apr" at 824
+tnames msvcrt.dll _Gettnames [18]: "May" at 834
+tnames msvcrt.dll _Gettnames [19]: "Jun" at 842
+tnames msvcrt.dll _Gettnames [20]: "Jul" at 851
+tnames msvcrt.dll _Gettnames [21]: "Aug" at 860
+tnames msvcrt.dll _Gettnames [22]: "Sep" at 871
+tnames msvcrt.dll _Gettnames [23]: "Oct" at 885
+tnames msvcrt.dll _Gettnames [24]: "Nov" at 897
+tnames msvcrt.dll _Gettnames [25]: "Dec" at 910
+tnames msvcrt.dll _Gettnames [26]: "January" at 793
+tnames msvcrt.dll _Gettnames [27]: "February" at 805
+tnames msvcrt.dll _Gettnames [28]: "March" at 818
+tnames msvcrt.dll _Gettnames [29]: "April" at 828
+tnames msvcrt.dll _Gettnames [30]: "May" at 838
+tnames msvcrt.dll _Gettnames [31]: "June" at 846
+tnames msvcrt.dll _Gettnames [32]: "July" at 855
+tnames msvcrt.dll _Gettnames [33]: "August" at 864
+tnames msvcrt.dll _Gettnames [34]: "September" at 875
+tnames msvcrt.dll _Gettnames [35]: "October" at 889
+tnames msvcrt.dll _Gettnames [36]: "November" at 901
+tnames msvcrt.dll _Gettnames [37]: "December" at 914
+tnames msvcrt.dll _Gettnames [38]: "AM" at 923
+tnames msvcrt.dll _Gettnames [39]: "PM" at 926
+tnames msvcrt.dll _Gettnames [40]: "MM/dd/yy" at 929
+tnames msvcrt.dll _Gettnames [41]: "dddd, MMMM dd, yyyy" at 938
+tnames msvcrt.dll _Gettnames [42]: "HH:mm:ss" at 958
+tnames msvcrt.dll _Gettnames after the strings: 0x409 0x1 0x1 0
+tnames msvcrt.dll _Gettnames again: another block
+wildchild msvcrt.dll plain __getmainargs: 0 argc 15
+wildchild msvcrt.dll plain [2]: msvcrt.dll
+wildchild msvcrt.dll plain [3]: <D>
+wildchild msvcrt.dll plain [4]: <D>\*
+wildchild msvcrt.dll plain [5]: <D>/*
+wildchild msvcrt.dll plain [6]: <D>\*
+wildchild msvcrt.dll plain [7]: <D>\b*
+wildchild msvcrt.dll plain [8]: nomatch*
+wildchild msvcrt.dll plain [9]: <D>\?
+wildchild msvcrt.dll plain [10]: <D>\*e*
+wildchild msvcrt.dll plain [11]: *
+wildchild msvcrt.dll plain [12]: <D>\t??t
+wildchild msvcrt.dll plain [13]: <D>\ZED
+wildchild msvcrt.dll plain [14]: <D>\c*
+wildchild msvcrt.dll plain [15]: NULL
+wildchild msvcrt.dll expanded __getmainargs: 0 argc 36
+wildchild msvcrt.dll expanded [2]: msvcrt.dll
+wildchild msvcrt.dll expanded [3]: <D>
+wildchild msvcrt.dll expanded [4]: <D>\a
+wildchild msvcrt.dll expanded [5]: <D>\b.txt
+wildchild msvcrt.dll expanded [6]: <D>\c d
+wildchild msvcrt.dll expanded [7]: <D>\sub
+wildchild msvcrt.dll expanded [8]: <D>\test
+wildchild msvcrt.dll expanded [9]: <D>\Zed
+wildchild msvcrt.dll expanded [10]: <D>/a
+wildchild msvcrt.dll expanded [11]: <D>/b.txt
+wildchild msvcrt.dll expanded [12]: <D>/c d
+wildchild msvcrt.dll expanded [13]: <D>/sub
+wildchild msvcrt.dll expanded [14]: <D>/test
+wildchild msvcrt.dll expanded [15]: <D>/Zed
+wildchild msvcrt.dll expanded [16]: <D>\a
+wildchild msvcrt.dll expanded [17]: <D>\b.txt
+wildchild msvcrt.dll expanded [18]: <D>\c d
+wildchild msvcrt.dll expanded [19]: <D>\sub
+wildchild msvcrt.dll expanded [20]: <D>\test
+wildchild msvcrt.dll expanded [21]: <D>\Zed
+wildchild msvcrt.dll expanded [22]: <D>\b.txt
+wildchild msvcrt.dll expanded [23]: nomatch*
+wildchild msvcrt.dll expanded [24]: <D>\a
+wildchild msvcrt.dll expanded [25]: <D>\test
+wildchild msvcrt.dll expanded [26]: <D>\Zed
+wildchild msvcrt.dll expanded [27]: a
+wildchild msvcrt.dll expanded [28]: b.txt
+wildchild msvcrt.dll expanded [29]: c d
+wildchild msvcrt.dll expanded [30]: sub
+wildchild msvcrt.dll expanded [31]: test
+wildchild msvcrt.dll expanded [32]: Zed
+wildchild msvcrt.dll expanded [33]: <D>\test
+wildchild msvcrt.dll expanded [34]: <D>\ZED
+wildchild msvcrt.dll expanded [35]: <D>\c d
+wildchild msvcrt.dll expanded [36]: NULL
+wildchild ucrtbase.dll expanded _configure_narrow_argv: 0 argc 36
+environment msvcrt.dll __p__environ absent, __p__wenviron absent, _environ exported, _wenviron exported, __initenv exported
+environment msvcrt.dll at first: _environ a list, _wenviron NULL, __initenv the same list
+environment msvcrt.dll _putenv("otw_cat=dog"): 0; getenv "dog" in the list's string; the list grew by 1; __initenv another list
+environment msvcrt.dll the system sees it: 3
+environment msvcrt.dll getenv in capitals: dog
+environment msvcrt.dll set again: 0 "bird" in the list's string; the list grew by 1
+environment msvcrt.dll after SetEnvironmentVariable("otw_cat", "fish"): getenv "bird"
+environment msvcrt.dll a variable the system got: getenv NULL
+environment msvcrt.dll getenv_s of it: 0 length 0 ""
+environment msvcrt.dll getenv_s: 0 length 5 "bird"
+environment msvcrt.dll getenv_s, a buffer of 2: 34 length 5 first byte 0 handler 0 errno 0
+environment msvcrt.dll getenv_s, no buffer: 0 length 5
+environment msvcrt.dll getenv_s, no such variable: 0 length 0 first byte 0
+environment msvcrt.dll getenv_s, no length: 22 handler 0 errno 22
+environment msvcrt.dll getenv_s, no name: 0 length 0 handler 0
+environment msvcrt.dll _putenv("otw_cat="): 0; getenv NULL; the list grew by 0; the system sees it: 0
+environment msvcrt.dll _putenv("otw_cat=") again: 0
+environment msvcrt.dll _putenv("="): -1 ("=dog"): -1 ("otw_cat"): -1 (""): -1 (NULL): -1 handler 0 errno 22
+environment msvcrt.dll _putenv_s(NULL, dog): 22 handler 0 errno 22; otw_cat NULL
+environment msvcrt.dll _putenv_s(, dog): 22 handler 0 errno 22; otw_cat NULL
+environment msvcrt.dll _putenv_s(=, dog): 22 handler 0 errno 22; otw_cat NULL
+environment msvcrt.dll _putenv_s(otw_cat, NULL): 22 handler 0 errno 22; otw_cat NULL
+environment msvcrt.dll _putenv_s(otw=cat, dog): 0 handler 0 errno 0; otw_cat NULL
+environment msvcrt.dll _putenv_s(otw_cat, dog): 0 handler 0 errno 0; otw_cat dog
+environment msvcrt.dll _putenv_s(otw_cat, ): 0 handler 0 errno 0; otw_cat NULL
+environment msvcrt.dll _putenv_s(otw_cat, ): 0 handler 0 errno 0; otw_cat NULL
+environment msvcrt.dll before a wide call: _wenviron NULL
+environment msvcrt.dll _wgetenv: dog; _wenviron a list
+environment msvcrt.dll _wputenv: 0; getenv 1; _wenviron a list
+environment msvcrt.dll _putenv then _wgetenv: 2
+environment msvcrt.dll _wputenv_s(NULL, dog): 22 handler 0 ("", dog): 22 handler 0 (otw_cat, NULL): 22 handler 0
+environment ucrtbase.dll at first: _environ a list, _wenviron NULL, __initenv absent
+environment ucrtbase.dll getenv_s, no length: 22 handler 1 errno 22
+environment ucrtbase.dll _putenv_s(NULL, dog): 22 handler 1 errno 22; otw_cat NULL
+ioinfo msvcrt.dll two files: 3 4; blocks: [0] set [1] NULL
+ioinfo msvcrt.dll an entry: 56 bytes; file 3's is 168 bytes into the block
+ioinfo msvcrt.dll standard 0: handle _get_osfhandle's flags 0x89 pipe byte 0xa
+ioinfo msvcrt.dll standard 1: handle _get_osfhandle's flags 0x81 pipe byte 0xa
+ioinfo msvcrt.dll standard 2: handle _get_osfhandle's flags 0x81 pipe byte 0xa
+ioinfo msvcrt.dll text: flags 0x81 pipe byte 0xa; after the lock: 00 00 00 00 00 00 00 00 a0 0f 00 00 00 00 00 00
+ioinfo msvcrt.dll text closed: handle 0xffffffff flags 0
+ioinfo msvcrt.dll binary: flags 0x1 pipe byte 0xa; after the lock: 00 00 00 00 00 00 00 00 a0 0f 00 00 00 00 00 00
+ioinfo msvcrt.dll binary closed: handle 0xffffffff flags 0
+ioinfo msvcrt.dll append: flags 0x21 pipe byte 0xa; after the lock: 00 00 00 00 00 00 00 00 a0 0f 00 00 00 00 00 00
+ioinfo msvcrt.dll append closed: handle 0xffffffff flags 0
+ioinfo msvcrt.dll read only binary: flags 0x1 pipe byte 0xa; after the lock: 00 00 00 00 00 00 00 00 a0 0f 00 00 00 00 00 00
+ioinfo msvcrt.dll read only binary closed: handle 0xffffffff flags 0
+ioinfo msvcrt.dll wide text: flags 0x81 pipe byte 0xa; after the lock: 00 00 00 00 00 00 00 00 a0 0f 00 00 00 00 00 00
+ioinfo msvcrt.dll wide text closed: handle 0xffffffff flags 0
+ioinfo msvcrt.dll no inherit: flags 0x11 pipe byte 0xa; after the lock: 00 00 00 00 00 00 00 00 a0 0f 00 00 00 00 00 00
+ioinfo msvcrt.dll no inherit closed: handle 0xffffffff flags 0
+ioinfo msvcrt.dll a pipe's reading end: flags 0x9 pipe byte 0xa
+ioinfo msvcrt.dll _open_osfhandle(INVALID_HANDLE_VALUE): -1 errno 9
+ioinfo msvcrt.dll _open_osfhandle(0): -1 errno 9
+ioinfo msvcrt.dll _open_osfhandle(a number that is no handle): -1 errno 9
+ioinfo msvcrt.dll __badioinfo: exported
+ioinfo msvcrt.dll __badioinfo: handle 0xffffffff flags 0x80
+ioinfo ucrtbase.dll __pioinfo: absent

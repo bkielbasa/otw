@@ -114,6 +114,17 @@ pub(crate) fn first_time(ctx: &ApiContext, what: &str) -> bool {
     state(ctx, |s| s.statics.insert(what.into(), 0).is_none())
 }
 
+// What MSVCRT's locale objects point at, and its `_Gettnames` (#2329).
+mod locinfo;
+pub(crate) use locinfo::{msvcrt_gettnames, msvcrt_object};
+// The runtime's own environment (#2329).
+mod environ;
+#[cfg(test)]
+mod crt2329_tests;
+// MSVCRT's `__pioinfo` and `__badioinfo` (#2329).
+mod ioinfo;
+pub(crate) use ioinfo::{adopt_pioinfo, msvcrt_badioinfo, msvcrt_pioinfo, sync as sync_pioinfo};
+
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
     cxx_classes::arg_count(name)

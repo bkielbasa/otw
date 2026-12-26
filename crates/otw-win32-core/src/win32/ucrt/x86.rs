@@ -92,7 +92,7 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         return Some((params, result));
     }
     Some(match name {
-        "ldexp" | "scalbn" | "frexp" | "modf" => ("di", Double),
+        "ldexp" | "scalbn" | "frexp" | "modf" | "_scalb" => ("di", Double),
         "scalbnf" | "modff" => ("fi", Float),
         "strtod" | "wcstod" => ("ii", Double),
         "strtof" | "wcstof" => ("ii", Float),
