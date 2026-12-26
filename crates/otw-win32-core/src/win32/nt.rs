@@ -29,6 +29,7 @@ mod exports;
 pub mod win32u;
 mod security;
 mod remote;
+mod own_memory;
 mod thread_info;
 #[cfg(test)]
 pub(crate) mod thread_info_tests;
@@ -951,14 +952,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "VirtualProtectEx" => ok(call(ctx, memory, "VirtualProtect", &[arg(1), arg(2), arg(3), arg(4)]).map_or(0, |o| o.wide.unwrap_or(u64::from(o.value)))),
         "WriteProcessMemory" | "NtWriteVirtualMemory" | "NtReadVirtualMemory" | "ReadProcessMemory" => {
             // (process, base, buffer, size, &done): this process only,
-            // every address whole (#2007).
-            let (from, to) = if name == "NtReadVirtualMemory" || name == "ReadProcessMemory" { (arg(1), arg(2)) } else { (arg(2), arg(1)) };
-            let bytes = memory.read_bytes_at(from, arg(3) as usize).unwrap_or_default();
-            let _ = memory.write_bytes_at(to, &bytes);
-            if arg(4) != 0 {
-                let _ = memory.write_ptr_at(arg(4), bytes.len() as u64);
-            }
-            ok(if name.starts_with("Nt") { STATUS_SUCCESS } else { 1 })
+            // every address whole (#2007); a read all or nothing (#2299).
+            ok(own_memory::call(ctx, memory, name, a))
         }
         "NtQueryVirtualMemory" => {
             // (process, address, class, buffer, length, &returned)

@@ -1,0 +1,71 @@
+# What Windows Server 2025 answered scripts/windows-oracle/rpm2299.c (x64 build), GitHub Actions run
+# 51860118598 (2026-12-25); the x86 build and Server 2022 answered the same, line for line.
+# OTW's own measurement; each line is `rpm FUNCTION case: result error|status count ...` (57005 and dead: not set;
+# changed/same: how much of the caller's buffer was written and how much of that is the source's).
+rpm ReadProcessMemory whole 11000: 1 error 57005 count 11000 changed=11000 same=11000
+rpm NtReadVirtualMemory whole 11000: 00000000 count 11000 changed=11000 same=11000
+rpm ReadProcessMemory whole 11000 no count: 1 error 57005 count dead changed=11000 same=11000
+rpm NtReadVirtualMemory whole 11000 no count: 00000000 count dead changed=11000 same=11000
+rpm ReadProcessMemory inside 10 at 7: 1 error 57005 count 10 changed=10 same=10
+rpm NtReadVirtualMemory inside 10 at 7: 00000000 count 10 changed=10 same=10
+rpm ReadProcessMemory no bytes: 1 error 57005 count 0 changed=0 same=0
+rpm NtReadVirtualMemory no bytes: 00000000 count 0 changed=0 same=0
+rpm ReadProcessMemory no bytes at null: 1 error 57005 count 0 changed=0 same=0
+rpm NtReadVirtualMemory no bytes at null: 00000000 count 0 changed=0 same=0
+rpm ReadProcessMemory at null: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory at null: 8000000D count 0 changed=0 same=0
+rpm ReadProcessMemory at 10000 below the lowest: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory at 10000 below the lowest: 8000000D count 0 changed=0 same=0
+rpm ReadProcessMemory into reserved 3000: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory into reserved 3000: 8000000D count 0 changed=0 same=0
+rpm ReadProcessMemory into reserved 2000 at 800: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory into reserved 2000 at 800: 8000000D count 0 changed=0 same=0
+rpm ReadProcessMemory up to reserved 2000: 1 error 57005 count 2000 changed=2000 same=2000
+rpm NtReadVirtualMemory up to reserved 2000: 00000000 count 2000 changed=2000 same=2000
+rpm ReadProcessMemory starts reserved: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory starts reserved: 8000000D count 0 changed=0 same=0
+rpm ReadProcessMemory one byte over: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory one byte over: 8000000D count 0 changed=0 same=0
+rpm WriteProcessMemory into reserved 3000: 0 error 299 count 2000 protect-after=4
+rpm NtWriteVirtualMemory into reserved 3000: 8000000D count 2000
+rpm first byte after the short write: 01
+rpm ReadProcessMemory into noaccess 3000: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory into noaccess 3000: 8000000D count 0 changed=0 same=0
+rpm ReadProcessMemory starts noaccess: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory starts noaccess: 8000000D count 0 changed=0 same=0
+rpm WriteProcessMemory into noaccess 3000: 0 error 299 count 2000 protect-after=4
+rpm NtWriteVirtualMemory into noaccess 3000: 8000000D count 2000
+rpm WriteProcessMemory starts noaccess: 0 error 998 count dead protect-after=1
+rpm NtWriteVirtualMemory starts noaccess: 8000000D count 0
+rpm ReadProcessMemory into guard 3000: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory into guard 3000: 8000000D count 0 changed=0 same=0
+rpm guard after the reads: 104
+rpm ReadProcessMemory starts guard: 0 error 299 count 0 changed=0 same=0
+rpm NtReadVirtualMemory starts guard: 8000000D count 0 changed=0 same=0
+rpm guard after reads of it: 104
+rpm WriteProcessMemory starts guard: 0 error 299 count 0 protect-after=4
+rpm NtWriteVirtualMemory starts guard: 00000000 count 10
+rpm guard after writes to it: 4
+rpm into free: not set up
+rpm ReadProcessMemory readonly source: 1 error 57005 count 10 changed=10 same=10
+rpm NtReadVirtualMemory readonly source: 00000000 count 10 changed=10 same=10
+rpm WriteProcessMemory readonly: 0 error 998 count dead protect-after=2
+rpm NtWriteVirtualMemory readonly: 8000000D count 0
+rpm WriteProcessMemory execute-read: 1 error 57005 count 10 protect-after=20
+rpm NtWriteVirtualMemory execute-read: 8000000D count 0
+rpm execute-read first byte after: 01
+rpm ReadProcessMemory execute only source: 1 error 57005 count 10 changed=10 same=10
+rpm NtReadVirtualMemory execute only source: 00000000 count 10 changed=10 same=10
+rpm ReadProcessMemory readonly destination: 0 error 299 count 0
+rpm NtReadVirtualMemory readonly destination: 8000000D count 0
+rpm ReadProcessMemory null destination: 0 error 299 count 0
+rpm WriteProcessMemory null source: 0 error 299 count 0
+rpm NtWriteVirtualMemory null source: 8000000D count 0
+rpm ReadProcessMemory opened handle whole 11000: 1 error 57005 count 11000 changed=11000 same=11000
+rpm NtReadVirtualMemory opened handle whole 11000: 00000000 count 11000 changed=11000 same=11000
+rpm ReadProcessMemory handle without the right: 0 error 5 count 0 changed=0 same=0
+rpm NtReadVirtualMemory handle without the right: C0000022 count 0 changed=0 same=0
+rpm ReadProcessMemory no handle: 0 error 6 count 0 changed=0 same=0
+rpm NtReadVirtualMemory no handle: C0000008 count 0 changed=0 same=0
+rpm ReadProcessMemory a closed handle: 0 error 6 count 0 changed=0 same=0
+rpm NtReadVirtualMemory a closed handle: C0000008 count 0 changed=0 same=0
