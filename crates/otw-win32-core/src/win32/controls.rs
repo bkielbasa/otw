@@ -42,8 +42,10 @@ mod dialog;
 mod message_box;
 mod progress_window;
 mod printf;
-// ComboBoxEx32's item images (#2214).
+// ComboBoxEx32's items and their images (#2214, #2423).
 pub mod combo_ex_images;
+// What a ComboBoxEx32 does with its ComboBox's owner-draw messages (#2423).
+mod combo_ex_draw;
 
 pub use button::*;
 use statics::*;

@@ -1,0 +1,104 @@
+# Printed by scripts/windows-oracle/cbex2423.c (built without a manifest: comctl32 5.82) on Windows Server 2025 (GitHub Actions run 51942550719, 2026-12-26, x64, 96 DPI): OTW's own measurement. Round l (CBS_DROPDOWNLIST), its WM_DRAWITEM sent to the control with a DC of its own on magenta: of each the message and what was painted (the box of all that changed, then of each colour: W window, H highlight, T window text, G gray text, B button face, 0 to 4 the images, ? any other; "of" how many pixels). Left out: the lines of each drawing's rows of pixels and of the DC afterwards, the parent's CBEN_GETDISPINFOW lines, and the drawings with the control's font in the DC.
+    rows, no item selected:
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 3,16 29x16; W 22,17 10x15 of 121; T 24,22 6x7 of 29; 0 3,16 16x16 of 256
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 1 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 3,16 29x16; W 24,22 6x7 of 29; H 3,16 29x16 of 249; 0 3,16 16x16 of 128
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 11 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 3,16 29x16; W 24,22 6x7 of 29; H 3,16 28x16 of 203; T 22,17 10x15 of 23; 0 3,16 16x16 of 128; ? 22,17 10x15 of 23
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 10 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 3,16 29x16; W 22,17 10x15 of 98; T 22,17 10x15 of 52; 0 3,16 16x16 of 256
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 4 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 3,16 29x16; W 22,17 10x15 of 121; T 24,22 6x7 of 29; 0 3,16 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 23,16 69x16; W 42,17 50x15 of 562; T 44,22 46x10 of 188; 2 23,16 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 23,16 69x16; W 44,22 46x10 of 188; H 23,16 69x16 of 690; 2 23,16 16x16 of 128
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 11 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 23,16 69x16; W 44,22 46x9 of 184; H 23,16 68x16 of 568; T 42,17 50x15 of 63; 2 23,16 16x16 of 128; ? 42,17 50x15 of 63
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 10 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 23,16 69x16; W 42,17 50x15 of 503; T 42,17 50x15 of 247; 2 23,16 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 4 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 23,16 69x16; W 42,17 50x15 of 562; T 44,22 46x10 of 188; 2 23,16 16x16 of 256
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 13,16 60x16; W 32,17 41x15 of 462; T 34,19 37x10 of 153; 3 13,16 16x16 of 256
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 1 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 13,16 60x16; W 34,19 37x10 of 153; H 13,16 60x16 of 590; 3 13,16 16x16 of 128
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 11 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 13,16 60x16; W 34,19 37x10 of 153; H 13,16 59x16 of 482; T 32,17 41x15 of 54; 3 13,16 16x16 of 128; ? 32,17 41x15 of 54
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 10 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 13,16 60x16; W 32,17 41x15 of 408; T 32,17 41x15 of 207; 3 13,16 16x16 of 256
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 4 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 13,16 60x16; W 32,17 41x15 of 462; T 34,19 37x10 of 153; 3 13,16 16x16 of 256
+      WM_DRAWITEM itemID 1 itemAction 2 itemState 1 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 13,16 44x16; W 34,19 21x10 of 94; H 13,16 44x16 of 409; 1 13,16 16x16 of 128
+      WM_DRAWITEM itemID 1 itemAction 2 itemState 0 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 13,16 44x16; W 32,17 25x15 of 281; T 34,19 21x10 of 94; 1 13,16 16x16 of 256
+      WM_DRAWITEM itemID 1 itemAction 4 itemState 11 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 32,17 25x15; ? 32,17 25x15 of 76
+      WM_DRAWITEM itemID 1 itemAction 4 itemState 1 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 32,17 25x15; ? 32,17 25x15 of 76
+      WM_DRAWITEM itemID 1 itemAction 4 itemState 10 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 32,17 25x15; ? 32,17 25x15 of 76
+      WM_DRAWITEM itemID -1 itemAction 4 itemState 0 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 22,17 2x15; ? 22,17 2x15 of 30
+      WM_DRAWITEM itemID -1 itemAction 4 itemState 10 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 22,17 2x15; ? 22,17 2x15 of 30
+      WM_DRAWITEM itemID -1 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection -1:
+        answers 0: painted 22,17 2x15; W 22,17 2x15 of 30
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 0 rcItem 7,5 100x30, the selection -1:
+        answers 0: painted 30,6 69x29; W 49,6 50x29 of 1262; T 51,18 46x10 of 188; 2 30,12 16x16 of 256
+    the field, no item selected:
+      WM_DRAWITEM itemID -1 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection -1:
+        answers 0: painted 22,4 2x15; W 22,4 2x15 of 30
+      WM_DRAWITEM itemID -1 itemAction 1 itemState 1011 rcItem 3,3 223x16, the selection -1:
+        answers 0: painted 22,4 2x15; T 22,4 2x15 of 15; ? 22,4 2x15 of 15
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection -1:
+        answers 0: painted 3,3 69x16; W 22,4 50x15 of 562; T 24,9 46x10 of 188; 2 3,3 16x16 of 256
+    item 2 selected (CB_SETCURSEL to the combo):
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 23,16 69x16; W 42,17 50x15 of 562; T 44,22 46x10 of 188; 0 23,16 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 23,16 69x16; W 44,22 46x10 of 188; H 23,16 69x16 of 690; 0 23,16 16x16 of 128
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 3,16 29x16; W 22,17 10x15 of 121; T 24,22 6x7 of 29; 0 3,16 16x16 of 256
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 1 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 3,16 29x16; W 24,22 6x7 of 29; H 3,16 29x16 of 249; 0 3,16 16x16 of 128
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 69x16; W 22,4 50x15 of 562; T 24,9 46x10 of 188; 0 3,3 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1001 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 69x16; W 24,9 46x10 of 188; H 3,3 69x16 of 690; 0 3,3 16x16 of 128
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1011 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 69x16; W 24,9 46x9 of 184; H 3,3 68x16 of 568; T 22,4 50x15 of 63; 0 3,3 16x16 of 128; ? 22,4 50x15 of 63
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1004 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 69x16; W 22,4 50x15 of 562; T 24,9 46x10 of 188; 0 3,3 16x16 of 256
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 29x16; W 22,4 10x15 of 121; T 24,9 6x7 of 29; 0 3,3 16x16 of 256
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 60x16; W 22,4 41x15 of 462; T 24,6 37x10 of 153; 3 3,3 16x16 of 256
+      WM_DRAWITEM itemID -1 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 22,4 2x15; W 22,4 2x15 of 30
+    CBES_EX_NOEDITIMAGE:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 22,4 50x15; W 22,4 50x15 of 562; T 24,9 46x10 of 188
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 42,17 50x15; W 42,17 50x15 of 562; T 44,22 46x10 of 188
+    CBES_EX_NOEDITIMAGEINDENT:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 2,4 50x15; W 2,4 50x15 of 562; T 4,9 46x10 of 188
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 22,17 50x15; W 22,17 50x15 of 562; T 24,22 46x10 of 188
+    no image list:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 2,4 50x15; W 2,4 50x15 of 562; T 4,9 46x10 of 188
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 22,17 50x15; W 22,17 50x15 of 562; T 24,22 46x10 of 188
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 22,17 50x15; W 24,22 46x10 of 188; H 22,17 50x15 of 562
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 12,17 41x15; W 12,17 41x15 of 462; T 14,19 37x10 of 153
+    the comboex disabled:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 69x16; G 24,9 46x10 of 188; B 22,4 50x15 of 562; 0 3,3 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection 2:
+        answers 0: painted 23,16 69x16; G 44,22 46x10 of 188; B 42,17 50x15 of 562; 0 23,16 16x16 of 256

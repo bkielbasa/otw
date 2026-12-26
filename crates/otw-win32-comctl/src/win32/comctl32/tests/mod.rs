@@ -84,6 +84,8 @@ mod list_2410;
 mod list_2411;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
+// What a ComboBoxEx32 draws of its ComboBox's items (#2423).
+mod combo_ex_draw;
 mod lparam_high;
 mod handle_high;
 use self::list_items::{selected_ranges, font_handle, dejavu};

@@ -8,8 +8,8 @@
 //! answers, what the parent was told in each step (the kept "parent ..."
 //! lines) and the state after it (the kept "after it" lines).
 //!
-//! Not compared: the ComboBox's own WM_GETTEXT ("combo other": Windows'
-//! has no strings and answers its item's data; OTW's keeps the texts).
+//! Not compared here: the ComboBox's own WM_GETTEXT ("combo other": it
+//! has no strings and answers its item's data, `combo_ex_owner_tests.rs`).
 
 #[allow(unused_imports)]
 use crate::platform as std;

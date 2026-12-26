@@ -39,11 +39,12 @@ fn line(round: &str, step: &str, what: &str) -> Option<&'static str> {
 /// A ComboBoxEx32 of `style`, id 77, at 10,10 246 x 241 in a window, as
 /// the probe made it; in the dialogs' font (WM_SETFONT).
 fn made(ptr: u32, style: u32) -> (ApiContext, Sparse) {
-    let ctx = ApiContext::default();
+    let ctx = super::super::tests::classes_ctx();
     let mut memory = Sparse::new(ptr);
     ctx.shared.borrow_mut().x64 = ptr == 8;
     ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: TOP, class: "top".into(), width: 400, height: 300, visible: true, ..Default::default() });
-    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: EX, class: "ComboBoxEx32".into(), style, parent: TOP, id: 77, x: 10, y: 10, width: 246, height: 241, visible: true, ..Default::default() });
+    let wndproc = super::super::tests::COMBO_EX_PROC;
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: EX, class: "ComboBoxEx32".into(), wndproc, style, parent: TOP, id: 77, x: 10, y: 10, width: 246, height: 241, visible: true, ..Default::default() });
     let font = shell_dialog_font(&ctx);
     combo_ex_proc(&ctx, &mut memory, EX, 0x0030, font, 1);
     (ctx, memory)

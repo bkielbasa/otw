@@ -30,10 +30,17 @@
 //! * The ids are the one the control was made with: SetWindowLong(GWL_ID)
 //!   of the ComboBoxEx32 later changes neither.
 //!
-//! In OTW the items' texts are kept in the ComboBox's list (which
-//! Windows' has not: there the item's data is the control's own record),
-//! so the ComboBox and its list draw the items themselves, the images
-//! with them, and WM_DRAWITEM comes to the control after that.
+//! The ComboBox's items have no texts: each one's data is the control's
+//! record of the item (`combo_ex_images`), and the control draws them
+//! from the ComboBox's WM_DRAWITEM (`combo_ex_draw`, #2423). What the
+//! ComboBox itself says of them (`scripts/windows-oracle/cbex2423.c`,
+//! run 51942550719, kept in `testdata/cbex2423-windows.txt`):
+//! CB_GETITEMDATA that record's address; CB_GETLBTEXT and
+//! CB_GETLBTEXTLEN the item's text and its length, as the control
+//! answers them (a W caller's; an A caller's get the size of a pointer
+//! and that many bytes, not done here); WM_GETTEXTLENGTH the size of a
+//! pointer while an item is selected (0 with none) and WM_GETTEXT the
+//! selected item's data, as many bytes as fit.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -85,18 +92,6 @@ pub fn inner_of(ctx: &ApiContext, ex: u32) -> u32 {
 /// it has from here on. A combo box of its own: never.
 pub(super) fn has_focus(ctx: &ApiContext, inner: u32, now: bool) -> bool {
     holder(ctx, inner).is_some_and(|ex| super::combo_ex_images::flags(ctx, ex, |f| core::mem::replace(&mut f.focus, now)))
-}
-
-/// A message sent to `hwnd`, a window of a ComboBoxEx32's (a ComboBox or
-/// an Edit made without its class, in a process that has none
-/// registered, is called as it is).
-pub(super) fn tell(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let bare = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.wndproc == 0).map(|w| w.class.eq_ignore_ascii_case("Edit"));
-    match bare {
-        Some(true) => edit_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        Some(false) => combo_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        None => send(ctx, memory, hwnd, msg, wparam, lparam),
-    }
 }
 
 /// A ComboBoxEx32's field height from its font's `cell`.
@@ -180,35 +175,7 @@ fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32) -> u32 {
     let simple = style & 3 == super::combo::CBS_SIMPLE;
     let style = if simple { INNER_STYLE & !3 | 1 } else { INNER_STYLE };
     let params = CreateParams { class: "ComboBox".into(), style, x: 0, y: 0, width, height: if simple { height } else { height + room }, parent: ex, menu: id, wide, ..Default::default() };
-    let registered = ctx.shared.borrow().gui.classes.iter().any(|c| c.name.eq_ignore_ascii_case("ComboBox") && c.wndproc != 0);
-    if registered {
-        return user::create_window(ctx, memory, params);
-    }
-    // (A test without the window classes: the window alone.)
-    let hwnd = {
-        let mut shared = ctx.shared.borrow_mut();
-        let hwnd = shared.new_hwnd();
-        let mut window = crate::win32::GuestWindow {
-            hwnd,
-            metrics: crate::win32::user::frame_metrics(&shared.gui),
-            thread: shared.gui.window(ex).map_or(0, |w| w.thread),
-            class: params.class,
-            style: params.style & !WS_VISIBLE,
-            visible: true,
-            parent: ex,
-            id,
-            width,
-            height,
-            wndproc: ctx.builtin_proc("OTW_ComboBoxProc"),
-            wide_created: wide,
-            ..Default::default()
-        };
-        window.control.drop_height = room;
-        shared.gui.windows.push(window);
-        hwnd
-    };
-    super::combo::ensure_combo_parts(ctx, memory, hwnd, 0);
-    hwnd
+    user::create_window(ctx, memory, params)
 }
 
 /// The inner ComboBox covers its ComboBoxEx32 again and has its font
@@ -272,34 +239,10 @@ pub(super) fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32) {
     let field = field_height(font_cell(ctx, ex));
     let images = super::combo_ex_images::image_list(ctx, ex);
     let rows = field.max(super::combo_ex_images::image_size(ctx, memory, images).1);
-    tell(ctx, memory, inner, 0x0153, u32::MAX, field as u32);
-    tell(ctx, memory, inner, 0x0153, 0, rows as u32);
+    send(ctx, memory, inner, 0x0153, u32::MAX, field as u32);
+    send(ctx, memory, inner, 0x0153, 0, rows as u32);
     follow(ctx, memory, ex);
     place_edit(ctx, memory, ex);
-}
-
-/// The items of the ComboBox `inner` of a ComboBoxEx32 that CB_DELETESTRING
-/// `index` (or CB_RESETCONTENT: `all`) is about to take: the control and
-/// each one's place and lParam, the last first.
-pub(super) fn going(ctx: &ApiContext, inner: u32, all: bool, index: u32) -> Option<(u32, Vec<(usize, u64)>)> {
-    let ex = holder(ctx, inner)?;
-    let shared = ctx.shared.borrow();
-    let items = &shared.gui.window(list_of_window(&shared, inner))?.control.items;
-    let gone = if all { items.iter().enumerate().rev().map(|(at, item)| (at, item.1)).collect() } else { items.get(index as usize).map(|item| (index as usize, item.1)).into_iter().collect() };
-    Some((ex, gone))
-}
-
-fn list_of_window(shared: &crate::win32::SharedState, hwnd: u32) -> u32 {
-    shared.gui.window(hwnd).map_or(0, |w| w.control.combo_list)
-}
-
-/// Those items are gone: their images with them, and the control's
-/// parent hears CBEN_DELETEITEM of each.
-pub(super) fn gone(ctx: &ApiContext, memory: &mut dyn GuestMemory, (ex, items): (u32, Vec<(usize, u64)>)) {
-    for (at, data) in items {
-        super::combo_ex_images::remove(ctx, ex, at);
-        super::combo_ex_images::notify_deleted(ctx, memory, ex, at as i32, data);
-    }
 }
 
 #[cfg(test)]

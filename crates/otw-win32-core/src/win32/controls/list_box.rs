@@ -311,22 +311,14 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
     let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORLISTBOX, hdc);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let face = control_face(ctx, hwnd);
-    // (A ComboBoxEx32's list draws its rows itself, and the control is
-    // told of each after: `combo_ex_inner`, #2362.)
-    let ex_list = window.control.combo_of != 0 && super::combo_ex_inner::holder(ctx, window.control.combo_of).is_some();
-    let owner_drawn = !ex_list && window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
+    // (A ComboBoxEx32's list is one: the control draws its rows, #2423.)
+    let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
     let height = lb_item_height(&window);
     let multi = lb_multi(&window);
     let truetype = control_truetype(ctx, hwnd);
     // The items a TrueType font draws once the rows are: (top, text,
     // colour); UTF-16, a Unicode program's whole (#677).
     let mut labels: Vec<(i32, i32, Vec<u16>, gfx::Rgb)> = Vec::new();
-    // A ComboBoxEx32's list: each row's image, its text right of it
-    // (#2214).
-    let first = window.control.top.max(0) as usize;
-    let shown = window.control.items.len().saturating_sub(first).min((ch / height.max(1) + 1) as usize);
-    let ex_rows = if owner_drawn { None } else { super::combo_ex_images::rows(ctx, memory, hwnd, first, shown, window.control.selected) };
-    let text_left = |index: usize| ex_rows.as_ref().and_then(|(_, _, rows)| rows.get(index - first)).map_or(2, |row| row.text_x);
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(
@@ -364,7 +356,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
                 );
             }
             let color = if selected { sys_color(14) } else { sys_color(8) };
-            let left = text_left(index);
+            let left = 2;
             if truetype {
                 labels.push((left, y, item_units(item), color));
             } else {
@@ -396,10 +388,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
             crate::win32::ttfont::draw_text_at(ctx, memory, hdc, x, y, &units, gfx::rgb_to_colorref(color));
         }
     }
-    if let Some((list, size, rows)) = &ex_rows {
-        super::combo_ex_images::draw_rows(ctx, memory, hdc, *list, *size, rows, 0, height);
-    }
-    if owner_drawn || ex_list {
+    if owner_drawn {
         listbox_paint_owner_drawn(ctx, memory, &window, hdc);
     }
 }

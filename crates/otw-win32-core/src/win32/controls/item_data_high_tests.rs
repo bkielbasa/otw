@@ -137,11 +137,11 @@ fn item_data_is_the_lparam_not_an_index_with_its_low_half() {
 
 #[test]
 fn combo_box_ex_items_lparam_and_text_above_4_gib_are_whole() {
-    let ctx = ApiContext::default();
+    let ctx = super::tests::classes_ctx();
     ctx.shared.borrow_mut().x64 = true;
     let mut m = High::new();
     let hwnd = 0x100;
-    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "ComboBoxEx32".into(), style: 0x42, width: 200, height: 21, ..Default::default() });
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "ComboBoxEx32".into(), wndproc: super::tests::COMBO_EX_PROC, style: 0x42, width: 200, height: 21, ..Default::default() });
     let send = |m: &mut High, msg: u32, wparam: u64, lparam: u64| {
         crate::win32::x64::with_whole(&ctx, &[u64::from(msg), wparam, lparam], || super::combo_ex_proc(&ctx, m, hwnd, msg, wparam as u32, lparam as u32))
     };
@@ -173,5 +173,32 @@ fn combo_box_ex_items_lparam_and_text_above_4_gib_are_whole() {
     fill(&mut m, 0x20, 0, 0, 0, 0);
     send(&mut m, 0x0404, 0, item);
     assert_eq!(m.read_u64_at(item + 48), Some(0xFEDC_BA98_7654_3210));
+    // What its ComboBox sends it for its items (#2423), the structures
+    // above 4 GiB: WM_MEASUREITEM (itemWidth 55 stays, itemHeight the
+    // System font's 18) and WM_DRAWITEM with the item's data.
+    let inner = send(&mut m, 0x0406, 0, 0);
+    let to_inner = |m: &mut High, msg: u32, wparam: u64, lparam: u64| {
+        crate::win32::x64::with_whole(&ctx, &[u64::from(msg), wparam, lparam], || super::combo_proc(&ctx, m, inner, msg, wparam as u32, lparam as u32))
+    };
+    let low = to_inner(&mut m, 0x0150, 0, 0);
+    let record = crate::win32::x64::result_whole(&ctx, low);
+    assert!(record != 0 && record != 0xFEDC_BA98_7654_3210, "the ComboBox's item data is the control's record");
+    let block = HEAP + 0x300;
+    m.write_bytes_at(block, &[0; 64]).unwrap();
+    m.write_bytes_at(block + 12, &55u32.to_le_bytes()).unwrap();
+    assert_eq!(send(&mut m, 0x002C, 0, block), 0, "WM_MEASUREITEM");
+    assert_eq!(m.read_u64_at(block + 12), Some(55 | 18 << 32));
+    m.write_bytes_at(block, &[0; 64]).unwrap();
+    m.write_bytes_at(block, &3u32.to_le_bytes()).unwrap();
+    m.write_bytes_at(block + 12, &1u32.to_le_bytes()).unwrap();
+    m.write_bytes_at(block + 48, &[16, 0, 0, 0, 16, 0, 0, 0]).unwrap();
+    m.write_bytes_at(block + 56, &record.to_le_bytes()).unwrap();
+    assert_eq!(send(&mut m, 0x002B, 0, block), 0, "WM_DRAWITEM");
+    // Its ComboBox's text is its selected item's data, in a buffer
+    // above 4 GiB too.
+    assert_eq!(send(&mut m, 0x014E, 0, 0), 0, "CB_SETCURSEL");
+    m.write_bytes_at(buffer, &[0x55; 16]).unwrap();
+    assert_eq!(to_inner(&mut m, 0x000D, 30, buffer), 8, "WM_GETTEXT of the ComboBox");
+    assert_eq!(m.read_u64_at(buffer), Some(record));
     nothing_low(&m);
 }

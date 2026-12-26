@@ -1,22 +1,25 @@
-//! ComboBoxEx32's item images (#2214), as Windows draws them
-//! (`scripts/windows-oracle/cbex2214.c`, run 51825337041: Server 2025,
-//! x86 and x64, common controls 5.82 and 6, a 16 x 16 image list, the
-//! default GUI font, a combo 300 wide):
+//! ComboBoxEx32's items (#2423) and their images (#2214), as Windows has
+//! them (`scripts/windows-oracle/cbex2214.c`, run 51825337041, and
+//! `cbex2423.c`, run 51942550719: Server 2025 and 2022, x86 and x64,
+//! common controls 5.82 and 6):
 //!
+//! - The control keeps each item itself: its text, images, indent and
+//!   lParam. Its ComboBox, an owner-drawn list without strings, has for
+//!   each item a pointer to the control's record of it (CB_GETITEMDATA of
+//!   the ComboBox: memory of the process's it can read, one for each
+//!   item, the same while the item lives, whatever is inserted before it
+//!   or set in it).
 //! - CBEM_SETIMAGELIST moves the edit right by the images' width and 4
 //!   (version 5: 3,5 to 23,5; version 6: 4,5 to 24,5).
-//! - The field draws the selected item's iSelectedImage at 3,3 (its
-//!   indent is not the field's), selected (ILD_SELECTED) while the combo
-//!   has the focus; with no selection, no image.
-//! - The dropped list draws a row's iImage at 3 plus 10 a level of
-//!   iIndent, its text 4 right of the image; the selected row's
-//!   iSelectedImage, selected, on the highlight.
-//! - An image or indent that is I_IMAGECALLBACK or I_INDENTCALLBACK (-1)
-//!   is the parent's: CBEN_GETDISPINFO (NMCOMBOBOXEX: NMHDR and the
-//!   item: x64 at 24, 80 bytes; x86 at 12, 48) asks it each time the item
-//!   is drawn or CBEM_GETITEM asks it, its mask the callback fields, the
-//!   item's stored values in it (an indent 0). CBEIF_DI_SETITEM keeps
-//!   the answers.
+//! - A text, an image or an indent that is LPSTR_TEXTCALLBACK,
+//!   I_IMAGECALLBACK or I_INDENTCALLBACK (-1) is the parent's:
+//!   CBEN_GETDISPINFO (NMCOMBOBOXEX: NMHDR and the item: x64 at 24, 80
+//!   bytes; x86 at 12, 48) asks it each time the item is drawn (all of
+//!   the item's callback fields at once, mask 0x17 for an item whose
+//!   text, images and indent are callbacks) or its text is wanted (mask
+//!   1: CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_FINDSTRINGEXACT, CBEM_GETITEM),
+//!   pszText a buffer of 260 characters, the item's stored values in it
+//!   (an indent 0). CBEIF_DI_SETITEM keeps the answers.
 //! - CBEN_INSERTITEM follows an insert (the item as given, iItem where
 //!   it went), CBEN_DELETEITEM a delete (mask CBEIF_LPARAM).
 
@@ -27,6 +30,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+pub(super) const CBEIF_TEXT: u32 = 0x1;
 pub(super) const CBEIF_IMAGE: u32 = 0x2;
 pub(super) const CBEIF_SELECTEDIMAGE: u32 = 0x4;
 pub(super) const CBEIF_OVERLAY: u32 = 0x8;
@@ -37,12 +41,16 @@ const CBEIF_DI_SETITEM: u32 = 0x1000_0000;
 const CALLBACK: i32 = -1;
 /// The indent of one level, in pixels.
 pub(super) const INDENT_STEP: i32 = 10;
-/// From the field's or a row's left to the image.
+/// From a row's left to the image.
 pub(super) const IMAGE_LEFT: i32 = 3;
 /// From the image's right to the text (and to the edit).
 pub(super) const TEXT_GAP: i32 = 4;
 const ILD_TRANSPARENT: u32 = 0x1;
 const ILD_SELECTED: u32 = 0x4;
+/// The characters of CBEN_GETDISPINFO's text buffer.
+const TEXT_ROOM: u32 = 260;
+/// The bytes of the block an item's record is for the program.
+const RECORD_BYTES: u32 = 64;
 
 /// One item's images and indent as the program gave them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,12 +99,33 @@ impl ExItem {
     }
 }
 
+/// An item as the control keeps it: its images and indent, its text
+/// (None: LPSTR_TEXTCALLBACK, the parent's) and its lParam.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub item: ExItem,
+    pub text: Option<Vec<u16>>,
+    pub data: u64,
+}
+
+impl Default for Record {
+    /// (An item the ComboBox was given behind the control's back has no
+    /// record: no text, version 5.82; cbex2362.c's "risk" runs.)
+    fn default() -> Self {
+        Self { item: ExItem::default(), text: Some(Vec::new()), data: 0 }
+    }
+}
+
 #[derive(Default)]
 struct ExState {
     list: u32,
     /// Its images' width.
     width: i32,
-    items: Vec<ExItem>,
+    /// The items' records by what the ComboBox has as each one's data
+    /// (the record's address in the program's memory).
+    records: std::collections::BTreeMap<u64, Record>,
+    /// How many records were made without a block of memory.
+    blockless: u64,
     /// The field's own item (iItem -1).
     field: Option<ExItem>,
     flags: ExFlags,
@@ -120,7 +149,7 @@ pub fn flags<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ExFlags) -> R) 
     with_state(ctx, hwnd, |s| f(&mut s.flags))
 }
 
-/// Each ComboBoxEx32's image list and items' images, by window.
+/// Each ComboBoxEx32's image list and items, by window.
 #[derive(Default)]
 struct ComboExImages(std::collections::BTreeMap<u32, ExState>);
 
@@ -176,9 +205,9 @@ pub(super) fn keep_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hw
     before
 }
 
-/// How far right of a plain combo's the edit and the field's text are:
-/// the images' width and the gap, with an image list (not with
-/// CBES_EX_NOEDITIMAGEINDENT, #2362).
+/// How far right of a plain combo's the edit is: the images' width and
+/// the gap, with an image list (not with CBES_EX_NOEDITIMAGEINDENT,
+/// #2362).
 pub fn field_shift(ctx: &ApiContext, hwnd: u32) -> i32 {
     match ctx.shared.borrow_mut().ext.get_mut::<ComboExImages>().0.get(&hwnd) {
         Some(s) if s.list != 0 && s.flags.style & super::combo_ex_inner::CBES_EX_NOEDITIMAGEINDENT == 0 => s.width + TEXT_GAP,
@@ -186,49 +215,91 @@ pub fn field_shift(ctx: &ApiContext, hwnd: u32) -> i32 {
     }
 }
 
-/// An item inserted at `at` with `item`'s images.
-pub fn insert(ctx: &ApiContext, hwnd: u32, at: usize, item: ExItem) {
+/// What the control's ComboBox has as the data of its item `index`: the
+/// address of the control's record of it (None: no such item).
+pub(super) fn token_at(ctx: &ApiContext, hwnd: u32, index: usize) -> Option<u64> {
+    let list = super::combo::list_of(ctx, hwnd);
+    ctx.shared.borrow().gui.window(list).filter(|_| list != hwnd)?.control.items.get(index).map(|item| item.1)
+}
+
+/// How many items the control's ComboBox has.
+pub(super) fn count(ctx: &ApiContext, hwnd: u32) -> usize {
+    let list = super::combo::list_of(ctx, hwnd);
+    ctx.shared.borrow().gui.window(list).filter(|_| list != hwnd).map_or(0, |w| w.control.items.len())
+}
+
+/// A record kept for a new item: what the ComboBox is given as the
+/// item's data, a block of the program's memory (the record's contents
+/// there are OTW's own: zeroes).
+pub(super) fn keep(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, record: Record) -> u64 {
+    let block = user::scratch(ctx, RECORD_BYTES);
+    if block != 0 {
+        let _ = memory.write_bytes(block, &[0; RECORD_BYTES as usize]);
+    }
     with_state(ctx, hwnd, |s| {
-        let at = at.min(s.items.len());
-        s.items.insert(at, item);
-    });
+        let token = if block != 0 {
+            u64::from(block)
+        } else {
+            // (No memory for it: an address of nothing, like no other.)
+            s.blockless += 1;
+            0xFFFF_0000_0000 + 16 * s.blockless
+        };
+        s.records.insert(token, record);
+        token
+    })
 }
 
-/// Item `at` gone (CB_DELETESTRING).
-pub fn remove(ctx: &ApiContext, hwnd: u32, at: usize) {
-    with_state(ctx, hwnd, |s| {
-        if at < s.items.len() {
-            s.items.remove(at);
-        }
-    });
+/// The record `token` is gone (its item was deleted): what it was.
+pub(super) fn release(ctx: &ApiContext, hwnd: u32, token: u64) -> Option<Record> {
+    let record = with_state(ctx, hwnd, |s| s.records.remove(&token))?;
+    if let Ok(block) = u32::try_from(token) {
+        user::free_scratch(ctx, block);
+    }
+    Some(record)
 }
 
-/// Every item gone (CB_RESETCONTENT).
-pub fn clear(ctx: &ApiContext, hwnd: u32) {
-    with_state(ctx, hwnd, |s| s.items.clear());
-}
-
-/// The window gone: its state with it.
+/// The window gone: its state and its records with it.
 pub fn forget(ctx: &ApiContext, hwnd: u32) {
-    ctx.shared.borrow_mut().ext.get_mut::<ComboExImages>().0.remove(&hwnd);
+    let state = ctx.shared.borrow_mut().ext.get_mut::<ComboExImages>().0.remove(&hwnd);
+    for token in state.into_iter().flat_map(|s| s.records.into_keys()) {
+        if let Ok(block) = u32::try_from(token) {
+            user::free_scratch(ctx, block);
+        }
+    }
+}
+
+/// The record `token` names (None: none of the control's).
+pub(super) fn record_of(ctx: &ApiContext, hwnd: u32, token: u64) -> Option<Record> {
+    with_state(ctx, hwnd, |s| s.records.get(&token).cloned())
+}
+
+/// Item `index` as the control keeps it (None: no such item; an item
+/// without a record: one with no text).
+pub(super) fn record(ctx: &ApiContext, hwnd: u32, index: usize) -> Option<Record> {
+    let token = token_at(ctx, hwnd, index)?;
+    Some(record_of(ctx, hwnd, token).unwrap_or_default())
+}
+
+/// Item `index`'s record as `f` leaves it; whether there is one.
+pub(super) fn change(ctx: &ApiContext, hwnd: u32, index: usize, f: impl FnOnce(&mut Record)) -> bool {
+    let Some(token) = token_at(ctx, hwnd, index) else { return false };
+    with_state(ctx, hwnd, |s| s.records.get_mut(&token).map(f).is_some())
 }
 
 /// Item `at`'s images as stored (callbacks unanswered).
 pub fn stored(ctx: &ApiContext, hwnd: u32, at: usize) -> Option<ExItem> {
-    ctx.shared.borrow_mut().ext.get_mut::<ComboExImages>().0.get(&hwnd).and_then(|s| s.items.get(at).copied())
+    record(ctx, hwnd, at).map(|r| r.item)
 }
 
 /// CBEM_SETITEM's images for item `at`; -1: the field's own item, which
 /// the field shows while no item is selected (7-Zip File Manager sets its
 /// address bar's folder so, iItem -1 with its icon as both images).
 pub fn set(ctx: &ApiContext, hwnd: u32, at: i32, mask: u32, fields: [i32; 4]) {
-    with_state(ctx, hwnd, |s| {
-        if at < 0 {
-            s.field = Some(s.field.unwrap_or_default().merged(mask, fields));
-        } else if let Some(item) = s.items.get_mut(at as usize) {
-            *item = item.merged(mask, fields);
-        }
-    });
+    if at < 0 {
+        with_state(ctx, hwnd, |s| s.field = Some(s.field.unwrap_or_default().merged(mask, fields)));
+    } else {
+        change(ctx, hwnd, at as usize, |r| r.item = r.item.merged(mask, fields));
+    }
 }
 
 /// The field's own item (CBEM_SETITEM -1), if set.
@@ -243,18 +314,23 @@ pub fn nm_layout(x64: bool) -> (u32, u32) {
 }
 
 /// Send CBEN_`code` (NMCOMBOBOXEX) for item `index` to the parent with
-/// `mask` and `item`'s fields; the item block's answer afterwards (None
-/// with no parent). `wide_code`/`ansi_code`: as the parent wants.
-fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, codes: (i32, i32), mask: u32, index: i32, item: ExItem, data: u64) -> Option<(u32, [i32; 4])> {
+/// `mask` and `item`'s fields, and a buffer of `text` characters (0:
+/// none) for its text; the item block's answer
+/// afterwards: its mask, its images and indent and the text (None with
+/// no parent). `codes`: the W and the A code, as the parent wants.
+#[allow(clippy::too_many_arguments)]
+fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, codes: (i32, i32), mask: u32, index: i32, item: ExItem, data: u64, text: u32) -> Option<(u32, [i32; 4], Vec<u16>)> {
     let (parent, id) = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.parent != 0).map(|w| (w.parent, w.id))?;
     let wide = super::combo_ex::notifies_wide(ctx, parent);
     let x64 = memory.ptr_size() == 8;
     let (size, at) = nm_layout(x64);
-    let block = user::scratch(ctx, size);
+    // (The buffer is there whatever the mask asks: cbex2423.c.)
+    let room = text * if wide { 2 } else { 1 };
+    let block = user::scratch(ctx, size + room);
     if block == 0 {
         return None;
     }
-    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let _ = memory.write_bytes(block, &vec![0u8; (size + room) as usize]);
     let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
     let code = if wide { codes.0 } else { codes.1 } as u32;
     for (field, value) in [hwnd, id, code].into_iter().enumerate() {
@@ -263,6 +339,10 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, codes: (i32
     let view = crate::win32::x64::View::new(memory, &super::combo_ex::COMBOBOXEXITEM, block + at);
     view.set(memory, 0, mask);
     view.set(memory, 1, index as u32);
+    if room != 0 {
+        view.set(memory, 2, block + size);
+        view.set(memory, 3, text);
+    }
     // (CBEN_GETDISPINFO's indent is 0 for I_INDENTCALLBACK; CBEN_INSERTITEM
     // says -1.)
     let indent = if codes.0 == -807 { item.indent.max(0) } else { item.indent };
@@ -271,48 +351,72 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, codes: (i32
     }
     view.set_wide(memory, 8, data);
     send(ctx, memory, parent, 0x004E, id, block);
-    let answer = (view.get32(memory, 0), [4, 5, 6, 7].map(|field| view.get32(memory, field) as i32));
+    // (The text where pszText points now: the buffer, or the parent's own.)
+    let said = match view.get(memory, 2) {
+        va if room == 0 || va == 0 => Vec::new(),
+        va if wide => crate::win32::unicode::read_wstr_at(memory, va),
+        va => crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va)),
+    };
+    let answer = (view.get32(memory, 0), [4, 5, 6, 7].map(|field| view.get32(memory, field) as i32), said);
     user::free_scratch(ctx, block);
     Some(answer)
 }
 
 /// CBEN_INSERTITEM (the item as given, `at` where it went).
 pub fn notify_inserted(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, mask: u32, at: i32, item: ExItem, data: u64) {
-    notify(ctx, memory, hwnd, (-801, -801), mask, at, item, data);
+    notify(ctx, memory, hwnd, (-801, -801), mask, at, item, data, 0);
 }
 
 /// CBEN_DELETEITEM (mask CBEIF_LPARAM, the item's lParam).
 pub fn notify_deleted(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, at: i32, data: u64) {
-    notify(ctx, memory, hwnd, (-802, -802), CBEIF_LPARAM, at, ExItem { image: 0, selected: 0, overlay: 0, indent: 0 }, data);
+    notify(ctx, memory, hwnd, (-802, -802), CBEIF_LPARAM, at, ExItem { image: 0, selected: 0, overlay: 0, indent: 0 }, data, 0);
 }
 
-/// Item `index`'s images and indent, its callbacks answered by the parent
-/// (CBEN_GETDISPINFOW/A) when `mask` wants one of them: Windows asks all
-/// of the item's callback fields at once (mask 0x17 for an item whose
-/// text, images and indent are callbacks, whatever was wanted). Kept with
-/// CBEIF_DI_SETITEM.
-pub fn resolved(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32) -> Option<ExItem> {
-    let item = stored(ctx, hwnd, index)?;
-    if item.callbacks(mask) == 0 {
-        return Some(item);
+/// Item `index` as it shows: its images and indent and its text, the
+/// callbacks among the fields of `mask` answered by the parent
+/// (CBEN_GETDISPINFOW/A). An image or indent wanted that is a callback:
+/// Windows asks all of the item's callback fields at once (mask 0x17 for
+/// an item whose text, images and indent are callbacks and are all
+/// wanted; 0x16 once its text is kept, or with no text wanted); its text
+/// alone wanted: mask 1. Kept with
+/// CBEIF_DI_SETITEM. The text's buffer has 260 characters.
+pub fn shown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32) -> Option<(ExItem, Vec<u16>)> {
+    shown_in(ctx, memory, hwnd, index, mask, TEXT_ROOM)
+}
+
+/// [`shown`] with a buffer of `room` characters for a callback's text
+/// (CBEM_GETITEM's: as many as its caller's cchTextMax).
+pub(super) fn shown_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32, room: u32) -> Option<(ExItem, Vec<u16>)> {
+    let Record { item, text, data } = record(ctx, hwnd, index)?;
+    let text_asked = if text.is_none() { mask & CBEIF_TEXT } else { 0 };
+    let asked = text_asked | if item.callbacks(mask) != 0 { item.callbacks(CBEIF_IMAGE | CBEIF_SELECTEDIMAGE | CBEIF_OVERLAY | CBEIF_INDENT) } else { 0 };
+    if asked == 0 {
+        return Some((item, text.unwrap_or_default()));
     }
-    let asked = item.callbacks(CBEIF_IMAGE | CBEIF_SELECTEDIMAGE | CBEIF_OVERLAY | CBEIF_INDENT);
-    let data = ctx.shared.borrow().gui.window(super::combo::list_of(ctx, hwnd)).and_then(|w| w.control.items.get(index).map(|i| i.1)).unwrap_or(0);
-    let Some((answer_mask, fields)) = notify(ctx, memory, hwnd, (-807, -800), asked, index as i32, item, data) else { return Some(item) };
+    let Some((answer_mask, fields, said)) = notify(ctx, memory, hwnd, (-807, -800), asked, index as i32, item, data, room) else { return Some((item, text.unwrap_or_default())) };
     let answered = item.merged(asked, fields);
+    let text = if asked & CBEIF_TEXT != 0 { said } else { text.unwrap_or_default() };
     if answer_mask & CBEIF_DI_SETITEM != 0 {
-        with_state(ctx, hwnd, |s| {
-            if let Some(kept) = s.items.get_mut(index) {
-                *kept = answered;
+        change(ctx, hwnd, index, |r| {
+            r.item = answered;
+            if asked & CBEIF_TEXT != 0 {
+                r.text = Some(text.clone());
             }
         });
     }
-    Some(answered)
+    Some((answered, text))
+}
+
+/// Item `index`'s text, a callback's asked of the parent (None: no such
+/// item).
+pub(super) fn text_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Option<Vec<u16>> {
+    shown(ctx, memory, hwnd, index, CBEIF_TEXT).map(|(_, text)| text)
 }
 
 /// Draw image `image` of `list` at (x, y) of `hdc`, selected or not.
-fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, image: i32, overlay: i32, hdc: u32, x: i32, y: i32, selected: bool) {
-    if image < 0 {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, image: i32, overlay: i32, hdc: u32, x: i32, y: i32, selected: bool) {
+    if image < 0 || list == 0 {
         return;
     }
     // (INDEXTOOVERLAYMASK of a 1-based overlay.)
@@ -324,75 +428,4 @@ fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, image: i32, o
 /// Whether `hwnd` is a ComboBoxEx32.
 pub fn is_combo_ex(ctx: &ApiContext, hwnd: u32) -> bool {
     ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32"))
-}
-
-/// The field's image: the selected item's iSelectedImage at
-/// (IMAGE_LEFT, 3), centred in a field higher than it, selected while the
-/// combo has the focus. Whether it drew one.
-pub fn draw_field(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, height: i32) -> bool {
-    let list = image_list(ctx, hwnd);
-    if list == 0 {
-        return false;
-    }
-    let combo_list = super::combo::list_of(ctx, hwnd);
-    let selected = ctx.shared.borrow().gui.window(combo_list).map_or(-1, |w| w.control.selected);
-    // (No item selected: the field's own item, its iSelectedImage, else
-    // its iImage; not measured beyond 7-Zip's equal pair.)
-    let item = if selected >= 0 {
-        resolved(ctx, memory, hwnd, selected as usize, CBEIF_SELECTEDIMAGE | CBEIF_OVERLAY)
-    } else {
-        field_item(ctx, hwnd).map(|f| if f.selected < 0 { ExItem { selected: f.image, ..f } } else { f })
-    };
-    let Some(item) = item else { return false };
-    let (_, ih) = image_size(ctx, memory, list);
-    let focused = {
-        let shared = ctx.shared.borrow();
-        let focus = shared.gui.focus_hwnd;
-        focus == hwnd || (focus != 0 && (focus == super::combo::edit_of(ctx, hwnd) || focus == super::combo_ex_inner::inner_of(ctx, hwnd)))
-    };
-    let y = 3 + ((height - 6 - ih) / 2).max(0);
-    draw(ctx, memory, list, item.selected, item.overlay, hdc, IMAGE_LEFT, y, focused);
-    true
-}
-
-/// A dropped list's row of a ComboBoxEx: where its text starts and the
-/// image drawn left of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Row {
-    pub text_x: i32,
-    pub image_x: i32,
-    pub image: i32,
-    pub overlay: i32,
-    pub selected: bool,
-}
-
-/// The rows of `list_window` (a ComboBoxEx's ComboLBox) from `first`,
-/// `count` of them, `selected` the selected one; None when its combo is
-/// no ComboBoxEx or has no image list.
-pub fn rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, list_window: u32, first: usize, count: usize, selected: i32) -> Option<(u32, (i32, i32), Vec<Row>)> {
-    // (The list is the control's ComboBox's, #2362.)
-    let inner = ctx.shared.borrow().gui.window(list_window).map(|w| w.control.combo_of).filter(|&c| c != 0)?;
-    let combo = super::combo_ex_inner::holder(ctx, inner)?;
-    let list = image_list(ctx, combo);
-    if list == 0 {
-        return None;
-    }
-    let size = image_size(ctx, memory, list);
-    let mut out = Vec::new();
-    for index in first..first + count {
-        let is_selected = index as i32 == selected;
-        let want = CBEIF_INDENT | CBEIF_OVERLAY | if is_selected { CBEIF_SELECTEDIMAGE } else { CBEIF_IMAGE };
-        let Some(item) = resolved(ctx, memory, combo, index, want) else { break };
-        let image_x = IMAGE_LEFT + INDENT_STEP * item.indent.max(0);
-        out.push(Row { text_x: image_x + size.0 + TEXT_GAP, image_x, image: if is_selected { item.selected } else { item.image }, overlay: item.overlay, selected: is_selected });
-    }
-    Some((list, size, out))
-}
-
-/// Draw `rows`' images, `height` high rows from y `top`.
-pub fn draw_rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, list: u32, size: (i32, i32), rows: &[Row], top: i32, height: i32) {
-    for (n, row) in rows.iter().enumerate() {
-        let y = top + n as i32 * height + ((height - size.1) / 2).max(0);
-        draw(ctx, memory, list, row.image, row.overlay, hdc, row.image_x, y, row.selected);
-    }
 }

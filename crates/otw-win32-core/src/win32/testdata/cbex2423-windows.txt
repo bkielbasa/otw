@@ -1,0 +1,198 @@
+# Printed by scripts/windows-oracle/cbex2423.c (built without a manifest: comctl32 5.82) on Windows Server 2025 (GitHub Actions run 51942550719, 2026-12-26, x64, 96 DPI): OTW's own measurement. Round l (CBS_DROPDOWNLIST) without its drawing (that is in otw-win32-comctl's testdata/cbex2423draw-windows.txt) and without the lines of the ComboBox's and the control's repainting between the steps; of the WM_CTLCOLOR* sent to the ComboBox three of the seven. Indented under a step: what the subclasses of the control ("comboex") and of its ComboBox ("combo") and the parent's procedure printed during it. After "x86:" the lines of the 32-bit build that differ.
+program cbex2423: comctl32 5.82, pointer 8 bytes, DPI 96, the font's cell 13 high
+round l CBS_DROPDOWNLIST: style 00000003
+    made: WM_MEASUREITEM itemID -1, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 18; CB_GETITEMHEIGHT -1 is 18
+    made: WM_MEASUREITEM itemID 0, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 18; CB_GETITEMHEIGHT 0 is 18
+    with the font: WM_MEASUREITEM itemID -1, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 16; CB_GETITEMHEIGHT -1 is 16
+    with the font: WM_MEASUREITEM itemID 0, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 16; CB_GETITEMHEIGHT 0 is 16
+    with the images: WM_MEASUREITEM itemID -1, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 16; CB_GETITEMHEIGHT -1 is 16
+    with the images: WM_MEASUREITEM itemID 0, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 16; CB_GETITEMHEIGHT 0 is 16
+    with five items: the combo's CB_GETCOUNT 5, the comboex's 5
+    item 0: the combo's CB_GETITEMDATA is a pointer to private memory it can read, like 0 of the items before it; the comboex's 1111
+    item 0: the combo's CB_GETLBTEXTLEN (W) 1, CB_GETLBTEXT (W) 1, 4 bytes: 61 00 00 00
+    item 0: the combo's CB_GETLBTEXTLEN (A) 8, CB_GETLBTEXT (A) 8, 8 bytes: 61 00 00 00 00 00 00 00
+    item 0: the comboex's CB_GETLBTEXTLEN 1
+    item 1: the combo's CB_GETITEMDATA is a pointer to private memory it can read, like 0 of the items before it; the comboex's 2222
+    item 1: the combo's CB_GETLBTEXTLEN (W) 3, CB_GETLBTEXT (W) 3, 8 bytes: 62 00 63 00 64 00 00 00
+    item 1: the combo's CB_GETLBTEXTLEN (A) 8, CB_GETLBTEXT (A) 8, 8 bytes: 62 00 63 00 64 00 00 00
+    item 1: the comboex's CB_GETLBTEXTLEN 3
+    item 2: the combo's CB_GETITEMDATA is a pointer to private memory it can read, like 0 of the items before it; the comboex's 3333
+    item 2: the combo's CB_GETLBTEXTLEN (W) 5, CB_GETLBTEXT (W) 5, 12 bytes: 67 00 61 00 6d 00 6d 00 61 00 00 00
+    item 2: the combo's CB_GETLBTEXTLEN (A) 8, CB_GETLBTEXT (A) 8, 8 bytes: 67 00 61 00 6d 00 6d 00
+    item 2: the comboex's CB_GETLBTEXTLEN 5
+    item 3: the combo's CB_GETITEMDATA is a pointer to private memory it can read, like 0 of the items before it; the comboex's 0
+    item 3: the combo's CB_GETLBTEXTLEN (W) 9, CB_GETLBTEXT (W) 9, 20 bytes: 6e 00 69 00 6e 00 65 00 20 00 63 00 68 00 61 00 72 00 00 00
+    item 3: the combo's CB_GETLBTEXTLEN (A) 8, CB_GETLBTEXT (A) 8, 8 bytes: 6e 00 69 00 6e 00 65 00
+    item 3: the comboex's CB_GETLBTEXTLEN 9
+    item 4: the combo's CB_GETITEMDATA is a pointer to private memory it can read, like 0 of the items before it; the comboex's 5555
+      parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+      parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+    item 4: the combo's CB_GETLBTEXTLEN (W) 6, CB_GETLBTEXT (W) 6, 14 bytes: 63 00 61 00 6c 00 6c 00 65 00 64 00 00 00
+      parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+      parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+      parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+    item 4: the combo's CB_GETLBTEXTLEN (A) 8, CB_GETLBTEXT (A) 8, 8 bytes: 63 00 61 00 6c 00 6c 00
+      parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+    item 4: the comboex's CB_GETLBTEXTLEN 6
+    an item inserted at 0: item 1's CB_GETITEMDATA of the combo is what item 0's was, the last one's what item 4's was
+    CBEM_SETITEMW of item 1's text and lParam: its CB_GETITEMDATA of the combo is what it was, its CB_GETLBTEXTLEN of the combo 30
+    selected -1: the combo's WM_GETTEXTLENGTH (W) 0, WM_GETTEXT (W) 30 answers 0, 2 bytes: 00 00
+    selected -1: the combo's WM_GETTEXTLENGTH (A) 0, WM_GETTEXT (A) 30 answers 0, 1 bytes: 00
+    selected -1: the combo's WM_GETTEXT (W) 2 answers 0, 2 bytes: 00 00
+      comboex WM_CTLCOLOREDIT for combo
+      comboex answered GetSysColorBrush(5)
+      comboex WM_DRAWITEM wParam 77: CtlType 3 CtlID 77 itemID 2 itemAction 1 itemState 1000 from combo rcItem 3,3 223x16 itemData what CB_GETITEMDATA 2 of the combo was
+      comboex answered 0
+    selected 2: the combo's WM_GETTEXTLENGTH (W) 8, WM_GETTEXT (W) 30 answers 8, the item's data, pointer-sized
+    selected 2: the combo's WM_GETTEXTLENGTH (A) 8, WM_GETTEXT (A) 30 answers 8, 9 bytes: 3f 3f 3f 00 00 00 00 00 00
+    selected 2: the combo's WM_GETTEXT (W) 2 answers 2, 4 bytes: d0 ba 00 00
+    WM_CTLCOLORMSGBOX to the comboex for the combo:
+      comboex WM_CTLCOLORMSGBOX for combo
+      comboex answered GetSysColorBrush(15)
+    its answer: GetSysColorBrush(15); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLOREDIT to the comboex for the combo:
+      comboex WM_CTLCOLOREDIT for combo
+      comboex answered GetSysColorBrush(5)
+    its answer: GetSysColorBrush(5); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLORLISTBOX to the comboex for the combo:
+      comboex WM_CTLCOLORLISTBOX for combo
+      comboex answered GetSysColorBrush(5)
+    its answer: GetSysColorBrush(5); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLORBTN to the comboex for the combo:
+      comboex WM_CTLCOLORBTN for combo
+      comboex answered GetSysColorBrush(15)
+    its answer: GetSysColorBrush(15); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLORDLG to the comboex for the combo:
+      comboex WM_CTLCOLORDLG for combo
+      comboex answered GetSysColorBrush(15)
+    its answer: GetSysColorBrush(15); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLORSCROLLBAR to the comboex for the combo:
+      comboex WM_CTLCOLORSCROLLBAR for combo
+      comboex answered another brush
+    its answer: another brush; the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLORSTATIC to the comboex for the combo:
+      comboex WM_CTLCOLORSTATIC for combo
+      comboex answered GetSysColorBrush(15)
+    its answer: GetSysColorBrush(15); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLOREDIT to the combo for the combo:
+      combo WM_CTLCOLOREDIT for combo
+        comboex WM_CTLCOLOREDIT for combo
+        comboex answered GetSysColorBrush(5)
+      combo answered GetSysColorBrush(5)
+    its answer: GetSysColorBrush(5); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLORBTN to the combo for the combo:
+      combo WM_CTLCOLORBTN for combo
+        comboex WM_CTLCOLORBTN for combo
+        comboex answered GetSysColorBrush(15)
+      combo answered GetSysColorBrush(15)
+    its answer: GetSysColorBrush(15); the DC's text colour set, background colour set; all as DefWindowProc's
+    WM_CTLCOLORSCROLLBAR to the combo for the combo:
+      combo WM_CTLCOLORSCROLLBAR for combo
+        comboex WM_CTLCOLORSCROLLBAR for combo
+        comboex answered another brush
+      combo answered another brush
+    its answer: another brush; the DC's text colour set, background colour set; all as DefWindowProc's
+    the parent's answers not kept:
+      CB_GETLBTEXTLEN 4 to the comboex:
+          parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+        its answer: 6
+      CB_GETLBTEXT 4 to the comboex:
+          parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+        its answer: 6 "called"
+      CBEM_GETITEMW 4, CBEIF_TEXT:
+          parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 40 lParam 5555, the comboex's CB_GETCOUNT 5
+        its answer: 1 "called"
+      CB_FINDSTRINGEXACT called to the comboex:
+          parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+        its answer: 4
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection -1:
+          parent CBEN_GETDISPINFOW from comboex: mask 17 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+    the parent's answers with CBEIF_DI_SETITEM:
+      CB_GETLBTEXTLEN 4 to the comboex:
+          parent CBEN_GETDISPINFOW from comboex: mask 1 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+        its answer: 6
+      CB_GETLBTEXT 4 to the comboex:
+        its answer: 6 "called"
+      CBEM_GETITEMW 4, CBEIF_TEXT:
+        its answer: 1 "called"
+      CB_FINDSTRINGEXACT called to the comboex:
+        its answer: 4
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection -1:
+          parent CBEN_GETDISPINFOW from comboex: mask 16 iItem 4 pszText a buffer cchTextMax 260 lParam 5555, the comboex's CB_GETCOUNT 5
+    after that:
+      CB_GETLBTEXTLEN 4 to the comboex:
+        its answer: 6
+      CB_GETLBTEXT 4 to the comboex:
+        its answer: 6 "called"
+      CBEM_GETITEMW 4, CBEIF_TEXT:
+        its answer: 1 "called"
+      CB_FINDSTRINGEXACT called to the comboex:
+        its answer: 4
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 0 rcItem 0,16 244x16, the selection -1:
+    with a font of 27 pixels: WM_MEASUREITEM itemID -1, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 34; CB_GETITEMHEIGHT -1 is 34
+    with a font of 27 pixels: WM_MEASUREITEM itemID 0, itemWidth 55 itemHeight 99, to the comboex answers 0: itemWidth 55 itemHeight 34; CB_GETITEMHEIGHT 0 is 34
+    CBEM_DELETEITEM 1:
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 1 from another itemData what CB_GETITEMDATA 1 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 1 from combo itemData what CB_GETITEMDATA 1 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 1 lParam 2222, the comboex's CB_GETCOUNT 5 the combo's 5
+            comboex answered 1
+          combo answered 1
+      its answer: 4
+    after it: the combo's CB_GETCOUNT 4, the comboex's 4
+    CB_DELETESTRING 0 to the combo:
+        combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 0 from another itemData what CB_GETITEMDATA 0 of the combo was
+          comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 0 from combo itemData what CB_GETITEMDATA 0 of the combo was
+            parent CBEN_DELETEITEM from comboex: mask 20 iItem 0 lParam 1111, the comboex's CB_GETCOUNT 4 the combo's 4
+          comboex answered 1
+        combo answered 1
+      its answer: 3
+    after it: the comboex's CB_GETCOUNT 3, its item 0's lParam 3333
+    CB_DELETESTRING 9 to the comboex:
+      its answer: -1
+    CB_RESETCONTENT to the comboex:
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 2 from another itemData what CB_GETITEMDATA 2 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 2 from combo itemData what CB_GETITEMDATA 2 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 2 lParam 5555, the comboex's CB_GETCOUNT 3 the combo's 3
+            comboex answered 1
+          combo answered 1
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 1 from another itemData what CB_GETITEMDATA 1 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 1 from combo itemData what CB_GETITEMDATA 1 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 1 lParam 0, the comboex's CB_GETCOUNT 3 the combo's 3
+            comboex answered 1
+          combo answered 1
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 0 from another itemData what CB_GETITEMDATA 0 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 0 from combo itemData what CB_GETITEMDATA 0 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 0 lParam 3333, the comboex's CB_GETCOUNT 3 the combo's 3
+            comboex answered 1
+          combo answered 1
+      its answer: 1
+    DestroyWindow(comboex), five items, item 1 selected:
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 4 from another itemData what CB_GETITEMDATA 4 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 4 from combo itemData what CB_GETITEMDATA 4 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 4 lParam 5555, the comboex's CB_GETCOUNT 5 the combo's 5
+            comboex answered 1
+          combo answered 1
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 3 from another itemData what CB_GETITEMDATA 3 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 3 from combo itemData what CB_GETITEMDATA 3 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 3 lParam 0, the comboex's CB_GETCOUNT 5 the combo's 5
+            comboex answered 1
+          combo answered 1
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 2 from another itemData what CB_GETITEMDATA 2 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 2 from combo itemData what CB_GETITEMDATA 2 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 2 lParam 3333, the comboex's CB_GETCOUNT 5 the combo's 5
+            comboex answered 1
+          combo answered 1
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 1 from another itemData what CB_GETITEMDATA 1 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 1 from combo itemData what CB_GETITEMDATA 1 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 1 lParam 2222, the comboex's CB_GETCOUNT 5 the combo's 5
+            comboex answered 1
+          combo answered 1
+          combo WM_DELETEITEM wParam 1000: CtlType 2 CtlID 1000 itemID 0 from another itemData what CB_GETITEMDATA 0 of the combo was
+            comboex WM_DELETEITEM wParam 77: CtlType 3 CtlID 77 itemID 0 from combo itemData what CB_GETITEMDATA 0 of the combo was
+              parent CBEN_DELETEITEM from comboex: mask 20 iItem 0 lParam 1111, the comboex's CB_GETCOUNT 5 the combo's 5
+            comboex answered 1
+          combo answered 1
+x86:
+    item 2: the combo's CB_GETLBTEXTLEN (A) 8, CB_GETLBTEXT (A) 4, 4 bytes: 67 00 61 00
+    selected 2: the combo's WM_GETTEXTLENGTH (W) 4, WM_GETTEXT (W) 30 answers 4, the item's data, pointer-sized
+    selected 2: the combo's WM_GETTEXTLENGTH (A) 4, WM_GETTEXT (A) 30 answers 4, 5 bytes: 3f 4e 3f dd 00

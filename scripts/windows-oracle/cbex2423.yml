@@ -1,0 +1,43 @@
+# What the ComboBox inside a ComboBoxEx32 keeps for an item, and what the control does with WM_DRAWITEM, WM_MEASUREITEM, WM_DELETEITEM and WM_CTLCOLOR*, comctl32 5.82 and 6, x86 and x64 (#2423).
+name: cbex2423
+on:
+  push:
+    branches: [ci-2423]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, amd64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = 'user32.lib', 'gdi32.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT cbex2423.c @libs /Febin/cbex2423.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DCP_V6 cbex2423.c @libs /Febin/cbex2423v6.exe /link /MANIFEST:EMBED
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = (Resolve-Path bin).Path
+          $out = (Resolve-Path out).Path
+          cmd /c "$bin\cbex2423.exe > $out\cbex2423-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content "$out\cbex2423-${{ matrix.arch }}.txt"
+          cmd /c "$bin\cbex2423v6.exe > $out\cbex2423v6-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content "$out\cbex2423v6-${{ matrix.arch }}.txt"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cbex2423-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -99,6 +99,23 @@ pub(super) fn kept(ctx: &ApiContext, hwnd: u32) -> String {
     String::from_utf16_lossy(&edit_units(ctx.shared.borrow().gui.window(hwnd).unwrap()))
 }
 
+/// ComboBoxEx32's procedure in [`classes_ctx`].
+pub(super) const COMBO_EX_PROC: u32 = 0x7F00_0500;
+
+/// A process with the built-in classes registered (ComboBoxEx32's too)
+/// and their procedures there, so that a control makes the windows it
+/// holds and they reach each other.
+pub(super) fn classes_ctx() -> ApiContext {
+    let procs = [(0x7F00_0100, "OTW_ComboBoxProc"), (0x7F00_0200, "OTW_ListBoxProc"), (0x7F00_0300, "OTW_EditProc"), (0x7F00_0400, "DefWindowProcA"), (COMBO_EX_PROC, "OTW_ComboBoxExProc")];
+    let ctx = ApiContext {
+        procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+        builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+        ..ApiContext::default()
+    };
+    user::ensure_builtin_classes(&ctx);
+    ctx
+}
+
 const LISTBOX_PROC: u32 = 0x7000_0220;
 const COMBO_PROC: u32 = 0x7000_0224;
 const DEF_PROC: u32 = 0x7000_0228;
@@ -335,12 +352,13 @@ fn a_themed_combo_box_draws_the_themes_frame_and_button() {
 
 #[test]
 fn extended_combo_boxes_take_items_and_text() {
-    let ctx = ApiContext::default();
+    let ctx = classes_ctx();
     let mut memory = Sparse::default();
     let hwnd = 0x100;
     ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
         hwnd,
         class: "ComboBoxEx32".into(),
+        wndproc: COMBO_EX_PROC,
         style: 0x0000_0042, // CBS_DROPDOWN | CBS_AUTOHSCROLL
         width: 200,
         height: 21,

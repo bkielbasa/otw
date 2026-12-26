@@ -18,21 +18,24 @@ const WINDOWS: &str = include_str!("../../testdata/cbex2214-windows.txt");
 
 /// Solid images 0 to 5 (red, green, blue, yellow, magenta, cyan), as the
 /// probe's list has them.
-const SOLID: [u32; 6] = [0xFF_0000, 0x00_FF00, 0x00_00FF, 0xFF_FF00, 0xFF_00FF, 0x00_FFFF];
+pub(super) const SOLID: [u32; 6] = [0xFF_0000, 0x00_FF00, 0x00_00FF, 0xFF_FF00, 0xFF_00FF, 0x00_FFFF];
 
 /// A program's memory whose window `PARENT` records the CBEN_
 /// notifications (code, mask, iItem, iImage, iSelectedImage, iOverlay,
 /// iIndent, lParam) and answers CBEN_GETDISPINFO as the probe's does:
-/// image 4, selected image 5, indent 2.
-struct Parent {
-    memory: crate::win32::nt6::testing::Sparse,
-    seen: Vec<(i32, u32, i32, i32, i32, i32, i32, u64)>,
+/// image 4, selected image 5, indent 2 (`says`), and with a text asked
+/// `text` (cbex2423.c's parent: images 3 and 4, indent 1, "called").
+pub(super) struct Parent {
+    pub(super) memory: crate::win32::nt6::testing::Sparse,
+    pub(super) seen: Vec<(i32, u32, i32, i32, i32, i32, i32, u64)>,
+    pub(super) says: [u32; 3],
+    pub(super) text: &'static str,
 }
 
 /// COMBOBOXEXITEMW's offsets as Windows has them (x86, x64): mask, iItem,
 /// pszText, cchTextMax, iImage, iSelectedImage, iOverlay, iIndent,
 /// lParam; its size; NMCOMBOBOXEXW's item and size.
-fn layout(x64: bool) -> ([u32; 9], u32, u32, u32) {
+pub(super) fn layout(x64: bool) -> ([u32; 9], u32, u32, u32) {
     if x64 {
         ([0, 8, 16, 24, 28, 32, 36, 40, 48], 56, 24, 80)
     } else {
@@ -73,10 +76,15 @@ impl GuestMemory for Parent {
         let index = read(self, 1) as i32;
         self.seen.push((code, mask, index, values[0], values[1], values[2], values[3], data));
         if code == -807 {
-            for (flag, n, value) in [(0x2, 4, 4), (0x4, 5, 5), (0x10, 7, 2)] {
+            for (flag, n, value) in [(0x2, 4, self.says[0]), (0x4, 5, self.says[1]), (0x10, 7, self.says[2])] {
                 if mask & flag != 0 {
                     self.write_u32(item + fields[n], value).unwrap();
                 }
+            }
+            let buffer = read(self, 2);
+            if mask & 0x1 != 0 && buffer != 0 && !self.text.is_empty() {
+                let units: Vec<u8> = self.text.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
+                self.write_bytes(buffer, &units).unwrap();
             }
         }
         Some(0)
@@ -85,7 +93,7 @@ impl GuestMemory for Parent {
 
 /// A context knowing the combo box procedures, its program's window
 /// `PARENT` (400 x 300, Unicode) and the program's memory.
-fn program(ptr_size: u32) -> (ApiContext, Parent) {
+pub(super) fn program(ptr_size: u32) -> (ApiContext, Parent) {
     let names: Vec<(u32, String)> = PROCS.iter().map(|&(va, name)| (va, name.to_string())).chain(["OTW_ComboBoxExProc", "OTW_ComboBoxProc", "OTW_ListBoxProc", "OTW_EditProc"].iter().enumerate().map(|(n, name)| (0x7000_0500 + 4 * n as u32, name.to_string()))).collect();
     let ctx = ApiContext {
         builtin: std::rc::Rc::new(names.iter().map(|(va, name)| (name.clone(), *va)).collect()),
@@ -97,20 +105,26 @@ fn program(ptr_size: u32) -> (ApiContext, Parent) {
     ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
     ctx.shared.borrow_mut().gui.unicode_procs.insert(PARENT_PROC);
     ctx.shared.borrow_mut().gui.active_hwnd = PARENT;
-    (ctx, Parent { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new() })
+    (ctx, Parent { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), says: [4, 5, 2], text: "" })
 }
 
-fn send(ctx: &ApiContext, memory: &mut Parent, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub(super) fn send(ctx: &ApiContext, memory: &mut Parent, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     user::send(ctx, memory, hwnd, msg, wparam, lparam)
 }
 
-fn call(ctx: &ApiContext, memory: &mut Parent, dll: &str, name: &str, args: &[u32]) -> u32 {
+pub(super) fn call(ctx: &ApiContext, memory: &mut Parent, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap().value
 }
 
 /// The probe's 16 x 16 list of six solid images.
 fn solid_list(ctx: &ApiContext, memory: &mut Parent) -> u32 {
-    let list = call(ctx, memory, "COMCTL32.dll", "ImageList_Create", &[16, 16, 0x20, 6, 0]);
+    solid_list_of(ctx, memory, 0x20)
+}
+
+/// The list made with `flags` (ILC_COLOR32 0x20; cbex2423.c's is
+/// ILC_COLOR24, 0x18).
+pub(super) fn solid_list_of(ctx: &ApiContext, memory: &mut Parent, flags: u32) -> u32 {
+    let list = call(ctx, memory, "COMCTL32.dll", "ImageList_Create", &[16, 16, flags, 6, 0]);
     for colour in SOLID {
         let dc = call(ctx, memory, "GDI32.dll", "CreateCompatibleDC", &[0]);
         let bitmap = call(ctx, memory, "GDI32.dll", "CreateBitmap", &[16, 16, 1, 32, 0]);
@@ -130,7 +144,7 @@ const TEXT: u32 = 0x3_1000;
 
 /// CBEM_INSERTITEMW of an item at `index` (`text` None: LPSTR_TEXTCALLBACK).
 #[allow(clippy::too_many_arguments)]
-fn insert(ctx: &ApiContext, memory: &mut Parent, hwnd: u32, index: i32, text: Option<&str>, image: i32, selected: i32, indent: i32) -> u32 {
+pub(super) fn insert(ctx: &ApiContext, memory: &mut Parent, hwnd: u32, index: i32, text: Option<&str>, image: i32, selected: i32, indent: i32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     let (fields, size, _, _) = layout(x64);
     memory.write_bytes(ITEM, &vec![0; size as usize]).unwrap();
@@ -156,7 +170,7 @@ fn insert(ctx: &ApiContext, memory: &mut Parent, hwnd: u32, index: i32, text: Op
 /// The ComboBoxEx of the probe: CBS_DROPDOWN (or `kind`), 300 x 200 at
 /// 10,10, its image list and three items (0 "zero" images 0 and 1; 1
 /// "one" 2 and 3, indent 1; 2 all callbacks).
-fn probe_combo(ctx: &ApiContext, memory: &mut Parent, kind: u32) -> (u32, u32) {
+pub(super) fn probe_combo(ctx: &ApiContext, memory: &mut Parent, kind: u32) -> (u32, u32) {
     let params = user::CreateParams { class: "ComboBoxEx32".into(), style: 0x5020_0000 | kind, parent: PARENT, menu: 42, x: 10, y: 10, width: 300, height: 200, wide: true, ..Default::default() };
     let hwnd = user::create_window(ctx, memory, params);
     assert_ne!(hwnd, 0);
@@ -202,7 +216,7 @@ fn boxes(ctx: &ApiContext, hwnd: u32, area: (i32, i32, i32, i32)) -> Vec<(usize,
 
 /// The ComboBox a ComboBoxEx32 holds (#2362): it draws the field, and
 /// the list is its.
-fn inner_of(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
+pub(super) fn inner_of(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
     let shared = ctx.shared.borrow();
     let is_ex = shared.gui.window(hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32"));
     shared.gui.windows.iter().find(|w| is_ex && w.parent == hwnd && w.class.eq_ignore_ascii_case("ComboBox")).map(|w| w.hwnd)
@@ -350,7 +364,9 @@ fn the_field_draws_the_selected_items_selected_image_at_3_3_without_its_indent()
                 paint(&ctx, &mut memory, hwnd);
                 assert_eq!(boxes(&ctx, hwnd, field), vec![(image, (3, 3, 19, 19))], "{kind} {ptr}: item {item}");
                 if item == 2 {
-                    assert!(memory.seen.iter().all(|s| (s.0, s.1, s.2) == (-807, 0x16, 2)) && !memory.seen.is_empty(), "{kind} {ptr}: {:?}", memory.seen);
+                    // (Drawn: its text too, mask 0x17, cbex2423.c; the
+                    // text alone for the Edit.)
+                    assert!(memory.seen.iter().all(|s| (s.0, s.2) == (-807, 2) && (s.1 == 0x17 || s.1 == 0x1)) && memory.seen.iter().any(|s| s.1 == 0x17) && !memory.seen.is_empty(), "{kind} {ptr}: {:?}", memory.seen);
                 }
             }
         }

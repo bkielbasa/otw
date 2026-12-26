@@ -600,12 +600,10 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
     let units = edit_units(&window);
     let truetype = control_truetype(ctx, hwnd);
     // (An owner-drawn drop-down list's field is its parent's, #2187.)
-    // (A ComboBoxEx32's ComboBox draws its field itself, the control's
-    // images in it, and tells the control after: `combo_ex_inner`, #2362.)
-    let ex = super::combo_ex_inner::holder(ctx, hwnd);
-    let owner_field = ex.is_none() && super::combo_field::owner_draws_field(&window);
+    // (A ComboBoxEx32's ComboBox is one: the control draws it, #2423.)
+    let owner_field = super::combo_field::owner_draws_field(&window);
     // (A combo with an edit draws its frame and button only, #861.)
-    let has_edit = window.control.combo_edit != 0 || ex.is_some_and(|ex| edit_of(ctx, ex) != 0);
+    let has_edit = window.control.combo_edit != 0;
     let highlighted = kind == 3 && focused && !owner_field && !has_edit;
     // In a themed program the frame is the theme's (CP_BORDER; a drop-down
     // list's whole field the CP_READONLY face) and the button its
@@ -613,10 +611,7 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
     // places as the classic ones (#488).
     let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     let dropped = window.control.dropped;
-    // A ComboBoxEx32's drop-down list's text right of its images (ink
-    // from 22 with 16-pixel images, #2214).
-    let shift = ex.map_or(0, |ex| super::combo_ex_images::field_shift(ctx, ex));
-    let text_x = if shift > 0 { shift + 2 } else { 4 };
+    let text_x = 4;
     with_client(ctx, hwnd, |p| {
         let field = Rect::new(0, 0, cw, height);
         if themed {
@@ -703,10 +698,6 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
             let cell = units_extent(ctx, hdc, &units).1;
             crate::win32::ttfont::draw_text_in(ctx, memory, hdc, field.left, (height - cell) / 2, &units, gfx::rgb_to_colorref(color), Some(field));
         }
-    }
-    if let Some(ex) = ex {
-        super::combo_ex_images::draw_field(ctx, memory, ex, hdc, height);
-        super::combo_field::draw_owner_field(ctx, memory, hwnd, hdc, height);
     }
 }
 
@@ -1035,18 +1026,22 @@ pub(super) fn combo_proc(
         }
         // (A ComboBoxEx32's ComboBox has no strings to find: CB_ERR to
         // CB_FINDSTRING, CB_FINDSTRINGEXACT, CB_SELECTSTRING, #2362.)
-        if matches!(lb, 0x018C | 0x018F | 0x01A2) && super::combo_ex_inner::holder(ctx, hwnd).is_some() {
-            return u32::MAX;
+        // (Nor texts of its own: CB_GETLBTEXT and CB_GETLBTEXTLEN are
+        // the item's text and its length, as the control answers them;
+        // cbex2423.c, #2423.)
+        if let Some(ex) = super::combo_ex_inner::holder(ctx, hwnd) {
+            match lb {
+                0x018C | 0x018F | 0x01A2 => return u32::MAX,
+                0x0189 | 0x018A => return super::combo_ex::item_text(ctx, memory, ex, lb == 0x0189, wparam, crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1),
+                // (Its items going: WM_DELETEITEM of each to the control.)
+                0x0182 | 0x0184 => super::combo_ex_draw::deleting(ctx, memory, hwnd, lb == 0x0184, wparam),
+                _ => {}
+            }
         }
         // (Its parameters whole beside the LB_* message, where the list
         // finds its lParam by its place, #2365.)
         let whole = [u64::from(lb), crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).0, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam)];
-        // (A ComboBoxEx32's items going: its images and CBEN_DELETEITEM.)
-        let going = if matches!(lb, 0x0182 | 0x0184) { super::combo_ex_inner::going(ctx, hwnd, lb == 0x0184, wparam) } else { None };
         let result = crate::win32::x64::with_whole(ctx, &whole, || part_send(ctx, memory, list, lb, wparam, lparam));
-        if let Some(going) = going.filter(|_| result != u32::MAX) {
-            super::combo_ex_inner::gone(ctx, memory, going);
-        }
         // (An item added to a variable owner-drawn combo: its list asks
         // the combo's parent how high it is, #941, #997.)
         match lb {
@@ -1247,6 +1242,38 @@ pub(super) fn combo_proc(
         // (A ComboBoxEx32's ComboBox, a drop-down list with no strings:
         // CB_ERR, nothing set; cbex2362.c, #2362.)
         WM_SETTEXT if super::combo_ex_inner::holder(ctx, hwnd).is_some() => u32::MAX,
+        // (Its text is its selected item's data, the control's record's
+        // address, a pointer's bytes: cbex2423.c, #2423. A buffer with
+        // room for it gets it whole; a smaller one what fits, where
+        // Windows' two kinds of ComboBox differ.)
+        WM_GETTEXT | WM_GETTEXTLENGTH if super::combo_ex_inner::holder(ctx, hwnd).is_some() => {
+            let data = ctx.shared.borrow().gui.window(list).and_then(|w| usize::try_from(w.control.selected).ok().and_then(|at| w.control.items.get(at)).map(|item| item.1));
+            let (size, buffer) = (memory.ptr_size(), crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1);
+            match data {
+                Some(data) if msg == WM_GETTEXT => {
+                    let fits = size.min(wparam);
+                    let _ = memory.write_bytes_at(buffer, &data.to_le_bytes()[..fits as usize]);
+                    fits
+                }
+                Some(_) => size,
+                None => {
+                    if msg == WM_GETTEXT && wparam != 0 {
+                        let _ = crate::win32::write_cstr_at(memory, buffer, &[]);
+                    }
+                    0
+                }
+            }
+        }
+        // (And every WM_CTLCOLOR* it is sent goes on to the control.)
+        0x0132..=0x0138 if super::combo_ex_inner::holder(ctx, hwnd).is_some() => {
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            send(ctx, memory, parent, msg, wparam, lparam)
+        }
+        // (Its list's WM_DELETEITEM: the control hears it as the
+        // ComboBox's.)
+        super::combo_ex_draw::WM_DELETEITEM if super::combo_ex_inner::holder(ctx, hwnd).is_some() => {
+            super::combo_ex_draw::pass_delete(ctx, memory, hwnd, crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1)
+        }
         0x0141 if super::combo_ex_inner::holder(ctx, hwnd).is_some() => u32::MAX,
         WM_SETTEXT => {
             // (A W caller's text whole, #677; at its whole address, #2076.)

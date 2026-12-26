@@ -68,7 +68,10 @@ pub(super) fn draw_owner_field(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         return;
     }
     let (width, _) = client_size(&window);
-    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    // (A ComboBoxEx32's ComboBox has the focus while the control's Edit,
+    // its child, has it: cbex2362.c's itemState 1011, #2423.)
+    let focus = ctx.shared.borrow().gui.focus_hwnd;
+    let focused = focus == hwnd || (focus != 0 && super::combo_ex_inner::holder(ctx, hwnd).is_some_and(|ex| edit_of(ctx, ex) == focus));
     let (state, text, background) = field_state(focused, window.disabled);
     let list = list_of(ctx, hwnd);
     let x64 = ctx.shared.borrow().x64;
