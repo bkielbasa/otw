@@ -28,6 +28,7 @@ use crate::platform::prelude::*;
 mod cancel;
 pub mod cmdhost;
 pub mod codepage;
+pub mod condrv;
 pub mod conio;
 pub mod host;
 pub mod input;
@@ -600,6 +601,7 @@ pub fn process_ended(pid: u32) {
             PENDING.fetch_sub(p.events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
         }
     });
+    condrv::process_ended(pid);
 }
 
 /// Whether a console still has a live process attached (one that ended
@@ -1402,6 +1404,9 @@ fn handle_arg_count(name: &str) -> Option<usize> {
         "WaitForSingleObject" | "WaitForSingleObjectEx" => if name.ends_with("Ex") { 3 } else { 2 },
         "ReadFile" | "WriteFile" => 5,
         "CreateFileA" | "CreateFileW" | "DuplicateHandle" => 7,
+        // (The console driver's device, #2307.)
+        "DeviceIoControl" => 8,
+        "NtDeviceIoControlFile" => 10,
         _ => return None,
     })
 }
@@ -1586,6 +1591,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         c.input_mode = p(1);
                     }
                 });
+                condrv::modes(c);
                 ok(1)
             }
             Some(Target::Screen(c, sc)) => {
@@ -2326,6 +2332,8 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                 }
             }
         }
+        "DeviceIoControl" | "NtDeviceIoControlFile" => condrv::call(ctx, memory, name, a),
+        "GetFileType" if condrv::serves(ctx, p(0)) => condrv::call(ctx, memory, name, a),
         _ => {
             let handle = p(0);
             // Only console handles, and only when attached (the standard

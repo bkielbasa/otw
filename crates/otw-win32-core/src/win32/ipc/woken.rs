@@ -108,6 +108,19 @@ pub fn off_cpu_for_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
     off_cpu(ctx, memory, Until::Readable { pipe, side }, FALLBACK_MS)
 }
 
+/// The calling thread's call, which found nothing to do (a console's
+/// host program reading its next request, #2307), waits for a change of
+/// the shared objects after `since`: Some(true) when it came off the CPU
+/// (the call is made again), Some(false) when it waited where it is (the
+/// call looks again), None when its process ends.
+pub fn until_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, since: u64) -> Option<bool> {
+    let until = Until::Change { since };
+    if off_cpu(ctx, memory, until, FALLBACK_MS) {
+        return Some(true);
+    }
+    wait_here(ctx, memory, until, u32::MAX).then_some(false)
+}
+
 /// The calling thread's call looks again (made again, or about to wait
 /// once more): its note goes.
 pub(super) fn forget(ctx: &ApiContext, memory: &dyn GuestMemory) {

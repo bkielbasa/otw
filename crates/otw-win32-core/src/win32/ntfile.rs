@@ -201,6 +201,10 @@ fn object_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) 
     if let Some(native) = crate::win32::ipc::ntpipe::rooted(ctx, root, &name) {
         return Some(native);
     }
+    // Under a console's server or a reference to it (#2307).
+    if let Some(native) = crate::win32::console::condrv::rooted(ctx, root, &name) {
+        return Some(native);
+    }
     let folder = ctx.shared.borrow().file_paths.get(&root).cloned()?;
     let folder = String::from_utf8_lossy(&folder).trim_end_matches('\\').to_string();
     if name.starts_with('\\') {
@@ -547,6 +551,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // A leaf's device (`\Device\Afd`, where mio, wepoll and tokio
             // poll sockets: `afdpoll2289.c` `open-*`, #2289).
             if let Some(opened) = crate::win32::dlls::registry::open_device(ctx, &native, options & FILE_SYNCHRONOUS_IO != 0) {
+                return done(match opened {
+                    Ok(handle) => {
+                        let _ = memory.write_ptr_at(arg(0), u64::from(handle));
+                        write_io_status(memory, arg(3), 0, 0);
+                        0
+                    }
+                    Err(status) => status,
+                });
+            }
+            // The console driver's device (`\Device\ConDrv\Server`, #2307).
+            if let Some(opened) = crate::win32::console::condrv::open(ctx, memory, &native, arg(2)) {
                 return done(match opened {
                     Ok(handle) => {
                         let _ = memory.write_ptr_at(arg(0), u64::from(handle));

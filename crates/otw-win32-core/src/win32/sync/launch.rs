@@ -60,7 +60,9 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
                 // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: the value is the
                 // HPCON itself, not where it is (#2230).
                 if attribute == 0x2_0016 && value != 0 {
-                    pseudo_console = Some(value);
+                    // (Or a program's own record of one a host program
+                    // of its own serves, #2307.)
+                    pseudo_console = Some(crate::win32::console::condrv::hpcon(ctx, memory, value).unwrap_or(value));
                 }
                 // Jobs, mitigations, child process policy, the AppContainer.
                 crate::win32::sandbox::attribute(memory, attribute, value, size, &mut sandbox);

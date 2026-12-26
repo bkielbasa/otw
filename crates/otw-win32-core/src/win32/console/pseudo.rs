@@ -288,6 +288,7 @@ pub(super) fn written(c: &mut Console, at: u32, units: &[u16]) {
 /// conhost's WriteFile does (#1581). With another thread sending, that one
 /// sends it.
 pub(super) fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32) {
+    super::condrv::modes(console);
     loop {
         let next = with(|s| {
             let pseudo = s.consoles.get_mut(&console)?.pseudo.as_mut()?;
@@ -298,8 +299,13 @@ pub(super) fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32)
             Some((pseudo.owner, pseudo.output, std::mem::take(&mut pseudo.queue)))
         });
         let Some((owner, output, text)) = next else { return };
-        // (Its reader gone, the text goes nowhere.)
-        let _ = runtime_write::pseudo_console_write(ctx, memory, owner, output, text.as_bytes());
+        // (Its reader gone, the text goes nowhere. A console a host
+        // program serves: to that host, #2307.)
+        if super::condrv::write(console, &text) {
+            super::condrv::settle(ctx, memory, console);
+        } else {
+            let _ = runtime_write::pseudo_console_write(ctx, memory, owner, output, text.as_bytes());
+        }
         with(|s| {
             if let Some(pseudo) = s.consoles.get_mut(&console).and_then(|c| c.pseudo.as_mut()) {
                 pseudo.sending = false;
@@ -367,6 +373,8 @@ pub(super) fn resized(c: &mut Console, (columns, lines): (i32, i32)) {
 /// screen and the title. (There is no guest memory to wait with; nothing
 /// is in the pipe before it, and what has no room stays in the pipe.)
 pub(super) fn begun(console: u32, title: &str) {
+    // (A console a host program serves: connected to it first, #2307.)
+    let served = super::condrv::begin(console, title);
     let first = with(|s| {
         let c = s.consoles.get_mut(&console)?;
         if c.pseudo.as_ref()?.begun {
@@ -385,7 +393,9 @@ pub(super) fn begun(console: u32, title: &str) {
         Some((pseudo.owner, pseudo.output, out))
     });
     if let Some((owner, output, out)) = first {
-        runtime_write::pseudo_console_post(owner, output, out.as_bytes());
+        if !served || !super::condrv::write(console, &out) {
+            runtime_write::pseudo_console_post(owner, output, out.as_bytes());
+        }
     }
 }
 
@@ -512,6 +522,12 @@ fn take(c: &mut Console, press: Press, text: &[u16]) -> Option<u32> {
         Press::Nothing => {}
     }
     None
+}
+
+/// A key event a console's host program read from its terminal (#2307):
+/// typed as one the terminal told whole.
+pub(super) fn keyed(c: &mut Console, key: Key) -> Option<u32> {
+    take(c, Press::Event(key), &[])
 }
 
 /// Shift, Ctrl or Alt going down.

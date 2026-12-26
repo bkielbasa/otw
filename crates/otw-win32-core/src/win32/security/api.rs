@@ -465,14 +465,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // CreateProcessAsUser(token, then CreateProcess's ten): the new
         // process runs as the token (a sandbox's lockdown token).
         "CreateProcessAsUserW" | "CreateProcessAsUserA" => {
-            let Some(mut token) = token_of(ctx, args[0]) else {
-                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
-            };
-            if token.limits.impersonation.is_some() {
-                return Some(ApiOutcome::new(fail(ctx, 1349), count)); // ERROR_BAD_TOKEN_TYPE
+            // (No token: the caller's own, as CreateProcess; conpty.dll
+            // starts its console host so, `condrv2307.c`, #2307.)
+            if args[0] != 0 {
+                let Some(mut token) = token_of(ctx, args[0]) else {
+                    return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+                };
+                if token.limits.impersonation.is_some() {
+                    return Some(ApiOutcome::new(fail(ctx, 1349), count)); // ERROR_BAD_TOKEN_TYPE
+                }
+                token.limits.impersonation = None;
+                ctx.shared.borrow_mut().pending_token = Some(token);
             }
-            token.limits.impersonation = None;
-            ctx.shared.borrow_mut().pending_token = Some(token);
             let create = if wide { "CreateProcessW" } else { "CreateProcessA" };
             let name = crate::kernel::pe::ImportName::ByName(create.into());
             // (The program's own arguments passed on: an A call's text in
@@ -971,7 +975,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "EqualSid" => u32::from(matches!((read_sid(memory, w(0)), read_sid(memory, w(1))), (Some(a), Some(b)) if a == b)),
         // Pointers into the SID itself.
-        "GetSidSubAuthority" => args[0] + 8 + 4 * args[1],
+        // (Any index, as the arithmetic gives it: VS Code asks with one
+        // that overflowed, which ended an unoptimised OTW, #2307.)
+        "GetSidSubAuthority" => args[0].wrapping_add(8).wrapping_add(args[1].wrapping_mul(4)),
         "GetSidSubAuthorityCount" => args[0] + 1,
         "GetSidIdentifierAuthority" => args[0] + 2,
         // CreateWellKnownSid(type, domain, sid, &size): the WELL_KNOWN_SID_TYPEs

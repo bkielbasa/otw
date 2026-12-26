@@ -1078,6 +1078,9 @@ GUARDED = {
     "AuthzAccessCheck", "AuthzFreeContext", "AuthzFreeResourceManager",
     # NtQueryEvent, NtQueryDirectoryObject and NtAccessCheck (#2210).
     "NtQueryEvent", "NtQueryDirectoryObject", "NtAccessCheck",
+    # The console driver's device: a console host's requests (#2307;
+    # NtDeviceIoControlFile is above).
+    "DeviceIoControl",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

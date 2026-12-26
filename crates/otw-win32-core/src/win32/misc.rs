@@ -102,7 +102,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ActivateActCtx" | "DeactivateActCtx" => 2,
         "FindActCtxSectionStringW" | "FindActCtxSectionStringA" => 5,
         "QueryActCtxW" => 7,
-        "ImmGetContext" | "ImmIsIME" | "ImmGetOpenStatus" | "ImmGetVirtualKey" => 1,
+        "ImmGetContext" | "ImmIsIME" | "ImmGetOpenStatus" | "ImmGetVirtualKey" | "ImmDisableIME" => 1,
         "ImmReleaseContext" | "ImmAssociateContext" | "ImmSetOpenStatus" | "ImmSetCompositionWindow"
         | "ImmSetCandidateWindow" | "ImmSetCompositionFontA" | "ImmGetProperty" => 2,
         "ImmGetConversionStatus" | "ImmGetCandidateWindow" | "ImmAssociateContextEx" => 3,
@@ -458,7 +458,7 @@ pub fn dispatch(
         | "ImmGetConversionStatus" | "ImmGetCandidateWindow" | "ImmNotifyIME" | "ImmEscapeA" | "ImmEscapeW" => 0,
         "ImmGetVirtualKey" => 0,
         "ImmReleaseContext" | "ImmSetOpenStatus" | "ImmSetCompositionWindow" | "ImmSetCandidateWindow"
-        | "ImmSetCompositionFontA" => 1,
+        | "ImmSetCompositionFontA" | "ImmDisableIME" => 1,
         // (window, context, flags): with no input contexts every
         // association (IACE_DEFAULT, IACE_IGNORENOCONTEXT, none) succeeds.
         "ImmAssociateContextEx" => 1,
@@ -2602,6 +2602,7 @@ mod tests {
         assert_eq!(arg_count("ImmAssociateContextEx"), Some(3));
         assert_eq!(dispatch(&ctx, &mut NoMemory, "ImmAssociateContextEx", &[0x10, 0, 0x10]).unwrap().value, 1);
         assert_eq!(dispatch(&ctx, &mut NoMemory, "ImmGetContext", &[0x10]).unwrap().value, 0);
+        assert_eq!((arg_count("ImmDisableIME"), dispatch(&ctx, &mut NoMemory, "ImmDisableIME", &[0]).unwrap().value), (Some(1), 1));
     }
 
     #[test]

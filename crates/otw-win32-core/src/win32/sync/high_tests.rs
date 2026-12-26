@@ -311,6 +311,12 @@ fn create_thread_writes_its_id_at_the_whole_address() {
     assert_eq!(ctx.shared.borrow().sync.starts.values().next().map(|s| s.1), Some(parameter), "the parameter whole");
     assert_eq!(t.read_u32_at(id_out), Some(0x701), "the id at the whole address");
     assert_eq!(t.written_low(), Vec::<u32>::new(), "nothing written at the low halves");
+    // No parameter, and flags (32 bits wide) with something left in their
+    // upper half, as OpenConsole.exe starts its request thread (#2307):
+    // the parameter is none, not the flags.
+    ctx.shared.borrow_mut().sync.starts.clear();
+    assert_ne!(t.call(&ctx, 1, "KERNEL32.dll", "CreateThread", &[0, 0, 0x0040_1000, 0, 0x5348_0000_0000, 0]), 0);
+    assert_eq!(ctx.shared.borrow().sync.starts.values().next().map(|s| s.1), Some(0));
 }
 
 /// SECURITY_ATTRIBUTES at `at` (a 64-bit program's: length, the

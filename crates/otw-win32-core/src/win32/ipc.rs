@@ -2885,7 +2885,7 @@ mod wait_named;
 pub mod runtime_write;
 mod woken;
 pub(crate) use woken::sleep_here;
-pub use woken::{off_cpu_for_read, wait_over, wait_would_end};
+pub use woken::{off_cpu_for_read, until_change, wait_over, wait_would_end};
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]

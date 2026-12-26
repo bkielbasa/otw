@@ -110,6 +110,18 @@ fn sids_acls_and_trustees_above_4_gib_are_used_whole() {
     assert_eq!(m.read_u32_at(HEAP + 0x18), Some(16));
     assert_eq!(advapi(&mut m, "EqualSid", &[admins, HEAP + 0x40]), 1);
     assert_eq!(advapi(&mut m, "IsWellKnownSid", &[HEAP + 0x40, 26]), 1);
+    // GetSidSubAuthority with an index that is no index (VS Code's, #2307)
+    // is the arithmetic's answer, not the end of OTW.
+    assert_eq!(advapi(&mut m, "GetSidSubAuthority", &[0x1000, 0xFFFF_FFFF]) as u32, 0x1004);
+    assert_eq!(advapi(&mut m, "GetSidSubAuthority", &[0x1000, 1]) as u32, 0x100C);
+    // CreateProcessAsUserW with no token is CreateProcessW (conpty.dll
+    // starts its console host so; Windows: `condrv2307.c`), here of
+    // nothing, which is not the token's fault; a handle that is no token
+    // is.
+    assert_eq!(advapi(&mut m, "CreateProcessAsUserW", &[0; 11]), 0);
+    assert_ne!(ctx.shared.borrow().last_error, 6);
+    assert_eq!(advapi(&mut m, "CreateProcessAsUserW", &[0x1234, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 6);
     // ConvertSidToStringSidW(sid, &text), ConvertStringSidToSidW(text, &sid).
     assert_eq!(advapi(&mut m, "ConvertSidToStringSidW", &[HEAP + 0x40, HEAP + 0x20]), 1);
     let text = m.read_u64_at(HEAP + 0x20).unwrap();

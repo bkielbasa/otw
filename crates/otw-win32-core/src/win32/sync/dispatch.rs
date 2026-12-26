@@ -283,7 +283,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "CreateThread" => {
             // (security, stack size, start, parameter, flags, &thread id)
-            let parameter = crate::win32::x64::whole(ctx, args[3]);
+            // (Its own argument whole: the flags after it are 32 bits wide
+            // and their upper half is whatever was there, #2307.)
+            let parameter = crate::win32::x64::whole_placed(ctx, args, 3);
             let token = {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.sync.next_start += 1;

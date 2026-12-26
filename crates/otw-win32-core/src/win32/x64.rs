@@ -600,6 +600,17 @@ pub fn whole_arg(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
     whole_arg_in(&ctx.shared.borrow(), narrow, index)
 }
 
+/// Argument `index` of `narrow` whole for a function the subsystem also
+/// calls itself with one whole value to carry (`with_whole`): the
+/// program's own call's argument by its place ([`whole_arg`]), so that
+/// another argument with the same low half (a 32-bit one whose upper
+/// half is whatever was there, #2307) is not taken for it; else the
+/// value carried ([`whole`]).
+pub fn whole_placed(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
+    let placed = ctx.shared.borrow().wide_data.args.len() == narrow.len();
+    if placed { whole_arg(ctx, narrow, index) } else { whole(ctx, narrow.get(index).copied().unwrap_or(0)) }
+}
+
 /// [`whole_arg`] for a handler that holds the process's state borrowed.
 pub fn whole_arg_in(shared: &crate::win32::SharedState, narrow: &[u32], index: usize) -> u64 {
     let Some(&low) = narrow.get(index) else {

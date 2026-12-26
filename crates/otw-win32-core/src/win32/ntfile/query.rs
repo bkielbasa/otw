@@ -94,6 +94,10 @@ pub(crate) fn kind_of(ctx: &ApiContext, handle: u32) -> Result<Kind, u32> {
     if crate::win32::console::is_console(ctx, handle) {
         return Ok(Kind::Console { input: crate::win32::console::input_of(me, handle).is_some() });
     }
+    // (The console driver's device itself: a server or a reference, #2307.)
+    if crate::win32::console::condrv::serves(ctx, handle) {
+        return Ok(Kind::Console { input: false });
+    }
     if crate::win32::crt::is_null_handle(ctx, handle) {
         return Ok(Kind::Nul);
     }

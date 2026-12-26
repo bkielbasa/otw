@@ -1,0 +1,106 @@
+open \Device\ConDrv\Server: 00000000 file type 2
+open \Reference under the server: 00000000 file type 2
+the server's device: 00000000 type 0x50 characteristics 0x20000
+the reference's device: 00000000 type 0x50 characteristics 0x20000
+open \Reference under the reference: c0000024
+open \Reference under nothing: c0000034
+open \Other under the server: c0000225
+open \Device\ConDrv\Other: c0000225
+open \Device\ConDrv: c0000225
+SET_SERVER_INFORMATION: 00000000
+SET_SERVER_INFORMATION again: c0000184
+ALLOW_VIA_UIACCESS: 00000000
+READ_IO with room for 8 bytes and no request: c0000023
+CreateProcessAsUser with no token: 1
+the program started
+request 1: function 1 input 1340 output 24 information 1380 (the descriptor and 1340) process the program's id object its thread's id
+  after the descriptor: 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 48 03 00 00 01 01 64 00 44 00 3a 00 5c 00 61 00 5c 00 6f 00
+  READ_INPUT of what it tells: 00000000
+  its first 36 bytes: 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 48 03 00 00 01 01 64 00
+  title length 100, application length 28 "condrv2307.exe", folder length 82
+  title is the program's path: 1, group is another
+READ_INPUT of another identifier: c0000120
+READ_INPUT past the input: 00000000
+READ_INPUT of the last bytes and more: 00000000
+READ_INPUT of nothing: 00000000
+WRITE_OUTPUT of another identifier: c0000120
+WRITE_OUTPUT past the output: 00000000
+WRITE_OUTPUT of the last bytes and more: 00000000
+COMPLETE_IO of another identifier: c0000120
+COMPLETE_IO too short: c0000206
+READ_INPUT too short: c0000206
+an unknown request: c0000010
+GET_SERVER_PID of the server: c0000010 information 0
+READ_INPUT of the reference: c0000010
+ALLOW_VIA_UIACCESS of the reference: c0000010
+  COMPLETE_IO: 00000000
+  COMPLETE_IO again: c0000120
+request 2: function 7 input 10 output 2 information 50 (the descriptor and 10) process 0x1110 object 0
+  api 01000008 body 2
+  body: 00 00
+request 3: function 7 input 16 output 8 information 56 (the descriptor and 16) process 0x1110 object 0
+  api 0300001f body 8
+  body: 00 00 00 00 00 00 00 00
+request 4: function 7 input 12 output 4 information 52 (the descriptor and 12) process 0x1110 object 0x2220
+  api 01000001 body 4
+  body: 00 00 00 00
+request 5: function 7 input 12 output 4 information 52 (the descriptor and 12) process 0x1110 object 0x3330
+  api 01000001 body 4
+  body: 00 00 00 00
+request 6: function 7 input 16 output 8 information 56 (the descriptor and 16) process 0x1110 object 0
+  api 01000000 body 8
+  body: 00 00 00 00 01 00 00 00
+request 7: function 7 input 16 output 8 information 56 (the descriptor and 16) process 0x1110 object 0
+  api 01000000 body 8
+  body: 00 00 00 00 00 00 00 00
+request 8: function 7 input 24 output 8 information 64 (the descriptor and 24) process 0x1110 object 0x3330
+  api 01000006 body 8
+  body: 00 00 00 00 01 00 00 00
+  READ_INPUT after the message: 00000000
+  written: 77 00 69 00 64 00 65 00
+request 9: function 7 input 22 output 8 information 62 (the descriptor and 22) process 0x1110 object 0x3330
+  api 01000006 body 8
+  body: 00 00 00 00 00 00 00 00
+  READ_INPUT after the message: 00000000
+  written: 6e 61 72 72 6f 77
+request 10: function 5 input 3 output 0 information 43 (the descriptor and 3) process 0x1110 object 0x3330
+  after the descriptor: 72 61 77
+  READ_INPUT: 00000000
+  written: 72 61 77
+request 11: function 7 input 100 output 92 information 140 (the descriptor and 100) process 0x1110 object 0x3330
+  api 02000007 body 92
+  body: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+request 12: function 7 input 12 output 4 information 52 (the descriptor and 12) process 0x1110 object 0x2220
+  api 01000002 body 4
+  body: f0 01 00 00
+request 13: function 7 input 16 output 28 information 56 (the descriptor and 16) process 0x1110 object 0x2220
+  api 01000004 body 8
+  body: 00 00 00 00 00 00 01 00
+  WRITE_OUTPUT of a record: 00000000
+request 14: function 7 input 11 output 1 information 51 (the descriptor and 11) process 0x1110 object 0
+  api 02000015 body 1
+  body: 01
+request 15: function 6 input 0 output 8 information 40 (the descriptor and 0) process 0x1110 object 0x2220
+  WRITE_OUTPUT: 00000000
+request 16: function 2 input 0 output 0 information 40 (the descriptor and 0) process 0x1110 object 0
+  the program disconnects
+  COMPLETE_IO: 00000000
+READ_IO after the disconnect: status 00000102 information 0
+the program: wait 0 exit code 0
+READ_IO with the program gone and no reference: status c00000b0 information 0
+READ_IO again: status c00000b0 information 0
+open \Reference under the server then: 00000000
+== the program's own words
+standard handles: one one one, file types 2 2 2
+GetConsoleWindow: none
+GetConsoleMode of the input: 1 0x1f7 error 0
+GetConsoleMode of the output: 1 0x7 error 0
+GetConsoleCP: 437, GetConsoleOutputCP: 437
+WriteConsoleW: 1 wrote 4
+WriteConsoleA: 1 wrote 6
+WriteFile: 1 wrote 3
+GetConsoleScreenBufferInfo: 1 size 80x25 window 0,0-78,23 largest 80x25 attributes 0x7
+SetConsoleMode of the input: 1
+ReadConsoleInputW: 1 read 1 type 1 char 0x78
+SetConsoleTitleW: 1
+ReadFile: 1 read 4 61 62 0d 0a

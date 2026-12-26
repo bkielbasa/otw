@@ -1,0 +1,38 @@
+name: condrv2307
+on:
+  push:
+    branches: [ci-2307]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: The console driver's device (#2307)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          New-Item -ItemType Directory -Force work | Out-Null
+          cl /nologo /W3 condrv2307.c ntdll.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location work
+          cmd /c "..\condrv2307.exe > ..\out\condrv2307.txt 2>&1"
+          Write-Host "condrv2307.exe exited with $LASTEXITCODE"
+          Pop-Location
+          Get-Content out\condrv2307.txt | Select-Object -Last 120
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: condrv2307-${{ matrix.os }}
+          path: scripts/windows-oracle/out
