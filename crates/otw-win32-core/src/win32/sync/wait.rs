@@ -12,12 +12,21 @@ use super::*;
 pub(super) const PARK_LIMIT_MS: u64 = 1000;
 
 /// The longest a thread waiting for messages sleeps before looking again
-/// (where it parks rather than pumps: `GuestMemory::parks_for_messages`).
-/// What ends such a wait mostly wakes it (posted and sent messages, the
-/// desktop's input, other processes' messages: `KEY_MESSAGES`); what does
-/// not (a message another thread put in the queue by itself, a window
-/// the desktop changed) is seen within this.
-pub const MESSAGE_PARK_LIMIT_MS: u64 = 10;
+/// (where it parks rather than pumps: `GuestMemory::parks_for_messages`):
+/// the slow look's second, as for any other wait. Everything that ends
+/// such a wait wakes it (`KEY_MESSAGES`): the queues of the window
+/// system's state wake by themselves when something is put in them, and
+/// so do a quit, an activation, a new timer, the screen's new size and a
+/// window of a thread asleep in GetMessage that another thread changed
+/// (`guistate::arrive`, #2319). It was 10 ms, for the messages that came
+/// with no wake.
+pub const MESSAGE_PARK_LIMIT_MS: u64 = PARK_LIMIT_MS;
+
+/// [`MESSAGE_PARK_LIMIT_MS`], or none to speak of on a test's thread
+/// that sleeps with no slow look (`idle::no_slow_look_on_this_thread`).
+fn message_limit() -> u64 {
+    idle::fallback_ms()
+}
 
 /// The longest a thread waiting on a handle the process does not keep
 /// itself sleeps before looking again.
@@ -27,16 +36,17 @@ const UNKNOWN_PARK_LIMIT_MS: u64 = 50;
 /// until the first of its window timers is due, at most
 /// [`MESSAGE_PARK_LIMIT_MS`].
 pub(super) fn message_park_ms(gui: &crate::win32::GuiState, thread: u32, now: u64) -> u64 {
-    crate::win32::user::next_timer_due(gui, thread).map_or(MESSAGE_PARK_LIMIT_MS, |due| due.saturating_sub(now).min(MESSAGE_PARK_LIMIT_MS))
+    crate::win32::user::next_timer_due(gui, thread).map_or(message_limit(), |due| due.saturating_sub(now).min(message_limit()))
 }
 
 /// A thread with no message to take (GetMessage) sleeps, without the
 /// process's lock, until a message can have come for it: one is posted or
 /// sent to it, the desktop gives the process input (each wakes
-/// `KEY_MESSAGES`), its next window timer is due, or
-/// `MESSAGE_PARK_LIMIT_MS` passed (for what comes without a wake-up:
-/// a window another thread invalidated). Returns at once if one came
-/// meanwhile. For threads that park (`GuestMemory::parks_for_messages`).
+/// `KEY_MESSAGES`), a window of its own that another thread changed may
+/// need painting (`guistate::key_of`), its next window timer is due, or
+/// the slow look's `MESSAGE_PARK_LIMIT_MS` passed. Returns at once if one
+/// came meanwhile. For threads that park
+/// (`GuestMemory::parks_for_messages`).
 /// Only what the GetMessage call's `filter` takes counts: a message it
 /// leaves (another window's) neither ends the park nor shortens it, else
 /// the call looked again at once, for good, without ever giving the lock
@@ -46,8 +56,12 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     // (Interest first: what comes after this last look wakes the park.
     // Its own messages and end, and what wakes the threads it runs and
     // the sockets its process watches, #2251.)
-    let own = [crate::win32::kobj::KEY_MESSAGES, crate::win32::kobj::KEY_THREAD | u64::from(thread)];
+    let own = [crate::win32::kobj::KEY_MESSAGES, crate::win32::guistate::key_of(thread), crate::win32::kobj::KEY_THREAD | u64::from(thread)];
     let _interest = crate::win32::kobj::interest(pid, &own);
+    // (Counted as asleep for messages from here: what is queued after
+    // this look wakes, #2319.)
+    let sleepers = ctx.shared.borrow().gui.sleepers.clone();
+    let _asleep = sleepers.sleeping(pid);
     let extra = idle::extra(ctx, &*memory);
     let _extra = crate::win32::kobj::interest(pid, extra.keys());
     if !extra.keys().is_empty() {
@@ -61,8 +75,8 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
         let shared = ctx.shared.borrow();
         let now = shared.ticks();
         match crate::win32::user::next_timer_due_for(&shared.gui, thread, filter).map(|due| due.saturating_sub(now)) {
-            Some(left) if left <= MESSAGE_PARK_LIMIT_MS => (left, false),
-            _ => (MESSAGE_PARK_LIMIT_MS, true),
+            Some(left) if left <= message_limit() => (left, false),
+            _ => (message_limit(), true),
         }
     };
     if ms == 0 {
@@ -81,10 +95,19 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     super::asleep::sleeps(ctx, thread, &wait);
     let now = ctx.shared.borrow().ticks();
     let (ms, fallback) = idle::limit(ctx, &*memory, now, ms, fallback);
+    // A window of its own to paint is what GetMessage alone gives: from
+    // here a change to one by another thread wakes it, and one made
+    // since the call's look for a window to paint is seen now.
+    let getting = sleepers.getting(pid, thread);
+    if crate::win32::user::paint_waits(&ctx.shared.borrow().gui, thread, filter) {
+        super::asleep::woke(ctx, thread);
+        return;
+    }
     let woken = crate::kernel::lock::unlocked(|| {
         memory.sync_memory();
         crate::win32::kobj::park(std::time::Duration::from_millis(ms.max(1)))
     });
+    drop(getting);
     idle::slept(woken, fallback);
     idle::trace("GetMessage", ms, fallback, woken);
     super::asleep::woke(ctx, thread);
@@ -414,6 +437,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // sockets the network leaf watches (#2251, #2254).
         let extra = idle::extra(ctx, &*memory);
         let _extra = crate::win32::kobj::interest(pid, extra.keys());
+        // (Asleep for messages from here, if it waits for them: what is
+        // queued after its look wakes, #2319.)
+        let _asleep = wait.messages.then(|| ctx.shared.borrow().gui.sleepers.sleeping(pid));
         drop(doing);
         // SuspendThread on the waiting thread (#642): its wait takes
         // nothing while it is suspended (what it waits for stays for
@@ -674,9 +700,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // (shared with other processes) is looked at often. A wait
             // that includes messages sleeps until its window timer is due,
             // or a message, the desktop's input or a wake-up comes
-            // (`KEY_MESSAGES`), and looks again every
-            // `MESSAGE_PARK_LIMIT_MS` for what comes without one: it used
-            // to take the lock back every millisecond (#176).
+            // (`KEY_MESSAGES`: everything a message loop takes wakes it,
+            // #2319), with the slow look as for any wait: it used to take
+            // the lock back every millisecond (#176), then every 10 ms.
             //
             // A thread that runs the others of its process (they take
             // turns on its host thread) sleeps as long: it is woken by
@@ -684,7 +710,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // of their deadlines (`idle::limit`), where it used to look
             // at them every 10 ms (#2251).
             let fallback = if wait.messages {
-                MESSAGE_PARK_LIMIT_MS
+                message_limit()
             } else if waits_on_unknown(ctx, &wait) {
                 UNKNOWN_PARK_LIMIT_MS
             } else {
@@ -699,7 +725,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             };
             if wait.messages {
                 let left = message_park_ms(&ctx.shared.borrow().gui, thread, now);
-                shorten((left < MESSAGE_PARK_LIMIT_MS).then_some(left));
+                shorten((left < message_limit()).then_some(left));
             }
             shorten(next_timer(ctx, &wait).map(|due| due.saturating_sub(now)));
             if wait.alertable {

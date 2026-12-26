@@ -224,6 +224,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                 if can && free {
                     shared.gui.pending_activate = Some(message.hwnd);
                     shared.gui.pending_restore = false;
+                    shared.gui.arrived();
                     shared.gui.mark_dirty();
                 } else if free {
                     let me = shared.pid;
@@ -243,6 +244,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                     Some(top) => {
                         shared.gui.pending_activate = Some(top);
                         shared.gui.pending_restore = false;
+                        shared.gui.arrived();
                         shared.gui.mark_dirty();
                     }
                     None => crate::win32::foreground::hand_on_below(&mut shared),
@@ -255,6 +257,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                     // without restoring it (#698).
                     shared.gui.pending_activate = Some(top);
                     shared.gui.pending_restore = false;
+                    shared.gui.arrived();
                 } else if !shared.gui.flashing.contains(&top) && shared.gui.active_hwnd != top {
                     shared.gui.flashing.push(top);
                 }

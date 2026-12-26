@@ -661,6 +661,7 @@ pub fn idle_round(gui: &mut GuiState, thread: u32, limit: Option<u32>) -> IdleRo
     gui.quit = true;
     gui.quit_thread = thread;
     gui.quit_code = 0;
+    gui.arrived();
     IdleRound::Quit
 }
 

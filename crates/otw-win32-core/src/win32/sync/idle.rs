@@ -166,6 +166,9 @@ pub(super) fn others_ready(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bo
 pub struct Extra {
     keys: [u64; 3],
     len: usize,
+    /// The thread that runs the others sleeps for their messages too:
+    /// counted so until this goes (`guistate::MessageWake`, #2319).
+    _asleep: Option<crate::win32::guistate::Asleep>,
 }
 
 impl Extra {
@@ -180,10 +183,12 @@ impl Extra {
 /// has waits it ends (one thread of the process looks for all).
 /// Registered (`kobj::interest`) before the look that the sleep follows.
 pub fn extra(ctx: &ApiContext, memory: &dyn GuestMemory) -> Extra {
-    let mut extra = Extra { keys: [0; 3], len: 0 };
+    let mut extra = Extra { keys: [0; 3], len: 0, _asleep: None };
     if runs_others(memory) {
         extra.keys[..2].copy_from_slice(&[kobj::KEY_ANY, kobj::KEY_SHARED]);
         extra.len = 2;
+        let shared = ctx.shared.borrow();
+        extra._asleep = Some(shared.gui.sleepers.sleeping(shared.pid));
     }
     if crate::win32::dlls::registry::socket_waits(ctx) {
         extra.keys[extra.len] = kobj::KEY_SOCKET;

@@ -564,6 +564,7 @@ pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
     if gui.window(hwnd).is_some() {
         gui.pending_activate = Some(hwnd);
         gui.pending_restore = true;
+        gui.arrived();
         gui.mark_dirty();
     }
 }
@@ -579,6 +580,7 @@ pub fn activate_again(gui: &mut GuiState, hwnd: u32) -> bool {
     }
     gui.pending_activate = Some(hwnd);
     gui.pending_restore = false;
+    gui.arrived();
     gui.mark_dirty();
     true
 }

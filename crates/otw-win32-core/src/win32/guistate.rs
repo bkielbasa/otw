@@ -7,6 +7,9 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+mod arrive;
+pub use arrive::{key_of, Arriving, Asleep, MessageWake};
+
 /// A window created by the guest with `CreateWindowExA`.
 ///
 /// Top-level windows store their position in screen coordinates; child
@@ -304,6 +307,9 @@ pub struct GuestMessage {
 #[derive(Clone, Debug)]
 pub struct PostQueue<T> {
     items: VecDeque<(u64, T)>,
+    /// Who sleeps for the process's messages: a message posted wakes
+    /// them (#2319).
+    wake: MessageWake,
 }
 
 /// The number the next message posted gets (any queue of any process).
@@ -311,7 +317,7 @@ static POSTED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::ne
 
 impl<T> Default for PostQueue<T> {
     fn default() -> Self {
-        Self { items: VecDeque::new() }
+        Self { items: VecDeque::new(), wake: MessageWake::default() }
     }
 }
 
@@ -320,13 +326,21 @@ impl<T> PostQueue<T> {
         Self::default()
     }
 
+    /// An empty queue whose messages wake the threads `wake` knows to
+    /// sleep for them.
+    pub fn waking(wake: &MessageWake) -> Self {
+        Self { items: VecDeque::new(), wake: wake.clone() }
+    }
+
     pub fn push_back(&mut self, item: T) {
         self.items.push_back((POSTED.fetch_add(1, core::sync::atomic::Ordering::Relaxed), item));
+        self.wake.arrived();
     }
 
     /// Put back first: before every message waiting in either queue.
     pub fn push_front(&mut self, item: T) {
         self.items.push_front((0, item));
+        self.wake.arrived();
     }
 
     /// When the message at `index` was posted, against the other queue's.
@@ -726,7 +740,11 @@ pub struct GuiState {
     pub gui_thread_seen: u32,
     pub windows: Vec<GuestWindow>,
     pub classes: Vec<GuestClass>,
-    pub queue: VecDeque<GuestMessage>,
+    /// The threads of the process that sleep waiting for messages: what
+    /// comes for a message loop wakes them (`arrive`, #2319). The queues
+    /// below tell it themselves; [`GuiState::arrived`] for the rest.
+    pub sleepers: MessageWake,
+    pub queue: Arriving<VecDeque<GuestMessage>>,
     /// What the key messages in `queue` do not say themselves, in the
     /// queue's order (`keystate::queued`, `taken`): which key press a
     /// WM_KEYDOWN is (its characters wait in `pending_chars` under it),
@@ -762,7 +780,7 @@ pub struct GuiState {
     /// message, for that thread's loop only.
     pub thread_posted: PostQueue<(u32, GuestMessage)>,
     /// Messages sent to windows of another thread, not yet answered.
-    pub sent: Vec<SentMessage>,
+    pub sent: Arriving<Vec<SentMessage>>,
     /// The last `SentMessage::id` given.
     pub next_sent: u64,
     /// The messages of other threads being carried out, innermost last.
@@ -780,7 +798,7 @@ pub struct GuiState {
     /// measured on Windows (threadend.c).
     pub dead_hooks: Vec<u32>,
     /// Raw host input waiting to be turned into messages.
-    pub input: VecDeque<RawInput>,
+    pub input: Arriving<VecDeque<RawInput>>,
     /// When `input` last went from empty to not (how long input waits
     /// for the program, `input_delay_take`).
     pub input_since: Option<std::time::Instant>,
@@ -816,7 +834,9 @@ pub struct GuiState {
     /// it: the WH_CALLWNDPROC hooks of the SendMessage it makes are told
     /// the message is not the thread's own (#793).
     pub foreign_send: u32,
-    pub timers: Vec<GuestTimer>,
+    /// (A new timer wakes the threads that sleep for messages: the sleep
+    /// of the timer's thread ends when it is due.)
+    pub timers: Arriving<Vec<GuestTimer>>,
     pub menus: std::collections::HashMap<u32, GuestMenu>,
     pub next_menu: u32,
     pub atoms: Vec<String>,
@@ -1001,11 +1021,13 @@ pub struct GuiState {
 
 impl Default for GuiState {
     fn default() -> Self {
+        let sleepers = MessageWake::default();
         Self {
             gui_thread_seen: 0,
             windows: Vec::new(),
             classes: Vec::new(),
-            queue: VecDeque::new(),
+            sleepers: sleepers.clone(),
+            queue: Arriving::waking(&sleepers),
             queued_keys: VecDeque::new(),
             taken_presses: VecDeque::new(),
             next_hwnd: 0x1000,
@@ -1018,16 +1040,16 @@ impl Default for GuiState {
             edit_hwnd: 0,
             active_hwnd: 0,
             focus_hwnd: 0,
-            posted: PostQueue::new(),
-            thread_posted: PostQueue::new(),
-            sent: Vec::new(),
+            posted: PostQueue::waking(&sleepers),
+            thread_posted: PostQueue::waking(&sleepers),
+            sent: Arriving::waking(&sleepers),
             next_sent: 0,
             receiving: Vec::new(),
             remote: HashMap::new(),
             remote_sends: Vec::new(),
             broadcasts: Vec::new(),
             dead_hooks: Vec::new(),
-            input: VecDeque::new(),
+            input: Arriving::waking(&sleepers),
             input_since: None,
             held: VecDeque::new(),
             held_asking: None,
@@ -1041,7 +1063,7 @@ impl Default for GuiState {
             hooks: Vec::new(),
             running_hooks: Vec::new(),
             foreign_send: 0,
-            timers: Vec::new(),
+            timers: Arriving::waking(&sleepers),
             menus: std::collections::HashMap::new(),
             next_menu: 0x0000_6000,
             atoms: Vec::new(),
@@ -1155,8 +1177,19 @@ impl GuiState {
         self.windows.iter().find(|window| window.hwnd == hwnd)
     }
 
+    /// (A window changed by another thread while its own sleeps in
+    /// GetMessage may need painting: that thread looks again, #2319.)
     pub fn window_mut(&mut self, hwnd: u32) -> Option<&mut GuestWindow> {
-        self.windows.iter_mut().find(|window| window.hwnd == hwnd)
+        let window = self.windows.iter_mut().find(|window| window.hwnd == hwnd)?;
+        self.sleepers.touched(window.thread);
+        Some(window)
+    }
+
+    /// Something came that a message loop takes and no queue told of (a
+    /// quit, an activation, a timer set anew, the screen's new size):
+    /// the threads that sleep for messages look again (#2319).
+    pub fn arrived(&self) {
+        self.sleepers.arrived();
     }
 
     pub fn wndproc_for(&self, hwnd: u32) -> Option<u32> {

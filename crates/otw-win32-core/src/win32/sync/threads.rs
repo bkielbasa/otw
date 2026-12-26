@@ -116,8 +116,11 @@ pub(super) fn messages_waiting(ctx: &ApiContext, thread: u32) -> bool {
     if crate::win32::llhook::waits_for(ctx.shared.borrow().pid, thread) {
         return true;
     }
-    // What other processes sent or posted this one's windows.
+    // What other processes sent or posted this one's windows, and the
+    // raw input made for it (its WM_INPUT messages: what came before
+    // the wait's interest had no one to wake, #2319).
     crate::win32::xmsg::take(ctx);
+    crate::win32::rawinput::take_delivered(ctx);
     let shared = ctx.shared.borrow();
     let now = shared.ticks();
     crate::win32::user::messages_for(&shared.gui, now, thread)
@@ -130,6 +133,7 @@ pub(super) fn messages_waiting_for(ctx: &ApiContext, thread: u32, filter: crate:
         return true;
     }
     crate::win32::xmsg::take(ctx);
+    crate::win32::rawinput::take_delivered(ctx);
     let shared = ctx.shared.borrow();
     let now = shared.ticks();
     crate::win32::user::messages_for_filter(&shared.gui, now, thread, filter)

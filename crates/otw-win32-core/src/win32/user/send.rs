@@ -286,6 +286,9 @@ pub fn screen_changed(gui: &mut GuiState, width: i32, height: i32) {
         return;
     }
     screen_changed_session(gui);
+    // (Their threads hear of it when they next look for messages: woken
+    // for it, #2319.)
+    gui.arrived();
     gui.display_pending = gui.windows.iter().filter(|w| w.parent == 0 && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
     gui.mark_dirty();
 }

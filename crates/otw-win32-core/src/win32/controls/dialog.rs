@@ -1304,6 +1304,7 @@ pub fn run_modal_keep(
         };
         if message.message == user::WM_QUIT {
             ctx.shared.borrow_mut().gui.quit = true;
+            ctx.shared.borrow().gui.arrived();
             break;
         }
         dialog_loop_message(ctx, memory, dialog, message);

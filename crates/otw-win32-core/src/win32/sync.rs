@@ -573,6 +573,8 @@ mod thread_tests;
 #[cfg(test)]
 mod park_tests;
 #[cfg(test)]
+mod message_wake_tests;
+#[cfg(test)]
 mod alone_tests;
 #[cfg(test)]
 mod named_tests;

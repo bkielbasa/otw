@@ -1405,6 +1405,7 @@ pub(super) fn dispatch_call(
             shared.gui.quit = true;
             shared.gui.quit_thread = memory.current_thread();
             shared.gui.quit_code = args[0];
+            shared.gui.arrived();
             ok(0)
         }
         // (TRUE after ReplyMessage too, as measured on Windows: #847.)

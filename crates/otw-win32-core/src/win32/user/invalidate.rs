@@ -179,6 +179,29 @@ pub(super) fn paint_order(gui: &GuiState) -> Vec<u32> {
     out
 }
 
+/// Whether [`next_paint`] has something for a GetMessage call of `thread`
+/// with this filter (a window to hand WM_PAINT for, or a frame to paint
+/// first), changing nothing: what such a call looks at once more before
+/// it sleeps (#2319).
+pub fn paint_waits(gui: &GuiState, thread: u32, filter: MessageFilter) -> bool {
+    let MessageFilter { hwnd: only, min, max } = filter;
+    if !(min == 0 && max == 0 || (min..=max).contains(&WM_PAINT)) {
+        return false;
+    }
+    gui.windows.iter().any(|w| {
+        (w.nc_dirty || !w.update.is_empty() || w.internal_paint)
+            && owned_by(gui, w.hwnd, thread)
+            && is_visible_chain(gui, w.hwnd)
+            && (only == 0 || w.hwnd == only || is_descendant(gui, w.hwnd, only))
+    })
+}
+
+/// [`next_paint`] for any window of `thread`, for a test elsewhere.
+#[cfg(test)]
+pub(crate) fn next_paint_for_test(ctx: &ApiContext, thread: u32) -> Option<u32> {
+    next_paint(&mut ctx.shared.borrow_mut(), 0, thread)
+}
+
 /// Paint pending non-client areas and pick the next window that needs
 /// WM_PAINT (optionally restricted to `filter` and its descendants).
 pub(super) fn next_paint(shared: &mut SharedState, filter: u32, thread: u32) -> Option<u32> {
