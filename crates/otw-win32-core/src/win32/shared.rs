@@ -365,7 +365,7 @@ pub struct SharedState {
     /// subsystem keeps and calls in their place (`x64::code`, #280).
     pub code_thunks: x64::Thunks,
     /// The upper halves of a 64-bit program's data values on their way
-    /// through the subsystem (`x64::whole`, #283).
+    /// through the subsystem (`x64::whole_arg`, #283).
     pub wide_data: x64::WideData,
     /// The waits (RegisterWaitForSingleObject) and timers registered (`waits`, `workers`).
     pub waits: std::collections::HashSet<u32>,

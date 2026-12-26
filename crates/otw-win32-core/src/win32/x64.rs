@@ -624,20 +624,6 @@ pub fn whole_arg(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
     whole_arg_in(&ctx.shared.borrow(), narrow, index)
 }
 
-/// [`carried`] for the handlers not yet moved to [`whole_arg`] (#2365).
-pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
-    let shared = ctx.shared.borrow();
-    shared.wide_data.offered.set(false);
-    carried(&shared.wide_data, narrow)
-}
-
-/// [`whole_arg`] where the call's list is laid out as `narrow`, else
-/// [`whole`]: CreateThread's, until what OTW carries to it is (#2365).
-pub fn whole_placed(ctx: &ApiContext, narrow: &[u32], index: usize) -> u64 {
-    let placed = ctx.shared.borrow().wide_data.args.len() == narrow.len();
-    if placed { whole_arg(ctx, narrow, index) } else { whole(ctx, narrow.get(index).copied().unwrap_or(0)) }
-}
-
 /// [`whole_arg`] for a handler that holds the process's state borrowed.
 pub fn whole_arg_in(shared: &crate::win32::SharedState, narrow: &[u32], index: usize) -> u64 {
     let Some(&low) = narrow.get(index) else {
@@ -821,7 +807,7 @@ fn retrieves_msg(name: &str, args: &[u64]) -> Option<bool> {
     }
 }
 
-/// The whole arguments a call of the subsystem keeps for `whole` and
+/// The whole arguments a call of the subsystem keeps for `whole_arg` and
 /// `message_params`: the call's own when one does not fit 32 bits, a
 /// message's when the call delivers one from a MSG (DispatchMessage). A
 /// message posted or sent with a wide parameter is noted in flight.

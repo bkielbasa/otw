@@ -2117,6 +2117,7 @@ fn hook(uc: &mut Unicorn<'_, ()>) {
 def self_test():
     self_test_stack()
     self_test_direct()
+    self_test_low_half()
     bad = '''
         "ReadFile" => {
             let _ = memory.write_u32(args[3], 1);
@@ -2578,7 +2579,7 @@ def main():
         print(f"high-pointer-guard --all: {len(reached)} cut pointer(s) in arms a 64-bit program reaches; "
               f"{len(x86)} more only a 32-bit program reaches (--x86 lists them)")
         return 0
-    problems = check_tree(options.root) + check_stack_tree(options.root) + check_direct_tree(options.root)
+    problems = check_tree(options.root) + check_stack_tree(options.root) + check_direct_tree(options.root) + check_low_half_tree(options.root)
     for problem in problems:
         print(problem)
     if problems:
@@ -2587,6 +2588,82 @@ def main():
         return 1
     print(f"high-pointer-guard: {len(GUARDED | split_names(options.root))} functions take their pointers whole")
     return 0
+
+
+# ── A whole value found by its low half (#2365) ──────────────────────────
+#
+# `x64::whole(ctx, low)` gave the first argument of the 64-bit program's
+# call that does not fit 32 bits and has the low half `low`. Which
+# argument that is the value cannot tell: a 32-bit argument (a DWORD, an
+# int, a UINT) whose upper half is whatever was in its register or stack
+# slot has the low half of a pointer-sized one that is 0 or small, and
+# CreateThread's flags were taken for the thread's parameter (#2307). It
+# is gone: a handler given the call's argument list takes its argument by
+# its place (`x64::whole_arg`, `arg(N)`), and a call OTW makes itself
+# offers its whole arguments laid out as the narrow ones
+# (`x64::with_whole`, `as_call`).
+#
+# What still searches by the low half is `carried`, private to x64.rs,
+# behind `x64::message_lparam` (a window procedure of OTW's, for the lParam
+# of a message the call in progress does not relay as that message) and
+# `message_params` (WM_INITDIALOG's lParam where it is not the call's last
+# argument). No new caller: the files below call `message_lparam` as often
+# as they did when this was written, and x64.rs searches twice.
+LOW_HALF_CALLERS = {
+    WIN32 + "controls/edit.rs": 7,
+    WIN32 + "controls/list_box.rs": 5,
+    WIN32 + "controls/combo.rs": 3,
+    WIN32 + "user/defwndproc.rs": 2,
+}
+LOW_HALF_SEARCHES = 2
+LOW_HALF_HOME = WIN32 + "x64.rs"
+LOW_HALF_CALL = re.compile(r"\bmessage_lparam\(")
+LOW_HALF_SEARCH = re.compile(r"(?<!fn )\bcarried\(")
+LOW_HALF_GONE = re.compile(r"\bx64::(?:whole|whole_placed)\(")
+
+
+def check_low_half_text(path, text):
+    """The by-low-half searches of a file beyond those it is allowed."""
+    code = [line.split("//", 1)[0] for line in text.splitlines()]
+    problems = [f"{path}:{number}: x64::whole found an argument by its low half and is gone: take the argument by "
+                f"its place, x64::whole_arg(ctx, args, N) (#2365): {line.strip()}"
+                for number, line in enumerate(code, 1) if LOW_HALF_GONE.search(line)]
+    if path == LOW_HALF_HOME:
+        searches = sum(len(LOW_HALF_SEARCH.findall(line)) for line in code)
+        if searches > LOW_HALF_SEARCHES:
+            problems.append(f"{path}: {searches} searches of the call's arguments by a low half (`carried`), "
+                            f"{LOW_HALF_SEARCHES} allowed: take the argument by its place (#2365)")
+        return problems
+    calls = sum(len(LOW_HALF_CALL.findall(line)) for line in code)
+    allowed = LOW_HALF_CALLERS.get(path, 0)
+    if calls > allowed:
+        problems.append(f"{path}: {calls} call(s) of x64::message_lparam, {allowed} allowed: it finds an lParam no call "
+                        f"relays by its low half, which another argument may have; take the call's argument by its "
+                        f"place (x64::whole_arg), or relay the message whole (x64::with_whole(ctx, &[msg, wparam, "
+                        f"lparam], ..)) and read x64::relayed_params (#2365)")
+    return problems
+
+
+def check_low_half_tree(root):
+    problems = []
+    for path, text in sources(root):
+        problems += check_low_half_text(path, text)
+    return problems
+
+
+def self_test_low_half():
+    """Searches by a low half (#2365)."""
+    call = "    let text = crate::win32::x64::message_lparam(ctx, msg, wparam, lparam);\n"
+    assert check_low_half_text(WIN32 + "controls/combo.rs", call * 3) == []
+    assert len(check_low_half_text(WIN32 + "controls/combo.rs", call * 4)) == 1
+    assert len(check_low_half_text(WIN32 + "user/dialog.rs", call)) == 1
+    assert check_low_half_text(WIN32 + "user/dialog.rs", "    // x64::message_lparam(ctx, msg, wparam, lparam)\n") == []
+    found = check_low_half_text(WIN32 + "user/dispatch.rs", "\n    let id = crate::win32::x64::whole(ctx, args[1]);\n")
+    assert [p.split(":")[1] for p in found] == ["2"], found
+    assert check_low_half_text(WIN32 + "user/dispatch.rs", "    let id = crate::win32::x64::whole_arg(ctx, args, 1);\n") == []
+    home = "fn carried(data: &WideData, narrow: u32) -> u64 {\n}\n" + "    carried(data, lparam)\n" * 2
+    assert check_low_half_text(LOW_HALF_HOME, home + "pub fn message_lparam(ctx: &ApiContext) {}\n") == []
+    assert len(check_low_half_text(LOW_HALF_HOME, home + "    carried(data, low)\n")) == 1
 
 
 if __name__ == "__main__":
