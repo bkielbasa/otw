@@ -667,6 +667,9 @@ mod statics_text_tests;
 mod dlg_item_high_tests;
 
 #[cfg(test)]
+mod sent_text_high_tests;
+
+#[cfg(test)]
 mod range_high_tests;
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's

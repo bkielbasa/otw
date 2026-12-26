@@ -852,12 +852,11 @@ pub fn create_dialog_from_whole(
     }
     let first = tab_controls(ctx, hwnd).first().copied().unwrap_or(0);
     // (dwInitParam whole to a 64-bit program's procedure:
-    // `x64::message_params` finds the message relayed.)
-    let focus_default = if whole_param > u64::from(u32::MAX) {
-        crate::win32::x64::as_call(ctx, &[u64::from(WM_INITDIALOG), u64::from(first), whole_param], || send(ctx, memory, hwnd, WM_INITDIALOG, first, param))
-    } else {
-        send(ctx, memory, hwnd, WM_INITDIALOG, first, param)
-    };
+    // `x64::message_params` finds the message relayed; one that fits is
+    // itself, never an argument of the call in progress with its low
+    // half, #2379.)
+    let relayed = [u64::from(WM_INITDIALOG), u64::from(first), whole_param];
+    let focus_default = crate::win32::x64::as_call(ctx, &relayed, || send(ctx, memory, hwnd, WM_INITDIALOG, first, param));
     if !is_window(ctx, hwnd) {
         return 0;
     }

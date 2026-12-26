@@ -1518,10 +1518,10 @@ fn custom_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Reque
 }
 
 /// A dialog from `template` whose WM_INITDIALOG's lParam is the
-/// OPENFILENAME, whole for a 64-bit program's procedure (#2143:
-/// `x64::message_params` takes WM_INITDIALOG's from the call's).
+/// OPENFILENAME, whole for a 64-bit program's procedure (#2143: the
+/// dialog sends WM_INITDIALOG with its parameters whole, #2379).
 fn create_dialog_whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, template: &DialogTemplate, owner: u32, hook: u32) -> u32 {
-    crate::win32::x64::as_call(ctx, &[request.ofn], || controls::create_dialog_from(ctx, memory, request.instance, template, owner, hook, request.ofn as u32))
+    crate::win32::x64::as_call(ctx, &[request.ofn], || controls::create_dialog_from_whole(ctx, memory, request.instance, template, owner, hook, request.ofn))
 }
 
 /// A window's place in its parent's client area and its size.

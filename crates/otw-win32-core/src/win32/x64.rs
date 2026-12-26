@@ -554,20 +554,6 @@ fn fits(value: u64) -> bool {
     value <= u64::from(u32::MAX)
 }
 
-/// A value of the call in progress found by its low half: the first
-/// argument that does not fit 32 bits (a sign-extended value included)
-/// and whose low half is `narrow`, else `narrow`. Which argument that is
-/// the value cannot tell: another one with the same low half (a 32-bit
-/// one whose upper half is whatever was there, #2307) is taken as
-/// readily, so a handler given the program's argument list takes its
-/// argument by its place ([`whole_arg`], #2365). Left for a message's
-/// parameter that no call relays as a message ([`message_lparam`],
-/// [`message_params`]'s WM_INITDIALOG): private, and
-/// `scripts/high-pointer-guard.py` refuses a caller anywhere else.
-fn carried(data: &WideData, narrow: u32) -> u64 {
-    data.args.iter().copied().find(|&value| !fits(value) && value as u32 == narrow).unwrap_or(u64::from(narrow))
-}
-
 /// A message's lParam whole, for a procedure of the subsystem's that is
 /// given it as its low half (an edit's text, a list box's item data):
 /// the lParam of the message the call in progress relays (its arguments
@@ -575,15 +561,17 @@ fn carried(data: &WideData, narrow: u32) -> u64 {
 /// CallWindowProc, SendDlgItemMessage, a message OTW sends with its
 /// parameters whole), by its place there, so that a wParam with the
 /// same low half is not taken for it (#2365). A message the call does
-/// not relay as it is (SetWindowText's WM_SETTEXT, a combo box's CB_*
-/// sent on to its list as LB_*) has its lParam among the call's
-/// arguments under no known place: found by its low half ([`carried`]).
+/// not relay is OTW's own, its lParam as it is: a function that sends a
+/// message for the program (SetWindowText's WM_SETTEXT, a combo box's
+/// CB_* sent on to its list as LB_*) carries the three whole itself
+/// ([`as_call`], [`with_whole`]); no argument of the call is ever
+/// taken for the lParam because it has its low half (#2379).
 pub fn message_lparam(ctx: &ApiContext, msg: u32, wparam: u32, lparam: u32) -> u64 {
     let shared = ctx.shared.borrow();
     let data = &shared.wide_data;
     data.offered.set(false);
     let relayed = data.args.windows(3).find(|w| w[0] == u64::from(msg) && w[1] as u32 == wparam && w[2] as u32 == lparam);
-    relayed.map_or_else(|| carried(data, lparam), |w| w[2])
+    relayed.map_or(u64::from(lparam), |w| w[2])
 }
 
 /// The arguments of the 64-bit program's call in progress, whole:
@@ -698,8 +686,11 @@ pub fn result_whole(ctx: &ApiContext, low: u32) -> u64 {
 
 /// A message's wParam and lParam as the 64-bit program gave them: the call
 /// in progress relays it (its arguments hold the message, wParam and
-/// lParam side by side), or it is in flight; WM_INITDIALOG's lParam is the
-/// dialog function's parameter. Otherwise they are the subsystem's own.
+/// lParam side by side), or it is in flight. Otherwise they are the
+/// subsystem's own: a message OTW sends for the program (WM_INITDIALOG
+/// with the dialog function's parameter) is relayed by its sender, the
+/// three whole ([`as_call`]), and no argument of the call is taken for a
+/// parameter by its place or its low half (#2379).
 pub fn message_params(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> (u64, u64) {
     let narrow = (u64::from(wparam), u64::from(lparam));
     {
@@ -719,21 +710,7 @@ pub fn message_params(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam
         let index = in_flight.iter().position(|&(h, m, w, l)| h == hwnd && m == msg && w as u32 == wparam && l as u32 == lparam);
         index.and_then(|index| in_flight.remove(index))
     };
-    if let Some((_, _, w, l)) = found {
-        return (w, l);
-    }
-    if msg == crate::win32::user::WM_INITDIALOG {
-        // The dialog's parameter: the last argument of the function that
-        // makes it (DialogBoxParam, CreateDialogIndirectParam, ...: the
-        // instance, the template, the owner, the procedure, the
-        // parameter), by its place; else found by its low half (#2365).
-        let shared = ctx.shared.borrow();
-        let data = &shared.wide_data;
-        data.offered.set(false);
-        let last = data.args.last().copied().filter(|&value| value as u32 == lparam);
-        return (narrow.0, last.unwrap_or_else(|| carried(data, lparam)));
-    }
-    narrow
+    found.map_or(narrow, |(_, _, w, l)| (w, l))
 }
 
 /// The result a window procedure just gave back whole ([`give_back`]),

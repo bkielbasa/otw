@@ -269,6 +269,23 @@ fn an_indirect_template_above_4_gib_makes_its_dialog_with_its_controls_font_and_
     }
 }
 
+/// #2379: a dwInitParam that fits 32 bits is WM_INITDIALOG's lParam as
+/// it is, whichever of the call's arguments above 4 GiB has its low
+/// half (the template's, the procedure's).
+#[test]
+fn an_init_param_that_fits_is_not_an_argument_above_4_gib_with_its_low_half() {
+    for name in ["CreateDialogIndirectParamW", "CreateDialogIndirectParamA", "DialogBoxIndirectParamW", "DialogBoxIndirectParamA"] {
+        for param in [TEMPLATE & 0xFFFF_FFFF, DIALOG_PROC & 0xFFFF_FFFF, 0] {
+            let mut m = Memory::new();
+            let ctx = context(&mut m);
+            m.write_bytes_at(TEMPLATE, &template()).unwrap();
+            call(&ctx, &mut m, name, &[0, TEMPLATE, 0, DIALOG_PROC, param]);
+            let init: Vec<u64> = m.messages(DIALOG_PROC).iter().filter(|c| c.0 == WM_INITDIALOG).map(|c| c.2).collect();
+            assert_eq!(init, [param], "{name}: WM_INITDIALOG's lParam");
+        }
+    }
+}
+
 #[test]
 fn a_template_name_above_4_gib_is_a_name_not_an_id() {
     for name in ["CreateDialogParamW", "CreateDialogParamA", "DialogBoxParamW", "DialogBoxParamA"] {

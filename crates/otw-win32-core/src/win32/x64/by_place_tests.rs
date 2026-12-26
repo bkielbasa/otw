@@ -9,8 +9,9 @@
 //! (#2307, OpenConsole.exe). Every handler given the program's argument
 //! list now takes its argument by its place (`whole_arg`), a window
 //! procedure of OTW's its lParam from the message the call relays
-//! (`message_lparam`), and a dialog its parameter from the last argument
-//! of the function that makes it.
+//! (`message_lparam`), and a function that sends a message for the
+//! program (SetWindowText, a dialog's WM_INITDIALOG) relays it itself,
+//! its parameters whole: nothing is found by a low half (#2379).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -59,20 +60,32 @@ fn a_messages_lparam_is_not_a_32_bit_argument_with_something_in_its_upper_half()
 }
 
 #[test]
-fn a_message_no_call_relays_finds_its_lparam_among_the_calls_arguments() {
+fn a_message_no_call_relays_is_otws_own_whatever_low_halves_the_calls_arguments_have() {
+    // #2379: the lParam of a message the call does not relay was the
+    // first argument of the call above 4 GiB with its low half.
     let ctx = ApiContext::default();
-    // SetWindowText(window, text): WM_SETTEXT with the text.
+    // SetWindowText(window, text) that did not carry WM_SETTEXT itself:
+    // the text OTW sends is the one it was given, narrow.
     let text = 0x8_0000_1000u64;
-    as_call(&ctx, &[HWND, text], || assert_eq!(message_lparam(&ctx, WM_SETTEXT, 0, text as u32), text));
-    // A combo box's CB_SETITEMDATA sent on to its list as LB_SETITEMDATA.
+    as_call(&ctx, &[HWND, text], || assert_eq!(message_lparam(&ctx, WM_SETTEXT, 0, text as u32), 0x1000));
+    // SetDlgItemText(dialog, id, text): an id of 0 with something above
+    // it and no text is no text.
+    as_call(&ctx, &[HWND, STALE, 0], || assert_eq!(message_lparam(&ctx, WM_SETTEXT, 0, 0), 0));
+    // A combo box's CB_SETITEMDATA sent on to its list as LB_SETITEMDATA
+    // without its parameters: the list's own.
     const CB_SETITEMDATA: u64 = 0x0151;
-    as_call(&ctx, &[HWND, CB_SETITEMDATA, 3, text], || assert_eq!(message_lparam(&ctx, LB_SETITEMDATA, 3, text as u32), text));
+    as_call(&ctx, &[HWND, CB_SETITEMDATA, 3, text], || assert_eq!(message_lparam(&ctx, LB_SETITEMDATA, 3, text as u32), 0x1000));
+    // Carried by its sender, the three whole: by its place.
+    as_call(&ctx, &[u64::from(LB_SETITEMDATA), 3, text], || assert_eq!(message_lparam(&ctx, LB_SETITEMDATA, 3, text as u32), text));
+    with_whole(&ctx, &[HWND, u64::from(WM_SETTEXT), 0, text], || assert_eq!(message_lparam(&ctx, WM_SETTEXT, 0, text as u32), text));
     // No call in progress with a value that does not fit: the low half.
     assert_eq!(message_lparam(&ctx, WM_SETTEXT, 0, 0x1000), 0x1000);
 }
 
 #[test]
-fn a_dialogs_parameter_is_the_last_argument_of_the_function_that_makes_it() {
+fn a_dialogs_parameter_is_the_one_its_wm_initdialog_is_sent_with() {
+    // #2379: WM_INITDIALOG's lParam was the last argument of the call in
+    // progress, else any argument above 4 GiB, with its low half.
     let ctx = ApiContext::default();
     const WM_INITDIALOG: u32 = 0x110;
     // DialogBoxParam(instance, template, owner, procedure, parameter): a
@@ -80,14 +93,18 @@ fn a_dialogs_parameter_is_the_last_argument_of_the_function_that_makes_it() {
     as_call(&ctx, &[0x7FF6_0000_0000, 0x7FF6_0000_2000, HWND, 0x7FF6_0000_1000, 0], || {
         assert_eq!(message_params(&ctx, 0x20, WM_INITDIALOG, 0x30, 0), (0x30, 0), "none, not the instance");
     });
-    // A parameter with the template's low half.
-    as_call(&ctx, &[0x7FF6_0000_0000, 0x7FF6_0000_2000, HWND, 0x7FF6_0000_1000, 0x1_0000_2000], || {
-        assert_eq!(message_params(&ctx, 0x20, WM_INITDIALOG, 0x30, 0x2000), (0x30, 0x1_0000_2000));
+    // A function whose last argument is 32 bits wide (flags, with
+    // something above them) and whose parameter fits.
+    as_call(&ctx, &[0x7FF6_0000_0000, 0x7FF6_0000_2000, HWND, 0x7FF6_0000_1000, 0x2000, STALE | 0x2000], || {
+        assert_eq!(message_params(&ctx, 0x20, WM_INITDIALOG, 0x30, 0x2000), (0x30, 0x2000), "not the flags");
     });
-    // GetOpenFileName(OPENFILENAME): the hook's WM_INITDIALOG gets it.
-    as_call(&ctx, &[0x8_0000_4000], || {
-        assert_eq!(message_params(&ctx, 0x20, WM_INITDIALOG, 0x30, 0x4000), (0x30, 0x8_0000_4000));
-    });
+    // The dialog sends it with its parameters whole (a parameter with
+    // the template's low half; GetOpenFileName's OPENFILENAME).
+    for param in [0x1_0000_2000u64, 0x8_0000_4000] {
+        as_call(&ctx, &[u64::from(WM_INITDIALOG), 0x30, param], || {
+            assert_eq!(message_params(&ctx, 0x20, WM_INITDIALOG, 0x30, param as u32), (0x30, param));
+        });
+    }
 }
 
 // ── The functions' own arguments ──
