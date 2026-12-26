@@ -1,0 +1,21 @@
+arch 64 found 1
+manual-off class=0 len=8 status=0x00000000 ret=0x8 type=0x00000000 state=0x00000000 after=0xaaaaaaaa
+manual-on class=0 len=8 status=0x00000000 ret=0x8 type=0x00000000 state=0x00000001 after=0xaaaaaaaa
+auto-off class=0 len=8 status=0x00000000 ret=0x8 type=0x00000001 state=0x00000000 after=0xaaaaaaaa
+auto-on class=0 len=8 status=0x00000000 ret=0x8 type=0x00000001 state=0x00000001 after=0xaaaaaaaa
+auto-on-again class=0 len=8 status=0x00000000 ret=0x8 type=0x00000001 state=0x00000001 after=0xaaaaaaaa
+len4 class=0 len=4 status=0xc0000004 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+len7 class=0 len=7 status=0xc0000004 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+len9 class=0 len=9 status=0xc0000004 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+len16 class=0 len=16 status=0xc0000004 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+len0 class=0 len=0 status=0xc0000004 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+class1 class=1 len=8 status=0xc0000003 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+noret class=0 len=8 status=0x00000000 ret=0xdeadbeef type=0x00000000 state=0x00000001 after=0xaaaaaaaa
+mutex class=0 len=8 status=0xc0000024 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+bad class=0 len=8 status=0xc0000008 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+null class=0 len=8 status=0xc0000008 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+synchronize-only class=0 len=8 status=0xc0000022 ret=0xdeadbeef type=0xaaaaaaaa state=0xaaaaaaaa after=0xaaaaaaaa
+query-only class=0 len=8 status=0x00000000 ret=0x8 type=0x00000000 state=0x00000001 after=0xaaaaaaaa
+manual-reset class=0 len=8 status=0x00000000 ret=0x8 type=0x00000000 state=0x00000000 after=0xaaaaaaaa
+auto-set class=0 len=8 status=0x00000000 ret=0x8 type=0x00000001 state=0x00000001 after=0xaaaaaaaa
+done

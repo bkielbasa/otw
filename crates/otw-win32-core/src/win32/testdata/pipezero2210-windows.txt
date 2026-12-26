@@ -1,0 +1,60 @@
+byte-server-first read ret=0 gle=997 n=0
+byte-server-first write 0 ret=1 gle=57005 n=0
+byte-server-first event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+byte-server-second read ret=0 gle=997 n=0
+byte-server-second write 2 ret=1 gle=57005 n=2
+byte-server-second event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+byte-server-first-after event=0 ret=1 gle=0 n=2 internal=0x0 data="go"
+byte-client-first read ret=0 gle=997 n=0
+byte-client-first write 0 ret=1 gle=57005 n=0
+byte-client-first event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+byte-client-second read ret=0 gle=997 n=0
+byte-client-second write 2 ret=1 gle=57005 n=2
+byte-client-second event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+byte-client-first-after event=0 ret=1 gle=0 n=2 internal=0x0 data="go"
+byte-read0-first read ret=0 gle=997 n=0
+byte-read0-first write 0 ret=1 gle=57005 n=0
+byte-read0-first event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+byte-read0-second read ret=0 gle=997 n=0
+byte-read0-second write 2 ret=1 gle=57005 n=2
+byte-read0-second event=0 ret=1 gle=0 n=2 internal=0x0 data="go"
+byte-read0-first-after event=0 ret=1 gle=0 n=0 internal=0x0 data=""
+message-first read ret=0 gle=997 n=0
+message-first write 0 ret=1 gle=57005 n=0
+message-first event=0 ret=1 gle=0 n=0 internal=0x0 data=""
+message-second read ret=0 gle=997 n=0
+message-second write 2 ret=1 gle=57005 n=2
+message-second event=0 ret=1 gle=0 n=2 internal=0x0 data="go"
+message-first-after event=0 ret=1 gle=0 n=0 internal=0x0 data=""
+message-as-bytes-first read ret=0 gle=997 n=0
+message-as-bytes-first write 0 ret=1 gle=57005 n=0
+message-as-bytes-first event=0 ret=1 gle=0 n=0 internal=0x0 data=""
+message-as-bytes-second read ret=0 gle=997 n=0
+message-as-bytes-second write 2 ret=1 gle=57005 n=2
+message-as-bytes-second event=0 ret=1 gle=0 n=2 internal=0x0 data="go"
+message-as-bytes-first-after event=0 ret=1 gle=0 n=0 internal=0x0 data=""
+byte-two-a read ret=0 gle=997 n=0
+byte-two-b read ret=0 gle=997 n=0
+byte-two write 0 ret=1 gle=57005 n=0
+byte-two-a event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+byte-two-b event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+byte-two write 2 ret=1 gle=57005 n=2
+byte-two-a-after event=0 ret=1 gle=0 n=2 internal=0x0 data="go"
+byte-two-b-after event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+message-two-a read ret=0 gle=997 n=0
+message-two-b read ret=0 gle=997 n=0
+message-two write 0 ret=1 gle=57005 n=0
+message-two-a event=0 ret=1 gle=0 n=0 internal=0x0 data=""
+message-two-b event=258 ret=0 gle=996 n=77 internal=0x103 data=""
+message-two write 2 ret=1 gle=57005 n=2
+message-two-a-after event=0 ret=1 gle=0 n=0 internal=0x0 data=""
+message-two-b-after event=0 ret=1 gle=0 n=2 internal=0x0 data="go"
+sync-byte waits=258
+sync-byte write ret=1 gle=57005 n=0
+sync-byte read-over=258 ret=1 gle=57005 n=2
+sync-message-as-bytes waits=258
+sync-message-as-bytes write ret=1 gle=57005 n=0
+sync-message-as-bytes read-over=0 ret=1 gle=57005 n=0
+anonymous waits=258
+anonymous write ret=1 gle=57005 n=0
+anonymous read-over=258 ret=1 gle=57005 n=2

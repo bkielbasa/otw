@@ -1073,6 +1073,11 @@ GUARDED = {
     "BroadcastSystemMessageA", "BroadcastSystemMessageW", "BroadcastSystemMessageExA",
     "BroadcastSystemMessageExW", "EnumWindowStationsA", "EnumWindowStationsW", "EnumDesktopsA",
     "EnumDesktopsW", "MonitorFromRect",
+    # AUTHZ's access checks (#2210).
+    "AuthzInitializeResourceManager", "AuthzInitializeContextFromToken", "AuthzInitializeContextFromSid",
+    "AuthzAccessCheck", "AuthzFreeContext", "AuthzFreeResourceManager",
+    # NtQueryEvent, NtQueryDirectoryObject and NtAccessCheck (#2210).
+    "NtQueryEvent", "NtQueryDirectoryObject", "NtAccessCheck",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

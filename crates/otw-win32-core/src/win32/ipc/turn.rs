@@ -297,6 +297,13 @@ pub(super) fn closing(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str, ha
     t.closing.retain(Who::alive);
     count_closings(&t);
     let closed = |w: &Who| w.handle == handle && w.pid == pid;
+    // (A call that holds the end or waits for its turn, made again after
+    // its thread came off the CPU, came before the close: it goes on. Refused,
+    // it left its end held for good, and the close waited for ever: mintty's
+    // window stayed after bash's `exit`, #2210.)
+    if t.held.iter().chain(&t.queued).any(|(_, w)| w.is(pid, thread) && w.handle == handle) {
+        return false;
+    }
     t.closing.iter().any(|w| closed(w) && w.thread != thread) || t.deferred.iter().any(|(w, users)| closed(w) && !users.iter().any(|u| u.thread == thread))
 }
 

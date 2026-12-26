@@ -31,6 +31,7 @@ pub mod refuse;
 pub mod native;
 mod remote_threads;
 mod files;
+mod quoted_program;
 pub mod asleep;
 pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
 pub(crate) use self::launch::*;

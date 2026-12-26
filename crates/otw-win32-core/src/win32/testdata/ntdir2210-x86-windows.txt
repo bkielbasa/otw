@@ -1,0 +1,48 @@
+create 0x00000000
+empty 0x00000000
+none end status=0x8000001a context=57005 ret=0x0
+none single=0 status=0x8000001a entries=0 context=0 ret=0 first=0xaa
+event 0x00000000
+mutant 0x00000000
+semaphore 0x00000000
+section 0x00000000
+timer 0x00000000
+link 0x00000000
+inner 0x00000000
+inner event 0x00000000
+own end status=0x8000001a context=7 ret=0x0
+own name=[An.Event] 16/18 at=+0 type=[Event] 10/12 at=+0 nul=11 zero=1 ret-over=0
+own name=[a timer] 14/16 at=+0 type=[Timer] 10/12 at=+0 nul=11 zero=1 ret-over=0
+own name=[cygpid.7] 16/18 at=+0 type=[Section] 14/16 at=+0 nul=11 zero=1 ret-over=0
+own name=[inner] 10/12 at=+0 type=[Directory] 18/20 at=+0 nul=11 zero=1 ret-over=0
+own name=[sem] 6/8 at=+0 type=[Semaphore] 18/20 at=+0 nul=11 zero=1 ret-over=0
+own name=[tty_list.mutex] 28/30 at=+0 type=[Mutant] 12/14 at=+0 nul=11 zero=1 ret-over=0
+own name=[winpid.44] 18/20 at=+0 type=[SymbolicLink] 24/26 at=+0 nul=11 zero=1 ret-over=0
+own single=0 status=0x00000000 entries=7 context=7 ret=some first=0x00
+own single=0 status=0xc0000023 entries=0 context=0 ret=over first=0xaa
+own single=1 status=0xc0000023 entries=0 context=0 ret=over first=0xaa
+own single=1 status=0xc0000023 entries=0 context=0 ret=over first=0xaa
+own single=1 status=0xc0000023 entries=0 context=0 ret=over first=0xaa
+own single=0 status=0xc0000023 entries=0 context=0 ret=over first=0xaa
+own single=1 status=0x00000000 entries=1 context=1 ret=some first=0x00
+event single=1 status=0xc0000024 entries=0 context=0 ret=0 first=0xaa
+closed single=1 status=0xc0000008 entries=0 context=0 ret=0 first=0xaa
+null single=1 status=0xc0000008 entries=0 context=0 ret=0 first=0xaa
+noret 0x00000000 context=0
+from 3 0x00000000 context=3
+from 7 0x8000001a context=7
+from 100 0x8000001a context=100
+open 0x00000000
+query-only single=0 status=0x00000000 entries=7 context=7 ret=some first=0x00
+open 0x00000000
+traverse-only single=0 status=0xc0000022 entries=0 context=0 ret=0 first=0xaa
+open none 0xc0000034
+open event 0xc0000024
+closed-event end status=0x8000001a context=6 ret=0x0
+closed-event name=[a timer] 14/16 at=+0 type=[Timer] 10/12 at=+0 nul=11 zero=1 ret-over=0
+closed-event name=[cygpid.7] 16/18 at=+0 type=[Section] 14/16 at=+0 nul=11 zero=1 ret-over=0
+closed-event name=[inner] 10/12 at=+0 type=[Directory] 18/20 at=+0 nul=11 zero=1 ret-over=0
+closed-event name=[sem] 6/8 at=+0 type=[Semaphore] 18/20 at=+0 nul=11 zero=1 ret-over=0
+closed-event name=[tty_list.mutex] 28/30 at=+0 type=[Mutant] 12/14 at=+0 nul=11 zero=1 ret-over=0
+closed-event name=[winpid.44] 18/20 at=+0 type=[SymbolicLink] 24/26 at=+0 nul=11 zero=1 ret-over=0
+done

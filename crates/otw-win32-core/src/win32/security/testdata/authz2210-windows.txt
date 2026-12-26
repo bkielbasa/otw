@@ -1,0 +1,976 @@
+arch 64
+token elevationtype=1 user=<domain>-500
+rm noaudit ret=1 last=0 rm=set
+rm audit ret=0 last=1314 rm=NULL
+rm named ret=1 last=0 rm=set
+rm badflags ret=0 last=87 rm=NULL
+rm nullout ret=0 last=87
+fromtoken token ret=1 last=0 ctx=set
+fromtoken lua ret=1 last=0 ctx=set
+fromsid std flags=0x0 ret=1 last=0 ctx=set
+fromsid me flags=0x0 ret=1 last=0 ctx=set
+fromsid world flags=0x0 ret=1 last=0 ctx=set
+fromsid stdskip flags=0x2 ret=1 last=0 ctx=set
+info token user <domain>-500 attributes=0x0
+info token groups 14
+info token group <domain>-513 attributes=0x7
+info token group S-1-1-0 attributes=0x7
+info token group S-1-5-114 attributes=0x7
+info token group S-1-5-32-544 attributes=0xf
+info token group S-1-5-32-545 attributes=0x7
+info token group S-1-5-4 attributes=0x7
+info token group S-1-2-1 attributes=0x7
+info token group S-1-5-11 attributes=0x7
+info token group S-1-5-15 attributes=0x7
+info token group S-1-5-113 attributes=0x7
+info token group S-1-5-5-0-887843 attributes=0xc0000007
+info token group S-1-2-0 attributes=0x7
+info token group S-1-5-64-10 attributes=0x7
+info token group S-1-16-12288 attributes=0x60
+info token restricted 0
+info lua user <domain>-500 attributes=0x0
+info lua groups 14
+info lua group <domain>-513 attributes=0x7
+info lua group S-1-1-0 attributes=0x7
+info lua group S-1-5-114 attributes=0x10
+info lua group S-1-5-32-544 attributes=0x10
+info lua group S-1-5-32-545 attributes=0x7
+info lua group S-1-5-4 attributes=0x7
+info lua group S-1-2-1 attributes=0x7
+info lua group S-1-5-11 attributes=0x7
+info lua group S-1-5-15 attributes=0x7
+info lua group S-1-5-113 attributes=0x7
+info lua group S-1-5-5-0-887843 attributes=0xc0000007
+info lua group S-1-2-0 attributes=0x7
+info lua group S-1-5-64-10 attributes=0x7
+info lua group S-1-16-12288 attributes=0x60
+info lua restricted 0
+info std user <domain>-1003 attributes=0x0
+info std groups 4
+info std group S-1-1-0 attributes=0x7
+info std group S-1-5-11 attributes=0x7
+info std group <domain>-513 attributes=0x4
+info std group S-1-5-32-545 attributes=0x7
+info std restricted 0
+info me user <domain>-500 attributes=0x0
+info me groups 5
+info me group S-1-1-0 attributes=0x7
+info me group S-1-5-11 attributes=0x7
+info me group <domain>-513 attributes=0x4
+info me group S-1-5-32-544 attributes=0x7
+info me group S-1-5-32-545 attributes=0x7
+info me restricted 0
+info world user S-1-1-0 attributes=0x0
+info world groups 0
+info world restricted 0
+info stdskip user <domain>-1003 attributes=0x0
+info stdskip groups 0
+info stdskip restricted 0
+check token own644 desired=0x2000000 ret=1 last=0 granted=0x1f019f error=0
+check token own644 desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token own644 desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token own644 desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token own644 desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token own644 desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token own644 desired=0x2000002 ret=1 last=0 granted=0x1f019f error=0
+check token own644 desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token ownfull desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token ownfull desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token ownfull desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token ownfull desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token ownfull desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token ownfull desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token ownfull desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token ownfull desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token system desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token system desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token system desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token system desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token system desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token system desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token system desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token system desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token adminonly desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token adminonly desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token adminonly desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token adminonly desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token adminonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token adminonly desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token adminonly desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token adminonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token emptyown desired=0x2000000 ret=1 last=0 granted=0x60000 error=0
+check token emptyown desired=0x1 ret=1 last=0 granted=0x0 error=5
+check token emptyown desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token emptyown desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check token emptyown desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token emptyown desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token emptyown desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token emptyown desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token emptyother desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check token emptyother desired=0x1 ret=1 last=0 granted=0x0 error=5
+check token emptyother desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token emptyother desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check token emptyother desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token emptyother desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token emptyother desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token emptyother desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token nulldacl desired=0x2000000 ret=1 last=0 granted=0x1fffff error=0
+check token nulldacl desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token nulldacl desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token nulldacl desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token nulldacl desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token nulldacl desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token nulldacl desired=0x2000002 ret=1 last=0 granted=0x1fffff error=0
+check token nulldacl desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token denywrite desired=0x2000000 ret=1 last=0 granted=0x1f00e9 error=0
+check token denywrite desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token denywrite desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token denywrite desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token denywrite desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token denywrite desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token denywrite desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token denywrite desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token denylate desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token denylate desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token denylate desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token denylate desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token denylate desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token denylate desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token denylate desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token denylate desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token generic desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check token generic desired=0x1 ret=1 last=0 granted=0x0 error=5
+check token generic desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token generic desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check token generic desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token generic desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token generic desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token generic desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token genericall desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check token genericall desired=0x1 ret=1 last=0 granted=0x0 error=5
+check token genericall desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token genericall desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check token genericall desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token genericall desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token genericall desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token genericall desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token inheritonly desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check token inheritonly desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token inheritonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token inheritonly desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token inheritonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token inheritonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token inheritonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token inheritonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token ownerdenied desired=0x2000000 ret=1 last=0 granted=0x160089 error=0
+check token ownerdenied desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token ownerdenied desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token ownerdenied desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token ownerdenied desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token ownerdenied desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token ownerdenied desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token ownerdenied desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token ownerrights desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token ownerrights desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token ownerrights desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token ownerrights desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token ownerrights desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token ownerrights desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token ownerrights desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token ownerrights desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token authusers desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check token authusers desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token authusers desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token authusers desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token authusers desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token authusers desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token authusers desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token authusers desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token interactive desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check token interactive desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token interactive desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token interactive desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token interactive desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token interactive desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token interactive desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token interactive desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token users desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check token users desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token users desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token users desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token users desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token users desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token users desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token users desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token admins desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token admins desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token admins desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token admins desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token admins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token admins desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token admins desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token admins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token denyadmins desired=0x2000000 ret=1 last=0 granted=0xd00e9 error=0
+check token denyadmins desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token denyadmins desired=0x2 ret=1 last=0 granted=0x0 error=5
+check token denyadmins desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check token denyadmins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token denyadmins desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check token denyadmins desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check token denyadmins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token noowner desired=0x2000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token noowner desired=0x1 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token noowner desired=0x2 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token noowner desired=0x120089 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token noowner desired=0x80000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token noowner desired=0x60000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token noowner desired=0x2000002 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token noowner desired=0x0 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check token nogroup desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token nogroup desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token nogroup desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token nogroup desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token nogroup desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token nogroup desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token nogroup desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token nogroup desired=0x0 ret=1 last=0 granted=0x0 error=5
+check token highlabel desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check token highlabel desired=0x1 ret=1 last=0 granted=0x1 error=0
+check token highlabel desired=0x2 ret=1 last=0 granted=0x2 error=0
+check token highlabel desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check token highlabel desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check token highlabel desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check token highlabel desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check token highlabel desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua own644 desired=0x2000000 ret=1 last=0 granted=0x1f019f error=0
+check lua own644 desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua own644 desired=0x2 ret=1 last=0 granted=0x2 error=0
+check lua own644 desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua own644 desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua own644 desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua own644 desired=0x2000002 ret=1 last=0 granted=0x1f019f error=0
+check lua own644 desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua ownfull desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check lua ownfull desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua ownfull desired=0x2 ret=1 last=0 granted=0x2 error=0
+check lua ownfull desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua ownfull desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua ownfull desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua ownfull desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check lua ownfull desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua system desired=0x2000000 ret=1 last=0 granted=0x1200a9 error=0
+check lua system desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua system desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua system desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua system desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua system desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua system desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua system desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua adminonly desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check lua adminonly desired=0x1 ret=1 last=0 granted=0x0 error=5
+check lua adminonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua adminonly desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check lua adminonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua adminonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua adminonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua adminonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua emptyown desired=0x2000000 ret=1 last=0 granted=0x60000 error=0
+check lua emptyown desired=0x1 ret=1 last=0 granted=0x0 error=5
+check lua emptyown desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua emptyown desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check lua emptyown desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua emptyown desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua emptyown desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua emptyown desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua emptyother desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check lua emptyother desired=0x1 ret=1 last=0 granted=0x0 error=5
+check lua emptyother desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua emptyother desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check lua emptyother desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua emptyother desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua emptyother desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua emptyother desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua nulldacl desired=0x2000000 ret=1 last=0 granted=0x1fffff error=0
+check lua nulldacl desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua nulldacl desired=0x2 ret=1 last=0 granted=0x2 error=0
+check lua nulldacl desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua nulldacl desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua nulldacl desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua nulldacl desired=0x2000002 ret=1 last=0 granted=0x1fffff error=0
+check lua nulldacl desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua denywrite desired=0x2000000 ret=1 last=0 granted=0x1f00e9 error=0
+check lua denywrite desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua denywrite desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua denywrite desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua denywrite desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua denywrite desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua denywrite desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua denywrite desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua denylate desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check lua denylate desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua denylate desired=0x2 ret=1 last=0 granted=0x2 error=0
+check lua denylate desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua denylate desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua denylate desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua denylate desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check lua denylate desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua generic desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check lua generic desired=0x1 ret=1 last=0 granted=0x0 error=5
+check lua generic desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua generic desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check lua generic desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua generic desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua generic desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua generic desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua genericall desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check lua genericall desired=0x1 ret=1 last=0 granted=0x0 error=5
+check lua genericall desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua genericall desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check lua genericall desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua genericall desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua genericall desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua genericall desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua inheritonly desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check lua inheritonly desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua inheritonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua inheritonly desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua inheritonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua inheritonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua inheritonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua inheritonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua ownerdenied desired=0x2000000 ret=1 last=0 granted=0x160089 error=0
+check lua ownerdenied desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua ownerdenied desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua ownerdenied desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua ownerdenied desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua ownerdenied desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua ownerdenied desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua ownerdenied desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua ownerrights desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check lua ownerrights desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua ownerrights desired=0x2 ret=1 last=0 granted=0x2 error=0
+check lua ownerrights desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua ownerrights desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua ownerrights desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua ownerrights desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check lua ownerrights desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua authusers desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check lua authusers desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua authusers desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua authusers desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua authusers desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua authusers desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua authusers desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua authusers desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua interactive desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check lua interactive desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua interactive desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua interactive desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua interactive desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua interactive desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua interactive desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua interactive desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua users desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check lua users desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua users desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua users desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua users desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua users desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua users desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua users desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua admins desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check lua admins desired=0x1 ret=1 last=0 granted=0x0 error=5
+check lua admins desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua admins desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check lua admins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua admins desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua admins desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua admins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua denyadmins desired=0x2000000 ret=1 last=0 granted=0xd00e9 error=0
+check lua denyadmins desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua denyadmins desired=0x2 ret=1 last=0 granted=0x0 error=5
+check lua denyadmins desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check lua denyadmins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua denyadmins desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check lua denyadmins desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check lua denyadmins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua noowner desired=0x2000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua noowner desired=0x1 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua noowner desired=0x2 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua noowner desired=0x120089 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua noowner desired=0x80000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua noowner desired=0x60000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua noowner desired=0x2000002 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua noowner desired=0x0 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check lua nogroup desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check lua nogroup desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua nogroup desired=0x2 ret=1 last=0 granted=0x2 error=0
+check lua nogroup desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua nogroup desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua nogroup desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua nogroup desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check lua nogroup desired=0x0 ret=1 last=0 granted=0x0 error=5
+check lua highlabel desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check lua highlabel desired=0x1 ret=1 last=0 granted=0x1 error=0
+check lua highlabel desired=0x2 ret=1 last=0 granted=0x2 error=0
+check lua highlabel desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check lua highlabel desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check lua highlabel desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check lua highlabel desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check lua highlabel desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std own644 desired=0x2000000 ret=1 last=0 granted=0x1f019f error=0
+check std own644 desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std own644 desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std own644 desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std own644 desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std own644 desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std own644 desired=0x2000002 ret=1 last=0 granted=0x1f019f error=0
+check std own644 desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std ownfull desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check std ownfull desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std ownfull desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std ownfull desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std ownfull desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std ownfull desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std ownfull desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check std ownfull desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std system desired=0x2000000 ret=1 last=0 granted=0x1200a9 error=0
+check std system desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std system desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std system desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std system desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std system desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std system desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std system desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std adminonly desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check std adminonly desired=0x1 ret=1 last=0 granted=0x0 error=5
+check std adminonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std adminonly desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check std adminonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std adminonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std adminonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std adminonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std emptyown desired=0x2000000 ret=1 last=0 granted=0x60000 error=0
+check std emptyown desired=0x1 ret=1 last=0 granted=0x0 error=5
+check std emptyown desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std emptyown desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check std emptyown desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std emptyown desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std emptyown desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std emptyown desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std emptyother desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check std emptyother desired=0x1 ret=1 last=0 granted=0x0 error=5
+check std emptyother desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std emptyother desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check std emptyother desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std emptyother desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std emptyother desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std emptyother desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std nulldacl desired=0x2000000 ret=1 last=0 granted=0x1fffff error=0
+check std nulldacl desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std nulldacl desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std nulldacl desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std nulldacl desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std nulldacl desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std nulldacl desired=0x2000002 ret=1 last=0 granted=0x1fffff error=0
+check std nulldacl desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std denywrite desired=0x2000000 ret=1 last=0 granted=0x1f00e9 error=0
+check std denywrite desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std denywrite desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std denywrite desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std denywrite desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std denywrite desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std denywrite desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std denywrite desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std denylate desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check std denylate desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std denylate desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std denylate desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std denylate desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std denylate desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std denylate desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check std denylate desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std generic desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check std generic desired=0x1 ret=1 last=0 granted=0x0 error=5
+check std generic desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std generic desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check std generic desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std generic desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std generic desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std generic desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std genericall desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check std genericall desired=0x1 ret=1 last=0 granted=0x0 error=5
+check std genericall desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std genericall desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check std genericall desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std genericall desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std genericall desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std genericall desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std inheritonly desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check std inheritonly desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std inheritonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std inheritonly desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std inheritonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std inheritonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std inheritonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std inheritonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std ownerdenied desired=0x2000000 ret=1 last=0 granted=0x160089 error=0
+check std ownerdenied desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std ownerdenied desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std ownerdenied desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std ownerdenied desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std ownerdenied desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std ownerdenied desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std ownerdenied desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std ownerrights desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check std ownerrights desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std ownerrights desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std ownerrights desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std ownerrights desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std ownerrights desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std ownerrights desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check std ownerrights desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std authusers desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check std authusers desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std authusers desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std authusers desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std authusers desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std authusers desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std authusers desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std authusers desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std interactive desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check std interactive desired=0x1 ret=1 last=0 granted=0x0 error=5
+check std interactive desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std interactive desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check std interactive desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std interactive desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std interactive desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std interactive desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std users desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check std users desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std users desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std users desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std users desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std users desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std users desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std users desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std admins desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check std admins desired=0x1 ret=1 last=0 granted=0x0 error=5
+check std admins desired=0x2 ret=1 last=0 granted=0x0 error=5
+check std admins desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check std admins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std admins desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check std admins desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check std admins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std denyadmins desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check std denyadmins desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std denyadmins desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std denyadmins desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std denyadmins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std denyadmins desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std denyadmins desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check std denyadmins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std noowner desired=0x2000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std noowner desired=0x1 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std noowner desired=0x2 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std noowner desired=0x120089 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std noowner desired=0x80000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std noowner desired=0x60000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std noowner desired=0x2000002 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std noowner desired=0x0 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check std nogroup desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check std nogroup desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std nogroup desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std nogroup desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std nogroup desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std nogroup desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std nogroup desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check std nogroup desired=0x0 ret=1 last=0 granted=0x0 error=5
+check std highlabel desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check std highlabel desired=0x1 ret=1 last=0 granted=0x1 error=0
+check std highlabel desired=0x2 ret=1 last=0 granted=0x2 error=0
+check std highlabel desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check std highlabel desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check std highlabel desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check std highlabel desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check std highlabel desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me own644 desired=0x2000000 ret=1 last=0 granted=0x1f019f error=0
+check me own644 desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me own644 desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me own644 desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me own644 desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me own644 desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me own644 desired=0x2000002 ret=1 last=0 granted=0x1f019f error=0
+check me own644 desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me ownfull desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me ownfull desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me ownfull desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me ownfull desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me ownfull desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me ownfull desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me ownfull desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me ownfull desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me system desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me system desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me system desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me system desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me system desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me system desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me system desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me system desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me adminonly desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me adminonly desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me adminonly desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me adminonly desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me adminonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me adminonly desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me adminonly desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me adminonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me emptyown desired=0x2000000 ret=1 last=0 granted=0x60000 error=0
+check me emptyown desired=0x1 ret=1 last=0 granted=0x0 error=5
+check me emptyown desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me emptyown desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check me emptyown desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me emptyown desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me emptyown desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me emptyown desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me emptyother desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check me emptyother desired=0x1 ret=1 last=0 granted=0x0 error=5
+check me emptyother desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me emptyother desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check me emptyother desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me emptyother desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me emptyother desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me emptyother desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me nulldacl desired=0x2000000 ret=1 last=0 granted=0x1fffff error=0
+check me nulldacl desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me nulldacl desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me nulldacl desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me nulldacl desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me nulldacl desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me nulldacl desired=0x2000002 ret=1 last=0 granted=0x1fffff error=0
+check me nulldacl desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me denywrite desired=0x2000000 ret=1 last=0 granted=0x1f00e9 error=0
+check me denywrite desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me denywrite desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me denywrite desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me denywrite desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me denywrite desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me denywrite desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me denywrite desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me denylate desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me denylate desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me denylate desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me denylate desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me denylate desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me denylate desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me denylate desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me denylate desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me generic desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check me generic desired=0x1 ret=1 last=0 granted=0x0 error=5
+check me generic desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me generic desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check me generic desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me generic desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me generic desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me generic desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me genericall desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check me genericall desired=0x1 ret=1 last=0 granted=0x0 error=5
+check me genericall desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me genericall desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check me genericall desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me genericall desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me genericall desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me genericall desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me inheritonly desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check me inheritonly desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me inheritonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me inheritonly desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me inheritonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me inheritonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me inheritonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me inheritonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me ownerdenied desired=0x2000000 ret=1 last=0 granted=0x160089 error=0
+check me ownerdenied desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me ownerdenied desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me ownerdenied desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me ownerdenied desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me ownerdenied desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me ownerdenied desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me ownerdenied desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me ownerrights desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me ownerrights desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me ownerrights desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me ownerrights desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me ownerrights desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me ownerrights desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me ownerrights desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me ownerrights desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me authusers desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check me authusers desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me authusers desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me authusers desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me authusers desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me authusers desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me authusers desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me authusers desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me interactive desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check me interactive desired=0x1 ret=1 last=0 granted=0x0 error=5
+check me interactive desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me interactive desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check me interactive desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me interactive desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me interactive desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me interactive desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me users desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check me users desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me users desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me users desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me users desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me users desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me users desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me users desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me admins desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me admins desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me admins desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me admins desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me admins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me admins desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me admins desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me admins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me denyadmins desired=0x2000000 ret=1 last=0 granted=0xd00e9 error=0
+check me denyadmins desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me denyadmins desired=0x2 ret=1 last=0 granted=0x0 error=5
+check me denyadmins desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check me denyadmins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me denyadmins desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check me denyadmins desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check me denyadmins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me noowner desired=0x2000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me noowner desired=0x1 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me noowner desired=0x2 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me noowner desired=0x120089 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me noowner desired=0x80000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me noowner desired=0x60000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me noowner desired=0x2000002 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me noowner desired=0x0 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check me nogroup desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me nogroup desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me nogroup desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me nogroup desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me nogroup desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me nogroup desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me nogroup desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me nogroup desired=0x0 ret=1 last=0 granted=0x0 error=5
+check me highlabel desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check me highlabel desired=0x1 ret=1 last=0 granted=0x1 error=0
+check me highlabel desired=0x2 ret=1 last=0 granted=0x2 error=0
+check me highlabel desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check me highlabel desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check me highlabel desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check me highlabel desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check me highlabel desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world own644 desired=0x2000000 ret=1 last=0 granted=0x1f019f error=0
+check world own644 desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world own644 desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world own644 desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world own644 desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world own644 desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world own644 desired=0x2000002 ret=1 last=0 granted=0x1f019f error=0
+check world own644 desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world ownfull desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check world ownfull desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world ownfull desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world ownfull desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world ownfull desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world ownfull desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world ownfull desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check world ownfull desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world system desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world system desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world system desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world system desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world system desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world system desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world system desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world system desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world adminonly desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world adminonly desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world adminonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world adminonly desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world adminonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world adminonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world adminonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world adminonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world emptyown desired=0x2000000 ret=1 last=0 granted=0x60000 error=0
+check world emptyown desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world emptyown desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world emptyown desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world emptyown desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world emptyown desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world emptyown desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world emptyown desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world emptyother desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world emptyother desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world emptyother desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world emptyother desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world emptyother desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world emptyother desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world emptyother desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world emptyother desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world nulldacl desired=0x2000000 ret=1 last=0 granted=0x1fffff error=0
+check world nulldacl desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world nulldacl desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world nulldacl desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world nulldacl desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world nulldacl desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world nulldacl desired=0x2000002 ret=1 last=0 granted=0x1fffff error=0
+check world nulldacl desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world denywrite desired=0x2000000 ret=1 last=0 granted=0x1f00e9 error=0
+check world denywrite desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world denywrite desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world denywrite desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world denywrite desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world denywrite desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world denywrite desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world denywrite desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world denylate desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check world denylate desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world denylate desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world denylate desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world denylate desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world denylate desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world denylate desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check world denylate desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world generic desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world generic desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world generic desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world generic desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world generic desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world generic desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world generic desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world generic desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world genericall desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world genericall desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world genericall desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world genericall desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world genericall desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world genericall desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world genericall desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world genericall desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world inheritonly desired=0x2000000 ret=1 last=0 granted=0x120089 error=0
+check world inheritonly desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world inheritonly desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world inheritonly desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world inheritonly desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world inheritonly desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world inheritonly desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world inheritonly desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world ownerdenied desired=0x2000000 ret=1 last=0 granted=0x160089 error=0
+check world ownerdenied desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world ownerdenied desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world ownerdenied desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world ownerdenied desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world ownerdenied desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world ownerdenied desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world ownerdenied desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world ownerrights desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check world ownerrights desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world ownerrights desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world ownerrights desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world ownerrights desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world ownerrights desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world ownerrights desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check world ownerrights desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world authusers desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world authusers desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world authusers desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world authusers desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world authusers desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world authusers desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world authusers desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world authusers desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world interactive desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world interactive desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world interactive desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world interactive desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world interactive desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world interactive desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world interactive desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world interactive desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world users desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world users desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world users desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world users desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world users desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world users desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world users desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world users desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world admins desired=0x2000000 ret=1 last=0 granted=0x0 error=5
+check world admins desired=0x1 ret=1 last=0 granted=0x0 error=5
+check world admins desired=0x2 ret=1 last=0 granted=0x0 error=5
+check world admins desired=0x120089 ret=1 last=0 granted=0x0 error=5
+check world admins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world admins desired=0x60000 ret=1 last=0 granted=0x0 error=5
+check world admins desired=0x2000002 ret=1 last=0 granted=0x0 error=5
+check world admins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world denyadmins desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check world denyadmins desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world denyadmins desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world denyadmins desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world denyadmins desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world denyadmins desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world denyadmins desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check world denyadmins desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world noowner desired=0x2000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world noowner desired=0x1 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world noowner desired=0x2 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world noowner desired=0x120089 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world noowner desired=0x80000000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world noowner desired=0x60000 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world noowner desired=0x2000002 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world noowner desired=0x0 ret=0 last=87 granted=0xdeadbeef error=3735928559
+check world nogroup desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check world nogroup desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world nogroup desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world nogroup desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world nogroup desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world nogroup desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world nogroup desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check world nogroup desired=0x0 ret=1 last=0 granted=0x0 error=5
+check world highlabel desired=0x2000000 ret=1 last=0 granted=0x1f01ff error=0
+check world highlabel desired=0x1 ret=1 last=0 granted=0x1 error=0
+check world highlabel desired=0x2 ret=1 last=0 granted=0x2 error=0
+check world highlabel desired=0x120089 ret=1 last=0 granted=0x120089 error=0
+check world highlabel desired=0x80000000 ret=0 last=1360 granted=0xdeadbeef error=3735928559
+check world highlabel desired=0x60000 ret=1 last=0 granted=0x60000 error=0
+check world highlabel desired=0x2000002 ret=1 last=0 granted=0x1f01ff error=0
+check world highlabel desired=0x0 ret=1 last=0 granted=0x0 error=5
+bad check-null-ctx ret=0 last=87 granted=0xdeadbeef error=3735928559
+bad check-bad-ctx exception=0xc0000005
+bad check-null-request exception=0xc0000005
+bad check-null-reply exception=0xc0000005
+bad check-null-sd ret=0 last=87 granted=0xdeadbeef error=3735928559
+bad check-flags-1 ret=1 last=0 granted=0x1f01ff error=0
+bad check-flags-2 ret=1 last=0 granted=0x1f01ff error=0
+bad check-results-0 ret=1 last=0 granted=0xdeadbeef error=3735928559
+bad check-absolute-nulldacl ret=1 last=0 granted=0x1fffff error=0
+bad check-junk-sd ret=0 last=87 granted=0xdeadbeef error=3735928559
+bad fromtoken-null-rm ret=0 last=87 out=untouched
+bad fromtoken-null-token ret=0 last=87 out=untouched
+bad fromtoken-bad-token ret=0 last=6 out=NULL
+bad fromtoken-process-handle ret=0 last=6 out=NULL
+bad fromtoken-null-out ret=0 last=87 out=untouched
+bad fromtoken-flags-8 ret=1 last=0 out=set
+bad fromtoken-no-query ret=0 last=5 out=NULL
+bad fromsid-null-sid ret=0 last=87 out=NULL
+bad fromsid-null-rm ret=0 last=87 out=NULL
+bad fromsid-null-out ret=0 last=87 out=untouched
+bad fromsid-junk-sid ret=0 last=87 out=NULL
+bad fromsid-unknown-account ret=0 last=1332 out=NULL
+bad fromsid-system ret=1 last=0 out=set
+bad freecontext-null ret=0 last=87
+bad freerm-null ret=0 last=87
+free context ret=1 last=0
+free rm ret=1 last=0
+done

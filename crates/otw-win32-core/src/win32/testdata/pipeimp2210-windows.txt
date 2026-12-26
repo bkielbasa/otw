@@ -1,0 +1,138 @@
+arch 64 found 1 1
+byte-no-client impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+byte-connected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+byte-written impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+byte-peeked impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+byte-read-part impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+byte-read impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+byte-client-end impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+byte-client-closed impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+byte-disconnected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+byte-next open gle=231
+message-no-client impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+message-connected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+message-written impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+message-peeked impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+message-read-part impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+message-read impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+message-client-end impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+message-client-closed impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+message-disconnected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+message-next open gle=231
+anonymous-no-client impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+anonymous-connected impersonate=1 gle=57005 token=0 gle=1347 revert=1 gle=57005
+anonymous-written impersonate=1 gle=57005 token=0 gle=1347 revert=1 gle=57005
+anonymous-peeked impersonate=1 gle=57005 token=0 gle=1347 revert=1 gle=57005
+anonymous-read-part impersonate=1 gle=57005 token=0 gle=1347 revert=1 gle=57005
+anonymous-read impersonate=1 gle=57005 token=0 gle=1347 revert=1 gle=57005
+anonymous-client-end impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+anonymous-client-closed impersonate=1 gle=57005 token=0 gle=1347 revert=1 gle=57005
+anonymous-disconnected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+anonymous-next open gle=231
+identification-no-client impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+identification-connected impersonate=1 gle=57005 token=1 gle=57005 type=2 level=1 revert=1 gle=57005
+identification-written impersonate=1 gle=57005 token=1 gle=57005 type=2 level=1 revert=1 gle=57005
+identification-peeked impersonate=1 gle=57005 token=1 gle=57005 type=2 level=1 revert=1 gle=57005
+identification-read-part impersonate=1 gle=57005 token=1 gle=57005 type=2 level=1 revert=1 gle=57005
+identification-read impersonate=1 gle=57005 token=1 gle=57005 type=2 level=1 revert=1 gle=57005
+identification-client-end impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+identification-client-closed impersonate=1 gle=57005 token=1 gle=57005 type=2 level=1 revert=1 gle=57005
+identification-disconnected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+identification-next open gle=231
+impersonation-no-client impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+impersonation-connected impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+impersonation-written impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+impersonation-peeked impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+impersonation-read-part impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+impersonation-read impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+impersonation-client-end impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+impersonation-client-closed impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+impersonation-disconnected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+impersonation-next open gle=231
+delegation-no-client impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+delegation-connected impersonate=1 gle=57005 token=1 gle=57005 type=2 level=3 revert=1 gle=57005
+delegation-written impersonate=1 gle=57005 token=1 gle=57005 type=2 level=3 revert=1 gle=57005
+delegation-peeked impersonate=1 gle=57005 token=1 gle=57005 type=2 level=3 revert=1 gle=57005
+delegation-read-part impersonate=1 gle=57005 token=1 gle=57005 type=2 level=3 revert=1 gle=57005
+delegation-read impersonate=1 gle=57005 token=1 gle=57005 type=2 level=3 revert=1 gle=57005
+delegation-client-end impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+delegation-client-closed impersonate=1 gle=57005 token=1 gle=57005 type=2 level=3 revert=1 gle=57005
+delegation-disconnected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+delegation-next open gle=231
+next-listening impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+next-connected impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+next-read impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+anon-read-end impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+anon-write-end impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+event impersonate=0 gle=6 token=0 gle=1008 revert=1 gle=57005
+closed impersonate=0 gle=6 token=0 gle=1008 revert=1 gle=57005
+null impersonate=0 gle=6 token=0 gle=1008 revert=1 gle=57005
+invalid impersonate=0 gle=6 token=0 gle=1008 revert=1 gle=57005
+thread impersonate=0 gle=6 token=0 gle=1008 revert=1 gle=57005
+file impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+file-read-only impersonate=0 gle=1 token=0 gle=1008 revert=1 gle=57005
+inbound-read impersonate=1 gle=57005 token=1 gle=57005 type=2 level=2 revert=1 gle=57005
+outbound-written impersonate=0 gle=1368 token=0 gle=1008 revert=1 gle=57005
+ctl-no-client fsctl=0xc000010d io=0xc000010d information=0x0 event=0 token=0
+ctl-connected fsctl=0xc000010d io=0xc000010d information=0x0 event=0 token=0
+ctl-read fsctl=0x00000000 io=0x00000000 information=0x0 event=0 token=1
+ctl-client-end fsctl=0xc00000af io=0xc00000af information=0x0 event=0 token=0
+ctl-client-closed fsctl=0x00000000 io=0x00000000 information=0x0 event=0 token=1
+ctl-disconnected fsctl=0xc000010d io=0xc000010d information=0x0 event=0 token=0
+ctl-event fsctl=0xc0000024 io=0xaaaaaaaa information=0xaaaaaaaa event=258 token=0
+ctl-null fsctl=0xc0000008 io=0xaaaaaaaa information=0xaaaaaaaa event=258 token=0
+ctl-file fsctl=0xc0000010 io=0xaaaaaaaa information=0xaaaaaaaa event=258 token=0
+unnamed-event-sd status=0x00000000 owner=0 group=0 dacl=0
+unnamed-event nt=0xc0000079 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+unnamed-event win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=1338
+event-sd size status=0xc0000023 some=1
+event-sd status=0x00000000 owner=1 group=1 dacl=1
+modify nt=0x00000000 granted=0x00000002 allow=0x00000000 len=64 set=00000000 00000000 gle=57005
+modify win32=1 granted=0x00000002 verdict=0x00000001 len=64 set=00000000 00000000 gle=57005
+both nt=0x00000000 granted=0x00000003 allow=0x00000000 len=64 set=00000000 00000000 gle=57005
+both win32=1 granted=0x00000003 verdict=0x00000001 len=64 set=00000000 00000000 gle=57005
+nothing nt=0x00000000 granted=0x00000000 allow=0xc0000022 len=64 set=00000000 00000000 gle=57005
+nothing win32=1 granted=0x00000000 verdict=0x00000000 len=64 set=00000000 00000000 gle=5
+maximum nt=0x00000000 granted=0x001f0003 allow=0x00000000 len=64 set=00000000 00000000 gle=57005
+maximum win32=1 granted=0x001f0003 verdict=0x00000001 len=64 set=00000000 00000000 gle=57005
+generic nt=0xc00000e6 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+generic win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=1360
+len20 nt=0x00000000 granted=0x00000002 allow=0x00000000 len=20 set=00000000 00000000 gle=57005
+len20 win32=1 granted=0x00000002 verdict=0x00000001 len=20 set=00000000 00000000 gle=57005
+len19 nt=0xc0000023 granted=0xaaaaaaaa allow=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=57005
+len19 win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=122
+len8 nt=0xc0000023 granted=0xaaaaaaaa allow=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=57005
+len8 win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=122
+len0 nt=0xc0000023 granted=0xaaaaaaaa allow=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=57005
+len0 win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=122
+no-set nt=0xc0000023 granted=0xaaaaaaaa allow=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=57005
+no-set win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=20 set=aaaaaaaa aaaaaaaa gle=122
+no-sd nt=0xc0000079 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+no-sd win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=1338
+primary-token nt=0xc000005c granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+primary-token win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=1309
+identification-token nt=0x00000000 granted=0x00000002 allow=0x00000000 len=64 set=00000000 00000000 gle=57005
+identification-token win32=1 granted=0x00000002 verdict=0x00000001 len=64 set=00000000 00000000 gle=57005
+anonymous-token nt=0xc00000a5 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+anonymous-token win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=1346
+token-no-query nt=0xc0000022 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+token-no-query win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=5
+event-as-token nt=0xc0000024 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+event-as-token win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=6
+null-token nt=0xc0000008 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+null-token win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=6
+sd-no-owner nt=0xc0000079 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+sd-no-owner win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=1338
+sd-no-group nt=0xc0000079 granted=0xaaaaaaaa allow=0x55555555 len=64 set=00000000 aaaaaaaa gle=57005
+sd-no-group win32=0 granted=0xaaaaaaaa verdict=0x55555555 len=64 set=00000000 aaaaaaaa gle=1338
+sd-no-dacl nt=0x00000000 granted=0x00000002 allow=0x00000000 len=64 set=00000000 00000000 gle=57005
+sd-no-dacl win32=1 granted=0x00000002 verdict=0x00000001 len=64 set=00000000 00000000 gle=57005
+sd-null-dacl nt=0x00000000 granted=0x00000002 allow=0x00000000 len=64 set=00000000 00000000 gle=57005
+sd-null-dacl win32=1 granted=0x00000002 verdict=0x00000001 len=64 set=00000000 00000000 gle=57005
+sd-empty-dacl nt=0x00000000 granted=0x00000000 allow=0xc0000022 len=64 set=00000000 00000000 gle=57005
+sd-empty-dacl win32=1 granted=0x00000000 verdict=0x00000000 len=64 set=00000000 00000000 gle=5
+sd-empty-dacl-owner-right nt=0x00000000 granted=0x00020000 allow=0x00000000 len=64 set=00000000 00000000 gle=57005
+sd-empty-dacl-owner-right win32=1 granted=0x00020000 verdict=0x00000001 len=64 set=00000000 00000000 gle=57005
+session call=1 reply=1 read=4
+session end=1 reply=2 read=4
+session close=1 wait=0 turns=2

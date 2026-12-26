@@ -808,6 +808,21 @@ pub fn event_is_set(sync: &SyncState, handle: u32) -> bool {
     matches!(sync.objects.get(&handle), Some(Object::Event { signaled: true, .. }))
 }
 
+/// An event's (manual reset, signalled), as NtQueryEvent tells them
+/// (#2210); not an event: None.
+pub fn event_state(sync: &SyncState, handle: u32) -> Option<(bool, bool)> {
+    if let Some(&pid) = sync.shared.get(&handle) {
+        return crate::win32::kobj::with(|k| match k.get(pid, handle) {
+            Some(crate::win32::kobj::Object::Event { manual, signaled }) => Some((*manual, *signaled)),
+            _ => None,
+        });
+    }
+    match sync.objects.get(&handle) {
+        Some(Object::Event { manual, signaled }) => Some((*manual, *signaled)),
+        _ => None,
+    }
+}
+
 /// The process a process handle of this process names (not a started
 /// program's thread handle: on Windows GetProcessId of one fails, #1327).
 pub fn process_id(ctx: &ApiContext, handle: u32) -> Option<u32> {

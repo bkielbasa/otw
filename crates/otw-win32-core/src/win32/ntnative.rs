@@ -254,7 +254,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if opened {
                 return done(STATUS_SUCCESS);
             }
-            done(if last_error(ctx) == 1008 { STATUS_NO_TOKEN } else { STATUS_INVALID_HANDLE })
+            done(match last_error(ctx) {
+                1008 => STATUS_NO_TOKEN,
+                1347 => 0xC000_00A6, // STATUS_CANT_OPEN_ANONYMOUS
+                _ => STATUS_INVALID_HANDLE,
+            })
         }
         // (thread, class, information, length): ThreadImpersonationToken
         // (5) is SetThreadToken; the rest (hiding from debuggers, …) is

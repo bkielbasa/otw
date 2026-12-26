@@ -77,6 +77,8 @@ pub(super) const MEASURED: &[(&str, &str)] = &[
     ("ext-ms-win-advapi32-shutdown-l1-1", "ADVAPI32.dll"),
     ("ext-ms-win-appcompat-apphelp-l1-1", "apphelp.dll"),
     ("ext-ms-win-appmodel-shellexecute-l1-1", "SHELL32.dll"),
+    ("ext-ms-win-authz-claimpolicies-l1-1", "AUTHZ.dll"),
+    ("ext-ms-win-authz-context-l1-1", "AUTHZ.dll"),
     ("ext-ms-win-base-psapi-l1-1", "PSAPI.DLL"),
     ("ext-ms-win-cng-rng-l1-1", "bcryptprimitives.dll"),
     ("ext-ms-win-com-ole32-l1-1", "OLE32.dll"),

@@ -281,6 +281,32 @@ fn a_free_run_above_4_gib_ends_at_the_next_reservation() {
     assert_eq!(m.read_bytes_at(0x7000 + 24, 8).unwrap(), (0x7FFF_FFFF_0000 - CAGE - 0x10_0000).to_le_bytes());
 }
 
+/// A walk of the whole address space from 0, each region's end the next
+/// one's address (the MSYS2 runtime's /proc/self/maps, #2210), goes on to
+/// the end of user space: the free run under 4 GiB, with a reservation
+/// far above it, reaches that reservation.
+#[test]
+fn a_walk_of_the_address_space_goes_past_4_gib_and_ends() {
+    let (ctx, mut m) = x64();
+    assert!(m.map_exact(0x40_0000, 0x1_0000));
+    m.low.insert(0xFFF4_0000, 0xFFF5_0000);
+    assert_eq!(call(&ctx, &mut m, "VirtualAlloc", &[0x8_0000_0000, 0x10_0000, MEM_RESERVE, 1]), 0x8_0000_0000);
+    let mut regions = Vec::new();
+    let mut at = 0u64;
+    while call(&ctx, &mut m, "VirtualQueryEx", &[u64::MAX, at, 0x7000, 48]) != 0 {
+        let b = m.read_bytes_at(0x7000, 48).unwrap();
+        let wide = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+        assert_eq!(wide(0), at, "BaseAddress");
+        regions.push((at, wide(24)));
+        assert!(regions.len() < 50, "{regions:x?}");
+        at += wide(24);
+    }
+    assert_eq!(at, 0x7FFF_FFFF_0000);
+    assert!(regions.contains(&(0xFFF5_0000, 0x8_0000_0000 - 0xFFF5_0000)), "{regions:x?}");
+    // A run of 2 GiB and more under 4 GiB is no negative size either.
+    assert!(regions.contains(&(0x41_0000, 0xFFF4_0000 - 0x41_0000)), "{regions:x?}");
+}
+
 #[test]
 fn a_reservation_at_no_address_goes_above_4_gib_when_the_low_space_is_full() {
     // Windows puts every one above 4 GiB ("null 512m: ok=1 ... above4g=1");

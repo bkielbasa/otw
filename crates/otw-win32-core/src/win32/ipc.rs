@@ -138,7 +138,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetQueuedCompletionStatusEx" | "PeekNamedPipe" | "CreateFileMappingW" | "CreateFileMappingA" | "MapViewOfFileEx" => 6,
         "CreateFileW" | "CreateFileA" | "DuplicateHandle" => 7,
         "TransactNamedPipe" | "CallNamedPipeW" | "CallNamedPipeA" | "GetNamedPipeHandleStateW" | "GetNamedPipeHandleStateA" => 7,
-        _ => return pipe_info::arg_count(name).or_else(|| mailslot::arg_count(name)),
+        _ => return pipe_info::arg_count(name).or_else(|| mailslot::arg_count(name)).or_else(|| impersonate::arg_count(name)),
     })
 }
 
@@ -234,6 +234,7 @@ fn take_locked(pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>
             return Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED));
         }
         if let Some(taken) = p.take_bytes(side, len as usize, peek) {
+            impersonate::read(p, side); // (#2210)
             wake.append(&mut p.wake);
             if !peek {
                 handed::taken(p, side, taken.bytes.len());
@@ -614,6 +615,14 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
             return Read::Failed(ERROR_OPERATION_ABORTED);
         }
         let read = handed::take_for(pipe, side, len, reader);
+        // (Disconnected since the caller looked up its end, which went to a
+        // pipe of its own with the reply handed to this read: there, #2210.)
+        if matches!(read, Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED))) {
+            if let Some(now) = pipe_end(ctx, handle).filter(|&now| now != (pipe, side)) {
+                (pipe, side) = now;
+                continue;
+            }
+        }
         if overlapped == 0 && read.is_some() {
             cancel::unblock(ctx, memory);
         }
@@ -994,7 +1003,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
     let ours = |handle: u32| kobj::with(|k| k.owns(me, handle));
     // A pipe end as a file and its ends' processes (#1869, #1853); the
     // mailslots and their handles (#1853).
-    if let Some(outcome) = pipe_info::call(ctx, memory, name, a).or_else(|| mailslot::call(ctx, memory, name, a)) {
+    if let Some(outcome) = pipe_info::call(ctx, memory, name, a).or_else(|| mailslot::call(ctx, memory, name, a)).or_else(|| impersonate::call(ctx, name, a)) {
         return Some(outcome);
     }
     match name {
@@ -1159,9 +1168,11 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     return fail(ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE);
                 }
             }
+            let client = impersonate::client(ctx, p(5)); // (#2210)
             let handle = kobj::with(|k| {
                 let pipe = k.listening_pipe(&pipe_name)?;
                 let opened = k.pipes.get_mut(&pipe)?;
+                opened.client = client;
                 opened.connected = true;
                 opened.pids[1] = me;
                 let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 1 }) else {
@@ -2872,6 +2883,7 @@ pub fn export_all(ctx: &ApiContext) {
 mod cancel;
 mod disconnect;
 mod handed;
+pub mod impersonate;
 pub use disconnect::flush_error;
 pub(crate) mod mailslot;
 mod message;

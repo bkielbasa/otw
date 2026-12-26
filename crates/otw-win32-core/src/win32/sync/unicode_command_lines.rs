@@ -8,9 +8,9 @@ use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::{nt6::testing::Sparse, unicode, ApiContext, GuestMemory, LaunchOptions, Launcher, LauncherSlot};
 
 const LINE: &str = "\"C:\\Programy\\Żółw\\app.exe\" \"C:\\Dane\\Zażółć 漢字 🐢.txt\" /D=C:\\Programy\\Żółw";
-const ARG: u32 = 0x0001_0000;
-const ARG2: u32 = 0x0001_4000;
-const OUT: u32 = 0x0002_0000;
+pub(super) const ARG: u32 = 0x0001_0000;
+pub(super) const ARG2: u32 = 0x0001_4000;
+pub(super) const OUT: u32 = 0x0002_0000;
 const NARROW: u32 = 0x0003_0000;
 
 thread_local! {
@@ -29,15 +29,15 @@ impl Launcher for Recorder {
     }
 }
 
-struct Program {
-    ctx: ApiContext,
-    memory: Sparse,
+pub(super) struct Program {
+    pub(super) ctx: ApiContext,
+    pub(super) memory: Sparse,
     x64: bool,
-    root: std::path::PathBuf,
+    pub(super) root: std::path::PathBuf,
 }
 
 impl Program {
-    fn new(tag: &str, x64: bool) -> Self {
+    pub(super) fn new(tag: &str, x64: bool) -> Self {
         let root = crate::win32::crt::TestDir::drive(&format!("unicmd-{tag}-{}", if x64 { 64 } else { 32 })).kept();
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = x64;
@@ -57,18 +57,18 @@ impl Program {
         p
     }
 
-    fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
+    pub(super) fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
         let import = ImportName::ByName(name.into());
         let args = if self.x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
         SystemCalls::call(&self.ctx, &mut self.memory, dll, &import, &args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
     }
 
-    fn wide(&mut self, va: u32, text: &str) -> u32 {
+    pub(super) fn wide(&mut self, va: u32, text: &str) -> u32 {
         unicode::write_wide(&mut self.memory, va, &text.encode_utf16().collect::<Vec<_>>(), true);
         va
     }
 
-    fn read_wide(&mut self, va: u32) -> String {
+    pub(super) fn read_wide(&mut self, va: u32) -> String {
         String::from_utf16_lossy(&unicode::read_wstr(&mut self.memory, va))
     }
 
@@ -91,7 +91,7 @@ impl Program {
         (0..count).map(|i| { let at = self.ptr(list + i * size); self.read_narrow(at) }).collect()
     }
 
-    fn launches(&mut self) {
+    pub(super) fn launches(&mut self) {
         self.ctx.shared.borrow_mut().launcher = LauncherSlot(Some(std::rc::Rc::new(Recorder)));
     }
 }
@@ -102,7 +102,7 @@ fn both(test: impl Fn(bool)) {
     }
 }
 
-fn started() -> Vec<(String, String, String)> {
+pub(super) fn started() -> Vec<(String, String, String)> {
     STARTED.with(|s| s.borrow().clone())
 }
 

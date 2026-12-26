@@ -95,8 +95,6 @@ const AUTOLOADED: &[(&str, &[&str])] = &[
 const MISSING: &[&str] = &[
     "advapi32.dll!EncryptFileW", "advapi32.dll!LogonUserW", "advapi32.dll!LsaRetrievePrivateData",
     "advapi32.dll!LsaStorePrivateData", "advapi32.dll!RegOpenUserClassesRoot",
-    "authz.dll!AuthzAccessCheck", "authz.dll!AuthzFreeContext", "authz.dll!AuthzInitializeContextFromSid",
-    "authz.dll!AuthzInitializeContextFromToken", "authz.dll!AuthzInitializeResourceManager",
     "iphlpapi.dll!GetIfEntry", "iphlpapi.dll!GetIpForwardTable", "iphlpapi.dll!GetTcpTable", "iphlpapi.dll!GetTcp6Table",
     "iphlpapi.dll!GetUdpTable",
     "ntdll.dll!NtMapViewOfSectionEx", "ntdll.dll!RtlSetProcessPlaceholderCompatibilityMode",
@@ -139,6 +137,10 @@ fn every_function_the_msys2_runtime_autoloads_is_found() {
     assert_eq!(missing32, MISSING, "32-bit:\n{}", missing32.join("\n"));
     assert_eq!(missing64, MISSING, "64-bit:\n{}", missing64.join("\n"));
     // The ones the runtime's start needs (#1894, #1988, #2079).
+    // mintty's login shell's (#2210).
+    for name in ["authz.dll!AuthzAccessCheck", "authz.dll!AuthzInitializeContextFromToken"] {
+        assert!(!MISSING.contains(&name), "{name}");
+    }
     for name in ["advapi32.dll!LsaLookupSids", "advapi32.dll!LsaOpenPolicy", "advapi32.dll!LsaQueryInformationPolicy", "netapi32.dll!NetUserGetInfo", "netapi32.dll!DsGetDcNameW"] {
         assert!(!MISSING.contains(&name), "{name}");
     }

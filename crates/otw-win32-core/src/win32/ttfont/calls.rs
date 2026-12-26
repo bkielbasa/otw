@@ -335,7 +335,11 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], at: &[u64],
             for code in first..=last {
                 let glyph = font.glyph(code_point(code, wide));
                 if name.starts_with("GetCharWidth") {
-                    out.extend_from_slice(&(font.advance(glyph) as f32).to_le_bytes());
+                    // A TrueType font's widths come back in sixteenths:
+                    // Lucida Console -16's 'A', 10 pixels wide, is 0.625
+                    // (`gdi2210.c`, #2210); mintty sets its cells' width
+                    // to sixteen times it.
+                    out.extend_from_slice(&(font.advance(glyph) as f32 / 16.0).to_le_bytes());
                 } else {
                     let (a, b, c) = font.abc(glyph);
                     for v in [a as f32, b as f32, c as f32] {

@@ -259,6 +259,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| crate::win32::powernotify::arg_count(name))
         .or_else(|| crate::win32::nttimer::arg_count(name))
         .or_else(|| crate::win32::etw::arg_count(name))
+        .or_else(|| crate::win32::ntevent::arg_count(name))
+        .or_else(|| crate::win32::ntdirectory::arg_count(name))
+        .or_else(|| crate::win32::security::api::ntaccess::arg_count(name))
     {
         return Some(count);
     }
@@ -326,7 +329,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtQuerySection" | "NtQueryInformationThread" => 5,
         "NtSetInformationProcess" | "NtQuerySystemInformation" => 4,
         "NtOpenDirectoryObject" | "NtCancelIoFileEx" => 3,
-        "NtQueryDirectoryObject" => 7,
         "NtReadFile" | "NtWriteFile" => 9,
         "NtCreateFile" => 11,
         "NtDeviceIoControlFile" | "NtFsControlFile" => 10,
@@ -540,6 +542,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if crate::win32::powernotify::arg_count(name).is_some() { return crate::win32::powernotify::call(ctx, memory, name, a); }
     if crate::win32::nttimer::arg_count(name).is_some() { return crate::win32::nttimer::call(ctx, memory, name, a); }
     if crate::win32::etw::arg_count(name).is_some() { return crate::win32::etw::call(ctx, memory, name, a); }
+    if crate::win32::ntevent::arg_count(name).is_some() { return crate::win32::ntevent::call(ctx, memory, name, a); }
+    if crate::win32::ntdirectory::arg_count(name).is_some() { return crate::win32::ntdirectory::call(ctx, memory, name, a); }
+    if crate::win32::security::api::ntaccess::arg_count(name).is_some() { return crate::win32::security::api::ntaccess::call(ctx, memory, name, a); }
     if let Some(win32) = context_service(name) {
         return context_status(ctx, memory, win32, a);
     }
@@ -2111,10 +2116,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "NtQueryInformationThread" => ok(u64::from(thread_info::query(ctx, memory, a))),
         // Reparse points' FSCTLs (#1680); the others are not offered.
-        "NtFsControlFile" => ok(crate::win32::ntfile::symlink::fs_control(ctx, memory, a).map_or(STATUS_NOT_IMPLEMENTED, u64::from)),
+        "NtFsControlFile" => ok(crate::win32::ipc::impersonate::fs_control(ctx, memory, a).or_else(|| crate::win32::ntfile::symlink::fs_control(ctx, memory, a)).map_or(STATUS_NOT_IMPLEMENTED, u64::from)),
         // Native calls for what OTW does not offer through them.
         "NtQuerySection" | "NtSetInformationProcess" | "NtQuerySystemInformation"
-        | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile" => ok(STATUS_NOT_IMPLEMENTED),
+        | "NtOpenDirectoryObject" | "NtCreateFile" => ok(STATUS_NOT_IMPLEMENTED),
         // (A leaf's: the poll of `\Device\Afd` and its cancelling, #2289.)
         "NtDeviceIoControlFile" | "NtCancelIoFileEx" => ok(crate::win32::ntfile::query::leaf_answer(ctx, memory, name, a).map_or(STATUS_NOT_IMPLEMENTED, |outcome| u64::from(outcome.value))),
         "RtlGetLastNtStatus" => ok(0),
@@ -2451,7 +2456,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // A free address above 4 GiB: MEM_FREE up to what is next (#1995).
-        "VirtualQuery" => match vmem::query_high(ctx, arg(0)).or_else(|| vmem::image_query_high(ctx, memory, arg(0))).or_else(|| vmem::free_query_high(ctx, memory, arg(0))) {
+        "VirtualQuery" => match vmem::query_high(ctx, arg(0)).or_else(|| vmem::image_query_high(ctx, memory, arg(0))).or_else(|| vmem::free_query_high(ctx, memory, arg(0))).or_else(|| vmem::free_query_low(ctx, memory, arg(0))) {
             Some(values) => {
                 if arg(2) < 48 {
                     set_error(ctx, 24);

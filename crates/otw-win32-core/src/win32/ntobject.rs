@@ -190,7 +190,15 @@ pub(crate) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &st
         call.extend_from_slice(args);
         call.push(text);
         ctx.shared.borrow_mut().last_error = 0;
-        let handle = kernel(ctx, memory, function, &call);
+        // (The waitable timers are `nt`'s, which a 64-bit program's
+        // KERNEL32 calls reach before `kernel`'s: without this every
+        // named NtCreateTimer of one failed, #2210.)
+        let handle = if function == "CreateWaitableTimerW" {
+            let wide: Vec<u64> = call.iter().map(|&a| u64::from(a)).collect();
+            crate::win32::nt::call(ctx, memory, function, &wide).map_or(0, |o| o.value)
+        } else {
+            kernel(ctx, memory, function, &call)
+        };
         let error = last_error(ctx);
         if security != 0 {
             free(ctx, security);
@@ -224,6 +232,11 @@ const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
 /// The symbolic links processes made: (KERNEL32-style name in lower
 /// case, target). They last as long as OTW runs.
 static LINKS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// The links' names (what NtQueryDirectoryObject lists, #2210).
+pub fn links() -> Vec<String> {
+    LINKS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(name, _)| name.clone()).collect()
+}
 
 fn link_target(key: &str) -> Option<String> {
     LINKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(name, _)| name == key).map(|(_, target)| target.clone())

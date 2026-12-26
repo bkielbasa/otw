@@ -312,6 +312,31 @@ fn a_handle_whose_close_waits_for_its_turn_is_closed_for_the_other_calls() {
     client.call("CloseHandle", &[c]);
 }
 
+/// The read under way, made again after its thread came off the CPU, is
+/// not a new call: the close that waits for it does not refuse it, it
+/// reads what comes, lets its end go, and the close is TRUE (mintty's
+/// control pipe, #2210). Another thread's read is refused.
+#[test]
+fn a_call_under_way_made_again_goes_on_while_a_close_waits_for_it() {
+    let pipe = name("again");
+    let (mut server, mut client) = (Process::new(crate::win32::tid::next_id(), &pipe), Process::new(crate::win32::tid::next_id(), &pipe));
+    let pid = server.pid();
+    let s = server.server(0);
+    let c = client.open(0);
+    // The server's thread waits in a read and is off the CPU.
+    cancel::block(&server.ctx, &server.m, s as u32);
+    let closer = crate::win32::tid::next_id();
+    let close = on_thread(pid, &pipe, closer, move |p| p.call("CloseHandle", &[s]));
+    until("the close waits for its turn", || turn::is_queued(pid, closer));
+    let mut third = Process::new(pid, &pipe);
+    assert_eq!(third.read(s).1, ERROR_INVALID_HANDLE);
+    assert_eq!(client.write(c, b"go").0, 1);
+    assert_eq!(server.read(s), (1, 0, b"go".to_vec()));
+    assert_eq!(returns(&close).0, 1);
+    assert_eq!(client.read(c).1, ERROR_BROKEN_PIPE);
+    client.call("CloseHandle", &[c]);
+}
+
 #[test]
 fn wait_named_pipe_in_another_process_ends_when_the_server_makes_an_instance_listen() {
     let pipe = name("listen");

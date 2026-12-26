@@ -20,6 +20,7 @@ use std::{
 
 use crate::kernel::memory::SharedMemory;
 
+pub mod directory;
 pub mod exported;
 
 /// Handles to shared objects start here (a process's own handles stay
@@ -186,6 +187,8 @@ pub struct Pipe {
     /// #1905): a disconnect leaves those to their readers.
     pub readers: [Vec<Reader>; 2],
     pub handed: [usize; 2],
+    /// Its client as the server may impersonate it (#2210).
+    pub client: crate::win32::ipc::impersonate::Client,
 }
 
 /// A read waiting on a pipe end (`ipc::handed`): its process, its thread
@@ -197,6 +200,8 @@ pub struct Reader {
     pub key: u32,
     pub len: u32,
     pub served: bool,
+    /// Ended by an empty message: it reads 0 bytes (#2210).
+    pub empty: bool,
 }
 
 /// A write that did not fit in its reader's buffer (`ipc::quota`): its

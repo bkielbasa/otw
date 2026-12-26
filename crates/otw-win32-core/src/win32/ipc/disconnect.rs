@@ -90,6 +90,7 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
         // No client from now on (`api1884.c` `npid-cpid
         // server-disconnected`: ERROR_NOT_FOUND).
         p.pids[1] = 0;
+        p.client = Default::default(); // (`impersonate`, #2210)
         p.handles[1] = 0;
         p.closed[1] = false;
         p.mode[1] = 0;

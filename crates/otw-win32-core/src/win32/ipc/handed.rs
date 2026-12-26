@@ -36,7 +36,7 @@ pub(super) fn expect(pipe: u64, side: usize, (pid, key): (u32, u32), len: u32) {
     kobj::with(|k| {
         if let Some(p) = k.pipes.get_mut(&pipe) {
             if !p.readers[side].iter().any(|r| r.pid == pid && r.key == key) {
-                p.readers[side].push(Reader { pid, key, len, served: false });
+                p.readers[side].push(Reader { pid, key, len, ..Reader::default() });
             }
         }
     });
@@ -54,6 +54,11 @@ pub(super) fn forget(pipe: u64, side: usize, (pid, key): (u32, u32)) {
 /// `take` for a read by `reader`: noted as waiting while there is
 /// nothing, forgotten once it has its answer.
 pub(super) fn take_for(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> Option<Result<message::Taken, u32>> {
+    // (Ended by an empty message, #2210.)
+    if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.readers[side].iter().any(|r| r.empty && (r.pid, r.key) == reader))) {
+        forget(pipe, side, reader);
+        return Some(Ok(message::Taken { bytes: Vec::new(), left: 0 }));
+    }
     let taken = take(pipe, side, len, false);
     match taken {
         None => expect(pipe, side, reader, len),
@@ -66,8 +71,20 @@ pub(super) fn take_for(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> 
 /// reader not served yet has them (a byte read what it asked for).
 pub(super) fn hand(p: &mut Pipe, to: usize, len: usize) {
     let message = p.message;
+    // An empty message ends the waiting read with 0 bytes when the pipe is
+    // read as bytes too, though a read made after it skips it; an empty
+    // write to a byte pipe is nothing (`pipezero2210.c`, #2210: the MSYS2
+    // runtime ends its pty forwarding thread so).
+    let empty = message && len == 0 && p.mode[to] & message::PIPE_READMODE_MESSAGE == 0;
+    if len == 0 && !message {
+        return;
+    }
     if let Some(reader) = p.readers[to].iter_mut().find(|r| !r.served) {
         reader.served = true;
+        if empty {
+            reader.empty = true;
+            p.messages[to].pop_back();
+        }
         p.handed[to] += if message { len } else { len.min(reader.len as usize) };
     }
 }
@@ -97,3 +114,6 @@ pub(super) fn carried(p: &Pipe, side: usize) -> (VecDeque<u8>, VecDeque<usize>, 
 #[cfg(test)]
 #[path = "handed_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "empty_write_tests.rs"]
+mod empty_write_tests;

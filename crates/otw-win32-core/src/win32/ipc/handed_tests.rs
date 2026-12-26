@@ -133,6 +133,30 @@ fn a_transact_waiting_for_its_reply_keeps_it_across_the_disconnect() {
     server.call("CloseHandle", &[s]);
 }
 
+/// The server, on another CPU, replies and disconnects between a
+/// transaction's write and its first look for the reply: the client's end
+/// is another pipe by then, and the reply is there (#2210: a request
+/// through CallNamedPipe failed now and then).
+#[test]
+fn a_reply_written_before_the_transact_looks_for_it_is_found_after_the_disconnect() {
+    let pipe = name("early");
+    let (mut server, mut client) = (Process::new(&pipe), Process::new(&pipe));
+    let s = server.server(MESSAGE);
+    let h = client.open(0, true);
+    // As `transact` before its write: its end looked up, its read noted.
+    let (id, side) = pipe_end(&client.ctx, h as u32).unwrap();
+    handed::expect(id, side, (client.ctx.shared.borrow().pid, client.m.thread), 12);
+    assert_eq!(server.write(s, b"reply-12byte").0, 1);
+    assert_eq!(server.call("DisconnectNamedPipe", &[s]).0, 1);
+    let read = read_end(&client.ctx, &mut client.m, h as u32, (id, side), (u64::from(BUF), 12), u64::from(N), 0);
+    assert!(matches!(read, Read::Done));
+    assert_eq!(client.m.read_u32(N), Some(12));
+    assert_eq!(client.m.read_bytes(BUF, 12).unwrap(), b"reply-12byte");
+    assert_eq!(client.read(h, 64).1, disconnect::ERROR_PIPE_NOT_CONNECTED);
+    client.call("CloseHandle", &[h]);
+    server.call("CloseHandle", &[s]);
+}
+
 /// The same for an overlapped ReadFile pending (`ov-read`) and a
 /// blocking one (its read noted as waiting, as `read_end` notes it when
 /// it finds nothing and comes off the CPU); a read made only after the

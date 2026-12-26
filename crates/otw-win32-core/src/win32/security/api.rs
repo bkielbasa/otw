@@ -32,6 +32,13 @@ mod acl_header_tests;
 mod high_tests;
 #[cfg(test)]
 mod inno_temp_dir_tests;
+// AUTHZ.dll's access checks (#2210).
+pub mod authz;
+pub mod ntaccess;
+#[cfg(test)]
+mod authz_tests;
+#[cfg(test)]
+mod authz_high_tests;
 pub use self::{objects::*, token_info::*};
 
 const INSUFFICIENT_BUFFER: u32 = 122;
@@ -327,6 +334,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
             };
             match super::handles::thread_token(pid, thread) {
+                // ERROR_CANT_OPEN_ANONYMOUS (pipeimp2210.c, #2210).
+                Some(token) if token.limits.impersonation == Some(0) => fail(ctx, 1347),
                 Some(token) => match super::handles::new_handle(ctx, token) {
                     Some(handle) => {
                         let _ = memory.write_ptr_at(w(3), u64::from(handle));

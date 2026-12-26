@@ -417,7 +417,7 @@ pub(super) fn program_candidates(ctx: &ApiContext, application: &[u8], command_l
         names.push(command_line[1..end].to_vec());
     } else {
         for (index, &byte) in command_line.iter().enumerate() {
-            if byte == b' ' {
+            if super::quoted_program::is_blank(byte) {
                 names.push(command_line[..index].to_vec());
             }
         }

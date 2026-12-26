@@ -11,7 +11,7 @@ use crate::platform::prelude::*;
 use super::*;
 use crate::{kernel::pe::ImportName, win32::nt6::testing::Sparse};
 
-fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+pub(super) fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0)
         .unwrap_or_else(|| panic!("{name} not handled"))
         .value
@@ -23,7 +23,7 @@ const G: u32 = 74;
 const SPACE: u32 = 3;
 const PERIOD: u32 = 17;
 
-fn dejavu_present() -> bool {
+pub(super) fn dejavu_present() -> bool {
     let db = fonts::db();
     let found = db.faces.iter().enumerate().find(|(_, f)| f.win_family == "DejaVu Sans" && f.win_subfamily == "Book");
     let ok = found.is_some_and(|(i, f)| f.glyph_count == 6253 && db.face_data(i).glyph_index('A' as u32) == A as u16);
@@ -34,7 +34,7 @@ fn dejavu_present() -> bool {
 }
 
 /// A memory DC with a font of this height and face, and a 24-bit bitmap.
-fn dc_with_font(ctx: &ApiContext, memory: &mut Sparse, height: i32, face: &str) -> u32 {
+pub(super) fn dc_with_font(ctx: &ApiContext, memory: &mut Sparse, height: i32, face: &str) -> u32 {
     let _ = memory.write_bytes(0x100, b"DISPLAY\0");
     let screen = gdi(ctx, memory, "CreateDCA", &[0x100, 0, 0, 0]);
     let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[screen]);

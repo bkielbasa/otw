@@ -124,6 +124,8 @@ fn system_module(name: &str) -> Option<u32> {
         // The API sets' DLL (`api-ms-win-core-*`): KERNEL32's functions,
         // and a few it does not export (`KERNELBASE_ONLY`).
         "kernelbase" => KERNELBASE_HANDLE,
+        // AUTHZ's access checks (`security::api::authz`, #2210).
+        "authz" => 0xBE64_0000,
         // The keyboard layout DLLs (`kbddll`, #2164).
         _ => return crate::win32::kbddll::module_handle(base),
     })
@@ -236,6 +238,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE24_0000 => "dbgeng.dll",
         0xBE60_0000 => "MSCOREE.DLL",
         0xBE6C_0000 => "MSVCRT.dll",
+        0xBE64_0000 => "AUTHZ.dll",
         _ => return crate::win32::kbddll::module_name(handle),
     })
 }

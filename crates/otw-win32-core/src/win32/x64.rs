@@ -292,6 +292,8 @@ fn split_args(name: &str) -> &'static [usize] {
         "Stm_Seek" | "Stm_SetSize" | "Lkb_SetSize" | "Lkb_ReadAt" | "Lkb_WriteAt" => &[1],
         "Stm_CopyTo" => &[2],
         "Stm_LockRegion" | "Stm_UnlockRegion" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => &[1, 2],
+        // The context's identifier, a LUID by value (#2210).
+        "AuthzInitializeContextFromToken" | "AuthzInitializeContextFromSid" => &[4],
         _ => &[],
     }
 }

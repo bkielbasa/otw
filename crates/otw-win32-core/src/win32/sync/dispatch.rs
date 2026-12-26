@@ -617,7 +617,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let command_line = if command_line.is_empty() {
                 [b"\"".as_slice(), &path, b"\""].concat()
             } else {
-                command_line
+                super::quoted_program::for_child(ctx, &application, command_line, &path)
             };
             let directory = if directory.is_empty() {
                 ctx.shared.borrow().current_dir.clone()

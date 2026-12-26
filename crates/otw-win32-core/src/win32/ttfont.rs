@@ -1636,3 +1636,5 @@ mod mapping_tests;
 mod raster_charset_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod width_float_tests;

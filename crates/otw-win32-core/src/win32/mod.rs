@@ -52,6 +52,9 @@ pub mod delayload;
 pub mod ntkey;
 pub mod ntobject;
 pub mod nttimer;
+// NtQueryEvent and NtQueryDirectoryObject (#2210).
+pub mod ntevent;
+pub mod ntdirectory;
 pub mod own_code;
 pub mod keyed;
 pub mod ktm;
@@ -724,6 +727,10 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = security::netapi::arg_count(name) {
         return Some(count);
     }
+    // AUTHZ's, which its autoloader looks up too (#2210).
+    if let Some(count) = security::api::authz::arg_count(name) {
+        return Some(count);
+    }
     if let Some(count) = services::api::arg_count(name) {
         return Some(count);
     }
@@ -1186,6 +1193,9 @@ pub(crate) fn dispatch_program(
         }
         if security::netapi::arg_count(text).is_some() {
             return security::netapi::dispatch(ctx, memory, text, args);
+        }
+        if security::api::authz::arg_count(text).is_some() {
+            return security::api::authz::dispatch(ctx, memory, text, args);
         }
         if services::api::arg_count(text).is_some() {
             return services::api::dispatch(ctx, memory, text, args);

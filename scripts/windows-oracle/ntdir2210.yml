@@ -1,0 +1,36 @@
+# NtQueryDirectoryObject of a directory of the program's own (#2210:
+# bash under mintty). Built x64 and x86, run on Server 2025 and 2022.
+name: ntdir2210
+on:
+  push:
+    branches: [ci-2210]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT ntdir2210.c /Fentdir2210.exe
+          if ($LASTEXITCODE) { exit 1 }
+          .\ntdir2210.exe > out\ntdir2210-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ntdir2210-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

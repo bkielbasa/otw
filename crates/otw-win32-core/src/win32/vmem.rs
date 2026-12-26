@@ -886,6 +886,28 @@ pub fn free_query_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: 
     Some([page, 0, 0, next - page, MEM_FREE as u64, 1, 0])
 }
 
+/// MEMORY_BASIC_INFORMATION values for a free address of a 64-bit process
+/// at or below 4 GiB, up to the next thing wherever it is: the last free
+/// run there goes on above 4 GiB (#2210). In 32 bits its size was cut to
+/// 0xFFFFF000 and then widened as a negative number: the MSYS2 runtime's
+/// walk of its own memory (`/proc/self/maps`, which grep reads as it
+/// starts) went one page back from it and on to it again, until its
+/// buffer was too big. None for an address in use or a 32-bit process.
+pub fn free_query_low(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<[u64; 7]> {
+    let low = u32::try_from(address).ok().filter(|_| memory.ptr_size() == 8)?;
+    if query(ctx, memory, low)[4] != MEM_FREE {
+        return None;
+    }
+    let page = low & !(PAGE - 1);
+    let mapped = memory.mapped().into_iter().map(|(begin, _)| begin).filter(|&begin| begin > u64::from(page)).min();
+    let shared = ctx.shared.borrow();
+    let region = shared.vmem.regions.range(page..).next().map(|(&base, _)| u64::from(base));
+    let reserved = shared.vmem.high.keys().next().copied();
+    let next = [mapped, region, reserved].into_iter().flatten().fold(USER_END64, u64::min);
+    let page = u64::from(page);
+    Some([page, 0, 0, next - page, MEM_FREE as u64, 1, 0])
+}
+
 /// A page of the process's working set: its address, its protection
 /// (`PAGE_*`, 0 when not asked for) and whether it is shared (an image's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
