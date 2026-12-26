@@ -178,3 +178,60 @@ fn system_info_of_a_64_bit_program_is_whole_and_at_its_whole_address() {
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
+
+/// libuv's text of a failed `dlopen` (#2302): FormatMessageA with
+/// FORMAT_MESSAGE_ALLOCATE_BUFFER, FROM_SYSTEM and IGNORE_INSERTS, its
+/// out pointer a field of a heap block above 4 GiB. The pointer went to
+/// the address's low half, which in VS Code was the program's own code
+/// (two of its instructions overwritten, the V8 garbage collector then
+/// ran them). It is written where the program said, 8 bytes of it, and
+/// nothing at the low half; FormatMessageW's the same.
+#[test]
+fn format_message_gives_its_allocated_text_through_a_pointer_above_4_gib() {
+    let (ctx, mut m) = x64();
+    // (Its low half: an address in Code.exe's .text.)
+    let field = 0x109C_0046_7CC8u64;
+    for (name, wide) in [("FormatMessageA", false), ("FormatMessageW", true)] {
+        m.write_u64_at(field, 0xAAAA_AAAA_AAAA_AAAA).unwrap();
+        let length = call(&ctx, &mut m, "KERNEL32.dll", name, &[0x1300, 0, 0x7E, 0x409, field, 0, 0]);
+        let block = m.read_u64_at(field).unwrap();
+        assert!(block != 0 && block >> 32 == 0, "{name}: a whole pointer to the text, {block:#x}");
+        let text = if wide { crate::win32::unicode::read_wstr_at(&mut m, block) } else { crate::win32::read_cstr_at(&mut m, block).into_iter().map(u16::from).collect() };
+        assert_eq!(text.len() as u64, length, "{name}");
+        assert!(length > 2 && text.ends_with(&[13, 10]), "{name}: {:?}", String::from_utf16_lossy(&text));
+        assert!(!m.low.memory.0.contains_key(&0x0046_7CC8), "{name}: nothing at the address's low half");
+    }
+}
+
+/// FormatMessage's string, buffer and arguments above 4 GiB (#2302): the
+/// pattern read and the text written at their whole addresses, the
+/// arguments' slots 8 bytes each in a 64-bit program (an array, and a
+/// va_list through its pointer), a string argument read where it is.
+#[test]
+fn format_message_reads_its_string_and_arguments_and_writes_its_buffer_above_4_gib() {
+    let (ctx, mut m) = x64();
+    let (pattern, buffer, slots, list, first, third) = (HEAP + 0x1000, HEAP + 0x2000, HEAP + 0x3000, HEAP + 0x3100, HEAP + 0x1_0000_4000, HEAP + 0x1_0000_5000);
+    m.write_u64_at(slots, first).unwrap();
+    m.write_u64_at(slots + 8, 7).unwrap();
+    m.write_u64_at(slots + 16, third).unwrap();
+    m.write_u64_at(list, slots).unwrap();
+    for (name, is_wide) in [("FormatMessageA", false), ("FormatMessageW", true)] {
+        let text = |s: &str| if is_wide { wide(s) } else { s.as_bytes().to_vec() };
+        m.write_bytes_at(pattern, &text("%1 has %2!d! of %3\0")).unwrap();
+        m.write_bytes_at(first, &text("disk\0")).unwrap();
+        m.write_bytes_at(third, &text("nine\0")).unwrap();
+        // FROM_STRING with ARGUMENT_ARRAY, then with a va_list.
+        for (flags, arguments) in [(0x2400u64, slots), (0x400, list)] {
+            m.write_bytes_at(buffer, &[0xAA; 64]).unwrap();
+            let length = call(&ctx, &mut m, "KERNEL32.dll", name, &[flags, pattern, 0, 0, buffer, 32, arguments]);
+            let got = if is_wide { String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(&mut m, buffer)) } else { String::from_utf8_lossy(&crate::win32::read_cstr_at(&mut m, buffer)).into_owned() };
+            assert_eq!((got.as_str(), length), ("disk has 7 of nine", 18), "{name} {flags:#x}");
+        }
+        // Too small a buffer: ERROR_INSUFFICIENT_BUFFER, nothing written.
+        m.write_bytes_at(buffer, &[0xAA; 64]).unwrap();
+        assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", name, &[0x2400, pattern, 0, 0, buffer, 8, slots]), 0, "{name}");
+        assert_eq!(ctx.shared.borrow().last_error, 122, "{name}");
+        assert_eq!(m.read_bytes_at(buffer, 2), Some(vec![0xAA; 2]), "{name}");
+    }
+    low_half_untouched(&m);
+}

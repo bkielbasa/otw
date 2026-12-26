@@ -1087,6 +1087,8 @@ GUARDED = {
     "GetProcessDpiAwarenessInternal", "GetDpiForMonitorInternal",
     "LogicalToPhysicalPointForPerMonitorDPI", "PhysicalToLogicalPointForPerMonitorDPI",
     "SetupDiGetDevicePropertyW",
+    # The message libuv formats into a heap block's field (#2302).
+    "FormatMessageA", "FormatMessageW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

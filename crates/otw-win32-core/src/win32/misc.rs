@@ -1836,7 +1836,17 @@ pub fn system_message(code: u32) -> Option<&'static str> {
 /// strings from the caller, a module's message table or a generic text
 /// for system messages, with `%1`... inserted from an argument array or a
 /// va_list.
+///
+/// The string, the buffer and the arguments are a 64-bit program's whole
+/// pointers (#2302): libuv formats a failed `dlopen`'s error into a field
+/// of a heap block above 4 GiB with FORMAT_MESSAGE_ALLOCATE_BUFFER, and
+/// the pointer written at that address's low half landed in the
+/// program's own code. The pointer given back and the arguments' slots
+/// are as wide as the program's pointers.
 pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let (source, buffer, inserts) = (arg(1), arg(4), arg(6));
+    let slot_size = u64::from(memory.ptr_size());
     const ALLOCATE_BUFFER: u32 = 0x100;
     const IGNORE_INSERTS: u32 = 0x200;
     const FROM_STRING: u32 = 0x400;
@@ -1865,9 +1875,9 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
     };
     let pattern: Vec<u16> = if flags & FROM_STRING != 0 {
         if wide {
-            crate::win32::unicode::read_wstr(memory, args[1])
+            crate::win32::unicode::read_wstr_at(memory, source)
         } else {
-            bytes(crate::win32::read_cstr(memory, args[1]))
+            bytes(crate::win32::read_cstr_at(memory, source))
         }
     } else if let Some(units) = table {
         if wide {
@@ -1911,22 +1921,29 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
                 if wide && spec.last() == Some(&b's') && !spec.contains(&b'h') && !spec.contains(&b'l') {
                     spec.insert(spec.len() - 1, b'l');
                 }
-                let slot = if args[6] == 0 {
+                // (Each slot a pointer's size: DWORD_PTR.)
+                let at = u64::from(number - 1) * slot_size;
+                let slot = if inserts == 0 {
                     0
                 } else if flags & ARGUMENT_ARRAY != 0 {
-                    memory.read_u32(args[6] + (number - 1) * 4).unwrap_or(0)
+                    memory.read_ptr_at(inserts + at).unwrap_or(0)
                 } else {
                     // A va_list: a pointer to the arguments.
-                    let list = memory.read_u32(args[6]).unwrap_or(0);
-                    memory.read_u32(list + (number - 1) * 4).unwrap_or(0)
+                    let list = memory.read_ptr_at(inserts).unwrap_or(0);
+                    memory.read_ptr_at(list + at).unwrap_or(0)
                 };
                 // A wide string inserted as it is into a wide message.
                 if wide && slot != 0 && matches!(spec.as_slice(), b"ls" | b"ws") {
-                    text.extend(crate::win32::unicode::read_wstr(memory, slot));
+                    text.extend(crate::win32::unicode::read_wstr_at(memory, slot));
+                    continue;
+                }
+                // (A narrow string above 4 GiB: read where it is.)
+                if slot > u64::from(u32::MAX) && matches!(spec.as_slice(), b"s" | b"hs") {
+                    text.extend(bytes(crate::win32::read_cstr_at(memory, slot)));
                     continue;
                 }
                 let format = [b"%".as_slice(), &spec].concat();
-                text.extend(bytes(crate::win32::controls::format_printf(memory, &format, &[slot], None)));
+                text.extend(bytes(crate::win32::controls::format_printf(memory, &format, &[slot as u32], None)));
                 continue;
             }
             match pattern[index + 1] {
@@ -1947,13 +1964,13 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         if flags & ALLOCATE_BUFFER != 0 {
             let block = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap_or(0);
             let _ = memory.write_bytes(block, &bytes);
-            let _ = memory.write_ptr(args[4], u64::from(block));
+            let _ = memory.write_ptr_at(buffer, u64::from(block));
         } else {
             if units.len() as u32 > args[5] {
                 ctx.shared.borrow_mut().last_error = 122;
                 return 0;
             }
-            let _ = memory.write_bytes(args[4], &bytes);
+            let _ = memory.write_bytes_at(buffer, &bytes);
         }
         return length;
     }
@@ -1963,13 +1980,14 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
     if flags & ALLOCATE_BUFFER != 0 {
         let block = ctx.shared.borrow_mut().heap.alloc(text.len() as u32).unwrap_or(0);
         let _ = memory.write_bytes(block, &text);
-        let _ = memory.write_u32(args[4], block);
+        // (The pointer whole: a 64-bit program's is 8 bytes.)
+        let _ = memory.write_ptr_at(buffer, u64::from(block));
     } else {
         if text.len() as u32 > args[5] {
             ctx.shared.borrow_mut().last_error = 122;
             return 0;
         }
-        let _ = memory.write_bytes(args[4], &text);
+        let _ = memory.write_bytes_at(buffer, &text);
     }
     length
 }
