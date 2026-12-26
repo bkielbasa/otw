@@ -1,0 +1,45 @@
+# The Explorer-style file dialog's views menu, tooltips, New Folder's rename, the places that are no folders of the disk, and the short OPENFILENAME's dialog (#2361, #2359).
+name: filedlg2361
+on:
+  push:
+    branches: [ci-2361]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = 'user32.lib', 'gdi32.lib', 'ole32.lib', 'uuid.lib', 'comdlg32.lib', 'shell32.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT filedlg2361.c @libs /Febin/filedlg2361.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = (Resolve-Path bin).Path
+          $log = (Resolve-Path out).Path + '\filedlg2361.txt'
+          # What Windows keeps belongs to the program's name: each group
+          # runs from a copy with a name of its own.
+          foreach ($group in 'views', 'tips', 'newdir', 'places', 'short', 'short2') {
+            $exe = "$bin\fd2361-$group.exe"
+            Copy-Item "$bin\filedlg2361.exe" $exe -Force
+            "program fd2361-$group" | Add-Content $log
+            cmd /c "$exe $group >> $log 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $log
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filedlg2361-${{ matrix.os }}
+          path: scripts/windows-oracle/out

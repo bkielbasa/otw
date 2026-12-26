@@ -1103,11 +1103,13 @@ fn a_sizable_dialog_places_its_controls_for_its_new_size() {
     assert_ne!(ctx.shared.borrow().gui.window(dialog).unwrap().style & user::WS_THICKFRAME, 0);
     let custom = with_state(&ctx, dialog, |s| s.custom).unwrap();
     let item = |id: u32| place(&ctx, controls::dialog_item_of(&ctx, dialog, id));
-    let (list, edit, ok) = (item(FILE_LIST_ID), item(FILE_COMBO_ID), item(1));
+    // (The list that grows is the folder view; lst1, hidden, stays.)
+    let (list, lst1, edit, ok) = (item(view::VIEW_ID), item(FILE_LIST_ID), item(FILE_COMBO_ID), item(1));
     let ours = place(&ctx, controls::dialog_item_of(&ctx, custom, 0x500));
     let (x, y, w, h) = place(&ctx, dialog);
     user::set_window_pos(&ctx, &mut memory, dialog, 0, x, y, w + 100, h + 60, SWP_NOZORDER | SWP_NOACTIVATE);
-    assert_eq!(item(FILE_LIST_ID), (list.0, list.1, list.2 + 100, list.3 + 60), "the list grows");
+    assert_eq!(item(view::VIEW_ID), (list.0, list.1, list.2 + 100, list.3 + 60), "the list grows");
+    assert_eq!(item(FILE_LIST_ID), lst1, "lst1 stays");
     assert_eq!(item(FILE_COMBO_ID), (edit.0, edit.1 + 60, edit.2 + 100, edit.3), "File name widens");
     assert_eq!(item(1), (ok.0 + 100, ok.1 + 60, ok.2, ok.3), "Open moves out of the way");
     let moved = place(&ctx, controls::dialog_item_of(&ctx, custom, 0x500));

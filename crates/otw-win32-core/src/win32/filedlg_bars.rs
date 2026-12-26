@@ -430,25 +430,17 @@ fn bars_of(ctx: &ApiContext, dialog: u32) -> (u32, u32) {
     (find(TOOLBAR_ID), find(PLACES_ID))
 }
 
-/// The folder place `index` shows: Home the user's profile, Desktop the
-/// desktop's folder, Libraries the user's Documents, This PC the root of
-/// the drive `folder` is on; Network none.
-pub(super) fn place_folder(ctx: &ApiContext, index: usize, folder: &str) -> Option<String> {
-    let found = match index {
-        0 => unicode::special_folder(ctx, 0x28),
-        1 => unicode::special_folder(ctx, 0x10),
-        2 => unicode::special_folder(ctx, 0x05),
-        3 => folder.get(..2).filter(|drive| drive.ends_with(':')).map(|drive| format!("{drive}\\")),
-        _ => None,
-    };
-    found.filter(|path| is_folder(ctx, path))
+/// What place `index` shows: none of them a folder of the disk, each a
+/// place of the shell's (`shell`; windows-oracle filedlg2361.c, group
+/// places).
+pub(super) fn place_folder(index: usize) -> Option<&'static str> {
+    [shell::HOME, shell::DESKTOP, shell::LIBRARIES, shell::THIS_PC, shell::NETWORK].get(index).copied()
 }
 
-/// The folder above `folder` (None in a drive's root).
+/// What is above `folder`: a folder's parent, This PC above a drive's
+/// root, the Desktop above the other places; nothing above the Desktop.
 pub(super) fn above(folder: &str) -> Option<String> {
-    let trimmed = folder.trim_end_matches('\\');
-    let (up, _) = trimmed.rsplit_once('\\')?;
-    Some(if up.len() == 2 { format!("{up}\\") } else { up.to_string() })
+    shell::above(folder)
 }
 
 /// A name for a new folder in `folder`: "New folder", then "New folder
@@ -473,23 +465,51 @@ pub(super) fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
             with_bars(ctx, dialog, |b| b.going_back = false);
             shown(ctx, memory, dialog);
         }
+        // Up: the folder left is selected where the dialog came to, and
+        // the hook hears CDN_SELCHANGE after CDN_FOLDERCHANGE (when the
+        // one left is listed there: Home is not on the Desktop).
         UP => {
             if let Some(up) = above(&folder) {
                 enter_folder(ctx, memory, dialog, up);
-            }
-        }
-        NEW_FOLDER => {
-            let name = new_folder_name(ctx, &folder);
-            if let Some(host) = host_folder(ctx, &join(&folder, &name)) {
-                if std::fs::create_dir(host).is_ok() {
-                    fill_list(ctx, memory, dialog);
+                let came = with_state(ctx, dialog, |s| s.targets.iter().position(|target| same_folder(target, &folder))).flatten();
+                if let Some(index) = came.filter(|_| with_state(ctx, dialog, |s| s.folder != folder).unwrap_or(false)) {
+                    view::select(ctx, memory, dialog, index);
+                    notify(ctx, memory, dialog, CDN_SELCHANGE);
                 }
             }
         }
+        // New Folder: the folder is made, selected (CDN_SELCHANGE) and
+        // its name is typed in the list. Not in a place that is no
+        // folder of the disk (the button is greyed there).
+        NEW_FOLDER => {
+            let Some(folder) = shell::disk(ctx, &folder) else {
+                return true;
+            };
+            let name = new_folder_name(ctx, &folder);
+            let path = join(&folder, &name);
+            if let Some(host) = host_folder(ctx, &path) {
+                if std::fs::create_dir(host).is_ok() {
+                    fill_list(ctx, memory, dialog);
+                    if let Some(index) = with_state(ctx, dialog, |s| s.targets.iter().position(|target| same_folder(target, &path))).flatten() {
+                        view::select(ctx, memory, dialog, index);
+                        notify(ctx, memory, dialog, CDN_SELCHANGE);
+                        view::rename(ctx, memory, dialog, index);
+                    }
+                }
+            }
+        }
+        // (The views' menu drops on the button's TBN_DROPDOWN, `view`:
+        // the command itself does nothing.)
         VIEWS => {}
         _ if (PLACE_FIRST..PLACE_FIRST + PLACES.len() as u32).contains(&id) => {
-            if let Some(to) = place_folder(ctx, (id - PLACE_FIRST) as usize, &folder) {
-                enter_folder(ctx, memory, dialog, to);
+            if let Some(to) = place_folder((id - PLACE_FIRST) as usize) {
+                enter_folder(ctx, memory, dialog, to.to_string());
+                // (This PC comes up with its first drive selected, and
+                // the hook hears of it.)
+                if to == shell::THIS_PC && with_state(ctx, dialog, |s| s.folder == to && !s.entries.is_empty()).unwrap_or(false) {
+                    view::select(ctx, memory, dialog, 0);
+                    notify(ctx, memory, dialog, CDN_SELCHANGE);
+                }
             }
         }
         _ => return false,
@@ -512,22 +532,39 @@ pub(super) fn folders_left(ctx: &ApiContext, dialog: u32) -> Vec<String> {
     with_bars(ctx, dialog, |b| b.left.clone())
 }
 
+/// Whether two folders (or places) are the same one.
+fn same_folder(a: &str, b: &str) -> bool {
+    let trimmed = |path: &str| path.trim_end_matches('\\').to_ascii_lowercase();
+    trimmed(a) == trimmed(b)
+}
+
 /// The buttons as the folder shown has them: Back greyed with no folder
-/// left, Up in a drive's root; the place the folder is, checked.
+/// left, Up on the Desktop, New Folder in a place that is no folder of
+/// the disk; the place shown, checked (the Desktop folder reached by its
+/// path is not the Desktop place).
 pub(super) fn shown(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let (toolbar, places) = bars_of(ctx, dialog);
     if toolbar == 0 && places == 0 {
         return;
     }
+    let (of_places, of_toolbar) = states(ctx, dialog);
+    for (command, state) in of_toolbar {
+        user::send(ctx, memory, toolbar, TB_SETSTATE, command, state);
+    }
+    for (command, state) in of_places {
+        user::send(ctx, memory, places, TB_SETSTATE, command, state);
+    }
+}
+
+/// The buttons' states (TB_GETSTATE) for the folder the dialog shows:
+/// the places', then the toolbar's, each with its command.
+pub(super) fn states(ctx: &ApiContext, dialog: u32) -> (Vec<(u32, u32)>, Vec<(u32, u32)>) {
     let folder = with_state(ctx, dialog, |s| s.folder.clone()).unwrap_or_default();
     let back = with_bars(ctx, dialog, |b| !b.left.is_empty());
     let enabled = |on: bool| if on { TBSTATE_ENABLED } else { 0 };
-    user::send(ctx, memory, toolbar, TB_SETSTATE, BACK, enabled(back));
-    user::send(ctx, memory, toolbar, TB_SETSTATE, UP, enabled(above(&folder).is_some()));
-    for index in 0..PLACES.len() {
-        let here = place_folder(ctx, index, &folder).is_some_and(|path| path.trim_end_matches('\\').eq_ignore_ascii_case(folder.trim_end_matches('\\')));
-        user::send(ctx, memory, places, TB_SETSTATE, PLACE_FIRST + index as u32, place_state(index, here));
-    }
+    let places = (0..PLACES.len()).map(|index| (PLACE_FIRST + index as u32, place_state(index, place_folder(index) == Some(folder.as_str())))).collect();
+    let toolbar = vec![(BACK, enabled(back)), (UP, enabled(above(&folder).is_some())), (NEW_FOLDER, enabled(shell::disk(ctx, &folder).is_some())), (VIEWS, TBSTATE_ENABLED)];
+    (places, toolbar)
 }
 
 /// The dialog is gone: its image lists with it.

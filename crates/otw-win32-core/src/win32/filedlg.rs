@@ -295,7 +295,8 @@ pub fn unlisten(ctx: &ApiContext, ofn: u32) {
 /// A dialog's state while it is up.
 #[derive(Clone, Debug, Default)]
 struct State {
-    /// The folder listed, as `C:\a\b` (`C:\` for the root).
+    /// The folder listed, as `C:\a\b` (`C:\` for the root), or one of the
+    /// places that are no folders of the disk (`shell`).
     folder: String,
     /// The types listed: the custom filter (if any), then lpstrFilter's.
     filter: Vec<(String, String)>,
@@ -308,6 +309,9 @@ struct State {
     default_ext: Option<String>,
     /// The list's entries, as its items are: (name, a folder).
     entries: Vec<(String, bool)>,
+    /// Where each entry leads: its whole path, or a place (an old-style
+    /// template's list has none: its files are in the folder).
+    targets: Vec<String>,
     /// The Look in combo's folders, as its items are.
     look_in: Vec<String>,
     chosen: Option<Choice>,
@@ -887,11 +891,15 @@ fn folder_entries(ctx: &ApiContext, folder: &str, patterns: &[String]) -> Vec<(S
 /// folder's own drive the folders down to it, indented by depth:
 /// (shown text, path), and which is the folder.
 fn look_in_entries(ctx: &ApiContext, folder: &str) -> (Vec<(String, String)>, usize) {
-    let drive = folder.chars().next().map_or('C', |c| c.to_ascii_uppercase());
-    let mut entries = Vec::new();
+    // A place that is no folder of the disk: its name first, then the
+    // drives.
+    let place = shell::name(folder);
+    let drive = folder.chars().next().filter(|_| place.is_none()).map(|c| c.to_ascii_uppercase());
+    let mut entries: Vec<(String, String)> = place.map(|name| (name.to_string(), folder.to_string())).into_iter().collect();
     let mut current = 0;
     for letter in 'A'..='Z' {
         let root = format!("{letter}:\\");
+        let letter = Some(letter);
         if letter != drive && !is_folder(ctx, &root) {
             continue;
         }
@@ -994,7 +1002,7 @@ pub fn announce(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let Some((folder, types)) = with_state(ctx, dialog, |s| (s.folder.clone(), !s.filter.is_empty())) else {
         return;
     };
-    tell(ctx, memory, dialog, &Event::FolderChanging(&folder));
+    tell(ctx, memory, dialog, &Event::FolderChanging(&outward(ctx, &folder)));
     tell(ctx, memory, dialog, &Event::FolderChange);
     if types {
         tell(ctx, memory, dialog, &Event::TypeChange);
@@ -1372,7 +1380,14 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
         bars::make(ctx, memory, dialog, request.wide);
     }
     let several = if flags & OFN_ALLOWMULTISELECT != 0 { LBS_EXTENDEDSEL } else { 0 };
-    child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, (99, 36, 450, 283 - up), FILE_LIST_ID);
+    let list_at = (99, 36, 450, 283 - up);
+    let list = child(memory, "ListBox", "", WS_TABSTOP | LBS_NOTIFY | several | user::WS_VSCROLL, list_at, FILE_LIST_ID);
+    // An Explorer-style dialog shows its folder in a list view over
+    // lst1, which is there hidden, as on Windows (`filedlg_view`).
+    if request.explorer() {
+        user::show_window(ctx, memory, list, 0);
+        view::make(ctx, memory, dialog, request.wide, list_at, several != 0);
+    }
     child(memory, "Static", "File &name:", WS_GROUP | 0x100, (101, 333 - up, 87, 13), FILE_LABEL_ID);
     if request.explorer() {
         // cmb13: a ComboBoxEx32 (CBS_DROPDOWN | CBS_AUTOHSCROLL) whose
@@ -1603,7 +1618,13 @@ pub fn resized(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wpar
         return;
     }
     with_state(ctx, dialog, |s| s.size = (w, h));
-    let list = controls::dialog_item_of(ctx, dialog, FILE_LIST_ID);
+    // What grows is the folder view; lst1 under it, hidden, stays as it
+    // is (filedlg2345.c, round b3). An old-style dialog's list is lst1.
+    let list = match view::list_of(ctx, dialog) {
+        0 => controls::dialog_item_of(ctx, dialog, FILE_LIST_ID),
+        view => view,
+    };
+    let lst1 = controls::dialog_item_of(ctx, dialog, FILE_LIST_ID);
     let (lx, ly, lw, lh) = place(ctx, list);
     let (view_right, view_bottom) = (lx + lw, ly + lh);
     let resize = |ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32, w: i32, h: i32| {
@@ -1612,7 +1633,7 @@ pub fn resized(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wpar
     resize(ctx, memory, list, lx, ly, lw + dx, lh + dy);
     let ours = user::children(&ctx.shared.borrow().gui, dialog);
     for control in ours {
-        if control == list || control == custom || bars::sized(ctx, memory, control, (dx, dy)) {
+        if control == list || control == lst1 || control == custom || bars::sized(ctx, memory, control, (dx, dy)) {
             continue;
         }
         let id = ctx.shared.borrow().gui.window(control).map_or(0, |w| w.id);
@@ -1718,7 +1739,15 @@ fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let Some((folder, patterns, split)) = with_state(ctx, dialog, |s| (s.folder.clone(), patterns(s), s.split)) else {
         return;
     };
-    let entries = folder_entries(ctx, &folder, &patterns);
+    // (A place lists what it holds, each entry leading somewhere.)
+    let (entries, targets): (Vec<(String, bool)>, Vec<String>) = match shell::entries(ctx, &folder, &patterns).filter(|_| !split) {
+        Some(held) => held.into_iter().map(|entry| ((entry.name, entry.folder), entry.target)).unzip(),
+        None => {
+            let entries = folder_entries(ctx, &folder, &patterns);
+            let targets = entries.iter().map(|entry| join(&folder, &entry.0)).collect();
+            (entries, targets)
+        }
+    };
     if split {
         fill_split(ctx, memory, dialog, &folder, entries);
         return;
@@ -1730,7 +1759,8 @@ fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
         window.control.marked.clear();
         window.control.top = 0;
     }
-    with_state(ctx, dialog, |s| s.entries = entries);
+    with_state(ctx, dialog, |s| (s.entries, s.targets) = (entries, targets));
+    view::fill(ctx, memory, dialog);
     let (look_in, current) = look_in_entries(ctx, &folder);
     let combo = controls::dialog_item_of(ctx, dialog, LOOK_IN_ID);
     let combo_list = controls::list_of(ctx, combo);
@@ -1794,7 +1824,7 @@ fn fill_split(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, folde
 /// template's showing the type's patterns), the hook told. The listener
 /// may keep the dialog where it is (OnFolderChanging).
 fn enter_folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, folder: String) {
-    if tell(ctx, memory, dialog, &Event::FolderChanging(&folder)) != 0 {
+    if tell(ctx, memory, dialog, &Event::FolderChanging(&outward(ctx, &folder))) != 0 {
         return;
     }
     let (name, before) = with_state(ctx, dialog, |s| {
@@ -1811,9 +1841,19 @@ fn enter_folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, fol
     notify(ctx, memory, dialog, CDN_FOLDERCHANGE);
 }
 
-/// The folder a dialog shows.
+/// The folder a dialog shows: a place that is no folder of the disk by
+/// the name Windows gives it (`::{GUID}`).
 pub fn folder(ctx: &ApiContext, dialog: u32) -> Option<String> {
-    with_state(ctx, dialog, |s| s.folder.clone())
+    with_state(ctx, dialog, |s| s.folder.clone()).map(|folder| outward(ctx, &folder))
+}
+
+/// A dialog's folder as others are told it: the Desktop place is the
+/// user's Desktop folder, as Windows names it.
+fn outward(ctx: &ApiContext, folder: &str) -> String {
+    match folder {
+        shell::DESKTOP => shell::disk(ctx, folder).unwrap_or_else(|| folder.to_string()),
+        folder => folder.to_string(),
+    }
 }
 
 /// The file type a dialog has chosen (nFilterIndex: from 1, 0 the custom
@@ -1900,6 +1940,19 @@ fn selected_entry(ctx: &ApiContext, dialog: u32) -> Option<(String, bool)> {
     with_state(ctx, dialog, |s| s.entries.get(index).cloned()).flatten()
 }
 
+/// Where the entry selected leads (its whole path, or a place), and
+/// whether it is gone into.
+fn selected_target(ctx: &ApiContext, dialog: u32) -> Option<(String, bool)> {
+    let list = controls::dialog_item_of(ctx, dialog, FILE_LIST_ID);
+    let selected = ctx.shared.borrow().gui.window(list).map(|w| w.control.selected)?;
+    let index = usize::try_from(selected).ok()?;
+    with_state(ctx, dialog, |s| {
+        let (name, is_folder) = s.entries.get(index)?.clone();
+        Some((s.targets.get(index).cloned().unwrap_or_else(|| join(&s.folder, &name)), is_folder))
+    })
+    .flatten()
+}
+
 /// The files selected in the list, in its order.
 fn selected_files(ctx: &ApiContext, dialog: u32) -> Vec<String> {
     let list = controls::dialog_item_of(ctx, dialog, FILE_LIST_ID);
@@ -1945,16 +1998,13 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: 
         (2, _) => controls::end_dialog_with(ctx, dialog, 2),
         (FILE_COMBO_ID, CBN_DROPDOWN) => fill_recent(ctx, dialog),
         (FILE_LIST_ID, LBN_SELCHANGE) => selection_changed(ctx, memory, dialog),
-        (FILE_LIST_ID, LBN_DBLCLK) => match selected_entry(ctx, dialog) {
-            Some((name, true)) => {
-                let folder = with_state(ctx, dialog, |s| s.folder.clone()).unwrap_or_default();
-                enter_folder(ctx, memory, dialog, join(&folder, &name));
-            }
-            Some((name, false)) => {
+        (FILE_LIST_ID, LBN_DBLCLK) => match (selected_entry(ctx, dialog), selected_target(ctx, dialog)) {
+            (Some((_, true)), Some((target, _))) => enter_folder(ctx, memory, dialog, target),
+            (Some((name, false)), _) => {
                 set_file_name(ctx, dialog, &name);
                 accept(ctx, memory, dialog);
             }
-            None => {}
+            _ => {}
         },
         // An old-style template's folders and drives.
         (FOLDER_LIST_ID, LBN_DBLCLK) => {
@@ -2035,15 +2085,23 @@ pub fn accept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let Some(state) = state(ctx, dialog) else {
         return;
     };
-    let (folder, flags, save) = (state.folder.clone(), state.flags, state.save);
+    let (flags, save) = (state.flags, state.save);
     let validate = flags & OFN_NOVALIDATE == 0;
     let mut typed = typed.trim().to_string();
     if typed.is_empty() {
-        if let Some((name, true)) = selected_entry(ctx, dialog) {
-            enter_folder(ctx, memory, dialog, join(&folder, &name));
+        if let Some((target, true)) = selected_target(ctx, dialog) {
+            enter_folder(ctx, memory, dialog, target);
         }
         return;
     }
+    // What is typed is in the folder shown. A place that is no folder of
+    // the disk holds no names: only a whole path says something there.
+    let whole = typed.trim_start_matches('"').as_bytes().get(1) == Some(&b':');
+    let folder = match shell::disk(ctx, &state.folder) {
+        Some(folder) => folder,
+        None if whole => "C:\\".to_string(),
+        None => return,
+    };
     let names = typed_names(&typed);
     if flags & OFN_ALLOWMULTISELECT != 0 && names.len() > 1 {
         let paths: Vec<String> = names.iter().map(|n| join(&folder, n)).collect();
@@ -2268,14 +2326,25 @@ pub fn custom_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         CDM_GETFILEPATH if explorer(state.flags) => {
             let typed = file_name(ctx, dialog);
             let typed = typed.trim().trim_matches('"');
-            let path = if typed.is_empty() { state.folder.clone() } else { join(&state.folder, typed) };
-            put(memory, &path)
+            // (In This PC: the drive selected, whatever is typed,
+            // filedlg2361.c group places. The other places were not
+            // asked: no path, as CDM_GETFOLDERPATH there.)
+            match (shell::disk(ctx, &state.folder), selected_target(ctx, dialog)) {
+                (Some(folder), _) => put(memory, &if typed.is_empty() { folder } else { join(&folder, typed) }),
+                (None, Some((drive, _))) if state.folder == shell::THIS_PC => put(memory, &drive),
+                (None, _) => u32::MAX,
+            }
         }
-        CDM_GETFOLDERPATH => put(memory, &state.folder),
+        // -1 in a place that is no folder of the disk (filedlg2361.c,
+        // group places); the Desktop place is the user's Desktop folder.
+        CDM_GETFOLDERPATH => match shell::disk(ctx, &state.folder) {
+            Some(folder) => put(memory, &folder),
+            None => u32::MAX,
+        },
         // The folder's item ID list (the shell's, as SHGetPathFromIDList
         // reads it), copied when it fits in `wparam` bytes: its size.
         CDM_GETFOLDERIDLIST => {
-            let list = [crate::win32::shellfolder::path_items("", &state.folder).unwrap_or_default(), vec![0, 0]].concat();
+            let list = shell::id_list(&state.folder);
             if lparam != 0 && list.len() as u32 <= wparam {
                 let _ = memory.write_bytes_at(lparam, &list);
             }
@@ -2346,6 +2415,7 @@ pub fn min_max(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, info
 pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
     let state = ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.remove(&dialog)?;
     bars::forget(ctx, dialog);
+    view::forget(ctx, dialog);
     if let (true, Some(client)) = (state.item, &state.kept) {
         let rect = place(ctx, dialog);
         if rect.2 > 0 && rect.3 > 0 {
@@ -2357,9 +2427,28 @@ pub fn finish(ctx: &ApiContext, dialog: u32) -> Option<Choice> {
     state.chosen
 }
 
+/// A WM_NOTIFY to the dialog from one of its controls (its lParam
+/// whole): what the bars and the folder view tell it. None for one that
+/// is not the dialog's to answer.
+pub fn notified(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, header: u64) -> Option<u32> {
+    if header == 0 || state(ctx, dialog).is_none() {
+        return None;
+    }
+    view::notified(ctx, memory, dialog, header)
+}
+
 /// The bar of places, the toolbar and the size grip (#2345).
 #[path = "filedlg_bars.rs"]
 pub mod bars;
+
+/// The places that are no folders of the disk (#2361).
+#[path = "filedlg_shell.rs"]
+pub mod shell;
+
+/// The folder view: the list view, its views' menu, a name typed in it,
+/// the bars' tooltips (#2361).
+#[path = "filedlg_view.rs"]
+pub mod view;
 
 #[cfg(test)]
 #[path = "filedlg_tests.rs"]

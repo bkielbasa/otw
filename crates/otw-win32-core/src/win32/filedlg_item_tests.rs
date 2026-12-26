@@ -46,7 +46,8 @@ fn assert_laid_out(ctx: &ApiContext, dialog: u32, what: &str) {
     let (cw, ch) = client(ctx, dialog);
     let (dx, dy) = (cw - 555, ch - 385);
     let item = |id: u32| place(ctx, controls::dialog_item_of(ctx, dialog, id));
-    assert_eq!(item(FILE_LIST_ID), (99, 36, 450 + dx, 283 + dy), "{what}: the list fills the dialog");
+    // (The folder view; lst1 under it, hidden, stays as it was made.)
+    assert_eq!(item(view::VIEW_ID), (99, 36, 450 + dx, 283 + dy), "{what}: the list fills the dialog");
     assert_eq!(item(FILE_COMBO_ID), (195, 328 + dy, 246 + dx, 22), "{what}: File name");
     assert_eq!(item(1), (474 + dx, 328 + dy, 75, 23), "{what}: Save");
     assert_eq!(item(2), (474 + dx, 354 + dy, 75, 23), "{what}: Cancel");

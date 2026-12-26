@@ -1,0 +1,346 @@
+# Printed by scripts/windows-oracle/filedlg2361.c on Windows Server 2025 (GitHub Actions run 51928699286, 2026-12-26, x64, 96 DPI): OTW's own measurement, lines of the groups views, tips, newdir and places as printed. Left out: the list's items and columns after the first, a menu's items that are neither checked nor greyed after the first menu, round v2 past its first menu, Look in's items, the walks back to C:\fd2361\a between the places, the items of the lists that are no place's, and the three sentences that are the tooltips of Desktop, This PC and Network.
+group views: screen 1024x768, DPI 96, pointer 8 bytes
+round v1 open: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96c800c4 exstyle=00010101 min track 571x424 max track 1024x720
+  first: list view style 5610134c exstyle 00000000 extended style c5014c30 LVM_GETVIEW 1, 5 items, header shown with 4 columns, images 16x16 small 16x16, spacing 43x43 small 244x19
+    column 0: "Name" width 272 fmt 1044400 subitem 0
+    column 1: "Date modified" width 144 fmt 1044000 subitem 1
+    column 2: "Type" width 120 fmt 1044000 subitem 2
+    column 3: "Size" width 80 fmt 1044001 subitem 3
+    item 0: "deep" | 23 chars | "File folder" | "" state 0000 bounds 4,24 612x19 icon 8,24 16x19 label 24,24 248x19
+    item 1: "other" | 23 chars | "File folder" | "" state 0000 bounds 4,43 612x19 icon 8,43 16x19 label 24,43 248x19
+    item 2: "big" | 23 chars | "Text Document" | "3 KB" state 0000 bounds 4,62 612x19 icon 8,62 16x19 label 24,62 248x19
+    item 3: "one" | 23 chars | "Text Document" | "1 KB" state 0000 bounds 4,81 612x19 icon 8,81 16x19 label 24,81 248x19
+    item 4: "two" | 23 chars | "Text Document" | "1 KB" state 0000 bounds 4,100 612x19 icon 8,100 16x19 label 24,100 248x19
+  WM_LBUTTONDOWN on the views button: a menu
+  the menu: 10 items, its window 198x233 at 0,0 from the views button's left bottom, default item -1
+    menu item 0: id 30986 type 0100 state 0000 text "E&xtra large icons"
+    menu item 1: id 30985 type 0100 state 0000 text "La&rge icons"
+    menu item 2: id 30984 type 0100 state 0000 text "&Medium icons"
+    menu item 3: id 30983 type 0100 state 0000 text "Small ico&ns"
+    menu item 4: id 30982 type 0100 state 0000 text "&List"
+    menu item 5: id 30981 type 0300 state 0008 text "&Details"
+    menu item 6: id 30980 type 0100 state 0000 text "Tile&s"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0001 text "&Auto arrange"
+    menu item 9: id 30978 type 0100 state 0001 text "Al&ign to grid"
+  Escape closed the menu
+  menu item 0 (id 30986) chosen with 1 x Down and Enter:
+  after item 0: the folder view is the same window, the list view the same window
+  after item 0: list view style 5620134c exstyle 00000000 extended style d5014c30 LVM_GETVIEW 0, 5 items, header hidden with 4 columns, images 256x256 small 256x256, spacing 271x314 small 244x17
+    menu item 0: id 30986 type 0300 state 0008 text "E&xtra large icons"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0008 text "&Auto arrange"
+  menu item 1 (id 30985) chosen with 2 x Down and Enter:
+  after item 1: the folder view is the same window, the list view the same window
+  after item 1: list view style 5600134c exstyle 00000000 extended style d5014c30 LVM_GETVIEW 0, 5 items, header hidden with 4 columns, images 96x96 small 96x96, spacing 105x148 small 244x17
+    menu item 1: id 30985 type 0300 state 0008 text "La&rge icons"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0008 text "&Auto arrange"
+  menu item 2 (id 30984) chosen with 3 x Down and Enter:
+  after item 2: the folder view is the same window, the list view the same window
+  after item 2: list view style 5600134c exstyle 00000000 extended style d5014c30 LVM_GETVIEW 0, 5 items, header hidden with 4 columns, images 48x48 small 48x48, spacing 75x98 small 244x17
+    menu item 2: id 30984 type 0300 state 0008 text "&Medium icons"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0008 text "&Auto arrange"
+  menu item 3 (id 30983) chosen with 4 x Down and Enter:
+  after item 3: the folder view is the same window, the list view the same window
+  after item 3: list view style 5600134c exstyle 00000000 extended style d5014c30 LVM_GETVIEW 2, 5 items, header hidden with 4 columns, images 16x16 small 16x16, spacing 75x65 small 244x20
+    menu item 3: id 30983 type 0300 state 0008 text "Small ico&ns"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0008 text "&Auto arrange"
+  menu item 4 (id 30982) chosen with 5 x Down and Enter:
+  after item 4: the folder view is the same window, the list view the same window
+  after item 4: list view style 5600134c exstyle 00000000 extended style d5014c30 LVM_GETVIEW 3, 5 items, header hidden with 4 columns, images 16x16 small 16x16, spacing 75x65 small 56x17
+    menu item 4: id 30982 type 0300 state 0008 text "&List"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0001 text "&Auto arrange"
+    menu item 9: id 30978 type 0100 state 0001 text "Al&ign to grid"
+  menu item 5 (id 30981) chosen with 6 x Down and Enter:
+  after item 5: the folder view is the same window, the list view the same window
+  after item 5: list view style 5600134c exstyle 00000000 extended style c5014c30 LVM_GETVIEW 1, 5 items, header shown with 4 columns, images 16x16 small 16x16, spacing 75x65 small 56x19
+    menu item 5: id 30981 type 0300 state 0008 text "&Details"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0001 text "&Auto arrange"
+    menu item 9: id 30978 type 0100 state 0001 text "Al&ign to grid"
+  menu item 6 (id 30980) chosen with 7 x Down and Enter:
+  after item 6: the folder view is the same window, the list view the same window
+  after item 6: list view style 5600134c exstyle 00000000 extended style d5014c10 LVM_GETVIEW 4, 5 items, header hidden with 4 columns, images 48x48 small 48x48, spacing 75x65 small 56x17
+    menu item 6: id 30980 type 0300 state 0008 text "Tile&s"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0008 text "&Auto arrange"
+  menu item 8 (id 30979) chosen with 8 x Down and Enter:
+  after item 8: the folder view is the same window, the list view the same window
+  after item 8: list view style 5600124c exstyle 00000000 extended style d5014c10 LVM_GETVIEW 4, 5 items, header hidden with 4 columns, images 48x48 small 48x48, spacing 75x65 small 56x17
+    menu item 6: id 30980 type 0300 state 0008 text "Tile&s"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+  menu item 9 (id 30978) chosen with 9 x Down and Enter:
+  after item 9: the folder view is the same window, the list view the same window
+  after item 9: list view style 5600124c exstyle 00000000 extended style d5094c10 LVM_GETVIEW 4, 5 items, header hidden with 4 columns, images 48x48 small 48x48, spacing 75x65 small 56x17
+    menu item 6: id 30980 type 0300 state 0008 text "Tile&s"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 9: id 30978 type 0100 state 0008 text "Al&ign to grid"
+  WM_COMMAND 30986 to the folder view: list view style 5600124c LVM_GETVIEW 4
+  WM_COMMAND 30981 to the folder view: list view style 5600124c LVM_GETVIEW 4
+  WM_COMMAND 30986 to the dialog: list view style 5600124c LVM_GETVIEW 4
+  WM_COMMAND 30981 to the dialog: list view style 5600124c LVM_GETVIEW 4
+round v2 open after it: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96c800c4 exstyle=00010101 min track 571x424 max track 1024x720
+  first: list view style 5600134c exstyle 00000000 extended style d5014c30 LVM_GETVIEW 4, 5 items, header hidden with 4 columns, images 48x48 small 48x48, spacing 91x91 small 8x16
+  WM_LBUTTONDOWN on the views button: a menu
+  the menu: 10 items, its window 198x233 at 0,0 from the views button's left bottom, default item -1
+    menu item 6: id 30980 type 0300 state 0008 text "Tile&s"
+    menu item 7: id 4294967295 type 0900 state 0003 text ""
+    menu item 8: id 30979 type 0100 state 0008 text "&Auto arrange"
+  Escape closed the menu
+end of group views
+group tips: screen 1024x768, DPI 96, pointer 8 bytes
+round t1 open: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96c800c4 exstyle=00010101 min track 571x424 max track 1024x720
+  toolbar: tooltip yes, style 84800000, 5 tools, delays initial 500 autopop 5000 reshow 100, max width 400
+    button 0 (command 40971): TTN_GETDISPINFOW to the bar: "Go To Last Folder Visited" flags 0000
+    button 0 (command 40971): TTN_GETDISPINFOW to the dialog: "Go To Last Folder Visited" flags 0000
+    button 0 (command 40971): TBN_GETINFOTIPW to the dialog: ""
+    button 1 (command 40961): TTN_GETDISPINFOW to the bar: "Up One Level" flags 0000
+    button 1 (command 40961): TTN_GETDISPINFOW to the dialog: "Up One Level" flags 0000
+    button 1 (command 40961): TBN_GETINFOTIPW to the dialog: ""
+    button 2 (command 40962): TTN_GETDISPINFOW to the bar: "Create New Folder" flags 0000
+    button 2 (command 40962): TTN_GETDISPINFOW to the dialog: "Create New Folder" flags 0000
+    button 2 (command 40962): TBN_GETINFOTIPW to the dialog: ""
+    button 3 (command 40970): TTN_GETDISPINFOW to the bar: "View Menu" flags 0000
+    button 3 (command 40970): TTN_GETDISPINFOW to the dialog: "View Menu" flags 0000
+    button 3 (command 40970): TBN_GETINFOTIPW to the dialog: ""
+  places: tooltip yes, style 84800000, 6 tools, delays initial 500 autopop 5000 reshow 100, max width 400
+    button 0 (command 41060): TTN_GETDISPINFOW to the bar: "" flags 0000
+    button 0 (command 41060): TTN_GETDISPINFOW to the dialog: "" flags 0000
+    button 2 (command 41062): TTN_GETDISPINFOW to the bar: "" flags 0000
+    button 2 (command 41062): TTN_GETDISPINFOW to the dialog: "" flags 0000
+end of group tips
+group newdir: screen 1024x768, DPI 96, pointer 8 bytes
+round n1 open: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96c800c4 exstyle=00010101 min track 571x424 max track 1024x720
+  first: CDM_GETFOLDERPATH=14 "C:\fd2361\new" CDM_GETFOLDERIDLIST=205 shown as "new" parsing name "C:\fd2361\new"
+  first: 0 items in the list, File name ""
+  WM_COMMAND 40962 (New Folder, 1) posted to the dialog:
+    the hook: WM_NOTIFY code -602 from id 0
+    in the folder: "New folder" (a folder)
+  after it: the focus is in a Edit (parent SysListView32, id 0, style 54000080) text "New folder" selection 0..10 at 22,24 78x19 in the list view
+  after it: 1 items in the list, File name ""
+    item 0: "New folder" state 0003
+  "mine" typed in it and Enter:
+  the dialog is still up
+    in the folder: "mine" (a folder)
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0 at 0,0 450x283 in the list view
+  after that: 1 items in the list, File name ""
+    item 0: "mine" state 0003
+  WM_COMMAND 40962 (New Folder, 2) posted to the dialog:
+    the hook: WM_NOTIFY code -602 from id 0
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+  after it: the focus is in a Edit (parent SysListView32, id 0, style 54000080) text "New folder" selection 0..10 at 22,43 78x19 in the list view
+  after it: 2 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "New folder" state 0003
+  Escape in it:
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+  after that: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0 at 0,0 450x283 in the list view
+  after that: 2 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "New folder" state 0003
+  WM_COMMAND 40962 (New Folder, 3) posted to the dialog:
+    the hook: WM_NOTIFY code -602 from id 0
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+    in the folder: "New folder (2)" (a folder)
+  after it: the focus is in a Edit (parent SysListView32, id 0, style 54000080) text "New folder (2)" selection 0..14 at 22,62 95x19 in the list view
+  after it: 3 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "New folder" state 0000
+    item 2: "New folder (2)" state 0003
+  "mine" (a name that is there) typed in it and Enter:
+  the dialog is still up
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+    in the folder: "New folder (2)" (a folder)
+  after that: the focus is in a Button (parent #32770, id 6, style 50010001) text "&Yes" selection 1154980832..524 at 440,429 89x26 in the list view
+  after that: 3 items in the list, File name ""
+    item 0: "mine" state 0000
+    item 1: "New folder" state 0000
+    item 2: "New folder (2)" state 0003
+  the foreground window is another window (class #32770)
+  after its WM_CLOSE: the focus is in a SysListView32 (parent SHELLDLL_DefView, id 1, style 5610134c) text "FolderView" selection 0..0 at 0,0 450x283 in the list view
+    in the folder: "mine" (a folder)
+    in the folder: "New folder" (a folder)
+    in the folder: "New folder (2)" (a folder)
+end of group newdir
+group places: screen 1024x768, DPI 96, pointer 8 bytes
+round p1 open: GetOpenFileNameW, flags 00080024, FlagsEx 00000000, lStructSize 152
+  shown: window 0,0 571x424 client 555x385 visible=1 style=96c800c4 exstyle=00010101 min track 571x424 max track 1024x720
+  first: CDM_GETFOLDERPATH=12 "C:\fd2361\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2361\a"
+  first: Look in "a", item 5 of 6
+  first: 5 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=00 40961=04 40962=04 40970=04
+  WM_COMMAND 41060 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Home" parsing name "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"
+  after the place: Look in "Home", item 2 of 7
+  after the place: 6 items in the list, File name ""
+    item 0: "Desktop" state 0000
+    item 1: "Downloads" state 0000
+    item 2: "Documents" state 0000
+    item 3: "Pictures" state 0000
+    item 4: "Music" state 0000
+    item 5: "Videos" state 0000
+  places states: 41060=25 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after Up: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after Up: Look in "Desktop", item 1 of 7
+  after Up: 14 items in the list, File name ""
+  places states: 41060=24 41061=25 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=00 40962=04 40970=04
+  Up is greyed
+  WM_COMMAND 41062 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Libraries" parsing name "::{031E4825-7B94-4DC3-B131-E946B44C8DD5}"
+  after the place: Look in "Libraries", item 2 of 8
+  after the place: 4 items in the list, File name ""
+    item 0: "Documents" state 0000
+    item 1: "Music" state 0000
+    item 2: "Pictures" state 0000
+    item 3: "Videos" state 0000
+  places states: 41060=24 41061=24 41062=25 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after Up: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after Up: Look in "Desktop", item 1 of 8
+  after Up: 14 items in the list, File name ""
+    item 9: "Libraries" state 0003
+  places states: 41060=24 41061=25 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=00 40962=04 40970=04
+  Up is greyed
+  WM_COMMAND 41063 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "This PC" parsing name "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+  after the place: Look in "This PC", item 4 of 8
+  after the place: 2 items in the list, File name ""
+    item 0: "Windows (C:)" state 0003
+    item 1: "Temp (D:)" state 0000
+  places states: 41060=24 41061=24 41062=24 41063=25 41064=04
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after Up: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after Up: Look in "Desktop", item 1 of 8
+  after Up: 14 items in the list, File name ""
+    item 8: "This PC" state 0003
+  places states: 41060=24 41061=25 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=00 40962=04 40970=04
+  Up is greyed
+  WM_COMMAND 41064 (a place) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after the place: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "Network" parsing name "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
+  after the place: Look in "Network", item 2 of 9
+  after the place: 0 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=05
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after Up: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after Up: Look in "Desktop", item 1 of 9
+  after Up: 14 items in the list, File name ""
+    item 11: "Network" state 0003
+  places states: 41060=24 41061=25 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=00 40962=04 40970=04
+  Up is greyed
+  File name C:\ and IDOK:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+    the hook: WM_NOTIFY code -603 from id 0
+  after it: CDM_GETFOLDERPATH=4 "C:\" CDM_GETFOLDERIDLIST=47 shown as "Windows (C:)" parsing name "C:\"
+  after it: Look in "Windows (C:)", item 6 of 9
+  after it: 36 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after Up: CDM_GETFOLDERPATH=-1 "" CDM_GETFOLDERIDLIST=22 shown as "This PC" parsing name "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+  after Up: Look in "This PC", item 5 of 9
+  after Up: 2 items in the list, File name ""
+    item 0: "Windows (C:)" state 0003
+    item 1: "Temp (D:)" state 0000
+  places states: 41060=24 41061=24 41062=24 41063=25 41064=04
+  toolbar states: 40971=04 40961=04 40962=00 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after Up: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=2 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after Up: Look in "Desktop", item 1 of 9
+  after Up: 14 items in the list, File name ""
+    item 8: "This PC" state 0003
+  places states: 41060=24 41061=25 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=00 40962=04 40970=04
+  Up is greyed
+  File name C:\Users\runneradmin\Desktop\fd2361sub and IDOK:
+    the hook: WM_NOTIFY code -603 from id 0
+  after it: CDM_GETFOLDERPATH=39 "C:\Users\runneradmin\Desktop\fd2361sub" CDM_GETFOLDERIDLIST=481 shown as "fd2361sub" parsing name "C:\Users\runneradmin\Desktop\fd2361sub"
+  after it: Look in "fd2361sub", item 10 of 13
+  after it: 0 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+    the hook: WM_NOTIFY code -603 from id 0
+  after Up: CDM_GETFOLDERPATH=29 "C:\Users\runneradmin\Desktop" CDM_GETFOLDERIDLIST=389 shown as "Desktop" parsing name "C:\Users\runneradmin\Desktop"
+  after Up: Look in "Desktop", item 9 of 13
+  after Up: 1 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+    the hook: WM_NOTIFY code -603 from id 0
+  after Up: CDM_GETFOLDERPATH=21 "C:\Users\runneradmin" CDM_GETFOLDERIDLIST=263 shown as "runneradmin" parsing name "C:\Users\runneradmin"
+  after Up: Look in "runneradmin", item 8 of 13
+  after Up: 17 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  File name C:\fd2361\a\deep and IDOK:
+    the hook: WM_NOTIFY code -603 from id 0
+  after it: CDM_GETFOLDERPATH=17 "C:\fd2361\a\deep" CDM_GETFOLDERIDLIST=277 shown as "deep" parsing name "C:\fd2361\a\deep"
+  after it: Look in "deep", item 13 of 14
+  after it: 0 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40961 (Up) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  after Up: CDM_GETFOLDERPATH=12 "C:\fd2361\a" CDM_GETFOLDERIDLIST=199 shown as "a" parsing name "C:\fd2361\a"
+  after Up: Look in "a", item 12 of 14
+  after Up: 5 items in the list, File name ""
+    item 0: "deep" state 0003
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 40971 (Back) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+  after Back: CDM_GETFOLDERPATH=17 "C:\fd2361\a\deep" CDM_GETFOLDERIDLIST=277 shown as "deep" parsing name "C:\fd2361\a\deep"
+  after Back: Look in "deep", item 13 of 14
+  after Back: 0 items in the list, File name ""
+  places states: 41060=24 41061=24 41062=24 41063=24 41064=04
+  toolbar states: 40971=04 40961=04 40962=04 40970=04
+  WM_COMMAND 41063 (This PC) to the dialog:
+    the hook: WM_NOTIFY code -603 from id 0
+    the hook: WM_NOTIFY code -602 from id 0
+  x.txt typed in This PC: CDM_GETFILEPATH=4 "C:\" CDM_GETSPEC=6 "x.txt"
+end of group places

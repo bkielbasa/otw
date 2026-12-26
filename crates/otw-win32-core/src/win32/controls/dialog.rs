@@ -102,6 +102,14 @@ pub fn def_dlg_proc(
         .window(hwnd)
         .map(|w| w.props.iter().any(|(k, _)| k == "otw_msgbox"))
         .unwrap_or(false);
+    // WM_NOTIFY: what a file dialog's bars and folder view tell it (the
+    // views button's menu, the tooltips, the list's selection, #2361).
+    if msg == 0x004E && crate::win32::filedlg::is_file_dialog(ctx, hwnd) {
+        let header = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
+        if let Some(answer) = crate::win32::filedlg::notified(ctx, memory, hwnd, header) {
+            return answer;
+        }
+    }
     match msg {
         WM_CLOSE => {
             let cancel = dialog_item(ctx, hwnd, 2);

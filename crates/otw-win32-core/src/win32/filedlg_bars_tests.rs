@@ -168,9 +168,9 @@ fn the_buttons_are_tbbuttons_of_the_programs_size() {
     assert_eq!(wide[32 + 24..64], [0x40, 0x50, 0, 0, 0, 0, 0, 0]);
 }
 
-/// Up goes a level up and stops in the drive's root; Back goes through
-/// the folders left, the latest first; This PC shows the drive's root;
-/// the hook hears CDN_FOLDERCHANGE of each.
+/// Up goes a level up, from the drive's root to This PC (#2361); Back
+/// goes through the folders left, the latest first; a place is shown
+/// and left again.
 #[test]
 fn up_back_and_a_place_show_folders() {
     for ptr in [4, 8] {
@@ -184,31 +184,33 @@ fn up_back_and_a_place_show_folders() {
         super::super::command(&ctx, &mut memory, hwnd,UP, 0);
         assert_eq!(at(&ctx), "C:\\");
         super::super::command(&ctx, &mut memory, hwnd,UP, 0);
-        assert_eq!(at(&ctx), "C:\\", "a drive's root is the top");
-        assert_eq!(folders_left(&ctx, hwnd), ["C:\\Dokumenty\\Żółw", "C:\\Dokumenty"]);
+        assert_eq!(at(&ctx), shell::THIS_PC, "above a drive's root is This PC");
+        assert_eq!(folders_left(&ctx, hwnd), ["C:\\Dokumenty\\Żółw", "C:\\Dokumenty", "C:\\"]);
+        super::super::command(&ctx, &mut memory, hwnd,BACK, 0);
+        assert_eq!(at(&ctx), "C:\\");
         super::super::command(&ctx, &mut memory, hwnd,BACK, 0);
         assert_eq!(at(&ctx), "C:\\Dokumenty");
         super::super::command(&ctx, &mut memory, hwnd,BACK, 0);
         assert_eq!(at(&ctx), "C:\\Dokumenty\\Żółw");
         assert!(folders_left(&ctx, hwnd).is_empty());
-        // This PC: the root of the drive shown; Network: nowhere.
+        // This PC and Network are places of their own (#2361).
         super::super::command(&ctx, &mut memory, hwnd,PLACE_FIRST + 3, 0);
-        assert_eq!(at(&ctx), "C:\\");
+        assert_eq!(at(&ctx), shell::THIS_PC);
         super::super::command(&ctx, &mut memory, hwnd,PLACE_FIRST + 4, 0);
-        assert_eq!(at(&ctx), "C:\\");
-        assert_eq!(folders_left(&ctx, hwnd), ["C:\\Dokumenty\\Żółw"]);
+        assert_eq!(at(&ctx), shell::NETWORK);
+        assert_eq!(folders_left(&ctx, hwnd), ["C:\\Dokumenty\\Żółw", shell::THIS_PC]);
         finish(&ctx, hwnd);
         user::destroy_window(&ctx, &mut memory, hwnd);
     }
 }
 
-/// The folder above a folder.
+/// The folder above a folder (the places: `filedlg_shell_tests.rs`).
 #[test]
 fn the_folder_above() {
     assert_eq!(above("C:\\a\\b").as_deref(), Some("C:\\a"));
     assert_eq!(above("C:\\a").as_deref(), Some("C:\\"));
     assert_eq!(above("C:\\a\\").as_deref(), Some("C:\\"));
-    assert_eq!(above("C:\\"), None);
+    assert_eq!(above("C:\\").as_deref(), Some(shell::THIS_PC));
 }
 
 /// New Folder makes "New folder" in the folder shown (as Windows did in
@@ -227,18 +229,12 @@ fn new_folder_makes_a_folder_in_the_folder_shown() {
     user::destroy_window(&ctx, &mut memory, hwnd);
 }
 
-/// A place is a folder that is there: Home the profile, Desktop, the
-/// Documents for Libraries; one that is not there is no place to go.
+/// Each place is a place of the shell's, none a folder of the disk
+/// (#2361; what they list: `filedlg_shell_tests.rs`).
 #[test]
-fn a_place_is_a_folder_that_is_there() {
-    let (ctx, _drive, mut memory, hwnd) = dialog(4, 0x8_0024, "C:\\Dokumenty");
-    for (index, csidl) in [(0, 0x28), (1, 0x10), (2, 0x05)] {
-        let path = unicode::special_folder(&ctx, csidl);
-        let there = path.as_ref().is_some_and(|p| is_folder(&ctx, p));
-        assert_eq!(place_folder(&ctx, index, "C:\\Dokumenty"), path.filter(|_| there), "place {index}");
-    }
-    assert_eq!(place_folder(&ctx, 3, "C:\\Dokumenty").as_deref(), Some("C:\\"));
-    assert_eq!(place_folder(&ctx, 4, "C:\\"), None);
-    finish(&ctx, hwnd);
-    user::destroy_window(&ctx, &mut memory, hwnd);
+fn a_place_is_a_place_of_the_shells() {
+    let places: Vec<&str> = (0..PLACES.len()).filter_map(place_folder).collect();
+    assert_eq!(places, [shell::HOME, shell::DESKTOP, shell::LIBRARIES, shell::THIS_PC, shell::NETWORK]);
+    assert_eq!(places.iter().filter_map(|place| shell::name(place)).collect::<Vec<_>>(), PLACES);
+    assert_eq!(place_folder(PLACES.len()), None);
 }
