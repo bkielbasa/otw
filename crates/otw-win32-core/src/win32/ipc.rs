@@ -1454,7 +1454,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         let _ = memory.write_u32_at(arg(2), bytes);
                     }
                     return match status {
-                        STATUS_SUCCESS => ok(1),
+                        // (TRUE sets the last error to 0: `overlapped_error`, #2336.)
+                        STATUS_SUCCESS => fail(crate::win32::overlapped_error::ON_SUCCESS, 1),
                         STATUS_CANCELLED => fail(ERROR_OPERATION_ABORTED, 0),
                         STATUS_END_OF_FILE => fail(ERROR_HANDLE_EOF, 0),
                         // A read a lock refused (eof1191.c, #1206).

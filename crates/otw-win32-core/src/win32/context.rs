@@ -360,6 +360,21 @@ impl ApiContext {
         }
     }
 
+    /// The calling thread's last error is `error`: a 64-bit thread's is
+    /// in its TEB too.
+    fn set_thread_error(&self, memory: &mut dyn GuestMemory, x64: bool, error: u32) {
+        self.shared.borrow_mut().last_error = error;
+        if x64 {
+            let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
+        }
+    }
+
+    /// The calling thread's last error.
+    fn thread_error(&self, memory: &mut dyn GuestMemory, x64: bool) -> u32 {
+        let own = x64.then(|| memory.read_u32(memory.current_tib() + native::TEB_LAST_ERROR)).flatten();
+        own.unwrap_or_else(|| self.shared.borrow().last_error)
+    }
+
     fn call_subsystem(
         &self,
         memory: &mut dyn GuestMemory,
@@ -727,7 +742,15 @@ impl SystemCalls for ApiContext {
         // The program's call: its A functions' paths are in the code page
         // (a call back into it from OTW's own call too, #706).
         let _code_page = crt::PathText::code_page(self, memory.current_thread());
+        // An I/O call that succeeds leaves the last error as it was
+        // (`overlapped_error`, #2336).
+        let kept = name.as_str().filter(|text| crate::win32::overlapped_error::keeps(text)).map(|_| self.thread_error(memory, args.x64()));
         let outcome = self.call_subsystem(memory, dll, name, args, caller);
+        if let (Some(before), Some(outcome), Some(text)) = (kept, &outcome, name.as_str()) {
+            if crate::win32::overlapped_error::succeeded(text, outcome.value) {
+                self.set_thread_error(memory, args.x64(), before);
+            }
+        }
         // Another process ended this one meanwhile: it ends as the call
         // returns, as with ExitProcess, its program code run no more
         // (#770).

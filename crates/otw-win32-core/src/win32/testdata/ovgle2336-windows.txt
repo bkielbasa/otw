@@ -1,0 +1,90 @@
+# ovgle2336.c on Windows Server 2025 and 2022, x64 and x86: the same lines (#2336).
+ov-file write done, gle left
+ov-file result wait ret=1 gle=0
+ov-file result n=10
+ov-file result again ret=1 gle=0
+ov-file result ex ret=1 gle=0
+ov-file result ex alertable ret=1 gle=0
+ov-file read result ret=1 gle=0
+ov-file read at end pending
+ov-file read at end result ret=0 gle=38
+zero overlapped result ret=1 gle=0
+pending overlapped result ret=0 gle=996
+pending overlapped result ex ret=0 gle=996
+eof overlapped result ret=0 gle=38
+overflow overlapped result ret=0 gle=234
+cancelled overlapped result ret=0 gle=995
+zero overlapped bad handle ret=1 gle=0
+ov-file cancel none ret=1 gle=57005
+ov-file cancel ex none ret=0 gle=1168
+ov-file flush ret=1 gle=57005
+ov-file lock ret=1 gle=57005
+ov-file unlock ret=1 gle=57005
+ov-file write ex ret=1 gle=57005
+ov-file sleep alertable ret=192 gle=57005
+ov-file read ex ret=1 gle=57005
+ov-file sleep alertable again ret=192 gle=57005
+file write ret=1 gle=57005
+file seek ret=0 gle=57005
+file seek ex ret=1 gle=57005
+file read ret=1 gle=57005
+file seek end ret=10 gle=57005
+file read at end ret=1 gle=57005
+file read at end n=0
+file size ret=10 gle=57005
+file size ex ret=1 gle=57005
+file type ret=1 gle=57005
+file flush ret=1 gle=57005
+file set end ret=1 gle=57005
+file lock ret=1 gle=57005
+file unlock ret=1 gle=57005
+file write overlapped ret=1 gle=57005
+file write overlapped result ret=1 gle=0
+file read overlapped ret=1 gle=57005
+file read overlapped result ret=1 gle=0
+file cancel ret=1 gle=57005
+file cancel ex ret=0 gle=1168
+file duplicate ret=1 gle=57005
+file close copy ret=1 gle=57005
+file close ret=1 gle=57005
+file delete ret=1 gle=57005
+pipe connect ret=0 gle=997
+pipe connect result early ret=0 gle=996
+pipe open client ret=1 gle=0
+pipe connect result ret=1 gle=0
+pipe connect again ret=0 gle=535
+pipe read ret=0 gle=997
+pipe read result early ret=0 gle=996
+pipe write ret=1 gle=57005
+pipe write result ret=1 gle=0
+pipe read wait ret=0 gle=57005
+pipe read result ret=1 gle=0
+pipe read result n=5
+pipe peek ret=1 gle=57005
+pipe read ready ret=1 gle=57005
+pipe read ready result ret=1 gle=0
+pipe peek empty ret=1 gle=57005
+pipe cancel ex ret=1 gle=57005
+pipe cancelled result ret=0 gle=995
+pipe cancel ex none ret=0 gle=1168
+pipe cancel ret=1 gle=57005
+pipe cancelled result again ret=0 gle=995
+pipe set state ret=1 gle=57005
+pipe info ret=1 gle=57005
+pipe flush ret=1 gle=57005
+pipe disconnect ret=1 gle=57005
+pipe close client ret=1 gle=57005
+pipe close server ret=1 gle=57005
+port create ret=1 gle=57005
+port post ret=1 gle=57005
+port get ret=1 gle=57005
+port get none ret=0 gle=258
+port get ex ret=1 gle=57005
+port get ex none ret=0 gle=258
+port close ret=1 gle=57005
+event set ret=1 gle=57005
+event wait ret=0 gle=57005
+event reset ret=1 gle=57005
+event wait timeout ret=258 gle=57005
+event wait many timeout ret=258 gle=57005
+event close ret=1 gle=57005
