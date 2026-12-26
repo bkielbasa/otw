@@ -1,0 +1,66 @@
+# scripts/windows-oracle/tv2305.c (with ctl2222.h and ctl2304.h) on Windows Server 2025 (x64), run 51865895353, comctl32 version 6 (Windows Server 2022 printed these lines alike, x86 all but the first); Windows' output, kept for #2305: the lines the tests replay
+tv2305 sizeof(void*)=8
+layout:
+  style 0 images 0 states 0 indent 0: height 18 indent 19
+    root text 3 0 32 18
+    child text 22 18 54 36
+    hits y 5: 0:8 3:4 33:20
+    hits y 23: 0:8 22:4 55:20
+  style 0 images 16 states 0 indent 0: height 18 indent 19
+    root text 22 0 51 18
+    child text 41 18 73 36
+    hits y 5: 0:8 3:2 22:4 52:20
+    hits y 23: 0:8 22:2 41:4 74:20
+  style 7 images 0 states 0 indent 0: height 18 indent 19
+    root text 22 0 51 18
+    child text 41 18 73 36
+    hits y 5: 0:8 3:10 22:4 52:20
+    hits y 23: 0:8 41:4 74:20
+  style 7 images 16 states 0 indent 0: height 18 indent 19
+    root text 41 0 70 18
+    child text 60 18 92 36
+    hits y 5: 0:8 6:10 22:2 41:4 71:20
+    hits y 23: 0:8 41:2 60:4 93:20
+  style 7 images 16 states 0 indent 30: height 18 indent 30
+    root text 52 0 81 18
+    child text 82 18 114 36
+    hits y 5: 0:8 17:10 33:2 52:4 82:20
+    hits y 23: 0:8 63:2 82:4 115:20
+  style 100 images 0 states 0 indent 0: height 18 indent 19
+    root text 16 0 45 18
+    child text 35 18 67 36
+    hits y 5: 0:8 3:40 16:4 46:20
+    hits y 23: 0:8 22:40 35:4 68:20
+  style 107 images 16 states 0 indent 0: height 18 indent 19
+    root text 54 0 83 18
+    child text 73 18 105 36
+    hits y 5: 0:8 6:10 22:40 35:2 54:4 84:20
+    hits y 23: 0:8 41:40 54:2 73:4 106:20
+display info:
+  paint tree callbacks 216 x 196:
+    custom draw tree stage 1 item - rc 0 0 216 196 -> 0
+    notify tree TVN_GETDISPINFOA item cb mask 1
+    notify tree TVN_GETDISPINFOA item cb mask 1
+    notify tree TVN_GETDISPINFOA item img mask 2
+    notify tree TVN_GETDISPINFOA item sel mask 20
+    notify tree TVN_GETDISPINFOA item kids mask 40
+    notify tree TVN_GETDISPINFOA item all mask 63
+    notify tree TVN_GETDISPINFOA item all mask 1
+  expand kids, the parent answering no children
+    notify tree TVN_GETDISPINFOA item kids mask 40
+  tree TVM_EXPAND 2 ptr -> 0 le=0
+expand:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    twelve: scroll 0 first r0 selection 0 count 39 visible 10
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    r8 expanded: scroll 2 first r2 selection 0 count 39 visible 10
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    r8 collapsed: scroll 2 first r2 selection 0 count 39 visible 10
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    r10 expanded: scroll 10 first r10 selection 0 count 39 visible 10
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    r10 collapsed: scroll 2 first r2 selection 0 count 39 visible 10
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    r2 expanded: scroll 2 first r2 selection 0 count 39 visible 10
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    r8 expanded again: scroll 6 first r2.3 selection 0 count 39 visible 10

@@ -45,6 +45,8 @@ mod navigate;
 mod font;
 #[cfg(test)]
 mod tests_2235;
+#[cfg(test)]
+mod tests_2305;
 use self::{items::*, layout::*, checkbox::*, paint::*};
 
 const TVI_ROOT: u32 = 0xFFFF_0000;
@@ -91,10 +93,10 @@ const TVN_SELCHANGEDA: u32 = (-402i32) as u32;
 const TVN_ITEMEXPANDINGA: u32 = (-405i32) as u32;
 const TVN_ITEMEXPANDEDA: u32 = (-406i32) as u32;
 const TVN_KEYDOWN: u32 = (-412i32) as u32;
-/// TVN_ITEMCHANGINGA and TVN_ITEMCHANGEDA (comctl32 6); a Unicode parent
-/// hears the W codes, one lower (-417, -419).
-const TVN_ITEMCHANGINGA: u32 = (-416i32) as u32;
-const TVN_ITEMCHANGEDA: u32 = (-418i32) as u32;
+/// TVN_ITEMCHANGINGW and TVN_ITEMCHANGEDW (comctl32 6): every parent
+/// hears the W codes (the A ones are -416 and -418).
+const TVN_ITEMCHANGINGW: u32 = (-417i32) as u32;
+const TVN_ITEMCHANGEDW: u32 = (-419i32) as u32;
 /// NM_TVSTATEIMAGECHANGING (comctl32 6): a check box about to toggle.
 const NM_TVSTATEIMAGECHANGING: u32 = (-24i32) as u32;
 /// TVN_GETDISPINFOA; the W code (-452) for a Unicode parent.
@@ -129,6 +131,16 @@ impl TreeItem {
     /// Its text as UTF-16, as the sorts compare it (#724).
     fn wide_text(&self) -> Vec<u16> {
         self.text.clone()
+    }
+
+    /// Whether it counts as having children (a button, cChildren): what
+    /// the parent last answered for an I_CHILDRENCALLBACK item, whatever
+    /// is under it (#2305; tv2305, "display info": "kids" with a child
+    /// and the parent answering none has no button, "hits y 59: 0:8
+    /// 19:2", TVM_GETITEM gives "children 0" and TVM_EXPAND 0); else
+    /// its cChildren or its children.
+    fn with_children(&self) -> bool {
+        self.has_children || (self.callback & TVIF_CHILDREN == 0 && !self.children.is_empty())
     }
 
     /// Make `bit` (TVIF_*) a callback, or not (#733).
@@ -204,6 +216,9 @@ pub struct TreeView {
     search: Vec<u16>,
     search_at: u64,
     search_char: u16,
+    /// The program is a comctl32 version 6 one (`version6`), as of the
+    /// last `with_tree`: its rows start 3 further right (`layout`).
+    v6: bool,
 }
 
 impl TreeView {
@@ -248,7 +263,9 @@ fn default_insert_mark() -> u32 {
 
 fn with_tree<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut TreeView) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
+    let v6 = shared.uxtheme.themed;
     let tree = shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.entry(hwnd).or_insert_with(|| TreeView { next: 1, indent: 19, ..TreeView::default() });
+    tree.v6 = v6;
     f(tree)
 }
 
@@ -406,8 +423,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 list.insert(position.unwrap_or(usize::MAX).min(list.len()), handle);
                 handle
             });
-            // A new row: the scroll bar may be due (#759).
+            // A new row: its callback text is asked for at once (#2305;
+            // tv2305, "insert cb: TVN_GETDISPINFOA item ... mask 1", an
+            // image or cChildren left to the parent not), and the scroll
+            // bar may be due (#759).
             if handle != 0 && with_tree(ctx, hwnd, |tree| shown(tree, handle)) {
+                dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
                 sync_scroll(ctx, memory, hwnd);
             }
             invalidate(ctx, hwnd);
@@ -452,9 +473,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x1104 => {
             use crate::win32::GuestMemoryAt;
             let handle = memory.read_ptr_at(at).unwrap_or(0) as u32;
-            if wparam != 0 {
-                dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
-            }
+            // (A callback text is not asked for: the label is as wide
+            // as the text the parent gave last, #2305; tv2305, "display
+            // info": "its rectangle: cb text 38 0 72 18" without a
+            // TVN_GETDISPINFO, 73 after the paint asked again.)
             let style = style(ctx, hwnd);
             let (width, _) = client_size(ctx, hwnd);
             let font = ListFont::of(ctx, hwnd);
@@ -487,8 +509,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_GETINDENT, TVM_SETINDENT
         0x1106 => with_tree(ctx, hwnd, |tree| tree.indent as u32),
         0x1107 => {
+            // (Version 5 keeps the indent at its images' width and 3:
+            // tv2305, "layout", images of 32 and TVM_SETINDENT 30 leave
+            // "indent 35"; version 6 answers 30. #2305.)
             with_tree(ctx, hwnd, |tree| {
-                tree.indent = (wparam as i32).max(8);
+                let least = if !tree.v6 && tree.normal_images != 0 { tree.image_width + 3 } else { 8 };
+                tree.indent = (wparam as i32).max(least).max(8);
                 tree.rescan = true;
             });
             sync_scroll(ctx, memory, hwnd);
@@ -609,6 +635,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let mask = View::new_at(memory, &TVITEM, at).get32(memory, 0);
             change_state(ctx, memory, hwnd, handle, new_state, false);
             let state = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map_or(old_state, |i| i.state));
+            // (A row's text made a callback is asked for at once, #2305:
+            // tv2305, "a new text for cb: TVN_GETDISPINFOA item cb mask
+            // 1" before TVM_SETITEM answers.)
+            if mask & TVIF_TEXT != 0 && with_tree(ctx, hwnd, |tree| shown(tree, handle)) {
+                dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
+            }
             // Version 6 measures a new label (or one turned bold) with
             // NM_CUSTOMDRAW first (#1020).
             if version6(ctx) && (mask & TVIF_TEXT != 0 || (old_state ^ state) & TVIS_BOLD != 0) {
@@ -794,9 +826,18 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             0
         }
         // WM_CREATE: the tree's own font (#2235, `font`).
+        // The parent is asked WM_NOTIFYFORMAT (NF_QUERY) as the tree is
+        // made, in both versions (#2305; tv2222: "create tree
+        // SysTreeView32 ..., WM_NOTIFYFORMAT from <SysTreeView32>
+        // NF_QUERY").
         0x0001 => {
             font::own_font(ctx, hwnd);
-            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+            let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            if parent != 0 {
+                user::send(ctx, memory, parent, 0x0055, hwnd, 3);
+            }
+            result
         }
         // (The tree deletes its own font as it takes another and makes
         // it again for none.)
@@ -814,7 +855,16 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             paint(ctx, memory, hwnd);
             0
         }
-        user::WM_ERASEBKGND => 1,
+        // (Version 5 asks its parent for the brush here too, as it does
+        // in its paint, which fills with it: tv2305, "colours",
+        // "WM_CTLCOLOREDIT from tree" twice for WM_ERASEBKGND and
+        // WM_PRINTCLIENT; #2305.)
+        user::WM_ERASEBKGND => {
+            if with_tree(ctx, hwnd, |tree| !tree.v6 && tree.bk_color.is_none()) {
+                crate::win32::controls::control_colors(ctx, memory, hwnd, 0x0133, wparam);
+            }
+            1
+        }
         // WM_VSCROLL: lines, pages, the thumb.
         0x0115 => {
             let top = with_tree(ctx, hwnd, |tree| tree.top as i64);
@@ -886,10 +936,14 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             // click 30 27: NM_CLICK, NM_SETFOCUS", "tree left click 11
             // 99: NM_CLICK, TVN_ITEMEXPANDINGA").
             let answer = notify(ctx, memory, hwnd, NM_CLICK, 0, 0, 0);
-            user::set_focus(ctx, memory, hwnd);
+            // (A button expands before the tree takes the focus, #2305:
+            // tv2305, "tree left click 9 153: NM_CLICK,
+            // TVN_ITEMEXPANDINGA, TVN_ITEMEXPANDEDA, TVN_SELCHANGINGA
+            // action 1000, TVN_SELCHANGEDA, NM_SETFOCUS".)
             if item != 0 && flags & 0x10 != 0 {
                 expand(ctx, memory, hwnd, item, 3);
             }
+            user::set_focus(ctx, memory, hwnd);
             if item != 0 && check_box {
                 if answer == 0 {
                     toggle(ctx, memory, hwnd, item);
@@ -956,6 +1010,18 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         user::WM_SETFOCUS | user::WM_KILLFOCUS => {
             invalidate(ctx, hwnd);
+            // A tree without a selection selects its first visible item
+            // as it takes the focus, the action 0x1000, before
+            // NM_SETFOCUS (#2305; tv2305, "expand", a click on r8's
+            // button in a tree without the focus: "TVN_SELCHANGINGA
+            // action 1000 old 0 ... new r2", "TVN_SELCHANGEDA action
+            // 1000", "NM_SETFOCUS", in both versions).
+            if msg == user::WM_SETFOCUS {
+                let first = with_tree(ctx, hwnd, |tree| if tree.selected == 0 { rows(tree).get(tree.top).map(|r| r.0) } else { None });
+                if let Some(first) = first {
+                    select(ctx, memory, hwnd, first, 0x1000);
+                }
+            }
             focus::tell_focus(ctx, memory, hwnd, msg == user::WM_SETFOCUS);
             0
         }

@@ -29,9 +29,11 @@ fn lines_join_the_rows_dotted_as_on_windows() {
     for y in 16..58 {
         assert_eq!(at(&s, 9, y), if y % 2 == 0 { line } else { white }, "x 9, y {y}");
     }
-    // B's line in: x 19 to 9, on odd x, at y 58; nothing below.
+    // B's line in: from x 9 to short of 19, on odd x, at y 58 (#2305:
+    // tv2305's "check boxes", a column 28..38, dots at 28 to 36 and none
+    // at 38); nothing below.
     for x in 8..22 {
-        assert_eq!(at(&s, x, 58), if (9..=19).contains(&x) && x % 2 == 1 { line } else { white }, "B's row, x {x}");
+        assert_eq!(at(&s, x, 58), if (9..19).contains(&x) && x % 2 == 1 { line } else { white }, "B's row, x {x}");
     }
     assert_eq!((at(&s, 9, 60), at(&s, 9, 62)), (white, white), "B is the last");
     // A1's: its own column (x 28) from its row's top down to A2's.
@@ -39,7 +41,7 @@ fn lines_join_the_rows_dotted_as_on_windows() {
         assert_eq!(at(&s, 28, y), if y % 2 == 0 { line } else { white }, "x 28, y {y}");
     }
     for x in 28..=38 {
-        assert_eq!(at(&s, x, 26), if x % 2 == 0 { line } else { white }, "A1's row, x {x}");
+        assert_eq!(at(&s, x, 26), if x % 2 == 0 && x < 38 { line } else { white }, "A1's row, x {x}");
     }
     // A's button over its lines: 9 x 9 at (5, 6), a minus; nothing
     // above it (the first item).
@@ -86,7 +88,8 @@ fn the_line_colour_the_indent_and_the_styles_shape_the_lines() {
     assert_eq!(at(&s, 15, 16), sys_color(17), "indent 30 without TVS_LINESATROOT");
     let s = drawn(&program, TVS_HASBUTTONS | TVS_LINESATROOT, false);
     assert_eq!((at(&s, 9, 16), at(&s, 9, 20)), (0xFFFFFF, 0xFFFFFF), "no lines");
-    assert_eq!((at(&s, 5, 4), at(&s, 13, 12), at(&s, 7, 8)), (sys_color(17), sys_color(17), 0x000000), "A's box at the row's middle");
+    // (Where it is with lines, #2305: tv2305's "buttons without lines".)
+    assert_eq!((at(&s, 5, 6), at(&s, 13, 14), at(&s, 7, 10)), (sys_color(17), sys_color(17), 0x000000), "A's box at the row's middle");
 }
 
 /// #746: TVM_SETBKCOLOR and TVM_SETTEXTCOLOR keep their colours,

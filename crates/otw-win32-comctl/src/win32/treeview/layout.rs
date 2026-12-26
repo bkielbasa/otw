@@ -46,10 +46,16 @@ pub(super) fn lines_at_root(style: u32) -> bool {
 /// program set a state image list (#970: "TVS_HASLINES | TVS_LINESATROOT
 /// | TVS_HASBUTTONS | TVS_CHECKBOXES", the label at 35, the check box's
 /// TVHT_ONITEMSTATEICON from 19).
+///
+/// Version 6 starts every row 3 further right (#2305; tv2222 and
+/// tv2305, run 51851142525 and the "layout" section's: the first label
+/// at 22 where version 5 has it at 19, with images at 41 for 38, a child's
+/// at 60 for 57; TVM_HITTEST along the row "0:8 3:10 22:2 41:4" for
+/// version 5's "0:10 19:2 38:4"), and its own check boxes are 13 wide.
 pub(super) fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     let root_offset = i32::from(lines_at_root(style));
     // (Scrolled sideways, the rows start left of the client area, #899.)
-    let base = (depth + root_offset) * tree.indent - tree.left;
+    let base = (depth + root_offset) * tree.indent - tree.left + if tree.v6 { V6_MARGIN } else { 0 };
     let button = base - tree.indent;
     let width = |known: i32| if known > 0 { known } else { 16 };
     let mut x = base;
@@ -64,13 +70,16 @@ pub(super) fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32,
     (button, state, image, x)
 }
 
+/// What version 6 leaves free left of every row.
+pub(super) const V6_MARGIN: i32 = 3;
+
 /// The width a row keeps for its state image: its list's images', but
 /// 16 for a TVS_CHECKBOXES tree's own check boxes (version 6's are 13
-/// wide, drawn 3 in, #984) or while it has none yet.
+/// wide after its margin of 3, #984) or while it has none yet.
 pub(super) fn state_slot(tree: &TreeView, style: u32) -> i32 {
     let own = tree.state_images == 0 || tree.state_images == tree.own_states;
     if style & TVS_CHECKBOXES != 0 && own {
-        CHECK_SLOT
+        if tree.v6 { CHECK_SLOT - V6_MARGIN } else { CHECK_SLOT }
     } else if tree.state_width > 0 {
         tree.state_width
     } else {
@@ -152,9 +161,13 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     }
     let font = ListFont::of(ctx, hwnd);
     let row_height = item_height(ctx, hwnd);
-    // The label's width is its text's: the parent's, for a callback.
+    // The parent is asked whether the row's item has children, each
+    // time, and nothing else: the label is as wide as its text last
+    // asked for (#2305; tv2305, "display info": "hits y 59: TVN_GETDISPINFOA
+    // item kids mask 40" for every point, none for the callback text of
+    // "cb").
     if let Some(handle) = with_tree(ctx, hwnd, |tree| rows(tree).get((y / row_height) as usize + tree.top).map(|r| r.0)) {
-        dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
+        dispinfo(ctx, memory, hwnd, handle, TVIF_CHILDREN);
     }
     // (The label measured with the tree let go: linking fonts reads the
     // shared state.)
@@ -165,8 +178,16 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         let item = &tree.items[&handle];
         // A button: TVS_HASBUTTONS, an item with children, not a top
         // item without lines at the root.
-        let button = style & TVS_HASBUTTONS != 0 && (item.has_children || !item.children.is_empty()) && (depth > 0 || lines_at_root(style));
-        Some((handle, layout(tree, style, depth), item.text.clone(), button))
+        let button = style & TVS_HASBUTTONS != 0 && item.with_children() && (depth > 0 || lines_at_root(style));
+        let mut parts = layout(tree, style, depth);
+        // Version 6 with an image list: the button answers only as far
+        // left of the row's parts as an image is wide (#2305; tv2305,
+        // "layout": "0:8 3:10 22:4" without images, "0:8 6:10 22:2" with
+        // images of 16, "0:8 17:10 33:2" with an indent of 30).
+        if tree.v6 && tree.normal_images != 0 && tree.image_width > 0 {
+            parts.0 = parts.0.max(parts.0 + tree.indent - tree.image_width);
+        }
+        Some((handle, parts, item.text.clone(), button))
     });
     let Some((handle, (button, state, image, text), label, has_button)) = found else {
         return (0, 0x1);
@@ -180,11 +201,9 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     // leaf "0:8 38:4 65:20"; with images of 16 and state images of 16
     // "0:10 19:40 35:2 54:4 84:20".
     let label_end = text + label_width(ctx, hwnd, handle, &label, &font) + 4;
-    // Version 6's check box tree: the row's own parts left of the image
-    // answer 3 further right (tree984: "0:8 3:10 22:40 35:4" where
-    // version 5 has "0:10 19:40 35:4", #984).
-    let shift = if style & TVS_CHECKBOXES != 0 && version6(ctx) && with_tree(ctx, hwnd, |tree| tree.state_images == 0 || tree.state_images == tree.own_states) { CHECK_SLOT - 13 } else { 0 };
-    let (button, state) = (button + shift, state + shift);
+    // (Version 6's rows are 3 further right, `layout`: tree984's check
+    // box tree "0:8 3:10 22:40 35:4" where version 5 has "0:10 19:40
+    // 35:4", #984.)
     let flags = if x < state {
         if has_button && x >= button {
             0x10 // TVHT_ONITEMBUTTON

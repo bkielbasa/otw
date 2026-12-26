@@ -191,10 +191,12 @@ pub(super) fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
 /// TVN_ITEMCHANGING (`changing`) or TVN_ITEMCHANGED: NMTVITEMCHANGE
 /// { NMHDR, uChanged TVIF_STATE, hItem, uStateNew, uStateOld, lParam }.
 fn item_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, (old, new): (u32, u32), changing: bool) -> u32 {
-    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-    let wide = crate::win32::controls::notifies_wide(ctx, parent);
-    let code = if changing { TVN_ITEMCHANGINGA } else { TVN_ITEMCHANGEDA };
-    let code = if wide { code.wrapping_sub(1) } else { code };
+    // The W codes whatever the parent: an ANSI one hears them too
+    // (#2305; tv2222 version 6, whose parent is made by CreateWindowExA
+    // and answers WM_NOTIFYFORMAT NFR_ANSI: "notify tree
+    // TVN_ITEMCHANGINGW changed 8 item child2 new 2 old 0 lparam 302"
+    // between TVN_SELCHANGINGA and TVN_SELCHANGEDA).
+    let code = if changing { TVN_ITEMCHANGINGW } else { TVN_ITEMCHANGEDW };
     let lparam = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map_or(0, |i| i.lparam));
     let x64 = memory.ptr_size() == 8;
     notify_with(ctx, memory, hwnd, code, if x64 { 56 } else { 32 }, |memory, block, at| {
