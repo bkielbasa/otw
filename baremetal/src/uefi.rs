@@ -72,6 +72,91 @@ pub struct Time {
 pub struct RuntimeServices {
     pub header: TableHeader,
     pub get_time: unsafe extern "efiapi" fn(*mut Time, *mut c_void) -> Status,
+    set_time: usize,
+    get_wakeup_time: usize,
+    set_wakeup_time: usize,
+    set_virtual_address_map: usize,
+    convert_pointer: usize,
+    /// (name, vendor, attributes out, size in and out, data)
+    pub get_variable: unsafe extern "efiapi" fn(*const u16, *const Guid, *mut u32, *mut usize, *mut c_void) -> Status,
+    get_next_variable_name: usize,
+    /// (name, vendor, attributes, size, data)
+    pub set_variable: unsafe extern "efiapi" fn(*const u16, *const Guid, u32, usize, *const c_void) -> Status,
+}
+
+/// EFI_GLOBAL_VARIABLE: the vendor of `Boot####` and `BootOrder`.
+pub const GLOBAL_VARIABLE_GUID: Guid = Guid(0x8be4df61, 0x93ca, 0x11d2, [0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c]);
+/// EFI_NOT_FOUND: the high bit and 14.
+const NOT_FOUND: Status = 1 << (usize::BITS - 1) | 14;
+
+/// Read the firmware's global variable `name` into `buffer`, before
+/// ExitBootServices: `Ok(Some(bytes))`, `Ok(None)` when there is no such
+/// variable, `Err` when it cannot be read (or does not fit).
+pub unsafe fn global_variable(system: *mut SystemTable, name: &str, buffer: &mut [u8]) -> Result<Option<usize>, Status> {
+    let runtime = (*system).runtime_services;
+    if runtime.is_null() {
+        return Err(1);
+    }
+    let name = wide_path(name);
+    let mut size = buffer.len();
+    match ((*runtime).get_variable)(name.as_ptr(), &GLOBAL_VARIABLE_GUID, core::ptr::null_mut(), &mut size, buffer.as_mut_ptr() as *mut c_void) {
+        SUCCESS if size <= buffer.len() => Ok(Some(size)),
+        NOT_FOUND => Ok(None),
+        status => Err(status.max(1)),
+    }
+}
+
+/// Write the firmware's global variable `name` with `attributes`, before
+/// ExitBootServices (the kernel calls no firmware service after).
+pub unsafe fn set_global_variable(system: *mut SystemTable, name: &str, attributes: u32, data: &[u8]) -> Status {
+    let runtime = (*system).runtime_services;
+    if runtime.is_null() {
+        return 1;
+    }
+    let name = wide_path(name);
+    ((*runtime).set_variable)(name.as_ptr(), &GLOBAL_VARIABLE_GUID, attributes, data.len(), data.as_ptr() as *const c_void)
+}
+
+/// Whether the firmware has a file system on the GPT partition `guid`
+/// (the partition is in this computer, and a firmware can start a file
+/// from it): looked for among the handles with a file system, by their
+/// device paths.
+#[cfg(not(test))]
+pub unsafe fn partition_there(system: *mut SystemTable, guid: &[u8; 16]) -> bool {
+    const BY_PROTOCOL: u32 = 2;
+    let boot = (*system).boot_services;
+    let mut count = 0usize;
+    let mut handles: *mut Handle = core::ptr::null_mut();
+    if ((*boot).locate_handle_buffer)(BY_PROTOCOL, &SIMPLE_FILE_SYSTEM_GUID, core::ptr::null_mut(), &mut count, &mut handles) != SUCCESS || handles.is_null() {
+        return false;
+    }
+    let mut there = false;
+    for i in 0..count {
+        let mut path: *mut c_void = core::ptr::null_mut();
+        if ((*boot).handle_protocol)(*handles.add(i), &DEVICE_PATH_GUID, &mut path) != SUCCESS || path.is_null() {
+            continue;
+        }
+        // The nodes up to the end node, at most 1 KiB.
+        let start = path as *const u8;
+        let mut length = 0usize;
+        while length + 4 <= 1024 {
+            let kind = *start.add(length);
+            let node = core::ptr::read_unaligned(start.add(length + 2) as *const u16) as usize;
+            if node < 4 || length + node > 1024 {
+                break;
+            }
+            length += node;
+            if kind == 0x7F {
+                break;
+            }
+        }
+        if otw_vm::filesystem::device_path_partition(core::slice::from_raw_parts(start, length)) == Some(*guid) {
+            there = true;
+            break;
+        }
+    }
+    let _ = ((*boot).free_pool)(handles as *mut c_void);
+    there
 }
 
 #[repr(C)]
@@ -645,6 +730,9 @@ mod tests {
     fn uefi_table_and_time_layouts_match_spec() {
         assert_eq!(size_of::<Time>(), 16);
         assert_eq!(offset_of!(RuntimeServices, get_time), 24);
+        // (UEFI 2.10, 4.5.1: GetVariable and SetVariable, #2274.)
+        assert_eq!(offset_of!(RuntimeServices, get_variable), 72);
+        assert_eq!(offset_of!(RuntimeServices, set_variable), 88);
         assert_eq!(offset_of!(BootServices, connect_controller), 264);
         assert_eq!(offset_of!(BootServices, locate_handle_buffer), 312);
         assert_eq!(offset_of!(BootServices, locate_protocol), 320);
@@ -756,7 +844,20 @@ mod tests {
         let hdr2 = TableHeader { signature: 0, revision: 0, header_size: 0, crc32: 0, reserved: 0 };
         let hdr3 = TableHeader { signature: 0, revision: 0, header_size: 0, crc32: 0, reserved: 0 };
 
-        let mut runtime = RuntimeServices { header: hdr, get_time: fake_get_time };
+        unsafe extern "efiapi" fn stub_get_variable(_: *const u16, _: *const Guid, _: *mut u32, _: *mut usize, _: *mut c_void) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_set_variable(_: *const u16, _: *const Guid, _: u32, _: usize, _: *const c_void) -> Status { 1 }
+        let mut runtime = RuntimeServices {
+            header: hdr,
+            get_time: fake_get_time,
+            set_time: 0,
+            get_wakeup_time: 0,
+            set_wakeup_time: 0,
+            set_virtual_address_map: 0,
+            convert_pointer: 0,
+            get_variable: stub_get_variable,
+            get_next_variable_name: 0,
+            set_variable: stub_set_variable,
+        };
         let mut boot = BootServices {
             header: hdr2,
             raise_tpl: 0,

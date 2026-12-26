@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::copy::CopyError;
+use super::boot_entry;
 use super::device::BlockDevice;
 use super::gpt::*;
 use super::mkfs;
@@ -140,7 +141,7 @@ fn an_empty_disk_gets_both_partitions_every_file_and_a_sound_table() {
     .unwrap();
     assert_eq!(stages, [Stage::Checking, Stage::Formatting, Stage::CopyingBootFiles, Stage::CopyingDriveC, Stage::CheckingCopy, Stage::WritingTable]);
     let total: usize = BOOT_FILES.iter().chain(&DRIVE_C_FILES).map(|file| file.2).sum();
-    assert_eq!(done, Done { files: 9, bytes: total as u64 });
+    assert_eq!(done, Done { files: 9, bytes: total as u64, asked_here: true });
 
     assert_eq!(inspect(&*disk), Layout::Gpt(plan.table.clone(), Backup::Sound));
     let (esp, drive_c) = (mounted(&disk, plan.esp), mounted(&disk, plan.drive_c));
@@ -214,9 +215,58 @@ fn the_boot_partitions_update_state_stays_behind() {
     let disk = Arc::new(MemDisk::new(2 * GIB, 512));
     let plan = planned(&disk, Mode::WholeDisk, &running);
     assert_eq!(run(&disk, &plan, &running).unwrap().files, 9);
-    let names: Vec<String> = mounted(&disk, plan.esp).list("EFI/OTW").unwrap().into_iter().map(|e| e.name).filter(|name| !name.starts_with('.')).collect();
-    assert_eq!(names, ["KERNEL.SYM", "SCALE.TXT"]);
+    let mut names: Vec<String> = mounted(&disk, plan.esp).list("EFI/OTW").unwrap().into_iter().map(|e| e.name).filter(|name| !name.starts_with('.')).collect();
+    names.sort();
+    // (And the new system's own request for a boot entry, #2274.)
+    assert_eq!(names, ["ENTRY.TXT", "KERNEL.SYM", "SCALE.TXT"]);
+    assert!(not_copied("efi/otw/entry.txt"), "an earlier install's request is the stick's own");
     assert!(not_copied("efi/otw/staged.efi") && not_copied(boot::MARKER) && !not_copied(boot::BOOT_FILE) && !not_copied(boot::KERNEL_SYM));
+}
+
+#[test]
+fn both_boot_partitions_are_left_the_request_for_a_boot_entry() {
+    // (#2274) Whichever kernel starts next makes the entry: the new
+    // system's and the stick's are asked the same.
+    let running = running();
+    let disk = windows_disk();
+    let mut plan = planned(&disk, Mode::FreeSpace, &running);
+    assert!(!plan.start_first, "beside another system OTW is not first unless the user says so");
+    plan.start_first = true;
+    let request = entry_request(&plan).unwrap();
+    // The new boot partition: the table's fifth, by its own GUID, where
+    // it lies; the kernel at the path OTW's updater keeps it.
+    let (slot, entry) = plan.table.partitions().into_iter().find(|(_, e)| e.name == "OTW").unwrap();
+    assert_eq!((request.number, request.partition, request.start, request.sectors), (slot as u32 + 1, entry.unique_guid, plan.esp.first, 524_288));
+    assert_eq!((request.number, request.path(), request.start_first), (5, "\\EFI\\BOOT\\BOOTX64.EFI", true));
+
+    assert!(run(&disk, &plan, &running).unwrap().asked_here);
+    let on_disk = mounted(&disk, plan.esp).read_file(boot_entry::REQUEST_FILE).unwrap();
+    assert_eq!(boot_entry::Request::parse(&on_disk), Some(request));
+    assert_eq!(running.esp.read_file(boot_entry::REQUEST_FILE).unwrap(), on_disk);
+    // The whole disk: first by default; the table's first partition.
+    let empty = Arc::new(MemDisk::new(2 * GIB, 512));
+    let whole = planned(&empty, Mode::WholeDisk, &running);
+    let request = entry_request(&whole).unwrap();
+    assert_eq!((request.number, request.start, request.start_first), (1, 2048, true));
+    // The stick's request from the install before is not copied: the
+    // new disk has its own.
+    run(&empty, &whole, &running).unwrap();
+    assert_eq!(boot_entry::Request::parse(&mounted(&empty, whole.esp).read_file(boot_entry::REQUEST_FILE).unwrap()), Some(request));
+    assert_eq!(boot_entry::Request::parse(&running.esp.read_file(boot_entry::REQUEST_FILE).unwrap()), Some(request));
+}
+
+#[test]
+fn an_install_that_does_not_finish_leaves_no_request_where_otw_runs() {
+    let running = running();
+    let disk = Arc::new(MemDisk::new(2 * GIB, 512));
+    let plan = planned(&disk, Mode::WholeDisk, &running);
+    // Stopped while it copies; and a disk that fails in the table.
+    let stopped = install(disk.clone(), &plan, &running.source(), (1, 2), &uncached, &mut |progress| progress.stage != Stage::CopyingDriveC);
+    assert_eq!(stopped, Err(Failure::Copy(CopyError::Cancelled)));
+    assert!(running.esp.entry(boot_entry::REQUEST_FILE).is_err());
+    disk.fail_write(1);
+    assert!(run(&disk, &plan, &running).is_err());
+    assert!(running.esp.entry(boot_entry::REQUEST_FILE).is_err(), "a request for a partition no table names");
 }
 
 #[test]

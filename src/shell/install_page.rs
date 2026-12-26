@@ -3,7 +3,8 @@
 //! whether OTW takes all of it or its free space; read what will be
 //! erased, kept and made (typing ERASE where something is lost; asked
 //! once more, by name, about drives of this OTW that are on the disk and
-//! are closed first, #2275); watch it copy; restart.
+//! are closed first, #2275; a switch says whether OTW is first among
+//! the systems the computer starts, #2274); watch it copy; restart.
 //!
 //! The page decides nothing about disks itself: the plan and every
 //! refusal are `crate::install::plan`'s, the install is the host's (the
@@ -44,8 +45,11 @@ pub struct Survey {
 pub enum Status {
     Idle,
     Running { stage: Stage, done: u64, total: u64 },
-    /// Installed: what was copied, to which disk, which way.
-    Done { files: u64, bytes: u64, disk: String, mode: Mode },
+    /// Installed: what was copied, to which disk, which way; whether
+    /// OTW is to be first among the systems the computer starts, and
+    /// whether the system that runs was left the request for the boot
+    /// entry too (#2274).
+    Done { files: u64, bytes: u64, disk: String, mode: Mode, start_first: bool, asked_here: bool },
     Failed(String),
 }
 
@@ -95,6 +99,8 @@ pub enum Hit {
     Back,
     /// The box ERASE is typed in.
     Confirm,
+    /// The switch: OTW first among the systems the computer starts.
+    StartFirst,
 }
 
 pub struct Page {
@@ -229,6 +235,13 @@ impl Page {
         Rect::sized(self.left() + 250, self.buttons_top() - 12 - form::FIELD_H, 120, form::FIELD_H)
     }
 
+    /// The switch in the summary, above the buttons (and above the box
+    /// ERASE is typed in).
+    pub fn start_first_rect(&self) -> Rect {
+        let below = if self.typed() { self.confirm_rect().top } else { self.buttons_top() };
+        form::switch_rect(self.left(), below - 10 - form::SWITCH_H, boot::START_FIRST)
+    }
+
     fn typed(&self) -> bool {
         self.step == Step::Summary && self.plan.as_ref().is_some_and(|plan| plan.typed_confirmation)
     }
@@ -245,6 +258,7 @@ impl Page {
                 .or_else(|| [Mode::WholeDisk, Mode::FreeSpace].into_iter().find(|&mode| self.mode_rect(mode).contains(x, y)).map(Hit::Mode)),
             Step::Summary | Step::CloseDrives if self.back_rect().contains(x, y) => Some(Hit::Back),
             Step::Summary if self.typed() && self.confirm_rect().contains(x, y) => Some(Hit::Confirm),
+            Step::Summary if self.start_first_rect().contains(x, y) => Some(Hit::StartFirst),
             _ => None,
         }
     }
@@ -335,6 +349,11 @@ impl Page {
                 self.step = Step::Choose;
             }
             Hit::Confirm => {}
+            Hit::StartFirst => {
+                if let Some(plan) = self.plan.as_mut() {
+                    plan.start_first = !plan.start_first;
+                }
+            }
         }
         Outcome::Redraw
     }
@@ -462,7 +481,7 @@ impl Page {
         lines.push(("OTW makes:".into(), false));
         lines.extend(plan.made.iter().map(|line| (format!("  {line}"), false)));
         lines.push((String::new(), false));
-        lines.extend(boot::after_install(plan.mode).into_iter().map(|line| (line, false)));
+        lines.extend(boot::after_install(plan.mode, plan.start_first).into_iter().map(|line| (line, false)));
         lines
     }
 
@@ -486,11 +505,11 @@ impl Page {
 
     /// What the last page says.
     pub fn done_lines(&self) -> Vec<(String, bool)> {
-        let Status::Done { files, bytes, disk, mode } = &self.status else {
+        let Status::Done { files, bytes, disk, mode, start_first, asked_here } = &self.status else {
             return Vec::new();
         };
         let mut lines = vec![(format!("OTW is installed on {disk}."), false), (format!("{files} files ({}) were copied and read back from the disk.", size_text(*bytes)), false), (String::new(), false)];
-        lines.extend(boot::restart_steps(*mode).into_iter().map(|line| (line, false)));
+        lines.extend(boot::restart_steps(*mode, *start_first, *asked_here).into_iter().map(|line| (line, false)));
         lines
     }
 
@@ -551,8 +570,9 @@ impl Page {
                 self.paint_lines(p, self.mode_rect(Mode::WholeDisk).bottom + 12, buttons, &[(note, refused)]);
             }
             Step::Summary => {
-                let bottom = if self.typed() { self.confirm_rect().top - 8 } else { buttons };
-                self.paint_lines(p, body, bottom, &self.summary_lines());
+                let switch = self.start_first_rect();
+                self.paint_lines(p, body, switch.top - 8, &self.summary_lines());
+                form::switch(p, switch, self.plan.as_ref().is_some_and(|plan| plan.start_first), true, boot::START_FIRST);
                 if self.typed() {
                     let field = self.confirm_rect();
                     p.utext(left, field.top + 5, &format!("Type {CONFIRM_WORD} to erase the disk:"), theme::error(), true);

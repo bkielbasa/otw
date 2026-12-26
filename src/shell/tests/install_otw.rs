@@ -285,7 +285,7 @@ fn the_install_is_followed_to_its_end_and_then_restarts() {
     press_main(&mut page, &host);
     assert_eq!(kernel.stops.get(), 1);
 
-    *kernel.status.borrow_mut() = Some(Status::Done { files: 1234, bytes: 3 << 30, disk: "Spare SSD 64GB".into(), mode: Mode::WholeDisk });
+    *kernel.status.borrow_mut() = Some(Status::Done { files: 1234, bytes: 3 << 30, disk: "Spare SSD 64GB".into(), mode: Mode::WholeDisk, start_first: true, asked_here: true });
     assert!(page.tick(Some(&host)));
     assert_eq!(page.step, Step::Done);
     let lines: Vec<String> = page.done_lines().into_iter().map(|(line, _)| line).collect();
@@ -318,6 +318,50 @@ fn a_failed_install_says_why_and_goes_back_to_the_disks() {
     // Opened while an install runs: it is shown, not the list.
     *kernel.status.borrow_mut() = Some(Status::Running { stage: Stage::CheckingCopy, done: 5, total: 10 });
     assert_eq!(self::page(&host).step, Step::Running);
+}
+
+#[test]
+fn a_switch_says_whether_otw_starts_first_on_for_the_whole_disk_off_beside_another_system() {
+    // (#2274)
+    let (host, kernel) = host();
+    let mut page = page(&host);
+    let flip = |page: &mut Page| {
+        let at = page.start_first_rect();
+        page.click(at.left + 2, at.top + 2, Some(&host))
+    };
+    // Beside Windows: off, and the summary says who starts first.
+    choose(&mut page, &host, 2, Mode::FreeSpace);
+    press_main(&mut page, &host);
+    assert!(!page.plan.as_ref().unwrap().start_first);
+    let says = |page: &Page, what: &str| page.summary_lines().iter().any(|(line, _)| line.contains(what));
+    assert!(says(&page, "as \"OTW\", after the ones that are there") && says(&page, "The other system keeps starting first"));
+    assert_eq!(flip(&mut page), Outcome::Redraw);
+    assert!(page.plan.as_ref().unwrap().start_first);
+    assert!(says(&page, "as \"OTW\", first in it") && says(&page, "The computer then starts OTW") && !says(&page, "keeps starting first"));
+    press_main(&mut page, &host);
+    assert!(kernel.started.borrow()[0].start_first, "the kernel is given what was chosen");
+    // What is said at the end follows it.
+    *kernel.status.borrow_mut() = Some(Status::Done { files: 9, bytes: 1 << 30, disk: "Laptop NVMe 256GB".into(), mode: Mode::FreeSpace, start_first: true, asked_here: true });
+    page.tick(Some(&host));
+    let lines: Vec<String> = page.done_lines().into_iter().map(|(line, _)| line).collect();
+    assert!(lines[3].contains("with the USB disk left in") && lines[4].ends_with("The computer then starts OTW by itself."), "{lines:?}");
+
+    // The whole disk: on; it can be turned off, above the box for the
+    // word, which still has the keyboard.
+    let (host, kernel) = self::host();
+    let mut page = self::page(&host);
+    choose(&mut page, &host, 2, Mode::WholeDisk);
+    press_main(&mut page, &host);
+    assert!(page.plan.as_ref().unwrap().start_first);
+    assert!(page.start_first_rect().bottom <= page.confirm_rect().top);
+    let at = page.start_first_rect();
+    page.click(at.left + 2, at.top + 2, Some(&host));
+    assert!(!page.plan.as_ref().unwrap().start_first);
+    type_in(&mut page, &host, "ERASE");
+    press_main(&mut page, &host);
+    assert!(!kernel.started.borrow()[0].start_first);
+    // Not a switch of any other step.
+    assert_eq!(page.hit(at.left + 2, at.top + 2), None);
 }
 
 /// The laptop's Windows partition is open as D: of the running OTW.
@@ -474,7 +518,7 @@ fn settings_has_the_page_and_the_desktop_offers_it_once() {
     press(&mut f.shell, Key::Enter);
     assert_eq!(f.shell.install_page().unwrap().step, Step::Running);
     assert_eq!(kernel.started.borrow().len(), 1);
-    *kernel.status.borrow_mut() = Some(Status::Done { files: 9, bytes: 1 << 30, disk: "Spare SSD 64GB".into(), mode: Mode::WholeDisk });
+    *kernel.status.borrow_mut() = Some(Status::Done { files: 9, bytes: 1 << 30, disk: "Spare SSD 64GB".into(), mode: Mode::WholeDisk, start_first: true, asked_here: true });
     f.shell.poll_prompts();
     assert_eq!(f.shell.install_page().unwrap().step, Step::Done);
     let _ = paint_top(&f.shell);

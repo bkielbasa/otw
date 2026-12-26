@@ -178,6 +178,10 @@ pub struct Plan {
     /// (the whole of a disk whose partitions are open as drives): the
     /// user is asked about them once more, by name.
     pub closes: Vec<u8>,
+    /// Whether OTW is put first in the firmware's order of systems to
+    /// start (`boot_entry`). The user's to change in the summary; as
+    /// planned, yes for the whole disk and no beside another system.
+    pub start_first: bool,
 }
 
 /// Drives by their letters, as a sentence names them: "drive D:",
@@ -360,6 +364,7 @@ pub fn plan(disks: &[Disk], index: usize, mode: Mode, needs: &Needs, guids: &mut
         table,
         typed_confirmation: mode == Mode::WholeDisk && (disk.layout != Layout::Empty || !closes.is_empty()),
         closes,
+        start_first: mode == Mode::WholeDisk,
         erased,
         kept,
         made,

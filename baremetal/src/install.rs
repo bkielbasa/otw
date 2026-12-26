@@ -250,11 +250,17 @@ pub fn start(plan: Plan) -> Result<(), String> {
         let name = disk.name();
         let outcome = carry_out(disk, &plan);
         match &outcome {
-            Ok(done) => crate::log!("OTW kernel: OTW is installed on {name}: {} files, {} bytes", done.files, done.bytes),
+            Ok(done) => crate::log!(
+                "OTW kernel: OTW is installed on {name}: {} files, {} bytes; its boot entry is asked for on the new boot partition{} ({})",
+                done.files,
+                done.bytes,
+                if done.asked_here { " and on the one OTW was started from" } else { " only" },
+                if plan.start_first { "first in the boot order" } else { "after the entries there" }
+            ),
             Err(why) => crate::log!("OTW kernel: OTW was not installed on {name}: {why}"),
         }
         *STATUS.lock() = match outcome {
-            Ok(done) => Status::Done { files: done.files, bytes: done.bytes, disk: name, mode: plan.mode },
+            Ok(done) => Status::Done { files: done.files, bytes: done.bytes, disk: name, mode: plan.mode, start_first: plan.start_first, asked_here: done.asked_here },
             Err(why) => Status::Failed(why),
         };
         RUNNING.store(false, Ordering::SeqCst);

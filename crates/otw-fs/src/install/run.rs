@@ -11,7 +11,11 @@
 //!    then the primary copy's entries, its header, and the protective
 //!    MBR last, the disk flushed between each. Cut off anywhere, the
 //!    disk has its old table or the new one whole (`run_tests.rs` cuts
-//!    after every sector).
+//!    after every sector);
+//! 5. a request for the firmware's boot entry (`boot_entry`) is left on
+//!    the new boot partition (with the files, before the table) and,
+//!    once the table stands, on the one the running system was started
+//!    from: the kernel that starts next makes the entry.
 //!
 //! Until step 4 the disk's old table stands. After a whole-disk install
 //! that failed or was stopped, the old partitions are still listed but
@@ -25,13 +29,14 @@ use crate::platform::prelude::*;
 
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
 
+use super::boot_entry::{self, kernel_place, Request, REQUEST_FILE};
 use super::copy::{copy_tree, tree_bytes, verify, CopyError};
 use super::device::BlockDevice;
 use super::gpt::{inspect, Backup, Layout, BASIC_DATA_TYPE, ENTRY_SIZE, ESP_TYPE};
 use super::mkfs;
 use super::plan::{Mode, Needs, Plan, Span, DRIVE_C_NAME, ESP_NAME, MIB};
 use super::volume::{Fence, SpanVolume};
-use crate::fat32::{Fat32FileSystem, Volume};
+use crate::fat32::{Fat32Error, Fat32FileSystem, Volume};
 use crate::update::{boot, failed};
 
 /// What the install is doing.
@@ -96,6 +101,32 @@ impl Failure {
 pub struct Done {
     pub files: u64,
     pub bytes: u64,
+    /// Whether the request for a boot entry is also on the partition
+    /// the running system was started from: its next start makes the
+    /// entry. (The new boot partition always has it.)
+    pub asked_here: bool,
+}
+
+/// The request for the firmware's boot entry of `plan`'s new boot
+/// partition (`boot_entry`): the kernel's file on it, and whether OTW
+/// goes first.
+pub fn entry_request(plan: &Plan) -> Option<Request> {
+    let partitions = plan.table.partitions();
+    let (slot, entry) = partitions.iter().find(|(_, entry)| entry.first == plan.esp.first && entry.last == plan.esp.last)?;
+    // The partition is OTW's own: its kernel is the file a firmware
+    // tries by itself, and the entry names that file.
+    let place = kernel_place(true, false, boot::BOOT_FILE);
+    Request::new(entry.unique_guid, *slot as u32 + 1, plan.esp.first, plan.esp.sectors(), &format!("\\{}", place.kernel.replace('/', "\\")), plan.start_first)
+}
+
+/// Leave `request` on the boot partition `esp` for its next start.
+fn leave_request(esp: &Fat32FileSystem, request: &Request) -> Result<(), Fat32Error> {
+    let folders: Vec<&str> = REQUEST_FILE.split('/').collect();
+    for depth in 1..folders.len() {
+        // (There already, most often.)
+        let _ = esp.create_dir(&folders[..depth].join("/"));
+    }
+    esp.write_file(REQUEST_FILE, request.text().as_bytes())
 }
 
 /// The running system: the partition it was started from, and drive C:.
@@ -107,8 +138,10 @@ pub struct Source<'a> {
 /// The files of the boot partition that are the running system's own
 /// state and no part of a new one: an update's staged kernel and its
 /// trial, the kernel before (a second name of the kernel's clusters),
-/// what an update left to say.
-const NOT_COPIED: [&str; 10] = [boot::STAGED, "EFI/OTW/STAGED.NEW", boot::MARKER, boot::TRIAL, boot::PREVIOUS, boot::STAGED_SYM, boot::PREVIOUS_SYM, boot::REFUSED, boot::NOTICE, failed::FILE];
+/// what an update left to say, an earlier install's request for a boot
+/// entry.
+const NOT_COPIED: [&str; 11] =
+    [boot::STAGED, "EFI/OTW/STAGED.NEW", boot::MARKER, boot::TRIAL, boot::PREVIOUS, boot::STAGED_SYM, boot::PREVIOUS_SYM, boot::REFUSED, boot::NOTICE, failed::FILE, boot_entry::REQUEST_FILE];
 
 /// Whether `path` of the boot partition stays behind.
 pub fn not_copied(path: &str) -> bool {
@@ -286,6 +319,9 @@ pub fn install(
     let mut meter = Meter { progress: &mut *progress, stage: Stage::CopyingBootFiles, done: 0, total: boot_bytes };
     let mut files = copy_tree(source.esp, esp, &not_copied, &mut |path, bytes| meter.step(path, bytes)).map_err(Failure::Copy)?;
     let boot_files = files.len();
+    // The new system asks for its own boot entry at its first start.
+    let request = entry_request(plan).ok_or(Failure::Plan("the new boot partition is not in the table"))?;
+    leave_request(esp, &request).map_err(|e| Failure::Format(format!("the request for a boot entry could not be written to the new boot partition: {e}")))?;
     let mut meter = Meter { progress: &mut *progress, stage: Stage::CopyingDriveC, done: 0, total: drive_c_bytes };
     files.extend(copy_tree(source.drive_c, drive_c, &|_| false, &mut |path, bytes| meter.step(path, bytes)).map_err(Failure::Copy)?);
     for fs in [esp, drive_c] {
@@ -299,6 +335,9 @@ pub fn install(
     for (span, files) in [(plan.esp, &files[..boot_files]), (plan.drive_c, &files[boot_files..])] {
         let read_back = Fat32FileSystem::from_volume(Arc::new(volume(span)?)).map_err(|_| Failure::Copy(CopyError::Differs("the new file system".into())))?;
         verify(&read_back, files, &mut |path, bytes| meter.step(path, bytes)).map_err(Failure::Copy)?;
+        if span == plan.esp && read_back.read_file(REQUEST_FILE).ok().as_deref() != Some(request.text().as_bytes()) {
+            return Err(Failure::Copy(CopyError::Differs(REQUEST_FILE.into())));
+        }
     }
     // The kernel is where the firmware looks for it.
     if !files[..boot_files].iter().any(|file| file.path.eq_ignore_ascii_case(boot::BOOT_FILE) && file.size > 0) {
@@ -311,5 +350,10 @@ pub fn install(
     if inspect(&*device) != Layout::Gpt(plan.table.clone(), Backup::Sound) {
         return Err(Failure::TableDiffers);
     }
-    Ok(Done { files: files.len() as u64, bytes: total })
+    // The running system asks too, at its next start: whichever of the
+    // two starts first makes the entry. Only now: a request for a
+    // partition no table names would be for nothing. Not having it here
+    // fails nothing: the new system has its own.
+    let asked_here = leave_request(source.esp, &request).is_ok();
+    Ok(Done { files: files.len() as u64, bytes: total, asked_here })
 }

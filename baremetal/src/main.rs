@@ -24,6 +24,7 @@ mod bridge;
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/mod.rs")]
 mod arch;
 mod bluetooth;
+mod boot_entry;
 mod card_snapshot;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod console;
@@ -500,6 +501,7 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     }
     // What the boot path decided about an update, on the boot partition.
     update::after_disks();
+    boot_entry::after_disks();
     // Last time's crash report, and the file for the next (#28).
     let crashed_before = crash::after_disks();
     // A kernel built to stop a few seconds after its start (a panic, or
@@ -704,6 +706,11 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     // kernel).
     update::at_boot(image, system);
     uefi::connect_pci_controllers(system);
+    // An install's request for a boot entry (#2274): the firmware's
+    // variables are written here, while it still runs the machine, and
+    // after its drivers are on the disks (the partition asked for is
+    // looked for among them).
+    boot_entry::at_boot(image, system);
 
     let mut gop_ptr: *mut c_void = null_mut();
     let status = ((*boot).locate_protocol)(&uefi::GRAPHICS_OUTPUT_GUID, null_mut(), &mut gop_ptr);
