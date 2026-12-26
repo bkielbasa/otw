@@ -1,0 +1,3 @@
+# Windows Server 2025 (x86 build), scripts/windows-oracle/fp2385.c, sections destruct, cxx, cxxnested and cxxfilter, GitHub Actions run 51936623883: ucrtbase.dll's lines that differ from the x64 build's (cxx2386-windows-x64.txt); the others are the same, and msvcrt.dll's and vcruntime140.dll's are ucrtbase.dll's (msvcrt.dll's without the current exception, which it has no function for).
+cxx ucrtbase.dll __CxxQueryExceptionSize: 16
+cxx ucrtbase.dll __CxxRegisterExceptionObject(NULL, storage): 1 storage=[untouched][untouched][ffffffff][ffffffff] current=0 context=0 processing=0 destructor calls=0 fault=0
