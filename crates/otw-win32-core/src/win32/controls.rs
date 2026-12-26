@@ -17,8 +17,10 @@ use crate::{
         WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT,
         WM_SYSCHAR, WS_CHILD, WS_POPUP, WS_VISIBLE,
     },
-    win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMessage},
+    win32::{write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMessage},
 };
+#[cfg(test)]
+use crate::win32::read_cstr;
 
 mod button;
 mod split_button;

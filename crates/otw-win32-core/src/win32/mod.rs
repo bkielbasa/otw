@@ -1359,17 +1359,8 @@ pub(crate) fn name_of(name: &ImportName) -> Option<&str> {
 /// Copy an ANSI string into a counted caller buffer, following the Win32
 /// return convention: success returns the character count without the NUL,
 /// while a buffer that is too small returns the required size including it.
-pub(crate) fn copy_path(
-    memory: &mut dyn GuestMemory,
-    buffer: u32,
-    size: u32,
-    path: &[u8],
-) -> u32 {
-    copy_path_at(memory, u64::from(buffer), size, path)
-}
-
-/// [`copy_path`] into a buffer at a whole address: a 64-bit program's may
-/// be above 4 GiB with a low half of 0, no NULL (#2028).
+/// The buffer is at a whole address: a 64-bit program's may be above
+/// 4 GiB with a low half of 0, no NULL (#2028).
 pub(crate) fn copy_path_at(memory: &mut dyn GuestMemory, buffer: u64, size: u32, path: &[u8]) -> u32 {
     let required = path.len() as u32 + 1;
     if buffer == 0 || size < required {

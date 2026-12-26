@@ -15,11 +15,11 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::gdi::{self, read_rect, sys_color, write_rect, DcTarget, SYSBRUSH_BASE},
+    win32::gdi::{self, sys_color, DcTarget, SYSBRUSH_BASE},
     win32::gfx::{self, Rect, Region, Rgb, Surface, Target},
     win32::{
         caret,
-        name_of, write_cstr, ApiContext, ApiOutcome, GuestClass, GuestHook, GuestMemory,
+        name_of, ApiContext, ApiOutcome, GuestClass, GuestHook, GuestMemory,
         GuestMessage, GuestTimer, GuestWindow, GuiState, RawInput, SharedState,
     },
 };
@@ -27,6 +27,8 @@ use crate::win32::keystate::side_state;
 // (The tests' reader; the code reads strings whole, #2180.)
 #[cfg(test)]
 use crate::win32::read_cstr;
+#[cfg(test)]
+use crate::win32::gdi::read_rect;
 
 pub const DESKTOP_HWND: u32 = 0x0000_0010;
 
