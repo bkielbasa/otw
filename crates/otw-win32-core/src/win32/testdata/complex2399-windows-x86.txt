@@ -1,0 +1,7 @@
+# Windows Server 2025 (x86 build), scripts/windows-oracle/fp2385.c, section complex, GitHub Actions run 51936623883: ucrtbase.dll's lines that differ from the x64 build's (complex2399-windows-x64.txt): how the numbers are passed, and the last bits of two values.
+complex ucrtbase.dll cabs called with two doubles on the stack: 4014000000000000
+complex ucrtbase.dll cabsf called with two floats on the stack: 40a00000
+complex ucrtbase.dll conj called as (hidden, two doubles): returns the hidden pointer, the block 000000000000084000000000000010c05a5a5a5a5a5a5a5a
+complex ucrtbase.dll conjf called with two floats on the stack, returning a 64-bit integer: c080000040400000
+complex ucrtbase.dll ctanh(3,4): re=3ff002e800a343fc im=3f741aae7e15657d
+complex ucrtbase.dll cabs(-0.5,0.75): 3fecd82b446159f4
