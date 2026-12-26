@@ -256,13 +256,8 @@ fn replay(ptr_size: u32, v6: bool, part: &Part) -> Vec<String> {
             }
             _ => panic!("{what}: {}", step.line),
         }
-        // (Known, #2394: version 5's hint of a list scrolled to its end
-        // names two rows above its top, "from 32 to 44" under a top of
-        // 34; OTW's the rows shown. Its range is left out there.)
-        let odd_hint = !v6 && (part.section, part.name, step.line) == ("virtual", "ends", "char 'a'");
-        let hint = |note: &str| if odd_hint && note.starts_with("LVN_ODCACHEHINT") { "LVN_ODCACHEHINT".to_string() } else { note.to_string() };
-        let theirs: Vec<String> = step.notes.iter().copied().filter(|n| compared(n)).map(hint).collect();
-        let ours: Vec<String> = told(program).into_iter().filter(|n| compared(n)).map(|n| hint(&n)).collect();
+        let theirs: Vec<String> = step.notes.iter().copied().filter(|n| compared(n)).map(String::from).collect();
+        let ours: Vec<String> = told(program).into_iter().filter(|n| compared(n)).collect();
         // (The click on the focused, selected item's label tells of no
         // change: the item is selected again when the double-click time
         // is over, #2398, `list_2398`.)

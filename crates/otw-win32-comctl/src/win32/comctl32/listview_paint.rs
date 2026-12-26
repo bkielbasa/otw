@@ -1027,10 +1027,11 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
     // A list that asks its parent for its items tells it the rows it is
     // about to ask for: the top one to the one after the whole rows
-    // shown (`notify_cache_hint`), of the rows there are.
+    // shown (`notify_cache_hint`), of the rows there are; version 5 from
+    // the row that would be under the header (`hinted_rows`, #2394).
     if owner_data && !shown.is_empty() {
         let total = with_list(ctx, hwnd, |list| list.items.len());
-        notify_cache_hint(ctx, memory, hwnd, (top, (top + rows).min(total - 1)));
+        notify_cache_hint(ctx, memory, hwnd, hinted_rows(themed, top, rows, header, row_height, total));
     }
     // The rectangle the item stages carry (`report_draw_rect`).
     let mut last = Rect::new(0, 0, 0, 0);

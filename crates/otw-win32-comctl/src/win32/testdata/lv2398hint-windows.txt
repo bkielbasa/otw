@@ -1,0 +1,148 @@
+# scripts/windows-oracle/lv2398.c, section "hint", comctl32 5.82, Windows Server 2025 x64, GitHub Actions run 51933430720 (2026-12-26, branch ci-2398): 27 of its 49 lists, each one's hint of a paint and (the lists in the list's own font) before a deselection of all. Without the second paint's and the key's, which are the same.
+hint:
+  create scroll0 count 45
+  LVM_SCROLL 0 -> top 0 page 11 row 16 top row at 19
+  paint
+    notify scroll0 LVN_ODCACHEHINT from 0 to 11
+  deselect
+    notify scroll0 LVN_ODCACHEHINT from 0 to 11
+  create scroll1 count 45
+  LVM_SCROLL 1 -> top 1 page 11 row 16 top row at 19
+  paint
+    notify scroll1 LVN_ODCACHEHINT from 0 to 12
+  deselect
+    notify scroll1 LVN_ODCACHEHINT from 0 to 12
+  create scroll2 count 45
+  LVM_SCROLL 2 -> top 2 page 11 row 16 top row at 19
+  paint
+    notify scroll2 LVN_ODCACHEHINT from 0 to 13
+  deselect
+    notify scroll2 LVN_ODCACHEHINT from 0 to 13
+  create scroll3 count 45
+  LVM_SCROLL 3 -> top 3 page 11 row 16 top row at 19
+  paint
+    notify scroll3 LVN_ODCACHEHINT from 1 to 14
+  deselect
+    notify scroll3 LVN_ODCACHEHINT from 1 to 14
+  create scroll20 count 45
+  LVM_SCROLL 20 -> top 20 page 11 row 16 top row at 19
+  paint
+    notify scroll20 LVN_ODCACHEHINT from 18 to 31
+  deselect
+    notify scroll20 LVN_ODCACHEHINT from 18 to 31
+  create scroll40 count 45
+  LVM_SCROLL 40 -> top 34 page 11 row 16 top row at 19
+  paint
+    notify scroll40 LVN_ODCACHEHINT from 32 to 44
+  deselect
+    notify scroll40 LVN_ODCACHEHINT from 32 to 44
+  create ensure12 count 45
+  LVM_ENSUREVISIBLE 12 -> top 2 page 11 row 16 top row at 19
+  paint
+    notify ensure12 LVN_ODCACHEHINT from 0 to 13
+  deselect
+    notify ensure12 LVN_ODCACHEHINT from 0 to 13
+  create ensure44 count 45
+  LVM_ENSUREVISIBLE 44 -> top 34 page 11 row 16 top row at 19
+  paint
+    notify ensure44 LVN_ODCACHEHINT from 32 to 44
+  deselect
+    notify ensure44 LVN_ODCACHEHINT from 32 to 44
+  create lines2 count 45
+  SB_LINEDOWN 2 -> top 2 page 11 row 16 top row at 19
+  paint
+    notify lines2 LVN_ODCACHEHINT from 0 to 13
+  deselect
+    notify lines2 LVN_ODCACHEHINT from 0 to 13
+  create end count 45
+  End 0 -> top 34 page 11 row 16 top row at 19
+  paint
+    notify end LVN_ODCACHEHINT from 32 to 44
+  deselect
+    notify end LVN_ODCACHEHINT from 32 to 44
+  create bottom count 45
+  SB_BOTTOM 0 -> top 34 page 11 row 16 top row at 19
+  paint
+    notify bottom LVN_ODCACHEHINT from 32 to 44
+  deselect
+    notify bottom LVN_ODCACHEHINT from 32 to 44
+  create back1 count 45
+  SB_BOTTOM and SB_LINEUP 1 -> top 33 page 11 row 16 top row at 19
+  paint
+    notify back1 LVN_ODCACHEHINT from 31 to 44
+  deselect
+    notify back1 LVN_ODCACHEHINT from 31 to 44
+  create few-bottom count 13
+  SB_BOTTOM 0 -> top 2 page 11 row 16 top row at 19
+  paint
+    notify few-bottom LVN_ODCACHEHINT from 0 to 12
+  deselect
+    notify few-bottom LVN_ODCACHEHINT from 0 to 12
+  create fits count 5
+  LVM_SCROLL 0 -> top 0 page 11 row 16 top row at 19
+  paint
+    notify fits LVN_ODCACHEHINT from 0 to 4
+  deselect
+    notify fits LVN_ODCACHEHINT from 0 to 4
+  create hundred50 count 100
+  LVM_SCROLL 50 -> top 50 page 11 row 16 top row at 19
+  paint
+    notify hundred50 LVN_ODCACHEHINT from 48 to 61
+  deselect
+    notify hundred50 LVN_ODCACHEHINT from 48 to 61
+  create hundred-bottom count 100
+  SB_BOTTOM 0 -> top 89 page 11 row 16 top row at 19
+  paint
+    notify hundred-bottom LVN_ODCACHEHINT from 87 to 99
+  deselect
+    notify hundred-bottom LVN_ODCACHEHINT from 87 to 99
+  create bare0 count 45
+  LVM_SCROLL 0 -> top 0 page 12 row 16 top row at 0
+  paint
+    notify bare0 LVN_ODCACHEHINT from 0 to 12
+  deselect
+    notify bare0 LVN_ODCACHEHINT from 0 to 12
+  create bare1 count 45
+  LVM_SCROLL 1 -> top 1 page 12 row 16 top row at 0
+  paint
+    notify bare1 LVN_ODCACHEHINT from 1 to 13
+  deselect
+    notify bare1 LVN_ODCACHEHINT from 1 to 13
+  create bare-bottom count 45
+  SB_BOTTOM 0 -> top 33 page 12 row 16 top row at 0
+  paint
+    notify bare-bottom LVN_ODCACHEHINT from 33 to 44
+  deselect
+    notify bare-bottom LVN_ODCACHEHINT from 33 to 44
+  create big1 count 45
+  LVM_SCROLL 1 -> top 1 page 5 row 30 top row at 33
+  paint
+    notify big1 LVN_ODCACHEHINT from 0 to 6
+  create big3 count 45
+  LVM_SCROLL 3 -> top 3 page 5 row 30 top row at 33
+  paint
+    notify big3 LVN_ODCACHEHINT from 1 to 8
+  create big-bottom count 45
+  SB_BOTTOM 0 -> top 40 page 5 row 30 top row at 33
+  paint
+    notify big-bottom LVN_ODCACHEHINT from 38 to 44
+  create high1 count 45
+  LVM_SCROLL 1 -> top 1 page 4 row 41 top row at 19
+  paint
+    notify high1 LVN_ODCACHEHINT from 0 to 5
+  create high2 count 45
+  LVM_SCROLL 2 -> top 2 page 4 row 41 top row at 19
+  paint
+    notify high2 LVN_ODCACHEHINT from 1 to 6
+  create high-bottom count 45
+  SB_BOTTOM 0 -> top 34 page 4 row 41 top row at 19
+  paint
+    notify high-bottom LVN_ODCACHEHINT from 33 to 38
+  create higher1 count 45
+  LVM_SCROLL 1 -> top 1 page 2 row 71 top row at 19
+  paint
+    notify higher1 LVN_ODCACHEHINT from 0 to 3
+  create higher2 count 45
+  LVM_SCROLL 2 -> top 2 page 2 row 71 top row at 19
+  paint
+    notify higher2 LVN_ODCACHEHINT from 1 to 4

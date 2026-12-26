@@ -139,7 +139,31 @@ pub(super) fn shown_rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     ensure_header(ctx, memory, hwnd);
     layout_header(ctx, memory, hwnd);
     let rows = visible_rows(ctx, hwnd);
-    with_list(ctx, hwnd, |list| (list.items.is_virtual() && list.items.len() > 0).then(|| (list.top, (list.top + rows).min(list.items.len() - 1))))
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let (header, row) = (rows_top(ctx, hwnd), row_height(ctx, hwnd));
+    with_list(ctx, hwnd, |list| (list.items.is_virtual() && list.items.len() > 0).then(|| hinted_rows(v6, list.top, rows, header, row, list.items.len())))
+}
+
+/// The rows LVN_ODCACHEHINT names in a report at top index `top` that
+/// shows `whole` whole rows `row` high under a header `header` high, of
+/// `count` (not 0) rows (#2394; Windows Server 2025,
+/// `scripts/windows-oracle/lv2398.c` "hint", run 51933430720: the same
+/// for a paint, before a deselection of all and for a key).
+///
+/// * To the row after the whole ones, of the rows there are: "top 0
+///   page 11" is "from 0 to 11", the end "from 36 to 44".
+/// * Version 6 from the top index. Version 5 from the row that would
+///   be at the client area's top edge, under the header: with rows of
+///   16 under a header of 19 two above the top index ("top 2: from 0 to
+///   13", "top 3: from 1 to 14", "top 34: from 32 to 44"), with rows of
+///   30 under one of 33 two above too ("top 3: from 1 to 8"), with rows
+///   of 41 or 71 one above ("top 2: from 1 to 6"), and with no header
+///   (LVS_NOCOLUMNHEADER) the top index ("top 1: from 1 to 13"). Not
+///   under row 0.
+pub(super) fn hinted_rows(v6: bool, top: usize, whole: usize, header: i32, row: i32, count: usize) -> (usize, usize) {
+    let row = row.max(1);
+    let above = if v6 { 0 } else { ((header.max(0) + row - 1) / row) as usize };
+    (top.saturating_sub(above), (top + whole).min(count.saturating_sub(1)))
 }
 
 /// LVN_ODCACHEHINT of the rows shown, outside a paint: a report that
