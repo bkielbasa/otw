@@ -927,3 +927,23 @@ fn a_sockets_information_calls_take_their_places_above_4_gib_whole() {
     p.ws2("closesocket", &[s]);
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
+
+/// getsockopt(SO_CONNECT_TIME) with its value and length above 4 GiB
+/// (#2375): its handler is given the call's whole list, and wrote both at
+/// their low halves. A socket not connected says 0xFFFFFFFF seconds, in
+/// 4 bytes, where the program said.
+#[test]
+fn the_connect_time_is_written_above_4_gib() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new();
+    let s = p.socket(1);
+    p.put(N, &[0xAA; 8]);
+    p.put(FLAGS, &8u32.to_le_bytes());
+    // (SOL_SOCKET, SO_CONNECT_TIME.)
+    assert_eq!(p.ws2("getsockopt", &[s, 0xFFFF, 0x700C, N, FLAGS]), 0);
+    assert_eq!((p.u32_at(N), p.u32_at(N + 4), p.u32_at(FLAGS)), (u32::MAX, 0xAAAA_AAAA, 4));
+    p.ws2("closesocket", &[s]);
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the call in the low 64 KiB");
+}

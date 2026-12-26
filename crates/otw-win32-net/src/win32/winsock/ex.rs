@@ -228,9 +228,12 @@ fn connect_time(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], co
         u32::MAX
     };
     drop(shared);
-    let _ = memory.write_u32(args[3], seconds);
-    if args[4] != 0 {
-        let _ = memory.write_u32(args[4], 4);
+    // (The value and its length whole: a 64-bit program's may be above
+    // 4 GiB, #2375.)
+    let (value, length) = (whole_arg(ctx, args, 3), whole_arg(ctx, args, 4));
+    let _ = memory.write_u32_at(value, seconds);
+    if length != 0 {
+        let _ = memory.write_u32_at(length, 4);
     }
     error(ctx, 0, 0, count)
 }
