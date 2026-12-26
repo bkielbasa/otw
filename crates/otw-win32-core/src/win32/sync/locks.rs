@@ -132,7 +132,30 @@ pub fn wake(ctx: &ApiContext, key: impl Into<u64>, all: bool) {
         let now = *wakes;
         note(key, || format!("wake (all {all}): {now:?}"));
     }
-    wake_key(ctx, crate::win32::kobj::KEY_WAKE | key);
+    if all {
+        wake_key(ctx, crate::win32::kobj::KEY_WAKE | key);
+    } else {
+        // One waiter takes a single wake: one is woken for it (#2318),
+        // and passes on what it leaves (`pass_on`).
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::kobj::wake_one(pid, crate::win32::kobj::KEY_WAKE | key);
+    }
+}
+
+/// A thread's wait on the condition or address `key` is over: if single
+/// wakes are still there to take (it took one of several, or it ended
+/// for another reason, its time up, while the one meant for it came),
+/// another waiter is woken for them. Each single wake wakes one thread
+/// (`wake`): without this, two that woke the same thread, or one that
+/// woke a thread already on its way out, left a waiter asleep.
+pub(super) fn pass_on(ctx: &ApiContext, key: u64) {
+    let (pid, left) = {
+        let shared = ctx.shared.borrow();
+        (shared.pid, shared.sync.wakes.get(&key).is_some_and(|wakes| wakes.single > 0))
+    };
+    if left {
+        crate::win32::kobj::wake_one(pid, crate::win32::kobj::KEY_WAKE | key);
+    }
 }
 
 /// Sleep on a condition variable (or address) until woken or the timeout

@@ -243,8 +243,14 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, t
     }
     // (A thread that came off the CPU still waits, and stays counted: the
     // count may only err towards a wake-up taking the lock.)
+    let waited = waiters.is_some();
     if let Some(waiters) = waiters.filter(|_| !matches!(outcome, Outcome::Suspended)) {
         waiters.leave(key);
+    }
+    // (Single wakes it leaves are another waiter's, #2318: also those a
+    // thread that came off the CPU was woken for and has yet to take.)
+    if waited {
+        pass_on(ctx, key);
     }
     outcome
 }

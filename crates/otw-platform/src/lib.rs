@@ -146,6 +146,47 @@ pub mod sync {
     pub use ::std::sync::*;
     pub use super::host_sync::{locks_held, Condvar, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 }
+/// Where the host threads block and wake each other, counted per place
+/// (`OTW_TRACE_BLOCKS`, #2318).
+#[cfg(feature = "std")]
+pub mod blocks;
+/// (Nothing is counted on bare metal, where the kernel's own profile
+/// tells: the places that note themselves cost nothing there.)
+#[cfg(not(feature = "std"))]
+pub mod blocks {
+    #[inline(always)]
+    pub fn note() {}
+}
+/// The standard library's `thread`, its sleeps, yields and parks counted
+/// per place (#2318: see `blocks`).
+#[cfg(feature = "std")]
+pub mod thread {
+    pub use ::std::thread::*;
+
+    #[track_caller]
+    pub fn sleep(time: ::std::time::Duration) {
+        super::blocks::count(super::blocks::Kind::Sleep);
+        ::std::thread::sleep(time)
+    }
+
+    #[track_caller]
+    pub fn yield_now() {
+        super::blocks::count(super::blocks::Kind::Yield);
+        ::std::thread::yield_now()
+    }
+
+    #[track_caller]
+    pub fn park() {
+        super::blocks::count(super::blocks::Kind::Park);
+        ::std::thread::park()
+    }
+
+    #[track_caller]
+    pub fn park_timeout(time: ::std::time::Duration) {
+        super::blocks::count(super::blocks::Kind::Park);
+        ::std::thread::park_timeout(time)
+    }
+}
 /// The standard library's `env`, with the library's reads of variables
 /// counted per thread (#397: see `host_env`).
 #[cfg(feature = "std")]

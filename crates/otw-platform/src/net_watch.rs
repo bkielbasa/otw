@@ -105,6 +105,7 @@ mod host {
     fn wait(queue: RawFd) -> bool {
         let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
         loop {
+            crate::blocks::count(crate::blocks::Kind::Host);
             // SAFETY: room for 64 events is given.
             let n = unsafe { libc::epoll_wait(queue, events.as_mut_ptr(), events.len() as i32, -1) };
             if n > 0 {

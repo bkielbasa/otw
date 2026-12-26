@@ -22,6 +22,40 @@ use std::{
     thread::ThreadId,
 };
 
+pub mod after;
+#[cfg(test)]
+mod beaten_tests;
+
+/// With `OTW_TRACE_BLOCKS=1` (`platform::blocks`, #2318): what the
+/// processes' locks went through, each counted at its line here. The
+/// sleeps for a lock and the wakes of its releases are counted by the
+/// library's conditions, at the place that asked for the lock.
+mod noted {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+
+    /// A thread took a lock nobody held.
+    pub(super) fn taken() {
+        std::blocks::note();
+    }
+    /// A thread found a lock held by another and spun for it.
+    pub(super) fn found_held() {
+        std::blocks::note();
+    }
+    /// A thread went to sleep for a lock (once per wait for it).
+    pub(super) fn queued() {
+        std::blocks::note();
+    }
+    /// A thread a release woke found the lock taken again.
+    pub(super) fn beaten() {
+        std::blocks::note();
+    }
+    /// A release gave the lock to a waiter (urgent, or starving).
+    pub(super) fn handed() {
+        std::blocks::note();
+    }
+}
+
 /// How long a thread may wait for the lock while others keep taking it
 /// before it is handed the lock (see [`Owner::handoff`]).
 const STARVING: std::time::Duration = std::time::Duration::from_millis(2);
@@ -40,6 +74,11 @@ struct Waiter {
     wake: Arc<Condvar>,
     /// Whether a release woke it (since it last looked).
     notified: bool,
+    /// Whether it sleeps (on `wake`). One that does not (woken, it spins
+    /// for the lock, or is on its way to sleep) looks at the lock under
+    /// its mutex before it sleeps: a release has no need to wake it, and
+    /// did 620,000 times a minute with idle Firefox (#2318).
+    asleep: bool,
 }
 
 #[derive(Default)]
@@ -71,6 +110,9 @@ struct Owner {
     /// Holds by what the holder did (`BigLock::note_doing`; 0: not said):
     /// how many and how long in all, in microseconds ([`PROFILING`]).
     holds: std::collections::BTreeMap<usize, (u64, u64)>,
+    /// The threads the holder woke that take this lock back when they
+    /// wake: woken at its release (`after`).
+    kept: Vec<Arc<dyn after::Wake>>,
 }
 
 /// What an urgent hold (the desktop looking at a program) is named in
@@ -111,10 +153,14 @@ impl Owner {
     fn next(&mut self) -> Option<Arc<Condvar>> {
         let index = self.queue.iter().position(|w| w.urgent).or((!self.queue.is_empty()).then_some(0))?;
         let waiter = &mut self.queue[index];
-        waiter.notified = true;
         if waiter.urgent || waiter.since.elapsed() >= STARVING {
             self.handoff = Some(waiter.thread);
+            noted::handed();
         }
+        if !waiter.asleep {
+            return None;
+        }
+        waiter.notified = true;
         Some(waiter.wake.clone())
     }
 }
@@ -351,6 +397,23 @@ impl BigLock {
         SPIN
     }
 
+    /// Spin while a thread holds the lock, for the spin limit at most (or
+    /// `left`, if less).
+    fn spin(&self, left: Option<std::time::Duration>) {
+        let limit = left.map_or(self.spin_limit(), |left| left.min(self.spin_limit()));
+        let started = std::time::Instant::now();
+        #[cfg(test)]
+        self.spun.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut spins = 0u32;
+        while self.busy.load(std::sync::atomic::Ordering::Relaxed) && !self.abandoned() {
+            std::hint::spin_loop();
+            spins += 1;
+            if spins % 64 == 0 && started.elapsed() >= limit {
+                break;
+            }
+        }
+    }
+
     /// Take the lock; false (not taken) if it was abandoned.
     #[track_caller]
     fn acquire_as(self: &Arc<Self>, urgent: bool) -> bool {
@@ -373,6 +436,9 @@ impl BigLock {
         // itself, 40 us a nested hold, counted as a contended wait.)
         let contended = self.busy.load(std::sync::atomic::Ordering::Relaxed) && self.holder.load(std::sync::atomic::Ordering::Relaxed) != thread_tag();
         let started = contended.then(std::time::Instant::now);
+        if contended {
+            noted::found_held();
+        }
         if let Some(started) = started.filter(|_| limit != Some(std::time::Duration::ZERO)) {
             let limit = limit.map_or(self.spin_limit(), |limit| limit.min(self.spin_limit()));
             #[cfg(test)]
@@ -401,8 +467,9 @@ impl BigLock {
             let holder = self.doing.load(std::sync::atomic::Ordering::Relaxed);
             let taken_at = self.taken_at.load(std::sync::atomic::Ordering::Relaxed);
             self.slept.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            noted::queued();
             let wake = Arc::new(Condvar::new());
-            owner.queue.push_back(Waiter { thread: me, urgent, since: started, wake: wake.clone(), notified: false });
+            owner.queue.push_back(Waiter { thread: me, urgent, since: started, wake: wake.clone(), notified: false, asleep: false });
             owner.waiting += 1;
             owner.urgent += usize::from(urgent);
             let mut timed_out = false;
@@ -412,6 +479,9 @@ impl BigLock {
                 }
                 if profiling() {
                     self.stats[SLEPT].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                if let Some(waiter) = owner.queue.iter_mut().find(|w| w.thread == me) {
+                    waiter.asleep = true;
                 }
                 owner = match limit {
                     None => wake.wait(owner).unwrap_or_else(|p| p.into_inner()),
@@ -424,9 +494,31 @@ impl BigLock {
                         wake.wait_timeout(owner, left).unwrap_or_else(|p| p.into_inner()).0
                     }
                 };
-                let notified = owner.queue.iter_mut().find(|w| w.thread == me).is_some_and(|w| std::mem::take(&mut w.notified));
-                if notified && owner.blocked(me, urgent) && profiling() {
-                    self.stats[BEATEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let notified = owner.queue.iter_mut().find(|w| w.thread == me).is_some_and(|w| {
+                    w.asleep = false;
+                    std::mem::take(&mut w.notified)
+                });
+                if notified && owner.blocked(me, urgent) {
+                    noted::beaten();
+                    if profiling() {
+                        self.stats[BEATEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    // Woken for a free lock, it found it taken again by a
+                    // thread that was running (one coming back for it
+                    // gets there first). That hold is as short as any:
+                    // spin for its end as a thread that just came does,
+                    // rather than sleep to be woken, and beaten, again.
+                    // Idle Firefox's threads slept 3.3 times for every
+                    // wait for their lock, 850,000 sleeps a minute (#2318).
+                    // (A release meanwhile wakes this thread, first in
+                    // the queue, in vain: it looks under the mutex before
+                    // it sleeps, and whoever holds the lock then wakes it.)
+                    if owner.thread.is_some() {
+                        drop(owner);
+                        let left = limit.map(|limit| limit.saturating_sub(started.elapsed()));
+                        self.spin(left);
+                        owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+                    }
                 }
             }
             if let Some(index) = owner.queue.iter().position(|w| w.thread == me) {
@@ -530,6 +622,7 @@ impl BigLock {
         }
         if owner.thread.is_none() {
             self.begun.fetch_add(1, std::sync::atomic::Ordering::Release);
+            noted::taken();
         }
         owner.thread = Some(me);
         self.holder.store(thread_tag(), std::sync::atomic::Ordering::Relaxed);
@@ -606,7 +699,11 @@ impl BigLock {
             if let Some(wake) = owner.next() {
                 wake.notify_one();
             }
+            let kept = core::mem::take(&mut owner.kept);
             drop(owner);
+            // The threads this one woke while it held the lock: woken
+            // now, they find it free (#2318).
+            after::make(kept);
             if let Some(line) = LONG_WAIT.with(|l| l.borrow_mut().take()) {
                 eprintln!("{line}");
             }
@@ -804,6 +901,13 @@ pub fn take_kept(mark: usize) -> Kept {
         let mark = mark.min(kept.len());
         Kept(kept.split_off(mark))
     })
+}
+
+/// The lock this host thread is in the system for, if any: the one a
+/// thread asleep inside [`unlocked`] takes back when it wakes
+/// ([`BigLock::wake`]).
+pub fn active() -> Option<Arc<BigLock>> {
+    ACTIVE.with(|active| active.borrow().last().map(|(lock, _)| lock.clone()))
 }
 
 /// Run `f` without the lock of the process this host thread is in the

@@ -1,0 +1,91 @@
+//! What a waiting thread sleeps on, and how it is woken.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+pub struct Parker {
+    pub(super) woken: Mutex<bool>,
+    pub(super) wake: std::sync::Condvar,
+    /// The process's lock its thread takes back when it wakes, while it
+    /// sleeps (`kernel::lock::active`; none, or not asleep).
+    needs: Mutex<Option<Arc<crate::kernel::lock::BigLock>>>,
+}
+
+impl Parker {
+    fn unpark(&self) {
+        *self.woken.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        self.wake.notify_one();
+    }
+
+    /// Its thread sleeps from now (`true`) until it is woken (`false`).
+    pub(super) fn asleep(&self, asleep: bool) {
+        let needs = if asleep { crate::kernel::lock::active() } else { None };
+        *self.needs.lock().unwrap_or_else(|p| p.into_inner()) = needs;
+    }
+
+    /// The lock its thread takes back when it wakes, if it sleeps.
+    fn needs(&self) -> Option<Arc<crate::kernel::lock::BigLock>> {
+        self.needs.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+}
+
+impl crate::kernel::lock::after::Wake for Parker {
+    fn wake(&self) {
+        self.unpark();
+    }
+}
+
+/// Wake the thread that sleeps on `parker`: at once, unless the waking
+/// thread holds the lock the sleeper takes back when it wakes (they are
+/// threads of one process); then as soon as the waker gives its lock up.
+/// Woken while its waker still held the lock, the sleeper only went to
+/// sleep again, for the lock (#2318: `kernel::lock::after`).
+pub(super) fn unpark(parker: Arc<Parker>) {
+    match parker.needs() {
+        Some(lock) => lock.wake(parker),
+        None => parker.unpark(),
+    }
+}
+
+/// Wake one of the threads waiting for `key` of process `pid`, whichever,
+/// and the one that waits for any of its keys (`KEY_ANY`: it runs the
+/// threads off the CPU). For what one waiter alone can take (a single
+/// wake of a condition or an address): woken all, each took the
+/// process's lock in turn to find that another had taken it (#2318).
+pub fn wake_one(pid: u32, key: u64) {
+    let n = super::unpark_picked(|registry, unpark| {
+        let one = registry.get(&(pid, key)).and_then(|parkers| parkers.first());
+        one.into_iter().chain(registry.get(&(pid, super::KEY_ANY)).into_iter().flatten()).for_each(unpark)
+    });
+    woke(key, n);
+}
+
+/// A wake of `key` woke `n` threads: counted, and with
+/// `OTW_TRACE_BLOCKS=1` noted at a line of its own for a wake that woke
+/// nobody, one thread, or several by what the key is for (a herd, where
+/// one of them alone could go on).
+pub(super) fn woke(key: u64, n: usize) {
+    super::count(2, n as u64);
+    match (n, key >> 56) {
+        (0, _) => std::blocks::note(),
+        (1, _) => std::blocks::note(),
+        // An object's handle, a critical section, an SRW lock.
+        (_, 1) => std::blocks::note(),
+        (_, 2) => std::blocks::note(),
+        (_, 3) => std::blocks::note(),
+        // A condition or an address, the messages, a thread's own key.
+        (_, 4) => std::blocks::note(),
+        (_, 5) => std::blocks::note(),
+        (_, 8) => std::blocks::note(),
+        _ => std::blocks::note(),
+    }
+}
+
+#[cfg(test)]
+#[path = "parker_tests.rs"]
+mod tests;

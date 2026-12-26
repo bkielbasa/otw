@@ -40,6 +40,7 @@ pub(super) fn install_hooks<'a>(
         uc.add_insn_sys_hook(unicorn_engine::X86Insn::SYSCALL, 1, 0, move |uc| {
             let service = uc.reg_read(unicorn_engine::RegisterX86::RAX).unwrap_or(u64::MAX) as u32;
             let thunk = {
+                std::blocks::note();
                 let _entry = HookEntry::new(uc, &service_state, &service_lock);
                 syscalls.service_thunk(service)
             };
@@ -150,6 +151,7 @@ pub(super) fn install_hooks<'a>(
             let Some(entry) = thunk_iat.entry_for_thunk(address as u32) else {
                 return;
             };
+            std::blocks::note();
             let _entry = HookEntry::new(uc, &thunk_state, &thunk_lock);
             // The process is ending (another thread ended it).
             {
@@ -609,6 +611,7 @@ pub(super) fn install_hooks<'a>(
         0,
         u64::MAX,
         move |uc, access, address, size, _value| {
+            std::blocks::note();
             let _entry = HookEntry::new(uc, &invalid_state, &invalid_lock);
             // Memory another thread mapped, not yet here: now mapped, go on.
             let space = invalid_state.borrow().process.space.clone();
@@ -649,6 +652,7 @@ pub(super) fn install_hooks<'a>(
     let intr_state = state.clone();
     let intr_lock = state.borrow().process.lock.clone();
     uc.add_intr_hook(move |uc, intno| {
+        std::blocks::note();
         let _entry = HookEntry::new(uc, &intr_state, &intr_lock);
         let pc = fault_pc(uc);
         // #DE, and #DB: the trap flag's single step (a context NtContinue

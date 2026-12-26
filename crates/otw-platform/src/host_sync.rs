@@ -88,7 +88,17 @@ impl<T> Mutex<T> {
 }
 
 impl<T: ?Sized> Mutex<T> {
+    #[track_caller]
     pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+        // (Counted when another thread holds it and this one sleeps for
+        // it, with `OTW_TRACE_BLOCKS`: #2318.)
+        if crate::blocks::on() {
+            match self.0.try_lock() {
+                Ok(guard) => return counted(Ok(guard), |guard| MutexGuard(Some(guard))),
+                Err(TryLockError::Poisoned(poisoned)) => return counted(Err(poisoned), |guard| MutexGuard(Some(guard))),
+                Err(TryLockError::WouldBlock) => crate::blocks::count(crate::blocks::Kind::Contended),
+            }
+        }
         counted(self.0.lock(), |guard| MutexGuard(Some(guard)))
     }
 
@@ -166,32 +176,44 @@ impl Condvar {
         Self(std::sync::Condvar::new())
     }
 
+    #[track_caller]
     pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>> {
+        crate::blocks::count(crate::blocks::Kind::Wait);
         counted(self.0.wait(guard.release()), |guard| MutexGuard(Some(guard)))
     }
 
+    #[track_caller]
     pub fn wait_while<'a, T, F: FnMut(&mut T) -> bool>(&self, guard: MutexGuard<'a, T>, condition: F) -> LockResult<MutexGuard<'a, T>> {
+        crate::blocks::count(crate::blocks::Kind::Wait);
         counted(self.0.wait_while(guard.release(), condition), |guard| MutexGuard(Some(guard)))
     }
 
+    #[track_caller]
     pub fn wait_timeout<'a, T>(&self, guard: MutexGuard<'a, T>, timeout: Duration) -> LockResult<(MutexGuard<'a, T>, WaitTimeoutResult)> {
+        crate::blocks::count(crate::blocks::Kind::TimedWait);
         counted(self.0.wait_timeout(guard.release(), timeout), |(guard, result)| (MutexGuard(Some(guard)), result))
     }
 
+    #[track_caller]
     pub fn wait_timeout_while<'a, T, F: FnMut(&mut T) -> bool>(
         &self,
         guard: MutexGuard<'a, T>,
         timeout: Duration,
         condition: F,
     ) -> LockResult<(MutexGuard<'a, T>, WaitTimeoutResult)> {
+        crate::blocks::count(crate::blocks::Kind::TimedWait);
         counted(self.0.wait_timeout_while(guard.release(), timeout, condition), |(guard, result)| (MutexGuard(Some(guard)), result))
     }
 
+    #[track_caller]
     pub fn notify_one(&self) {
+        crate::blocks::count(crate::blocks::Kind::NotifyOne);
         self.0.notify_one()
     }
 
+    #[track_caller]
     pub fn notify_all(&self) {
+        crate::blocks::count(crate::blocks::Kind::NotifyAll);
         self.0.notify_all()
     }
 }

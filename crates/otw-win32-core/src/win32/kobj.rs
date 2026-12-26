@@ -2150,7 +2150,7 @@ pub fn notify_pipe(pipe: u64, side: usize) {
         if !parkers.is_empty() {
             count(1, parkers.len() as u64);
             for parker in parkers {
-                parker.unpark();
+                parker::unpark(parker);
             }
             return;
         }
@@ -2165,7 +2165,7 @@ pub fn notify_pipe(pipe: u64, side: usize) {
     };
     count(1, parkers.len() as u64);
     for parker in parkers {
-        parker.unpark();
+        parker::unpark(parker);
     }
 }
 
@@ -2184,7 +2184,7 @@ pub fn wake_writers(pids: &[u32]) {
     };
     count(1, parkers.len() as u64);
     for parker in parkers {
-        parker.unpark();
+        parker::unpark(parker);
     }
 }
 
@@ -2239,20 +2239,9 @@ pub const KEY_SOCKET_WAIT: u64 = KEY_SOCKET | 1;
 pub const KEY_CHANGE: u64 = 11 << 56;
 
 mod net;
+mod parker;
 pub use net::{socket_activity, socket_generation};
-
-#[derive(Default)]
-pub struct Parker {
-    woken: Mutex<bool>,
-    wake: std::sync::Condvar,
-}
-
-impl Parker {
-    fn unpark(&self) {
-        *self.woken.lock().unwrap_or_else(|p| p.into_inner()) = true;
-        self.wake.notify_one();
-    }
-}
+pub use parker::{wake_one, Parker};
 
 /// The threads waiting, by (process, key); and the emptied lists of keys
 /// no thread waits for any more, kept for the next key (#394: a wait
@@ -2318,8 +2307,8 @@ fn unpark_picked(pick: impl FnOnce(&Registry, &mut dyn FnMut(&Arc<Parker>))) -> 
             n += 1;
         });
     }
-    for parker in few.iter().flatten().chain(&more) {
-        parker.unpark();
+    for parker in few.into_iter().flatten().chain(more) {
+        parker::unpark(parker);
     }
     n
 }
@@ -2360,9 +2349,11 @@ impl Drop for Interest<'_> {
 /// Sleep until woken (or `timeout`); returns whether woken.
 pub fn park(timeout: std::time::Duration) -> bool {
     PARKER.with(|parker| {
+        parker.asleep(true);
         let woken = parker.woken.lock().unwrap_or_else(|p| p.into_inner());
         let (mut woken, _) = parker.wake.wait_timeout_while(woken, timeout, |w| !*w).unwrap_or_else(|p| p.into_inner());
         let woken = std::mem::replace(&mut *woken, false);
+        parker.asleep(false);
         count(3, 1);
         count(4, woken as u64);
         #[cfg(any(test, feature = "testing"))]
@@ -2397,7 +2388,7 @@ pub fn waited_for(pid: u32, key: u64) -> bool {
 /// waits for any of its keys (`KEY_ANY`).
 pub fn wake(pid: u32, key: u64) {
     let n = unpark_picked(|registry, unpark| registry.get(&(pid, key)).into_iter().chain(registry.get(&(pid, KEY_ANY))).flatten().for_each(unpark));
-    count(2, n as u64);
+    parker::woke(key, n);
 }
 
 /// Wake every thread of process `pid` that sleeps in a wait, whatever it

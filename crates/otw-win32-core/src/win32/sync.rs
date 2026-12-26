@@ -575,6 +575,8 @@ mod park_tests;
 #[cfg(test)]
 mod message_wake_tests;
 #[cfg(test)]
+mod single_wake_tests;
+#[cfg(test)]
 mod alone_tests;
 #[cfg(test)]
 mod named_tests;
