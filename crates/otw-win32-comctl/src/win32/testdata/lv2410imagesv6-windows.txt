@@ -1,0 +1,51 @@
+# scripts/windows-oracle/lv2410.c, section "images", comctl32 6.16 (the manifest's), Windows Server 2025 x64, GitHub Actions run 51939081007 (2026-12-26, branch ci-2410): the large icons of 48 to 256 pixels and of 48 x 32 and 32 x 48 "set before the items", without their "drawn" lines.
+images:
+  icons 48 x 48 set before the items
+    client 576 396 spacing 91 91 small 96 16 view 0 0 545 178 origin 0 0 per page 12 top 0 v - h -
+    item 0 at 21,2 bounds 0 0 90 70 icon 0 0 90 52 label 27 53 62 70 select 0 0 90 70
+    item 1 at 112,2 bounds 91 0 181 70 icon 91 0 181 52 label 122 53 149 70 select 91 0 181 70
+    item 2 at 203,2 bounds 182 0 272 85 icon 182 0 272 52 label 189 53 265 85 select 182 0 272 85
+    item 11 at 476,93 bounds 455 91 545 161 icon 455 91 545 143 label 484 144 515 161 select 455 91 545 161
+    places: 21,2 112,2 203,2 294,2 385,2 476,2 21,93 112,93 203,93 294,93 385,93 476,93
+  icons 64 x 64 set before the items
+    client 576 396 spacing 107 107 small 96 16 view 0 0 535 317 origin -1 0 per page 12 top 0 v - h -
+    item 0 at 21,2 bounds 1 0 107 86 icon 1 0 107 68 label 36 69 71 86 select 1 0 107 86
+    item 1 at 128,2 bounds 108 0 214 86 icon 108 0 214 68 label 147 69 174 86 select 108 0 214 86
+    item 2 at 235,2 bounds 215 0 321 101 icon 215 0 321 68 label 216 69 319 101 select 215 0 321 101
+    item 11 at 128,216 bounds 108 214 214 300 icon 108 214 214 282 label 145 283 176 300 select 108 214 214 300
+    places: 21,2 128,2 235,2 342,2 449,2 21,109 128,109 235,109 342,109 449,109 21,216 128,216
+  icons 96 x 96 set before the items
+    client 559 396 spacing 139 139 small 96 16 view 0 0 555 398 origin 0 0 per page 12 top 0 v 0..397 page 396 pos 0 h -
+    item 0 at 21,2 bounds 0 0 138 118 icon 0 0 138 100 label 51 101 86 118 select 0 0 138 118
+    item 1 at 160,2 bounds 139 0 277 118 icon 139 0 277 100 label 194 101 221 118 select 139 0 277 118
+    item 2 at 299,2 bounds 278 0 416 118 icon 278 0 416 100 label 279 101 415 118 select 278 0 416 118
+    item 11 at 438,280 bounds 417 278 555 396 icon 417 278 555 378 label 470 379 501 396 select 417 278 555 396
+    places: 21,2 160,2 299,2 438,2 21,141 160,141 299,141 438,141 21,280 160,280 299,280 438,280
+  icons 128 x 128 set before the items
+    client 559 396 spacing 171 171 small 96 16 view 0 0 512 665 origin 0 0 per page 12 top 0 v 0..664 page 396 pos 0 h -
+    item 0 at 21,2 bounds 0 0 170 150 icon 0 0 170 132 label 67 133 102 150 select 0 0 170 150
+    item 1 at 192,2 bounds 171 0 341 150 icon 171 0 341 132 label 242 133 269 150 select 171 0 341 150
+    item 2 at 363,2 bounds 342 0 512 150 icon 342 0 512 132 label 359 133 495 150 select 342 0 512 150
+    item 11 at 363,515 bounds 342 513 512 663 icon 342 513 512 645 label 411 646 442 663 select 342 513 512 663
+    places: 21,2 192,2 363,2 21,173 192,173 363,173 21,344 192,344 363,344 21,515 192,515 363,515
+  icons 256 x 256 set before the items
+    client 559 396 spacing 299 299 small 96 16 view 0 0 298 3569 origin 0 0 per page 12 top 0 v 0..3568 page 396 pos 0 h -
+    item 0 at 21,2 bounds 0 0 298 278 icon 0 0 298 260 label 131 261 166 278 select 0 0 298 278
+    item 1 at 21,301 bounds 0 299 298 577 icon 0 299 298 559 label 135 560 162 577 select 0 299 298 577
+    item 2 at 21,600 bounds 0 598 298 876 icon 0 598 298 858 label 81 859 217 876 select 0 598 298 876
+    item 11 at 21,3291 bounds 0 3289 298 3567 icon 0 3289 298 3549 label 133 3550 164 3567 select 0 3289 298 3567
+    places: 21,2 21,301 21,600 21,899 21,1198 21,1497 21,1796 21,2095 21,2394 21,2693 21,2992 21,3291
+  icons 48 x 32 set before the items
+    client 576 396 spacing 91 75 small 96 16 view 0 0 545 146 origin 0 0 per page 12 top 0 v - h -
+    item 0 at 21,2 bounds 0 0 90 54 icon 0 0 90 36 label 27 37 62 54 select 0 0 90 54
+    item 1 at 112,2 bounds 91 0 181 54 icon 91 0 181 36 label 122 37 149 54 select 91 0 181 54
+    item 2 at 203,2 bounds 182 0 272 69 icon 182 0 272 36 label 189 37 265 69 select 182 0 272 69
+    item 11 at 476,77 bounds 455 75 545 129 icon 455 75 545 111 label 484 112 515 129 select 455 75 545 129
+    places: 21,2 112,2 203,2 294,2 385,2 476,2 21,77 112,77 203,77 294,77 385,77 476,77
+  icons 32 x 48 set before the items
+    client 576 396 spacing 75 91 small 96 16 view 0 0 524 178 origin 0 0 per page 12 top 0 v - h -
+    item 0 at 21,2 bounds 0 0 74 70 icon 0 0 74 52 label 19 53 54 70 select 0 0 74 70
+    item 1 at 96,2 bounds 75 0 149 70 icon 75 0 149 52 label 98 53 125 70 select 75 0 149 70
+    item 2 at 171,2 bounds 150 0 224 85 icon 150 0 224 52 label 152 53 222 85 select 150 0 224 85
+    item 11 at 321,93 bounds 300 91 374 161 icon 300 91 374 143 label 321 144 352 161 select 300 91 374 161
+    places: 21,2 96,2 171,2 246,2 321,2 396,2 471,2 21,93 96,93 171,93 246,93 321,93
