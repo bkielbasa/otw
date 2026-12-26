@@ -57,26 +57,58 @@ impl otw_vm::win32::lockless::Memory for StackMemory<'_> {
             return None;
         }
         let mut bytes = vec![0u8; len];
-        self.space.read(va, &mut bytes).then_some(bytes)
+        read_unlocked(self.space, va, &mut bytes).then_some(bytes)
     }
 
     fn write_present(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
-        // Every page writable first: nothing is written unless all is.
+        // Every page writable first: nothing is written unless all is
+        // (but for a page another thread takes away meanwhile).
         let mut page = va & !(PAGE - 1);
         while page < va + bytes.len() as u64 {
             self.space.translate_writable(page)?;
             page += PAGE;
         }
-        let mut done = 0;
-        while done < bytes.len() {
-            let at = va + done as u64;
-            let pointer = self.space.translate_writable(at)?;
-            let n = (bytes.len() - done).min(4096 - (at & 0xFFF) as usize);
-            unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr().add(done), pointer, n) };
-            done += n;
-        }
-        Some(())
+        write_unlocked(self.space, va, bytes).then_some(())
     }
+}
+
+/// This CPU for a reader's step (`otw_kernel::frame_readers`):
+/// interrupts off for it, so the step is not stopped or switched away
+/// from with its slot held.
+struct ThisCpu;
+
+impl otw_vm::kernel::frame_readers::Cpu for ThisCpu {
+    fn pin(&self) -> (usize, bool) {
+        let interrupts = crate::arch::interrupts_enabled();
+        crate::arch::disable_interrupts();
+        (crate::apic::cpu_index(), interrupts)
+    }
+
+    fn unpin(&self, interrupts_were_on: bool) {
+        if interrupts_were_on {
+            crate::arch::enable_interrupts();
+        }
+    }
+}
+
+/// Copy out of a process's memory WITHOUT its lock, pages that are
+/// mapped only: another thread of the process may unmap and free them
+/// on another CPU meanwhile, so each page is looked up and copied in a
+/// reader's step, which an unmap waits for before it frees a frame
+/// (#2339; the rule: `otw_kernel::frame_readers`). `AddressSpace::read`
+/// is for callers that hold the lock.
+pub(super) fn read_unlocked(space: &AddressSpace, va: u64, buffer: &mut [u8]) -> bool {
+    // SAFETY: `translate` gives the direct map's address of the page's
+    // frame, and a frame is freed only after `Frames::retire`
+    // (`AddressSpace::changed`).
+    unsafe { space.frames().read(&ThisCpu, va, buffer, |at| space.translate(at).map(|pointer| pointer as *const u8)) }
+}
+
+/// Copy into a process's memory without its lock, as `read_unlocked`:
+/// only pages mapped and writable already (no page made or copied).
+fn write_unlocked(space: &AddressSpace, va: u64, bytes: &[u8]) -> bool {
+    // SAFETY: as `read_unlocked`.
+    unsafe { space.frames().write(&ThisCpu, va, bytes, |at| space.translate_writable(at)) }
 }
 
 impl Runner {
@@ -123,16 +155,16 @@ impl Runner {
         // The thread's stack (its TEB's StackLimit..StackBase): the only
         // memory such a call reads or writes (no other thread frees it
         // while this one is in a call).
-        let mut word = [0u8; 16];
-        if teb == 0 || !self.space.read(teb + 8, &mut word) {
+        // Read in one step with the thread's id (its ClientId at 0x48:
+        // `init_teb64`), for `_errno`.
+        let mut block = [0u8; 0x44];
+        if teb == 0 || !read_unlocked(&self.space, teb + 8, &mut block) {
             return Lockless::NoTeb;
         }
-        let base = u64::from_le_bytes(word[..8].try_into().unwrap());
-        let limit = u64::from_le_bytes(word[8..].try_into().unwrap());
+        let base = u64::from_le_bytes(block[..8].try_into().unwrap());
+        let limit = u64::from_le_bytes(block[8..16].try_into().unwrap());
         let mut memory = StackMemory { space: &self.space, low: limit, high: base };
-        // The thread's id (its ClientId: `init_teb64`), for `_errno`.
-        let mut id = [0u8; 4];
-        let thread = if self.space.read(teb + 0x48, &mut id) { u32::from_le_bytes(id) } else { 0 };
+        let thread = u32::from_le_bytes(block[0x40..].try_into().unwrap());
         let return_address = match stack_ret_sp {
             Some(esp) => {
                 let Some(addr) = otw_vm::win32::lockless::Memory::read(&mut memory, esp, 8)

@@ -571,16 +571,17 @@ fn sync_icache_page(phys: u64) {
 pub struct AddressSpace {
     pub root: u64,
     no_execute: AtomicBool,
-    /// Moves when a page's map goes or changes (unmapped, its frame
-    /// replaced, a right taken away): the x86 interpreter's page cache on
-    /// other CPUs is dropped then (#1337, `otw_kernel::x86guest`).
-    generation: AtomicU64,
     /// Held by an interpreted locked instruction whose operand no host
     /// atomic covers (#1337).
     split_lock: AtomicBool,
-    /// The x86 interpreter's runs in this space, waited for before a
-    /// frame that left the map can go (#1356).
-    readers: otw_vm::kernel::x86guest::Readers,
+    /// The space's generation, which moves when a page's map goes or
+    /// changes (unmapped, its frame replaced, a right taken away: the
+    /// x86 interpreter's page cache on other CPUs is dropped then,
+    /// #1337), and its readers, waited for before a frame that left the
+    /// map can go: the x86 interpreter's runs (#1356) and the kernel's
+    /// copies made without the process's lock (#2339). The rule is
+    /// `otw_kernel::frame_readers`.
+    frames: otw_vm::kernel::frame_readers::Frames,
 }
 
 impl AddressSpace {
@@ -588,28 +589,32 @@ impl AddressSpace {
         Self {
             root: new_table(),
             no_execute: AtomicBool::new(false),
-            generation: AtomicU64::new(0),
             split_lock: AtomicBool::new(false),
-            readers: otw_vm::kernel::x86guest::Readers::new(),
+            frames: otw_vm::kernel::frame_readers::Frames::new(),
         }
     }
 
     /// A page's map went or changed (after the entry's store, before its
     /// frame is freed or handed on): the generation moves, and once this
-    /// returns no run of the x86 interpreter on another CPU uses the
-    /// kernel address of a frame it found before (#1356). Never called
-    /// from inside such a run (none calls into the kernel).
+    /// returns no reader on another CPU (a run of the x86 interpreter, a
+    /// copy made without the process's lock) uses the kernel address of
+    /// a frame it found before (#1356, #2339). Never called from inside
+    /// a reader's step or run (none calls into the kernel).
     fn changed(&self) {
-        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        self.readers.wait_past(generation);
+        self.frames.retire();
+    }
+
+    /// The space's readers and generation (`otw_kernel::frame_readers`).
+    pub fn frames(&self) -> &otw_vm::kernel::frame_readers::Frames {
+        &self.frames
     }
 
     pub fn readers(&self) -> &otw_vm::kernel::x86guest::Readers {
-        &self.readers
+        self.frames.readers()
     }
 
     pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
+        self.frames.generation()
     }
 
     pub fn split_lock(&self) -> &AtomicBool {

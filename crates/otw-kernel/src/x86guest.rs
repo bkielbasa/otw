@@ -74,95 +74,10 @@ pub trait Pages {
     fn readers(&self) -> &Readers;
 }
 
-/// How many runs of one process's x86 code may be in its memory at once
-/// (more wait for a slot): one per CPU running it.
-pub const READERS: usize = 32;
-
-/// A slot no run holds.
-const IDLE: u64 = u64::MAX;
-/// A slot taken by a run that has not read the generation yet: below any
-/// generation [`Readers::wait_past`] waits past (a moved one, at least 1).
-const ENTERING: u64 = 0;
-
-/// A run's slot, on a cache line of its own.
-#[repr(align(64))]
-struct Slot(AtomicU64);
-
-/// The runs of the interpreter in an address space, each with the
-/// generation whose kernel addresses it may still use (#1356).
-///
-/// The invariant: a frame taken out of the map when the generation
-/// moved to `g` is used by no run once every slot is idle or at `g` or
-/// above. A run publishes a generation only after its page-table walks
-/// see it (an acquire of the generation the unmapper moved after
-/// clearing the entry) and only once it has let go of every kernel
-/// address found before (a release store), so a slot at `g` holds no
-/// address of a frame unmapped by `g`.
-pub struct Readers {
-    slots: [Slot; READERS],
-}
-
-impl Default for Readers {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Readers {
-    pub const fn new() -> Self {
-        Readers { slots: [const { Slot(AtomicU64::new(IDLE)) }; READERS] }
-    }
-
-    /// A free slot, taken (looked for from `hint` on).
-    fn enter(&self, hint: usize) -> usize {
-        loop {
-            for i in 0..READERS {
-                let index = (hint + i) % READERS;
-                let slot = &self.slots[index].0;
-                if slot.load(Ordering::Relaxed) == IDLE
-                    && slot.compare_exchange(IDLE, ENTERING, Ordering::SeqCst, Ordering::Relaxed).is_ok()
-                {
-                    return index;
-                }
-            }
-            core::hint::spin_loop();
-        }
-    }
-
-    /// Waits until no run may use a kernel address found before the
-    /// generation became `generation` (as the caller moved it: at least
-    /// 1, with `SeqCst`): every run then has seen it, or ended.
-    ///
-    /// Bounded by one access (or the end) of each run in this space: the
-    /// caller must not be one of them.
-    pub fn wait_past(&self, generation: u64) {
-        debug_assert!(generation > ENTERING);
-        // Either a run taking a slot is seen here, or its first look at
-        // the generation sees the caller's move (the run's fence in
-        // `Guest::new` pairs with this one).
-        fence(Ordering::SeqCst);
-        for slot in &self.slots {
-            while slot.0.load(Ordering::SeqCst) < generation {
-                core::hint::spin_loop();
-            }
-        }
-    }
-
-    /// Whether a run holds a slot (for tests and checks).
-    pub fn any(&self) -> bool {
-        self.slots.iter().any(|slot| slot.0.load(Ordering::SeqCst) != IDLE)
-    }
-}
-
-/// The slot of a run that never goes on (its thread stopped for good in
-/// the middle of it, its `Guest` never dropped) let go.
-///
-/// # Safety
-/// `reader` is what [`Guest::reader`] gave for that run, its address
-/// space still alive, and the run never touches the guest's memory again.
-pub unsafe fn abandon_reader(reader: *const AtomicU64) {
-    unsafe { &*reader }.store(IDLE, Ordering::Release);
-}
+// The readers of an address space and the rule that keeps a frame from
+// being freed under one (`frame_readers`, which the kernel's copies made
+// without the process's lock follow too: #2339).
+pub use crate::frame_readers::{abandon_reader, Readers, READERS};
 
 /// The guest's memory for one run of the interpreter.
 ///
@@ -436,13 +351,13 @@ impl<'a, P: Pages + ?Sized> Guest<'a, P> {
         // sees the slot or this sees its move (its fence in `wait_past`).
         fence(Ordering::SeqCst);
         let generation = pages.generation();
-        readers.slots[reader].0.store(generation, Ordering::Release);
+        readers.slot(reader).store(generation, Ordering::Release);
         Guest { pages, reader, long, cache: [(NO_PAGE, 0); 3], generation, locked: Locked::default() }
     }
 
     /// This run's reader slot (for [`abandon_reader`]).
     pub fn reader(&self) -> *const AtomicU64 {
-        &self.pages.readers().slots[self.reader].0
+        self.pages.readers().slot(self.reader)
     }
 
     /// The kernel's address of the page at `address` for `access`.
@@ -472,7 +387,7 @@ impl<'a, P: Pages + ?Sized> Guest<'a, P> {
             self.generation = generation;
             // After every access through the older addresses (a release):
             // an unmapper waiting past `generation` may free their frames.
-            self.pages.readers().slots[self.reader].0.store(generation, Ordering::Release);
+            self.pages.readers().slot(self.reader).store(generation, Ordering::Release);
         }
         let page = address & !(PAGE - 1);
         let kind = access as usize;
@@ -528,7 +443,7 @@ impl<'a, P: Pages + ?Sized> Guest<'a, P> {
 impl<P: Pages + ?Sized> Drop for Guest<'_, P> {
     fn drop(&mut self) {
         // After every access of the run (a release).
-        self.pages.readers().slots[self.reader].0.store(IDLE, Ordering::Release);
+        self.pages.readers().leave(self.reader);
     }
 }
 

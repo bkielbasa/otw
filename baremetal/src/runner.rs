@@ -718,7 +718,8 @@ impl Runner {
             registers
         } else {
             let mut words = [0u8; 8];
-            if !self.space.read(sp + 4, &mut words) {
+            // (Without the lock: `lockless::read_unlocked`, #2339.)
+            if !lockless::read_unlocked(&self.space, sp + 4, &mut words) {
                 return;
             }
             [u32::from_le_bytes(words[..4].try_into().unwrap()) as u64, u32::from_le_bytes(words[4..].try_into().unwrap()) as u64]

@@ -45,6 +45,7 @@ pub mod cpu;
 #[cfg(feature = "emulator")]
 pub mod cpu_arm64;
 pub mod eh;
+pub mod frame_readers;
 pub mod heap;
 pub mod iat;
 pub mod layout;

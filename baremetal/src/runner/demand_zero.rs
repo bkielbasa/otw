@@ -47,13 +47,16 @@ fn report_if_moved(before: u64) {
     }
     let (charged, held, taken, given_back, freed_low) = committed_counts();
     log!(
-        "OTW kernel: [mem] committed memory made when touched: {} MiB charged, {} MiB held; so far {} MiB taken, {} MiB given back, {} MiB of decommitted pages below 4 GiB freed (heap: {} MiB free)",
+        "OTW kernel: [mem] committed memory made when touched: {} MiB charged, {} MiB held; so far {} MiB taken, {} MiB given back, {} MiB of decommitted pages below 4 GiB freed (heap: {} MiB free); {} unmaps waited for a reader of the frames (#2339)",
         charged >> 8,
         held >> 8,
         taken >> 8,
         given_back >> 8,
         freed_low >> 8,
-        crate::memory().1 >> 20
+        crate::memory().1 >> 20,
+        // (How often a frame would have been freed under a copy made
+        // without the process's lock, or a run of the x86 interpreter.)
+        otw_vm::kernel::frame_readers::waited()
     );
 }
 

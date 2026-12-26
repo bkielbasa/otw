@@ -348,9 +348,30 @@ pub struct AddressSpace {
     /// and code may run in a page once the process says it may
     /// (`allow_execute`).
     no_execute: AtomicBool,
+    /// The kernel's copies made without the process's lock, waited for
+    /// before a frame that left the map can go (#2339): the rule is
+    /// `otw_kernel::frame_readers`.
+    frames: otw_vm::kernel::frame_readers::Frames,
 }
 
 impl AddressSpace {
+    /// The space's readers and generation (`otw_kernel::frame_readers`).
+    pub fn frames(&self) -> &otw_vm::kernel::frame_readers::Frames {
+        &self.frames
+    }
+
+    /// Pages left the map (their entries cleared, or a frame replaced):
+    /// off every other CPU's translation cache, and past every copy the
+    /// kernel is making without the process's lock (#2339), before a
+    /// frame is freed or handed on. The flush interrupt alone does not
+    /// stop such a copy (it is answered in the middle of one), and its
+    /// wait gives up on a CPU that keeps interrupts off; the readers'
+    /// wait does not.
+    fn changed(&self) {
+        shootdown();
+        self.frames.retire();
+    }
+
     pub fn new() -> Self {
         let root = new_table();
         // The upper half is the kernel's own tables, shared: its entries
@@ -363,7 +384,7 @@ impl AddressSpace {
                 *table(root).add(i) = *kernel.add(i);
             }
         }
-        Self { root, no_execute: AtomicBool::new(false) }
+        Self { root, no_execute: AtomicBool::new(false), frames: otw_vm::kernel::frame_readers::Frames::new() }
     }
 
     /// Keep data from running as code in this process (if the CPUs have
@@ -514,7 +535,10 @@ impl AddressSpace {
         if !cleared {
             return;
         }
-        shootdown();
+        // Also when no frame is the space's own: a shared one goes with
+        // its section, or back to the committed memory it is of, once
+        // this returns (`unmap_shared`, `discard_at`).
+        self.changed();
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
         for frame in frames {
             unsafe { alloc::alloc::dealloc(to_virtual(frame) as *mut u8, layout) };
@@ -574,8 +598,8 @@ impl AddressSpace {
             return 0;
         }
         // Before a frame is given out again: other CPUs running the
-        // program may still reach it.
-        shootdown();
+        // program may still reach it, and so may a copy of the kernel's.
+        self.changed();
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
         for &frame in &frames {
             unsafe { alloc::alloc::dealloc(to_virtual(frame) as *mut u8, layout) };
@@ -679,8 +703,10 @@ impl AddressSpace {
             *entry = rights::copied(old, to_physical(frame as u64));
             asm!("invlpg [{}]", in(reg) address & !0xFFF);
         }
-        // Other CPUs running the program still see the shared frame.
-        shootdown();
+        // Other CPUs running the program still see the shared frame (and
+        // a copy of the kernel's may: the frame's owner frees it only
+        // after this).
+        self.changed();
         true
     }
 

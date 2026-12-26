@@ -91,12 +91,14 @@ impl GuestMemory for NativeMemory<'_> {
     fn read_bytes_unlocked(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
         // The page tables only, as the lockless calls read a stack
         // (`try_lockless_call`): a page not there yet (`touch` brings it
-        // in, with the runner's state) is read again with the lock.
+        // in, with the runner's state) is read again with the lock. A
+        // page another thread frees meanwhile is not read from a freed
+        // frame: a step a page (`lockless::read_unlocked`, #2339).
         if !memory::range_usable(va as u64, len, 1 << 32, |page| self.runner.space.is_mapped(page)) {
             return None;
         }
         let mut bytes = vec![0u8; len];
-        self.runner.space.read(va as u64, &mut bytes).then_some(bytes)
+        lockless::read_unlocked(&self.runner.space, va as u64, &mut bytes).then_some(bytes)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
