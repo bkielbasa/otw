@@ -104,10 +104,7 @@ static WCHAR other[2000];
 
 static int one_of(const WCHAR *name)
 {
-    static const WCHAR *names[] = { L"OpenWith.exe", L"msedge.exe", L"chrome.exe", L"firefox.exe", L"iexplore.exe", L"notepad.exe" };
-    int i;
-    for (i = 0; i < 6; i++) if (!_wcsicmp(names[i], name)) return 1;
-    return 0;
+    return !_wcsicmp(name, L"OpenWith.exe") || !_wcsicmp(name, L"msedge.exe");
 }
 
 /* Notes the processes there are, or takes the command line of a new one of
@@ -379,6 +376,60 @@ static void path(const WCHAR *text, DWORD room, int no_buffer)
     printf("\n");
 }
 
+/* Every character from 1 to U+017F in a path, and every byte escaped in a
+ * file URL: the ones changed, and to what. */
+static void characters(void)
+{
+    WCHAR in[8] = L"C:\\a?b", out[80], coded[40];
+    char ina[8], outa[80], text[300];
+    int c;
+    DWORD size;
+    if (only_case) return;
+    printf("== characters\nescaped");
+    for (c = 1; c < 0x180; c++) {
+        in[4] = (WCHAR)c;
+        size = 80;
+        UrlCreateFromPathW(in, out, &size, 0);
+        if (out[12] != c || size != 14) { quote_w(text, out + 12); printf(" %X=%s", c, text); }
+    }
+    printf("\nescaped A");
+    for (c = 1; c < 0x100; c++) {
+        sprintf(ina, "C:\\a%cb", c);
+        size = 80;
+        UrlCreateFromPathA(ina, outa, &size, 0);
+        if (outa[12] != (char)c || size != 14) { quote_a(text, outa + 12); printf(" %X=%s", c, text); }
+    }
+    printf("\ndecoded");
+    for (c = 1; c < 0x100; c++) {
+        swprintf(coded, 40, L"file:%%%02X", c);
+        size = 80;
+        PathCreateFromUrlW(coded, out, &size, 0);
+        if (out[0] != c || size != 1) { quote_w(text, out); printf(" %X=%s", c, text); }
+    }
+    printf("\ndecoded A");
+    for (c = 1; c < 0x100; c++) {
+        sprintf(text, "file:%%%02X", c);
+        size = 80;
+        PathCreateFromUrlA(text, outa, &size, 0);
+        if (outa[0] != (char)c || size != 1) { quote_a(text, outa); printf(" %X=%s", c, text); }
+    }
+    printf("\nas given");
+    for (c = 1; c < 0x180; c++) {
+        swprintf(coded, 40, L"file:a%cb", c);
+        size = 80;
+        PathCreateFromUrlW(coded, out, &size, 0);
+        if (out[1] != c || size != 3) { quote_w(text, out); printf(" %X=%s", c, text); }
+    }
+    printf("\nas given A");
+    for (c = 1; c < 0x100; c++) {
+        sprintf(text, "file:a%cb", c);
+        size = 80;
+        PathCreateFromUrlA(text, outa, &size, 0);
+        if (outa[1] != (char)c || size != 3) { quote_a(text, outa); printf(" %X=%s", c, text); }
+    }
+    printf("\n");
+}
+
 /* ---- what the cases need ---- */
 static const WCHAR *documents[] = {
     L"a.r35ok", L"sp ace+b.r35ok", L"c%41.r35ok", L"cA.r35ok", L"d#e.r35ok", L"d.r35ok", L"\x00e9.r35ok", L"\x017c.r35ok", L"a.r35none", L"a.r35gone",
@@ -494,6 +545,7 @@ int main(void)
         L"C:\\a\"b<c>d|e*f.txt", L"C:\\\x00e9.txt", L"C:\\\x017c.txt", L"C:\\\xd83d\xde00.txt", L"C:/a/b.txt", L"C:\\a\\", L"C:\\", L"C:", L"C:a.txt", L"c:\\Lower.TXT",
         L"C:\\a\\..\\b.txt", L"C:\\a\\.\\b.txt", L"C:\\a\\\\b.txt", L" C:\\a.txt", L"C:\\a.txt ", L"\\\\server\\share\\a b.txt", L"\\\\server", L"\\\\server\\", L"//server/share/a", L"\\\\?\\C:\\a.txt",
         L"\\\\localhost\\c$\\a", L"a.txt", L"a b\\c.txt", L"\\a.txt", L"/a.txt", L"", L".", L"file:///C:/a b", L"file:C:\\a", L"http://h/a b", L"http:x", L"x:y", L"xy:z", L"mailto:a@b", L"C|\\a.txt",
+        L"C:\\a%20b", L"C:\\a%", L"  C:\\a  b  ", L"\tC:\\a\t", L"\nC:\\a", L" file:///C:/a", L" a", L"\\\\localhost", L"\\\\localhost\\", L"\\\\LocalHost\\C:\\a", L"\\\\localhostx\\a", L"\\\\server\\share", L"\\\\server\\share\\", L"\\\\server\\\\share", L"\\\\\\server\\a", L"\\\\", L"\\", L"\\\\?\\UNC\\s\\h", L"\\\\.\\COM1", L"\\\\ser ver\\a", L"1:\\a", L"C:\\.", L"C:\\..", L"..", L"..\\a", L".\\a", L"a\\.", L"a\\..", L"a\\b\\..\\c", L"a\\.\\c", L"a/./c", L"\\a\\..\\b", L"C:.", L"\\\\s\\h\\..\\x", L"C:/a?b#c", L"a#b", L"a;b", L"a:b", L"ab:c", L"ab c:d", L"C:\\a:b", L"C:\\\x00e9\x017c.txt", L"C:\\\x0100", L"C:\\\x00ff\x0080",
     };
     static const WCHAR *more[] = {
         L"", L"C:\\a.txt", L"\\\\server\\a", L"a.txt", L"http://h/a.txt", L"http:", L"http", L"https://h/", L"https://h/?q", L"mailto:a@b", L"shell:startup", L"about:blank", L"javascript:x", L"news:x", L"res://x/y", L"ftp://h/d/",
@@ -502,6 +554,22 @@ int main(void)
         L"file:////server/share/a", L"file://///server/share/a", L"file:///server/share/a", L"file:/server/share/a", L"file:\\\\server\\share\\a", L"file://127.0.0.1/c$/a", L"file://localhost/c$/a", L"file://localhost/share/a", L"file://localhostx/a", L"file://user@server/a", L"file://server:80/a",
         L"file:///%43:/a", L"file:///%2F/a", L"file:///C:/a%0Ab", L"file:///C:/a%80b", L"file:///C:/%C3", L"file:///C:/%C3%28", L"file:///C:/%C5%BC%E9", L"file:///C:/%ED%A0%80", L"file:///C:/\x00e9%E9", L"file:///C:/\x00e9%C3%A9", L"file:///C:/%25%32%30",
         L"file:..\\a", L"file:../a", L"file:a/b", L"file:/a/b", L"file:///a/b", L"file:?x", L"file:#x",
+        /* which names end at a '#' */
+        L"file:///C:/g.htm#p", L"file:///C:/g.HTML#p", L"file:///C:/g.shtml#p", L"file:///C:/g.xhtml#p", L"file:///C:/g.xht#p", L"file:///C:/g.xml#p", L"file:///C:/g.xsl#p", L"file:///C:/g.mht#p", L"file:///C:/g.mhtml#p", L"file:///C:/g.stm#p", L"file:///C:/g.shtm#p", L"file:///C:/g.htmls#p",
+        L"file:///C:/g.asp#p", L"file:///C:/g.aspx#p", L"file:///C:/g.php#p", L"file:///C:/g.svg#p", L"file:///C:/g.pdf#p", L"file:///C:/g.txt#p", L"file:///C:/g.htt#p", L"file:///C:/g.hta#p", L"file:///C:/g.htc#p", L"file:///C:/g.chm#p", L"file:///C:/g.css#p", L"file:///C:/g.js#p", L"file:///C:/g.ht#p", L"file:///C:/g.jsp#p", L"file:///C:/g.cfm#p",
+        L"file:///C:/g.html.r35#p", L"file:///C:/g.html/x.r35#p", L"file:///C:/g.html#p#q", L"file:///C:/x#y/g.html#p", L"file:///C:/x#g.html", L"file:///C:/x#g.html#p", L"file:///C:/g.html%23p", L"file:///C:/g%2Ehtml#p", L"file:///C:/g.html/#p", L"file:///C:/html#p", L"file:///C:/.html#p", L"file://server/g.html#p", L"file:g.html#p", L"file:///C:/g.html#p?q", L"file:///C:/g.html#p/r", L"file:///C:/g.htm#", L"file://g.htm#p", L"file:///C:/g.html #p", L"file:///C:/g.html;x#p", L"file:///C:/a#b#c", L"file:///C:/a?b?c", L"file:///C:/a?b#c?d",
+        /* slashes, drives, hosts */
+        L"file://////C:/a", L"file:///////C:/a", L"file://////server/a", L"file:///////server/a", L"file:////server", L"file:////", L"file://///", L"file://////", L"file:///C", L"file:///C/a", L"file:///1:/a", L"file://1:/a", L"file:///\x00e9:/a", L"file:///CD:/a", L"file:\\/C:/a", L"file:/\\C:/a", L"file:\\\\C:/a", L"file:\\C:/a", L"file:\\a", L"file:\\\\\\a", L"file:\\\\\\\\server\\a", L"file:///C:\\a/b\\c",
+        L"file://localhost//a", L"file://localhost//server/a", L"file://localhost/C|/a", L"file://localhost:80/a", L"file:localhost/a", L"file:/localhost/C:/a", L"file:///localhost/C:/a", L"file:////localhost/C:/a", L"file:\\\\localhost\\C:\\a", L"file://localhost?x", L"file://localhost#x", L"file://localhost/?x", L"file://server?x", L"file://server#x", L"file://server/?x", L"file://server//a", L"file://serv%65r/a", L"file://serv%20er/a", L"file://?x", L"file:///?x", L"file:///#x", L"file://#x", L"file:///C:?x", L"file:///C:#x", L"file://%6Cocalhost/C:/a", L"file://localhos%74/C:/a", L"file://./a", L"file://../a", L"file:///?/C:/a", L"file://%3F/C:/a",
+        /* what UrlIs says */
+        L"http://h", L"http://h#x", L"http://h/#x", L"http://h/a/#x", L"http://h/d/?q#x", L"http://h/a#b?q", L"http://h/a?", L"http://h/a?#x", L"http://h/a#", L"http://h?q", L"http://h/?", L"http://h\\", L"http:a/", L"http:/", L"http://", L"mailto:", L"mailto:a/", L"mailto:a?b", L"about:", L"about:a/", L"res://x/y/", L"r35none:", L"r35none:a/", L"r35none:?x", L"r35none:a/?x", L"r35none:a/#x", L"file:///C:/a/?x#y", L"file:///C:/a?x/", L"file:///C:/a#x/", L"http://h/a?x/", L"http://h/a#x/", L"file:///C:\\a\\", L"http://h/a\\",
+        L"vbscript:x", L"livescript:x", L"data:x", L"tel:x", L"sip:x", L"ldap://x", L"local:x", L"ms-help://x", L"ms-its:x", L"mk:@x", L"https:x", L"ftp:x", L"gopher:x", L"wais:x", L"nntp:x", L"snews:x", L"telnet:x", L"search:x", L"search-ms:x", L"knownfolder:x", L"ms-settings:x", L"view-source:x", L"hcp:x", L"ms-appx:x", L"MAILTO:x", L"Shell:x", L"JavaScript:x", L"res:x", L"wysiwyg:x", L"microsoft-edge:x",
+    };
+    /* Paths a file system finds and a file: URL may not. */
+    static const WCHAR *last[] = {
+        L"file:///r35w/a.r35ok", L"file:///C:a.r35ok", L"file:///c:/R35W/A.R35ok", L"C:\\R35W\\A.R35ok", L"file:///C:/r35w/a.r35ok/", L"file:///C:/r35w/a.r35ok.", L"file:///C:/r35w/a.r35ok%20",
+        L"file:///C:/r35w/r35dir//", L"file:///C:/r35w/r35dir/..", L"file:///C:/r35w/r35dir/.", L"file:///C:/r35w//", L"file:///C://", L"file:///C://r35w", L"file:C:", L"file:///r35w", L"file:r35dir", L"file:///C:/r35w/*.r35ok",
+        L"C:/r35w/a.r35ok", L"C:\\r35w\\r35dir\\..\\a.r35ok", L"C:\\r35w\\\\a.r35ok", L"file:?x", L"file:///?x", L"file:#x", L"file://localhost?x",
     };
     const WCHAR *name;
     WCHAR *line = GetCommandLineW();
@@ -543,6 +611,7 @@ int main(void)
     path(L"C:\\abc", 2000, 1);
     url(NULL, 2000, 0);
     path(NULL, 2000, 0);
+    characters();
 
     if (!only_case) printf("== open\n");
     for (i = 0; i < COUNT(spellings); i++) execute(L"open", spellings[i], NULL);
@@ -556,6 +625,10 @@ int main(void)
     execute(L"open", L"file:in.r35ok", WORK L"\\r35dir");
     execute(L"open", L"file:a.r35ok", WORK L"\\r35dir");
     execute(L"open", L"file:///" U L"a.r35ok", WORK L"\\missing");
+    for (i = 0; i < COUNT(last); i++) execute(L"open", last[i], NULL);
+    execute(L"edit", L"file:", NULL);
+    execute(L"explore", L"file:///", NULL);
+    execute(L"r35verb", L"file:///C:/", NULL);
     if (!only_case) printf("== a name of two quotes\n");
     for (v = 0; v < 5; v++) execute(verbs[v], L"\"\"", NULL);
     execute(L"open", L"\"\"", WORK L"\\r35dir");
