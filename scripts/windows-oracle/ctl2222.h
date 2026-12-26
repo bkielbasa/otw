@@ -54,6 +54,8 @@ static int cp_cd_mode;         /* custom draw answers, see cp_custom_draw */
 static int cp_cd_item = -1;    /* the list item custom draw colours in mode 2 */
 static void *cp_cd_handle;     /* the tree item custom draw colours in mode 2 */
 static UINT cp_refuse_code;    /* a WM_NOTIFY code answered TRUE (refused) */
+static int cp_di_more;         /* LVN_GETDISPINFO lines say the stateMask too (lv2325.c) */
+static LRESULT (*cp_cd_hook)(NMCUSTOMDRAW *); /* a probe's own answer to NM_CUSTOMDRAW (lv2325.c) */
 static HWND cp_parent;
 static int cp_v6;              /* the side-by-side comctl32 (version 6) */
 static const COLORREF CP_CUSTOM = RGB(0x12, 0x34, 0x56);
@@ -254,13 +256,17 @@ static LRESULT cp_custom_draw(NMHDR *hdr) {
 static LRESULT cp_notify(NMHDR *hdr) {
     UINT code = hdr->code;
     const char *from = cp_hname(hdr->hwndFrom);
+    if (code == NM_CUSTOMDRAW && cp_cd_hook) return cp_cd_hook((NMCUSTOMDRAW *)hdr);
     if (code == NM_CUSTOMDRAW) return (cp_draw_log && !cp_real_paint) ? cp_custom_draw(hdr) : CDRF_DODEFAULT;
     if (code == LVN_GETDISPINFOA || code == LVN_GETDISPINFOW) {
         NMLVDISPINFOA *di = (NMLVDISPINFOA *)hdr;
         LVITEMA *it = &di->item;
-        if (!cp_real_paint)
-            printf("    notify %s %s item %d sub %d mask %x max %d\n", from, cp_code_name(code), it->iItem, it->iSubItem, it->mask,
+        if (!cp_real_paint) {
+            printf("    notify %s %s item %d sub %d mask %x max %d", from, cp_code_name(code), it->iItem, it->iSubItem, it->mask,
                    (it->mask & LVIF_TEXT) ? it->cchTextMax : -1);
+            if (cp_di_more && (it->mask & LVIF_STATE)) printf(" statemask %x", it->stateMask);
+            printf("\n");
+        }
         if ((it->mask & LVIF_TEXT) && it->pszText && it->cchTextMax > 0) {
             char text[32];
             sprintf(text, "cb%d.%d", it->iItem, it->iSubItem);

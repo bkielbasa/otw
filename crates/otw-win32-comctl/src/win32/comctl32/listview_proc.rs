@@ -284,10 +284,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 // 64", version 6's "mask b max 64"; a kept item's text
                 // the parent keeps, "item 2 sub 0 mask 1 max 64").
                 let together = sub == 0 && mask & 3 == 3 && with_list(ctx, hwnd, |list| list.items.is_virtual());
+                // (Its state only for the overlay image's bits, alone
+                // when that is all the program wants: `asks_state`.)
+                let state_too = mask & LVIF_STATE != 0 && asks_state(ctx, hwnd, lvi_at(memory, at, 4));
                 if together {
                     let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
-                    let v6 = ctx.shared.borrow().uxtheme.themed;
-                    let asked = LVIF_TEXT | LVIF_IMAGE | if v6 { mask & LVIF_STATE } else { 0 };
+                    // (The indent with them where the program wants it:
+                    // lv2325.c "asks", mask 1f: "mask 13 max 64", version
+                    // 6's "mask 1b max 64 statemask f00".)
+                    let asked = LVIF_TEXT | LVIF_IMAGE | mask & LVIF_INDENT | if state_too { LVIF_STATE } else { 0 };
                     let (value, image) = ask_item(ctx, memory, hwnd, index, asked, capacity);
                     put_text_at(memory, va, capacity, &value, wide);
                     set_lvi_at(memory, at, 7, image as u32);
@@ -295,6 +300,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
                     let value = display_text_of(ctx, memory, hwnd, index, sub, capacity);
                     put_text_at(memory, va, capacity, &value, wide);
+                } else if state_too && sub == 0 && mask & LVIF_IMAGE == 0 {
+                    ask_item(ctx, memory, hwnd, index, LVIF_STATE, DRAWN_TEXT);
                 }
                 if mask & 4 != 0 {
                     set_lvi_param_at(memory, at, item.lparam);
@@ -595,6 +602,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 small_from_start(ctx, hwnd);
                 arrange_icons(ctx, hwnd);
             }
+            with_list(ctx, hwnd, |list| list.arranged_now = true);
             invalidate_control(ctx, hwnd);
             1
         }
@@ -791,7 +799,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             old
         }),
-        0x102C => with_list(ctx, hwnd, |list| list.items.state(wparam as usize).map(|state| state & lparam).unwrap_or(0)),
+        0x102C => {
+            // (Version 6's list of LVS_OWNERDATA asks its parent for the
+            // overlay image's bits: `asks_state`.)
+            if asks_state(ctx, hwnd, lparam) && (wparam as usize) < count() {
+                ask_item(ctx, memory, hwnd, wparam as usize, LVIF_STATE, DRAWN_TEXT);
+            }
+            with_list(ctx, hwnd, |list| list.items.state(wparam as usize).map(|state| state & lparam).unwrap_or(0))
+        }
         // LVM_GETITEMTEXTA/W, LVM_SETITEMTEXTA/W
         0x102D | 0x1073 => {
             let sub = lvi_at(memory, at, 2) as usize;
@@ -1665,7 +1680,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     // (A mirrored list's Left and Right the other way
                     // round, #845.)
                     let mirrored = ctx.shared.borrow().gui.window(hwnd).is_some_and(user::rtl::mirrored);
-                    let Some(next) = grid_of(ctx, memory, hwnd).key(crate::win32::listselect::turned(wparam, mirrored), focused) else { return 0 };
+                    let vk = crate::win32::listselect::turned(wparam, mirrored);
+                    let Some(next) = icon_key(ctx, hwnd, vk, focused).unwrap_or_else(|| grid_of(ctx, memory, hwnd).key(vk, focused)) else { return 0 };
                     next
                 }
                 // Space: the focused item's check box toggles, then it is

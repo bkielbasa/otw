@@ -442,14 +442,32 @@ pub(super) fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 /// for a subitem's). A row of a list that asks its parent for its items
 /// is asked its indent for them (`indent`; [`ask_indent`]).
 pub(super) fn item_part(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, code: u32, indent: bool) -> Option<ItemRects> {
-    if view_of(ctx, hwnd) != LVS_REPORT || code == LVIR_SELECTBOUNDS {
+    if view_of(ctx, hwnd) != LVS_REPORT {
         return item_rects(ctx, memory, hwnd, index);
+    }
+    if code == LVIR_SELECTBOUNDS {
+        // (The indent first, then the text: lv2325.c "asks", both
+        // versions, "item 2 sub 0 mask 10 max -1" and "item 2 sub 0
+        // mask 1 max 264".)
+        let (total, kept, whole_row) = with_list(ctx, hwnd, |list| (list.items.len(), !list.items.is_virtual(), list.ex_style & LVS_EX_FULLROWSELECT != 0));
+        if indent && index < total {
+            ask_indent(ctx, memory, hwnd, index);
+        }
+        // (Under LVS_EX_FULLROWSELECT it is the row, whatever the text:
+        // a list that keeps its items does not ask for a text the
+        // parent keeps, "kept-fullrow": "-> 1 0 38 200 55" and no
+        // LVN_GETDISPINFO.)
+        if !(kept && whole_row && index < total) {
+            return item_rects(ctx, memory, hwnd, index);
+        }
     }
     let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
     if index >= total {
         return None;
     }
-    if indent {
+    // (Not for the bounds: lv2325.c "asks", LVIR_BOUNDS asks nothing,
+    // LVIR_ICON and LVIR_LABEL "mask 10 max -1", #2326.)
+    if indent && code != LVIR_BOUNDS {
         ask_indent(ctx, memory, hwnd, index);
     }
     Some(report_layout(ctx, hwnd, &columns).item(index as i32 - top as i32, 0))
@@ -587,9 +605,60 @@ pub(super) fn grid_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32)
     Grid { view, count, per_row: lines, per_column: (layout.size.1 / layout.cell.1.max(1)).max(1) as usize, top: 0 }
 }
 
+/// Where an arrow key or a page key `vk` moves the focus from item
+/// `focused` by the items' places (#2326): the arrows and the page keys
+/// of the icon views (`nearest_towards`, `page_towards`) and the page
+/// keys of the list view (`list_page`). The outer None: not such a key
+/// or view (or no item focused, or a list whose parent keeps the
+/// items): the view's grid decides (`grid_of`).
+///
+/// An icon view's page is its whole rows in version 5 (196 high: two
+/// rows of 75, eleven of 17) and the nearest number of them in version
+/// 6 (three rows of 75, ten of 19); a list view's the columns its
+/// client area shows any of (two of 160 in 316, three in 396). lv2325.c
+/// "keys"; the two heights and the two widths are all that was
+/// measured of the rounding.
+pub(super) fn icon_key(ctx: &ApiContext, hwnd: u32, vk: u32, focused: Option<usize>) -> Option<Option<usize>> {
+    use crate::win32::listselect::{VK_DOWN, VK_LEFT, VK_NEXT, VK_PRIOR, list_page, nearest_towards, page_towards};
+    let from = focused?;
+    let view = view_of(ctx, hwnd);
+    let (count, kept) = with_list(ctx, hwnd, |list| (list.items.len(), !list.items.is_virtual()));
+    let page = matches!(vk, VK_PRIOR | VK_NEXT);
+    let icons = matches!(view, LVS_ICON | LVS_SMALLICON);
+    if !kept || from >= count || !(page && view == LVS_LIST || icons && (page || (VK_LEFT..=VK_DOWN).contains(&vk))) {
+        return None;
+    }
+    if icons {
+        settle_icons(ctx, hwnd);
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let widths = icon_widths(ctx, hwnd, &font);
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    let cell = (layout.cell.0.max(1), layout.cell.1.max(1));
+    if view == LVS_LIST {
+        let columns = ((layout.size.0 + cell.0 - 1) / cell.0).max(1) as usize;
+        return Some(Some(list_page(count, (layout.per_line as usize).max(1), columns, from, vk)));
+    }
+    let places: Vec<(i32, i32)> = (0..count).map(|index| layout.point(index)).collect();
+    if !page {
+        return Some(nearest_towards(&places, from, vk));
+    }
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    let rows = if themed { (2 * layout.size.1 + cell.1) / (2 * cell.1) } else { layout.size.1 / cell.1 };
+    Some(page_towards(&places, from, vk, rows.max(1) * cell.1, themed))
+}
+
 pub(super) fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {
     let (_, height) = client_size(ctx, hwnd);
     ((height - rows_top(ctx, hwnd)) / row_height(ctx, hwnd)).max(1) as usize
+}
+
+/// The rows a report's client area shows any pixel of: the whole ones
+/// (`visible_rows`) and the one cut by its bottom edge.
+pub(super) fn rows_drawn(ctx: &ApiContext, hwnd: u32) -> usize {
+    let (_, height) = client_size(ctx, hwnd);
+    let row = row_height(ctx, hwnd).max(1);
+    ((height - rows_top(ctx, hwnd) + row - 1) / row).max(1) as usize
 }
 
 pub(super) fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {

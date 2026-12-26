@@ -258,11 +258,25 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // origin 0,5 and SB_HORZ 0..352 pos 0, from -20).
         // (Large icons' view is taken again where a bar came or went, at
         // the origin across that put there: `retaken_view_v6`.)
+        // (After LVM_ARRANGE large icons' origin is the start of a view
+        // that fits, wherever it was: #2326, lv2306.c "places", "large
+        // icons arranged", version 6: an item put at 10,130 takes the
+        // origin to -11,0, the view's left; LVA_ALIGNTOP then arranges
+        // them from 21,2 and the origin is 0,0, though the view from 0 to
+        // 299 showed whole in the 316 of the client at -11 too; a spacing
+        // of 90 x 80 set, origin -8,0, and LVA_DEFAULT, 0,0. A view
+        // scrolled by its bar stays where it is, lv1207v6.)
+        // (lv2325.c "arranged": forty items scrolled down by 100 stay
+        // there, and across they go back to the start of a view that
+        // fits again. Small icons' origin goes back too, "origin -30 -2"
+        // and "0 -32" to "0 -2"; not done here, where theirs is not
+        // their view's start.)
+        let arranged_now = with_list(ctx, hwnd, |list| core::mem::take(&mut list.arranged_now)) && view == LVS_ICON;
         let mut seen = layout.origin_x();
         if derive && v6 && scrolls && total > 0 {
             with_list(ctx, hwnd, |list| {
-                list.scrolled_across = origin_in_view(list.scrolled_across, rect.0, rect.2, page.1, horizontal);
-                list.scrolled = origin_in_view(list.scrolled, rect.1, rect.3, page.0, vertical);
+                list.scrolled_across = if arranged_now && !horizontal { rect.0 } else { origin_in_view(list.scrolled_across, rect.0, rect.2, page.1, horizontal) };
+                list.scrolled = if arranged_now && !vertical { rect.1 } else { origin_in_view(list.scrolled, rect.1, rect.3, page.0, vertical) };
             });
             let bars_changed = (style & user::WS_HSCROLL != 0) != horizontal || (style & user::WS_VSCROLL != 0) != vertical;
             if view == LVS_ICON && bars_changed {

@@ -704,8 +704,12 @@ pub(super) fn small_from_start(ctx: &ApiContext, hwnd: u32) {
 /// LVS_ALIGNLEFT the items go by columns and still on across, so two
 /// may share a cell). The bars stay as they were (`ListView::snapped`).
 pub(super) fn snap_icons(ctx: &ApiContext, hwnd: u32) {
-    with_list(ctx, hwnd, |list| list.snapped = true);
     let view = view_of(ctx, hwnd);
+    // (Version 6's large icons take their view again, #2326: lv2325.c
+    // "arranged", "view 0 0 310 184 origin -11 0" is "view 0 0 299 206
+    // origin 0 0" after LVA_SNAPTOGRID.)
+    let again = view == LVS_ICON && ctx.shared.borrow().uxtheme.themed;
+    with_list(ctx, hwnd, |list| list.snapped = !again);
     if !matches!(view, LVS_ICON | LVS_SMALLICON) || with_list(ctx, hwnd, |list| list.items.is_virtual()) {
         return;
     }

@@ -303,13 +303,18 @@ fn a_virtual_lists_rows_are_asked_as_windows_asks_them() {
             let what = format!("{ptr_size} {v6}");
             for code in [LVIR_BOUNDS, LVIR_ICON, LVIR_LABEL] {
                 lv_rect(&ctx, &mut program, list, 0, code);
-                assert_eq!(core::mem::take(&mut program.asked), [(0, 0, 0x10, -1)], "{what}: part {code}");
+                // (The bounds ask nothing: lv2325.c "asks", #2326.)
+                let wanted: &[(i32, i32, u32, i32)] = if code == LVIR_BOUNDS { &[] } else { &[(0, 0, 0x10, -1)] };
+                assert_eq!(core::mem::take(&mut program.asked), wanted, "{what}: part {code}");
             }
             lv_rect(&ctx, &mut program, list, 0, LVIR_SELECTBOUNDS);
-            assert_eq!(core::mem::take(&mut program.asked), [(0, 0, 1, 264)], "{what}");
+            // (The indent before the text: lv2325.c "asks", #2326.)
+            assert_eq!(core::mem::take(&mut program.asked), [(0, 0, 0x10, -1), (0, 0, 1, 264)], "{what}");
             let item = 0x5_1000;
             let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVITEM, item);
-            for (field, value) in [(0, 0xF), (1, 5), (2, 0), (5, 0x5_3000), (6, 64)] {
+            // (The probe's stateMask, 0xFFFF: version 6 asks the state
+            // for its bits 0xF00 alone, #2326.)
+            for (field, value) in [(0, 0xF), (1, 5), (2, 0), (4, 0xFFFF), (5, 0x5_3000), (6, 64)] {
                 view.set(&mut program, field, value);
             }
             assert_eq!(listview_proc(&ctx, &mut program, list, 0x104B, 0, item), 1);
@@ -325,7 +330,11 @@ fn a_virtual_lists_rows_are_asked_as_windows_asks_them() {
                 &[(0, 0, 0x13, 260), (0, 0, 0x10, -1), (0, 1, 1, 260)]
             };
             assert_eq!(&program.asked[..first.len()], first, "{what}: the first row drawn");
-            assert_eq!(program.asked.len(), first.len() * per_page as usize, "{what}: each row shown, no other");
+            // (The row the client area's bottom cuts too, #2326; where
+            // the rows fit it exactly version 6 measures the next one.)
+            let drawn = rows_drawn(&ctx, list);
+            let next = if v6 && drawn == per_page as usize { 2 } else { 0 };
+            assert_eq!(program.asked.len(), first.len() * drawn + next, "{what}: each row shown, no other");
         }
     }
 }

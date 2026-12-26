@@ -449,6 +449,10 @@ pub struct ListView {
     /// anywhere go in the order of their indexes (`arrange_icons`).
     pub(super) arranged_cell: Option<(i32, i32)>,
     pub(super) moved: bool,
+    /// LVM_ARRANGE arranged version 6's large icons and their bars have
+    /// not followed yet: the origin goes to the start of a view that
+    /// fits (`sync_list_scroll`, #2326).
+    pub(super) arranged_now: bool,
     /// Version 5's large and small icons under LVS_AUTOARRANGE stay
     /// where they were arranged when images or check boxes are given,
     /// until something arranges them again (`hold_arrangement`, #1253,
@@ -800,6 +804,21 @@ pub(super) const DRAWN_TEXT: u32 = 260;
 /// (LVS_OWNERDATA) asks of a row before it lays it out.
 pub(super) const LVIF_INDENT: u32 = 0x10;
 
+/// LVIS_OVERLAYMASK: the bits of an item's state that version 6's list
+/// of LVS_OWNERDATA asks its parent for (`asks_state`).
+pub(super) const ASKED_STATE: u32 = 0x0F00;
+
+/// Whether version 6's list that asks its parent for its items asks
+/// for an item's state when the program wants the bits `state_mask` of
+/// it: only for the overlay image's (#2326; lv2325.c "asks":
+/// LVM_GETITEMSTATE with ffff and f04 is asked "mask 8 max -1 statemask
+/// f00", with 3 and f000 nothing; LVM_GETITEM's LVIF_STATE with a
+/// stateMask of ffff the same, of 0 and 2 nothing). Version 5 asks for
+/// no state.
+pub(super) fn asks_state(ctx: &ApiContext, hwnd: u32, state_mask: u32) -> bool {
+    state_mask & ASKED_STATE != 0 && ctx.shared.borrow().uxtheme.themed && with_list(ctx, hwnd, |list| list.items.is_virtual())
+}
+
 /// LVN_GETDISPINFO of item `index` for `mask` alone, a text asked with
 /// a cchTextMax of `capacity`: the text and image given.
 pub(super) fn ask_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32, capacity: u32) -> (Vec<u16>, i32) {
@@ -865,6 +884,16 @@ pub(super) fn display_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
 /// them (a report row its indent, and version 6 its state: lv2222.c
 /// "ownerdata", "mask 13 max 260" and version 6's "mask 1b max 260").
 pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, more: u32) -> (Vec<u16>, i32) {
+    display_label_of(ctx, memory, hwnd, index, more, DRAWN_TEXT)
+}
+
+/// [`display_label`] asked with a cchTextMax of `capacity`:
+/// [`MEASURED_TEXT`] where LVSCW_AUTOSIZE measures the first column
+/// (#2326; lv2325.c "asks", a list that keeps its items, both versions:
+/// "item 1 sub 0 mask 3 max 264" for a text and an image the parent
+/// keeps, "item 2 sub 0 mask 1 max 264" for a text, "item 3 sub 0 mask 2
+/// max -1" for an image alone, nothing for an item that has both).
+pub(super) fn display_label_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, more: u32, capacity: u32) -> (Vec<u16>, i32) {
     let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
         return (Vec::new(), 0);
     };
@@ -873,7 +902,7 @@ pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
         return (item.texts.first().cloned().unwrap_or_default(), item.image);
     }
     let more = if with_list(ctx, hwnd, |list| list.items.is_virtual()) { more } else { 0 };
-    let (text, image) = ask_parent(ctx, memory, hwnd, index, 0, mask | more, item.lparam, DRAWN_TEXT);
+    let (text, image) = ask_parent(ctx, memory, hwnd, index, 0, mask | more, item.lparam, capacity);
     let text = if mask & LVIF_TEXT != 0 { text } else { item.texts.first().cloned().unwrap_or_default() };
     (text, if mask & LVIF_IMAGE != 0 { image } else { item.image })
 }
@@ -913,6 +942,14 @@ fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     let lvitem = block + header;
     for (field, value) in [(0, mask), (1, index as u32), (2, sub as u32), (5, buffer), (6, room), (7, I_IMAGECALLBACK as u32)] {
         set_lvi(memory, lvitem, field, value);
+    }
+    // An item's state is asked for its overlay image's bits (#2326;
+    // lv2325.c "asks", version 6's list of LVS_OWNERDATA: "mask 1b max
+    // 260 statemask f00" in a paint, "mask 8 max -1 statemask f00" for
+    // LVM_GETITEMSTATE). (With LVM_SETCALLBACKMASK, which OTW lacks,
+    // those bits too: "statemask ff00".)
+    if mask & LVIF_STATE != 0 {
+        set_lvi(memory, lvitem, 4, ASKED_STATE);
     }
     // (The item's lParam whole, #2082.)
     set_lvi_param_at(memory, u64::from(lvitem), item_lparam);

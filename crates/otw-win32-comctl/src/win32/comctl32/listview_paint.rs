@@ -399,7 +399,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     if flags & CDRF_SKIPDEFAULT == 0 {
         for (index, label, rects, state, lparam, image) in &shown {
             let mut selected = state & LVIS_SELECTED != 0;
-            let cd_state = if selected { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
+            let cd_state = if drawn_selected(selected, focused, show_always, explorer) { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
             let spec = (*index as u32, cd_state, *lparam);
             let cd_rect = custom_draw_rect(themed, rects.bounds);
             let item_flags = match &draw {
@@ -409,7 +409,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                     let answer = d.ask(ctx, memory, CDDS_ITEMPREPAINT, cd_rect, spec, 0);
                     // CDIS_SELECTED cleared by the parent: no highlight
                     // (#620).
-                    selected = d.state(memory) & CDIS_SELECTED != 0;
+                    selected = selected && d.state(memory) & CDIS_SELECTED != 0;
                     answer
                 }
                 _ => 0,
@@ -738,6 +738,18 @@ fn plain_text_right(layout: &mut super::listview_report::ReportLayout<'_>, row: 
 /// The list shows its selection when it has not the focus too.
 pub(super) const LVS_SHOWSELALWAYS: u32 = 0x8;
 
+/// Whether an item's custom-draw stages carry CDIS_SELECTED, in every
+/// view and both versions of comctl32 (#2326; lv2325.c "selected", item
+/// 1 of three selected): with LVS_SHOWSELALWAYS every item, selected or
+/// not, with the focus or without ("state 201" of all three, none
+/// selected); without it only a selected item while the list has the
+/// focus ("state 200" of all three without the focus, "201" of item 1
+/// with it). (Version 6's Explorer theme, which shows the selection
+/// without the focus too, is not measured and keeps the item's own.)
+fn drawn_selected(selected: bool, focused: bool, show_always: bool, explorer: bool) -> bool {
+    show_always || (selected && (focused || explorer))
+}
+
 /// What a selected item is highlighted with (#620): the highlight colour
 /// when the list has the focus; else the button face's with
 /// LVS_SHOWSELALWAYS, nothing without, as Windows draws it.
@@ -907,9 +919,13 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let font = ListFont::of(ctx, hwnd);
     let rows = visible_rows(ctx, hwnd);
     // Only the rows shown are copied (a virtual list's others do not
-    // exist), and the parent gives the texts it keeps itself.
+    // exist), and the parent gives the texts it keeps itself. The last
+    // row shown in part is drawn too (#2326; lv2325.c "asks", a client
+    // area 196 high: version 5 draws rows 0 to 10, ten whole ones and 7
+    // pixels of the eleventh; 172 high, nine rows exactly, 0 to 8).
+    let drawn_rows = rows_drawn(ctx, hwnd);
     let (columns_kept, top, mut shown, background) = with_list(ctx, hwnd, |list| {
-        let shown: Vec<ListItem> = (list.top..(list.top + rows).min(list.items.len())).filter_map(|i| list.items.get(i)).collect();
+        let shown: Vec<ListItem> = (list.top..(list.top + drawn_rows).min(list.items.len())).filter_map(|i| list.items.get(i)).collect();
         (list.columns.clone(), list.top, shown, list.bk_colour)
     });
     let columns = columns_kept.len().max(1);
@@ -973,8 +989,32 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     // The rectangle the item stages carry (`report_draw_rect`).
     let mut last = Rect::new(0, 0, 0, 0);
     if flags & CDRF_SKIPDEFAULT == 0 {
-        for (row, item) in shown.iter_mut().enumerate() {
+        // Version 6's list that asks its parent for its items draws the
+        // row that has the focus after the others, and measures the row
+        // that starts at the client's bottom edge without drawing it
+        // (#2326; lv2325.c "asks", item 3 focused: rows "0 1 2 4 5 6 7 8
+        // 9 3" in a client area 196 high; 195 high, nine rows exactly,
+        // row 9 is asked "mask 10 max -1" and "mask 1 max 264" alone,
+        // before row 3). Version 5 draws them in order and asks nothing
+        // of a row it does not draw.
+        let mut sequence: Vec<usize> = (0..shown.len()).collect();
+        if owner_data && themed {
+            let total = with_list(ctx, hwnd, |list| list.items.len());
+            if drawn_rows == rows && top + rows < total {
+                sequence.push(rows);
+            }
+            if let Some(at) = shown.iter().position(|item| item.state & LVIS_FOCUSED != 0) {
+                let row = sequence.remove(at);
+                sequence.push(row);
+            }
+        }
+        for row in sequence {
             let index = top + row;
+            let Some(item) = shown.get_mut(row) else {
+                ask_indent(ctx, memory, hwnd, index);
+                ask_item(ctx, memory, hwnd, index, LVIF_TEXT, MEASURED_TEXT);
+                continue;
+            };
             // What the parent keeps of a row is asked when the row is
             // drawn, after the stage that announces it, and a subitem's
             // text before its own stage (#2306; lv2222.c "custom draw
@@ -986,7 +1026,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             // selected: "state 211" of the focused one, "state 201" of
             // the others).
             let is_selected = item.state & LVIS_SELECTED != 0;
-            let state = if is_selected || show_always { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
+            let state = if drawn_selected(is_selected, focused, show_always, layout.explorer) { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
             let mut spec = (index as u32, state, item.lparam);
             if themed {
                 last = layout.item(row as i32, 0).bounds;

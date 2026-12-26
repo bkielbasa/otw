@@ -280,7 +280,14 @@ pub(super) fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
     let header = font.extent_width(title) + TRAILING_HEADER_PADDING;
     // A virtual list measures the rows shown: the others are its owner's.
     let rows = if owner_data { top..(top + visible_rows(ctx, hwnd)).min(total) } else { 0..total };
-    let widest = rows.map(|i| font.extent_width(&display_text(ctx, memory, hwnd, i, column))).max();
+    // (The first column of a list that keeps its items: each item's
+    // text and image the parent keeps asked together, `display_label_of`.)
+    let widest = rows
+        .map(|i| {
+            let text = if column == 0 && !owner_data { display_label_of(ctx, memory, hwnd, i, 0, MEASURED_TEXT).0 } else { display_text(ctx, memory, hwnd, i, column) };
+            font.extent_width(&text)
+        })
+        .max();
     let mut width = match (column, widest) {
         (0, Some(widest)) => widest + TRAILING_ITEM_PADDING,
         (0, None) => EMPTY_ITEM_COLUMN,

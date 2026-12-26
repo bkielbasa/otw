@@ -166,7 +166,9 @@ fn a_report_views_custom_drawn_colours_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Runs, stages, pixels, texts' colours looked for; version 5's text
     // has no pixel of exactly its colour.)
-    assert_eq!(counts, [(56, 1986, 448, 0), (56, 1344, 448, 118)]);
+    // (The row the client area's bottom cuts is drawn and compared too,
+    // #2326.)
+    assert_eq!(counts, [(56, 2322, 448, 0), (56, 1680, 448, 118)]);
 }
 
 /// #1329: the colours a version 6 cell was drawn in

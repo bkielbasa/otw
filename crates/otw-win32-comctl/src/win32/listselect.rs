@@ -227,6 +227,109 @@ impl Grid {
     }
 }
 
+/// The item of an icon view (large or small icons; `places` the items'
+/// points) an arrow key `vk` moves the focus to from item `from`: the
+/// nearest one that way, of those no further to the side than they are
+/// ahead; of two as near, the earlier. None: no item that way.
+///
+/// Windows (#2326; lv2325.c "keys", both versions, the same): the items'
+/// places decide, not their indexes. Five small icons at 0,0 112,0 0,17
+/// 0,34 112,34: Down from item 1 is item 4 and Right from item 2 item 1;
+/// eight at 0,0 112,0 224,0 0,17 112,17 224,17 0,34 112,34: Right from
+/// item 7 is item 5 (112 ahead, 17 aside) while Down from item 5 stays
+/// (item 7 is 17 ahead and 112 aside). Large icons at 21,2 150,20 250,2
+/// 80,90 200,100 30,150: Left from item 1 is item 3, exactly as far
+/// aside as ahead (70 and 70, 99 away) and nearer than item 0 (130).
+pub fn nearest_towards(places: &[(i32, i32)], from: usize, vk: u32) -> Option<usize> {
+    let &(x, y) = places.get(from)?;
+    let mut best: Option<(i64, usize)> = None;
+    for (index, &(px, py)) in places.iter().enumerate() {
+        let (dx, dy) = ((px - x) as i64, (py - y) as i64);
+        let (ahead, aside) = match vk {
+            VK_LEFT => (-dx, dy),
+            VK_RIGHT => (dx, dy),
+            VK_UP => (-dy, dx),
+            VK_DOWN => (dy, dx),
+            _ => return None,
+        };
+        if index == from || ahead <= 0 || aside.abs() > ahead {
+            continue;
+        }
+        let away = dx * dx + dy * dy;
+        if best.is_none_or(|(least, _)| away < least) {
+            best = Some((away, index));
+        }
+    }
+    best.map(|(_, index)| index)
+}
+
+/// The item of an icon view Page Up or Page Down (`vk`) moves the focus
+/// to from item `from`: the one nearest the point `page` above or under
+/// it (`from` itself counts), `page` the whole rows the client area
+/// holds.
+///
+/// Windows (#2326; lv2325.c "keys"). Version 5, of two as near the
+/// later: 40 small icons two to a row of 17 in a client area 196 high
+/// (11 rows, 187): Page Down from item 0 at 0,0 is item 21 at 0,187 and
+/// from item 18 at 112,153 item 38 at 112,323 (nothing is at 112,340);
+/// Page Up from item 24 at 112,204 is item 4 at 112,34 (nothing is at
+/// 112,17; item 1 at 112,0 is as near). Six small icons at 0,0 130,5
+/// 260,0 60,30 200,40 10,70: Page Down from item 1 is item 4, from item
+/// 4 itself. Version 6 (`themed`) goes to the first item where the
+/// point is above them all and to the last where it is under them all
+/// (the same six: 0 and 5 from every item), else to the nearest, of two
+/// as near the earlier (40 small icons in rows of 19, a page of 190:
+/// Page Up from item 22 at 112,209 is item 1 at 112,0, from item 18 at
+/// 112,171 item 0).
+pub fn page_towards(places: &[(i32, i32)], from: usize, vk: u32, page: i32, themed: bool) -> Option<usize> {
+    let &(x, y) = places.get(from)?;
+    let y = match vk {
+        VK_PRIOR => y - page,
+        VK_NEXT => y + page,
+        _ => return None,
+    };
+    if themed {
+        if places.iter().all(|place| y < place.1) {
+            return Some(0);
+        }
+        if places.iter().all(|place| y > place.1) {
+            return Some(places.len() - 1);
+        }
+    }
+    let mut best: Option<(i64, usize)> = None;
+    for (index, &(px, py)) in places.iter().enumerate() {
+        let (dx, dy) = ((px - x) as i64, (py - y) as i64);
+        let away = dx * dx + dy * dy;
+        if best.is_none_or(|(least, _)| away < least || (!themed && away == least)) {
+            best = Some((away, index));
+        }
+    }
+    best.map(|(_, index)| index)
+}
+
+/// The item of a list view (LVS_LIST: `count` items, `per_column` down
+/// a column, `columns` of them in the client area, the one its right
+/// edge cuts counted) Page Up or Page Down moves the focus to from item
+/// `from`: as many columns to the left, no further than the first; as
+/// many to the right, or as many fewer as it takes to find an item.
+///
+/// Windows (#2326; lv2325.c "keys", both versions): 45 items ten to a
+/// column of 160 in a client area 316 wide: Page Down from item 0 is
+/// item 20, from item 25 item 35 (there is no item 45) and from item 35
+/// itself; Page Up from item 20 and from item 10 item 0. 70 items in
+/// 396: from item 0 item 30, from item 40 item 60; Page Up from item 40
+/// item 10. Eight items in one column: every item stays.
+pub fn list_page(count: usize, per_column: usize, columns: usize, from: usize, vk: u32) -> usize {
+    let (per_column, mut columns) = (per_column.max(1), columns.max(1));
+    if vk == VK_PRIOR {
+        return from - (from / per_column).min(columns) * per_column;
+    }
+    while columns > 0 && from + columns * per_column >= count {
+        columns -= 1;
+    }
+    from + columns * per_column
+}
+
 /// The items of an icon view's grid (`per_row` across, `count` items) in
 /// the rectangle whose corners are items `a` and `b`: Shift's selection
 /// in the icon views, as Wine's LISTVIEW_SetGroupSelection (the items

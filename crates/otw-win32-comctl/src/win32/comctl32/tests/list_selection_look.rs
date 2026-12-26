@@ -500,7 +500,8 @@ fn a_report_views_custom_drawing_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Runs; stages compared.)
-    assert_eq!(counts, [(13, 384), (13, 284)]);
+    // (With the row the client area's bottom cuts, #2326.)
+    assert_eq!(counts, [(13, 446), (13, 346)]);
 }
 
 /// #1318, #1325: a report row's label fill (`report_label_fill`), its

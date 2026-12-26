@@ -709,6 +709,9 @@ fn a_list_asks_its_parent_to_custom_draw_its_rows() {
         assert_eq!(program.take_drawn(), vec![lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None)], "{ptr_size}: asked once, nothing more wanted");
         program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT);
         with_list(&ctx, list, |l| l.items.set_state(1, LVIS_SELECTED));
+        // (CDIS_SELECTED is a selected row's while the list has the
+        // focus, #2326.)
+        ctx.shared.borrow_mut().gui.focus_hwnd = list;
         listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
         assert_eq!(
             program.take_drawn(),

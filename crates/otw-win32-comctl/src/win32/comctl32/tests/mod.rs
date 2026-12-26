@@ -71,6 +71,7 @@ mod paint_dc;
 mod list_2222;
 mod list_2234;
 mod list_2306;
+mod list_2325;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
 mod lparam_high;
@@ -260,6 +261,9 @@ struct Program {
     /// The LVN_GETDISPINFOs seen, as lv2222.c prints them (#2306):
     /// iItem, iSubItem, mask and cchTextMax (-1 without LVIF_TEXT).
     asked: Vec<(i32, i32, u32, i32)>,
+    /// Each of those asks' stateMask (0 without LVIF_STATE; lv2325.c
+    /// "asks", #2326).
+    asked_states: Vec<u32>,
 }
 
 /// `draw_colours`' clrText that leaves the structure's own.
@@ -270,7 +274,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new() }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new() }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -568,6 +572,8 @@ impl GuestMemory for Program {
                 let max = if mask & 1 != 0 { lvitem.get32(self, 6) as i32 } else { -1 };
                 let sub = lvitem.get32(self, 2) as i32;
                 self.asked.push((index as i32, sub, mask, max));
+                let state_mask = if mask & 8 != 0 { lvitem.get32(self, 4) } else { 0 };
+                self.asked_states.push(state_mask);
                 let (text, image, extra) = self.dispinfo.clone();
                 if !text.is_empty() || image != 0 || extra != 0 {
                     if mask & 1 != 0 {

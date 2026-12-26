@@ -580,7 +580,11 @@ fn icon_views_select_rectangles_and_move_through_their_grid() {
     key(&ctx, &mut program, list, 0x21, false, false);
     assert_eq!(selection(&ctx, &mut program, list).1, Some(0), "PgUp: a screenful back");
     key(&ctx, &mut program, list, 0x22, false, false);
-    assert_eq!(selection(&ctx, &mut program, list).1, Some(9), "PgDn: to the last");
+    // (Three whole rows of 56 under item 0 is no item's place: the
+    // nearest is item 8, in its column, #2326.)
+    assert_eq!(selection(&ctx, &mut program, list).1, Some(8), "PgDn: the item nearest a page under");
+    key(&ctx, &mut program, list, RIGHT, false, false);
+    assert_eq!(selection(&ctx, &mut program, list), (vec![9], Some(9)));
     // LVM_GETNEXTITEM: LVNI_BELOW, LVNI_TORIGHT, LVNI_ABOVE, LVNI_TOLEFT.
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, 1, 0x200), 5);
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, 1, 0x800), 2);
