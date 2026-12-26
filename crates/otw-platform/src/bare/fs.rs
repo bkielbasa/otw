@@ -642,6 +642,13 @@ fn write_contents(contents: &mut super::super::open_files::Contents, position: u
     Ok(end)
 }
 
+/// The paths (in lower case, `/d/folder/file`) of the files open now, in
+/// programs and in OTW itself: what keeps a drive from being closed
+/// (#2275).
+pub fn open_paths() -> Vec<String> {
+    OPEN.paths()
+}
+
 /// Write back what open files' handles changed (#1826): the files whose
 /// first change not yet written back was made
 /// `file_pages::WRITE_BACK_AFTER_US` or more ago, or, `all` (the machine

@@ -8,6 +8,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 pub use otw_vm::fat32;
+use otw_vm::install::release::{Gate, Gated};
 
 use crate::lazy_flush::{self, LazyFlush};
 use crate::sync::SpinLock;
@@ -256,10 +257,18 @@ pub fn flush_all() {
 /// Mount the NTFS volumes on a disk (read-only unless that is safe).
 pub fn find_ntfs(disk: &Arc<dyn Disk>) {
     for partition in ntfs_partitions(disk) {
-        let volume = Arc::new(partition_volume(&partition));
+        let gate = Gate::new();
+        let volume = Arc::new(gated_volume(&partition, gate.clone()));
         let place = alloc::format!("{} at sector {}", disk.name(), partition.first_lba);
         match otw_vm::ntfs::NtfsFileSystem::from_volume(volume) {
             Ok(fs) => {
+                // The letter the kernel serves it under: D: on, in the
+                // order found (`system::Kernel::new`).
+                let mut drives = DRIVES.lock();
+                if let Some(letter) = (b'D'..=b'Z').nth(drives.len()) {
+                    drives.push(Drive { disk: disk.clone(), letter, gate });
+                }
+                drop(drives);
                 crate::log!(
                     "OTW kernel: NTFS {}.{} volume {:?} on {place}: {}",
                     fs.version().0,
@@ -271,6 +280,29 @@ pub fn find_ntfs(disk: &Arc<dyn Disk>) {
             }
             Err(error) => crate::log!("OTW kernel: NTFS volume on {place} cannot be read: {error}"),
         }
+    }
+}
+
+/// A volume served as a drive after C:: its disk, its letter, and the
+/// gate that ends every read and write of it.
+struct Drive {
+    disk: Arc<dyn Disk>,
+    letter: u8,
+    gate: Arc<Gate>,
+}
+
+static DRIVES: SpinLock<Vec<Drive>> = SpinLock::new(Vec::new());
+
+/// The letters of the drives on `disk` that are still open.
+pub fn drives_on(disk: &Arc<dyn Disk>) -> Vec<u8> {
+    DRIVES.lock().iter().filter(|drive| Arc::ptr_eq(&drive.disk, disk) && !drive.gate.is_shut()).map(|drive| drive.letter).collect()
+}
+
+/// Close drive `letter` for good: its volume takes no read and no write
+/// from now on (its disk is about to be erased, #2275).
+pub fn close_drive(letter: u8) {
+    for drive in DRIVES.lock().iter().filter(|drive| drive.letter == letter) {
+        drive.gate.shut();
     }
 }
 
@@ -291,16 +323,23 @@ pub struct PartitionDisk {
 /// A partition as bytes: its disk's sectors read a block at a time and
 /// kept in a cache as large as the memory lets (`cache_limit`); writes go
 /// to the disk at once (and to the cache).
-pub type PartitionVolume = fat32::CachedVolume<PartitionDisk>;
+pub type PartitionVolume = fat32::CachedVolume<Gated<PartitionDisk>>;
 
 pub fn partition_volume(partition: &Partition) -> PartitionVolume {
+    gated_volume(partition, Gate::new())
+}
+
+/// A partition as a volume that `gate` ends: once it is shut nothing of
+/// the partition is read or written through this volume (a drive closed
+/// before its disk is erased, #2275).
+fn gated_volume(partition: &Partition, gate: Arc<Gate>) -> PartitionVolume {
     let sector = partition.disk.sector_size();
     let disk = PartitionDisk {
         disk: partition.disk.clone(),
         offset: partition.first_lba * sector as u64,
         size: (partition.last_lba + 1 - partition.first_lba) * sector as u64,
     };
-    fat32::CachedVolume::new(disk, sector, cache_limit)
+    fat32::CachedVolume::new(Gated::new(disk, gate), sector, cache_limit)
 }
 
 /// What a partition's cache may keep, keeping `kept` (`fat32::share_of_memory`,

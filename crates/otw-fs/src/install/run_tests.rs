@@ -71,7 +71,7 @@ fn running() -> Running {
 }
 
 fn disks(disk: &MemDisk) -> [Disk; 1] {
-    [Disk { model: "Test disk".into(), sectors: disk.sectors(), sector_size: disk.sector_size(), removable: false, runs_otw: false, in_use: false, layout: inspect(disk) }]
+    [Disk { model: "Test disk".into(), sectors: disk.sectors(), sector_size: disk.sector_size(), removable: false, runs_otw: false, drives: Vec::new(), layout: inspect(disk) }]
 }
 
 fn planned(disk: &MemDisk, mode: Mode, running: &Running) -> Plan {

@@ -22,7 +22,7 @@ pub(super) fn counting() -> impl FnMut() -> Guid {
 }
 
 pub(super) fn disk(sectors: u64, layout: Layout) -> Disk {
-    Disk { model: "Example NVMe 256GB".into(), sectors, sector_size: 512, removable: false, runs_otw: false, in_use: false, layout }
+    Disk { model: "Example NVMe 256GB".into(), sectors, sector_size: 512, removable: false, runs_otw: false, drives: Vec::new(), layout }
 }
 
 /// A laptop's disk of `sectors`: an EFI system partition, Microsoft's
@@ -185,20 +185,37 @@ fn drive_c_stops_at_what_fat32_can_hold() {
 }
 
 #[test]
-fn the_disk_otw_runs_from_and_a_disk_in_use_are_refused_before_anything_else() {
+fn the_whole_of_a_disk_with_drives_of_the_running_otw_names_the_drives_it_closes() {
+    // (#2275: it was refused.) Windows' partition is open as D:, a data
+    // partition as E:.
+    let mounted = Disk { drives: b"DE".to_vec(), ..disk(64 * GIB, Layout::Gpt(windows_table(64 * GIB, 20 * GIB), Backup::Sound)) };
+    let whole = plan(&[mounted.clone()], 0, Mode::WholeDisk, &NEEDS, &mut counting()).unwrap();
+    assert_eq!(whole.closes, b"DE");
+    assert!(whole.typed_confirmation);
+    assert_eq!(whole.erased.len(), 4, "the partitions, as without drives");
+    assert_eq!(closed_line(&whole.closes), "Drives D: and E: of this OTW, with every file on them: closed first, and gone from OTW");
+    assert_eq!(closed_line(b"D"), "Drive D: of this OTW, with every file on it: closed first, and gone from OTW");
+    // A volume over the whole of a disk without a table: the word is
+    // typed for the drive alone.
+    let bare = Disk { drives: b"D".to_vec(), ..disk(64 * GIB, Layout::Unknown) };
+    let bare = plan(&[bare], 0, Mode::WholeDisk, &NEEDS, &mut counting()).unwrap();
+    assert!(bare.typed_confirmation && bare.closes == b"D");
+    // The free space beside the drives is no drive's: none is closed.
+    let beside = plan(&[mounted], 0, Mode::FreeSpace, &NEEDS, &mut counting()).unwrap();
+    assert!(beside.erased.is_empty() && beside.kept.len() == 4 && beside.closes.is_empty() && !beside.typed_confirmation);
+    // A disk with no drive closes none.
+    assert!(plan(&[disk(64 * GIB, Layout::Empty)], 0, Mode::WholeDisk, &NEEDS, &mut counting()).unwrap().closes.is_empty());
+}
+
+#[test]
+fn the_disk_otw_runs_from_is_refused_before_anything_else() {
     for mode in [Mode::WholeDisk, Mode::FreeSpace] {
         let stick = Disk { runs_otw: true, removable: true, ..disk(64 * GIB, Layout::Empty) };
         assert_eq!(refusal(stick, mode), Refusal::RunsOtw);
         // Even when it is damaged or in use as well.
-        let both = Disk { runs_otw: true, in_use: true, ..disk(64 * GIB, Layout::Damaged(Damage::HeaderChecksum)) };
+        let both = Disk { runs_otw: true, drives: b"D".to_vec(), ..disk(64 * GIB, Layout::Damaged(Damage::HeaderChecksum)) };
         assert_eq!(refusal(both, mode), Refusal::RunsOtw);
     }
-    // A drive in use is not erased; the free space beside it is no
-    // drive's, and may be taken.
-    let mounted = Disk { in_use: true, ..disk(64 * GIB, Layout::Gpt(windows_table(64 * GIB, 20 * GIB), Backup::Sound)) };
-    assert_eq!(refusal(mounted.clone(), Mode::WholeDisk), Refusal::InUse);
-    let beside = plan(&[mounted], 0, Mode::FreeSpace, &NEEDS, &mut counting()).unwrap();
-    assert!(beside.erased.is_empty() && beside.kept.len() == 4);
     assert_eq!(plan(&[], 0, Mode::WholeDisk, &NEEDS, &mut counting()).unwrap_err(), Refusal::NoSuchDisk);
     assert_eq!(plan(&[disk(64 * GIB, Layout::Empty)], 1, Mode::WholeDisk, &NEEDS, &mut counting()).unwrap_err(), Refusal::NoSuchDisk);
 }

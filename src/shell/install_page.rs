@@ -1,8 +1,9 @@
 //! The "Install OTW" page of the Settings window (#15): put the running
 //! OTW (a USB stick's) on one of the computer's disks. Choose a disk and
 //! whether OTW takes all of it or its free space; read what will be
-//! erased, kept and made (typing ERASE where something is lost); watch
-//! it copy; restart.
+//! erased, kept and made (typing ERASE where something is lost; asked
+//! once more, by name, about drives of this OTW that are on the disk and
+//! are closed first, #2275); watch it copy; restart.
 //!
 //! The page decides nothing about disks itself: the plan and every
 //! refusal are `crate::install::plan`'s, the install is the host's (the
@@ -20,7 +21,7 @@ use crate::shell::glyphs::Draw;
 use super::{fit, form, wrap, Edit, Key, Mods};
 use crate::install::boot;
 use crate::install::gpt::Layout;
-use crate::install::plan::{contents, plan, size_text, Disk, Mode, Needs, Plan, Refusal, CONFIRM_WORD};
+use crate::install::plan::{closed_line, contents, drives_text, plan, size_text, Disk, Mode, Needs, Plan, Refusal, CONFIRM_WORD};
 use crate::install::run::Stage;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -68,6 +69,9 @@ pub enum Step {
     Choose,
     /// What will happen, before it does.
     Summary,
+    /// Asked once more, by name: the drives of this OTW that are on the
+    /// disk and are closed for good before it is erased (#2275).
+    CloseDrives,
     Running,
     Done,
     Failed(String),
@@ -239,7 +243,7 @@ impl Page {
                 .find(|&i| self.disk_rect(i).contains(x, y))
                 .map(Hit::Disk)
                 .or_else(|| [Mode::WholeDisk, Mode::FreeSpace].into_iter().find(|&mode| self.mode_rect(mode).contains(x, y)).map(Hit::Mode)),
-            Step::Summary if self.back_rect().contains(x, y) => Some(Hit::Back),
+            Step::Summary | Step::CloseDrives if self.back_rect().contains(x, y) => Some(Hit::Back),
             Step::Summary if self.typed() && self.confirm_rect().contains(x, y) => Some(Hit::Confirm),
             _ => None,
         }
@@ -253,6 +257,7 @@ impl Page {
             Step::Unavailable(_) => ("", false),
             Step::Choose => ("Next", self.preview(self.disk, self.mode).is_ok()),
             Step::Summary => ("Install", self.confirmed()),
+            Step::CloseDrives => ("Close and install", self.plan.is_some()),
             Step::Running => ("Stop", !matches!(self.status, Status::Running { stage: Stage::WritingTable, .. })),
             Step::Done => ("Restart now", true),
             Step::Failed(_) => ("Back", true),
@@ -283,7 +288,13 @@ impl Page {
                     }
                 }
             },
-            Step::Summary => {
+            // Drives of this OTW are on the disk: asked about, by name,
+            // before anything is started.
+            Step::Summary if self.plan.as_ref().is_some_and(|plan| !plan.closes.is_empty()) => {
+                self.confirm = Edit::new("", false);
+                self.step = Step::CloseDrives;
+            }
+            Step::Summary | Step::CloseDrives => {
                 let Some(plan) = self.plan.take() else {
                     return Outcome::Nothing;
                 };
@@ -341,10 +352,13 @@ impl Page {
     /// not take are the window's).
     pub fn key(&mut self, key: Key, mods: Mods, host: Option<&dyn Host>) -> Option<Outcome> {
         let host = host?;
-        let (choosing, summary) = (self.step == Step::Choose, self.step == Step::Summary);
+        let (choosing, summary, closing) = (self.step == Step::Choose, self.step == Step::Summary, self.step == Step::CloseDrives);
         match key {
+            // (Not by the Enter that followed the word typed: closing a
+            // drive is pressed for.)
+            Key::Enter if closing => Some(Outcome::Nothing),
             Key::Enter => Some(self.main(host)),
-            Key::Escape if summary => {
+            Key::Escape if summary || closing => {
                 let back = self.back_rect();
                 Some(self.click(back.left, back.top, Some(host)))
             }
@@ -402,6 +416,7 @@ impl Page {
                 (_, lines) => lines.join(" "),
             }
         };
+        let holds = if disk.drives.is_empty() || disk.runs_otw { holds } else { format!("{holds}  -  open here as {}", drives_text(&disk.drives)) };
         (title, holds)
     }
 
@@ -414,7 +429,10 @@ impl Page {
         match self.preview(self.disk, self.mode) {
             Err(refusal) => (refusal.text(), true),
             Ok(plan) if plan.mode == Mode::WholeDisk && plan.erased.is_empty() => (format!("The disk is empty. OTW takes all of it: drive C: will be {}.", size_text(plan.drive_c.sectors() * 512)), false),
-            Ok(plan) if plan.mode == Mode::WholeDisk => (format!("Everything on this disk is erased: {} partition{} and all the files in them.", plan.erased.len(), if plan.erased.len() == 1 { "" } else { "s" }), false),
+            Ok(plan) if plan.mode == Mode::WholeDisk => {
+                let closed = if plan.closes.is_empty() { String::new() } else { format!(" D{} of this OTW {} closed first.", &drives_text(&plan.closes)[1..], if plan.closes.len() == 1 { "is" } else { "are" }) };
+                (format!("Everything on this disk is erased: {} partition{} and all the files in them.{closed}", plan.erased.len(), if plan.erased.len() == 1 { "" } else { "s" }), false)
+            }
             Ok(plan) => (format!("Nothing on the disk is erased. OTW takes its largest unallocated space: drive C: will be {}.", size_text(plan.drive_c.sectors() * 512)), false),
         }
     }
@@ -428,8 +446,11 @@ impl Page {
         let mut lines = vec![(format!("Disk: {disk}"), false), (String::new(), false)];
         if plan.mode == Mode::WholeDisk {
             lines.push(("ERASED - everything on the disk:".into(), true));
+            if !plan.closes.is_empty() {
+                lines.push((format!("  {}", closed_line(&plan.closes)), true));
+            }
             lines.extend(plan.erased.iter().map(|line| (format!("  {line}"), true)));
-            if plan.erased.is_empty() {
+            if plan.erased.is_empty() && plan.closes.is_empty() {
                 lines.push(("  (the disk is empty)".into(), false));
             }
         } else {
@@ -443,6 +464,24 @@ impl Page {
         lines.push((String::new(), false));
         lines.extend(boot::after_install(plan.mode).into_iter().map(|line| (line, false)));
         lines
+    }
+
+    /// What is asked before drives of this OTW are closed: each line with
+    /// whether it is something lost.
+    pub fn close_lines(&self) -> Vec<(String, bool)> {
+        let Some(plan) = self.plan.as_ref().filter(|plan| !plan.closes.is_empty()) else {
+            return Vec::new();
+        };
+        let drives = drives_text(&plan.closes);
+        let (it, is, disappears) = if plan.closes.len() == 1 { ("it", "It is", "It disappears") } else { ("them", "They are", "They disappear") };
+        vec![
+            (format!("This OTW has {drives} open. {is} on the disk you are about to erase."), false),
+            (String::new(), false),
+            (format!("If you go on, OTW closes {drives} now. {disappears} from the file manager and from every program, and everything on {it} is erased with the rest of the disk. Nothing brings {it} back."), true),
+            (String::new(), false),
+            (format!("A program that still has a file open on {drives} stops this, and then nothing is erased: close such programs first."), false),
+            (format!("Go on only if nothing on {drives} is needed any more."), false),
+        ]
     }
 
     /// What the last page says.
@@ -521,6 +560,10 @@ impl Page {
                 }
                 form::button(p, self.back_rect(), "Back", false, true);
             }
+            Step::CloseDrives => {
+                self.paint_lines(p, body, buttons, &self.close_lines());
+                form::button(p, self.back_rect(), "Back", false, true);
+            }
             Step::Running => {
                 let (thousandths, line) = self.progress();
                 let bar = Rect::sized(left, body + 8, width.min(420), 10);
@@ -577,7 +620,7 @@ impl super::Shell {
     pub(super) fn show_install(&mut self) {
         let host = self.install_host.as_deref();
         let window = self.settings.as_mut().expect("open");
-        let kept = window.install.as_ref().is_some_and(|page| matches!(page.step, Step::Summary | Step::Running));
+        let kept = window.install.as_ref().is_some_and(|page| matches!(page.step, Step::Summary | Step::CloseDrives | Step::Running));
         if !kept {
             window.install = Some(Page::new(window.content_rect(), host));
         }

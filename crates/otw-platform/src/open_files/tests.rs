@@ -567,3 +567,17 @@ fn a_write_back_that_goes_on_being_changed_stops_after_what_was_held() {
     assert_eq!(drive.writes.lock().unwrap().len(), 10);
     assert!(lock(&shared).dirty, "the rest held, for the next time");
 }
+
+#[test]
+fn the_files_open_now_are_listed_by_path_and_a_closed_one_is_not() {
+    // (#2275: what keeps a drive from being closed.)
+    let (files, disk) = (OpenFiles::new(), Disk::with(&[("/D/Notes/todo.txt", b"x"), ("/C/a.txt", b"y")]));
+    let todo = files.open("/D/Notes/todo.txt", Some((b'D' as u64, 7)), || disk.size("/D/Notes/todo.txt")).unwrap();
+    let other = files.open("/C/a.txt", None, || disk.size("/C/a.txt")).unwrap();
+    // By name only: not what a file is kept under beside its names.
+    assert_eq!(files.paths(), ["/c/a.txt", "/d/notes/todo.txt"]);
+    drop(todo);
+    assert_eq!(files.paths(), ["/c/a.txt"]);
+    drop(other);
+    assert!(files.paths().is_empty());
+}

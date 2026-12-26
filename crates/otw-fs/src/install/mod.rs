@@ -3,7 +3,9 @@
 //! do to it ([`plan`]), decided before anything is written; then the
 //! install itself ([`run`]): the new partitions formatted ([`mkfs`]), the
 //! running system copied and read back ([`copy`]), the partition table
-//! last — every write through the guards of [`volume`]. How the installed
+//! last — every write through the guards of [`volume`]. Drives of the
+//! running system on a disk to be erased whole are closed first
+//! ([`release`]). How the installed
 //! system is started, and why no firmware boot entry is written, is in
 //! [`boot`].
 //!
@@ -17,6 +19,7 @@ pub mod device;
 pub mod gpt;
 pub mod mkfs;
 pub mod plan;
+pub mod release;
 pub mod run;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -28,5 +31,7 @@ mod boot_tests;
 mod gpt_tests;
 #[cfg(test)]
 mod plan_tests;
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 mod run_tests;

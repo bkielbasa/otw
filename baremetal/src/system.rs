@@ -93,6 +93,27 @@ impl Kernel {
     }
 }
 
+/// The drives after C: that are not there any more, a bit each (bit 3:
+/// D:): hidden while the installer asks whether a file is open on them,
+/// and for good once it has closed them to erase their disk (#2275). No
+/// path on a hidden drive is found, and the drive is not listed.
+static HIDDEN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Hide drive `letter` (D: and on) from every program and the shell, or
+/// show it again.
+pub fn hide_drive(letter: u8, hidden: bool) {
+    let bit = 1u32 << (letter.to_ascii_uppercase().saturating_sub(b'A') & 31);
+    if hidden {
+        HIDDEN.fetch_or(bit, core::sync::atomic::Ordering::SeqCst);
+    } else {
+        HIDDEN.fetch_and(!bit, core::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn shown(letter: u8) -> bool {
+    HIDDEN.load(core::sync::atomic::Ordering::SeqCst) & 1 << (letter.saturating_sub(b'A') & 31) == 0
+}
+
 /// The path within drive C: (`/C/a/b` → `a/b`), or None outside it.
 fn on_drive(path: &str) -> Option<String> {
     let path = path.replace('\\', "/");
@@ -207,7 +228,7 @@ impl Kernel {
     /// The drive after C: a path is on, and the path within it.
     fn other(&self, path: &str) -> Option<(&dyn FileSystem, String)> {
         let (letter, rest) = split_other(path)?;
-        self.others.iter().find(|(l, _)| *l == letter).map(|(_, fs)| (fs.as_ref(), rest))
+        self.others.iter().find(|(l, _)| *l == letter && shown(*l)).map(|(_, fs)| (fs.as_ref(), rest))
     }
 
     /// A failed change on another drive, for the log (not what programs
@@ -228,7 +249,7 @@ impl Kernel {
     /// label.
     fn drive_settings(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        for (letter, fs) in &self.others {
+        for (letter, fs) in self.others.iter().filter(|(letter, _)| shown(*letter)) {
             let l = *letter as char;
             out.push((alloc::format!("OTW_DRIVE_{l}"), alloc::format!("/{l}")));
             out.push((alloc::format!("OTW_DRIVE_{l}_FS"), fs.kind().to_string()));
@@ -536,7 +557,7 @@ impl System for Kernel {
     /// number there (#1240).
     fn name_of(&self, (volume, file): (u64, u64)) -> Option<String> {
         let letter = u8::try_from(volume).ok()?;
-        let (_, fs) = self.others.iter().find(|(l, _)| *l == letter)?;
+        let (_, fs) = self.others.iter().find(|(l, _)| *l == letter && shown(*l))?;
         Some(alloc::format!("/{}{}", letter as char, fs.name_of(file)?))
     }
 

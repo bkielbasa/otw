@@ -9,7 +9,9 @@
 //! changes). OTW always makes its own EFI system partition: its updater
 //! replaces `\EFI\BOOT\BOOTX64.EFI` on the partition it was started
 //! from, which on another system's would be that system's file. It does
-//! not make another system's partition smaller.
+//! not make another system's partition smaller. Partitions of the disk
+//! that are drives of the running OTW (D: and on) are closed before the
+//! whole disk is erased (`release`); the plan names them.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -46,8 +48,9 @@ pub struct Disk {
     /// OTW runs from it: it holds the partition the kernel was started
     /// from, or drive C:.
     pub runs_otw: bool,
-    /// One of its partitions is a drive of the running system.
-    pub in_use: bool,
+    /// The drives of the running system its partitions are open as
+    /// (their letters: `b'D'` and on).
+    pub drives: Vec<u8>,
     pub layout: Layout,
 }
 
@@ -89,9 +92,6 @@ pub enum Refusal {
     NoSuchDisk,
     /// OTW runs from it.
     RunsOtw,
-    /// One of its partitions is a drive in use, and the whole disk was
-    /// asked for.
-    InUse,
     Damaged(Damage),
     /// Sectors of this many bytes: OTW makes its file systems for 512.
     SectorSize(u32),
@@ -119,7 +119,6 @@ impl Refusal {
         match self {
             Self::NoSuchDisk => "The disk is not there any more.".into(),
             Self::RunsOtw => "OTW is running from this disk.".into(),
-            Self::InUse => "A partition of this disk is open as a drive of the running OTW (D: or after), and OTW cannot let go of a drive yet: the whole disk cannot be erased from here. OTW can use the disk's free space.".into(),
             Self::Damaged(damage) => format!("OTW does not write to this disk: {}. Repair or erase it with the system that made it.", damage.text()),
             Self::SectorSize(size) => format!("This disk has sectors of {size} bytes; OTW makes its file systems for 512-byte sectors only."),
             Self::TooSmall { needed, size } => format!("The disk is too small: OTW needs {}, the disk has {}.", size_text(*needed), size_text(*size)),
@@ -175,6 +174,27 @@ pub struct Plan {
     pub made: Vec<String>,
     /// Whether [`CONFIRM_WORD`] must be typed first.
     pub typed_confirmation: bool,
+    /// The drives of the running system that are closed first, for good
+    /// (the whole of a disk whose partitions are open as drives): the
+    /// user is asked about them once more, by name.
+    pub closes: Vec<u8>,
+}
+
+/// Drives by their letters, as a sentence names them: "drive D:",
+/// "drives D: and E:", "drives D:, E: and F:".
+pub fn drives_text(letters: &[u8]) -> String {
+    let names: Vec<String> = letters.iter().map(|letter| format!("{}:", *letter as char)).collect();
+    match names.as_slice() {
+        [] => "no drive".into(),
+        [one] => format!("drive {one}"),
+        [first @ .., last] => format!("drives {} and {last}", first.join(", ")),
+    }
+}
+
+/// What the summary says is lost with the drives a plan closes.
+pub fn closed_line(letters: &[u8]) -> String {
+    let name = drives_text(letters);
+    format!("D{} of this OTW, with every file on {}: closed first, and gone from OTW", &name[1..], if letters.len() == 1 { "it" } else { "them" })
 }
 
 /// `bytes` as people say it: "256 MB", "476.9 GB".
@@ -269,11 +289,6 @@ pub fn plan(disks: &[Disk], index: usize, mode: Mode, needs: &Needs, guids: &mut
     if disk.runs_otw {
         return Err(Refusal::RunsOtw);
     }
-    // A drive in use would be erased under the running system. Free
-    // space is no drive's: partitions added there touch none.
-    if disk.in_use && mode == Mode::WholeDisk {
-        return Err(Refusal::InUse);
-    }
     if let Layout::Damaged(damage) = &disk.layout {
         return Err(Refusal::Damaged(*damage));
     }
@@ -320,6 +335,11 @@ pub fn plan(disks: &[Disk], index: usize, mode: Mode, needs: &Needs, guids: &mut
         table.set(slot, &Entry { type_guid, unique_guid, first: span.first, last: span.last, attributes: 0, name: name.into() });
     }
     let there = contents(disk);
+    // The whole of a disk whose partitions are drives of the running
+    // system: the drives are closed first (the kernel refuses while a
+    // program has a file open there). Free space is no drive's:
+    // partitions added there touch none.
+    let closes = if mode == Mode::WholeDisk { disk.drives.clone() } else { Vec::new() };
     let (erased, kept) = match mode {
         Mode::WholeDisk => (there, Vec::new()),
         Mode::FreeSpace => (Vec::new(), there),
@@ -338,7 +358,8 @@ pub fn plan(disks: &[Disk], index: usize, mode: Mode, needs: &Needs, guids: &mut
         drive_c,
         image: table.image(disk.sectors, disk.sector_size),
         table,
-        typed_confirmation: mode == Mode::WholeDisk && disk.layout != Layout::Empty,
+        typed_confirmation: mode == Mode::WholeDisk && (disk.layout != Layout::Empty || !closes.is_empty()),
+        closes,
         erased,
         kept,
         made,

@@ -74,7 +74,7 @@ fn table(sectors: u64, parts: &[([u8; 16], u64, u64, &str)]) -> Layout {
 /// The stick OTW runs from, an empty internal disk, and one with
 /// Windows on its first 100 GiB of 238.
 fn computer() -> Vec<Disk> {
-    let disk = |model: &str, sectors: u64, removable: bool, runs_otw: bool, layout: Layout| Disk { model: model.into(), sectors, sector_size: 512, removable, runs_otw, in_use: false, layout };
+    let disk = |model: &str, sectors: u64, removable: bool, runs_otw: bool, layout: Layout| Disk { model: model.into(), sectors, sector_size: 512, removable, runs_otw, drives: Vec::new(), layout };
     vec![
         disk("USB Flash 16GB", 15 * GIB, true, true, table(15 * GIB, &[(ESP_TYPE, 2048, 526335, "OTW"), (BASIC_DATA_TYPE, 526336, 14 * GIB - 1, "OTW-C")])),
         disk("Spare SSD 64GB", 64 * GIB, false, false, Layout::Empty),
@@ -318,6 +318,93 @@ fn a_failed_install_says_why_and_goes_back_to_the_disks() {
     // Opened while an install runs: it is shown, not the list.
     *kernel.status.borrow_mut() = Some(Status::Running { stage: Stage::CheckingCopy, done: 5, total: 10 });
     assert_eq!(self::page(&host).step, Step::Running);
+}
+
+/// The laptop's Windows partition is open as D: of the running OTW.
+fn host_with_drive_d() -> (FakeHost, Rc<Kernel>) {
+    let (host, kernel) = host();
+    kernel.disks.borrow_mut()[2].drives = b"D".to_vec();
+    (host, kernel)
+}
+
+#[test]
+fn the_whole_of_a_disk_with_a_drive_of_this_otw_is_asked_about_once_more_by_name() {
+    // (#2275: it was refused outright.)
+    let (host, kernel) = host_with_drive_d();
+    let mut page = page(&host);
+    assert!(page.disk_lines(2).1.ends_with("open here as drive D:"));
+    choose(&mut page, &host, 2, Mode::WholeDisk);
+    assert_eq!(page.choice_note(), ("Everything on this disk is erased: 2 partitions and all the files in them. Drive D: of this OTW is closed first.".into(), false));
+    press_main(&mut page, &host);
+    assert_eq!(page.step, Step::Summary);
+    let lines = page.summary_lines();
+    assert_eq!(lines[3], ("  Drive D: of this OTW, with every file on it: closed first, and gone from OTW".into(), true));
+    assert_eq!(lines.iter().filter(|(_, lost)| *lost).count(), 4, "the heading, the drive and the two partitions");
+
+    // The word first, as for any disk that is not empty.
+    assert_eq!(page.main_button(), ("Install", false));
+    type_in(&mut page, &host, "ERASE");
+    // Enter, as after typing the word: asked again, nothing started.
+    assert_eq!(page.key(Key::Enter, Mods::default(), Some(&host)), Some(Outcome::Redraw));
+    assert_eq!(page.step, Step::CloseDrives);
+    assert!(kernel.started.borrow().is_empty());
+    assert!(page.text_box().is_none() && page.confirm.text.is_empty());
+    let asked: Vec<String> = page.close_lines().into_iter().map(|(line, _)| line).collect();
+    assert_eq!(asked[0], "This OTW has drive D: open. It is on the disk you are about to erase.");
+    assert!(asked[2].starts_with("If you go on, OTW closes drive D: now. It disappears from the file manager and from every program"));
+    assert!(asked[4].starts_with("A program that still has a file open on drive D: stops this, and then nothing is erased"));
+    assert!(page.close_lines()[2].1, "what is lost is marked");
+    assert_eq!(page.main_button(), ("Close and install", true));
+    // A second Enter does not close a drive: the button is pressed for.
+    assert_eq!(page.key(Key::Enter, Mods::default(), Some(&host)), Some(Outcome::Nothing));
+    assert_eq!(page.step, Step::CloseDrives);
+    assert!(kernel.started.borrow().is_empty());
+
+    // Back (or Escape) forgets the plan.
+    assert_eq!(page.key(Key::Escape, Mods::default(), Some(&host)), Some(Outcome::Redraw));
+    assert_eq!((page.step.clone(), page.plan.is_none()), (Step::Choose, true));
+    assert!(page.close_lines().is_empty());
+
+    // Again, and through: the kernel is given the plan that names D:.
+    press_main(&mut page, &host);
+    type_in(&mut page, &host, "ERASE");
+    press_main(&mut page, &host);
+    assert_eq!(page.step, Step::CloseDrives);
+    assert_eq!(press_main(&mut page, &host), Outcome::Redraw);
+    assert_eq!(page.step, Step::Running);
+    let started = kernel.started.borrow();
+    assert_eq!((started.len(), started[0].disk, started[0].mode, started[0].closes.clone()), (1, 2, Mode::WholeDisk, b"D".to_vec()));
+}
+
+#[test]
+fn a_program_with_a_file_open_on_the_drive_is_named_and_nothing_starts() {
+    let (host, kernel) = host_with_drive_d();
+    let why = "NOTEPAD.EXE has D:\\Notes\\todo.txt open, so drive D: cannot be closed. Nothing was written and the drive is still there: close the program, then install again.";
+    *kernel.refuse_start.borrow_mut() = Some(why.into());
+    let mut page = page(&host);
+    choose(&mut page, &host, 2, Mode::WholeDisk);
+    press_main(&mut page, &host);
+    type_in(&mut page, &host, "ERASE");
+    press_main(&mut page, &host);
+    press_main(&mut page, &host);
+    assert_eq!(page.step, Step::Failed(why.into()));
+    assert!(kernel.started.borrow().is_empty());
+    // Back: the disks again, the drive still listed.
+    press_main(&mut page, &host);
+    assert_eq!(page.step, Step::Choose);
+    assert!(page.disk_lines(2).1.ends_with("open here as drive D:"));
+}
+
+#[test]
+fn free_space_beside_a_drive_of_this_otw_and_a_disk_without_one_ask_nothing_more() {
+    let (host, kernel) = host_with_drive_d();
+    let mut page = page(&host);
+    choose(&mut page, &host, 2, Mode::FreeSpace);
+    press_main(&mut page, &host);
+    assert!(page.summary_lines().iter().all(|(line, lost)| !lost && !line.contains("closed first")));
+    press_main(&mut page, &host);
+    assert_eq!(page.step, Step::Running);
+    assert!(kernel.started.borrow()[0].closes.is_empty());
 }
 
 #[test]

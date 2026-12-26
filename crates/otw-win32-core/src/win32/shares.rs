@@ -484,6 +484,12 @@ impl Shares {
         doomed
     }
 
+    /// Every handle open now: its process and the host path it reached
+    /// its file by (what keeps a drive from being closed, #2275).
+    pub fn handles(&self) -> Vec<(u32, String)> {
+        self.files.values().flatten().map(|open| (open.owner.0, open.path.clone())).collect()
+    }
+
     /// The file `owner`'s handle has open: its [`key`].
     pub fn path_of(&self, owner: Owner) -> Option<&str> {
         self.files.iter().find(|(_, opens)| opens.iter().any(|o| o.owner == owner)).map(|(path, _)| path.as_str())
@@ -539,6 +545,20 @@ mod tests {
         assert_eq!(s.open(&lock.to_uppercase(), (2, 0x10), uses(READ | WRITE), 0), Err(ERROR_SHARING_VIOLATION), "names are not case-sensitive");
         s.release(1, Some(0x10));
         assert_eq!(s.open(lock, (2, 0x10), uses(READ | WRITE), 0), Ok(()), "free once the first closed it");
+    }
+
+    #[test]
+    fn every_open_handle_is_listed_with_its_process_and_the_path_it_opened() {
+        // (#2275: what keeps a drive from being closed.)
+        let mut s = Shares::new();
+        assert_eq!(s.open("/D/Notes/todo.txt", (7, 0x10), uses(READ), ALL), Ok(()));
+        assert_eq!(s.open("/D/Notes/todo.txt", (8, 0x10), uses(READ), ALL), Ok(()));
+        assert_eq!(s.open("/c/b.txt", (7, 0x14), 0, 0), Ok(()), "asked only about");
+        let mut handles = s.handles();
+        handles.sort();
+        assert_eq!(handles, [(7, "/D/Notes/todo.txt".to_string()), (7, "/c/b.txt".to_string()), (8, "/D/Notes/todo.txt".to_string())]);
+        s.release(7, None);
+        assert_eq!(s.handles(), [(8, "/D/Notes/todo.txt".to_string())]);
     }
 
     #[test]

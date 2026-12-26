@@ -376,6 +376,12 @@ impl OpenFiles {
     pub fn remove(&self, path: &str, remaining: Option<&str>) {
         forget(&mut self.map(), &key(path), remaining);
     }
+
+    /// The paths (in lower case) of the files a handle has open now: to
+    /// say what keeps a drive from being closed (#2275).
+    pub fn paths(&self) -> Vec<String> {
+        self.map().iter().filter(|(path, contents)| !path.starts_with('\0') && contents.strong_count() > 0).map(|(path, _)| path.clone()).collect()
+    }
 }
 
 #[cfg(test)]

@@ -8,7 +8,9 @@
 //! removed from); the disk the boot partition or drive C: was taken
 //! from is marked there and refused here again, by the very disk, not
 //! by anything read from it; and `otw_vm::install::run` starts only if
-//! the disk still holds what the plan was made for.
+//! the disk still holds what the plan was made for. Partitions of the
+//! disk that are drives of the running system are closed before the
+//! first write (`otw_vm::install::release` decides; [`Drives`] does).
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -19,6 +21,7 @@ use otw_vm::fat32::{CachedVolume, Fat32FileSystem, Volume};
 use otw_vm::install::device::BlockDevice;
 use otw_vm::install::gpt;
 use otw_vm::install::plan::{self, Plan};
+use otw_vm::install::release;
 use otw_vm::install::run::{self, Progress, Source, Stage};
 use otw_vm::install::volume::SpanVolume;
 use otw_vm::shell::install_page::{Status, Survey};
@@ -79,6 +82,45 @@ impl BlockDevice for Device {
     }
 }
 
+/// The drives of the running system on a disk about to be erased, as
+/// `release` lets go of them.
+struct Drives(Arc<dyn Disk>);
+
+impl release::Drives for Drives {
+    fn write_back(&self) {
+        otw_vm::platform::fs::write_back_held(true);
+    }
+
+    fn hide(&self, letter: u8, hidden: bool) {
+        crate::system::hide_drive(letter, hidden);
+    }
+
+    fn in_use(&self, letter: u8) -> Vec<release::InUse> {
+        let processes = otw_vm::win32::procs::snapshot();
+        let name = |pid: u32| processes.iter().find(|process| process.pid == pid).map_or_else(|| alloc::format!("Program {pid}"), |process| process.name().into());
+        let handles: Vec<(String, String)> = otw_vm::win32::shares::with(|shares| shares.handles()).into_iter().map(|(pid, path)| (name(pid), path)).collect();
+        let programs: Vec<(String, Vec<String>)> = processes
+            .iter()
+            .filter(|process| process.exit.is_none())
+            .map(|process| (process.name().into(), core::iter::once(process.path.clone()).chain(process.modules.iter().map(|module| module.path.clone())).collect()))
+            .collect();
+        release::in_use(letter, &handles, &programs, &otw_vm::platform::fs::open_paths())
+    }
+
+    fn close(&self, letter: u8) {
+        disk::close_drive(letter);
+        crate::log!("OTW kernel: drive {}: on {} is closed: its disk is erased for an install", letter as char, self.0.name());
+    }
+
+    fn flush(&self) -> Result<(), &'static str> {
+        if self.0.writable() {
+            self.0.flush()
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// The running system's two volumes, or why there is nothing to install
 /// from.
 fn volumes() -> Result<(Fat32FileSystem, Fat32FileSystem), String> {
@@ -103,8 +145,9 @@ pub fn survey() -> Result<Survey, String> {
             sector_size: disk.sector_size() as u32,
             removable: usb,
             runs_otw,
-            // Its NTFS volumes are the running system's drives D: and on.
-            in_use: !disk::ntfs_partitions(&disk).is_empty(),
+            // Its NTFS volumes that are the running system's drives D:
+            // and on (not the ones closed for an install since).
+            drives: disk::drives_on(&disk),
             layout: gpt::inspect(&Device(disk.clone())),
         })
         .collect();
@@ -189,6 +232,16 @@ pub fn start(plan: Plan) -> Result<(), String> {
     };
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err("An install is running already.".into());
+    }
+    // The disk's partitions that are drives of the running system (D:
+    // and on) are let go of first: only those the plan names, and none
+    // while a program has a file open there (#2275).
+    let mounted = disk::drives_on(&disk);
+    if let Err(kept) = release::release(&Drives(disk.clone()), &mounted, &plan.closes) {
+        RUNNING.store(false, Ordering::SeqCst);
+        let why = kept.text();
+        crate::log!("OTW kernel: OTW is not installed on {}: {why}", disk.name());
+        return Err(why);
     }
     STOP.store(false, Ordering::SeqCst);
     *STATUS.lock() = Status::Running { stage: Stage::Checking, done: 0, total: 0 };
