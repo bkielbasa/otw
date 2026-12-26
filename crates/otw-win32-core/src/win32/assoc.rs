@@ -739,13 +739,24 @@ fn app_paths_key(name: &str) -> String {
 /// typed by its bare name: the user's key, then the machine's (both
 /// views). None when no key names it.
 pub fn app_path(name: &str, hkcu: &str) -> Option<AppPath> {
-    let key = app_paths_key(name.trim().trim_matches('"'));
-    app_paths_roots(hkcu).iter().find_map(|root| {
-        let at = format!("{root}\\{key}");
-        let program = string(&at, "")?.trim().trim_matches('"').to_string();
-        let path = string(&at, "Path").map(|p| p.trim().trim_end_matches(';').to_string()).filter(|p| !p.is_empty());
-        (!program.is_empty()).then_some(AppPath { program, path })
-    })
+    app_paths_roots(hkcu).iter().find_map(|root| app_path_under(root, name))
+}
+
+/// The program registered as `name` under `root`, one of
+/// [`app_paths_roots`].
+fn app_path_under(root: &str, name: &str) -> Option<AppPath> {
+    let at = format!("{root}\\{}", app_paths_key(name.trim().trim_matches('"')));
+    let program = string(&at, "")?.trim().trim_matches('"').to_string();
+    let path = string(&at, "Path").map(|p| p.trim().trim_end_matches(';').to_string()).filter(|p| !p.is_empty());
+    (!program.is_empty()).then_some(AppPath { program, path })
+}
+
+/// Whether a process with `token` follows its user's own `App Paths` keys:
+/// an elevated one does not (measured, #2400), so that what a program
+/// without rights wrote there is not started with an administrator's. (The
+/// legacy user, who has no other rights to come from, does.)
+pub fn follows_user_app_paths(token: &crate::win32::security::Token) -> bool {
+    !token.elevated || token.is_legacy()
 }
 
 /// Every name registered under `App Paths` (the user's and the
@@ -779,18 +790,35 @@ pub fn app_path_env(program: &str, path: &str, hkcu: &str) -> String {
     }
 }
 
+/// The extensions `ShellExecuteEx` tries for a name without one, each in a
+/// folder before the next folder is looked in. The process's `PATHEXT` is
+/// the command prompt's: changed, it changes nothing here (measured,
+/// run2400.c).
+const PROGRAM_EXTENSIONS: [&str; 5] = [".pif", ".com", ".exe", ".bat", ".cmd"];
+
 /// What a bare name (`notepad`, `vlc`, `firefox.exe`) typed in the Run
-/// dialog or given to `ShellExecute` is: the file found in `dirs` (the
-/// current folder, the Windows folder, its system folder, then `PATH`'s,
-/// in that order), with each of `extensions` (`PATHEXT`) when the name
-/// has none; else the program its `App Paths` key names, as Windows looks
-/// (the documented order: App Paths only after `PATH`). `is_file` says
+/// dialog or given to `ShellExecute` is, as Windows looks (measured,
+/// testdata/run2400-windows.txt, #2400): the program its `App Paths` key
+/// names, when that is there; else the file found in `dirs`
+/// ([`search_order`]), with each of [`PROGRAM_EXTENSIONS`] when the name
+/// has none (`tool1.5` has one: `tool1.5.exe` is not found by it).
+/// (Microsoft's documentation has App Paths after `PATH`; Windows has it
+/// first.) `hkcu`: the user's registry root; None for an elevated process,
+/// which does not follow the user's own App Paths keys. `is_file` says
 /// whether a full path is a file. None for a name with a path in it (the
 /// caller opens that as it is) and for what is nowhere.
-pub fn find_program(name: &str, dirs: &[String], extensions: &[String], hkcu: &str, is_file: &dyn Fn(&str) -> bool) -> Option<AppPath> {
+pub fn find_program(name: &str, dirs: &[String], hkcu: Option<&str>, is_file: &dyn Fn(&str) -> bool) -> Option<AppPath> {
     let name = name.trim().trim_matches('"');
     if name.is_empty() || name.contains(['\\', '/', ':']) || url_scheme(name).is_some() {
         return None;
+    }
+    // The first root with a key for it decides: when that one's program is
+    // gone (or its value empty), the folders are next, not another root.
+    let roots = app_paths_roots(hkcu.unwrap_or_default());
+    let mut roots = roots.iter().skip(usize::from(hkcu.is_none()));
+    let registered = roots.find(|root| registry::query(&format!("{root}\\{}", app_paths_key(name)), "").is_some());
+    if let Some(found) = registered.and_then(|root| app_path_under(root, name)).filter(|found| is_file(&found.program)) {
+        return Some(found);
     }
     let has_extension = name.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty());
     for dir in dirs.iter().map(|d| d.trim().trim_matches('"').trim_end_matches('\\')).filter(|d| !d.is_empty()) {
@@ -799,7 +827,7 @@ pub fn find_program(name: &str, dirs: &[String], extensions: &[String], hkcu: &s
             return Some(AppPath { program: base, path: None });
         }
         if !has_extension {
-            for ext in extensions {
+            for ext in PROGRAM_EXTENSIONS {
                 let candidate = format!("{base}{ext}");
                 if is_file(&candidate) {
                     return Some(AppPath { program: candidate, path: None });
@@ -807,31 +835,40 @@ pub fn find_program(name: &str, dirs: &[String], extensions: &[String], hkcu: &s
             }
         }
     }
-    app_path(name, hkcu).filter(|found| is_file(&found.program))
+    None
 }
 
-/// The extensions of a `PATHEXT` value (`.COM;.EXE;.BAT;.CMD`).
-pub fn path_extensions(pathext: &str) -> Vec<String> {
-    pathext.split(';').map(|e| e.trim().to_ascii_lowercase()).filter(|e| e.starts_with('.')).collect()
+/// The folders `ShellExecuteEx` looks for a bare name in, in its order
+/// (measured, #2400): `first` (`lpDirectory` when the call gives one, in
+/// place of the current folder), the system folders `system`, the Windows
+/// folder, then `path`'s. The calling program's own folder is not among
+/// them, unlike CreateProcess's.
+pub fn search_order(first: &str, system: &[&str], path: &str) -> Vec<String> {
+    let mut dirs = vec![first.to_string()];
+    dirs.extend(system.iter().map(|dir| dir.to_string()));
+    dirs.push("C:\\WINDOWS".to_string());
+    dirs.extend(path.split(';').map(str::to_string));
+    dirs
 }
 
-/// For `ShellExecute`: a document or URL `file` becomes the program that
-/// opens it, with the file among its arguments (for this process's user);
-/// a program, or what nothing opens, stays as it is.
-pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8], parameters: &[u8]) -> (Vec<u8>, Vec<u8>) {
+/// For `ShellExecute` (its `lpDirectory` is `directory`): a document or
+/// URL `file` becomes the program that opens it, with the file among its
+/// arguments (for this process's user); a program, or what nothing opens,
+/// stays as it is.
+pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8]) -> (Vec<u8>, Vec<u8>) {
     if file.is_empty() {
         return (file.to_vec(), parameters.to_vec());
     }
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_string();
-    // A bare name (`firefox`, `vlc.exe`): the current folder, the Windows
-    // folders, PATH, then App Paths (#581).
-    if let Some(found) = shell_execute_search(ctx, &text, &hkcu) {
+    // A bare name (`firefox`, `vlc.exe`): App Paths, then the folders
+    // (#581, #2400).
+    if let Some(found) = shell_execute_search(ctx, &text, &hkcu, directory) {
         let program = found.program.into_bytes();
         if crate::win32::sync::is_program(&program) {
             return (program, parameters.to_vec());
         }
-        return for_shell_execute(ctx, verb, &program, parameters);
+        return for_shell_execute(ctx, verb, &program, parameters, directory);
     }
     if crate::win32::sync::is_program(file) {
         return (file.to_vec(), parameters.to_vec());
@@ -853,23 +890,23 @@ pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8
 }
 
 /// Where `ShellExecute` finds bare name `name` for the process of `ctx`
-/// ([`find_program`] in its current folder, the Windows folders and its
-/// `PATH`, with its `PATHEXT`).
-fn shell_execute_search(ctx: &crate::win32::ApiContext, name: &str, hkcu: &str) -> Option<AppPath> {
+/// ([`find_program`] in `directory`, its `lpDirectory`, or its current
+/// folder, the Windows folders and its `PATH`).
+fn shell_execute_search(ctx: &crate::win32::ApiContext, name: &str, hkcu: &str, directory: &[u8]) -> Option<AppPath> {
     if name.contains(['\\', '/', ':']) {
         return None;
     }
-    let current = String::from_utf8_lossy(&ctx.shared.borrow().current_dir).into_owned();
-    let mut dirs = vec![current, "C:\\WINDOWS".to_string(), crate::win32::system_directory(ctx).to_string(), "C:\\WINDOWS\\SYSTEM".to_string()];
-    dirs.extend(crate::win32::env::get(ctx, "PATH").unwrap_or_default().split(';').map(str::to_string));
-    let extensions = path_extensions(&crate::win32::env::get(ctx, "PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".to_string()));
+    let first = if directory.is_empty() { ctx.shared.borrow().current_dir.clone() } else { crate::win32::crt::absolute(ctx, directory) };
+    let path = crate::win32::env::get(ctx, "PATH").unwrap_or_default();
+    let dirs = search_order(&String::from_utf8_lossy(&first), &[crate::win32::system_directory(ctx), "C:\\WINDOWS\\SYSTEM"], &path);
+    let hkcu = follows_user_app_paths(&ctx.shared.borrow().token).then_some(hkcu);
     let error = ctx.shared.borrow().last_error;
     // Each folder as the caller's file system redirector shows it (a
     // 32-bit program's System32 is SysWOW64), and the 64-bit System32's
     // files in SYSTEM, as CreateProcess finds them (#671).
     let paths = crate::win32::crt::Paths::of(ctx);
     let is_file = |path: &[u8]| paths.resolve(path, crate::win32::security::FileOp::Read).is_ok_and(|host| host.is_file());
-    let found = find_program(name, &dirs, &extensions, hkcu, &|path| {
+    let found = find_program(name, &dirs, hkcu, &|path| {
         is_file(path.as_bytes()) || crate::win32::crt::system32_in_system(&paths.absolute(path.as_bytes())).is_some_and(|system| is_file(&system))
     });
     // (Looking is no failure of the caller's.)
@@ -1021,12 +1058,12 @@ mod tests {
             let ctx = crate::win32::ApiContext::default();
             ctx.shared.borrow_mut().x64 = x64;
             ctx.shared.borrow_mut().needs_nt = needs_nt;
-            let (program, arguments) = for_shell_execute(&ctx, b"open", b"C:\\RUN.BAT", b"x");
+            let (program, arguments) = for_shell_execute(&ctx, b"open", b"C:\\RUN.BAT", b"x", b"");
             assert_eq!((program.as_slice(), arguments.as_slice()), (shell.as_bytes(), b"/c \"\"C:\\RUN.BAT\" x\"".as_slice()), "64-bit {x64}, NT {needs_nt}");
         }
         let ctx = crate::win32::ApiContext::default();
         crate::win32::env::set(&ctx, "COMSPEC", Some("C:\\TOOLS\\4DOS.COM"));
-        assert_eq!(for_shell_execute(&ctx, b"", b"C:\\RUN.BAT", b"").0, b"C:\\TOOLS\\4DOS.COM");
+        assert_eq!(for_shell_execute(&ctx, b"", b"C:\\RUN.BAT", b"", b"").0, b"C:\\TOOLS\\4DOS.COM");
     }
 
     #[test]
@@ -1122,24 +1159,25 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_name_is_found_in_the_folders_then_path_then_app_paths() {
+    fn a_bare_name_is_found_under_app_paths_then_in_the_folders() {
         let root = drive("findprogram");
         installers_register(&root);
         std::fs::write(root.join("WINDOWS").join("NOTEPAD.EXE"), b"MZ").unwrap();
         std::fs::create_dir_all(root.join("Tools")).unwrap();
         std::fs::write(root.join("Tools").join("vlc.bat"), b"@echo off").unwrap();
-        let exts = path_extensions(".COM;.EXE;.BAT;.CMD");
-        assert_eq!(exts, [".com", ".exe", ".bat", ".cmd"]);
         let is_file = on_drive(&root);
         let dirs = vec!["C:\\".to_string(), "C:\\WINDOWS".to_string()];
-        let find = |name: &str, dirs: &[String]| find_program(name, dirs, &exts, HKCU, &is_file).map(|f| f.program);
+        let find = |name: &str, dirs: &[String]| find_program(name, dirs, Some(HKCU), &is_file).map(|f| f.program);
         assert_eq!(find("notepad", &dirs).as_deref(), Some("C:\\WINDOWS\\notepad.exe"));
         assert_eq!(find("notepad.exe", &dirs).as_deref(), Some("C:\\WINDOWS\\notepad.exe"));
         assert_eq!(find("vlc", &dirs).as_deref(), Some("C:\\Program Files\\VideoLAN\\VLC\\vlc.exe"), "App Paths");
         assert_eq!(find("firefox.exe", &dirs).as_deref(), Some("C:\\Program Files\\Mozilla Firefox\\firefox.exe"));
         assert_eq!(find("notepad++", &dirs).as_deref(), Some("C:\\Program Files (x86)\\Notepad++\\notepad++.exe"));
-        // A folder on PATH comes before App Paths, as Windows looks.
+        // App Paths comes before a folder on PATH, as Windows looks (#2400);
+        // the key's program gone, the folder's is found.
         let with_tools = vec!["C:\\WINDOWS".to_string(), "C:\\Tools\\".to_string()];
+        assert_eq!(find("vlc", &with_tools).as_deref(), Some("C:\\Program Files\\VideoLAN\\VLC\\vlc.exe"));
+        std::fs::remove_file(root.join("Program Files/VideoLAN/VLC/vlc.exe")).unwrap();
         assert_eq!(find("vlc", &with_tools).as_deref(), Some("C:\\Tools\\vlc.bat"));
         // A key whose program is gone finds nothing; a path is the caller's.
         registry::set_string(&format!("{APP_PATHS_MACHINE}\\gone.exe"), "", b"C:\\Gone\\gone.exe");
@@ -1167,12 +1205,12 @@ mod tests {
         installers_register(&root);
         let ctx = crate::win32::ApiContext::default();
         ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
-        let (file, params) = for_shell_execute(&ctx, b"open", b"vlc", b"--fullscreen");
+        let (file, params) = for_shell_execute(&ctx, b"open", b"vlc", b"--fullscreen", b"");
         assert_eq!((file.as_slice(), params.as_slice()), (b"C:\\Program Files\\VideoLAN\\VLC\\vlc.exe".as_slice(), b"--fullscreen".as_slice()));
-        let (file, _) = for_shell_execute(&ctx, b"", b"firefox.exe", b"");
+        let (file, _) = for_shell_execute(&ctx, b"", b"firefox.exe", b"", b"");
         assert_eq!(file, b"C:\\Program Files\\Mozilla Firefox\\firefox.exe");
         // What is nowhere stays as it was (and fails as before).
-        assert_eq!(for_shell_execute(&ctx, b"open", b"nothing", b"").0, b"nothing");
+        assert_eq!(for_shell_execute(&ctx, b"open", b"nothing", b"", b"").0, b"nothing");
         assert_eq!(ctx.shared.borrow().last_error, 0, "looking is no failure");
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1191,14 +1229,14 @@ mod tests {
         let ctx = crate::win32::ApiContext::default();
         ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
         ctx.shared.borrow_mut().needs_nt = true;
-        let found = shell_execute_search(&ctx, "cmd.exe", HKCU).unwrap().program;
+        let found = shell_execute_search(&ctx, "cmd.exe", HKCU, b"").unwrap().program;
         assert!(found.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32\\cmd.exe"), "{found}");
         assert_eq!(crate::win32::crt::Paths::of(&ctx).absolute(found.as_bytes()), b"C:\\WINDOWS\\SysWOW64\\cmd.exe");
         // A 64-bit program: SYSTEM's, its System32.
         let ctx = crate::win32::ApiContext::default();
         ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
         ctx.shared.borrow_mut().x64 = true;
-        let found = shell_execute_search(&ctx, "cmd", HKCU).unwrap().program;
+        let found = shell_execute_search(&ctx, "cmd", HKCU, b"").unwrap().program;
         assert!(found.to_ascii_uppercase().starts_with("C:\\WINDOWS\\SYSTEM"), "{found}");
         let _ = std::fs::remove_dir_all(root);
     }

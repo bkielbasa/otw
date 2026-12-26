@@ -70,10 +70,10 @@ pub(super) fn dispatch(
                 return Some(ApiOutcome::new(42, count));
             }
             // A document: the program associated with it opens it.
-            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &parameters);
-            // A picture no program that is there opens: the shell's
-            // picture viewer (#1031).
-            if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) {
+            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &parameters, &directory);
+            // A picture no program that is there opens: the shell's picture
+            // viewer (#1031). Explorer, Task Manager: the shell (#2400).
+            if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) || crate::win32::explorer::open_shell_program(ctx, &verb, &file, &directory, &opened, &parameters) {
                 return Some(ApiOutcome::new(42, count));
             }
             let file = opened;

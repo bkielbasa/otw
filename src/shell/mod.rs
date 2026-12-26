@@ -81,6 +81,7 @@ pub mod screenshots;
 pub mod search;
 pub mod settings;
 pub mod setup;
+mod shell_programs;
 pub mod sound;
 pub mod startup;
 pub mod switcher;

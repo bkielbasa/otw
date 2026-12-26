@@ -600,6 +600,17 @@ impl Shell {
 
     // ── Doing ────────────────────────────────────────────────────────────
 
+    /// What Enter does on the launcher's own command for Windows' program
+    /// `program` (`taskmgr`, `explorer`; `control`: all of Settings), for
+    /// that name typed in Run (#2400).
+    pub(super) fn run_launcher_command(&mut self, program: &str) {
+        let id = if program == "control" { "settings:all".to_string() } else { format!("command:{program}") };
+        let entry = commands::commands(&self.command_context()).into_iter().chain(commands::settings(&self.settings_sections())).find(|e| e.id == id);
+        if let Some(action) = entry.and_then(|e| e.actions.into_iter().next()) {
+            self.launcher_do(action.act);
+        }
+    }
+
     /// Carry out an action.
     pub(super) fn launcher_do(&mut self, act: Do) {
         match act {

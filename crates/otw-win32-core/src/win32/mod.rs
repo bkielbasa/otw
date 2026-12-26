@@ -17,6 +17,8 @@ pub mod dpi;
 pub mod virtualized;
 pub mod caret;
 pub mod assoc;
+#[cfg(test)]
+mod assoc_run2400_tests;
 pub mod userchoice;
 pub mod apc;
 pub mod embed;
