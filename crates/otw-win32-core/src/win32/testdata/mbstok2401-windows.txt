@@ -1,0 +1,94 @@
+# Windows Server 2025, scripts/windows-oracle/fp2385.c, section mbstok, GitHub Actions run 51936623883: a selection of ucrtbase.dll's lines, which the x64 and the x86 build print alike (pages 949 and 950 answer as 936; a 64-bit msvcrt.dll answers the same but never calls an invalid parameter handler; a 32-bit msvcrt.dll keeps _mbstok's place where strtok's is and faults on a NULL without one).
+mbstok ucrtbase.dll _mbstok(NULL, ",") first of all: NULL errno=22 invalid=1 fault=0
+mbstok ucrtbase.dll _setmbcp(1252): 0 _getmbcp=0
+mbstok ucrtbase.dll _mbstok page 1252 "61622c63643b3b6566" by "2c3b": 0=6162 3=6364 7=6566 NULL NULL left 6162006364003b656600
+mbstok ucrtbase.dll _mbstok_s page 1252 "61622c63643b3b6566" by "2c3b": 0=6162 3=6364 7=6566 NULL NULL left 6162006364003b656600
+mbstok ucrtbase.dll _mbstok_s page 1252 case 0: the context ends at 9
+mbstok ucrtbase.dll _mbstok page 1252 "2c2c61622c2c" by "2c": 2=6162 NULL NULL left 2c2c6162002c00
+mbstok ucrtbase.dll _mbstok_s page 1252 case 1: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 1252 "" by "2c": NULL NULL left 00
+mbstok ucrtbase.dll _mbstok_s page 1252 case 2: the context ends at 0
+mbstok ucrtbase.dll _mbstok page 1252 "2c3b2c" by "2c3b": NULL NULL left 2c3b2c00
+mbstok ucrtbase.dll _mbstok_s page 1252 case 3: the context ends at 3
+mbstok ucrtbase.dll _mbstok page 1252 "616263" by "": 0=616263 NULL NULL left 61626300
+mbstok ucrtbase.dll _mbstok_s page 1252 case 4: the context ends at 3
+mbstok ucrtbase.dll _mbstok page 1252 "835c2c83415c78" by "5c2c": 0=83 3=8341 6=78 NULL NULL left 83002c8341007800
+mbstok ucrtbase.dll _mbstok_s page 1252 case 5: the context ends at 7
+mbstok ucrtbase.dll _mbstok page 1252 "618140628140814063" by "8140": 0=61 3=62 8=63 NULL NULL left 61004062004081406300
+mbstok ucrtbase.dll _mbstok_s page 1252 case 6: the context ends at 9
+mbstok ucrtbase.dll _mbstok page 1252 "61814062406381" by "40": 0=6181 3=62 5=6381 NULL NULL left 6181006200638100
+mbstok ucrtbase.dll _mbstok_s page 1252 case 7: the context ends at 7
+mbstok ucrtbase.dll _mbstok page 1252 "61814062406381" by "81": 0=61 2=40624063 NULL NULL left 6100406240630000
+mbstok ucrtbase.dll _mbstok_s page 1252 case 8: the context ends at 7
+mbstok ucrtbase.dll _mbstok page 1252 "616281" by "2c": 0=616281 NULL NULL left 61628100
+mbstok ucrtbase.dll _mbstok_s page 1252 case 9: the context ends at 3
+mbstok ucrtbase.dll _mbstok page 1252 "612c81" by "2c": 0=61 2=81 NULL NULL left 61008100
+mbstok ucrtbase.dll _mbstok_s page 1252 case 10: the context ends at 3
+mbstok ucrtbase.dll _mbstok page 1252 "61812c622c63" by "2c": 0=6181 3=62 5=63 NULL NULL left 61810062006300
+mbstok ucrtbase.dll _mbstok_s page 1252 case 11: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 1252 "61812c622c63" by "812c": 0=61 3=62 5=63 NULL NULL left 61002c62006300
+mbstok ucrtbase.dll _mbstok_s page 1252 case 12: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 1252 "6182a06282a163" by "82a1": 0=61 2=a062 6=63 NULL NULL left 6100a06200a16300
+mbstok ucrtbase.dll _mbstok_s page 1252 case 13: the context ends at 7
+mbstok ucrtbase.dll _mbstok page 1252 "61a062e963" by "e9": 0=61a062 4=63 NULL NULL left 61a062006300
+mbstok ucrtbase.dll _mbstok_s page 1252 case 14: the context ends at 5
+mbstok ucrtbase.dll _mbstok page 1252 "6120620963" by "2009": 0=61 2=62 4=63 NULL NULL left 610062006300
+mbstok ucrtbase.dll _mbstok_s page 1252 case 15: the context ends at 5
+mbstok ucrtbase.dll _setmbcp(932): 0 _getmbcp=932
+mbstok ucrtbase.dll _mbstok page 932 "61622c63643b3b6566" by "2c3b": 0=6162 3=6364 7=6566 NULL NULL left 6162006364003b656600
+mbstok ucrtbase.dll _mbstok_s page 932 "61622c63643b3b6566" by "2c3b": 0=6162 3=6364 7=6566 NULL NULL left 6162006364003b656600
+mbstok ucrtbase.dll _mbstok_s page 932 case 0: the context ends at 9
+mbstok ucrtbase.dll _mbstok page 932 "2c2c61622c2c" by "2c": 2=6162 NULL NULL left 2c2c6162002c00
+mbstok ucrtbase.dll _mbstok_s page 932 case 1: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 932 "" by "2c": NULL NULL left 00
+mbstok ucrtbase.dll _mbstok_s page 932 case 2: the context ends at 0
+mbstok ucrtbase.dll _mbstok page 932 "2c3b2c" by "2c3b": NULL NULL left 2c3b2c00
+mbstok ucrtbase.dll _mbstok_s page 932 case 3: the context ends at 3
+mbstok ucrtbase.dll _mbstok page 932 "616263" by "": 0=616263 NULL NULL left 61626300
+mbstok ucrtbase.dll _mbstok_s page 932 case 4: the context ends at 3
+mbstok ucrtbase.dll _mbstok page 932 "835c2c83415c78" by "5c2c": 0=835c 3=8341 6=78 NULL NULL left 835c008341007800
+mbstok ucrtbase.dll _mbstok_s page 932 case 5: the context ends at 7
+mbstok ucrtbase.dll _mbstok page 932 "618140628140814063" by "8140": 0=61 3=62 8=63 NULL NULL left 61000062000081406300
+mbstok ucrtbase.dll _mbstok_s page 932 case 6: the context ends at 9
+mbstok ucrtbase.dll _mbstok page 932 "61814062406381" by "40": 0=61814062 5=63 NULL NULL left 6181406200630000
+mbstok ucrtbase.dll _mbstok_s page 932 case 7: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 932 "61814062406381" by "81": 0=618140624063 NULL NULL left 6181406240630000
+mbstok ucrtbase.dll _mbstok_s page 932 case 8: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 932 "616281" by "2c": 0=6162 NULL NULL left 61620000
+mbstok ucrtbase.dll _mbstok_s page 932 case 9: the context ends at 2
+mbstok ucrtbase.dll _mbstok page 932 "612c81" by "2c": 0=61 NULL NULL left 61000000
+mbstok ucrtbase.dll _mbstok_s page 932 case 10: the context ends at 2
+mbstok ucrtbase.dll _mbstok page 932 "61812c622c63" by "2c": 0=61812c62 5=63 NULL NULL left 61812c62006300
+mbstok ucrtbase.dll _mbstok_s page 932 case 11: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 932 "61812c622c63" by "812c": 0=61 3=622c63 NULL NULL left 610000622c6300
+mbstok ucrtbase.dll _mbstok_s page 932 case 12: the context ends at 6
+mbstok ucrtbase.dll _mbstok page 932 "6182a06282a163" by "82a1": 0=6182a062 6=63 NULL NULL left 6182a06200006300
+mbstok ucrtbase.dll _mbstok_s page 932 case 13: the context ends at 7
+mbstok ucrtbase.dll _mbstok page 932 "61a062e963" by "e9": 0=61a062e963 NULL NULL left 61a062e96300
+mbstok ucrtbase.dll _mbstok_s page 932 case 14: the context ends at 5
+mbstok ucrtbase.dll _mbstok page 932 "6120620963" by "2009": 0=61 2=62 4=63 NULL NULL left 610062006300
+mbstok ucrtbase.dll _mbstok_s page 932 case 15: the context ends at 5
+mbstok ucrtbase.dll _setmbcp(936): 0 _getmbcp=936
+mbstok ucrtbase.dll _mbstok page 936 "835c2c83415c78" by "5c2c": 0=835c 3=8341 6=78 NULL NULL left 835c008341007800
+mbstok ucrtbase.dll _mbstok page 936 "6182a06282a163" by "82a1": 0=6182a062 6=63 NULL NULL left 6182a06200006300
+mbstok ucrtbase.dll _mbstok page 936 "61a062e963" by "e9": 0=61a062e963 NULL NULL left 61a062e96300
+mbstok ucrtbase.dll _create_locale(.932): a locale, (.1252): a locale
+mbstok ucrtbase.dll _mbstok_l(NULL) page 1252 "61814062406381" by "40": 0=6181 3=62 5=6381 NULL left 6181006200638100
+mbstok ucrtbase.dll _mbstok_s_l(NULL) page 1252 "61814062406381" by "40": 0=6181 3=62 5=6381 NULL left 6181006200638100
+mbstok ucrtbase.dll _mbstok_l(.932) page 1252 "61814062406381" by "40": 0=61814062 5=63 NULL left 6181406200630000
+mbstok ucrtbase.dll _mbstok_s_l(.932) page 1252 "61814062406381" by "40": 0=61814062 5=63 NULL left 6181406200630000
+mbstok ucrtbase.dll _mbstok_l(.1252) page 1252 "61814062406381" by "40": 0=6181 3=62 5=6381 NULL left 6181006200638100
+mbstok ucrtbase.dll _mbstok_s_l(.1252) page 1252 "61814062406381" by "40": 0=6181 3=62 5=6381 NULL left 6181006200638100
+mbstok ucrtbase.dll _mbstok_l(NULL) page 932 "61814062406381" by "40": 0=61814062 5=63 NULL left 6181406200630000
+mbstok ucrtbase.dll _mbstok_s_l(NULL) page 932 "61814062406381" by "40": 0=61814062 5=63 NULL left 6181406200630000
+mbstok ucrtbase.dll _mbstok_l(.932) page 932 "61814062406381" by "40": 0=61814062 5=63 NULL left 6181406200630000
+mbstok ucrtbase.dll _mbstok_s_l(.932) page 932 "61814062406381" by "40": 0=61814062 5=63 NULL left 6181406200630000
+mbstok ucrtbase.dll _mbstok_l(.1252) page 932 "61814062406381" by "40": 0=6181 3=62 5=6381 NULL left 6181006200638100
+mbstok ucrtbase.dll _mbstok_s_l(.1252) page 932 "61814062406381" by "40": 0=6181 3=62 5=6381 NULL left 6181006200638100
+mbstok ucrtbase.dll strtok("a b c"), _mbstok("x y z"), strtok(NULL): b
+mbstok ucrtbase.dll then _mbstok(NULL): y
+mbstok ucrtbase.dll _mbstok_s(NULL, ",", &NULL): NULL errno=22 invalid=1 fault=0
+mbstok ucrtbase.dll _mbstok_s(text, NULL, &context): NULL errno=22 invalid=1 fault=0
+mbstok ucrtbase.dll _mbstok_s(text, ",", NULL): NULL errno=22 invalid=1 fault=0
+mbstok ucrtbase.dll _mbstok(text, NULL): NULL errno=22 invalid=1 fault=0
+mbstok ucrtbase.dll _mbstok_s_l(NULL, ",", &NULL, NULL): NULL errno=22 invalid=1 fault=0
