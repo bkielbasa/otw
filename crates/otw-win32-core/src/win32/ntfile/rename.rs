@@ -89,6 +89,12 @@ thread_local! {
     static TEST_NTFS: core::cell::Cell<Option<bool>> = const { core::cell::Cell::new(None) };
 }
 
+/// A test's drives are NTFS (or not) from now on, on its thread.
+#[cfg(test)]
+pub fn test_ntfs(ntfs: bool) {
+    TEST_NTFS.with(|n| n.set(Some(ntfs)));
+}
+
 /// Whether the drive of guest path `path` is NTFS (`OTW_DRIVE_X_FS`).
 pub fn on_ntfs(ctx: &ApiContext, path: &[u8]) -> bool {
     #[cfg(test)]
@@ -161,6 +167,7 @@ pub fn rename_open(ctx: &ApiContext, handle: u32, to: &[u8], how: How) -> Result
         let moved = shares::File::of(&from_key);
         // (This handle's own sharing is no matter: the others' is.)
         shares::with(|s| s.may_delete(&from_key, Some(owner)))?;
+        crate::win32::file_errors::before_move(&from, &to)?;
         let taken = to.exists() && shares::key(&to_key) != moved.key;
         if taken {
             if !how.replace {
@@ -174,6 +181,12 @@ pub fn rename_open(ctx: &ApiContext, handle: u32, to: &[u8], how: How) -> Result
             // The handles open on the file replaced read it on, as deleted.
             let replaced = shares::File::of(&to_key);
             shares::with(|s| s.unlinked(&replaced));
+            // A folder replaces a file too, as MoveFileEx's (the host
+            // renames a folder only onto a free name or a folder, #2333).
+            if from.is_dir() {
+                std::fs::remove_file(&to).map_err(|_| ERROR_ACCESS_DENIED)?;
+                crate::win32::crt::note_deleted(&to);
+            }
         }
         crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to))?;
         shares::with(|s| s.rename(&moved, &to_key));

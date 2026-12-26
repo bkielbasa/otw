@@ -721,12 +721,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if delete {
                     if let Some(host) = crate::win32::shares::with(|s| s.host_path_of((pid, p(0)))) {
                         let host = std::path::Path::new(&host);
-                        let refused = if host.is_dir() {
-                            std::fs::read_dir(host).is_ok_and(|mut entries| entries.next().is_some()).then_some(145)
-                        } else {
-                            (!ignore_read_only && crate::win32::fileattr::read_only(host)).then_some(5)
-                        };
-                        if let Some(code) = refused {
+                        if let Some(code) = crate::win32::file_errors::disposition(host, ignore_read_only) {
                             set_error(ctx, code);
                             return ok(0);
                         }

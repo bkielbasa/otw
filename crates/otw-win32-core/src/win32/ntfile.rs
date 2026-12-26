@@ -82,6 +82,8 @@ pub fn status_of(error: u32) -> u32 {
         80 | 183 => STATUS_OBJECT_NAME_COLLISION,
         487 => 0xC000_0018, // STATUS_CONFLICTING_ADDRESSES
         123 => STATUS_OBJECT_NAME_INVALID,
+        145 => crate::win32::file_errors::STATUS_DIRECTORY_NOT_EMPTY,
+        267 => crate::win32::file_errors::STATUS_NOT_A_DIRECTORY,
         // ERROR_PIPE_BUSY: STATUS_PIPE_NOT_AVAILABLE (`fib2152.c ntpipe
         // rust-third-open`, #2152).
         231 => 0xC000_00AC,
@@ -596,6 +598,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let pipe = path.get(..9).is_some_and(|start| start.eq_ignore_ascii_case("\\\\.\\pipe\\"));
             if options & FILE_SYNCHRONOUS_IO == 0 && (pipe || crate::win32::crt::is_null_device(path.as_bytes())) {
                 flags |= 0x4000_0000;
+            }
+            // A drive's file or folder: what is there says why not, with
+            // the native API's own statuses (#2333).
+            let refused = crate::win32::file_errors::on_drive(path.as_bytes())
+                .then(|| crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Read).ok())
+                .flatten()
+                .and_then(|host| crate::win32::file_errors::nt_open(path.as_bytes(), &host, options, disposition));
+            if let Some(status) = refused {
+                write_io_status(memory, arg(3), status, 0);
+                return done(status);
             }
             let Some(text) = wide_copy(ctx, memory, &path) else {
                 return done(STATUS_INVALID_PARAMETER);

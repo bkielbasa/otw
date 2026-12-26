@@ -2178,6 +2178,11 @@ pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u64, to: 
     // the whole file, on the bare-metal kernel) without the process's lock
     // (`slow`).
     let paths = crate::win32::crt::Paths::of(ctx);
+    // (The current folder is in use, #2333.)
+    if !to.is_empty() && crate::win32::file_errors::is_current(ctx, &from) {
+        ctx.shared.borrow_mut().last_error = 32;
+        return 0;
+    }
     let result = crate::win32::slow::io(ctx, || match (paths.resolve(&from, FileOp::Delete), to.is_empty()) {
         (Ok(from), true) if crate::win32::fileattr::read_only(&from) => Err(5),
         (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None))
@@ -2192,6 +2197,7 @@ pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u64, to: 
             let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
             let moved = shares::File::of(&from_key);
             shares::with(|s| s.may_delete(&from_key, None))?;
+            crate::win32::file_errors::before_move(&from, &to)?;
             let taken = to.exists() && shares::key(&to_key) != moved.key;
             if taken && !replace {
                 return Err(183); // ERROR_ALREADY_EXISTS

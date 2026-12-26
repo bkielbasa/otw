@@ -142,6 +142,13 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
         13 | 64 if disk => {
             let delete = if class == 64 { memory.read_u32_at(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes_at(info, 1).is_some_and(|b| b[0] != 0) };
             let pid = ctx.shared.borrow().pid;
+            // Anything read-only, a folder that holds something (#2333).
+            let host = crate::win32::shares::with(|s| s.host_path_of((pid, handle)));
+            // (FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE, 0x10.)
+            let ignore = class == 64 && memory.read_u32_at(info).unwrap_or(0) & 0x10 != 0;
+            if let Some(status) = host.filter(|_| delete).and_then(|host| crate::win32::file_errors::nt_disposition(std::path::Path::new(&host), ignore)) {
+                return Err(status);
+            }
             match crate::win32::shares::with(|s| s.set_disposition((pid, handle), delete)) {
                 Some(Err(_)) => Err(STATUS_ACCESS_DENIED),
                 _ => Ok(()),

@@ -93,6 +93,7 @@ pub mod filedlg;
 pub mod filedlg_kept;
 pub mod filedlg_place;
 pub mod fileattr;
+pub mod file_errors;
 pub mod crt;
 /// A 64-bit program's C heap calls, the short way (#2196).
 pub mod crt_heap64;

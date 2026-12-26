@@ -662,6 +662,7 @@ fn dispatch_call(
             }
             let paths = crt::Paths::of(ctx);
             let null_device = crt::is_null_device(&path);
+            let current_folder = crate::win32::file_errors::is_current(ctx, &path);
             let opened = crate::win32::slow::io(ctx, || {
                 // Opening one that is there: not there is "not found"
                 // whatever the caller's rights (#162).
@@ -680,6 +681,11 @@ fn dispatch_call(
                 let own = (args[5] & crate::win32::ntfile::symlink::FILE_FLAG_OPEN_REPARSE_POINT != 0 && matches!(disposition, 3 | 4))
                     .then(|| crate::win32::ntfile::symlink::own(&host))
                     .flatten();
+                // What is there says why not (#2333): a name below a file,
+                // a file named as a folder, a folder to be emptied.
+                if let Some(code) = (!null_device && own.is_none()).then(|| crate::win32::file_errors::create_file(&path, &host, disposition, args[5])).flatten() {
+                    return Err(Failed::Open(code));
+                }
                 let made = create && !host.exists() && own.is_none();
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
@@ -700,6 +706,11 @@ fn dispatch_call(
                 // a disposition its handle's DELETE access may set, as
                 // Rust's std::fs::remove_dir_all deletes it, #1819.)
                 let deleting = delete_on_close || uses & crate::win32::shares::FILE_SHARE_DELETE != 0;
+                // (The current folder is held open, its deletion not
+                // shared: #2333.)
+                if deleting && current_folder {
+                    return Err(Failed::Sharing(32));
+                }
                 let share_key = ((!host.is_dir() || deleting) && !null_device).then(|| host.to_string_lossy().into_owned());
                 if let Some(key) = &share_key {
                     crate::win32::shares::with(|s| s.check(key, uses, share)).map_err(Failed::Sharing)?;
@@ -1429,7 +1440,10 @@ fn dispatch_call(
                 // (A link's own, not its target's: #1680.)
                 false => Ok(crate::win32::ntfile::symlink::attributes_of_name(&host)),
             };
-            match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).and_then(attributes)) {
+            // (A name below a file or in no folder, a file named as a
+            // folder: #2333.)
+            let named = |host: std::path::PathBuf| crate::win32::file_errors::attributes(&path, &host).map_or(Ok(host), Err);
+            match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).and_then(named).and_then(attributes)) {
                 Ok(Some(attributes)) => ok(attributes),
                 Ok(None) => {
                     set_error(ctx, 2);
@@ -1488,6 +1502,10 @@ fn dispatch_call(
                 let link = crate::win32::ntfile::symlink::own(&host);
                 if link.as_ref().is_some_and(crate::win32::ntfile::symlink::Own::directory) {
                     return Err((5, false));
+                }
+                // A folder, a name that is not there (#2333).
+                if let Some(code) = link.is_none().then(|| crate::win32::file_errors::delete_file(&path, &host)).flatten() {
+                    return Err((code, false));
                 }
                 // Not a read-only file (#773).
                 if link.is_none() && crate::win32::fileattr::read_only(&host) {
@@ -1553,8 +1571,10 @@ fn dispatch_call(
                 if to.is_file() && crate::win32::fileattr::read_only(&to) && !fail_if_exists {
                     return Err(5);
                 }
-                if fail_if_exists && to.exists() {
-                    return Ok(false);
+                // A folder at either end, a name that is not there, the
+                // file itself, one that may not be there (#2333).
+                if let Some(code) = crate::win32::file_errors::copy_file(&from, &to, fail_if_exists) {
+                    return Err(code);
                 }
                 // A copy is a new file: it inherits what its folder hands
                 // down, not the source's DACL (#536).
@@ -1571,7 +1591,8 @@ fn dispatch_call(
                 if copied {
                     crate::win32::fileattr::copy(&from, &to);
                 }
-                Ok(copied)
+                // (A copy that failed has an error.)
+                if copied { Ok(true) } else { Err(5) }
             });
             let done = done.unwrap_or_else(|code| {
                 set_error(ctx, code);
@@ -1593,6 +1614,11 @@ fn dispatch_call(
             // NSIS makes each folder of a path in turn, and a standard
             // user may not make one in C:\ but finds C:\Users there.
             let paths = crt::Paths::of(ctx);
+            // (A drive's root is not made: denied, #2333.)
+            if name == "CreateDirectoryA" && crate::win32::file_errors::is_root(&crt::absolute(ctx, &path)) {
+                set_error(ctx, 5);
+                return ok(0);
+            }
             if name == "CreateDirectoryA" && crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).is_ok_and(|host| host.exists())) {
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] {name} {:?} -> already there", String::from_utf8_lossy(&path));
@@ -1626,7 +1652,11 @@ fn dispatch_call(
                         let removed = match crate::win32::ntfile::symlink::own(&p) {
                             Some(link) if link.directory() => std::fs::remove_file(&p),
                             Some(_) => return Err(267),
-                            None => std::fs::remove_dir(&p),
+                            // (What is there says why not, #2333.)
+                            None => match crate::win32::file_errors::remove_directory(&p) {
+                                Some(code) => return Err(code),
+                                None => std::fs::remove_dir(&p),
+                            },
                         };
                         if removed.is_ok() {
                             crt::note_deleted(&p);
@@ -2149,3 +2179,5 @@ mod common_tests;
 mod high_tests;
 #[cfg(test)]
 mod ansi_high_tests;
+#[cfg(test)]
+mod errors_tests;

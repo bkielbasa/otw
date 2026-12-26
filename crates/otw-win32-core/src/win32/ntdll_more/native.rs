@@ -236,7 +236,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let text = counted_wide(memory, name_at);
             let dos = super::path::dos_of_nt(&text);
+            // What is there says how (#2333): a folder goes too, if it
+            // holds nothing (STATUS_SUCCESS either way); anything
+            // read-only is STATUS_CANNOT_DELETE.
+            use crate::win32::file_errors::NtDelete;
+            let guest = String::from_utf16_lossy(&dos).into_bytes();
+            let found = crate::win32::file_errors::on_drive(&guest)
+                .then(|| crate::win32::crt::resolve(ctx, &guest, crate::win32::security::FileOp::Read).ok())
+                .flatten()
+                .map(|host| crate::win32::file_errors::nt_delete(&host));
+            if let Some(NtDelete::Status(refused)) = found {
+                return status(refused);
+            }
             let scratch = alloc_wide(ctx, memory, &dos);
+            if found == Some(NtDelete::Folder) {
+                win32(ctx, memory, K32, "RemoveDirectoryW", &[u64::from(scratch)]);
+                free(ctx, scratch);
+                return status(STATUS_SUCCESS);
+            }
             let ok = win32(ctx, memory, K32, "DeleteFileW", &[u64::from(scratch)]);
             free(ctx, scratch);
             status(status_of_bool(ctx, ok))
