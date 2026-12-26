@@ -37,15 +37,21 @@ pub(super) fn create_pen(ctx: &ApiContext, style: u32, width: i32, color: u32) -
 /// test_ps_userstyle; its win32u NtGdiExtCreatePen).
 pub(super) fn ext_create_pen(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     use gdipen::*;
-    let (style, width, lb, count, entries_va) = (args[0], args[1], args[2], args[3], args[4]);
+    use crate::win32::GuestMemoryAt;
+    let (style, width, count) = (args[0], args[1], args[3]);
+    // The LOGBRUSH and the entries at their whole addresses: a 64-bit
+    // program's may be above 4 GiB (#2375).
+    let (lb, entries_va) = (crate::win32::x64::whole_arg(ctx, args, 2), crate::win32::x64::whole_arg(ctx, args, 4));
     let invalid = || {
         ctx.shared.borrow_mut().last_error = 87;
         0
     };
-    let brush_style = memory.read_u32(lb).unwrap_or(0);
-    let color = memory.read_u32(lb + 4).unwrap_or(0);
-    // lbHatch is pointer-sized; OTW's addresses fit its low half.
-    let hatch = memory.read_u32(lb + 8).unwrap_or(0);
+    let brush_style = memory.read_u32_at(lb).unwrap_or(0);
+    let color = memory.read_u32_at(lb + 4).unwrap_or(0);
+    // lbHatch is pointer-sized: a packed DIB's address whole, a hatch or
+    // a bitmap's handle its low half.
+    let pattern = memory.read_ptr_at(lb + 8).unwrap_or(0);
+    let hatch = pattern as u32;
     let geometric = style & PS_TYPE_MASK == PS_GEOMETRIC;
     let kind = style & PS_STYLE_MASK;
     if (count != 0 || entries_va != 0) && kind != PS_USERSTYLE {
@@ -63,7 +69,7 @@ pub(super) fn ext_create_pen(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
             if count > 16 || entries_va == 0 {
                 return invalid();
             }
-            entries = (0..count).map(|i| memory.read_u32(entries_va + 4 * i).unwrap_or(0)).collect();
+            entries = (0..count).map(|i| memory.read_u32_at(entries_va + 4 * u64::from(i)).unwrap_or(0)).collect();
             if geometric && (entries.iter().all(|&e| e == 0) || entries.iter().any(|&e| (e as i32) < 0)) {
                 return invalid();
             }
@@ -98,7 +104,7 @@ pub(super) fn ext_create_pen(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         }
         // BS_DIBPATTERN (a global handle: in OTW its address), and
         // BS_DIBPATTERNPT: a packed DIB; GetObject says BS_DIBPATTERNPT.
-        5 | 6 => match packed_dib_surface(memory, u64::from(hatch), color) {
+        5 | 6 => match packed_dib_surface(memory, pattern, color) {
             Some(surface) => (6, 0, Brush::Pattern(surface)),
             None => return invalid(),
         },

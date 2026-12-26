@@ -773,7 +773,7 @@ pub(super) fn native(
                         ansi[..4].copy_from_slice(&344u32.to_le_bytes());
                         let temp = temps.zeroed(ctx, memory, 344);
                         let _ = memory.write_bytes(temp, &ansi);
-                        call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x2A, 344, temp, args[3]], caller)
+                        call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x2A, 344, temp, args[3]], caller) // guard: values (OTW's copy, fWinIni)
                     }
                     None => 0,
                 }
@@ -791,7 +791,7 @@ pub(super) fn native(
                 Some(wide) if w(2) != 0 => {
                     let temp = temps.zeroed(ctx, memory, 60);
                     let _ = memory.write_bytes(temp, &logfont_w_to_a(&wide));
-                    call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x22, 60, temp, args[3]], caller)
+                    call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x22, 60, temp, args[3]], caller) // guard: values (OTW's copy, fWinIni)
                 }
                 _ => 0,
             },
@@ -808,7 +808,7 @@ pub(super) fn native(
                     let _ = memory.write_bytes(temp, &ansi);
                 }
                 let _ = memory.write_u32(temp, 76);
-                let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[args[0], 76, temp, args[3]], caller);
+                let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[args[0], 76, temp, args[3]], caller); // guard: values (OTW's copy, fWinIni)
                 if args[0] == 0x2D && result != 0 {
                     let ansi = memory.read_bytes(temp, 76).unwrap_or_else(|| vec![0; 76]);
                     let mut wide = ansi[..16].to_vec();

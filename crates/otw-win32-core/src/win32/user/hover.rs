@@ -37,7 +37,8 @@ impl Default for HoverSettings {
 }
 
 /// SystemParametersInfo's hover actions: Some(answer) for one of them.
-pub(super) fn hover_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, action: u32, value: u32, data: u32) -> Option<u32> {
+pub(super) fn hover_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, action: u32, value: u32, data: u64) -> Option<u32> {
+    use crate::win32::GuestMemoryAt;
     let settings = gui.ext.get_mut::<HoverSettings>();
     let field = match action {
         SPI_GETMOUSEHOVERWIDTH | SPI_SETMOUSEHOVERWIDTH => &mut settings.width,
@@ -54,7 +55,8 @@ pub(super) fn hover_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, 
     if data == 0 {
         return Some(0);
     }
-    let _ = memory.write_u32(data, *field);
+    // (pvParam whole, #2375.)
+    let _ = memory.write_u32_at(data, *field);
     Some(1)
 }
 

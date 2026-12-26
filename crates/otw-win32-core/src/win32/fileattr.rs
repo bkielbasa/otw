@@ -461,15 +461,18 @@ pub fn convert_guest(ctx: &crate::win32::ApiContext, path: &[u8], form: Form) ->
 pub fn path_name_api(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory, name: &str, args: &[u32]) -> u32 {
     let wide = name.ends_with('W');
     let form = if name.starts_with("GetShort") { Form::Short } else { Form::Long };
-    let (path_va, buffer, length) = (args.first().copied().unwrap_or(0), args.get(1).copied().unwrap_or(0), args.get(2).copied().unwrap_or(0));
+    // The path and the buffer whole: Node's are in its heap, above 4 GiB
+    // in a 64-bit program (#2375).
+    let (path_va, buffer) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1));
+    let length = args.get(2).copied().unwrap_or(0);
     if path_va == 0 {
         ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
         return 0;
     }
     let path = if wide {
-        crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, path_va))
+        crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, path_va))
     } else {
-        crate::win32::crt::read_path(ctx, memory, path_va)
+        crate::win32::crt::read_path_at(ctx, memory, path_va)
     };
     let converted = convert_guest(ctx, &path, form);
     if std::env::var_os("OTW_TRACE_FILES").is_some() {
@@ -487,11 +490,11 @@ pub fn path_name_api(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win
         if buffer == 0 || units.len() as u32 >= length {
             return units.len() as u32 + 1;
         }
-        crate::win32::unicode::write_wide(memory, buffer, &units, true);
+        crate::win32::unicode::write_wide_at(memory, buffer, &units, true);
         units.len() as u32
     } else {
         let bytes = crate::win32::crt::path_out(ctx, memory, converted.as_bytes());
-        crate::win32::copy_path(memory, buffer, length, &bytes)
+        crate::win32::copy_path_at(memory, buffer, length, &bytes)
     }
 }
 

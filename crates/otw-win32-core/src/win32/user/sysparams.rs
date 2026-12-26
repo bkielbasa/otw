@@ -77,7 +77,9 @@ const CARET_TIMEOUT_MS: u32 = 5000;
 /// blink times; a timeout of 0 or less blinks without end), and woke its
 /// main thread every 530 ms while idle.
 fn caret_timeout(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
-    let (action, ui, data) = (args[0], args[1], args[2]);
+    use crate::win32::GuestMemoryAt;
+    // (pvParam whole: where the GET writes, #2375; the SET's timeout.)
+    let (action, ui, data) = (args[0], args[1], crate::win32::x64::whole_arg(ctx, args, 2));
     if action != SPI_GETCARETTIMEOUT && action != SPI_SETCARETTIMEOUT {
         return None;
     }
@@ -89,14 +91,14 @@ fn caret_timeout(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -
         return refuse(ERROR_INVALID_PARAMETER);
     }
     if action == SPI_SETCARETTIMEOUT {
-        keep(ctx, |kept| kept.caret_timeout = Some(data));
+        keep(ctx, |kept| kept.caret_timeout = Some(data as u32));
         return Some(1);
     }
     if data == 0 {
         return refuse(ERROR_NOACCESS);
     }
     let timeout = ctx.shared.borrow().gui.ext.find::<KeptParameters>().and_then(|kept| kept.caret_timeout).unwrap_or(CARET_TIMEOUT_MS);
-    if memory.write_u32(data, timeout).is_none() {
+    if memory.write_u32_at(data, timeout).is_none() {
         return refuse(ERROR_NOACCESS);
     }
     Some(1)
@@ -197,7 +199,9 @@ pub fn spi_kept_set(action: u32, data: u32) -> bool {
 /// After SystemParametersInfoA (`args`) answered `answer`: tell the
 /// windows of a SET it did, if fWinIni asks.
 pub(super) fn tell_if_asked(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], answer: u32) {
-    if answer != 0 && spi_kept_set(args[0], args[2]) && spi_tells(args[3]) {
+    // (pvParam there or not, whole: one above 4 GiB may have a low half of 0.)
+    let data = u32::from(crate::win32::x64::whole_arg(ctx, args, 2) != 0);
+    if answer != 0 && spi_kept_set(args[0], data) && spi_tells(args[3]) {
         tell_setting_change(ctx, memory, &[args[0]]);
     }
 }
@@ -287,16 +291,20 @@ fn dword_parameter(action: u32) -> Option<u32> {
 /// SystemParametersInfoA(uiAction, uiParam, pvParam, fWinIni): its answer.
 pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     // (Another process's SETs, #1583.)
+    use crate::win32::GuestMemoryAt;
     follow_session(ctx);
-    if let Some(answer) = hover_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
+    // pvParam whole: a 64-bit program's structure or DWORD may be above
+    // 4 GiB, where its low half is another address (#2375).
+    let data = crate::win32::x64::whole_arg(ctx, args, 2);
+    if let Some(answer) = hover_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], data) {
         return answer;
     }
     // High contrast, sticky keys, animations, notices' time (#553).
-    if let Some(answer) = crate::win32::access::system_parameter(ctx, memory, args[0], crate::win32::x64::whole_arg(ctx, args, 2), args[3], false) {
+    if let Some(answer) = crate::win32::access::system_parameter(ctx, memory, args[0], data, args[3], false) {
         return answer;
     }
     // The icon metrics: spacing, title wrap and title font (#1201).
-    if let Some(answer) = icon_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
+    if let Some(answer) = icon_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], data) {
         return answer;
     }
     // How long a caret blinks (#2027).
@@ -306,7 +314,7 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
     match args[0] {
         0x30 => {
             let work = work_area(&ctx.shared.borrow().gui);
-            let _ = write_rect(memory, args[2], work);
+            let _ = crate::win32::gdi::write_rect_at(memory, data, work);
         }
         // SPI_GETNONCLIENTMETRICS: the frame's sizes as the system
         // metrics say them, with Windows 10's fonts: Segoe UI 9
@@ -318,18 +326,18 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
             let mut metrics = nonclient_metrics(&ctx.shared.borrow().gui);
             let padded = metrics.split_off(340);
             metrics[..4].copy_from_slice(&340u32.to_le_bytes());
-            if args[2] != 0 {
-                let size = memory.read_u32(args[2]).unwrap_or(340);
+            if data != 0 {
+                let size = memory.read_u32_at(data).unwrap_or(340);
                 if size >= 344 {
                     metrics[..4].copy_from_slice(&size.to_le_bytes());
                     metrics.extend_from_slice(&padded);
                 }
-                let _ = memory.write_bytes(args[2], &metrics);
+                let _ = memory.write_bytes_at(data, &metrics);
             }
         }
         0x05 => {
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], 1);
+            if data != 0 {
+                let _ = memory.write_u32_at(data, 1);
             }
         }
         // SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGTYPE,
@@ -339,29 +347,29 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
         // (#1756: fontink.c's `smooth1756`, runs 51390973833 and
         // 51391913716), where OTW's text is smoothed too.
         SPI_GETFONTSMOOTHING | SPI_GETFONTSMOOTHINGTYPE | SPI_GETFONTSMOOTHINGCONTRAST | SPI_GETFONTSMOOTHINGORIENTATION => {
-            if args[2] != 0 {
-                let _ = memory.write_u32(args[2], font_smoothing(args[0]));
+            if data != 0 {
+                let _ = memory.write_u32_at(data, font_smoothing(args[0]));
             }
         }
         // SPI_GETDRAGFULLWINDOWS: whether the move/size loop
         // moves the window with the pointer (#994);
         // SPI_SETDRAGFULLWINDOWS (uiParam) says.
         0x26 => {
-            if args[2] != 0 {
+            if data != 0 {
                 let full = !ctx.shared.borrow().gui.drag_outline;
-                let _ = memory.write_u32(args[2], u32::from(full));
+                let _ = memory.write_u32_at(data, u32::from(full));
             }
         }
         0x25 => ctx.shared.borrow_mut().gui.drag_outline = args[1] == 0,
-        SPI_SETNONCLIENTMETRICS => return set_nonclient_metrics(ctx, memory, args[2]),
-        SPI_SETWORKAREA => return set_work_area(ctx, memory, args[2], args[3]),
+        SPI_SETNONCLIENTMETRICS => return set_nonclient_metrics(ctx, memory, data),
+        SPI_SETWORKAREA => return set_work_area(ctx, memory, data, args[3]),
         // SPI_GETWHEELSCROLLLINES: three a notch, as Windows has them (0
         // would mean no scrolling), or what was set;
         // SPI_GETWHEELSCROLLCHARS: three.
         SPI_GETWHEELSCROLLLINES | SPI_GETWHEELSCROLLCHARS => {
-            if args[2] != 0 {
+            if data != 0 {
                 let lines = if args[0] == SPI_GETWHEELSCROLLLINES { wheel_scroll_lines(&ctx.shared.borrow().gui) } else { 3 };
-                let _ = memory.write_u32(args[2], lines);
+                let _ = memory.write_u32_at(data, lines);
             }
         }
         // SPI_SETWHEELSCROLLLINES: uiParam, whatever it is (0, 1000,
@@ -370,9 +378,9 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
             let lines = args[1];
             keep(ctx, |kept| kept.wheel_lines = Some(lines));
         }
-        SPI_SETDESKWALLPAPER => return set_desk_wallpaper(ctx, memory, args[2], args[3]),
+        SPI_SETDESKWALLPAPER => return set_desk_wallpaper(ctx, memory, data, args[3]),
         SPI_GETDESKWALLPAPER => {
-            if args[2] == 0 || args[1] == 0 {
+            if data == 0 || args[1] == 0 {
                 return 0;
             }
             // In the code page for the program (best fits), in
@@ -380,18 +388,18 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
             // (#782).
             let image = crate::win32::crt::path_out(ctx, memory, desk_wallpaper(ctx).image.as_bytes());
             let copied = image.len().min(args[1] as usize - 1);
-            let _ = write_cstr(memory, args[2], &image[..copied]);
+            let _ = crate::win32::write_cstr_at(memory, data, &image[..copied]);
             return 1;
         }
         action if dword_parameter(action).is_some() => {
-            if args[2] == 0 || memory.write_u32(args[2], dword_parameter(action).unwrap_or(0)).is_none() {
+            if data == 0 || memory.write_u32_at(data, dword_parameter(action).unwrap_or(0)).is_none() {
                 ctx.shared.borrow_mut().last_error = ERROR_NOACCESS;
                 return 0;
             }
         }
         _ => {
-            if args[2] != 0 && args[0] & 0x1 == 0 && args[0] < 0x1000 {
-                let _ = memory.write_u32(args[2], 0);
+            if data != 0 && args[0] & 0x1 == 0 && args[0] < 0x1000 {
+                let _ = memory.write_u32_at(data, 0);
             }
         }
     }
@@ -525,12 +533,13 @@ pub fn held_nonclient_sizes(ansi: &mut [u8]) {
 /// cbSize must be 344 or 340 (without iPaddedBorderWidth, which is 0
 /// then); uiParam is not looked at. FALSE, the last error left alone, for
 /// another size or no structure (Server 2022 and 2025, round r1522).
-fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32) -> u32 {
-    let size = if data == 0 { 0 } else { memory.read_u32(data).unwrap_or(0) };
+fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64) -> u32 {
+    use crate::win32::GuestMemoryAt;
+    let size = if data == 0 { 0 } else { memory.read_u32_at(data).unwrap_or(0) };
     if size != 340 && size != 344 {
         return 0;
     }
-    let Some(mut ansi) = memory.read_bytes(data, size as usize) else { return 0 };
+    let Some(mut ansi) = memory.read_bytes_at(data, size as usize) else { return 0 };
     ansi.resize(344, 0);
     ansi[..4].copy_from_slice(&344u32.to_le_bytes());
     let asked = i32::from_le_bytes([ansi[16], ansi[17], ansi[18], ansi[19]]);
@@ -616,12 +625,12 @@ pub(super) fn refit_windows(ctx: &ApiContext, memory: &mut dyn GuestMemory, old:
 /// windows (lParam ""), an unchanged one nobody. (Server 2025 sent a
 /// second WM_SETTINGCHANGE with lParam NULL after the call, and its shell
 /// put its own work area back: not followed.)
-fn set_work_area(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, flags: u32) -> u32 {
+fn set_work_area(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u64, flags: u32) -> u32 {
     let fail = |code: u32| {
         ctx.shared.borrow_mut().last_error = code;
         0
     };
-    let Some(rect) = (data != 0).then(|| read_rect(memory, data)).flatten() else { return fail(ERROR_NOACCESS) };
+    let Some(rect) = (data != 0).then(|| crate::win32::gdi::read_rect_at(memory, data)).flatten() else { return fail(ERROR_NOACCESS) };
     let (sw, sh) = ctx.shared.borrow().gui.screen;
     let ordered = Rect::new(rect.left.min(rect.right), rect.top.min(rect.bottom), rect.left.max(rect.right), rect.top.max(rect.bottom));
     if ordered.width() <= 0 || ordered.height() <= 0 || ordered.left < 0 || ordered.top < 0 || ordered.right > sw || ordered.bottom > sh {

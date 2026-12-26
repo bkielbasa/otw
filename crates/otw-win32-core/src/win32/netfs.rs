@@ -723,22 +723,25 @@ pub fn volume_information(ctx: &ApiContext, memory: &mut dyn crate::win32::Guest
     let (share, _) = split_unc(&remote)?;
     Some(match crate::win32::slow::io(ctx, move || redirector.volume(&caller, &share)) {
         Ok(volume) => {
-            if args[1] != 0 && args[2] > 0 {
+            // (The buffers and the outs whole: a 64-bit program's may be
+            // above 4 GiB, #2375.)
+            let out = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
+            if out(1) != 0 && args[2] > 0 {
                 let mut label = crate::win32::crt::path_out(ctx, memory, volume.label.as_bytes());
                 label.truncate(args[2] as usize - 1);
                 label.push(0);
-                let _ = memory.write_bytes(args[1], &label);
+                let _ = memory.write_bytes_at(out(1), &label);
             }
             for (index, value) in [(3, volume.serial), (4, volume.max_component), (5, volume.flags)] {
-                if args[index] != 0 {
-                    let _ = memory.write_u32(args[index], value);
+                if out(index) != 0 {
+                    let _ = memory.write_bytes_at(out(index), &value.to_le_bytes());
                 }
             }
-            if args[6] != 0 && args[7] > 0 {
+            if out(6) != 0 && args[7] > 0 {
                 let mut name = volume.file_system.into_bytes();
                 name.truncate(args[7] as usize - 1);
                 name.push(0);
-                let _ = memory.write_bytes(args[6], &name);
+                let _ = memory.write_bytes_at(out(6), &name);
             }
             set_error(ctx, 0);
             1

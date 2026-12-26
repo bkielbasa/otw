@@ -466,26 +466,30 @@ pub fn shown_name(name: &str, is_dir: bool, hkcu: &str) -> String {
 /// module's notes. `system_list` gives system image list `which` (0
 /// large, 1 small).
 pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], system_list: impl Fn(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> u32 {
-    let (attributes, info, flags) = (args[1], args[2], args[4]);
+    use crate::win32::GuestMemoryAt;
+    let (attributes, flags) = (args[1], args[4]);
+    // The path (or ID list) and the SHFILEINFO at their whole addresses:
+    // a 64-bit program's may be above 4 GiB (#2375).
+    let (given, info) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 2));
     let answer = |memory: &mut dyn GuestMemory| if flags & SHGFI_SYSICONINDEX != 0 { system_list(ctx, memory, flags & SHGFI_SMALLICON) } else { 1 };
     // SHGFI_PIDL: the first argument is an ID list, not a path (read as
     // one, WinSCP's drive C: was named by two CJK characters, the list's
     // bytes, #1879).
-    let path = if args[0] == 0 {
+    let path = if given == 0 {
         Vec::new()
     } else if flags & SHGFI_PIDL != 0 {
-        let listed = if args[0] >= 0x10000 { crate::win32::shellfolder::pidl_path(memory, args[0]) } else { None };
+        let listed = if given >= 0x10000 { crate::win32::shellfolder::pidl_path_at(memory, given) } else { None };
         listed.map(String::into_bytes).unwrap_or_default()
     } else if wide {
-        crt::wide_path(&unicode::read_wstr(memory, args[0]))
+        crt::wide_path(&unicode::read_wstr_at(memory, given))
     } else {
-        crt::read_path(ctx, memory, args[0])
+        crt::read_path_at(ctx, memory, given)
     };
     let by_name = flags & SHGFI_USEFILEATTRIBUTES != 0;
     // An empty path (a path, not none) is the current folder, as on
     // Windows (`icons2037`, run 51695739334: its name, its folder icon);
     // asked by name alone it names nothing.
-    let path = if path.is_empty() && args[0] != 0 && flags & SHGFI_PIDL == 0 && !by_name { ctx.shared.borrow().current_dir.clone() } else { path };
+    let path = if path.is_empty() && given != 0 && flags & SHGFI_PIDL == 0 && !by_name { ctx.shared.borrow().current_dir.clone() } else { path };
     if info == 0 || path.is_empty() {
         return answer(memory);
     }
@@ -497,7 +501,7 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     // ignored (`icons2037`).
     if flags & !SHGFI_USEFILEATTRIBUTES == SHGFI_EXETYPE {
         if by_name {
-            let _ = memory.write_ptr(info, 0);
+            let _ = memory.write_ptr_at(info, 0);
             write_names(ctx, memory, info, wide, Vec::new(), Vec::new());
             return 1;
         }
@@ -511,7 +515,7 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     let missing = !by_name && flags & SHGFI_PIDL == 0 && host.as_ref().is_some_and(|p| !p.exists());
     let location = (flags & SHGFI_ICONLOCATION != 0 && flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) == 0).then(|| icon_location(ctx, memory, &text, is_dir, &hkcu, host.as_deref(), by_name, &system_list));
     if missing || location == Some(Location::Fails) {
-        let _ = memory.write_ptr(info, 0);
+        let _ = memory.write_ptr_at(info, 0);
         write_names(ctx, memory, info, wide, Vec::new(), Vec::new());
         return 0;
     }
@@ -524,21 +528,21 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     }
     // SHFILEINFO: hIcon (pointer-sized), iIcon, dwAttributes, then
     // szDisplayName[260] and szTypeName[80].
-    let ptr = memory.ptr_size();
+    let ptr = u64::from(memory.ptr_size());
     let icon = if flags & SHGFI_ICON != 0 { image_icon(ctx, memory, kind.image) } else { 0 };
-    let _ = memory.write_ptr(info, u64::from(icon));
+    let _ = memory.write_ptr_at(info, u64::from(icon));
     if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 {
-        let _ = memory.write_u32(info + ptr, kind.image);
+        let _ = memory.write_u32_at(info + ptr, kind.image);
     }
     // SHGFI_ICONLOCATION: where the icon is (iIcon; a folder's file in
     // the display name), when no image is asked for.
     let mut location_file = Vec::new();
     match location {
         Some(Location::Index(index)) => {
-            let _ = memory.write_u32(info + ptr, index as u32);
+            let _ = memory.write_u32_at(info + ptr, index as u32);
         }
         Some(Location::Folder) => {
-            let _ = memory.write_u32(info + ptr, -3i32 as u32);
+            let _ = memory.write_u32_at(info + ptr, -3i32 as u32);
             location_file = crt::path_out(ctx, memory, FOLDER_ICON_FILE.as_bytes());
         }
         _ => {}
@@ -557,7 +561,7 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
         (false, true, false) => 0x4000_0145,
         (false, false, _) => 0,
     };
-    let _ = memory.write_u32(info + ptr + 4, sfgao);
+    let _ = memory.write_u32_at(info + ptr + 4, sfgao);
     let display = if flags & SHGFI_DISPLAYNAME != 0 { crate::win32::shellfolder::display_name(&text, is_dir, &hkcu).into_bytes() } else { location_file };
     let type_name = if flags & SHGFI_TYPENAME != 0 { kind.name.into_bytes() } else { Vec::new() };
     write_names(ctx, memory, info, wide, display, type_name);
@@ -566,16 +570,16 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
 
 /// szDisplayName and szTypeName of the SHFILEINFO at `info`: the name
 /// whole to a W caller, in the code page to an A one (the type's ASCII).
-fn write_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32, wide: bool, display: Vec<u8>, type_name: Vec<u8>) {
-    let names_at = info + memory.ptr_size() + 8;
+fn write_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u64, wide: bool, display: Vec<u8>, type_name: Vec<u8>) {
+    let names_at = info + u64::from(memory.ptr_size()) + 8;
     let type_at = names_at + 260 * if wide { 2 } else { 1 };
     for (index, (va, text, room)) in [(names_at, display, 260usize), (type_at, type_name, 80)].into_iter().enumerate() {
         if wide {
             let units = crt::path_wide(&text);
-            unicode::write_wide(memory, va, &units[..units.len().min(room - 1)], true);
+            unicode::write_wide_at(memory, va, &units[..units.len().min(room - 1)], true);
         } else {
             let text = if index == 0 { crt::path_out(ctx, memory, &text) } else { text };
-            let _ = memory.write_bytes(va, &[&text[..text.len().min(room - 1)], b"\0"].concat());
+            let _ = memory.write_bytes_at(va, &[&text[..text.len().min(room - 1)], b"\0"].concat());
         }
     }
 }

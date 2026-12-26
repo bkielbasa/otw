@@ -159,14 +159,15 @@ pub(super) fn desk_wallpaper(ctx: &ApiContext) -> crate::win32::wallpaper::Wallp
 /// background; SPIF_UPDATEINIFILE (1) keeps it as the user's. FALSE (and
 /// ERROR_FILE_NOT_FOUND) for a picture that is not there or not one OTW
 /// reads.
-pub(super) fn set_desk_wallpaper(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u32, flags: u32) -> u32 {
+pub(super) fn set_desk_wallpaper(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u64, flags: u32) -> u32 {
     use crate::win32::wallpaper::{self, Wallpaper};
     let hive = user_hive(ctx);
+    // (The path whole, #2375; -1 as a 32-bit or a 64-bit program has it.)
     let wallpaper = match path_va {
         0 => Wallpaper::default(),
-        u32::MAX => Wallpaper::load(&hive),
+        0xFFFF_FFFF | u64::MAX => Wallpaper::load(&hive),
         _ => {
-            let path = String::from_utf8_lossy(&crate::win32::crt::read_path(ctx, memory, path_va)).into_owned();
+            let path = String::from_utf8_lossy(&crate::win32::crt::read_path_at(ctx, memory, path_va)).into_owned();
             let path = path.trim().to_string();
             if !path.is_empty() {
                 let readable = crate::win32::crt::host_path_in(ctx, path.as_bytes())

@@ -116,7 +116,9 @@ pub fn icon_title_font(gui: &GuiState) -> crate::win32::gdi::LogFont {
 
 /// SystemParametersInfoA's icon actions: Some(answer) for one of them.
 /// ICONMETRICSA must say its own size (cbSize), as on Windows.
-pub(super) fn icon_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, action: u32, value: u32, data: u32) -> Option<u32> {
+pub(super) fn icon_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, action: u32, value: u32, data: u64) -> Option<u32> {
+    // (`data`, pvParam, whole: a 64-bit program's may be above 4 GiB, #2375.)
+    use crate::win32::GuestMemoryAt;
     if !matches!(action, SPI_ICONHORIZONTALSPACING | SPI_ICONVERTICALSPACING | SPI_GETICONTITLEWRAP | SPI_SETICONTITLEWRAP | SPI_GETICONTITLELOGFONT | SPI_SETICONTITLELOGFONT | SPI_GETICONMETRICS | SPI_SETICONMETRICS) {
         return None;
     }
@@ -131,20 +133,20 @@ pub(super) fn icon_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, a
             let across = action == SPI_ICONHORIZONTALSPACING;
             if data != 0 {
                 let spacing = if across { metrics.spacing.0 } else { metrics.spacing.1 };
-                u32::from(memory.write_u32(data, spacing as u32).is_some())
+                u32::from(memory.write_u32_at(data, spacing as u32).is_some())
             } else {
                 let spacing = if across { (value as i32, metrics.spacing.1) } else { (metrics.spacing.0, value as i32) };
                 metrics.set_spacing(spacing);
                 1
             }
         }
-        SPI_GETICONTITLEWRAP => u32::from(data != 0 && memory.write_u32(data, u32::from(metrics.wrap)).is_some()),
+        SPI_GETICONTITLEWRAP => u32::from(data != 0 && memory.write_u32_at(data, u32::from(metrics.wrap)).is_some()),
         SPI_SETICONTITLEWRAP => {
             metrics.wrap = value != 0;
             1
         }
-        SPI_GETICONTITLELOGFONT => u32::from(data != 0 && memory.write_bytes(data, &metrics.font).is_some()),
-        SPI_SETICONTITLELOGFONT => match memory.read_bytes(data, 60) {
+        SPI_GETICONTITLELOGFONT => u32::from(data != 0 && memory.write_bytes_at(data, &metrics.font).is_some()),
+        SPI_SETICONTITLELOGFONT => match memory.read_bytes_at(data, 60) {
             Some(font) if data != 0 => {
                 metrics.font = font;
                 1
@@ -152,7 +154,7 @@ pub(super) fn icon_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, a
             _ => 0,
         },
         SPI_GETICONMETRICS => {
-            if data == 0 || memory.read_u32(data) != Some(ICONMETRICS_SIZE) {
+            if data == 0 || memory.read_u32_at(data) != Some(ICONMETRICS_SIZE) {
                 return Some(0);
             }
             let mut bytes = Vec::with_capacity(ICONMETRICS_SIZE as usize);
@@ -160,13 +162,13 @@ pub(super) fn icon_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, a
                 bytes.extend_from_slice(&number.to_le_bytes());
             }
             bytes.extend_from_slice(&metrics.font);
-            u32::from(memory.write_bytes(data, &bytes).is_some())
+            u32::from(memory.write_bytes_at(data, &bytes).is_some())
         }
         _ => {
-            if data == 0 || memory.read_u32(data) != Some(ICONMETRICS_SIZE) {
+            if data == 0 || memory.read_u32_at(data) != Some(ICONMETRICS_SIZE) {
                 return Some(0);
             }
-            let Some(bytes) = memory.read_bytes(data, ICONMETRICS_SIZE as usize) else { return Some(0) };
+            let Some(bytes) = memory.read_bytes_at(data, ICONMETRICS_SIZE as usize) else { return Some(0) };
             let number = |at: usize| i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
             metrics.set_spacing((number(4), number(8)));
             metrics.wrap = number(12) != 0;

@@ -226,7 +226,7 @@ pub(super) fn dispatch(
             }
             ApiOutcome::new(args[0], count)
         }
-        "WriteFile" => write_file(memory, args, count),
+        "WriteFile" => write_file(memory, args, (arg(1), arg(3)), count),
         "GetLastError" => {
             let error = ctx.shared.borrow().last_error;
             ApiOutcome::new(error, count)
@@ -590,16 +590,17 @@ fn wide_len(memory: &mut dyn GuestMemory, va: u64) -> u32 {
 fn write_file(
     memory: &mut dyn GuestMemory,
     args: &[u32],
+    (buffer, bytes_written): (u64, u64),
     count: usize,
 ) -> ApiOutcome {
+    // (The buffer and the count's out are the program's whole pointers:
+    // above 4 GiB in a 64-bit one, #2375.)
     let handle = args[0];
-    let buffer = args[1];
     let length = args[2];
-    let bytes_written = args[3];
     if handle == 0 || length > 16 * 1024 * 1024 {
         return ApiOutcome::new(0, count);
     }
-    let Some(bytes) = memory.read_bytes(buffer, length as usize) else {
+    let Some(bytes) = memory.read_bytes_at(buffer, length as usize) else {
         return ApiOutcome::new(0, count);
     };
     {
@@ -613,7 +614,7 @@ fn write_file(
             return ApiOutcome::new(0, count);
         }
     }
-    if bytes_written != 0 && memory.write_u32(bytes_written, length).is_none() {
+    if bytes_written != 0 && memory.write_u32_at(bytes_written, length).is_none() {
         return ApiOutcome::new(0, count);
     }
     ApiOutcome::new(1, count)

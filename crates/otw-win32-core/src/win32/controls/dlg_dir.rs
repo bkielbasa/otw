@@ -49,11 +49,11 @@ fn cased(units: &[u16], upper: bool) -> Vec<u16> {
 }
 
 /// Text for an A or W caller's buffer, NUL-terminated.
-fn write_text(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool) {
+fn write_text(memory: &mut dyn GuestMemory, va: u64, units: &[u16], wide: bool) {
     if wide {
-        crate::win32::unicode::write_wide(memory, va, units, true);
+        crate::win32::unicode::write_wide_at(memory, va, units, true);
     } else {
-        let _ = write_cstr(memory, va, &crate::win32::unicode::fit_per_unit(units));
+        let _ = crate::win32::write_cstr_at(memory, va, &crate::win32::unicode::fit_per_unit(units));
     }
 }
 
@@ -73,15 +73,17 @@ fn write_text(memory: &mut dyn GuestMemory, va: u32, units: &[u16], wide: bool) 
 /// lacks is left out; it answers 1. DDL_DRIVES alone lists the drives
 /// alone. (DDL_POSTMSGS: listed at once.)
 fn dlg_dir_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, combo: bool, args: &[u32]) -> u32 {
-    let (dialog, spec_va, box_id, static_id, mask) = (args[0], args[1], args[2], args[3], args[4]);
+    let (dialog, box_id, static_id, mask) = (args[0], args[2], args[3], args[4]);
+    // (The path's buffer whole: a 64-bit program's may be above 4 GiB, #2375.)
+    let spec_va = crate::win32::x64::whole_arg(ctx, args, 1);
     // DDL_DRIVES alone lists the drives alone (no files).
     let mask = if mask & !DDL_POSTMSGS == DDL_DRIVES { mask | DDL_EXCLUSIVE } else { mask };
     let mut names = None;
     if spec_va != 0 {
-        let given = if wide { crate::win32::unicode::read_wstr(memory, spec_va) } else { crate::win32::unicode::ansi_to_wide(&read_cstr(memory, spec_va)) };
+        let given = if wide { crate::win32::unicode::read_wstr_at(memory, spec_va) } else { crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, spec_va)) };
         let spec = cased(&given, true);
         if wide {
-            crate::win32::unicode::write_wide(memory, spec_va, &spec, true);
+            crate::win32::unicode::write_wide_at(memory, spec_va, &spec, true);
         }
         let cut = spec.iter().rposition(|&u| u == u16::from(b'\\') || u == u16::from(b':')).map_or(0, |i| i + 1);
         let (folder, name) = if is_wild(&spec[cut..]) { (spec[..cut].to_vec(), spec[cut..].to_vec()) } else { (spec.clone(), units_of("*")) };
@@ -188,14 +190,16 @@ pub(super) fn selected_path(text: &[u16]) -> (Vec<u16>, bool) {
 /// drive. With nothing selected 0, the W form's buffer left, the A form's
 /// emptied.
 fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, combo: bool, args: &[u32]) -> u32 {
-    let (dialog, out, room, id) = (args[0], args[1], args[2] as i32, args[3]);
+    let (dialog, room, id) = (args[0], args[2] as i32, args[3]);
+    // (The buffer whole, #2375.)
+    let out = crate::win32::x64::whole_arg(ctx, args, 1);
     let item = dialog_item(ctx, dialog, id);
     let selected = if item == 0 { -1 } else { send(ctx, memory, item, if combo { CB_GETCURSEL } else { LB_GETCURSEL }, 0, 0) as i32 };
     let holder = list_of(ctx, item);
     let text = (selected >= 0).then(|| ctx.shared.borrow().gui.window(holder).and_then(|w| w.control.items.get(selected as usize).map(item_units))).flatten();
     let Some(text) = text else {
         if !wide && room > 0 && out != 0 {
-            let _ = write_cstr(memory, out, b"");
+            let _ = crate::win32::write_cstr_at(memory, out, b"");
         }
         return 0;
     };
