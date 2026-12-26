@@ -354,6 +354,9 @@ pub struct ListView {
     pub(super) columns: Vec<(Vec<u16>, i32)>,
     pub(super) items: Rows,
     pub(super) ex_style: u32,
+    /// LVM_SETCALLBACKMASK's: the bits of an item's state the parent is
+    /// asked for (`listview_state`, #2356).
+    pub(super) callback_mask: u32,
     /// LVM_SETEXTENDEDLISTVIEWSTYLE was sent, whatever it changed:
     /// version 5's report rows start 2 under the header from then on
     /// (#1276, `rows_gap`).
@@ -807,25 +810,32 @@ pub(super) const DRAWN_TEXT: u32 = 260;
 pub(super) const LVIF_INDENT: u32 = 0x10;
 
 /// LVIS_OVERLAYMASK: the bits of an item's state that version 6's list
-/// of LVS_OWNERDATA asks its parent for (`asks_state`).
+/// of LVS_OWNERDATA asks its parent for (`asked_state`).
 pub(super) const ASKED_STATE: u32 = 0x0F00;
-
-/// Whether version 6's list that asks its parent for its items asks
-/// for an item's state when the program wants the bits `state_mask` of
-/// it: only for the overlay image's (#2326; lv2325.c "asks":
-/// LVM_GETITEMSTATE with ffff and f04 is asked "mask 8 max -1 statemask
-/// f00", with 3 and f000 nothing; LVM_GETITEM's LVIF_STATE with a
-/// stateMask of ffff the same, of 0 and 2 nothing). Version 5 asks for
-/// no state.
-pub(super) fn asks_state(ctx: &ApiContext, hwnd: u32, state_mask: u32) -> bool {
-    state_mask & ASKED_STATE != 0 && ctx.shared.borrow().uxtheme.themed && with_list(ctx, hwnd, |list| list.items.is_virtual())
-}
 
 /// LVN_GETDISPINFO of item `index` for `mask` alone, a text asked with
 /// a cchTextMax of `capacity`: the text and image given.
 pub(super) fn ask_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32, capacity: u32) -> (Vec<u16>, i32) {
     let lparam = with_list(ctx, hwnd, |list| list.items.get(index)).map_or(0, |item| item.lparam);
     ask_parent(ctx, memory, hwnd, index, 0, mask, lparam, capacity)
+}
+
+/// What the parent gave an LVN_GETDISPINFO: the text, the image (not
+/// given: I_IMAGECALLBACK) and the state as it left them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Asked {
+    pub(super) text: Vec<u16>,
+    pub(super) image: i32,
+    pub(super) state: u32,
+}
+
+/// LVN_GETDISPINFO of subitem `sub` of item `index` for `mask`, its
+/// LVIF_STATE with a stateMask of `state_mask`, a text with a cchTextMax
+/// of `capacity`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ask_row(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, state_mask: u32, capacity: u32) -> Asked {
+    let lparam = with_list(ctx, hwnd, |list| list.items.get(index)).map_or(0, |item| item.lparam);
+    ask_parent_of(ctx, memory, hwnd, index, sub, mask, state_mask, lparam, capacity)
 }
 
 /// A report row of a list that asks its parent for its items is asked
@@ -885,11 +895,9 @@ pub(super) fn display_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
 /// of a list that asks its parent for its items is asked `more` with
 /// them (a report row its indent, and version 6 its state: lv2222.c
 /// "ownerdata", "mask 13 max 260" and version 6's "mask 1b max 260").
-pub(super) fn display_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, more: u32) -> (Vec<u16>, i32) {
-    display_label_of(ctx, memory, hwnd, index, more, DRAWN_TEXT)
-}
-
-/// [`display_label`] asked with a cchTextMax of `capacity`:
+/// (A paint's, with the state's bits the parent keeps: `drawn_row`.)
+///
+/// Asked with a cchTextMax of `capacity`:
 /// [`MEASURED_TEXT`] where LVSCW_AUTOSIZE measures the first column
 /// (#2326; lv2325.c "asks", a list that keeps its items, both versions:
 /// "item 1 sub 0 mask 3 max 264" for a text and an image the parent
@@ -920,11 +928,21 @@ pub(super) fn display_label_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
 /// be), the room of the buffer pszText points at.
 #[allow(clippy::too_many_arguments)]
 fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, item_lparam: u64, capacity: u32) -> (Vec<u16>, i32) {
+    let asked = ask_parent_of(ctx, memory, hwnd, index, sub, mask, 0, item_lparam, capacity);
+    (asked.text, asked.image)
+}
+
+/// [`ask_parent`] with the item's state too: LVIF_STATE in `mask` is
+/// asked with a stateMask of `state_mask` (#2356; lv2356.c: "mask 8 max
+/// -1 statemask ff00"), and the state comes back as the parent left it.
+#[allow(clippy::too_many_arguments)]
+fn ask_parent_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize, mask: u32, state_mask: u32, item_lparam: u64, capacity: u32) -> Asked {
     const LVIF_DI_SETITEM: u32 = 0x1000;
+    let none = || Asked { text: Vec::new(), image: I_IMAGECALLBACK, state: 0 };
     let room = capacity.clamp(1, 0x8000);
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
-        _ => return (Vec::new(), I_IMAGECALLBACK),
+        _ => return none(),
     };
     let wide = crate::win32::controls::notifies_wide(ctx, parent);
     // NMLVDISPINFO: NMHDR, then an LVITEM; and a buffer for the text.
@@ -933,7 +951,7 @@ fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     let size = header + crate::win32::x64::LVITEM.size(x64);
     let block = ctx.shared.borrow_mut().heap.alloc(size + room * 2).unwrap_or(0);
     if block == 0 {
-        return (Vec::new(), I_IMAGECALLBACK);
+        return none();
     }
     let _ = memory.write_bytes(block, &vec![0u8; (size + room * 2) as usize]);
     let buffer = block + size;
@@ -945,13 +963,12 @@ fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     for (field, value) in [(0, mask), (1, index as u32), (2, sub as u32), (5, buffer), (6, room), (7, I_IMAGECALLBACK as u32)] {
         set_lvi(memory, lvitem, field, value);
     }
-    // An item's state is asked for its overlay image's bits (#2326;
-    // lv2325.c "asks", version 6's list of LVS_OWNERDATA: "mask 1b max
-    // 260 statemask f00" in a paint, "mask 8 max -1 statemask f00" for
-    // LVM_GETITEMSTATE). (With LVM_SETCALLBACKMASK, which OTW lacks,
-    // those bits too: "statemask ff00".)
+    // An item's state is asked for the bits the parent keeps
+    // (`asked_state`: "mask 1b max 260 statemask f00" in a paint of
+    // version 6's list of LVS_OWNERDATA, "mask 8 max -1 statemask ff00"
+    // under LVM_SETCALLBACKMASK).
     if mask & LVIF_STATE != 0 {
-        set_lvi(memory, lvitem, 4, ASKED_STATE);
+        set_lvi(memory, lvitem, 4, state_mask);
     }
     // (The item's lParam whole, #2082.)
     set_lvi_param_at(memory, u64::from(lvitem), item_lparam);
@@ -962,6 +979,7 @@ fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     let value = if mask & LVIF_TEXT == 0 || va == 0 || va as u32 == LPSTR_TEXTCALLBACK { Vec::new() } else { text_at(memory, va, wide) };
     let image = lvi(memory, lvitem, 7) as i32;
     let answered = lvi(memory, lvitem, 0);
+    let state = lvi(memory, lvitem, 3);
     ctx.shared.borrow_mut().heap.free(block);
     if answered & LVIF_DI_SETITEM != 0 {
         with_list(ctx, hwnd, |list| {
@@ -975,7 +993,7 @@ fn ask_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
             }
         });
     }
-    (value, image)
+    Asked { text: value, image, state }
 }
 
 /// LVITEM field `index` in the process's layout: mask, iItem, iSubItem,
@@ -1349,6 +1367,12 @@ pub(super) fn set_virtual_states(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     // "rW s-1=0/1" "1 0/1", then "-1 0/1".)
     for (row, lost) in rows {
         list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, row as i32, 0, lost);
+        indent_after_change(ctx, memory, hwnd, row);
+    }
+    // (A deselection is told after LVN_ODCACHEHINT of the rows shown,
+    // #2357.)
+    if old & LVIS_SELECTED != 0 {
+        hint_shown_rows(ctx, memory, hwnd);
     }
     if notify {
         list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, -1, set, old);

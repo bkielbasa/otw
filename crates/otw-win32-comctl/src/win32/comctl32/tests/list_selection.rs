@@ -317,6 +317,8 @@ fn a_virtual_list_selects_all_of_100_million_rows() {
         assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, 99_999_998, 2), 99_999_999, "LVNI_SELECTED");
         assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, 99_999_999, 2), u32::MAX);
         assert_eq!(set_item_state(&ctx, &mut program, list, u32::MAX, 0, LVIS_SELECTED), 1);
+        // (After LVN_ODCACHEHINT of the rows shown, #2357: `list_2356`.)
+        program.seen.retain(|seen| seen.0 != -113);
         assert_eq!(core::mem::take(&mut program.seen), [Seen(-101, -1, 0, Some("0 2".into()))], "{ptr_size}");
         assert_eq!(set_item_state(&ctx, &mut program, list, u32::MAX, 0, LVIS_SELECTED), 1);
         assert!(program.seen.is_empty(), "{ptr_size}: nothing was selected");
@@ -326,6 +328,9 @@ fn a_virtual_list_selects_all_of_100_million_rows() {
         program.seen.clear();
         key(&ctx, &mut program, list, 0x23, true, false);
         assert_eq!(program.seen.iter().filter(|s| s.0 == -115).cloned().collect::<Vec<_>>(), [Seen(-115, 5, ROWS as i32 - 1, Some("2 0".into()))], "{ptr_size}");
+        // (Without LVN_ODCACHEHINT and the indents asked after a row's
+        // change, #2357: `list_2356`.)
+        program.seen.retain(|seen| seen.0 != -113 && seen.0 != -150 && seen.0 != -177);
         assert_eq!(program.seen.len(), 5, "{ptr_size}: LVN_KEYDOWN, row -1, the range and the focus moving: {:?}", program.seen);
         assert_eq!(listview_proc(&ctx, &mut program, list, 0x1032, 0, 0), ROWS - 5);
         assert_eq!(listview_proc(&ctx, &mut program, list, 0x100C, u32::MAX, 1), ROWS - 1, "LVNI_FOCUSED: the last");

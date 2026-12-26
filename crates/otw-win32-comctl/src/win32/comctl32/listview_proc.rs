@@ -283,25 +283,37 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 // lv2222.c "ownerdata", "get item 5 sub 0": "mask 3 max
                 // 64", version 6's "mask b max 64"; a kept item's text
                 // the parent keeps, "item 2 sub 0 mask 1 max 64").
-                let together = sub == 0 && mask & 3 == 3 && with_list(ctx, hwnd, |list| list.items.is_virtual());
-                // (Its state only for the overlay image's bits, alone
-                // when that is all the program wants: `asks_state`.)
-                let state_too = mask & LVIF_STATE != 0 && asks_state(ctx, hwnd, lvi_at(memory, at, 4));
-                if together {
+                let virtual_list = with_list(ctx, hwnd, |list| list.items.is_virtual());
+                let together = sub == 0 && mask & 3 == 3 && virtual_list;
+                // The state's bits the parent keeps (`asked_state`): a
+                // list that asks for its items asks them with the text
+                // (#2356; lv2356.c "virtual", a callback mask of ff00:
+                // LVM_GETITEM with a mask of 9 is "mask 9 max 64
+                // statemask ff00"), another list alone ("mask 8 max -1
+                // statemask ff00" of an item whose text it keeps).
+                let wanted = if mask & LVIF_STATE != 0 { lvi_at(memory, at, 4) } else { 0 };
+                let themed = ctx.shared.borrow().uxtheme.themed;
+                let state_mask = with_list(ctx, hwnd, |list| asked_state(list.callback_mask, themed && virtual_list, wanted)).filter(|_| sub == 0);
+                let mut given = None;
+                if virtual_list && sub == 0 && (mask & 1 != 0 || together) {
                     let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
                     // (The indent with them where the program wants it:
                     // lv2325.c "asks", mask 1f: "mask 13 max 64", version
                     // 6's "mask 1b max 64 statemask f00".)
-                    let asked = LVIF_TEXT | LVIF_IMAGE | mask & LVIF_INDENT | if state_too { LVIF_STATE } else { 0 };
-                    let (value, image) = ask_item(ctx, memory, hwnd, index, asked, capacity);
-                    put_text_at(memory, va, capacity, &value, wide);
-                    set_lvi_at(memory, at, 7, image as u32);
+                    let asked = mask & 3 | if together { mask & LVIF_INDENT } else { 0 } | if state_mask.is_some() { LVIF_STATE } else { 0 };
+                    let answer = ask_row(ctx, memory, hwnd, index, 0, asked, state_mask.unwrap_or(0), capacity);
+                    put_text_at(memory, va, capacity, &answer.text, wide);
+                    if together {
+                        set_lvi_at(memory, at, 7, answer.image as u32);
+                    }
+                    given = state_mask.map(|state_mask| (answer.state, state_mask));
                 } else if mask & 1 != 0 {
                     let (va, capacity) = (lvi_text_at(memory, at), lvi_at(memory, at, 6));
                     let value = display_text_of(ctx, memory, hwnd, index, sub, capacity);
                     put_text_at(memory, va, capacity, &value, wide);
-                } else if state_too && sub == 0 && mask & LVIF_IMAGE == 0 {
-                    ask_item(ctx, memory, hwnd, index, LVIF_STATE, DRAWN_TEXT);
+                }
+                if let (None, Some(state_mask)) = (given, state_mask) {
+                    given = Some((ask_row(ctx, memory, hwnd, index, 0, LVIF_STATE, state_mask, DRAWN_TEXT).state, state_mask));
                 }
                 if mask & 4 != 0 {
                     set_lvi_param_at(memory, at, item.lparam);
@@ -317,8 +329,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     set_lvi_at(memory, at, 7, image as u32);
                 }
                 if mask & 8 != 0 {
-                    let state_mask = lvi_at(memory, at, 4);
-                    set_lvi_at(memory, at, 3, item.state & state_mask);
+                    // (The parent's bits from its answer, no others.)
+                    let state = given.map_or(item.state, |(state, state_mask)| merged(item.state, state, state_mask));
+                    set_lvi_at(memory, at, 3, state & wanted);
                 }
             }
             1
@@ -390,7 +403,19 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_ENSUREVISIBLE
         0x1013 => {
+            // (An item there is not: FALSE, lv2356.c "outside",
+            // "LVM_ENSUREVISIBLE 200 0 -> 0" of 100 items.)
+            if wparam as usize >= count() {
+                return 0;
+            }
             ensure_visible(ctx, hwnd, wparam as usize);
+            // Version 6's report that asks its parent for its items asks
+            // the item's indent, shown already or not (#2357; lv2356.c
+            // "outside": "item 50 sub 0 mask 10 max -1", and of items 2
+            // and 0; version 5 asks nothing).
+            if ctx.shared.borrow().uxtheme.themed && view_of(ctx, hwnd) == LVS_REPORT {
+                ask_indent(ctx, memory, hwnd, wparam as usize);
+            }
             invalidate_control(ctx, hwnd);
             1
         }
@@ -697,8 +722,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let total = count();
             let start = if wparam as i32 == -1 { 0 } else { wparam as usize + 1 };
             let order: Vec<usize> = if flags & LVFI_WRAP != 0 { (start..total).chain(0..start.min(total)).collect() } else { (start..total).collect() };
+            // (A list that asks its parent for its items: the parent
+            // finds it, LVN_ODFINDITEM, #2357.)
             if with_list(ctx, hwnd, |list| list.items.is_virtual()) {
-                return u32::MAX;
+                return find_by_parent(ctx, memory, hwnd, start as u32, at, msg == 0x1053);
             }
             for index in order {
                 let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { continue };
@@ -799,13 +826,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             old
         }),
-        0x102C => {
-            // (Version 6's list of LVS_OWNERDATA asks its parent for the
-            // overlay image's bits: `asks_state`.)
-            if asks_state(ctx, hwnd, lparam) && (wparam as usize) < count() {
-                ask_item(ctx, memory, hwnd, wparam as usize, LVIF_STATE, DRAWN_TEXT);
-            }
-            with_list(ctx, hwnd, |list| list.items.state(wparam as usize).map(|state| state & lparam).unwrap_or(0))
+        // (The bits its parent keeps asked of it: `item_state`.)
+        0x102C => item_state(ctx, memory, hwnd, wparam as usize, lparam),
+        // LVM_GETCALLBACKMASK, LVM_SETCALLBACKMASK(mask): the bits of an
+        // item's state the parent keeps (#2356; lv2356.c: TRUE, and the
+        // mask comes back whole, 0xFFFFFFFF and 0x10000 too).
+        0x100A => with_list(ctx, hwnd, |list| list.callback_mask),
+        0x100B => {
+            with_list(ctx, hwnd, |list| list.callback_mask = wparam);
+            invalidate_control(ctx, hwnd);
+            1
         }
         // LVM_GETITEMTEXTA/W, LVM_SETITEMTEXTA/W
         0x102D | 0x1073 => {
@@ -1722,6 +1752,24 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x0007 | 0x0008 => {
             invalidate_control(ctx, hwnd);
             let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            // A report that asks its parent for its items, before it
+            // tells of the focus (#2357; lv2356.c "outside"): as it
+            // loses it, the focused item's indent asked and then
+            // LVN_ODCACHEHINT of the rows shown, in both versions
+            // ("item 3 sub 0 mask 10 max -1", "LVN_ODCACHEHINT from 0 to
+            // 10", "NM_KILLFOCUS"); as it takes it, version 5's
+            // LVN_ODCACHEHINT alone.
+            if user::is_window(ctx, hwnd) && shown_rows(ctx, memory, hwnd).is_some() {
+                let themed = ctx.shared.borrow().uxtheme.themed;
+                if msg == 0x0008 {
+                    if let Some(focused) = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED)) {
+                        ask_indent(ctx, memory, hwnd, focused);
+                    }
+                }
+                if msg == 0x0008 || !themed {
+                    hint_shown_rows(ctx, memory, hwnd);
+                }
+            }
             // The parent told: NM_SETFOCUS, NM_KILLFOCUS (both versions,
             // lv2222.c, run 51827440447: "focus list", "destroy list").
             super::listview_focus::tell_focus(ctx, memory, hwnd, msg == 0x0007);

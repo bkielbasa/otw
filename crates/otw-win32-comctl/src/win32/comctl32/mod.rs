@@ -40,6 +40,8 @@ mod listview_proc;
 mod listview_scroll;
 // The list view as the three-way comparison found it (#2222).
 mod listview_focus;
+// The state bits a list's parent keeps (LVM_SETCALLBACKMASK, #2356).
+mod listview_state;
 
 pub use self::propsheet::*;
 pub use self::listview::*;
@@ -57,6 +59,7 @@ use self::listview_change::*;
 use self::listview_delete::*;
 pub use self::listview_proc::*;
 use self::listview_scroll::*;
+use self::listview_state::*;
 
 /// The common controls of a process's windows, by window (in its GUI
 /// state: `GuiState::ext`, #401).

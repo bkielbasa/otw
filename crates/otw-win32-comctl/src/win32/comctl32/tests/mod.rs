@@ -72,6 +72,7 @@ mod list_2222;
 mod list_2234;
 mod list_2306;
 mod list_2325;
+mod list_2356;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
 mod lparam_high;
@@ -264,6 +265,14 @@ struct Program {
     /// Each of those asks' stateMask (0 without LVIF_STATE; lv2325.c
     /// "asks", #2326).
     asked_states: Vec<u32>,
+    /// LVN_GETDISPINFO's LVIF_STATE answered: the state of item
+    /// `iItem & 7`, every bit of it whatever the stateMask, as lv2356.c's
+    /// parent (#2356).
+    item_states: [u32; 8],
+    /// LVN_ODFINDITEM's answer, and those seen: iStart, the flags and
+    /// the text (#2357).
+    found: u32,
+    finds: Vec<(i32, u32, Option<String>)>,
 }
 
 /// `draw_colours`' clrText that leaves the structure's own.
@@ -274,7 +283,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new() }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new(), item_states: [0; 8], found: 0, finds: Vec::new() }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -574,6 +583,10 @@ impl GuestMemory for Program {
                 self.asked.push((index as i32, sub, mask, max));
                 let state_mask = if mask & 8 != 0 { lvitem.get32(self, 4) } else { 0 };
                 self.asked_states.push(state_mask);
+                if mask & 8 != 0 {
+                    let state = self.item_states[index as usize & 7];
+                    lvitem.set(self, 3, state);
+                }
                 let (text, image, extra) = self.dispinfo.clone();
                 if !text.is_empty() || image != 0 || extra != 0 {
                     if mask & 1 != 0 {
@@ -587,6 +600,20 @@ impl GuestMemory for Program {
                     lvitem.set(self, 0, mask | extra);
                 }
                 Seen(code, mask as i32, index as i32, None)
+            }
+            // LVN_ODFINDITEMA/W (NMLVFINDITEM: iStart after the header,
+            // then the LVFINDINFO where a pointer goes): answered with
+            // `found` (#2357).
+            -152 | -179 => {
+                let ptr = if x64 { 8 } else { 4 };
+                let start = self.memory.read_u32(NMHDR.size(x64) + lparam).unwrap() as i32;
+                let find = (NMHDR.size(x64) + 4).next_multiple_of(ptr) + lparam;
+                let flags = self.memory.read_u32(find).unwrap();
+                let text = self.memory.read_u32(find + ptr).unwrap();
+                let text = (text != 0).then(|| crate::win32::nt6::read_text(self, text, code == -179));
+                self.finds.push((start, flags, text.clone()));
+                self.seen.push(Seen(code, start, flags as i32, text));
+                return Some(self.found);
             }
             // Version 6's code -189 (#1525): the DWORD after the header,
             // idFrom, and hwndFrom as text.

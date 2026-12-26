@@ -1,0 +1,427 @@
+# Windows Server 2025 x64, comctl32 5.82: lines of scripts/windows-oracle/lv2356.c's output (GitHub Actions run 51921981555), the ones comctl32::tests::list_2356 replays; lines between them left out. OTW's own measurement.
+mask:
+  create kept SysListView32 style 50010009 ex 200
+  kept LVM_GETCALLBACKMASK 0 0 -> 0 le=0
+  LVM_SETITEMSTATE 1 state 1102 mask ffff
+    notify kept LVN_ITEMCHANGING item 1 sub 0 new 1102 old 0 changed 8 pt 0 0 lparam 0
+    notify kept LVN_ITEMCHANGED item 1 sub 0 new 1102 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  kept LVM_SETCALLBACKMASK 65280 0 -> 1 le=0
+  kept LVM_GETCALLBACKMASK 0 0 -> 65280 le=0
+  LVM_GETITEMSTATE 1 ffff
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 2202
+  LVM_GETITEMSTATE 1 3
+    -> 2
+  LVM_GETITEMSTATE 1 4
+    -> 0
+  LVM_GETITEMSTATE 1 f00
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask f00
+    -> 200
+  LVM_GETITEMSTATE 1 f000
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask f000
+    -> 2000
+  LVM_GETITEMA 1 mask 8 stateMask ffff
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 1 state 2202
+  LVM_GETITEMA 1 mask 8 stateMask 0
+    -> 1 state 0
+  LVM_GETITEMA 1 mask 8 stateMask 2
+    -> 1 state 2
+  LVM_GETITEMA 1 mask 8 stateMask f000
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask f000
+    -> 1 state 2000
+  LVM_GETITEMA 1 mask 9 stateMask ffff
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 1 state 2202
+  LVM_GETITEMSTATE 0 ffff
+    notify kept LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask ff00
+    -> 0
+  bits of the mask set
+  LVM_SETITEMSTATE 1 state 3000 mask f000
+    notify kept LVN_ITEMCHANGING item 1 sub 0 new 3000 old 1000 changed 8 pt 0 0 lparam 0
+    notify kept LVN_ITEMCHANGED item 1 sub 0 new 3000 old 1000 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_SETITEMSTATE 1 state 100 mask f00
+    notify kept LVN_ITEMCHANGING item 1 sub 0 new 100 old 100 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_GETITEMSTATE 1 ffff
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 2202
+  bits outside the mask set
+  LVM_SETITEMSTATE 1 state 0 mask 2
+    notify kept LVN_ITEMCHANGING item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify kept LVN_ITEMCHANGED item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_SETITEMSTATE 1 state 2 mask 2
+    notify kept LVN_ITEMCHANGING item 1 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    notify kept LVN_ITEMCHANGED item 1 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  both set
+  LVM_SETITEMSTATE 1 state 1001 mask f001
+    notify kept LVN_ITEMCHANGING item 1 sub 0 new 1001 old 3000 changed 8 pt 0 0 lparam 0
+    notify kept LVN_ITEMCHANGED item 1 sub 0 new 1001 old 3000 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_SETITEMSTATE 0 state 2000 mask ffff
+    notify kept LVN_ITEMCHANGING item 0 sub 0 new 2000 old 0 changed 8 pt 0 0 lparam 0
+    notify kept LVN_ITEMCHANGED item 0 sub 0 new 2000 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_GETITEMSTATE 1 ffff
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 2203
+  paint kept with ff00 316 x 196:
+    notify kept LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask ff00
+    notify kept LVN_GETDISPINFOA item 0 sub 1 mask 9 max 260 statemask ff00
+    notify kept LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    notify kept LVN_GETDISPINFOA item 1 sub 1 mask 8 max -1 statemask ff00
+    notify kept LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask ff00
+    notify kept LVN_GETDISPINFOA item 2 sub 1 mask 9 max 260 statemask ff00
+    notify kept LVN_GETDISPINFOA item 3 sub 0 mask 8 max -1 statemask ff00
+    notify kept LVN_GETDISPINFOA item 3 sub 1 mask 9 max 260 statemask ff00
+  the mask taken away
+  kept LVM_SETCALLBACKMASK 0 0 -> 1 le=0
+  LVM_GETITEMSTATE 0 ffff
+    -> 2000
+  LVM_GETITEMSTATE 1 ffff
+    -> 1103
+  LVM_GETITEMSTATE 2 ffff
+    -> 0
+  paint kept without 316 x 196:
+    notify kept LVN_GETDISPINFOA item 0 sub 1 mask 1 max 260
+    notify kept LVN_GETDISPINFOA item 2 sub 1 mask 1 max 260
+    notify kept LVN_GETDISPINFOA item 3 sub 1 mask 1 max 260
+  create kept-sel SysListView32 style 50010009 ex 200
+  LVM_SETITEMSTATE 1 state 3 mask 3
+    notify kept-sel LVN_ITEMCHANGING item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGED item 1 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  kept-sel LVM_SETCALLBACKMASK 3 0 -> 1 le=0
+  kept-sel LVM_GETCALLBACKMASK 0 0 -> 3 le=0
+  LVM_GETITEMSTATE 1 ffff
+    notify kept-sel LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask 3
+    -> 0
+  LVM_GETITEMSTATE 2 ffff
+    notify kept-sel LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask 3
+    -> 3
+  LVM_GETITEMSTATE 2 4
+    -> 0
+  LVM_GETITEMA 2 mask 8 stateMask 2
+    notify kept-sel LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask 2
+    -> 1 state 2
+  LVM_GETNEXTITEM -1 LVNI_SELECTED
+    -> 1
+  LVM_GETNEXTITEM -1 LVNI_FOCUSED
+    -> 1
+  LVM_GETSELECTEDCOUNT
+    -> 1
+  bits of the mask set
+  LVM_SETITEMSTATE 0 state 2 mask 2
+    notify kept-sel LVN_ITEMCHANGING item 0 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGED item 0 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_SETITEMSTATE 0 state 1 mask 1
+    notify kept-sel LVN_ITEMCHANGING item 0 sub 0 new 1 old 0 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGING item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGED item 1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGED item 0 sub 0 new 1 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_SETITEMSTATE -1 state 0 mask 2
+    notify kept-sel LVN_ITEMCHANGING item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGED item 0 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGING item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify kept-sel LVN_ITEMCHANGED item 1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_GETNEXTITEM -1 LVNI_SELECTED
+    -> -1
+  LVM_GETNEXTITEM -1 LVNI_FOCUSED
+    -> 0
+  LVM_GETSELECTEDCOUNT
+    -> 0
+  paint kept-sel with 3 316 x 196:
+    notify kept-sel LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 0 sub 1 mask 9 max 260 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 1 sub 1 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 2 sub 1 mask 9 max 260 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 3 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 3 sub 1 mask 9 max 260 statemask 3
+  focus kept-sel
+    notify kept-sel NM_SETFOCUS
+    focus is kept-sel
+  paint kept-sel with 3 and the focus 316 x 196:
+    notify kept-sel LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 0 sub 1 mask 9 max 260 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 1 sub 1 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 2 sub 1 mask 9 max 260 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 3 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 3 sub 0 mask 8 max -1 statemask 3
+    notify kept-sel LVN_GETDISPINFOA item 3 sub 1 mask 9 max 260 statemask 3
+  create kept-checks SysListView32 style 50010009 ex 200
+  LVM_GETITEMSTATE 1 ffff
+    -> 1000
+  kept-checks LVM_SETCALLBACKMASK 61440 0 -> 1 le=0
+  LVM_GETITEMSTATE 0 ffff
+    notify kept-checks LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask f000
+    -> 0
+  LVM_GETITEMSTATE 1 ffff
+    notify kept-checks LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask f000
+    -> 2000
+  LVM_SETITEMSTATE 2 state 3 mask 3
+    notify kept-checks LVN_ITEMCHANGING item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify kept-checks LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  kept-checks key 32
+    notify kept-checks LVN_KEYDOWN key 32
+    notify kept-checks LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask f000
+    notify kept-checks LVN_ITEMCHANGING item 2 sub 0 new 2000 old 1000 changed 8 pt 0 0 lparam 0
+    notify kept-checks LVN_ITEMCHANGED item 2 sub 0 new 2000 old 1000 changed 8 pt 0 0 lparam 0
+  kept-checks LVM_SETCALLBACKMASK 0 0 -> 1 le=0
+  LVM_GETITEMSTATE 0 ffff
+    -> 1000
+  LVM_GETITEMSTATE 1 ffff
+    -> 1000
+  LVM_GETITEMSTATE 2 ffff
+    -> 2003
+views:
+  create report-ff00 SysListView32 style 50010009 ex 200
+  report-ff00 LVM_SETCALLBACKMASK 65280 0 -> 1 le=0
+  paint report-ff00 report-ff00 316 x 196:
+    notify report-ff00 LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask ff00
+    notify report-ff00 LVN_GETDISPINFOA item 0 sub 1 mask 9 max 260 statemask ff00
+    notify report-ff00 LVN_GETDISPINFOA item 1 sub 0 mask b max 260 statemask ff00
+    notify report-ff00 LVN_GETDISPINFOA item 1 sub 1 mask 9 max 260 statemask ff00
+    notify report-ff00 LVN_GETDISPINFOA item 2 sub 0 mask a max -1 statemask ff00
+    notify report-ff00 LVN_GETDISPINFOA item 2 sub 1 mask 9 max 260 statemask ff00
+  create report-f SysListView32 style 50010009 ex 200
+  report-f LVM_SETCALLBACKMASK 15 0 -> 1 le=0
+  paint report-f report-f 316 x 196:
+    notify report-f LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask f
+    notify report-f LVN_GETDISPINFOA item 0 sub 1 mask 9 max 260 statemask f
+    notify report-f LVN_GETDISPINFOA item 1 sub 0 mask b max 260 statemask f
+    notify report-f LVN_GETDISPINFOA item 1 sub 1 mask 9 max 260 statemask f
+    notify report-f LVN_GETDISPINFOA item 2 sub 0 mask a max -1 statemask f
+    notify report-f LVN_GETDISPINFOA item 2 sub 1 mask 9 max 260 statemask f
+  create icon-ff00 SysListView32 style 50010008 ex 200
+  icon-ff00 LVM_SETCALLBACKMASK 65280 0 -> 1 le=0
+  paint icon-ff00 icon-ff00 316 x 196:
+    notify icon-ff00 LVN_GETDISPINFOA item 2 sub 0 mask a max -1 statemask ff00
+    notify icon-ff00 LVN_GETDISPINFOA item 1 sub 0 mask b max 260 statemask ff00
+    notify icon-ff00 LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask ff00
+  create list-ffff SysListView32 style 5001000b ex 200
+  list-ffff LVM_SETCALLBACKMASK 65535 0 -> 1 le=0
+  paint list-ffff list-ffff 316 x 196:
+    notify list-ffff LVN_GETDISPINFOA item 0 sub 0 mask 8 max -1 statemask ffff
+    notify list-ffff LVN_GETDISPINFOA item 1 sub 0 mask b max 260 statemask ffff
+    notify list-ffff LVN_GETDISPINFOA item 2 sub 0 mask a max -1 statemask ffff
+virtual:
+  create virtual SysListView32 style 50011009 ex 200
+  callback mask 0
+  virtual LVM_SETCALLBACKMASK 0 0 -> 1 le=0
+  virtual LVM_GETCALLBACKMASK 0 0 -> 0 le=0
+  LVM_GETITEMSTATE 1 ffff
+    -> 0
+  LVM_GETITEMSTATE 1 f00
+    -> 0
+  LVM_GETITEMA 1 mask 9 stateMask ffff
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 1 max 64
+    -> 1 state 0
+  LVM_SETITEMSTATE 1 state 2 mask 2
+    notify virtual LVN_ITEMCHANGED item 1 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    -> 1
+  LVM_SETITEMSTATE 1 state 1000 mask f000
+    -> 1
+  LVM_GETITEMSTATE 1 ffff
+    -> 2
+  LVM_SETITEMSTATE -1 state 0 mask ffff
+    notify virtual LVN_ODCACHEHINT from 0 to 3
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    -> 1
+  callback mask ff00
+  virtual LVM_SETCALLBACKMASK 65280 0 -> 1 le=0
+  virtual LVM_GETCALLBACKMASK 0 0 -> 65280 le=0
+  LVM_GETITEMSTATE 1 ffff
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 2200
+  LVM_GETITEMSTATE 1 3
+    -> 0
+  LVM_GETITEMSTATE 1 f00
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask f00
+    -> 200
+  LVM_GETITEMSTATE 1 f000
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask f000
+    -> 2000
+  LVM_GETITEMA 1 mask 8 stateMask ffff
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 1 state 2200
+  LVM_GETITEMA 1 mask 9 stateMask ffff
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 9 max 64 statemask ff00
+    -> 1 state 2200
+  LVM_GETITEMSTATE 2 ffff
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask ff00
+    -> 1100
+  LVM_GETNEXTITEM -1 LVNI_SELECTED
+    -> -1
+  LVM_GETSELECTEDCOUNT
+    -> 0
+  LVM_SETITEMSTATE 1 state 2 mask 2
+    notify virtual LVN_ITEMCHANGED item 1 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    -> 1
+  LVM_SETITEMSTATE 1 state 1000 mask f000
+    -> 1
+  LVM_GETITEMSTATE 1 ffff
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask ff00
+    -> 2202
+  LVM_GETNEXTITEM -1 LVNI_SELECTED
+    -> 1
+  LVM_GETSELECTEDCOUNT
+    -> 1
+  paint virtual with ff00 316 x 196:
+    notify virtual LVN_ODCACHEHINT from 0 to 3
+    notify virtual LVN_GETDISPINFOA item 0 sub 0 mask 1b max 260 statemask ff00
+    notify virtual LVN_GETDISPINFOA item 0 sub 0 mask 10 max -1
+    notify virtual LVN_GETDISPINFOA item 0 sub 1 mask 9 max 260 statemask ff00
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 1b max 260 statemask ff00
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 10 max -1
+    notify virtual LVN_GETDISPINFOA item 1 sub 1 mask 9 max 260 statemask ff00
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 1b max 260 statemask ff00
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify virtual LVN_GETDISPINFOA item 2 sub 1 mask 9 max 260 statemask ff00
+    notify virtual LVN_GETDISPINFOA item 3 sub 0 mask 1b max 260 statemask ff00
+    notify virtual LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify virtual LVN_GETDISPINFOA item 3 sub 1 mask 9 max 260 statemask ff00
+  LVM_SETITEMSTATE -1 state 0 mask ffff
+    notify virtual LVN_ODCACHEHINT from 0 to 3
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    -> 1
+  callback mask 3
+  virtual LVM_SETCALLBACKMASK 3 0 -> 1 le=0
+  LVM_GETITEMSTATE 1 ffff
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 8 max -1 statemask 3
+    -> 1
+  LVM_GETITEMSTATE 1 f00
+    -> 0
+  LVM_GETITEMA 1 mask 9 stateMask ffff
+    notify virtual LVN_GETDISPINFOA item 1 sub 0 mask 9 max 64 statemask 3
+    -> 1 state 1
+  LVM_GETITEMSTATE 2 ffff
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 8 max -1 statemask 3
+    -> 2
+outside:
+  create virtual SysListView32 style 50011009 ex 200
+  states
+  LVM_SETITEMSTATE 2 state 2 mask 2
+    notify virtual LVN_ITEMCHANGED item 2 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    -> 1
+  LVM_SETITEMSTATE 3 state 1 mask 1
+    notify virtual LVN_ITEMCHANGED item 3 sub 0 new 1 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    -> 1
+  LVM_SETITEMSTATE 2 state 2 mask 2
+    -> 1
+  LVM_SETITEMSTATE 60 state 2 mask 2
+    notify virtual LVN_ITEMCHANGED item 60 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 60 sub 0 mask 10 max -1
+    -> 1
+  LVM_SETITEMSTATE 4 state 3 mask 3
+    notify virtual LVN_ITEMCHANGED item 3 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_ITEMCHANGED item 4 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 4 sub 0 mask 10 max -1
+    -> 1
+  all to none
+  LVM_SETITEMSTATE -1 state 0 mask 2
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_SETITEMSTATE -1 state 0 mask 2
+    -> 1
+  LVM_SETITEMSTATE -1 state 0 mask 1
+    notify virtual LVN_ITEMCHANGED item 4 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 4 sub 0 mask 10 max -1
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    -> 1
+  all selected
+  LVM_SETITEMSTATE -1 state 2 mask 2
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 2 old 0 changed 8 pt 0 0 lparam 0
+    -> 1
+  LVM_SETITEMSTATE -1 state 0 mask 3
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    -> 1
+  virtual LVM_ENSUREVISIBLE 2 0 -> 1 le=0
+  virtual LVM_ENSUREVISIBLE 50 0 -> 1 le=0
+  virtual LVM_ENSUREVISIBLE 0 0 -> 1 le=0
+  virtual LVM_ENSUREVISIBLE 200 0 -> 0 le=0
+  LVM_FINDITEMA string cb7 from -1
+    notify virtual LVN_ODFINDITEMA start 0 flags 2
+      (find "cb7" -> 7)
+    -> 7
+  LVM_FINDITEMA string cb7 from 5
+    notify virtual LVN_ODFINDITEMA start 6 flags 2
+      (find "cb7" -> 7)
+    -> 7
+  LVM_FINDITEMA string cb7 from 99
+    notify virtual LVN_ODFINDITEMA start 100 flags 2
+      (find "cb7" -> 7)
+    -> 7
+  LVM_FINDITEMA string none from -1
+    notify virtual LVN_ODFINDITEMA start 0 flags 2
+      (find "none" -> -1)
+    -> -1
+  LVM_FINDITEMA string past the end from -1
+    notify virtual LVN_ODFINDITEMA start 0 flags 2
+      (find "x" -> 500)
+    -> 500
+  LVM_FINDITEMA partial cb from 3
+    notify virtual LVN_ODFINDITEMA start 4 flags 8
+      (find "cb" -> 12)
+    -> 12
+  LVM_FINDITEMA string wrap from 3
+    notify virtual LVN_ODFINDITEMA start 4 flags 22
+      (find "cb1" -> 1)
+    -> 1
+  LVM_FINDITEMA param from -1
+    notify virtual LVN_ODFINDITEMA start 0 flags 1
+      (find -> 9)
+    -> 9
+  LVM_FINDITEMA nearest from -1
+    -> -1
+  the focus
+  focus virtual
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual NM_SETFOCUS
+    focus is virtual
+  LVM_SETITEMSTATE 2 state 3 mask 3
+    notify virtual LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    -> 1
+  virtual key 40
+    notify virtual LVN_KEYDOWN key 40
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_ITEMCHANGED item 2 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+    notify virtual LVN_ITEMCHANGED item 3 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+  virtual key 38
+    notify virtual LVN_KEYDOWN key 38
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual LVN_ITEMCHANGED item -1 sub 0 new 0 old 2 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_ITEMCHANGED item 3 sub 0 new 0 old 1 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify virtual LVN_ITEMCHANGED item 2 sub 0 new 3 old 0 changed 8 pt 0 0 lparam 0
+    notify virtual LVN_GETDISPINFOA item 2 sub 0 mask 10 max -1
+  the focus leaves
+    notify virtual LVN_GETDISPINFOA item 3 sub 0 mask 10 max -1
+    notify virtual LVN_ODCACHEHINT from 0 to 10
+    notify virtual NM_KILLFOCUS

@@ -1,0 +1,45 @@
+name: lv2356
+on:
+  push:
+    branches: [ci-2356]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: a list view's callback mask (#2356) and an owner-data list outside a paint (#2357), versions 5 and 6
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          rc /nologo /fo bin\ctl2222v6.res ctl2222v6.rc
+          if ($LASTEXITCODE) { exit 1 }
+          $arch = "${{ matrix.arch }}"
+          $p = "lv2356"
+          cl /nologo /W3 /MT "$p.c" user32.lib gdi32.lib comctl32.lib "/Febin\$p-$arch.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DCP_V6 "$p.c" bin\ctl2222v6.res user32.lib gdi32.lib comctl32.lib "/Febin\$p-$arch-v6.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($v in @("", "-v6")) {
+            $job = Start-Job -ScriptBlock { param($exe, $out) cmd /c "$exe > $out 2>&1"; $LASTEXITCODE } -ArgumentList (Resolve-Path "bin\$p-$arch$v.exe").Path, "$PWD\out\$p-$arch$v.txt"
+            if (Wait-Job $job -Timeout 120) { $code = Receive-Job $job } else { Stop-Job $job; Get-Process "$p-$arch*" -ErrorAction SilentlyContinue | Stop-Process -Force; $code = "timeout" }
+            "exit=$code" | Add-Content "out\$p-$arch$v.txt"
+            Write-Host "$p-$arch$v exited with $code"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lv2356-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

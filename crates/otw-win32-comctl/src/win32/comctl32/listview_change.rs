@@ -23,7 +23,7 @@ pub(super) fn change_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
     if !ask_change(ctx, memory, hwnd, index, state, mask) {
         return false;
     }
-    apply_change(ctx, memory, hwnd, index, state, mask);
+    apply_change(ctx, memory, hwnd, index, state, mask, true);
     true
 }
 
@@ -37,8 +37,10 @@ fn ask_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     notify_list(ctx, memory, hwnd, LVN_ITEMCHANGING, index as i32, 0, state & mask, old & mask) == 0 && is_window(ctx, hwnd)
 }
 
-/// The bits set, and LVN_ITEMCHANGED when they changed.
-fn apply_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32) {
+/// The bits set, and LVN_ITEMCHANGED when they changed; `indent`: a
+/// report that asks its parent for its items then asks the item's
+/// indent (`indent_after_change`).
+fn apply_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32, indent: bool) {
     let changed = with_list(ctx, hwnd, |list| {
         let old = list.items.state(index)?;
         let new = (old & !mask) | (state & mask);
@@ -52,6 +54,9 @@ fn apply_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
     });
     if let Some((new, old)) = changed {
         list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, index as i32, new, old);
+        if indent {
+            indent_after_change(ctx, memory, hwnd, index);
+        }
         invalidate_control(ctx, hwnd);
     }
 }
@@ -101,6 +106,9 @@ pub(super) fn clear_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hw
     });
     match cleared {
         Some(true) => {
+            // (After LVN_ODCACHEHINT of the rows a report shows, #2357;
+            // lv2356.c "outside", both versions.)
+            hint_shown_rows(ctx, memory, hwnd);
             list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, -1, 0, LVIS_SELECTED);
             invalidate_control(ctx, hwnd);
         }
@@ -140,9 +148,17 @@ pub(super) fn move_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 pub(super) fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32) -> bool {
     let single = single_selection(ctx, hwnd);
     let Some(virtual_list) = with_list(ctx, hwnd, |list| list.items.state(index).map(|_| list.items.is_virtual())) else { return false };
+    // A list that asks its parent for its items keeps no state image:
+    // setting one changes and tells nothing (#2356; lv2356.c "virtual",
+    // "LVM_SETITEMSTATE 1 state 1000 mask f000": "-> 1" alone, and
+    // LVM_GETITEMSTATE answers 2 after).
+    let mask = if virtual_list { mask & !LVIS_STATEIMAGEMASK } else { mask };
     let set = state & mask;
     let clear = (if set & LVIS_SELECTED != 0 && single { LVIS_SELECTED } else { 0 }) | (set & LVIS_FOCUSED);
     if virtual_list {
+        if mask == 0 {
+            return true;
+        }
         // A virtual list's selection goes whole (#765).
         if clear & LVIS_SELECTED != 0 {
             clear_selection(ctx, memory, hwnd, |i| i == index);
@@ -155,7 +171,14 @@ pub(super) fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
             wanted.push((index, state, mask));
             wanted
         });
-        set_states(ctx, memory, hwnd, &wanted);
+        // (The item's indent is asked after its LVN_ITEMCHANGED, not
+        // that of the item the focus is taken from: lv2356.c "outside",
+        // "LVM_SETITEMSTATE 4 state 3 mask 3": "item 3 ... new 0 old 1",
+        // "item 4 ... new 3 old 0", "item 4 sub 0 mask 10 max -1".)
+        for &(row, state, mask) in &wanted {
+            apply_change(ctx, memory, hwnd, row, state, mask, row == index);
+        }
+        invalidate_control(ctx, hwnd);
         return true;
     }
     if !ask_change(ctx, memory, hwnd, index, state, mask) {
@@ -168,7 +191,7 @@ pub(super) fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
         if clear != 0 { others_cleared(list, |i| i == index, clear) } else { Vec::new() }
     });
     set_states(ctx, memory, hwnd, &others);
-    apply_change(ctx, memory, hwnd, index, state, mask);
+    apply_change(ctx, memory, hwnd, index, state, mask, false);
     invalidate_control(ctx, hwnd);
     true
 }
@@ -208,6 +231,12 @@ pub(super) fn toggle_check(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
         let lists = shared.ext.find::<crate::win32::commctrl::ImageLists>();
         lists.and_then(|lists| lists.get(&states)).map_or(2, |list| list.images.len() as u32)
     };
+    // The state image it has is the parent's under a callback mask
+    // (#2356; lv2356.c "mask", check boxes with a mask of f000: a click
+    // on the box of an item the list keeps unchecked and the parent says
+    // is checked asks "mask 8 max -1 statemask f000" and then
+    // "LVN_ITEMCHANGING ... new 1000 old 1000", no LVN_ITEMCHANGED).
+    let old = merged(old, item_state(ctx, memory, hwnd, index, LVIS_STATEIMAGEMASK), LVIS_STATEIMAGEMASK);
     let next = next_check((old & LVIS_STATEIMAGEMASK) >> 12, count) << 12;
     change_item(ctx, memory, hwnd, index, next, LVIS_STATEIMAGEMASK);
 }
@@ -221,6 +250,12 @@ pub(super) fn toggle_check(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
 pub(super) fn set_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
     let Some(virtual_list) = with_list(ctx, hwnd, |list| list.items.state(index).map(|_| list.items.is_virtual())) else { return };
     if virtual_list {
+        // (A key, a click: LVN_ODCACHEHINT twice before the deselection
+        // is told, #2357; lv2356.c "outside", with an item selected,
+        // both versions. Without one it was not measured: none here.)
+        if with_list(ctx, hwnd, |list| list.items.selected_count() > 0) {
+            hint_shown_rows(ctx, memory, hwnd);
+        }
         clear_selection(ctx, memory, hwnd, |i| i == index);
         let wanted = with_list(ctx, hwnd, |list| {
             list.mark = Some(index);
@@ -461,6 +496,13 @@ pub(super) fn key_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
         move_focus(ctx, memory, hwnd, index, LVIS_FOCUSED);
     }
     ensure_visible(ctx, hwnd, index);
+    // (Version 6's report that asks its parent for its items asks the
+    // indent of the item a key went to once more, as LVM_ENSUREVISIBLE
+    // does, #2357; lv2356.c "outside", "key 40": "item 3 sub 0 mask 10
+    // max -1" twice after "LVN_ITEMCHANGED item 3 ... new 3 old 0".)
+    if ctx.shared.borrow().uxtheme.themed {
+        indent_after_change(ctx, memory, hwnd, index);
+    }
 }
 
 /// Space on the focused item `index` that is selected: it is asked to be

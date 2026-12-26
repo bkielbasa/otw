@@ -398,8 +398,15 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let flags = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, client, (0, 0, 0), 0));
     if flags & CDRF_SKIPDEFAULT == 0 {
         for (index, label, rects, state, lparam, image) in &shown {
+            // (The state's bits the parent keeps that the stage tells
+            // of: `stage_state`, #2356. The rest of what it keeps was
+            // asked with the label, `drawn_icon_items`.)
+            let state = &stage_state(ctx, memory, hwnd, *index, *state, focused);
             let mut selected = state & LVIS_SELECTED != 0;
-            let cd_state = if drawn_selected(selected, focused, show_always, explorer) { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
+            let cd_state = if drawn_selected(selected, focused, show_always, explorer) { CDIS_SELECTED } else { 0 }
+                | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 }
+                | if state & LVIS_DROPHILITED != 0 && themed { CDIS_DROPHILITED } else { 0 }
+                | cues;
             let spec = (*index as u32, cd_state, *lparam);
             let cd_rect = custom_draw_rect(themed, rects.bounds);
             let item_flags = match &draw {
@@ -514,6 +521,9 @@ pub(super) const CDDS_SUBITEM: u32 = 0x20000;
 /// CDRF_NOTIFYITEMDRAW).
 pub(super) const CDRF_NOTIFYSUBITEMDRAW: u32 = 0x20;
 const CDIS_FOCUS: u32 = 0x10;
+/// uItemState of an item that is LVIS_DROPHILITED, in version 6
+/// (#2356; lv2356.c "mask", "state 1201" of the item the parent says is).
+const CDIS_DROPHILITED: u32 = 0x1000;
 /// The colours "none" (transparent) and "the default".
 pub(super) const CLR_NONE: u32 = 0xFFFF_FFFF;
 pub(super) const CLR_DEFAULT: u32 = 0xFF00_0000;
@@ -931,14 +941,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let columns = columns_kept.len().max(1);
     let owner_data = with_list(ctx, hwnd, |list| list.items.is_virtual());
     let mut layout = report_layout(ctx, hwnd, &columns_kept);
-    // Each row's state image (a program's state list's, by its index).
-    let state_images: Vec<Option<crate::win32::commctrl::ListImage>> = shown
-        .iter()
-        .map(|item| {
-            let index = ((item.state & LVIS_STATEIMAGEMASK) >> 12) as i32;
-            (index > 0 && !layout.check_boxes).then(|| list_image(ctx, layout.state_list, index - 1).1).flatten()
-        })
-        .collect();
+    let callback_mask = with_list(ctx, hwnd, |list| list.callback_mask);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let themed = ctx.shared.borrow().uxtheme.themed;
     let (header, row_height, list_width) = (layout.header, layout.row_height, layout.list_width);
@@ -1025,8 +1028,14 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             // selected or not, in both versions (lv2222.c, no item
             // selected: "state 211" of the focused one, "state 201" of
             // the others).
-            let is_selected = item.state & LVIS_SELECTED != 0;
-            let state = if drawn_selected(is_selected, focused, show_always, layout.explorer) { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
+            // (The state's bits the parent keeps that the stage tells
+            // of are asked first: `stage_state`, #2356.)
+            item.state = stage_state(ctx, memory, hwnd, index, item.state, focused);
+            let mut is_selected = item.state & LVIS_SELECTED != 0;
+            let state = if drawn_selected(is_selected, focused, show_always, layout.explorer) { CDIS_SELECTED } else { 0 }
+                | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 }
+                | if item.state & LVIS_DROPHILITED != 0 && themed { CDIS_DROPHILITED } else { 0 }
+                | cues;
             let mut spec = (index as u32, state, item.lparam);
             if themed {
                 last = layout.item(row as i32, 0).bounds;
@@ -1053,18 +1062,29 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             // them (lv2222.c "ownerdata": "mask 13 max 260", "mask 10
             // max -1"; version 6 "mask 10 max -1", "mask 1 max 264",
             // "mask 1b max 260", "mask 10 max -1").
-            if item.is_callback(0) || item.image == I_IMAGECALLBACK {
+            // The state's bits the parent keeps are asked with them, or
+            // alone of an item the list keeps whole (`drawn_row`, #2356),
+            // and are what the row is drawn with: its selection, its
+            // focus rectangle, its state image.
+            if item.is_callback(0) || item.image == I_IMAGECALLBACK || callback_mask != 0 {
                 if owner_data && themed {
                     ask_indent(ctx, memory, hwnd, index);
                     ask_item(ctx, memory, hwnd, index, LVIF_TEXT, MEASURED_TEXT);
                 }
-                let (label, image) = display_label(ctx, memory, hwnd, index, LVIF_INDENT | if themed { LVIF_STATE } else { 0 });
+                let (label, image, state) = drawn_row(ctx, memory, hwnd, index, true);
                 ask_indent(ctx, memory, hwnd, index);
                 if item.texts.is_empty() {
                     item.texts.push(Vec::new());
                 }
-                (item.texts[0], item.image) = (label, image);
+                (item.texts[0], item.image, item.state) = (label, image, state);
+                is_selected = state & LVIS_SELECTED != 0;
             }
+            // The row's state image (a program's state list's, by its
+            // index).
+            let state_image = {
+                let index = ((item.state & LVIS_STATEIMAGEMASK) >> 12) as i32;
+                (index > 0 && !layout.check_boxes).then(|| list_image(ctx, layout.state_list, index - 1).1).flatten()
+            };
             let row_image = list_image(ctx, small_images, item.image).1;
             let label_text = item.texts.first().cloned().unwrap_or_default();
             let label = &label_text[..];
@@ -1090,12 +1110,15 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             for &sub in &layout.order {
                 let cell = layout.cell(row as i32, sub).unwrap_or(rects.bounds);
                 let cd_cell = report_draw_rect(themed, layout.explorer, cell, (sub == 0).then_some(rects.icon.left));
-                if sub != 0 && sub < columns && item.is_callback(sub) {
-                    let value = display_text_of(ctx, memory, hwnd, index, sub, DRAWN_TEXT);
-                    if item.texts.len() <= sub {
-                        item.texts.resize(sub + 1, Vec::new());
+                // (Under a callback mask the state is asked with each
+                // subitem: `drawn_subitem`.)
+                if sub != 0 && sub < columns {
+                    if let Some(value) = drawn_subitem(ctx, memory, hwnd, index, sub, item.is_callback(sub)) {
+                        if item.texts.len() <= sub {
+                            item.texts.resize(sub + 1, Vec::new());
+                        }
+                        item.texts[sub] = value;
                     }
-                    item.texts[sub] = value;
                 }
                 let sub_flags = match &draw {
                     Some(d) if item_flags & CDRF_NOTIFYSUBITEMDRAW != 0 => {
@@ -1166,7 +1189,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                             if layout.check_boxes && index != 0 {
                                 let check = report_check_box(x, y, row_height, width, themed);
                                 paint_checkbox(p, check, index == 2);
-                            } else if let Some(Some(image)) = state_images.get(row) {
+                            } else if let Some(image) = &state_image {
                                 paint_image(p, x, y + (row_height - height) / 2, image);
                             }
                         }
