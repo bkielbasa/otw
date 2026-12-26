@@ -79,6 +79,9 @@ pub mod uxtheme;
 pub mod native;
 pub mod native_dlls;
 pub mod x64;
+mod high_trace;
+#[cfg(test)]
+mod slice_high_tests;
 pub mod x86;
 pub mod clock;
 pub mod collate;

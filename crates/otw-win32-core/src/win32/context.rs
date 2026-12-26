@@ -543,7 +543,7 @@ impl ApiContext {
             }
             let outcome = match name.as_str().and_then(|text| sync::tls64(self, memory, teb, text, args)) {
                 Some(outcome) => Some(outcome),
-                None => x64::call(self, memory, &dll, &name, args, caller),
+                None => crate::win32::high_trace::traced(memory, &dll, &name, args, |memory| x64::call(self, memory, &dll, &name, args, caller)),
             };
             // Get/SetHandleInformation of a handle nothing answered for:
             // the call fails, the program goes on (#2338).

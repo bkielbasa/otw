@@ -63,12 +63,18 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
         self.keep_up();
+        crate::memory::high_access::note(va);
         crate::cpu::read_guest(self.uc, va, len)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         self.keep_up();
+        crate::memory::high_access::note(va);
         self.uc.mem_write(va, bytes).ok()
+    }
+
+    fn high_accesses(&self) -> Option<u64> {
+        Some(crate::memory::high_access::count())
     }
 
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {

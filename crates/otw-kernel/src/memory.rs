@@ -1652,6 +1652,39 @@ pub trait GuestMemory {
     fn stopping(&self) -> bool {
         false
     }
+
+    /// How many times this thread's memory was read or written above
+    /// 4 GiB (`read_bytes_at`, `write_bytes_at`) so far, on a memory that
+    /// counts them (the emulator's); None on one that does not. What
+    /// OTW_TRACE_HIGH tells a call that took a 64-bit program's pointer
+    /// cut to 32 bits by (#2375).
+    fn high_accesses(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// The accesses above 4 GiB of the host thread's guest memory
+/// (`GuestMemory::high_accesses`).
+#[cfg(feature = "emulator")]
+pub(crate) mod high_access {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    use core::cell::Cell;
+
+    thread_local! {
+        static COUNT: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// An access at `va`, counted if it is above 4 GiB.
+    pub(crate) fn note(va: u64) {
+        if va > u64::from(u32::MAX) {
+            COUNT.with(|count| count.set(count.get().wrapping_add(1)));
+        }
+    }
+
+    pub(crate) fn count() -> u64 {
+        COUNT.with(Cell::get)
+    }
 }
 
 /// Any guest memory as a `dyn GuestMemory`: what a function generic over
@@ -1901,6 +1934,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn stopping(&self) -> bool {
         self.0.stopping()
+    }
+    fn high_accesses(&self) -> Option<u64> {
+        self.0.high_accesses()
     }
 }
 
