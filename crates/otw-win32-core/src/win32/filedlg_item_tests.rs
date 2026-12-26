@@ -147,7 +147,9 @@ fn an_explorer_style_dialog_comes_up_at_its_owners_client_corner() {
     let mut memory = Memory::new(4);
     ctx.shared.borrow_mut().gui.screen = (1920, 1080);
     let work = user::work_area(&ctx.shared.borrow().gui);
-    let request = Request { wide: true, file: "C:\\Dokumenty\\".into(), flags: OFN_EXPLORER | OFN_HIDEREADONLY, ..Request::default() };
+    // (OFN_ENABLEHOOK, here with no hook: without it the dialog is the
+    // item dialog, #2346.)
+    let request = Request { wide: true, file: "C:\\Dokumenty\\".into(), flags: OFN_EXPLORER | OFN_ENABLEHOOK | OFN_HIDEREADONLY, ..Request::default() };
     let (plain, _) = open(&ctx, &mut memory, &request, 0).unwrap();
     let (x, y, w, h) = place(&ctx, plain);
     assert_eq!((x, y), (0, 0), "no owner: the screen's corner");
@@ -192,7 +194,9 @@ fn a_hook_that_measures_a_row_by_cmb13_makes_the_dialog_a_row_taller() {
         let flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER | OFN_ENABLESIZING;
         ofn(&mut memory, true, "", "C:\\Dokumenty", 1);
         View::new(&memory, &OPENFILENAME, OFN).set(&mut memory, 1, owner);
-        set_flags(&mut memory, flags);
+        // (OFN_ENABLEHOOK with no hook yet: the Explorer-style dialog
+        // as it is, #2346.)
+        set_flags(&mut memory, flags | OFN_ENABLEHOOK);
         let request = read_request(&ctx, &mut memory, OFN, true, true);
         let (plain, _) = open(&ctx, &mut memory, &request, owner).unwrap();
         let (_, _, plain_w, plain_h) = place(&ctx, plain);
@@ -250,7 +254,7 @@ fn a_hook_that_measures_a_row_by_cmb13_makes_the_dialog_a_row_taller() {
 fn save_as_never_shows_the_read_only_box() {
     let (ctx, _drive) = context();
     let mut memory = Memory::new(4);
-    let request = Request { wide: true, file: "C:\\Dokumenty\\".into(), flags: OFN_EXPLORER | OFN_READONLY, ..Request::default() };
+    let request = Request { wide: true, file: "C:\\Dokumenty\\".into(), flags: OFN_EXPLORER | OFN_ENABLEHOOK | OFN_READONLY, ..Request::default() };
     let shown = |dialog: u32| {
         let check = controls::dialog_item_of(&ctx, dialog, READ_ONLY_ID);
         (check != 0, ctx.shared.borrow().gui.window(check).is_some_and(|w| w.visible))
@@ -260,7 +264,7 @@ fn save_as_never_shows_the_read_only_box() {
     let (dialog, _) = open(&ctx, &mut memory, &Request { save: true, ..request.clone() }, 0).unwrap();
     assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, false), (555, 385)), "Save As");
     accept_named(&ctx, &mut memory, dialog);
-    let (dialog, _) = open(&ctx, &mut memory, &Request { save: true, flags: OFN_EXPLORER | OFN_SHOWHELP, ..request.clone() }, 0).unwrap();
+    let (dialog, _) = open(&ctx, &mut memory, &Request { save: true, flags: OFN_EXPLORER | OFN_ENABLEHOOK | OFN_SHOWHELP, ..request.clone() }, 0).unwrap();
     assert_eq!((shown(dialog), client(&ctx, dialog)), ((true, false), (555, 385)), "Save As with Help: Help's row");
 }
 

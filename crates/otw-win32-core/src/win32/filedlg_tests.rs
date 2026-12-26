@@ -386,7 +386,10 @@ fn the_dialog_lists_a_folders_unicode_names_and_shows_its_types() {
     let root = with_state(&ctx, dialog, |s| s.look_in.iter().position(|p| p == "C:\\")).flatten().unwrap();
     user::send(&ctx, &mut memory, combo, CB_SETCURSEL, root as u32, 0);
     command(&ctx, &mut memory, dialog, LOOK_IN_ID, CBN_SELCHANGE);
-    assert_eq!(items(FILE_LIST_ID), ["[Dokumenty]"]);
+    // (WINDOWS, the registry's folder, may be there by now: the dialog,
+    // an item dialog without a hook (#2346), keeps things in it.)
+    let folders: Vec<String> = items(FILE_LIST_ID).into_iter().filter(|name| name != "[WINDOWS]").collect();
+    assert_eq!(folders, ["[Dokumenty]"]);
     set_file_name(&ctx, dialog, "Dokumenty");
     accept(&ctx, &mut memory, dialog);
 
@@ -1044,7 +1047,9 @@ fn a_template_goes_below_the_standard_controls_or_around_stc32() {
         template: u64::from(TEMPLATE),
         ..Request::default()
     };
-    let plain = open(&ctx, &mut memory, &Request { flags: OFN_EXPLORER | OFN_HIDEREADONLY, ..request.clone() }, 0).unwrap().0;
+    // (OFN_ENABLEHOOK with no hook: the Explorer-style dialog as it is;
+    // without it the item dialog, #2346.)
+    let plain = open(&ctx, &mut memory, &Request { flags: OFN_EXPLORER | OFN_ENABLEHOOK | OFN_HIDEREADONLY, ..request.clone() }, 0).unwrap().0;
     let (plain_w, plain_h) = client(&ctx, plain);
     let plain_edit = place(&ctx, controls::dialog_item_of(&ctx, plain, FILE_COMBO_ID));
 

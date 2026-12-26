@@ -1086,6 +1086,14 @@ fn first_folder(ctx: &ApiContext, request: &Request, patterns: &[String], ask: O
         .unwrap_or_else(|| "C:\\".into())
 }
 
+/// Whether GetOpenFileName / GetSaveFileName with `flags` show the item
+/// dialog (625 x 480, sizable, its place kept): Explorer-style with no
+/// hook and no template asked for; OFN_ENABLEHOOK with no hook named is
+/// the Explorer-style dialog still (filedlg2345.c, group look, #2346).
+fn shows_item(flags: u32) -> bool {
+    explorer(flags) && flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) == 0
+}
+
 /// Make the dialog (not shown yet): its window and its File name edit.
 /// With a hook or template of the program's (Explorer-style), its
 /// dialog goes inside and gets WM_INITDIALOG, then CDN_INITDONE,
@@ -1104,10 +1112,12 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         Some((listener, key, ask)) => (Some((listener, key)), Some(ask)),
         None => (None, None),
     };
-    // An item dialog (the shell's, heard by a listener) can be sized and
-    // comes up at its own size (`filedlg_place`).
-    let item = listener.is_some() && request.explorer();
-    let ask = ask.filter(|_| item);
+    // An item dialog (the shell's, heard by a listener, and
+    // GetOpenFileName's without a hook or template, #2346) can be sized
+    // and comes up at its own size (`filedlg_place`).
+    let heard = listener.is_some() && request.explorer();
+    let ask = ask.filter(|_| heard);
+    let item = heard || shows_item(flags);
     // Whose folder it opens in and keeps (`filedlg_kept`).
     let kept = request.explorer().then(|| match &ask {
         Some(ask) => ask.client.map_or(Client::Program, Client::Guid),
@@ -1117,7 +1127,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     // An item dialog's File name may hold a whole path (SetFileName):
     // the dialog opens where it would without it, and the path is what
     // is chosen.
-    let name = if item { request.file.clone() } else { file_part(&request.file).to_string() };
+    let name = if heard { request.file.clone() } else { file_part(&request.file).to_string() };
     let flags = if item { flags | OFN_ENABLESIZING } else { flags };
     // Whose client area the dialog comes up at: the owner the program
     // named, none when it named none.
@@ -2378,3 +2388,7 @@ mod layout_tests;
 #[cfg(test)]
 #[path = "filedlg_combo_tests.rs"]
 mod combo_tests;
+
+#[cfg(test)]
+#[path = "filedlg_look_tests.rs"]
+mod look_tests;
