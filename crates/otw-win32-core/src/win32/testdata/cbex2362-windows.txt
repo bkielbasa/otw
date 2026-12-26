@@ -1,0 +1,171 @@
+# Printed by scripts/windows-oracle/cbex2362.c (built without a manifest: comctl32 5.82) on Windows Server 2025 (GitHub Actions run 51935443477, 2026-12-26, x64, 96 DPI): OTW's own measurement. Of each step the lines that are no trace, and of its trace the messages the parent got ("parent ..."), as printed; round d to its extended styles, of rounds l and s the windows and a few answers.
+program cbex2362: comctl32 5.82, pointer 8 bytes, DPI 96
+round d CBS_DROPDOWN | CBS_AUTOHSCROLL: style 50000042, height 241
+  made:
+  WM_SETFONT to the comboex:
+  with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
+  with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the font: child depth 2 Edit id 77 at 3,5 224x14 style 54000080 exstyle 00000000, CBEM_GETEDITCONTROL
+  with the font: the list ComboLBox id 1000 at 0,22 246x216 style 44808111 exstyle 00000080 visible 0, GetParent #32769, owner none
+  with the font: CB_GETITEMHEIGHT -1 comboex 16 combo 16, 0 comboex 16 combo 16
+  with the font: GetComboBoxInfo of the comboex: fails, error 0
+  with the font: CB_GETCOMBOBOXINFO of the comboex: fails, error 0
+  with the font: GetComboBoxInfo of the combo: item 3,3 223x16 button 227,2 17x18 stateButton 0 hwndCombo combo hwndItem none hwndList list
+  with the font: CB_GETCOMBOBOXINFO of the combo: item 3,3 223x16 button 227,2 17x18 stateButton 0 hwndCombo combo hwndItem none hwndList list
+  with the font: GetComboBoxInfo of the edit: fails, error 0
+  CBEM_SETIMAGELIST:
+  with the images: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
+  with the images: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the images: child depth 2 Edit id 77 at 23,5 204x14 style 54000080 exstyle 00000000, CBEM_GETEDITCONTROL
+  with the images: the list ComboLBox id 1000 at 0,22 246x216 style 44808111 exstyle 00000080 visible 0, GetParent #32769, owner none
+  with the images: CB_GETITEMHEIGHT -1 comboex 16 combo 16, 0 comboex 16 combo 16
+  CBEM_INSERTITEMW alpha, image 0, selected image 1:
+      parent WM_NOTIFY CBEN_INSERTITEM id 77 from comboex: mask 37 iItem -1 iImage 0 iSelectedImage 1 iOverlay 0 iIndent 0 lParam 0: 0
+  inserting: beta 3, gamma 2, delta at 0 0
+  with four items: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "" combo empty edit empty, dropped comboex 0 combo 0, focus parent, CBEM_HASEDITCHANGED 0
+  CB_GETLBTEXTLEN 2 to the comboex:
+  CB_GETLBTEXTLEN 2: comboex 5, combo 5
+  CB_GETLBTEXT 2 to the comboex:
+  CB_GETLBTEXT 2: comboex 5 "gamma", combo 4 other
+  CB_GETITEMDATA 1 to the comboex:
+  CB_GETITEMDATA 1: comboex 0, combo big
+  CB_FINDSTRINGEXACT BETA to the comboex:
+  CB_FINDSTRINGEXACT BETA: comboex 3, combo -1
+  CB_FINDSTRING ga to the comboex:
+  CB_FINDSTRING ga: comboex 0, combo -1
+  CB_GETEDITSEL to the comboex:
+  CB_GETEDITSEL: comboex 0, combo big
+  CB_LIMITTEXT 5 to the comboex:
+  CB_LIMITTEXT 5: comboex 0, combo -1
+  the edit's EM_GETLIMITTEXT: 5
+  CB_SETCURSEL 2 to the comboex:
+          parent WM_COMMAND code 5 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex 2 combo 2, CB_GETCOUNT comboex 4 combo 4, text comboex "gamma" combo other edit the same, dropped comboex 0 combo 0, focus parent, CBEM_HASEDITCHANGED 0
+  after it: edit at 23,5 204x14
+  CB_SETCURSEL 3 to the combo:
+  after it: CB_GETCURSEL comboex 3 combo 3, CB_GETCOUNT comboex 4 combo 4, text comboex "gamma" combo other edit the same, dropped comboex 0 combo 0, focus parent, CBEM_HASEDITCHANGED 0
+  after it: edit at 23,5 204x14
+  its answer: 1
+  WM_SETTEXT typed to the comboex:
+          parent WM_COMMAND code 5 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex 3 combo 3, CB_GETCOUNT comboex 4 combo 4, text comboex "typed" combo other edit the same, dropped comboex 0 combo 0, focus parent, CBEM_HASEDITCHANGED -1
+  its answer: -1
+  WM_SETTEXT direct to the combo:
+  after it: CB_GETCURSEL comboex 3 combo 3, CB_GETCOUNT comboex 4 combo 4, text comboex "typed" combo other edit the same, dropped comboex 0 combo 0, focus parent, CBEM_HASEDITCHANGED -1
+  its answer: -1
+  CB_SELECTSTRING gamma to the comboex:
+  after it: CB_GETCURSEL comboex 3 combo 3, CB_GETCOUNT comboex 4 combo 4, text comboex "typed" combo other edit the same, dropped comboex 0 combo 0, focus parent, CBEM_HASEDITCHANGED -1
+  SetFocus(comboex):
+          parent WM_COMMAND code 3 id 77 from comboex: 0
+              parent WM_NOTIFY CBEN_BEGINEDIT id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex 3 combo 3, CB_GETCOUNT comboex 4 combo 4, text comboex "typed" combo other edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  SetFocus(parent):
+        parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged 0 iNewSelection -1 text "typed" iWhy 1: 0
+            parent WM_COMMAND code 10 id 77 from comboex: 0
+            parent WM_COMMAND code 4 id 77 from comboex: 0
+            parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged 0 iNewSelection -1 text "typed" iWhy 1: 0
+  SetFocus(combo):
+        parent WM_COMMAND code 3 id 77 from comboex: 0
+            parent WM_NOTIFY CBEN_BEGINEDIT id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "typed" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  SetFocus(edit, or the combo without one): no message
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "typed" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  WM_CHAR b to the focus:
+        parent WM_COMMAND code 5 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "b" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED -1
+  WM_CHAR e to the focus:
+        parent WM_COMMAND code 5 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "be" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED -1
+  WM_KEYDOWN VK_RETURN to the focus:
+      parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged -1 iNewSelection -1 text "be" iWhy 2: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "be" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  WM_SETTEXT beta to the edit:
+        parent WM_COMMAND code 5 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "beta" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED -1
+  WM_KEYDOWN VK_RETURN to the focus again:
+      parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged -1 iNewSelection 3 text "beta" iWhy 2: 0
+            parent WM_COMMAND code 5 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex 3 combo 3, CB_GETCOUNT comboex 4 combo 4, text comboex "beta" combo other edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  WM_KEYDOWN VK_DOWN to the focus:
+  after it: CB_GETCURSEL comboex 3 combo 3, CB_GETCOUNT comboex 4 combo 4, text comboex "beta" combo other edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  WM_CHAR x to the focus:
+        parent WM_COMMAND code 5 id 77 from comboex: 0
+  WM_KEYDOWN VK_ESCAPE to the focus:
+      parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged 0 iNewSelection -1 text "x" iWhy 3: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "x" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  WM_CHAR y to the focus, then SetFocus(parent):
+        parent WM_COMMAND code 5 id 77 from comboex: 0
+        parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged -1 iNewSelection -1 text "xy" iWhy 1: 0
+            parent WM_COMMAND code 10 id 77 from comboex: 0
+            parent WM_COMMAND code 4 id 77 from comboex: 0
+            parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged 0 iNewSelection -1 text "xy" iWhy 1: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "xy" combo empty edit the same, dropped comboex 0 combo 0, focus parent, CBEM_HASEDITCHANGED 0
+  VK_RETURN to the edit whose subclass swallows it:
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "q" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED -1
+  WM_CHAR z to the edit, the combo's subclass swallowing WM_COMMAND:
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "qz" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED -1
+  WM_CHAR z to the edit, the comboex's subclass swallowing WM_COMMAND:
+        parent WM_COMMAND code 5 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "qzz" combo empty edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED -1
+  CB_SHOWDROPDOWN 1 to the comboex:
+          parent WM_COMMAND code 7 id 77 from comboex: 0
+          parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged 0 iNewSelection -1 text "qzz" iWhy 4: 0
+              parent WM_COMMAND code 3 id 77 from comboex: 0
+                  parent WM_NOTIFY CBEN_BEGINEDIT id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "qzz" combo empty edit the same, dropped comboex 1 combo 1, focus edit, CBEM_HASEDITCHANGED 0
+  a click on the list's item 1:
+          parent WM_COMMAND code 9 id 77 from comboex: 0
+          parent WM_COMMAND code 8 id 77 from comboex: 0
+              parent WM_COMMAND code 5 id 77 from comboex: 0
+          parent WM_COMMAND code 1 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex 1 combo 1, CB_GETCOUNT comboex 4 combo 4, text comboex "alpha" combo other edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  CB_SHOWDROPDOWN 1 to the combo:
+        parent WM_COMMAND code 7 id 77 from comboex: 0
+        parent WM_NOTIFY CBEN_ENDEDITW id 77 from comboex: fChanged 0 iNewSelection 1 text "alpha" iWhy 4: 0
+  after it: CB_GETCURSEL comboex 1 combo 1, CB_GETCOUNT comboex 4 combo 4, text comboex "alpha" combo other edit the same, dropped comboex 1 combo 1, focus combo, CBEM_HASEDITCHANGED 0
+  WM_KEYDOWN VK_DOWN to the focus, the list dropped:
+                parent WM_COMMAND code 5 id 77 from comboex: 0
+            parent WM_COMMAND code 1 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex 2 combo 2, CB_GETCOUNT comboex 4 combo 4, text comboex "gamma" combo other edit the same, dropped comboex 1 combo 1, focus combo, CBEM_HASEDITCHANGED 0
+  CB_SHOWDROPDOWN 0 to the combo:
+        parent WM_COMMAND code 10 id 77 from comboex: 0
+        parent WM_COMMAND code 8 id 77 from comboex: 0
+  after it: CB_GETCURSEL comboex 2 combo 2, CB_GETCOUNT comboex 4 combo 4, text comboex "gamma" combo other edit the same, dropped comboex 0 combo 0, focus edit, CBEM_HASEDITCHANGED 0
+  CBEM_SETEXTENDEDSTYLE 0 CBES_EX_NOEDITIMAGE: answers 0, CBEM_GETEXTENDEDSTYLE 1
+  CBES_EX_NOEDITIMAGE: edit at 23,5 204x14
+  CBEM_SETEXTENDEDSTYLE 0 CBES_EX_NOEDITIMAGEINDENT: answers 1, CBEM_GETEXTENDEDSTYLE 2
+  CBES_EX_NOEDITIMAGEINDENT: edit at 3,5 224x14
+  CBEM_SETEXTENDEDSTYLE 0 CBES_EX_PATHWORDBREAKPROC: answers 2, CBEM_GETEXTENDEDSTYLE 4
+  CBES_EX_PATHWORDBREAKPROC: edit at 23,5 204x14
+  CBEM_SETEXTENDEDSTYLE 0 CBES_EX_NOSIZELIMIT: answers 4, CBEM_GETEXTENDEDSTYLE 8
+  CBES_EX_NOSIZELIMIT: edit at 23,5 204x14
+  CBEM_SETEXTENDEDSTYLE 0 CBES_EX_CASESENSITIVE: answers 8, CBEM_GETEXTENDEDSTYLE 10
+  CBES_EX_CASESENSITIVE: edit at 23,5 204x14
+  CBEM_SETEXTENDEDSTYLE mask CBES_EX_NOEDITIMAGE, 0: answers 10, CBEM_GETEXTENDEDSTYLE 10
+  no extended style: edit at 23,5 204x14
+  its answer: 0
+  CB_SETITEMDATA 1 77 to the comboex:
+  CB_GETITEMDATA 1 to the comboex:
+  CB_GETITEMDATA 1: comboex 77, combo big
+round l CBS_DROPDOWNLIST: style 50000003, height 241
+  with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the font: GetComboBoxInfo of the comboex: fails, error 0
+  with the font: GetComboBoxInfo of the combo: item 3,3 223x16 button 227,2 17x18 stateButton 0 hwndCombo combo hwndItem none hwndList list
+  with the images: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  with the images: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with four items: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "" combo empty edit none, dropped comboex 0 combo 0, focus none, CBEM_HASEDITCHANGED 0
+  CB_GETLBTEXT 2: comboex 5 "gamma", combo 4 other
+  CB_FINDSTRING ga: comboex 0, combo -1
+  CB_SETCURSEL 2 to the comboex:
+  after it: CB_GETCURSEL comboex 2 combo 2, CB_GETCOUNT comboex 4 combo 4, text comboex "" combo other edit none, dropped comboex 0 combo 0, focus none, CBEM_HASEDITCHANGED 0
+round s CBS_SIMPLE: style 50000001, height 120
+  with the font: ComboBoxEx32 id 77 at 10,10 246x117 client 246x117 style 50000001 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  with the font: child depth 1 ComboBox id 77 at 0,0 246x117 style 56000411 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the font: child depth 2 ComboLBox id 1000 at 0,22 246x95 style 54008111 exstyle 00000200, the list
+  with the font: child depth 2 Edit id 1001 at 3,3 240x16 style 50000300 exstyle 00000000
+  with the font: GetComboBoxInfo of the comboex: fails, error 0
+  with the font: GetComboBoxInfo of the combo: item 3,3 240x16 button 0,0 0x0 stateButton 8000 hwndCombo combo hwndItem edit hwndList list
+  with four items: CB_GETCURSEL comboex -1 combo -1, CB_GETCOUNT comboex 4 combo 4, text comboex "" combo empty edit none, dropped comboex 1 combo 1, focus none, CBEM_HASEDITCHANGED 0
+  CB_GETLBTEXT 2: comboex 5 "gamma", combo 4 other
+  CB_FINDSTRING ga: comboex 0, combo -1

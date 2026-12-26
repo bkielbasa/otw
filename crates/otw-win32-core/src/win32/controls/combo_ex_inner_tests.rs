@@ -122,11 +122,11 @@ fn a_drop_down_list_comboex_holds_a_combobox_and_no_edit() {
     }
 }
 
-/// The ComboBox passes the combo box's messages on to the control: the
-/// text set and asked through it, CB_GETCOUNT, CB_SETCURSEL; the pointer
-/// goes through it (HTTRANSPARENT).
+/// The ComboBox is the combo box that works (#2362): an item inserted in
+/// the control is one of its list's, CB_GETCOUNT and CB_SETCURSEL sent to
+/// it are the control's count and selection.
 #[test]
-fn the_inner_combobox_passes_the_combos_messages_on() {
+fn the_inner_combobox_is_the_combo_box() {
     let (ctx, mut memory) = made(4, 0x0001_0042);
     let inner = inner_of(&ctx, EX);
     assert_ne!(inner, 0);
@@ -138,28 +138,36 @@ fn the_inner_combobox_passes_the_combos_messages_on() {
         memory.write_u32(item + offset, value);
     }
     assert_eq!(combo_ex_proc(&ctx, &mut memory, EX, 0x040B, 0, item), 0);
-    assert_eq!(combo_proc(&ctx, &mut memory, inner, 0x0146, 0, 0), 1, "CB_GETCOUNT through the ComboBox");
-    assert_eq!(combo_proc(&ctx, &mut memory, inner, 0x014E, 0, 0), 0, "CB_SETCURSEL through the ComboBox");
+    assert_eq!(combo_proc(&ctx, &mut memory, inner, 0x0146, 0, 0), 1, "CB_GETCOUNT of the ComboBox");
+    assert_eq!(combo_proc(&ctx, &mut memory, inner, 0x014E, 0, 0), 0, "CB_SETCURSEL of the ComboBox");
     assert_eq!(combo_ex_proc(&ctx, &mut memory, EX, 0x0147, 0, 0), 0, "the control's selection");
-    assert_eq!(combo_proc(&ctx, &mut memory, inner, 0x0084, 0, 0), user::HTTRANSPARENT as u32, "WM_NCHITTEST");
-    assert!(!ctx.shared.borrow().gui.window(inner).unwrap().combo, "it has no list of its own");
-    assert_eq!(ctx.shared.borrow().gui.window(inner).unwrap().control.combo_list, 0);
+    let list = ctx.shared.borrow().gui.window(inner).unwrap().control.combo_list;
+    assert!(list != 0 && list != inner, "the list is the ComboBox's own");
+    assert_eq!(ctx.shared.borrow().gui.window(EX).unwrap().control.combo_list, list, "and the control knows it");
 }
 
-/// A CBS_SIMPLE ComboBoxEx32 is the combo box itself, as before.
+/// A CBS_SIMPLE ComboBoxEx32 holds a CBS_SIMPLE ComboBox, and no Edit of
+/// its own (#2362).
 #[test]
-fn a_simple_comboex_holds_no_combobox() {
+fn a_simple_comboex_holds_a_simple_combobox() {
     let (ctx, mut memory) = made(4, 0x0000_0001);
-    assert_eq!(inner_of(&ctx, EX), 0);
-    assert_eq!(combo_ex_proc(&ctx, &mut memory, EX, 0x0406, 0, 0), EX);
+    let inner = inner_of(&ctx, EX);
+    assert_ne!(inner, 0);
+    assert_eq!(combo_ex_proc(&ctx, &mut memory, EX, 0x0406, 0, 0), inner);
+    assert_eq!(combo_ex_proc(&ctx, &mut memory, EX, 0x0407, 0, 0), 0, "CBEM_GETEDITCONTROL");
+    assert_eq!(ctx.shared.borrow().gui.window(inner).unwrap().style & 0xFFFF, 0x0411);
 }
 
-/// The field's height from the font's cell, and the Edit's place.
+/// The field's height from the font's cell, and the Edit's place in
+/// version 5.82 and in version 6.
 #[test]
 fn the_field_and_the_edit_are_windows() {
     assert_eq!((field_height(13), field_height(16), field_height(20)), (16, 18, 22));
-    assert_eq!(edit_rect(246, 16, 16, 0), Rect::sized(3, 5, 224, 14));
-    assert_eq!(edit_rect(246, 18, 18, 0), Rect::sized(3, 5, 224, 16));
-    assert_eq!(edit_rect(296, 20, 16, 0), Rect::sized(3, 9, 274, 14));
-    assert_eq!(edit_rect(300, 16, 16, 20), Rect::sized(23, 5, 258, 14), "right of an image list's images");
+    assert_eq!(edit_rect(246, 16, 13, 0, false), Rect::sized(3, 5, 224, 14));
+    assert_eq!(edit_rect(246, 18, 16, 0, false), Rect::sized(3, 5, 224, 16));
+    assert_eq!(edit_rect(296, 20, 13, 0, false), Rect::sized(3, 9, 274, 14));
+    assert_eq!(edit_rect(300, 16, 13, 20, false), Rect::sized(23, 5, 258, 14), "right of an image list's images");
+    assert_eq!(edit_rect(246, 16, 13, 0, true), Rect::sized(4, 5, 222, 13));
+    assert_eq!(edit_rect(246, 16, 13, 20, true), Rect::sized(24, 5, 202, 13));
+    assert_eq!(edit_rect(296, 20, 13, 0, true), Rect::sized(4, 7, 272, 13));
 }

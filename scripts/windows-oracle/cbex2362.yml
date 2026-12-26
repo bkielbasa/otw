@@ -1,0 +1,49 @@
+# Which window of a ComboBoxEx32 (the control, its ComboBox, its Edit, its list) gets and sends which message, comctl32 5.82 and 6 (#2362).
+name: cbex2362
+on:
+  push:
+    branches: [ci-2362]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = 'user32.lib', 'gdi32.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT cbex2362.c @libs /Febin/cbex2362.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DCP_V6 cbex2362.c @libs /Febin/cbex2362v6.exe /link /MANIFEST:EMBED
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = (Resolve-Path bin).Path
+          $out = (Resolve-Path out).Path
+          cmd /c "$bin\cbex2362.exe > $out\cbex2362.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content "$out\cbex2362.txt"
+          cmd /c "$bin\cbex2362v6.exe > $out\cbex2362v6.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content "$out\cbex2362v6.txt"
+          # (Messages that may end the program: each in a run of its own.)
+          foreach ($exe in 'cbex2362', 'cbex2362v6') {
+            foreach ($risk in 'addstring-comboex', 'insertstring-comboex', 'deletestring-combo', 'resetcontent-combo', 'addstring-combo', 'setitemdata-combo') {
+              cmd /c "$bin\$exe.exe $risk >> $out\$exe-risks.txt 2>&1"
+              "exit=$LASTEXITCODE" | Add-Content "$out\$exe-risks.txt"
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cbex2362-${{ matrix.os }}
+          path: scripts/windows-oracle/out

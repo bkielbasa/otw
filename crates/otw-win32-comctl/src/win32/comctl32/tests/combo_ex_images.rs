@@ -200,9 +200,20 @@ fn boxes(ctx: &ApiContext, hwnd: u32, area: (i32, i32, i32, i32)) -> Vec<(usize,
     out
 }
 
+/// The ComboBox a ComboBoxEx32 holds (#2362): it draws the field, and
+/// the list is its.
+fn inner_of(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
+    let shared = ctx.shared.borrow();
+    let is_ex = shared.gui.window(hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32"));
+    shared.gui.windows.iter().find(|w| is_ex && w.parent == hwnd && w.class.eq_ignore_ascii_case("ComboBox")).map(|w| w.hwnd)
+}
+
+/// `hwnd` painted, and a ComboBoxEx32's ComboBox after it.
 fn paint(ctx: &ApiContext, memory: &mut Parent, hwnd: u32) {
-    user::invalidate(&mut ctx.shared.borrow_mut().gui, hwnd, None, true, false);
-    send(ctx, memory, hwnd, 0x000F, 0, 0);
+    for window in [Some(hwnd), inner_of(ctx, hwnd)].into_iter().flatten() {
+        user::invalidate(&mut ctx.shared.borrow_mut().gui, window, None, true, false);
+        send(ctx, memory, window, 0x000F, 0, 0);
+    }
 }
 
 fn edit_rect(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
@@ -386,7 +397,8 @@ fn the_dropped_list_draws_each_rows_image_at_its_indent_and_the_selected_rows_se
         add_probe_items(&ctx, &mut memory, hwnd);
         send(&ctx, &mut memory, hwnd, 0x014E, 1, 0);
         send(&ctx, &mut memory, hwnd, 0x014F, 1, 0);
-        let drop_list = ctx.shared.borrow().gui.windows.iter().find(|w| w.control.combo_of == hwnd && w.class.eq_ignore_ascii_case("ComboLBox")).map(|w| w.hwnd).unwrap();
+        let inner = inner_of(&ctx, hwnd).unwrap();
+        let drop_list = ctx.shared.borrow().gui.windows.iter().find(|w| w.control.combo_of == inner && w.class.eq_ignore_ascii_case("ComboLBox")).map(|w| w.hwnd).unwrap();
         let rows = send(&ctx, &mut memory, drop_list, 0x01A1, 0, 0) as i32; // LB_GETITEMHEIGHT
         assert_eq!(rows, 16, "{ptr}: as high as an image");
         paint(&ctx, &mut memory, drop_list);

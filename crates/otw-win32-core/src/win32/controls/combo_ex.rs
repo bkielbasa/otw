@@ -5,6 +5,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::combo_ex_inner::tell;
 use super::*;
 
 /// Whether windows of class `name` are combo boxes (ComboBoxEx32 is one,
@@ -46,9 +47,179 @@ pub fn notifies_wide(ctx: &ApiContext, parent: u32) -> bool {
     false
 }
 
+const CBENF_KILLFOCUS: u32 = 1;
+const CBENF_RETURN: u32 = 2;
+const CBENF_ESCAPE: u32 = 3;
+const CBENF_DROPDOWN: u32 = 4;
+
+/// The item whose text the control's Edit holds (-1: none): whatever the
+/// letters' case, unless CBES_EX_CASESENSITIVE.
+fn typed_item(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let exact = super::combo_ex_images::flags(ctx, hwnd, |f| f.style) & super::combo_ex_inner::CBES_EX_CASESENSITIVE != 0;
+    let fold = |units: Vec<u16>| if exact { units } else { String::from_utf16_lossy(&units).to_lowercase().encode_utf16().collect() };
+    let shared = ctx.shared.borrow();
+    let text = match shared.gui.window(edit_of(ctx, hwnd)) {
+        Some(edit) => fold(edit_units(edit)),
+        None => return -1,
+    };
+    shared.gui.window(list_of(ctx, hwnd)).and_then(|w| w.control.items.iter().position(|item| fold(item_units(item)) == text)).map_or(-1, |at| at as i32)
+}
+
+/// The Edit's text ends being typed (#2362, cbex2362.c): the parent hears
+/// CBEN_ENDEDIT with whether it changed since CBEN_BEGINEDIT and the item
+/// that has that text, and the next focus in the Edit begins anew (not
+/// after the list dropped with an item selected).
+fn end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, why: u32, changed: bool) -> i32 {
+    let selection = if why == CBENF_ESCAPE { -1 } else { typed_item(ctx, hwnd) };
+    super::combo_ex_images::flags(ctx, hwnd, |f| {
+        f.changed = false;
+        f.editing = why == CBENF_DROPDOWN && selection >= 0 && f.editing;
+    });
+    combo_ex_end_edit(ctx, memory, hwnd, why, changed, selection);
+    selection
+}
+
+/// What the control's Edit told its ComboBox (WM_COMMAND `code`), taken
+/// by the control as Windows' takes it there (#2362, cbex2362.c):
+/// EN_CHANGE is CBN_EDITCHANGE from the control to its parent (also when
+/// the control set the text itself), and CBEM_HASEDITCHANGED from then
+/// on; EN_SETFOCUS selects the text whole and is CBEN_BEGINEDIT; with
+/// EN_KILLFOCUS (the focus gone elsewhere than its ComboBox) the parent
+/// hears CBEN_ENDEDIT (CBENF_KILLFOCUS), a selection whose text it is not
+/// goes, and the ComboBox is told the focus left.
+pub(super) fn edit_says(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32) {
+    let (inner, edit) = (super::combo_ex_inner::inner_of(ctx, hwnd), edit_of(ctx, hwnd));
+    match code {
+        EN_CHANGE => {
+            super::combo_ex_images::flags(ctx, hwnd, |f| f.changed = true);
+            notify_parent(ctx, memory, hwnd, CBN_EDITCHANGE);
+        }
+        EN_SETFOCUS => {
+            send(ctx, memory, edit, 0x00B1, 0, 0);
+            send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
+            // (A typing begun has not changed the text yet.)
+            if !super::combo_ex_images::flags(ctx, hwnd, |f| {
+                f.focus = true;
+                f.changed &= f.editing;
+                core::mem::replace(&mut f.editing, true)
+            }) {
+                notify_code(ctx, memory, hwnd, -804);
+            }
+        }
+        EN_KILLFOCUS => {
+            let now = ctx.shared.borrow().gui.focus_hwnd;
+            if now == inner {
+                return;
+            }
+            let changed = super::combo_ex_images::flags(ctx, hwnd, |f| f.changed);
+            let typed = end_edit(ctx, memory, hwnd, CBENF_KILLFOCUS, changed);
+            let selected = tell(ctx, memory, inner,0x0147, 0, 0) as i32;
+            if selected >= 0 && selected != typed {
+                tell(ctx, memory, inner,0x014E, u32::MAX, 0);
+            }
+            tell(ctx, memory, inner,WM_KILLFOCUS, now, 0);
+        }
+        _ => {}
+    }
+}
+
+/// WM_NOTIFY `code` with a plain NMHDR from the control to its parent.
+fn notify_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: i32) {
+    let Some((parent, id)) = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.parent != 0).map(|w| (w.parent, w.id)) else { return };
+    let size = crate::win32::x64::NMHDR.size(memory.ptr_size() == 8);
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return;
+    }
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, code as u32].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    send(ctx, memory, parent, 0x004E, id, block);
+    user::free_scratch(ctx, block);
+}
+
+/// The control's Edit shows the selected item's text, selected whole, as
+/// Windows' control sets it (WM_SETTEXT, EM_SETSEL 0 0, EM_SETSEL 0 -1;
+/// the parent hears CBN_EDITCHANGE of it, CBEM_HASEDITCHANGED does not).
+fn show_selected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let (list, edit) = (list_of(ctx, hwnd), edit_of(ctx, hwnd));
+    if edit == 0 {
+        return;
+    }
+    let units = ctx.shared.borrow().gui.window(list).and_then(|w| usize::try_from(w.control.selected).ok().and_then(|at| w.control.items.get(at)).map(item_units)).unwrap_or_default();
+    let ansi = crate::win32::unicode::ansi_per_unit(&units);
+    let buffer = user::scratch(ctx, ansi.len() as u32 + 1);
+    if buffer != 0 {
+        let _ = write_cstr(memory, buffer, &ansi);
+        crate::win32::unicode::with_text(ctx, &ansi, &units, || send(ctx, memory, edit, WM_SETTEXT, 0, buffer));
+        user::free_scratch(ctx, buffer);
+    }
+    send(ctx, memory, edit, 0x00B1, 0, 0);
+    send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
+    super::combo_ex_images::flags(ctx, hwnd, |f| f.changed = false);
+}
+
+/// What the control's ComboBox told it (WM_COMMAND CBN_`code`): the
+/// control's parent hears each from the control, with its id (#2362,
+/// cbex2362.c). The focus the ComboBox got goes on to the Edit
+/// (CBN_SETFOCUS, CBN_CLOSEUP); as the list drops the typing ends
+/// (CBEN_ENDEDIT, CBENF_DROPDOWN, fChanged 0) and the ComboBox has the
+/// focus; an item chosen is the Edit's text before the parent hears
+/// CBN_SELCHANGE; with CBN_KILLFOCUS a second CBEN_ENDEDIT (fChanged 0).
+fn combo_says(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inner: u32, code: u32) {
+    let edit = edit_of(ctx, hwnd);
+    if code == CBN_SELCHANGE {
+        show_selected(ctx, memory, hwnd);
+    }
+    notify_parent(ctx, memory, hwnd, code);
+    if edit == 0 || !user::is_window(ctx, edit) {
+        return;
+    }
+    match code {
+        super::combo::CBN_SETFOCUS | CBN_CLOSEUP => {
+            set_focus(ctx, memory, edit);
+        }
+        CBN_DROPDOWN => {
+            // (With no item of the Edit's text the ComboBox tells of the
+            // focus it gets, CBN_SETFOCUS, which gives it back to the
+            // Edit and begins anew; with one it keeps the focus quietly:
+            // fitted to cbex2362.c's two drops, not to a rule known.)
+            if end_edit(ctx, memory, hwnd, CBENF_DROPDOWN, false) < 0 {
+                super::combo_ex_inner::has_focus(ctx, inner, false);
+            }
+            set_focus(ctx, memory, inner);
+        }
+        super::combo::CBN_KILLFOCUS => {
+            end_edit(ctx, memory, hwnd, CBENF_KILLFOCUS, false);
+        }
+        _ => {}
+    }
+}
+
+/// A message of the combo box's with a text or an item's data, answered
+/// by the control from what its ComboBox's list keeps (the texts are
+/// there in OTW; Windows' control keeps them itself).
+fn of_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, msg: u32, lb: u32, wparam: u32, lparam: u32) -> u32 {
+    if list == 0 {
+        return u32::MAX;
+    }
+    let (whole_wparam, whole_lparam) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
+    let whole = [u64::from(lb), whole_wparam, whole_lparam];
+    let strings = |on: bool| {
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(list) {
+            w.style = if on { w.style | super::combo::LBS_HASSTRINGS } else { w.style & !super::combo::LBS_HASSTRINGS };
+        }
+    };
+    strings(true);
+    let result = crate::win32::x64::with_whole(ctx, &whole, || listbox_proc(ctx, memory, list, lb, wparam, lparam));
+    strings(false);
+    result
+}
+
 /// Send CBEN_ENDEDITA/W (NMCBEENDEDIT: NMHDR, fChanged, iNewSelection,
 /// szText[260], iWhy) to the parent, in its character set.
-fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, why: u32) {
+fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, why: u32, changed: bool, selection: i32) {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(w) if w.parent != 0 => (w.parent, w.id),
         _ => return,
@@ -69,8 +240,9 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     for (field, value) in [hwnd, id, code].into_iter().enumerate() {
         nmhdr.set(memory, field, value);
     }
-    let _ = memory.write_u32(block + header, 1); // fChanged
-    let _ = memory.write_u32(block + header + 4, u32::MAX); // iNewSelection: typed
+    // fChanged (all ones for TRUE, as Windows' says it), iNewSelection.
+    let _ = memory.write_u32(block + header, if changed { u32::MAX } else { 0 });
+    let _ = memory.write_u32(block + header + 4, selection as u32);
     let mut text = text;
     text.truncate(chars as usize - 1);
     let at = block + header + 8;
@@ -84,13 +256,23 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     user::free_scratch(ctx, block);
 }
 
-/// The extended combo box (`ComboBoxEx32`): a combo box (its own edit
-/// field, which CBEM_GETEDITCONTROL hands out) taking COMBOBOXEXITEMs.
-/// Its items' images: `combo_ex_images` (#2214).
+/// The extended combo box (`ComboBoxEx32`): the window round a ComboBox
+/// that is the combo box (`combo_ex_inner`, #2362), taking
+/// COMBOBOXEXITEMs, with an Edit of its own in that ComboBox when it is
+/// a CBS_DROPDOWN one (CBEM_GETEDITCONTROL). Its items' images:
+/// `combo_ex_images` (#2214).
 pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    ensure_combo_parts(ctx, memory, hwnd, msg);
-    // (Its items are its list window's, #861.)
-    let list = list_of(ctx, hwnd);
+    super::combo_ex_inner::ensure(ctx, memory, hwnd, msg);
+    let inner = super::combo_ex_inner::inner_of(ctx, hwnd);
+    // (Its items are its ComboBox's list window's, #861.)
+    let list = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.control.combo_list);
+    let edit = edit_of(ctx, hwnd);
+    // (A message passed on to the ComboBox, sent, its parameters whole.)
+    let pass = |memory: &mut dyn GuestMemory, to: u32, msg_out: u32| {
+        let (whole_wparam, whole_lparam) = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam);
+        let whole = [u64::from(msg_out), whole_wparam, whole_lparam];
+        crate::win32::x64::with_whole(ctx, &whole, || tell(ctx, memory, to, msg_out, wparam, lparam))
+    };
     // (The COMBOBOXEXITEM whole, its pointer-sized fields whole: a 64-bit
     // program's above 4 GiB, its lParam all of it, #2082. x64 offsets:
     // mask 0, iItem 8, pszText 16, cchTextMax 24, lParam 48; 56 bytes.)
@@ -98,14 +280,10 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     let whole = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at).get(memory, index);
     let field = |memory: &mut dyn GuestMemory, index: usize| whole(memory, index) as u32;
     match msg {
-        // CBEM_GETCOMBOCONTROL: the ComboBox it holds (#2343; a
-        // CBS_SIMPLE one's the control itself); CBEM_GETEDITCONTROL: its
-        // edit (#861).
-        0x0406 => match super::combo_ex_inner::inner_of(ctx, hwnd) {
-            0 => hwnd,
-            inner => inner,
-        },
-        0x0407 => edit_of(ctx, hwnd),
+        // CBEM_GETCOMBOCONTROL: the ComboBox it holds (#2343);
+        // CBEM_GETEDITCONTROL: its Edit (a CBS_DROPDOWN one's; none else).
+        0x0406 => inner,
+        0x0407 => edit,
         // CBEM_INSERTITEMA/W: the text, at iItem (-1: the end).
         0x0401 | 0x040B => {
             let wide = msg == 0x040B;
@@ -128,19 +306,20 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let (text, data, wide_text) = list_item(units, data);
             let mask = field(memory, 0);
             let images = super::combo_ex_images::ExItem::default().merged(mask, [4, 5, 6, 7].map(|i| field(memory, i) as i32));
-            let at = {
-                let mut shared = ctx.shared.borrow_mut();
-                let Some(w) = shared.gui.window_mut(list) else { return u32::MAX };
-                let at = if index < 0 { w.control.items.len() } else { (index as usize).min(w.control.items.len()) };
-                w.control.items.insert(at, (text, data, wide_text));
-                lb_insert_row(w, at, 0);
-                at
-            };
+            // (CB_INSERTSTRING to its ComboBox, as Windows' control sends
+            // it; the item's text is kept with it there.)
+            let at = tell(ctx, memory, inner,0x014A, index as u32, 0);
+            match ctx.shared.borrow_mut().gui.window_mut(list).and_then(|w| w.control.items.get_mut(at as usize)) {
+                Some(item) => *item = (text, data, wide_text),
+                None => return u32::MAX,
+            }
+            let at = at as usize;
             // (Its images, and CBEN_INSERTITEM: the item as given, iItem
             // where it went, #2214.)
             super::combo_ex_images::insert(ctx, hwnd, at, images);
-            super::combo_ex_images::notify_inserted(ctx, memory, hwnd, mask, at as i32, images, data);
-            redraw(ctx, hwnd);
+            // (iItem as it was given, -1 for the end: cbex2362.c.)
+            super::combo_ex_images::notify_inserted(ctx, memory, hwnd, mask, if index < 0 { index } else { at as i32 }, images, data);
+            redraw(ctx, inner);
             at as u32
         }
         // CBEM_GETITEMA/W: the text of iItem (-1: the edit field's).
@@ -173,7 +352,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
             // (UTF-16 whole for CBEM_GETITEMW, #677.)
             let units = if index < 0 {
-                combo_field_text(ctx, memory, hwnd).1
+                combo_field_text(ctx, memory, if edit != 0 { hwnd } else { inner }).1
             } else {
                 ctx.shared
                     .borrow()
@@ -211,7 +390,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let fields = [4, 5, 6, 7].map(|i| field(memory, i) as i32);
             super::combo_ex_images::set(ctx, hwnd, index, mask, fields);
             if index < 0 {
-                redraw(ctx, hwnd);
+                redraw(ctx, inner);
             }
             let mut shared = ctx.shared.borrow_mut();
             let Some(item) = shared.gui.window_mut(list).and_then(|w| w.control.items.get_mut(usize::try_from(index).ok()?)) else { return 0 };
@@ -222,49 +401,168 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 item.1 = data;
             }
             drop(shared);
-            redraw(ctx, hwnd);
+            redraw(ctx, inner);
             1
         }
         // CBEM_SETIMAGELIST: the images its items draw (the one before
         // answered); CBEM_GETIMAGELIST (#2214).
         0x0402 => super::combo_ex_images::set_image_list(ctx, memory, hwnd, lparam),
         0x0403 => super::combo_ex_images::image_list(ctx, hwnd),
-        // CBEM_DELETEITEM (CB_DELETESTRING): CBEN_DELETEITEM with the
-        // item's lParam, then its images go with it.
-        0x0144 => {
-            let data = ctx.shared.borrow().gui.window(list).and_then(|w| w.control.items.get(wparam as usize).map(|i| i.1));
-            let result = combo_proc(ctx, memory, hwnd, msg, wparam, lparam);
-            if let Some(data) = data {
-                super::combo_ex_images::remove(ctx, hwnd, wparam as usize);
-                super::combo_ex_images::notify_deleted(ctx, memory, hwnd, wparam as i32, data);
-            }
-            result
-        }
-        // CB_RESETCONTENT
-        0x014B => {
-            super::combo_ex_images::clear(ctx, hwnd);
-            combo_proc(ctx, memory, hwnd, msg, wparam, lparam)
-        }
         user::WM_NCDESTROY => {
             super::combo_ex_images::forget(ctx, hwnd);
-            combo_proc(ctx, memory, hwnd, msg, wparam, lparam)
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
-        // CBEM_SETEXSTYLE/SETEXTENDEDSTYLE, CBEM_GETEXSTYLE,
-        // CBEM_HASEDITCHANGED, CCM_SETUNICODEFORMAT, CCM_SETWINDOWTHEME:
-        // accepted (nothing before).
-        0x0408 | 0x040E | 0x0409 | 0x040A | 0x2005 | 0x200B => 0,
+        // CBEM_SETEXSTYLE/SETEXTENDEDSTYLE: the bits of the mask (wParam;
+        // 0: all of them) as lParam has them, the style before answered;
+        // the Edit takes its place again. CBEM_GETEXTENDEDSTYLE.
+        0x0408 | 0x040E => {
+            let before = super::combo_ex_images::flags(ctx, hwnd, |f| {
+                let before = f.style;
+                f.style = if wparam == 0 { lparam } else { before & !wparam | lparam & wparam };
+                before
+            });
+            super::combo_ex_inner::place_edit(ctx, memory, hwnd);
+            redraw(ctx, inner);
+            before
+        }
+        0x0409 => super::combo_ex_images::flags(ctx, hwnd, |f| f.style),
+        // CBEM_HASEDITCHANGED: all ones once the Edit's text changed.
+        0x040A => {
+            if super::combo_ex_images::flags(ctx, hwnd, |f| f.changed) {
+                u32::MAX
+            } else {
+                0
+            }
+        }
+        // CCM_SETUNICODEFORMAT, CCM_SETWINDOWTHEME: accepted.
+        0x2005 | 0x200B => 0,
         // CCM_GETUNICODEFORMAT
         0x2006 => 1,
-        // Enter in the edit field ends editing: CBEN_ENDEDIT tells the
-        // parent the text (7-Zip goes to the path typed).
-        WM_KEYDOWN if wparam == 0x0D => {
-            combo_ex_end_edit(ctx, memory, hwnd, 2); // CBENF_RETURN
+        // Its Edit's keys (the Edit hands them over: `edit_proc`).
+        // Return ends the typing: CBEN_ENDEDIT (CBENF_RETURN) tells the
+        // parent the text (7-Zip goes to the path typed), and an item
+        // with that text is selected (CB_SETCURSEL to the control).
+        // Escape: CBEN_ENDEDIT (CBENF_ESCAPE, fChanged 0, no item) and
+        // the selection goes. The others are the ComboBox's.
+        WM_KEYDOWN if wparam == 0x0D && edit != 0 => {
+            let changed = super::combo_ex_images::flags(ctx, hwnd, |f| f.changed);
+            let typed = end_edit(ctx, memory, hwnd, CBENF_RETURN, changed);
+            if typed >= 0 && user::is_window(ctx, hwnd) {
+                send(ctx, memory, hwnd, 0x014E, typed as u32, 0);
+            }
+            1
+        }
+        WM_KEYDOWN if wparam == 0x1B && edit != 0 => {
+            end_edit(ctx, memory, hwnd, CBENF_ESCAPE, false);
+            if user::is_window(ctx, inner) && tell(ctx, memory, inner,0x0147, 0, 0) != u32::MAX {
+                tell(ctx, memory, inner,0x014E, u32::MAX, 0);
+            }
+            1
+        }
+        WM_KEYDOWN | WM_CHAR => tell(ctx, memory, inner,msg, wparam, lparam),
+        // What its ComboBox tells it.
+        WM_COMMAND if lparam == inner && inner != 0 => {
+            combo_says(ctx, memory, hwnd, inner, wparam >> 16);
             0
         }
-        _ => combo_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        // CB_ADDSTRING, CB_INSERTSTRING, CB_FINDSTRING: not the
+        // control's (0, nothing added).
+        0x0143 | 0x014A | 0x014C => 0,
+        // The items' texts and data are the control's: CB_GETLBTEXT,
+        // CB_GETLBTEXTLEN, CB_FINDSTRINGEXACT, CB_GETITEMDATA,
+        // CB_SETITEMDATA.
+        0x0148 => of_items(ctx, memory, list, msg, 0x0189, wparam, lparam),
+        0x0149 => of_items(ctx, memory, list, msg, 0x018A, wparam, lparam),
+        0x0158 => of_items(ctx, memory, list, msg, 0x01A2, wparam, lparam),
+        0x0150 => of_items(ctx, memory, list, msg, 0x0199, wparam, lparam),
+        // (CB_SETITEMDATA of an item there is: 0.)
+        0x0151 => match of_items(ctx, memory, list, msg, 0x019A, wparam, lparam) {
+            u32::MAX => u32::MAX,
+            _ => 0,
+        },
+        // CB_SETCURSEL: its ComboBox's, and the Edit shows the item.
+        0x014E => {
+            let result = tell(ctx, memory, inner,msg, wparam, lparam);
+            show_selected(ctx, memory, hwnd);
+            result
+        }
+        // CB_SETITEMHEIGHT: its ComboBox's; the control is as high as
+        // the field, the Edit in its place.
+        0x0153 => {
+            let result = tell(ctx, memory, inner,msg, wparam, lparam);
+            super::combo_ex_inner::follow(ctx, memory, hwnd);
+            super::combo_ex_inner::place_edit(ctx, memory, hwnd);
+            result
+        }
+        // The text is its Edit's (CB_GETEDITSEL, CB_LIMITTEXT and
+        // CB_SETEDITSEL as EM_GETSEL, EM_LIMITTEXT and EM_SETSEL); a
+        // CBS_DROPDOWNLIST and a CBS_SIMPLE control have none (WM_SETTEXT
+        // is CB_ERR).
+        WM_SETTEXT | WM_GETTEXT | WM_GETTEXTLENGTH if edit != 0 => pass(memory, edit, msg),
+        WM_SETTEXT => u32::MAX,
+        WM_GETTEXT => {
+            if wparam != 0 {
+                let _ = crate::win32::write_cstr_at(memory, crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1, &[]);
+                crate::win32::unicode::wide_reply(ctx, &[], &[]);
+            }
+            0
+        }
+        WM_GETTEXTLENGTH => 0,
+        0x0140 if edit != 0 => pass(memory, edit, 0x00B0),
+        0x0141 => {
+            if edit != 0 {
+                send(ctx, memory, edit, 0x00C5, wparam, 0);
+            }
+            0
+        }
+        0x0142 if edit != 0 => {
+            let end = |value: u32| if value == 0xFFFF { u32::MAX } else { value };
+            send(ctx, memory, edit, 0x00B1, end(lparam & 0xFFFF), end(lparam >> 16));
+            1
+        }
+        // The other messages of a combo box, and the font it answers,
+        // are its ComboBox's.
+        0x0140..=0x0163 | 0x1701 | 0x1702 | 0x0031 => pass(memory, inner, msg),
+        WM_SETFONT => {
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            tell(ctx, memory, inner,msg, wparam, lparam);
+            if edit != 0 {
+                send(ctx, memory, edit, msg, wparam, lparam);
+            }
+            super::combo_ex_inner::layout(ctx, memory, hwnd);
+            0
+        }
+        user::WM_SIZE => {
+            super::combo_ex_inner::follow(ctx, memory, hwnd);
+            super::combo_ex_inner::place_edit(ctx, memory, hwnd);
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // Its ComboBox and Edit are enabled and disabled with it.
+        WM_ENABLE => {
+            for part in [inner, edit] {
+                if part != 0 {
+                    user::enable_window(ctx, memory, part, wparam != 0);
+                }
+            }
+            0
+        }
+        // The focus is its ComboBox's (which hands it to the Edit).
+        WM_SETFOCUS => {
+            set_focus(ctx, memory, inner);
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_GETDLGCODE => 0x1 | 0x80,
+        // (Its WS_VISIBLE stays, #2303, vis2303.c `controls`.)
+        crate::win32::user::WM_SETREDRAW => 0,
+        _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }
 
 pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
     w.combo || is_combo_class(&w.class)
 }
+
+#[cfg(test)]
+#[path = "combo_ex_messages_tests.rs"]
+mod tests;

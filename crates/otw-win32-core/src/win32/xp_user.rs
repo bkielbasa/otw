@@ -1010,7 +1010,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let combo = {
                 let shared = ctx.shared.borrow();
                 // (Its list window, there from its first message: #861.)
-                shared.gui.window(args[0]).map(|w| (w.width, w.height, w.style, w.control.combo_edit, w.control.combo_list))
+                // (A ComboBoxEx32 answers none, its ComboBox does; nor does
+                // a window that is no combo box, #2362.)
+                shared.gui.window(args[0]).filter(|w| crate::win32::controls::is_combo_window(w) && !w.class.eq_ignore_ascii_case("ComboBoxEx32")).map(|w| (w.width, w.height, w.style, w.control.combo_edit, w.control.combo_list))
             };
             let Some((w, h, style, edit, list)) = combo else { return ok(0) };
             let closed = crate::win32::controls::combo_closed_height(ctx, args[0]);

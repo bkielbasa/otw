@@ -1,0 +1,21 @@
+# Printed by scripts/windows-oracle/cbex2362.c (built with a manifest: comctl32 6.16) on Windows Server 2025 (GitHub Actions run 51935443477, 2026-12-26, x64, 96 DPI): OTW's own measurement. The windows of each round with the font and with the images, and round d's Edit with and without CBES_EX_NOEDITIMAGEINDENT, as printed.
+program cbex2362: comctl32 6.16, pointer 8 bytes, DPI 96
+round d CBS_DROPDOWN | CBS_AUTOHSCROLL: style 50000042, height 241
+  with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
+  with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the font: child depth 2 Edit id 77 at 4,5 222x13 style 54000080 exstyle 00000000, CBEM_GETEDITCONTROL
+  with the images: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000042 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL edit
+  with the images: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the images: child depth 2 Edit id 77 at 24,5 202x13 style 54000080 exstyle 00000000, CBEM_GETEDITCONTROL
+  CBES_EX_NOEDITIMAGEINDENT: edit at 4,5 222x13
+  no extended style: edit at 24,5 202x13
+round l CBS_DROPDOWNLIST: style 50000003, height 241
+  with the font: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  with the font: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the images: ComboBoxEx32 id 77 at 10,10 246x22 client 246x22 style 50000003 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  with the images: child depth 1 ComboBox id 77 at 0,0 246x22 style 56000413 exstyle 00000000, CBEM_GETCOMBOCONTROL
+round s CBS_SIMPLE: style 50000001, height 120
+  with the font: ComboBoxEx32 id 77 at 10,10 246x120 client 246x120 style 50000001 exstyle 00000000, CBEM_GETCOMBOCONTROL combo, CBEM_GETEDITCONTROL none
+  with the font: child depth 1 ComboBox id 77 at 0,0 246x120 style 56000411 exstyle 00000000, CBEM_GETCOMBOCONTROL
+  with the font: child depth 2 ComboLBox id 1000 at 0,22 246x98 style 54008111 exstyle 00000200, the list
+  with the font: child depth 2 Edit id 1001 at 3,3 240x16 style 50000300 exstyle 00000000

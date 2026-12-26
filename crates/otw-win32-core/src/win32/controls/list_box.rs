@@ -311,7 +311,10 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
     let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORLISTBOX, hdc);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let face = control_face(ctx, hwnd);
-    let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
+    // (A ComboBoxEx32's list draws its rows itself, and the control is
+    // told of each after: `combo_ex_inner`, #2362.)
+    let ex_list = window.control.combo_of != 0 && super::combo_ex_inner::holder(ctx, window.control.combo_of).is_some();
+    let owner_drawn = !ex_list && window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
     let height = lb_item_height(&window);
     let multi = lb_multi(&window);
     let truetype = control_truetype(ctx, hwnd);
@@ -396,7 +399,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
     if let Some((list, size, rows)) = &ex_rows {
         super::combo_ex_images::draw_rows(ctx, memory, hdc, *list, *size, rows, 0, height);
     }
-    if owner_drawn {
+    if owner_drawn || ex_list {
         listbox_paint_owner_drawn(ctx, memory, &window, hdc);
     }
 }

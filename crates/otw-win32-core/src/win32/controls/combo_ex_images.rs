@@ -99,6 +99,25 @@ struct ExState {
     items: Vec<ExItem>,
     /// The field's own item (iItem -1).
     field: Option<ExItem>,
+    flags: ExFlags,
+}
+
+/// What a ComboBoxEx32 keeps beside its items (#2362): its extended
+/// style (CBES_EX_*), whether its Edit's text changed since the program
+/// was last told (CBEM_HASEDITCHANGED), whether CBEN_BEGINEDIT was sent
+/// and no CBEN_ENDEDIT has ended it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExFlags {
+    pub style: u32,
+    pub changed: bool,
+    pub editing: bool,
+    /// Its ComboBox has the focus, or its Edit in that has.
+    pub focus: bool,
+}
+
+/// `hwnd`'s flags, as `f` leaves them.
+pub fn flags<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ExFlags) -> R) -> R {
+    with_state(ctx, hwnd, |s| f(&mut s.flags))
 }
 
 /// Each ComboBoxEx32's image list and items' images, by window.
@@ -142,26 +161,27 @@ fn comctl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u3
 /// CBEM_SETIMAGELIST: keep `list`, answer the one before; the edit moves
 /// right of the images and the rows are as high as an image at least.
 pub fn set_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, list: u32) -> u32 {
-    let (width, height) = image_size(ctx, memory, list);
+    let (width, _) = image_size(ctx, memory, list);
+    keep_image_list(ctx, memory, hwnd, list, width)
+}
+
+/// `list`, whose images are `width` wide, is `hwnd`'s from now on.
+pub(super) fn keep_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, list: u32, width: i32) -> u32 {
     let before = with_state(ctx, hwnd, |s| {
         s.width = width;
         core::mem::replace(&mut s.list, list)
     });
-    let rows = super::combo::combo_font_row_height(ctx, hwnd).max(height);
-    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        w.control.row_height = rows;
-    }
-    super::combo::sync_combo_list_font(ctx, hwnd);
-    super::combo::place_combo_edit(ctx, memory, hwnd);
-    redraw(ctx, hwnd);
+    super::combo_ex_inner::layout(ctx, memory, hwnd);
+    redraw(ctx, super::combo_ex_inner::inner_of(ctx, hwnd));
     before
 }
 
 /// How far right of a plain combo's the edit and the field's text are:
-/// the images' width and the gap, with an image list.
+/// the images' width and the gap, with an image list (not with
+/// CBES_EX_NOEDITIMAGEINDENT, #2362).
 pub fn field_shift(ctx: &ApiContext, hwnd: u32) -> i32 {
     match ctx.shared.borrow_mut().ext.get_mut::<ComboExImages>().0.get(&hwnd) {
-        Some(s) if s.list != 0 => s.width + TEXT_GAP,
+        Some(s) if s.list != 0 && s.flags.style & super::combo_ex_inner::CBES_EX_NOEDITIMAGEINDENT == 0 => s.width + TEXT_GAP,
         _ => 0,
     }
 }
@@ -328,7 +348,7 @@ pub fn draw_field(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc
     let focused = {
         let shared = ctx.shared.borrow();
         let focus = shared.gui.focus_hwnd;
-        focus == hwnd || (focus != 0 && focus == super::combo::edit_of(ctx, hwnd))
+        focus == hwnd || (focus != 0 && (focus == super::combo::edit_of(ctx, hwnd) || focus == super::combo_ex_inner::inner_of(ctx, hwnd)))
     };
     let y = 3 + ((height - 6 - ih) / 2).max(0);
     draw(ctx, memory, list, item.selected, item.overlay, hdc, IMAGE_LEFT, y, focused);
@@ -350,10 +370,9 @@ pub struct Row {
 /// `count` of them, `selected` the selected one; None when its combo is
 /// no ComboBoxEx or has no image list.
 pub fn rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, list_window: u32, first: usize, count: usize, selected: i32) -> Option<(u32, (i32, i32), Vec<Row>)> {
-    let combo = ctx.shared.borrow().gui.window(list_window).map(|w| w.control.combo_of).filter(|&c| c != 0)?;
-    if !is_combo_ex(ctx, combo) {
-        return None;
-    }
+    // (The list is the control's ComboBox's, #2362.)
+    let inner = ctx.shared.borrow().gui.window(list_window).map(|w| w.control.combo_of).filter(|&c| c != 0)?;
+    let combo = super::combo_ex_inner::holder(ctx, inner)?;
     let list = image_list(ctx, combo);
     if list == 0 {
         return None;

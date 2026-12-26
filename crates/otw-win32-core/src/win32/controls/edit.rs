@@ -473,7 +473,13 @@ pub(super) fn edit_proc(
     // Windows (#861, run 50479193008): Enter and Escape come to the
     // combo as the edit gets their WM_CHAR (a ComboBoxEx has the edit's
     // key itself).
-    let combo = if matches!(msg, WM_KEYDOWN | WM_CHAR) { combo_of(ctx, hwnd) } else { 0 };
+    // (A ComboBoxEx32's Edit is a plain one in its ComboBox; the control
+    // has its keys, #2362.)
+    let combo = match combo_of(ctx, hwnd) {
+        _ if !matches!(msg, WM_KEYDOWN | WM_CHAR) => 0,
+        0 => super::combo_ex_inner::edit_holder(ctx, hwnd).unwrap_or(0),
+        combo => combo,
+    };
     if combo != 0 {
         let extended = ctx.shared.borrow().gui.window(combo).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32"));
         match (msg, wparam) {
