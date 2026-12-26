@@ -153,7 +153,7 @@ pub(super) fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeI
         v.set(memory, 7, item.selected_image as u32);
     }
     if mask & TVIF_CHILDREN != 0 {
-        v.set(memory, 8, u32::from(item.has_children || !item.children.is_empty()));
+        v.set(memory, 8, u32::from(item.with_children()));
     }
     if mask & TVIF_PARAM != 0 {
         v.set_wide(memory, 9, item.lparam);
@@ -335,7 +335,7 @@ pub(super) fn sideways(tree: &TreeView, selected: u32, inward: bool) -> Sideways
     if inward {
         if expanded {
             item.children.first().map_or(Sideways::Nothing, |&child| Sideways::Select(child))
-        } else if item.has_children || !item.children.is_empty() {
+        } else if item.with_children() {
             Sideways::Expand
         } else {
             Sideways::Nothing
@@ -382,6 +382,18 @@ pub(super) fn expand_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
         return 1;
     }
     let action = if want { 2 } else { 1 };
+    // An item whose cChildren is the parent's to say (I_CHILDRENCALLBACK)
+    // is asked first, and answered none it is not expanded and nothing
+    // is told, whatever is under it (#2305; tv2305, "display info": "a
+    // child under kids: TVN_GETDISPINFOA item kids mask 40, tree
+    // TVM_EXPAND 2 ptr -> 0"; answered one, "item kids mask 40" then
+    // TVN_ITEMEXPANDING).
+    if want && with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_some_and(|i| i.callback & TVIF_CHILDREN != 0)) {
+        dispinfo(ctx, memory, hwnd, handle, TVIF_CHILDREN);
+        if !with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_some_and(|i| i.has_children)) {
+            return 0;
+        }
+    }
     if told && notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, action, 0, handle) != 0 {
         return 0;
     }
@@ -398,6 +410,13 @@ pub(super) fn expand_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
             item.state ^= TVIS_EXPANDED;
         }
     });
+    // The rows it brings: their callback texts asked for, between the
+    // two notifications (tv2305: "TVN_ITEMEXPANDINGA ... new kids",
+    // "TVN_GETDISPINFOA item under mask 1", "TVN_ITEMEXPANDEDA").
+    let brought = if want { with_tree(ctx, hwnd, |tree| rows_under(tree, handle, false)) } else { Vec::new() };
+    for &(row, _) in &brought {
+        dispinfo(ctx, memory, hwnd, row, TVIF_TEXT);
+    }
     if told {
         notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, action, 0, handle);
     }
@@ -411,8 +430,31 @@ pub(super) fn expand_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
         });
     }
     sync_scroll(ctx, memory, hwnd);
+    // The tree scrolls up to show what the item brought, as far as the
+    // item stays on the first row; never down (#2305; tv2305, "expand",
+    // ten rows fit: r8 on row 8 with three children "scroll 2 first
+    // r2", r10 with twenty "scroll 10 first r10", r2 on the first row
+    // "scroll 2", by TVM_EXPAND, a click on the button and Right alike).
+    if want {
+        let page = ctx.shared.borrow().gui.window(hwnd).map_or(1, |w| w.scroll[1].3 as usize).max(1);
+        let moved = with_tree(ctx, hwnd, |tree| {
+            let Some(at) = rows(tree).iter().position(|r| r.0 == handle) else { return false };
+            let top = expanded_top(tree.top, at, brought.len(), page);
+            core::mem::replace(&mut tree.top, top) != top
+        });
+        if moved {
+            sync_scroll(ctx, memory, hwnd);
+        }
+    }
     invalidate(ctx, hwnd);
     1
+}
+
+/// The first row shown after the item on row `at` was expanded and
+/// brought `brought` rows under it, `page` whole rows fitting, the first
+/// row `top` before (see `expand_told`).
+pub(super) fn expanded_top(top: usize, at: usize, brought: usize, page: usize) -> usize {
+    top.max(at.min((at + brought + 1).saturating_sub(page)))
 }
 
 pub(super) fn delete(tree: &mut TreeView, handle: u32) {

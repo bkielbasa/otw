@@ -360,6 +360,9 @@ fn callback_texts_are_asked_of_the_parent() {
                 program.answers.insert(item, (text, 0, 0, false));
             }
             let case = format!("{ptr_size} {wide}");
+            // (Each row's text was asked for as it was inserted, #2305.)
+            assert_eq!(program.asked, items.iter().map(|&item| (code, item, TVIF_TEXT)).collect::<Vec<_>>(), "{case}: asked as inserted");
+            program.asked.clear();
             assert_eq!(program.get(items[0], TVIF_TEXT, wide).0, "pear", "{case}");
             assert_eq!(program.asked, [(code, items[0], TVIF_TEXT)], "{case}");
             assert_eq!(program.get(items[0], TVIF_TEXT, !wide).0, "pear", "{case}: the other kind of TVM_GETITEM");
@@ -380,7 +383,7 @@ fn callback_texts_are_asked_of_the_parent() {
             assert_eq!(program.insert_callback(TVI_ROOT, TVI_SORT), next, "{case}");
             assert_eq!(program.names(0), ["Apple", "avocado", "banana", "cherry", "pear"], "{case}");
             let asked: Vec<u32> = program.asked.iter().map(|a| a.1).collect();
-            assert_eq!(asked, [next, items[1], items[2]], "{case}: stops at its place");
+            assert_eq!(asked, [next, items[1], items[2], next], "{case}: stops at its place, and the new row's text is asked for");
             // TVIF_DI_SETITEM: kept, asked no more.
             program.answers.insert(items[0], ("plum", 0, 0, true));
             program.asked.clear();
@@ -423,11 +426,15 @@ fn image_and_children_callbacks_are_asked_too() {
         program.parented(false);
         let (a, b) = (program.insert_callback(TVI_ROOT, TVI_LAST), program.insert_callback(TVI_ROOT, TVI_LAST));
         program.answers.insert(a, ("folder", 5, 1, false));
+        program.asked.clear();
         assert_eq!(program.get(a, TVIF_IMAGE | TVIF_CHILDREN, false), (String::new(), 5, 1), "{ptr_size}");
         assert_eq!(program.asked, [(TVN_GETDISPINFOA, a, TVIF_IMAGE | TVIF_CHILDREN)], "{ptr_size}");
         program.asked.clear();
         program.send(user::WM_PAINT, 0, 0);
-        assert_eq!(program.asked, [(TVN_GETDISPINFOA, a, TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN), (TVN_GETDISPINFOA, b, TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN)], "{ptr_size}");
+        // (Row by row, and its text once more: #2305, tv2305's "item all
+        // mask 63" then "item all mask 1".)
+        let all = TVIF_TEXT | TVIF_IMAGE | TVIF_CHILDREN;
+        assert_eq!(program.asked, [(TVN_GETDISPINFOA, a, all), (TVN_GETDISPINFOA, a, TVIF_TEXT), (TVN_GETDISPINFOA, b, all), (TVN_GETDISPINFOA, b, TVIF_TEXT)], "{ptr_size}");
         let tree = with_tree(&ctx, program.hwnd, |tree| tree.clone());
         assert!(tree.items[&a].has_children && !tree.items[&b].has_children, "{ptr_size}");
         assert_eq!((String::from_utf16_lossy(&tree.items[&a].text), tree.items[&a].image, String::from_utf16_lossy(&tree.items[&b].text)), ("folder".to_string(), 5, String::new()), "{ptr_size}");

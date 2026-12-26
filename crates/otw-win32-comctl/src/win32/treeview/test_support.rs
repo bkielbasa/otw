@@ -71,6 +71,10 @@ pub(super) struct Program<'a> {
     /// font put in the DC for CDRF_NEWFONT.
     pub(super) drawn1020: Vec<String>,
     pub(super) draw_font: Option<u32>,
+    /// #2305: how often the window was sent WM_CTLCOLOREDIT, and the
+    /// brush it answers.
+    pub(super) colour_asks: u32,
+    pub(super) colour_brush: u32,
 }
 
 /// The program's window that holds the tree, and its procedure.
@@ -92,7 +96,7 @@ impl<'a> Program<'a> {
     pub(super) fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
         let hwnd = 0x300;
         ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
-        Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), fields: Vec::new(),log: Vec::new(), order: Vec::new(), refuse: Vec::new(), drawn: Vec::new(), draw_answers: (0, 0), draw_skip: 0, draw_colours: None, drawn1020: Vec::new(), draw_font: None }
+        Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), fields: Vec::new(),log: Vec::new(), order: Vec::new(), refuse: Vec::new(), drawn: Vec::new(), draw_answers: (0, 0), draw_skip: 0, draw_colours: None, drawn1020: Vec::new(), draw_font: None, colour_asks: 0, colour_brush: 0 }
     }
 
     /// Put the tree in the program's window, whose procedure is a
@@ -109,6 +113,16 @@ impl<'a> Program<'a> {
     /// The program's window procedure: TVN_GETDISPINFO answered by
     /// `answers`, in the character set of its code.
     fn parent_proc(&mut self, msg: u32, lparam: u32) -> u32 {
+        // WM_CTLCOLOREDIT
+        if msg == 0x0133 {
+            self.colour_asks += 1;
+            return self.colour_brush;
+        }
+        // WM_NOTIFYFORMAT, as the probes print it.
+        if msg == 0x0055 {
+            self.log.push(format!("    WM_NOTIFYFORMAT from <SysTreeView32> {}", if lparam == 3 { "NF_QUERY" } else { "NF_REQUERY" }));
+            return 0;
+        }
         if msg != WM_NOTIFY {
             return 0;
         }

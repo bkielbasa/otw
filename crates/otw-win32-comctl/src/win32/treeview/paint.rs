@@ -46,13 +46,32 @@ pub(super) fn draw_lines(p: &mut user::Painter<'_>, tree: &TreeView, style: u32,
         (at > 0, at + 1 < list.len())
     };
     let column = |depth: i32| layout(tree, style, depth).0;
-    let x = column(depth) + tree.indent / 2;
-    let mut y = top + row_height / 2;
+    // The button's and the lines' column: in the middle of the indent,
+    // and with an image list half an image in (#2305; tv2305,
+    // "pictures": the first button 5..13 across without images, 4..12
+    // with images of 16, its child's 23..31; version 6's 3 further
+    // right, 7..15 and 26..34).
+    let half = if tree.normal_images != 0 && tree.image_width > 0 { tree.image_width / 2 } else { tree.indent / 2 };
+    let x = column(depth) + half;
+    // The row's middle, on a dot (Wine: +2, not +1, matches Windows
+    // pixel for pixel), with lines or without (#2305; tv2305, "buttons
+    // without lines": the boxes 6..14 and 24..32 down, rows of 18).
+    let mut y = (top + row_height / 2 + 2) & !1;
     let bottom = top + row_height;
+    // Version 5 with an image list draws the first of several top items
+    // upside down, its line going down only: the middle as far from the
+    // row's bottom as the others' is from the top (tv2305, "lines and
+    // buttons", images of 16: the box of the first row 4..12 down and
+    // its child's 24..32, rows of 18; "rows 30 high": 10..18 and 42..50;
+    // version 6's first row 6..14; not measured without images, where a
+    // top item alone, "check boxes", has 6..14).
+    if style & TVS_HASLINES != 0 && !tree.v6 && half != tree.indent / 2 && item.parent == 0 && siblings(item, handle) == (false, true) {
+        y = top + row_height - (y - top);
+    }
     if style & TVS_HASLINES != 0 {
-        // On a dot (Wine: +2, not +1, matches Windows pixel for pixel).
-        y = (y + 2) & !1;
-        dotted(p, (column(depth) + tree.indent, y), (x - 1, y), line);
+        // (From the column's middle towards the row's parts: tv2305,
+        // "pictures", dots at 14, 16 and 18 right of the button 4..12.)
+        dotted(p, (x, y), (column(depth) + tree.indent, y), line);
         let (before, after) = siblings(item, handle);
         if before || item.parent != 0 {
             dotted(p, (x, top), (x, y), line);
@@ -63,13 +82,13 @@ pub(super) fn draw_lines(p: &mut user::Painter<'_>, tree: &TreeView, style: u32,
         let (mut up, mut up_depth) = (item.parent, depth - 1);
         while let Some(ancestor) = tree.items.get(&up) {
             if siblings(ancestor, up).1 && (lar || up_depth > 0) {
-                let ax = column(up_depth) + tree.indent / 2;
+                let ax = column(up_depth) + half;
                 dotted(p, (ax, top), (ax, bottom + 1), line);
             }
             (up, up_depth) = (ancestor.parent, up_depth - 1);
         }
     }
-    if style & TVS_HASBUTTONS == 0 || !(item.has_children || !item.children.is_empty()) {
+    if style & TVS_HASBUTTONS == 0 || !item.with_children() {
         return;
     }
     let boxed = Rect::sized(x - 4, y - 4, 9, 9);
@@ -99,7 +118,10 @@ pub(super) fn draw_lines(p: &mut user::Painter<'_>, tree: &TreeView, style: u32,
 /// with TVS_SHOWSELALWAYS: without it, like any other item (#754).
 fn label_colors(tree: &TreeView, state: u32, focused: bool, style: u32) -> (Option<u32>, u32) {
     let dropped = state & TVIS_DROPHILITED != 0;
-    let selected = state & TVIS_SELECTED != 0 && (focused || style & TVS_SHOWSELALWAYS != 0);
+    // (While there is a drop target the selection is drawn like any
+    // other item, in both versions: tv2222, "root drop highlighted", the
+    // selected "area text-other 38 90 97 108: WTx main W"; #2305.)
+    let selected = state & TVIS_SELECTED != 0 && (focused || style & TVS_SHOWSELALWAYS != 0) && tree.drop == 0;
     if dropped || (selected && focused) {
         (Some(sys_color(13)), sys_color(14))
     } else if selected {
@@ -124,6 +146,28 @@ fn draw_insert_mark(p: &mut user::Painter<'_>, label_left: i32, label_right: i32
     }
 }
 
+/// The focus rectangle round a selected label, as DrawFocusRect leaves
+/// it in a DC whose text colour is white and whose background colour is
+/// the label's `back`: every other pixel of its border black, the others
+/// the label's colour inverted (#2305; tv2305, "kid2 selected with the
+/// focus", the label 57..87 by 36..54: row 36 "TxTxTx...", row 37 "xHH
+/// ... HHT", in both versions; T black where x + y is odd).
+fn focus_border(p: &mut user::Painter<'_>, label: Rect, back: u32) {
+    let inverted = !back & 0x00FF_FFFF;
+    let colour = |x: i32, y: i32| if (x + y) & 1 != 0 { 0 } else { inverted };
+    for x in label.left..label.right {
+        p.pixel(x, label.top, colour(x, label.top));
+        p.pixel(x, label.bottom - 1, colour(x, label.bottom - 1));
+    }
+    for y in label.top..label.bottom {
+        p.pixel(label.left, y, colour(label.left, y));
+        p.pixel(label.right - 1, y, colour(label.right - 1, y));
+    }
+}
+
+const WM_CTLCOLOREDIT: u32 = 0x0133;
+const TVS_FULLROWSELECT: u32 = 0x1000;
+
 pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // A check box tree's own list comes with its first paint (#984).
     ensure_check_boxes(ctx, memory, hwnd);
@@ -133,13 +177,9 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // The rows shown, a last one cut by the bottom too (#1020: "Third",
     // its row 54..72 in a tree 60 high, is drawn and notified).
     let visible = ((height + row_height - 1) / row_height).max(1) as usize;
-    // What the rows shown leave to the parent, asked first (#733).
-    for handle in with_tree(ctx, hwnd, |tree| rows(tree).iter().skip(tree.top).take(visible).map(|r| r.0).collect::<Vec<_>>()) {
-        dispinfo(ctx, memory, hwnd, handle, CALLBACK_MASK_ALL);
-    }
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
-    let tree = with_tree(ctx, hwnd, |tree| tree.clone());
+    let mut tree = with_tree(ctx, hwnd, |tree| tree.clone());
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let themed = ctx.shared.borrow().uxtheme.themed;
     let rows = rows(&tree);
@@ -155,17 +195,31 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let state_top = if themed { (row_height - state_size.1) / 2 } else { row_height - state_size.1 };
     let state_in = (state_slot(&tree, style) - state_size.0).max(0);
     let image_top = image_top(tree.normal_images);
-    // The labels shown measured first: linking fonts reads the shared
-    // state the painter holds (#717).
-    let label_widths: HashMap<u32, i32> = rows.iter().skip(tree.top).take(visible).map(|&(handle, _)| (handle, label_width(ctx, hwnd, handle, &tree.items[&handle].text, &font))).collect();
     // The part to paint (rcPaint).
     let update = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, ps).at(2);
     // (Nothing invalid, as a WM_PAINT sent: the whole.)
     let update = crate::win32::gdi::read_rect(memory, update).filter(|r| r.right > r.left && r.bottom > r.top).unwrap_or(Rect::new(0, 0, width, height));
+    // Version 5 asks the parent WM_CTLCOLOREDIT while it has no colour
+    // of its own (TVM_SETBKCOLOR), and what its rows leave free is the
+    // brush the parent gives: the rows themselves, to their labels' end,
+    // stay the window colour, and the DC's colours the parent set do
+    // nothing (#2305; tv2305, "colours": "WM_CTLCOLOREDIT from tree",
+    // the parent answering a green brush leaves "W" to the label's end
+    // at 58 and "g" right of it and under the rows; none of it after
+    // TVM_SETBKCOLOR, nor in version 6).
+    let free = if !tree.v6 && tree.bk_color.is_none() {
+        match crate::win32::controls::control_colors(ctx, memory, hwnd, WM_CTLCOLOREDIT, hdc).2 {
+            gfx::Fill::Solid(colour) => colour,
+            _ => tree.back(),
+        }
+    } else {
+        tree.back()
+    };
     {
         let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, hwnd, true, |p| p.fill(update, tree.back()));
+        user::with_painter(&mut shared, hwnd, true, |p| p.fill(update, free));
     }
+    let full_row = style & TVS_FULLROWSELECT != 0 && style & TVS_HASLINES == 0;
     // NM_CUSTOMDRAW (#1007): the part to paint first; with
     // CDRF_NOTIFYITEMDRAW each row drawn, each that touches the part
     // (#1020), with its label's colours
@@ -185,7 +239,18 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         if y + row_height < update.top {
             continue;
         }
-        let item = &tree.items[&handle];
+        // What the row leaves to the parent is asked as the row is
+        // drawn, all of it at once before the row's NM_CUSTOMDRAW, and a
+        // callback text once more after it (#2305; tv2305, "display
+        // info": "TVN_GETDISPINFOA item cb mask 1" twice, "item img mask
+        // 2", "item sel mask 20", "item kids mask 40", "item all mask
+        // 63" then "item all mask 1"; tv2222, "custom draw every item":
+        // "item child1 mask 1, stage 10001 item child1, item child1 mask
+        // 1, stage 10002 item child1"; answered TVIF_DI_SETITEM, each
+        // once and never again).
+        dispinfo(ctx, memory, hwnd, handle, CALLBACK_MASK_ALL);
+        let Some(mut item) = with_tree(ctx, hwnd, |live| live.items.get(&handle).cloned()) else { continue };
+        tree.items.insert(handle, item.clone());
         let (_, state, image, text) = layout(&tree, style, depth);
         let (mut back, mut color) = label_colors(&tree, item.state, focused, style);
         let row_rect = Rect::new(0, y, width, y + row_height);
@@ -209,13 +274,34 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             };
             item_draw = (answer & CDRF_NOTIFYPOSTPAINT != 0).then_some((about, (text_colour, back_colour)));
         }
-        let label = Rect::new(text, y, text + label_widths[&handle] + 4, y + row_height);
+        if item.callback & TVIF_TEXT != 0 {
+            dispinfo(ctx, memory, hwnd, handle, TVIF_TEXT);
+            let Some(fresh) = with_tree(ctx, hwnd, |live| live.items.get(&handle).cloned()) else { continue };
+            item = fresh;
+            tree.items.insert(handle, item.clone());
+        }
+        // (The label measured with the painter let go: linking fonts
+        // reads the shared state, #717.)
+        let label = Rect::new(text, y, text + label_width(ctx, hwnd, handle, &item.text, &font) + 4, y + row_height);
+        // The selected label of a tree with the focus has a focus
+        // rectangle; a TVS_FULLROWSELECT tree without lines fills the
+        // whole row instead and has none (#2305; tv2305, "pictures").
+        let focus_rect = focused && !full_row && tree.drop == 0 && item.state & TVIS_SELECTED != 0;
         {
             let mut shared = ctx.shared.borrow_mut();
             user::with_painter(&mut shared, hwnd, true, |p| {
+                if free != tree.back() {
+                    p.fill(Rect::new(0, y, label.right, y + row_height), tree.back());
+                }
+                if let (Some(back), true) = (back, full_row) {
+                    p.fill(row_rect, back);
+                }
                 draw_lines(p, &tree, style, (handle, depth), y, row_height, themed);
-                if let Some(back) = back {
+                if let (Some(back), false) = (back, full_row) {
                     p.fill(label, back);
+                }
+                if focus_rect {
+                    focus_border(p, label, back.unwrap_or_else(|| tree.back()));
                 }
             });
         }
@@ -241,6 +327,10 @@ pub(super) fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             mark = Some((label, y));
         }
         if let (Some(d), Some((about, colours))) = (&draw, item_draw) {
+            // (iLevel is -2 after the item is painted, in both versions:
+            // tv2222, "custom draw tree stage 10002 item child1 ... level
+            // -2" after "stage 10001 item child1 ... level 1"; #2305.)
+            let about = TreeDrawItem { level: -2, ..about };
             d.ask_item(ctx, memory, CDDS_ITEMPOSTPAINT, row_rect, &about, colours);
         }
     }
