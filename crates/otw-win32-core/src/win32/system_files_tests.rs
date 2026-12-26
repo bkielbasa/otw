@@ -19,23 +19,32 @@ fn version_block() -> Vec<u8> {
 #[test]
 fn the_file_is_a_pe_of_its_folders_kind_with_exports_and_a_version() {
     let version = version_block();
-    for x64 in [true, false] {
-        let bytes = image("version.dll", x64, &version);
+    for (machine, x64) in [(0x8664, true), (0x014C, false), (0xAA64, true)] {
+        let bytes = image("version.dll", machine, &version, &system_exports::of("version.dll"), &[]);
         assert!(is_own(&bytes));
         assert_eq!(bytes.len() % 0x200, 0, "whole file sections");
         let pe = PeImage::parse(bytes.clone()).expect("a PE");
         assert_eq!(pe.is64, x64);
-        assert_eq!(pe.machine, if x64 { 0x8664 } else { 0x014C });
+        assert_eq!(pe.machine, machine);
         assert_eq!(pe.preferred_base, if x64 { 0x1_8000_0000 } else { 0x1000_0000 });
-        assert_eq!(pe.size_of_image, 0x3000);
-        assert_eq!(pe.entry_rva, 0, "no code");
+        assert_eq!(pe.size_of_image, 0x4000);
+        assert_eq!(pe.entry_rva, 0, "no entry point");
         assert!(pe.imports.is_empty());
-        assert_eq!(pe.sections.len(), 2);
-        // The export directory names the DLL and exports nothing.
-        assert!(pe.export_directory.is_some());
-        let name_at = 0x400 + 40;
-        assert_eq!(&bytes[name_at..name_at + 12], b"version.dll\0");
-        assert_eq!(u32::from_le_bytes(bytes[0x400 + 20..0x400 + 24].try_into().unwrap()), 0, "no functions");
+        assert_eq!(pe.sections.iter().map(|s| s.name_string()).collect::<Vec<_>>(), [".text", ".rdata", ".rsrc"]);
+        // The header's marks are those of Windows' own file but for
+        // control flow guard (0x4000), which OTW's code has not.
+        let said = crate::win32::system_exports::tests::windows(if x64 { "version.dll file" } else { "x86 version.dll file" });
+        let head = u32::from_le_bytes(bytes[0x3C..0x40].try_into().unwrap()) as usize;
+        let word = |at: usize| u16::from_le_bytes(bytes[head + at..head + at + 2].try_into().unwrap());
+        let mine = format!("magic 0x{:03X}; characteristics 0x{:04X}; dll characteristics 0x{:04X}", word(24), word(22), word(24 + 70) | 0x4000);
+        assert!(said.contains(&mine), "{mine}: {said}");
+        if machine != 0xAA64 {
+            assert!(said.starts_with(&format!("machine 0x{machine:04X}")), "{said}");
+        }
+        // The export directory names the DLL and has its functions.
+        let exports = pe.export_directory.as_ref().expect("exports");
+        assert!(exports.rva_for_name("GetFileVersionInfoW").is_some_and(|rva| (0x1000..0x2000).contains(&rva)), "code in .text");
+        assert!(exports.names.len() >= 10, "{} names", exports.names.len());
         // The version resource is the block given: Windows 10's numbers
         // for a 64-bit program.
         assert_eq!(crate::win32::version::file_version_of(&bytes), Some([10, 0, 19045, 0]));
@@ -43,14 +52,15 @@ fn the_file_is_a_pe_of_its_folders_kind_with_exports_and_a_version() {
         // It is laid out as any image is.
         let laid_out = crate::kernel::loader::map_image("version.dll", &pe).expect("laid out");
         assert_eq!(&laid_out[..2], b"MZ");
-        assert_eq!(&laid_out[0x1000 + 40..0x1000 + 51], b"version.dll");
+        assert_eq!(laid_out.len(), 0x4000);
     }
 }
 
 #[test]
 fn only_otws_own_file_has_the_mark() {
-    let bytes = image("ntdll.dll", true, &version_block());
+    let bytes = image("ntdll.dll", 0x8664, &version_block(), &[], &[]);
     assert_eq!(&bytes[0x40..0x50], MARK);
+    assert_eq!(&bytes[0x50..0x54], &LAYOUT.to_le_bytes());
     assert!(!is_own(b"MZ"));
     assert!(!is_own(&[0u8; 0x100]));
     let mut other = bytes.clone();

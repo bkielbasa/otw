@@ -96,6 +96,10 @@ impl<M: GuestMemory> Proc<M> {
     /// [`UNTOUCHED`] before).
     fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
         self.ctx.shared.borrow_mut().last_error = UNTOUCHED;
+        // (A 64-bit thread's is in its TEB, which a call starts from:
+        // with 0 there every call that did not fail came back with 0,
+        // which was this harness's and no handler's, #2406.)
+        let _ = self.m.write_u32(self.m.current_tib() + crate::win32::native::TEB_LAST_ERROR, UNTOUCHED);
         let import = ImportName::ByName(name.into());
         let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &Args::from_wide(args, self.wide), 0).unwrap_or_else(|| panic!("{name}"));
         (outcome.wide.unwrap_or(u64::from(outcome.value)), self.ctx.shared.borrow().last_error)
@@ -204,9 +208,8 @@ fn asker_of(target: &Target, access: u64) -> (Proc, u64) {
 const ALL: u64 = 0x1F_FFFF;
 
 /// A KERNELBASE call's answer as Windows' lines have it: whether it is
-/// not 0, and the last error. (That of a call that failed: one that did
-/// not has 0 here once the call is back, where Windows leaves it as it
-/// was; the handlers themselves leave it.)
+/// not 0, and the last error. (That of a call that failed; what a call
+/// that did not fail leaves is `extended`'s to check, #2406.)
 fn seen(value: u64, error: u32) -> (u64, u64) {
     (u64::from(value != 0), u64::from(if value == 0 { error } else { UNTOUCHED }))
 }
@@ -399,17 +402,28 @@ fn a_system_dll_otw_provides_is_a_file_and_maps_as_an_image_in_another_process()
     assert_ne!(asker.call("version.dll", "GetFileVersionInfoSizeA", &[path, 0]).0, 0, "{said}");
     // The loader does not take OTW's file for a DLL to load.
     assert!(crate::win32::module::find_data_file(&asker.ctx, "version.dll").is_none());
-    // Mapped as an image here and there: not where it was linked for
-    // (OTW's views are below 4 GiB), its whole image, its headers first.
+    // Mapped as an image here and there: the first view there is at the
+    // image's base (#2406: `image_base`), the next ones not; its whole
+    // image, its headers first.
     assert!(windows("version.dll image section").starts_with('1'));
     let image = asker.k32("CreateFileMappingW", &[file, 0, 0x0100_0002, 0, 0, 0]);
     assert_ne!(image, 0);
     let there = asker.map(image, process, 0, None, 0, 2);
-    same_as_windows(&mut asker, process, "version.dll image ro again", there);
-    assert_eq!(there.2, 0x3000, "the size of OTW's image");
+    same_as_windows(&mut asker, process, "version.dll image ro", there);
+    assert_eq!(there.2, 0x4000, "the size of OTW's image");
     assert_eq!(asker.read(process, there.1, 2).unwrap(), b"MZ", "{}", windows("version.dll image there"));
+    let again = asker.map(image, process, 0, None, 0, 2);
+    same_as_windows(&mut asker, process, "version.dll image ro again", again);
+    // (A view that may write or execute: the handle has not the right.)
+    for label in ["version.dll image rw", "version.dll image execute_read"] {
+        let refused = asker.map(image, process, 0, None, 0, if label.ends_with("rw") { 4 } else { 0x20 });
+        same_as_windows(&mut asker, process, label, refused);
+    }
     let part_of = asker.map(image, process, 0, None, 0x1000, 2);
     same_as_windows(&mut asker, process, "version.dll image 0x1000 bytes", part_of);
+    // (In the probe's own process the DLL was loaded where its base is:
+    // the base is taken here too.)
+    assert_eq!(asker.k32("VirtualAlloc", &[there.1, 0x1000, 0x2000, 1]), there.1);
     let here = asker.map(image, ME, 0, None, 0, 2);
     same_as_windows(&mut asker, process, "version.dll image here", here);
     assert_eq!(asker.m.read_bytes(here.1 as u32, 2).unwrap(), b"MZ");
@@ -559,3 +573,9 @@ fn reads_and_writes_of_another_process_that_fail_count_and_answer_as_windows() {
     }
     asker.end();
 }
+
+// The leftovers (#2406), with this file's processes.
+#[path = "xmap2406_tests.rs"]
+mod leftovers;
+#[path = "xmap2406_image_tests.rs"]
+mod images;

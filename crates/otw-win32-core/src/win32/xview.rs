@@ -93,9 +93,10 @@ pub fn win32_error(status: u32) -> u32 {
 
 /// NtMapViewOfSection's status for a view mapped at `view` of this
 /// process's `section`: STATUS_IMAGE_NOT_AT_BASE for an executable's
-/// (SEC_IMAGE) that is not where it was linked for, else success.
+/// (SEC_IMAGE) that is not at its base (`image_base`: where it was
+/// linked for, or where the system first placed it), else success.
 pub fn mapped_status(ctx: &ApiContext, section: u32, view: u64) -> u32 {
-    match crate::win32::xp::image_preferred_base(ctx, section) {
+    match crate::win32::image_base::of(ctx, section) {
         Some(base) if base != view => STATUS_IMAGE_NOT_AT_BASE,
         _ => 0,
     }
@@ -173,8 +174,10 @@ pub fn map_given(
 
 /// KERNELBASE's MapViewOfFileNuma2, MapViewOfFile2 and MapViewOfFile3: a
 /// view of `section` in the process `process` names (`null_is_here`:
-/// NULL is the caller's own, as MapViewOfFile3 takes it). The view's
-/// address, or the last error.
+/// NULL is the caller's own, as MapViewOfFile3 takes it). `within`: what
+/// MapViewOfFile3's allocation type and extended parameters ask
+/// (`xview_ex::asked`: an error of theirs, or where the view may go). The
+/// view's address, or the last error.
 #[allow(clippy::too_many_arguments)]
 pub fn map_win32(
     ctx: &ApiContext,
@@ -217,6 +220,29 @@ pub fn write_pages(memory: &mut dyn GuestMemory, address: u64, bytes: &[u8]) -> 
         done += step;
     }
     done as u64
+}
+
+/// Whether WriteProcessMemory of no bytes at `address` of this process
+/// is done: not at NULL, in reserved memory, or in a page that is
+/// read-only or of no access, where Windows fails it with
+/// ERROR_NOACCESS (`xmap2406.c`, #2406; other protections were not
+/// measured and pass). Memory OTW keeps no state of counts when it can
+/// be read.
+pub fn takes_no_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> bool {
+    if address < 0x1_0000 || (memory.ptr_size() != 8 && address >> 32 != 0) {
+        return false;
+    }
+    let (state, protect) = if address >> 32 != 0 {
+        crate::win32::vmem::query_high(ctx, address).map_or((0, 0), |values| (values[4] as u32, values[5] as u32))
+    } else {
+        let values = crate::win32::vmem::query(ctx, memory, address as u32);
+        (values[4], values[5])
+    };
+    match state {
+        0x2000 => false,                          // MEM_RESERVE
+        0x1000 => !matches!(protect & 0xFF, 1 | 2), // MEM_COMMIT: PAGE_NOACCESS, PAGE_READONLY
+        _ => memory.read_bytes_at(address, 1).is_some(),
+    }
 }
 
 #[cfg(all(test, feature = "std"))]

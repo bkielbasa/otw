@@ -590,6 +590,10 @@ pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Optio
 
 pub(super) fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
     use crate::win32::security::object_acl;
+    // A system DLL OTW provides is read, never changed (#2406).
+    if matches!(op, FileOp::Write | FileOp::Delete) && crate::win32::system_files::protected(guest) {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
     // (Anything but reading and listing: making a folder too.)
     let (host, stored) = translate_for(guest, !matches!(op, FileOp::Read | FileOp::List)).ok_or(3u32)?;
     // A font of OTW's set the program opens to write: its own copy on

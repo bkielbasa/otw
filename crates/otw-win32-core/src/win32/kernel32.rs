@@ -673,7 +673,9 @@ fn dispatch_call(
                 // times and attributes, to delete it): the drive's own
                 // copy, as for a write (#892).
                 let op = if op == FileOp::Read && access & crt::CHANGING_RIGHTS != 0 && crt::shows_only(&paths.absolute(&path)) { FileOp::Write } else { op };
-                let resolve = || if create { paths.resolve(&path, op) } else { paths.resolve_existing(&path, op) };
+                // (A system DLL OTW provides is not opened to change, #2406.)
+                let op = crate::win32::system_files::open_op(&paths.absolute(&path), op, access, write, disposition);
+                let resolve = || if create && op != FileOp::Read { paths.resolve(&path, op) } else { paths.resolve_existing(&path, op) };
                 // Emptied as it is opened (CREATE_ALWAYS,
                 // TRUNCATE_EXISTING): a file a drive only shows is not
                 // copied first (#933).

@@ -1,0 +1,193 @@
+# OTW's own measurement: scripts/windows-oracle/xmap2406.c (and the DLL
+# xmap2406dll.c it maps), built x64, on GitHub Actions' windows-2025 runner
+# (Windows Server 2025), workflow xmap2406.yml on branch ci-2406, run
+# 51935419518 (2026-12-26). The Server 2022 run printed the same but for
+# the numbers of the system DLLs' exports and sections and the size of the
+# probe's own DLL. Lines that start `x86 ` are the x86 build's (WOW64)
+# where it printed something else.
+# Left out: the pointer size and exit code; the `no bytes to free` line
+# (the address had been taken again by the probe's next allocation); the
+# `kernel32.dll as ...` lines but the first (all four the same); the
+# relocated DLL's `section writecopy` lines (the fixed one's again); the
+# sections made with SEC_IMAGE and a protection the probe's read-only file
+# handle does not allow (PAGE_EXECUTE_READ, PAGE_READWRITE and the two
+# other executable ones: CreateFileMapping fails with error 5, which says
+# nothing of views).
+kernel32.dll file: machine 0x8664; magic 0x20B; characteristics 0x2022; dll characteristics 0x4160; sections 8; export directory 1
+kernel32.dll exports: name "KERNEL32.dll"; flags 0x0; base 1; functions 1692; names 1692; forwarders 211; empty 0; addresses 1481 distinct 1428 in executable sections 1481; names sorted 1; directory in ".rdata" section characteristics 0x40000040
+kernel32.dll!AddVectoredExceptionHandler: forwarder "NTDLL.RtlAddVectoredExceptionHandler"
+kernel32.dll!RemoveVectoredExceptionHandler: forwarder "NTDLL.RtlRemoveVectoredExceptionHandler"
+kernel32.dll!AddVectoredContinueHandler: forwarder "NTDLL.RtlAddVectoredContinueHandler"
+kernel32.dll!RemoveVectoredContinueHandler: forwarder "NTDLL.RtlRemoveVectoredContinueHandler"
+kernel32.dll!HeapAlloc: forwarder "NTDLL.RtlAllocateHeap"
+kernel32.dll!HeapFree: code; executable section 1
+kernel32.dll!CreateFileW: code; executable section 1
+kernel32.dll!GetLastError: code; executable section 1
+kernel32.dll!ExitProcess: code; executable section 1
+ntdll.dll file: machine 0x8664; magic 0x20B; characteristics 0x2022; dll characteristics 0x4160; sections 15; export directory 1
+ntdll.dll exports: name "ntdll.dll"; flags 0x0; base 8; functions 2540; names 2539; forwarders 0; empty 0; addresses 2540 distinct 1951 in executable sections 2531; names sorted 1; directory in ".rdata" section characteristics 0x40000040
+ntdll.dll!NtClose: code; executable section 1
+ntdll.dll!NtMapViewOfSection: code; executable section 1
+ntdll.dll!ZwMapViewOfSection: code; executable section 1
+ntdll.dll!RtlAllocateHeap: code; executable section 1
+ntdll.dll!memcpy: code; executable section 1
+kernelbase.dll file: machine 0x8664; magic 0x20B; characteristics 0x2022; dll characteristics 0x4160; sections 8; export directory 1
+kernelbase.dll exports: name "KERNELBASE.dll"; flags 0x0; base 1; functions 2034; names 2034; forwarders 104; empty 0; addresses 1930 distinct 1875 in executable sections 1928; names sorted 1; directory in ".rdata" section characteristics 0x40000040
+kernelbase.dll!AddVectoredExceptionHandler: forwarder "NTDLL.RtlAddVectoredExceptionHandler"
+kernelbase.dll!RemoveVectoredExceptionHandler: forwarder "NTDLL.RtlRemoveVectoredExceptionHandler"
+kernelbase.dll!AddVectoredContinueHandler: forwarder "NTDLL.RtlAddVectoredContinueHandler"
+kernelbase.dll!RemoveVectoredContinueHandler: forwarder "NTDLL.RtlRemoveVectoredContinueHandler"
+kernelbase.dll!HeapAlloc: forwarder "NTDLL.RtlAllocateHeap"
+kernelbase.dll!HeapFree: forwarder "NTDLL.RtlFreeHeap"
+kernelbase.dll!CreateFileW: code; executable section 1
+kernelbase.dll!GetLastError: code; executable section 1
+kernelbase.dll!ExitProcess: forwarder "NTDLL.RtlExitUserProcess"
+version.dll file: machine 0x8664; magic 0x20B; characteristics 0x2022; dll characteristics 0x4160; sections 7; export directory 1
+x86 version.dll file: machine 0x014C; magic 0x10B; characteristics 0x2102; dll characteristics 0x4140; sections 5; export directory 1
+version.dll exports: name "VERSION.dll"; flags 0x0; base 1; functions 17; names 17; forwarders 2; empty 0; addresses 15 distinct 15 in executable sections 15; names sorted 1; directory in ".rdata" section characteristics 0x40000040
+version.dll!GetFileVersionInfoW: code; executable section 1
+version.dll!VerQueryValueW: code; executable section 1
+user32.dll file: machine 0x8664; magic 0x20B; characteristics 0x2022; dll characteristics 0x4160; sections 8; export directory 1
+user32.dll exports: name "USER32.dll"; flags 0x0; base 1502; functions 1314; names 1041; forwarders 4; empty 110; addresses 1200 distinct 1174 in executable sections 1198; names sorted 1; directory in ".rdata" section characteristics 0x40000040
+user32.dll!MessageBoxW: code; executable section 1
+user32.dll!DefWindowProcW: forwarder "NTDLL.NtdllDefWindowProc_W"
+advapi32.dll file: machine 0x8664; magic 0x20B; characteristics 0x2022; dll characteristics 0x4160; sections 8; export directory 1
+advapi32.dll exports: name "ADVAPI32.dll"; flags 0x0; base 1000; functions 852; names 851; forwarders 96; empty 0; addresses 756 distinct 726 in executable sections 756; names sorted 1; directory in ".rdata" section characteristics 0x40000040
+advapi32.dll!RegOpenKeyExW: code; executable section 1
+advapi32.dll!EventRegister: forwarder "ntdll.EtwEventRegister"
+version.dll loaded before: 0
+version.dll as datafile: loaded 1 err 0; low bits 1; starts "MZ"; type 0x40000 prot 0x2; pe at 0xF0 is "PE"; GetProcAddress 0 err 126; without the bits 0 err 126; GetModuleHandle 0; GetModuleFileName 0 err 126; FreeLibrary 1 err 57005
+version.dll as image resource: loaded 1 err 0; low bits 2; starts "MZ"; type 0x1000000 prot 0x2; pe at 0xF0 is "PE"; GetProcAddress 0 err 126; without the bits 0 err 126; GetModuleHandle 0; GetModuleFileName 0 err 126; FreeLibrary 1 err 57005
+version.dll as datafile exclusive: loaded 1 err 0; low bits 1; starts "MZ"; type 0x40000 prot 0x2; pe at 0xF0 is "PE"; GetProcAddress 0 err 126; without the bits 0 err 126; GetModuleHandle 0; GetModuleFileName 0 err 126; FreeLibrary 1 err 57005
+version.dll as datafile + image resource: loaded 1 err 0; low bits 2; starts "MZ"; type 0x1000000 prot 0x2; pe at 0xF0 is "PE"; GetProcAddress 0 err 126; without the bits 0 err 126; GetModuleHandle 0; GetModuleFileName 0 err 126; FreeLibrary 1 err 57005
+kernel32.dll loaded before: 1
+kernel32.dll as datafile: loaded 1 err 57005; low bits 0; starts "MZ"; type 0x1000000 prot 0x2; pe at 0xF0 is "PE"; GetProcAddress 1 err 57005; without the bits 1 err 57005 inside 1; GetModuleHandle 1; GetModuleFileName 1 err 0; FreeLibrary 1 err 57005
+wildcard *.dll: more than 100 files 1; version.dll listed 1; last err 18
+wildcard vers*: version.dll listed 1
+FindFirstFileEx standard: A 1 err 57005 attributes 0x20 size nonzero 1 name same 1 short name first 0x00; W 1 err 57005 attributes 0x20 size nonzero 1 short name first 0x0000
+FindFirstFileEx basic: A 1 err 57005 attributes 0x20 size nonzero 1 name same 1 short name first 0x00; W 1 err 57005 attributes 0x20 size nonzero 1 short name first 0x0000
+FindFirstFileEx basic large fetch: A 1 err 57005 attributes 0x20 size nonzero 1 name same 1 short name first 0x00; W 1 err 57005 attributes 0x20 size nonzero 1 short name first 0x0000
+FindFirstFileEx standard case sensitive: A 1 err 57005 attributes 0x20 size nonzero 1 name same 1 short name first 0x00; W 1 err 57005 attributes 0x20 size nonzero 1 short name first 0x0000
+GetFileAttributesExA: 1 err 57005; attributes 0x20; size nonzero 1; times set 1 1 1
+open GENERIC_READ: 1 err 0
+open GENERIC_WRITE: 0 err 5
+open GENERIC_READ|GENERIC_WRITE: 0 err 5
+open GENERIC_EXECUTE: 1 err 0
+open GENERIC_READ|GENERIC_EXECUTE: 1 err 0
+open GENERIC_ALL: 0 err 5
+open MAXIMUM_ALLOWED: 1 err 0
+open access 0: 1 err 0
+open FILE_READ_ATTRIBUTES: 1 err 0
+open FILE_WRITE_ATTRIBUTES: 0 err 5
+open FILE_WRITE_DATA: 0 err 5
+open FILE_APPEND_DATA: 0 err 5
+open FILE_WRITE_EA: 0 err 5
+open DELETE: 0 err 5
+open READ_CONTROL: 1 err 0
+open WRITE_DAC: 0 err 5
+open WRITE_OWNER: 0 err 5
+open SYNCHRONIZE: 1 err 0
+open GENERIC_READ OPEN_ALWAYS: 1 err 183
+open GENERIC_READ CREATE_NEW: 0 err 80
+open GENERIC_READ TRUNCATE_EXISTING: 0 err 87
+open GENERIC_WRITE TRUNCATE_EXISTING: 0 err 5
+open GENERIC_READ CREATE_ALWAYS: 0 err 5
+open GENERIC_WRITE OPEN_ALWAYS: 0 err 5
+DeleteFile: 0 err 5; SetFileAttributes: 0 err 5; MoveFile: 0 err 5; still there 1
+fixed: file 1; linked base 0x6A000000; section 1 err 0
+fixed first here: status 0x00000000; at linked base 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed second here: status 0x40000003; at linked base 0; where the first was 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed first in the child: status 0x00000000; at linked base 1; where the first was 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed second in the child: status 0x40000003; at linked base 0; where the first was 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed here after both were unmapped: status 0x00000000; at linked base 1; where the first was 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed another section of the file: status 0x00000000; at linked base 1; where the first was 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed with the first view's address reserved (1): status 0x40000003; at linked base 0; where the first was 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed asked at the first view's address: status 0x00000000; at linked base 1; where the first was 1; where asked 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+fixed asked at another free address: status 0x40000003; at linked base 0; where the first was 0; where asked 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+fixed section readonly: made 1 err 0; noaccess 0x00000000 readonly 0x00000000 readwrite 0xC0000022 writecopy 0x00000000 execute 0xC0000022 execute_read 0xC0000022 execute_readwrite 0xC0000022 execute_writecopy 0xC0000022
+fixed section readonly MapViewOfFile: FILE_MAP_READ 1 err 57005; FILE_MAP_WRITE 0 err 5; FILE_MAP_COPY 1 err 57005; FILE_MAP_EXECUTE 1 err 57005; FILE_MAP_READ|FILE_MAP_EXECUTE 0 err 5; FILE_MAP_ALL_ACCESS 0 err 5; access 0 1 err 57005;
+fixed section writecopy: made 1 err 0; noaccess 0x00000000 readonly 0x00000000 readwrite 0xC0000022 writecopy 0x00000000 execute 0xC0000022 execute_read 0xC0000022 execute_readwrite 0xC0000022 execute_writecopy 0xC0000022
+fixed section writecopy MapViewOfFile: FILE_MAP_READ 1 err 57005; FILE_MAP_WRITE 0 err 5; FILE_MAP_COPY 1 err 57005; FILE_MAP_EXECUTE 1 err 57005; FILE_MAP_READ|FILE_MAP_EXECUTE 0 err 5; FILE_MAP_ALL_ACCESS 0 err 5; access 0 1 err 57005;
+aslr: file 1; linked base 0x180000000; section 1 err 0
+x86 aslr: file 1; linked base 0x10000000; section 1 err 0
+aslr first here: status 0x00000000; at linked base 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr second here: status 0x40000003; at linked base 0; where the first was 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr first in the child: status 0x00000000; at linked base 0; where the first was 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr second in the child: status 0x40000003; at linked base 0; where the first was 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr here after both were unmapped: status 0x00000000; at linked base 0; where the first was 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr another section of the file: status 0x00000000; at linked base 0; where the first was 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr with the first view's address reserved (1): status 0x40000003; at linked base 0; where the first was 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr asked at the first view's address: status 0x00000000; at linked base 0; where the first was 1; where asked 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+aslr asked at another free address: status 0x40000003; at linked base 0; where the first was 0; where asked 1; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 1
+x86 aslr first here: status 0x00000000; at linked base 0; type 0x1000000 prot 0x2 ap 0x80; above 4 GiB 0
+aslr section readonly: made 1 err 0; noaccess 0x00000000 readonly 0x00000000 readwrite 0xC0000022 writecopy 0x00000000 execute 0xC0000022 execute_read 0xC0000022 execute_readwrite 0xC0000022 execute_writecopy 0xC0000022
+aslr section readonly MapViewOfFile: FILE_MAP_READ 1 err 57005; FILE_MAP_WRITE 0 err 5; FILE_MAP_COPY 1 err 57005; FILE_MAP_EXECUTE 1 err 57005; FILE_MAP_READ|FILE_MAP_EXECUTE 0 err 5; FILE_MAP_ALL_ACCESS 0 err 5; access 0 1 err 57005;
+paging at a free address in the child: status 0x00000000; where asked 1; size 0x1000
+unmap through PROCESS_VM_OPERATION: status 0x00000000
+unmap through PROCESS_QUERY_INFORMATION: status 0xC0000022
+unmap through PROCESS_VM_READ|PROCESS_VM_WRITE: status 0xC0000022
+unmap through SYNCHRONIZE: status 0xC0000022
+paging asked at 0x230000000 (free 1): status 0x00000000; where asked 1
+paging anywhere: status 0x00000000; above 4 GiB 1
+paging zero bits 0x1: status 0x00000000; above 4 GiB 0; above 2 GiB 0
+paging zero bits 0x1F: status 0xC000000D; above 4 GiB 0; above 2 GiB 0
+paging zero bits 0x20: status 0xC000000D; above 4 GiB 0; above 2 GiB 0
+paging zero bits 0x21: status 0xC000000D; above 4 GiB 0; above 2 GiB 0
+paging zero bits 0x7FFFFFFF: status 0x00000000; above 4 GiB 0; above 2 GiB 0
+paging zero bits 0xFFFFFFFF: status 0x00000000; above 4 GiB 0; above 2 GiB 0
+exported: NtMapViewOfSectionEx 1 ZwMapViewOfSectionEx 1 NtUnmapViewOfSectionEx 1; kernelbase MapViewOfFile3 1 VirtualAlloc2 1; kernel32 MapViewOfFile3 0
+ex whole: status 0x00000000; on64k 1; size 0x23000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex in the child: status 0x00000000; on64k 1; size 0x23000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex 0x800 bytes read-only: status 0x00000000; on64k 1; size 0x1000; offset 0x0; state 0x1000 prot 0x2 type 0x40000; below 2 GiB 0; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex offset 0x10000 rest: status 0x00000000; on64k 1; size 0x13000; offset 0x10000; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex offset 0x1000: status 0xC0000220; base unchanged; size 0x1000; MapViewOfFile3 0 err 1132
+ex offset past the end: status 0xC000001F; base unchanged; size 0x0; MapViewOfFile3 0 err 5
+ex size past the end: status 0xC000001F; base unchanged; size 0x24000; MapViewOfFile3 0 err 5
+ex protection 0: status 0xC0000045; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex execute of rw: status 0xC0000022; base unchanged; size 0x0; MapViewOfFile3 0 err 5
+ex section handle 0x12344: status 0xC0000008; base unchanged; size 0x0; MapViewOfFile3 0 err 6
+ex section an event: status 0xC0000024; base unchanged; size 0x0; MapViewOfFile3 0 err 6
+ex process handle 0x12344: status 0xC0000008; base unchanged; size 0x0; MapViewOfFile3 0 err 6
+ex process null: status 0xC0000008; base unchanged; size 0x0; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex at reserved memory: status 0xC0000018; base unchanged; size 0x1000; MapViewOfFile3 0 err 487
+ex at a free address: status 0x00000000; on64k 1; size 0x1000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; where asked 1; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex at a free address + 0x1000: status 0xC0000220; base unchanged; size 0x1000; MapViewOfFile3 0 err 1132
+ex MEM_TOP_DOWN: status 0x00000000; on64k 1; size 0x1000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex MEM_RESERVE: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex MEM_COMMIT: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex MEM_LARGE_PAGES: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex MEM_REPLACE_PLACEHOLDER without one: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex type 0x1: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex count 1 without parameters: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex parameters with count 0: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex parameter type 0: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex parameter type 63: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex requirements all 0: status 0x00000000; on64k 1; size 0x1000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 0
+ex highest 0x7FFFFFFF: status 0x00000000; on64k 1; size 0x1000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 1; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 1
+x86 ex highest 0x7FFFFFFF: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex highest 0x7FFFFFFF with a base: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex highest 0x7FFF0000 (not a page's end): status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex 0x30000000 to 0x3FFFFFFF: status 0x00000000; on64k 1; size 0x1000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 1; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 1
+ex lowest 0x30001000 (not on 64 KiB): status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex lowest above highest: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex alignment 0x200000: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex alignment 0x8000: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex alignment 0x30000: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex highest 0x7FFFFFFF in the child: status 0x00000000; on64k 1; size 0x1000; offset 0x0; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 1; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 1
+x86 ex highest 0x7FFFFFFF in the child: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex the requirements twice: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex requirements and node 0: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+ex requirements and node 200: status 0xC000000D; base unchanged; size 0x1000; MapViewOfFile3 0 err 87
+placeholder: reserved 1 err 57005; state 0x2000 prot 0x0 type 0x20000 size 0x20000; a plain view there 0 err 487; replaced 1 err 57005 same 1 state 0x1000 prot 0x4 type 0x40000 size 0x20000; unmapped keeping the placeholder 1 err 57005 state 0x2000 type 0x20000; released 1 err 57005
+ex image first: status 0x00000000; on64k 1; size 0x1E000; offset 0x0; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 1
+ex image second: status 0x40000003; on64k 1; size 0x1E000; offset 0x0; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; where asked 0; MapViewOfFile3 1 err 57005 below 2 GiB 1
+ex image readwrite: status 0xC0000022; base unchanged; size 0x0; MapViewOfFile3 0 err 5
+last error after: CreateFileMapping (no name) 0; CreateFileMapping (a new name) 0; OpenFileMapping 57005; MapViewOfFile 57005; MapViewOfFileEx 57005; MapViewOfFile3 57005; MapViewOfFile3 in the child 57005; MapViewOfFileNuma2 57005; FlushViewOfFile 57005; VirtualQuery 57005; VirtualQueryEx 57005; VirtualProtect 57005; VirtualAlloc 57005; VirtualAllocEx 57005; ReadProcessMemory (1) 57005; WriteProcessMemory (1) 57005; ReadProcessMemory of itself (1) 57005; UnmapViewOfFile 57005; VirtualFree 57005; CloseHandle 57005
+no bytes to committed: write 1 err 57005 count 0x0; read 1 err 57005 count 0x0; one byte: write 1 err 57005 count 0x1; read 1 err 57005 count 0x1
+no bytes to reserved: write 0 err 998 count 0xDEAD; read 1 err 57005 count 0x0; one byte: write 0 err 998 count 0xDEAD; read 0 err 299 count 0x0
+no bytes to read-only: write 0 err 998 count 0xDEAD; read 1 err 57005 count 0x0; one byte: write 0 err 998 count 0xDEAD; read 1 err 57005 count 0x1
+no bytes to no access: write 0 err 998 count 0xDEAD; read 1 err 57005 count 0x0; one byte: write 0 err 998 count 0xDEAD; read 0 err 299 count 0x0
+no bytes to null: write 0 err 998 count 0xDEAD; read 1 err 57005 count 0x0; one byte: write 0 err 998 count 0xDEAD; read 0 err 299 count 0x0
+no bytes to a view: write 1 err 57005 count 0x0; read 1 err 57005 count 0x0; one byte: write 1 err 57005 count 0x1; read 1 err 57005 count 0x1
+no bytes to its own committed: write 1 err 57005 count 0x0; read 1 err 57005 count 0x0
+no bytes to its own reserved: write 0 err 998 count 0xDEAD; read 1 err 57005 count 0x0

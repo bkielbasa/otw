@@ -476,11 +476,15 @@ pub fn may_map(granted: u32, mapping: u32, protect: u32) -> Result<(), u32> {
 }
 
 /// `may_map` for this process's mapping handle `handle`; a handle that is
-/// no mapping, or an executable's (SEC_IMAGE), is left to the caller.
+/// no mapping is left to the caller. An executable's (SEC_IMAGE) needs
+/// the handle's rights alone (`xmap2406.c`, #2406: a PAGE_READONLY or
+/// PAGE_WRITECOPY image section maps no-access, read-only and
+/// copy-on-write views, any other is STATUS_ACCESS_DENIED).
 pub fn check_view(ctx: &ApiContext, handle: u32, protect: u32) -> Result<(), u32> {
     let Some((_, mapping)) = crate::win32::ipc::mapping_of(ctx, handle) else { return Ok(()) };
     if ctx.shared.borrow().image_mappings.contains(&handle) {
-        return Ok(());
+        let denied = view_right(protect).is_some_and(|right| of_kind(ctx, Kind::Section, handle) & right != right);
+        return if denied { Err(STATUS_ACCESS_DENIED) } else { Ok(()) };
     }
     may_map(of_kind(ctx, Kind::Section, handle), mapping, protect)
 }

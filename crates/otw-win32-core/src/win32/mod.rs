@@ -56,6 +56,8 @@ pub mod remote;
 // Views in another process and the system DLLs as files (#2349).
 pub mod xview;
 pub mod system_files;
+pub mod system_exports;
+pub mod image_base;
 pub mod ntfile;
 pub mod ntnative;
 pub mod delayload;

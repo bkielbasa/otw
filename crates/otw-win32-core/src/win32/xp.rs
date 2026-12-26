@@ -395,9 +395,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let attributes = crate::win32::x64::whole_arg(ctx, args, 1);
             crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, attributes));
             // The handle's rights follow the protection (#1368:
-            // `sync::access`; an image's were not measured: every right).
+            // `sync::access`; an image's too, `xmap2406.c`, #2406).
             use crate::win32::sync::access;
-            if let Some(granted) = access::on_create_mapping(args[2]).filter(|_| !image) {
+            if let Some(granted) = access::on_create_mapping(args[2]) {
                 access::set_of(ctx, access::Kind::Section, handle, granted);
             }
             // A file's: another process's to duplicate out of this one
@@ -456,7 +456,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // Where VirtualAlloc reserves: at the address asked for
                 // (something there: ERROR_INVALID_ADDRESS), else where
                 // there is room.
-                None => match crate::win32::vmem::place(ctx, memory, wanted, room) {
+                // (An image with no address asked: at its base where that
+                // is free, #2406.)
+                None => match crate::win32::image_base::place(ctx, memory, args[0], wanted, room) {
                     Ok(view) => view,
                     Err(code) => {
                         ctx.shared.borrow_mut().last_error = code;
@@ -769,14 +771,11 @@ pub fn take_in_image(ctx: &ApiContext, handle: u32, file: &std::fs::File, path: 
     Some(inner)
 }
 
-/// The address the executable of this process's mapping `handle`
-/// (SEC_IMAGE) was linked for; None for another handle.
-pub fn image_preferred_base(ctx: &ApiContext, handle: u32) -> Option<u64> {
-    let file = {
-        let shared = ctx.shared.borrow();
-        shared.image_mappings.contains(&handle).then(|| shared.file_mappings.get(&handle).map(|&(file, _)| file))??
-    };
-    image_of_file(ctx, file, true).map(|image| image.preferred_base)
+/// The headers of the executable the open file `file` holds (what
+/// `image_base` asks: where it was linked for, whether it may be
+/// placed elsewhere); None for a file that is none.
+pub fn image_headers(ctx: &ApiContext, file: u32) -> Option<crate::kernel::pe::PeImage> {
+    image_of_file(ctx, file, true)
 }
 
 /// Take in a file's mapping another process gave this one as its handle

@@ -17,7 +17,15 @@ running anything (Python standard library only, any machine):
     scripts/api-inventory.py implemented --doubtful # names with half the evidence
     scripts/api-inventory.py scan DIR_OR_FILE... [--exclude FOLDER] [--top N] [--json]
     scripts/api-inventory.py windows [DLL...] [--arch x64|x86] [--missing]
+    scripts/api-inventory.py own-exports [--check]  # system_exports.txt
     scripts/api-inventory.py --self-test
+
+`own-exports` writes `crates/otw-win32-core/src/win32/system_exports.txt`:
+for every DLL OTW provides itself that Windows has in System32, the
+implemented names with the ordinals of Windows' x64 export list. The
+files OTW writes for those DLLs get their export directories from it
+(`win32/system_exports.rs`, #2406); `--check` says whether the file is
+what the tool would write now.
 
 `scan` takes folders (an installed drive, `Program Files`), single PE
 files and `.zip` files (read in place). A folder directly under the
