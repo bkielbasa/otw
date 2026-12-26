@@ -52,7 +52,7 @@ const SEC_IMAGE: u32 = 0x0100_0000;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "RtlGetNtVersionNumbers" => 3,
-        "NtCreateDirectoryObject" => 3,
+        "NtCreateDirectoryObject" | "NtOpenDirectoryObject" => 3,
         "NtCreateEvent" | "NtCreateSemaphore" => 5,
         "NtCreateMutant" => 4,
         "NtOpenEvent" | "NtOpenMutant" | "NtOpenSemaphore" | "NtOpenSymbolicLinkObject" | "NtQuerySymbolicLinkObject" => 3,
@@ -229,18 +229,14 @@ pub(crate) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: &st
 
 const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
 
-/// The symbolic links processes made: (KERNEL32-style name in lower
-/// case, target). They last as long as OTW runs.
-static LINKS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+/// OBJ_PERMANENT: the object stays without a handle, for a process with
+/// the privilege to make one so.
+const OBJ_PERMANENT: u32 = 0x10;
+const STATUS_PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
 
-/// The links' names (what NtQueryDirectoryObject lists, #2210).
-pub fn links() -> Vec<String> {
-    LINKS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(name, _)| name.clone()).collect()
-}
-
-fn link_target(key: &str) -> Option<String> {
-    LINKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(name, _)| name == key).map(|(_, target)| target.clone())
-}
+/// The symbolic links processes made, by their KERNEL32-style names in
+/// lower case: there while a handle to them is open (`ntnames`, #2334).
+use crate::win32::ntnames::link_target;
 
 /// The devices of OTW's `\Device` directory (those its files and pipes
 /// are opened through).
@@ -253,7 +249,7 @@ const DEVICES: &[&str] = &["null", "namedpipe", "condrv", "mailslot", "mup"];
 /// STATUS_OBJECT_TYPE_MISMATCH; a device there is not
 /// STATUS_OBJECT_NAME_NOT_FOUND, and a name under one
 /// STATUS_OBJECT_PATH_NOT_FOUND.
-fn device_object_status(path: &str) -> Option<u32> {
+pub(crate) fn device_object_status(path: &str) -> Option<u32> {
     let lower = path.to_ascii_lowercase();
     if lower == "\\device" {
         return Some(STATUS_OBJECT_TYPE_MISMATCH);
@@ -278,13 +274,13 @@ fn link_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) -> 
 }
 
 /// A handle standing for the link `key` (an unnamed event never
-/// signalled, as a directory's), written to `out`.
-fn give_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, key: String) -> u32 {
-    let handle = kernel(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
-    if handle == 0 {
+/// signalled, as a directory's), written to `out`: the link is there
+/// while it is open, made to `target` when it was not.
+fn give_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, key: String, target: Option<&str>) -> u32 {
+    let Some(handle) = crate::win32::ntnames::stand_in(ctx, memory) else {
         return STATUS_NO_MEMORY;
-    }
-    ctx.shared.borrow_mut().nt.links.insert(handle, key);
+    };
+    crate::win32::ntnames::hold_link(ctx, &key, target, handle);
     let _ = memory.write_ptr_at(out, u64::from(handle));
     STATUS_SUCCESS
 }
@@ -316,31 +312,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             Some(ApiOutcome::wide(0, count))
         }
         // (&handle, access, attributes): a handle that names the
-        // directory; what is made through it is named in it. Every
-        // directory is there to make (OBJ_OPENIF or not).
-        "NtCreateDirectoryObject" => {
-            let (root, path) = object(memory, arg(2));
-            let Some(path) = path.filter(|p| !p.is_empty()) else {
-                return done(STATUS_INVALID_PARAMETER);
-            };
-            let path = if root == 0 {
-                path
-            } else {
-                match ctx.shared.borrow().nt.directories.get(&root) {
-                    Some(parent) => format!("{parent}\\{path}"),
-                    None => return done(STATUS_INVALID_HANDLE),
-                }
-            };
-            // An unnamed event that is never signalled stands for the
-            // directory: closed, duplicated and inherited as any handle.
-            let handle = kernel(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
-            if handle == 0 {
-                return done(STATUS_NO_MEMORY);
-            }
-            ctx.shared.borrow_mut().nt.directories.insert(handle, path);
-            let _ = memory.write_ptr_at(arg(0), u64::from(handle));
-            done(STATUS_SUCCESS)
-        }
+        // directory; what is made through it is named in it (`ntnames`).
+        "NtCreateDirectoryObject" => done(crate::win32::ntnames::create_directory(ctx, memory, arg(0), p(1), arg(2))), // guard: values (the access)
+        "NtOpenDirectoryObject" => done(crate::win32::ntnames::open_directory(ctx, memory, arg(0), p(1), arg(2))), // guard: values (the access)
         // (&handle, access, attributes, type: 0 notification (manual
         // reset), 1 synchronization, initially signalled).
         "NtCreateEvent" => done(make(ctx, memory, "CreateEventW", arg(0), arg(2), &[u32::from(p(3) == 0), u32::from(p(4) & 0xFF != 0)], true)),
@@ -446,26 +420,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // A link a process made (NtCreateSymbolicLinkObject) opens.
         "NtOpenSymbolicLinkObject" if link_key(ctx, memory, arg(2)).is_some_and(|key| link_target(&key).is_some()) => {
             let key = link_key(ctx, memory, arg(2)).unwrap_or_default();
-            done(give_link(ctx, memory, arg(0), key))
+            done(give_link(ctx, memory, arg(0), key, None))
         }
         // (&handle, access, attributes, &target): the link, named as any
         // object is and seen by every process (the MSYS2 runtime names
         // each of its processes so: `winpid.<id>` to its own pid, read
-        // back by NtQuerySymbolicLinkObject). Made twice: a collision.
+        // back by NtQuerySymbolicLinkObject). Made twice: a collision,
+        // with OBJ_OPENIF the one that is there; it is gone with its
+        // last handle, and one to stay needs a privilege (#2334).
         "NtCreateSymbolicLinkObject" => {
             let key = match object_key(ctx, memory, arg(2)) {
                 Ok(key) => key.map(|key| key.to_ascii_lowercase()).unwrap_or_default(),
                 Err(status) => return done(status),
             };
-            let target = crate::win32::ntnative::unicode_string_at(memory, arg(3));
-            if !key.is_empty() {
-                let mut links = LINKS.lock().unwrap_or_else(|e| e.into_inner());
-                if links.iter().any(|(name, _)| *name == key) {
-                    return done(STATUS_OBJECT_NAME_COLLISION);
-                }
-                links.push((key.clone(), target));
+            let (flags, _) = attributes_of(memory, arg(2));
+            if flags & OBJ_PERMANENT != 0 {
+                return done(STATUS_PRIVILEGE_NOT_HELD);
             }
-            done(give_link(ctx, memory, arg(0), key))
+            let target = crate::win32::ntnative::unicode_string_at(memory, arg(3));
+            if !key.is_empty() && link_target(&key).is_some() && flags & OBJ_OPENIF == 0 {
+                return done(STATUS_OBJECT_NAME_COLLISION);
+            }
+            done(give_link(ctx, memory, arg(0), key, Some(&target)))
         }
         // (handle, &target UNICODE_STRING (MaximumLength, Buffer in),
         // &returned bytes or NULL): the link's target.

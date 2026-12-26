@@ -136,8 +136,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         return done(if crate::win32::no_handle::is_no_handle(ctx, p(0)) { STATUS_INVALID_HANDLE } else { STATUS_OBJECT_TYPE_MISMATCH });
     };
-    let links = crate::win32::ntobject::links();
-    let all = crate::win32::kobj::with(|k| k.directory(&path, &links));
+    let links = crate::win32::ntnames::links();
+    let mut all = crate::win32::kobj::with(|k| k.directory(&path, &links));
+    // (A directory with nothing in it is in the listing too, #2334.)
+    crate::win32::ntnames::list_directories(&path, &mut all);
     let start = if restart {
         0
     } else {

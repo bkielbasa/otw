@@ -1,0 +1,113 @@
+# ntdir2334.c on Windows Server 2025 and 2022, x64 and x86: the same lines (#2334).
+create 0x00000000
+create again 0xc0000035
+create again openif 0x40000000
+create below missing 0xc000003a
+create no name 0x00000000
+create relative no root 0xc000003b
+open access 0x00000000 status=0xc0000022
+open access 0x00000001 status=0x00000000 granted=0x00001
+open access 0x00000002 status=0x00000000 granted=0x00002
+open access 0x00000003 status=0x00000000 granted=0x00003
+open access 0x00000004 status=0x00000000 granted=0x00004
+open access 0x00000008 status=0x00000000 granted=0x00008
+open access 0x0000000f status=0x00000000 granted=0x0000f
+open access 0x000f000f status=0x00000000 granted=0xf000f
+open access 0x00020000 status=0x00000000 granted=0x20000
+open access 0x80000000 status=0x00000000 granted=0x20003
+open access 0x40000000 status=0x00000000 granted=0x2000c
+open access 0x20000000 status=0x00000000 granted=0x20003
+open access 0x10000000 status=0x00000000 granted=0xf000f
+open access 0x02000000 status=0x00000000 granted=0xf000f
+open access 0x00100000 status=0xc0000022
+open access 0x00000010 status=0xc0000022
+inner 0x00000000
+event 0x00000000
+open other case status=0x00000000 granted=0x00001
+open other case sensitive status=0x00000000 granted=0x00001
+open same case sensitive status=0x00000000 granted=0x00001
+open by root status=0x00000000 granted=0x00001
+open by root other case status=0x00000000 granted=0x00001
+open by root absolute status=0xc000003b
+open by root no name status=0xc0000033
+open by root empty name status=0x00000000 granted=0x00001
+open by path below status=0x00000000 granted=0x00001
+open trailing backslash status=0xc0000033
+open missing status=0xc0000034
+open below missing status=0xc000003a
+open by root missing status=0xc0000034
+open an event status=0xc0000024
+open below an event status=0xc0000024
+open by event root status=0xc0000024
+open by bad root status=0xc0000008
+open no name status=0xc000003b
+open empty name status=0xc000003b
+open relative no root status=0xc000003b
+open no attributes status=0xc000000d
+open \ status=0x00000000 granted=0x00001
+open \BaseNamedObjects status=0x00000000 granted=0x00001
+open \BaseNamedObjects max status=0x00000000 granted=0x6000f
+open \BaseNamedObjects\Restricted status=0x00000000 granted=0x00001
+open \Sessions\N\BaseNamedObjects status=0x00000000 granted=0x00001
+open \Sessions\N status=0x00000000 granted=0x00001
+open \Sessions status=0x00000000 granted=0x00001
+open \Sessions\BNOLINKS status=0x00000000 granted=0x00001
+open \Device status=0x00000000 granted=0x00001
+open \Device\Null status=0xc0000024
+open \Device\NamedPipe status=0xc0000024
+open \Device\None status=0xc0000034
+open \?? status=0x00000000 granted=0x00001
+open \GLOBAL?? status=0x00000000 granted=0x00001
+open \DosDevices status=0x00000000 granted=0x00001
+open \??\C: status=0xc0000024
+open \KnownDlls status=0x00000000 granted=0x00001
+open \Windows status=0x00000000 granted=0x00001
+open \RPC Control status=0x00000000 granted=0x00001
+open \ObjectTypes status=0x00000000 granted=0x00001
+open \Driver status=0x00000000 granted=0x00001
+open \SystemRoot status=0xc0000024
+open \None status=0xc0000034
+with empty inner list status=0x00000000: An.Event:Event Inner:Directory
+below 0x00000000
+with inner holding list status=0x00000000: An.Event:Event Inner:Directory
+inner list status=0x00000000: below:Event
+inner emptied list status=0x8000001a:
+link 0x00000000
+link again 0xc0000035
+link openif 0x00000000
+link second handle 0x00000000
+link, first closed 0x00000000
+link, first closed list status=0x00000000: An.Event:Event Inner:Directory a.link:SymbolicLink
+link, both closed 0xc0000034
+link, both closed list status=0x00000000: An.Event:Event Inner:Directory
+link made anew 0x00000000
+link, a duplicate left 0x00000000
+link, duplicate closed 0xc0000034
+permanent link 0xc0000061
+link no name 0x00000000
+dir 0x00000000
+dir, closed status=0xc0000034
+dir, closed list status=0x00000000: An.Event:Event Inner:Directory
+dir 0x00000000
+dir second handle 0x00000000
+dir, first closed status=0x00000000 granted=0x00001
+dir, both closed status=0xc0000034
+dir 0x00000000
+dir event 0x00000000
+dir with an object, closed status=0xc0000034
+dir with an object, closed list status=0x00000000: An.Event:Event Inner:Directory
+object by path, dir closed 0xc000003a
+dir made anew 0x00000000
+object by path, dir anew 0xc0000034
+dir anew list status=0x8000001a:
+object by path 0x00000000
+object by path, closed 0xc0000034
+child made 0
+child's link, running 0x00000000
+child running list status=0x00000000: Inner:Directory child.link:SymbolicLink
+child ended 0x00000000
+child's link, ended, a handle here 0x00000000
+child's link, ended 0xc0000034
+child ended list status=0x00000000: Inner:Directory
+at the end list status=0x8000001a:
+own directory, closed status=0xc0000034

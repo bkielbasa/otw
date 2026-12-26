@@ -60,6 +60,9 @@ pub mod ntevent;
 /// The access of an opened event, mutex, semaphore or timer (#2332).
 pub mod objaccess;
 pub mod ntdirectory;
+/// Object directories and links by their handles, NtOpenDirectoryObject
+/// (#2334).
+pub mod ntnames;
 pub mod own_code;
 pub mod keyed;
 pub mod ktm;

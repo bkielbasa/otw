@@ -1064,8 +1064,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             use crate::win32::sync::access;
             // An event's, mutex's, semaphore's or timer's within the
             // kind's every right (#1380).
-            let access = access::kind_of(ctx, p(0))
-                .map(|kind| access::of_kind(ctx, kind, p(0)))
+            // (An object directory's: `ntnames`, #2334.)
+            let access = crate::win32::ntnames::granted(ctx, p(0))
+                .or_else(|| access::kind_of(ctx, p(0)).map(|kind| access::of_kind(ctx, kind, p(0))))
                 .or_else(|| access::object_granted(ctx, p(0)))
                 // A file's (#1400).
                 .or_else(|| access::file_of(ctx, p(0)))
@@ -2109,7 +2110,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtFsControlFile" => ok(crate::win32::ipc::impersonate::fs_control(ctx, memory, a).or_else(|| crate::win32::ntfile::symlink::fs_control(ctx, memory, a)).map_or(STATUS_NOT_IMPLEMENTED, u64::from)),
         // Native calls for what OTW does not offer through them.
         "NtQuerySection" | "NtSetInformationProcess" | "NtQuerySystemInformation"
-        | "NtOpenDirectoryObject" | "NtCreateFile" => ok(STATUS_NOT_IMPLEMENTED),
+        | "NtCreateFile" => ok(STATUS_NOT_IMPLEMENTED),
         // (A leaf's: the poll of `\Device\Afd` and its cancelling, #2289.)
         "NtDeviceIoControlFile" | "NtCancelIoFileEx" => ok(crate::win32::ntfile::query::leaf_answer(ctx, memory, name, a).map_or(STATUS_NOT_IMPLEMENTED, |outcome| u64::from(outcome.value))),
         "RtlGetLastNtStatus" => ok(0),

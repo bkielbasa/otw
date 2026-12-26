@@ -1091,6 +1091,8 @@ GUARDED = {
     "FormatMessageA", "FormatMessageW",
     # Locale names and identifiers (#2298).
     "LocaleNameToLCID", "RtlLcidToLocaleName", "RtlLocaleNameToLcid",
+    # NtOpenDirectoryObject (#2334).
+    "NtOpenDirectoryObject",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

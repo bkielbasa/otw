@@ -771,6 +771,11 @@ impl SystemCalls for ApiContext {
             }
             (outcome, _) => outcome,
         };
+        // An object directory's or a link's handle closed or duplicated
+        // (#2334).
+        if let (Some(outcome), Some(text)) = (&outcome, name.as_str()) {
+            crate::win32::ntnames::after_call(self, memory, text, args.all_wide(), outcome);
+        }
         // Another process ended this one meanwhile: it ends as the call
         // returns, as with ExitProcess, its program code run no more
         // (#770).
@@ -859,6 +864,9 @@ impl SystemCalls for ApiContext {
         // What its views of files wrote is in the files, however it ended
         // (#1401: a crash, TerminateProcess from another process).
         crate::win32::mapped_file::process_ended(self.shared.borrow().pid);
+        // The object directories and links only its handles held go
+        // (#2334).
+        crate::win32::ntnames::process_ended(self);
         // Its thread handles go from the list read without its lock (#595).
         crate::kernel::terminate::forget_process(self.shared.borrow().pid);
     }

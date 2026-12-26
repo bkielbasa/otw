@@ -65,7 +65,9 @@ fn out(memory: &mut Sparse) -> u32 {
 /// NtCreateDirectoryObject of `path`: its handle.
 fn directory(ctx: &ApiContext, memory: &mut Sparse, path: &str) -> u32 {
     let a = attributes(memory, 0, Some(path), OBJ_OPENIF);
-    assert_eq!(nt(ctx, memory, "NtCreateDirectoryObject", &[u64::from(OUT), 0xF000F, a]), STATUS_SUCCESS);
+    // (STATUS_OBJECT_NAME_EXISTS when it is there, #2334.)
+    let status = nt(ctx, memory, "NtCreateDirectoryObject", &[u64::from(OUT), 0xF000F, a]);
+    assert!(matches!(status, STATUS_SUCCESS | 0x4000_0000), "{status:#x}");
     out(memory)
 }
 

@@ -69,11 +69,15 @@ impl Process {
         attributes[..4].copy_from_slice(&(6 * self.ptr).to_le_bytes());
         attributes[ptr..ptr + 4].copy_from_slice(&root.to_le_bytes());
         attributes[2 * ptr..2 * ptr + 4].copy_from_slice(&NAME.to_le_bytes());
-        attributes[3 * ptr..3 * ptr + 4].copy_from_slice(&0x40u32.to_le_bytes());
+        // (A directory as the runtime makes it, with OBJ_OPENIF: one that
+        // is there is a collision without, #2334.)
+        let open_if = function == "NtCreateDirectoryObject";
+        attributes[3 * ptr..3 * ptr + 4].copy_from_slice(&(if open_if { 0xC0u32 } else { 0x40 }).to_le_bytes());
         self.memory.write_bytes(ATTRIBUTES, &attributes).unwrap();
-        let mut args = vec![u64::from(OUT), 0x1F_0003, u64::from(ATTRIBUTES)];
+        let mut args = vec![u64::from(OUT), if open_if { 0xF000F } else { 0x1F_0003 }, u64::from(ATTRIBUTES)];
         args.extend_from_slice(rest);
-        assert_eq!(self.nt(function, &args), 0, "{function} {name}");
+        let status = self.nt(function, &args);
+        assert!(status == 0 || open_if && status == 0x4000_0000, "{function} {name}: {status:#x}");
         self.memory.read_ptr(OUT).unwrap() as u32
     }
 
