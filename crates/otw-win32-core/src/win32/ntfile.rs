@@ -57,6 +57,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtOpenFile" => 6,
         "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => 2,
         "NtMapViewOfSection" => 10,
+        "NtMapViewOfSectionEx" | "ZwMapViewOfSectionEx" => 9,
         "NtUnmapViewOfSection" => 2,
         // KERNELBASE's (Windows 10 1703 and later): a view in any process.
         "MapViewOfFileNuma2" => 8,
@@ -711,45 +712,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // this process (a sandbox's target maps its IPC memory so) or in
         // another (Firefox's launcher shares its trampolines with the
         // browser process it starts so, #208).
-        "NtMapViewOfSection" => {
-            // (The process handle needs PROCESS_VM_OPERATION; what is no
-            // process, no section, no protection or past the section's
-            // end is refused as on Windows: `xview`, #2349.)
-            let target = match crate::win32::xview::target(ctx, p(1), true) {
-                Ok(target) => target,
-                Err(status) => return done(status),
-            };
-            // (The base, offset and size outs whole, #1960.)
-            let offset = if arg(5) != 0 { memory.read_u64_at(arg(5)).unwrap_or(0) } else { 0 };
-            let size = if arg(6) != 0 { memory.read_ptr_at(arg(6)).unwrap_or(0) } else { 0 };
-            if let Some(status) = crate::win32::xview::refused(ctx, p(0), p(9), offset, size) {
-                return done(status);
-            }
-            // A view the handle has not the rights for, or the section's
-            // protection does not allow (#1368: `sync::access`).
-            if let Err(status) = crate::win32::sync::access::check_view(ctx, p(0), p(9)) {
-                return done(status);
-            }
-            let wanted = memory.read_ptr_at(arg(2)).unwrap_or(0);
-            let mapped = match target {
-                None => map_here(ctx, memory, p(0), p(9), offset, size, wanted),
-                Some(pid) => crate::win32::remote::map_view(ctx, memory, p(0), pid, p(9), offset, size, wanted),
-            };
-            match mapped {
-                Ok((view, length)) => {
-                    let _ = memory.write_ptr_at(arg(2), view);
-                    if arg(6) != 0 {
-                        // The view's size, in whole pages (the rest of the section for 0).
-                        let _ = memory.write_ptr_at(arg(6), length);
-                    }
-                    // (An image not where it was linked for says so.)
-                    done(crate::win32::xview::mapped_status(ctx, p(0), view))
-                }
-                Err(error) => done(status_of(error)),
-            }
-        }
+        // (`xview_ex::nt_map`; NtMapViewOfSectionEx's own arguments, #2406.)
+        "NtMapViewOfSection" | "NtMapViewOfSectionEx" | "ZwMapViewOfSectionEx" => done(crate::win32::xview_ex::nt_map(ctx, memory, a, name.ends_with("Ex"))),
         "NtUnmapViewOfSection" => {
-            let target = match view_process(ctx, p(0)) {
+            // (The process handle needs PROCESS_VM_OPERATION here too:
+            // `xmap2406.c`, #2406.)
+            let target = match crate::win32::xview::target(ctx, p(0), true) {
                 Ok(target) => target,
                 Err(status) => return done(status),
             };
@@ -769,16 +737,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             // (The last error is left as it was when the view is mapped:
             // `xmap2349.c`, #2349.)
-            match crate::win32::xview::map_win32(ctx, memory, p(0), p(1), false, p(6), arg(2), arg(4), arg(3)) {
+            match crate::win32::xview::map_win32(ctx, memory, p(0), p(1), false, p(6), arg(2), arg(4), arg(3), Ok(None)) {
                 Ok(view) => Some(ApiOutcome::wide(view, count)),
                 Err(error) => fail(error),
             }
         }
         // (section, process, base, offset, size, allocation type,
         // protection, extended parameters, their count): the same, a NULL
-        // process the caller's own (#2349).
+        // process the caller's own (#2349); the allocation type and the
+        // extended parameters as measured (`xview_ex`, #2406).
         "MapViewOfFile3" | "MapViewOfFile3FromApp" => {
-            match crate::win32::xview::map_win32(ctx, memory, p(0), p(1), true, p(6), arg(3), arg(4), arg(2)) {
+            match crate::win32::xview_ex::map3(ctx, memory, a) {
                 Ok(view) => Some(ApiOutcome::wide(view, count)),
                 Err(error) => {
                     ctx.shared.borrow_mut().last_error = error;

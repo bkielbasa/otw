@@ -16,6 +16,24 @@ pub(super) fn other_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
     crate::win32::sync::process_id(ctx, handle).filter(|&pid| pid != me)
 }
 
+/// WriteProcessMemory of no bytes in this process where no byte could
+/// be written (`xview::takes_no_bytes`, #2406).
+pub(super) fn writes_nowhere(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> bool {
+    name == "WriteProcessMemory" && a.get(3) == Some(&0) && !crate::win32::xview::takes_no_bytes(ctx, memory, a.get(1).copied().unwrap_or(0))
+}
+
+/// [`remote_memory`] of the process `a[0]` names, or this process's
+/// [`writes_nowhere`]: ERROR_NOACCESS, the count left as it was.
+pub(super) fn memory_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    match other_process(ctx, a.first().copied().unwrap_or(0) as u32) {
+        Some(target) => remote_memory(ctx, memory, name, target, a),
+        None => {
+            set_error(ctx, 998);
+            Some(ApiOutcome::wide(0, arg_count(name)?))
+        }
+    }
+}
+
 /// ReadProcessMemory and its kin on another process: asked of it
 /// (`remote`). `a` are the call's arguments, the process first.
 pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, target: u32, a: &[u64]) -> Option<ApiOutcome> {
@@ -28,8 +46,14 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         Some(ApiOutcome::wide(if native { 0xC000_0005 } else { 0 }, count))
     };
     let copies = matches!(name, "ReadProcessMemory" | "NtReadVirtualMemory" | "WriteProcessMemory" | "NtWriteVirtualMemory");
-    // No bytes: done, whatever the addresses (`xmap2349.c`, #2349).
+    // No bytes: done, whatever the addresses (`xmap2349.c`, #2349), but
+    // for WriteProcessMemory where no byte could be written:
+    // ERROR_NOACCESS, the count left as it was (`xmap2406.c`, #2406).
     if copies && arg(3) == 0 {
+        let nowhere = Request::Write { address: arg(1), bytes: Vec::new() };
+        if name == "WriteProcessMemory" && matches!(ask(ctx, memory, target, nowhere), Some(Reply::Failed(_))) {
+            return failure(ctx, 998);
+        }
         if arg(4) != 0 {
             let _ = memory.write_ptr_at(arg(4), 0);
         }

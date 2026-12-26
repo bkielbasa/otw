@@ -382,6 +382,11 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             Some(bytes) if memory.ptr_size() == 8 || address >> 32 == 0 => Reply::Bytes(bytes),
             _ => Reply::Failed(PARTIAL_COPY),
         },
+        // (No bytes: whether WriteProcessMemory is done there, #2406.)
+        Request::Write { address, bytes } if bytes.is_empty() => match crate::win32::xview::takes_no_bytes(ctx, memory, address) {
+            true => Reply::Value(0),
+            false => Reply::Failed(PARTIAL_COPY),
+        },
         Request::Write { address, bytes } => {
             if (memory.ptr_size() == 8 || address >> 32 == 0) && memory.write_bytes_at(address, &bytes).is_some() {
                 Reply::Value(bytes.len() as u64)

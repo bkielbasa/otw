@@ -22,7 +22,7 @@ use crate::{
     win32::{ApiContext, ApiOutcome, GuestMemory},
 };
 
-mod alloc2;
+pub(crate) mod alloc2;
 pub mod fiber;
 pub mod kernelbase;
 pub mod absent;

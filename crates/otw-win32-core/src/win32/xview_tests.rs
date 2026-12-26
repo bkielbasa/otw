@@ -579,3 +579,5 @@ fn reads_and_writes_of_another_process_that_fail_count_and_answer_as_windows() {
 mod leftovers;
 #[path = "xmap2406_image_tests.rs"]
 mod images;
+#[path = "xmap2406_ex_tests.rs"]
+mod extended;

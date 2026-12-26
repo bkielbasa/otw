@@ -43,6 +43,8 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "NtGetContextThread", "NtSetContextThread",
     // A thread in a blocking ReadFile of a pipe or a console is in it (#1602).
     "NtReadFile",
+    // A view with an allocation type and extended parameters (#2406).
+    "NtMapViewOfSectionEx", "ZwMapViewOfSectionEx",
 ];
 
 /// The size of each export's stub in NTDLL's image.

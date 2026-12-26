@@ -1124,6 +1124,8 @@ GUARDED = {
     "_mbscspn", "_mbspbrk", "strtok",
     # KERNELBASE's views in any process: the base, offset and size (#2349).
     "MapViewOfFile3", "MapViewOfFile3FromApp", "MapViewOfFileNuma2", "MapViewOfFile2",
+    # A view's base, offset, size and extended parameters (#2406).
+    "NtMapViewOfSectionEx", "ZwMapViewOfSectionEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

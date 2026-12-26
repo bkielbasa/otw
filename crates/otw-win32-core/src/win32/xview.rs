@@ -189,6 +189,7 @@ pub fn map_win32(
     offset: u64,
     size: u64,
     wanted: u64,
+    within: Result<Option<crate::win32::nt6::alloc2::Requirements>, u32>,
 ) -> Result<u64, u32> {
     let target = if null_is_here && process == 0 { None } else { target(ctx, process, true).map_err(win32_error)? };
     if let Some(status) = refused(ctx, section, protect, offset, size) {
@@ -196,9 +197,10 @@ pub fn map_win32(
     }
     // (#1368: the handle's rights and the section's protection.)
     crate::win32::sync::access::check_view(ctx, section, protect).map_err(crate::win32::sync::access::view_error)?;
-    let mapped = match target {
-        None => crate::win32::ntfile::map_here(ctx, memory, section, protect, offset, size, wanted),
-        Some(pid) => crate::win32::remote::map_view(ctx, memory, section, pid, protect, offset, size, wanted),
+    let mapped = match (within?, target) {
+        (Some(within), _) => crate::win32::xview_ex::map_within(ctx, memory, section, target, protect, offset, size, within),
+        (None, None) => crate::win32::ntfile::map_here(ctx, memory, section, protect, offset, size, wanted),
+        (None, Some(pid)) => crate::win32::remote::map_view(ctx, memory, section, pid, protect, offset, size, wanted),
     };
     mapped.map(|(view, _)| view)
 }

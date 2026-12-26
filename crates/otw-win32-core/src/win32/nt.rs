@@ -791,10 +791,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Another process's memory (a sandbox's broker and its target) ──
         "ReadProcessMemory" | "WriteProcessMemory" | "NtReadVirtualMemory" | "NtWriteVirtualMemory" | "VirtualAllocEx"
         | "VirtualFreeEx" | "VirtualProtectEx" | "VirtualQueryEx" | "NtQueryVirtualMemory"
-            if other_process(ctx, p(0)).is_some() =>
+            if other_process(ctx, p(0)).is_some() || writes_nowhere(ctx, memory, name, a) =>
         {
-            let target = other_process(ctx, p(0)).expect("checked");
-            remote_memory(ctx, memory, name, target, a)
+            // (Or no bytes written where none could be, #2406.)
+            memory_call(ctx, memory, name, a)
         }
         "GetLogicalProcessorInformationEx" => {
             // (relationship, buffer, &length)

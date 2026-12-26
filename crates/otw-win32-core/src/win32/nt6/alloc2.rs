@@ -241,7 +241,7 @@ pub(super) fn allocate(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
 /// The process's highest user address (inclusive): a 64-bit process's,
 /// or a 32-bit one's under WOW64, 2 GiB, or 4 GiB for an image marked
 /// IMAGE_FILE_LARGE_ADDRESS_AWARE.
-fn user_top(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
+pub(crate) fn user_top(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
     if ctx.shared.borrow().x64 {
         return USER_SPACE_TOP;
     }
