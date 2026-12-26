@@ -494,6 +494,9 @@ pub struct ListView {
     /// An item an icon view brings into view when its bars next follow
     /// it (LVM_ENSUREVISIBLE, the keys: its place needs the labels).
     pub(super) reveal: Option<usize>,
+    /// That item was found by a typed character: version 6's icon views
+    /// bring it to the top (`revealed`, #2395).
+    pub(super) reveal_top: bool,
     /// What was typed into it (`listview_search`, #2377).
     pub(super) typed: Typed,
     /// The widths of an icon view's labels, in font `.0`: their cells'
@@ -858,6 +861,28 @@ pub(super) fn ask_indent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 /// of version 6's nine).
 pub(super) fn notify_cache_hint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (from, to): (usize, usize)) {
     const LVN_ODCACHEHINT: u32 = -113i32 as u32;
+    notify_two(ctx, memory, hwnd, LVN_ODCACHEHINT, (from as u32, to as u32));
+}
+
+/// Version 6's LVN_BEGINSCROLL and LVN_ENDSCROLL (NMLVSCROLL: NMHDR, dx,
+/// dy), one after the other, of a view that moved by `dx` and `dy` to
+/// bring an item into view (#2395; lv2398.c "icon": "LVN_BEGINSCROLL dx
+/// 0 dy 129", "LVN_ENDSCROLL dx 0 dy 129" for a typed character, the
+/// same for LVM_ENSUREVISIBLE and End, Home and Page Down; pixels in
+/// the icon views, columns in the list view, "dx 2 dy 0"; none when
+/// nothing moves, none in version 5).
+pub(super) fn notify_scrolled(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (dx, dy): (i32, i32)) {
+    const LVN_BEGINSCROLL: u32 = -180i32 as u32;
+    const LVN_ENDSCROLL: u32 = -181i32 as u32;
+    for code in [LVN_BEGINSCROLL, LVN_ENDSCROLL] {
+        if user::is_window(ctx, hwnd) {
+            notify_two(ctx, memory, hwnd, code, (dx as u32, dy as u32));
+        }
+    }
+}
+
+/// A notification of two ints after its header.
+fn notify_two(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, (from, to): (u32, u32)) {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return,
@@ -869,10 +894,10 @@ pub(super) fn notify_cache_hint(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     }
     let _ = memory.write_bytes(block, &vec![0u8; (header + 8) as usize]);
     let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
-    for (field, value) in [hwnd, id, LVN_ODCACHEHINT].into_iter().enumerate() {
+    for (field, value) in [hwnd, id, code].into_iter().enumerate() {
         nmhdr.set(memory, field, value);
     }
-    for (at, value) in [(0, from as u32), (4, to as u32)] {
+    for (at, value) in [(0, from), (4, to)] {
         let _ = memory.write_u32(block + header + at, value);
     }
     user::send(ctx, memory, parent, WM_NOTIFY, id, block);

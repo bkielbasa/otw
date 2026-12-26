@@ -1,0 +1,250 @@
+# scripts/windows-oracle/lv2398.c, section "icon", comctl32 6.16 (ctl2222v6.rc's manifest), Windows Server 2025 x64, GitHub Actions run 51933430720 (2026-12-26, branch ci-2398): eleven of its lists. Without the LVN_ITEMCHANGING and LVN_ITEMCHANGED lines, the search's, the keys' and what the parent is asked.
+icon:
+  create icon-typed from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  char 'z'
+    notify icon-typed LVN_BEGINSCROLL dx 0 dy 129
+    notify icon-typed LVN_ENDSCROLL dx 0 dy 129
+    -> focus 44 selected 44 mark 44 top 0 at 88 172 130 194 origin -2 129
+  char 27
+    -> focus 44 selected 44 mark 44 top 0 at 88 172 130 194 origin -2 129
+  char 'd'
+    notify icon-typed LVN_BEGINSCROLL dx 0 dy -86
+    notify icon-typed LVN_ENDSCROLL dx 0 dy -86
+    -> focus 10 selected 10 mark 10 top 0 at 174 0 216 22 origin -2 43
+  char 27
+    -> focus 10 selected 10 mark 10 top 0 at 174 0 216 22 origin -2 43
+  char 'i'
+    -> focus 14 selected 14 mark 14 top 0 at 88 43 130 65 origin -2 43
+  char 27
+    -> focus 14 selected 14 mark 14 top 0 at 88 43 130 65 origin -2 43
+  char 'a'
+    notify icon-typed LVN_BEGINSCROLL dx 0 dy -43
+    notify icon-typed LVN_ENDSCROLL dx 0 dy -43
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  char 27
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  char 'n'
+    -> focus 12 selected 12 mark 12 top 0 at 2 86 44 123 origin -2 0
+  create icon-ensure from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  LVM_ENSUREVISIBLE 44
+    notify icon-ensure LVN_BEGINSCROLL dx 0 dy 127
+    notify icon-ensure LVN_ENDSCROLL dx 0 dy 127
+    -> focus 44 selected 0 mark 0 top 0 at 88 174 130 196 origin -2 127
+  LVM_ENSUREVISIBLE 10
+    notify icon-ensure LVN_BEGINSCROLL dx 0 dy -84
+    notify icon-ensure LVN_ENDSCROLL dx 0 dy -84
+    -> focus 10 selected 0 mark 0 top 0 at 174 0 216 22 origin -2 43
+  LVM_ENSUREVISIBLE 30
+    -> focus 30 selected 0 mark 0 top 0 at 2 172 44 194 origin -2 43
+  LVM_ENSUREVISIBLE 0
+    notify icon-ensure LVN_BEGINSCROLL dx 0 dy -43
+    notify icon-ensure LVN_ENDSCROLL dx 0 dy -43
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  LVM_ENSUREVISIBLE 12
+    -> focus 12 selected 0 mark 0 top 0 at 2 86 44 123 origin -2 0
+  create icon-keys from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  icon-keys key 35
+    notify icon-keys LVN_BEGINSCROLL dx 0 dy 127
+    notify icon-keys LVN_ENDSCROLL dx 0 dy 127
+    -> focus 42 selected 42 mark 42 top 0 at 2 174 44 196 origin -2 127
+  icon-keys key 36
+    notify icon-keys LVN_BEGINSCROLL dx 0 dy -127
+    notify icon-keys LVN_ENDSCROLL dx 0 dy -127
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  icon-keys key 34
+    notify icon-keys LVN_BEGINSCROLL dx 0 dy 41
+    notify icon-keys LVN_ENDSCROLL dx 0 dy 41
+    -> focus 30 selected 30 mark 30 top 0 at 2 174 44 196 origin -2 41
+  create icon-part from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 44 22 origin -2 0
+  char 'd'
+    -> focus 10 selected 10 mark 10 top 0 at 174 43 216 65 origin -2 0
+  char 27
+    -> focus 10 selected 10 mark 10 top 0 at 174 43 216 65 origin -2 0
+  char 'c'
+    -> focus 11 selected 11 mark 11 top 0 at 217 43 259 65 origin -2 0
+  char 27
+    -> focus 11 selected 11 mark 11 top 0 at 217 43 259 65 origin -2 0
+  char 'i'
+    -> focus 14 selected 14 mark 14 top 0 at 88 86 130 108 origin -2 0
+  char 't'
+    -> focus 14 selected 14 mark 14 top 0 at 88 86 130 108 origin -2 0
+  char 'e'
+    -> focus 14 selected 14 mark 14 top 0 at 88 86 130 108 origin -2 0
+  char 'm'
+    -> focus 14 selected 14 mark 14 top 0 at 88 86 130 108 origin -2 0
+  char '3'
+    notify icon-part LVN_BEGINSCROLL dx 0 dy 129
+    notify icon-part LVN_ENDSCROLL dx 0 dy 129
+    -> focus 30 selected 30 mark 30 top 0 at 2 86 44 108 origin -2 129
+  char 27
+    -> focus 30 selected 30 mark 30 top 0 at 2 86 44 108 origin -2 129
+  char 'b'
+    notify icon-part LVN_BEGINSCROLL dx 0 dy -129
+    notify icon-part LVN_ENDSCROLL dx 0 dy -129
+    -> focus 2 selected 2 mark 2 top 0 at 87 0 130 22 origin -2 0
+  create icon-images-typed from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 76 54 origin -2 0
+  char 'z'
+    notify icon-images-typed LVN_BEGINSCROLL dx 0 dy 910
+    notify icon-images-typed LVN_ENDSCROLL dx 0 dy 910
+    -> focus 44 selected 44 mark 44 top 0 at 152 140 226 194 origin -2 910
+  char 27
+    -> focus 44 selected 44 mark 44 top 0 at 152 140 226 194 origin -2 910
+  char 'd'
+    notify icon-images-typed LVN_BEGINSCROLL dx 0 dy -685
+    notify icon-images-typed LVN_ENDSCROLL dx 0 dy -685
+    -> focus 10 selected 10 mark 10 top 0 at 77 0 151 54 origin -2 225
+  char 27
+    -> focus 10 selected 10 mark 10 top 0 at 77 0 151 54 origin -2 225
+  char 'i'
+    -> focus 14 selected 14 mark 14 top 0 at 152 75 226 129 origin -2 225
+  char 27
+    -> focus 14 selected 14 mark 14 top 0 at 152 75 226 129 origin -2 225
+  char 'a'
+    notify icon-images-typed LVN_BEGINSCROLL dx 0 dy -225
+    notify icon-images-typed LVN_ENDSCROLL dx 0 dy -225
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 76 54 origin -2 0
+  char 27
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 76 54 origin -2 0
+  char 'n'
+    notify icon-images-typed LVN_BEGINSCROLL dx 0 dy 300
+    notify icon-images-typed LVN_ENDSCROLL dx 0 dy 300
+    -> focus 12 selected 12 mark 12 top 0 at 2 0 76 54 origin -2 300
+  create icon-images-ensure from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 76 54 origin -2 0
+  LVM_ENSUREVISIBLE 44
+    notify icon-images-ensure LVN_BEGINSCROLL dx 0 dy 908
+    notify icon-images-ensure LVN_ENDSCROLL dx 0 dy 908
+    -> focus 44 selected 0 mark 0 top 0 at 152 142 226 196 origin -2 908
+  LVM_ENSUREVISIBLE 10
+    notify icon-images-ensure LVN_BEGINSCROLL dx 0 dy -683
+    notify icon-images-ensure LVN_ENDSCROLL dx 0 dy -683
+    -> focus 10 selected 0 mark 0 top 0 at 77 0 151 54 origin -2 225
+  LVM_ENSUREVISIBLE 30
+    notify icon-images-ensure LVN_BEGINSCROLL dx 0 dy 383
+    notify icon-images-ensure LVN_ENDSCROLL dx 0 dy 383
+    -> focus 30 selected 0 mark 0 top 0 at 2 142 76 196 origin -2 608
+  LVM_ENSUREVISIBLE 0
+    notify icon-images-ensure LVN_BEGINSCROLL dx 0 dy -608
+    notify icon-images-ensure LVN_ENDSCROLL dx 0 dy -608
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 76 54 origin -2 0
+  LVM_ENSUREVISIBLE 12
+    notify icon-images-ensure LVN_BEGINSCROLL dx 0 dy 158
+    notify icon-images-ensure LVN_ENDSCROLL dx 0 dy 158
+    -> focus 12 selected 0 mark 0 top 0 at 2 142 76 196 origin -2 158
+  create icon-images-part from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 76 54 origin -2 0
+  char 'd'
+    notify icon-images-part LVN_BEGINSCROLL dx 0 dy 225
+    notify icon-images-part LVN_ENDSCROLL dx 0 dy 225
+    -> focus 10 selected 10 mark 10 top 0 at 77 0 151 54 origin -2 225
+  char 27
+    -> focus 10 selected 10 mark 10 top 0 at 77 0 151 54 origin -2 225
+  char 'c'
+    -> focus 11 selected 11 mark 11 top 0 at 152 0 226 54 origin -2 225
+  char 27
+    -> focus 11 selected 11 mark 11 top 0 at 152 0 226 54 origin -2 225
+  char 'i'
+    -> focus 14 selected 14 mark 14 top 0 at 152 75 226 129 origin -2 225
+  char 't'
+    -> focus 14 selected 14 mark 14 top 0 at 152 75 226 129 origin -2 225
+  char 'e'
+    -> focus 14 selected 14 mark 14 top 0 at 152 75 226 129 origin -2 225
+  char 'm'
+    -> focus 14 selected 14 mark 14 top 0 at 152 75 226 129 origin -2 225
+  char '3'
+    notify icon-images-part LVN_BEGINSCROLL dx 0 dy 525
+    notify icon-images-part LVN_ENDSCROLL dx 0 dy 525
+    -> focus 30 selected 30 mark 30 top 0 at 2 0 76 54 origin -2 750
+  char 27
+    -> focus 30 selected 30 mark 30 top 0 at 2 0 76 54 origin -2 750
+  char 'b'
+    notify icon-images-part LVN_BEGINSCROLL dx 0 dy -750
+    notify icon-images-part LVN_ENDSCROLL dx 0 dy -750
+    -> focus 2 selected 2 mark 2 top 0 at 152 0 226 54 origin -2 0
+  create small-typed from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 2 35 21 origin -2 -2
+  char 'z'
+    notify small-typed LVN_BEGINSCROLL dx 0 dy 95
+    notify small-typed LVN_ENDSCROLL dx 0 dy 95
+    -> focus 44 selected 44 mark 44 top 0 at 194 173 226 192 origin -2 93
+  char 27
+    -> focus 44 selected 44 mark 44 top 0 at 194 173 226 192 origin -2 93
+  char 'd'
+    notify small-typed LVN_BEGINSCROLL dx 0 dy -36
+    notify small-typed LVN_ENDSCROLL dx 0 dy -36
+    -> focus 10 selected 10 mark 10 top 0 at 98 0 125 19 origin -2 57
+  char 27
+    -> focus 10 selected 10 mark 10 top 0 at 98 0 125 19 origin -2 57
+  char 'i'
+    -> focus 14 selected 14 mark 14 top 0 at 194 19 234 38 origin -2 57
+  char 27
+    -> focus 14 selected 14 mark 14 top 0 at 194 19 234 38 origin -2 57
+  char 'a'
+    notify small-typed LVN_BEGINSCROLL dx 0 dy -57
+    notify small-typed LVN_ENDSCROLL dx 0 dy -57
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 35 19 origin -2 0
+  char 27
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 35 19 origin -2 0
+  char 'n'
+    -> focus 12 selected 12 mark 12 top 0 at 2 76 54 95 origin -2 0
+  create small-ensure from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 2 2 35 21 origin -2 -2
+  LVM_ENSUREVISIBLE 44
+    notify small-ensure LVN_BEGINSCROLL dx 0 dy 91
+    notify small-ensure LVN_ENDSCROLL dx 0 dy 91
+    -> focus 44 selected 0 mark 0 top 0 at 194 177 226 196 origin -2 89
+  LVM_ENSUREVISIBLE 10
+    notify small-ensure LVN_BEGINSCROLL dx 0 dy -32
+    notify small-ensure LVN_ENDSCROLL dx 0 dy -32
+    -> focus 10 selected 0 mark 0 top 0 at 98 0 125 19 origin -2 57
+  LVM_ENSUREVISIBLE 30
+    -> focus 30 selected 0 mark 0 top 0 at 2 133 42 152 origin -2 57
+  LVM_ENSUREVISIBLE 0
+    notify small-ensure LVN_BEGINSCROLL dx 0 dy -57
+    notify small-ensure LVN_ENDSCROLL dx 0 dy -57
+    -> focus 0 selected 0 mark 0 top 0 at 2 0 35 19 origin -2 0
+  LVM_ENSUREVISIBLE 12
+    -> focus 12 selected 0 mark 0 top 0 at 2 76 54 95 origin -2 0
+  create list-typed from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 0 0 96 16 origin 0 0
+  char 'z'
+    notify list-typed LVN_BEGINSCROLL dx 2 dy 0
+    notify list-typed LVN_ENDSCROLL dx 2 dy 0
+    -> focus 44 selected 44 mark 44 top 22 at 192 0 288 16 origin 192 0
+  char 27
+    -> focus 44 selected 44 mark 44 top 22 at 192 0 288 16 origin 192 0
+  char 'd'
+    notify list-typed LVN_BEGINSCROLL dx -2 dy 0
+    notify list-typed LVN_ENDSCROLL dx -2 dy 0
+    -> focus 10 selected 10 mark 10 top 0 at 0 160 96 176 origin 0 0
+  char 27
+    -> focus 10 selected 10 mark 10 top 0 at 0 160 96 176 origin 0 0
+  char 'i'
+    -> focus 14 selected 14 mark 14 top 0 at 96 48 192 64 origin 0 0
+  char 27
+    -> focus 14 selected 14 mark 14 top 0 at 96 48 192 64 origin 0 0
+  char 'a'
+    -> focus 0 selected 0 mark 0 top 0 at 0 0 96 16 origin 0 0
+  char 27
+    -> focus 0 selected 0 mark 0 top 0 at 0 0 96 16 origin 0 0
+  char 'n'
+    -> focus 12 selected 12 mark 12 top 0 at 96 16 192 32 origin 0 0
+  create list-keys from 0 height 200
+    -> focus 0 selected 0 mark 0 top 0 at 0 0 96 16 origin 0 0
+  list-keys key 35
+    notify list-keys LVN_BEGINSCROLL dx 2 dy 0
+    notify list-keys LVN_ENDSCROLL dx 2 dy 0
+    -> focus 44 selected 44 mark 44 top 22 at 192 0 288 16 origin 192 0
+  list-keys key 36
+    notify list-keys LVN_BEGINSCROLL dx -2 dy 0
+    notify list-keys LVN_ENDSCROLL dx -2 dy 0
+    -> focus 0 selected 0 mark 0 top 0 at 0 0 96 16 origin 0 0
+  list-keys key 34
+    notify list-keys LVN_BEGINSCROLL dx 1 dy 0
+    notify list-keys LVN_ENDSCROLL dx 1 dy 0
+    -> focus 33 selected 33 mark 33 top 11 at 192 0 288 16 origin 96 0

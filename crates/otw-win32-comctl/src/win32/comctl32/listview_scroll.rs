@@ -35,6 +35,41 @@ use super::*;
 /// out of their items too (#927); a report and a list view stay inside
 /// theirs.
 pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    // Version 6's icon and list views tell their parent of the move
+    // that brings an item into view (`notify_scrolled`, #2395).
+    let was = with_list(ctx, hwnd, |list| list.reveal.is_some().then_some((list.scrolled_across, list.scrolled)));
+    follow_list(ctx, memory, hwnd);
+    let Some(was) = was.filter(|_| user::is_window(ctx, hwnd) && ctx.shared.borrow().uxtheme.themed && view_of(ctx, hwnd) != LVS_REPORT) else { return };
+    let now = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+    // (A list view goes by columns, across.)
+    let moved = if view_of(ctx, hwnd) == LVS_LIST { (now.1 - was.1, 0) } else { (now.0 - was.0, now.1 - was.1) };
+    if moved != (0, 0) {
+        notify_scrolled(ctx, memory, hwnd, moved);
+    }
+}
+
+/// Where an icon view scrolled to `at` goes, one way, to show an item
+/// from `start` to `end` in a client area `page` long: by the least
+/// that shows it whole (Windows: LVM_ENSUREVISIBLE of the last of 30
+/// large icons puts its bottom on the client's; of one above, its top
+/// on the top), or, `to_top` (version 6's item found by a typed
+/// character, #2395), with its start at the top when it is not whole in
+/// view (lv2398.c "icon-images-typed": "n" brings item 12 from under
+/// the view to "0 54", where LVM_ENSUREVISIBLE leaves it at "142 196";
+/// "icon-images-part": "d", item 10 shown in part at "150 204", too).
+/// (How far the view goes is its bars': `sync_list_scroll`.)
+pub(super) fn revealed(at: i32, (start, end): (i32, i32), page: i32, to_top: bool) -> i32 {
+    if start < at || (to_top && end > at + page) {
+        start
+    } else if end > at + page {
+        end - page
+    } else {
+        at
+    }
+}
+
+/// The bars brought up to date (`sync_list_scroll`).
+fn follow_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let Some((style, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
         // The room without either bar.
         let (l, t, r, b) = w.metrics.nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
@@ -104,7 +139,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         across = ((columns - 1).max(0), page as u32);
         // The item to bring into view, by the least that shows its
         // column whole (as the bars now leave the client area).
-        let reveal = with_list(ctx, hwnd, |list| list.reveal.take()).filter(|&index| index < total);
+        let reveal = with_list(ctx, hwnd, |list| (list.reveal.take(), core::mem::take(&mut list.reveal_top)).0).filter(|&index| index < total);
         let wanted = reveal.map(|index| index as i32 / IconLayout::of(ctx, hwnd, view, &font, &widest).per_line);
         let (was, scrolled) = with_list(ctx, hwnd, |list| {
             if let Some(column) = wanted {
@@ -337,17 +372,14 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // The item to bring into view, by the least that shows it whole
         // (Windows: LVM_ENSUREVISIBLE of the last of 30 large icons puts
         // its bottom on the client's; of one above, its top on the top).
-        let reveal = with_list(ctx, hwnd, |list| list.reveal.take()).filter(|&index| index < widths.len());
-        let wanted = reveal.map(|index| layout.content_item(index, widths[index]).bounds);
+        // (Version 6 brings the item a typed character found to the top
+        // instead: `revealed`, #2395.)
+        let (reveal, to_top) = with_list(ctx, hwnd, |list| (list.reveal.take(), core::mem::take(&mut list.reveal_top)));
+        let wanted = reveal.filter(|&index| index < widths.len()).map(|index| layout.content_item(index, widths[index]).bounds);
         raw = with_list(ctx, hwnd, |list| {
             if let Some(item) = wanted {
-                for (at, start, end, page) in [(&mut list.scrolled, item.top, item.bottom, page.0.max(1)), (&mut list.scrolled_across, item.left, item.right, page.1.max(1))] {
-                    if start < *at {
-                        *at = start;
-                    } else if end > *at + page {
-                        *at = end - page;
-                    }
-                }
+                list.scrolled = revealed(list.scrolled, (item.top, item.bottom), page.0.max(1), to_top && v6);
+                list.scrolled_across = revealed(list.scrolled_across, (item.left, item.right), page.1.max(1), false);
             }
             (list.scrolled, list.scrolled_across)
         });

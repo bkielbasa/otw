@@ -208,7 +208,14 @@ pub(super) fn typed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, c
         let whole = visible_rows(ctx, hwnd);
         with_list(ctx, hwnd, |list| list.top = found_top(themed, list.top, index, list.items.len(), whole));
     } else {
+        // (Version 6's icon views bring it to the top, and tell of the
+        // move at once: `revealed`, `notify_scrolled`, #2395.)
         ensure_visible(ctx, hwnd, index);
+        with_list(ctx, hwnd, |list| list.reveal_top = true);
+        sync_list_scroll(ctx, memory, hwnd);
+        if !user::is_window(ctx, hwnd) {
+            return;
+        }
     }
     // (Version 6's report that asks its parent for its items asks the
     // found item's indent once more, as after a key.)

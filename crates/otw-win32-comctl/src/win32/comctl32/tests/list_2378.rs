@@ -122,7 +122,7 @@ fn pictures(oracle: &str) -> Vec<Picture<'_>> {
 /// (overlay 1); 20c060 in the upper right (overlay 2); 80a0c0 in the
 /// right half. (A list of 8 bits keeps 133557 as 006699 and e04020 as
 /// cc6633: the picture "depth8".)
-fn images(ctx: &ApiContext, handle: u32, size: i32, flags: u32) -> u32 {
+pub(super) fn images(ctx: &ApiContext, handle: u32, size: i32, flags: u32) -> u32 {
     use crate::win32::{commctrl::{ImageList, ImageLists}, icon::IconImage};
     let (ink, red) = if flags & 0xFE == 8 { (0x00_6699, 0xCC_6633) } else { (0x13_3557, 0xE0_4020) };
     let shape = |which: i32, x: i32, y: i32| match which {

@@ -73,10 +73,11 @@ fn parts(oracle: &str) -> Vec<Part<'_>> {
 
 /// The notifications the replay compares: the search's, the changes,
 /// what the parent is asked and the cache hints. (Not LVN_KEYDOWN, the
-/// clicks' and the focus's, which other tests replay, nor version 6's
-/// LVN_BEGINSCROLL and LVN_ENDSCROLL, "code -180", "code -181".)
+/// clicks' and the focus's, which other tests replay.) Version 6's
+/// LVN_BEGINSCROLL and LVN_ENDSCROLL, "code -180" and "code -181", too
+/// (#2395; their dx and dy: `list_2395`).
 fn compared(note: &str) -> bool {
-    ["LVN_INCREMENTALSEARCH", "LVN_ODFINDITEM", "LVN_ITEMCHANGED", "LVN_GETDISPINFO", "LVN_ODCACHEHINT"].iter().any(|name| note.starts_with(name))
+    ["LVN_INCREMENTALSEARCH", "LVN_ODFINDITEM", "LVN_ITEMCHANGED", "LVN_GETDISPINFO", "LVN_ODCACHEHINT", "code -18"].iter().any(|name| note.starts_with(name))
 }
 
 /// What the parent was told and asked since the last time, as the
@@ -100,6 +101,7 @@ fn told(program: &mut Program) -> Vec<String> {
                 Some(format!("LVN_ITEMCHANGED item {a} sub {b} new {new} old {old} changed 8 pt 0 0 lparam 0"))
             }
             -113 => Some(format!("LVN_ODCACHEHINT from {a} to {b}")),
+            -180 | -181 => Some(format!("code {code}")),
             _ => None,
         })
         .collect()
@@ -268,10 +270,7 @@ fn replay(ptr_size: u32, v6: bool, part: &Part) -> Vec<String> {
             wrong.push(format!("{what}: {}:\n  Windows: {theirs:#?}\n  OTW: {ours:#?}", step.line));
         }
         let ours = state(&ctx, program, list, !report);
-        // (Known, #2395: version 6's icon view scrolls two pixels
-        // further for the item than OTW's. Its place is left out there.)
-        let place = |text: &str| if v6 && part.name == "icon-far" { text.split(" at ").next().unwrap().to_string() } else { text.to_string() };
-        if place(&ours) != place(step.after) {
+        if ours != step.after {
             wrong.push(format!("{what}: {}: -> {}, OTW's {ours}", step.line, step.after));
         }
         // The list painted, as the probe's between two steps (what it
