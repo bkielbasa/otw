@@ -183,8 +183,10 @@ impl Notification {
 impl Job {
     /// FDICopy(context, cabinet, path, flags, notify, decrypt, user).
     fn new(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: Context, args: &[u32]) -> Self {
-        let cabinet = crate::win32::read_cstr(memory, args[1]);
-        let path = crate::win32::read_cstr(memory, args[2]);
+        // (The cabinet's name and its folder whole: a 64-bit program's
+        // strings may be above 4 GiB, #2375.)
+        let cabinet = crate::win32::read_cstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 1));
+        let path = crate::win32::read_cstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 2));
         let buffer = ctx.shared.borrow_mut().heap.alloc(CHUNK).unwrap_or(0);
         let notification = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
         Job {
