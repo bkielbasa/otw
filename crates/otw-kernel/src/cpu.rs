@@ -39,6 +39,7 @@ use super::{
 use super::{contain, cpu_arm64, eh, iat, layout, levels, lock, recent, pe, sized, space, strand, suspend, syscall, terminate};
 
 mod build;
+mod debug_trap;
 mod diagnostics;
 mod emulate;
 mod fault;

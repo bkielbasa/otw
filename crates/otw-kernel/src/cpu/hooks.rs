@@ -658,6 +658,12 @@ pub(super) fn install_hooks<'a>(
     )
     .map_err(|error| RunError::Unicorn("installing memory-fault hook", error))?;
 
+    // An instruction the engine does not know: F1's single step is raised
+    // (#2347), any other ends the run.
+    let (unknown_state, unknown_lock) = (state.clone(), state.borrow().process.lock.clone());
+    uc.add_insn_invalid_hook(move |uc| super::debug_trap::raised(uc, &unknown_state, &unknown_lock))
+        .map_err(|error| RunError::Unicorn("installing the invalid instruction hook", error))?;
+
     // CPU exceptions. #DE is raised in the guest; anything else (int3,
     // stray software interrupts) is a fatal VM error.
     let intr_state = state.clone();
