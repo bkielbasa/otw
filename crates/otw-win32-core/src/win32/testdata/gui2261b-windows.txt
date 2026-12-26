@@ -1,0 +1,161 @@
+# Measured by scripts/windows-oracle/gui2261b.c on GitHub's windows-2025 runner, 64-bit program, run 51870485889, the deadsub, winlong and peekfilter lines run 51918846595 (#2261, #2338). A part of its lines (devprop's without the text's data bytes); windows-2022 and the 32-bit program printed the same for these (the 32-bit one ran no MirrorRgn, InternalGetWindowIcon, SetProcessLaunchForegroundPolicy or DPI part), but for the GetMouseMovePointsEx lines the 32-bit program printed otherwise, given here after "x86 ".
+handles process station GetHandleInformation: ok=1 flags=0 err=0
+handles process station GetFileType: 0 err=6
+handles process station NtQueryObject basic: status=0 len=0x38 attributes=0 access=0xf037f
+handles process station NtQueryObject name: status=0 chars=42 text=\Sessions\2\Windows\WindowStations\WinSta0
+handles process station NtQueryObject name in 4 bytes: status=0xc0000004 len_given=1
+handles process station NtQueryObject type: status=0 text=WindowStation
+handles process station, inherit on GetHandleInformation: ok=1 flags=0x1 err=0
+handles process station, inherit on NtQueryObject basic: status=0 len=0x38 attributes=0x2 access=0xf037f
+handles process station CloseWindowStation: ok=0 err=170
+handles process station CloseHandle: ok=0 err=6
+handles process station, after the closes GetHandleInformation: ok=1 flags=0x1 err=0
+handles thread desktop NtQueryObject name: status=0 chars=8 text=\Default
+handles thread desktop NtQueryObject type: status=0 text=Desktop
+handles thread desktop CloseDesktop: ok=0 err=170
+handles thread desktop CloseHandle: ok=0 err=6
+handles thread desktop, after the closes GetHandleInformation: ok=1 flags=0 err=0
+handles new station GetHandleInformation: ok=1 flags=0 err=0
+handles new station, protected GetHandleInformation: ok=1 flags=0x2 err=0
+handles new station, protected CloseWindowStation: ok=0 err=6
+handles new station, protected CloseHandle: ok=0 err=6
+handles new station CloseWindowStation: ok=1 err=0
+handles new station, closed by CloseWindowStation GetHandleInformation: ok=0 flags=0xdeadbeef err=6
+handles new station, closed CloseWindowStation again: ok=0 err=6
+handles new station, closed CloseHandle: ok=0 err=6
+handles second new station CloseHandle: ok=1 err=0
+handles second new station, closed by CloseHandle GetHandleInformation: ok=0 flags=0xdeadbeef err=6
+handles new desktop CloseDesktop: ok=1 err=0
+handles new desktop, closed by CloseDesktop GetHandleInformation: ok=0 flags=0xdeadbeef err=6
+handles second new desktop CloseHandle: ok=0 err=6
+handles second new desktop, closed by CloseHandle GetHandleInformation: ok=1 flags=0 err=0
+handles a value never a handle GetHandleInformation: ok=0 flags=0xdeadbeef err=6
+handles NULL GetHandleInformation: ok=0 flags=0xdeadbeef err=6
+menu bar, right-justified system bitmap SC_CLOSE, then right-justified text: 3 items
+menu bar, right-justified system bitmap SC_CLOSE, then right-justified text item 0 by parts: ok=1 fType=0 fState=0 wID=0x1 hbmpItem=0 text="one" cch=3
+menu bar, right-justified system bitmap SC_CLOSE, then right-justified text item 1 by parts: ok=1 fType=0x4000 fState=0 wID=0x2 hbmpItem=0 text="two" cch=3
+menu bar, right-justified system bitmap SC_CLOSE, then right-justified text item 2 by parts: ok=1 fType=0x4004 fState=0 wID=0xf060 hbmpItem=1 text="" cch=0
+menu bar, right-justified system bitmap SC_CLOSE, then right-justified text item 2 by MIIM_TYPE: ok=1 fType=0x4004 wID=0xf060 dwTypeData=1 text="" cch=0 hbmpItem=1
+menu several: 7 items
+menu several item 0 by parts: ok=1 fType=0x4 fState=0 wID=0xf060 hbmpItem=1 text="" cch=0
+menu several item 1 by parts: ok=1 fType=0 fState=0 wID=0x1 hbmpItem=0 text="one" cch=3
+menu several item 2 by parts: ok=1 fType=0 fState=0 wID=0x2 hbmpItem=0 text="two" cch=3
+menu several item 3 by parts: ok=1 fType=0 fState=0 wID=0x3 hbmpItem=0 text="three" cch=5
+menu several item 4 by parts: ok=1 fType=0x4 fState=0 wID=0xf120 hbmpItem=2 text="" cch=0
+menu several item 5 by parts: ok=1 fType=0x4 fState=0 wID=0xf020 hbmpItem=3 text="" cch=0
+menu several item 6 by parts: ok=1 fType=0x4 fState=0 wID=0xf060 hbmpItem=5 text="" cch=0
+icons empty name, 1 wanted: ret=-1 err=87 [0 NULL id 4294967295]
+icons empty name, count: ret=0 err=87
+icons missing file, 1 wanted: ret=-1 err=2 [0 NULL id 4294967295]
+icons missing file, count: ret=0 err=2
+icons own program (no icons), 1 wanted: ret=0 err=1812 [0 NULL id 4294967295]
+icons own program (no icons), count: ret=0 err=1812
+icons text file, 1 wanted: ret=0 err=0 [0 NULL id 4294967295]
+icons text file, count: ret=0 err=0
+icons one.ico, count: ret=1 err=0
+icons one.ico, 3 wanted: ret=1 err=0 [0 icon 16x16 id 4294967295] [1 NULL id 4294967295] [2 NULL id 4294967295]
+icons one.ico, index 1: ret=0 err=0 [0 NULL id 4294967295]
+dlgname A dialog, A class procedure static id 100 WM_NCCREATE: lpszName bytes ff 34 12 00
+dlgname A dialog, A class procedure static id 102 WM_NCCREATE: lpszName bytes 48 65 6c 6c 6f 00
+dlgname A dialog, A class procedure static id 103 WM_NCCREATE: lpszName bytes 00
+dlgname A dialog, A class procedure id 100: there=1 text length=0 bytes 00 00 00 00 style=0x3
+dlgname A dialog, A class procedure id 102: there=1 text length=5 bytes 48 65 6c 6c style=0
+lookup GetCurrentInputMessageSource outside a message: ok=1 err=0 deviceType=0 originId=0
+lookup GetCurrentInputMessageSource NULL: ok=0 err=87
+lookup GetMouseMovePointsEx a point never seen: ret=-1 err=1171
+lookup GetMouseMovePointsEx size 0: ret=-1 err=87
+lookup GetMouseMovePointsEx size one more: ret=-1 err=87
+lookup GetMouseMovePointsEx NULL in: ret=-1 err=998
+lookup GetMouseMovePointsEx NULL out: ret=-1 err=998
+lookup GetMouseMovePointsEx NULL out, count 0: ret=-1 err=1171
+lookup GetMouseMovePointsEx count -1: ret=-1 err=87
+lookup GetMouseMovePointsEx count 65: ret=-1 err=87
+lookup GetMouseMovePointsEx size wrong and NULL in: ret=-1 err=87
+lookup GetMouseMovePointsEx count -1 and NULL in: ret=-1 err=87
+lookup GetMouseMovePointsEx resolution 3 and NULL in: ret=-1 err=998
+lookup GetMouseMovePointsEx the cursor's place after SetCursorPos: found=1 err=0
+x86 lookup GetMouseMovePointsEx size 0: ret=-1 err=0
+x86 lookup GetMouseMovePointsEx size one more: ret=-1 err=0
+x86 lookup GetMouseMovePointsEx NULL in: ret=-1 err=0
+x86 lookup GetMouseMovePointsEx count -1: ret=-1 err=0
+x86 lookup GetMouseMovePointsEx count 65: ret=-1 err=0
+x86 lookup GetMouseMovePointsEx size wrong and NULL in: ret=-1 err=0
+x86 lookup GetMouseMovePointsEx count -1 and NULL in: ret=-1 err=0
+lookup LoadKeyboardLayoutEx NULL layout, 00000409: NULL err=0
+lookup LoadKeyboardLayoutEx a value that is no layout, 00000409: NULL err=0
+lookup LoadKeyboardLayoutEx the current layout, its name: the current layout err=0
+lookup MirrorRgn a rectangle in a 200 wide window, after: kind=2 box=150,10,190,40
+lookup MirrorRgn the same again, after: kind=2 box=10,10,50,40
+lookup MirrorRgn two rectangles, after: kind=3 box=70,0,200,60
+lookup MirrorRgn no window: ok=1 err=0x578
+lookup MirrorRgn no window, after: kind=2 box=-50,10,-10,40
+lookup MirrorRgn a value that is no window: ok=1 err=0x578
+lookup MirrorRgn a value that is no window, after: kind=2 box=10,10,50,40
+lookup MirrorRgn no region: ok=0 err=0x6
+lookup MirrorRgn a brush for the region: ok=0 err=0x6
+lookup InternalGetWindowIcon a window with no icon, type 0: another icon err=0
+lookup InternalGetWindowIcon a window with no icon, type 3: NULL err=0x57
+lookup InternalGetWindowIcon no window: NULL err=1400
+lookup SetProcessLaunchForegroundPolicy own process, 0: ok=0 err=5
+lookup SetProcessLaunchForegroundPolicy own process, 2: ok=0 err=5
+lookup SetProcessLaunchForegroundPolicy own process, 3: ok=0 err=87
+lookup SetProcessLaunchForegroundPolicy process 0, 0: ok=0 err=87
+lookup GetProcessDpiAwarenessInternal NULL: ok=1 value=0 err=0
+lookup GetProcessDpiAwarenessInternal a value that is no handle: ok=0 value=4294967295 err=0x57
+lookup GetDpiForMonitorInternal the primary monitor, type 0: ok=1 x=96 y=96 err=0
+lookup GetDpiForMonitorInternal the primary monitor, type 2: ok=0 x=0 y=0 err=50
+lookup GetDpiForMonitorInternal the primary monitor, type 3: ok=0 x=-559038737 y=-559038737 err=160
+lookup GetDpiForMonitorInternal no monitor: ok=0 x=-559038737 y=-559038737 err=6
+lookup GetDpiForMonitorInternal no monitor, type 3: ok=0 err=160
+lookup GetDpiForMonitorInternal no place for x, no monitor: ok=0 err=0x6
+lookup GetDpiForMonitorInternal no place for x: ok=0 err=0x1e7
+lookup GetDpiForMonitorInternal no place for y: ok=0 err=0x1e7
+lookup LogicalToPhysicalPointForPerMonitorDPI a window: ok=1 point=30,40 err=0
+lookup LogicalToPhysicalPointForPerMonitorDPI no window: ok=1 point=30,40 err=0
+lookup LogicalToPhysicalPointForPerMonitorDPI a value that is no window: ok=0 point=30,40 err=1400
+lookup LogicalToPhysicalPointForPerMonitorDPI a window, a point off the screen: ok=0 point=-5000,90000 err=0
+lookup SetProcessDpiAwarenessInternal first 1: ok=1 err=0
+lookup GetProcessDpiAwarenessInternal after the first 1: ok=1 value=1 err=0
+lookup SetProcessDpiAwarenessInternal 2 after 1: ok=0 err=5
+lookup SetProcessDpiAwarenessInternal 1 after 1: ok=0 err=5
+lookup SetProcessDpiAwarenessInternal first 3: ok=0 err=87
+lookup SetProcessDpiAwarenessInternal 1 after 3: ok=1 err=0
+deadsub destroyed submenu, down right return: DestroyMenu(sub)=1 again=0 err=1401
+deadsub destroyed submenu, down right return: GetMenuItemCount(sub)=-1 err=0
+deadsub destroyed submenu, down right return: GetSubMenu=sub GetMenuState=0x110 GetMenuItemID=0xffffffff IsMenu(sub)=0
+deadsub destroyed submenu, down right return: TrackPopupMenu=0x4567 err=0 idles=1
+winlong GWLP_WNDPROC A: GetWindowLong is the value's low half=0 zero=1 err=0x585; SetWindowLong gave the old low half=0 zero=1 err=0x585 changed=0
+winlong GWLP_HINSTANCE W: GetWindowLong is the value's low half=0 zero=1 err=0x585; SetWindowLong gave the old low half=0 zero=1 err=0x585 changed=0
+winlong GWLP_HWNDPARENT A: GetWindowLong is the value's low half=1 zero=1 err=0x585; SetWindowLong gave the old low half=1 zero=1 err=0x585 changed=0
+winlong GWLP_USERDATA A: GetWindowLong is the value's low half=1 zero=1 err=0xdeadbeef; SetWindowLong gave the old low half=1 zero=1 err=0xdeadbeef changed=1
+winlong GetWindowWord GWLP_WNDPROC: zero=1 err=0x585
+winlong GetWindowWord GWLP_HWNDPARENT: zero=1 err=0x585
+x86 winlong GWLP_HINSTANCE A: GetWindowLong is the value's low half=1 zero=0 err=0xdeadbeef; SetWindowLong gave the old low half=1 zero=0 err=0xdeadbeef changed=1
+peekfilter 0xffffffff, a thread message and a window's waiting: ok=1 message=0x401 for=NULL err=0xdeadbeef
+peekfilter 0xffffffff, a window's message alone waiting: ok=0 message=0 err=0xdeadbeef
+peekfilter 0x1, a thread message and a window's waiting: ok=1 message=0x401 for=NULL err=0xdeadbeef
+peekfilter 0x1, a window's message alone waiting: ok=0 message=0 err=0xdeadbeef
+peekfilter 0x2, a thread message and a window's waiting: ok=0 message=0 for=NULL err=0x578
+devprop display DeviceDesc: ok=1 err=0 type=0x12 needed=62
+devprop display HardwareIds: ok=1 err=0 type=0x2012 needed=38
+devprop display CompatibleIds: ok=0 err=0x490 type untouched needed untouched buffer untouched
+devprop display Service: ok=1 err=0 type=0x12 needed=26
+devprop display Class: ok=1 err=0 type=0x12 needed=14
+devprop display ClassGuid: ok=1 err=0 type=0xd needed=16 data 7d e9 36 4d 25 e3 ce 11 bf c1 08 00 2b e1 03 18
+devprop display FriendlyName: ok=0 err=0x490 type untouched needed untouched buffer untouched
+devprop display NAME: ok=1 err=0 type=0x12 needed=62
+devprop display InstanceId: ok=1 err=0 type=0x12 needed=46
+devprop display Parent: ok=1 err=0 type=0x12 needed=26
+devprop display a key there is not: ok=0 err=0x490 type untouched needed untouched buffer untouched
+devprop display pid 0 of the device group: ok=0 err=0x490 type untouched needed untouched buffer untouched
+devprop display pid 999 of the device group: ok=0 err=0x490 type untouched needed untouched buffer untouched
+devprop display DeviceDesc, no buffer: ok=0 err=0x7a type=0x12 needed=62
+devprop display DeviceDesc, 2 bytes: ok=0 err=0x7a type=0x12 needed=62 buffer untouched
+devprop display DeviceDesc, no type: ok=0 err=0x6f8 needed untouched buffer untouched
+devprop display DeviceDesc, no needed: ok=1 err=0 type=0x12 buffer written
+devprop display DeviceDesc, flags 1: ok=0 err=0x3ec type untouched needed untouched buffer untouched
+devprop display ClassGuid, 4 bytes: ok=0 err=0x7a type=0xd needed=16 buffer untouched
+devprop display, a short SP_DEVINFO_DATA: ok=0 err=0x57 type untouched needed untouched buffer untouched
+devprop display, no device: ok=0 err=0x57 type untouched needed untouched buffer untouched
+devprop no set: ok=0 err=0x6 type untouched needed untouched buffer untouched
+devprop a set destroyed: ok=0 err=0x6 type untouched needed untouched buffer untouched

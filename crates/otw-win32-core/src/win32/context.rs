@@ -435,6 +435,21 @@ impl ApiContext {
             }
             return Some(ApiOutcome::new(0, count));
         }
+        // A window station's or a desktop's handle given to a handle
+        // function (#2338).
+        if let Some(text) = name.as_str().filter(|text| sandbox::desktop_handles::serves(text)) {
+            if args.x64() {
+                let own = memory.read_u32(memory.current_tib() + native::TEB_LAST_ERROR).unwrap_or(0);
+                self.shared.borrow_mut().last_error = own;
+            }
+            if let Some(outcome) = sandbox::desktop_handles::call(self, memory, text, args.all_wide()) {
+                if args.x64() {
+                    let error = self.shared.borrow().last_error;
+                    let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
+                }
+                return Some(outcome);
+            }
+        }
         // A process or thread handle without the right the call needs
         // (#1364).
         if let Some((value, count)) = name.as_str().and_then(|text| sync::access::refused_call(self, text, args.all_wide())) {
@@ -507,6 +522,13 @@ impl ApiContext {
                 Some(outcome) => Some(outcome),
                 None => x64::call(self, memory, &dll, &name, args, caller),
             };
+            // Get/SetHandleInformation of a handle nothing answered for:
+            // the call fails, the program goes on (#2338).
+            let outcome = outcome.or_else(|| {
+                let (error, count) = name.as_str().and_then(crate::win32::no_handle::unanswered)?;
+                self.shared.borrow_mut().last_error = error;
+                Some(ApiOutcome::new(0, count))
+            });
             let error = self.shared.borrow().last_error;
             let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
             return outcome;

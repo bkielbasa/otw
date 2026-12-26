@@ -75,6 +75,8 @@ mod hooks;
 mod invalidate;
 mod classes;
 mod create;
+pub mod create_names;
+pub mod long_index;
 mod destroy;
 mod show;
 mod redraw;

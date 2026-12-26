@@ -770,6 +770,11 @@ pub fn dispatch(
             _ => 12,
         },
         "ExcludeUpdateRgn" => 1, // NULLREGION
+        // (The procedure and the parent are no words, #2261.)
+        "GetWindowWord" if crate::win32::user::long_index::no_word(args[1]) => {
+            ctx.shared.borrow_mut().last_error = crate::win32::user::long_index::ERROR_INVALID_INDEX;
+            0
+        }
         "GetWindowWord" => call(ctx, memory, "USER32.dll", "GetWindowLongA", &args[..2]) & 0xFFFF,
         "SetWindowWord" => {
             let old = call(ctx, memory, "USER32.dll", "GetWindowLongA", &args[..2]);

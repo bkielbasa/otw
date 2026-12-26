@@ -295,6 +295,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SetupDiGetDeviceInterfaceDetailA" | "SetupDiGetDeviceInterfaceDetailW" | "SetupDiOpenDevRegKey" => 6,
         "SetupDiGetClassDevsExA" | "SetupDiGetClassDevsExW" | "SetupDiGetDeviceRegistryPropertyA"
         | "SetupDiGetDeviceRegistryPropertyW" => 7,
+        "SetupDiGetDevicePropertyW" => 8,
         _ => return None,
     })
 }
@@ -596,6 +597,32 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_u32_at(arg(6), bytes.len() as u32);
             }
             if buffer == 0 || room < bytes.len() as u64 {
+                return fail(ERROR_INSUFFICIENT_BUFFER);
+            }
+            let _ = memory.write_bytes_at(buffer, &bytes);
+            succeed()
+        }
+        // (set, SP_DEVINFO_DATA, &DEVPROPKEY, &type, buffer, buffer size,
+        // &size needed, flags): `devinfo_prop` (#2261).
+        "SetupDiGetDevicePropertyW" => {
+            let Some((_, devices, _)) = lookup(arg(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let Some((_, device)) = device_of(&devices, reserved(memory, arg(1), size)) else { return fail(ERROR_INVALID_PARAMETER) };
+            if arg(7) as u32 != 0 {
+                return fail(ERROR_INVALID_FLAGS);
+            }
+            if arg(3) == 0 {
+                return fail(ERROR_INVALID_USER_BUFFER);
+            }
+            let key = read_guid(memory, arg(2)).zip(memory.read_u32_at(arg(2) + 16));
+            let Some((kind, bytes)) = key.and_then(|(format, pid)| crate::win32::devinfo_prop::property(device, format, pid)) else {
+                return fail(crate::win32::devinfo_prop::ERROR_NOT_FOUND);
+            };
+            let (buffer, room) = (arg(4), arg(5) as u32);
+            let _ = memory.write_u32_at(arg(3), kind);
+            if arg(6) != 0 {
+                let _ = memory.write_u32_at(arg(6), bytes.len() as u32);
+            }
+            if buffer == 0 || (room as usize) < bytes.len() {
                 return fail(ERROR_INSUFFICIENT_BUFFER);
             }
             let _ = memory.write_bytes_at(buffer, &bytes);

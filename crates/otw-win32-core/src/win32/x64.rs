@@ -1285,6 +1285,15 @@ fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetWindowLongPtrA" | "GetWindowLongPtrW" | "SetWindowLongPtrA" | "SetWindowLongPtrW" => {
             window_long_ptr(ctx, memory, name, args)?
         }
+        // A 64-bit program's window procedure, instance and parent are
+        // pointers: the 32-bit functions refuse them with
+        // ERROR_INVALID_INDEX and change nothing (gui2261b.c `winlong`,
+        // #2261: a program that set 0xDEADBEEF so was not to be called
+        // there).
+        "GetWindowLongA" | "GetWindowLongW" | "SetWindowLongA" | "SetWindowLongW" if crate::win32::user::long_index::pointer_only(args[1] as u32) => {
+            ctx.shared.borrow_mut().last_error = crate::win32::user::long_index::ERROR_INVALID_INDEX;
+            0
+        }
         // The class's extra bytes: 8 at a non-negative index, kept whole
         // (#308). The GCLP_* indices are the 32-bit functions'.
         "GetClassLongPtrA" | "GetClassLongPtrW" | "SetClassLongPtrA" | "SetClassLongPtrW" if args[1] as i32 >= 0 => {

@@ -44,6 +44,10 @@ mod gdi32_icm;
 mod user32_state;
 mod user32_more;
 mod user32_monitor;
+mod user32_lookup;
+#[cfg(test)]
+#[path = "user32_lookup_tests.rs"]
+mod user32_lookup_tests;
 #[cfg(test)]
 #[path = "gui2261_edge_tests.rs"]
 mod gui2261_edge_tests;
@@ -98,6 +102,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| user32_state::arg_count(name))
         .or_else(|| user32_more::arg_count(name))
         .or_else(|| user32_monitor::arg_count(name))
+        .or_else(|| user32_lookup::arg_count(name))
 }
 
 /// [`dispatch`] of the functions #2229 added.
@@ -115,6 +120,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| user32_state::call(ctx, memory, name, args))
         .or_else(|| user32_more::call(ctx, memory, name, args))
         .or_else(|| user32_monitor::call(ctx, memory, name, args))
+        .or_else(|| user32_lookup::call(ctx, memory, name, args))
 }
 
 /// SHLWAPI's exports by ordinal only, or imported so, that are here.

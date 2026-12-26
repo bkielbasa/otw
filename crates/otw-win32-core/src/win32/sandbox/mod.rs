@@ -31,6 +31,7 @@ use crate::win32::{kobj, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub mod desktop;
 mod desktop_enum;
+pub mod desktop_handles;
 pub mod job;
 pub mod mitigation;
 #[cfg(test)]

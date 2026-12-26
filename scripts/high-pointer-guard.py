@@ -1081,6 +1081,12 @@ GUARDED = {
     # The console driver's device: a console host's requests (#2307;
     # NtDeviceIoControlFile is above).
     "DeviceIoControl",
+    # The functions programs look up by name and the handle functions on a
+    # window station's handle (#2261's second round, #2338).
+    "GetCurrentInputMessageSource", "GetMouseMovePointsEx", "LoadKeyboardLayoutEx",
+    "GetProcessDpiAwarenessInternal", "GetDpiForMonitorInternal",
+    "LogicalToPhysicalPointForPerMonitorDPI", "PhysicalToLogicalPointForPerMonitorDPI",
+    "SetupDiGetDevicePropertyW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

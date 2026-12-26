@@ -506,25 +506,74 @@ pub(crate) fn file_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[
 /// `PrivateExtractIcons(file, index, cx, cy, icons, ids, count, flags)`:
 /// `count` icons from group `index` on, each at `cx` (a second size in
 /// the high word: two handles a group, the second at that size). With no
-/// `icons`, how many groups the file has. Missing: 0xFFFFFFFF.
+/// `icons`, how many groups the file has.
+///
+/// As Windows answered `scripts/windows-oracle/gui2261b.c` (part
+/// `icons`, #2261; `xp_user_icon_missing_tests`): a file that is not
+/// there, or no name at all, is 0xFFFFFFFF only when icons are asked
+/// for (the count asked of it is 0, so a program that sizes its array
+/// by the count makes none), with ERROR_FILE_NOT_FOUND, or
+/// ERROR_INVALID_PARAMETER for no name; the slots asked for are then
+/// NULL and their ids 0xFFFFFFFF, as are the slots past the icons a
+/// file has. A file that has no icons: 0.
 fn private_extract_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u8], index: i32, cx: u32, icons: u64, ids: u64, count: u32) -> u32 {
+    const ERROR_FILE_NOT_FOUND: u32 = 2;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    const ERROR_RESOURCE_DATA_NOT_FOUND: u32 = 1812;
+    let ptr = memory.ptr_size();
+    // (The most slots cleared: what a program can have room for.)
+    let clear = |memory: &mut dyn GuestMemory, from: u32| {
+        for slot in from..count.min(4096) {
+            let _ = memory.write_ptr_at(icons + u64::from(slot * ptr), 0);
+            if ids != 0 {
+                let _ = memory.write_u32_at(ids + u64::from(slot) * 4, u32::MAX);
+            }
+        }
+    };
     let source = match icon_file(ctx, memory, file) {
         Ok(source) => source,
-        Err(NoIcons::Missing) => return u32::MAX,
-        Err(NoIcons::NotIconFile) => return 0,
+        Err(NoIcons::Missing) => {
+            // A module of the process, or a system DLL OTW has no file
+            // of (found by its bare name, as Windows finds shell32.dll):
+            // there, without icons.
+            let bare = !file.iter().any(|&c| c == b'\\' || c == b'/' || c == b':');
+            let system = bare && !file.is_empty() && crate::win32::dlls::builtin_dll(&String::from_utf8_lossy(file));
+            let there = system || icon_module(ctx, file).is_some();
+            ctx.shared.borrow_mut().last_error = match (there, file.is_empty()) {
+                (true, _) => ERROR_RESOURCE_DATA_NOT_FOUND,
+                (false, true) => ERROR_INVALID_PARAMETER,
+                (false, false) => ERROR_FILE_NOT_FOUND,
+            };
+            if icons != 0 {
+                clear(memory, 0);
+            }
+            return if there || icons == 0 { 0 } else { u32::MAX };
+        }
+        // (A file that is no program or icon file: the last error left.)
+        Err(NoIcons::NotIconFile) => {
+            if icons != 0 {
+                clear(memory, 0);
+            }
+            return 0;
+        }
     };
     if icons == 0 {
         return source.count();
     }
     let sizes: Vec<i32> = [cx & 0xFFFF, cx >> 16].into_iter().filter(|&n| n != 0).map(|n| n as i32).collect();
     let per_group = sizes.len().max(1) as u32;
-    let Some(first) = source.position(index) else { return 0 };
+    let Some(first) = source.position(index) else {
+        clear(memory, 0);
+        return 0;
+    };
     let groups = if index < 0 { 1 } else { count / per_group };
-    let ptr = memory.ptr_size();
     let mut made = 0;
     for group in 0..groups {
         for (n, &size) in sizes.iter().enumerate() {
-            let Some((handle, id)) = source.handle(ctx, memory, first + group as usize, if size == 0 { 32 } else { size }) else { return made };
+            let Some((handle, id)) = source.handle(ctx, memory, first + group as usize, if size == 0 { 32 } else { size }) else {
+                clear(memory, made);
+                return made;
+            };
             let slot = group * per_group + n as u32;
             let _ = memory.write_ptr_at(icons + u64::from(slot * ptr), u64::from(handle));
             if ids != 0 {
@@ -1825,3 +1874,6 @@ mod high_tests;
 #[cfg(test)]
 #[path = "xp_user_icon_high_tests.rs"]
 mod icon_high_tests;
+#[cfg(test)]
+#[path = "xp_user_icon_missing_tests.rs"]
+mod icon_missing_tests;

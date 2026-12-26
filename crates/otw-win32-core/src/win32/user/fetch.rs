@@ -216,6 +216,9 @@ pub fn look_answers(filter: MessageFilter, kinds: u32) -> bool {
 /// (PostQuitMessage: after messages posted after it, before input that
 /// came before it); then input; then WM_PAINT; then WM_TIMER.
 pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: MessageFilter, kinds: u32, remove: bool, block: bool) -> Option<GuestMessage> {
+    // ((HWND)1 is (HWND)-1, the thread's own messages: gui2261b.c
+    // `peekfilter`, #2261. GetMessage for it waited for a window 1.)
+    let filter = MessageFilter { hwnd: if filter.hwnd == 1 { u32::MAX } else { filter.hwnd }, ..filter };
     let MessageFilter { hwnd, min, max } = filter;
     let mut idle_rounds = 0u32;
     let thread = memory.current_thread();

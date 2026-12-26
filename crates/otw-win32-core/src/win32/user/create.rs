@@ -34,6 +34,11 @@ pub struct CreateParams {
     /// hInstance and lpParam whole, for the CREATESTRUCT (#2063). None
     /// for OTW's own windows, whose values fit.
     pub whole: Option<WholeCreate>,
+    /// Made from a dialog template (the dialog, its controls): its
+    /// CREATESTRUCT names its title and class (`create_names`, #2261).
+    pub from_template: bool,
+    /// The resource ordinal a template gave for its title.
+    pub title_ordinal: Option<u16>,
 }
 
 /// CreateWindowEx's pointer-sized values as a 64-bit program gave them
@@ -451,7 +456,9 @@ pub fn create_window(
     // CREATESTRUCT in guest memory, in the process's layout, followed by
     // the CBT_CREATEWND that points to it (OTW's scratch memory, below
     // 4 GiB).
-    let cs = scratch(ctx, 112);
+    // (A template's window: its names after them, `create_names`.)
+    let names = params.from_template.then(|| create_names::template_names(&params.title, params.title_ordinal, &class_record.name));
+    let cs = scratch(ctx, 112 + names.as_ref().map_or(0, |names| names.bytes.len() as u32));
     let cs_view = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, cs);
     let fields = [
         params.param,
@@ -488,6 +495,11 @@ pub fn create_window(
             cs_view.set_wide(memory, 9, u64::from(params.title_va));
             cs_view.set_wide(memory, 10, u64::from(params.class_va));
         }
+    }
+    if let Some(names) = names.filter(|_| cs != 0) {
+        let _ = memory.write_bytes(cs + 112, &names.bytes);
+        cs_view.set_wide(memory, 9, u64::from(cs + 112 + names.name));
+        cs_view.set_wide(memory, 10, u64::from(cs + 112 + names.class));
     }
 
     // WH_CBT HCBT_CREATEWND lets MFC subclass the window before WM_NCCREATE.

@@ -176,7 +176,8 @@ pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     let mut shared = ctx.shared.borrow_mut();
     let (target, index) = location.unwrap_or((args[0], usize::MAX));
     let Some(record) = shared.gui.menus.get_mut(&target) else { return 0 };
-    let at = index.min(record.items.len());
+    // (At the end: before the buttons a menu bar ends in, #2261.)
+    let at = if location.is_none() { super::bar_end::end_place(record, &item) } else { index.min(record.items.len()) };
     record.items.insert(at, item);
     shared.gui.mark_dirty();
     1

@@ -584,14 +584,25 @@ pub fn parse_template_at(memory: &mut dyn GuestMemory, template: u64) -> Option<
             None => String::from_utf8_lossy(&class_text).into_owned(),
         };
         // A resource ordinal title (an icon or bitmap of a static) is kept
-        // as "#id" text, as Windows passes it to the control.
+        // as "#id" text, as Windows passes it to the control; its wide
+        // form is the template's own, 0xFFFF and the ordinal
+        // (`title_ordinal`).
         let (title, title_wide) = match title_ord {
-            Some(ordinal) => (format!("#{ordinal}").into_bytes(), Vec::new()),
+            Some(ordinal) => (format!("#{ordinal}").into_bytes(), vec![0xFFFF, ordinal as u16]),
             None => template_text(title_text),
         };
         items.push(TemplateItem { style: item_style, ex_style: item_ex, x: ix, y: iy, cx: icx, cy: icy, id, class, title, title_wide, extra_va });
     }
     Some(DialogTemplate { style, ex_style, x, y, cx, cy, class, title, title_wide, font, items })
+}
+
+/// The resource ordinal an item's title is (0xFFFF and the ordinal in the
+/// template, kept so in `title_wide`): an icon's or a bitmap's static.
+pub fn title_ordinal(title_wide: &[u16]) -> Option<u16> {
+    match title_wide {
+        [0xFFFF, ordinal] => Some(*ordinal),
+        _ => None,
+    }
 }
 
 /// A template's text (UTF-16, as templates hold it) as a window takes it:
@@ -756,6 +767,7 @@ pub fn create_dialog_from_whole(
             class,
             title: title.clone(),
             title_wide: (!template.title_wide.is_empty()).then(|| template.title_wide.clone()),
+            from_template: true,
             wide: crate::win32::unicode::is_unicode_proc(ctx, dlg_proc),
             style: window_style,
             x: px,
@@ -811,7 +823,11 @@ pub fn create_dialog_from_whole(
                 title: item.title.clone(),
                 // (Its text whole, a Unicode dialog's controls Unicode,
                 // #675, #677.)
-                title_wide: (!item.title_wide.is_empty()).then(|| item.title_wide.clone()),
+                title_wide: (!item.title_wide.is_empty() && title_ordinal(&item.title_wide).is_none()).then(|| item.title_wide.clone()),
+                // (Its CREATESTRUCT names its title, an ordinal maybe,
+                // and its class, #2261.)
+                from_template: true,
+                title_ordinal: title_ordinal(&item.title_wide),
                 wide: crate::win32::unicode::is_unicode_proc(ctx, dlg_proc),
                 style: item.style | WS_CHILD,
                 x: item_x,

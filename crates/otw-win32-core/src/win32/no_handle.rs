@@ -289,6 +289,19 @@ fn console_information(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMem
     }
 }
 
+/// KERNEL32's `name` when no part of OTW answered it for its handle
+/// (#2338): GetHandleInformation and SetHandleInformation fail with
+/// ERROR_INVALID_HANDLE, as Windows does for a value that is no handle,
+/// instead of ending the program. Its error and the number of its
+/// arguments; None for any other call.
+pub fn unanswered(name: &str) -> Option<(u32, usize)> {
+    match name {
+        "GetHandleInformation" => Some((ERROR_INVALID_HANDLE, 2)),
+        "SetHandleInformation" => Some((ERROR_INVALID_HANDLE, 3)),
+        _ => None,
+    }
+}
+
 /// Whether KERNEL32's `name` fails for its handle as Windows does (see
 /// the module): its error and the number of its arguments (it returns
 /// 0, FALSE or FILE_TYPE_UNKNOWN), or None to go on as before.

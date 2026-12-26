@@ -316,6 +316,8 @@ pub fn create_child(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd:
             param: made.create_params as u32,
             wide: made.wide,
             title_wide: None,
+            from_template: false,
+            title_ordinal: None,
             // (The names whole in the CREATESTRUCT, #2063; the rest as
             // the 32-bit values give them.)
             whole: Some(WholeCreate {

@@ -19,6 +19,8 @@ use crate::{
     },
 };
 
+mod bar_end;
+mod destroyed;
 mod info;
 mod iteminfo;
 mod layout;
@@ -535,24 +537,15 @@ pub fn dispatch(
         }
         "LoadMenuIndirectA" | "LoadMenuIndirectW" => ok(load_menu_template_at(ctx, memory, arg(0))),
         "DestroyMenu" => {
-            let mut shared = ctx.shared.borrow_mut();
-            fn remove(gui: &mut crate::win32::GuiState, menu: u32, depth: usize) {
-                if depth > 8 {
-                    return;
-                }
-                if let Some(record) = gui.menus.remove(&menu) {
-                    for item in record.items {
-                        if item.submenu != 0 {
-                            remove(gui, item.submenu, depth + 1);
-                        }
-                    }
-                }
+            // (One another menu's item still names is kept for that
+            // item, `destroyed`, #2261.)
+            let existed = destroyed::destroy(&mut ctx.shared.borrow_mut().gui, args[0]);
+            if !existed {
+                ctx.shared.borrow_mut().last_error = 1401; // ERROR_INVALID_MENU_HANDLE
             }
-            let existed = shared.gui.menus.contains_key(&args[0]);
-            remove(&mut shared.gui, args[0], 0);
             ok(existed as u32)
         }
-        "IsMenu" => ok(ctx.shared.borrow().gui.menus.contains_key(&args[0]) as u32),
+        "IsMenu" => ok(destroyed::is_menu(&ctx.shared.borrow().gui, args[0]) as u32),
         "GetMenu" => ok(ctx
             .shared
             .borrow()
@@ -614,14 +607,11 @@ pub fn dispatch(
                 .map(|i| i.submenu)
                 .unwrap_or(0))
         }
-        "GetMenuItemCount" => ok(ctx
-            .shared
-            .borrow()
-            .gui
-            .menus
-            .get(&args[0])
-            .map(|m| m.items.len() as u32)
-            .unwrap_or(u32::MAX)),
+        "GetMenuItemCount" => {
+            let shared = ctx.shared.borrow();
+            let menu = shared.gui.menus.get(&args[0]).filter(|_| destroyed::is_menu(&shared.gui, args[0]));
+            ok(menu.map(|m| m.items.len() as u32).unwrap_or(u32::MAX))
+        }
         "GetMenuItemID" => {
             let shared = ctx.shared.borrow();
             ok(shared
@@ -766,17 +756,11 @@ pub fn dispatch(
                 locate(ctx, menu, position, flags)
             };
             let mut shared = ctx.shared.borrow_mut();
+            // (At the end: before the buttons a menu bar ends in,
+            // `bar_end`, #2261.)
             let (target, index) = match location {
                 Some(found) => found,
-                None => (
-                    menu,
-                    shared
-                        .gui
-                        .menus
-                        .get(&menu)
-                        .map(|m| m.items.len())
-                        .unwrap_or(0),
-                ),
+                None => (menu, shared.gui.menus.get(&menu).map(|m| bar_end::end_place(m, &item)).unwrap_or(0)),
             };
             let Some(record) = shared.gui.menus.get_mut(&target) else {
                 return ok(0);

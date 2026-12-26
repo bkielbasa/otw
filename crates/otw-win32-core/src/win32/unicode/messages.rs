@@ -186,8 +186,17 @@ pub fn convert_message(
             // (Whole: a 64-bit program's names may be above 4 GiB, #2063.)
             let va = view.get(memory, index);
             if va >= 0x10000 {
+                // (A template's title that is a resource ordinal: 0xFFFF
+                // and the ordinal, not text, #2261.)
+                let ordinal = if to_wide && index == 9 { crate::win32::user::create_names::template_name(memory, va).flatten() } else { None };
                 // (The title CreateWindowExW gave, whole, #677.)
-                let text = if to_wide && index == 9 { text_units(ctx, &crate::win32::read_cstr_at(memory, va)) } else { read(memory, va) };
+                let text = if let Some(ordinal) = ordinal {
+                    vec![0xFFFF, ordinal]
+                } else if to_wide && index == 9 {
+                    text_units(ctx, &crate::win32::read_cstr_at(memory, va))
+                } else {
+                    read(memory, va)
+                };
                 let converted = if to_wide { temps.wide(ctx, memory, &text) } else { temps.bytes(ctx, memory, &wide_to_ansi(&text)) };
                 // (The copy in OTW's scratch memory, below 4 GiB.)
                 view.set_wide(memory, index, u64::from(converted));

@@ -75,7 +75,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     if set && mask & !(MIM_MAXHEIGHT | MIM_BACKGROUND | MIM_HELPID | MIM_MENUDATA | MIM_STYLE | MIM_APPLYTOSUBMENUS) != 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    if !ctx.shared.borrow().gui.menus.contains_key(&menu) {
+    if !super::destroyed::is_menu(&ctx.shared.borrow().gui, menu) {
         return fail(ERROR_INVALID_MENU_HANDLE);
     }
     if !set {

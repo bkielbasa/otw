@@ -76,6 +76,9 @@ pub struct Objects {
     pub input: u32,
     /// Window stations made without a name so far.
     generated: u32,
+    /// The HANDLE_FLAG_* bits SetHandleInformation gave a process's
+    /// handle (`desktop_handles`, #2338).
+    pub(super) handle_flags: HashMap<(u32, u32), u32>,
 }
 
 impl Default for Objects {
@@ -84,7 +87,7 @@ impl Default for Objects {
         stations.insert(DEFAULT_STATION, Station { name: "WinSta0".into(), interactive: true });
         let mut desktops = HashMap::new();
         desktops.insert(DEFAULT_DESKTOP, Desktop { name: "Default".into(), station: DEFAULT_STATION });
-        Self { stations, desktops, handles: HashMap::new(), next_id: 3, next_handle: 0, input: DEFAULT_DESKTOP, generated: 0 }
+        Self { stations, desktops, handles: HashMap::new(), next_id: 3, next_handle: 0, input: DEFAULT_DESKTOP, generated: 0, handle_flags: HashMap::new() }
     }
 }
 
@@ -123,11 +126,16 @@ impl Objects {
     }
 
     pub fn close(&mut self, pid: u32, handle: u32) -> bool {
-        matches!(handle, DEFAULT_STATION_HANDLE | DEFAULT_DESKTOP_HANDLE) || self.handles.remove(&(pid, handle)).is_some()
+        if matches!(handle, DEFAULT_STATION_HANDLE | DEFAULT_DESKTOP_HANDLE) {
+            return true;
+        }
+        self.handle_flags.remove(&(pid, handle));
+        self.handles.remove(&(pid, handle)).is_some()
     }
 
     pub fn process_ended(&mut self, pid: u32) {
         self.handles.retain(|&(p, _), _| p != pid);
+        self.handle_flags.retain(|&(p, _), _| p != pid);
     }
 
     pub fn station_named(&self, name: &str) -> Option<u32> {
@@ -366,15 +374,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "CloseWindowStation" | "CloseDesktop" => {
             let closed = with(|r| {
-                let current = match r.objects.resolve(me, p(0)) {
-                    Some(Object::Station(id)) if name == "CloseWindowStation" => r.processes.get(&me).and_then(|e| e.station) == Some(id),
-                    Some(Object::Desktop(id)) if name == "CloseDesktop" => {
-                        r.processes.get(&me).is_some_and(|e| e.thread_desktops.values().any(|&d| d == id))
-                    }
+                match r.objects.resolve(me, p(0)) {
+                    Some(Object::Station(_)) if name == "CloseWindowStation" => {}
+                    Some(Object::Desktop(_)) if name == "CloseDesktop" => {}
                     _ => return Err(ERROR_INVALID_HANDLE),
                 };
-                // The window station or desktop in use stays open.
-                if current && !matches!(p(0), DEFAULT_STATION_HANDLE | DEFAULT_DESKTOP_HANDLE) {
+                // A handle protected from close is no handle to close
+                // (`gui2261b.c`, #2338).
+                if super::desktop_handles::protected(r, me, p(0)) {
+                    return Err(ERROR_INVALID_HANDLE);
+                }
+                // The window station or desktop in use stays open: the
+                // process's own station's handle and its threads'
+                // desktops' too (ERROR_BUSY, `gui2261b.c`).
+                if super::desktop_handles::in_use(r, me, p(0)) {
                     return Err(ERROR_BUSY);
                 }
                 r.objects.close(me, p(0));

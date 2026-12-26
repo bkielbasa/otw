@@ -22,6 +22,9 @@ pub mod apc;
 pub mod embed;
 pub mod gpu;
 pub mod devinfo;
+pub mod devinfo_prop;
+#[cfg(test)]
+pub mod gui2261b_lines;
 pub mod cfgmgr;
 pub mod devnode;
 pub mod monitor;

@@ -1,0 +1,56 @@
+# Where programs crashed on OTW in the second round of #2261 (and #2338):
+# the handle functions on a window station's and a desktop's handle, where
+# AppendMenu puts an item after a system-bitmap item, PrivateExtractIcons
+# of bare names and .ico files, a dialog control's name in its
+# CREATESTRUCT, the functions programs look up by name and
+# SetupDiGetDevicePropertyW. Built x64 and x86, run on Server 2025 and 2022.
+name: gui2261b
+on:
+  push:
+    branches: [ci-2261b]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT gui2261b.c /Febin/gui2261b-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'handles-station','handles-desktop','handles-new','menu','icons','dlgname','input','devprop','deadsub','winlong','peekfilter') {
+            cmd /c "bin\gui2261b-x86.exe $s >> out\gui2261b-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\gui2261b-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT gui2261b.c /Febin/gui2261b-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'handles-station','handles-desktop','handles-new','menu','icons','dlgname','input','devprop','deadsub','winlong','peekfilter','internal','dpi','dpiset:0:1','dpiset:1:2','dpiset:2:0','dpiset:1:1','dpiset:0:0','dpiset:3:1','dpiset:7','dpiset:-1') {
+            cmd /c "bin\gui2261b-x64.exe $s >> out\gui2261b-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\gui2261b-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui2261b-${{ matrix.os }}
+          path: scripts/windows-oracle/out

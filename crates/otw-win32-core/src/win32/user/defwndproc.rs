@@ -51,7 +51,9 @@ pub fn def_window_proc(
                 // (lpszName whole: a 64-bit program's may be above 4 GiB,
                 // #2063.)
                 let title_va = crate::win32::x64::View::new_at(memory, &crate::win32::x64::CREATESTRUCT, lparam).get(memory, 9);
-                if title_va >= 0x10000 {
+                // (A template's window has its text already: its name
+                // there is OTW's, an ordinal maybe, #2261.)
+                if title_va >= 0x10000 && super::create_names::template_name(memory, title_va).is_none() {
                     // (CreateWindowExW's title whole, #677.)
                     let title = crate::win32::read_cstr_at(memory, title_va);
                     let units = crate::win32::unicode::text_units(ctx, &title);
