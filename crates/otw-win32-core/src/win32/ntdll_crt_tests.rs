@@ -14,7 +14,7 @@ use crate::win32::{ApiContext, GuestMemory};
 
 const NTDLL: &str = "ntdll.dll";
 /// The names the 32-bit MSVCRT, and the 64-bit one, has not got.
-const LACKING_32: &[&str] = &["_vscprintf", "_vscwprintf", "_vswprintf", "sscanf"];
+const LACKING_32: &[&str] = &["_vscprintf", "_vscwprintf", "_vswprintf"];
 const LACKING_64: &[&str] = &[];
 
 fn import(name: &str) -> ImportName {
