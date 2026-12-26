@@ -7,6 +7,18 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+/// The floating-point state a Windows thread starts with, whatever the
+/// thread that makes it has (measured, #2385): the x87 control word
+/// 0x027F with nothing raised and its registers empty, MXCSR 0x1F80. A
+/// thread made on the CPU of the one that creates it starts as a copy of
+/// that one's registers, so these are set for it.
+pub(super) fn start_floating_point(uc: &mut Unicorn<'_, ()>) -> Result<(), uc_error> {
+    uc.reg_write(Reg::FPSW, 0)?;
+    uc.reg_write(Reg::FPTAG, 0xFFFF)?;
+    uc.reg_write(Reg::MXCSR, 0x1F80)?;
+    uc.reg_write(Reg::FPCW, 0x027F)
+}
+
 /// The FS descriptor: a data segment based at a TIB.
 pub(super) fn fs_descriptor(base: u32) -> [u8; 8] {
     let limit = TIB_SIZE - 1;

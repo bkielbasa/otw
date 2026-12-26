@@ -1,0 +1,169 @@
+# Windows Server 2025 (x86 build), scripts/windows-oracle/fp2385.c, sections fpstart, fpctl, fpround, fpstatus and fenv, GitHub Actions run 51936623883: a selection of its lines.
+fpstart ucrtbase.dll the first thread, as the program's start left it: x87=027f mxcsr=1f80
+fpstart ucrtbase.dll _controlfp(0,0) with x87=027f mxcsr=1f80: 9001f
+fpstart ucrtbase.dll _statusfp: 0
+fpstart ucrtbase.dll a new thread (CreateThread): x87=027f mxcsr=1f80 _controlfp(0,0)=9001f
+fpstart ucrtbase.dll a new thread of a thread with x87=0c7f mxcsr=7fbf: x87=027f mxcsr=1f80 _controlfp(0,0)=9001f
+fpstart ucrtbase.dll a new thread of it (_beginthreadex): x87=027f mxcsr=1f80 _controlfp(0,0)=9001f
+fpstart ucrtbase.dll the first thread after them: x87=0c7f mxcsr=7fbf
+fpctl ucrtbase.dll _controlfp(0,0): 9001f then (0,0)=9001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(100,300): 9011f then (0,0)=9011f x87=067f mxcsr=3f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(10000,30000): 9001f then (0,0)=9001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(20000,30000): a001f then (0,0)=a001f x87=007f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(30000,30000): a001f then (0,0)=a001f x87=007f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(1000000,3000000): 109001f then (0,0)=109001f x87=027f mxcsr=9fc0 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(0,1f): 90000 then (0,0)=90000 x87=0242 mxcsr=0100 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(1,1f): 90001 then (0,0)=90001 x87=0262 mxcsr=1100 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(10,1f): 90010 then (0,0)=90010 x87=0243 mxcsr=0180 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(0,80000): 9001f then (0,0)=9001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(0,8001f): 90000 then (0,0)=90000 x87=0242 mxcsr=0100 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(80000,8001f): 90000 then (0,0)=90000 x87=0242 mxcsr=0100 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(20,20): 9001f then (0,0)=9001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(80000000,80000000): 9001f then (0,0)=9001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(ffffffff,ffffffff): 30e031f then (0,0)=30e031f x87=1c7f mxcsr=ff80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(0,ffffffff): 80000 then (0,0)=80000 x87=0342 mxcsr=0100 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(8001f,ffffffff): 8001f then (0,0)=8001f x87=037f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(300,ffff0300): 8031f then (0,0)=8031f x87=0f7f mxcsr=7f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(301031f,303031f): 309031f then (0,0)=309031f x87=0e7f mxcsr=ff80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp(0,0) with x87=0c7f mxcsr=1f80: 800a031f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=027f mxcsr=7f80: 8009031f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=037f mxcsr=1f80: 8001f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=007f mxcsr=1f80: a001f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=0240 mxcsr=1f80: 8009001f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=027f mxcsr=9fc0: 109001f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=027d mxcsr=1f80: 8009001f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=027f mxcsr=1e80: 8009001f
+fpctl ucrtbase.dll _controlfp(0,0) with x87=017f mxcsr=1f80: 8001f
+fpctl ucrtbase.dll _control87(0,80000): 1001f then (0,0)=1001f x87=027d mxcsr=1e80 invalid=0 fault=0
+fpctl ucrtbase.dll _control87(0,8001f): 10000 then (0,0)=10000 x87=0240 mxcsr=0000 invalid=0 fault=0
+fpctl ucrtbase.dll _control87(80000,8001f): 90000 then (0,0)=90000 x87=0242 mxcsr=0100 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp_s(&now,0,0): 0 now=9001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp_s(&now,30000,30000): 0 now=a001f x87=007f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp_s(&now,0,8001f): 0 now=90000 x87=0242 mxcsr=0100 invalid=0 fault=0
+fpctl ucrtbase.dll _controlfp_s(&now,20,20): 22 now=9001f x87=027f mxcsr=1f80 invalid=1 fault=0
+fpctl ucrtbase.dll _controlfp_s(&now,80000000,80000000): 22 now=9001f x87=027f mxcsr=1f80 invalid=1 fault=0
+fpctl ucrtbase.dll _controlfp_s(&now,ffffffff,ffffffff): 22 now=9001f x87=027f mxcsr=1f80 invalid=1 fault=0
+fpctl ucrtbase.dll _controlfp_s(&now,8001f,ffffffff): 0 now=8001f x87=037f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll __control87_2(0,0,&x87,&sse): 1 x87 word=9001f sse word=8001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll __control87_2(30000,30000,&x87,&sse): 1 x87 word=a001f sse word=8001f x87=007f mxcsr=1f80 invalid=0 fault=0
+fpctl ucrtbase.dll __control87_2(2000000,3000000,&x87,&sse): 1 x87 word=9001f sse word=208001f x87=027f mxcsr=1fc0 invalid=0 fault=0
+fpctl ucrtbase.dll __control87_2(0,8001f,&x87,&sse): 1 x87 word=10000 sse word=0 x87=0240 mxcsr=0000 invalid=0 fault=0
+fpctl ucrtbase.dll __control87_2(ffffffff,ffffffff,&x87,&sse): 1 x87 word=e031f sse word=308031f x87=1c7f mxcsr=ff80 invalid=0 fault=0
+fpctl ucrtbase.dll __control87_2(300,300,&x87,NULL): 1 x87 word=9031f x87=0e7f mxcsr=1f80
+fpctl ucrtbase.dll __control87_2(300,300,NULL,&sse): 1 sse word=8031f x87=027f mxcsr=7f80
+fpctl ucrtbase.dll __control87_2(300,300,NULL,NULL): 1 x87=027f mxcsr=1f80
+fpctl msvcrt.dll _fpreset with x87=0c7f mxcsr=7f80 and a division by zero in both: x87=027f mxcsr=1f80 x87 status=0000
+fpctl ucrtbase.dll _fpreset with x87=0c7f mxcsr=7f80 and a division by zero in both: x87=027f mxcsr=1f80 x87 status=0000
+fpctl msvcrt.dll _controlfp(0,0): 9001f then (0,0)=9001f x87=027f mxcsr=1f80 invalid=0 fault=0
+fpctl msvcrt.dll _controlfp(ffffffff,ffffffff): 30e031f then (0,0)=30e031f x87=1c7f mxcsr=ff80 invalid=0 fault=0
+fpround ucrtbase.dll _controlfp(0,300): sse 1/3=3fd5555555555555 -1/3=bfd5555555555555 x87 1/3=3fd5555555555555 -1/3=bfd5555555555555
+fpround ucrtbase.dll _controlfp(100,300): sse 1/3=3fd5555555555555 -1/3=bfd5555555555556 x87 1/3=3fd5555555555555 -1/3=bfd5555555555556
+fpround ucrtbase.dll _controlfp(200,300): sse 1/3=3fd5555555555556 -1/3=bfd5555555555555 x87 1/3=3fd5555555555556 -1/3=bfd5555555555555
+fpround ucrtbase.dll _controlfp(300,300): sse 1/3=3fd5555555555555 -1/3=bfd5555555555555 x87 1/3=3fd5555555555555 -1/3=bfd5555555555555
+fpround ucrtbase.dll fesetround(0): sse 1/3=3fd5555555555555 -1/3=bfd5555555555555 x87 1/3=3fd5555555555555 -1/3=bfd5555555555555
+fpround ucrtbase.dll fesetround(100): sse 1/3=3fd5555555555555 -1/3=bfd5555555555556 x87 1/3=3fd5555555555555 -1/3=bfd5555555555556
+fpround ucrtbase.dll fesetround(200): sse 1/3=3fd5555555555556 -1/3=bfd5555555555555 x87 1/3=3fd5555555555556 -1/3=bfd5555555555555
+fpround ucrtbase.dll fesetround(300): sse 1/3=3fd5555555555555 -1/3=bfd5555555555555 x87 1/3=3fd5555555555555 -1/3=bfd5555555555555
+fpstatus ucrtbase.dll inexact in sse: x87 status=00 mxcsr flags=20 _statusfp=1 _clearfp=1 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=0 sse=1
+fpstatus ucrtbase.dll division by zero in sse: x87 status=00 mxcsr flags=04 _statusfp=8 _clearfp=8 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=0 sse=8
+fpstatus ucrtbase.dll invalid in sse: x87 status=00 mxcsr flags=01 _statusfp=10 _clearfp=10 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=0 sse=10
+fpstatus ucrtbase.dll overflow in sse: x87 status=00 mxcsr flags=28 _statusfp=5 _clearfp=5 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=0 sse=5
+fpstatus ucrtbase.dll underflow in sse: x87 status=00 mxcsr flags=30 _statusfp=3 _clearfp=3 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=0 sse=3
+fpstatus ucrtbase.dll denormal operand in sse: x87 status=02 mxcsr flags=22 _statusfp=80001 _clearfp=80001 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=80000 sse=80001
+fpstatus ucrtbase.dll nothing in sse: x87 status=00 mxcsr flags=00 _statusfp=0 _clearfp=0 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=0 sse=0
+fpstatus ucrtbase.dll inexact in x87: x87 status=20 mxcsr flags=00 _statusfp=1 _clearfp=1 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=1 sse=0
+fpstatus ucrtbase.dll division by zero in x87: x87 status=04 mxcsr flags=00 _statusfp=8 _clearfp=8 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=8 sse=0
+fpstatus ucrtbase.dll invalid in x87: x87 status=01 mxcsr flags=00 _statusfp=10 _clearfp=10 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=10 sse=0
+fpstatus ucrtbase.dll overflow in x87: x87 status=28 mxcsr flags=00 _statusfp=5 _clearfp=5 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=5 sse=0
+fpstatus ucrtbase.dll underflow in x87: x87 status=30 mxcsr flags=00 _statusfp=3 _clearfp=3 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=3 sse=0
+fpstatus ucrtbase.dll denormal operand in x87: x87 status=22 mxcsr flags=00 _statusfp=80001 _clearfp=80001 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=80001 sse=0
+fpstatus ucrtbase.dll nothing in x87: x87 status=00 mxcsr flags=00 _statusfp=0 _clearfp=0 then x87 status=00 mxcsr flags=00 _statusfp=0 _statusfp2 x87=0 sse=0
+fpstatus msvcrt.dll division by zero in sse: x87 status=00 mxcsr flags=04 _statusfp=8 _clearfp=0 then x87 status=00 mxcsr flags=00 _statusfp=0
+fpstatus msvcrt.dll nothing in sse: x87 status=00 mxcsr flags=00 _statusfp=0 _clearfp=0 then x87 status=00 mxcsr flags=00 _statusfp=0
+fpstatus msvcrt.dll division by zero in x87: x87 status=04 mxcsr flags=00 _statusfp=8 _clearfp=8 then x87 status=00 mxcsr flags=00 _statusfp=0
+fpstatus msvcrt.dll nothing in x87: x87 status=00 mxcsr flags=00 _statusfp=0 _clearfp=0 then x87 status=00 mxcsr flags=00 _statusfp=0
+fenv ucrtbase.dll fegetround: 0
+fenv ucrtbase.dll fegetround with x87=0e7f mxcsr=1f80: ffffffff
+fenv ucrtbase.dll fegetround with x87=027f mxcsr=5f80: ffffffff
+fenv ucrtbase.dll fesetround(0): 0 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetround(100): 0 x87=067f status=00 mxcsr=3f80 _statusfp=0
+fenv ucrtbase.dll fesetround(200): 0 x87=0a7f status=00 mxcsr=5f80 _statusfp=0
+fenv ucrtbase.dll fesetround(300): 0 x87=0e7f status=00 mxcsr=7f80 _statusfp=0
+fenv ucrtbase.dll fesetround(400): 1 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetround(301): 1 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fegetenv: 0 3f103f3f000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fegetenv with x87=0e7e mxcsr=5f00, a division by zero and an inexact result in both: 0 2f13efaf090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fegetenv with x87=0a7f mxcsr=1f80: 0 3f12bf3f000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fegetenv with x87=027f mxcsr=3f80: 0 3f113f7f000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fesetenv({3f00003f,0}) with x87=067f, a division by zero and an inexact result in both: 0 x87=0340 status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv({3f00033f,0}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv({3f00013f,8000008}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=1f84 _statusfp=8
+fenv ucrtbase.dll fesetenv({3f00003f,1f00001f}) with x87=067f, a division by zero and an inexact result in both: 0 x87=0340 status=00 mxcsr=1fbd _statusfp=1f
+fenv ucrtbase.dll fesetenv({3f00003e,0}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv({3e00003f,0}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=0f80 _statusfp=0
+fenv ucrtbase.dll fesetenv({3f,0}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=0000 _statusfp=0
+fenv ucrtbase.dll fesetenv({3f000000,0}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv({0,0}) with x87=067f, a division by zero and an inexact result in both: 0 x87=0340 status=00 mxcsr=0000 _statusfp=0
+fenv ucrtbase.dll fesetenv({3f00023f,1}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv({3f00003f,1000000}) with x87=067f, a division by zero and an inexact result in both: 1 x87=0340 status=00 mxcsr=1fa0 _statusfp=1
+fenv ucrtbase.dll fesetenv({ffffffff,0}) with x87=067f, a division by zero and an inexact result in both: 1 x87=1c7f status=00 mxcsr=ff80 _statusfp=0
+fenv ucrtbase.dll feholdexcept's block: 2f13efaf090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll feholdexcept with x87=0e7e mxcsr=5f00, a division by zero and an inexact result in both: 1 x87=0e7e status=24 mxcsr=5f24 _statusfp=9
+fenv ucrtbase.dll feholdexcept with x87=027f mxcsr=1f80, a division by zero and an inexact result in both: 0 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll its block: 3f103f3f090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll feholdexcept with x87=027f mxcsr=1f00, a division by zero and an inexact result in both: 0 x87=027f status=00 mxcsr=1f00 _statusfp=0
+fenv ucrtbase.dll its block: 3f103f2f090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll feholdexcept with x87=027e mxcsr=1f80, a division by zero and an inexact result in both: 0 x87=027e status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll its block: 3f102f3f090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll feholdexcept with x87=027d mxcsr=1e80, a division by zero and an inexact result in both: 0 x87=027d status=00 mxcsr=1e80 _statusfp=0
+fenv ucrtbase.dll its block: 1f101f1f090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll feholdexcept with x87=027d mxcsr=1f80, a division by zero and an inexact result in both: 0 x87=027d status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll its block: 3f101f3f090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll feholdexcept with x87=027f mxcsr=9fc0, a division by zero and an inexact result in both: 0 x87=027f status=00 mxcsr=9fc0 _statusfp=0
+fenv ucrtbase.dll its block: 3f143f3f090009095a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fegetenv with x87=027f mxcsr=9fc0 and nothing raised: 0 3f143f3f000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fesetenv(that block of x87=027f mxcsr=9fc0) after a division by zero and an inexact result in both: 0 x87=027f status=00 mxcsr=9fc0 _statusfp=0
+fenv ucrtbase.dll fegetenv with x87=007f mxcsr=1f80 and nothing raised: 0 3f203f3f000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fesetenv(that block of x87=007f mxcsr=1f80) after a division by zero and an inexact result in both: 0 x87=007f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fegetenv with x87=017f mxcsr=1f80 and nothing raised: 0 3f003f3f000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fesetenv(that block of x87=017f mxcsr=1f80) after a division by zero and an inexact result in both: 0 x87=037f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fegetenv with x87=027d mxcsr=1e80 and nothing raised: 0 1f101f1f000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fesetenv(that block of x87=027d mxcsr=1e80) after a division by zero and an inexact result in both: 0 x87=027d status=00 mxcsr=1e80 _statusfp=0
+fenv ucrtbase.dll fegetenv with x87=0240 mxcsr=0000 and nothing raised: 0 00100000000000005a5a5a5a5a5a5a5a
+fenv ucrtbase.dll fesetenv(that block of x87=0240 mxcsr=0000) after a division by zero and an inexact result in both: 0 x87=0240 status=00 mxcsr=0000 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 8 changed): 1 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 10 changed): 0 x87=027f status=00 mxcsr=9fc0 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 12 changed): 0 x87=037f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 14 changed): 0 x87=127f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 16 changed): 0 x87=025f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 21 changed): 0 x87=027d status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 22 changed): 1 x87=067f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 24 changed): 0 x87=027f status=00 mxcsr=0f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with control bit 30 changed): 1 x87=027f status=00 mxcsr=3f80 _statusfp=0
+fenv ucrtbase.dll fesetenv(the first state's block with status bit 16 changed): 1 x87=027f status=20 mxcsr=1f80 _statusfp=1
+fenv ucrtbase.dll fesetenv(the first state's block with status bit 21 changed): 1 x87=027f status=02 mxcsr=1f80 _statusfp=80000
+fenv ucrtbase.dll fesetenv(the first state's block with status bit 24 changed): 1 x87=027f status=00 mxcsr=1fa0 _statusfp=1
+fenv ucrtbase.dll fesetenv(the first state's block with status bit 29 changed): 1 x87=027f status=00 mxcsr=1f82 _statusfp=80000
+fenv ucrtbase.dll fesetexceptflag(&9090009 as fegetexceptflag gave it,1f): 0 x87=027f status=24 mxcsr=1fa4 _statusfp=9
+fenv ucrtbase.dll fesetexceptflag(&9090009 as fegetexceptflag gave it,8): 0 x87=027f status=04 mxcsr=1f84 _statusfp=8
+fenv ucrtbase.dll fesetexceptflag(&9090009 as fegetexceptflag gave it,3f): 0 x87=027f status=24 mxcsr=1fa4 _statusfp=9
+fenv ucrtbase.dll feclearexcept(8) after a division by zero and an inexact result in both: 0 x87=027f status=20 mxcsr=1fa0 _statusfp=1
+fenv ucrtbase.dll feclearexcept(1f) after a division by zero and an inexact result in both: 0 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll feclearexcept(20) after a division by zero and an inexact result in both: 0 x87=027f status=24 mxcsr=1fa4 _statusfp=9
+fenv ucrtbase.dll feclearexcept(3f) after a division by zero and an inexact result in both: 0 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fetestexcept(1f) after a division by zero and an inexact result in sse: 9
+fenv ucrtbase.dll fetestexcept(3f) after a division by zero and an inexact result in sse: 9
+fenv ucrtbase.dll fetestexcept(1f) after a division by zero and an inexact result in x87: 9
+fenv ucrtbase.dll fetestexcept(3f) after a division by zero and an inexact result in x87: 9
+fenv ucrtbase.dll fegetexceptflag(&flag,1f) after a division by zero and an inexact result in both: 0 flag=9090009
+fenv ucrtbase.dll fesetexceptflag(&1f,1f): 1 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetexceptflag(&0,1f) after a division by zero and an inexact result in both: 0 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fegetexceptflag(&flag,8) after a division by zero and an inexact result in both: 0 flag=8080008
+fenv ucrtbase.dll fesetexceptflag(&1f,8): 1 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetexceptflag(&0,8) after a division by zero and an inexact result in both: 0 x87=027f status=20 mxcsr=1fa0 _statusfp=1
+fenv ucrtbase.dll fegetexceptflag(&flag,1) after a division by zero and an inexact result in both: 0 flag=1010001
+fenv ucrtbase.dll fesetexceptflag(&1f,1): 1 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetexceptflag(&0,1) after a division by zero and an inexact result in both: 0 x87=027f status=04 mxcsr=1f84 _statusfp=8
+fenv ucrtbase.dll fegetexceptflag(&flag,10) after a division by zero and an inexact result in both: 0 flag=0
+fenv ucrtbase.dll fesetexceptflag(&1f,10): 1 x87=027f status=00 mxcsr=1f80 _statusfp=0
+fenv ucrtbase.dll fesetexceptflag(&0,10) after a division by zero and an inexact result in both: 0 x87=027f status=24 mxcsr=1fa4 _statusfp=9

@@ -312,6 +312,10 @@ const RESULT_FLOAT: &[u8] = &[
 
 /// The machine code a 32-bit program's import of `name` runs as, if any.
 pub fn native(name: &str) -> Option<Native> {
+    // The floating-point control and status functions (#2385).
+    if let Some(native) = super::fpenv::native_x86(name.strip_prefix("_o_").unwrap_or(name)) {
+        return Some(native);
+    }
     let code = match result(name) {
         Returns::Double => RESULT_DOUBLE,
         Returns::Float => RESULT_FLOAT,
