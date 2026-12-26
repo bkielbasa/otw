@@ -161,6 +161,14 @@ pub fn prepare_drive() {
         "WINDOWS/Application Data",
         "WINDOWS/Local Settings/Application Data",
         "WINDOWS/All Users/Application Data",
+        // The programs' folders, there on every 64-bit Windows. Git for
+        // Windows' installer (Inno Setup) tests whether its folder is
+        // writable by making it and taking back what it made: with
+        // `C:\Program Files` missing that was the folder it made, and
+        // RemoveDirectory of it, not empty, failed, so it took the
+        // folder for read-only and installed per user (#2212).
+        "Program Files",
+        "Program Files (x86)",
     ] {
         let _ = std::fs::create_dir_all(root.join(folder));
     }

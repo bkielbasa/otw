@@ -997,6 +997,8 @@ mod access_tests;
 mod writers_guard_tests;
 #[cfg(test)]
 mod own_output_tests;
+#[cfg(test)]
+mod program_files_tests;
 
 /// Paths are Unicode end to end (#706): a W function's whole, an A
 /// function's through the code page, OTW's own calls' in UTF-8; for
