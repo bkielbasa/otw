@@ -265,7 +265,11 @@ pub fn main() -> Option<i32> {
     };
     let src = Source::new(crate::source::DEFAULT_SOURCE, crate::source::Http::new(), crate::source::default_cache_dir());
     let (repos, _) = crate::repos::load_file(&crate::repos::list_file());
-    Some(run(&src, &repos, &mut crate::winsys::Windows, &args))
+    // What failed is in the status file, for the page to show: the exit
+    // code says only that the helper did its part (OTW's desktop puts up
+    // a notice of its own for a program that ends with another code).
+    run(&src, &repos, &mut crate::winsys::Windows, &args);
+    Some(0)
 }
 
 #[cfg(test)]
