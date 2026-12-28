@@ -234,10 +234,10 @@ fn reads_are_forgotten_once_they_have_their_bytes() {
     assert_eq!(kobj::with(|k| k.pipes[&end.0].readers[1].len()), 1);
     assert_eq!(server.write(s, b"one").0, 1);
     assert_eq!(server.write(s, b"two").0, 1);
-    assert_eq!(kobj::with(|k| k.pipes[&end.0].handed[1]), 3, "the first message is the waiting read's");
+    assert_eq!(kobj::with(|k| k.pipes[&end.0].readers[1][0].got.clone()), Some((b"one".to_vec(), 0)), "the first message is the waiting read's");
     poll(&client.ctx, &mut client.m);
     assert_eq!(client.overlapped(), (STATUS_SUCCESS, 3));
-    assert_eq!(kobj::with(|k| (k.pipes[&end.0].readers[1].len(), k.pipes[&end.0].handed[1])), (0, 0));
+    assert!(kobj::with(|k| k.pipes[&end.0].readers[1].is_empty()));
     assert_eq!(client.call("ReadFile", &[h, u64::from(BUF), 64, 0, u64::from(O)]).0, 1);
     assert_eq!(client.m.read_bytes(BUF, 3).unwrap(), b"two");
     client.call("CloseHandle", &[h]);

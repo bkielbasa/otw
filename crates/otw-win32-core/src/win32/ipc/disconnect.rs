@@ -49,6 +49,8 @@ pub(super) fn ended(id: u64) -> bool {
 
 /// DisconnectNamedPipe of end `side` of `pipe`: Err with the error.
 pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, side): (u64, usize)) -> Result<(), u32> {
+    // (What was done before it ends as it was, #2495.)
+    poll(ctx, memory);
     let done = kobj::with(|k| {
         let p = k.pipes.get_mut(&pipe).ok_or(ERROR_INVALID_HANDLE)?;
         if p.disconnected {
@@ -64,14 +66,11 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
         let client_open = !p.closed[1] && p.handles[1] > 0;
         // (Writes and flushes that wait, #2492.)
         let mut ended: Vec<u64> = p.stalled.iter().flatten().map(|s| s.id).chain(p.flushes.iter().flatten().map(|f| f.id)).collect();
-        // (What writes handed the client's waiting reads stays theirs,
-        // `handed`, #1905.)
-        let (bytes, messages, readers, handed) = super::handed::carried(p, 1);
+        // (What writes gave to reads that waited stays theirs, `handed`,
+        // #1905: the client's go with its handles, the server's stay.)
+        let readers = super::handed::done(p, 1);
         let remnant = client_open.then(|| Pipe {
-            inbound: [std::collections::VecDeque::new(), bytes],
-            messages: [std::collections::VecDeque::new(), messages],
             readers: [Vec::new(), readers],
-            handed: [0, handed],
             name: p.name.clone(),
             handles: [0, p.handles[1]],
             connected: true,
@@ -97,9 +96,8 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
         p.closed[1] = false;
         p.mode[1] = 0;
         p.ports[1] = None;
+        p.readers[0] = super::handed::done(p, 0);
         for side in 0..2 {
-            p.readers[side].clear();
-            p.handed[side] = 0;
             p.inbound[side].clear();
             p.messages[side].clear();
             p.stalled[side].clear();

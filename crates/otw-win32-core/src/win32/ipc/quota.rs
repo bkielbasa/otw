@@ -75,10 +75,9 @@ impl Pipe {
     }
 
     /// Whether the `ahead` bytes waiting for `to` up to a write's end are
-    /// no more than its buffer holds: those handed to reads that wait
-    /// (`handed`) are theirs already and do not count (#2436).
+    /// no more than its buffer holds.
     fn held(&self, to: usize, ahead: usize) -> bool {
-        ahead.saturating_sub(self.handed[to]) <= self.quota(to)
+        ahead <= self.quota(to)
     }
 
     /// Whether a write into `to` that is in the pipe is done.
@@ -128,7 +127,7 @@ impl Pipe {
         self.admit(side);
         // The writers of those now done are woken by this read, not found
         // by a nap of theirs.
-        let room = self.quota(side) + self.handed[side];
+        let room = self.quota(side);
         for s in self.stalled[side].iter_mut() {
             if !s.woken && !s.cancelled && s.queued.is_none() && s.ahead <= room {
                 s.woken = true;
@@ -191,10 +190,12 @@ impl Pipe {
         any
     }
 
-    /// Process `pid` ended: its writes waiting are cancelled and forgotten.
-    pub fn writer_gone(&mut self, pid: u32) {
+    /// Process `pid` ended: its writes waiting are cancelled and forgotten,
+    /// its reads too (what is written later is another reader's).
+    pub fn process_gone(&mut self, pid: u32) {
         for to in 0..2 {
             self.flushes[to].retain(|f| f.pid != pid);
+            self.readers[to].retain(|r| r.pid != pid);
             if self.stalled[to].iter().any(|s| s.pid == pid) {
                 self.cancel_writes(to, |s| s.pid == pid);
                 self.stalled[to].retain(|s| s.pid != pid);
@@ -275,6 +276,10 @@ pub(super) fn put((pipe, side): (u64, usize), bytes: &[u8], stalled: Stalled) ->
             let wanted = handed::wanted(p, to, bytes.len());
             if !p.fits(to, bytes.len() - wanted) {
                 if wanted == 0 || p.message {
+                    // (Reads of no bytes that wait are done all the same.)
+                    if !p.message {
+                        handed::hand_none(p, to);
+                    }
                     return Ok(Put::Done(0));
                 }
                 bytes = &bytes[..wanted];
@@ -283,7 +288,11 @@ pub(super) fn put((pipe, side): (u64, usize), bytes: &[u8], stalled: Stalled) ->
         if !p.waiting(to) {
             p.written[to] = Some(std::time::Instant::now());
         }
-        Ok(p.write_into(to, bytes, stalled).map_or(Put::Done(bytes.len()), Put::Waits))
+        let put = p.write_into(to, bytes, stalled).map_or(Put::Done(bytes.len()), Put::Waits);
+        if !p.waiting(to) {
+            p.written[to] = None; // (All of it a waiting read's already.)
+        }
+        Ok(put)
     })?;
     kobj::notify_pipe(pipe, to);
     // (A pseudoconsole reads its input as it comes, #2230.)

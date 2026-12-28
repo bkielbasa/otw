@@ -14,18 +14,21 @@
 //! after the disconnect gets ERROR_PIPE_NOT_CONNECTED. A byte pipe's
 //! waiting read of 64 bytes gets the first write's 12 only.
 //!
-//! So each waiting read is noted on its pipe's side (`Pipe::readers`);
-//! a write into that side hands its bytes (a message, or what a byte read
-//! asked for) to the first reader not served yet (`Pipe::handed`); a
-//! disconnect leaves the handed bytes and their readers to the client's
-//! handles, which read them and then nothing more.
+//! So each waiting read is noted on its pipe's side (`Pipe::readers`), and
+//! a write into that side does the reads that wait there, in the order
+//! they were made, as they would be done were they made now: their bytes
+//! leave the pipe with the write and are kept with the read
+//! (`Reader::got`) until its process looks. Counted in the pipe but left
+//! there, as they were (#1905), they went to whoever read next: with a
+//! read of 10 waiting, a write of 30 and a second read of 20 before the
+//! first one's process looked, the second had the first ten bytes and the
+//! first the next ten (`pipe2495.c`, #2495). A read done so is over: no
+//! cancel, close or disconnect takes its bytes from it.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
-
-use std::collections::VecDeque;
 
 use super::*;
 use crate::win32::kobj::{Pipe, Reader};
@@ -35,142 +38,133 @@ use crate::win32::kobj::{Pipe, Reader};
 pub(super) fn expect(pipe: u64, side: usize, (pid, key): (u32, u32), len: u32) {
     kobj::with(|k| {
         if let Some(p) = k.pipes.get_mut(&pipe) {
-            if !p.readers[side].iter().any(|r| r.pid == pid && r.key == key) {
-                p.readers[side].push(Reader { pid, key, len, ..Reader::default() });
-            }
+            note(p, side, (pid, key), len);
         }
     });
 }
 
-/// That read waits no more (done, failed, cancelled).
+fn note(p: &mut Pipe, side: usize, (pid, key): (u32, u32), len: u32) {
+    if !p.readers[side].iter().any(|r| r.pid == pid && r.key == key) {
+        p.readers[side].push(Reader { pid, key, len, got: None, known: crate::win32::tid::process_of(key) == Some(pid) });
+    }
+}
+
+/// The blocking reads of threads that have ended wait no more: what is
+/// written from now on is not theirs.
+fn drop_dead(p: &mut Pipe, side: usize) {
+    p.readers[side].retain(|r| !r.known || crate::win32::tid::alive(r.key));
+}
+
+/// That read waits no more (failed, cancelled).
 pub(super) fn forget(pipe: u64, side: usize, (pid, key): (u32, u32)) {
     kobj::with(|k| {
         if let Some(p) = k.pipes.get_mut(&pipe) {
             p.readers[side].retain(|r| !(r.pid == pid && r.key == key));
-            // (Nothing is handed to a read that is no more: one cancelled
-            // before it took its bytes leaves them in the pipe, #2436.)
-            if !p.readers[side].iter().any(|r| r.served) {
-                p.handed[side] = 0;
-            }
         }
     });
 }
 
-/// The bytes waiting for `side` that no waiting read has been given: what
-/// PeekNamedPipe counts (`pipe2436.c`: nothing left to peek at once a
-/// write went to a read that waits, though that read's thread has not
-/// taken it yet here).
-pub(super) fn unclaimed(p: &Pipe, side: usize) -> u32 {
-    (p.inbound[side].len() - p.handed[side].min(p.inbound[side].len())) as u32
+/// Whether the read by (process, key) on `side` of `p` was done by a write
+/// and waits for its process to look.
+pub(super) fn is_done(p: &Pipe, side: usize, (pid, key): (u32, u32)) -> bool {
+    p.readers[side].iter().any(|r| r.pid == pid && r.key == key && r.got.is_some())
 }
 
-/// The lengths of the messages waiting for `side`, less what waiting reads
-/// have been given of them ([`hand`]): what a peek finds (#2491). None of
-/// a byte pipe.
-pub(super) fn unclaimed_messages(p: &Pipe, side: usize) -> VecDeque<usize> {
-    let mut messages = p.messages[side].clone();
-    let mut handed = p.handed[side];
-    for reader in p.readers[side].iter().filter(|r| r.served && !r.empty) {
-        let Some(front) = messages.front_mut() else { break };
-        // (An empty message is its reader's whole.)
-        let n = if reader.nothing { 0 } else { (*front).min(reader.len as usize).min(handed) };
-        if reader.nothing != (*front == 0) {
-            continue;
-        }
-        handed -= n;
-        *front -= n;
-        if *front == 0 {
-            messages.pop_front();
-        }
-    }
-    messages
+/// [`is_done`] of the pipe by its id.
+pub(super) fn over(pipe: u64, side: usize, reader: (u32, u32)) -> bool {
+    kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| is_done(p, side, reader)))
 }
 
-/// `take` for a read by `reader`: noted as waiting while there is
-/// nothing, forgotten once it has its answer.
+/// `take` for a read by `reader`: what a write gave it while it waited,
+/// else what there is; noted as waiting while there is nothing.
 pub(super) fn take_for(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> Option<Result<message::Taken, u32>> {
-    // (Ended by an empty message, #2210.)
-    if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.readers[side].iter().any(|r| r.empty && (r.pid, r.key) == reader))) {
-        forget(pipe, side, reader);
-        return Some(Ok(message::Taken { bytes: Vec::new(), left: 0 }));
+    let got = kobj::with(|k| {
+        let readers = &mut k.pipes.get_mut(&pipe)?.readers[side];
+        let at = readers.iter().position(|r| (r.pid, r.key) == reader && r.got.is_some())?;
+        readers.remove(at).got
+    });
+    if let Some((bytes, left)) = got {
+        return Some(Ok(message::Taken { bytes, left }));
     }
-    let taken = take(pipe, side, len, false);
-    match taken {
-        None => expect(pipe, side, reader, len),
-        Some(_) => forget(pipe, side, reader),
-    }
+    let mut wake = Vec::new();
+    // (Looked at and noted in one hold of the objects: a write between the
+    // two would find no read waiting, and go into the pipe.)
+    let taken = kobj::with(|k| {
+        let taken = take_locked(k, pipe, side, len, false, &mut wake);
+        if let Some(p) = k.pipes.get_mut(&pipe) {
+            match taken {
+                None => note(p, side, reader, len),
+                Some(_) => p.readers[side].retain(|r| (r.pid, r.key) != reader),
+            }
+        }
+        taken
+    });
+    kobj::wake_writers(&wake);
     taken
 }
 
-/// A write of `len` bytes just pushed into side `to`: the first waiting
-/// reader not served yet has them (a byte read what it asked for).
-pub(super) fn hand(p: &mut Pipe, to: usize, len: usize) {
-    let message = p.message;
-    // An empty message ends the waiting read with 0 bytes when the pipe is
-    // read as bytes too, though a read made after it skips it; an empty
-    // write to a byte pipe is nothing (`pipezero2210.c`, #2210: the MSYS2
-    // runtime ends its pty forwarding thread so).
-    let empty = message && len == 0 && p.mode[to] & message::PIPE_READMODE_MESSAGE == 0;
-    if len == 0 && !message {
-        return;
-    }
-    if len == 0 {
-        if let Some(reader) = p.readers[to].iter_mut().find(|r| !r.served) {
-            reader.served = true;
-            if empty {
-                reader.empty = true;
-                p.messages[to].pop_back();
-            } else {
-                reader.nothing = true;
-            }
+/// Something was written into side `to`: the reads that wait there are
+/// done with it, in their order, as long as there is something for them.
+/// (Each has what it asked for of a write, a message's too: `pipe2436.c
+/// rr4-10`, two reads of 4 have 4 each of a write of 10, in message mode
+/// each with ERROR_MORE_DATA. An empty message ends a waiting read with 0
+/// bytes when the pipe is read as bytes too, though a read made after it
+/// skips it; an empty write to a byte pipe is nothing: `pipezero2210.c`,
+/// #2210: the MSYS2 runtime ends its pty forwarding thread so.)
+pub(super) fn hand(p: &mut Pipe, to: usize) {
+    drop_dead(p, to);
+    for at in 0..p.readers[to].len() {
+        if p.readers[to][at].got.is_some() {
+            continue;
         }
-        return;
+        let Some(taken) = p.take_bytes(to, p.readers[to][at].len as usize, false) else { return };
+        p.readers[to][at].got = Some((taken.bytes, taken.left));
+        impersonate::read(p, to); // (#2210)
     }
-    // Each waiting read in turn has what it asked for of the write, a
-    // message's too (`pipe2436.c rr4-10`: two reads of 4 have 4 each of a
-    // write of 10, in message mode each with ERROR_MORE_DATA).
-    let mut left = len;
-    for reader in p.readers[to].iter_mut().filter(|r| !r.served) {
-        if left == 0 {
-            break;
-        }
-        reader.served = true;
-        let n = left.min(reader.len as usize);
-        left -= n;
-        p.handed[to] += n;
+}
+
+/// A PIPE_NOWAIT write into side `to` of a byte pipe had no room: the
+/// reads of no bytes that wait there are done, though nothing was written
+/// (`pipe2495.c nowait`).
+pub(super) fn hand_none(p: &mut Pipe, to: usize) {
+    for reader in p.readers[to].iter_mut().filter(|r| r.got.is_none() && r.len == 0) {
+        reader.got = Some((Vec::new(), 0));
     }
 }
 
 /// How many of a write of `len` bytes into side `to` the reads waiting
 /// there would have at once ([`hand`]).
-pub(super) fn wanted(p: &Pipe, to: usize, len: usize) -> usize {
+pub(super) fn wanted(p: &mut Pipe, to: usize, len: usize) -> usize {
+    drop_dead(p, to);
     let mut left = len;
-    for reader in p.readers[to].iter().filter(|r| !r.served) {
+    for reader in p.readers[to].iter().filter(|r| r.got.is_none()) {
         left -= left.min(reader.len as usize);
     }
     len - left
 }
 
-/// A read of `n` bytes from side `side`: the handed ones go first.
-pub(super) fn taken(p: &mut Pipe, side: usize, n: usize) {
-    p.handed[side] = p.handed[side].saturating_sub(n);
+/// The reads of side `side` a disconnect leaves with their bytes: those
+/// that were done.
+pub(super) fn done(p: &mut Pipe, side: usize) -> Vec<Reader> {
+    std::mem::take(&mut p.readers[side]).into_iter().filter(|r| r.got.is_some()).collect()
 }
 
-/// What of side `side`'s unread bytes a disconnect leaves to its readers:
-/// the bytes, the message lengths, the readers.
-pub(super) fn carried(p: &Pipe, side: usize) -> (VecDeque<u8>, VecDeque<usize>, Vec<Reader>, usize) {
-    let n = p.handed[side].min(p.inbound[side].len());
-    let bytes: VecDeque<u8> = p.inbound[side].iter().take(n).copied().collect();
-    let mut messages = VecDeque::new();
-    let mut left = n;
-    for &m in &p.messages[side] {
-        if left == 0 {
-            break;
-        }
-        messages.push_back(m.min(left));
-        left -= m.min(left);
+/// The blocking reads of `pid`'s threads that a write has done: a cancel
+/// finds none of them (`cancel::cancel`).
+pub(super) fn done_threads(pid: u32) -> Vec<u32> {
+    kobj::with(|k| k.pipes.values().flat_map(|p| p.readers.iter().flatten()).filter(|r| r.pid == pid && r.got.is_some()).map(|r| r.key).collect())
+}
+
+/// The blocking reads of `pid`'s `threads`, cancelled, wait no more.
+pub(super) fn forget_threads(pid: u32, threads: &[u32]) {
+    if threads.is_empty() {
+        return;
     }
-    (bytes, messages, p.readers[side].clone(), n)
+    kobj::with(|k| {
+        for readers in k.pipes.values_mut().flat_map(|p| p.readers.iter_mut()) {
+            readers.retain(|r| r.pid != pid || r.got.is_some() || !threads.contains(&r.key));
+        }
+    });
 }
 
 #[cfg(test)]

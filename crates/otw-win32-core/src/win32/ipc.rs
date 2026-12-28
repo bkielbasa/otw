@@ -216,44 +216,41 @@ fn overlapped_fields(memory: &dyn GuestMemory, overlapped: u64) -> (u64, u64, u6
 /// (`pipe1518.c msg-nowait-read-nothing`).
 fn take(pipe: u64, side: usize, len: u32, peek: bool) -> Option<Result<message::Taken, u32>> {
     let mut wake = Vec::new();
-    let taken = take_locked(pipe, side, len, peek, &mut wake);
+    let taken = kobj::with(|k| take_locked(k, pipe, side, len, peek, &mut wake));
     // (The writers whose write this read ended, #1542.)
     kobj::wake_writers(&wake);
     taken
 }
 
-fn take_locked(pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>) -> Option<Result<message::Taken, u32>> {
-    kobj::with(|k| {
-        // (Gone with the last handle to either end, #1504: this one's
-        // closed meanwhile by another thread.)
-        let Some(p) = k.pipes.get_mut(&pipe) else {
-            return Some(Err(ERROR_BROKEN_PIPE));
-        };
-        // (Save what writes handed its waiting readers, #1905.)
-        if p.disconnected && p.handed[side] == 0 {
-            return Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED));
-        }
-        if let Some(taken) = p.take_bytes(side, len as usize, peek) {
-            impersonate::read(p, side); // (#2210)
-            wake.append(&mut p.wake);
-            if !peek {
-                if let Some(written) = p.written[side] {
-                    kobj::note_pipe_wait(written);
-                }
-                p.written[side] = p.waiting(side).then(std::time::Instant::now);
+fn take_locked(k: &mut kobj::Kernel, pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>) -> Option<Result<message::Taken, u32>> {
+    // (Gone with the last handle to either end, #1504: this one's
+    // closed meanwhile by another thread.)
+    let Some(p) = k.pipes.get_mut(&pipe) else {
+        return Some(Err(ERROR_BROKEN_PIPE));
+    };
+    if p.disconnected {
+        return Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED));
+    }
+    if let Some(taken) = p.take_bytes(side, len as usize, peek) {
+        impersonate::read(p, side); // (#2210)
+        wake.append(&mut p.wake);
+        if !peek {
+            if let Some(written) = p.written[side] {
+                kobj::note_pipe_wait(written);
             }
-            return Some(Ok(taken));
+            p.written[side] = p.waiting(side).then(std::time::Instant::now);
         }
-        if p.closed[1 - side] || p.closed[side] {
-            return Some(Err(ERROR_BROKEN_PIPE));
-        }
-        if !peek && (p.mode[side] & message::PIPE_NOWAIT != 0 || quota::listening(p, side)) {
-            // (A server end no client came to: ERROR_PIPE_LISTENING,
-            // `pipe1518.c cn-nowait-none-read`, #1543; in wait mode too, #2300.)
-            return Some(Err(if quota::listening(p, side) { quota::ERROR_PIPE_LISTENING } else { ERROR_NO_DATA }));
-        }
-        None
-    })
+        return Some(Ok(taken));
+    }
+    if p.closed[1 - side] || p.closed[side] {
+        return Some(Err(ERROR_BROKEN_PIPE));
+    }
+    if !peek && (p.mode[side] & message::PIPE_NOWAIT != 0 || quota::listening(p, side)) {
+        // (A server end no client came to: ERROR_PIPE_LISTENING,
+        // `pipe1518.c cn-nowait-none-read`, #1543; in wait mode too, #2300.)
+        return Some(Err(if quota::listening(p, side) { quota::ERROR_PIPE_LISTENING } else { ERROR_NO_DATA }));
+    }
+    None
 }
 
 /// Whether ReadFile of an overlapped message read too short for its
@@ -484,6 +481,10 @@ fn process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
 /// closed: a read or connect under way then ends with STATUS_PIPE_BROKEN, as measured
 /// (`bind1246.c pipe2-closed-pending`, #1246; `pipe2382.c ov`), its packet posted.
 fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>, closed: bool) -> bool {
+    // (One the other end has done already ends as it was, #2495.)
+    if ctx.shared.borrow().ipc.pending.iter().any(|p| p.handle == handle) {
+        poll(ctx, memory);
+    }
     let cancelled: Vec<Pending> = {
         let mut shared = ctx.shared.borrow_mut();
         let (gone, keep) = std::mem::take(&mut shared.ipc.pending)
@@ -532,8 +533,8 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
     let reader = (pid(ctx), if overlapped == 0 { memory.current_thread() } else { reader_key(overlapped) });
     loop {
         woken::forget(ctx, memory); // (#2231)
-        // (Cancelled while it waited, #1571.)
-        if overlapped == 0 && cancel::cancelled(ctx, memory) {
+        // (Cancelled while it waited, #1571, and not done by then, #2495.)
+        if overlapped == 0 && !handed::over(pipe, side, reader) && cancel::cancelled(ctx, memory) {
             handed::forget(pipe, side, reader);
             return Read::Failed(ERROR_OPERATION_ABORTED);
         }

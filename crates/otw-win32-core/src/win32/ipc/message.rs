@@ -49,7 +49,7 @@ impl Pipe {
             self.messages[to].push_back(bytes.len());
         }
         // (A reader waiting for them has them, #1905.)
-        super::handed::hand(self, to, bytes.len());
+        super::handed::hand(self, to);
     }
 
     /// Whether anything waits for `side`: bytes, or an empty message.
@@ -124,9 +124,6 @@ impl Pipe {
             self.inbound[side].iter().take(n).copied().collect()
         } else {
             let bytes = self.inbound[side].drain(..n).collect();
-            // (What was handed to waiting reads goes first, #1905, before
-            // the waiting writes are looked at: #2436.)
-            super::handed::taken(self, side, n);
             // (The writes waiting for room are nearer their end, #1542.)
             self.consumed(side, n);
             bytes

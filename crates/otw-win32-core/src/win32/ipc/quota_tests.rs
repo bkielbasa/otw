@@ -114,7 +114,7 @@ fn the_reader_closing_breaks_it_and_its_process_ending_takes_it_back() {
     let mut p = pipe(16, false);
     let mine = write(&mut p, 100, 7).unwrap();
     let theirs = write(&mut p, 30, 8).unwrap();
-    p.writer_gone(7);
+    p.process_gone(7);
     assert_eq!(p.inbound[0].len(), 30, "theirs went in");
     assert_eq!(p.outcome(0, mine), Some(Outcome::Broken), "forgotten");
     assert_eq!(p.outcome(0, theirs), None);

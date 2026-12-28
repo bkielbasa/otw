@@ -56,11 +56,9 @@ pub struct Pipe {
     /// client's (0 until one opens it), which GetNamedPipeClientProcessId
     /// and GetNamedPipeServerProcessId give (#1853).
     pub pids: [u32; 2],
-    /// The reads waiting for each side, and how many of its bytes in
-    /// `inbound` writes handed to them as they came (`ipc::handed`,
-    /// #1905): a disconnect leaves those to their readers.
+    /// The reads waiting for each side, and those a write has done until
+    /// their process looks (`ipc::handed`, #1905, #2495).
     pub readers: [Vec<Reader>; 2],
-    pub handed: [usize; 2],
     /// Its client as the server may impersonate it (#2210).
     pub client: crate::win32::ipc::impersonate::Client,
     /// Each end as a wait finds it (`ipc::file_event`, #2490).
@@ -97,19 +95,16 @@ pub struct FileEvent {
 }
 
 /// A read waiting on a pipe end (`ipc::handed`): its process, its thread
-/// (or OVERLAPPED), the bytes it asked for, whether a write handed it its
-/// data yet.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// (or OVERLAPPED), the bytes it asked for; done by a write, its bytes,
+/// out of the pipe already, and what is left of their message.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reader {
     pub pid: u32,
     pub key: u32,
     pub len: u32,
-    pub served: bool,
-    /// Ended by an empty message: it reads 0 bytes (#2210).
-    pub empty: bool,
-    /// Given an empty message it reads as a message: that is still first
-    /// in `Pipe::messages`, but its own (#2491).
-    pub nothing: bool,
+    pub got: Option<(Vec<u8>, usize)>,
+    /// A thread's that `tid` knows: its end is the read's (TerminateThread).
+    pub known: bool,
 }
 
 /// A write that did not fit in its reader's buffer (`ipc::quota`): its

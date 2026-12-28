@@ -142,7 +142,8 @@ fn came(ctx: &ApiContext, thread: u32, until: Until) -> bool {
             cancel::is_cancelled_blocked(pid(ctx), thread)
                 || kobj::with(|k| {
                     k.pipes.get(&pipe).is_none_or(|p| {
-                        p.disconnected || p.closed[0] || p.closed[1] || !p.inbound[side].is_empty() || !p.messages[side].is_empty() || p.mode[side] & message::PIPE_NOWAIT != 0
+                        let done = p.waiting(side) || handed::is_done(p, side, (pid(ctx), thread));
+                        done || p.disconnected || p.closed[0] || p.closed[1] || p.mode[side] & message::PIPE_NOWAIT != 0
                     })
                 })
         }

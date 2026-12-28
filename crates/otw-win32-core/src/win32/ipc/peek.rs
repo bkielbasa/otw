@@ -74,20 +74,18 @@ impl Pipe {
         if quota::listening(self, side) {
             return Err(INVALID_PIPE_STATE);
         }
-        let messages = handed::unclaimed_messages(self, side);
-        let available = handed::unclaimed(self, side) as usize;
+        let (available, messages) = (self.inbound[side].len(), self.messages[side].len());
         let closing = self.closed[1 - side];
-        if closing && available == 0 && messages.is_empty() {
+        if closing && !self.waiting(side) {
             return Err(BROKEN);
         }
-        let first = messages.front().copied().unwrap_or(0);
+        let first = self.messages[side].front().copied().unwrap_or(0);
         let most = if self.message { first } else { available };
-        let start = self.inbound[side].len() - available;
-        let data = self.inbound[side].iter().skip(start).take(most.min(room)).copied().collect();
-        if available > 0 || !messages.is_empty() {
+        let data = self.inbound[side].iter().take(most.min(room)).copied().collect();
+        if self.waiting(side) {
             impersonate::read(self, side); // (#2210)
         }
-        Ok(Unread { closing, available, messages: messages.len(), first, data })
+        Ok(Unread { closing, available, messages, first, data })
     }
 }
 

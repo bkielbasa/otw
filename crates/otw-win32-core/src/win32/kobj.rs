@@ -998,7 +998,7 @@ impl Kernel {
         // Its writes still waiting to be read end first: what of them is
         // unread goes (`ipc::quota`, #1542).
         for pipe in self.pipes.values_mut() {
-            pipe.writer_gone(pid);
+            pipe.process_gone(pid);
         }
         let handles: Vec<u32> = self.handles.keys().filter(|(p, _)| *p == pid).map(|&(_, h)| h).collect();
         for handle in handles {

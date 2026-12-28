@@ -172,14 +172,18 @@ pub fn doom_queued(ctx: &ApiContext, handle: u32) {
 pub fn cancel(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) -> bool {
     let me = pid(ctx);
     let object = handle.and_then(|h| kobj::with(|k| k.object_id(me, h)));
+    // (A read a write has done meanwhile is over, #2495.)
+    let done = handed::done_threads(me);
     let woken: Vec<u32> = blocked()
         .iter_mut()
-        .filter(|x| !x.cancelled && x.pid == me && handle.is_none_or(|h| h == x.handle || (object.is_some() && x.object == object)) && thread.is_none_or(|t| t == x.thread && !x.overlapped))
+        .filter(|x| !x.cancelled && x.pid == me && !done.contains(&x.thread) && handle.is_none_or(|h| h == x.handle || (object.is_some() && x.object == object)) && thread.is_none_or(|t| t == x.thread && !x.overlapped))
         .map(|x| {
             x.cancelled = true;
             x.thread
         })
         .collect();
+    // (What is written from now on is not theirs.)
+    handed::forget_threads(me, &woken);
     for &thread in &woken {
         sync::end_nap(ctx, thread);
     }

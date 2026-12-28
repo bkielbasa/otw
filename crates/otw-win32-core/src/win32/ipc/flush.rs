@@ -32,14 +32,8 @@ use crate::win32::ntfile::query;
 use quota::Outcome;
 
 impl Pipe {
-    /// The empty messages of side `to` read so far, those given to reads
-    /// that wait with them.
-    fn empties_read(&self, to: usize) -> u64 {
-        self.empties[to] + self.readers[to].iter().filter(|r| r.nothing).count() as u64
-    }
-
     fn flush_done(&self, to: usize, f: &Flush) -> bool {
-        f.ahead <= self.handed[to] && f.empties <= self.empties_read(to)
+        f.ahead == 0 && f.empties <= self.empties[to]
     }
 
     /// A flush of all written into `to` so far: None when it is done at

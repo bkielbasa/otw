@@ -19,6 +19,9 @@ use crate::kernel::syscall::{Args, SystemCalls};
 use crate::win32::nt6::testing::Sparse;
 use crate::win32::GuestMemoryAt;
 
+#[path = "pipe2495_tests.rs"]
+mod pipe2495;
+
 const NAME: u64 = 0x1000;
 const N: u64 = 0x1400;
 const OUTS: u64 = 0x1500;
@@ -28,6 +31,8 @@ const TEXT: u64 = 0x2000;
 /// Each overlapped call's OVERLAPPED, and its buffer at `DATA` past it.
 const OPS: u64 = 0x1_0000;
 const DATA: u64 = 0x100;
+/// From one to the next.
+const STRIDE: u64 = 0x8000;
 const OV: u64 = 0x4000_0000;
 const FSCTL_PIPE_PEEK: u64 = 0x11_400C;
 const LIMIT: ::std::time::Duration = ::std::time::Duration::from_secs(20);
@@ -187,7 +192,7 @@ impl Run {
 
     /// A new OVERLAPPED, with an event of its own if `mode` is `e`.
     fn op(&mut self, h: u64, mode: char) -> u64 {
-        let at = OPS + self.ops.len() as u64 * 0x400;
+        let at = OPS + self.ops.len() as u64 * STRIDE;
         self.p.m.write_bytes(at as u32, &[0; 0x100]).unwrap();
         self.p.m.write_bytes((at + DATA) as u32, &[b'w'; 256]).unwrap();
         let event = if mode == 'e' { self.p.call("CreateEventA", &[0, 1, 0, 0]).0 } else { 0 };
@@ -238,7 +243,7 @@ impl Run {
         kobj::with(|k| {
             let Some(p) = k.pipes.get(&pipe) else { return false };
             match b.call {
-                'r' => cancel::is_blocked(pid, thread) && !p.waiting(side) && !p.closed[0] && !p.closed[1] && !p.disconnected,
+                'r' => cancel::is_blocked(pid, thread) && !p.waiting(side) && !handed::is_done(p, side, (pid, thread)) && !p.closed[0] && !p.closed[1] && !p.disconnected,
                 'x' => cancel::is_blocked(pid, thread) && !p.connected && !p.disconnected,
                 'f' | 'n' => p.flushing(1 - side, pid, thread),
                 _ => p.stalled[1 - side].iter().any(|s| (s.pid, s.thread) == (pid, thread) && !p.settled(1 - side, s.id)),
@@ -287,7 +292,7 @@ impl Run {
             'k' => return self.look(index, Some("io")),
             'g' => {
                 self.p.m.write_u32(N as u32, 0).unwrap();
-                let at = OPS + index as u64 * 0x400;
+                let at = OPS + index as u64 * STRIDE;
                 let answer = self.p.ret("GetOverlappedResult", &[self.ops[index].0, at, N, 0]);
                 return format!("{answer},{}", self.p.u32_at(N));
             }
@@ -295,10 +300,10 @@ impl Run {
             'i' => {
                 // (What the kernel would have written meanwhile.)
                 poll(&self.p.ctx, &mut self.p.m);
-                let (at, ptr) = (OPS + index as u64 * 0x400, u64::from(self.p.m.ptr_size()));
+                let (at, ptr) = (OPS + index as u64 * STRIDE, u64::from(self.p.m.ptr_size()));
                 return format!("{:x},{:x}", self.p.u32_at(at), self.p.u32_at(at + ptr));
             }
-            'Y' => return self.p.ret("CancelIoEx", &[self.ops[index].0, OPS + index as u64 * 0x400]),
+            'Y' => return self.p.ret("CancelIoEx", &[self.ops[index].0, OPS + index as u64 * STRIDE]),
             'y' => {
                 let handle = 0x7_7770;
                 let thread = self.blks[index].thread;
