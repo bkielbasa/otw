@@ -627,6 +627,8 @@ pub(super) fn install_hooks<'a>(
             // Memory another thread mapped, not yet here: now mapped, go on.
             let space = invalid_state.borrow().process.space.clone();
             if matches!(access, MemType::READ_UNMAPPED | MemType::WRITE_UNMAPPED | MemType::FETCH_UNMAPPED) && space.contains(address) {
+                // Unless the engine does not map it (#2416): logged.
+                space.engine_maps(uc, invalid_state.borrow().cursor, address);
                 return true;
             }
 

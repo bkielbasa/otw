@@ -22,7 +22,9 @@ use unicorn_engine::{Prot, Unicorn};
 
 use super::memory::SharedMemory;
 
+mod trail;
 mod usage;
+use trail::{Event, Step};
 pub use usage::{HostUsage, MappedUsage};
 
 /// A mapped range: its memory and where in it the range starts.
@@ -88,6 +90,8 @@ struct Inner {
     /// read-only, pages VirtualProtect made so): start to (end, `Prot`
     /// bits). Every other mapped page has every right.
     restricted: BTreeMap<u64, (u64, u32)>,
+    /// What each CPU did to its engine lately (#2416).
+    trail: trail::Trail,
 }
 
 struct Pool {
@@ -203,13 +207,17 @@ impl Pool {
         Mapping { size, memory: self.memory.clone(), offset: (start - self.start) as usize }
     }
 
-    /// Map `[start, end)` of the pool into `uc`, in [`pool_regions`].
-    fn map_into(&self, uc: &mut Unicorn<'_, ()>, start: u64, end: u64, prot: Prot) -> bool {
-        pool_regions(start, end).all(|(at, size)| {
+    /// Map `[start, end)` of the pool into `uc`, in [`pool_regions`]:
+    /// every piece is tried, the first refusal is the answer.
+    fn map_into(&self, uc: &mut Unicorn<'_, ()>, start: u64, end: u64, prot: Prot) -> Option<unicorn_engine::uc_error> {
+        let mut refused = None;
+        for (at, size) in pool_regions(start, end) {
             let pointer = self.memory.pointer((at - self.start) as usize) as *mut std::ffi::c_void;
             // SAFETY: the record keeps the pool alive while it is mapped.
-            unsafe { uc.mem_map_ptr(at, size, prot, pointer) }.is_ok()
-        })
+            let error = unsafe { uc.mem_map_ptr(at, size, prot, pointer) }.err();
+            refused = refused.or(error);
+        }
+        refused
     }
 }
 
@@ -453,6 +461,24 @@ impl Inner {
         taken
     }
 
+    /// Take [start, end) out of the pool's holes (a hole it cuts through
+    /// keeps its other parts); the parts that were holes.
+    fn fill_holes(&mut self, start: u64, end: u64) -> Vec<(u64, u64)> {
+        let cut: Vec<(u64, u64)> = self.holes.range(..end).filter(|(&s, &n)| s + n > start).map(|(&s, &n)| (s, s + n)).collect();
+        let mut filled = Vec::new();
+        for (s, e) in cut {
+            self.holes.remove(&s);
+            if s < start {
+                self.holes.insert(s, start - s);
+            }
+            if e > end {
+                self.holes.insert(end, e - end);
+            }
+            filled.push((s.max(start), e.min(end)));
+        }
+        filled
+    }
+
     fn push(&mut self, cpu: u32, change: Change) {
         self.log.push_back(change);
         let end = self.end();
@@ -566,7 +592,7 @@ impl AddressSpace {
         let pool = Pool { start, end, memory };
         let prot = self.lock().prot();
         let _batch = Batch::begin(uc);
-        if !pool.map_into(uc, start, end, prot) {
+        if pool.map_into(uc, start, end, prot).is_some() {
             let _ = uc.mem_unmap(start, end - start);
             return false;
         }
@@ -601,6 +627,8 @@ impl AddressSpace {
                 if let Some(mapping) = mapping {
                     mapping.memory.zero(mapping.offset, size as usize);
                     inner.mappings.insert(start, mapping);
+                    let number = inner.end();
+                    inner.trail.note(cursor.0, Event::own(Step::Given, start, size, number, None));
                     return true;
                 }
             }
@@ -623,13 +651,17 @@ impl AddressSpace {
         let hole = inner.pool.as_ref().is_some_and(|pool| pool.covers(start, size));
         let batch = Batch::begin(uc);
         if hole {
-            let _ = uc.mem_unmap(start, size);
+            let error = uc.mem_unmap(start, size).err();
+            let number = inner.end();
+            inner.trail_note(uc, cursor.0, Event::own(Step::Unmap, start, size, number, error));
             inner.holes.insert(start, size);
             inner.push(cursor.0, Change::Unmap { start, size, _keep: Vec::new() });
         }
         let pointer = memory.pointer(offset) as *mut std::ffi::c_void;
         // SAFETY: the record keeps the memory alive while it is mapped.
-        if unsafe { uc.mem_map_ptr(start, size, inner.prot(), pointer) }.is_err() {
+        let error = unsafe { uc.mem_map_ptr(start, size, inner.prot(), pointer) }.err();
+        let number = inner.end();
+        if inner.trail_note(uc, cursor.0, Event::own(Step::Map, start, size, number, error)) {
             return false;
         }
         drop(batch);
@@ -662,7 +694,9 @@ impl AddressSpace {
         // and is given out again.
         let freed = inner.restrict(start, end, None);
         for &(s, e) in &freed {
-            protect_mapped(uc, s, e, Prot::ALL.0);
+            let error = protect_mapped(uc, s, e, Prot::ALL.0);
+            let number = inner.end();
+            inner.trail_note(uc, cursor.0, Event::own(Step::Protect, s, e - s, number, error));
             inner.push(cursor.0, Change::Protect { start: s, end: e, prot: Prot::ALL.0 });
         }
         // Pool memory stays mapped in every CPU: giving it back is
@@ -671,7 +705,10 @@ impl AddressSpace {
         let pool_memory = inner.pool.as_ref().map(|pool| pool.memory.clone());
         let in_pool = |m: &Mapping| pool_memory.as_ref().is_some_and(|p| Arc::ptr_eq(p, &m.memory));
         let only_pool = cut.iter().all(|(_, m)| in_pool(m));
-        let keep: Vec<Arc<SharedMemory>> = cut.iter().map(|(_, m)| m.memory.clone()).collect();
+        // The pieces of the range that are other memory, each kept alive
+        // until every CPU has unmapped it.
+        let views: Vec<(u64, u64, Arc<SharedMemory>)> =
+            cut.iter().filter(|(_, m)| !in_pool(m)).map(|(s, m)| (start.max(*s), end.min(s + m.size), m.memory.clone())).collect();
         // The pool's memory unmapped goes back to the host now (#2208): it
         // stays mapped in every CPU, and was held until the range was
         // given out again (VS Code's processes release and reserve
@@ -711,31 +748,42 @@ impl AddressSpace {
             }
         }
         if only_pool {
+            let number = inner.end();
+            inner.trail.note(cursor.0, Event::own(Step::Taken, start, size, number, None));
             drop(inner);
             if !revoked.is_empty() || !freed.is_empty() {
                 self.barrier(cursor.0);
             }
             return true;
         }
-        // The range unmapped and its holes filled: one change to this
-        // CPU's map.
+        // The other memory unmapped and its holes filled: one change to
+        // this CPU's map. Piece by piece, and only what is not the pool's
+        // (#2416): the pool memory in the range, and the pool behind what
+        // of the range was not mapped, stays in every CPU. Unmapped as one
+        // range (a 64 MiB reservation released whose first megabyte a view
+        // had replaced), the engines lost all of it and got back the
+        // view's megabyte; the rest, given out again by the record alone,
+        // was mapped in no CPU, and the first touch ended the process
+        // (Unicorn's MAP error: a fault answered "mapped").
         let batch = Batch::begin(uc);
-        let _ = uc.mem_unmap(start, size);
-        inner.push(cursor.0, Change::Unmap { start, size, _keep: keep });
-        // Holes this range covers are filled with the pool again.
-        let filled: Vec<(u64, u64)> = inner.holes.range(start..end).map(|(&s, &n)| (s, n)).collect();
-        for (s, n) in filled {
-            inner.holes.remove(&s);
-            let prot = inner.prot();
-            let pieces: Vec<(u64, Mapping)> = match inner.pool.as_ref() {
-                Some(pool) => {
-                    let _ = pool.map_into(uc, s, s + n, prot);
-                    pool_regions(s, s + n).map(|(at, size)| (at, pool.mapping(at, size))).collect()
+        for (from, to, memory) in views {
+            let error = uc.mem_unmap(from, to - from).err();
+            let number = inner.end();
+            inner.trail_note(uc, cursor.0, Event::own(Step::Unmap, from, to - from, number, error));
+            inner.push(cursor.0, Change::Unmap { start: from, size: to - from, _keep: vec![memory] });
+            // What of it was a hole in the pool is the pool's again (the
+            // rest of a view unmapped in part stays a hole).
+            for (s, e) in inner.fill_holes(from, to) {
+                let prot = inner.prot();
+                let (error, pieces): (_, Vec<(u64, Mapping)>) = match inner.pool.as_ref() {
+                    Some(pool) => (pool.map_into(uc, s, e, prot), pool_regions(s, e).map(|(at, size)| (at, pool.mapping(at, size))).collect()),
+                    None => (None, Vec::new()),
+                };
+                let number = inner.end();
+                inner.trail_note(uc, cursor.0, Event::own(Step::Map, s, e - s, number, error));
+                for (at, mapping) in pieces {
+                    inner.push(cursor.0, Change::Map { start: at, mapping });
                 }
-                None => Vec::new(),
-            };
-            for (at, mapping) in pieces {
-                inner.push(cursor.0, Change::Map { start: at, mapping });
             }
         }
         drop(batch);
@@ -773,6 +821,9 @@ impl AddressSpace {
             (inner.log.iter().skip(first).cloned().collect::<Vec<Change>>(), inner.end(), inner.prot())
         };
         let mut flush = false;
+        // What the engine answered to each change (#2416): never dropped.
+        let mut applied: Vec<Event> = Vec::with_capacity(changes.len());
+        let first = end - changes.len();
         // However many changes the CPU is behind by, its map is rendered
         // once (#498).
         let batch = Batch::begin(uc);
@@ -783,27 +834,31 @@ impl AddressSpace {
                     f();
                 }
             }
-            #[cfg(not(test))]
-            let _ = index;
             match change {
                 Change::Map { start, mapping } => {
                     let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
                     // SAFETY: the record keeps the memory alive while mapped.
-                    let _ = unsafe { uc.mem_map_ptr(*start, mapping.size, prot, pointer) };
+                    let error = unsafe { uc.mem_map_ptr(*start, mapping.size, prot, pointer) }.err();
+                    applied.push(Event::applied(Step::Map, *start, mapping.size, first + index, error));
                 }
                 Change::Unmap { start, size, .. } => {
-                    let _ = uc.mem_unmap(*start, *size);
+                    let error = uc.mem_unmap(*start, *size).err();
+                    applied.push(Event::applied(Step::Unmap, *start, *size, first + index, error));
                 }
                 Change::Execute => flush = true,
                 Change::Code { start, end } => remove_translations(uc, *start, *end),
                 Change::Protect { start, end, prot } => {
-                    protect_mapped(uc, *start, *end, *prot);
+                    let error = protect_mapped(uc, *start, *end, *prot);
+                    applied.push(Event::applied(Step::Protect, *start, *end - *start, first + index, error));
                     flush = true;
                 }
             }
         }
         drop(batch);
         let mut inner = self.lock();
+        for event in applied {
+            inner.trail_note(uc, cursor.0, event);
+        }
         if inner.cpus.contains_key(&cursor.0) {
             inner.cpus.insert(cursor.0, end);
         }
@@ -895,12 +950,16 @@ impl AddressSpace {
         // made a thread's start cost 0.1 s in a process of a thousand
         // regions.
         let batch = Batch::begin(uc);
+        // What the engine refused (#2416).
+        let mut refused: Vec<(Step, u64, u64, unicorn_engine::uc_error)> = Vec::new();
         if let Some(pool) = &inner.pool {
             // The pool, around its holes.
             let mut cursor = pool.start;
             for (&s, &n) in inner.holes.iter().chain(std::iter::once((&pool.end, &0))) {
                 if s > cursor {
-                    let _ = pool.map_into(uc, cursor, s, prot);
+                    if let Some(error) = pool.map_into(uc, cursor, s, prot) {
+                        refused.push((Step::Map, cursor, s - cursor, error));
+                    }
                 }
                 cursor = s + n;
             }
@@ -911,16 +970,23 @@ impl AddressSpace {
             }
             let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
             // SAFETY: as in `sync`.
-            let _ = unsafe { uc.mem_map_ptr(start, mapping.size, prot, pointer) };
+            if let Err(error) = unsafe { uc.mem_map_ptr(start, mapping.size, prot, pointer) } {
+                refused.push((Step::Map, start, mapping.size, error));
+            }
         }
         drop(batch);
         // With the rights the program has there (#1408).
         for (&start, &(end, prot)) in &inner.restricted {
-            protect_mapped(uc, start, end, prot);
+            if let Some(error) = protect_mapped(uc, start, end, prot) {
+                refused.push((Step::Protect, start, end - start, error));
+            }
         }
         inner.next_cpu += 1;
         let id = inner.next_cpu;
         let end = inner.end();
+        for (step, start, size, error) in refused {
+            inner.trail_note(uc, id, Event::own(step, start, size, end, Some(error)));
+        }
         inner.cpus.insert(id, end);
         Cursor(id)
     }
@@ -930,6 +996,7 @@ impl AddressSpace {
         let mut inner = self.lock();
         inner.cpus.remove(&cursor.0);
         inner.engines.remove(&cursor.0);
+        inner.trail.forget(cursor.0);
         inner.trim();
     }
 
@@ -1165,7 +1232,9 @@ impl AddressSpace {
         }
         let bits = prot.unwrap_or(Prot::ALL.0);
         for &(s, e) in &pieces {
-            protect_mapped(uc, s, e, bits);
+            let error = protect_mapped(uc, s, e, bits);
+            let number = inner.end();
+            inner.trail_note(uc, cursor.0, Event::own(Step::Protect, s, e - s, number, error));
             inner.push(cursor.0, Change::Protect { start: s, end: e, prot: bits });
         }
         drop(inner);
@@ -1209,14 +1278,16 @@ impl AddressSpace {
 
 /// Give the regions of `uc` in [start, end) the rights `prot` (bits of
 /// `Prot`), the parts not mapped skipped.
-fn protect_mapped(uc: &mut Unicorn<'_, ()>, start: u64, end: u64, prot: u32) {
+fn protect_mapped(uc: &mut Unicorn<'_, ()>, start: u64, end: u64, prot: u32) -> Option<unicorn_engine::uc_error> {
     let regions: Vec<(u64, u64)> = uc.mem_regions().unwrap_or_default().iter().map(|r| (r.begin, r.end)).collect();
+    let mut refused = None;
     for (begin, last) in regions {
         let (from, to) = (begin.max(start), last.saturating_add(1).min(end));
         if from < to {
-            let _ = uc.mem_protect(from, to - from, Prot(prot));
+            refused = refused.or(uc.mem_protect(from, to - from, Prot(prot)).err());
         }
     }
+    refused
 }
 
 /// Drop a CPU's translations of the code in [start, end): all of them

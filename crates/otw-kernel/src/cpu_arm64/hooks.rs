@@ -319,6 +319,8 @@ pub(super) fn install_hooks<'a>(
             if matches!(access, MemType::READ_UNMAPPED | MemType::WRITE_UNMAPPED | MemType::FETCH_UNMAPPED)
                 && space.contains(address)
             {
+                // Unless the engine does not map it (#2416): logged.
+                space.engine_maps(uc, invalid_state.borrow().cursor, address);
                 return true;
             }
             if trace_code {
