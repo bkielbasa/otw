@@ -21,15 +21,23 @@ sources, statically (`arms`, `classify`):
 * a file that matches names without their A or W (`strip_suffix('W')`)
   has the A and W names of each arm too; OpenGL's `glColor3f` family is
   read from `family_signature`'s tables; MSVCRT's data imports, the
-  printf tables and the kernel's exit calls are both (`WHOLE`).
+  printf tables and the kernel's exit calls are both (`WHOLE`);
+* a counting function counts without an arm too (`counted_apart`):
+  `matches!(name, "A" | "B").then_some(2)`, `NAMES.contains(&name)`,
+  `("crypt32.dll", "A") => Some(5)`, and another function of its file
+  asked with the name (`via_wide(name)`); names read by their parts
+  (`_wspawnvpe`, `VarI4FromR8`) are `FAMILIES`' patterns.
 
 A name is implemented when it is counted AND dispatched; a name with one
 of the two only is doubtful and listed by `implemented --doubtful` (a
 counted name without an arm is mostly a catch-all's, `ole`'s E_NOTIMPL).
+`own-exports` takes every counted name: that is all GetProcAddress asks.
 The answer is per name, not per DLL: most of the core's chains do not
 look at the DLL (`nt::arg_count` answers `NtClose` whichever DLL it is
-imported from), so neither does this. The C runtimes' names count only
-for C runtime DLLs (their chains are asked only for those).
+imported from), so neither does this, but for the files OTW asks for some
+DLLs alone (`OWNERS`: the C runtimes', the registry's, GDI's, ...).
+src/leaves/system_exports_tests.rs holds system_exports.txt to what OTW
+answers at run time, both ways (#2476).
 
 Commands:
 
@@ -89,7 +97,8 @@ FN = re.compile(r'\bfn\s+([A-Za-z_]\w*)')
 # A function name as a DLL exports it: C names, C++ decorated names
 # (`??2@YAPAXI@Z`), stdcall decoration (`_Foo@8`).
 API_NAME = re.compile(r'^[A-Za-z_?][\w@?$]*$')
-CRT_FILE = re.compile(r'(^|/)(ucrt|msvcrt|msvcrt64|crt)[\w/]*\.rs$|/ucrt/|/msvcrt/')
+# `unicode::plan`'s `"CreateDCW" => Wrap("CreateDCA", ...)`.
+WRAPS = re.compile(r'((?:"\w+"\s*\|\s*)*"\w+")\s*=>\s*\{?\s*Wrap\(\s*"(\w+)"')
 
 
 def strip_comments(text):
@@ -155,16 +164,19 @@ def without_tests(text):
 
 def counting(function):
     """Whether a function is an argument-count table: `arg_count`,
-    `video_arg_count`, `ole32_args`, OpenGL's `signature`s, `unicode::plan`."""
-    return 'count' in function or function.endswith('args') or 'signature' in function or function in ('plan', 'x64_only')
+    `video_arg_count`, `ole32_args`, OpenGL's `signature`s, `unicode::plan`,
+    `ntdll_crt::serves64`."""
+    return 'count' in function or function.endswith('args') or 'signature' in function \
+        or function in ('plan', 'x64_only', 'serves32', 'serves64')
 
 
 # Functions whose arms each serve an import whole, count and call: MSVCRT's
 # data imports (`msvcrt::data_import`, `variable`), the x64 printf
-# family's table (`msvcrt64::formatted`), the machine code run in place
-# of a call (`native::kernel_native`), the calls that end a thread or the
-# process (`terminate::exit_call`).
-WHOLE = {'data_import', 'variable', 'formatted', 'kernel_native', 'exit_call'}
+# family's table (`msvcrt64::formatted`) and its `_l` functions'
+# (`ucrt::runtime::locale_printf`), the calls that end a thread or the
+# process (`terminate::exit_call`). Not the machine code run in place of a
+# call (`native::kernel_native`): it is asked for counted names only.
+WHOLE = {'data_import', 'variable', 'formatted', 'locale_printf', 'exit_call'}
 # Functions whose arms refuse calls before they are served (the sandbox's
 # `mitigation::gate`): no evidence that the function is there.
 NOT_SERVING = {'gate'}
@@ -250,6 +262,11 @@ def arms(text):
     for name in opengl_families(text):
         yield name, 'count', 'family_signature'
         yield name, 'dispatch', 'family_signature'
+    for name, function in counted_apart(text, fns):
+        yield name, 'count', function
+        if strips and not name.endswith(('A', 'W')):
+            yield name + 'A', 'count', function
+            yield name + 'W', 'count', function
     # Count tables as data:`const FUNCTIONS: &[(&str, usize)] = &[("WNetAddConnection2W", 4), ...]`.
     for m in COUNT_TABLE.finditer(text):
         for name in re.findall(r'\(\s*"([^"\\\n]+)"\s*,\s*\d+\s*\)', m.group(2)):
@@ -259,8 +276,84 @@ def arms(text):
 
 NAME_IS = re.compile(r'\b(?:name|text|function)\s*==\s*"([^"\\\n]+)"')
 
+# What a counting function says other than by an arm with a number (#2476):
+# `matches!(name, "A" | "B")`, `NAMES.contains(&name)` of a list of names,
+# `("crypt32.dll", "A") => Some(5)`, and a call of another function of its
+# file with the name (`via_wide(name)`, a table of the A functions).
+MATCHES = re.compile(r'(!?)\bmatches!\(\s*(?:name|text|base|function)\s*,((?:[^()"]|"[^"\n]*")*)\)')
+IN_LIST = re.compile(r'(!?)\b([A-Z][A-Z0-9_]*)\.(?:contains|binary_search)\(&(?:name|text|base)\b[^()]*(?:\(\))?\)')
+NAME_LIST = re.compile(r'\b(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:\s*(?:&(?:\'static\s+)?)?\[&(?:\'static\s+)?str(?:;\s*\d+)?\]\s*=\s*&?\[(.*?)\];', re.S)
+DLL_ARM = re.compile(r'\(\s*"[\w.]+\.(?:dll|drv)"\s*,\s*((?:"[^"\\\n]*"\s*\|\s*)*"[^"\\\n]*")\s*\)\s*=>(?!\s*None)')
+ASKS = re.compile(r'\b(?:Self::)?(?<!::)([a-z_]\w*)\(\s*(?:name|text|base)\b')
+# After the condition: the names are refused, not counted.
+REFUSES = re.compile(r'[^{};]*\{\s*return\s+(?:None|false)\b')
+STRIPS_PREFIX = re.compile(r'strip_prefix\("(\w+)"\)\.unwrap_or\((?:name|text)\)')
 
-ORDINAL_ARM = re.compile(r'(?m)^\s*((?:\d+(?:\s*\.\.=\s*\d+)?\s*\|\s*)*\d+(?:\s*\.\.=\s*\d+)?)\s*=>\s*("(\w+)")?')
+
+def counted_apart(text, fns):
+    """(name, function) of the names a file's counting functions count by
+    something else than an arm with a number."""
+    lists = {m.group(1): LITERAL.findall(m.group(2)) for m in NAME_LIST.finditer(text)}
+    bodies = {}
+    for i, (start, function) in enumerate(fns):
+        bodies.setdefault(function, []).append(text[start:fns[i + 1][0] if i + 1 < len(fns) else len(text)])
+    asked = set()
+    for function, texts in bodies.items():
+        if counting(function):
+            for body in texts:
+                asked.update(f for f in ASKS.findall(body) if f in bodies and not counting(f) and f not in NOT_SERVING)
+    for function, texts in bodies.items():
+        if not counting(function) and function not in asked:
+            continue
+        for body in texts:
+            names = []
+            for m in MATCHES.finditer(body):
+                if not m.group(1) and not REFUSES.match(body, m.end()):
+                    names += LITERAL.findall(m.group(2))
+            for m in IN_LIST.finditer(body):
+                if not m.group(1) and not REFUSES.match(body, m.end()):
+                    names += lists.get(m.group(2), [])
+            for m in DLL_ARM.finditer(body):
+                names += LITERAL.findall(m.group(1))
+            if function in asked:
+                for m in ARM.finditer(body):
+                    if not body.startswith(('None', 'return None', 'false', '&['), m.end()):
+                        names += LITERAL.findall(m.group(1))
+            for name in names:
+                if API_NAME.match(name):
+                    yield name, function
+                    for prefix in STRIPS_PREFIX.findall(body):
+                        yield prefix + name, function
+
+
+# Names OTW reads by their parts, or not by a literal: (the file, its
+# function, the DLLs, the names that function takes among those Windows
+# exports). As `opengl_families`, but matched against Windows' names, not
+# listed.
+FAMILIES = [
+    ('ucrt/complex.rs', 'parse', 'ucrtbase msvcrt', re.compile(
+        r'(?:c(?:acosh?|asinh?|atanh?|cosh?|exp|log(?:10)?|proj|sinh?|sqrt|tanh?|abs|arg|imag|real|pow)|conj|norm)[fl]?|_[FL]?C(?:build|mulcc|mulcr)')),
+    ('ucrt/process.rs', 'form', 'ucrtbase msvcrt', re.compile(r'_w?(?:exec|spawn)[lv]p?e?')),
+    ('ucrt/stat.rs', 'kind', 'ucrtbase msvcrt', re.compile(
+        r'(?:_w?find(?:first|next)|_[wf]?stat)(?:32|64|32i64|64i32)|_[wf]?utime(?:32|64)')),
+    # The 32-bit runtimes' maths helpers for SSE2 code.
+    ('ucrt/x86.rs', 'sse2_helper', 'ucrtbase msvcrt', re.compile(
+        r'_libm_sse2_(?:acos|asin|atan|cos|exp|log|log10|pow|sin|sqrt|tan)_precise')),
+    # MSVCRT's C++ classes' member functions.
+    ('seh64/cxx_frame.rs', 'arg_count', 'msvcrt', re.compile(r'\?_is_exception_typeof@@YAHAEB.*')),  # (x64's alone)
+    ('win32/version.rs', 'kernel32_own', 'kernel32', re.compile(r'VerLanguageName[AW]')),
+    ('ucrt/cxx_classes.rs', 'method', 'msvcrt', re.compile(
+        r'\?\?(?:[01489]|_[EFG])(?:exception|bad_cast|bad_typeid|__non_rtti_object|type_info)@@.*|\?(?:what|before|name|raw_name)@(?:exception|type_info)@@.*')),
+    ('ucrt/cxx_classes.rs', 'exported_vtable', 'msvcrt', re.compile(
+        r'\?\?_7(?:exception|bad_cast|bad_typeid|__non_rtti_object)@@6B@')),
+    # OLEAUT32's conversions.
+    ('win32/oleaut.rs', 'conversion', 'oleaut32', re.compile(
+        r'Var(?:U?I[1248]|R[48]|Cy|Date|Bstr|Bool|Dec)From(?:U?I[1248]|R[48]|Cy|Date|Str|Bool|Dec|Disp)')),
+    ('win32/wic.rs', 'arg_count', 'windowscodecs', re.compile(r'I\w*_Proxy|WIC_\w*')),
+]
+
+
+ORDINAL_ARM = re.compile(r'(?m)^\s*((?:\d+(?:\s*\.\.=\s*\d+)?\s*\|\s*)*\d+(?:\s*\.\.=\s*\d+)?)\s*=>\s*("(\w+|#\d+ \w+)")?')
 
 
 def ordinal_tables(text):
@@ -286,7 +379,8 @@ def ordinal_tables(text):
                 lo, _, hi = part.strip().partition('..=')
                 for o in range(int(lo), int(hi or lo) + 1):
                     for dll in dlls:
-                        yield dll, o, None if by_ordinal else name
+                        # (`"#104 Refresh..."`: a name for people, #2069.)
+                        yield dll, o, None if by_ordinal or name.startswith('#') else name
 
 
 def opengl_families(text):
@@ -324,8 +418,55 @@ def source_files(root):
                     yield os.path.join(dirpath, f)
 
 
+# The files whose names OTW counts only for DLLs of theirs (a chain asks
+# them after a look at the DLL), and those DLLs, without their extension;
+# `msvcrt` is every C runtime but ucrtbase. A file with none here: its
+# names are a call's of whichever DLL imports them. The C runtimes ask no
+# other files than those that name them here.
+# `src/leaves/system_exports_tests.rs` holds this to what OTW serves.
+OWNERS = [(re.compile(r'(?:^|/)' + path + '$'), frozenset(stems.split())) for path, stems in (
+    (r'win32/ucrt(?:\.rs|/.*)', 'ucrtbase msvcrt'),
+    (r'console/conio\.rs', 'ucrtbase msvcrt'),
+    (r'win32/ntdll_crt\.rs', 'ntdll'),
+    (r'win32/(?:crt|msvcrt(?:20|64)?|msvcrt/.*|seh64/cxx_frame)\.rs', 'msvcrt'),
+    (r'otw-kernel/src/terminate\.rs', 'ntdll'),
+    (r'win32/com\.rs', 'ole32'),
+    (r'win32/oleaut\.rs', 'oleaut32'),
+    (r'win32/rpcrt4\.rs', 'rpcrt4'),
+    (r'win32/registry/(?:api|connect)\.rs', 'advapi32'),
+    (r'win32/shell(?:32)?\.rs', 'shell32'),
+    (r'win32/shelllink\.rs', 'shell32 windows.storage'),
+    (r'win32/assocapi\.rs', 'shell32 shlwapi'),
+    (r'win32/shlwapi\.rs', 'shlwapi'),
+    (r'win32/version\.rs', 'version'),
+    (r'win32/user/api\.rs', 'user32'),
+    (r'win32/(?:emfdc|gdipath|wmf|gdi/api|ttfont/calls)\.rs', 'gdi32'),
+    (r'win32/wmf/record\.rs', ''),  # a metafile's records, no exports
+    (r'win32/dwrite/abi\.rs', 'dwrite'),
+    (r'opengl/api/signature\.rs', 'opengl32 glu32 gdi32'),
+    (r'win32/usp10\.rs', 'usp10'),
+    (r'win32/cng_(?:agree|context|keys)\.rs', 'bcrypt'),
+    (r'win32/cryptapi\.rs', 'bcrypt advapi32 crypt32'),
+    (r'audio/dsound\.rs', 'dsound'),
+    (r'win32/wic\.rs', 'windowscodecs'),
+)]
+
+
+def owners(path):
+    """The DLLs a file's names are counted for; None: any but a C runtime."""
+    for pattern, stems in OWNERS:
+        if pattern.search(path):
+            return stems
+    return None
+
+
 class Inventory:
     """The names OTW counts and dispatches, from the sources."""
+
+    # [(names, DLLs, file)] of FAMILIES whose file has the function still.
+    families = ()
+    # {W function: the A function it is a wrapper of} (`unicode::plan`).
+    wraps = {}
 
     def __init__(self, entries=(), ordinals=()):
         # name -> {'count': set(files), 'dispatch': set(files)}
@@ -345,14 +486,19 @@ class Inventory:
 
     @classmethod
     def from_root(cls, root):
-        entries, ordinals = [], []
+        entries, ordinals, families, wraps = [], [], [], {}
         for path in source_files(root):
             with open(path, encoding='utf-8', errors='replace') as fh:
                 text = fh.read()
             rel = os.path.relpath(path, root).replace(os.sep, '/')
             entries.extend((name, kind, rel) for name, kind, _ in arms(text))
             ordinals.extend(ordinal_tables(text))
-        return cls(entries, ordinals)
+            families.extend((names, frozenset(stems.split()), rel) for file, function, stems, names in FAMILIES
+                            if rel.endswith('/' + file) and re.search(r'\bfn %s\b' % function, text))
+            wraps.update((name, a) for names, a in WRAPS.findall(text) for name in LITERAL.findall(names))
+        inventory = cls(entries, ordinals)
+        inventory.families, inventory.wraps = families, wraps
+        return inventory
 
     def implemented_names(self):
         return {n for n, k in self.names.items() if k['count'] and k['dispatch']}
@@ -368,31 +514,52 @@ class Inventory:
         k = self.names.get(name)
         return bool(k) and bool(k['count']) != bool(k['dispatch'])
 
-    def implements_ordinal(self, dll, ordinal, name=None):
+    def implements_ordinal(self, dll, ordinal, name=None, asked=None):
         """Whether OTW serves `dll!#ordinal` (`name`: what Windows' list
         calls it): by the name OTW's ordinal table gives it, by the
-        ordinal itself, or by Windows' name."""
+        ordinal itself, or by Windows' name. `asked`: `implements` or
+        `serves`."""
+        asked = asked or self.implements
         key = (dll_stem(dll), ordinal)
         if key in self.ordinals:
             named = self.ordinals[key]
-            return named is None or self.implements(dll, named)
-        return name is not None and self.implements(dll, name)
+            return named is None or asked(dll, named)
+        return name is not None and asked(dll, name)
 
-    def implements(self, dll, name):
-        """Whether OTW serves `dll!name` by name."""
-        if name.startswith('#') and name[1:].isdigit():
-            return self.implements_ordinal(dll, int(name[1:]))
+    def counted_for(self, dll, name):
+        """The files that count `name` for a program's import from `dll`,
+        and those that dispatch it."""
         host = (api_set_host(dll) or dll).lower()
         crt = is_crt(host)
         if crt and name.startswith('_o_'):
             name = name[3:]
-        k = self.names.get(name)
-        if not k or not (k['count'] and k['dispatch']):
-            return False
-        files = k['count'] | k['dispatch']
-        if not crt and all(CRT_FILE.search(f) for f in files):
-            return False
-        return True
+        k = self.names.get(name, {'count': set(), 'dispatch': set()})
+        stems = {dll_stem(dll), dll_stem(host)}
+        if crt and 'ucrtbase' not in stems:
+            stems.add('msvcrt')
+        family = {path for names, its, path in self.families if its & stems and names.fullmatch(name)}
+
+        def asked(path):
+            its = owners(path)
+            if its is None and path.endswith('/unicode.rs') and name in self.wraps:
+                # A wrapper has the count its A function has for the DLL.
+                return self.serves(dll, self.wraps[name])
+            return not crt if its is None else bool(its & stems)
+        return {f for f in k['count'] if asked(f)} | family, k['dispatch'] | family
+
+    def serves(self, dll, name):
+        """Whether OTW answers an import of `dll!name` or a GetProcAddress
+        of it: its argument count is all either asks."""
+        if name.startswith('#') and name[1:].isdigit():
+            return self.implements_ordinal(dll, int(name[1:]), asked=self.serves)
+        return bool(self.counted_for(dll, name)[0])
+
+    def implements(self, dll, name):
+        """Whether OTW serves `dll!name` by name, with code of its own."""
+        if name.startswith('#') and name[1:].isdigit():
+            return self.implements_ordinal(dll, int(name[1:]))
+        counted, dispatched = self.counted_for(dll, name)
+        return bool(counted and dispatched)
 
 
 def is_crt(dll):
@@ -954,7 +1121,7 @@ def cmd_has(args):
     status = 0
     for q in args.names:
         dll, _, name = q.rpartition('!')
-        ok = inv.implements(dll or 'KERNEL32.dll', name)
+        ok = inv.implements(dll, name) if dll else name in inv.implemented_names()
         print('%s %s' % ('yes' if ok else 'no ', q))
         status |= 0 if ok else 1
     return status
@@ -1092,15 +1259,15 @@ OWN_EXPORTS = 'crates/otw-win32-core/src/win32/system_exports.txt'
 OWN_EXPORTS_HEADER = """\
 # What OTW's own file of each system DLL it provides exports (#2406,
 # `win32::system_files`): per DLL (`[name]`, every DLL OTW provides that
-# Windows has in System32), the functions OTW implements of it, as
+# Windows has in System32), the functions OTW serves of it, as
 # `ordinal name` (`ordinal` alone: served by ordinal only). A third word
 # is the function's ordinal in the 32-bit DLL where that is another
 # (#2421; `-`: the 32-bit DLL has not the function; a first word `-`: the
-# 64-bit one has not). The functions are OTW's (`scripts/api-inventory.py
-# implemented`); their names and ordinals are those of Windows' DLLs
-# (scripts/api-inventory/exports/x64 and x86, OTW's own measurement, run
-# 51298802261; the x64 list for a DLL with no x86 list). No Microsoft
-# file or code.
+# 64-bit one has not). The functions are OTW's (`Inventory.serves` of
+# scripts/api-inventory.py); their names and ordinals are those of
+# Windows' DLLs (scripts/api-inventory/exports/x64 and x86, OTW's own
+# measurement, run 51298802261; the x64 list for a DLL with no x86 list).
+# No Microsoft file or code.
 # Generated by `scripts/api-inventory.py own-exports`; do not edit
 # (`own-exports --check` says whether it is what the sources give).
 """
@@ -1121,14 +1288,14 @@ def own_exports(root, exports_dir):
         x86 = {name: ordinal for ordinal, name in exports.table('x86', dll).items() if name}
         for ordinal in sorted(table):
             name = table[ordinal]
-            if name and inv.implements(dll, name):
+            if name and inv.serves(dll, name):
                 narrow = x86.get(name)
                 out.append('%d %s' % (ordinal, name) if narrow == ordinal else '%d %s %s' % (ordinal, name, narrow or '-'))
-            elif not name and inv.implements_ordinal(dll, ordinal):
+            elif not name and inv.implements_ordinal(dll, ordinal, asked=inv.serves):
                 out.append('%d' % ordinal)
         wide = {name for name in table.values() if name}
         for name in sorted(set(x86) - wide, key=lambda name: x86[name]):
-            if inv.implements(dll, name):
+            if inv.serves(dll, name):
                 out.append('- %s %d' % (name, x86[name]))
     return '\n'.join(out) + '\n'
 
@@ -1343,12 +1510,102 @@ fn oleaut32_args(ordinal: u16) -> Option<usize> {
         inv = Inventory([('strlen', 'count', 'crates/c/src/win32/ucrt.rs'),
                          ('strlen', 'dispatch', 'crates/c/src/win32/ucrt/string.rs'),
                          ('memcpy', 'count', 'crates/c/src/win32/ucrt.rs'),
+                         ('memcpy', 'count', 'crates/c/src/win32/nt.rs'),
                          ('memcpy', 'dispatch', 'crates/c/src/win32/nt.rs')])
         self.assertTrue(inv.implements('api-ms-win-crt-string-l1-1-0.dll', 'strlen'))
         self.assertTrue(inv.implements('msvcrt.dll', '_o_strlen'))
         self.assertTrue(inv.implements('MSVCR120.dll', 'strlen'))
         self.assertFalse(inv.implements('ntdll.dll', 'strlen'))
         self.assertTrue(inv.implements('ntdll.dll', 'memcpy'))
+
+    def counted(self, source):
+        return {name for name, kind, _ in arms(source) if kind == 'count'}
+
+    def test_a_table_the_count_is_read_through_counts(self):
+        # `smallapi/shlwapi_path.rs` (#2476): the A functions by their W ones.
+        self.assertEqual(self.counted('''
+fn via_wide(name: &str) -> Option<(&'static str, &'static [Arg], bool)> {
+    Some(match name {
+        "PathAppendA" => ("PathAppendW", &[InOut, In], false),
+        "PathGone" => return None,
+        _ => return None,
+    })
+}
+fn joined(name: &str) -> &'static [usize] { match name { "Joined" => &[1], _ => &[] } }
+fn other(name: &str) -> bool { matches!(name, "NotAsked") }
+pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some((_, kinds, _)) = via_wide(name) { return Some(kinds.len() + joined(name).len()); }
+    if module::other(name) { return None; }
+    None
+}'''), {'PathAppendA'})
+
+    def test_a_condition_in_a_counting_function_counts(self):
+        self.assertEqual(self.counted('''
+const NAMES: &[&str] = &["Listed", "Sorted"];
+const ONLY_X64: &[&str] = &["Refused"];
+const SIX: [&str; 1] = ["InArray"];
+pub fn arg_count(name: &str) -> Option<usize> {
+    if ONLY_X64.contains(&name) { return None; }
+    if matches!(name, "RefusedToo") { return None; }
+    if !matches!(name, "Negated") { return None; }
+    if NAMES.binary_search(&name).is_ok() || SIX.contains(&name) { return Some(1); }
+    matches!(name, "ReadFileEx" | "WriteFileEx").then_some(5)
+}
+fn call(name: &str) -> bool { matches!(name, "Predicate") }
+'''), {'Listed', 'Sorted', 'InArray', 'ReadFileEx', 'WriteFileEx'})
+
+    def test_an_arm_with_its_dll_counts(self):
+        self.assertEqual(self.counted('''
+pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
+    match (dll, name) {
+        ("crypt32.dll", "CryptRegisterOIDFunction") => Some(5),
+        ("wintrust.dll", "WintrustA" | "WintrustB") => Some(1),
+        ("wintrust.dll", "Lacking") => None,
+        _ => None,
+    }
+}'''), {'CryptRegisterOIDFunction', 'WintrustA', 'WintrustB'})
+
+    def test_a_prefix_a_table_takes_off_is_a_name_too(self):
+        self.assertEqual(self.counted('''
+fn function(name: &str) -> Option<&'static str> {
+    Some(match name.strip_prefix("Etw").unwrap_or(name) { "EventWrite" => "EventWrite", _ => return None })
+}
+pub fn arg_count(name: &str) -> Option<usize> { function(name).map(|_| 5) }
+'''), {'EventWrite', 'EtwEventWrite'})
+
+    def test_a_counted_name_is_served_and_only_for_its_files_dlls(self):
+        inv = Inventory([('GetPriorityClass', 'count', 'crates/c/src/win32/procs/priority.rs'),
+                         ('RegOpenKeyExW', 'count', 'crates/c/src/win32/registry/api.rs'),
+                         ('RegOpenKeyExW', 'dispatch', 'crates/c/src/win32/registry/api.rs'),
+                         ('TextOutA', 'count', 'crates/c/src/win32/gdi/api.rs'),
+                         ('TextOutW', 'count', 'crates/c/src/win32/unicode.rs')])
+        inv.wraps = {'TextOutW': 'TextOutA'}
+        inv.families = [(re.compile('_w?spawn[lv]p?e?'), frozenset(['ucrtbase', 'msvcrt']), 'crates/c/src/win32/ucrt/process.rs')]
+        self.assertTrue(inv.serves('KERNEL32.dll', 'GetPriorityClass'))
+        self.assertFalse(inv.implements('KERNEL32.dll', 'GetPriorityClass'))
+        self.assertTrue(inv.implements('ADVAPI32.dll', 'RegOpenKeyExW'))
+        self.assertTrue(inv.implements('api-ms-win-core-registry-l1-1-0.dll', 'RegOpenKeyExW'))
+        self.assertFalse(inv.serves('kernelbase.dll', 'RegOpenKeyExW'))
+        self.assertTrue(inv.serves('gdi32.dll', 'TextOutW'))
+        self.assertFalse(inv.serves('gdi32full.dll', 'TextOutW'))
+        self.assertTrue(inv.serves('ucrtbase.dll', '_o__wspawnvpe'))
+        self.assertFalse(inv.serves('ntdll.dll', '_wspawnvpe'))
+        self.assertFalse(inv.serves('ucrtbase.dll', '_wspawnvx'))
+
+    def test_an_ordinal_with_a_name_for_people_is_served_by_the_ordinal(self):
+        self.assertEqual(list(ordinal_tables('''
+fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
+    if !dll.eq_ignore_ascii_case("uxtheme.dll") { return None; }
+    Some(match ordinal {
+        104 => "#104 RefreshImmersiveColorPolicyState",
+        _ => return None,
+    })
+}''')), [('uxtheme', 104, None)])
+
+    def test_every_family_is_in_the_sources(self):
+        # A renamed function would take its names out of the list unseen.
+        families = Inventory.from_root(ROOT).families
+        self.assertEqual(sorted(names.pattern for names, _, _ in families), sorted(row[3].pattern for row in FAMILIES))
 
     def test_api_set_host_is_the_cores(self):
         # As crates/otw-win32-core/src/win32/mod.rs answers.

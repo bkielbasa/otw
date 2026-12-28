@@ -22,10 +22,17 @@ running anything (Python standard library only, any machine):
 
 `own-exports` writes `crates/otw-win32-core/src/win32/system_exports.txt`:
 for every DLL OTW provides itself that Windows has in System32, the
-implemented names with the ordinals of Windows' x64 export list. The
-files OTW writes for those DLLs get their export directories from it
-(`win32/system_exports.rs`, #2406); `--check` says whether the file is
-what the tool would write now.
+counted names (all GetProcAddress asks for, see below) with the ordinals
+of Windows' x64 export list, and of the x86 one where that differs (the
+third column, #2421). The files OTW writes for those DLLs get their
+export directories from it (`win32/system_exports.rs`, #2406); `--check`
+says whether the file is what the tool would write now. The unit test
+`src/leaves/system_exports_tests.rs` asks OTW for every export of
+Windows' lists, x64 and x86, and fails on a name that is served and not
+in the file, or the other way round (#2476): the tool cannot read how the
+source counts it (teach `arms`, `counted_apart`, `FAMILIES` or `OWNERS`),
+or the two must differ (`scripts/api-inventory/own-exports-allowed.txt`,
+with the reason).
 
 `scan` takes folders (an installed drive, `Program Files`), single PE
 files and `.zip` files (read in place). A folder directly under the
@@ -91,14 +98,15 @@ artifact, and
 
 - **Per name, not per DLL.** Most of the core's chains do not look at the
   DLL (`nt::arg_count` answers `NtClose` from any DLL), and the script
-  does the same; only the C runtimes' names are kept to C runtime DLLs.
-  So `USER32.dll!NtClose` counts as implemented. This is also how OTW
+  does the same; only the files OTW asks for some DLLs alone (`OWNERS` in
+  the script: the C runtimes', the registry's, GDI's, ...) are kept to
+  those. So `USER32.dll!NtClose` counts as implemented. This is also how OTW
   answers GetProcAddress today.
 - **A static reading.** Names built at run time are missed unless the
   script knows the family: OpenGL's `glColor3f` family is read from
   `family_signature`; the C runtime's `_stat`/`_findfirst`/`_utime` width
-  families (`ucrt::stat`), the `_spawn*`/`_exec*` family and the `*_l`
-  printf variants are not (they show as missing or doubtful).
+  families, `_spawn*`/`_exec*`, OLEAUT32's `VarI4FromR8` and others are
+  patterns in the script (`FAMILIES`), matched against Windows' names.
 - **32-bit and 64-bit together.** A function implemented for one only
   counts for both.
 - **`string` evidence is weak.** A zero-ended ASCII identifier within
