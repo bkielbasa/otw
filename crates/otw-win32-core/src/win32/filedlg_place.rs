@@ -139,6 +139,13 @@ pub enum Kind {
     OldStyle,
 }
 
+/// Whether the owner the program named (0: none) is no window any more:
+/// Windows then shows no file dialog and fails the call (#2472;
+/// fdplace2464.c, owner destroyed).
+pub fn owner_gone(ctx: &ApiContext, owner: u32) -> bool {
+    owner != 0 && user::names_no_window(ctx, owner)
+}
+
 /// Put `dialog` (made, its controls placed, not shown yet) where Windows
 /// shows it: by `owner` (0: none), as its `kind` has it.
 pub fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner: u32, kind: Kind) {

@@ -115,6 +115,7 @@ pub const CDM_SETDEFEXT: u32 = 0x46A;
 pub const CDERR_STRUCTSIZE: u32 = 0x1;
 pub const CDERR_FINDRESFAILURE: u32 = 0x6;
 pub const CDERR_LOADRESFAILURE: u32 = 0x7;
+pub const CDERR_DIALOGFAILURE: u32 = 0xFFFF;
 pub const FNERR_BUFFERTOOSMALL: u32 = 0x3003;
 /// The registered messages an old-style hook gets (commdlg.h).
 const FILEOKSTRING: &str = "commdlg_FileNameOK";
@@ -961,6 +962,10 @@ fn typed_names(text: &str) -> Vec<String> {
 /// or None (cancelled, no one to ask, or it failed: CommDlgExtendedError
 /// says why).
 pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) -> Option<Choice> {
+    if filedlg_place::owner_gone(ctx, request.owner) {
+        set_extended_error(ctx, CDERR_DIALOGFAILURE);
+        return None;
+    }
     if !user::interactive(ctx, memory) {
         return None;
     }

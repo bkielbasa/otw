@@ -8,7 +8,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
-use super::tests::{context, ofn, set_flags, Memory, HOOK, OFN};
+use super::tests::{context, keys, ofn, set_flags, Memory, HOOK, OFN};
 use super::*;
 use crate::win32::embed;
 use crate::win32::gfx::Rect;
@@ -151,6 +151,45 @@ fn dialog(ctx: &ApiContext, memory: &mut Memory, flags: u32, owner: u32) -> u32 
     open(ctx, memory, &request, top).unwrap().0
 }
 
+/// With an owner window that was destroyed GetOpenFileName and
+/// GetSaveFileName answer 0 with CDERR_DIALOGFAILURE and no window
+/// comes up, plain or with either hook (#2472; fdplace2464.c, owner
+/// destroyed); with one that is there the dialog takes its Enter.
+#[test]
+fn a_dialog_whose_owner_is_gone_fails() {
+    for ptr in [4, 8] {
+        let (ctx, _drive) = context();
+        screen(&ctx);
+        ctx.shared.borrow_mut().x64 = ptr == 8;
+        let mut memory = Memory::new(ptr);
+        memory.hook = Some(Box::new(|_: &mut Memory, _: [u32; 4]| 0));
+        let there = window(&ctx, &mut memory, WS_OVERLAPPEDWINDOW | WS_VISIBLE, (120, 70, 500, 400), 0);
+        let gone = window(&ctx, &mut memory, WS_OVERLAPPEDWINDOW | WS_VISIBLE, (120, 70, 500, 400), 0);
+        user::destroy_window(&ctx, &mut memory, gone);
+        for (_, flags) in DIALOGS {
+            for save in [false, true] {
+                for (owner, chosen, error) in [(gone, 0, CDERR_DIALOGFAILURE), (there, 1, 0)] {
+                    ofn(&mut memory, true, "notatki.TXT", "C:\\Dokumenty", 1);
+                    set_flags(&mut memory, flags | OFN_HIDEREADONLY);
+                    let view = View::new(&memory, &OPENFILENAME, OFN);
+                    view.set(&mut memory, 1, owner);
+                    if flags & OFN_ENABLEHOOK != 0 {
+                        view.set(&mut memory, 18, HOOK);
+                    }
+                    // (What a dialog that came up would take.)
+                    ctx.shared.borrow_mut().gui.input.clear();
+                    keys(&ctx, "\n");
+                    let windows = ctx.shared.borrow().gui.windows.len();
+                    let what = format!("ptr {ptr}, flags {flags:#x}, save {save}, owner {owner:#x}");
+                    assert_eq!(get_file_name(&ctx, &mut memory, OFN, save, true), chosen, "{what}");
+                    assert_eq!(extended_error(&ctx), error, "{what}");
+                    assert_eq!(ctx.shared.borrow().gui.windows.len(), windows, "{what}");
+                }
+            }
+        }
+    }
+}
+
 fn program() -> (ApiContext, crate::win32::crt::TestDir, Memory) {
     let (ctx, drive) = context();
     screen(&ctx);
@@ -189,6 +228,7 @@ fn a_dialog_comes_up_by_its_owner_whichever_window_and_process_it_is() {
                     None => make(&ctx, &mut memory, name, rect, top, client),
                 };
                 assert_eq!(filedlg_place::owner_corners(&ctx, hwnd), Some(((top.0, top.1), client)), "{}: the owner as the probe's", owner.name);
+                assert!(!filedlg_place::owner_gone(&ctx, hwnd), "{}: it is there", owner.name);
                 hwnd
             }
         };

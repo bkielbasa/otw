@@ -638,6 +638,10 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32)
     let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow().ext.get::<Objects>().get(&object).cloned() else {
         return E_UNEXPECTED;
     };
+    // An owner window that is gone: nothing comes up (#2472).
+    if crate::win32::filedlg_place::owner_gone(ctx, owner) {
+        return E_INVALIDARG;
+    }
     let layout = crate::win32::x64::OPENFILENAME;
     let size = layout.size(memory.ptr_size() == 8);
     let mut temps = Vec::new();
@@ -1047,6 +1051,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         },
     }
 }
+
+#[cfg(test)]
+#[path = "filedialog_owner_tests.rs"]
+mod owner_tests;
 
 #[cfg(test)]
 mod tests {

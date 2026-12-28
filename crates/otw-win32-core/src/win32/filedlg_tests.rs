@@ -242,7 +242,7 @@ fn read_back(memory: &mut Memory, va: u32, wide: bool) -> String {
 
 /// Keys the keyboard gives: each character a unit, `\n` Enter; a
 /// script step keeps the dialog waiting for them.
-fn keys(ctx: &ApiContext, text: &str) {
+pub(super) fn keys(ctx: &ApiContext, text: &str) {
     let mut shared = ctx.shared.borrow_mut();
     for unit in text.encode_utf16() {
         let (vk, ch) = if unit == u16::from(b'\n') { (0x0D, 13) } else { (0, u32::from(unit)) };
