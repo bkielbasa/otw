@@ -44,7 +44,7 @@ use crate::platform::prelude::*;
 mod data;
 mod plan;
 mod straight;
-pub use plan::Plan;
+pub use plan::{wide, Plan};
 pub use straight::{execute_straight, Straight};
 
 use super::{

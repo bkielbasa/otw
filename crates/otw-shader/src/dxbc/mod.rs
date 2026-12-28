@@ -50,7 +50,7 @@ pub mod testing;
 
 pub use decode::{Access, Phase};
 pub use exec::{execute, execute_helper, resume, Run, STEP_LIMIT};
-pub use quad::{execute_quad, execute_straight, Lanes4, Quad, Straight};
+pub use quad::{execute_quad, execute_straight, wide, Lanes4, Quad, Straight};
 /// The decoded form, for front ends that build programs themselves (the
 /// GLSL compiler of `opengl::glsl`).
 pub use decode::{file, op, Instruction, Operand, Program, Relative};
@@ -369,6 +369,11 @@ pub trait Bindings {
     /// s<sampler>, the level picked by `lod`; `compare` is the reference
     /// value of the _c forms.
     fn sample(&self, texture: u32, sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4];
+    /// `sample` for the first `n` of many pixels, their coordinates and
+    /// texels by component, no level of detail known (gradients of 0).
+    fn sample_wide(&self, texture: u32, sampler: u32, coord: &[[f32; wide::WIDE]; 4], offset: [i32; 3], n: usize, out: &mut [[f32; wide::WIDE]; 4]) {
+        wide::sample_each(self, texture, sampler, coord, offset, n, out);
+    }
     /// ld and ld_ms: integer texel coordinates (and the mip level in .w for
     /// a texture that is not a buffer); the four components' raw bits after
     /// format conversion (floats and UNORM as f32 bits, UINT/SINT as

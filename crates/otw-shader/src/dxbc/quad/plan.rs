@@ -39,6 +39,7 @@ use super::{Lanes, Machine};
 mod forward;
 mod trim;
 pub(super) use trim::trim;
+pub mod wide;
 
 /// Where a source is read from, as planned (before the bank is laid out).
 #[derive(Clone, Copy, Debug, PartialEq)]

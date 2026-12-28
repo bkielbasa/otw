@@ -16,6 +16,7 @@ use std::{collections::HashMap, rc::Rc};
 pub(super) mod lanes;
 mod plain;
 pub(super) mod rect;
+pub(super) mod spans;
 
 use super::{
     clip::MAX_CLIP_PLANES,
@@ -25,7 +26,12 @@ use super::{
     objects::MAX_ATTRIBS,
 };
 use crate::win32::{
-    d3d11::dxbc::{self, affine::Affine, Bindings, Invocation, Lod},
+    d3d11::dxbc::{
+        self,
+        affine::Affine,
+        wide::{sample_each, WIDE},
+        Bindings, Invocation, Lod,
+    },
     raster::{
         self,
         texture::{Address, Sampler},
@@ -221,6 +227,13 @@ impl Bindings for Bound<'_> {
         // An integer texture's texels are their integers' bits, which an
         // isampler's result is read as.
         t.sample(coord, lod, compare, offset)
+    }
+
+    fn sample_wide(&self, texture: u32, sampler: u32, coord: &[[f32; WIDE]; 4], offset: [i32; 3], n: usize, out: &mut [[f32; WIDE]; 4]) {
+        match self.plain.get(texture as usize) {
+            Some(Some(p)) => p.sample_wide(coord, offset, n, out),
+            _ => sample_each(self, texture, sampler, coord, offset, n, out),
+        }
     }
 
     fn load(&self, texture: u32, coord: [i32; 4], offset: [i32; 3]) -> [u32; 4] {

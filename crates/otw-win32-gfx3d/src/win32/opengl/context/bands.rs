@@ -13,6 +13,8 @@
 //! lines), a program that runs quads, one sample, and nothing `Extra`
 //! keeps (stencil, fog, logic op, further draw buffers, float buffers,
 //! queries): the merge is the depth test, the alpha test and the blend.
+//! A band whose merge is the blend alone and whose program allows it takes
+//! its pixels many at a time instead of by quad (`shading::spans`).
 //! egui's frames (wgpu's OpenGL backend) are such draws: a frame shaded
 //! 1.5 to 4.7 million fragments for a 1024x652 window on one thread.
 
@@ -26,7 +28,10 @@ use std::sync::Mutex;
 use super::{with_flat_values, Pass, Target};
 use crate::win32::opengl::{
     profile::{self, Counter},
-    shading::QuadShading,
+    shading::{
+        spans::{Batch, Mix, Rows},
+        QuadShading,
+    },
 };
 use crate::win32::raster;
 
@@ -37,6 +42,10 @@ use crate::win32::raster;
 /// they took 100 ms of a 380 ms frame on 4 processors for 8% of its
 /// fragments; split from 4k pixels, 16 ms.
 const PARALLEL_PIXELS: u64 = 4 * 1024;
+/// Draws smaller than this are not worth making their shader ready for
+/// many pixels at a time (`shading::spans`): that costs about what a few
+/// hundred fragments do a quad at a time.
+const SPAN_PIXELS: u64 = 256;
 /// The fewest rows a band has (even: pairs of rows).
 const BAND_ROWS: i32 = 8;
 /// Bands per processor: the helpers take them as they come free, so a
@@ -211,7 +220,13 @@ impl Pass {
         if !simple || !sized || !self.points.is_empty() || !self.lines.is_empty() || self.triangles.is_empty() {
             return false;
         }
-        if !always && (threads <= 1 || self.pixels() < PARALLEL_PIXELS) {
+        // A draw that only blends, its pixels shaded many at a time
+        // (`shading::spans`): also on this thread alone, as one band.
+        let pixels = if always { u64::MAX } else { self.pixels() };
+        let blends = t.depth_test.is_none() && t.alpha_test.is_none() && pixels >= SPAN_PIXELS;
+        let wide = t.program.as_ref().filter(|_| blends).and_then(|p| p.wide());
+        let split = always || (threads > 1 && pixels >= PARALLEL_PIXELS);
+        if !split && wide.is_none() {
             return false;
         }
         let clip = self.setup.clip;
@@ -220,12 +235,12 @@ impl Pass {
             return true;
         }
         let rows = if always { BAND_ROWS } else { ((y1 - y0) / (threads * BANDS_PER_THREAD) as i32).min(MOST_ROWS) };
-        let bands = cut(y0, y1, rows);
-        if bands.len() < 2 && !always {
+        let bands = if split { cut(y0, y1, rows) } else { vec![(y0, y1)] };
+        if bands.len() < 2 && !always && wide.is_none() {
             return false;
         }
         #[cfg(test)]
-        LAST_BANDS.with(|b| b.set(bands.len()));
+        LAST_BANDS.with(|b| b.set(if split { bands.len() } else { 0 }));
         let Pass { target, transformed, setup, triangles, .. } = self;
         // Each band's rows of the colour and depth buffers.
         let mut color = core::mem::take(&mut target.color);
@@ -255,14 +270,23 @@ impl Pass {
                 let (transformed, setup, triangles): (&[raster::Vertex], &raster::Setup, &[(usize, usize, usize, usize)]) = (transformed, setup, triangles);
                 let spans: Vec<(i32, i32)> = triangles.iter().map(|&(a, b, c, _)| rows_of(setup, [&transformed[a], &transformed[b], &transformed[c]])).collect();
                 let tallies: Mutex<Vec<Tally>> = Mutex::new(Vec::new());
-                let _banded = profile::Timer::start(Counter::BandedUs);
+                let _banded = split.then(|| profile::Timer::start(Counter::BandedUs));
                 let job = |i: usize| {
                     let Some((color, depth)) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
                     let _doing = std::doing("gl bands");
-                    let _band = profile::Timer::start(Counter::BandsUs);
+                    let _band = split.then(|| profile::Timer::start(Counter::BandsUs));
                     let (b0, b1) = bands[i];
-                    let mut merge = Merge { width, row0: b0, color, depth, target: rules };
-                    let tally = band(&view, template.clone(), &mut merge, early, transformed, setup, triangles, &spans, raster::Rect::new(clip.x0, b0, clip.x1, b1));
+                    let clip = raster::Rect::new(clip.x0, b0, clip.x1, b1);
+                    let tally = match wide.as_ref() {
+                        Some(wide) => {
+                            let mix = Mix { blend: rules.blend, color: rules.blend_color, premultiplied: rules.premultiplied };
+                            wide_band(Batch::new(&view, wide, mix), Rows { color, width, first: b0 }, transformed, setup, triangles, &spans, clip)
+                        }
+                        None => {
+                            let mut merge = Merge { width, row0: b0, color, depth, target: rules };
+                            band(&view, template.clone(), &mut merge, early, transformed, setup, triangles, &spans, clip)
+                        }
+                    };
                     tallies.lock().unwrap_or_else(|p| p.into_inner()).push(tally);
                 };
                 crate::platform::parallel::run(bands.len(), &job);
@@ -270,12 +294,15 @@ impl Pass {
                 if profile::on() {
                     let sum = |f: fn(&Tally) -> u64| tallies.iter().map(f).sum::<u64>();
                     profile::add(Counter::Fragments, sum(|t| t.fragments));
-                    profile::add(Counter::BandedFragments, sum(|t| t.fragments));
+                    if split {
+                        profile::add(Counter::BandedFragments, sum(|t| t.fragments));
+                    }
                     profile::add(Counter::Admitted, sum(|t| t.admitted));
                     profile::add(Counter::Quads, sum(|t| t.quads));
                     profile::add(Counter::PixelLanes, sum(|t| t.pixel_lanes));
                     profile::add(Counter::Merged, sum(|t| t.merged));
-                    profile::add(Counter::Banded, 1);
+                    profile::add(Counter::Banded, u64::from(split));
+                    profile::add(Counter::Wide, u64::from(wide.is_some()));
                 }
                 #[cfg(test)]
                 for t in &tallies {
@@ -332,6 +359,39 @@ fn rows_of(setup: &raster::Setup, corners: [&raster::Vertex; 3]) -> (i32, i32) {
         return (i32::MIN, i32::MAX);
     }
     (top.floor() as i32 - 1, bottom.ceil() as i32 + 2)
+}
+
+/// `band` for a draw whose pixels are shaded many at a time (#2140): its
+/// triangles into `batch`, in order.
+fn wide_band(
+    mut batch: Batch,
+    mut rows: Rows,
+    transformed: &[raster::Vertex],
+    setup: &raster::Setup,
+    triangles: &[(usize, usize, usize, usize)],
+    spans: &[(i32, i32)],
+    clip: raster::Rect,
+) -> Tally {
+    let mut setup_here = setup.clone();
+    setup_here.clip = clip;
+    for (&(a, b, c, provoking), &(top, bottom)) in triangles.iter().zip(spans) {
+        if bottom <= clip.y0 || top >= clip.y1 {
+            continue;
+        }
+        // The third corner's flat values, as `band`.
+        let stand_in;
+        let (index, third) = match [a, b, c].iter().position(|&i| i == provoking) {
+            Some(index) => (index, &transformed[c]),
+            None => {
+                stand_in = with_flat_values(&transformed[c], &transformed[provoking], &setup.flat);
+                (2, &stand_in)
+            }
+        };
+        batch.triangle(&setup_here, [&transformed[a], &transformed[b], third], index, &mut rows);
+    }
+    batch.flush(&mut rows);
+    let n = batch.fragments;
+    Tally { fragments: n, admitted: n, quads: batch.quads, pixel_lanes: n, merged: n, ..Tally::default() }
 }
 
 /// One band: every triangle rasterized within `clip` (the band's rows),

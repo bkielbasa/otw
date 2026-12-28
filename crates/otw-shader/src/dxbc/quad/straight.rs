@@ -96,6 +96,11 @@ impl Straight {
         self.trimmed
     }
 
+    /// Its instructions, in order (`plan::wide`).
+    pub(super) fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+
     /// How many instructions it runs.
     pub fn len(&self) -> usize {
         self.steps.len()

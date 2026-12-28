@@ -52,9 +52,11 @@ pub enum Counter {
     /// Microseconds the bands took, added up (raster, gather, shade and
     /// merge on every processor).
     BandsUs,
+    /// Draws whose pixels were shaded many at a time (`shading::spans`).
+    Wide,
 }
 
-const COUNT: usize = 17;
+const COUNT: usize = 18;
 
 static COUNTERS: [AtomicU64; COUNT] = [const { AtomicU64::new(0) }; COUNT];
 
@@ -113,10 +115,11 @@ pub fn take() -> String {
         _ => v[c as usize],
     };
     format!(
-        "; programs: {} draws ({} rects, {} in bands), {} vertices in {} us, run {} us (shade {} us, merge {} us), {} triangles, {} fragments, {} admitted, {} quads, {} pixel lanes, {} merged; in bands {} us ({} fragments, the bands {} us added up)",
+        "; programs: {} draws ({} rects, {} in bands, {} wide), {} vertices in {} us, run {} us (shade {} us, merge {} us), {} triangles, {} fragments, {} admitted, {} quads, {} pixel lanes, {} merged; in bands {} us ({} fragments, the bands {} us added up)",
         g(Counter::Draws),
         g(Counter::Rects),
         g(Counter::Banded),
+        g(Counter::Wide),
         g(Counter::Vertices),
         g(Counter::VertexUs),
         g(Counter::RunUs),

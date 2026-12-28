@@ -18,6 +18,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod quads;
+pub mod spans;
 pub mod texture;
 
 /// How clip space maps to depth: OpenGL's `-w <= z <= w`, Direct3D's

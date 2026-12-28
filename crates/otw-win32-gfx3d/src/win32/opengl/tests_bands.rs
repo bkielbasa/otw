@@ -12,7 +12,7 @@ use crate::platform::prelude::*;
 
 use super::context::bands::{cut, ALWAYS_BANDS, LAST_BANDS, NO_BANDS};
 use super::context::*;
-use super::shading::{ShadedVertex, FRAGMENT_AT_A_TIME, QUADS};
+use super::shading::{spans::NO_SPANS, ShadedVertex, FRAGMENT_AT_A_TIME, QUADS};
 use super::tests_egui::{draw_frame, egui_context, egui_frame, rect, Settings, EGUI_FS};
 use super::tests_quads::{context, mipmapped, use_program, PROGRAMS};
 
@@ -243,20 +243,33 @@ fn the_premultiplied_blend_is_the_general_ones_pixel_for_pixel() {
 
 /// egui's frames at the Craft programs' window size, on one thread and
 /// in bands (`cargo test --profile profiling gl_bands_bench -- --ignored
-/// --nocapture`; OTW_TRACE_GL_FRAMES=1 for the counts): the home screen
-/// and the same with a dialog over it.
+/// --nocapture`; OTW_TRACE_GL_FRAMES=1 for the counts): the home screen,
+/// the same with a dialog over it, and that in many smaller draws.
 #[test]
 #[ignore = "a benchmark: `cargo test --profile profiling gl_bands_bench -- --ignored --nocapture`"]
 fn gl_bands_bench() {
     let (w, h) = (1024, 652);
     eprintln!("{} threads", crate::platform::parallel::threads());
-    for dialog in [false, true] {
-        let mut best: Vec<Option<(f64, String, Vec<u32>)>> = vec![None, None];
+    // Each frame a quad at a time on one thread and in bands (as before
+    // `shading::spans`), and as draws go now, in turns: the host's other
+    // work is spread over all of them alike.
+    let ways = [("one thread, quads", Split::One, true), ("bands, quads", Split::Bands, true), ("now", Split::Bands, false)];
+    for scene in ["home", "dialog", "rows"] {
+        let mut best: Vec<Option<(f64, String, Vec<u32>)>> = vec![None; ways.len()];
         for _round in 0..5 {
-            for (k, how) in [Split::One, Split::Bands].into_iter().enumerate() {
+            for (k, &(_, how, quads)) in ways.iter().enumerate() {
                 NO_BANDS.with(|b| b.set(how == Split::One));
+                NO_SPANS.with(|b| b.set(quads));
                 let mut c = egui_context(w, h, EGUI_FS, false, Settings::default());
-                let meshes = if dialog { dialog_frame(&c, w, h, 3000) } else { egui_frame(&c, w, h, 3000) };
+                let meshes = match scene {
+                    "home" => egui_frame(&c, w, h, 3000),
+                    "dialog" => dialog_frame(&c, w, h, 3000),
+                    // Its triangles in about 40 draws (TextureCraft's: 55).
+                    _ => dialog_frame(&c, w, h, 3000)
+                        .into_iter()
+                        .flat_map(|(m, scissor)| m.chunks((m.len() / 12).next_multiple_of(6).max(6)).map(|m| (m.to_vec(), scissor)).collect::<Vec<_>>())
+                        .collect(),
+                };
                 let _ = super::profile::take();
                 let started = std::time::Instant::now();
                 draw_frame(&mut c, &meshes);
@@ -268,11 +281,11 @@ fn gl_bands_bench() {
             }
         }
         unsplit();
-        let same = best[0].as_ref().map(|b| &b.2) == best[1].as_ref().map(|b| &b.2);
-        for (k, name) in ["one thread", "bands"].iter().enumerate() {
-            let (ms, line, _) = best[k].as_ref().unwrap();
-            eprintln!("{:6} {name:10} {ms:7.1} ms{}{line}", if dialog { "dialog" } else { "home" }, if k == 1 && same { " (the same picture)" } else { "" });
+        NO_SPANS.with(|b| b.set(false));
+        for (k, (name, ..)) in ways.iter().enumerate() {
+            let (ms, line, picture) = best[k].as_ref().unwrap();
+            eprintln!("{scene:6} {name:17} {ms:7.1} ms{line}");
+            assert!(Some(picture) == best[0].as_ref().map(|b| &b.2), "{name} drew another picture");
         }
-        assert!(same, "bands drew another picture");
     }
 }
