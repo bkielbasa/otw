@@ -217,6 +217,12 @@ impl Shell {
         self.job.as_ref().is_some_and(|w| w.shown)
     }
 
+    /// Whether the progress window is in front, its keys and presses its
+    /// own: the Menu opened over it has them instead (#2331).
+    pub(super) fn job_in_front(&self) -> bool {
+        self.job_shown() && !self.grid_open()
+    }
+
     /// What the progress window says: its title and the file in hand.
     pub fn job_text(&self) -> Option<(String, String)> {
         self.job.as_ref().filter(|w| w.shown).map(|w| (w.job.title.clone(), w.job.current.clone()))

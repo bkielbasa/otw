@@ -255,7 +255,8 @@ impl Shell {
             }
             return true;
         }
-        if self.job_shown() {
+        // A file job's progress window, unless the Menu is over it (#2331).
+        if self.job_in_front() {
             if key == Key::Escape {
                 self.cancel_job();
             }

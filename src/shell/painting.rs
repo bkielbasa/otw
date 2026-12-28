@@ -87,6 +87,10 @@ impl Shell {
                 self.paint_panel(&mut p);
                 self.paint_centre(&mut p);
                 self.paint_notice(&mut p);
+                // A file job's progress window the Menu is open over (#2331).
+                if !self.job_in_front() {
+                    self.paint_job(&mut p);
+                }
                 // The dialogs the Menu is open over (#2297).
                 self.paint_dialogs_under(&mut p);
                 // The Menu (#1797), under its own menus.
@@ -94,7 +98,9 @@ impl Shell {
                 if let Some(open) = self.menu.as_ref().filter(|m| m.owner != MenuOwner::Field) {
                     popup::paint(&mut p, &open.menu);
                 }
-                self.paint_job(&mut p);
+                if self.job_in_front() {
+                    self.paint_job(&mut p);
+                }
                 if let Some(dialog) = &self.dialog {
                     self.paint_window(&mut p, Held::Dialog, |p| self.paint_dialog(p, dialog));
                 }

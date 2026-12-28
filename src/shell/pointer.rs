@@ -187,8 +187,8 @@ impl Shell {
             }
             return PointerOutcome::Handled;
         }
-        // The progress window is modal.
-        if self.job_shown() {
+        // The progress window is modal, under the Menu opened over it.
+        if self.job_in_front() {
             self.job_down(x, y, button);
             return PointerOutcome::Handled;
         }

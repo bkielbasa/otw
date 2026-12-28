@@ -58,11 +58,13 @@ impl Shell {
         }
     }
 
-    /// A press while the Menu is open over a dialog: outside the Menu it
-    /// closes it and is the dialog's (its button answers at once, as a
-    /// click on a message box under Windows' Start menu does).
+    /// A press while the Menu is open over a dialog or a file job's
+    /// progress window (#2331): outside the Menu it closes it and is
+    /// theirs (a button answers at once, as a click on a message box
+    /// under Windows' Start menu does).
     pub(super) fn menu_over_dialog_press(&mut self, x: i32, y: i32) {
-        if self.menu_over_dialog() && !self.grid.as_ref().is_some_and(|panel| panel.layout.rect.contains(x, y)) && !self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y)) {
+        let over = self.menu_over_dialog() || (self.grid_open() && self.job_shown());
+        if over &&!self.grid.as_ref().is_some_and(|panel| panel.layout.rect.contains(x, y)) && !self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y)) {
             self.close_grid();
             self.dialog_settle();
         }

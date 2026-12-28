@@ -318,6 +318,7 @@ mod get_started_page;
 #[path = "../get_started/order_tests.rs"]
 mod get_started_order;
 mod install_otw;
+mod job_under;
 mod logon_startup;
 mod menu_grid;
 mod default_apps;
