@@ -1,0 +1,19 @@
+# scripts/windows-oracle/width1377.c 1261 controls on Windows Server 2025 (run 52391317710); kept by scripts/gen-measured-widths.py.
+units "MS Shell Dlg" 8: em -11, 600 1300
+edit "MS Shell Dlg" -11: 0 0 then 0 0
+units "MS Shell Dlg" 10: em -13, 800 1600
+edit "MS Shell Dlg" -13: 0 0 then 0 0
+units "MS Shell Dlg" 12: em -16, 900 2000
+edit "MS Shell Dlg" -16: 0 0 then 0 0
+units "Microsoft Sans Serif" 8: em -11, 600 1300
+edit "Microsoft Sans Serif" -11: 0 0 then 0 0
+units "Microsoft Sans Serif" 10: em -13, 800 1600
+edit "Microsoft Sans Serif" -13: 0 0 then 0 0
+units "Microsoft Sans Serif" 12: em -16, 900 2000
+edit "Microsoft Sans Serif" -16: 0 0 then 0 0
+units "MS Sans Serif" 8: em -11, 600 1300
+edit "MS Sans Serif" -11: 0 0 then 0 0
+units "MS Sans Serif" 10: em -13, 800 1600
+edit "MS Sans Serif" -13: 0 0 then 0 0
+units "MS Sans Serif" 12: em -16, 900 2000
+edit "MS Sans Serif" -16: 0 0 then 0 0

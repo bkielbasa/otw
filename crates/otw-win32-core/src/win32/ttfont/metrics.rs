@@ -48,12 +48,13 @@ impl Font {
         let design = |units: f32, by: bool| design_back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
         let (ascent_units, descent_units) = self.win_metrics();
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
-        // (A CFF face has no external leading, `cff`.)
-        let gap = if self.data.is_cff() { 0.0 } else { hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6))) };
+        // (A CFF face has no external leading, `cff`; Microsoft Sans Serif
+        // neither, `measured`.)
+        let gap = if self.data.is_cff() || self.design.is_some() { 0.0 } else { hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6))) };
         let bold = f64::from(i32::from(self.bold));
-        let average = if self.has_os2() && (self.os2(2) as i16) > 0 {
+        let average = if self.has_os2() && self.average_units() > 0 {
             let scale = if self.width_metric > 0 { f64::from(self.width_metric) } else { f64::from(self.metric) * f64::from(self.x_scale) };
-            design_back(f64::from(self.os2(2) as i16) * scale / 65536.0 + bold, across)
+            design_back(f64::from(self.average_units()) * scale / 65536.0 + bold, across)
         } else {
             back(f64::from(device.average_width), across)
         };
@@ -100,14 +101,15 @@ impl Font {
             self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)))
         };
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
-        // (A CFF face has no external leading, `cff`.)
-        let gap = if self.data.is_cff() { 0.0 } else { hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6))) };
+        // (A CFF face has no external leading, `cff`; Microsoft Sans Serif
+        // neither, `measured`.)
+        let gap = if self.data.is_cff() || self.design.is_some() { 0.0 } else { hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6))) };
         // (With a width given, the average is the width, at its own 16.16
         // scale: DejaVu Sans of -16 and 13 where a logical unit is a tenth
         // of a pixel is 13, where the em of 1.6 made at 2 would say 10.)
         let average = match self.has_os2() {
-            true if self.width_metric > 0 => super::fixed_measure(i64::from(self.os2(2) as i16) * i64::from(self.width_metric)),
-            true => self.metric_width(self.os2(2) as i16 as f32),
+            true if self.width_metric > 0 => super::fixed_measure(i64::from(self.average_units()) * i64::from(self.width_metric)),
+            true => self.metric_width(f32::from(self.average_units())),
             false => 0,
         };
         let fixed = self.data.table(b"post").is_some_and(|t| be32(t, 12) != 0);
@@ -162,11 +164,10 @@ impl Font {
             // TMPF_TRUETYPE.
             // (A CFF face: TMPF_DEVICE instead, `cff`.)
             pitch_and_family: if self.data.is_cff() { self.cff_pitch_and_family(family, fixed) } else { family | if fixed { 0 } else { 1 } | 2 | 4 },
-            charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2 | 77) { 0 } else { self.charset },
+            charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2 | 77) || self.measured.as_ref().is_some_and(|m| m.lacks(self.charset)) { 0 } else { self.charset },
         };
-        match measured {
-            Some(m) => {
-                let (external_leading, average_width, max_width) = m.widths();
+        match measured.map(|m| (m, m.widths())) {
+            Some((m, (external_leading, average_width, max_width))) => {
                 let weight = if m.emboldened() { 700 } else { tm.weight };
                 TextMetrics { external_leading, average_width, max_width, weight, ..tm }
             }

@@ -163,12 +163,36 @@ fn a_simple_comboex_holds_a_simple_combobox() {
 /// version 5.82 and in version 6.
 #[test]
 fn the_field_and_the_edit_are_windows() {
-    assert_eq!((field_height(13), field_height(16), field_height(20)), (16, 18, 22));
-    assert_eq!(edit_rect(246, 16, 13, 0, false), Rect::sized(3, 5, 224, 14));
-    assert_eq!(edit_rect(246, 18, 16, 0, false), Rect::sized(3, 5, 224, 16));
-    assert_eq!(edit_rect(296, 20, 13, 0, false), Rect::sized(3, 9, 274, 14));
-    assert_eq!(edit_rect(300, 16, 13, 20, false), Rect::sized(23, 5, 258, 14), "right of an image list's images");
-    assert_eq!(edit_rect(246, 16, 13, 0, true), Rect::sized(4, 5, 222, 13));
-    assert_eq!(edit_rect(246, 16, 13, 20, true), Rect::sized(24, 5, 202, 13));
-    assert_eq!(edit_rect(296, 20, 13, 0, true), Rect::sized(4, 7, 272, 13));
+    let (small, none) = (FieldCell::Given(13), FieldCell::System(16));
+    assert_eq!((small.field(), none.field()), (16, 18));
+    assert_eq!(edit_rect(246, 16, small, 0, false), Rect::sized(3, 5, 224, 14));
+    assert_eq!(edit_rect(246, 18, none, 0, false), Rect::sized(3, 5, 224, 16));
+    assert_eq!(edit_rect(296, 20, small, 0, false), Rect::sized(3, 9, 274, 14));
+    assert_eq!(edit_rect(300, 16, small, 20, false), Rect::sized(23, 5, 258, 14), "right of an image list's images");
+    assert_eq!(edit_rect(246, 16, small, 0, true), Rect::sized(4, 5, 222, 13));
+    assert_eq!(edit_rect(246, 16, small, 20, true), Rect::sized(24, 5, 202, 13));
+    assert_eq!(edit_rect(296, 20, small, 0, true), Rect::sized(4, 7, 272, 13));
+}
+
+/// The field in five faces at the ems from 6 to 48, each "em:tmHeight:field"
+/// (`scripts/windows-oracle/width1377.c` 1261 `comboex`, #1261); MS Shell
+/// Dlg's and Microsoft Sans Serif's cells are OTW's own.
+#[test]
+fn the_field_is_the_fonts_cell_and_three_as_on_windows() {
+    let ctx = ApiContext::default();
+    let (mut fields, mut cells) = (0, 0);
+    for line in include_str!("testdata/comboex1261-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+        let (face, sizes) = line.strip_prefix("ex \"").unwrap().split_once("\": ").unwrap();
+        for size in sizes.split(' ') {
+            let v: Vec<i32> = size.split(':').map(|n| n.parse().unwrap()).collect();
+            assert_eq!(FieldCell::Given(v[1]).field(), v[2], "{face} {size}");
+            fields += 1;
+            if matches!(face, "MS Shell Dlg" | "Microsoft Sans Serif") {
+                let font = super::super::tests::font_handle(&ctx, face, -v[0]);
+                assert_eq!(super::super::combo::font_cell_height(&ctx.shared.borrow(), font), v[1], "{face} {size}");
+                cells += 1;
+            }
+        }
+    }
+    assert_eq!((fields, cells), (215, 86));
 }

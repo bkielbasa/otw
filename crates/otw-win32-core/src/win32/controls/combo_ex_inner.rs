@@ -23,11 +23,12 @@
 //!   as the font's cell (13), centred in the field (4,7 with the field 20
 //!   high). Right of the images with an image list (23 and 24), not with
 //!   CBES_EX_NOEDITIMAGEINDENT.
-//! * The field and the rows are as high as the font's cell and two
-//!   pixels, 16 at least (CB_SETITEMHEIGHT -1 and 0 to the ComboBox each
-//!   time the font or the images change): 16 in MS Shell Dlg 8 (a
-//!   control 22 high), 18 in the System font (24); version 6's control
-//!   with no font yet has 15 (21 high, its Edit 15 high at 4,3; #2422).
+//! * The field and the rows are as high as the font's cell and three
+//!   pixels (CB_SETITEMHEIGHT -1 and 0 to the ComboBox each time the
+//!   font or the images change): 16 in MS Shell Dlg 8 (a control 22
+//!   high), 10 in a cell of 7 (`width1377.c 1261 comboex`, #1261). With
+//!   no font yet the System font's cell and two, 18 (24); version 6's
+//!   control then has 15 (21 high, its Edit 15 high at 4,3; #2422).
 //! * A CBS_SIMPLE control is as high as its field and its list, the list
 //!   what it was made with past its first field less a pixel (246 x 120:
 //!   119 at once, 95 below the System font's 24 or 98 below version 6's
@@ -60,8 +61,6 @@ use super::*;
 pub(super) const INNER_STYLE: u32 = 0x5600_0413;
 /// The Edit's: WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS.
 pub(super) const EDIT_STYLE: u32 = 0x5400_0000;
-/// The field's least height: room for a small image.
-const LEAST_FIELD: i32 = 16;
 const V6_FIELD_WITHOUT_FONT: i32 = 15;
 pub(super) const CBES_EX_NOEDITIMAGEINDENT: u32 = 0x2;
 pub(super) const CBES_EX_CASESENSITIVE: u32 = 0x10;
@@ -101,39 +100,58 @@ pub(super) fn has_focus(ctx: &ApiContext, inner: u32, now: bool) -> bool {
     holder(ctx, inner).is_some_and(|ex| super::combo_ex_images::flags(ctx, ex, |f| core::mem::replace(&mut f.focus, now)))
 }
 
-/// A ComboBoxEx32's field height from its font's `cell`.
-pub(super) fn field_height(cell: i32) -> i32 {
-    (cell + 2).max(LEAST_FIELD)
+/// The cell of the font a ComboBoxEx32 draws in.
+#[derive(Clone, Copy)]
+pub(super) enum FieldCell {
+    /// Of the font WM_SETFONT gave it.
+    Given(i32),
+    /// Of the System font, while it was given none.
+    System(i32),
+}
+
+impl FieldCell {
+    pub(super) fn of(shared: &crate::win32::SharedState, ex: u32) -> Self {
+        let cell = super::combo::font_cell_height(shared, control_font(shared, ex));
+        if shared.gui.window(ex).is_some_and(|w| w.font != 0) { Self::Given(cell) } else { Self::System(cell) }
+    }
+
+    /// The control's field height in the font (CB_GETITEMHEIGHT -1).
+    pub(super) fn field(self) -> i32 {
+        match self {
+            Self::Given(cell) => cell + 3,
+            Self::System(cell) => cell + 2,
+        }
+    }
 }
 
 /// Where a ComboBoxEx32's Edit is in its ComboBox, the control `width`
-/// wide, its field `field` high, the font's cell `cell` high, its images
+/// wide, its field `field` high, `font` the font's cell, its images
 /// taking `shift`; `v6`: comctl32 version 6's place.
-pub(super) fn edit_rect(width: i32, field: i32, cell: i32, shift: i32, v6: bool) -> Rect {
+pub(super) fn edit_rect(width: i32, field: i32, font: FieldCell, shift: i32, v6: bool) -> Rect {
     if v6 {
+        let (FieldCell::Given(cell) | FieldCell::System(cell)) = font;
         // (No higher than the field: 15 in the 15 of a control with no
         // font yet, whose cell is the System font's 16; #2422.)
         let (left, top) = (4 + shift, 3 + (field - cell + 1).max(0) / 2);
         return Rect::new(left, top, (width - 20).max(left), top + cell.min(field));
     }
     let left = 3 + shift;
-    Rect::new(left, 3 + field - (field_height(cell) - 2), (width - 19).max(left), 3 + field)
+    Rect::new(left, 3 + field - (font.field() - 2), (width - 19).max(left), 3 + field)
 }
 
-fn font_cell(ctx: &ApiContext, ex: u32) -> i32 {
-    let shared = ctx.shared.borrow();
-    super::combo::font_cell_height(&shared, control_font(&shared, ex))
+fn font_cell(ctx: &ApiContext, ex: u32) -> FieldCell {
+    FieldCell::of(&ctx.shared.borrow(), ex)
 }
 
 /// The field a ComboBoxEx32 gives its ComboBox: its font's
-/// (`field_height`); 15 in version 6 while it has no font (no WM_SETFONT
+/// (`FieldCell::field`); 15 in version 6 while it has no font (no WM_SETFONT
 /// yet: a control 21 high, cbex2362.c, #2422).
 fn own_field(ctx: &ApiContext, ex: u32) -> i32 {
     let fontless = ctx.shared.borrow().gui.window(ex).is_some_and(|w| w.font == 0);
     if fontless && crate::win32::uxtheme::themed(ctx) {
         V6_FIELD_WITHOUT_FONT
     } else {
-        field_height(font_cell(ctx, ex))
+        font_cell(ctx, ex).field()
     }
 }
 
@@ -194,7 +212,7 @@ pub(super) fn ensure(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32, ms
         // (A drop-down's list has the room past the control's first
         // field too: version 6's without a font is lower than the System
         // font's its ComboBox counted with, 246 x 241 gives 219.)
-        let more = field_height(font_cell(ctx, ex)) - own_field(ctx, ex);
+        let more = font_cell(ctx, ex).field() - own_field(ctx, ex);
         let mut shared = ctx.shared.borrow_mut();
         for part in [inner, ex] {
             if let Some(w) = shared.gui.window_mut(part) {

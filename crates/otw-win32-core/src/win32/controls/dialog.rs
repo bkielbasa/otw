@@ -361,7 +361,7 @@ fn face_base_units(face: &gfx::FontFace) -> (i32, i32) {
 /// them from its template's font (GdiGetCharDimensions): the average
 /// width of "A-Za-z" (their advances' sum / 52, rounded) and the font's
 /// cell height (tmHeight). A TrueType font is measured with its face, a
-/// raster one (MS Sans Serif, MS Shell Dlg) with OTW's bitmap face.
+/// raster one (MS Sans Serif) with OTW's bitmap face.
 pub fn font_base_units(shared: &crate::win32::SharedState, font: u32) -> (i32, i32) {
     let font = EditFont::of(shared, font);
     (font.average.max(1), font.height.max(1))

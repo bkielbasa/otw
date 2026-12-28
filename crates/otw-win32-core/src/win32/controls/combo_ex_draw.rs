@@ -6,7 +6,7 @@
 //! `cbex2423drawv6-windows.txt`):
 //!
 //! * WM_MEASUREITEM (the field, item -1, and the rows): itemHeight the
-//!   font's cell and two pixels, 16 at least; itemWidth as it was; 0.
+//!   font's cell and three pixels (two with no font yet); itemWidth as it was; 0.
 //! * WM_DRAWITEM: the control draws the item, rows and field alike, and
 //!   answers 0. The image (iSelectedImage for the item that is the
 //!   ComboBox's selection, iImage else; drawn selected with ODS_SELECTED)
@@ -69,12 +69,9 @@ const DELETEITEMSTRUCT: crate::win32::x64::Layout =
 
 /// WM_MEASUREITEM: the height of the control's field and rows.
 pub(super) fn measure_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32, at: u64) -> u32 {
-    let cell = {
-        let shared = ctx.shared.borrow();
-        super::combo::font_cell_height(&shared, control_font(&shared, ex))
-    };
+    let field = super::combo_ex_inner::FieldCell::of(&ctx.shared.borrow(), ex).field();
     let view = crate::win32::x64::View::new_at(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
-    view.set(memory, 4, super::combo_ex_inner::field_height(cell) as u32);
+    view.set(memory, 4, field as u32);
     0
 }
 

@@ -1,6 +1,6 @@
 ---
 program: width1377.c
-issues: [1377, 1420, 1432, 1443]
+issues: [1377, 1420, 1432, 1443, 1261]
 prints: "Segoe UI, Tahoma and Arial asked for by name, weight and italic at lfHeight -6..-36, -40, -48 in five qualities: TEXTMETRIC, OUTLINETEXTMETRIC's numbers, GetCharWidth32W of Latin, Greek, Cyrillic and punctuation, whether the ABC widths sum to them, extents against the widths' sum; each face's design advances and cell heights 6..60; `dt`: DrawTextW against the extents; `weights`: the face each weight selects; `kern`: the kerning pairs per size and DrawTextW against the extent with them; `pairs`: the kerning DrawTextW gives each pair of characters per face and size"
 kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/width1377-windows.txt
@@ -9,6 +9,12 @@ kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/cells1432-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/measured_data_mono.rs
   - crates/otw-win32-core/src/win32/ttfont/measured_data_serif.rs
+  - crates/otw-win32-core/src/win32/ttfont/testdata/width1261-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/measured_data_sans.rs
+  - crates/otw-win32-core/src/win32/controls/testdata/controls1261-windows.txt
+  - crates/otw-win32-comctl/src/win32/testdata/controls1261-windows.txt
+  - crates/otw-win32-core/src/win32/controls/testdata/comboex1261-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/testdata/big1261-windows.txt
 ---
 
 # width1377: `width1377.c`
@@ -111,4 +117,51 @@ TEXTMETRIC at em heights 6..48 and cell heights 6..60.
 - Courier New has no kerning pairs and DrawTextW kerns no pair of it;
   Times New Roman (about 850 pairs) is kerned by DrawTextW at its pairs
   at 2048 scaled and rounded, as Arial (every em measured).
+
+## Microsoft Sans Serif and MS Shell Dlg (#1261)
+
+`width1377.exe 1261 [ROUND]` runs the rounds above (not `cells`) for
+"Microsoft Sans Serif", 400, 700, italic and bold italic, and "MS Shell
+Dlg", 400 and 700, at every em height from 6 to 64 and at 72, 80, 96 and
+128, and one of its own, `controls`: for those two names and "MS Sans
+Serif" at 8, 10 and 12 points (the ems 8 points are at 100, 125 and
+150 %), what MapDialogRect makes of 400 x 800 units in a DS_SETFONT
+dialog, TB_GETITEMRECT of two buttons of a toolbar (comctl32 version 5)
+and an edit control's margins. Run 52391317710, 2026-12-28, branch
+`ci-1261` (a workflow with this step alone, Server 2025 and 2022).
+Server 2025's output is kept (`ttfont/testdata/width1261-windows.txt`,
+`ttfont/measured_data_sans.rs`, the two `controls1261-windows.txt`);
+Server 2022's differs in U+20C0 (2025 has it) alone. `comboex`: the field
+of a ComboBoxEx32 (comctl32 version 5) in five faces at the ems from 6 to
+48; run 52398119263, both servers alike, all of it kept
+(`controls/testdata/comboex1261-windows.txt`). `big`: Microsoft Sans
+Serif's TEXTMETRIC at the ems from 1 to 300 and at 2048 and the cell
+heights from 1 to 340; run 52399516842, both servers alike, kept in
+`ttfont/testdata/big1261-windows.txt` and `measured_data_sans.rs`.
+
+- A ComboBoxEx32's field is the cell of the font it was given and three
+  pixels, at every size and with no least height.
+- Microsoft Sans Serif is one face: italic has the regular one's widths
+  and cells (slanted), from weight 600 it is emboldened (tmWeight 700,
+  every width but a zero one a pixel more, the average and greatest too).
+  But at the ems of 53, 60 and 128 emboldened i, j, l and the letters
+  built on them (467 units; not U+0457) are the design advance scaled and
+  rounded, no pixel more.
+- MS Shell Dlg is the same font at the ems of 11 for 9 to 12 and of 13
+  for 13 to 15, by em heights and by cell heights (12 to 15: 11; 16 to
+  19: 13), bold too: 8 and 10 points, as MS Sans Serif's strikes. Every
+  other em is as asked. By its own name the font has them all.
+- Each em's cell is the font's own (not the design one scaled, and not
+  always growing: an em of 30 is 36 high, one of 31 35) from 8 to 255, the
+  design one scaled at the others. A cell height picks among them by their
+  height: the em as high, else the highest under it (35 is the em of 31;
+  Segoe UI's would be 29). The average and greatest widths are the design
+  ones scaled at every em; no external leading.
+- The widths are the same in every lfQuality; 7% of them are not the
+  design advance scaled and rounded, few from an em of 42. Of the 95 ASCII
+  characters 90 have the design advance of Liberation Sans (Arial's); the
+  space, '_', 'i', 'j' and 'l' have not. Of Wine's Tahoma's: none.
+- No kerning: GetKerningPairsW 0, no pair of characters kerned by
+  DrawTextW.
+- An edit control in it has no margins, before and after EC_USEFONTINFO.
 

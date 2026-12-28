@@ -23,7 +23,7 @@ jobs:
         working-directory: scripts/windows-oracle
         run: |
           New-Item -ItemType Directory -Force bin, out | Out-Null
-          cl /nologo /W3 /MT width1377.c gdi32.lib user32.lib /Febin/width1377.exe
+          cl /nologo /W3 /MT width1377.c gdi32.lib user32.lib comctl32.lib /Febin/width1377.exe
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\width1377.exe > out\width1377.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\width1377.txt

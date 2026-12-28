@@ -20,6 +20,9 @@ use crate::win32::{ttfont, ApiContext, GuestMemory};
 
 const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/ttfont/testdata/width1377-windows.txt");
 const WINDOWS1432: &str = include_str!("../../../../otw-win32-core/src/win32/ttfont/testdata/width1432-windows.txt");
+/// Microsoft Sans Serif's four styles and MS Shell Dlg, not kerned (#1261,
+/// run 52391317710).
+const WINDOWS1261: &str = include_str!("../../../../otw-win32-core/src/win32/ttfont/testdata/width1261-windows.txt");
 
 /// The probe's strings, by number.
 const TEXTS: [&str; 7] = [
@@ -38,7 +41,7 @@ type Drawn = (String, i32, bool, Vec<(i32, Vec<(i32, i32)>)>);
 
 fn drawn() -> Vec<Drawn> {
     let mut faces: Vec<Drawn> = Vec::new();
-    for line in WINDOWS.lines().chain(WINDOWS1432.lines()) {
+    for line in WINDOWS.lines().chain(WINDOWS1432.lines()).chain(WINDOWS1261.lines()) {
         if let Some(rest) = line.strip_prefix("dt font \"") {
             let (face, rest) = rest.split_once('"').unwrap();
             let v: Vec<i32> = rest.replace("weight", "").replace("italic", "").split_whitespace().map(|n| n.parse().unwrap()).collect();
@@ -69,7 +72,7 @@ fn dc(ctx: &ApiContext, memory: &mut Sparse, face: &str, weight: i32, italic: bo
     gdi(ctx, memory, "SelectObject", &[hdc, font]);
     let stand_in = match face {
         "Tahoma" => "Tahoma",
-        "Arial" => "Liberation Sans",
+        "Arial" | "Microsoft Sans Serif" | "MS Shell Dlg" => "Liberation Sans",
         "Courier New" => "Liberation Mono",
         "Times New Roman" => "Liberation Serif",
         _ => "Selawik",
@@ -109,7 +112,7 @@ fn drawtextw_kerns_as_windows_over_the_stand_ins() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!((compared, kerned), (5812, 1126));
+    assert_eq!((compared, kerned), (8458, 1126));
 }
 
 /// Segoe UI at 12 pixels: "AVATAR To Tw Yo" is 91 drawn where its extent

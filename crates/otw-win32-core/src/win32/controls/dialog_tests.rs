@@ -274,7 +274,7 @@ fn a_template_font_is_the_logfont_windows_makes_of_it() {
 /// #510, #544: a font's dialog base units, as GdiGetCharDimensions
 /// measures them: Tahoma 8 (Wine's, with Tahoma's metrics) is 6 x 13,
 /// as Windows' MS Shell Dlg 2 8 is; MS Sans Serif 8 and plain MS Shell
-/// Dlg 8 (Wine's MS Sans Serif, with the widths of Windows') are 6 x
+/// Dlg 8 (Liberation Sans with Microsoft Sans Serif's widths, #1261) are 6 x
 /// 13 as on Windows; Segoe UI 9 (Selawik with Segoe UI's cell, #1083)
 /// is 7 x 15, as Windows' is (tmHeight 15 and tmAveCharWidth 6 for
 /// lfHeight -12: ttfont/testdata/segoe1083-windows.txt).
@@ -401,8 +401,8 @@ fn a_dialog_gives_its_controls_its_template_font_and_lays_them_out_by_it() {
 
 /// #510, #544: a template naming MS Sans Serif 8, or plain MS Shell
 /// Dlg 8, or one no dialog can take (no face, thousands of points),
-/// gets the bitmap face for MS Sans Serif and its 6 x 13 base units,
-/// as Windows' MS Sans Serif 8 has.
+/// gets 6 x 13 base units, as Windows' MS Sans Serif 8 has; all but MS
+/// Shell Dlg the bitmap face for MS Sans Serif.
 #[test]
 fn a_dialog_in_ms_sans_serif_is_laid_out_as_on_windows() {
     for (extended, font) in [
@@ -418,7 +418,9 @@ fn a_dialog_in_ms_sans_serif_is_laid_out_as_on_windows() {
         assert_ne!(w.font, 0, "{font:?}: the button was given a font");
         // 6 x 13 base units: 7, 7, 50, 14 dialog units.
         assert_eq!((w.x, w.y, w.width, w.height), (11, 11, 75, 23), "{font:?}");
-        assert!(crate::win32::ttfont::handle_font(&ctx.shared.borrow(), w.font).is_none(), "{font:?}: the bitmap face");
+        // (MS Shell Dlg is TrueType, Microsoft Sans Serif: #1261.)
+        let truetype = font.is_some_and(|f| f.4 == "MS Shell Dlg");
+        assert_eq!(crate::win32::ttfont::handle_font(&ctx.shared.borrow(), w.font).is_some(), truetype, "{font:?}: the bitmap face");
         let client = user::client_size(ctx.shared.borrow().gui.window(dialog).unwrap());
         assert_eq!(client, (150, 98), "{font:?}: 100 x 60 dialog units");
     }

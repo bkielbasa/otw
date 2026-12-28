@@ -36,7 +36,7 @@
 //! a bold one) is emboldened as Windows does it (`bold`: a pixel wider,
 //! its outline widened), and a font's VDMX table gives the em and cell of a
 //! size. Raster fonts (System, MS Sans Serif and the rest, the stock
-//! fonts') and MS Shell Dlg (DEFAULT_GUI_FONT's, `BITMAP_STAND_INS`)
+//! fonts' but DEFAULT_GUI_FONT's)
 //! keep OTW's bitmap face (`gfx`); wide text with characters it
 //! lacks keeps it for the others and takes those one by one from
 //! TrueType fonts (`gdi::mixed`), in ExtTextOutW, TextOutW, DrawTextW
@@ -213,6 +213,9 @@ pub struct Font {
     /// Windows' own widths and cell where it stands in for Segoe UI,
     /// Tahoma or Arial (`measured`, #1377).
     pub measured: Option<measured::Measured>,
+    /// Windows' own cell, average and greatest width in font units, where
+    /// it stands in for Microsoft Sans Serif (`measured`, #1261).
+    pub design: Option<measured::Design>,
     /// Drawn fitted by OTW (`autofit`): a face without programs standing
     /// in for a hinted one (Selawik for Segoe UI), at UI sizes.
     pub fit: bool,
@@ -222,20 +225,13 @@ pub struct Font {
     pub subpixel: bool,
 }
 
-/// Fonts that are TrueType on Windows but that OTW keeps on its bitmap
-/// faces: MS Shell Dlg (DEFAULT_GUI_FONT's), Microsoft Sans Serif on
-/// Windows, whose stand-in here (Tahoma) has other advances: toolbar
-/// buttons in DEFAULT_GUI_FONT measured on Windows are as wide as the
-/// bitmap face makes them and 2 to 3 pixels off in Tahoma
-/// (`toolbar_size_tests`).
-const BITMAP_STAND_INS: [&str; 1] = ["MS Shell Dlg"];
-
 /// Whether GDI draws a LOGFONT as TrueType: every font but Windows' raster
 /// fonts (`gdi::RASTER_FACES`: System, MS Sans Serif, Courier and the
 /// rest, the stock fonts' faces, at the charsets Windows gives them at,
-/// `LogFont::raster`; elsewhere a name no font has, #1394) and
-/// `BITMAP_STAND_INS`, which keep OTW's
-/// bitmap faces. As on Windows (measured:
+/// `LogFont::raster`; elsewhere a name no font has, #1394), which keep
+/// OTW's bitmap faces. MS Shell Dlg (DEFAULT_GUI_FONT's) is Microsoft Sans
+/// Serif, Liberation Sans with its advances and cells (`measured`, #1261).
+/// As on Windows (measured:
 /// scripts/windows-oracle/hfont1181.c, hfont1252.c, #1252) no name and a
 /// name no font has are a TrueType font chosen by charset, pitch and
 /// family (`mapped_family`; Arial by default), and the vector fonts
@@ -249,7 +245,7 @@ const BITMAP_STAND_INS: [&str; 1] = ["MS Shell Dlg"];
 /// selects a LOGFONT by name: it draws with the `gfx::FontFace` itself.
 pub fn names_truetype(db: &fonts::FontDb, state: &State, lf: &LogFont) -> bool {
     let name = unicode::ansi_to_string(&lf.face);
-    if lf.raster() || BITMAP_STAND_INS.iter().any(|n| n.eq_ignore_ascii_case(name.trim())) {
+    if lf.raster() {
         return false;
     }
     let mapped = vector_font(lf).map_or(mapped_family(lf.pitch, lf.charset), |(_, family)| family);
@@ -351,6 +347,9 @@ fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: b
     // bold, though Selawik Bold (700) is nearer (#1763, fontink.c round
     // `cleartype1766`, run 51411068667: 100..600 the regular face, 700..900
     // the bold one; a family of one face takes it at any weight).
+    // Microsoft Sans Serif is one face on Windows, which slants and
+    // emboldens it: its stand-in's regular one (#1261).
+    let (weight, italic) = if measured::one_face(fonts::substitute(name)) { (400, false) } else { (weight, italic) };
     let cost = |f: &Face| {
         let style = i32::from((f.style != 0) != italic);
         let heavier = f.weight as i32 - weight;
@@ -475,6 +474,7 @@ impl Font {
             stretched: false,
             turn: Turn::Upright,
             measured: None,
+            design: None,
             fit: false,
             subpixel: false,
         };
@@ -491,6 +491,7 @@ impl Font {
         // Selawik Semibold at 800, not Selawik Bold at 900 (#1763,
         // `cleartype1766`: tmWeight 700 and the widths a pixel wider).
         font.bold = (font.face.weight as i32) < 700 && weight >= font.face.weight as i32 + 200;
+        font.design = measured::design(db, state, lf, &font.face);
         let upem = font.upem();
         let (ascent, descent) = font.win_metrics();
         // As Windows (measured: scripts/windows-oracle/hfont1181.c, #1181):
@@ -537,9 +538,16 @@ impl Font {
         }
         // Where the font has a VDMX record for the size, Windows takes its
         // em and cell from there.
-        // A stand-in for Segoe UI, Courier New or Times New Roman has theirs (#1083, #1432).
+        // A stand-in for Segoe UI, Courier New, Times New Roman or Microsoft
+        // Sans Serif has theirs (#1083, #1432, #1261).
         let records = measured::cell_records(db, state, lf, &font.face);
-        let record = if let Some(r) = &records { vdmx_pick(r.iter().copied(), height) } else { font.vdmx_record(height) };
+        let record = if let Some(r) = &records {
+            let picked = vdmx_pick(r.iter().copied(), height);
+            // MS Shell Dlg has not every em.
+            picked.and_then(|(ppem, _, _)| r.iter().copied().find(|e| e.0 == measured::shell_dlg_em(&name, ppem)))
+        } else {
+            font.vdmx_record(height)
+        };
         if let Some((ppem, high, low)) = record {
             font.ppem = ppem as f32;
             font.metric = fixed(font.ppem, upem);
@@ -552,11 +560,14 @@ impl Font {
             font.fitted_em = Some(em);
         }
         font.measured = measured::for_logfont(db, state, lf, &font);
-        if let Some(m) = font.measured.as_ref().filter(|_| height < 0) {
-            font.vdmx = Some(m.cell());
+        if let Some(cell) = font.measured.as_ref().filter(|_| height < 0).and_then(|m| m.cell()) {
+            font.vdmx = Some(cell);
         }
         // An em under a pixel and a half is the 2 pixel em (#1282).
         let grown = font.at_least_two_pixels(cell);
+        if grown != small::Grown::No {
+            font.measured = measured::for_logfont(db, state, lf, &font);
+        }
         // (On a scaled DC the width along the page in device pixels,
         // unrounded: lfWidth 10 where a logical unit is two thirds of a
         // pixel is 6.67, an average width of 10 logical units.)
@@ -652,8 +663,16 @@ impl Font {
         self.data.table(b"OS/2").is_some()
     }
 
+    /// The average width (OS/2's), in font units.
+    fn average_units(&self) -> i16 {
+        self.design.map_or_else(|| self.os2(2) as i16, |design| design.average)
+    }
+
     /// The OS/2 Windows ascent and descent (else the hhea ones).
     fn win_metrics(&self) -> (f32, f32) {
+        if let Some(design) = self.design {
+            return design.cell;
+        }
         let (ascent, descent) = (self.os2(74) as f32, self.os2(76) as f32);
         if self.has_os2() && ascent + descent > 0.0 {
             (ascent, descent)
@@ -1057,6 +1076,9 @@ impl Font {
     /// 2022 and 2025, run 50367855888). An edit control's margins come
     /// from them.
     pub fn min_side_bearings(&self) -> (i32, i32) {
+        if let Some(bearings) = self.measured.as_ref().and_then(|m| m.min_side_bearings()) {
+            return bearings;
+        }
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
         (self.sx(hhea(12)), self.sx(hhea(14)))
     }
@@ -1252,7 +1274,7 @@ impl Font {
     /// Kerning pairs of the `kern` table, by character (UTF-16, or the
     /// ANSI code page's), scaled.
     pub fn kerning_pairs(&self, wide: bool) -> Vec<(u16, u16, i32)> {
-        let Some(kern) = self.data.table(b"kern") else { return Vec::new() };
+        let Some(kern) = self.data.table(b"kern").filter(|_| self.has_kern_table()) else { return Vec::new() };
         let mut pairs: Vec<(u16, u16, i16)> = Vec::new();
         if be16(kern, 0) != 0 {
             return Vec::new(); // Apple's version 1 table

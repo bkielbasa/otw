@@ -173,7 +173,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetFontLanguageInfo" => match dc_font(ctx, args[0]).filter(|_| is_truetype(ctx, args[0])) {
             Some((font, attrs)) => {
                 let charset = ctx.shared.borrow().gdi.font(attrs.font).charset;
-                font_language_info(font.data.table(b"kern").is_some(), charset)
+                font_language_info(font.has_kern_table(), charset)
             }
             // A raster font: nothing (the System font on Windows: 0).
             None => 0,
@@ -610,7 +610,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
 /// (`gdi::mixed::DEFAULT_BYTE`), whether a line would link it or not
 /// (Windows, raster1290.c and hfont1270.c, #1290: in MS Sans Serif's
 /// cell of 16 Greek, Cyrillic, CJK, U+2605 and U+FFFD are all 4; U+2022
-/// is its byte 0x95's); in a stand-in for a TrueType font (MS Shell Dlg)
+/// is its byte 0x95's); in a font that is TrueType on Windows (no fonts here)
 /// the advance TextOutW draws it at, from the fonts linked to the face
 /// (a byte the face draws as its default character too, `face_byte`).
 fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<ApiOutcome> {

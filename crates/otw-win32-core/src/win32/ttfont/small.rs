@@ -94,7 +94,7 @@ impl Font {
         self.ppem = LEAST_EM as f32;
         self.metric = (LEAST_EM * 65536.0 / upem + 0.5) as i32;
         self.fitted_em = None;
-        let average = f64::from(self.os2(2) as i16) * asked / upem;
+        let average = f64::from(self.average_units()) * asked / upem;
         if average < 0.5 {
             Grown::Square
         } else {
@@ -109,7 +109,7 @@ impl Font {
         if width == 0.0 || grown == Grown::Square {
             return false;
         }
-        let units = f64::from(self.os2(2) as i16);
+        let units = f64::from(self.average_units());
         if units <= 0.0 {
             return true;
         }

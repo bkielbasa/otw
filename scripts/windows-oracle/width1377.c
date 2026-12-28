@@ -12,12 +12,15 @@
  * GGO_UNHINTED at an em of its units per em) and, for cell heights 6..60,
  * TEXTMETRIC.
  *
- *     cl /nologo /W3 width1377.c gdi32.lib user32.lib
+ *     cl /nologo /W3 width1377.c gdi32.lib user32.lib comctl32.lib
  *     width1377.exe > width1377.txt
  *     width1377.exe dt > width1377-dt.txt
  *     width1377.exe weights > width1377-weights.txt
  *     width1377.exe kern > width1377-kern.txt
  *     width1377.exe cells > width1377-cells.txt   (#1432, see cells())
+ *     width1377.exe 1261 controls > controls.txt  (#1261, see controls())
+ *     width1377.exe 1261 comboex > comboex.txt    (#1261, see comboex())
+ *     width1377.exe 1261 big > big.txt            (#1261, see big())
  *
  * `dt`: per face and em height, DrawTextW's DT_CALCRECT width of the
  * strings and GetTextExtentPoint32W's ("d H: DT/GTE ..."). `weights`: the
@@ -38,6 +41,7 @@
  *   x "TEXT" CX CY SUM
  */
 #include <windows.h>
+#include <commctrl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -67,6 +71,22 @@ static const FACE FACES1432[] = {
 static const FACE *faces = FACES;
 static int nfaces = (int)(sizeof FACES / sizeof FACES[0]);
 static int set1432 = 0;
+/* `width1377.exe 1261 [ROUND]` (#1261): the same rounds of Microsoft Sans
+ * Serif, each style, and MS Shell Dlg, which FontSubstitutes makes it, at
+ * every em height from 6 to 64 and at 72, 80, 96 and 128; and `controls`,
+ * what a dialog and a toolbar make of the font. */
+static const FACE FACES1261[] = {
+    {L"Microsoft Sans Serif", 400, 0}, {L"Microsoft Sans Serif", 700, 0}, {L"Microsoft Sans Serif", 400, 1}, {L"Microsoft Sans Serif", 700, 1},
+    {L"MS Shell Dlg", 400, 0}, {L"MS Shell Dlg", 700, 0},
+};
+static int set1261 = 0;
+
+/* Whether the set is measured at this em height. */
+static int asked(int h) {
+    if (set1261)
+        return h <= 64 || h == 72 || h == 80 || h == 96 || h == 128;
+    return h <= (set1432 ? 64 : 36) || h == 40 || h == 48;
+}
 #define NBLOCKS (int)(sizeof BLOCKS / sizeof BLOCKS[0])
 static const int QUALITIES[] = {0, 3, 4, 5, 6};
 static const wchar_t *TEXTS[] = {
@@ -184,8 +204,8 @@ static void measure(HDC dc, const FACE *face, int height, int quality) {
 static void drawn(HDC dc) {
     for (int f = 0; f < nfaces; f++) {
         printf("font \"%ls\" weight %d italic %d\n", faces[f].face, faces[f].weight, faces[f].italic);
-        for (int h = 6; h <= (set1432 ? 64 : 48); h++) {
-            if (!set1432 && h > 36 && h != 40 && h != 48)
+        for (int h = 6; h <= 128; h++) {
+            if (!asked(h))
                 continue;
             HFONT font = make(&faces[f], -h, 0);
             HGDIOBJ old = SelectObject(dc, font);
@@ -209,7 +229,8 @@ static void drawn(HDC dc) {
  * name and 'a''s advance at an em of 2048). */
 static void weights(HDC dc) {
     static const wchar_t *ALL[] = {L"Segoe UI", L"Tahoma", L"Arial"}, *ALL1432[] = {L"Courier New", L"Times New Roman"};
-    const wchar_t **NAMES = set1432 ? ALL1432 : ALL;
+    static const wchar_t *ALL1261[] = {L"Microsoft Sans Serif", L"MS Shell Dlg"};
+    const wchar_t **NAMES = set1261 ? ALL1261 : set1432 ? ALL1432 : ALL;
     for (int n = 0; n < (set1432 ? 2 : 3); n++)
         for (int italic = 0; italic < 2; italic++)
             for (int w = 100; w <= 900; w += 50) {
@@ -252,8 +273,8 @@ static void kern(HDC dc) {
             printf("k %04X %04X %d\n", design[i].wFirst, design[i].wSecond, design[i].iKernAmount);
         SelectObject(dc, old);
         DeleteObject(font);
-        for (int h = 6; h <= (set1432 ? 64 : 48); h++) {
-            if (!set1432 && h > 36 && h != 40 && h != 48)
+        for (int h = 6; h <= 128; h++) {
+            if (!asked(h))
                 continue;
             font = make(&faces[f], -h, 0);
             old = SelectObject(dc, font);
@@ -432,9 +453,135 @@ static void cells(HDC dc) {
     }
 }
 
+static INT_PTR CALLBACK nothing(HWND dialog, UINT message, WPARAM w, LPARAM l) { return 0; }
+
+/* `big` (#1261): Microsoft Sans Serif's TEXTMETRIC (height, ascent,
+ * descent, internal and external leading, average and greatest width) at
+ * the ems from 1 to 300 and at 2048 ("em E tm ..."), and at the cell
+ * heights from 1 to 340 ("cell H tm ..."). */
+static void big(HDC dc) {
+    FACE face = {L"Microsoft Sans Serif", 400, 0};
+    for (int h = -2048; h <= 340; h++) {
+        TEXTMETRICW tm;
+        if (h == 0 || (h > -2048 && h < -300))
+            continue;
+        HFONT font = make(&face, h, 0);
+        HGDIOBJ old = SelectObject(dc, font);
+        GetTextMetricsW(dc, &tm);
+        printf("%s %d tm %ld %ld %ld %ld %ld %ld %ld\n", h < 0 ? "em" : "cell", abs(h), tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading,
+               tm.tmExternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth);
+        DeleteObject(SelectObject(dc, old));
+    }
+}
+
+/* `comboex` (#1261): a ComboBoxEx32's field (CB_GETITEMHEIGHT -1; comctl32
+ * version 5) in a font of each em: "ex "FACE": EM:tmHeight:FIELD ...". */
+static void comboex(HDC dc) {
+    static const wchar_t *NAMES[] = {L"MS Shell Dlg", L"Microsoft Sans Serif", L"Segoe UI", L"Tahoma", L"System"};
+    INITCOMMONCONTROLSEX init = {sizeof init, ICC_USEREX_CLASSES};
+    InitCommonControlsEx(&init);
+    for (int n = 0; n < 5; n++) {
+        HWND ex = CreateWindowExW(0, WC_COMBOBOXEXW, L"", WS_POPUP | CBS_DROPDOWNLIST, 0, 0, 200, 200, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        printf("ex \"%ls\":", NAMES[n]);
+        for (int h = 6; h <= 48; h++) {
+            FACE face = {NAMES[n], 400, 0};
+            HFONT font = make(&face, -h, 0);
+            TEXTMETRICW tm;
+            HGDIOBJ old = SelectObject(dc, font);
+            GetTextMetricsW(dc, &tm);
+            SelectObject(dc, old);
+            SendMessageW(ex, WM_SETFONT, (WPARAM)font, 0);
+            printf(" %d:%ld:%d", h, tm.tmHeight, (int)SendMessageW(ex, CB_GETITEMHEIGHT, (WPARAM)-1, 0));
+        }
+        printf("\n");
+        DestroyWindow(ex);
+    }
+}
+
+/* `controls` (#1261): in MS Shell Dlg, Microsoft Sans Serif and MS Sans
+ * Serif at the ems 8 points are at 100, 125 and 150 % (11, 13, 16; as 8,
+ * 10 and 12 points at 96 dpi):
+ *   units "FACE" POINTS: em H, what MapDialogRect makes of 400 x 800 units
+ *     (a hundred base units each way) in a DS_SETFONT dialog
+ *   bar "FACE" EM style S: TB_GETITEMRECT of "First", "Second"
+ *     (I_IMAGENONE, BTNS_AUTOSIZE) with bitmaps 0 x 0, comctl32 version 5
+ *   edit "FACE" EM: EM_GETMARGINS after WM_SETFONT and EM_SETMARGINS
+ *     EC_USEFONTINFO */
+static void controls(HDC dc) {
+    static const wchar_t *NAMES[] = {L"MS Shell Dlg", L"Microsoft Sans Serif", L"MS Sans Serif"};
+    static const int POINTS[] = {8, 10, 12};
+    INITCOMMONCONTROLSEX init = {sizeof init, ICC_BAR_CLASSES};
+    InitCommonControlsEx(&init);
+    for (int n = 0; n < 3; n++)
+        for (int p = 0; p < 3; p++) {
+            static DWORD room[64];
+            memset(room, 0, sizeof room);
+            DLGTEMPLATE *t = (DLGTEMPLATE *)room;
+            t->style = DS_SETFONT | WS_POPUP;
+            t->cx = t->cy = 100;
+            WORD *w = (WORD *)(t + 1);
+            w += 3; /* no menu, the dialog class, no title */
+            *w++ = (WORD)POINTS[p];
+            wcscpy((wchar_t *)w, NAMES[n]);
+            HWND dialog = CreateDialogIndirectParamW(GetModuleHandleW(NULL), t, NULL, nothing, 0);
+            RECT r = {0, 0, 400, 800};
+            MapDialogRect(dialog, &r);
+            LOGFONTW lf = {0};
+            GetObjectW((HFONT)SendMessageW(dialog, WM_GETFONT, 0, 0), sizeof lf, &lf);
+            printf("units \"%ls\" %d: em %ld, %ld %ld\n", NAMES[n], POINTS[p], lf.lfHeight, r.right, r.bottom);
+            FACE face = {NAMES[n], 400, 0};
+            int em = -MulDiv(POINTS[p], 96, 72);
+            HFONT font = make(&face, em, 0);
+            for (int list = 0; list < 2; list++) {
+                HWND bar = CreateWindowExW(0, TOOLBARCLASSNAMEW, L"", WS_CHILD | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | (list ? TBSTYLE_LIST : 0), 0, 0, 300, 40,
+                                           dialog, NULL, GetModuleHandleW(NULL), NULL);
+                SendMessageW(bar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+                SendMessageW(bar, WM_SETFONT, (WPARAM)font, 0);
+                SendMessageW(bar, TB_SETBITMAPSIZE, 0, 0);
+                TBBUTTON b[2] = {{I_IMAGENONE, 1, TBSTATE_ENABLED, BTNS_AUTOSIZE}, {I_IMAGENONE, 2, TBSTATE_ENABLED, BTNS_AUTOSIZE}};
+                b[0].iString = (INT_PTR)L"First";
+                b[1].iString = (INT_PTR)L"Second";
+                SendMessageW(bar, TB_ADDBUTTONSW, 2, (LPARAM)b);
+                RECT one = {0}, two = {0};
+                SendMessageW(bar, TB_GETITEMRECT, 0, (LPARAM)&one);
+                SendMessageW(bar, TB_GETITEMRECT, 1, (LPARAM)&two);
+                printf("bar \"%ls\" %d list %d: %ld,%ld..%ld,%ld %ld,%ld..%ld,%ld\n", NAMES[n], em, list, one.left, one.top, one.right, one.bottom, two.left, two.top,
+                       two.right, two.bottom);
+                DestroyWindow(bar);
+            }
+            HWND edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD, 0, 0, 200, 40, dialog, NULL, GetModuleHandleW(NULL), NULL);
+            SendMessageW(edit, WM_SETFONT, (WPARAM)font, 0);
+            DWORD first = (DWORD)SendMessageW(edit, EM_GETMARGINS, 0, 0);
+            SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(EC_USEFONTINFO, EC_USEFONTINFO));
+            DWORD second = (DWORD)SendMessageW(edit, EM_GETMARGINS, 0, 0);
+            printf("edit \"%ls\" %d: %d %d then %d %d\n", NAMES[n], em, LOWORD(first), HIWORD(first), LOWORD(second), HIWORD(second));
+            DestroyWindow(dialog);
+            DeleteObject(font);
+        }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
+    if (argc > 1 && !strcmp(argv[1], "1261")) {
+        faces = FACES1261;
+        nfaces = (int)(sizeof FACES1261 / sizeof FACES1261[0]);
+        set1432 = set1261 = 1;
+        argc--;
+        argv++;
+    }
+    if (argc > 1 && !strcmp(argv[1], "big")) {
+        big(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "comboex")) {
+        comboex(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "controls")) {
+        controls(dc);
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "1432")) {
         faces = FACES1432;
         nfaces = (int)(sizeof FACES1432 / sizeof FACES1432[0]);
@@ -491,8 +638,8 @@ int main(int argc, char **argv) {
             SelectObject(dc, old);
             DeleteObject(font);
         }
-        for (int h = 6; h <= (set1432 ? 64 : 48); h++) {
-            if (!set1432 && h > 36 && h != 40 && h != 48)
+        for (int h = 6; h <= 128; h++) {
+            if (!asked(h))
                 continue;
             for (int q = 0; q < (int)(sizeof QUALITIES / sizeof QUALITIES[0]); q++)
                 measure(dc, &faces[f], -h, QUALITIES[q]);

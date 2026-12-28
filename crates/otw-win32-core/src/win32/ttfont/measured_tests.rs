@@ -23,6 +23,9 @@ use crate::{
 
 const WINDOWS: &str = include_str!("testdata/width1377-windows.txt");
 const WINDOWS1432: &str = include_str!("testdata/width1432-windows.txt");
+/// Microsoft Sans Serif in its four styles and MS Shell Dlg (#1261, run
+/// 52391317710), at lfHeight -6..-64, -72, -80, -96 and -128.
+const WINDOWS1261: &str = include_str!("testdata/width1261-windows.txt");
 
 /// The probe's strings (`x` lines, by number).
 const TEXTS: [&str; 7] = [
@@ -51,9 +54,9 @@ fn numbers(text: &str) -> Vec<i32> {
     text.split_whitespace().map(|n| n.parse().unwrap()).collect()
 }
 
-/// The faces of both files.
+/// The faces of the three files.
 fn asked() -> Vec<Asked> {
-    [WINDOWS, WINDOWS1432].into_iter().flat_map(asked_in).collect()
+    [WINDOWS, WINDOWS1432, WINDOWS1261].into_iter().flat_map(asked_in).collect()
 }
 
 fn asked_in(windows: &str) -> Vec<Asked> {
@@ -101,7 +104,7 @@ fn realized(face: &Asked, height: i32) -> Option<Font> {
     let font = Font::realize(&State::default(), &logfont(&face.face, height, face.weight, face.italic))?;
     let want = match face.face.as_str() {
         "Tahoma" => "Tahoma",
-        "Arial" => "Liberation Sans",
+        "Arial" | "Microsoft Sans Serif" | "MS Shell Dlg" => "Liberation Sans",
         "Courier New" => "Liberation Mono",
         "Times New Roman" => "Liberation Serif",
         _ => "Selawik",
@@ -187,8 +190,8 @@ fn widths_and_cells_are_windows_over_the_stand_ins() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    // (Every face at every em height: 12 faces, 33 heights; 8, 59.)
-    assert_eq!((widths, cells), (71928, 868));
+    // (Every face at every em height: 12 faces, 33 heights; 8, 59; 6, 63.)
+    assert_eq!((widths, cells), (110268, 1246));
 }
 
 fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
@@ -293,5 +296,5 @@ fn extents_widths_and_abc_sums_agree_with_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!((compared, drawn, kerned), (5812, 4686, 1126));
+    assert_eq!((compared, drawn, kerned), (8458, 7332, 1126));
 }

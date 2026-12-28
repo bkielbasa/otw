@@ -27,6 +27,16 @@ Courier New and Times New Roman (#1432, `width1377.exe 1432`, its main,
 `dt`, `pairs` and `pairs greek` rounds as the four more arguments): the
 same, at every em from 6 to 64, in files of their own (FACES1432).
 
+Microsoft Sans Serif (#1261, `width1377.exe 1261`, all its rounds but
+`cells`, as main.txt, dt.txt, weights.txt, pairs.txt, greek.txt,
+controls.txt, comboex.txt and big.txt in a folder): the one face it is, over Liberation Sans, at
+every em from 6 to 64 and at 72, 80, 96 and 128, and checks of what
+`measured.rs` makes of it: bold, italic and MS Shell Dlg.
+
+usage: scripts/gen-measured-widths.py 1261 FOLDER
+  writes measured_data_sans.rs, testdata/width1261-windows.txt and big1261-windows.txt, and the
+  `controls` and `comboex` lines in crates/otw-win32-core/src/win32/controls/testdata/ and
+  crates/otw-win32-comctl/src/win32/testdata/controls1261-windows.txt
 usage: scripts/gen-measured-widths.py RAW.txt RAW-dt.txt RAW-pairs.txt RAW-greek.txt
          [RAW1432.txt RAW1432-dt.txt RAW1432-pairs.txt RAW1432-greek.txt]
   writes crates/otw-win32-core/src/win32/ttfont/measured_data.rs,
@@ -83,6 +93,22 @@ KEPT1432 = os.path.join(ROOT, 'crates/otw-win32-core/src/win32/ttfont/testdata/w
 # The heights whose widths the kept test data has (all heights' TEXTMETRIC
 # and extents are kept).
 KEPT_WIDTHS = (-11, -12, -16, -20)
+# Microsoft Sans Serif (#1261): one face, which Windows slants and
+# emboldens; Liberation Sans has 90 of its 95 ASCII design advances (Wine's
+# Tahoma, which stood in for it before, none).
+FACES1261 = [('"Microsoft Sans Serif" weight 400 italic 0', 'Microsoft Sans Serif', False, False, 'LiberationSans-Regular.ttf')]
+RUN1261 = '52391317710'
+KEPT1261 = os.path.join(ROOT, 'crates/otw-win32-core/src/win32/ttfont/testdata/width1261-windows.txt')
+RUN_BIG1261 = '52399516842'
+KEPT_BIG1261 = os.path.join(ROOT, 'crates/otw-win32-core/src/win32/ttfont/testdata/big1261-windows.txt')
+# (8 points at 100, 125 and 150 %, the em MS Shell Dlg has none of, and one
+# where bold's narrow letters are not a pixel wider.)
+KEPT_WIDTHS1261 = (-11, -12, -13, -16, -53)
+CONTROLS1261 = [
+    ('controls', RUN1261, ('units', 'edit'), os.path.join(ROOT, 'crates/otw-win32-core/src/win32/controls/testdata/controls1261-windows.txt')),
+    ('controls', RUN1261, ('bar',), os.path.join(ROOT, 'crates/otw-win32-comctl/src/win32/testdata/controls1261-windows.txt')),
+    ('comboex', '52398119263', ('ex',), os.path.join(ROOT, 'crates/otw-win32-core/src/win32/controls/testdata/comboex1261-windows.txt')),
+]
 
 
 def parse(path):
@@ -219,9 +245,12 @@ def build(faces, measured, face_list):
                 w = f['w'][h][cp]
                 d = f['design'][cp]
                 delta = w - (d * ppem * 2 + upem) // (2 * upem)
-                if delta:
-                    assert -8 <= delta <= 7, (key, h, cp, delta)
-                    deltas.append(index[cp] << 4 | (delta + 8))
+                # (More than an entry holds: Microsoft Sans Serif's '~' at an
+                # em of 40 is 10 less. Two entries, which add up.)
+                while delta:
+                    part = max(-8, min(7, delta))
+                    deltas.append(index[cp] << 4 | (part + 8))
+                    delta -= part
             total += len(deltas)
             sizes.append((ppem, ascent, descent, external, average, maximum, deltas))
         kern = kerning(measured, key, cps, upem)
@@ -280,16 +309,16 @@ def kern_source(out, head):
     return src
 
 
-def keep(path, head, faces, dt):
+def keep(path, head, faces, dt, widths=KEPT_WIDTHS):
     """The replay's lines: every face's font and cell lines, each height's
-    TEXTMETRIC and extents, the widths at KEPT_WIDTHS, DrawText's lines."""
+    TEXTMETRIC and extents, the widths at `widths`, DrawText's lines."""
     kept = list(head)
     for key, f in faces.items():
         kept.append(f['line'])
         kept.extend(f['cell'])
         for h in sorted(f['tm'], reverse=True):
             kept.append(f['tm'][h][0])
-            if h in KEPT_WIDTHS:
+            if h in widths:
                 kept.extend(f['wl'][h])
             kept.extend(f['x'][h])
     for line in open(dt, encoding='utf-8'):
@@ -301,7 +330,116 @@ def keep(path, head, faces, dt):
     open(path, 'w').write('\n'.join(kept) + '\n')
 
 
+def big_source(path, main):
+    """`big`: DESIGN, CELLS and the replay's lines, the ems and cell heights
+    the main round has not; every em the main round has is the same there."""
+    tms = {}
+    for line in open(path, encoding='utf-8'):
+        kind, height, _, *tm = line.split()
+        tms[kind, int(height)] = [int(n) for n in tm]
+    for h, (_, tm) in main['tm'].items():
+        assert tms['em', -h] == tm[:7], (h, tm)
+    _, ascent, descent, _, external, average, greatest = tms['em', 2048]
+    # The average and greatest widths are those scaled at every em, and
+    # there is no external leading; so are the cells but by a table's or two
+    # pixels, and exactly from an em of 256.
+    scaled = lambda units, em: (units * em * 2 + 2048) // 4096
+    for em in range(2, 301):
+        tm = tms['em', em]
+        assert tm[4:] == [external, scaled(average, em), scaled(greatest, em)] and external == 0, (em, tm)
+        assert 8 <= em <= 255 or tm[1:3] == [scaled(ascent, em), scaled(descent, em)], (em, tm)
+    with open(KEPT_BIG1261, 'w') as kept:
+        kept.write('# scripts/windows-oracle/width1377.c 1261 big on Windows Server 2025 (run %s): Microsoft Sans Serif;\n' % RUN_BIG1261)
+        kept.write('# the ems and cell heights width1261-windows.txt has not, kept by scripts/gen-measured-widths.py.\n')
+        for (kind, height), tm in tms.items():
+            if height < 6 or height > (64 if kind == 'em' else 60):
+                kept.write('%s %d tm %s\n' % (kind, height, ' '.join(map(str, tm))))
+    src = [
+        "/// TEXTMETRIC's ascent, descent, average and greatest width at an em of",
+        '/// 2048 pixels, its units per em (`width1377.exe 1261 big`, run %s).' % RUN_BIG1261,
+        'pub(super) const DESIGN: Design = Design { cell: (%d.0, %d.0), average: %d, greatest: %d.0 };' % (ascent, descent, average, greatest),
+        '',
+        "/// TEXTMETRIC's ascent and descent at each em from 8 to 255 (the same",
+        '/// run); the design ones scaled and rounded at every other.',
+        '#[rustfmt::skip]',
+        'pub(super) const CELLS: [(u8, u8); 248] = [',
+    ]
+    cells = ['(%d, %d)' % tuple(tms['em', em][1:3]) for em in range(8, 256)]
+    src += ['    %s,' % ', '.join(cells[at:at + 12]) for at in range(0, len(cells), 12)]
+    return src + ['];', '']
+
+
+def main1261(folder):
+    """Microsoft Sans Serif's file and the replays' lines (#1261)."""
+    at = lambda name: os.path.join(folder, name)
+    faces = parse(at('main.txt'))
+    regular = faces[FACES1261[0][0]]
+    # What measured.rs makes of the one face: italic is the same widths and
+    # cells; from 600 it is a pixel wider, but i, j, l and the letters built
+    # on them (467 units, not U+0457) at three ems, which are the design's.
+    narrow = {cp for cp, d in regular['design'].items() if d == 467 and cp != 0x0457}
+    for key, f in faces.items():
+        if 'Microsoft Sans Serif' not in key:
+            continue
+        bold = 'weight 700' in key
+        for h, widths in regular['w'].items():
+            tm = list(regular['tm'][h][1])
+            if bold:
+                tm[5] += 1
+                tm[6] += 1
+            assert f['tm'][h][1] == tm, (key, h)
+            for cp, w in widths.items():
+                if bold and w:
+                    w = (467 * -h * 2 + 2048) // 4096 if h in (-53, -60, -128) and cp in narrow else w + 1
+                assert f['w'][h][cp] == w, (key, h, cp)
+    # MS Shell Dlg is it, at the ems of 11 for 9 to 12 and of 13 for 13 to 15.
+    for weight in (400, 700):
+        shell, sans = (faces['"%s" weight %d italic 0' % (name, weight)] for name in ('MS Shell Dlg', 'Microsoft Sans Serif'))
+        for h in shell['w']:
+            em = -11 if -12 <= h <= -9 else -13 if -15 <= h <= -13 else h
+            assert (shell['w'][h], shell['tm'][h][1]) == (sans['w'][em], sans['tm'][em][1]), (weight, h)
+    # No pair is kerned.
+    assert not any(line.startswith('p ') for name in ('pairs.txt', 'greek.txt') for line in open(at(name), encoding='utf-8'))
+
+    out, total = build(faces, {}, FACES1261)
+    src = [
+        '//! Advance widths and cells GDI gives Microsoft Sans Serif (#1261):',
+        '//! generated by scripts/gen-measured-widths.py; do not edit by hand.',
+        '//!',
+        "//! Measured numbers only, as `measured_data`'s: GetCharWidth32W,",
+        "//! TEXTMETRICW and the face's design advances (GetGlyphOutlineW,",
+        '//! GGO_METRICS | GGO_UNHINTED at an em of its units per em) as',
+        '//! scripts/windows-oracle/width1377.c (`width1377.exe 1261`) printed them',
+        '//! on Windows Server 2025 (10.0.26100, 96 dpi; run %s). The' % RUN1261,
+        "//! face is Microsoft's font; no part of the font itself is here: no font",
+        '//! file, outline, bitmap, name or table of the font. Kept: the characters',
+        "//! of the blocks `measured_data` has that both the face and Liberation Sans,",
+        '//! standing in for it in OTW, have; per size (an em of 6 to 64, 72, 80, 96',
+        "//! and 128 pixels) TEXTMETRIC's ascent and descent, the external leading,",
+        '//! the average and greatest widths, and the widths that are not the design',
+        '//! advance scaled and rounded, each as (index << 4 | width - scaled + 8),',
+        "//! the index into the face's characters (`runs`, ascending).",
+        '//!',
+        '//! DrawTextW does not kern it (the `pairs` rounds: no pair of characters',
+        '//! at any em is other than its two widths).',
+        '',
+        'use super::{Design, MeasuredFace as F, MeasuredSize as S};',
+        '',
+    ] + big_source(at('big.txt'), faces[FACES1261[0][0]]) + faces_source(out, lambda at, kern: '&[]')
+    write(os.path.join(os.path.dirname(OUT), 'measured_data_sans.rs'), src)
+    head = '# scripts/windows-oracle/width1377.c 1261%s on Windows Server 2025 (run %s)%s'
+    keep(KEPT1261, [head % ('', RUN1261, ', lfQuality DEFAULT'), '# (the other qualities measure the same); trimmed by scripts/gen-measured-widths.py.'],
+         faces, at('dt.txt'), KEPT_WIDTHS1261)
+    for name, run, words, path in CONTROLS1261:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        lines = [line.rstrip() for line in open(at(name + '.txt'), encoding='utf-8') if line.split(' ')[0] in words]
+        open(path, 'w').write('\n'.join([head % (' ' + name, run, '; kept by scripts/gen-measured-widths.py.')] + lines) + '\n')
+    print('Microsoft Sans Serif: characters %d, widths kept %d' % (len(out[0][5]), total), file=sys.stderr)
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '1261':
+        return main1261(sys.argv[2])
     if len(sys.argv) not in (5, 9):
         sys.exit(__doc__)
     raw, dt = sys.argv[1], sys.argv[2]

@@ -338,7 +338,7 @@ pub(super) fn label_face() -> &'static crate::win32::gfx::FontFace {
 /// as Wine's TOOLBAR_SetFont and REBAR_SetFont keep it, else the GUI
 /// face. A TrueType font is measured as GetTextExtentPoint32W measures it
 /// and drawn as ExtTextOutW draws it (on the paint DC, `draw_on_dc`); a
-/// raster one (MS Sans Serif, MS Shell Dlg) in OTW's bitmap face, with
+/// raster one (MS Sans Serif) in OTW's bitmap face, with
 /// what that face lacks linked.
 #[derive(Clone, Copy)]
 pub(crate) enum LabelFont {

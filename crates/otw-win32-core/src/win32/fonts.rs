@@ -501,7 +501,9 @@ pub const ALIASES: &[(&str, &[&str])] = &[
     // Wine's Tahoma has Tahoma's metrics; it is "Tahoma" itself, so this
     // is for hosts without it.
     ("Tahoma", &["DejaVu Sans", "Noto Sans", "Liberation Sans"]),
-    ("Microsoft Sans Serif", &["Tahoma", "Liberation Sans", "DejaVu Sans", "Noto Sans"]),
+    // 90 of the 95 ASCII advance widths are Microsoft Sans Serif's (Wine's
+    // Tahoma has none of them: width1377.c round 1261, #1261).
+    ("Microsoft Sans Serif", &["Liberation Sans", "Tahoma", "DejaVu Sans", "Noto Sans"]),
     // Advance widths as Windows' (Georgia's; Consolas' 0.55 em), line
     // spacing not.
     ("Georgia", &["Gelasio", "DejaVu Serif", "Noto Serif", "Liberation Serif"]),
@@ -1961,7 +1963,7 @@ mod tests {
         assert_eq!(found(&db, "Segoe UI Semilight"), ["Selawik Semilight"]);
         // Inconsolata SemiExpanded, with its bold (a Windows family of its own).
         assert_eq!(found(&db, "Consolas"), ["Inconsolata SemiExpanded", "Inconsolata SemiExpanded Bold"]);
-        assert_eq!(found(&db, "Microsoft Sans Serif"), ["Tahoma", "Tahoma Bold"]);
+        assert_eq!(found(&db, "Microsoft Sans Serif"), ["Liberation Sans"], "its advances (#1261)");
         assert_eq!(found(&db, "Verdana"), ["DejaVu Sans"]);
         assert_eq!(found(&db, "Lucida Console"), ["DejaVu Sans Mono"]);
         assert_eq!(found(&db, "Segoe UI Emoji"), ["Noto Emoji Regular"]);
@@ -1987,7 +1989,7 @@ mod tests {
         assert_eq!(substitute("Calibri"), "Calibri");
         let db = db_of(the_set());
         assert_eq!(found(&db, "MS Shell Dlg 2"), ["Tahoma", "Tahoma Bold"]);
-        assert_eq!(found(&db, "MS Shell Dlg"), ["Tahoma", "Tahoma Bold"]);
+        assert_eq!(found(&db, "MS Shell Dlg"), ["Liberation Sans"]);
         assert_eq!(found(&db, "Helvetica"), ["Liberation Sans"]);
         assert_eq!(found(&db, "Courier"), ["Liberation Mono"]);
     }

@@ -157,8 +157,7 @@ fn get_text_face_answers_the_mapped_font() {
 
 /// None of them is one of Windows' raster fonts: GDI draws them as
 /// TrueType (`names_truetype`) when there are TrueType fonts, where the
-/// raster names keep OTW's bitmap faces. (MS Shell Dlg is TrueType on
-/// Windows too, but keeps them: `BITMAP_STAND_INS`.)
+/// raster names keep OTW's bitmap faces. MS Shell Dlg is TrueType too.
 #[test]
 fn no_name_and_the_vector_fonts_are_truetype() {
     let db = fonts::db();
@@ -166,8 +165,7 @@ fn no_name_and_the_vector_fonts_are_truetype() {
     for line in measured().iter().filter(|l| l.name.starts_with("MS Shell")) {
         assert!(line.tm[7] & TRUETYPE != 0, "Windows: MS Shell Dlg is TrueType");
     }
-    assert!(!names_truetype(db, &state, &logfont("MS Shell Dlg", 0, 0, 1)));
-    for name in ["", "No Such Font 1252", "Modern", "Roman", "Script", "  "] {
+    for name in ["", "No Such Font 1252", "Modern", "Roman", "Script", "  ", "MS Shell Dlg", "Microsoft Sans Serif"] {
         assert_eq!(names_truetype(db, &state, &logfont(name, 0, 0, 1)), !db.faces.is_empty(), "{name:?}");
     }
     for name in crate::win32::gdi::RASTER_FACES {
@@ -208,14 +206,30 @@ fn they_scale_as_truetype_fonts() {
     }
 }
 
-/// DEFAULT_GUI_FONT (MS Shell Dlg -11) keeps the bitmap face, which has
-/// Windows' advances (`BITMAP_STAND_INS`), and its own name.
+/// MS Shell Dlg (DEFAULT_GUI_FONT's name) is TrueType with Windows' whole
+/// TEXTMETRIC at every charset and height (#1261), Microsoft Sans Serif's;
+/// the stock font too, by its own name.
 #[test]
-fn the_default_gui_font_keeps_the_bitmap_face() {
+fn ms_shell_dlg_is_truetype_with_microsoft_sans_serifs_metrics() {
     let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for line in measured().iter().filter(|l| l.name.starts_with("MS Shell")) {
+        let hdc = dc(&ctx, &mut memory, &line.name, line.height, line.pitch, line.charset);
+        assert!(is_truetype(&ctx, hdc));
+        let (font, _) = dc_font(&ctx, hdc).unwrap();
+        let tm = font.text_metrics();
+        let ours = [tm.height, tm.ascent, tm.descent, tm.internal_leading, tm.external_leading, tm.average_width, tm.max_width, i32::from(tm.pitch_and_family), i32::from(tm.charset)];
+        if ours[..] != line.tm[..] {
+            wrong.push(format!("charset {} height {}: {ours:?} for {:?}", line.charset, line.height, line.tm));
+        }
+        checked += 1;
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(checked, 19 * 4);
     let hdc = call(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
     let font = call(&ctx, &mut memory, "GetStockObject", &[17]);
     call(&ctx, &mut memory, "SelectObject", &[hdc, font]);
     assert_eq!(text_face(&ctx, &mut memory, hdc), "MS Shell Dlg");
-    assert!(!is_truetype(&ctx, hdc));
+    assert!(is_truetype(&ctx, hdc));
 }

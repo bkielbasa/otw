@@ -36,12 +36,12 @@ outline, and of a CFF2 variable font the default instance is drawn.
 
 | Font | Version | Stands in for | Why | License |
 |---|---|---|---|---|
-| Liberation Sans, Serif, Mono (4 styles each) | 2.1.5 | Arial, Times New Roman, Courier New (and Helvetica, Times, Courier) | Metric-compatible: every advance width is Arial's, Times New Roman's, Courier New's. | OFL-1.1 |
+| Liberation Sans, Serif, Mono (4 styles each) | 2.1.5 | Arial, Times New Roman, Courier New (and Helvetica, Times, Courier); Sans: Microsoft Sans Serif, MS Shell Dlg, MS Sans Serif where not a raster font | Metric-compatible: every advance width is Arial's, Times New Roman's, Courier New's; 90 of the 95 ASCII ones are Microsoft Sans Serif's too (Tahoma has none of them), and GDI takes the rest, the hinted widths and the cells from a table measured on Windows (`ttfont/measured_data_sans.rs`, #1261). | OFL-1.1 |
 | Carlito (4 styles) | 1.104 | Calibri, Calibri Light | Metric-compatible with Calibri (Office's default since 2007). | OFL-1.1 |
 | Caladea (4 styles) | 1.001 | Cambria, Cambria Math | Metric-compatible with Cambria. | OFL-1.1 |
 | Gelasio (4 styles) | 1.008 | Georgia | Georgia's advance widths; its line spacing is taller (Windows ascent + descent 1.66 em). | OFL-1.1 |
 | Selawik (Regular, Bold, Light, Semilight, Semibold) | 1.01 | Segoe UI, Segoe UI Light/Semilight/Semibold/Black | Microsoft's own open stand-in for Segoe UI, with its metrics (Windows ascent 2210, descent 514 of 2048). Latin only. | OFL-1.1 |
-| Tahoma, Tahoma Bold (Wine's) | wine-10.0 | Tahoma, MS Shell Dlg 2, Microsoft Sans Serif, MS Shell Dlg, MS Sans Serif | Wine made it with Tahoma's metrics (Windows ascent 2049 and descent 423 of 2048); Tahoma is the dialog font of Windows 2000 and later. | LGPL-2.1-or-later (based on Bitstream Vera) |
+| Tahoma, Tahoma Bold (Wine's) | wine-10.0 | Tahoma, MS Shell Dlg 2 | Wine made it with Tahoma's metrics (Windows ascent 2049 and descent 423 of 2048); Tahoma is the dialog font of Windows 2000 and later. | LGPL-2.1-or-later (based on Bitstream Vera) |
 | Symbol (Wine's) | wine-10.0 | Symbol | The same characters at the same codes (U+F020-U+F0FF, symbol cmap): a program writing "a" in Symbol gets alpha. | LGPL-2.1-or-later |
 | Wingdings (Wine's) | wine-10.0 | Wingdings | Same codes as Windows'; 49 of its 224 glyphs, the ones programs use most: bullets, check marks and boxes, arrows. | LGPL-2.1-or-later |
 | Inconsolata SemiExpanded, Bold | 3.000 | Consolas | The closest free monospace: its advance is 0.550 em, Consolas' 0.550 (1126/2048). Not metric-compatible: its Windows line (GDI's cell) is 1.46 em; DirectWrite uses its typographic line, 1.05 em. Static instances of the variable font. | OFL-1.1 |
@@ -144,8 +144,12 @@ status and message fonts, and `SPI_GETICONTITLELOGFONT` and a theme's
 `GetThemeSysFont` the same; Selawik draws it. `GetStockObject(DEFAULT_GUI_FONT)`
 is still "MS Shell Dlg" 8, which FontSubstitutes makes Microsoft Sans
 Serif (GDI+ gives that family for it, so the .NET Framework's WinForms
-default font is Microsoft Sans Serif 8.25 as on Windows); GDI draws it, as
-the other raster names, with OTW's bitmap face. Since Vista a .NET 8 WinForms
+default font is Microsoft Sans Serif 8.25 as on Windows). GDI draws it with
+Liberation Sans, at Windows' advances and text metrics, so it grows with the
+display setting: 11, 13 and 16 pixels per em at 100, 125 and 150 % (#1261).
+Asked for as "MS Shell Dlg" the font has, as on Windows, no other ems between
+9 and 15 than 11 and 13; "Microsoft Sans Serif" has them all. It is one face:
+bold is it emboldened, italic it slanted. Since Vista a .NET 8 WinForms
 program's controls (`SystemFonts.MessageBoxFont`) and a Qt program's
 widgets take the message font: Segoe UI.
 
@@ -163,7 +167,7 @@ uses. A template's point size is an em of MulDiv(points, 96, 72) pixels;
 |---|---|---|---|
 | DS_SHELLFONT, "MS Shell Dlg" 8 | MS Shell Dlg 2 = Tahoma | Wine's Tahoma | 6 x 13, as Windows' Tahoma 8 |
 | "Tahoma" 8 | Tahoma | Wine's Tahoma | 6 x 13 |
-| DS_SETFONT, "MS Shell Dlg" 8 | Microsoft Sans Serif | Wine's MS Sans Serif 8 | 6 x 13 |
+| DS_SETFONT, "MS Shell Dlg" 8 | Microsoft Sans Serif | Liberation Sans, Microsoft Sans Serif's widths | 6 x 13 |
 | "MS Sans Serif" 8 | MS Sans Serif | Wine's MS Sans Serif 8 | 6 x 13 |
 | "Segoe UI" 9 | Segoe UI | Selawik | 7 x 16 |
 | no DS_SETFONT | System | Wine's System (controls too) | 8 x 16, as GetDialogBaseUnits |
@@ -174,8 +178,8 @@ on Windows 10; Microsoft: "Using MS Shell Dlg and MS Shell Dlg 2"). Wine's
 Tahoma has Tahoma's vertical metrics and an average letter width that
 rounds to Tahoma's, so such a dialog is the size it is on Windows.
 
-The raster MS Sans Serif 8 (and "MS Shell Dlg", DEFAULT_GUI_FONT and
-every other raster name at a 13-pixel cell) is drawn with OTW's bitmap
+The raster MS Sans Serif 8 (and every other raster name at a 13-pixel
+cell) is drawn with OTW's bitmap
 face (`binaries/fonts/OTWSANS.FNT`), whose 13-pixel faces are Wine's MS
 Sans Serif 8 (`sserife.fon`, LGPL-2.1-or-later, `binaries/fonts/LICENSE.Wine`):
 Wine's own glyphs with the advance widths of Windows' (13 pixels, ascent
@@ -236,8 +240,8 @@ order that has each:
 Droid Sans Fallback's three Hangul syllables are passed over, so a Korean
 word is drawn in one font. GDI uses the chain for text by character in a
 TrueType font (TextOutW, ExtTextOutW, DrawTextW and the text extents). Wide
-text in one of OTW's bitmap faces (the stock System font, MS Sans Serif, MS
-Shell Dlg) keeps the face for every character it has, pixel for pixel, and
+text in one of OTW's bitmap faces (the stock System font, MS Sans Serif)
+keeps the face for every character it has, pixel for pixel, and
 takes the others one by one from DejaVu Sans, sized to the face's cell and
 set on its baseline, then from the fonts linked to it (#708,
 `crates/otw-win32-core/src/win32/gdi/mixed.rs`); GetTextExtentPoint32W,

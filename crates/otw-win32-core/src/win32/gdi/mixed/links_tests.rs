@@ -432,8 +432,7 @@ fn the_undefined_bytes_draw_nothing_at_the_default_width() {
 /// Where Windows links whatever the line: DrawTextW (USER's) of
 /// "Ab αβγ cd" in System is not the default characters' width
 /// (Windows: 64 for GetTextExtentPoint32W's 51), and MS Shell Dlg, a
-/// TrueType font on Windows that OTW draws in its bitmap face, links
-/// Greek; Terminal never links ("Ab 漢 cd": the han character the
+/// TrueType font, has Greek; Terminal never links ("Ab 漢 cd": the han character the
 /// default character).
 #[test]
 fn draw_text_and_truetype_stand_ins_link_and_terminal_never() {
@@ -455,9 +454,8 @@ fn draw_text_and_truetype_stand_ins_link_and_terminal_never() {
     let (dc, _) = dc_with(&ctx, &mut memory, "MS Shell Dlg", 0);
     let widths = char_widths(&ctx, &mut memory, dc, "\u{3B1}");
     let (exex, _) = extents(&ctx, &mut memory, dc, "\u{3B1}\u{3B2}");
-    let face = gdi::LogFont { face: b"MS Shell Dlg".to_vec(), ..logfont("", 1, 0) }.face();
-    assert_eq!(exex[0], widths[0]);
-    assert_ne!(widths[0], face.advance(DEFAULT_BYTE));
+    // (Microsoft Sans Serif's own at an em of 16, width1377.c round 1261.)
+    assert_eq!((widths[0], &exex[..2]), (9, &[9, 18][..]));
     assert!(gdi_links(&logfont("MS Shell Dlg", 1, 0), &wide(greek), 0));
 
     let (dc, _) = dc_with(&ctx, &mut memory, "Terminal", 0);

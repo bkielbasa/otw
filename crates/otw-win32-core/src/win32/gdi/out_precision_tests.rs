@@ -181,12 +181,12 @@ fn metrics(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> (u8, u8, [i32; 6]
 
 /// The names whose font OTW gives as Windows does whatever the output
 /// precision: the raster fonts' (`RASTER_FACES`), Arial's, Times New
-/// Roman's and Courier New's, a name no font has and no name. (Tahoma
-/// and MS Shell Dlg are OTW's own stand-ins, the vector fonts drawn in
+/// Roman's, Courier New's and MS Shell Dlg's (#1261), a name no font has
+/// and no name. (Tahoma is OTW's own stand-in, the vector fonts drawn in
 /// a TrueType face: `faces_but_the_stand_ins_follow_the_output_precision`
 /// leaves their metrics out.)
 fn followed(line: &Line) -> bool {
-    !matches!(line.asked.face.as_str(), "Tahoma" | "MS Shell Dlg" | "Modern" | "Roman" | "Script")
+    !matches!(line.asked.face.as_str(), "Tahoma" | "Modern" | "Roman" | "Script")
 }
 
 /// OUT_TT_ONLY_PRECIS makes every raster and vector font's name a name
@@ -228,7 +228,7 @@ fn the_mapper_follows_the_output_precision() {
         checked += 1;
     }
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(checked, 14 * 3 * 2 * 11 + 5 * 3 * 2 + 3 * 7);
+    assert_eq!(checked, 15 * 3 * 2 * 11 + 4 * 3 * 2 + 3 * 7);
 }
 
 /// The vector fonts are a name no font has under OUT_TT_ONLY_PRECIS too:
@@ -356,8 +356,8 @@ fn extent(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, text: &str) -> [i32; 
 /// (measured: raster1290.c round stock1425, #1425), and in OTW the same
 /// bitmap face. ANSI_VAR_FONT's and ANSI_FIXED_FONT's LOGFONT says 12
 /// high, the font they realize is the cell of 13 (`LogFont::drawn_cell`).
-/// Where OTW's bitmap face is the size of Windows' font (MS Sans Serif,
-/// System, MS Shell Dlg) its height, ascent, descent, average width,
+/// Where OTW's face is the size of Windows' font (MS Sans Serif, System,
+/// and MS Shell Dlg, TrueType with Windows' widths, #1261) its height, ascent, descent, average width,
 /// weight and the extents are Windows'; Courier's cell is Windows' height,
 /// drawn in OTW's proportional face. (Not yet Windows': the internal
 /// leading of the cell of 13, 3 for 2, the maximum widths, Terminal's

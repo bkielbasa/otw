@@ -586,7 +586,9 @@ fn the_committed_set_parses_and_stands_in_for_windows_fonts() {
         ("Consolas", 700, "Inconsolata SemiExpanded Bold"),
         ("Tahoma", 400, "Tahoma"),
         ("MS Shell Dlg 2", 400, "Tahoma"),
-        ("MS Shell Dlg", 700, "Tahoma Bold"),
+        // Microsoft Sans Serif: one face, which bold emboldens (#1261).
+        ("MS Shell Dlg", 400, "Liberation Sans"),
+        ("MS Shell Dlg", 700, "Liberation Sans"),
         ("Verdana", 400, "DejaVu Sans"),
         ("Symbol", 400, "Symbol"),
         ("Wingdings", 400, "Wingdings"),
@@ -835,10 +837,10 @@ fn a_logfont_naming_a_truetype_family_leaves_the_bitmap_faces_and_raster_names_k
     let named = |face: &str| names_truetype(db, &state, &logfont(face, 400, false));
     // No name and a name no font has are TrueType too, Arial on Windows
     // (hfont1181.c, hfont1252.c, #1252: `mapping_tests`).
-    for face in ["DejaVu Sans", "Arial", "Times New Roman", "Courier New", "Segoe UI", "Tahoma", "MS Shell Dlg 2", "Liberation Mono", "", "  ", "No Such Font"] {
+    for face in ["DejaVu Sans", "Arial", "Times New Roman", "Courier New", "Segoe UI", "Tahoma", "MS Shell Dlg", "MS Shell Dlg 2", "Liberation Mono", "", "  ", "No Such Font"] {
         assert!(named(face), "{face:?} is TrueType");
     }
-    for face in ["System", "MS Sans Serif", "ms sans serif", "MS Shell Dlg", "Courier", "Fixedsys", "Small Fonts"] {
+    for face in ["System", "MS Sans Serif", "ms sans serif", "Courier", "Fixedsys", "Small Fonts"] {
         assert!(!named(face), "{face:?} keeps the bitmap faces");
     }
     // Terminal is itself at DEFAULT_CHARSET and OEM_CHARSET, Arial at

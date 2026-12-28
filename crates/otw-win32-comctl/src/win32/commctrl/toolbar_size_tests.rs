@@ -160,6 +160,38 @@ fn a_toolbar_is_in_segoe_ui_9_and_its_buttons_are_2_down() {
     assert_eq!((top_margin(CCS_NODIVIDER), top_margin(CCS_NODIVIDER | TBSTYLE_FLAT), top_margin(0), top_margin(TBSTYLE_FLAT)), (2, 0, 2, 0), "in the client area, the divider above it (#1027)");
 }
 
+/// #1261: the same two buttons in MS Shell Dlg (DEFAULT_GUI_FONT), a
+/// TrueType font at every size, and in Microsoft Sans Serif, at the ems 8
+/// points are at 100, 125 and 150 %, plain and TBSTYLE_LIST: Windows Server
+/// 2025's TB_GETITEMRECTs (`scripts/windows-oracle/width1377.c` round 1261
+/// `controls`, run 52391317710, kept as `testdata/controls1261-windows.txt`).
+#[test]
+fn a_toolbar_in_default_gui_font_grows_with_the_display_setting() {
+    const ORACLE: &str = include_str!("../testdata/controls1261-windows.txt");
+    let mut checked = 0;
+    for line in ORACLE.lines().filter_map(|l| l.strip_prefix("bar \"")) {
+        let (face, rest) = line.split_once("\" ").unwrap();
+        let (asked, rects) = rest.split_once(": ").unwrap();
+        let (em, list) = asked.split_once(" list ").unwrap();
+        let em: i32 = em.parse().unwrap();
+        let n: Vec<i32> = rects.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+        let style = if list == "1" { TBSTYLE_LIST } else { 0 };
+        let ours = leftover_toolbar(style | CCS_NODIVIDER, |ctx| {
+            let handle = font(ctx, face, em);
+            let truetype = matches!(LabelFont::of(ctx, handle), LabelFont::TrueType { .. });
+            assert_eq!(truetype, face != "MS Sans Serif", "{face}: MS Sans Serif stays a bitmap font");
+            handle
+        });
+        let Some(ours) = ours.0 else {
+            eprintln!("skipping: Segoe UI is not Selawik here");
+            return;
+        };
+        assert_eq!(ours, (Rect::new(n[0], n[1], n[2], n[3]), Rect::new(n[4], n[5], n[6], n[7])), "{line}");
+        checked += 1;
+    }
+    assert_eq!(checked, 18);
+}
+
 // ── #1008: what else bars985.c found ─────────────────────────────
 
 /// A toolbar as `scripts/windows-oracle/bars985.c` makes it: a child

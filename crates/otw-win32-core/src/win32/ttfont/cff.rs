@@ -115,7 +115,9 @@ impl Font {
     /// The design width TEXTMETRIC's greatest width is of: the font box's
     /// (`head`), or a CFF face's widest advance (`hhea`).
     pub(super) fn design_box_width(&self) -> f32 {
-        if self.data.is_cff() {
+        if let Some(design) = self.design {
+            design.greatest
+        } else if self.data.is_cff() {
             f32::from(self.table_u16(b"hhea", 10))
         } else {
             f32::from(self.table_u16(b"head", 40) as i16) - f32::from(self.table_u16(b"head", 36) as i16)

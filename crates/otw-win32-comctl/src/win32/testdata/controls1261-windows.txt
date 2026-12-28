@@ -1,0 +1,19 @@
+# scripts/windows-oracle/width1377.c 1261 controls on Windows Server 2025 (run 52391317710); kept by scripts/gen-measured-widths.py.
+bar "MS Shell Dlg" -11 list 0: 0,2..30,23 30,2..78,23
+bar "MS Shell Dlg" -11 list 1: 0,2..30,21 30,2..78,21
+bar "MS Shell Dlg" -13 list 0: 0,2..36,26 36,2..94,26
+bar "MS Shell Dlg" -13 list 1: 0,2..36,24 36,2..94,24
+bar "MS Shell Dlg" -16 list 0: 0,2..42,30 42,2..108,30
+bar "MS Shell Dlg" -16 list 1: 0,2..42,28 42,2..108,28
+bar "Microsoft Sans Serif" -11 list 0: 0,2..30,23 30,2..78,23
+bar "Microsoft Sans Serif" -11 list 1: 0,2..30,21 30,2..78,21
+bar "Microsoft Sans Serif" -13 list 0: 0,2..36,26 36,2..94,26
+bar "Microsoft Sans Serif" -13 list 1: 0,2..36,24 36,2..94,24
+bar "Microsoft Sans Serif" -16 list 0: 0,2..42,30 42,2..108,30
+bar "Microsoft Sans Serif" -16 list 1: 0,2..42,28 42,2..108,28
+bar "MS Sans Serif" -11 list 0: 0,2..30,23 30,2..78,23
+bar "MS Sans Serif" -11 list 1: 0,2..30,21 30,2..78,21
+bar "MS Sans Serif" -13 list 0: 0,2..36,26 36,2..94,26
+bar "MS Sans Serif" -13 list 1: 0,2..36,24 36,2..94,24
+bar "MS Sans Serif" -16 list 0: 0,2..42,30 42,2..108,30
+bar "MS Sans Serif" -16 list 1: 0,2..42,28 42,2..108,28

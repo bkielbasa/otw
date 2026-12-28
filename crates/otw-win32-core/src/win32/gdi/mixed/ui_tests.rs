@@ -119,12 +119,14 @@ fn a_stand_ins_bullet_is_measured_as_truetypes_and_a_raster_fonts_as_its_bar() {
     let face = gfx::pick_face(16, false);
     // MS Sans Serif, a raster font: the bar's width, the face's 0x95.
     assert_eq!(bullet_widths(&ctx, &mut memory, b"MS Sans Serif"), (face.advance(0x95), face.advance(0x95)));
-    // MS Shell Dlg, TrueType on Windows: the linked bullet's, alike both ways.
+    // MS Shell Dlg, TrueType: its own bullet (its cell of 16 is the em of
+    // 13, width1377.c round 1261), alike both ways.
+    assert_eq!(bullet_widths(&ctx, &mut memory, b"MS Shell Dlg"), (7, 7));
+    // A bitmap face in a font that is TrueType on Windows (OTW's own
+    // text): the linked bullet.
     let shared = ctx.shared.borrow();
-    let linked = layout_in(&shared, face, &LogFont::named(b"MS Shell Dlg", 16, 400), 0, &[0x2022]);
-    drop(shared);
+    let linked = layout_in(&shared, face, &ui_logfont(face), 0, &[0x2022]);
     assert!(matches!(linked.pieces[0], Piece::Outline { .. }));
-    assert_eq!(bullet_widths(&ctx, &mut memory, b"MS Shell Dlg"), (linked.advances[0], linked.advances[0]));
 }
 
 #[test]

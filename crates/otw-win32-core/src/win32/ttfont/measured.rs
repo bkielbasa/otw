@@ -42,6 +42,16 @@
 //! their cells from an em of 8 are the real fonts' own, not the design
 //! ones the stand-ins share (`cell_records`), and Times New Roman's
 //! widths and DrawText's kerning are its own; Courier New is not kerned.
+//!
+//! Microsoft Sans Serif, which MS Shell Dlg (DEFAULT_GUI_FONT) is by
+//! FontSubstitutes, over Liberation Sans (#1261; `measured_data_sans`, at
+//! every em from 6 to 64 and at 72, 80, 96 and 128; at the ems between and
+//! past those its design advances scaled and rounded, as all but a few are
+//! from an em of 42; its cells at every em, `CELLS` and `DESIGN`):
+//! Liberation Sans has 90 of its 95 ASCII design advances. It is one face,
+//! slanted for italic with the same widths and emboldened from 600
+//! (`bolds_narrow`), and DrawText does not kern it. Asked for as MS Shell Dlg it has only the ems its raster forebear had at
+//! small sizes (`shell_dlg_em`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -67,10 +77,22 @@ mod measured_data_mono;
 mod measured_data_serif;
 #[path = "measured_kern_serif.rs"]
 mod measured_kern_serif;
+#[path = "measured_data_sans.rs"]
+mod measured_data_sans;
 
 /// Every measured face: `measured_data`'s (#1377), then Courier New's and
-/// Times New Roman's (#1432).
-const GROUPS: [&[MeasuredFace]; 3] = [&measured_data::FACES, &measured_data_mono::FACES, &measured_data_serif::FACES];
+/// Times New Roman's (#1432) and Microsoft Sans Serif's (#1261).
+const GROUPS: [&[MeasuredFace]; 4] = [&measured_data::FACES, &measured_data_mono::FACES, &measured_data_serif::FACES, &measured_data_sans::FACES];
+
+/// The family of one face, which Windows slants and emboldens for every
+/// other (#1261).
+const SANS: &str = "Microsoft Sans Serif";
+
+/// Whether `family` (after FontSubstitutes) is one face on Windows,
+/// whatever faces its stand-in has.
+pub(super) fn one_face(family: &str) -> bool {
+    family.eq_ignore_ascii_case(SANS)
+}
 
 /// A face's measured characters and sizes (`measured_data`).
 pub(super) struct MeasuredFace {
@@ -99,7 +121,8 @@ pub(super) struct MeasuredSize {
     pub average: u16,
     pub max: u16,
     /// The widths that are not the design advance scaled and rounded:
-    /// (index << 4 | width - scaled + 8), by index ascending.
+    /// (index << 4 | width - scaled + 8), by index ascending; entries of
+    /// one index add up.
     pub widths: &'static [u16],
 }
 
@@ -107,8 +130,13 @@ pub(super) struct MeasuredSize {
 /// face, and the widths by the stand-in's glyph.
 #[derive(Clone)]
 pub struct Measured {
-    size: &'static MeasuredSize,
+    face: &'static MeasuredFace,
+    /// None: an em not measured, whose widths are the design's scaled.
+    size: Option<&'static MeasuredSize>,
+    ppem: i32,
     emboldened: bool,
+    /// In pixels, less what emboldening adds; without a `size` in font
+    /// units.
     widths: Arc<HashMap<u16, i32>>,
     /// DrawText's kerning at this size by the pair of glyphs (not 0).
     kerning: Arc<HashMap<(u16, u16), i32>>,
@@ -119,7 +147,7 @@ pub struct Measured {
 fn stand_in(family: &str) -> &'static str {
     match family {
         "Tahoma" => "Tahoma",
-        "Arial" => "Liberation Sans",
+        "Arial" | SANS => "Liberation Sans",
         "Courier New" => "Liberation Mono",
         "Times New Roman" => "Liberation Serif",
         _ => "Selawik",
@@ -130,6 +158,9 @@ fn stand_in(family: &str) -> &'static str {
 /// FontSubstitutes) at `weight` and `italic`: its measured face and
 /// whether it is emboldened.
 fn windows_face(family: &str, weight: i32, italic: bool) -> Option<(&'static MeasuredFace, bool)> {
+    if one_face(family) {
+        return Some((GROUPS[3].first()?, weight >= 600));
+    }
     const FAMILIES: [&str; 6] = ["Segoe UI", "Segoe UI Semibold", "Tahoma", "Arial", "Courier New", "Times New Roman"];
     let family = FAMILIES.into_iter().find(|f| f.eq_ignore_ascii_case(family))?;
     // To the nearest 50, as measured.
@@ -155,18 +186,35 @@ fn scaled(design: u16, ppem: i32, upem: u16) -> i32 {
     (i32::from(design) * ppem * 2 + i32::from(upem)) / (2 * i32::from(upem))
 }
 
-/// The widths of `face` at `size` by the glyph of `data` each character
-/// is (the first character of a glyph decides it).
-fn widths_by_glyph(face: &MeasuredFace, size: &MeasuredSize, glyph: &dyn Fn(u32) -> u16) -> HashMap<u16, i32> {
-    let ppem = i32::from(size.ppem);
-    let mut deltas = size.widths.iter().map(|&w| (usize::from(w >> 4), i32::from(w & 15) - 8)).peekable();
+/// Whether Windows emboldens the character without making it wider than its
+/// design advance scaled (#1261, run 52391317710): Microsoft Sans Serif's
+/// i, j, l and the letters built on them at the ems of 53, 60 and 128 (at
+/// the other sixty measured every character is a pixel wider bold).
+fn bolds_narrow(face: &MeasuredFace, ppem: i32, index: usize, c: u32) -> bool {
+    face.family == SANS && matches!(ppem, 53 | 60 | 128) && face.design[index] == 467 && c != 0x0457
+}
+
+/// The widths of `face` at `size` (None: in font units) by the glyph of
+/// `data` each character is (the first character of a glyph decides it),
+/// less the pixel emboldening adds.
+fn widths_by_glyph(face: &MeasuredFace, size: Option<&MeasuredSize>, emboldened: bool, glyph: &dyn Fn(u32) -> u16) -> HashMap<u16, i32> {
+    let mut deltas = size.map_or(&[][..], |s| s.widths).iter().map(|&w| (usize::from(w >> 4), i32::from(w & 15) - 8)).peekable();
     let mut out = HashMap::new();
     let mut index = 0;
     for &(first, count) in face.runs {
         for c in u32::from(first)..u32::from(first) + u32::from(count) {
-            let mut width = scaled(face.design[index], ppem, face.upem);
-            if let Some((_, delta)) = deltas.next_if(|&(at, _)| at == index) {
-                width += delta;
+            let mut width = match size {
+                Some(size) => scaled(face.design[index], i32::from(size.ppem), face.upem),
+                None => i32::from(face.design[index]),
+            };
+            let narrow = emboldened && size.is_some_and(|s| bolds_narrow(face, i32::from(s.ppem), index, c));
+            if narrow {
+                width -= 1;
+            }
+            while let Some((_, delta)) = deltas.next_if(|&(at, _)| at == index) {
+                if !narrow {
+                    width += delta;
+                }
             }
             let g = glyph(c);
             if g != 0 {
@@ -206,31 +254,53 @@ fn measured(family: &str, weight: i32, italic: bool, face: &Face, data: &Arc<Fac
     if face.family != stand_in(windows.family) || ppem != ppem.round() {
         return None;
     }
-    let size = windows.sizes.iter().find(|s| f32::from(s.ppem) == ppem)?;
+    let size = windows.sizes.iter().find(|s| f32::from(s.ppem) == ppem);
+    if size.is_none() && !one_face(windows.family) {
+        return None;
+    }
     type Glyphs = (Arc<HashMap<u16, i32>>, Arc<HashMap<(u16, u16), i32>>);
-    type Cache = HashMap<(usize, usize, u8), (Arc<FaceData>, Glyphs)>;
+    type Cache = HashMap<(usize, usize, u8, bool), (Arc<FaceData>, Glyphs)>;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-    let key = (Arc::as_ptr(data) as usize, windows as *const MeasuredFace as usize, size.ppem);
+    // (One entry, in font units, for every em not measured.)
+    let key = (Arc::as_ptr(data) as usize, windows as *const MeasuredFace as usize, size.map_or(0, |s| s.ppem), emboldened);
     let mut cache = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (widths, kerning) = cache
         .entry(key)
         .or_insert_with(|| {
             let glyph = |c| data.glyph_index(c);
-            let kerning = kerning_by_glyph(windows, i32::from(size.ppem), &glyph);
-            (data.clone(), (Arc::new(widths_by_glyph(windows, size, &glyph)), Arc::new(kerning)))
+            let kerning = size.map(|s| kerning_by_glyph(windows, i32::from(s.ppem), &glyph)).unwrap_or_default();
+            (data.clone(), (Arc::new(widths_by_glyph(windows, size, emboldened, &glyph)), Arc::new(kerning)))
         })
         .1
         .clone();
-    Some(Measured { size, emboldened, widths, kerning })
+    Some(Measured { face: windows, size, ppem: ppem as i32, emboldened, widths, kerning })
+}
+
+/// The em a font asked for as `name` has where Windows picked `ppem` for
+/// it (#1261, scripts/windows-oracle/width1377.c round 1261, run
+/// 52391317710): MS Shell Dlg's are those of 8 and 10 points (at 96 dpi),
+/// 11 pixels for 9 to 12 and 13 for 13 to 15, as MS Sans Serif's strikes,
+/// by an em height and by a cell height alike, bold too; smaller and
+/// greater ones are as asked. Microsoft Sans Serif by its own name has
+/// every em.
+pub(super) fn shell_dlg_em(name: &str, ppem: i32) -> i32 {
+    match ppem {
+        _ if !name.trim().eq_ignore_ascii_case("MS Shell Dlg") => ppem,
+        9..=12 => 11,
+        13..=15 => 13,
+        _ => ppem,
+    }
 }
 
 /// The family a LOGFONT asks for, for `measured`: the name after
 /// FontSubstitutes, or Windows' font for a name no font has
-/// (`mapped_family`); None for a vector font.
+/// (`mapped_family`); None for a vector font. A raster font's name at a
+/// charset it is not given at is the font Windows maps it to.
 fn asked<'a>(db: &fonts::FontDb, state: &super::State, lf: &LogFont, name: &'a str) -> Option<&'a str> {
     if super::vector_font(lf).is_some() {
         return None;
     }
+    let name = super::looked_up_name(lf, name);
     let substituted = fonts::substitute(name.trim());
     Some(if windows_face(substituted, 400, false).is_some() || super::known(db, state, name) { substituted } else { super::mapped_family(lf.pitch, lf.charset) })
 }
@@ -250,18 +320,53 @@ pub(super) fn for_logfont(db: &fonts::FontDb, state: &super::State, lf: &LogFont
 /// cell from 8 is TEXTMETRIC's at that em, a cell height selects through
 /// them as through a VDMX table; at 6 and 7, below the first, and above
 /// the table's ems the design ascent and descent scaled, as for a font
-/// without one). None: the font's own VDMX table, if any.
+/// without one), and Microsoft Sans Serif's, from an em of 8 to 255 (#1261,
+/// `big`, run 52399516842). Its cells do not only grow (an em of 30 is 36
+/// high, one of 31 35), and a cell height picks among them by their height,
+/// not in the order of their ems: 35 the em of 31, where Segoe UI's order
+/// would give 29's 33. (Of the cells to 290 four, 255, 268, 278 and
+/// 286, are the greater of two ems as high on Windows, here the lesser, a
+/// pixel under.) None: the font's own VDMX table, if any.
 pub(super) fn cell_records(db: &fonts::FontDb, state: &super::State, lf: &LogFont, face: &Face) -> Option<Vec<(i32, i32, i32)>> {
     let name = unicode::ansi_to_string(&lf.face);
     if super::segoe_ui::stands_in(fonts::substitute(name.trim()), face) {
         return Some(super::segoe_ui::records().collect());
     }
+    let windows = face_over(db, state, lf, face)?;
+    match windows.family {
+        SANS => {
+            let mut records: Vec<_> = (8..).zip(measured_data_sans::CELLS).map(|(em, (ascent, descent))| (em, i32::from(ascent), -i32::from(descent))).collect();
+            records.sort_by_key(|&(em, high, low)| (high - low, em));
+            Some(records)
+        }
+        "Courier New" | "Times New Roman" => Some(windows.sizes.iter().filter(|s| s.ppem >= 8).map(|s| (i32::from(s.ppem), i32::from(s.cell.0), -i32::from(s.cell.1))).collect()),
+        _ => None,
+    }
+}
+
+/// The measured face a LOGFONT asks for, where `face` is its stand-in.
+fn face_over(db: &fonts::FontDb, state: &super::State, lf: &LogFont, face: &Face) -> Option<&'static MeasuredFace> {
+    let name = unicode::ansi_to_string(&lf.face);
     let weight = if lf.weight <= 0 { 400 } else { lf.weight };
     let (windows, _) = windows_face(asked(db, state, lf, &name)?, weight, lf.italic)?;
-    if !matches!(windows.family, "Courier New" | "Times New Roman") || face.family != stand_in(windows.family) {
-        return None;
-    }
-    Some(windows.sizes.iter().filter(|s| s.ppem >= 8).map(|s| (i32::from(s.ppem), i32::from(s.cell.0), -i32::from(s.cell.1))).collect())
+    (face.family == stand_in(windows.family)).then_some(windows)
+}
+
+/// What TEXTMETRIC says at an em of the font's units: the cell (ascent and
+/// descent), the average and the greatest width.
+#[derive(Clone, Copy, Debug)]
+pub struct Design {
+    pub cell: (f32, f32),
+    pub average: i16,
+    pub greatest: f32,
+}
+
+/// Microsoft Sans Serif's design metrics for a LOGFONT realized as its
+/// stand-in, whose own are others (#1261): its cell at the ems without a
+/// record, its average and greatest width at every one, and what a width
+/// asked for (lfWidth) is of.
+pub(super) fn design(db: &fonts::FontDb, state: &super::State, lf: &LogFont, face: &Face) -> Option<Design> {
+    face_over(db, state, lf, face).filter(|f| f.family == SANS).map(|_| measured_data_sans::DESIGN)
 }
 
 /// The greatest em a cell height lower than the first of `records`'
@@ -285,6 +390,13 @@ impl super::Font {
     /// the font's own.
     pub fn measured_kerning(&self) -> Option<&Measured> {
         self.measured.as_ref().filter(|_| self.turn == super::Turn::Upright)
+    }
+
+    /// Whether the font has a `kern` table on Windows: Microsoft Sans
+    /// Serif has none (GetKerningPairsW: 0 pairs, #1261; GetFontLanguageInfo
+    /// without GCP_USEKERNING, #829), whatever Liberation Sans has.
+    pub(super) fn has_kern_table(&self) -> bool {
+        self.data.table(b"kern").is_some() && !self.measured.as_ref().is_some_and(|m| m.face.family == SANS)
     }
 }
 
@@ -312,21 +424,50 @@ impl Measured {
     /// characters'.
     pub fn advance(&self, glyph: u16) -> Option<i32> {
         let width = *self.widths.get(&glyph)?;
+        let width = if self.size.is_some() { width } else { scaled(width as u16, self.ppem, self.face.upem) };
         Some(width + i32::from(self.emboldened && width > 0))
     }
 
-    /// TEXTMETRIC's ascent and descent at an em height.
-    pub fn cell(&self) -> (i32, i32) {
-        (i32::from(self.size.cell.0), i32::from(self.size.cell.1))
+    /// The least left and right side bearings, where the stand-in's are not
+    /// the face's: Microsoft Sans Serif's are 0 (#862, #1261: an edit
+    /// control in it has no margins at the ems of 11, 13 and 16, in
+    /// Liberation Sans 2 to 3).
+    pub fn min_side_bearings(&self) -> Option<(i32, i32)> {
+        (self.face.family == SANS).then_some((0, 0))
     }
 
-    /// TEXTMETRIC's external leading, average and greatest widths.
+    /// Whether the face does not have `charset`, and is at ANSI_CHARSET
+    /// when asked for at it: Microsoft Sans Serif at JOHAB_CHARSET (#1252,
+    /// `testdata/hfont1252-windows.txt`).
+    pub(super) fn lacks(&self, charset: u8) -> bool {
+        self.face.family == SANS && charset == 130
+    }
+
+    /// TEXTMETRIC's ascent and descent at an em height, where measured.
+    pub fn cell(&self) -> Option<(i32, i32)> {
+        self.size.map(|s| (i32::from(s.cell.0), i32::from(s.cell.1)))
+    }
+
+    /// TEXTMETRIC's external leading, average and greatest widths, where
+    /// measured; without a size Microsoft Sans Serif's design ones at the
+    /// whole em (a cell height's too: 294 is the em of 260, its greatest
+    /// width that em's 534, not the cell's scale's 533).
     pub fn widths(&self) -> (i32, i32, i32) {
         let more = i32::from(self.emboldened);
-        (i32::from(self.size.external), i32::from(self.size.average) + more, i32::from(self.size.max) + more)
+        let (external, average, greatest) = match self.size {
+            Some(s) => (i32::from(s.external), i32::from(s.average), i32::from(s.max)),
+            None => {
+                let at = |units: u16| scaled(units, self.ppem, self.face.upem);
+                (0, at(measured_data_sans::DESIGN.average as u16), at(measured_data_sans::DESIGN.greatest as u16))
+            }
+        };
+        (external, average + more, greatest + more)
     }
 }
 
 #[cfg(test)]
 #[path = "measured_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "measured_sans_tests.rs"]
+mod sans_tests;

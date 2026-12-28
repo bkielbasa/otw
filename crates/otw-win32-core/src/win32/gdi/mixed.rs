@@ -1,7 +1,7 @@
 //! Wide text in a bitmap face that lacks some of its characters (#708).
 //!
-//! OTW's bitmap faces (the System font, MS Sans Serif, MS Shell Dlg: the
-//! stock fonts, `gfx`) have the code page's characters alone. A line of
+//! OTW's bitmap faces (the System font, MS Sans Serif: the stock fonts
+//! but DEFAULT_GUI_FONT, `gfx`) have the code page's characters alone. A line of
 //! TextOutW, ExtTextOutW or DrawTextW with others in it ("Żółw ąę 😀 漢字")
 //! keeps the face for every character it has, and takes the rest one by
 //! one from TrueType fonts, as Windows' font linking does: DejaVu Sans
@@ -191,7 +191,7 @@ pub fn lacks(units: &[u16]) -> bool {
 /// The byte `face` draws a character as in a line of `lf`, None where the
 /// line takes it from TrueType: a character the bitmap faces lack, or,
 /// where `lf` is no raster font on Windows (OTW's own text, `FaceLine`:
-/// captions, the menu bar; MS Shell Dlg's stand-in face), one the face
+/// captions, the menu bar), one the face
 /// draws as its default character. Those fonts are TrueType on Windows
 /// and have the character: the caption font, Segoe UI, has U+2022
 /// (bmp1980.cpp, #1980: GetGlyphIndicesW 0x0087), which OTW's regular
@@ -238,7 +238,7 @@ pub const DEFAULT_BYTE: u8 = 0x81;
 /// character; "Ab α 漢 cd": the alpha 9, linked); with
 /// ETO_IGNORELANGUAGE never, nor with ETO_PDY (which Windows draws as
 /// ETO_IGNORELANGUAGE, #829), nor in Terminal. A font that is TrueType on
-/// Windows (MS Shell Dlg's stand-in face too) always links.
+/// Windows always links.
 pub fn gdi_links(lf: &LogFont, units: &[u16], options: u32) -> bool {
     if !lf.raster() {
         return true;
