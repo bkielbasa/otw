@@ -96,6 +96,20 @@ const ALSO: &[(&str, &str, &[&str])] = &[
         "BCryptKeyDerivation", "BCryptOpenAlgorithmProvider", "BCryptSecretAgreement", "BCryptSetProperty",
         "BCryptVerifySignature",
     ]),
+    // The shell's functions that live in windows.storage.dll since
+    // Windows 10 (SHELL32 forwards them).
+    ("windows.storage.dll", "SHELL32.dll", &[
+        "DAD_AutoScroll", "DAD_DragEnterEx", "DAD_SetDragImage", "DAD_ShowDragImage", "DragAcceptFiles", "DragFinish",
+        "FindExecutableA", "FindExecutableW", "ILAppendID", "ILClone", "ILCloneFirst", "ILCombine", "ILCreateFromPathA",
+        "ILCreateFromPathW", "ILFindChild", "ILFindLastID", "ILGetNext", "ILGetSize", "ILIsEqual", "ILIsParent",
+        "ILRemoveLastID", "ILSaveToStream", "OpenRegStream", "ParseField", "PathCleanupSpec", "PathIsExe",
+        "PathYetAnotherMakeUniqueName", "SHAlloc", "SHBindToParent", "SHCLSIDFromString", "SHChangeNotifyDeregister",
+        "SHChangeNotifyRegister", "SHCloneSpecialIDList", "SHCreateDirectory", "SHCreateDirectoryExA",
+        "SHCreateDirectoryExW", "SHCreateStdEnumFmtEtc", "SHFindFiles", "SHFree", "SHGetDataFromIDListA",
+        "SHGetFolderPathA", "SHGetPathFromIDListA", "SHGetRealIDL", "SHGetSetSettings", "SHGetSpecialFolderPathA",
+        "SHILCreateFromPath", "SHRestricted", "SHSimpleIDListFromPath", "ShellExecuteA", "Shell_GetCachedImageIndex",
+        "Shell_GetImageLists", "Shell_MergeMenus",
+    ]),
 ];
 
 fn is_set(dll: &str) -> bool {

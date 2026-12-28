@@ -232,6 +232,31 @@ fn ncrypts_bcrypt_functions_are_bcrypts() {
     }
 }
 
+/// The shell's functions that windows.storage.dll holds are SHELL32's: a
+/// program file's name, an item list's size and its copy.
+#[test]
+fn windows_storages_shell_functions_are_shell32s() {
+    for (ctx, mut m) in both() {
+        let bits = m.1 * 8;
+        wide(&mut m, TEXT, "C:\\Tools\\run.exe");
+        wide(&mut m, OTHER, "C:\\Tools\\read.txt");
+        // An item list of one item of 6 bytes, and its end.
+        let _ = m.write_bytes_at(OUT, &[6, 0, 1, 2, 3, 4, 0, 0]);
+        let mut answers = Vec::new();
+        for dll in ["SHELL32.dll", "windows.storage.dll"] {
+            let exe = call(&ctx, &mut m, dll, "PathIsExe", &[TEXT]) as u32;
+            let text = call(&ctx, &mut m, dll, "PathIsExe", &[OTHER]) as u32;
+            let size = call(&ctx, &mut m, dll, "ILGetSize", &[OUT]) as u32;
+            let copy = call(&ctx, &mut m, dll, "ILClone", &[OUT]);
+            let copied = m.read_bytes_at(copy, 8).unwrap_or_default();
+            call(&ctx, &mut m, dll, "SHFree", &[copy]);
+            answers.push((exe, text, size, copy != 0 && copy != OUT, copied));
+        }
+        assert_eq!(answers[0], (1, 0, 8, true, vec![6, 0, 1, 2, 3, 4, 0, 0]), "{bits}-bit");
+        assert_eq!(answers[1], answers[0], "windows.storage's ({bits}-bit)");
+    }
+}
+
 /// KERNELBASE's functions of USER32 and SHLWAPI are theirs.
 #[test]
 fn kernelbases_functions_of_user32_and_shlwapi_are_theirs() {
