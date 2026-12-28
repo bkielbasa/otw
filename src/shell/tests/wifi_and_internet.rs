@@ -139,7 +139,7 @@ fn a_sign_in_page_is_announced_once_and_its_notice_opens_it() {
     f.shell.paint(&mut surface, Layer::Top, &[]);
     click(&mut f.shell, (card.left + 20, card.top + 20));
     assert!(f.shell.settings().is_none(), "not the Updates page");
-    assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("no program associated with 'http://portal.train/login'")));
+    assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("No program on this computer opens http links")));
     end_wifi();
 }
 

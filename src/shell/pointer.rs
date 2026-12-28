@@ -149,30 +149,10 @@ impl Shell {
         // goes nowhere while one is shown.
         let on_screen = (x, y);
         let (x, y) = self.dialog.as_ref().map_or((x, y), |d| d.point(x, y));
-        if let (Some(dialog), Button::Left) = (&mut self.dialog, button) {
-            // A program of the URL chooser's, or its check box (a double
-            // click on a program: OK).
-            if let DialogKind::ChooseUrl(chooser) = &dialog.kind {
-                let (left, top, right) = Self::chooser_area(dialog);
-                let row = chooser.rows(left, top, right).iter().position(|r| r.contains(x, y));
-                let tick = chooser.always_rect(left, top, right).contains(x, y);
-                if let Some(index) = row {
-                    let double = self.double_click(ClickTarget::Chooser(index));
-                    if let Some(Dialog { kind: DialogKind::ChooseUrl(chooser), .. }) = &mut self.dialog {
-                        chooser.selected = index;
-                    }
-                    if double {
-                        self.dialog_choice(DialogButton::Ok);
-                    }
-                    return PointerOutcome::Handled;
-                }
-                if tick {
-                    if let Some(Dialog { kind: DialogKind::ChooseUrl(chooser), .. }) = &mut self.dialog {
-                        chooser.always = !chooser.always;
-                    }
-                    return PointerOutcome::Handled;
-                }
-            }
+        // A program of the Open with picker's, its App Center line or its
+        // check box (a double click on a program: OK).
+        if button == Button::Left && self.open_with_press(x, y) {
+            return PointerOutcome::Handled;
         }
         if let Some(dialog) = &mut self.dialog {
             // A suggestion of the Run dialog's, clicked.
@@ -195,7 +175,7 @@ impl Shell {
                         DialogKind::Message => DialogButton::Ok,
                         DialogKind::Prompt(_) | DialogKind::Hung(_) => DialogButton::Choice(1),
                         DialogKind::Stopped => DialogButton::Choice(0),
-                        DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_) | DialogKind::Conflict(_) => DialogButton::Cancel,
+                        DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::OpenWith(_) | DialogKind::Conflict(_) => DialogButton::Cancel,
                         _ => DialogButton::No,
                     };
                     self.dialog_choice(cancel);
@@ -794,6 +774,9 @@ impl Shell {
             }
         }
         if self.speaker_wheel(x, y, lines) {
+            return true;
+        }
+        if self.open_with_wheel(x, y, lines) {
             return true;
         }
         // The files in the way, compared.

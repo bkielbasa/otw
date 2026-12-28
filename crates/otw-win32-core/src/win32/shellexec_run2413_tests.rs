@@ -156,8 +156,8 @@ fn replay_shell_execute(ctx: &ApiContext, memory: &mut Sparse, line: &str) {
         if outcome.is_empty() {
             assert_eq!((started, asked), (vec!["C:\\WORK\\r13ok.exe".to_string()], None), "{case}");
         } else if outcome == "picker" {
-            // The shell says that nothing opens it, in the picker's place.
-            let (Some(Request::OpenUrl(what)), true) = (asked, started.is_empty()) else { panic!("{case}") };
+            // The shell's Open with picker is asked for (#2441).
+            let (Some(Request::OpenWith { file: what, exec: true }), true) = (asked, started.is_empty()) else { panic!("{case}") };
             let file = file.clone().unwrap();
             assert!(what == file || what == format!("C:\\WORK\\{file}"), "{case}: {what}");
         } else {

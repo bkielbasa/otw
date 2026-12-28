@@ -43,6 +43,11 @@ pub enum Request {
     /// could: the shell asks which of them opens it ("How do you want to
     /// open this?", #593).
     OpenUrl(String),
+    /// A file (its full path) or a link that the user is to choose a
+    /// program for: the shell's Open with picker (#2441). `exec`: the one
+    /// chosen opens it too (`ShellExecute` of what no class knows,
+    /// `OpenAs_RunDLL`, `SHOpenWithDialog` with OAIF_EXEC).
+    OpenWith { file: String, exec: bool },
     /// A picture (`C:\My Documents\a.png`) no program that is there is
     /// associated with: the shell's picture viewer shows it (#1031).
     Picture(String),
@@ -121,6 +126,7 @@ pub fn ask(request: Request) -> bool {
             Request::Folder { path, select } => eprintln!("[shell] folder window {path}, selecting {} (no desktop shell to show it)", select.join(", ")),
             Request::Settings(page) => eprintln!("[shell] Settings, page {page:?} (no desktop shell to show it)"),
             Request::OpenUrl(url) => eprintln!("[shell] which program opens {url}? (no desktop shell to ask)"),
+            Request::OpenWith { file, .. } => eprintln!("[shell] Open with: which program opens {file}? (no desktop shell to ask)"),
             Request::Picture(path) => eprintln!("[shell] picture viewer {path} (no desktop shell to show it)"),
             Request::Program { name, arguments } => eprintln!("[shell] {name} {arguments} (no desktop shell to open it)"),
         }

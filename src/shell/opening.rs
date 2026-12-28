@@ -182,7 +182,7 @@ impl Shell {
     pub(super) fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
         let width = if let DialogKind::Conflict(ask) = &kind {
             ask.width()
-        } else if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
+        } else if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::OpenWith(_)) {
             440
         } else if glyphs::width(text) > 600 {
             420
@@ -192,7 +192,7 @@ impl Shell {
         let lines = wrap(text, width - 40);
         let extra = match &kind {
             DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } => 34,
-            DialogKind::ChooseUrl(chooser) => chooser.extra_height(),
+            DialogKind::OpenWith(picker) => picker.extra_height(),
             DialogKind::Conflict(ask) => ask.extra_height(),
             _ => 0,
         };
@@ -279,6 +279,12 @@ impl Shell {
             // for: which registered one opens it (#593).
             Request::OpenUrl(url) => {
                 self.open_url(&url, false);
+                true
+            }
+            // What no class knows, `OpenAs_RunDLL`, `SHOpenWithDialog`:
+            // the Open with picker (#2441).
+            Request::OpenWith { file, exec } => {
+                self.ask_open_with(&file, false, exec);
                 true
             }
             // A program's ShellExecute of a picture no program that is
@@ -428,10 +434,8 @@ impl Shell {
                     let document = volume.guest_path(&path);
                     self.start_program(program, document);
                 }
-                None => self.message(
-                    "Open With",
-                    &format!("There is no program associated with '{name}'. Associate a program with .{} files in WIN.INI [Extensions].", ext.to_ascii_lowercase()),
-                ),
+                // Nothing opens it: which program does? (#2441)
+                None => self.ask_open_with_path(&path),
             },
         }
     }
@@ -510,7 +514,7 @@ impl Shell {
         // A URL opens in the program its scheme is associated with (the
         // default browser for http and https), as ShellExecute opens it.
         if crate::win32::assoc::url_scheme(first).is_some() {
-            if self.url_handler(first).is_some() || url_chooser::Chooser::new(&hkcu, first, admin).is_some() {
+            if self.url_handler(first).is_some() || self.link_asks(first) || crate::win32::explorer::settings_page(first.as_bytes()).is_some() {
                 run::remember(&hkcu, typed);
             }
             return self.open_url(first, admin);
@@ -535,33 +539,24 @@ impl Shell {
         }
     }
 
-    /// Open URL `url` in the program its protocol is associated with;
-    /// with none chosen but some registered, ask which ("How do you want
-    /// to open this?", #593); with none at all, say so. `admin`: started
-    /// as administrator.
+    /// Open URL `url` in the program its protocol is associated with; an
+    /// `ms-settings:` link in Settings; with no program chosen, ask which
+    /// in the Open with picker ("How do you want to open this?", #593,
+    /// #2441). `admin`: started as administrator.
     pub(super) fn open_url(&mut self, url: &str, admin: bool) {
+        if let Some(page) = crate::win32::explorer::settings_page(url.as_bytes()) {
+            self.show_requested(crate::win32::explorer::Request::Settings(page));
+            return;
+        }
         if let Some((program, arguments)) = self.url_handler(url) {
             return self.start_program_maybe_elevated(program, arguments, admin);
         }
-        match url_chooser::Chooser::new(&self.user_hkcu(), url, admin) {
-            Some(chooser) => {
-                let text = chooser.text();
-                self.commit_rename();
-                self.menu = None;
-                self.dialog = Some(self.make_dialog("Open with", &text, DialogKind::ChooseUrl(chooser)));
-            }
-            None => self.message(url, &format!("There is no program associated with '{url}'. Install a program that opens it, or choose one in Settings, Default apps.")),
-        }
+        self.ask_open_with(url, admin, true);
     }
 
-    /// The URL chooser's OK: the program chosen opens the link (and with
-    /// "Always use this app", is the protocol's default from now on).
-    pub(super) fn open_chosen_url(&mut self, chooser: &url_chooser::Chooser) {
-        let Some((program, arguments)) = chooser.choose(&self.user_hkcu()) else { return };
-        match self.program_on_drive(&program) {
-            Some(path) => self.start_program_maybe_elevated(path, arguments, chooser.admin),
-            None => self.message(&chooser.url, &format!("Cannot find the program '{program}'.")),
-        }
+    /// Whether a link that nothing opens has programs to ask about.
+    pub(super) fn link_asks(&self, url: &str) -> bool {
+        open_with::Picker::asks_for_link(&self.user_hkcu(), url, &|program| self.program_on_drive(program).is_some())
     }
 
     /// `%NAME%`s in `text` replaced from the environment the user's
@@ -610,7 +605,7 @@ impl Shell {
             return false;
         }
         if crate::win32::assoc::url_scheme(first).is_some() {
-            return self.url_handler(first).is_some() || url_chooser::Chooser::new(&self.user_hkcu(), first, false).is_some();
+            return self.url_handler(first).is_some() || self.link_asks(first) || crate::win32::explorer::settings_page(first.as_bytes()).is_some();
         }
         self.locate_run(&text).is_some()
     }

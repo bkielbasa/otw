@@ -541,6 +541,7 @@ impl Shell {
             Command::TaskManager => self.open_task_manager(),
             Command::GetStarted => self.open_get_started(),
             Command::OpenWith(path, prog_id) => self.open_with(path, &prog_id),
+            Command::ChooseProgram(path) => self.ask_open_with_path(&path),
             Command::ChooseDefault(ext) => self.choose_default(&ext),
             Command::Lock => self.lock(),
             Command::LogOff => self.request_log_off(),

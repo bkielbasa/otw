@@ -36,6 +36,7 @@ mod dialog_under;
 mod dragfiles;
 pub use dragfiles::FileDrop;
 pub mod datetime;
+pub mod default_apps;
 pub mod display;
 mod dock;
 pub mod edit;
@@ -97,7 +98,7 @@ mod tray;
 pub mod tray_bridge;
 pub mod update_repos;
 pub mod updates;
-pub mod url_chooser;
+pub mod open_with;
 pub mod users;
 pub mod viewer;
 pub mod volume;
@@ -503,9 +504,9 @@ enum DialogKind {
     /// A program stopped working (an exception nobody handled, #28): its
     /// one answer closes it.
     Stopped,
-    /// "How do you want to open this?": which registered program opens a
-    /// link no program is chosen for (#593).
-    ChooseUrl(url_chooser::Chooser),
+    /// "How do you want to open this?": the Open with picker, for a file
+    /// or link no program is chosen for (#593, #2441).
+    OpenWith(open_with::Picker),
     /// A screenshot's "Save as...": where to (#504); the markup window's
     /// picture (a PNG) rather than the file's, when it is one (#615).
     SaveAs { from: VolPath, edit: Edit, picture: Option<Vec<u8>> },
@@ -785,6 +786,9 @@ pub struct Shell {
     waited: Vec<u32>,
     /// The registry's changes the Apps page has shown.
     apps_generation: u64,
+    /// The registry's changes looked at for a new browser or mail program
+    /// to offer, and when it last changed (None: looked at since).
+    default_apps_seen: (u64, Option<Instant>),
     /// The panel a notification-area icon opened (`quick`).
     quick: Option<quick::Quick>,
     /// The page it was opened on (its icon, or shortcut, closes it again).
@@ -1145,6 +1149,7 @@ impl Shell {
             closing: Vec::new(),
             waited: Vec::new(),
             apps_generation: 0,
+            default_apps_seen: (0, None),
             quick: None,
             quick_root: quick::View::Main,
             quick_return: None,

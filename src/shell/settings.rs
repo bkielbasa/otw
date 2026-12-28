@@ -1303,7 +1303,7 @@ impl Shell {
     /// Time passed: the Display page's question counts down. Returns
     /// whether the window needs painting again.
     pub(super) fn tick_settings(&mut self) -> bool {
-        let clock = self.tick_datetime() | self.tick_network() | self.tick_bluetooth() | self.tick_apps() | self.tick_install();
+        let clock = self.tick_datetime() | self.tick_network() | self.tick_bluetooth() | self.tick_apps() | self.tick_install() | self.tick_default_apps();
         let Some(outcome) = self.display_page().map(|page| page.tick(crate::shell::now())) else {
             return clock;
         };

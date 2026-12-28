@@ -33,7 +33,7 @@ impl Shell {
                 self.elevate_then(Pending::Explorer(operation), "File Operation", &path)
             }
             (DialogKind::Run(run), DialogButton::Ok) => self.run_command(&run.edit.text, false),
-            (DialogKind::ChooseUrl(chooser), DialogButton::Ok) => self.open_chosen_url(&chooser),
+            (DialogKind::OpenWith(picker), DialogButton::Ok) => self.open_with_chosen(&picker),
             (DialogKind::Confirm(Confirmed::DeleteAll(paths)), DialogButton::Yes) => {
                 self.bin.last.clear();
                 for path in paths {
@@ -229,9 +229,9 @@ impl Shell {
                     DialogKind::Overwrite => DialogButton::Replace,
                     _ => DialogButton::Ok,
                 }),
-                (DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_), Key::Escape) => Some(DialogButton::Cancel),
-                (DialogKind::ChooseUrl(chooser), key) => {
-                    chooser.key(key);
+                (DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::OpenWith(_), Key::Escape) => Some(DialogButton::Cancel),
+                (DialogKind::OpenWith(picker), key) => {
+                    picker.key(key);
                     None
                 }
                 (DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. }, key) => {

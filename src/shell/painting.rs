@@ -644,32 +644,6 @@ impl Shell {
         self.icon_for(&path, false, size, 0).0
     }
 
-    /// The URL chooser's programs (their icons and names, the one chosen
-    /// highlighted) and its check box.
-    pub(super) fn paint_url_chooser(&self, p: &mut Painter<'_>, dialog: &Dialog, chooser: &url_chooser::Chooser) {
-        let (left, top, right) = Self::chooser_area(dialog);
-        for (index, (row, choice)) in chooser.rows(left, top, right).into_iter().zip(&chooser.choices).enumerate() {
-            if index == chooser.selected {
-                theme::rounded(p, row.inflate(0, -2), 4, theme::selection());
-            }
-            let program = parse_path(&crate::win32::assoc::split_command(&choice.command).0);
-            let icon = self.icon_for(&program, false, 32, 0).0;
-            icon.draw(p, row.left + 6, row.top + (row.height() - 32) / 2, 32);
-            with_clip(p, row.inflate(-2, 0), |p| {
-                p.utext(row.left + 48, row.top + (row.height() - 13) / 2, &choice.name, theme::text(), index == chooser.selected);
-            });
-        }
-        let check = chooser.always_rect(left, top, right);
-        let tick = Rect::sized(check.left, check.top + (check.height() - 14) / 2, 14, 14);
-        if chooser.always {
-            theme::rounded(p, tick, 3, theme::accent_strong());
-            p.utext(tick.left + 3, tick.top, "x", 0xFFFFFF, true);
-        } else {
-            theme::rounded_box(p, tick, 3, theme::well(), theme::border());
-        }
-        p.umnemonic(tick.right + 8, check.top + (check.height() - 13) / 2, &chooser.always_label(), theme::text());
-    }
-
     pub(super) fn paint_dialog(&self, p: &mut Painter<'_>, dialog: &Dialog) {
         p.zoomed(dialog.zoom(), |p| self.paint_dialog_zoomed(p, dialog));
     }
@@ -681,7 +655,7 @@ impl Shell {
         // Its caption's icon says what it is (#1822).
         let icon = match dialog.kind {
             DialogKind::Message => Art::Info,
-            DialogKind::Confirm(_) | DialogKind::ChooseUrl(_) => Art::Help,
+            DialogKind::Confirm(_) | DialogKind::OpenWith(_) => Art::Help,
             DialogKind::Run(_) => Art::Run,
             DialogKind::Prompt(_) => Art::Shield,
             DialogKind::Extract { .. } => Art::Archive,
@@ -723,8 +697,8 @@ impl Shell {
         if let DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. } = &dialog.kind {
             paint_edit_box(p, Self::dialog_edit_rect(dialog), edit, false);
         }
-        if let DialogKind::ChooseUrl(chooser) = &dialog.kind {
-            self.paint_url_chooser(p, dialog, chooser);
+        if let DialogKind::OpenWith(picker) = &dialog.kind {
+            self.paint_open_with(p, dialog, picker);
         }
         if let DialogKind::Conflict(ask) = &dialog.kind {
             let (left, top, right) = Self::chooser_area(dialog);

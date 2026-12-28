@@ -33,11 +33,11 @@ fn run_dialog_opens_a_url_in_the_default_browser() {
         type_text(&mut f.shell, text);
         press(&mut f.shell, Key::Enter);
     };
-    // Nothing opens https yet: the user is told, nothing starts.
+    // Nothing opens https yet: the picker says so, nothing starts.
     run(&mut f, "https://example.com/");
     assert!(f.shell.take_launch().is_none());
-    assert_eq!(f.shell.dialog_title(), Some("https://example.com/"));
-    assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("no program associated")));
+    assert_eq!(f.shell.dialog_title(), Some("Open with"));
+    assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("No program on this computer opens https links")));
     press(&mut f.shell, Key::Enter);
     // Firefox registered and chosen as the default browser (its signed
     // UserChoice names its FirefoxURL class): the URL opens in Firefox.
@@ -87,27 +87,27 @@ fn a_url_no_browser_is_chosen_for_asks_which_registered_one_opens_it() {
     run(&mut f, "https://example.com/");
     assert!(f.shell.take_launch().is_none(), "asked first");
     assert_eq!(f.shell.dialog_title(), Some("Open with"));
-    let chooser = f.shell.url_chooser().expect("How do you want to open this?");
+    let chooser = f.shell.open_with_picker().expect("How do you want to open this?");
     assert_eq!(chooser.choices.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Firefox"]);
     assert!(f.shell.dialog.as_ref().unwrap().lines[0].contains("How do you want to open this?"));
     // Painted: its rows and box inside the dialog.
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    let (rows, tick) = f.shell.url_chooser_rects().unwrap();
+    let (rows, _, tick) = f.shell.open_with_rects().unwrap();
     let frame = f.shell.dialog.as_ref().unwrap().rect;
     let ok = f.shell.dialog_button_rect("OK").unwrap();
     assert!(rows.iter().chain([&tick]).all(|r| frame.contains(r.left, r.top) && r.bottom <= ok.top), "{rows:?} {tick:?} in {frame:?}");
     // The box clicked off and on again; Escape: nothing opens.
     click(&mut f.shell, center(tick));
-    assert!(!f.shell.url_chooser().unwrap().always);
+    assert!(!f.shell.open_with_picker().unwrap().always);
     click(&mut f.shell, center(tick));
-    assert!(f.shell.url_chooser().unwrap().always);
+    assert!(f.shell.open_with_picker().unwrap().always);
     press(&mut f.shell, Key::Escape);
     assert!(f.shell.dialog.is_none() && f.shell.take_launch().is_none());
     assert_eq!(crate::win32::userchoice::chosen(&hkcu, "https"), None);
     // Firefox, always: it opens the link, and is https's default.
     run(&mut f, "https://example.com/");
-    let firefox = center(f.shell.url_chooser_rects().unwrap().0[0]);
+    let firefox = center(f.shell.open_with_rects().unwrap().0[0]);
     click(&mut f.shell, firefox);
     press(&mut f.shell, Key::Enter);
     let launch = f.shell.take_launch().expect("Firefox starts");
@@ -123,8 +123,8 @@ fn a_url_no_browser_is_chosen_for_asks_which_registered_one_opens_it() {
     crate::win32::prompt::attach_host();
     assert!(crate::win32::explorer::ask(crate::win32::explorer::Request::OpenUrl("http://example.com/".into())));
     f.shell.poll_prompts();
-    assert!(f.shell.url_chooser().is_some());
-    let row = center(f.shell.url_chooser_rects().unwrap().0[0]);
+    assert!(f.shell.open_with_picker().is_some());
+    let row = center(f.shell.open_with_rects().unwrap().0[0]);
     f.shell.last_click = None;
     click(&mut f.shell, row);
     click(&mut f.shell, row);

@@ -279,10 +279,11 @@ fn open_folder_of(ctx: &ApiContext, call: &Call) -> Result<u32, Failure> {
 }
 
 /// The shell is asked to open `file`, a document or URL no class knows: it
-/// says that no program does, where Windows shows its "Open with" list.
-/// Without a shell nobody is told, so the call fails.
+/// shows its Open with picker (#2441), as Windows does, and the program
+/// the user chooses there opens it. Without a shell nobody is asked, so
+/// the call fails.
 fn ask_for_a_program(file: &str) -> Result<u32, Failure> {
-    if explorer::ask(Request::OpenUrl(file.to_string())) { Ok(0) } else { Err(NO_ASSOCIATION) }
+    if explorer::ask(Request::OpenWith { file: file.to_string(), exec: true }) { Ok(0) } else { Err(NO_ASSOCIATION) }
 }
 
 /// The failure of a start that failed with `code`.

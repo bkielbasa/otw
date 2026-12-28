@@ -195,6 +195,8 @@ pub enum Outcome {
     Uninstall(App, bool),
     /// Open this kind of file with this program from now on.
     Choose(String, Handler),
+    /// Ask which program opens this kind (the Open with picker).
+    Pick(String),
     /// Start this program (its `startup::Entry::id`) at logon, or not.
     Startup(String, bool),
 }
@@ -209,6 +211,8 @@ pub enum Hit {
     Quiet,
     Kind(usize),
     Choice(usize),
+    /// "Choose another program...", under a kind's programs.
+    Another,
     /// A startup program's row, its switch.
     Starter(usize),
     StarterSwitch(usize),
@@ -358,6 +362,15 @@ impl Page {
         Rect::sized(left, self.top() + 104 + index as i32 * (BUTTON_H + 6), (self.rect.right - 18 - left).min(320), BUTTON_H)
     }
 
+    /// "Choose another program...", under the programs of the kind shown
+    /// (not for the browser and the mail program).
+    pub fn another_rect(&self) -> Option<Rect> {
+        let kind = self.kind.and_then(|k| self.kinds.get(k))?;
+        super::default_apps::picker_target(&kind.ext)?;
+        let last = self.choice_rect(kind.choices.len());
+        Some(Rect::new(last.left, last.top + 8, last.right, last.bottom + 8))
+    }
+
     /// Startup apps' list.
     pub fn starters_rect(&self) -> Rect {
         Rect::new(self.left(), self.top() + 80, self.rect.right - 18, self.rect.bottom - 18 - BUTTON_H - 12)
@@ -412,6 +425,9 @@ impl Page {
                     return Some(Hit::Kind(i));
                 }
                 let choices = self.kind.and_then(|k| self.kinds.get(k)).map_or(0, |k| k.choices.len());
+                if self.another_rect().is_some_and(|r| r.contains(x, y)) {
+                    return Some(Hit::Another);
+                }
                 (0..choices).find(|&i| self.choice_rect(i).contains(x, y)).map(Hit::Choice)
             }
             Tab::Startup => {
@@ -467,6 +483,10 @@ impl Page {
                     None => Outcome::Nothing,
                 }
             }
+            Some(Hit::Another) => match self.kind.and_then(|k| self.kinds.get(k)) {
+                Some(kind) => Outcome::Pick(kind.ext.clone()),
+                None => Outcome::Nothing,
+            },
             Some(Hit::Starter(index)) => {
                 self.starter = Some(index);
                 Outcome::Redraw
@@ -702,7 +722,7 @@ impl Page {
             if self.kind == Some(index) {
                 p.fill(Rect::new(row.left + 1, row.top, row.right - 1, row.bottom), theme::selection());
             }
-            let label = String::from(&kind.ext);
+            let label = super::default_apps::label(&kind.ext);
             p.utext(row.left + 8, row.top + 5, &label, theme::text(), true);
             let name = kind.current.as_ref().map_or("(none)", |h| h.name.as_str());
             let at = 70.max(glyphs::width(&label) + 18);
@@ -713,17 +733,20 @@ impl Page {
             p.utext(left, self.top() + 84, "Choose a kind of file.", theme::text_dim(), false);
             return;
         };
-        let title = if kind.ext == WEB_BROWSER { "Open web links with".to_string() } else { format!("Open {} files with", kind.ext) };
+        let title = super::default_apps::title(&kind.ext);
         p.utext(left, self.top() + 84, &fit(&title, self.rect.right - 18 - left), theme::text(), false);
-        if kind.choices.is_empty() && kind.ext == WEB_BROWSER {
-            p.utext(left, self.top() + 108, &fit("No web browser is installed.", self.rect.right - 18 - left), theme::text_dim(), false);
+        if let Some(none) = super::default_apps::none_installed(&kind.ext).filter(|_| kind.choices.is_empty()) {
+            p.utext(left, self.top() + 108, &fit(none, self.rect.right - 18 - left), theme::text_dim(), false);
         }
         for (index, handler) in kind.choices.iter().enumerate() {
             let chosen = kind.current.as_ref().is_some_and(|c| c.program().eq_ignore_ascii_case(&handler.program()));
             form::choice(p, self.choice_rect(index), &handler.name, chosen, true);
         }
+        if let Some(another) = self.another_rect() {
+            form::button(p, another, super::default_apps::ANOTHER, false, true);
+        }
         if let Some((message, failed)) = &self.message {
-            let below = self.choice_rect(kind.choices.len());
+            let below = self.choice_rect(kind.choices.len() + usize::from(self.another_rect().is_some()) * 2);
             form::note(p, left, below.top + 6, self.rect.right - 18 - left, message, *failed);
         }
     }
@@ -776,17 +799,8 @@ impl Shell {
             .collect();
         // (Programs uninstalled since are left out.)
         let there = |h: &Handler| self.program_on_drive(&h.program()).is_some();
-        let mut kinds: Vec<Kind> = vec![self.web_browser_kind(&hkcu)];
-        // The kinds of picture are there whatever opens them: the shell's
-        // picture viewer does (#1031).
-        let mut extensions = assoc::extensions(&hkcu);
-        for ext in assoc::PICTURE_EXTENSIONS {
-            if !extensions.iter().any(|e| e == ext) {
-                extensions.push(ext.to_string());
-            }
-        }
-        extensions.sort();
-        kinds.extend(extensions.into_iter().map(|ext| picture_viewer_offered(&ext, &hkcu, assoc::default_handler(&ext, &hkcu).filter(there), assoc::candidates(&ext, &hkcu).into_iter().filter(there).collect())));
+        // The browser, the mail program, the kinds of link and of file.
+        let kinds = super::default_apps::kinds(&hkcu, &there);
         let startup = self.startup_listed();
         let generation = registry::generation();
         let window = self.settings.as_mut().expect("open");
@@ -803,20 +817,6 @@ impl Shell {
         page.startup = startup;
         page.starter = page.starter.filter(|&i| i < page.startup.len());
         self.apps_generation = generation;
-    }
-
-    /// Default apps' web browser: the browsers installed, the one links
-    /// open with (else, whatever opens them).
-    fn web_browser_kind(&self, hkcu: &str) -> Kind {
-        let handler = |b: crate::win32::userchoice::Browser| Handler { prog_id: b.app, name: b.name, command: b.command };
-        let there = |h: &Handler| self.program_on_drive(&h.program()).is_some();
-        let current = crate::win32::userchoice::default_browser(hkcu).map(handler).or_else(|| {
-            let (program, _) = assoc::open_command("http://", "open", "", hkcu)?;
-            let file = program.rsplit('\\').next().unwrap_or(&program).to_string();
-            Some(Handler { prog_id: String::new(), name: assoc::friendly(&file), command: format!("\"{program}\" %1") })
-        });
-        let choices = crate::win32::userchoice::browsers(hkcu).into_iter().map(handler).filter(there).collect();
-        Kind { ext: WEB_BROWSER.to_string(), current: current.filter(there), choices }
     }
 
     /// The size of a folder on drive C: (`C:\...`), its files all the way
@@ -862,19 +862,18 @@ impl Shell {
         match outcome {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Uninstall(app, quiet) => self.uninstall_app(&app, quiet),
-            Outcome::Choose(ext, handler) if ext == WEB_BROWSER => {
-                let hkcu = self.user_hkcu();
-                let Some(browser) = crate::win32::userchoice::browsers(&hkcu).into_iter().find(|b| b.app == handler.prog_id) else { return };
-                crate::win32::userchoice::choose_browser(&hkcu, &browser);
-                self.show_apps();
-                self.apps_said(format!("Web links open with {} from now on.", browser.name), false);
-            }
             Outcome::Startup(id, on) => self.switch_startup(&id, on),
-            Outcome::Choose(ext, handler) => {
-                let hkcu = self.user_hkcu();
-                assoc::choose(&ext, &handler, &hkcu);
+            Outcome::Choose(kind, handler) => {
+                let Some(said) = super::default_apps::choose(&kind, &handler, &self.user_hkcu()) else { return };
+                registry::flush();
                 self.show_apps();
-                self.apps_said(format!("{ext} files open with {} from now on.", handler.name), false);
+                self.apps_said(said, false);
+            }
+            // "Choose another program": the Open with picker, for the kind.
+            Outcome::Pick(kind) => {
+                if let Some(target) = super::default_apps::picker_target(&kind) {
+                    self.ask_open_with(&target, false, false);
+                }
             }
         }
     }
@@ -961,7 +960,7 @@ impl Shell {
         let name = path.last()?;
         let ext = assoc::extension(name)?;
         let hkcu = self.user_hkcu();
-        let mut items: Vec<Item> = assoc::candidates(&ext, &hkcu)
+        let mut items: Vec<Item> = crate::win32::assoc_defaults::candidates(&ext, &hkcu)
             .into_iter()
             .filter(|h| self.program_on_drive(&h.program()).is_some())
             .map(|h| {
@@ -973,6 +972,8 @@ impl Shell {
         if !items.is_empty() {
             items.push(Item::separator());
         }
+        // The picker (#2441), and Settings' Default apps on the kind.
+        items.push(Item::command("&Choose another program...", Command::ChooseProgram(path.to_vec())));
         items.push(Item::command("Choose the &default program...", Command::ChooseDefault(ext)));
         Some(Item::submenu("Open wit&h", items))
     }
@@ -984,7 +985,7 @@ impl Shell {
         let hkcu = self.user_hkcu();
         let name = path.last().cloned().unwrap_or_default();
         let Some(ext) = assoc::extension(&name) else { return };
-        let Some(handler) = assoc::candidates(&ext, &hkcu).into_iter().find(|h| h.prog_id.eq_ignore_ascii_case(prog_id)) else { return };
+        let Some(handler) = crate::win32::assoc_defaults::candidates(&ext, &hkcu).into_iter().find(|h| h.prog_id.eq_ignore_ascii_case(prog_id)) else { return };
         // A program opened with by hand becomes one of the kind's.
         if assoc::command(&handler.prog_id, "open", &hkcu).is_none() {
             assoc::register_application(&handler.program(), &hkcu);

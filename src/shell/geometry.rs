@@ -371,7 +371,7 @@ impl Shell {
         let labels: &[DialogButton] = match &dialog.kind {
             DialogKind::Message => &[DialogButton::Ok],
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
-            DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_) => &[DialogButton::Ok, DialogButton::Cancel],
+            DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::OpenWith(_) => &[DialogButton::Ok, DialogButton::Cancel],
             DialogKind::Prompt(_) | DialogKind::Hung(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
             DialogKind::Stopped => &[DialogButton::Choice(0)],
             DialogKind::Overwrite => &[DialogButton::Replace, DialogButton::Skip, DialogButton::ReplaceAll, DialogButton::Cancel],
@@ -394,7 +394,7 @@ impl Shell {
         let r = dialog.area();
         let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_) | DialogKind::Conflict(_) | DialogKind::Confirm(Confirmed::Elevate(..))) {
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::OpenWith(_) | DialogKind::Conflict(_) | DialogKind::Confirm(Confirmed::Elevate(..))) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -529,24 +529,6 @@ impl Shell {
         let r = dialog.area();
         let top = r.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 6;
         (r.left + 16, top, r.right - 16)
-    }
-
-    /// The URL chooser's program rows and its check box, when it is shown
-    /// (scripted input and tests).
-    pub fn url_chooser_rects(&self) -> Option<(Vec<Rect>, Rect)> {
-        let dialog = self.dialog.as_ref()?;
-        let DialogKind::ChooseUrl(chooser) = &dialog.kind else { return None };
-        let (left, top, right) = Self::chooser_area(dialog);
-        let rows = chooser.rows(left, top, right).into_iter().map(|r| dialog.on_screen(r)).collect();
-        Some((rows, dialog.on_screen(chooser.always_rect(left, top, right))))
-    }
-
-    /// The URL chooser shown, if it is.
-    pub fn url_chooser(&self) -> Option<&url_chooser::Chooser> {
-        match &self.dialog.as_ref()?.kind {
-            DialogKind::ChooseUrl(chooser) => Some(chooser),
-            _ => None,
-        }
     }
 
     pub(super) fn dialog_edit_rect(dialog: &Dialog) -> Rect {

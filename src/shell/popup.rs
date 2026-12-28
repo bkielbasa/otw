@@ -68,6 +68,8 @@ pub enum Command {
     GetStarted,
     /// Open a document with the program of a class (Open with).
     OpenWith(VolPath, String),
+    /// The Open with picker for a document (#2441).
+    ChooseProgram(VolPath),
     /// Settings' Default apps, on a kind of file (`.txt`).
     ChooseDefault(String),
     Lock,
