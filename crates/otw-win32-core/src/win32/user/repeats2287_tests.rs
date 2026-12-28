@@ -1,0 +1,296 @@
+//! Tests of a key-down's repeat count, Alt's messages as PM_NOREMOVE shows
+//! them and GetAsyncKeyState after SendInput (#2287). They replay what
+//! Windows gave (windows-oracle altmenu2286.c, parts `keys` and `more`,
+//! `testdata/altmenu2286-windows.txt`).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::keyboard_tests::Keyboard;
+use super::windowpos_tests::PROGRAM_PROC;
+use super::*;
+use crate::win32::nt6::testing::Sparse;
+use crate::win32::GuestWindow;
+
+const ORACLE: &str = include_str!("testdata/altmenu2286-windows.txt");
+const MSG: u32 = 0x2_A000;
+const SEEN: u32 = 0x2_A080;
+const INPUT: u32 = 0x2_A200;
+const WINDOW: u32 = 0x10;
+const EDIT: u32 = 0x12;
+const UP: u32 = 0x1_0000;
+const EXTENDED: u32 = 0x2_0000;
+const UNICODE: u32 = 0x4_0000;
+const ALT: u32 = 0xA4;
+const CTRL: u32 = 0xA2;
+const A: u32 = 0x41;
+
+fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &'static str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", crate::kernel::pe::ImportName::named(name), args, 0).map_or(0, |o| o.value)
+}
+
+/// The probe's window with the keyboard, and an EDIT in it.
+fn window() -> ApiContext {
+    let ctx = ApiContext::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        shared.gui.classes.push(crate::win32::GuestClass { name: "Main".into(), ..Default::default() });
+        shared.gui.windows.push(GuestWindow { hwnd: WINDOW, class: "Main".into(), wndproc: PROGRAM_PROC, style: 0x10CF_0000, visible: true, x: 100, y: 100, width: 400, height: 300, ..Default::default() });
+        shared.gui.windows.push(GuestWindow { hwnd: EDIT, parent: WINDOW, class: "EDIT".into(), style: WS_CHILD | WS_VISIBLE, visible: true, width: 200, height: 20, ..Default::default() });
+        shared.gui.active_hwnd = WINDOW;
+        shared.gui.focus_hwnd = WINDOW;
+    }
+    let pid = ctx.shared.borrow().pid;
+    crate::win32::foreground::set_by_user(pid, WINDOW);
+    ctx
+}
+
+/// `key` (with [`UP`], [`EXTENDED`] and [`UNICODE`]) typed by SendInput.
+fn send_key(ctx: &ApiContext, memory: &mut Sparse, key: u32) {
+    let (size, at) = if memory.ptr_size() == 8 { (40, INPUT + 8) } else { (28, INPUT + 4) };
+    let up = if key & UP != 0 { 2 } else { 0 };
+    let (vk, scan, flags) = if key & UNICODE != 0 { (0, key as u16, 4 | up) } else { (key as u16, api(ctx, memory, "MapVirtualKeyA", &[key & 0xFF, 0]) as u16, u32::from(key & EXTENDED != 0) | up) };
+    memory.write_bytes(INPUT, &[0; 40]).unwrap();
+    memory.write_u32(INPUT, 1).unwrap();
+    memory.write_bytes(at, &vk.to_le_bytes()).unwrap();
+    memory.write_bytes(at + 2, &scan.to_le_bytes()).unwrap();
+    memory.write_u32(at + 4, flags).unwrap();
+    assert_eq!(api(ctx, memory, "SendInput", &[1, INPUT, size]), 1);
+}
+
+fn name(message: u32) -> &'static str {
+    match message {
+        WM_KEYDOWN => "WM_KEYDOWN",
+        WM_KEYUP => "WM_KEYUP",
+        WM_SYSKEYDOWN => "WM_SYSKEYDOWN",
+        WM_SYSKEYUP => "WM_SYSKEYUP",
+        WM_CHAR => "WM_CHAR",
+        WM_SYSCHAR => "WM_SYSCHAR",
+        _ => "other",
+    }
+}
+
+fn message(memory: &mut Sparse, at: u32) -> (u32, u32, u32) {
+    let step = if memory.ptr_size() == 8 { 8 } else { 4 };
+    (memory.read_u32(at + step).unwrap(), memory.read_u32(at + 2 * step).unwrap(), memory.read_u32(at + 3 * step).unwrap())
+}
+
+/// The probe's `take`: each key and character message seen by PM_NOREMOVE,
+/// then taken and translated, with GetAsyncKeyState of `vk`.
+fn take(ctx: &ApiContext, memory: &mut Sparse, vk: u32) -> Vec<String> {
+    let mut lines = Vec::new();
+    while api(ctx, memory, "PeekMessageA", &[SEEN, 0, 0x100, 0x109, 0]) != 0 {
+        assert_eq!(api(ctx, memory, "PeekMessageA", &[MSG, 0, 0x100, 0x109, 1]), 1);
+        let (seen, taken) = (message(memory, SEEN), message(memory, MSG));
+        let held = api(ctx, memory, "GetAsyncKeyState", &[vk]) & 0x8000;
+        lines.push(format!("K: seen {} {:04x} {:08x} taken {} {:04x} {:08x} as {held:04X}", name(seen.0), seen.1, seen.2, name(taken.0), taken.1, taken.2));
+        api(ctx, memory, "TranslateMessage", &[MSG]);
+        assert!(lines.len() < 100);
+    }
+    lines
+}
+
+fn section(title: &str) -> Vec<&'static str> {
+    let lines = ORACLE.lines().skip_while(|l| l.strip_prefix("## ") != Some(title)).skip(1);
+    lines.take_while(|l| !l.starts_with('#')).collect()
+}
+
+/// Every key section kept: what was typed (all of it before the window
+/// takes a message), and the key GetAsyncKeyState is asked of.
+#[test]
+fn key_messages_are_seen_taken_and_counted_as_on_windows() {
+    let same = |c: char| UNICODE | c as u32;
+    let sections: [(&str, &[u32], u32); 10] = [
+        ("peek Alt", &[ALT, ALT | UP], 0x12),
+        ("peek Alt+F", &[ALT, 0x46, 0x46 | UP, ALT | UP], 0x12),
+        ("peek right Alt", &[0xA5 | EXTENDED, 0xA5 | EXTENDED | UP], 0x12),
+        ("peek Ctrl+Alt", &[CTRL, ALT, ALT | UP, CTRL | UP], 0x12),
+        ("peek Alt Ctrl", &[ALT, CTRL, CTRL | UP, ALT | UP], 0x12),
+        ("repeat A A A", &[A, A, A, A | UP], A),
+        ("repeat A up A up", &[A, A | UP, A, A | UP], A),
+        ("repeat Alt A A", &[ALT, A, A, A | UP, ALT | UP], A),
+        ("repeat Alt Alt", &[ALT, ALT, ALT | UP], 0x12),
+        ("repeat unicode a a", &[same('a'), same('a'), same('a') | UP], 0xE7),
+    ];
+    for ptr_size in [4, 8] {
+        for (title, keys, vk) in sections {
+            let _keyboard = Keyboard::new();
+            let ctx = window();
+            let mut memory = Sparse::new(ptr_size);
+            for &key in keys {
+                send_key(&ctx, &mut memory, key);
+            }
+            assert_eq!(take(&ctx, &mut memory, vk), section(title), "{title}, {ptr_size}");
+        }
+    }
+}
+
+/// The messages `keys` make for the window, taken once all were typed.
+fn taken(keys: &[RawInput]) -> Vec<(u32, u32, u32)> {
+    let _keyboard = Keyboard::new();
+    let ctx = window();
+    let mut memory = Sparse::new(4);
+    for &key in keys {
+        ctx.shared.borrow_mut().gui.push_input(key);
+    }
+    drain(&ctx, &mut memory)
+}
+
+fn drain(ctx: &ApiContext, memory: &mut Sparse) -> Vec<(u32, u32, u32)> {
+    let mut messages = Vec::new();
+    while api(ctx, memory, "PeekMessageA", &[MSG, 0, 0x100, 0x109, 1]) != 0 {
+        messages.push(message(memory, MSG));
+        api(ctx, memory, "TranslateMessage", &[MSG]);
+    }
+    messages
+}
+
+/// A key as the keyboard gives it: with the character it types.
+fn typed(vk: u32, ch: char) -> RawInput {
+    RawInput::Key { vk, down: true, ch: Some(ch as u32), origin: None, given: None }
+}
+
+fn up(vk: u32) -> RawInput {
+    RawInput::Key { vk, down: false, ch: None, origin: None, given: None }
+}
+
+/// Only what Windows merges is merged, and no key is lost: the counts of
+/// each key's messages add up to the presses.
+#[test]
+fn keys_of_the_keyboard_are_merged_only_when_the_same_key_repeats() {
+    let count = |messages: &[(u32, u32, u32)], ch: char| -> u32 { messages.iter().filter(|m| m.0 == WM_CHAR && m.1 == ch as u32).map(|m| m.2 & 0xFFFF).sum() };
+    // Held while the program was busy.
+    let held = taken(&[typed(A, 'a'), typed(A, 'a'), typed(A, 'a'), typed(A, 'a'), up(A)]);
+    assert_eq!(held, [(WM_KEYDOWN, A, 0x001E_0004), (WM_CHAR, 0x61, 0x001E_0004), (WM_KEYUP, A, 0xC01E_0001)]);
+    // Typed fast: "aa", "aba", and two keys rolled over each other.
+    let twice = taken(&[typed(A, 'a'), up(A), typed(A, 'a'), up(A)]);
+    assert_eq!((twice.len(), count(&twice, 'a')), (6, 2));
+    let rolled = taken(&[typed(A, 'a'), typed(0x42, 'b'), typed(A, 'a'), up(A), up(0x42)]);
+    assert_eq!((rolled.len(), count(&rolled, 'a'), count(&rolled, 'b')), (8, 2, 1));
+    // The same key typing another character (Caps Lock's light went on).
+    let other = taken(&[typed(A, 'a'), typed(A, 'A'), up(A)]);
+    assert_eq!((other.len(), count(&other, 'a'), count(&other, 'A')), (5, 1, 1));
+    // The Enters: the keypad's is extended.
+    let enter = |extended| RawInput::Key { vk: 0x0D, down: true, ch: Some(13), origin: None, given: Some((0x1C, extended)) };
+    assert_eq!(taken(&[enter(false), enter(true)]).len(), 4);
+    // The two Ctrls.
+    let ctrl = |vk| RawInput::Key { vk, down: true, ch: None, origin: None, given: None };
+    assert_eq!(taken(&[ctrl(0xA2), ctrl(0xA3)]).len(), 2);
+}
+
+/// PM_NOREMOVE showed the key-down, the pointer moved, a message was
+/// posted: the key's repeat is counted in it all the same; once it is
+/// taken the next is a message of its own.
+#[test]
+fn a_repeat_is_counted_until_the_key_down_is_taken() {
+    let _keyboard = Keyboard::new();
+    let ctx = window();
+    let mut memory = Sparse::new(4);
+    let push = |event| ctx.shared.borrow_mut().gui.push_input(event);
+    push(typed(A, 'a'));
+    assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[SEEN, 0, 0, 0, 0]), 1);
+    assert_eq!(message(&mut memory, SEEN), (WM_KEYDOWN, A, 0x001E_0001));
+    push(typed(A, 'a'));
+    push(RawInput::Move { x: 150, y: 200 });
+    api(&ctx, &mut memory, "PostMessageA", &[WINDOW, 0x8000, 0, 0]);
+    push(typed(A, 'a'));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_KEYDOWN, A, 0x001E_0003), (WM_CHAR, 0x61, 0x001E_0003)]);
+    push(typed(A, 'a'));
+    push(up(A));
+    assert_eq!(drain(&ctx, &mut memory).iter().map(|m| (m.0, m.2 & 0xFFFF)).collect::<Vec<_>>(), [(WM_KEYDOWN, 1), (WM_CHAR, 1), (WM_KEYUP, 1)]);
+    // The posted message and the pointer's are still there.
+    assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0x8000, 0x8000, 1]), 1);
+    assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0xA0, 0x200, 1]), 1);
+}
+
+/// GetAsyncKeyState right after each SendInput, before any message is
+/// taken; the messages taken later neither press nor toggle the key again.
+#[test]
+fn get_async_key_state_follows_send_input_at_once() {
+    let windows: Vec<&str> = section("async");
+    for ptr_size in [4, 8] {
+        let _keyboard = Keyboard::new();
+        let ctx = window();
+        let mut memory = Sparse::new(ptr_size);
+        let mut lines = Vec::new();
+        let ask = |memory: &mut Sparse, when: &str, vk: u32| format!("async {when}: {vk:02X} {:04X}", api(&ctx, memory, "GetAsyncKeyState", &[vk]) & 0xFFFF);
+        lines.push(ask(&mut memory, "before", 0x4B));
+        send_key(&ctx, &mut memory, 0x4B);
+        lines.push(ask(&mut memory, "K down", 0x4B));
+        lines.push(ask(&mut memory, "again", 0x4B));
+        send_key(&ctx, &mut memory, 0x4B | UP);
+        lines.push(ask(&mut memory, "K up", 0x4B));
+        send_key(&ctx, &mut memory, 0x4B);
+        send_key(&ctx, &mut memory, 0x4B | UP);
+        lines.push(ask(&mut memory, "K pressed", 0x4B));
+        send_key(&ctx, &mut memory, ALT);
+        lines.push(ask(&mut memory, "left Alt down", 0x12));
+        lines.push(ask(&mut memory, "left Alt down", ALT));
+        // (The last line: the right Alt, pressed in an earlier section.)
+        assert_eq!(lines, windows[..windows.len() - 1], "{ptr_size}");
+        assert_eq!(windows[windows.len() - 1], "async left Alt down: A5 0001");
+        // The first K's messages: K is up by now, the left Alt down, and
+        // GetKeyState follows the messages.
+        assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0x100, 0x109, 1]), 1);
+        assert_eq!(message(&mut memory, MSG).1, 0x4B);
+        assert_eq!(api(&ctx, &mut memory, "GetAsyncKeyState", &[0x4B]) & 0xFFFF, 0);
+        assert_eq!(api(&ctx, &mut memory, "GetAsyncKeyState", &[ALT]) & 0xFFFF, 0x8000);
+        assert_ne!(api(&ctx, &mut memory, "GetKeyState", &[0x4B]) & 0x8000, 0);
+        drain(&ctx, &mut memory);
+        assert_eq!(api(&ctx, &mut memory, "GetAsyncKeyState", &[0x4B]) & 0xFFFF, 0, "taking them pressed nothing again");
+        let held = crate::win32::keystate::held::now().unwrap();
+        assert_eq!((held.keys[0x4B], held.keys[0xA4], held.keys[0x12]), (0, 0x81, 0x81), "two presses of K, one of Alt");
+    }
+}
+
+/// A key held by a program's SendInput reads down through every message
+/// taken until its release is typed (a game, a drag that looks at Ctrl).
+#[test]
+fn a_key_held_reads_down_throughout() {
+    let _keyboard = Keyboard::new();
+    let ctx = window();
+    let mut memory = Sparse::new(4);
+    for key in [0x57, A, A | UP, 0x57] {
+        send_key(&ctx, &mut memory, key);
+        assert_ne!(api(&ctx, &mut memory, "GetAsyncKeyState", &[0x57]) & 0x8000, 0);
+    }
+    while api(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0, 0, 1]) != 0 {
+        assert_ne!(api(&ctx, &mut memory, "GetAsyncKeyState", &[0x57]) & 0x8000, 0);
+    }
+    assert_ne!(api(&ctx, &mut memory, "GetAsyncKeyState", &[0x57]) & 0x8000, 0, "held, no message left");
+    send_key(&ctx, &mut memory, 0x57 | UP);
+    assert_eq!(api(&ctx, &mut memory, "GetAsyncKeyState", &[0x57]) & 0x8000, 0);
+}
+
+/// An EDIT types and deletes as many characters as the count says; a rich
+/// edit goes once.
+#[test]
+fn an_edit_takes_a_character_as_often_as_its_count() {
+    let edit = |text: &[u8], message: u32, wparam: u32, lparam: u32| -> String {
+        let ctx = window();
+        let mut memory = Sparse::new(4);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(EDIT).unwrap();
+            w.style |= 0x4; // ES_MULTILINE
+            w.text = text.to_vec();
+            let at = if message == WM_KEYDOWN { 0 } else { text.len() };
+            (w.control.caret, w.control.anchor) = (at, at);
+        }
+        crate::win32::controls::control_proc(&ctx, &mut memory, "OTW_EditProc", EDIT, message, wparam, lparam);
+        let text = ctx.shared.borrow().gui.window(EDIT).unwrap().text.clone();
+        String::from_utf8(text).unwrap()
+    };
+    let more: Vec<&str> = ORACLE.lines().filter(|l| l.starts_with("EDIT ")).collect();
+    let mut lines = Vec::new();
+    for lparam in [0, 1, 3, 0x001E_0000, 0x001E_0002] {
+        lines.push(format!("EDIT WM_CHAR x {lparam:08x}: {}", edit(b"", WM_CHAR, 0x78, lparam)));
+    }
+    lines.push(format!("EDIT WM_CHAR Enter count 3: {} characters", edit(b"", WM_CHAR, 0x0D, 3).len()));
+    lines.push(format!("EDIT Delete count 3: {}", edit(b"123456", WM_KEYDOWN, 0x2E, 3)));
+    lines.push(format!("EDIT Backspace count 3: {}", edit(b"123456", WM_CHAR, 0x08, 3)));
+    assert_eq!(lines, more);
+}

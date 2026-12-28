@@ -375,6 +375,7 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
         }
         RawInput::Key { vk, down, ch, origin, given } => {
             let mut shared = ctx.shared.borrow_mut();
+            shared.gui.last_key_down = None;
             // The program's layout: the key's scan code is where it has
             // the key (#694), and a key the desktop typed ahead in another
             // one (a switch the program refused, #702) is its again.
@@ -433,9 +434,10 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             // one only when no other key went down since it did (the menu
             // bar's); after Alt+F4, Alt+X or Alt then Ctrl it is WM_KEYUP.
             // Measured, keys2058.c's round 2077 (#2077).
-            // (Nor is it one with Ctrl still held, a key between or not:
-            // hotkey2438.c, Ctrl, Alt, Alt let go, #2438.)
-            let alt_alone_up = vk == 0x12 && !down && !shared.gui.alt_with_key && !ctrl;
+            // (With Ctrl held too: Ctrl, Alt, Alt let go is WM_SYSKEYUP,
+            // altmenu2286.c, #2287; WM_KEYUP after a key pressed under
+            // both, a hot key's too, hotkey2438.c, #2438.)
+            let alt_alone_up = vk == 0x12 && !down && !shared.gui.alt_with_key;
             let sys = (alt && !ctrl) || vk == 0x79 || alt_alone_up;
             if down && vk != 0x12 && vk != 0x79 {
                 shared.gui.alt_alone = false;
@@ -459,6 +461,7 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             }
             let message = GuestMessage { hwnd: target, message, wparam: vk, lparam };
             shared.gui.queue.push_back(message);
+            shared.gui.last_key_down = down.then_some(event);
             // What the message does not say waits with it. A key a
             // program typed: GetKeyState's left or right Shift, Ctrl or
             // Alt goes by the flag, which the lParam need not tell. A

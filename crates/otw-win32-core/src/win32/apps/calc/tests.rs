@@ -870,6 +870,16 @@ fn the_window_is_as_large_as_its_keys_and_the_mouse_and_keyboard_press_them() {
     assert!(!user::is_window(&ctx, frame) && !is_window(&ctx, frame));
 }
 
+/// #2287: a digit held while the window was busy is one WM_CHAR with a
+/// count, and pressed as often.
+#[test]
+fn a_digit_with_a_repeat_count_is_pressed_as_often() {
+    let (ctx, mut memory, _drive) = context("calc-repeat");
+    let frame = open(&ctx, &mut memory).expect("a window");
+    user::send(&ctx, &mut memory, frame, WM_CHAR, '7' as u32, 0x0008_0003);
+    assert_eq!(shown(&ctx, frame).1, "777");
+}
+
 #[test]
 fn the_number_goes_to_the_clipboard_and_back() {
     let (ctx, mut memory, _drive) = context("calc-clipboard");

@@ -545,7 +545,9 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 // Shift+Insert.
                 command(ctx, memory, hwnd, id::PASTE);
             } else if let Some(key) = pressed(wparam) {
-                press(ctx, hwnd, key);
+                for _ in 0..(lparam & 0xFFFF).max(1) {
+                    press(ctx, hwnd, key);
+                }
             }
             0
         }
@@ -553,7 +555,10 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let view = with(ctx, hwnd, |s| s.calculator.view).unwrap_or(View::Standard);
             if !control() {
                 if let Some(key) = char::from_u32(wparam).and_then(|character| typed(character, view)) {
-                    press(ctx, hwnd, key);
+                    // (A digit held: as often as the message counts.)
+                    for _ in 0..(lparam & 0xFFFF).max(1) {
+                        press(ctx, hwnd, key);
+                    }
                 }
             }
             0

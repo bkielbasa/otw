@@ -92,8 +92,8 @@ struct Input8042 {
     /// which goes up with it (#505).
     altgr_ctrl: bool,
     /// The scan code and extended flag of the key a program typed
-    /// (SendInput) while the desktop carries it out (`injected_key`).
-    given: Given,
+    /// (SendInput) while the desktop carries it out (`injected_key`), and `Info`'s `told`.
+    given: (Given, bool),
     /// Ctrl+Alt+Del, by the keys as pressed: no hook takes it (#814).
     secure: crate::keymap::SecureAttention,
     /// Sticky keys' latched and locked modifiers (#553).
@@ -172,8 +172,8 @@ enum HeldEvent {
     /// go past the hooks too, as on Windows. `injected`: one a program
     /// typed (SendInput, keybd_event), carried out as the keyboard's
     /// (#831), with the scan code and KEYEVENTF_EXTENDEDKEY it gave
-    /// (`RawInput::Key`'s `given`, #848).
-    Key { code: u8, extended: bool, injected: Option<Given> },
+    /// (`RawInput::Key`'s `given`, #848) and its `Info`'s `told` (#2287).
+    Key { code: u8, extended: bool, injected: Option<(Given, bool)> },
     /// The mouse's, one event each (`llhook::report_events`), before
     /// the shell or a program has it: taskbar clicks too. A relative
     /// move with how far it goes: from where the pointer is when its
@@ -517,7 +517,7 @@ pub fn run(system: &System) -> ! {
             logo: crate::keymap::LogoKey::default(),
             alt_tab: crate::keymap::AltTab::default(),
             altgr_ctrl: false,
-            given: None,
+            given: (None, false),
             extended: false,
             secure: crate::keymap::SecureAttention::default(),
             sticky: crate::keymap::Sticky::default(),
@@ -2340,8 +2340,8 @@ impl Desktop {
         match self.input.keyboard.injected(&event) {
             crate::keymap::Injected::Key { code, extended } => {
                 let given = match event {
-                    RawInput::Key { given, .. } => given,
-                    _ => None,
+                    RawInput::Key { given, .. } => (given, info.told),
+                    _ => (None, false),
                 };
                 if self.hold(HeldEvent::Key { code, extended, injected: Some(given) }, Some((event, info))) {
                     return false;
@@ -2371,15 +2371,15 @@ impl Desktop {
     /// attention sequence): typed, its Del is a key for the program with
     /// the keyboard. The program that gets it gets it with the scan code
     /// and extended flag `given` (its message's lParam, #848).
-    fn injected_key(&mut self, code: u8, extended: bool, given: Given) -> bool {
+    fn injected_key(&mut self, code: u8, extended: bool, given: (Given, bool)) -> bool {
         let mods = self.input.keyboard.mods;
         if code & 0x7F == 0x53 && mods.ctrl && mods.alt {
-            self.to_program(RawInput::Key { vk: 0x2E, down: code & 0x80 == 0, ch: None, origin: None, given });
+            self.to_program(RawInput::Key { vk: 0x2E, down: code & 0x80 == 0, ch: None, origin: None, given: given.0 });
             return false;
         }
         self.input.given = given;
         let changed = self.key_now(code, extended);
-        self.input.given = None;
+        self.input.given = (None, false);
         changed
     }
 
@@ -2402,8 +2402,8 @@ impl Desktop {
             set_lights(self.input.keyboard.locks);
         }
         // (The keyboard's keys, whoever gets this one: a program handed
-        // the foreground takes them, #2077.)
-        if let Some(vk) = self.input.keyboard.sided_key(scan, extended) {
+        // the foreground takes them, #2077; one typed may be told already, #2287.)
+        if let Some(vk) = self.input.keyboard.sided_key(scan, extended).filter(|_| !self.input.given.1) {
             otw_vm::win32::keystate::held::pressed(vk, !released);
         }
         let mods = self.input.keyboard.mods;
@@ -2595,7 +2595,7 @@ impl Desktop {
                 // has another layout when it takes it types it in its own
                 // (#702).
                 let origin = self.input.keyboard.origin(scan, extended);
-                self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch, origin, given: self.input.given });
+                self.to_program(RawInput::Key { vk, down: !released, ch: typing.ch, origin, given: self.input.given.0 });
                 if altgr_key && released && core::mem::take(&mut self.input.altgr_ctrl) {
                     self.to_program(RawInput::Key { vk: 0xA2, down: false, ch: None, origin: None, given: None });
                 }

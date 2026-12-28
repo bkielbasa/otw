@@ -334,7 +334,17 @@ pub fn key(vk: u32, down: bool) -> bool {
     true
 }
 
-/// Whether a hot key was taken since Alt went down. Alt's release is then
+/// Key `vk` went down and a low-level hook kept it. With Ctrl and Alt held
+/// it is a key pressed under Alt all the same: Alt comes up as WM_KEYUP
+/// (hotkey2438.c, "a low-level hook that swallows K"), where Ctrl and Alt
+/// with nothing between end in WM_SYSKEYUP (altmenu2286.c, #2287). Under
+/// Alt alone it is not measured and changes nothing.
+pub fn swallowed(vk: u32) {
+    with(|t| t.under_alt |= modifier_bit(vk & 0xFF).is_none() && t.mods() & (MOD_ALT | MOD_CONTROL) == MOD_ALT | MOD_CONTROL);
+}
+
+/// Whether a hot key was taken since Alt went down (or [`swallowed`] told
+/// of a key). Alt's release is then
 /// WM_KEYUP for the window with the keyboard, as after any key pressed
 /// under it, not the WM_SYSKEYUP that opens a menu bar (hotkey2438.c:
 /// Ctrl, Alt, the hot key's K, and Alt comes up as WM_KEYUP). Told of the

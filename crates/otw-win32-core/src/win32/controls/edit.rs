@@ -653,6 +653,18 @@ fn edit_window_proc(
             }
             0
         }
+        // A key held while the program was busy: the character typed (or
+        // Backspace deleting) as many times as the count says, each telling
+        // the parent (windows-oracle altmenu2286.c, #2287).
+        WM_CHAR if lparam & 0xFFFF > 1 && (wparam >= 0x20 || matches!(wparam, 0x08 | 0x09 | 0x0D)) => {
+            for _ in 0..lparam & 0xFFFF {
+                if ctx.shared.borrow().gui.window(hwnd).is_none() {
+                    break;
+                }
+                edit_proc(ctx, memory, hwnd, msg, wparam, lparam & 0xFFFF_0000 | 1);
+            }
+            0
+        }
         WM_CHAR => {
             if readonly && wparam != 0x03 && wparam != 0x01 {
                 return 0;

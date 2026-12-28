@@ -584,6 +584,14 @@ fn types_character(vk: u16) -> bool {
     matches!(vk, 0x08 | 0x09 | 0x0D | 0x1B | 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
 }
 
+/// `key` typed as many times as its message (`lparam`) counts: a key held
+/// while the window was busy comes as one message (`user::repeats`).
+fn type_repeated(ctx: &ApiContext, hwnd: u32, key: Key, lparam: u32) {
+    for _ in 0..(lparam & 0xFFFF).max(1) {
+        type_key(ctx, hwnd, key);
+    }
+}
+
 fn type_key(ctx: &ApiContext, hwnd: u32, key: Key) {
     let Some(console) = with_view(ctx, hwnd, |v| {
         v.top = None;
@@ -790,7 +798,7 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             if ch != 0 || ctrl || alt {
                 with_view(ctx, hwnd, |v| v.swallow_char = true);
             }
-            type_key(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state });
+            type_repeated(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state }, lparam);
             0
         }
         WM_CHAR => {
@@ -801,7 +809,7 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let (vk, scan, state) = with_view(ctx, hwnd, |v| v.last_key).unwrap_or_default();
             let ch = crate::win32::unicode::char_unit_in(wparam, crate::win32::unicode::input_code_page(ctx));
             let vk = if vk == 0 { Key::char(ch).vk } else { vk };
-            type_key(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state });
+            type_repeated(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state }, lparam);
             0
         }
         WM_KEYUP | WM_SYSKEYUP => {
@@ -1051,6 +1059,20 @@ mod tests {
         window_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x16, 0);
         ctx.shared.borrow_mut().gui.keys[0x11] = 0;
         assert!(!typed(console).iter().any(|&(_, _, ch)| ch == 0x16));
+    }
+
+    /// #2287: a key held while the window was busy comes as one message
+    /// with a count: the console gets it as often, a letter and an arrow.
+    #[test]
+    fn a_key_with_a_repeat_count_is_typed_as_often() {
+        let (ctx, mut memory, hwnd, console) = window();
+        ctx.shared.borrow_mut().gui.keys.resize(256, 0);
+        typed(console);
+        window_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x45, 0x12_0003);
+        window_proc(&ctx, &mut memory, hwnd, WM_CHAR, u32::from(b'e'), 0x12_0003);
+        assert_eq!(typed(console), [(true, 0x45, u16::from(b'e')); 3]);
+        window_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x25, 0x14B_0002);
+        assert_eq!(typed(console), [(true, 0x25, 0); 2]);
     }
 
     /// #691: the console window's loop is a W one: a typed letter the

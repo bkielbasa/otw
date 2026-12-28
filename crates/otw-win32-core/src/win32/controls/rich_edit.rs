@@ -104,6 +104,9 @@ pub(crate) fn rich_edit_proc(
             0x444 | 0x448 => 1, // EM_SETCHARFORMAT, EM_SETTARGETDEVICE
             _ => 0,
         },
+        // Typed once whatever its repeat count, unlike an edit's
+        // (windows-oracle altmenu2286.c, RichEdit20A and RICHEDIT50W, #2287).
+        WM_CHAR => edit_proc(ctx, memory, hwnd, msg, wparam, lparam & 0xFFFF_0000 | 1),
         _ => edit_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

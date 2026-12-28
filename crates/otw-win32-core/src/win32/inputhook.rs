@@ -441,7 +441,7 @@ pub fn inject(ctx: &ApiContext, inputs: &[(Injected, u32, u64)]) {
         return;
     }
     if crate::win32::llhook::has_desktop() {
-        crate::win32::llhook::inject(events);
+        crate::win32::llhook::inject(events.into_iter().map(|(event, info)| (event, crate::win32::llhook::told_ahead(&event, info))));
         return;
     }
     let mut shared = ctx.shared.borrow_mut();
@@ -1012,6 +1012,8 @@ mod tests {
         let thread = 4120;
         let ctx = with_window(thread);
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::foreground::set_by_user(pid, 0x10);
         let mut memory = Hooks { thread, ..Default::default() };
         // (wVk, wScan, dwFlags), the press's (message, wParam, lParam),
         // the release's (message, lParam).
@@ -1426,6 +1428,8 @@ mod tests {
         let thread = 4120;
         let ctx = with_window(thread);
         ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::foreground::set_by_user(pid, 0x10);
         let mut memory = Hooks { thread, ..Default::default() };
         // (wVk, wScan, dwFlags), the key without a side, then G L R AG AL AR.
         #[rustfmt::skip]

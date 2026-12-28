@@ -223,11 +223,18 @@ fn registration(two: &Two, line: &str) -> (&'static str, Vec<u32>, (u32, u32)) {
 
 /// The keys of a `type +A2 +4B -4B -A2` line: asked about as the desktop
 /// asks, and the foreground process A's input when nobody's hot key.
-/// `swallowed`: a key a low-level hook kept (never asked about).
-fn type_keys(two: &Two, line: &str, swallowed: Option<u32>) {
+/// `kept`: a key a low-level hook kept (never asked about, told of as
+/// `llhook::poll` does).
+fn type_keys(two: &Two, line: &str, kept: Option<u32>) {
     for word in line.split(' ').skip(1) {
         let (down, vk) = (word.starts_with('+'), u32::from_str_radix(&word[1..], 16).unwrap());
-        if swallowed == Some(vk) || key(vk, down) {
+        if kept == Some(vk) {
+            if down {
+                swallowed(vk);
+            }
+            continue;
+        }
+        if key(vk, down) {
             continue;
         }
         two.a.ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None, given: None });

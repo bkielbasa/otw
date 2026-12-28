@@ -55,7 +55,7 @@ What it settled (#2233):
 
 Replayed by `user/altkeys2233_tests.rs`: both rounds, the keys typed by
 SendInput, by the keyboard (as the bare-metal desktop hands its keys on)
-and by the headless runner's script (which names no character). OTW is
-not held to the three things "seen and not asked for", nor to the menu
-loop of a window without a menu bar (it starts none); the tests say so
-where they leave them out.
+and by the headless runner's script (which names no character under Alt).
+OTW is held to all of it since #2286 and #2287 (`altmenu2286.md` measured
+the rest), but for GetAsyncKeyState under the script, whose keys go down
+and up as they are delivered.
