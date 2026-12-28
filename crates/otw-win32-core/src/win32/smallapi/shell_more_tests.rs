@@ -65,7 +65,8 @@ fn half(given: &str, wide: bool) -> &str {
 /// The drive the probe ran on, its folder the current one.
 fn drive(ctx: &ApiContext, m: &mut Sparse, test: &str) -> TestDir {
     let drive = TestDir::drive(test);
-    for folder in ["r64", "Windows/System32"] {
+    // (As OTW spells it: the host may tell `Windows` from `WINDOWS`.)
+    for folder in ["r64", "WINDOWS/System32"] {
         std::fs::create_dir_all(drive.join(folder)).unwrap();
     }
     put(m, TEXT, "C:\\r64", true);
@@ -121,7 +122,7 @@ fn a_path_is_qualified_as_on_windows() {
 fn a_bare_name_is_searched_for() {
     for (ctx, mut m) in both() {
         let drive = drive(&ctx, &mut m, "search2264");
-        std::fs::write(drive.join("Windows/tool2264.exe"), b"x").unwrap();
+        std::fs::write(drive.join("WINDOWS/tool2264.exe"), b"x").unwrap();
         for wide in [true, false] {
             put(&mut m, TEXT, "tool2264.exe", wide);
             assert_eq!(call(&ctx, &mut m, SHLWAPI, &name("PathSearchAndQualify", wide), &[TEXT, OUT, 260]), 1);
