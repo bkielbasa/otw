@@ -1,0 +1,103 @@
+# The extended parameters of a view and NtUnmapViewOfSectionEx (#2421): lines of scripts/windows-oracle/datafile2420.c, GitHub Actions run 51944462417 (2026-12-26), Windows Server 2025, x64.
+# Server 2022 printed the same but for the size of the probe's own images (its compiler's). A line "x86 ..." is the 32-bit build's where it differs (the lines not given so are the same there).
+# "ex LABEL": NtMapViewOfSectionEx's status and the view, then MapViewOfFile3 with the same parameters. "unmap LABEL": NtUnmapViewOfSectionEx's status (or NtUnmapViewOfSection's where named), the view's state after, the same call again.
+exported: NtMapViewOfSectionEx 1 NtUnmapViewOfSectionEx 1 ZwUnmapViewOfSectionEx 1 MapViewOfFile3 1 VirtualAlloc2 1
+ex no parameters: status 0x00000000; on64k 1; on 1 MiB 0; size 0x1000; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; MapViewOfFile3 1 err 57005
+ex node 0: status 0x00000000; on64k 1; on 1 MiB 0; size 0x1000; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; MapViewOfFile3 1 err 57005
+ex node 1: status 0xC000000D; MapViewOfFile3 0 err 87
+ex node 200: status 0xC000000D; MapViewOfFile3 0 err 87
+ex node 0xFFFFFFFF: status 0xC000000D; MapViewOfFile3 0 err 87
+ex node 0 with the high half set: status 0xC000000D; MapViewOfFile3 0 err 87
+ex partition handle 0: status 0xC000000D; MapViewOfFile3 0 err 87
+ex partition handle 0x12344: status 0xC000000D; MapViewOfFile3 0 err 87
+ex partition handle an event: status 0xC000000D; MapViewOfFile3 0 err 87
+ex user physical handle 0: status 0xC000000D; MapViewOfFile3 0 err 87
+ex user physical handle 0x12344: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x0: status 0x00000000; on64k 1; on 1 MiB 0; size 0x1000; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; MapViewOfFile3 0 err 87
+ex attribute flags 0x1: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x2: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x4: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x8: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x10: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x20: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x40: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x80: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x100: status 0xC000000D; MapViewOfFile3 0 err 87
+ex attribute flags 0x8000000000000000: status 0xC000000D; MapViewOfFile3 0 err 87
+ex image machine 0x0 of a data section: status 0x00000000; on64k 1; on 1 MiB 0; size 0x1000; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; MapViewOfFile3 0 err 87
+ex image machine 0x8664 of a data section: status 0xC000000D; MapViewOfFile3 0 err 87
+ex image machine 0x14C of a data section: status 0xC000000D; MapViewOfFile3 0 err 87
+ex image machine 0xAA64 of a data section: status 0xC000000D; MapViewOfFile3 0 err 87
+ex image machine 0x1C4 of a data section: status 0xC000000D; MapViewOfFile3 0 err 87
+ex image machine 0x1234 of a data section: status 0xC000000D; MapViewOfFile3 0 err 87
+ex the process's width's image, no parameters: status 0x00000000; on64k 1; on 1 MiB 1; size 0x1F000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 0; MapViewOfFile3 1 err 57005
+ex the process's width's image, machine 0x0: status 0x00000000; on64k 1; on 1 MiB 1; size 0x1F000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 0; MapViewOfFile3 0 err 87
+ex the process's width's image, machine 0x8664: status 0x00000000; on64k 1; on 1 MiB 1; size 0x1F000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 0; MapViewOfFile3 0 err 87
+ex the process's width's image, machine 0x14C: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex the process's width's image, machine 0xAA64: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex the process's width's image, machine 0x1C4: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex the process's width's image, machine 0x1234: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex the other width's image, no parameters: status 0x4000000E; on64k 1; on 1 MiB 0; size 0x18000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 1 err 57005
+ex the other width's image, machine 0x0: status 0x4000000E; on64k 1; on 1 MiB 0; size 0x18000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 0 err 87
+ex the other width's image, machine 0x8664: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex the other width's image, machine 0x14C: status 0x4000000E; on64k 1; on 1 MiB 0; size 0x18000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 0 err 87
+ex the other width's image, machine 0xAA64: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex the other width's image, machine 0x1C4: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex the other width's image, machine 0x1234: status 0xC00000BB; MapViewOfFile3 0 err 87
+x86 ex the process's width's image, no parameters: status 0x00000000; on64k 1; on 1 MiB 0; size 0x18000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 1 err 57005
+x86 ex the process's width's image, machine 0x0: status 0x00000000; on64k 1; on 1 MiB 0; size 0x18000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 0 err 87
+x86 ex the process's width's image, machine 0x8664: status 0xC00000BB; MapViewOfFile3 0 err 87
+x86 ex the process's width's image, machine 0x14C: status 0x00000000; on64k 1; on 1 MiB 0; size 0x18000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 0 err 87
+x86 ex the other width's image, no parameters: status 0x40000003; on64k 1; on 1 MiB 0; size 0x1F000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 1 err 57005
+x86 ex the other width's image, machine 0x0: status 0x40000003; on64k 1; on 1 MiB 0; size 0x1F000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 0 err 87
+x86 ex the other width's image, machine 0x8664: status 0x40000003; on64k 1; on 1 MiB 0; size 0x1F000; state 0x1000 prot 0x2 type 0x1000000; below 2 GiB 1; MapViewOfFile3 0 err 87
+x86 ex the other width's image, machine 0x14C: status 0xC00000BB; MapViewOfFile3 0 err 87
+ex type 7: status 0xC000000D; MapViewOfFile3 0 err 87
+ex type 8: status 0xC000000D; MapViewOfFile3 0 err 87
+ex type 9: status 0xC000000D; MapViewOfFile3 0 err 87
+ex type 255: status 0xC000000D; MapViewOfFile3 0 err 87
+ex node 0 with a reserved bit (0x102): status 0xC000000D; MapViewOfFile3 0 err 87
+ex node 0 with the top reserved bit: status 0xC000000D; MapViewOfFile3 0 err 87
+ex node 0 twice: status 0xC000000D; MapViewOfFile3 0 err 87
+ex node 0 and attribute flags 0: status 0x00000000; on64k 1; on 1 MiB 0; size 0x1000; state 0x1000 prot 0x4 type 0x40000; below 2 GiB 0; MapViewOfFile3 0 err 87
+ex alignment 0x10000: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x1000: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x1: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x20000: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x100000: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x400000: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x10001: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x40000000: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x10000 below 0x3FFFFFFF: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x100000 below 0x3FFFFFFF: status 0xC000000D; MapViewOfFile3 0 err 87
+ex alignment 0x10000 in the child: status 0xC000000D; MapViewOfFile3 0 err 87
+unmap flags 0x0: status 0x00000000; state after 0x10000; again 0xC0000019
+unmap flags 0x1: status 0x00000000; state after 0x10000; again 0xC0000019
+unmap flags 0x2: status 0xC0000018; state after 0x1000
+unmap flags 0x3: status 0xC0000018; state after 0x1000
+unmap flags 0x4: status 0xC00000F1; state after 0x1000
+unmap flags 0x8: status 0xC00000F1; state after 0x1000
+unmap flags 0x10: status 0xC00000F1; state after 0x1000
+unmap flags 0x8000: status 0xC00000F1; state after 0x1000
+unmap flags 0x80000000: status 0xC00000F1; state after 0x1000
+unmap flags 0 (NtUnmapViewOfSection): status 0x00000000; state after 0x10000; again 0xC0000019
+unmap an address inside the view: status 0x00000000; state after 0x10000; again 0xC0000019
+unmap an address inside the view (NtUnmapViewOfSection): status 0x00000000; state after 0x10000; again 0xC0000019
+unmap the view's last byte: status 0x00000000; state after 0x10000; again 0xC0000019
+unmap the byte after the view: status 0xC0000019; state after 0x1000
+unmap the byte after the view (NtUnmapViewOfSection): status 0xC0000019; state after 0x1000
+unmap in the child: status 0x00000000; state after 0x10000; again 0xC0000019
+unmap in the child, flags 1: status 0x00000000; state after 0x10000; again 0xC0000019
+unmap a process handle of PROCESS_QUERY_INFORMATION: status 0xC0000022; state after 0x1000
+unmap a process handle of PROCESS_VM_OPERATION: status 0x00000000; state after 0x10000; again 0xC0000019
+unmap the child without PROCESS_VM_OPERATION: status 0xC0000022; state after 0x1000
+unmap process handle 0x12344: status 0xC0000008; state after 0x1000
+unmap process handle 0: status 0xC0000008; state after 0x1000
+unmap process handle an event: status 0xC0000024; state after 0x1000
+unmap process handle 0x12344, flags 4: status 0xC00000F1; state after 0x1000
+unmap ex of committed memory: status 0xC0000019; state after 0x1000
+unmap of committed memory (NtUnmapViewOfSection): status 0xC0000019
+unmap ex of a free address: status 0xC0000019
+unmap ex of address 0: status 0xC0000019
+unmap ex of address 0, flags 4: status 0xC00000F1
+unmap ex of an image's view: mapped 0x00000000; by an address inside 0x00000000 state after 0x10000

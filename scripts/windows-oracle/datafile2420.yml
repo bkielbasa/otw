@@ -1,0 +1,62 @@
+# LoadLibraryEx as a data file: the handle, the resource calls, the module
+# calls and FreeLibrary for it (#2420); NtMapViewOfSectionEx's other
+# extended parameters and NtUnmapViewOfSectionEx (#2421). Built x64 and
+# x86 (each loads the other's DLL and exe too), run on Server 2025 and 2022.
+name: datafile2420
+on:
+  push:
+    branches: [ci-2420]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT datafile2420.c /Febin/datafile2420-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          bin\datafile2420-x86.exe make bin
+          rc /nologo /I bin /fo bin\dll2420.res datafile2420dll.rc
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /LD datafile2420dll.c bin\dll2420.res /Febin/dll2420-x86.dll
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT datafile2420.c bin\dll2420.res /Febin/exe2420-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT datafile2420.c /Febin/datafile2420-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /LD datafile2420dll.c bin\dll2420.res /Febin/dll2420-x64.dll
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT datafile2420.c bin\dll2420.res /Febin/exe2420-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cmd /c "bin\datafile2420-x86.exe > out\datafile2420-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\datafile2420-x86.txt
+          cmd /c "bin\datafile2420-x64.exe > out\datafile2420-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\datafile2420-x64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: datafile2420-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,66 @@
+// The resources of the DLL and exe datafile2420.c loads as data files
+// (#2420). probe.ico, probe.bmp and probe-msg.bin are written by
+// `datafile2420.exe make FOLDER` in the workflow (nothing of Windows').
+#include <windows.h>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+{
+    1, "one"
+    2, "second"
+    17, "seventeen"
+    4096, "four thousand"
+}
+
+7 RCDATA { "OTW-2420-RCDATA\0" }
+NAMED RCDATA { "abcd" }
+9 RCDATA { "nine" }
+
+1 ICON "probe.ico"
+1 BITMAP "probe.bmp"
+1 11 "probe-msg.bin"
+
+1 MENU
+{
+    POPUP "File"
+    {
+        MENUITEM "Exit", 100
+    }
+}
+
+1 ACCELERATORS
+{
+    "A", 100, VIRTKEY, CONTROL
+}
+
+1 DIALOGEX 0, 0, 100, 50
+STYLE WS_POPUP | WS_CAPTION
+CAPTION "probe"
+FONT 8, "MS Shell Dlg"
+{
+    PUSHBUTTON "OK", 1, 10, 10, 40, 14
+}
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 2, 4, 2, 0
+PRODUCTVERSION 2, 4, 2, 0
+FILEFLAGSMASK 0x3FL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x2L
+FILESUBTYPE 0x0L
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "040904B0"
+        {
+            VALUE "FileDescription", "OTW probe 2420"
+            VALUE "FileVersion", "2.4.2.0"
+        }
+    }
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation", 0x409, 1200
+    }
+}

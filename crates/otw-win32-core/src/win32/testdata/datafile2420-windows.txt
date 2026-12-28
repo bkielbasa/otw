@@ -1,0 +1,81 @@
+# LoadLibraryEx as a data file (#2420): lines of scripts/windows-oracle/datafile2420.c, GitHub Actions run 51944462417 (2026-12-26), Windows Server 2025, x64.
+# The 32-bit build printed the same for every line here, and Server 2022 too (but for "deleted while loaded", which is not kept).
+# Each line: LABEL flags 0xN[ part]: answers. "err 57005" is the last error the probe set before the call, left as it was.
+dll flags 0x2: loaded 1 err 0; low bits 1
+dll flags 0x20: loaded 1 err 0; low bits 2
+dll flags 0x40: loaded 1 err 0; low bits 1
+dll flags 0x22: loaded 1 err 0; low bits 2
+dll flags 0x60: loaded 1 err 0; low bits 2
+dll flags 0x42: loaded 0 err 87; low bits 0
+dll flags 0x62: loaded 0 err 87; low bits 0
+dll flags 0x3: loaded 1 err 0; low bits 1
+dll flags 0x2 view: type 0x40000 prot 0x2 state 0x1000; starts the allocation 1; is the file's size up to a page 1; is the image's size 0; starts "MZ"
+dll flags 0x20 view: type 0x1000000 prot 0x2 state 0x1000; starts the allocation 1; is the file's size up to a page 0; is the image's size 1; starts "MZ"
+dll flags 0x40 view: type 0x40000 prot 0x2 state 0x1000; starts the allocation 1; is the file's size up to a page 1; is the image's size 0; starts "MZ"
+dll flags 0x2 resources: view found 1; rcdata 7 1 err 57005 entry inside 1 size 16 loaded 1 bytes inside 1 are the resource's 1; rcdata NAMED 1 err 57005 entry inside 1 size 4 loaded 1 bytes inside 1; rcdata "named" 1 err 57005 entry inside 1 size 4 loaded 1 bytes inside 1; rcdata "#7" 1 err 57005 entry inside 1 size 16 loaded 1 bytes inside 1; type "#10" 7 1 err 57005 entry inside 1 size 16 loaded 1 bytes inside 1; rcdata 8 0 err 1814; type 77 0 err 1813; version 1 1 err 57005 entry inside 1 size 340 loaded 1 bytes inside 1; string block 1 1 err 57005 entry inside 1 size 50 loaded 1 bytes inside 1; group icon 1 1 err 57005 entry inside 1 size 20 loaded 1 bytes inside 1
+dll flags 0x20 resources: view found 1; rcdata 7 1 err 57005 entry inside 1 size 16 loaded 1 bytes inside 1 are the resource's 1; rcdata NAMED 1 err 57005 entry inside 1 size 4 loaded 1 bytes inside 1; rcdata "named" 1 err 57005 entry inside 1 size 4 loaded 1 bytes inside 1; rcdata "#7" 1 err 57005 entry inside 1 size 16 loaded 1 bytes inside 1; type "#10" 7 1 err 57005 entry inside 1 size 16 loaded 1 bytes inside 1; rcdata 8 0 err 1814; type 77 0 err 1813; version 1 1 err 57005 entry inside 1 size 340 loaded 1 bytes inside 1; string block 1 1 err 57005 entry inside 1 size 50 loaded 1 bytes inside 1; group icon 1 1 err 57005 entry inside 1 size 20 loaded 1 bytes inside 1
+dll flags 0x2 without the bits: FindResource 0 err 998; LoadString 0 err 998
+dll flags 0x20 without the bits: FindResource 1 err 57005; LoadString 3 err 57005
+dll flags 0x2 strings: LoadStringW 1 -> 3 err 57005; LoadStringW 2 -> 6 err 57005; LoadStringW 17 -> 9 err 57005; LoadStringW 4096 -> 13 err 57005; LoadStringW 3 -> 0 err 57005; LoadStringW 99 -> 0 err 1814; LoadStringW 17 by pointer -> 9 err 57005 inside 1; LoadStringA 2 -> 6 err 57005; LoadStringW 17 in 4 -> 3 err 57005; FormatMessage 1 -> 7 err 57005; FormatMessage 5 -> 0 err 317
+dll flags 0x20 strings: LoadStringW 1 -> 3 err 57005; LoadStringW 2 -> 6 err 57005; LoadStringW 17 -> 9 err 57005; LoadStringW 4096 -> 13 err 57005; LoadStringW 3 -> 0 err 57005; LoadStringW 99 -> 0 err 1814; LoadStringW 17 by pointer -> 9 err 57005 inside 1; LoadStringA 2 -> 6 err 57005; LoadStringW 17 in 4 -> 3 err 57005; FormatMessage 1 -> 7 err 57005; FormatMessage 5 -> 0 err 317
+dll flags 0x2 module: GetProcAddress 0 err 126; ordinal 1 0 err 126; without the bits 0 err 126; GetModuleHandle of the name 0 err 126; of the path 0 err 126 is the handle 0; GetModuleHandleEx of the path 0 err 126; from an address inside 0 err 126 is the handle 0 is the base 0; from the handle as an address 0 err 126 is the handle 0; GetModuleFileName 0 err 126 is the path 0; without the bits 0 err 126; DisableThreadLibraryCalls 0 err 126
+dll flags 0x20 module: GetProcAddress 0 err 126; ordinal 1 0 err 126; without the bits 0 err 126; GetModuleHandle of the name 0 err 126; of the path 0 err 126 is the handle 0; GetModuleHandleEx of the path 0 err 126; from an address inside 0 err 126 is the handle 0 is the base 0; from the handle as an address 0 err 126 is the handle 0; GetModuleFileName 0 err 126 is the path 0; without the bits 0 err 126; DisableThreadLibraryCalls 0 err 126
+dll flags 0x2 file meanwhile: read sharing all 1 err 0; read sharing read 1 err 0; read sharing nothing 1 err 0; write sharing all 1 err 0; delete access sharing all 1 err 0; renamed 1 err 57005
+dll flags 0x40 file meanwhile: read sharing all 1 err 0; read sharing read 1 err 0; read sharing nothing 0 err 32; write sharing all 0 err 32; delete access sharing all 1 err 0; renamed 1 err 57005
+dll flags 0x2 free: loaded again 1 err 0 the same handle 0 low bits 1 freed 1 err 57005; loaded plainly meanwhile 1 err 0 at the handle's place 0 GetModuleHandle 1; with the flags once it is loaded 1 err 57005 low bits 0 is the module 1; the plain one freed 1 err 126 GetModuleHandle 0; FreeLibrary 1 err 57005 state after 0x10000; FreeLibrary again 0 err 193; FreeLibrary without the bits 0 err 126 state after 0x1000
+dll flags 0x20 free: loaded again 1 err 0 the same handle 0 low bits 2 freed 1 err 57005; loaded plainly meanwhile 1 err 0 at the handle's place 0 GetModuleHandle 1; with the flags once it is loaded 1 err 57005 low bits 0 is the module 1; the plain one freed 1 err 126 GetModuleHandle 0; FreeLibrary 1 err 57005 state after 0x10000; FreeLibrary again 0 err 193; FreeLibrary without the bits 0 err 126 state after 0x1000
+other width dll flags 0x0: loaded 0 err 193; low bits 0
+other width dll flags 0x2: loaded 1 err 0; low bits 1
+other width dll flags 0x20: loaded 1 err 0; low bits 2
+other width dll flags 0x40: loaded 1 err 0; low bits 1
+other width dll flags 0x1: loaded 0 err 193; low bits 0
+other width dll flags 0x2 view: type 0x40000 prot 0x2 state 0x1000; starts the allocation 1; is the file's size up to a page 1; is the image's size 0; starts "MZ"
+other width dll flags 0x20 view: type 0x1000000 prot 0x2 state 0x1000; starts the allocation 1; is the file's size up to a page 0; is the image's size 1; starts "MZ"
+exe flags 0x2: loaded 1 err 0; low bits 1
+exe flags 0x20: loaded 1 err 0; low bits 2
+other width exe flags 0x2: loaded 1 err 0; low bits 1
+dll named .dat flags 0x2: loaded 1 err 0; low bits 1
+dll with no extension flags 0x2: loaded 1 err 0; low bits 1
+LoadLibraryExA flags 0x2: loaded 1 err 0; low bits 1; FindResourceA 1; LoadStringA 3; FreeLibrary 1 err 57005
+LoadLibraryExA flags 0x20: loaded 1 err 0; low bits 2; FindResourceA 1; LoadStringA 3; FreeLibrary 1 err 57005
+LoadLibraryExA flags 0x40: loaded 1 err 0; low bits 1; FindResourceA 1; LoadStringA 3; FreeLibrary 1 err 57005
+dll flags 0x2 with a file handle of 4: loaded 0 err 87; low bits 0
+held flags 0x2 by its path: loaded 1 err 57005; low bits 0; is the module 1; by its name: loaded 1 err 57005; low bits 0; is the module 1; a file of the same name in another folder: loaded 1 err 0; low bits 1; is the module 0
+held flags 0x20 by its path: loaded 1 err 57005; low bits 0; is the module 1; by its name: loaded 1 err 57005; low bits 0; is the module 1; a file of the same name in another folder: loaded 1 err 0; low bits 2; is the module 0
+held flags 0x40 by its path: loaded 1 err 57005; low bits 0; is the module 1; by its name: loaded 1 err 57005; low bits 0; is the module 1; a file of the same name in another folder: loaded 1 err 0; low bits 1; is the module 0
+held flags 0x62 by its path: loaded 0 err 87; low bits 0; is the module 0; by its name: loaded 0 err 87; low bits 0; is the module 0; a file of the same name in another folder: loaded 0 err 87; low bits 0; is the module 0
+a text file flags 0x2: loaded 0 err 193; low bits 0
+a text file flags 0x20: loaded 0 err 193; low bits 0
+a text file flags 0x40: loaded 0 err 193; low bits 0
+an empty file flags 0x2: loaded 0 err 1006; low bits 0
+an empty file flags 0x20: loaded 0 err 193; low bits 0
+an empty file flags 0x40: loaded 0 err 1006; low bits 0
+a file of one byte flags 0x2: loaded 0 err 193; low bits 0
+a file of one byte flags 0x20: loaded 0 err 193; low bits 0
+MZ without PE flags 0x2: loaded 0 err 193; low bits 0
+MZ without PE flags 0x20: loaded 0 err 193; low bits 0
+MZ with a header past the end flags 0x2: loaded 0 err 193; low bits 0
+MZ and PE and zeros flags 0x2: loaded 1 err 0; low bits 1; type 0x40000 prot 0x2; is the module of that name 0; FindResource rcdata 7 0 err 1812; version 0 err 1812; types 0 some 0 err 1812; FreeLibrary 1 err 57005
+MZ and PE and zeros flags 0x20: loaded 0 err 193; low bits 0
+a file that is not there flags 0x0: loaded 0 err 126; low bits 0
+a file that is not there flags 0x2: loaded 0 err 2; low bits 0
+a file that is not there flags 0x20: loaded 0 err 2; low bits 0
+a folder flags 0x2: loaded 0 err 5; low bits 0
+version.dll flags 0x2: loaded 1 err 0; low bits 1; type 0x40000 prot 0x2; is the module of that name 0; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+version.dll flags 0x20: loaded 1 err 0; low bits 2; type 0x1000000 prot 0x2; is the module of that name 0; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+version flags 0x2: loaded 1 err 0; low bits 1; type 0x40000 prot 0x2; is the module of that name 0; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+version. flags 0x2: loaded 0 err 2; low bits 0
+named2420.dll (the program's folder) flags 0x2: loaded 1 err 0; low bits 1; type 0x40000 prot 0x2; is the module of that name 0; FindResource rcdata 7 1 err 57005; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+named2420 flags 0x2: loaded 1 err 0; low bits 1; type 0x40000 prot 0x2; is the module of that name 0; FindResource rcdata 7 1 err 57005; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+named2420 flags 0x20: loaded 1 err 0; low bits 2; type 0x1000000 prot 0x2; is the module of that name 0; FindResource rcdata 7 1 err 57005; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+nosuch2420.dll flags 0x2: loaded 0 err 2; low bits 0
+kernel32.dll flags 0x2: loaded 1 err 57005; low bits 0; type 0x1000000 prot 0x2; is the module of that name 1; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+kernel32.dll flags 0x20: loaded 1 err 57005; low bits 0; type 0x1000000 prot 0x2; is the module of that name 1; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+kernel32.dll flags 0x40: loaded 1 err 57005; low bits 0; type 0x1000000 prot 0x2; is the module of that name 1; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+kernel32 flags 0x2: loaded 1 err 57005; low bits 0; type 0x1000000 prot 0x2; is the module of that name 1; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+ntdll.dll flags 0x2: loaded 1 err 57005; low bits 0; type 0x1000000 prot 0x2; is the module of that name 1; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+user32.dll flags 0x2: loaded 1 err 57005; low bits 0; type 0x1000000 prot 0x2; is the module of that name 1; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+an empty name flags 0x2: loaded 0 err 87; low bits 0
+the other width's version.dll by its path flags 0x2: loaded 1 err 0; low bits 1; type 0x40000 prot 0x2; is the module of that name 0; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+the other width's version.dll by its path flags 0x20: loaded 1 err 0; low bits 2; type 0x1000000 prot 0x2; is the module of that name 0; FindResource rcdata 7 0 err 1813; version 1 err 57005; types 1 some 1 err 57005; FreeLibrary 1 err 57005
+system shell32.dll flags 0x2: loaded before 0; loaded 1 err 0; low bits 1; types 1: cursor 1 bitmap 1 icon 1 menu 1 dialog 1 string 1 accelerator 1 rcdata 0 message table 0 group cursor 1 group icon 1 version 1 manifest 1 MUI 1; version 1 1 err 57005; its first icon group loads 1 err 0; en-US .mui there 1 with strings 1; its first string through the main file's handle 1 err 57005; FindResource of its block there 1 err 57005; FreeLibrary 1 err 57005
