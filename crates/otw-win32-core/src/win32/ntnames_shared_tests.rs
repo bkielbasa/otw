@@ -316,6 +316,22 @@ fn a_handle_given_to_another_process_keeps_the_name() {
     assert_eq!(me.open_dir(1, a).0, STATUS_OBJECT_NAME_NOT_FOUND);
 }
 
+/// #2469: a process that went without saying so (a unit test's) leaves its
+/// holders, and a new process's state may be at its place in memory, its
+/// first handle of the same value: a thread's handle there read as the old
+/// directory's, granted 0x000F000F.
+#[test]
+fn what_a_process_gone_at_the_same_place_held_is_not_the_new_ones() {
+    let new = Process::new(8);
+    let handle = 0x7FFC;
+    let holder = Holder { owner: owner(&new.ctx), pid: crate::win32::tid::next_id(), handle, granted: DIRECTORY_ALL_ACCESS };
+    names().push(Named { key: String::new(), name: "\\otw-2469".into(), target: None, holders: vec![holder] });
+    assert_eq!(granted(&new.ctx, handle), None);
+    assert_eq!(directory_of(&new.ctx, handle), None);
+    SystemCalls::ended(&new.ctx);
+    assert!(!names().iter().any(|named| named.name == "\\otw-2469"), "gone with the process");
+}
+
 #[test]
 fn what_is_below_a_directory_that_went_has_no_path() {
     let mut names = vec![
