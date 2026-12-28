@@ -87,8 +87,9 @@ fn wake_key(key: u64) -> u32 {
     (key as u32).max(1)
 }
 
-/// The keyed event `handle` names, if it is one.
-fn event_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
+/// The keyed event `handle` names, if it is one: the same for every
+/// handle to it.
+pub fn event_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
     // A null handle is Windows' own keyed event (\KernelObjects\
     // CritSecOutOfMemoryEvent), there for every process.
     if handle == 0 {

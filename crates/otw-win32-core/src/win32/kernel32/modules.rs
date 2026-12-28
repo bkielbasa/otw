@@ -329,6 +329,8 @@ const KERNELBASE_ONLY: &[&str] =
         "QueryOptionalDelayLoadedAPI",
         // (`fib2152.c va2 exports: fromapp 1 kernel32-fromapp 0`, #2152.)
         "VirtualAlloc2FromApp",
+        // (`kern2260.c cmp there 1 1 in kernel32 0`, #2260.)
+        "CompareObjectHandles",
         "OpenFileMappingFromApp", "VirtualAllocFromApp", "VirtualProtectFromApp", "CreateFileMapping2"];
 
 /// Whether GetProcAddress finds `name` in the subsystem's DLL `dll`
