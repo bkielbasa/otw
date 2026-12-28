@@ -349,8 +349,8 @@ int main(void)
     /* Files whose attributes may not be read. */
     folder(B L"shut");
     file(B L"shut\\shut.tst");
-    _wsystem(L"icacls C:\\t2538\\shut\\shut.tst /inheritance:r /deny *S-1-1-0:(F) >nul");
-    _wsystem(L"icacls C:\\t2538\\shut /inheritance:r /deny *S-1-1-0:(F) >nul");
+    _wsystem(L"C:\\Windows\\System32\\icacls.exe C:\\t2538\\shut\\shut.tst /inheritance:r /deny *S-1-1-0:(F) >nul");
+    _wsystem(L"C:\\Windows\\System32\\icacls.exe C:\\t2538\\shut /inheritance:r /deny *S-1-1-0:(F) >nul");
     SetLastError(0);
     printf("# shut.tst: attributes %#lx", GetFileAttributesW(B L"shut\\shut.tst"));
     printf(", %lu\n", GetLastError());
