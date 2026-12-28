@@ -49,3 +49,6 @@ mod system_exports_tests;
 
 #[cfg(test)]
 mod also_exported_tests;
+
+#[cfg(test)]
+mod classobj_tests;

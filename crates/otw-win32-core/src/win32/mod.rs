@@ -665,6 +665,10 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
     let name = ole::import_as_named(dll, name);
+    // A DLL's COM entry points and the class objects (#2488).
+    if let Some(count) = name.as_str().and_then(|text| nt6::classobj::arg_count(dll, text, true)) {
+        return count;
+    }
     own_arg_count(dll, name).or_else(|| name.as_str().and_then(|text| x86::arg_count(dll, text)))
 }
 

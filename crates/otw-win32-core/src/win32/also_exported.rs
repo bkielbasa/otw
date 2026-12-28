@@ -155,8 +155,12 @@ pub fn owner(dll: &str, name: &str) -> Option<&'static str> {
 
 /// The DLL a GetProcAddress of `dll!name` is answered as: the function's
 /// owner ([`owner`]), else the DLL whose functions `dll` has
-/// (`api_set_host`: KERNELBASE's are KERNEL32's), else `dll`.
+/// (`api_set_host`: KERNELBASE's are KERNEL32's), else `dll`. A COM entry
+/// point is each DLL's own (combase has no DllRegisterServer, #2488).
 pub fn host<'a>(dll: &'a str, name: &str) -> &'a str {
+    if crate::win32::nt6::classobj::is_entry(name) {
+        return dll;
+    }
     owner(dll, name).or_else(|| crate::win32::api_set_host(dll)).unwrap_or(dll)
 }
 

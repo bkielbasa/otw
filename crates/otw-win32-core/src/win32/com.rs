@@ -21,6 +21,7 @@ use crate::{
     kernel::pe::ImportName,
     win32::{
         module,
+        nt6::classobj,
         nt6::typeinfo::{call_method, read_ptr, write_ptr},
         registry, shell, ApiContext, ApiOutcome, GuestMemory,
     },
@@ -47,8 +48,6 @@ pub struct ClassObject {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "DllRegisterServer" => 0,
-        "DllGetClassObject" => 3,
         "CoResumeClassObjects" | "CoSuspendClassObjects" | "CoAddRefServerProcess" | "CoReleaseServerProcess" => 0,
         "CoRevokeClassObject" | "CoGetState" | "CoSetState" | "PropVariantClear" | "OleRun" => 1,
         "CoTaskMemRealloc" | "PropVariantCopy" | "FreePropVariantArray"
@@ -181,6 +180,13 @@ pub fn get_class_object(
     iid: u64,
     out: u64,
 ) -> u32 {
+    class_object(ctx, memory, clsid, iid, out, true)
+}
+
+/// [`get_class_object`]; without `own`, the classes OTW makes the objects
+/// of (`classobj`) are left out, as [`create_instance`] is asked for those
+/// only where [`own_instance`] made none.
+fn class_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8; 16], iid: u64, out: u64, own: bool) -> u32 {
     write_ptr(memory, out, 0);
     // The class it is treated as (CoTreatAsClass, #1624).
     let treated = crate::win32::nt6::olereg::treat_as(clsid);
@@ -190,14 +196,22 @@ pub fn get_class_object(
     if let Some(object) = registered {
         return method(memory, object, 0, &[iid, out]).unwrap_or(E_NOINTERFACE);
     }
-    let Some(server) = server_of(clsid, crate::win32::wow64(ctx)) else {
+    let server = server_of(clsid, crate::win32::wow64(ctx));
+    // A class of OTW's own (#2488), unless a program installed a DLL with
+    // it.
+    if own && server.as_deref().is_none_or(module::subsystem_only) {
+        if let Some(class) = classobj::of(ctx, clsid) {
+            return classobj::give(ctx, memory, class, iid, out);
+        }
+    }
+    let Some(server) = server else {
         if tracing() {
             eprintln!("[com] {} is not registered", shell::guid_text(clsid));
         }
         return REGDB_E_CLASSNOTREG;
     };
-    // Classes served by the subsystem's own DLLs (OLE32's monikers, its
-    // proxy factories) have no genuine server to ask.
+    // Classes served by the subsystem's own DLLs (OLE32's proxy
+    // factories) have no genuine server to ask.
     if module::subsystem_only(&server) {
         if tracing() {
             eprintln!("[com] {} is served by {server}, which the subsystem replaces", shell::guid_text(clsid));
@@ -244,7 +258,7 @@ pub fn create_instance(
     let factory_iid = temp_guid(ctx, memory, &IID_ICLASSFACTORY);
     let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
     let _ = memory.write_ptr(slot, 0);
-    let status = get_class_object(ctx, memory, clsid, u64::from(factory_iid), u64::from(slot));
+    let status = class_object(ctx, memory, clsid, u64::from(factory_iid), u64::from(slot), false);
     // The factory whole: a 64-bit program's may be above 4 GiB.
     let factory = read_ptr(memory, u64::from(slot));
     free(ctx, factory_iid);
@@ -264,6 +278,43 @@ pub fn create_instance(
         );
     }
     result
+}
+
+/// An object of a class OTW makes itself (`classobj::of`): what
+/// CoCreateInstance gives and the class object's CreateInstance. None: not
+/// such a class, or one that takes no outer object and was given one.
+pub fn own_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8; 16], outer: u64, iid: u64, out: u64) -> Option<u32> {
+    classobj::of(ctx, clsid)?;
+    if *clsid == crate::win32::dragdrop::CLSID_DRAG_DROP_HELPER {
+        // The shell's drag image helper (#666).
+        return Some(crate::win32::dragdrop::create_helper(ctx, memory, outer, iid, out));
+    }
+    if *clsid == crate::win32::nt6::git::CLSID_STD_GLOBAL_INTERFACE_TABLE {
+        // The global interface table (#1622).
+        return Some(crate::win32::nt6::git::create(ctx, memory, iid, out) as u32);
+    }
+    // The system monikers' classes, for Load (#1623).
+    if let Some(result) = crate::win32::nt6::moniker::create_instance(ctx, memory, clsid, outer, iid, out) {
+        return Some(result as u32);
+    }
+    // The leaves' classes (the category manager, MSXML's documents, sound's
+    // devices, the Task Scheduler, the shell's objects, ...).
+    crate::win32::dlls::registry::create_instance(ctx, memory, clsid, outer, iid, out)
+}
+
+/// OLE32's own registration (DCOM95's INF registers it): the system
+/// classes served by DLLs next to it, such as the component categories
+/// manager in COMCAT.DLL.
+pub fn register_server() -> u32 {
+    let system = crate::win32::crt::host_path(b"C:\\WINDOWS\\SYSTEM\\COMCAT.DLL");
+    if system.is_some_and(|p| p.is_file()) {
+        let key = "HKEY_CLASSES_ROOT\\CLSID\\{0002E005-0000-0000-C000-000000000046}";
+        registry::set_string(key, "", b"Component Categories Manager");
+        let server = format!("{key}\\InprocServer32");
+        registry::set_string(&server, "", b"C:\\WINDOWS\\SYSTEM\\COMCAT.DLL");
+        registry::set_string(&server, "ThreadingModel", b"Both");
+    }
+    S_OK
 }
 
 /// CoCreateInstance (`instance`) or CoGetClassObject with `clsctx`: in
@@ -303,26 +354,6 @@ pub fn dispatch(
     let mut a = crate::win32::x64::whole_args(ctx, &args[..count.min(args.len())]);
     a.resize(count, 0);
     let value = match name {
-        // OLE32's own registration (DCOM95's INF registers it): the system
-        // classes served by DLLs next to it, such as the component
-        // categories manager in COMCAT.DLL.
-        "DllRegisterServer" => {
-            let system = crate::win32::crt::host_path(b"C:\\WINDOWS\\SYSTEM\\COMCAT.DLL");
-            if system.is_some_and(|p| p.is_file()) {
-                let key = "HKEY_CLASSES_ROOT\\CLSID\\{0002E005-0000-0000-C000-000000000046}";
-                crate::win32::registry::set_string(key, "", b"Component Categories Manager");
-                let server = format!("{key}\\InprocServer32");
-                crate::win32::registry::set_string(&server, "", b"C:\\WINDOWS\\SYSTEM\\COMCAT.DLL");
-                crate::win32::registry::set_string(&server, "ThreadingModel", b"Both");
-            }
-            0
-        }
-        // DLLs forwarding to OLE32 (COMCAT.DLL): no class factories here;
-        // CoCreateInstance makes the classes OLE32 serves directly.
-        "DllGetClassObject" => {
-            write_ptr(memory, a[2], 0);
-            0x8004_0111 // CLASS_E_CLASSNOTAVAILABLE
-        }
         "CoCreateInstance" if refused(ctx, &read_guid(memory, a[0]), args[2]) => {
             write_ptr(memory, a[4], 0);
             E_ACCESSDENIED
@@ -333,22 +364,9 @@ pub fn dispatch(
         }
         "CoCreateInstance" => {
             let clsid = read_guid(memory, a[0]);
-            if clsid == crate::win32::dragdrop::CLSID_DRAG_DROP_HELPER {
-                // The shell's drag image helper (#666).
-                crate::win32::dragdrop::create_helper(ctx, memory, a[1], a[3], a[4])
-            } else if clsid == crate::win32::nt6::git::CLSID_STD_GLOBAL_INTERFACE_TABLE {
-                // The global interface table (#1622).
-                crate::win32::nt6::git::create(ctx, memory, a[3], a[4]) as u32
-            } else if let Some(result) = crate::win32::nt6::moniker::create_instance(ctx, memory, &clsid, a[1], a[3], a[4]) {
-                // The system monikers' classes, for Load (#1623).
-                result as u32
-            } else if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut *memory, &clsid, a[1], a[3], a[4]) {
-                // The leaves' classes (the category manager, MSXML's
-                // documents, sound's devices, the Task Scheduler, the
-                // shell's objects, ...).
-                result
-            } else {
-                activate(ctx, memory, &clsid, args[2], a[1], a[3], a[4], true)
+            match own_instance(ctx, memory, &clsid, a[1], a[3], a[4]) {
+                Some(result) => result,
+                None => activate(ctx, memory, &clsid, args[2], a[1], a[3], a[4], true),
             }
         }
         "CoGetClassObject" => {

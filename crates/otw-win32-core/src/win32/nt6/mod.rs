@@ -29,6 +29,7 @@ pub mod absent;
 pub mod apartment;
 #[cfg(test)]
 pub(crate) mod apartment_world;
+pub mod classobj;
 pub mod clr;
 mod com;
 pub mod display;

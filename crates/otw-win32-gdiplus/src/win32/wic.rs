@@ -31,6 +31,7 @@ use std::rc::Rc;
 
 use crate::kernel::pe::ImportName;
 use crate::win32::dlls::Answer;
+use crate::win32::nt6::classobj::Class;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 const S_OK: u64 = 0;
@@ -83,6 +84,10 @@ impl crate::win32::dlls::Dll for Wic {
 
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
         entries.extend(entry_names().into_iter().map(|name| (DLL_NAME.to_owned(), name)));
+    }
+
+    fn classes(&self) -> Vec<Class> {
+        [CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2].map(|clsid| Class { x64_only: true, ..Class::new(guid(clsid), "windowscodecs.dll") }).to_vec()
     }
 
     /// CoCreateInstance(CLSID_WICImagingFactory or ...Factory2): the
@@ -363,8 +368,6 @@ const FUNCTIONS: &[&str] = &[
     "WICGetMetadataContentSize",
     "WICMatchMetadataContent",
     "WICSerializeMetadataContent",
-    "DllGetClassObject",
-    "DllCanUnloadNow",
 ];
 
 /// Every vtable method's entry-point name, for the thunk table.
@@ -1222,7 +1225,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_ptr(memory, arg(1), u64::from(context));
             return ok(S_OK);
         }
-        "DllCanUnloadNow" => return ok(S_FALSE),
         _ if FUNCTIONS.contains(&name) => {
             if trace() {
                 eprintln!("[wic] {name}: not there");

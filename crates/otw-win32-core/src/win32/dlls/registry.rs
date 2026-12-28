@@ -27,7 +27,7 @@ use crate::platform::prelude::*;
 use std::sync::OnceLock;
 
 use crate::kernel::{pe::ImportName, syscall::Native};
-use crate::win32::{kobj::LeafObject, ApiContext, ApiOutcome, GuestMemory, SharedState};
+use crate::win32::{kobj::LeafObject, nt6::classobj::Class, ApiContext, ApiOutcome, GuestMemory, SharedState};
 
 /// What a leaf says about a call: `None` when the call is not its (the
 /// chain goes on), `Some(answer)` when it is, `answer` itself `None` when
@@ -185,6 +185,19 @@ pub trait Dll: Sync {
     /// Whether a 32-bit program's call of `name` goes to `nt6` (the
     /// functions written for both).
     fn nt6_for_32_bit(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// The leaf's classes, each with the DLL Windows has it in: those
+    /// [`Dll::create_instance`] makes objects of, and no others (#2488).
+    fn classes(&self) -> Vec<Class> {
+        Vec::new()
+    }
+
+    /// Whether an object of the classes the leaf has of `dll` (its file's
+    /// name in lower case) is there, for its DllCanUnloadNow. Asked only
+    /// of a DLL whose answer goes by its objects.
+    fn has_objects(&self, _ctx: &ApiContext, _dll: &str) -> bool {
         false
     }
 
@@ -662,10 +675,22 @@ pub fn nt6_for_32_bit(name: &str) -> bool {
     dlls().iter().any(|leaf| leaf.nt6_for_32_bit(name))
 }
 
+/// Every leaf's classes ([`Dll::classes`]).
+pub fn classes() -> Vec<Class> {
+    dlls().iter().flat_map(|leaf| leaf.classes()).collect()
+}
+
+/// Whether a leaf has objects of `dll` ([`Dll::has_objects`]).
+pub fn has_objects(ctx: &ApiContext, dll: &str) -> bool {
+    dlls().iter().any(|leaf| leaf.has_objects(ctx, dll))
+}
+
 /// The first leaf's object at [`Dll::create_instance`]: the program's
 /// IID and out pointer whole (a 64-bit program's may be above 4 GiB,
-/// #1653, through [`staged`]).
+/// #1653, through [`staged`]). Only of a class in the record
+/// (`nt6::classobj::of`).
 pub fn create_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u64, out: u64) -> Option<u32> {
+    crate::win32::nt6::classobj::of(ctx, clsid)?;
     staged(ctx, memory, iid, out, |memory, iid, out| dlls().iter().find_map(|leaf| leaf.create_instance(ctx, memory, clsid, outer, iid, out)))
 }
 

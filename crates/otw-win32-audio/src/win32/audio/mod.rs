@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{ApiContext, ApiOutcome, GuestMemory},
+    win32::{nt6::classobj::Class, ApiContext, ApiOutcome, GuestMemory},
 };
 
 pub mod dsound;
@@ -315,6 +315,24 @@ impl crate::win32::dlls::Dll for Audio {
             return Some(wasapi::dispatch(ctx, memory, name, args));
         }
         dsound::arg_count(name).is_some().then(|| dsound::dispatch(ctx, memory, name, args))
+    }
+
+    fn classes(&self) -> Vec<Class> {
+        use crate::win32::com::guid;
+        vec![
+            Class::new(guid(wasapi::CLSID_MM_DEVICE_ENUMERATOR), "mmdevapi.dll"),
+            Class::new(guid(dsound::CLSID_DIRECT_SOUND), "dsound.dll"),
+            Class::new(guid(dsound::CLSID_DIRECT_SOUND8), "dsound.dll"),
+        ]
+    }
+
+    /// (DirectSoundCreate's objects too.)
+    fn has_objects(&self, ctx: &ApiContext, dll: &str) -> bool {
+        ctx.shared.borrow().ext.find::<State>().is_some_and(|state| match dll {
+            "dsound.dll" => !state.dsound.is_empty(),
+            "mmdevapi.dll" => !state.objects.is_empty(),
+            _ => false,
+        })
     }
 
     fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {

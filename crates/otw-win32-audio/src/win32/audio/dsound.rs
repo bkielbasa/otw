@@ -44,7 +44,6 @@ const DSERR_PRIOLEVELNEEDED: u32 = 0x8878_0046;
 const DSERR_BADFORMAT: u32 = 0x8878_0064;
 const DSERR_NODRIVER: u32 = 0x8878_0078;
 const DSERR_ALREADYINITIALIZED: u32 = 0x8878_0082;
-const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
 
 pub const DSBCAPS_PRIMARYBUFFER: u32 = 0x1;
 pub const DSBCAPS_CTRLFREQUENCY: u32 = 0x20;
@@ -177,9 +176,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// `dsound.dll`'s own functions.
 pub fn dll_arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "DirectSoundCreate" | "DirectSoundCreate8" | "DirectSoundCaptureCreate" | "DirectSoundCaptureCreate8" | "DllGetClassObject" => 3,
+        "DirectSoundCreate" | "DirectSoundCreate8" | "DirectSoundCaptureCreate" | "DirectSoundCaptureCreate8" => 3,
         "DirectSoundEnumerateA" | "DirectSoundEnumerateW" | "DirectSoundCaptureEnumerateA" | "DirectSoundCaptureEnumerateW" | "GetDeviceID" => 2,
-        "DllCanUnloadNow" => 0,
         _ => return None,
     })
 }
@@ -536,13 +534,6 @@ pub fn dll_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     None => DSERR_INVALIDPARAM,
                 }
             }
-        }
-        "DllCanUnloadNow" => 1,
-        "DllGetClassObject" => {
-            if arg(2) != 0 {
-                write_ptr(memory, arg(2), 0);
-            }
-            CLASS_E_CLASSNOTAVAILABLE
         }
         _ => return None,
     };

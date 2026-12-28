@@ -297,6 +297,8 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.push(("OLE32.dll".to_owned(), nt6::apartment::CHANNEL_PROC.to_owned()));
     entries.push(("OLE32.dll".to_owned(), nt6::apartment::MTA_WORKER.to_owned()));
     entries.extend(nt6::git::METHODS.iter().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
+    // The class objects' methods (#2488).
+    entries.extend(nt6::classobj::METHODS.iter().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     // The system monikers' methods (#1623).
     entries.extend(nt6::moniker::METHODS.iter().chain(nt6::moniker::ENUM_METHODS).map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(nt6::olereg::VERB_METHODS.iter().chain(nt6::olereg::FORMAT_METHODS).map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
@@ -437,6 +439,10 @@ impl ApiContext {
         self.close_revoked(memory, args.x64());
         // Its values of `kobj`'s handed out again: closed no more (#1479).
         crate::win32::handle_values::forget_reissued(self);
+        // A DLL's COM entry points and the class objects (#2488).
+        if let Some(answer) = name.as_str().and_then(|text| nt6::classobj::call(self, memory, dll, text, args.all_wide())) {
+            return answer;
+        }
         // A system service (a `syscall` of a 64-bit NTDLL's stubs, a
         // 32-bit one's `call edx` through its service table): marked while
         // it runs, so that what it does is not handed to a sandbox's

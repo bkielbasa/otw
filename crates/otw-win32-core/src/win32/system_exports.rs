@@ -89,6 +89,12 @@ fn listed(dll: &str, pe32: bool) -> Vec<(u16, Option<&'static str>)> {
     found
 }
 
+/// Whether OTW's 64-bit file of `dll`, or (`pe32`) its 32-bit one,
+/// exports `name`.
+pub fn has(dll: &str, name: &str, pe32: bool) -> bool {
+    listed(dll, pe32).iter().any(|(_, export)| *export == Some(name))
+}
+
 /// What OTW's 64-bit file of `dll` exports: nothing for a DLL Windows
 /// has not, or one OTW has no function of.
 pub fn of(dll: &str) -> Vec<Export> {

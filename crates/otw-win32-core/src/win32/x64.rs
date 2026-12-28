@@ -973,6 +973,10 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(text) = by_name(name).filter(|text| heap_call(dll, text)) {
         return Some(if text == "HeapReAlloc" { 4 } else { 3 });
     }
+    // A DLL's COM entry points and the class objects (#2488).
+    if let Some(count) = by_name(name).and_then(|text| crate::win32::nt6::classobj::arg_count(dll, text, false)) {
+        return count;
+    }
     if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
         return crate::win32::ucrt::arg_count(by_name(name)?);
     }

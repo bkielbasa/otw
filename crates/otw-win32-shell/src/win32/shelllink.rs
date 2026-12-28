@@ -15,7 +15,7 @@ use crate::platform::prelude::*;
 use crate::win32::{
     crt,
     lnk::{self, ShellLink},
-    nt6::typeinfo::write_ptr,
+    nt6::{classobj::Class, typeinfo::write_ptr},
     read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory,
 };
 
@@ -433,6 +433,30 @@ impl crate::win32::dlls::Dll for Shell {
             }
             _ if crate::win32::assocapi::arg_count(dll, name).is_some() => Some(crate::win32::assocapi::dispatch(ctx, memory, dll, name, args)),
             _ => None,
+        }
+    }
+
+    fn classes(&self) -> Vec<Class> {
+        use crate::win32::{appassoc, com::guid, filedialog, taskbar, webbrowser};
+        vec![
+            Class::new(webbrowser::CLSID_WEB_BROWSER, "ieframe.dll"),
+            Class::new(webbrowser::CLSID_WEB_BROWSER_V1, "ieframe.dll"),
+            Class::new(guid(appassoc::CLSID), "windows.storage.dll"),
+            Class::new(guid(appassoc::CLSID_UI), "sud.dll"),
+            Class::new(guid(taskbar::CLSID), "explorerframe.dll"),
+            Class::new(CLSID_SHELL_LINK, "windows.storage.dll"),
+            Class::new(filedialog::CLSID_FILE_OPEN_DIALOG, "comdlg32.dll"),
+            Class::new(filedialog::CLSID_FILE_SAVE_DIALOG, "comdlg32.dll"),
+        ]
+    }
+
+    fn has_objects(&self, ctx: &ApiContext, dll: &str) -> bool {
+        use crate::win32::{filedialog::Objects, webbrowser::Browsers};
+        let shared = ctx.shared.borrow();
+        match dll {
+            "comdlg32.dll" => shared.ext.find::<Objects>().is_some_and(|objects| !objects.is_empty()),
+            "ieframe.dll" => shared.ext.find::<Browsers>().is_some_and(|browsers| !browsers.is_empty()),
+            _ => false,
         }
     }
 

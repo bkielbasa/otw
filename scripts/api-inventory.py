@@ -362,6 +362,9 @@ FAMILIES = [
     ('win32/oleaut.rs', 'conversion', 'oleaut32', re.compile(
         r'Var(?:U?I[1248]|R[48]|Cy|Date|Bstr|Bool|Dec)From(?:U?I[1248]|R[48]|Cy|Date|Str|Bool|Dec|Disp)')),
     ('win32/wic.rs', 'arg_count', 'windowscodecs', re.compile(r'I\w*_Proxy|WIC_\w*')),
+    # The COM entry points, of every DLL that has them on Windows (`*`:
+    # any DLL; OTW asks the list made from this, #2488).
+    ('nt6/classobj.rs', 'is_entry', '*', re.compile(r'Dll(?:GetClassObject|CanUnloadNow|RegisterServer|UnregisterServer)')),
 ]
 
 
@@ -604,7 +607,7 @@ class Inventory:
         stems = {dll_stem(dll), dll_stem(host)}
         if crt and 'ucrtbase' not in stems:
             stems.add('msvcrt')
-        family = {path for names, its, path in self.families if its & stems and names.fullmatch(name)}
+        family = {path for names, its, path in self.families if (its & stems or '*' in its) and names.fullmatch(name)}
 
         def asked(path):
             its = owners(path)

@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::nt6::classobj::Class;
 
 /// OLE's and COM's objects outside the core (#401): structured storage,
 /// bind contexts, pictures, the category manager, MSXML, the Task
@@ -131,6 +132,26 @@ impl crate::win32::dlls::Dll for Com {
         let count = crate::win32::picture::arg_count(name)?;
         let wide: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();
         Some(crate::win32::picture::call(ctx, memory, name, &wide).map(|value| ApiOutcome::new(value as u32, count)))
+    }
+
+    fn classes(&self) -> Vec<Class> {
+        use crate::win32::{catmgr, com::guid, devenum, msxml, netlistmgr, taskschd};
+        // DOMDocument60 is MSXML 6's, DOMDocument40 MSXML 4's (which is no
+        // part of Windows).
+        let document = |clsid: &str| match clsid.get(1..9) {
+            Some("88D96A05") => "msxml6.dll",
+            Some("88D969C0") => "msxml4.dll",
+            _ => "msxml3.dll",
+        };
+        let mut classes = vec![
+            Class::new(catmgr::CLSID_CATMGR, "combase.dll"),
+            Class::new(msxml::CLSID_DOMDOCUMENT, "msxml3.dll"),
+            Class::new(guid(taskschd::CLSID), "taskschd.dll"),
+            Class::new(guid(netlistmgr::CLSID), "netprofm.dll"),
+            Class::new(guid(devenum::CLSID), "devenum.dll"),
+        ];
+        classes.extend(msxml::OTHER_CLSIDS.iter().map(|clsid| Class::new(guid(clsid), document(clsid))));
+        classes
     }
 
     fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
