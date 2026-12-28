@@ -123,79 +123,6 @@ fn mouse_moved(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam
     }
 }
 
-fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: u32, info: u64) -> u32 {
-    // TBADDBITMAP: hInst, nID (both pointer-sized), at its whole address
-    // (a 64-bit program's may be above 4 GiB, #2028).
-    let size = u64::from(memory.ptr_size());
-    let instance = memory.read_ptr_at(info).unwrap_or(0);
-    let instance = if instance == u64::MAX { u32::MAX } else { instance as u32 };
-    let id = memory.read_ptr_at(info + size).unwrap_or(0) as u32;
-    // HINST_COMMCTRL's standard images make the images 16 x 16 (the
-    // small ones: IDB_STD_SMALL_COLOR, IDB_VIEW_SMALL_COLOR,
-    // IDB_HIST_SMALL_COLOR, 2) or 24 x 24 (the large ones, each a small
-    // one's number and 1) as TB_SETBITMAPSIZE does, whatever size it or
-    // an image list gave before, and whatever the toolbar's list holds
-    // already: the list keeps its size and takes the strip cut at its
-    // own width. Windows Server 2022 and 2025, comctl32 versions 5 and
-    // 6 (#1040, tb1040.c, run 50547136013; #1086, tb1086.c, run
-    // 50801590477): after TB_SETBITMAPSIZE 20 x 10, 8 x 8 or 32 x 32 the
-    // small ones make buttons 23 x 22, a TBSTYLE_LIST toolbar's 47, 35
-    // and 59 x 22, and the list 16 x 16; the large ones 31 x 30 (51 and
-    // 67 x 30 after 16 and 32) and the list 24 x 24. The large standard
-    // ones after the small leave a list of 16 x 16 with 37 images (15,
-    // and 360 pixels of 16), the small after the large one of 24 x 24
-    // with 25.
-    let standard = (instance == u32::MAX && matches!(id, 0..=5 | 8 | 9)).then(|| (if id & 1 == 0 { 16 } else { 24 }, [15, 12, 5][id as usize / 4]));
-    if let Some((side, _)) = standard {
-        set_bitmap_size(ctx, memory, hwnd, (side, side));
-    }
-    let (bw, bh) = with_toolbar(ctx, hwnd, |t| t.bitmap_size);
-    let list = with_toolbar(ctx, hwnd, |t| if t.image_list != 0 { t.image_list } else { t.own_list });
-    let list = if list != 0 {
-        list
-    } else {
-        let list = new_image_list(ctx, memory, bw, bh);
-        with_toolbar(ctx, hwnd, |t| t.own_list = list);
-        list
-    };
-    let (first, bw, bh) = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| (l.images.len() as u32, l.width, l.height)).unwrap_or((0, bw, bh));
-    let count = match standard {
-        Some((side, images)) if side != bw && bw > 0 => (images * side / bw) as u32,
-        _ => count,
-    };
-    if list == 0 || !images_fit(bw, bh, first as usize + count as usize) {
-        return u32::MAX;
-    }
-    // HINST_COMMCTRL's standard bitmaps: blank buttons.
-    let bitmap = if instance == u32::MAX {
-        0
-    } else if instance == 0 {
-        id
-    } else {
-        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName("LoadBitmapA".into()), &[instance, id], 0)
-            .map(|o| o.value)
-            .unwrap_or(0)
-    };
-    let mut images = match gdi::bitmap_pixels(ctx, memory, bitmap) {
-        Some(surface) => {
-            // Bitmap button images use the top-left grey as see-through.
-            let shared = ctx.shared.borrow();
-            let template = shared.ext.get::<ImageLists>().get(&list).cloned().unwrap_or_default();
-            split(&template, &surface, None, Some(0xC0C0C0))
-        }
-        None => Vec::new(),
-    };
-    images.resize(count as usize, IconImage { width: bw, height: bh, pixels: vec![None; bw.max(0) as usize * bh.max(0) as usize] });
-    if let Some(l) = ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list) {
-        l.push(images);
-    }
-    with_toolbar(ctx, hwnd, |t| {
-        let first = t.added_images;
-        t.added_images += count;
-        first
-    })
-}
-
 /// The images' size made `size` (TB_SETBITMAPSIZE, TB_SETIMAGELIST,
 /// the standard images added): the buttons the images and the padding
 /// across, smaller too, a TBSTYLE_LIST toolbar's the old images' width
@@ -207,7 +134,7 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
 /// 10 27 x 16, from the 23 x 22 a toolbar starts with; a TBSTYLE_LIST
 /// one's 16 x 15 after 16 43 x 21, 8 x 8 after 20 39 x 21 with labels.
 /// Returns whether the size changed.
-fn set_bitmap_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, size: (i32, i32)) -> bool {
+pub(super) fn set_bitmap_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, size: (i32, i32)) -> bool {
     let m = metrics(ctx, hwnd);
     let m = Metrics { bitmap: size, ..m };
     let rows = text_rows(ctx, &with_toolbar(ctx, hwnd, |t| t.clone()), &m);
@@ -488,7 +415,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         0x412 => index_of(ctx, hwnd, wparam).map(|i| with_toolbar(ctx, hwnd, |t| t.buttons[i].state as u32)).unwrap_or(u32::MAX),
         // TB_ADDBITMAP
-        0x413 => add_bitmap(ctx, memory, hwnd, wparam, at),
+        0x413 => toolbar_bitmaps::add_bitmap(ctx, memory, hwnd, wparam, at),
         // TB_ADDBUTTONSA/W, TB_INSERTBUTTONA/W
         0x414 | 0x444 | 0x415 | 0x443 => {
             let strings = with_toolbar(ctx, hwnd, |t| t.strings.clone());

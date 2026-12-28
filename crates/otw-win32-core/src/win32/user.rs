@@ -96,6 +96,9 @@ mod script;
 mod rawinput;
 mod tracking;
 mod resources;
+mod load_bitmap;
+#[cfg(test)]
+mod load_bitmap_tests;
 mod api;
 mod dispatch;
 mod scroll;

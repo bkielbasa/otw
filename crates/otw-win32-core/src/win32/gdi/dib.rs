@@ -164,7 +164,20 @@ pub fn surface_from_dib(
     va: u32,
     bits_va: Option<u32>,
 ) -> Option<Surface> {
-    let info = read_dib_info(memory, u64::from(va), 0, &default_palette())?;
+    prepared_dib(memory, va, bits_va, |_, _| false)
+}
+
+/// `surface_from_dib`, `prepare` given its header (the colour table to
+/// change: LoadImage's LR_LOADMAP3DCOLORS and LR_LOADTRANSPARENT) and
+/// its bits before they are decoded; its answer is whether the surface
+/// keeps an alpha byte (`Surface::alpha`).
+pub fn prepared_dib(
+    memory: &mut dyn GuestMemory,
+    va: u32,
+    bits_va: Option<u32>,
+    prepare: impl FnOnce(&mut DibInfo, &[u8]) -> bool,
+) -> Option<Surface> {
+    let mut info = read_dib_info(memory, u64::from(va), 0, &default_palette())?;
     let table = if info.bpp <= 8 {
         info.color_count as u32 * if info.header_size == 12 { 3 } else { 4 }
     } else {
@@ -177,15 +190,25 @@ pub fn surface_from_dib(
         info.image_size()
     };
     let bits = memory.read_bytes(bits_va, size).unwrap_or_default();
+    let alpha = prepare(&mut info, &bits);
     let mono =
         info.bpp == 1 && info.colors.first() == Some(&0) && info.colors.get(1) == Some(&0xFFFFFF);
-    let mut surface = Surface::new(info.width.abs(), info.height.abs(), if mono { 1 } else { 24 });
+    let mut surface = if alpha {
+        Surface::with_alpha(info.width.abs(), info.height.abs())
+    } else {
+        Surface::new(info.width.abs(), info.height.abs(), if mono { 1 } else { 24 })
+    };
     decode_dib(&info, &bits, &mut surface, 0, info.height.unsigned_abs() as usize);
     Some(surface)
 }
 
 /// The picture in a `.bmp` file (`LoadImage` with `LR_LOADFROMFILE`).
 pub fn surface_from_bmp_file(bytes: &[u8]) -> Option<Surface> {
+    prepared_bmp_file(bytes, |_, _| false)
+}
+
+/// `surface_from_bmp_file`, prepared as [`prepared_dib`]'s.
+pub fn prepared_bmp_file(bytes: &[u8], prepare: impl FnOnce(&mut DibInfo, &[u8]) -> bool) -> Option<Surface> {
     /// A file's bytes seen as guest memory, from address 0x1000 on.
     struct FileBytes<'a>(&'a [u8]);
     impl GuestMemory for FileBytes<'_> {
@@ -212,10 +235,12 @@ pub fn surface_from_bmp_file(bytes: &[u8]) -> Option<Surface> {
     }
     let offset = u32::from_le_bytes([bytes[10], bytes[11], bytes[12], bytes[13]]);
     let mut memory = FileBytes(bytes);
-    surface_from_dib(&mut memory, 0x1000 + 14, (offset != 0).then(|| 0x1000 + offset))
+    prepared_dib(&mut memory, 0x1000 + 14, (offset != 0).then(|| 0x1000 + offset), prepare)
 }
 
-/// `surface` scaled to `width` x `height` (nearest pixel).
+/// `surface` scaled to `width` x `height`: the pixel under each new
+/// pixel's middle, as LoadImage scales a bitmap (#2554, npp2554.c: 4
+/// across to 5 takes 0, 1, 2, 2, 3; to 3 takes 0, 2, 3).
 /// (Not past a surface's budget: the caller checks `surface_fits` first.)
 pub fn scaled_surface(surface: &Surface, width: i32, height: i32) -> Surface {
     if (width, height) == (surface.width, surface.height) || width <= 0 || height <= 0 || !crate::win32::gfx::surface_fits(width, height) {
@@ -223,9 +248,9 @@ pub fn scaled_surface(surface: &Surface, width: i32, height: i32) -> Surface {
     }
     let mut out = Surface::new(width, height, surface.bits_per_pixel);
     for y in 0..height {
-        let sy = (y as i64 * surface.height as i64 / height as i64) as i32;
+        let sy = ((2 * y as i64 + 1) * surface.height as i64 / (2 * height as i64)) as i32;
         for x in 0..width {
-            let sx = (x as i64 * surface.width as i64 / width as i64) as i32;
+            let sx = ((2 * x as i64 + 1) * surface.width as i64 / (2 * width as i64)) as i32;
             if let Some(color) = surface.get(sx, sy) {
                 out.put(x, y, color);
             }

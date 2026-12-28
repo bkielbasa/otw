@@ -1,0 +1,42 @@
+# TB_ADDBITMAP on Windows Server 2025, comctl32 6 (5 alike) with images of 5 x 5:
+# scripts/windows-oracle/npp2554.c, run 52387855603. "image 0": the first image drawn on the button face's F0F0F0;
+# "loaded" is LoadImage's 32-bit bitmap (version 6 alone); "style 01": the first image by ILD_TRANSPARENT over 010203.
+toolbar 8x5
+  add 8x5, count 2: 0; list 1, 2 images of 5x5
+  add 5x5, count 1: 2; list 1, 3 images of 5x5
+toolbar 10x5
+  add 10x5, count 1: 0; list 1, 2 images of 5x5
+  add 5x5, count 1: 1; list 1, 3 images of 5x5
+toolbar 10x5
+  add 10x5, count 3: 0; list 1, 3 images of 5x5
+  add 5x5, count 1: 3; list 1, 4 images of 5x5
+toolbar 5x5
+  add 5x5, count 0: 0; list 1, 1 images of 5x5
+  add 5x5, count 1: 0; list 1, 2 images of 5x5
+toolbar NULL
+  add NULL, count 1: 0; list 1, 0 images of 5x5
+  add 5x5, count 1: 1; list 1, 1 images of 5x5
+  add NULL, count 1: 0; list 1, 1 images of 5x5
+  add NULL, count 3: 2; list 1, 1 images of 5x5
+  add 0x1234, count 1: 5; list 1, 1 images of 5x5
+  add resource 999, count 1: 6; list 1, 1 images of 5x5
+  add 5x5, count 1: 7; list 1, 2 images of 5x5
+toolbar again
+  add A, count 1: 0; list 1, 1 images of 5x5
+  add B, count 1: 1; list 1, 2 images of 5x5
+  add A, count 1: 0; list 1, 2 images of 5x5
+  add B, count 1: 1; list 1, 2 images of 5x5
+  add A, count 2: 2; list 1, 4 images of 5x5
+  add A, count 2: 2; list 1, 4 images of 5x5
+  add B, count 0: 1; list 1, 4 images of 5x5
+  add resource 308, count 1: 4; list 1, 5 images of 5x5
+  add resource 308, count 1: 4; list 1, 5 images of 5x5
+  add C, count 1: 5; list 1, 6 images of 5x5
+  add A after TB_SETBITMAPSIZE 6 x 6, count 1: 0; list 1, 6 images of 5x5
+  add D, count 1: 6; list 1, 7 images of 5x5
+toolbar LoadImage 132 1020
+  add loaded, count 1: 0; list 1, 1 images of 5x5
+  image 0: | C0C0C0 B4B4B4 BFBFBF E8E8E8 F8F8F8 | 303030 CA7070 DA9292 B1B7BC 9FABB8 | 606060 A4A469 BCBC8D BBBFC2 9DA5AE | CFCFCF 7AD498 94DCAC D7D7D7 C0C0C0 | FFFFFF 8181F9 8F8FEF DADADA D8D8D8
+buttons plain 4x4
+  add one, count 1: 0; list 1, 1 images of 5x5
+  style 01: | C0C0C0 808080 DFDFDF FFFFFF 010203 | 000000 FF0000 C0C0C0 123456 010203 | C0C0C0 00FF00 010203 808080 010203 | FFFFFF 0000FF DFDFDF C0C0C0 010203 | 010203 010203 010203 010203 010203

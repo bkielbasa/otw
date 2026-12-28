@@ -479,40 +479,6 @@ pub fn load_bitmap_named(
         .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface, dib: None }))
 }
 
-/// `LoadImage(IMAGE_BITMAP, LR_LOADFROMFILE)`: the bitmap in the `.bmp`
-/// file at `path_va`, scaled to `width` x `height` when they are not 0.
-pub fn load_bitmap_file(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    path_va: u64,
-    width: i32,
-    height: i32,
-) -> u32 {
-    let path = crate::win32::crt::read_path_at(ctx, memory, path_va);
-    let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok())
-    else {
-        return 0;
-    };
-    let Some(mut surface) = gdi::surface_from_bmp_file(&bytes) else {
-        return 0;
-    };
-    if width > 0 || height > 0 {
-        let w = if width > 0 { width } else { surface.width };
-        let h = if height > 0 { height } else { surface.height };
-        // (The program's cx and cy: a picture larger than a surface may
-        // be is NULL, as Windows fails it, #350.)
-        if !crate::win32::gfx::surface_fits(w, h) {
-            ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
-            return 0;
-        }
-        surface = gdi::scaled_surface(&surface, w, h);
-    }
-    ctx.shared
-        .borrow_mut()
-        .gdi
-        .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface, dib: None }))
-}
-
 /// The images of the cursors and icons the program made, by handle.
 #[derive(Default)]
 pub(super) struct CursorImages(pub(super) std::collections::HashMap<u32, std::sync::Arc<crate::win32::cursor::PointerImage>>);

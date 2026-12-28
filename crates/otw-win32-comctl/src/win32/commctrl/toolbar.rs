@@ -177,6 +177,8 @@ pub struct Toolbar {
     /// The images TB_ADDBITMAP has added: its next answer (0 at first
     /// with an image list of the program's too, #1086).
     pub(super) added_images: u32,
+    /// The bitmaps TB_ADDBITMAP has added (`toolbar_bitmaps`).
+    pub(super) added_bitmaps: Vec<super::toolbar_bitmaps::Added>,
     /// The left button went down here (the command it was on, -1 off
     /// the buttons) and is not up yet: its release tells NM_CLICK
     /// (#2222, `toolbar_mouse`).
@@ -216,6 +218,7 @@ impl Default for Toolbar {
             padding: PAD,
             line: 0,
             added_images: 0,
+            added_bitmaps: Vec::new(),
             left_down: None,
             style: None,
         }

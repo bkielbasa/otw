@@ -2027,13 +2027,8 @@ pub(super) fn dispatch_call(
         }
         "LoadImageA" => {
             let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
-            // LR_LOADFROMFILE: the name is a path to a .bmp file.
-            if args[2] == 0 && args[5] & 0x10 != 0 {
-                return ok(load_bitmap_file(ctx, memory, arg(1), args[3] as i32, args[4] as i32));
-            }
             if args[2] == 0 {
-                let handle = load_bitmap_at(ctx, memory, instance, arg(1));
-                return ok(handle);
+                return ok(super::load_bitmap::load_image_bitmap(ctx, memory, instance, arg(1), (a(3), a(4)), args[5]));
             }
             if args[2] == 1 {
                 // IMAGE_ICON: from an .ico file, or the resource's image

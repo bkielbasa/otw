@@ -143,8 +143,8 @@ pub fn add_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: Imag
 }
 
 pub(super) const CLR_DEFAULT: u32 = 0xFF00_0000;
-const ILC_MASK: u32 = 0x1;
-const ILC_COLOR32: u32 = 0x20;
+pub(super) const ILC_MASK: u32 = 0x1;
+pub(super) const ILC_COLOR32: u32 = 0x20;
 
 /// A list of `bitmap` cut into images `cx` wide, `key` the see-through
 /// colour (CLR_NONE: none; CLR_DEFAULT: the top left pixel's); 0 when it

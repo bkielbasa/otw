@@ -26,6 +26,9 @@ mod imagelist_draw;
 pub mod list_image;
 mod subclass;
 mod toolbar;
+mod toolbar_bitmaps;
+#[cfg(test)]
+mod toolbar_bitmaps_tests;
 mod toolbar_paint;
 mod toolbar_proc;
 mod statusbar;

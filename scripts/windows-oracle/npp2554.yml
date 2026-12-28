@@ -1,0 +1,45 @@
+# What Notepad++'s toolbar (#2554) and its installer's check box (#2555)
+# ask of Windows: npp2554.c built x64, for comctl32 5 and 6.
+name: npp2554
+on:
+  push:
+    branches: [ci-2554]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin5, bin6, out | Out-Null
+          cl /nologo /W3 npp2554.c user32.lib gdi32.lib comctl32.lib /Febin5/npp2554.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /DNPP_V6 npp2554.c user32.lib gdi32.lib comctl32.lib /Febin6/npp2554.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($v in '5', '6') {
+            Push-Location "bin$v"
+            cmd /c ".\npp2554.exe ..\..\..\fonts\DejaVuSans.ttf > ..\out\npp2554-v$v.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "..\out\npp2554-v$v.txt"
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npp2554-${{ matrix.os }}
+          path: scripts/windows-oracle/out
