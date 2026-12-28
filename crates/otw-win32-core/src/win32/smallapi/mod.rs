@@ -43,6 +43,7 @@ mod kernel32_update;
 mod kernel32_fold;
 mod kernel32_barrier;
 mod kernel32_apc;
+mod kernel32_watch;
 mod peresources;
 mod gdi32_shapes;
 mod gdi32_dc;
@@ -78,6 +79,7 @@ mod shell32_high_tests;
 #[cfg(test)]
 mod advapi32_high_tests;
 
+pub use kernel32_watch::refused as write_watch_refused;
 pub use kernel32_state::{dll_directory, inherit_dll_directory, set_dll_directory, set_thread_error_mode};
 
 /// The stack arguments of a function here (`None`: not one of them).
@@ -109,6 +111,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| kernel32_fold::arg_count(name))
         .or_else(|| kernel32_barrier::arg_count(name))
         .or_else(|| kernel32_apc::arg_count(name))
+        .or_else(|| kernel32_watch::arg_count(name))
         // And of user32's and gdi32's tests (#2261).
         .or_else(|| gdi32_shapes::arg_count(name))
         .or_else(|| gdi32_dc::arg_count(name))
@@ -132,6 +135,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| kernel32_fold::call(ctx, memory, name, args))
         .or_else(|| kernel32_barrier::call(ctx, memory, name, args))
         .or_else(|| kernel32_apc::call(ctx, memory, name, args))
+        .or_else(|| kernel32_watch::call(ctx, memory, name, args))
         .or_else(|| gdi32_shapes::call(ctx, memory, name, args))
         .or_else(|| gdi32_dc::call(ctx, memory, name, args))
         .or_else(|| gdi32_font::call(ctx, memory, name, args))

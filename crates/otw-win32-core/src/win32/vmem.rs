@@ -215,6 +215,10 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     if size == 0 {
         return Err(87);
     }
+    // MEM_WRITE_WATCH: OTW does not watch writes (#2260).
+    if let Some(error) = crate::win32::smallapi::write_watch_refused(kind, ctx.shared.borrow().x64) {
+        return Err(error);
+    }
     // Committing in a view (of a reserved section: the .NET runtime's
     // code, mapped twice): its memory is there already; the view says
     // which protections it takes (#1378).
@@ -460,6 +464,12 @@ pub fn virtual_protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: 
     }
 }
 
+/// Whether `address` is in memory VirtualAlloc gave (no view, no image).
+pub fn is_allocated(ctx: &ApiContext, address: u64) -> bool {
+    let low = u32::try_from(address).ok();
+    owns_high(ctx, address) || low.is_some_and(|low| find(&ctx.shared.borrow().vmem, low).is_some() && !views::contains(ctx, low))
+}
+
 /// VirtualProtect: the old protection of the first page.
 pub fn protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, protect: u32) -> Option<u32> {
     let first = address & !(PAGE - 1);
@@ -689,6 +699,9 @@ fn find_high(state: &State, address: u64) -> Option<u64> {
 /// one is asked for (rounded down to 64 KiB, the region then covering the
 /// pages asked for, as on Windows: `va1995-windows-x64.txt`).
 pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64, kind: u32, protect: u32) -> Result<u64, u32> {
+    if let Some(error) = crate::win32::smallapi::write_watch_refused(kind, true) {
+        return Err(error);
+    }
     let offset = address & (GRANULARITY as u64 - 1);
     let size = (offset + size + PAGE as u64 - 1) & !(PAGE as u64 - 1);
     let (base, alias) = if address != 0 {
