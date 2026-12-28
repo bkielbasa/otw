@@ -2963,6 +2963,10 @@ GUARDED |= {
     "HeapSummary", "GetFileMUIInfo",
 }
 
+# MSCMS's profile questions (#2310).
+GUARDED |= {"WcsGetUsePerUserProfiles", "WcsGetDefaultColorProfile", "WcsGetDefaultColorProfileSize", "GetStandardColorSpaceProfileA",
+            "GetStandardColorSpaceProfileW", "GetColorDirectoryA", "GetColorDirectoryW"}
+
 
 if __name__ == "__main__":
     sys.exit(main())
