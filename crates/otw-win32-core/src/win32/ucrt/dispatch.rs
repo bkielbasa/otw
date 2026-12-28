@@ -12,8 +12,18 @@ use super::*;
 /// `fclose`, `fgets`...) leaves errno EACCES and _doserrno
 /// ERROR_LOCK_VIOLATION, as Windows' (#1179, lock1179.c).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    call_locking(ctx, memory, name, a, true)
+}
+
+/// [`call`] without the stream's lock (`stream_lock`): what the `_nolock`
+/// functions are.
+pub(super) fn call_nolock(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    call_locking(ctx, memory, name, a, false)
+}
+
+fn call_locking(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], locks: bool) -> Option<ApiOutcome> {
     state(ctx, |s| s.lock_refused = false);
-    let outcome = call_unchecked(ctx, memory, name, a);
+    let outcome = call_unchecked(ctx, memory, name, a, locks);
     if state(ctx, |s| core::mem::take(&mut s.lock_refused)) {
         set_dos_error(ctx, memory, crate::win32::locks::ERROR_LOCK_VIOLATION);
     }
@@ -30,7 +40,7 @@ fn lost_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) {
     }
 }
 
-fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], locks: bool) -> Option<ApiOutcome> {
     let name = alias(name.strip_prefix("_o_").unwrap_or(name));
     let count = arg_count(name)?;
     // The arguments the UCRT refuses before it works (#2424; MSVCRT
@@ -40,6 +50,19 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, a), count));
         }
     }
+    if !locks {
+        return answered(ctx, memory, name, a, count);
+    }
+    // The stream's lock, held while the call runs. (Off the CPU waiting
+    // for it, the call is made again: what this one answers is not read.)
+    let Some(held) = stream_lock::begin(ctx, memory, name, a) else { return Some(ApiOutcome::wide(0, count)) };
+    let outcome = answered(ctx, memory, name, a, count);
+    stream_lock::end(ctx, memory, held);
+    outcome
+}
+
+/// What the function `name` of `count` arguments answers.
+fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
     if let Some(outcome) = crate::win32::console::conio::call(ctx, memory, name, a) {
         return Some(outcome);
     }
@@ -69,8 +92,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "_set_app_type" | "__setusermatherr" | "_register_thread_local_exe_atexit_callback"
-        | "_lock_locales" | "_unlock_locales" | "_tzset" | "_lock_file"
-        | "_unlock_file" | "srand" | "_c_exit" | "_set_abort_behavior" | "_resetstkoflw" => {
+        | "_lock_locales" | "_unlock_locales" | "_tzset" | "srand" | "_c_exit" | "_set_abort_behavior"
+        | "_resetstkoflw" => {
             if name == "srand" {
                 state(ctx, |s| s.seed = p(0));
             }
@@ -1414,6 +1437,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         // ── Streams ──
+        "_lock_file" | "_unlock_file" => {
+            stream_lock::lock_file(ctx, memory, arg(0), name == "_lock_file");
+            ok(0)
+        }
         "fopen" | "_wfopen" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" => {
             let wide = name.starts_with("_w");
             let path = path_arg(ctx, memory, arg(0), wide);
@@ -1438,7 +1465,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                         unicode_start(ctx, memory, fd, flags, ccs);
                     }
                     let file = if name.ends_with("freopen") {
-                        update_stream(ctx, arg(2), |s| *s = Stream { fd, ..Stream::default() });
+                        update_stream(ctx, arg(2), |s| *s = Stream { fd, standard: s.standard, ..Stream::default() });
                         arg(2)
                     } else {
                         u64::from(new_stream(ctx, memory, fd))
@@ -1652,9 +1679,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             lost_errno(ctx, memory, arg(1));
             match stream_write(ctx, memory, arg(1), &bytes) {
                 Some(_) => {
-                    // The next ones to this stream may go without the lock.
-                    if name == "fputc" && writes_to_log(ctx, arg(1)) {
-                        ctx.shared.borrow().heap.set_log_stream(arg(1) as u32);
+                    // The thread's next ones to this stream may go without
+                    // the process's lock, as long as it has the stream's.
+                    if name == "fputc" && writes_to_log(ctx, arg(1)) && stream_lock::holds_stderr(ctx, memory, arg(1)) {
+                        ctx.shared.borrow().heap.set_log_stream(arg(1) as u32, memory.current_thread());
                     }
                     ok(p(0) as u64)
                 }

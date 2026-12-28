@@ -283,10 +283,12 @@ pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap, threa
         // in 5 seconds, #220). With no console that goes to the kernel's
         // log, whose lines have a lock of their own: to the stream the
         // subsystem found writes there (`GuestHeap::log_stream`), the
-        // character is written as it would be with the lock.
+        // character is written as it would be with the lock. Only by the
+        // thread that has the stream's own lock, as MinGW's vfprintf
+        // does: any other waits for that the usual way.
         "fputc" => {
             let file = small(1)?;
-            if file == 0 || heap.log_stream() != file {
+            if file == 0 || heap.log_stream() != (file, thread) {
                 return None;
             }
             let c = arg(0)? as u8;
@@ -597,7 +599,8 @@ mod tests {
         // 21,000 in 5 s, each taking vlc.exe's lock, #220). Once the
         // subsystem has written one there and found it goes to the
         // kernel's log (no console, stderr not redirected), the kernel
-        // writes the next ones without the lock.
+        // writes the next ones without the lock, for the thread that has
+        // the stream's own (`_lock_file`): another's waits for that.
         use crate::kernel::pe::ImportName;
         use crate::win32::ucrt;
         assert!(handles("msvcrt.dll", "fputc") && handles("ucrtbase.dll", "fputc") && !handles("libvlccore.dll", "fputc"));
@@ -608,11 +611,18 @@ mod tests {
         let kernel = ctx.shared.borrow().heap.same();
         assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), None, "not known yet: the usual way");
         ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'['), stderr]).unwrap();
+        assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), None, "the stream not locked: the usual way");
+        ucrt::call(&ctx, &mut memory, "_lock_file", &[stderr]).unwrap();
+        ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'['), stderr]).unwrap();
         assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), Some(u64::from(b'x')), "then without the lock");
+        let other = heap_call("fputc", &[u64::from(b'x'), stderr], &kernel, 2, &mut Stack(BTreeMap::new(), 0x8000));
+        assert_eq!(other, None, "another thread's waits for the stream");
         assert_eq!(on("fputc", &[0x141, stderr], &kernel), Some(0x41), "as an unsigned char");
         assert_eq!(on("fputc", &[u64::from(b'x'), stdout], &kernel), None, "another stream: the usual way");
         ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'o'), stdout]).unwrap();
         assert_eq!(on("fputc", &[u64::from(b'x'), stdout], &kernel), None, "stdout prints each write: not noted");
+        ucrt::call(&ctx, &mut memory, "_unlock_file", &[stderr]).unwrap();
+        assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), None, "the stream's lock given back");
         // Each change of where stderr goes forgets it.
         let set_std_handle = |m: &mut crate::win32::nt6::testing::Sparse| {
             crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName("SetStdHandle".into()), &[(-12i32) as u32, 0x1234], 0).unwrap()
@@ -632,13 +642,14 @@ mod tests {
             },
         ];
         for (i, change) in changes.iter().enumerate() {
-            kernel.set_log_stream(stderr as u32);
+            kernel.set_log_stream(stderr as u32, 1);
             change(&mut memory);
             assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), None, "change {i}");
         }
         // stderr is a file now (SetStdHandle above): not noted.
+        ucrt::call(&ctx, &mut memory, "_lock_file", &[stderr]);
         ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'x'), stderr]);
-        assert_eq!(kernel.log_stream(), 0, "a redirected stderr is not the log");
+        assert_eq!(kernel.log_stream(), (0, 0), "a redirected stderr is not the log");
     }
 
     #[test]

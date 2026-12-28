@@ -36,8 +36,10 @@ struct HeapBlocks {
     getenv: HashMap<Vec<u8>, u32>,
     /// and the stream (`FILE`) whose characters go to the kernel's log as
     /// they are (stderr, without a console; 0: none known), until its
-    /// descriptor, the standard handles or the console change (#220).
-    log_stream: u32,
+    /// descriptor, the standard handles or the console change (#220), and
+    /// the thread that has its lock (`ucrt::stream_lock`): that one's
+    /// alone, so that no other's come between.
+    log_stream: (u32, u32),
     /// `GMEM_MOVEABLE`/`LMEM_MOVEABLE` blocks, by their handle (#661).
     moveable: HashMap<u32, Moveable>,
     /// Their data blocks: the handle each belongs to (`GlobalHandle`).
@@ -69,7 +71,7 @@ impl Default for HeapBlocks {
             aligned: HashMap::new(),
             errno: HashMap::new(),
             getenv: HashMap::new(),
-            log_stream: 0,
+            log_stream: (0, 0),
             moveable: HashMap::new(),
             moveable_data: HashMap::new(),
         }
@@ -283,14 +285,23 @@ impl GuestHeap {
     }
 
     /// The stream whose `fputc` goes to the kernel's log as it is
-    /// (stderr, while the process has no console; 0: none known).
-    pub fn log_stream(&self) -> u32 {
+    /// (stderr, while the process has no console; 0: none known), and the
+    /// thread whose it does: the one that has the stream's lock.
+    pub fn log_stream(&self) -> (u32, u32) {
         self.blocks_now().log_stream
     }
 
     /// Note it (0: none, or no longer).
-    pub fn set_log_stream(&self, file: u32) {
-        self.blocks_now().log_stream = file;
+    pub fn set_log_stream(&self, file: u32, thread: u32) {
+        self.blocks_now().log_stream = (file, thread);
+    }
+
+    /// `thread` no longer has the lock of the stream noted.
+    pub fn forget_log_stream_of(&self, thread: u32) {
+        let mut blocks = self.blocks_now();
+        if blocks.log_stream.1 == thread {
+            blocks.log_stream = (0, 0);
+        }
     }
 
     /// A new moveable block's handle (`GlobalAlloc(GMEM_MOVEABLE)`), with

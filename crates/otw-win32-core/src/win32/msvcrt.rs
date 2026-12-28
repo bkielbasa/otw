@@ -336,7 +336,11 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let before = ucrt::x86::call(ctx, memory, name, args)?.value;
             ok(if before == 0x4_0000 { 0x1_0000 } else { before })
         }
-        "__set_app_type" | "_lock" | "_unlock" | "_crt_debugger_hook" | "__lconv_init" => ok(0),
+        "__set_app_type" | "_crt_debugger_hook" | "__lconv_init" => ok(0),
+        "_lock" | "_unlock" => {
+            ucrt::msvcrt_lock(ctx, memory, args[0], name == "_lock");
+            ok(0)
+        }
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" | "_wcsupr" | "_wtol" | "_itow" => {
             ok(wide_string(memory, name, args))
         }

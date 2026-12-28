@@ -39,7 +39,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let signed = |value: i64| Some(ApiOutcome::wide(value as u64, count));
     // The same function as the main part's under another name.
     let same = |memory: &mut dyn GuestMemory, function: &str, args: &[u64]| {
-        super::call(ctx, memory, function, args).map(|o| ApiOutcome { arg_count: count, ..o })
+        // (Under the stream's lock, which the `_nolock` ones do not take.)
+        let call = if name.ends_with("_nolock") { super::dispatch::call_nolock } else { super::call };
+        call(ctx, memory, function, args).map(|o| ApiOutcome { arg_count: count, ..o })
     };
     let stdin = |memory: &mut dyn GuestMemory| standard_stream(ctx, memory, 0) as u64;
     let stdout = |memory: &mut dyn GuestMemory| standard_stream(ctx, memory, 1) as u64;
@@ -406,7 +408,7 @@ pub(crate) fn msvcrt_iob(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 
     for index in 0..3u32 {
         let file = base + index * size;
         let _ = memory.write_u32(file + file_at, index);
-        state(ctx, |s| s.streams.insert(file, Stream { fd: index as i32, msvcrt: true, ..Stream::default() }));
+        state(ctx, |s| s.streams.insert(file, Stream { fd: index as i32, msvcrt: true, standard: Some(index), ..Stream::default() }));
     }
     state(ctx, |s| s.statics.insert("msvcrt_iob".into(), base));
     base

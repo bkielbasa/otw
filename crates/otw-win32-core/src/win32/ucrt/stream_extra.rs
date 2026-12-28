@@ -2,7 +2,8 @@
 //! `crt2480.c` (testdata/inv2424-windows.txt, crt2480-windows.txt):
 //!
 //! - `_fclose_nolock`, `_fread_nolock` and `_fwrite_nolock` are `fclose`,
-//!   `fread` and `fwrite` (the lock is OTW's own), with their refusals.
+//!   `fread` and `fwrite` without the stream's lock (`stream_lock`), with
+//!   their refusals.
 //! - `fread_s(buffer, size, unit, count, stream)` is `fread` into a
 //!   buffer of `size` bytes: nothing asked for (`unit` or `count` 0)
 //!   answers 0; a NULL buffer is EINVAL through the invalid-parameter
@@ -52,9 +53,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let value = match name {
-        "_fclose_nolock" => answer(ctx, memory, "fclose", a),
-        "_fread_nolock" => answer(ctx, memory, "fread", a),
-        "_fwrite_nolock" => answer(ctx, memory, "fwrite", a),
+        "_fclose_nolock" | "_fread_nolock" | "_fwrite_nolock" => {
+            let locking = name.trim_start_matches('_').trim_end_matches("_nolock");
+            dispatch::call_nolock(ctx, memory, locking, a).and_then(|outcome| outcome.wide).unwrap_or(0)
+        }
         "fread_s" => {
             let (buffer, size, unit, items, file) = (arg(0), arg(1), arg(2), arg(3), arg(4));
             if unit == 0 || items == 0 {

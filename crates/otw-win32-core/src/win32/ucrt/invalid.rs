@@ -76,6 +76,12 @@ pub(crate) fn msvcrt(ctx: &ApiContext) -> Msvcrt<'_> {
     Msvcrt { ctx, before }
 }
 
+/// Say whether it is; what was said before. (A thread that waits in a
+/// call lets others' calls be served meanwhile.)
+pub(super) fn set_msvcrt(ctx: &ApiContext, msvcrt: bool) -> bool {
+    state(ctx, |s| core::mem::replace(&mut s.invalid.msvcrt, msvcrt))
+}
+
 /// Whether the call being served is MSVCRT.DLL's.
 pub(crate) fn is_msvcrt(ctx: &ApiContext) -> bool {
     state(ctx, |s| s.invalid.msvcrt)

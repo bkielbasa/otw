@@ -31,7 +31,8 @@ pub(super) fn mode_flags(mode: &[u8]) -> Option<u32> {
     Some(flags)
 }
 
-/// A stream on `fd` (its translation mode is the descriptor's).
+/// A stream on `fd` (its translation mode is the descriptor's). Its lock
+/// is in the block, behind the FILE (`stream_lock`).
 pub(super) fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32) -> u32 {
     let file = alloc(ctx, 0x60);
     let _ = memory.write_bytes(file, &[0u8; 0x60]);
@@ -57,6 +58,7 @@ pub(super) fn standard_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, in
         return va;
     }
     let file = new_stream(ctx, memory, index as i32);
+    update_stream(ctx, u64::from(file), |s| s.standard = Some(index));
     state(ctx, |s| s.statics.insert(key, file));
     file
 }
@@ -80,9 +82,10 @@ pub(super) fn update_stream(ctx: &ApiContext, file: u64, f: impl FnOnce(&mut Str
 
 /// Whether what is written to stream `file` goes to the kernel's log as
 /// it is: stderr, its descriptor and standard handle the process's own,
-/// with no console (`fd_write`). `fputc` to it is then answered without
-/// the process's lock (`lockless::heap_call`, #220) until one of those
-/// changes (`forget_log_stream`).
+/// with no console (`fd_write`). `fputc` to it by the thread that has its
+/// lock (`stream_lock`) is then answered without the process's lock
+/// (`lockless::heap_call`, #220) until the thread gives the stream's back
+/// or one of those changes (`forget_log_stream`).
 pub(super) fn writes_to_log(ctx: &ApiContext, file: u64) -> bool {
     stream(ctx, file).is_some_and(|s| s.fd == 2)
         && matches!(fd_of(ctx, 2), Some(Fd::Std(2)))
@@ -93,7 +96,7 @@ pub(super) fn writes_to_log(ctx: &ApiContext, file: u64) -> bool {
 /// or reopened, a standard handle set, a console attached): `fputc` takes
 /// the lock again until it finds out anew.
 pub(crate) fn forget_log_stream(ctx: &ApiContext) {
-    ctx.shared.borrow().heap.set_log_stream(0);
+    ctx.shared.borrow().heap.set_log_stream(0, 0);
 }
 
 /// Whether stream `file` has a buffer (#999): one on a file of the

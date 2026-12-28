@@ -256,7 +256,11 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     match name {
-        "__set_app_type" | "_lock" | "_unlock" | "__lconv_init" | "_crt_debugger_hook" => ok(0),
+        "__set_app_type" | "__lconv_init" | "_crt_debugger_hook" => ok(0),
+        "_lock" | "_unlock" => {
+            ucrt::msvcrt_lock(ctx, memory, p(0), name == "_lock");
+            ok(0)
+        }
         // MSVCRT knows fewer names than the UCRT (#796; setlocale's
         // "ja-JP" is NULL too, #963).
         "_create_locale" | "setlocale" => {

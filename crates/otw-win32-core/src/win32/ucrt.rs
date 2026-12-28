@@ -53,6 +53,11 @@ mod parse;
 mod stream;
 #[cfg(test)]
 mod stream_tests;
+// `_lock_file`, `_lock` and each stdio call's own (#2480).
+mod stream_lock;
+#[cfg(test)]
+mod stream_lock_tests;
+pub(crate) use stream_lock::msvcrt_lock;
 mod strings;
 #[cfg(test)]
 mod tests;
@@ -312,6 +317,9 @@ struct Stream {
     /// One of MSVCRT.DLL's standard streams (`__iob_func`), whose stderr
     /// on a file or pipe is buffered as its stdout is (#1019).
     msvcrt: bool,
+    /// One of the standard three, by its index: whichever runtime's it
+    /// is, they have one lock (`stream_lock`).
+    standard: Option<u32>,
 }
 
 /// What a descriptor's reads and writes do to its bytes (#942): its
