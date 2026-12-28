@@ -656,6 +656,16 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
     let mut shown = false;
     let visible = visible && ctx.shared.borrow().gui.window(hwnd).is_some_and(style_visible);
     let mut flags = flags;
+    // The active window hidden, or shown again, stays the active one
+    // (`show_window_quietly`); WM_WINDOWPOSCHANGED then says SWP_NOZORDER
+    // too where it was on top already, `SHOWN_AGAIN` when it is shown, and
+    // no such bit when a window with an owner is hidden (0x20001887,
+    // 0x50001847, 0x00001887: #2392, msg2392.c `hide`).
+    let (stays_active, on_top, owned) = {
+        let shared = ctx.shared.borrow();
+        let active = p.style & WS_CHILD == 0 && shared.gui.active_hwnd == hwnd;
+        (active, after == 0 && !window_behind_another(&shared.gui, hwnd), shared.gui.window(hwnd).is_some_and(|w| w.owner != 0))
+    };
     if flags & SWP_SHOWWINDOW != 0 && !visible {
         show_window_quietly(ctx, memory, hwnd, if flags & SWP_NOACTIVATE != 0 { 8 } else { 5 });
         shown = true;
@@ -688,7 +698,11 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
     let insets = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
     let mut told = changed_flags(flags | if unseen { SWP_NOREDRAW } else { 0 }, moved, sized);
     if shown {
-        told |= shown_bits(p.style & WS_CHILD != 0, flags & SWP_SHOWWINDOW != 0);
+        let shows = flags & SWP_SHOWWINDOW != 0;
+        told |= shown_bits(p.style & WS_CHILD != 0 || (stays_active && owned && !shows), shows);
+        if stays_active {
+            told |= if on_top { SWP_NOZORDER } else { 0 } | if shows { SHOWN_AGAIN } else { 0 };
+        }
     }
     if let (Some(before), Some(now)) = (insets_before, insets) {
         if before != now {

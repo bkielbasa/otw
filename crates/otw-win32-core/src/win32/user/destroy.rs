@@ -362,23 +362,25 @@ fn destroy_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         if !is_window(ctx, hwnd) {
             return true;
         }
-        if !child && ctx.shared.borrow().gui.active_hwnd == hwnd {
-            // (The window of this process active before it, #1812; one of
-            // another process gets it once this one is gone, in
-            // `finish_destroy`.)
-            let next = {
-                let shared = ctx.shared.borrow();
-                let owner = shared.gui.window(hwnd).map_or(0, |w| w.owner);
-                let fg = crate::win32::foreground::current();
-                let had_foreground = fg.pid == shared.pid && fg.hwnd == hwnd;
-                crate::win32::foreground::next_after(&shared.gui, shared.pid, hwnd, owner, had_foreground)
-            };
-            if let Some(crate::win32::foreground::Next::Own(next)) = next {
-                activate_told(ctx, memory, next, 1, PosTold::Both);
-            }
-            if !is_window(ctx, hwnd) {
-                return true;
-            }
+    }
+    // (Hidden by SetWindowPos while active, and active still, it hands the
+    // activation on here too: #2392, msg2392.c `destroyed hidden`.)
+    if !child && ctx.shared.borrow().gui.active_hwnd == hwnd {
+        // (The window of this process active before it, #1812; one of
+        // another process gets it once this one is gone, in
+        // `finish_destroy`.)
+        let next = {
+            let shared = ctx.shared.borrow();
+            let owner = shared.gui.window(hwnd).map_or(0, |w| w.owner);
+            let fg = crate::win32::foreground::current();
+            let had_foreground = fg.pid == shared.pid && fg.hwnd == hwnd;
+            crate::win32::foreground::next_after(&shared.gui, shared.pid, hwnd, owner, had_foreground)
+        };
+        if let Some(crate::win32::foreground::Next::Own(next)) = next {
+            activate_told(ctx, memory, next, 1, PosTold::Both);
+        }
+        if !is_window(ctx, hwnd) {
+            return true;
         }
     }
     // Owned popups are destroyed first (once the window is hidden).

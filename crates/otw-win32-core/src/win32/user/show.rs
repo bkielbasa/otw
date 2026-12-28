@@ -364,7 +364,14 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             }
         }
         if !show {
-            let had_foreground = !child && {
+            // (Hidden by SetWindowPos or DeferWindowPos, with any flags,
+            // the active window stays the active one, the foreground one
+            // and the one with the focus, and is sent no message of an
+            // activation; shown again, neither. ShowWindow's SW_HIDE hands
+            // all three on. #2392: Windows Server 2025 and 2022,
+            // msg2392.c `hide`, run 52407766471.)
+            let keeps_activation = !tell && !child;
+            let had_foreground = !child && !keeps_activation && {
                 let pid = ctx.shared.borrow().pid;
                 crate::win32::foreground::window_gone(pid, hwnd)
             };
@@ -380,7 +387,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             if focus_inside && child {
                 set_focus(ctx, memory, parent);
             }
-            if active && !child {
+            if active && !child && !keeps_activation {
                 let owner = ctx.shared.borrow().gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
                 // (The hidden window is told it is no longer active, and
                 // the next gets WM_WINDOWPOSCHANGING and
@@ -528,7 +535,7 @@ pub fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: 
 
 /// Whether another window on show is in front of the top-level window
 /// `top`: not one it owns.
-fn window_behind_another(gui: &GuiState, top: u32) -> bool {
+pub(super) fn window_behind_another(gui: &GuiState, top: u32) -> bool {
     let owned = |w: &GuestWindow| w.hwnd == top || w.owner == top;
     gui.windows.iter().skip_while(|w| w.hwnd != top).any(|w| w.style & WS_CHILD == 0 && w.visible && !owned(w))
 }
