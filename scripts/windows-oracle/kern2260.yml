@@ -1,0 +1,56 @@
+# The KERNEL32 functions #2260 still lacked: UpdateResource over PE files
+# the probe builds, FoldString, synchronization barriers, QueueUserAPC2,
+# GetWriteWatch, BuildCommDCB, CompareObjectHandles, the *FromApp memory
+# functions, DefineDosDevice, SetVolumeMountPoint, HeapSummary,
+# GetFileMUIInfo, GetConsoleInputWaitHandle. Built x64 and x86, run on
+# Server 2025 and 2022.
+name: kern2260
+on:
+  push:
+    branches: [ci-2260]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT kern2260.c /Febin/kern2260-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'upd','fold','bar','apc','watch','comm','cmp','app','dos','misc') {
+            cmd /c "bin\kern2260-x86.exe $s >> out\kern2260-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\kern2260-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT kern2260.c /Febin/kern2260-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'upd','fold','bar','apc','watch','comm','cmp','app','dos','misc') {
+            cmd /c "bin\kern2260-x64.exe $s >> out\kern2260-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\kern2260-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kern2260-${{ matrix.os }}
+          path: scripts/windows-oracle/out

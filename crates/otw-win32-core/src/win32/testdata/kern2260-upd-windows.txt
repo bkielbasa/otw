@@ -1,0 +1,165 @@
+# What scripts/windows-oracle/kern2260.c (section upd) printed on Windows Server 2025, GitHub Actions run 52391478905 (2026-12-28), the 64-bit build: a selection of its lines, as printed (#2260). The 32-bit build and Server 2022 printed the same.
+# built: the file the probe made (its sections by letter, T .text, D .data, B .bss, R .rsrc, L .reloc) and its FNV-1a hash. ops: BeginUpdateResource, every UpdateResource (+ sets, - takes out, ! no data; type/name/language:size, the data the name's first letter and up) and EndUpdateResource, each result/last error. size: the file after.
+upd new32 built TDL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash B9C3CB1C
+upd new32 ops begin=1/0 +10/1/409:7=1/0 end=1/0
+upd new32 size E00 was C00 hash 9345B235 checksum 0 right 0
+upd new64 built TDL x64 1 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 287D76FA
+upd new64 ops begin=1/0 +10/1/409:7=1/0 end=1/0
+upd new64 size E00 was C00 hash 72B2A8EB checksum 0 right 0
+upd newlast built TD x64 0 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 1A34ABCE
+upd newlast ops begin=1/0 +10/1/409:7=1/0 end=1/0
+upd newlast size C00 was A00 hash 73C92197 checksum 0 right 0
+upd newbss built TDBL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 67A7A8B8
+upd newbss ops begin=1/0 +10/1/409:7=1/0 end=1/0
+upd newbss size E00 was C00 hash CD8C677B checksum 0 right 0
+upd newbig built TDL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash B9C3CB1C
+upd newbig ops begin=1/0 +10/1/409:0x1801=1/0 end=1/0
+upd newbig size 2600 was C00 hash BFCE26FC checksum 0 right 0
+upd newtight built TDL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 200 align 0 debug 0 symbols 0 inside 0 del 0 hash 078EB818
+upd newtight ops begin=1/0 +10/1/409:7=1/0 end=1/0
+upd newtight size E00 was A00 hash 9345B235 checksum 0 right 0
+upd lastraw built TDR x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 4ECF9B2C
+upd lastraw ops begin=1/0 +10/2/409:0x300=1/0 end=1/0
+upd lastraw size E00 was C00 hash F41B6731 checksum 0 right 0
+upd lastpage built TDR x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 4ECF9B2C
+upd lastpage ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd lastpage size 1E00 was C00 hash DD010811 checksum 0 right 0
+upd relocraw built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd relocraw ops begin=1/0 +10/2/409:0x300=1/0 end=1/0
+upd relocraw size 1000 was E00 hash 2586060D checksum 0 right 0
+upd relocpage64 built TDRL x64 1 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 23933220
+upd relocpage64 ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd relocpage64 size 2000 was E00 hash 4A1ED7E3 checksum 0 right 0
+upd middle built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middle ops begin=1/0 +10/2/409:9=1/0 end=1/0
+upd middle size E00 was E00 hash E6CA1DA8 checksum 0 right 0
+upd middleraw built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middleraw ops begin=1/0 +10/2/409:0x300=1/0 end=1/0
+upd middleraw size 1000 was E00 hash C0322571 checksum 0 right 0
+upd middlepage built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middlepage ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd middlepage size 2200 was E00 hash 95316594 checksum 0 right 0
+upd middlebss built TRBL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 5FA672FD
+upd middlebss ops begin=1/0 +10/2/409:0x300=1/0 end=1/0
+upd middlebss size C00 was A00 hash 3CC65D8A checksum 0 right 0
+upd relocfirst built TLR x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 050E1FC5
+upd relocfirst ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd relocfirst size 1C00 was A00 hash 0053EE40 checksum 0 right 0
+upd shrinklast built TDR x64 0 res 2400 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 1B0A0F74
+upd shrinklast ops begin=1/0 +10/1/409:4=1/0 end=1/0
+upd shrinklast size C00 was 3000 hash FE5DCD63 checksum 0 right 0
+upd deleteall built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd deleteall ops begin=1/0 -10/1/409=1/0 end=1/0
+upd deleteall size E00 was E00 hash 277840F7 checksum 0 right 0
+upd deleteflag built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 1 hash 36113A76
+upd deleteflag ops begin=1/0 +10/5/409:5=1/0 end=1/0
+upd deleteflag size E00 was E00 hash 77604627 checksum 0 right 0
+upd nothing built TDRL x64 0 res 64 overlay 0 checksum 1 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 438ABEFC
+upd nothing ops begin=1/0 end=1/0
+upd nothing size E00 was E00 hash 8117578B checksum 49CD right 0
+upd nothingnew built TDL x64 0 res 0 overlay 5 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash E046EC73
+upd nothingnew ops begin=1/0 end=1/0
+upd nothingnew size E00 was C05 hash 277840F7 checksum 0 right 0
+upd overlayshrink built TDRL x64 0 res 2400 overlay 25 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 707C1C35
+upd overlayshrink ops begin=1/0 +10/1/409:4=1/0 end=1/0
+upd overlayshrink size E00 was 3225 hash 095F093D checksum 0 right 0
+upd overlaylong built TDRL x64 0 res 64 overlay 1235 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 168A5871
+upd overlaylong ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd overlaylong size 2000 was 2035 hash CEA6B2BD checksum 0 right 0
+upd checksumbig built TDRL x64 0 res 64 overlay 0 checksum 1 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 438ABEFC
+upd checksumbig ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd checksumbig size 2000 was E00 hash C6F365CF checksum 49CD right 0
+upd checksumwrong built TDRL x64 0 res 64 overlay 0 checksum 12345 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash B1F84F4F
+upd checksumwrong ops begin=1/0 +10/2/409:9=1/0 end=1/0
+upd checksumwrong size E00 was E00 hash 1BE890D7 checksum 12345 right 0
+upd cert built TDRL x64 0 res 64 overlay 0 checksum 1 cert 30 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 45B3895D
+upd cert ops begin=1/0 +10/2/409:9=1/0 end=1/0
+upd cert size E00 was E30 hash 1F3C4609 checksum 9B8C right 0
+upd certoverlay built TDRL x64 0 res 64 overlay 25 checksum 0 cert 30 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 62F55CD5
+upd certoverlay ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd certoverlay size 2000 was E58 hash 4AFF8EC7 checksum 0 right 0
+upd symbols built TDRL x64 0 res 64 overlay 25 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 1 inside 0 del 0 hash 4AE1164C
+upd symbols ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd symbols size 2000 was E25 hash F20364EE checksum 0 right 0
+upd align built TDRL x64 0 res 64 overlay 25 checksum 0 cert 0 headers 1000 align 1000 debug 0 symbols 0 inside 0 del 0 hash C918B6BF
+upd align ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd align size 6000 was 5025 hash F5C2E149 checksum 0 right 0
+upd inside built TDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 1 del 0 hash 6BE817AF
+upd inside ops begin=1/0 +10/2/409:9=1/0 end=1/0
+upd inside size E00 was C00 hash 90F53F9A checksum 0 right 0
+upd insidelast built TD x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 1 del 0 hash 644320E5
+upd insidelast ops begin=1/0 +10/2/409:9=1/0 end=1/0
+upd insidelast size C00 was A00 hash 09F46980 checksum 0 right 0
+upd order built TDL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash B9C3CB1C
+upd order ops begin=1/0 +16/1/409:6=1/0 +ZED/b/0:3=1/0 +3/2/409:8=1/0 +alpha/Q/409:1=1/0 +3/1/415:4=1/0 +3/1/409:5=1/0 +ZED/a/0:2=1/0 +ZED/7/0:2=1/0 +10/#12/0:2=1/0 +#24/1/0:9=1/0 +3/1/0:4=1/0 +Alpha/q/409:3=1/0 +ALPHAB/long_name/409:3=1/0 end=1/0
+upd order size 1000 was C00 hash 695F58DA checksum 0 right 0
+upd sizes built TDL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash B9C3CB1C
+upd sizes ops begin=1/0 +10/1/0:1=1/0 +10/2/0:2=1/0 +10/3/0:3=1/0 +10/4/0:4=1/0 +10/5/0:5=1/0 +10/6/0:8=1/0 +10/7/0:9=1/0 +10/8/0:0=0/87 end=1/0
+upd sizes size E00 was C00 hash 04D009E4 checksum 0 right 0
+upd replace built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd replace ops begin=1/0 +10/1/409:12=1/0 end=1/0
+upd replace size E00 was E00 hash 5AB78576 checksum 0 right 0
+upd twice built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd twice ops begin=1/0 +10/2/409:12=1/0 +10/2/409:3=1/0 +10/3/409:4=1/0 -10/3/409=1/0 end=1/0
+upd twice size E00 was E00 hash 834B1E51 checksum 0 right 0
+upd absent built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd absent ops begin=1/0 -10/2/409=0/87 -11/1/409=0/1359 -10/1/415=0/1359 +10/2/415:3=0/1359 end=0/1359
+upd absent size E00 was E00 hash 36113A76 checksum 0 right 0
+upd language built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd language ops begin=1/0 +10/1/0:3=1/0 +10/1/FFFF:3=1/0 +10/1/7F:3=1/0 end=1/0
+upd language size E00 was E00 hash E7F9A184 checksum 0 right 0
+upd nodata built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd nodata ops begin=1/0 !10/2/409:5=0/87 +10/3/409:0=0/87 !10/1/409:0=1/0 end=1/0
+upd nodata size E00 was E00 hash 277840F7 checksum 0 right 0
+upd zero built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 36113A76
+upd zero ops begin=1/0 +0/1/409:5=1/0 +10/0/409:5=1/0 end=1/0
+upd zero size E00 was E00 hash B5509487 checksum 0 right 0
+upd seven built TTTTTTTL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 2C0 align 40 debug 0 symbols 0 inside 0 del 0 hash 68383820
+upd seven ops begin=1/0 +10/1/409:7=1/0 end=1/0
+upd seven size C80 was BC0 hash E73C08F2 checksum 0 right 0
+upd debugdata built TDRL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 3 symbols 0 inside 0 del 0 hash 5485B956
+upd debugdata ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd debugdata size 2000 was E00 hash 50887595 checksum 0 right 0
+upd debugmoved built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 3 symbols 0 inside 0 del 0 hash 324E9D7E
+upd debugmoved ops begin=1/0 +10/2/409:0x300=1/0 end=1/0
+upd debugmoved size 1000 was E00 hash EC4B080F checksum 0 right 0
+upd debugoverlay built TDRL x64 0 res 64 overlay 25 checksum 0 cert 0 headers 0 align 0 debug 2 symbols 0 inside 0 del 0 hash 61F45B49
+upd debugoverlay ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd debugoverlay size 2025 was E25 hash FFF5FEA2 checksum 0 right 0
+upd debugtight built TDL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 200 align 0 debug 3 symbols 0 inside 0 del 0 hash CF02D946
+upd debugtight ops begin=1/0 +10/1/409:7=1/0 end=1/0
+upd debugtight size E00 was A00 hash DD802CD7 checksum 0 right 0
+upd middlethree built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middlethree ops begin=1/0 +10/2/409:0x300=1/0 +10/3/409:0x1300=1/0 +10/4/409:0x20=1/0 end=1/0
+upd middlethree size 2600 was E00 hash 067A3FDA checksum 0 right 0
+upd middlefits built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middlefits ops begin=1/0 +10/2/409:0xF10=1/0 end=1/0
+upd middlefits size 1C00 was E00 hash ECFBE23F checksum 0 right 0
+upd middleover built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middleover ops begin=1/0 +10/2/409:0xF40=1/0 end=1/0
+upd middleover size 1E00 was E00 hash 7C20926C checksum 0 right 0
+upd middlefirst built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middlefirst ops begin=1/0 +9/1/409:0x1300=1/0 end=1/0
+upd middlefirst size 2200 was E00 hash 70351DF3 checksum 0 right 0
+upd middleagain built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middleagain ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0 | +10/3/409:5=1/0 end=1/0
+upd middleagain size 2200 was E00 hash F1F37CC4 checksum 0 right 0
+upd middleagainbig built TRDL x64 0 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 95D8B204
+upd middleagainbig ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0 | +10/3/409:0x2000=1/0 end=1/0
+upd middleagainbig size 4200 was E00 hash 77DABCE2 checksum 0 right 0
+upd middle64 built TRDL x64 1 res 64 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash 80822052
+upd middle64 ops begin=1/0 +10/2/409:0x1300=1/0 end=1/0
+upd middle64 size 2200 was E00 hash 81190D02 checksum 0 right 0
+upd names built TDL x64 0 res 0 overlay 0 checksum 0 cert 0 headers 0 align 0 debug 0 symbols 0 inside 0 del 0 hash B9C3CB1C
+upd names ops begin=1/0 +AAA/AAA/0:1=1/0 +BBB/AAA/0:1=1/0 +BBB/BBB/0:1=1/0 end=1/0
+upd names size E00 was C00 hash 624936DE checksum 0 right 0
+err readonly begin=0/19
+err read-open begin=1/0 update=1/0 end=0/110
+err gone deleted=1 end=0/2 there=0
+err dos 0 begin=0/1006
+err dos 1 begin=0/193
+err dos 400 begin=0/193
+err ne begin=0/193
+err emptype begin=1/0 update=1/0 end=0/192
+err noname begin=0/87
+err folder begin=0/19

@@ -1,0 +1,138 @@
+# What scripts/windows-oracle/kern2260.c printed on Windows Server 2025, GitHub Actions run 52391478905 (2026-12-28), the 64-bit build: a selection of its lines, as printed (#2260). Server 2022 printed the same; the 32-bit build too, but where the tests say so.
+# "V error E": the call's value and the last error after it, 48879 (0xBEEF) before every call.
+comm [9600,n,8,1]: 1 error 48879 baud 9600 size 8 parity 0 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [110,n,8,1]: 1 error 48879 baud 110 size 8 parity 0 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [19,n,8,1]: 1 error 48879 baud 19200 size 8 parity 0 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [57,n,8,1]: 1 error 48879 baud 57 size 8 parity 0 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600]: 1 error 48879 baud 9600 size 1 parity 9 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,o,7]: 1 error 48879 baud 9600 size 7 parity 1 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,s,7,1.5]: 1 error 48879 baud 9600 size 7 parity 4 stop 1 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,,,]: 1 error 48879 baud 9600 size 1 parity 9 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,n,8,1,X]: 1 error 48879 baud 9600 size 8 parity 0 stop 0 flags 00001310 ones FFFFDFD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,n,8,1,p]: 1 error 48879 baud 9600 size 8 parity 0 stop 0 flags 0000202C ones FFFFECEF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600, n, 8, 1]: 1 error 48879 baud 9600 size 8 parity 0 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,x,8,1]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,n,4,1]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [9600,n,8,3]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [0,n,8,1]: 1 error 48879 baud 0 size 8 parity 0 stop 0 flags 00001010 ones FFFFDCD3 xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [baud=11]: 1 error 48879 baud 110 size 1 parity 9 stop 2 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [baud=]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [baud=12345678]: 1 error 48879 baud 12345678 size 1 parity 9 stop 0 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [parity=none]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [data=5]: 1 error 48879 baud 1 size 5 parity 9 stop 0 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [stop=1.5]: 1 error 48879 baud 1 size 1 parity 9 stop 1 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [xon=on]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000300 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [xon=off]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000000 ones FFFFFCFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [odsr=on]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000008 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [octs=off]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000000 ones FFFFFFFB xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [dtr=on]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000010 ones FFFFFFDF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [dtr=hs]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [rts=on]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00001000 ones FFFFDFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [rts=off]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000000 ones FFFFCFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [idsr=on]: 1 error 48879 baud 1 size 1 parity 9 stop 0 flags 00000040 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [retry=b]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [baud=9600  parity=n]: 1 error 48879 baud 9600 size 1 parity 0 stop 0 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [ baud=9600]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [baud=9600 ]: 1 error 48879 baud 9600 size 1 parity 9 stop 0 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [baud=9600,parity=n]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [baud = 9600]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+comm [com3: 9600,n,8,1]: 0 error 87 baud 1 size 1 parity 9 stop 9 flags 00000000 ones FFFFFFFF xon FF xoff FF limits FFFF FFFF chars FF FF FF
+cmp same: 1 error 48879 status 00000000
+cmp duplicate: 1 error 48879 status 00000000
+cmp two events: 0 error 1656 status C00001AC
+cmp event and mutex: 0 error 1656 status C00001AC
+cmp two opens of a file: 0 error 1656 status C00001AC
+cmp a file's duplicate: 1 error 48879 status 00000000
+cmp process: 1 error 48879 status 00000000
+cmp thread: 1 error 48879 status 00000000
+cmp process and thread: 0 error 1656 status C00001AC
+cmp null: 0 error 6 status C0000008
+cmp event and null: 0 error 6 status C0000008
+cmp null and event: 0 error 6 status C0000008
+cmp bad: 0 error 6 status C0000008
+cmp bad twice: 0 error 6 status C0000008
+cmp named event: 1 error 48879 status 00000000
+app create 0: 0 error 87 plain 0 error 87 two 0 error 87 alloc 0 error 87 protect 0 error 87 old BEEF
+app create 1: 0 error 87 plain 0 error 87 two 0 error 87 alloc 1 error 48879 protect 1 error 48879 old 4
+app create 2: 1 error 0 plain 1 error 0 two 1 error 0 alloc 1 error 48879 protect 1 error 48879 old 4
+app create 4: 1 error 0 plain 1 error 0 two 1 error 0 alloc 1 error 48879 protect 1 error 48879 old 4
+app create 8: 1 error 0 plain 1 error 0 two 1 error 0 alloc 0 error 87 protect 0 error 87 old 1
+app create 10: 0 error 87 plain 0 error 87 two 1 error 0 alloc 0 error 87 protect 1 error 48879 old 4
+app create 80: 1 error 0 plain 1 error 0 two 1 error 0 alloc 0 error 87 protect 0 error 87 old 1
+app create 100: 0 error 87 plain 0 error 87 two 0 error 87 alloc 0 error 87 protect 0 error 87 old BEEF
+app create 8000004: 1 error 0 plain 1 error 0 two 1 error 0 alloc 0 error 87 protect 0 error 87 old BEEF
+app create 20: 1 error 0 plain 1 error 0 two 1 error 0 alloc 0 error 87 protect 1 error 48879 old 4
+app create 40: 1 error 0 plain 1 error 0 two 1 error 0 alloc 0 error 87 protect 1 error 48879 old 4
+app create 104: 0 error 87 plain 0 error 87 two 0 error 87 alloc 1 error 48879 protect 1 error 48879 old 4
+app create 5: 0 error 87 plain 0 error 87 two 0 error 87 alloc 0 error 87 protect 0 error 87 old BEEF
+app map 2: 1 error 48879 executable 1 error 48879 open 1 error 48879
+app map 4: 1 error 48879 executable 1 error 48879 open 1 error 48879
+app map 22: 0 error 87 executable 0 error 87 open 1 error 48879
+app map 26: 0 error 87 executable 0 error 87 open 1 error 48879
+app map F001F: 1 error 48879 executable 1 error 48879 open 1 error 48879
+app map 0: 1 error 48879 executable 1 error 48879 open 0 error 5
+app map 20: 1 error 48879 executable 1 error 48879 open 1 error 48879
+app map 24: 0 error 5 executable 1 error 48879 open 1 error 48879
+app map 80000002: 0 error 87 executable 0 error 87 open 1 error 48879
+app map offset 4G: 0 error 5
+app two noaccess: 1 error 0 maps 0 error 5
+app two readaccess: 1 error 0 maps 0 error 5
+app map offset 1000: 0 error 1132
+app map null: 0 error 6
+app create size 0: 0 error 87
+app create again: 1 error 183
+app open none: 0 error 2
+app open noname: 0 error 87
+app two attributes 4: 0 error 87
+app two parameter 1: 0 error 87
+app two parameter count 0: 0 error 87
+app two no parameter count 1: 0 error 87
+dos define 0 K2260 C:\one: 1 error 48879 [12/48879:\??\C:\one|]
+dos define 0 K2260 C:\two: 1 error 48879 [24/48879:\??\C:\two|\??\C:\one||]
+dos define 0 k2260 C:\one: 1 error 48879 [35/48879:\??\C:\one|\??\C:\two|\??\C:\one||]
+dos define 2 K2260 C:\on: 1 error 48879 [24/48879:\??\C:\two|\??\C:\one||]
+dos define 6 K2260 C:\on: 0 error 2 [24/48879:\??\C:\two|\??\C:\one||]
+dos define 6 K2260 C:\two: 1 error 48879 [13/48879:\??\C:\one||]
+dos define 2 K2260 -: 1 error 48879 [0/2:]
+dos define 1 K2260 \Device\Null: 1 error 48879 [14/48879:\Device\Null|]
+dos define 4 K2260 C:\one: 0 error 87 [0/2:]
+dos define 0 K2260 -: 0 error 87 [0/2:]
+dos define 0 K2260 : 0 error 123 [0/2:]
+dos define 0 K2260\ C:\one: 0 error 3 [0/3:]
+dos define 0  C:\one: 0 error 123 [0/6:]
+dos define 0 K2:\ C:\one: 0 error 3 [0/3:]
+dos define 10 K2260 C:\one: 0 error 87 [0/2:]
+dos define 20 K2260 C:\one: 0 error 87 [0/2:]
+dos drive defined: bit 1 type 3 file 20 opens 1/0 finds 1 volume 1/0 name 0/87 current 1/0
+dos drive removed: bit 0 type 1 file FFFFFFFF opens 0/3 finds 0 volume 0/3 name 0/2 current 0/3
+dos drive of nothing: bit 1 type 1 file FFFFFFFF opens 0/3 finds 0 volume 0/2 name 0/2 current 0/2
+heap cb -40: 0 error 87
+heap cb 8: 0 error 87
+heap flags 1: 1 error 48879
+heap null: 1 error 48879
+con none 1 error 48879
+con 1 error 48879 same 1 type 2 empty 102 written 0 again 0 flushed 102
+mount C:\: 0 error 145 no volume 0 error 145 drive 0 error 145 unended 0 error 145
+mount none: 0 error 123 no volume 0 error 123 drive 0 error 123 unended 0 error 123
+mount none\: 0 error 2 no volume 0 error 87 drive 0 error 87 unended 0 error 123
+mount C:: 0 error 123 no volume 0 error 123 drive 0 error 123 unended 0 error 123
+mount folder: 0 error 123 no volume 0 error 123 drive 0 error 123 unended 0 error 123
+mount folder\: 0 error 145 no volume 0 error 87 drive 0 error 87 unended 0 error 123
+mount file\: 0 error 267 no volume 0 error 87 drive 0 error 87 unended 0 error 123
+mount null: 0 error 87
+mount to null: 0 error 87
+mui own flags 1: 1 error 0 size 0 type 1
+mui own flags 2: 0 error 1812 size 0 type 0
+mui own flags 4: 0 error 1812 size 0 type 0
+mui own flags 7: 1 error 0 size 0 type 1
+mui own flags 0: 1 error 0 size 0 type 1
+mui own flags 8: 0 error 1812 size 0 type 0
+mui own size: 1 error 0 size 50
+mui own small: 0 error 122 size 50
+mui own version 1: 1 error 0
+mui own struct 4: 0 error 87
+mui own nosize: 0 error 87
+watch fresh: 0 error 48879 count 0 granularity 1000 pages
+watch written: 0 error 48879 count 3 granularity 1000 pages 1 3 4
+watch past the end: FFFFFFFF error 87 count 64 granularity BEEF pages
+watch not watched: FFFFFFFF error 87 count 64 granularity BEEF pages
