@@ -84,11 +84,10 @@ fn program(x64: bool) -> (ApiContext, Sparse, crate::win32::crt::TestDir) {
 }
 
 fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
-    // (A 64-bit program's last error is in its TEB.)
-    ctx.shared.borrow_mut().last_error = UNTOUCHED;
-    let teb = memory.current_tib();
-    memory.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, UNTOUCHED).unwrap();
-    let args = if ctx.shared.borrow().x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
+    // (It is in the thread's TEB, #2494.)
+    let x64 = ctx.shared.borrow().x64;
+    ctx.set_thread_error(memory, x64, UNTOUCHED);
+    let args = if x64 { Args::new(args.iter().map(|&a| u64::from(a)).collect(), true) } else { Args::narrow(args) };
     SystemCalls::call(ctx, memory, "SHELL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name} not handled: {args:?}")).value
 }
 

@@ -35,6 +35,11 @@ pub const SENTINEL_BASE: u32 = 0x6FFF_0000;
 /// only NT-flavoured programs get it.
 pub const TIB32_CLIENT_ID: usize = 0x20;
 
+/// Where a 32-bit TEB keeps the thread's last error (LastErrorValue):
+/// code that has GetLastError and SetLastError inline reads and writes
+/// `fs:[0x34]` (#2494). As the ClientId, NT's alone.
+pub const TIB32_LAST_ERROR: usize = 0x34;
+
 /// The (offset, value) pairs a 32-bit program's first thread block gets
 /// for its ids: the process and thread id when the program is told it
 /// runs on NT (`nt`), none for a Windows 95 program.
@@ -50,7 +55,9 @@ pub fn tib32_client_id(nt: bool, pid: u32, thread: u32) -> Option<[(usize, u32);
 pub fn thread_tib32(first: &[u8], top: u32, bottom: u32, tib: u32, client_id: Option<[(usize, u32); 2]>) -> Vec<u8> {
     let mut page = first.to_vec();
     let fields = [(0usize, u32::MAX), (4, top), (8, bottom), (0x18, tib), (TIB32_DEALLOCATION_STACK, bottom)];
-    for (offset, value) in fields.into_iter().chain(client_id.into_iter().flatten()) {
+    // (Its last error is its own, 0 at first, #2494.)
+    let last_error = client_id.map(|_| (TIB32_LAST_ERROR, 0));
+    for (offset, value) in fields.into_iter().chain(client_id.into_iter().flatten()).chain(last_error) {
         if let Some(slot) = page.get_mut(offset..offset + 4) {
             slot.copy_from_slice(&value.to_le_bytes());
         }
@@ -114,6 +121,7 @@ mod tests {
         let mut first = vec![0u8; 0x1000];
         first[0x2C..0x30].copy_from_slice(&0x1234u32.to_le_bytes()); // TLS slots
         first[0x30..0x34].copy_from_slice(&0x7FFF_0800u32.to_le_bytes()); // PEB
+        first[0x34..0x38].copy_from_slice(&997u32.to_le_bytes()); // LastErrorValue
         for (offset, value) in tib32_client_id(true, 0x1008, 0x100C).unwrap() {
             first[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         }
@@ -127,6 +135,7 @@ mod tests {
         assert_eq!(word(&page, 0x18), 0x1000_0000, "its own self pointer");
         assert_eq!((word(&page, 0x20), word(&page, 0x24)), (0x1008, 0x1010), "its process, and its own id");
         assert_eq!((word(&page, 0x2C), word(&page, 0x30)), (0x1234, 0x7FFF_0800), "the rest copied");
+        assert_eq!(word(&page, 0x34), 0, "not the first thread's last error (#2494)");
     }
 
     #[test]

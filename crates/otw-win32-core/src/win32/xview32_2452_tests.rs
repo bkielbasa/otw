@@ -41,7 +41,7 @@ fn call32(p: &mut Proc, name: &str, slots: &[u32]) -> (u32, u32, usize) {
     let import = ImportName::ByName(name.into());
     let counted = SystemCalls::arg_count(&p.ctx, "kernelbase.dll", &import).unwrap_or_else(|| panic!("{name} has no count"));
     assert_eq!(counted, slots.len(), "{name}'s stack dwords");
-    p.ctx.shared.borrow_mut().last_error = UNTOUCHED;
+    p.ctx.set_thread_error(&mut p.m, false, UNTOUCHED);
     let outcome = SystemCalls::call(&p.ctx, &mut p.m, "kernelbase.dll", &import, &Args::narrow(slots), 0).unwrap_or_else(|| panic!("{name}"));
     (outcome.value, p.ctx.shared.borrow().last_error, outcome.arg_count)
 }

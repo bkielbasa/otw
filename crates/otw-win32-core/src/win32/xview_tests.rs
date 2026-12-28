@@ -95,11 +95,10 @@ impl<M: GuestMemory> Proc<M> {
     /// `dll`'s `name`: its value and the last error (which was
     /// [`UNTOUCHED`] before).
     fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
-        self.ctx.shared.borrow_mut().last_error = UNTOUCHED;
-        // (A 64-bit thread's is in its TEB, which a call starts from:
-        // with 0 there every call that did not fail came back with 0,
-        // which was this harness's and no handler's, #2406.)
-        let _ = self.m.write_u32(self.m.current_tib() + crate::win32::native::TEB_LAST_ERROR, UNTOUCHED);
+        // (It is in the thread's TEB, which a call starts from: with 0
+        // there every call that did not fail came back with 0, which was
+        // this harness's and no handler's, #2406, #2494.)
+        self.ctx.set_thread_error(&mut self.m, self.wide, UNTOUCHED);
         let import = ImportName::ByName(name.into());
         let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &Args::from_wide(args, self.wide), 0).unwrap_or_else(|| panic!("{name}"));
         (outcome.wide.unwrap_or(u64::from(outcome.value)), self.ctx.shared.borrow().last_error)

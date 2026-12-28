@@ -1625,4 +1625,6 @@ pub mod qisearch;
 #[cfg(test)]
 mod qisearch_tests;
 #[cfg(test)]
+mod teb_error_tests;
+#[cfg(test)]
 mod shgfi_plain_tests;

@@ -1,0 +1,38 @@
+# A thread's last error in its TEB beside what GetLastError says, also for
+# the steps of a pipe server with a completion port (#2494). Built x86 and
+# x64, run on Server 2025 and 2022.
+name: teb2494
+on:
+  push:
+    branches: [ci-2494]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, amd64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT teb2494.c /Febin/teb2494.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\teb2494.exe > out\teb2494.txt 2>&1"
+          "exit $LASTEXITCODE" | Add-Content out\teb2494.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: teb2494-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

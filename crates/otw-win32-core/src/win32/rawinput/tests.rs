@@ -61,13 +61,9 @@ impl Process {
         self.ctx.shared.borrow().last_error
     }
 
-    /// SetLastError(0) (a 64-bit thread's is in its TEB).
+    /// SetLastError(0) (it is in the thread's TEB, #2494).
     pub fn clear_error(&mut self) {
-        self.ctx.shared.borrow_mut().last_error = 0;
-        if self.x64 {
-            let teb = self.m.current_tib();
-            let _ = self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, 0);
-        }
+        self.ctx.set_thread_error(&mut self.m, self.x64, 0);
     }
 
     pub fn window(&mut self, hwnd: u32, style: u32, parent: u32) -> u32 {

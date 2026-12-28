@@ -339,6 +339,18 @@ fn own_last_error(ctx: &ApiContext, memory: &dyn GuestMemory, x64: bool) -> Opti
     Some(thread)
 }
 
+/// Where a 32-bit thread of a program for Windows NT has its last error:
+/// in its TEB, as a 64-bit thread (`native::TEB_LAST_ERROR`), where code
+/// with GetLastError and SetLastError inline (`fs:[0x34]`) reads and
+/// writes it without a call. Kept only aside, such code read back what it
+/// had set itself after a call that failed, and a call that succeeds left
+/// another error than the program's (#2494). A Windows 95 program's
+/// thread block has other things there.
+fn teb32_last_error(ctx: &ApiContext, memory: &dyn GuestMemory, x64: bool) -> Option<u32> {
+    let nt = !x64 && ctx.shared.borrow().needs_nt;
+    nt.then(|| memory.current_tib() + crate::kernel::layout::TIB32_LAST_ERROR as u32)
+}
+
 /// The subsystem's entry point (`SystemCalls::call`), before what is done
 /// on the way out of a call.
 impl ApiContext {
@@ -370,10 +382,13 @@ impl ApiContext {
         }
     }
 
-    /// The calling thread's last error is `error`: a 64-bit thread's is
-    /// in its TEB too.
-    fn set_thread_error(&self, memory: &mut dyn GuestMemory, x64: bool, error: u32) {
+    /// The calling thread's last error is `error`: in its TEB too, save a
+    /// Windows 95 program's (`teb32_last_error`).
+    pub(crate) fn set_thread_error(&self, memory: &mut dyn GuestMemory, x64: bool, error: u32) {
         self.shared.borrow_mut().last_error = error;
+        if let Some(at) = teb32_last_error(self, memory, x64) {
+            let _ = memory.write_u32(at, error);
+        }
         if x64 {
             let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
         }
@@ -788,6 +803,9 @@ impl SystemCalls for ApiContext {
             return Some(outcome);
         }
         let own = own_last_error(self, memory, args.x64());
+        if let Some(error) = teb32_last_error(self, memory, args.x64()).and_then(|at| memory.read_u32(at)) {
+            self.shared.borrow_mut().last_error = error;
+        }
         // The program's call: its A functions' paths are in the code page
         // (a call back into it from OTW's own call too, #706).
         let _code_page = crt::PathText::code_page(self, memory.current_thread());
@@ -830,6 +848,10 @@ impl SystemCalls for ApiContext {
             // Moved by SetThreadContext while it waited in the call: it
             // goes on there now (#1570).
             sync::asleep::land(self, memory, outcome);
+        }
+        if let Some(at) = teb32_last_error(self, memory, args.x64()) {
+            let error = self.shared.borrow().last_error;
+            let _ = memory.write_u32(at, error);
         }
         if let Some(thread) = own {
             let mut shared = self.shared.borrow_mut();

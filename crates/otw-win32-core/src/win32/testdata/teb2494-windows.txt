@@ -1,0 +1,35 @@
+# What scripts/windows-oracle/teb2494.c printed on Windows Server 2025 (x86
+# build), GitHub Actions run 52364152165 (2026-12-28); Server 2022 and the
+# x64 build printed the same, line for line. OTW's own measurement
+# (scripts/windows-oracle/notes/teb2494.md, which explains the lines).
+# Replayed by teb_error_tests.rs.
+set by call: ret 0 teb 1234 gle 1234
+set inline: ret 0 teb 4321 gle 4321
+fails: ret 1 teb 2 gle 2
+succeeds: ret 1 teb 57005 gle 57005
+first own: ret 0 teb 2222 gle 2222
+thread own: ret 0 teb 1111 gle 1111
+port: ret 1 teb 57005 gle 57005
+connect: ret 0 teb 997 gle 997
+connect none: ret 0 teb 258 gle 258 bytes 57005 key dead ov -1
+open: ret 1 teb 0 gle 0
+connect packet: ret 1 teb 57005 gle 57005 bytes 0 key 1234567 ov 0
+read: ret 0 teb 997 gle 997
+client write: ret 1 teb 57005 gle 57005
+read packet: ret 1 teb 57005 gle 57005 bytes 5 key 1234567 ov 1
+write: ret 1 teb 57005 gle 57005
+write packet: ret 1 teb 57005 gle 57005 bytes 3 key 1234567 ov 2
+client read: ret 1 teb 57005 gle 57005
+connect again: ret 0 teb 535 gle 535
+connect again none: ret 0 teb 258 gle 258 bytes 57005 key dead ov -1
+read ending: ret 0 teb 997 gle 997
+client close: ret 1 teb 57005 gle 57005
+read ending packet: ret 0 teb 109 gle 109 bytes 0 key 1234567 ov 1
+read broken: ret 0 teb 109 gle 109
+read broken none: ret 0 teb 258 gle 258 bytes 57005 key dead ov -1
+disconnect: ret 1 teb 57005 gle 57005
+read disconnected: ret 0 teb 233 gle 233
+write disconnected: ret 0 teb 233 gle 233
+disconnected none: ret 0 teb 258 gle 258 bytes 57005 key dead ov -1
+connect second: ret 0 teb 997 gle 997
+connect second packet: ret 1 teb 57005 gle 57005 bytes 0 key 1234567 ov 0
