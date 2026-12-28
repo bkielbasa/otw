@@ -1,0 +1,105 @@
+# What scripts/windows-oracle/fact2488.c (OTW's own probe, #2488) measured of
+# the system DLLs' COM entry points: run 52396573575, Windows Server 2025, the
+# 64-bit program's answers; the 32-bit program's are the same. The format and
+# what is left out: scripts/windows-oracle/notes/fact2488.md.
+dll avifil32.dll GC 0 8000ffff:null 8000ffff:null 8000ffff:null
+dll bcp47langs.dll G - 80040111:null 80040111:null 80040111:null
+dll bluetoothapis.dll C 0
+dll clbcatq.dll GCRU 1 80040111:null 80040111:null 80040111:null
+dll combase.dll G - 00000000:set 00000000:set 80004002:null
+dll comdlg32.dll GC 0 80040111:null 80040111:null 80040111:null
+dll comsvcs.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll coremessaging.dll GC 0 80040111:null 80040111:null 80040111:null
+dll cryptnet.dll RU -
+dll cryptui.dll RU -
+dll dcomp.dll GC 0 80040111:null 80040111:null 80040111:null
+dll ddraw.dll GC 0 80004005:null 80004005:null 80004005:null
+dll dinput.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll dinput8.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll dsound.dll GC 0 80040111:null 80040111:null 80040111:null
+dll dwmapi.dll GC 0 80040111:null 80040111:null 80040111:null
+dll esent.dll R -
+dll evr.dll GCRU 0 80040111:null 80040111:null 80004002:null
+dll faultrep.dll GC 0 80040111:null 80040111:null 80040111:null
+dll hlink.dll GCRU 0 80004002:null 80004002:null 80004002:null
+dll ieframe.dll GCRU 0 80070002:null 80070002:null 80040111:null
+dll iertutil.dll GC 0 80040111:null 80040111:null 80040111:null
+dll mapi32.dll GC ?
+dll mf.dll GC 0 80040111:null 80040111:null 80040111:null
+dll mfplay.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll mfreadwrite.dll GC 0 80040111:null 80040111:null 80040111:null
+dll mlang.dll GC 0 80040111:null 80040111:null 80040111:null
+dll mmdevapi.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll mscms.dll GC 0 80040111:null 80040111:null 80040111:null
+dll mscoree.dll GCRU 0 80040154:kept/80070002:kept 80070002:kept 80070002:kept
+dll msctf.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll mshtml.dll GC 0 80040111:null 80040111:null 80040111:null
+dll msi.dll GCRU 0 80040111:null 80040111:null 80004002:null
+dll ole32.dll GR - 00000000:set 00000000:set 80004002:null
+dll oleacc.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll oleaut32.dll GCRU 1 80040111:null 80040111:null 80040111:null
+dll propsys.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll rpcrt4.dll GR - 80040111:null 80040111:null 80040111:null
+dll rsaenh.dll RU -
+dll shcore.dll GC 0 80040111:null 80040111:null 80040111:null
+dll shdocvw.dll GC 0 80070002:null 80070002:null 80070002:null
+dll shell32.dll GCRU 1 80040111:null 80040111:null 80040111:null
+dll shlwapi.dll G - 80040111:null 80040111:null 80040111:null
+dll twinapi.dll GC 0 80040111:null 80040111:null 80040111:null
+dll uiautomationcore.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll urlmon.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll userenv.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll uxtheme.dll GC 0 80040111:null 80040111:null 80040111:null
+dll vssapi.dll GC 0 80040111:null 80040111:null 80040111:null
+dll wimgapi.dll C 0
+dll windows.storage.dll GCRU 1 80040111:null 80040111:null 80040111:null
+dll windowscodecs.dll GC 0 80040111:null 80040111:null 80040111:null
+dll winhttp.dll GC 1 80040111:kept 80040111:kept 80040111:kept
+dll wininet.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll wintrust.dll RU -
+dll wintypes.dll GC 0 80040111:null 80040111:null 80040111:null
+dll comcat.dll GCRU 1 00000000:set 00000000:set 80004002:null
+dll devenum.dll GCRU 0 00000000:kept 00000000:kept 00000000:kept
+dll explorerframe.dll GC 0 80040111:null 80040111:null 80040111:null
+dll msxml3.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll msxml6.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll netprofm.dll GCRU 0 80040111:null 80040111:null 80040111:null
+dll taskschd.dll GCRU 0 80040111:null 80040111:null 80040111:null
+class FileMoniker {00000303-0000-0000-C000-000000000046} combase.dll 00000000:set 80004002:null 80040110:null 80004002:null --- -- --
+class ItemMoniker {00000304-0000-0000-C000-000000000046} combase.dll 00000000:set 80004002:null 80040110:null 80004002:null --- -- --
+class AntiMoniker {00000305-0000-0000-C000-000000000046} combase.dll 00000000:set 80004002:null 80040110:null 80004002:null --- -- --
+class PointerMoniker {00000306-0000-0000-C000-000000000046} combase.dll 00000000:set 80004002:null 80040110:null 80004002:null --- -- --
+class CompositeMoniker {00000309-0000-0000-C000-000000000046} combase.dll 00000000:set 80004002:null 80040110:null 80004002:null --- -- --
+class ClassMoniker {0000031A-0000-0000-C000-000000000046} combase.dll 00000000:set 80004002:null 80040110:null 80004002:null --- -- --
+class NewMoniker {ECABAFC6-7F19-11D2-978E-0000F8757E2A} comsvcs.dll 00000000:set 80004002:null 80040110:null 80004002:null 111 11 11
+class GlobalInterfaceTable {00000323-0000-0000-C000-000000000046} - 00000000:set 80004002:null
+class DragDropHelper {4657278A-411B-11D2-839A-00C04FD918D0} shell32.dll 00000000:set 80040111:null 80040110:null 80004002:null 111 11 11
+class CategoryManager {0002E005-0000-0000-C000-000000000046} combase.dll 00000000:set 80004002:null 00000000:set 80004002:null --- -- --
+class DOMDocument {2933BF90-7B36-11D2-B20E-00C04F983E60} msxml3.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class DOMDocument30 {F5078F32-C551-11D3-89B9-0000F81FE221} msxml3.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class DOMDocument40 {88D969C0-F192-11D4-A65F-0040963251E5} - 80040154:null 80040154:null
+class DOMDocument60 {88D96A05-F192-11D4-A65F-0040963251E5} msxml6.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class DOMDocument26 {F6D90F11-9C73-11D3-B32E-00C04F990BB4} msxml3.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class FreeThreadedDOMDocument {2933BF91-7B36-11D2-B20E-00C04F983E60} msxml3.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class TaskScheduler {0F87369F-A4E5-4CFC-BD3E-73E6154572DD} taskschd.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class NetworkListManager {DCB00C01-570F-4A9B-8D69-199FDBA5723B} netprofm.dll 00000000:set 80004002:null 00000000:set 80004002:null 010 10 10
+class SystemDeviceEnum {62BE5D10-60EB-11D0-BD3B-00A0C911CE86} devenum.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class MMDeviceEnumerator {BCDE0395-E52F-467C-8E3D-C4579291692E} mmdevapi.dll 00000000:set 80040111:null 80040110:null 80004002:null 010 10 10
+class DirectSound {47D4D946-62E8-11CF-93BC-444553540000} dsound.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class DirectSound8 {3901CC3F-84B5-4FA4-BA35-AA8172B8A09B} dsound.dll 00000000:set 80004002:null 80040110:null 80004002:null 010 10 10
+class WebBrowser {8856F961-340A-11D0-A96B-00C04FD705A2} ieframe.dll 00000000:set 80040111:null 00000000:set 80004002:null 010 10 10
+class WebBrowserV1 {EAB22AC3-30C1-11CF-A7EB-0000C05BAE0B} ieframe.dll 00000000:set 80040111:null 00000000:set 80004002:null 010 10 10
+class AppAssoc {591209C7-767B-42B2-9FBA-44EE4615F2C7} windows.storage.dll 00000000:set 80040111:null 80040110:null 80004002:null 111 11 11
+class AppAssocUI {1968106D-F3B5-44CF-890E-116FCB9ECEF1} sud.dll 00000000:set 80040111:null
+class TaskbarList {56FDF344-FD6D-11D0-958A-006097C9A090} explorerframe.dll 00000000:set 80040111:null 80040110:null 80004002:null 010 10 10
+class ShellLink {00021401-0000-0000-C000-000000000046} windows.storage.dll 00000000:set 80040111:null 80040110:null 80004002:null 111 11 11
+class FileOpenDialog {DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7} comdlg32.dll 00000000:set 80040111:null 80040110:null 80004002:null 010 10 10
+class FileSaveDialog {C0B4E2F3-BA21-4773-8DBA-335EC946EB8B} comdlg32.dll 00000000:set 80040111:null 80040110:null 80004002:null 010 10 10
+class ImagingFactory {CACAF262-9370-4615-A13B-9F5539DA4C0A} windowscodecs.dll 00000000:set 80004002:null 00000000:set 80004002:null 111 11 11
+class ImagingFactory2 {317D06E8-5F24-433D-BDF7-79CE68D8ABC2} windowscodecs.dll 00000000:set 80004002:null 00000000:set 80004002:null 111 11 11
+register ole32.dll 00000000
+register oleaut32.dll 80070005
+register rsaenh.dll 00000000
+register shell32.dll 00000000
+register urlmon.dll 00000000
+register wintrust.dll 00000000

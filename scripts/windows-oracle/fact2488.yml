@@ -1,0 +1,39 @@
+# What the system DLLs' DllGetClassObject and its siblings answer (#2488).
+name: fact2488
+on:
+  push:
+    branches: [ci-2488]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: The COM entry points
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 12
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT fact2488.c ole32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c ".\fact2488.exe > out\fact2488.txt 2>&1"
+          "# exit=$LASTEXITCODE" | Add-Content out\fact2488.txt
+          cmd /c ".\fact2488.exe register > out\register.txt 2>&1"
+          "# exit=$LASTEXITCODE" | Add-Content out\register.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fact2488-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
