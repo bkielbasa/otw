@@ -452,3 +452,41 @@ class both _ismbcprint page950 count=19815 hash=b4e61bdb
 class both _ismbcpunct page950 count=134 hash=b7afb591
 class both _ismbcspace page950 count=7 hash=6120bfbb
 class both _ismbcupper page950 count=76 hash=91cef585
+#
+# The maths, and what the runtime asks the system for. (The probe had set
+# _RC_DOWN by then: rintl, lrintl and llrintl are left out, and tgamma's
+# last digits are one less.)
+xm,xu,nm,nu _heapchk() => ret=-2
+xm,nm _getdiskfree(99, buf) => ret=87 errno=22
+xu,nu _getdiskfree(99, buf) => ret=87 errno=22 invalid=1
+xm,xu,nm,nu _chgsign(1.5) => ret=-1.5
+xm,xu,nm,nu _nextafter(1.0, 2.0) => ret=1.0000000000000002
+xu,nu fdim(3.5, 1.25) => ret=2.25
+xu,nu fdim(1.25, 3.5) => ret=0
+xu,nu tgamma(5.0) => ret=24
+xu,nu tgamma(0.5) => ret=1.7724538509055158
+xu,nu tgamma(-1.5) => ret=2.3632718012073543
+xu,nu tgamma(-1.0) => ret=nan errno=33
+xu,nu tgamma(0.0) => ret=inf errno=34
+xu,nu tgamma(200.0) => ret=inf errno=34
+xu,nu remquo(7.5, 2.0, ip) => ret=-0.5 ip=4
+xu,nu remquo(-7.5, 2.0, ip) => ret=0.5 ip=-4
+xu,nu remquo(29.0, 3.0, ip) => ret=-1 ip=10
+xu,nu scalbln(1.5, 4) => ret=24
+xu,nu scalblnl(1.5, 4) => ret=24
+xu,nu scalbnl(1.5, -1) => ret=0.75
+xu,nu logbl(10.0) => ret=3
+xu,nu nextafterl(1.0, 0.5) => ret=0.99999999999999988
+xu,nu nexttowardl(1.0, 2.0) => ret=1.0000000000000002
+xu,nu copysignl(1.5, -2.0) => ret=-1.5
+xu,nu fmal(2.0, 3.0, 4.0) => ret=10
+xu,nu fmaxl(2.0, 3.0) => ret=3
+xu,nu fminl(2.0, 3.0) => ret=2
+xu,nu remainderl(7.5, 2.0) => ret=-0.5
+xu,nu cbrtl(27.0) => ret=3
+xu,nu exp2l(3.0) => ret=8
+xu,nu log2l(8.0) => ret=3
+xu,nu roundl(2.5) => ret=3
+xu,nu truncl(-2.5) => ret=-2
+xu,nu lroundl(2.5) => ret=3
+xu,nu ilogbl(10.0) => ret=3

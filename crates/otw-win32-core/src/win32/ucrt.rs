@@ -201,6 +201,11 @@ pub(crate) mod msvcrtio;
 mod stream_forms;
 #[cfg(test)]
 mod msvcrtio_tests;
+// More of the maths, and what the runtime asks the system for.
+mod maths_more;
+#[cfg(test)]
+mod maths_more_tests;
+mod sysmore;
 
 /// [`arg_count`] of what programs import that OTW still lacked (#2256,
 /// #2257).
@@ -217,6 +222,8 @@ fn imported_arg_count(name: &str) -> Option<usize> {
         .or_else(|| locale_forms::arg_count(name))
         .or_else(|| msvcrtio::arg_count(name))
         .or_else(|| stream_forms::arg_count(name))
+        .or_else(|| maths_more::arg_count(name))
+        .or_else(|| sysmore::arg_count(name))
 }
 
 /// [`call`] of the same.
@@ -233,6 +240,8 @@ fn imported_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: 
         .or_else(|| locale_forms::call(ctx, memory, name, a))
         .or_else(|| msvcrtio::call(ctx, memory, name, a))
         .or_else(|| stream_forms::call(ctx, memory, name, a))
+        .or_else(|| maths_more::call(ctx, memory, name, a))
+        .or_else(|| sysmore::call(ctx, memory, name, a))
 }
 
 /// [`arg_count`] of the functions #2480 added.
@@ -501,6 +510,44 @@ fn alias(name: &str) -> &str {
     match name {
         "_strtoi64" => "strtoll",
         "_wcstoi64" => "wcstoll",
+        // A `long double` is a `double` to Microsoft's compiler (#2257).
+        "acoshl" => "acosh",
+        "asinhl" => "asinh",
+        "atanhl" => "atanh",
+        "cbrtl" => "cbrt",
+        "copysignl" => "copysign",
+        "erfl" => "erf",
+        "erfcl" => "erfc",
+        "exp2l" => "exp2",
+        "expm1l" => "expm1",
+        "fdiml" => "fdim",
+        "fmal" => "fma",
+        "fmaxl" => "fmax",
+        "fminl" => "fmin",
+        "ilogbl" => "ilogb",
+        "llrintl" => "llrint",
+        "log1pl" => "log1p",
+        "log2l" => "log2",
+        "logbl" => "logb",
+        "lrintl" => "lrint",
+        "lroundl" => "lround",
+        "nanl" => "nan",
+        "nearbyintl" => "nearbyint",
+        "nextafterl" => "nextafter",
+        "nexttowardl" => "nexttoward",
+        "remainderl" => "remainder",
+        "remquol" => "remquo",
+        "rintl" => "rint",
+        "roundl" => "round",
+        "scalblnl" => "scalbln",
+        "scalbnl" => "scalbn",
+        "tgammal" => "tgamma",
+        "truncl" => "trunc",
+        "_nextafter" => "nextafter",
+        "_nextafterf" => "nextafterf",
+        // C++'s, which end the program as `terminate` does (#2256).
+        "unexpected" | "?unexpected@@YAXXZ" | "?_inconsistency@@YAXXZ" | "__std_terminate" => "terminate",
+        "_Exit" => "_exit",
         _ => name,
     }
 }

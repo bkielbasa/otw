@@ -242,6 +242,13 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return ok(0);
                 }
             }
+            if name == "_purecall" {
+                // `_set_purecall_handler`'s first (#2257).
+                let handler = cxx_classes::exchange(ctx, memory, sysmore::PURECALL, None);
+                if handler != 0 {
+                    guest(memory, handler, &[]);
+                }
+            }
             if name == "_wassert" {
                 let message = String::from_utf16_lossy(&wstr(memory, arg(0)));
                 let file = String::from_utf16_lossy(&wstr(memory, arg(1)));

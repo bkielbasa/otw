@@ -73,6 +73,10 @@ fn integer_math(name: &str) -> bool {
 /// double, `f` a float), and their result.
 fn signature(name: &str) -> Option<(&'static str, Returns)> {
     use Returns::{Double, Float, Int};
+    let name = super::alias(name);
+    if let Some(signature) = super::maths_more::signature_x86(name) {
+        return Some(signature);
+    }
     if let Some(count) = super::math_args(name) {
         let params = match (float_math(name), count) {
             (false, 1) => "d",

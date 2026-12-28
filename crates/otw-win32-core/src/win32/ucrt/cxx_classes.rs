@@ -453,7 +453,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// A handler kept for the process under `slot`: the one before.
-fn exchange(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: &str, new: Option<u64>) -> u64 {
+pub(super) fn exchange(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: &str, new: Option<u64>) -> u64 {
     let at = static_block(ctx, memory, slot, 8);
     let before = memory.read_ptr(at).unwrap_or(0);
     if let Some(new) = new {

@@ -148,7 +148,7 @@ fn alias(name: &str) -> Option<&'static str> {
         "_wfindfirsti64" => "_wfindfirst32i64",
         "_findnexti64" => "_findnext32i64",
         "_wfindnexti64" => "_wfindnext32i64",
-        "_utime" => "_utime32",
+        "_utime" | "utime" => "_utime32",
         "_wutime" => "_wutime32",
         "_futime" => "_futime32",
         // (#2256.)

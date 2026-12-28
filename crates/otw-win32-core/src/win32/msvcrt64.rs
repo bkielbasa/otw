@@ -119,7 +119,7 @@ fn alias(name: &str) -> Option<&'static str> {
         "_wfindfirsti64" => "_wfindfirst64",
         "_findnexti64" => "_findnext64",
         "_wfindnexti64" => "_wfindnext64",
-        "_utime" => "_utime64",
+        "_utime" | "utime" => "_utime64",
         "_wutime" => "_wutime64",
         "_futime" => "_futime64",
         // (#2256: `gmtime` of a 64-bit MSVCRT reads a 64-bit time.)
