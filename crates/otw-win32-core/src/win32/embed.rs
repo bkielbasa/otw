@@ -48,6 +48,10 @@ pub struct Geometry {
     /// What SetWindowDisplayAffinity gave it (#2042): another process's
     /// GetWindowDisplayAffinity reads it.
     pub affinity: u32,
+    /// The corners of the top-level window it is in or is
+    /// (`user::top_corners`): another process's file dialog comes up by
+    /// them (#2464).
+    pub top: ((i32, i32), (i32, i32)),
 }
 
 /// A picture for a window of another process: `width` x `height` 0RGB
@@ -78,6 +82,9 @@ pub struct Shared {
     hosts: HashMap<u32, u32>,
     /// Frames for each process's windows, newest per place.
     frames: HashMap<u32, Vec<Frame>>,
+    /// Child windows' parents in their own process, with that process:
+    /// noted as they are made, their geometry is only when asked for.
+    parents: HashMap<u32, (u32, u32)>,
 }
 
 /// Frames waiting in [`Shared`] (none: [`take`] has nothing to look at).
@@ -97,6 +104,30 @@ impl Shared {
 
     pub fn geometry(&self, hwnd: u32) -> Option<Geometry> {
         self.geometry.get(&hwnd).map(|&(_, g)| g)
+    }
+
+    /// Process `pid`'s window `child` is a child of its window `parent`
+    /// (0: of none).
+    pub fn note_parent(&mut self, pid: u32, child: u32, parent: u32) {
+        if parent == 0 {
+            self.parents.remove(&child);
+        } else {
+            self.parents.insert(child, (pid, parent));
+        }
+    }
+
+    /// The corners of the top-level window `hwnd` is in or is
+    /// ([`Geometry::top`]), of a child window by its parents' geometry
+    /// while its own was not asked for.
+    pub fn top_corners(&self, hwnd: u32) -> Option<((i32, i32), (i32, i32))> {
+        let mut at = hwnd;
+        for _ in 0..32 {
+            if let Some(geometry) = self.geometry(at) {
+                return Some(geometry.top);
+            }
+            at = self.parents.get(&at)?.1;
+        }
+        None
     }
 
     /// `parent`'s process made `child` (another process's window) its
@@ -135,6 +166,7 @@ impl Shared {
     /// A window was destroyed.
     pub fn window_gone(&mut self, hwnd: u32) {
         self.geometry.remove(&hwnd);
+        self.parents.remove(&hwnd);
         self.hosts.retain(|child, parent| *child != hwnd && *parent != hwnd);
     }
 
@@ -144,6 +176,7 @@ impl Shared {
         for hwnd in gone {
             self.window_gone(hwnd);
         }
+        self.parents.retain(|_, (owner, _)| *owner != pid);
         drop(self.take(pid));
     }
 }
@@ -158,6 +191,14 @@ pub fn geometry_of(hwnd: u32) -> Option<Geometry> {
         }
     }
     found
+}
+
+/// The corners of the top-level window that `hwnd`, another process's
+/// window, is in or is (`user::top_corners`), as that process last
+/// published them (None: no such window, or one of ours).
+pub fn foreign_top_corners(ctx: &ApiContext, hwnd: u32) -> Option<((i32, i32), (i32, i32))> {
+    crate::win32::xmsg::other_process(ctx, hwnd)?;
+    kobj::with(|k| k.embed.top_corners(hwnd))
 }
 
 /// The geometry of this process's windows: the top-level ones, or all.
@@ -177,6 +218,7 @@ pub fn geometry_list(gui: &crate::win32::GuiState, all: bool) -> Vec<(u32, Geome
                 child,
                 frame: (f.left, f.top, f.right, f.bottom),
                 affinity: w.display_affinity,
+                top: crate::win32::user::top_corners(gui, w.hwnd).unwrap_or_default(),
             };
             (w.hwnd, geometry)
         })

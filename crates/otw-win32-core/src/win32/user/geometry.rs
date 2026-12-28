@@ -336,6 +336,19 @@ pub fn client_screen_origin(gui: &GuiState, hwnd: u32) -> (i32, i32) {
     (x + l, y + t)
 }
 
+/// Where the top-level window `hwnd` is in (or is) has its corner and its
+/// client area's corner on the screen: what a file dialog it owns comes
+/// up by (#2464). A minimised one's are both -32000, as Windows says of
+/// it (None: no window).
+pub fn top_corners(gui: &GuiState, hwnd: u32) -> Option<((i32, i32), (i32, i32))> {
+    let top = gui.top_level_for(hwnd).unwrap_or(hwnd);
+    let window = gui.window(top)?;
+    if window.minimized {
+        return Some(((-32000, -32000), (-32000, -32000)));
+    }
+    Some((window_screen_origin(gui, top), client_screen_origin(gui, top)))
+}
+
 pub fn window_screen_rect(gui: &GuiState, hwnd: u32) -> Rect {
     if hwnd == DESKTOP_HWND || hwnd == 0 {
         return Rect::new(0, 0, gui.screen.0, gui.screen.1);

@@ -1258,9 +1258,14 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         };
         with_state(ctx, dialog, |s| (s.size, s.track) = ((w, h), track));
         let left = kept.as_ref().filter(|_| item).and_then(|client| filedlg_kept::places(ctx, client).of(request.save));
+        let kind = match (item, request.explorer()) {
+            (true, _) => filedlg_place::Kind::Item(left),
+            (false, true) => filedlg_place::Kind::Explorer,
+            (false, false) => filedlg_place::Kind::OldStyle,
+        };
         // (A sizable Explorer-style one comes up as the last one closed.)
         if item || !sized::settle(ctx, memory, dialog, placed_by, request.explorer() && flags & OFN_ENABLESIZING != 0) {
-            filedlg_place::settle(ctx, memory, dialog, placed_by, item, left);
+            filedlg_place::settle(ctx, memory, dialog, placed_by, kind);
         }
     }
     if custom {
@@ -2496,6 +2501,10 @@ mod folder_tests;
 #[cfg(test)]
 #[path = "filedlg_placed_tests.rs"]
 mod placed_tests;
+
+#[cfg(test)]
+#[path = "filedlg_owner_tests.rs"]
+mod owner_tests;
 
 #[cfg(test)]
 #[path = "filedlg_layout_tests.rs"]

@@ -86,14 +86,13 @@ pub(super) fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32
     let Some(kept) = left(ctx).filter(|_| sizable) else {
         return false;
     };
-    let owner_at = filedlg_place::owner_at(ctx, owner);
+    let (owner_at, corner) = filedlg_place::owner_corners(ctx, owner).unzip();
     let (x, y, w, h) = {
         let shared = ctx.shared.borrow();
         let gui = &shared.gui;
         let Some(window) = gui.window(dialog) else {
             return false;
         };
-        let corner = (owner != 0 && gui.window(owner).is_some()).then(|| user::client_screen_origin(gui, owner));
         place_kept(&kept, (window.width, window.height), corner, owner_at, user::work_area(gui))
     };
     user::set_window_pos(ctx, memory, dialog, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);

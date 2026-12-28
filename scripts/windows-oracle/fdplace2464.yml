@@ -1,0 +1,45 @@
+# Where a program's first file dialog (IFileOpenDialog, GetOpenFileNameW with an Explorer-style and an old-style hook) comes up, by what its owner is: a child, hidden, minimised, another process's window and others (#2464).
+name: fdplace2464
+on:
+  push:
+    branches: [ci-2464]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT fdplace2464.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib /Febin/fdplace2464.exe
+          if ($LASTEXITCODE) { exit 1 }
+          # The place a dialog leaves belongs to the program's name: each
+          # round runs from a copy with a name of its own.
+          $owners = 'none', 'active', 'top', 'child', 'child0', 'childhidden', 'hidden', 'minimised', 'maximised', 'offleft', 'offright', 'popup', 'owned', 'message', 'desktop', 'gone', 'thread', 'other-top', 'other-child', 'other-child0', 'other-hidden', 'other-minimised', 'other-maximised', 'other-popup', 'again-other', 'again-child'
+          $log = "out\fdplace2464.txt"
+          foreach ($dialog in 'item', 'hook', 'old') {
+            foreach ($owner in $owners) {
+              $exe = "bin\fp-$dialog-$owner.exe"
+              Copy-Item bin\fdplace2464.exe $exe
+              cmd /c "$exe $dialog $owner >> $log 2>&1"
+              if ($LASTEXITCODE) { "  exit code $LASTEXITCODE" | Add-Content $log }
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fdplace2464-${{ matrix.os }}
+          path: scripts/windows-oracle/out

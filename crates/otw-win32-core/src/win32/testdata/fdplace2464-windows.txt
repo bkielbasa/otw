@@ -1,0 +1,108 @@
+# Printed by scripts/windows-oracle/fdplace2464.c on Windows Server 2025 (GitHub Actions run 52302020467, 2026-12-28, x64, 96 DPI): OTW's own measurement of where a program's file dialogs come up.
+# Arranged by owner: the probe printed each owner's lines before each of its three dialogs, the same each time. "item": IFileOpenDialog; "hook": GetOpenFileNameW with OFN_EXPLORER | OFN_ENABLEHOOK | OFN_ENABLESIZING; "old": with OFN_ENABLEHOOK alone. Each a program's first dialog, its window's place as shown.
+# Left out: the dialogs' client corners, the places at WM_INITDIALOG and CDN_INITDONE (the first dialogs': as shown), the answers.
+screen 1024x768 work 0,0 1024x720
+owner none
+  item 0,0 625x480
+  hook 0,0 571x424
+  old 54,39 418x257
+owner none, a window of 120,70 500x400 active
+  item 0,0 625x480
+  hook 0,0 571x424
+  old 54,39 418x257
+owner top: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner child: window 178,161 200x100 client at 178,161 visible=1
+  its top-level window: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner child0: window 128,101 0x0 client at 128,101 visible=0
+  its top-level window: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner childhidden: window 178,161 200x100 client at 178,161 visible=0
+  its top-level window: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner hidden: window 120,70 500x400 client at 128,101 visible=0
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner minimised: window -32000,-32000 160x28 client at -32000,-32000 visible=1
+  item 0,0 625x480
+  hook 0,0 571x424
+  old 0,0 418x257
+owner maximised: window -8,-8 1040x736 client at 0,23 visible=1
+  item 0,23 625x480
+  hook 0,23 571x424
+  old 54,62 418x257
+owner offleft: window -200,-60 500x400 client at -192,-29 visible=1
+  item 0,0 625x480
+  hook 0,0 571x424
+  old 0,10 418x257
+owner offright: window 924,668 500x400 client at 932,699 visible=1
+  item 360,206 625x480
+  hook 453,292 571x424
+  old 606,459 418x257
+owner popup: window 120,70 500x400 client at 120,70 visible=1
+  item 120,70 625x480
+  hook 120,70 571x424
+  old 174,109 418x257
+owner owned: window 200,130 300x200 client at 208,161 visible=1
+  item 208,161 625x480
+  hook 208,161 571x424
+  old 262,200 418x257
+owner message: window 120,70 500x400 client at 128,101 visible=0
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner desktop: window 0,0 1024x768 client at 0,0 visible=1
+  item 0,0 625x480
+  hook 0,0 571x424
+  old 54,39 418x257
+owner thread: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner other-top: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner other-child: window 178,161 200x100 client at 178,161 visible=1
+  its top-level window: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner other-child0: window 128,101 0x0 client at 128,101 visible=0
+  its top-level window: window 120,70 500x400 client at 128,101 visible=1
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner other-hidden: window 120,70 500x400 client at 128,101 visible=0
+  item 128,101 625x480
+  hook 128,101 571x424
+  old 182,140 418x257
+owner other-minimised: window -32000,-32000 160x28 client at -32000,-32000 visible=1
+  item 0,0 625x480
+  hook 0,0 571x424
+  old 0,0 418x257
+owner other-maximised: window -8,-8 1040x736 client at 0,23 visible=1
+  item 0,23 625x480
+  hook 0,23 571x424
+  old 54,62 418x257
+owner other-popup: window 120,70 500x400 client at 120,70 visible=1
+  item 120,70 625x480
+  hook 120,70 571x424
+  old 174,109 418x257
+again-other: the owner as other-top; the first dialog moved to 10,10 700x500 and closed
+  second, the same owner: item 10,10 700x500; hook 10,10 700x500; old 182,140 418x257
+  third, the owner at 160,110 500x400, client at 168,141: item 168,141 700x500; hook 168,141 700x500; old 222,180 418x257
+again-child: the owner as child; the first dialog moved to 10,10 700x500 and closed
+  second, the same owner: item 10,10 700x500; hook 10,10 700x500; old 182,140 418x257
+  third, the child's top-level window: item 10,10 700x500; hook 10,10 700x500; old 182,140 418x257
+  sixth, the child moved in its window to 218,181: item 10,10 700x500; hook 10,10 700x500; old 182,140 418x257

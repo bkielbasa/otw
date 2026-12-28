@@ -355,6 +355,8 @@ pub(super) fn dispatch_call(
             let previous = window.parent;
             window.parent = args[1];
             shared.gui.windows.push(window);
+            let pid = shared.pid;
+            crate::win32::kobj::with(|k| k.embed.note_parent(pid, args[0], args[1]));
             invalidate_all(&mut shared.gui, args[0]);
             ok(previous)
         }

@@ -19,9 +19,22 @@
 //!   owner or its owner's window is where the earlier one's was
 //!   (`item_place_kept`; `testdata/filedlg2315-windows.txt`).
 //!
-//! The 625 x 480, 664 x 510 and the least sizes were measured at 96 DPI
-//! only (the runner has no other); for a DPI aware program at another
-//! DPI they are scaled as Windows scales a dialog's sizes.
+//! * The owner counts as the top-level window it is in (#2464;
+//!   `scripts/windows-oracle/fdplace2464.c`, kept in
+//!   `testdata/fdplace2464-windows.txt`): a child window anywhere in it,
+//!   with a size or none, visible or not, gives that window's client
+//!   corner, and that window's corner is what a kept place goes by. A
+//!   hidden, message-only or owned window, another thread's and another
+//!   process's count as any other; a minimised one is at -32000 and the
+//!   dialog so at the work area's corner. No owner named is no owner,
+//!   whatever window is active.
+//! * GetOpenFileName with an old-style hook comes up 54 right of and 39
+//!   below that corner, pulled back into the work area alike, and keeps
+//!   no place.
+//!
+//! The 54, 39, 625 x 480, 664 x 510 and the least sizes were measured at
+//! 96 DPI only (the runner has no other); for a DPI aware program at
+//! another DPI they are scaled as Windows scales a dialog's sizes.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -43,6 +56,8 @@ const ITEM_LEAST_SAVE: (i32, i32) = (625, 182);
 const ITEM_LEAST_OPEN: (i32, i32) = (625, 306);
 /// How far above the work area's bottom a dialog pulled back into it ends.
 const ABOVE_BOTTOM: i32 = 4;
+/// How far in its owner's client area an old-style dialog comes up (96 DPI).
+const OLD_STYLE_IN: (i32, i32) = (54, 39);
 
 const SWP_NOZORDER: u32 = 0x4;
 const SWP_NOACTIVATE: u32 = 0x10;
@@ -52,6 +67,13 @@ const SWP_NOACTIVATE: u32 = 0x10;
 pub fn origin(owner: Option<(i32, i32)>, size: (i32, i32), work: Rect) -> (i32, i32) {
     let (x, y) = owner.unwrap_or((0, 0));
     (x.min(work.right - size.0).max(work.left), y.min(work.bottom - ABOVE_BOTTOM - size.1).max(work.top))
+}
+
+/// [`origin`] of a dialog with an old-style hook, for sizes at `dpi`: as
+/// far into its owner's client area as `OLD_STYLE_IN`, pulled back alike.
+pub fn old_origin(owner: Option<(i32, i32)>, size: (i32, i32), work: Rect, dpi: u32) -> (i32, i32) {
+    let (x, y) = owner.unwrap_or((0, 0));
+    origin(Some((x + dpi::scale(OLD_STYLE_IN.0, dpi), y + dpi::scale(OLD_STYLE_IN.1, dpi))), size, work)
 }
 
 /// An item dialog's first size on a screen of `screen`, for sizes at
@@ -90,17 +112,37 @@ pub fn item_place_kept(kept: &Place, owner: Option<(i32, i32)>, owner_at: Option
     (x.min(work.right - w).max(work.left), y.min(work.bottom - h).max(work.top), w, h)
 }
 
-/// Where `owner`'s window is on the screen (None: no owner).
+/// The corner of `owner`'s top-level window and that one's client area's
+/// on the screen (None: no owner, or no window any more): this process's
+/// window or another's, as its process last told (`embed`).
+pub fn owner_corners(ctx: &ApiContext, owner: u32) -> Option<((i32, i32), (i32, i32))> {
+    if owner == 0 {
+        return None;
+    }
+    let own = user::top_corners(&ctx.shared.borrow().gui, owner);
+    own.or_else(|| crate::win32::embed::foreign_top_corners(ctx, owner))
+}
+
+/// Where `owner`'s top-level window is on the screen (None: no owner).
 pub fn owner_at(ctx: &ApiContext, owner: u32) -> Option<(i32, i32)> {
-    let shared = ctx.shared.borrow();
-    (owner != 0 && shared.gui.window(owner).is_some()).then(|| user::window_screen_origin(&shared.gui, owner))
+    owner_corners(ctx, owner).map(|(window, _)| window)
+}
+
+/// What a dialog is, for its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An item dialog, and the place an earlier one left.
+    Item(Option<Place>),
+    /// One with an Explorer-style hook or template, at its own size.
+    Explorer,
+    /// One with an old-style hook, at its own size.
+    OldStyle,
 }
 
 /// Put `dialog` (made, its controls placed, not shown yet) where Windows
-/// shows it: by `owner` (0: none), an item dialog (`item`) at its size,
-/// or as the earlier one that left `kept` was.
-pub fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner: u32, item: bool, kept: Option<Place>) {
-    let at = owner_at(ctx, owner);
+/// shows it: by `owner` (0: none), as its `kind` has it.
+pub fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner: u32, kind: Kind) {
+    let (at, corner) = owner_corners(ctx, owner).unzip();
     let (x, y, w, h) = {
         let shared = ctx.shared.borrow();
         let gui = &shared.gui;
@@ -108,15 +150,14 @@ pub fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner
             return;
         };
         let work = user::work_area(gui);
-        let corner = (owner != 0 && gui.window(owner).is_some()).then(|| user::client_screen_origin(gui, owner));
         let dpi = user::frame_metrics(gui).dpi;
-        if let (true, Some(kept)) = (item, kept) {
-            item_place_kept(&kept, corner, at, work, dpi)
-        } else if item {
-            item_place(corner, gui.screen, work, dpi)
-        } else {
-            let (x, y) = origin(corner, (window.width, window.height), work);
-            (x, y, window.width, window.height)
+        let size = (window.width, window.height);
+        let own = |(x, y): (i32, i32)| (x, y, size.0, size.1);
+        match kind {
+            Kind::Item(Some(kept)) => item_place_kept(&kept, corner, at, work, dpi),
+            Kind::Item(None) => item_place(corner, gui.screen, work, dpi),
+            Kind::Explorer => own(origin(corner, size, work)),
+            Kind::OldStyle => own(old_origin(corner, size, work, dpi)),
         }
     };
     user::set_window_pos(ctx, memory, dialog, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);

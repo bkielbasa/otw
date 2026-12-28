@@ -426,6 +426,9 @@ pub fn create_window(
                 .position(|w| w.parent == parent_hwnd && w.style & WS_CHILD != 0)
                 .unwrap_or(shared.gui.windows.len());
             shared.gui.windows.insert(position, window);
+            // (Another process learns by it which window it is in, #2464.)
+            let pid = shared.pid;
+            crate::win32::kobj::with(|k| k.embed.note_parent(pid, hwnd, parent_hwnd));
         } else {
             shared.gui.windows.push(window);
             if shared.gui.main_hwnd == 0 && style & WS_CAPTION == WS_CAPTION {
