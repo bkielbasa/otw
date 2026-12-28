@@ -121,6 +121,10 @@ pub mod com;
 pub mod console;
 pub mod controls;
 pub mod filedlg;
+// COMDLG32's Font dialog (#2466).
+pub mod fontdlg;
+pub mod fontdlg_build;
+pub mod fontdlg_lists;
 pub mod filedlg_kept;
 pub mod filedlg_place;
 pub mod fileattr;

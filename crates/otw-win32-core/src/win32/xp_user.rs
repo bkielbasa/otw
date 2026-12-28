@@ -822,8 +822,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let caption = unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 2));
             ok(crate::win32::controls::message_box_wide(ctx, memory, args[0], &text, &caption, args[3], true))
         }
-        // Font and print dialogs are not available: as if cancelled.
-        "ChooseFontW" | "PrintDlgW" => ok(0),
+        // The Font dialog, its CHOOSEFONT at its whole address (#2466).
+        "ChooseFontW" => ok(crate::win32::fontdlg::choose_font_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), true)),
+        // No printing: as if cancelled.
+        "PrintDlgW" => ok(0),
         // ── Dialogs: the dialog procedure speaks Unicode ──
         "DialogBoxParamW" | "CreateDialogParamW" => {
             unicode::mark_unicode(ctx, args[3]);

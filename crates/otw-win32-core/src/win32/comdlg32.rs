@@ -12,7 +12,7 @@ use super::*;
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CommDlgExtendedError" => 0,
-        "GetSaveFileNameA" | "PageSetupDlgA" | "FindTextA" | "GetOpenFileNameA" => 1,
+        "GetSaveFileNameA" | "PageSetupDlgA" | "FindTextA" | "GetOpenFileNameA" | "ChooseFontA" => 1,
         "GetFileTitleA" => 3,
         _ => return None,
     })
@@ -35,6 +35,8 @@ pub(super) fn dispatch(
             crate::win32::filedlg::get_file_name_at(_ctx, memory, crate::win32::x64::whole_arg(_ctx, args, 0), name == "GetSaveFileNameA", false),
             count,
         ),
+        // (The CHOOSEFONT whole, #2466.)
+        "ChooseFontA" => ApiOutcome::new(crate::win32::fontdlg::choose_font_at(_ctx, memory, crate::win32::x64::whole_arg(_ctx, args, 0), false), count),
         "PageSetupDlgA" | "FindTextA" => ApiOutcome::new(0, count),
         // (The path and the buffer whole, #2028.)
         "GetFileTitleA" => {

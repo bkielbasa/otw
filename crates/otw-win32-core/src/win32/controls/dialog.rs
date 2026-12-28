@@ -133,6 +133,21 @@ pub fn def_dlg_proc(
         0x0464..=0x046A if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
             crate::win32::filedlg::custom_message(ctx, memory, hwnd, msg, wparam, lparam).unwrap_or(0)
         }
+        // The Font dialog (#2466): its controls, what a hook asks it
+        // (WM_CHOOSEFONT_*, the LOGFONT whole), the sample's colour.
+        WM_COMMAND if crate::win32::fontdlg::is_font_dialog(ctx, hwnd) => {
+            crate::win32::fontdlg::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
+            0
+        }
+        0x0401 | 0x0465 | 0x0466 if crate::win32::fontdlg::is_font_dialog(ctx, hwnd) => {
+            let whole = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
+            crate::win32::fontdlg::message(ctx, memory, hwnd, msg, whole)
+        }
+        WM_CTLCOLORSTATIC if crate::win32::fontdlg::is_font_dialog(ctx, hwnd) => {
+            let brush = def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            crate::win32::fontdlg::colour_sample(ctx, hwnd, wparam, lparam);
+            brush
+        }
         WM_COMMAND if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
             crate::win32::filedlg::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
             0

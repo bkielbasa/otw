@@ -2915,6 +2915,9 @@ def self_test_low_half():
 # NtQueryMutant and NtQuerySemaphore (#2370).
 GUARDED |= {"NtQueryMutant", "NtQuerySemaphore"}
 
+# ChooseFontA/W: the CHOOSEFONT, its LOGFONT and lpszStyle (#2466).
+GUARDED |= {"ChooseFontA", "ChooseFontW"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

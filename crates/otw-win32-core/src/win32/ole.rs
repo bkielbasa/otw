@@ -618,7 +618,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             _ => None,
         },
         ("comdlg32.dll", ImportName::ByName(name)) => match name.as_str() {
-            "ChooseColorA" | "ChooseFontA" | "ReplaceTextA" | "PrintDlgA" => Some(1),
+            "ChooseColorA" | "ReplaceTextA" | "PrintDlgA" => Some(1),
             _ => None,
         },
         _ => None,
