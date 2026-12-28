@@ -1,0 +1,41 @@
+# What GDI and DirectWrite answer for an OpenType font with CFF outlines
+# (#2443): cff2443.c (built as C++, x64) on Server 2025 and Server 2022.
+name: cff2443
+on:
+  push:
+    branches: [ci-2443]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT /EHsc /TP cff2443.c gdi32.lib user32.lib dwrite.lib /Febin/cff2443.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cmd /c "bin\cff2443.exe > out\cff2443-${{ matrix.os }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content "out\cff2443-${{ matrix.os }}.txt"
+          Get-Content "out\cff2443-${{ matrix.os }}.txt" | Select-Object -First 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cff2443-${{ matrix.os }}
+          path: scripts/windows-oracle/out

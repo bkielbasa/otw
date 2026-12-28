@@ -2,8 +2,9 @@
 //! on a host, or the folders OTW_FONT_DIRS names): a font
 //! database of families and faces built from the files' tables, glyph
 //! lookup and metrics, outlines, and a rasteriser — what DirectWrite
-//! (`win32::dwrite`) serves to programs. Fonts with CFF outlines are left
-//! out; TrueType collections are included face by face.
+//! (`win32::dwrite`) serves to programs. OpenType fonts with CFF outlines
+//! (`.otf`) are read by `cff` and drawn through the same outlines (#2443);
+//! collections (`.ttc`, `.otc`) are included face by face.
 //!
 //! Inside the guest the files appear as `C:\WINDOWS\FONTS\<name>`.
 
@@ -16,6 +17,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub mod cff;
 mod files;
 #[cfg(test)]
 mod files_tests;
@@ -173,7 +175,7 @@ fn walk(dir: &std::path::Path, out: &mut Vec<(PathBuf, Stamp)>, depth: usize) {
         } else if path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("ttc"))
+            .is_some_and(|e| ["ttf", "ttc", "otf", "otc"].iter().any(|kind| e.eq_ignore_ascii_case(kind)))
         {
             let written = metadata.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| (d.as_nanos() / 100) as u64);
             out.push((path, Stamp { size: metadata.len(), written }));
@@ -233,8 +235,8 @@ pub fn name_string(data: &[u8], table: (usize, usize), id: u16) -> Option<String
 
 pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> Option<Face> {
     let tables = table_directory(data, offset);
-    if !tables.contains_key(b"glyf") || !tables.contains_key(b"loca") {
-        return None; // CFF outlines: not drawn here
+    if !(tables.contains_key(b"glyf") && tables.contains_key(b"loca")) && !tables.contains_key(b"CFF ") && !tables.contains_key(b"CFF2") {
+        return None; // no outlines OTW draws (a bitmap-only font)
     }
     let name = *tables.get(b"name")?;
     let head = tables.get(b"head")?.0;
@@ -344,7 +346,8 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
 pub fn describe_all(data: &[u8], file: usize, offset: usize, index: u32) -> Vec<Face> {
     let Some(base) = describe(data, file, offset, index) else { return Vec::new() };
     let tables = table_directory(data, offset);
-    let fvar = tables.get(b"fvar").and_then(|&(at, length)| data.get(at..at + length)).unwrap_or_default();
+    // (A `CFF2` font is its default instance alone: `cff`.)
+    let fvar = tables.get(b"fvar").filter(|_| !tables.contains_key(b"CFF2")).and_then(|&(at, length)| data.get(at..at + length)).unwrap_or_default();
     let axes = crate::win32::fontvar::axes(fvar);
     let defaults: Vec<f32> = axes.iter().map(|a| a.default).collect();
     let mut seen = vec![defaults];
@@ -902,6 +905,8 @@ pub struct FaceData {
     /// The glyphs text drew in this face, rasterised once
     /// (`ttfont::glyph_cache`, #1780).
     pub(crate) drawn: Mutex<crate::win32::ttfont::glyph_cache::Drawn>,
+    /// The outlines of a face that has CFF ones instead of `glyf` (#2443).
+    cff: Option<cff::Outlines>,
 }
 
 impl FaceData {
@@ -917,6 +922,7 @@ impl FaceData {
         let glyphs = be16(&data, maxp + 4) as usize;
         let long = be16(&data, head + 50) != 0;
         let loca: Vec<u32> = (0..=glyphs)
+            .filter(|_| loca != 0) // (none: no `glyf` outlines)
             .map(|i| if long { be32(&data, loca + i * 4) } else { be16(&data, loca + i * 2) as u32 * 2 })
             .collect();
         let metrics = (be16(&data, hhea + 34) as usize).max(1);
@@ -946,6 +952,7 @@ impl FaceData {
             }
         }
         FaceData {
+            cff: cff::Outlines::of(&data, &tables),
             units_per_em: be16(&data, head + 18).max(16),
             glyf: table(b"glyf").0,
             data,
@@ -1006,6 +1013,9 @@ impl FaceData {
 
     /// The glyph's bounding box in font units (x min, y min, x max, y max).
     pub fn bounds(&self, glyph: u16) -> (i16, i16, i16, i16) {
+        if let Some(cff) = &self.cff {
+            return cff.bounds(&self.data, glyph);
+        }
         let g = glyph as usize;
         let (Some(&start), Some(&end)) = (self.loca.get(g), self.loca.get(g + 1)) else { return (0, 0, 0, 0) };
         if end <= start {
@@ -1279,6 +1289,10 @@ impl FaceData {
     /// units; else the 64ths of a pixel in a unit, each point and offset
     /// rounded to a whole 64th (`outline_in_64ths`).
     fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, coords: &[f32], snap: f64) -> [f32; 4] {
+        if let Some(cff) = &self.cff {
+            cff.outline_into(&self.data, glyph, m, snap, out);
+            return [0.0; 4];
+        }
         let snapped = |v: f32| if snap > 0.0 { (v as f64 * snap + 0.5).floor() as f32 } else { v };
         let g = glyph as usize;
         let phantom = |d: &[(f32, f32)], at: usize| [d[at].0, d[at + 1].0, d[at + 2].1, d[at + 3].1];
