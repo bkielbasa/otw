@@ -630,6 +630,11 @@ impl Viewer {
         !matches!(self.drag, Drag::None)
     }
 
+    /// Whether it is the window itself that goes with the pointer.
+    pub(super) fn moving_window(&self) -> bool {
+        matches!(self.drag, Drag::Window(_))
+    }
+
     /// The wheel over the window: Ctrl zooms at the pointer; else it
     /// scrolls a picture larger than the window, or (when it fits) goes
     /// to the previous picture (away from the user) or the next.
@@ -1137,6 +1142,7 @@ impl Shell {
             return None;
         }
         let outcome = viewer.pointer_move(x, y);
+        self.window_moved = viewer.moving_window();
         Some(self.viewer_outcome(outcome))
     }
 

@@ -14,9 +14,10 @@ pub(super) fn move_program() -> Option<u64> {
 }
 
 impl Desktop {
-    /// Whether a program's window goes with the pointer, a button held.
+    /// Whether a window goes with the pointer: a program's or the shell's,
+    /// a button held.
     pub(super) fn window_held(&self) -> bool {
-        self.input.buttons != 0 && move_program().is_some()
+        self.input.buttons != 0 && (self.shell.window_held() || move_program().is_some())
     }
 
     /// The moves read and joined into one (`moves::Waiting`), carried out.

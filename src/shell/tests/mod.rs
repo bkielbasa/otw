@@ -341,4 +341,5 @@ mod text_boxes;
 mod tray_icon_planes;
 mod tray_icons;
 mod wifi_and_internet;
+mod window_move;
 mod zip_folders;

@@ -49,6 +49,14 @@ pub fn program_frame_due(now: u64, last_frame: u64, interactive: bool, hidden: b
     since >= period && (since >= HEARTBEAT_US || changed())
 }
 
+/// Whether a frame is due at `now` for a window of the shell's that went
+/// with the pointer (`waits`), the last one shown at `last_frame`: at the
+/// display's rate, as for a program's, not one for each of the mouse's
+/// reports (#2272).
+pub fn window_frame_due(now: u64, last_frame: u64, waits: bool) -> bool {
+    waits && now.saturating_sub(last_frame) >= INTERACTIVE_PERIOD_US
+}
+
 /// When the desktop looks for a frame next while the user moves something
 /// (`interactive`): when one may be due. None: it waits for none.
 pub fn next_due(last_frame: u64, interactive: bool) -> Option<u64> {

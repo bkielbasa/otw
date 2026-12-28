@@ -967,6 +967,11 @@ impl Editor {
         !matches!(self.drag, Drag::None)
     }
 
+    /// Whether it is the window itself that goes with the pointer.
+    pub(in crate::shell) fn moving_window(&self) -> bool {
+        matches!(self.drag, Drag::Window(_))
+    }
+
     // ── The keyboard ─────────────────────────────────────────────────────
 
     pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {

@@ -657,6 +657,7 @@ impl Shell {
         }
         // A dialog held by its caption goes with the pointer (#2295).
         if self.dialog_drag_move(x, y) {
+            self.window_moved = true;
             return true;
         }
         let over_free = self.dialog.is_none() && self.menu.is_none() && !self.launcher_open();
@@ -715,15 +716,14 @@ impl Shell {
         let screen = self.screen;
         if let Some(resize) = self.resize {
             self.resize_to(resize, x, y);
+            self.window_moved = true;
             return true;
         }
-        if self.settings.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
-            return true;
-        }
-        if self.taskmgr.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
-            return true;
-        }
-        if self.get_started.window.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
+        if self.settings.as_mut().is_some_and(|window| window.drag_to(x, y, screen))
+            || self.taskmgr.as_mut().is_some_and(|window| window.drag_to(x, y, screen))
+            || self.get_started.window.as_mut().is_some_and(|window| window.drag_to(x, y, screen))
+        {
+            self.window_moved = true;
             return true;
         }
         if let Some((grab_x, grab_y)) = self.drag {
@@ -733,6 +733,7 @@ impl Shell {
                 let top = (y - grab_y).clamp(0, screen.1 - taskbar_height() - panel::Scale::shell().px(CAPTION));
                 explorer.rect = Rect::sized(left, top, w, h);
             }
+            self.window_moved = true;
             return true;
         }
         if let Some(open) = &mut self.menu {

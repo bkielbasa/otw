@@ -66,6 +66,11 @@ impl ShellCaret {
         self.next
     }
 
+    /// Where it is.
+    pub fn rect(&self) -> Rect {
+        self.paint.rect()
+    }
+
     /// Whether it shows in `frame` now.
     pub fn on(&self) -> bool {
         self.paint.on

@@ -12,7 +12,7 @@ use core::cell::RefCell;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use otw_vm::shell::volume::Volume;
-use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
+use otw_vm::shell::{Button, Key, Layer, Mods, Moved, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::{Pointer, Shape};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::{shown_rects, WHEEL_DELTA, WS_CHILD};
@@ -1102,10 +1102,17 @@ impl Desktop {
         let interactive = self.input.buttons != 0 || now.saturating_sub(self.pointer_moved_at) < frames::INTERACTIVE_AFTER_US;
         let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
         // (A frame drawn for the programs alone composes only what they
-        // changed; with the shell's caret blinking in the frame, all.)
-        self.damage.only_programs(!self.dirty && self.shell_caret.is_none());
+        // changed; with the shell's caret blinking in the frame, all. One
+        // for a window of the shell's that moved: where it was and is, and
+        // the caret.)
+        let window_waits = self.damage.window_waits();
+        self.damage.only_programs(!self.dirty && (self.shell_caret.is_none() || window_waits));
         if running && frames::program_frame_due(now, self.last_frame, interactive, self.shell.secure_shown(), || programs_changed() || caret_due) {
             self.dirty = true;
+        }
+        self.dirty |= frames::window_frame_due(now, self.last_frame, window_waits);
+        if let (true, true, Some(caret)) = (self.dirty, window_waits, &self.shell_caret) {
+            self.damage.also(caret.rect());
         }
         let programs_drawn = self.dirty && running;
         if self.dirty {
@@ -2112,8 +2119,20 @@ impl Desktop {
         }
         // A move needs a frame only if the shell changed (dragging,
         // hovering); otherwise only the pointer is drawn again.
-        let mut changed = moved && self.shell.pointer_move(x, y);
-        if moved && !self.shell_owns_screen() && (held != 0 || self.over_program(x, y)) {
+        // (A window of the shell's going with the pointer waits for the
+        // next frame, which composes where it was and is, #2272.)
+        let mut window_moved = false;
+        let mut changed = moved
+            && match self.shell.pointer_moved(x, y) {
+                Moved::Nothing => false,
+                Moved::Shell => true,
+                Moved::Window(was, is) => {
+                    self.damage.window_moved(was, is);
+                    window_moved = true;
+                    false
+                }
+            };
+        if moved && !window_moved && !self.shell_owns_screen() && (held != 0 || self.over_program(x, y)) {
             self.to_program(RawInput::Move { x, y });
         } else if moved {
             // Over the shell's (the taskbar, the desktop, its windows):

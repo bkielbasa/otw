@@ -776,6 +776,7 @@ impl Shell {
             return None;
         }
         let outcome = editor.pointer_move(x, y);
+        self.window_moved = editor.moving_window();
         Some(self.markup_outcome(outcome))
     }
 

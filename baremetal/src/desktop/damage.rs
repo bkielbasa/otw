@@ -3,7 +3,8 @@
 //! the programs changed anything since the last frame, and every window is
 //! one whose surface is simply copied, the frame composes and shows only
 //! the windows that changed (moved, drew, or have the caret), where they
-//! were and where they are. Anything else (the shell changed, a window
+//! were and where they are; so too when a window of the shell's went with
+//! the pointer (#2272). Anything else (the shell changed, a window
 //! came, went or changed its place in the order, a see-through window, a
 //! video's layer, a program that keeps its lock) is a whole frame, as is
 //! one frame a second in any case: what this does not know of shows then.
@@ -74,13 +75,15 @@ pub fn changed(before: &Scene, now: &Scene) -> Option<Region> {
             }
         }
     }
-    let screen = Rect::new(0, 0, now.screen.0, now.screen.1);
+    small(region, now.screen)
+}
+
+/// `region` on a `screen` of this size; None when it is most of it.
+fn small(region: Region, screen: (i32, i32)) -> Option<Region> {
+    let screen = Rect::new(0, 0, screen.0, screen.1);
     let region = region.intersect_rect(&screen);
     let whole = (screen.width().max(0) as usize) * (screen.height().max(0) as usize);
-    if area(&region) * 100 > whole * WHOLE_ABOVE {
-        return None;
-    }
-    Some(region)
+    (area(&region) * 100 <= whole * WHOLE_ABOVE).then_some(region)
 }
 
 /// What the desktop remembers from frame to frame to compose only a part.
@@ -89,16 +92,43 @@ pub struct Tracker {
     scene: Option<Scene>,
     last_whole: u64,
     only_programs: bool,
+    /// Where a window of the shell's was and is that moved since the last
+    /// frame, nothing else of the shell's changed (#2272).
+    moved: Vec<Rect>,
 }
 
 impl Tracker {
     pub const fn new() -> Self {
-        Self { scene: None, last_whole: 0, only_programs: false }
+        Self { scene: None, last_whole: 0, only_programs: false, moved: Vec::new() }
+    }
+
+    /// A window of the shell's went from `was` to `is`: the next frame has
+    /// both. Several moves before it are one: the places between, which no
+    /// frame showed, are not kept.
+    pub fn window_moved(&mut self, was: Rect, is: Rect) {
+        if self.moved.is_empty() {
+            self.moved.push(was);
+        }
+        self.moved.truncate(1);
+        self.moved.push(is);
+    }
+
+    /// Whether such a move waits for a frame.
+    pub fn window_waits(&self) -> bool {
+        !self.moved.is_empty()
+    }
+
+    /// The part the next frame composes has `rect` too (the shell's caret,
+    /// which blinks in the frame).
+    pub fn also(&mut self, rect: Rect) {
+        self.moved.push(rect);
     }
 
     /// The frame about to be drawn is drawn only because a program changed
-    /// what it shows (`yes`), not for anything of the shell's. Asked for
-    /// again before each frame: a frame not told of is a whole one.
+    /// what it shows (`yes`) or a window of the shell's moved
+    /// ([`window_moved`](Self::window_moved)), not for anything else of the
+    /// shell's. Asked for again before each frame: a frame not told of is
+    /// a whole one.
     pub fn only_programs(&mut self, yes: bool) {
         self.only_programs = yes;
     }
@@ -107,6 +137,7 @@ impl Tracker {
     /// overlay): the next one is whole.
     pub fn forget(&mut self) {
         self.scene = None;
+        self.moved.clear();
     }
 
     /// The frame at `now_us` composes `scene`: the part of the screen to
@@ -115,9 +146,12 @@ impl Tracker {
         let only_programs = core::mem::take(&mut self.only_programs);
         let before = self.scene.take();
         let part = match &before {
-            Some(before) if only_programs && now_us.saturating_sub(self.last_whole) < WHOLE_EVERY_US => changed(before, &scene),
+            Some(before) if only_programs && now_us.saturating_sub(self.last_whole) < WHOLE_EVERY_US => {
+                changed(before, &scene).and_then(|part| small(self.moved.iter().fold(part, |part, rect| part.union_rect(rect)), scene.screen))
+            }
             _ => None,
         };
+        self.moved.clear();
         if part.is_none() {
             self.last_whole = now_us;
         }

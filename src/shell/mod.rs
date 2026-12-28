@@ -102,6 +102,8 @@ pub mod open_with;
 pub mod users;
 pub mod viewer;
 pub mod volume;
+mod window_move;
+pub use window_move::Moved;
 pub mod wlan;
 pub mod zoom;
 
@@ -641,6 +643,8 @@ pub struct Shell {
     drag: Option<(i32, i32)>,
     /// One of the shell's windows being resized by a border.
     resize: Option<Resize>,
+    /// The last pointer move carried a window along (`window_move`).
+    window_moved: bool,
     captured: bool,
     /// The left button is held after a press in a text box: moves select.
     text_drag: bool,
@@ -1077,6 +1081,7 @@ impl Shell {
             clip: None,
             drag: None,
             resize: None,
+            window_moved: false,
             captured: false,
             text_drag: false,
             text_press: None,
