@@ -2950,6 +2950,19 @@ GUARDED |= {
     "ImageList_SetColorTable", "DllGetVersion", "RegisterClassNameW",
 }
 
+# KERNEL32's functions written for its conformance tests (#2260).
+GUARDED |= {
+    "BeginUpdateResourceA", "BeginUpdateResourceW", "UpdateResourceA", "UpdateResourceW",
+    "FoldStringA", "FoldStringW",
+    "InitializeSynchronizationBarrier", "EnterSynchronizationBarrier", "DeleteSynchronizationBarrier",
+    "BuildCommDCBA", "BuildCommDCBW", "BuildCommDCBAndTimeoutsA", "BuildCommDCBAndTimeoutsW",
+    "QueueUserAPC2", "GetWriteWatch", "ResetWriteWatch",
+    "CreateFileMappingFromApp", "OpenFileMappingFromApp", "MapViewOfFileFromApp", "VirtualAllocFromApp",
+    "VirtualProtectFromApp", "CreateFileMapping2",
+    "DefineDosDeviceA", "DefineDosDeviceW", "SetVolumeMountPointA", "SetVolumeMountPointW", "DeleteVolumeMountPointW",
+    "HeapSummary", "GetFileMUIInfo",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())
