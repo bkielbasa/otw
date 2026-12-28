@@ -364,7 +364,7 @@ impl Shell {
                 }
                 Some(e.path.clone())
             }
-            Some(ShellWindow::Settings) => None,
+            Some(ShellWindow::Settings | ShellWindow::GetStarted) => None,
             None if program_hit => None,
             None => {
                 let onto = (0..self.icons.len()).find(|&i| self.icon_hit(i).contains(x, y)).and_then(|i| match &self.icons[i].target {
@@ -388,19 +388,11 @@ impl Shell {
         if let Some(window) = &self.taskmgr {
             over.push((window.rect, false));
         }
-        let explorer = self.explorer.as_ref().filter(|e| !e.minimized).map(|e| (e.rect, self.zip_view().is_none() && self.writable()));
-        let settings = self.settings.as_ref().map(|w| (w.rect, false));
         let mut under = Vec::new();
-        match self.focus {
-            Focus::Explorer => over.extend(explorer),
-            Focus::Settings => over.extend(settings),
-            _ => {}
-        }
-        let stacked = if self.settings_over_explorer { [settings, explorer] } else { [explorer, settings] };
-        for place in stacked.into_iter().flatten() {
-            if !over.contains(&place) {
-                under.push(place);
-            }
+        for window in self.front_first() {
+            let takes = window == ShellWindow::Explorer && self.zip_view().is_none() && self.writable();
+            let places = if self.window_in_use() == Some(window) { &mut over } else { &mut under };
+            places.extend(self.window_rect(window).map(|rect| (rect, takes)));
         }
         ShellPlaces { over, under, desktop: !self.secure_shown() && self.desktop_dir().is_some() }
     }

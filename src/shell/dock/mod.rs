@@ -72,6 +72,7 @@ pub enum Target {
     Window(u32, u32),
     Explorer,
     Settings,
+    GetStarted,
     TaskManager,
 }
 
@@ -168,6 +169,9 @@ impl Shell {
         }
         if self.settings.is_some() {
             out.push(shell(pins::SETTINGS, "Settings".into(), self.focus == Focus::Settings, false, Source::Settings));
+        }
+        if self.get_started().is_some() {
+            out.push(shell(pins::GET_STARTED, get_started::window::TITLE.into(), self.focus == Focus::GetStarted, false, Source::GetStarted));
         }
         if self.taskmgr.is_some() {
             out.push(shell(pins::TASK_MANAGER, "Task Manager".into(), self.taskmgr_focus, false, Source::TaskManager));
@@ -462,6 +466,7 @@ impl Shell {
             }
             Source::Explorer => Target::Explorer,
             Source::Settings => Target::Settings,
+            Source::GetStarted => Target::GetStarted,
             Source::TaskManager => Target::TaskManager,
         })
     }
@@ -606,6 +611,7 @@ impl Shell {
                 }
             }
             Target::Settings => self.focus_settings(),
+            Target::GetStarted => self.use_window(ShellWindow::GetStarted),
             Target::TaskManager => self.open_task_manager(),
         }
     }
@@ -622,6 +628,7 @@ impl Shell {
             }
             Target::Explorer => self.execute(Command::Close, Place::Explorer),
             Target::Settings => self.close_settings(),
+            Target::GetStarted => self.close_get_started(),
             Target::TaskManager => self.close_task_manager(),
         }
     }

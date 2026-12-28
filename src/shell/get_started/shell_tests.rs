@@ -13,14 +13,14 @@ use crate::shell::get_started::status::Step;
 use crate::shell::get_started::{self, window::TITLE};
 
 /// The App Center on the fixture's drive.
-fn app_center(f: &Fixture) {
+pub(super) fn app_center(f: &Fixture) {
     std::fs::create_dir_all(disk(f, "Program Files/App Center")).unwrap();
     std::fs::write(disk(f, "Program Files/App Center/app-center-gui.exe"), b"MZ").unwrap();
 }
 
 /// What the helper would write for Alice, and a moment later the shell's
 /// next look.
-fn says(f: &mut Fixture, text: &str) {
+pub(super) fn says(f: &mut Fixture, text: &str) {
     let file = disk(f, "Users/Alice/AppData/Local/AppCenter/get-started.txt");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, text).unwrap();
@@ -28,7 +28,13 @@ fn says(f: &mut Fixture, text: &str) {
     f.shell.poll_prompts();
 }
 
-fn on_screen(f: &Fixture, part: impl Fn(&get_started::window::Window) -> Rect) -> (i32, i32) {
+pub(super) fn paint_layer(shell: &Shell, layer: Layer) -> Surface {
+    let mut surface = Surface::new(1024, 700, 24);
+    shell.paint(&mut surface, layer, &[]);
+    surface
+}
+
+pub(super) fn on_screen(f: &Fixture,part: impl Fn(&get_started::window::Window) -> Rect) -> (i32, i32) {
     let window = f.shell.get_started().expect("Get started is open");
     center(window.zoom().rect(part(window)))
 }
@@ -106,14 +112,16 @@ fn get_started_opens_from_the_menu_and_from_settings() {
     assert!(f.shell.get_started().is_some() && f.shell.get_started_focused());
     assert!(!f.shell.grid_open());
     assert!(f.shell.take_launch().unwrap().arguments.contains(" 1 offer Mozilla.Firefox "));
-    // It has no button on the taskbar, and draws over the desktop.
-    assert_eq!(f.shell.dock_groups(&[]).len(), buttons);
+    // It has a button on the taskbar while it is open, and draws over the
+    // desktop.
+    assert_eq!(f.shell.dock_groups(&[]).len(), buttons + 1);
     let rect = f.shell.get_started().unwrap().rect;
-    let frame = paint_top(&f.shell);
+    let frame = paint_layer(&f.shell, Layer::Foreground);
     assert!(f.shell.top_window_at(rect.left + 5, rect.top + 5));
     press(&mut f.shell, Key::Escape);
     assert!(f.shell.get_started().is_none() && !f.shell.top_window_at(rect.left + 5, rect.top + 5));
-    let without = paint_top(&f.shell);
+    assert_eq!(f.shell.dock_groups(&[]).len(), buttons);
+    let without = paint_layer(&f.shell, Layer::Foreground);
     assert!((rect.top..rect.bottom).any(|y| frame.get(rect.left + 20, y) != without.get(rect.left + 20, y)));
     // Settings' About page has a row for it: a press there opens it.
     f.shell.open_settings(settings::Section::About);
@@ -125,14 +133,15 @@ fn get_started_opens_from_the_menu_and_from_settings() {
     };
     click(&mut f.shell, center(row));
     assert!(f.shell.get_started().is_some() && f.shell.get_started_focused());
+    // Escape goes back to Settings, which it was opened over.
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.get_started().is_none() && f.shell.focus == Focus::Settings);
+    f.shell.close_settings();
     // A press elsewhere leaves it open, without the keyboard; one on it
     // gives the keyboard back.
-    let caption = { let w = f.shell.settings().unwrap(); (w.rect.left + 60, w.rect.top + 8) };
-    let over = f.shell.get_started().unwrap().rect.contains(caption.0, caption.1);
-    if !over {
-        click(&mut f.shell, caption);
-        assert!(f.shell.get_started().is_some() && !f.shell.get_started_focused());
-    }
+    f.shell.open_get_started();
+    click(&mut f.shell, (1000, 5));
+    assert!(f.shell.get_started().is_some() && !f.shell.get_started_focused());
     let body = on_screen(&f, |w| Rect::new(w.body().left + 4, w.body().top + 4, w.body().left + 8, w.body().top + 8));
     click(&mut f.shell, body);
     assert!(f.shell.get_started_focused());

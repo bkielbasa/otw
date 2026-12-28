@@ -47,7 +47,7 @@ use super::icons::Art;
 use super::markup::{self, Editor};
 use super::notice::{Action, App, Notice};
 use super::volume::{join, VolPath};
-use super::{Dialog, DialogKind, Edit, Key, Mods, PointerOutcome, Shell};
+use super::{Dialog, DialogKind, Edit, Key, Mods, PointerOutcome, Shell, ShellWindow};
 use crate::win32::cursor::Shape;
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
@@ -262,14 +262,13 @@ impl Shell {
         }
         let settings = self.settings.as_ref().map(|w| capture::Target { rect: w.rect, title: "Settings".into() });
         let explorer = self.explorer.as_ref().filter(|e| !e.minimized).map(|e| capture::Target { rect: e.rect, title: self.volume.as_ref().map_or_else(|| "Explorer".into(), |v| v.title(&e.path)) });
-        let settings_first = self.focus == super::Focus::Settings || (self.focus != super::Focus::Explorer && self.settings_over_explorer);
-        if settings_first {
-            out.extend(settings);
-            out.extend(explorer);
-        } else {
-            out.extend(explorer);
-            out.extend(settings);
-        }
+        let get_started = self.get_started().map(|w| capture::Target { rect: w.rect, title: super::get_started::window::TITLE.into() });
+        let (mut settings, mut explorer, mut get_started) = (settings, explorer, get_started);
+        out.extend(self.front_first().into_iter().filter_map(|window| match window {
+            ShellWindow::Settings => settings.take(),
+            ShellWindow::Explorer => explorer.take(),
+            ShellWindow::GetStarted => get_started.take(),
+        }));
         out
     }
 

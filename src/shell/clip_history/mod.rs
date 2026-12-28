@@ -575,7 +575,7 @@ impl Shell {
             }
             // The desktop and the folder window paste files of their own;
             // the item is on the clipboard for Ctrl+V.
-            Focus::Desktop | Focus::Explorer => {}
+            Focus::Desktop | Focus::Explorer | Focus::GetStarted => {}
         }
     }
 

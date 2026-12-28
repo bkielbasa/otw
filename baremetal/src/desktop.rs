@@ -679,10 +679,13 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
         NOTICES.lock().unwrap().push(otw_vm::win32::spawn::other_machine_notice(&name, machine, cpu));
         return;
     }
-    LAUNCHES.fetch_add(1, Ordering::AcqRel);
     // The user asked the shell for it: the shell has the foreground, and
-    // the program it starts may take it (as Explorer's do).
-    otw_vm::win32::foreground::set_by_user(0, 0);
+    // the program it starts may take it (as Explorer's do). (Not for Get
+    // started's helper, which has no window: #2487.)
+    if !otw_vm::shell::get_started::is_helper(&command_line) {
+        LAUNCHES.fetch_add(1, Ordering::AcqRel);
+        otw_vm::win32::foreground::set_by_user(0, 0);
+    }
     if let Some(token) = &token {
         log!("OTW kernel: {path} runs elevated as {}", token.user.name);
     }
@@ -809,7 +812,7 @@ fn end_session(user: &otw_vm::win32::security::Token) {
 
 /// A program starts (call without holding its lock): it is shown on the
 /// desktop and gets the input. Returns its place for `program_ended`.
-pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, name: &str) -> u64 {
+pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, name: &str, command_line: &str) -> u64 {
     let desktop = DESKTOP.load(Ordering::SeqCst);
     if !desktop.is_null() {
         let desktop = unsafe { &*desktop };
@@ -818,7 +821,7 @@ pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel
     // What it reads from the screen DC is what the desktop shows (#919).
     program.borrow_mut().gdi.shown = Some(read_shown);
     let id = NEXT_RUNNING.fetch_add(1, Ordering::SeqCst);
-    let background = BACKGROUND.lock().unwrap().iter().any(|b| b.eq_ignore_ascii_case(name));
+    let background = BACKGROUND.lock().unwrap().iter().any(|b| b.eq_ignore_ascii_case(name)) || otw_vm::shell::get_started::is_helper(command_line);
     let (shown, pid, user) = {
         let state = program.borrow();
         (state.gui.shown.share(), state.pid, state.token.user.sid.clone())

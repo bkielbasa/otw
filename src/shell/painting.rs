@@ -58,30 +58,14 @@ impl Shell {
         match layer {
             Layer::Background => {
                 self.paint_desktop(&mut p);
-                let settings_behind = self.focus != Focus::Settings;
-                let paint_settings = |p: &mut Painter<'_>| {
-                    if let Some(window) = self.settings.as_ref().filter(|_| settings_behind) {
-                        window.paint(p);
-                    }
-                };
-                if self.settings_over_explorer {
-                    if !self.foreground_explorer() {
-                        self.paint_explorer(&mut p);
-                    }
-                    paint_settings(&mut p);
-                } else {
-                    paint_settings(&mut p);
-                    if !self.foreground_explorer() {
-                        self.paint_explorer(&mut p);
-                    }
+                let in_use = self.window_in_use();
+                for window in self.front_first().into_iter().rev().filter(|&w| Some(w) != in_use) {
+                    self.paint_shell_window(&mut p, window);
                 }
             }
             Layer::Foreground => {
-                if self.foreground_explorer() {
-                    self.paint_explorer(&mut p);
-                }
-                if let Some(window) = self.settings.as_ref().filter(|_| self.focus == Focus::Settings) {
-                    window.paint(&mut p);
+                if let Some(window) = self.window_in_use() {
+                    self.paint_shell_window(&mut p, window);
                 }
             }
             Layer::Top => {
@@ -95,7 +79,6 @@ impl Shell {
                     self.paint_viewer(&mut p);
                     self.paint_markup(&mut p);
                 }
-                self.paint_get_started(&mut p);
                 self.paint_dock(&mut p, tasks);
                 self.paint_tray(&mut p);
                 self.paint_panel(&mut p);
@@ -124,6 +107,18 @@ impl Shell {
                 self.paint_layout_switcher(&mut p);
                 // Alt+Tab's windows, while Alt is held.
                 self.paint_switcher(&mut p);
+            }
+        }
+    }
+
+    fn paint_shell_window(&self, p: &mut Painter<'_>, window: ShellWindow) {
+        match window {
+            ShellWindow::Explorer => self.paint_explorer(p),
+            ShellWindow::GetStarted => self.paint_get_started(p),
+            ShellWindow::Settings => {
+                if let Some(window) = &self.settings {
+                    window.paint(p);
+                }
             }
         }
     }

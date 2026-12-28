@@ -291,7 +291,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     // callback) gets its own last error and thread id back with it (#103).
     otw_vm::win32::slow::keep_call_state(&runner.lock, Rc::as_ptr(&runner.state));
     RUNNERS.lock().unwrap().push(&runner as *const Runner as usize);
-    let on_desktop = crate::desktop::program_started(&runner.state, &runner.lock, path.rsplit('\\').next().unwrap_or(path));
+    let on_desktop = crate::desktop::program_started(&runner.state, &runner.lock, path.rsplit('\\').next().unwrap_or(path), command_line);
     // In the subsystem (until program code runs).
     let hold = otw_vm::kernel::lock::Hold::new(&runner.lock);
     // Its memory, its thread block.

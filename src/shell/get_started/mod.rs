@@ -16,8 +16,10 @@
 //! shell never waits for it: without a network the window says so and
 //! offers Retry.
 //!
-//! The window ([`window`]) is on top of the other windows, as Task
-//! Manager is. Closing it (Skip) leaves what was asked for installing.
+//! The window ([`window`]) is one among the others, as Settings is: with
+//! a button on the taskbar, under whatever is used after it (#2487). It
+//! takes the keyboard when it opens, never later by itself. Closing it
+//! (Skip, Esc) leaves what was asked for installing.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -37,7 +39,7 @@ use std::time::{Duration, Instant};
 use super::dock::pins;
 use super::launch::LaunchRequest;
 use super::volume::{self, path_text, Volume};
-use super::{Button, Key, Mods, PointerOutcome, Shell};
+use super::{Button, Focus, Key, Mods, Shell, ShellWindow};
 use crate::win32::registry;
 use crate::win32::security::{self, Token};
 use crate::win32::user::Painter;
@@ -68,7 +70,20 @@ pub fn set_shown(hkcu: &str) {
 /// its status file `status` (a `C:\` path, in quotes: a user's name may
 /// have a space).
 pub fn arguments(status: &str, run: u64, job: &str) -> String {
-    format!("--starter \"{status}\" {run} {job}")
+    format!("{HELPER_ARGUMENT} \"{status}\" {run} {job}")
+}
+
+/// What makes the App Center the helper (`app_center::starter::ARG`).
+const HELPER_ARGUMENT: &str = "--starter";
+
+/// Whether `command_line` starts the helper: it has no window, so its
+/// start takes the keyboard from nothing and its end gives it to nothing
+/// (the desktop runs it in the background, #2487).
+pub fn is_helper(command_line: &str) -> bool {
+    let Some((program, arguments)) = command_line.trim_start().split_once(".exe") else { return false };
+    let name = program.rsplit(['\\', '"']).next().unwrap_or(program);
+    let argument = arguments.trim_start_matches('"').split_whitespace().next();
+    pins::APP_CENTER.rsplit('\\').next().and_then(|n| n.strip_suffix(".exe")).is_some_and(|n| n.eq_ignore_ascii_case(name)) && argument == Some(HELPER_ARGUMENT)
 }
 
 /// The App Center's helper as the shell runs it: started as the user's
@@ -112,8 +127,6 @@ impl model::Helper for ShellHelper<'_> {
 /// Get started's state in the shell.
 pub struct State {
     pub window: Option<Window>,
-    /// It has the keyboard.
-    pub focus: bool,
     /// What it shows; installs asked for go on while the window is closed.
     pub model: Model,
     /// When the helper's status file was last read.
@@ -122,7 +135,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { window: None, focus: false, model: Model::new(picks::PICKS), read: None }
+        Self { window: None, model: Model::new(picks::PICKS), read: None }
     }
 }
 
@@ -135,7 +148,7 @@ impl Shell {
     /// Whether it has the keyboard (not under the shell's other windows
     /// on top, when one of them took it since).
     pub fn get_started_focused(&self) -> bool {
-        self.get_started.focus && self.get_started.window.is_some() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused()
+        self.window_in_use() == Some(ShellWindow::GetStarted) && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused()
     }
 
     /// Open Get started (or bring it back): it takes the keyboard, and
@@ -146,23 +159,23 @@ impl Shell {
         }
         self.menu = None;
         self.commit_rename();
-        self.taskmgr_focus = false;
-        self.screenshots.markup_focus = false;
-        self.viewer.focus = false;
-        self.get_started.focus = true;
+        self.use_window(ShellWindow::GetStarted);
         let mut helper = ShellHelper::new(self.volume.as_ref(), &mut self.task_launches, self.user.as_ref());
         self.get_started.model.ask(&mut helper, crate::shell::now());
     }
 
     pub(super) fn close_get_started(&mut self) {
-        let had_keyboard = self.get_started_focused();
         self.get_started.window = None;
-        self.get_started.focus = false;
-        self.shell_window_closed(had_keyboard);
+        if self.focus == Focus::GetStarted {
+            self.leave_shell_window();
+        }
     }
 
     /// A user logged on: the window shows by itself the first time, where
-    /// there are accounts and the App Center is installed.
+    /// there are accounts and the App Center is installed. It takes the
+    /// keyboard: the desktop comes up in this same step, so there is no
+    /// window of the user's yet to take it from; one opened later has it
+    /// from then on.
     pub(super) fn get_started_logged_on(&mut self) {
         let Some(user) = self.user.as_ref().filter(|u| !u.is_legacy()) else { return };
         let hkcu = user.hkcu().join("\\");
@@ -195,25 +208,14 @@ impl Shell {
         state.model.tick(&mut helper, now) && state.window.is_some()
     }
 
-    /// A press over Get started (it is on top of the shell's other
-    /// windows): None when it is not there, and it no longer has the
-    /// keyboard.
-    pub(super) fn get_started_down(&mut self, x: i32, y: i32, button: Button) -> Option<PointerOutcome> {
-        if !self.get_started.window.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
-            self.get_started.focus = false;
-            return None;
-        }
-        self.get_started.focus = true;
-        self.taskmgr_focus = false;
-        self.screenshots.markup_focus = false;
-        self.viewer.focus = false;
-        self.commit_rename();
-        if button == Button::Left {
-            let state = &mut self.get_started;
-            let outcome = state.window.as_mut().expect("open").click(x, y, &state.model);
+    /// A press in the window: it is the one in use.
+    pub(super) fn get_started_down(&mut self, x: i32, y: i32, button: Button) {
+        self.use_window(ShellWindow::GetStarted);
+        let state = &mut self.get_started;
+        if let (Some(window), Button::Left) = (state.window.as_mut(), button) {
+            let outcome = window.click(x, y, &state.model);
             self.get_started_outcome(outcome);
         }
-        Some(PointerOutcome::Handled)
     }
 
     /// A key while Get started has the keyboard.

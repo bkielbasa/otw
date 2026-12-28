@@ -1162,13 +1162,13 @@ impl Shell {
     }
 
     /// Whether a window of the shell's that is on top of the programs'
-    /// (the viewer, the markup window, Task Manager) is at (x, y): the
-    /// wheel there is the shell's.
+    /// (the viewer, the markup window, Task Manager; Get started while it
+    /// is in use) is at (x, y): the wheel there is the shell's.
     pub fn top_window_at(&self, x: i32, y: i32) -> bool {
         self.viewer.window.as_ref().is_some_and(|v| v.rect.contains(x, y))
             || self.screenshots.markup.as_ref().is_some_and(|e| e.rect.contains(x, y))
             || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y))
-            || self.get_started.window.as_ref().is_some_and(|w| w.rect.contains(x, y))
+            || self.shell_window_at(x, y, true) == Some(super::ShellWindow::GetStarted)
             || self.grid.as_ref().is_some_and(|g| g.layout.rect.contains(x, y))
     }
 

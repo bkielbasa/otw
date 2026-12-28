@@ -315,6 +315,8 @@ mod dialog_under;
 mod drag_and_drop;
 #[path = "../get_started/shell_tests.rs"]
 mod get_started_page;
+#[path = "../get_started/order_tests.rs"]
+mod get_started_order;
 mod install_otw;
 mod logon_startup;
 mod menu_grid;

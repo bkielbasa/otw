@@ -353,14 +353,18 @@ enum Focus {
     Explorer,
     /// The Settings window.
     Settings,
+    /// The Get started window (#2439).
+    GetStarted,
     Program,
 }
 
-/// One of the shell's own windows.
+/// One of the shell's own windows among the programs' (not on top of
+/// them, as Task Manager is).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShellWindow {
     Explorer,
     Settings,
+    GetStarted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -608,9 +612,12 @@ pub struct Shell {
     desktop_selected: Option<usize>,
     explorer: Option<Explorer>,
     focus: Focus,
-    /// Of the shell's two windows, the Settings window was used last: it
-    /// is over the folder window when neither is in use.
-    settings_over_explorer: bool,
+    /// The shell's windows in the order they were used, the last first:
+    /// how they are stacked under the programs' when none is in use.
+    stacked: [ShellWindow; 3],
+    /// The shell's window that was in use when the one in use now came
+    /// over it (#2487, `leave_shell_window`).
+    under: Option<ShellWindow>,
     /// The shell's window in use (the folder window, Settings) took the
     /// keyboard from a program's window, which gets it back when that
     /// window closes or is minimized (#1812).
@@ -1058,7 +1065,8 @@ impl Shell {
             desktop_selected: None,
             explorer: None,
             focus: Focus::Desktop,
-            settings_over_explorer: true,
+            stacked: [ShellWindow::Settings, ShellWindow::Explorer, ShellWindow::GetStarted],
+            under: None,
             over_program: false,
             handoff: None,
             hand_on: false,
@@ -1211,7 +1219,8 @@ impl Shell {
     /// Whether a program the user asked to start waits for
     /// [`Shell::take_launch`].
     pub fn launch_pending(&self) -> bool {
-        self.launch.is_some() || !self.task_launches.is_empty()
+        // (Not Get started's helper, which has no window: #2487.)
+        self.launch.is_some() || self.task_launches.iter().any(|r| !get_started::is_helper(&launch::command_line(&r.name, &r.arguments)))
     }
 
     /// The next program the user asked to start.
@@ -1251,27 +1260,65 @@ impl Shell {
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
         self.viewer.focus = false;
-        self.get_started.focus = false;
     }
 
     /// The Settings window is the one in use: in front, with the keyboard.
     pub(super) fn focus_settings(&mut self) {
+        self.use_window(ShellWindow::Settings);
+    }
+
+    /// `window` is the one in use: in front, with the keyboard.
+    fn use_window(&mut self, window: ShellWindow) {
         self.note_over_program();
+        if self.window_in_use() != Some(window) {
+            self.under = self.window_in_use();
+        }
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
         self.viewer.focus = false;
-        self.get_started.focus = false;
-        self.focus = Focus::Settings;
-        self.settings_over_explorer = true;
+        self.focus = match window {
+            ShellWindow::Explorer => Focus::Explorer,
+            ShellWindow::Settings => Focus::Settings,
+            ShellWindow::GetStarted => Focus::GetStarted,
+        };
+        self.stacked.sort_by_key(|&w| w != window);
+    }
+
+    /// Where one of the shell's windows is on the screen, when it shows.
+    fn window_rect(&self, window: ShellWindow) -> Option<Rect> {
+        match window {
+            ShellWindow::Explorer => self.explorer.as_ref().filter(|e| !e.minimized).map(|e| e.rect),
+            ShellWindow::Settings => self.settings.as_ref().map(|w| w.rect),
+            ShellWindow::GetStarted => self.get_started.window.as_ref().map(|w| w.rect),
+        }
+    }
+
+    /// The shell's window in use: over the programs' windows, the others
+    /// of the shell's under them.
+    fn window_in_use(&self) -> Option<ShellWindow> {
+        let window = match self.focus {
+            Focus::Explorer => ShellWindow::Explorer,
+            Focus::Settings => ShellWindow::Settings,
+            Focus::GetStarted => ShellWindow::GetStarted,
+            Focus::Desktop | Focus::Program => return None,
+        };
+        self.window_rect(window).map(|_| window)
+    }
+
+    /// The shell's windows, the front one first.
+    fn front_first(&self) -> [ShellWindow; 3] {
+        let (mut windows, in_use) = (self.stacked, self.window_in_use());
+        windows.sort_by_key(|&w| Some(w) != in_use);
+        windows
     }
 
     /// Whether the shell's window coming into use takes the keyboard from
     /// a program's window (or from the shell's other window, which keeps
     /// what that one took).
     fn note_over_program(&mut self) {
-        let program_in_use = self.focus == Focus::Program && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && !self.get_started_focused() && !self.dialog_up();
+        let program_in_use = self.focus == Focus::Program && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && !self.dialog_up();
         self.over_program = match self.focus {
-            Focus::Explorer | Focus::Settings => self.over_program,
+            Focus::Explorer | Focus::Settings | Focus::GetStarted => self.over_program,
             _ => program_in_use,
         };
     }
@@ -1280,13 +1327,27 @@ impl Shell {
     /// was minimized: as on Windows, where the window active before it
     /// becomes active again (#1812), the program's window it took the
     /// keyboard from gets it back, unless the shell's other window shows;
-    /// otherwise the desktop (or the folder window) takes it.
+    /// otherwise the desktop (or the folder window) takes it. Get started
+    /// closed over another of the shell's windows, or another over it,
+    /// gives it back to that one (#2487).
     fn leave_shell_window(&mut self) {
+        // (Another of the shell's windows is in use, and stays so.)
+        if self.window_in_use().is_some() {
+            return;
+        }
         let other_shows = match self.focus {
             Focus::Explorer => self.settings.is_some(),
             Focus::Settings => self.explorer_visible(),
-            _ => true,
+            Focus::GetStarted => false,
+            Focus::Desktop | Focus::Program => true,
         };
+        let get_started = self.focus == Focus::GetStarted;
+        if matches!(self.focus, Focus::Explorer | Focus::Settings | Focus::GetStarted) {
+            let under = self.under.take().filter(|&w| (get_started || w == ShellWindow::GetStarted) && self.window_rect(w).is_some());
+            if let Some(window) = under {
+                return self.use_window(window);
+            }
+        }
         if other_shows {
             // (Which keeps what it took.)
             self.focus_desktop();
@@ -1307,7 +1368,8 @@ impl Shell {
     /// Settings (not in use) under them: the program's window it was
     /// opened over, else the top window of the desktop's Z order that can
     /// be activated, whichever program's (opened from the desktop over it,
-    /// #1846), else Settings when it shows, else the desktop.
+    /// #1846), else Settings or Get started when it shows, else the
+    /// desktop.
     fn minimize_shell_window(&mut self) {
         if self.focus != Focus::Explorer {
             return;
@@ -1318,44 +1380,29 @@ impl Shell {
         } else if let Some(window) = crate::win32::zorder::top_window() {
             self.focus = Focus::Program;
             self.handoff = Some(window);
-        } else if self.settings.is_some() {
-            self.focus_settings();
+        } else if let Some(window) = self.front_shown() {
+            self.use_window(window);
         } else {
             self.focus_desktop();
         }
     }
 
+    /// The front one of the shell's windows that show.
+    fn front_shown(&self) -> Option<ShellWindow> {
+        self.front_first().into_iter().find(|&w| self.window_rect(w).is_some())
+    }
+
     /// The folder window is the one in use.
     fn focus_explorer(&mut self) {
-        self.note_over_program();
-        self.taskmgr_focus = false;
-        self.screenshots.markup_focus = false;
-        self.viewer.focus = false;
-        self.get_started.focus = false;
-        self.focus = Focus::Explorer;
-        self.settings_over_explorer = false;
+        self.use_window(ShellWindow::Explorer);
     }
 
     /// Which of the shell's windows is at a point, as they are stacked:
     /// the one in use over the programs' windows (`program_hit`: one is
-    /// there), the other under them, the one used last over the other.
+    /// there), the others under them, the one used last over the others.
     fn shell_window_at(&self, x: i32, y: i32, program_hit: bool) -> Option<ShellWindow> {
-        let settings = self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y));
-        let explorer = self.in_explorer(x, y);
-        match self.focus {
-            Focus::Settings if settings => return Some(ShellWindow::Settings),
-            Focus::Explorer if explorer => return Some(ShellWindow::Explorer),
-            _ => {}
-        }
-        if program_hit {
-            return None;
-        }
-        let stacked = if self.settings_over_explorer {
-            [(settings, ShellWindow::Settings), (explorer, ShellWindow::Explorer)]
-        } else {
-            [(explorer, ShellWindow::Explorer), (settings, ShellWindow::Settings)]
-        };
-        stacked.into_iter().find(|&(hit, _)| hit).map(|(_, window)| window)
+        let window = self.front_first().into_iter().find(|&w| self.window_rect(w).is_some_and(|r| r.contains(x, y)))?;
+        (!program_hit || self.window_in_use() == Some(window)).then_some(window)
     }
 
     /// The desktop (or the folder window) takes the keyboard focus, e.g.
@@ -1390,7 +1437,10 @@ impl Shell {
     pub fn program_exited(&mut self, error: Option<String>) {
         // (No program's window is left to get the keyboard back.)
         self.over_program = false;
-        if self.focus == Focus::Program {
+        if self.focus == Focus::Program && self.front_shown() == Some(ShellWindow::GetStarted) {
+            // (The window in front now, as after its installers.)
+            self.focus = Focus::GetStarted;
+        } else if self.focus == Focus::Program {
             self.focus = if self.explorer.is_some() {
                 Focus::Explorer
             } else {
@@ -1431,7 +1481,7 @@ impl Shell {
     /// Whether something of the shell's is in use under those screens
     /// (`has_focus` without them).
     fn in_use_under_screens(&self) -> bool {
-        self.focus != Focus::Program || self.dialog_up() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused() || self.get_started_focused()
+        self.focus != Focus::Program || self.dialog_up() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
     }
 
     /// Whether the shell has the keyboard only for a dialog over the
@@ -1448,8 +1498,8 @@ impl Shell {
     /// (#2093). Else it stayed inactive with no window of its own taking
     /// the keys, and Ctrl+T or Alt+F4 reached nothing.
     pub fn dialog_over_program(&self) -> bool {
-        let plain = self.elevation.is_none() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && !self.get_started_focused();
-        let window_over = self.over_program && matches!(self.focus, Focus::Explorer | Focus::Settings);
+        let plain = self.elevation.is_none() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused();
+        let window_over = self.over_program && matches!(self.focus, Focus::Explorer | Focus::Settings | Focus::GetStarted);
         let over = plain && ((self.dialog_up() && self.focus == Focus::Program) || window_over);
         over || (self.screen_over_session() && !self.in_use_under_screens())
     }
@@ -1467,7 +1517,7 @@ impl Shell {
     pub fn wants_keyboard(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog_up() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.clip_open() || self.overflow_open()
             // The screenshot overlay, coming or up; the markup window.
-            || self.capture_has_keyboard() || self.markup_focused() || self.viewer_focused() || self.get_started_focused()
+            || self.capture_has_keyboard() || self.markup_focused() || self.viewer_focused()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()

@@ -254,10 +254,6 @@ impl Shell {
         if let Some(outcome) = self.overflow_down(x, y, button) {
             return outcome;
         }
-        // Get started (#2439), over the shell's other windows on top.
-        if let Some(outcome) = self.get_started_down(x, y, button) {
-            return outcome;
-        }
         // The picture viewer (#616), the markup window (#615) and Task
         // Manager are on top of the other windows (the one used last in
         // front).
@@ -296,6 +292,10 @@ impl Shell {
                     return PointerOutcome::Handled;
                 }
                 self.explorer_down(x, y, button);
+                return PointerOutcome::Handled;
+            }
+            Some(ShellWindow::GetStarted) => {
+                self.get_started_down(x, y, button);
                 return PointerOutcome::Handled;
             }
             None => {}
@@ -626,12 +626,13 @@ impl Shell {
             return Some(Shape::Arrow);
         }
         let border = |target| self.resize_hit(target, x, y).and_then(Shape::for_hit_test).unwrap_or(Shape::Arrow);
-        if y >= self.screen.1 - taskbar_height() || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y)) || self.get_started.window.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
+        if y >= self.screen.1 - taskbar_height() || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
             return Some(Shape::Arrow);
         }
         match self.shell_window_at(x, y, program_hit) {
             Some(ShellWindow::Settings) => return Some(border(Resizable::Settings)),
             Some(ShellWindow::Explorer) => return Some(border(Resizable::Explorer)),
+            Some(ShellWindow::GetStarted) => return Some(Shape::Arrow),
             None => {}
         }
         if program_hit {
