@@ -48,6 +48,12 @@ pub struct CrtTables {
     pub strtok: u32,
 }
 
+/// Where `strtok` keeps the place it goes on from (a 32-bit MSVCRT's
+/// `_mbstok` keeps its own there too, #2425).
+pub(crate) fn strtok_place(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
+    tables(ctx, memory).strtok
+}
+
 fn tables(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> CrtTables {
     let existing = ctx.shared.borrow().crt_tables;
     if existing.pctype != 0 {
@@ -517,8 +523,11 @@ pub fn dispatch(
             }
             let text = read_cstr(memory, start);
             let delims = read_cstr(memory, args[1]);
+            // (The place stays at the text's end once it is used up: a
+            // 32-bit MSVCRT's `_mbstok` goes on from the same place,
+            // #2425.)
             let Some(begin) = text.iter().position(|b| !delims.contains(b)) else {
-                let _ = memory.write_u32(t.strtok, 0);
+                let _ = memory.write_u32(t.strtok, start + text.len() as u32);
                 return cdecl(0);
             };
             let end = text[begin..]
@@ -531,7 +540,7 @@ pub fn dispatch(
                     let _ = memory.write_u32(t.strtok, start + end as u32 + 1);
                 }
                 None => {
-                    let _ = memory.write_u32(t.strtok, 0);
+                    let _ = memory.write_u32(t.strtok, start + text.len() as u32);
                 }
             }
             cdecl(start + begin as u32)

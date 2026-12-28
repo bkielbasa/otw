@@ -142,6 +142,9 @@ mod complex2399_tests;
 mod mbstok;
 #[cfg(test)]
 mod mbstok2401_tests;
+// A 32-bit MSVCRT's _mbstok (#2425).
+#[cfg(test)]
+mod mbstok2425_tests;
 // The invalid-parameter handler (#2424).
 pub(crate) mod invalid;
 mod invalid_rules;

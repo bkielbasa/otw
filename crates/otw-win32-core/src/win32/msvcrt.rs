@@ -23,6 +23,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::{
+        eh,
         memory::{ApiOutcome, GuestMemory},
         pe::ImportName,
         syscall::{DataImport, Native},
@@ -214,6 +215,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
         // which the import's code put on the stack).
         return ucrt::member_call(ctx, memory, text, &wide_args);
     }
+    if text == "_mbstok" {
+        return mbstok(ctx, memory, args);
+    }
     let outcome = if let Some(length) = arg_count(text).and_then(|_| ucrt::runtime::msvcrt_length(ctx, memory, text, &wide_args)) {
         Some(ApiOutcome::cdecl(length as u32))
     } else if ucrt::fpenv::is(text) {
@@ -243,6 +247,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     ucrt::sync_pioinfo(ctx, memory);
     // cdecl: the caller removes the arguments.
     Some(ApiOutcome { arg_count: 0, ..outcome })
+}
+
+/// A 32-bit MSVCRT's `_mbstok(text, delimiters)` (#2425, fp2385.c's
+/// `mbstok` section, testdata/mbstok2425-windows.txt): it goes on from
+/// the place `strtok` keeps, so the two take turns on one text, and it
+/// reads what it is given without a look: no delimiters, or no text
+/// with nothing kept yet, is an access violation (the UCRT and a 64-bit
+/// MSVCRT answer NULL with EINVAL and keep a place of `_mbstok`'s own).
+fn mbstok(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<ApiOutcome> {
+    let (text, delimiters) = (args.first().copied().unwrap_or(0), args.get(1).copied().unwrap_or(0));
+    let place = super::crt::strtok_place(ctx, memory);
+    if mbstok_faults(text, delimiters, memory.read_u32(place).unwrap_or(0)) {
+        // (Reading address 0; cdecl: the caller removes the arguments.)
+        return Some(eh::raise(memory, eh::STATUS_ACCESS_VIOLATION, 0, &[0, 0], 0));
+    }
+    let outcome = ucrt::x86::call(ctx, memory, "_mbstok_s", &[text, delimiters, place])?;
+    Some(ApiOutcome { arg_count: 0, ..outcome })
+}
+
+/// Whether that `_mbstok` reads through a NULL pointer.
+fn mbstok_faults(text: u32, delimiters: u32, kept: u32) -> bool {
+    delimiters == 0 || (text == 0 && kept == 0)
 }
 
 /// The printf functions that take a locale (#796): their values after

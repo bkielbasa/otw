@@ -174,9 +174,10 @@ fn nothing_to_go_on_from_is_an_invalid_parameter() {
         let line = WINDOWS.lines().find(|line| line.contains(what)).unwrap_or_else(|| panic!("no line {what}"));
         line.rsplit_once(": ").unwrap().1.split(" invalid=").next().unwrap().to_string()
     };
-    // (The 32-bit MSVCRT faults on the two _mbstok ones; OTW's answers
-    // as the others do.)
+    // (The 32-bit MSVCRT faults on the two _mbstok ones:
+    // mbstok2425_tests.rs.)
     for mut p in programs() {
+        let faults = p.msvcrt && !p.wide;
         let check = |p: &mut Program, what: &str, name: &str, args: &[u64]| {
             let at = super::errno_block(&p.ctx, &mut p.m);
             p.m.write_u32(at, 0).unwrap();
@@ -184,21 +185,25 @@ fn nothing_to_go_on_from_is_an_invalid_parameter() {
             let found = if found == 0 { "NULL".to_string() } else { format!("{found:#x}") };
             assert_eq!(format!("{found} errno={}", p.errno()), said(what), "{what}");
         };
-        check(&mut p, "_mbstok(NULL, \",\") first of all", "_mbstok", &[0, DELIMITERS]);
+        if !faults {
+            check(&mut p, "_mbstok(NULL, \",\") first of all", "_mbstok", &[0, DELIMITERS]);
+        }
         p.text(TEXT, b"a,b");
         p.text(DELIMITERS, b",");
         p.m.write_bytes_at(CONTEXT, &[0; 8]).unwrap();
         check(&mut p, "_mbstok_s(NULL, \",\", &NULL)", "_mbstok_s", &[0, DELIMITERS, CONTEXT]);
         check(&mut p, "_mbstok_s(text, NULL, &context)", "_mbstok_s", &[TEXT, 0, CONTEXT]);
         check(&mut p, "_mbstok_s(text, \",\", NULL)", "_mbstok_s", &[TEXT, DELIMITERS, 0]);
-        check(&mut p, "_mbstok(text, NULL)", "_mbstok", &[TEXT, 0]);
+        if !faults {
+            check(&mut p, "_mbstok(text, NULL)", "_mbstok", &[TEXT, 0]);
+        }
         check(&mut p, "_mbstok_s_l(NULL, \",\", &NULL, NULL)", "_mbstok_s_l", &[0, DELIMITERS, CONTEXT, 0]);
         assert_eq!(p.m.read_bytes_at(TEXT, 4).unwrap(), b"a,b\0", "the text is not touched");
     }
 }
 
 /// `_mbstok` keeps its own place, not strtok's (the UCRT's line; a
-/// 32-bit MSVCRT shares them, which OTW's does not).
+/// 32-bit MSVCRT shares them: mbstok2425_tests.rs).
 #[test]
 fn mbstok_s_place_is_not_strtok_s() {
     let said = |what: &str| WINDOWS.lines().find(|line| line.contains(what)).unwrap().rsplit_once(": ").unwrap().1;

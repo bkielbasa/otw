@@ -1,0 +1,18 @@
+# Windows Server 2025, scripts/windows-oracle/fp2385.c, section mbstok, GitHub Actions run 52294352853 (workflow inv2424.yml): msvcrt.dll's lines about _mbstok's place and its NULL arguments (#2425).
+# WIDTH, then the probe's line. "nothing ... fault=c0000005": the call raised an access violation. (Server 2022 printed the same lines.)
+x86 mbstok msvcrt.dll _mbstok(NULL, ",") first of all: nothing errno=0 invalid=0 fault=c0000005
+x86 mbstok msvcrt.dll strtok("a b c"), _mbstok("x y z"), strtok(NULL): y
+x86 mbstok msvcrt.dll then _mbstok(NULL): z
+x86 mbstok msvcrt.dll _mbstok_s(NULL, ",", &NULL): NULL errno=22 invalid=0 fault=0
+x86 mbstok msvcrt.dll _mbstok_s(text, NULL, &context): NULL errno=22 invalid=0 fault=0
+x86 mbstok msvcrt.dll _mbstok_s(text, ",", NULL): NULL errno=22 invalid=0 fault=0
+x86 mbstok msvcrt.dll _mbstok(text, NULL): nothing errno=0 invalid=0 fault=c0000005
+x86 mbstok msvcrt.dll _mbstok_s_l(NULL, ",", &NULL, NULL): NULL errno=22 invalid=0 fault=0
+x64 mbstok msvcrt.dll _mbstok(NULL, ",") first of all: NULL errno=22 invalid=0 fault=0
+x64 mbstok msvcrt.dll strtok("a b c"), _mbstok("x y z"), strtok(NULL): b
+x64 mbstok msvcrt.dll then _mbstok(NULL): y
+x64 mbstok msvcrt.dll _mbstok_s(NULL, ",", &NULL): NULL errno=22 invalid=0 fault=0
+x64 mbstok msvcrt.dll _mbstok_s(text, NULL, &context): NULL errno=22 invalid=0 fault=0
+x64 mbstok msvcrt.dll _mbstok_s(text, ",", NULL): NULL errno=22 invalid=0 fault=0
+x64 mbstok msvcrt.dll _mbstok(text, NULL): NULL errno=22 invalid=0 fault=0
+x64 mbstok msvcrt.dll _mbstok_s_l(NULL, ",", &NULL, NULL): NULL errno=22 invalid=0 fault=0
