@@ -6494,6 +6494,8 @@
 301 ExtractIconExA
 302 ExtractIconExW
 303 ExtractIconW
+304 FindExecutableA
+305 FindExecutableW
 307 GetCurrentProcessExplicitAppUserModelID
 318 SHAddToRecentDocs
 319 SHAppBarMessage
@@ -9060,6 +9062,8 @@
 202 ExtractIconExA
 203 ExtractIconExW
 204 ExtractIconW
+207 FindExecutableA
+208 FindExecutableW
 278 ILAppendID
 279 ILClone
 280 ILCloneFirst
