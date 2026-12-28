@@ -702,12 +702,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if std::env::var_os("OTW_TRACE_EMBED").is_some() {
                 eprintln!("[layered] SetLayeredWindowAttributes {:#x} key {:#x} alpha {} flags {:#x}", args[0], args[1], args[2], args[3]);
             }
+            // (A window without the style, or flags that are not LWA_*:
+            // refused, #2393.)
+            if not_layered(ctx, args[0]) || args[3] & !3 != 0 && ctx.shared.borrow().gui.window(args[0]).is_some() {
+                set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+                return ok(0);
+            }
             let layering = crate::win32::see_through::Layering::attributes(args[1], args[2] as u8, args[3]);
             // (The first for a window made layered: now it shows, erased
             // and painted anew, #2120: RDW_INVALIDATE | RDW_ERASE |
             // RDW_ALLCHILDREN | RDW_FRAME.)
             let first = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| w.ex_style & crate::win32::see_through::WS_EX_LAYERED != 0 && w.layering.is_none());
             let set = set_layering(ctx, memory, args[0], layering);
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(args[0]) {
+                window.layered_attributes.set(args[1], args[2] as u8, args[3]);
+            }
             if first && set != 0 {
                 call(ctx, memory, "USER32.dll", "RedrawWindow", &[args[0], 0, 0, 0x485]);
             }
@@ -734,6 +743,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (window, screen DC, &position, &size, source DC, &source point,
         // colour key, &blend, flags)
         // (The POINTs, the SIZE and the BLENDFUNCTION whole.)
+        // (ULW_EX_NORESIZE is UpdateLayeredWindowIndirect's alone, #2393.)
+        "UpdateLayeredWindow" if args[8] & ULW_EX_NORESIZE != 0 && ctx.shared.borrow().gui.window(args[0]).is_some() => {
+            set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+            ok(0)
+        }
         "UpdateLayeredWindow" => ok(update_layered(ctx, memory, &Layered {
             window: args[0],
             position: whole(2),
@@ -757,10 +771,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         // (window, &colour key, &alpha, &flags): what
-        // SetLayeredWindowAttributes set (none: no key, opaque).
+        // SetLayeredWindowAttributes set. FALSE and the outs untouched for
+        // a window without the style (ERROR_INVALID_PARAMETER) and for one
+        // with no attributes, never given any or given a picture (the last
+        // error left): #2393.
         "GetLayeredWindowAttributes" => {
-            let layering = ctx.shared.borrow().gui.window(args[0]).and_then(|w| w.layering).filter(|l| l.flags != 0);
-            let (key, alpha, flags) = layering.map_or((0, 255, 0), |l| (l.key.map_or(0, crate::win32::gfx::rgb_to_colorref), l.alpha, l.flags));
+            if not_layered(ctx, args[0]) {
+                set_error(ctx, 87);
+                return ok(0);
+            }
+            let attributes = ctx.shared.borrow().gui.window(args[0]).map(|w| w.layered_attributes);
+            let (key, alpha, flags) = match attributes {
+                Some(a) => match a.flags {
+                    Some(flags) => (a.key, a.alpha, flags),
+                    None => return ok(0),
+                },
+                // (Another process's window: no key, opaque.)
+                None => (0, 255, 0),
+            };
             if whole(1) != 0 {
                 let _ = memory.write_u32_at(whole(1), key);
             }
@@ -1617,8 +1645,9 @@ impl Layered {
             None => 0,
         };
         let cb = info.get(0..4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))?;
-        // (Windows takes the size without the dirty rectangle too.)
-        if cb != size && cb != size - word as u32 {
+        // (Exactly: one without the dirty rectangle is refused too, #2393,
+        // msg2392.c `ULWI(size-8`.)
+        if cb != size {
             return None;
         }
         Some(Self { window, position: pointer(2), size: pointer(3), source: at(4), source_point: pointer(5), key: at(6), blend: pointer(7), flags: at(8) })
@@ -1629,6 +1658,35 @@ impl Layered {
     fn position_flags(&self) -> u32 {
         0x4 | 0x10 | if self.position == 0 { 0x2 } else { 0 } | if self.size == 0 { 0x1 } else { 0 }
     }
+}
+
+/// UpdateLayeredWindowIndirect's flag: fail where the size would change.
+const ULW_EX_NORESIZE: u32 = 0x8;
+
+/// Whether `hwnd` is a window of this process without WS_EX_LAYERED.
+fn not_layered(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.ex_style & crate::win32::see_through::WS_EX_LAYERED == 0)
+}
+
+/// Why Windows refuses this UpdateLayeredWindow of a window of this
+/// process, as the last error it leaves (#2393: Windows Server 2025 and
+/// 2022, msg2392.c `layered`, run 52407766471): no WS_EX_LAYERED, flags
+/// it does not know or a negative size, ERROR_INVALID_PARAMETER; a picture
+/// with no width or height, or another size with ULW_EX_NORESIZE,
+/// ERROR_GEN_FAILURE. `size`: the one given.
+fn refused_picture(ctx: &ApiContext, layered: &Layered, size: Option<(u32, u32)>) -> Option<u32> {
+    let shared = ctx.shared.borrow();
+    let window = shared.gui.window(layered.window)?;
+    if window.ex_style & crate::win32::see_through::WS_EX_LAYERED == 0 || layered.flags & !0xF != 0 {
+        return Some(87);
+    }
+    let (width, height) = size?;
+    if (width as i32) < 0 || (height as i32) < 0 {
+        return Some(87);
+    }
+    let resized = (width as i32, height as i32) != (window.width, window.height);
+    let empty = layered.source != 0 && (width == 0 || height == 0);
+    (empty || (layered.flags & ULW_EX_NORESIZE != 0 && resized)).then_some(31)
 }
 
 /// Keep how layered window `hwnd` is composed (#288): its surface keeps
@@ -1661,14 +1719,22 @@ fn update_layered(ctx: &ApiContext, memory: &mut dyn GuestMemory, layered: &Laye
         set_error(ctx, 1400); // ERROR_INVALID_WINDOW_HANDLE
         return 0;
     }
+    let pair = |memory: &mut dyn GuestMemory, at: u64| (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
+    let size = (layered.size != 0).then(|| pair(memory, layered.size));
+    if let Some(error) = refused_picture(ctx, layered, size) {
+        set_error(ctx, error);
+        return 0;
+    }
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(layered.window) {
+        window.layered_attributes.flags = None;
+    }
     // BLENDFUNCTION: BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat.
     let blend = if layered.blend != 0 { memory.read_bytes_at(layered.blend, 4).unwrap_or_default() } else { Vec::new() };
     let (constant, format) = (blend.get(2).copied().unwrap_or(255), blend.get(3).copied().unwrap_or(0));
     let layering = crate::win32::see_through::Layering::picture(layered.key, constant, format, layered.flags);
     set_layering(ctx, memory, layered.window, layering);
-    let pair = |memory: &mut dyn GuestMemory, at: u64| (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
     let (x, y) = if layered.position != 0 { pair(memory, layered.position) } else { (0, 0) };
-    let (width, height) = if layered.size != 0 { pair(memory, layered.size) } else { (0, 0) };
+    let (width, height) = size.unwrap_or((0, 0));
     if layered.position != 0 || layered.size != 0 {
         call(ctx, memory, "USER32.dll", "SetWindowPos", &[layered.window, 0, x, y, width, height, layered.position_flags()]);
     }

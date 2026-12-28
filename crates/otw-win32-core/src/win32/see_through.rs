@@ -95,6 +95,49 @@ impl Layering {
     }
 }
 
+/// What GetLayeredWindowAttributes answers of a window with WS_EX_LAYERED
+/// (#2393: Windows Server 2025 and 2022, msg2392.c `layered`, run
+/// 52407766471). The colour key and the alpha are kept until others are
+/// set: a SetLayeredWindowAttributes without LWA_COLORKEY leaves the key,
+/// one without LWA_ALPHA the alpha, and a picture leaves both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Attributes {
+    /// The COLORREF as given, its top byte too.
+    pub key: u32,
+    pub alpha: u8,
+    /// The LWA_* flags last given. None: the window has no attributes,
+    /// never given any or given a picture since (UpdateLayeredWindow).
+    pub flags: Option<u32>,
+}
+
+impl Attributes {
+    /// SetLayeredWindowAttributes(key, alpha, LWA_* flags).
+    pub fn set(&mut self, key: u32, alpha: u8, flags: u32) {
+        if flags & LWA_COLORKEY != 0 {
+            self.key = key;
+        }
+        if flags & LWA_ALPHA != 0 {
+            self.alpha = alpha;
+        }
+        self.flags = Some(flags);
+    }
+
+    /// WS_EX_LAYERED cleared: opaque when it is set again.
+    pub fn style_cleared(&mut self) {
+        (self.alpha, self.flags) = (255, Some(LWA_ALPHA));
+    }
+
+    /// WS_EX_LAYERED set on a window `shown` or hidden: no flags on one
+    /// that never had the style, nothing on a hidden one.
+    pub fn style_set(&mut self, shown: bool) {
+        if !shown {
+            self.flags = None;
+        } else if self.flags.is_none() {
+            self.flags = Some(0);
+        }
+    }
+}
+
 /// How a top-level window is composed over what is behind it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {

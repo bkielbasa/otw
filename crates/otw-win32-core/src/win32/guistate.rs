@@ -122,6 +122,8 @@ pub struct GuestWindow {
     /// What SetLayeredWindowAttributes or UpdateLayeredWindow last asked:
     /// in effect while the window is WS_EX_LAYERED (#288).
     pub layering: Option<see_through::Layering>,
+    /// What GetLayeredWindowAttributes answers (#2393).
+    pub layered_attributes: see_through::Attributes,
     /// DwmExtendFrameIntoClientArea's margins: its client area (or bands
     /// of it) is glass, composed with its pixels' alpha (#288, #338).
     pub glass: Option<see_through::Glass>,

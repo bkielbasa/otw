@@ -188,6 +188,11 @@ pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inde
             if was != now && window.layering.is_some() == was && (was || window.visible) {
                 window.layering = Some(crate::win32::see_through::AS_IT_WAS);
             }
+            match (was, now) {
+                (true, false) => window.layered_attributes.style_cleared(),
+                (false, true) => window.layered_attributes.style_set(window.visible),
+                _ => {}
+            }
             window.ex_style = new;
         }
         window.nc_dirty = true;
