@@ -332,6 +332,11 @@ fn a_32_bit_process_reads_the_64_bit_view_where_its_own_has_nothing() {
     x86.put(NAME, "SOFTWARE\\Old\\App");
     assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), SUCCESS);
     assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Old\\App"));
+    // The old key has a subkey, which goes first (#2279).
+    assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), ACCESS_DENIED);
+    x86.put(NAME, "SOFTWARE\\Old\\App\\Plugins");
+    assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), SUCCESS);
+    x86.put(NAME, "SOFTWARE\\Old\\App");
     assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), SUCCESS);
     assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Old\\App"));
     assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), NOT_FOUND);

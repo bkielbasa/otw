@@ -263,8 +263,13 @@ fn value_data(memory: &mut dyn GuestMemory, kind: u32, va: u64, size: u32, wide:
     data
 }
 
-/// Delete the key at `path` (with everything under it) as `token` may.
-fn delete_key_at(token: &Token, path: &[String]) -> u32 {
+/// Delete the key at `path` as `token` may: with everything under it when
+/// `tree` (RegDeleteTree), else only a key without subkeys (RegDeleteKey;
+/// #2279, as Windows NT, `key2209.c`: ERROR_ACCESS_DENIED and the key
+/// stays). Programs told they run on Windows 95 get the same: most are
+/// NT's too (subsystem 4.0: NSIS, Visual C++ 6), and their uninstallers
+/// must not take a user's keys with them.
+fn delete_key_at(token: &Token, path: &[String], tree: bool) -> u32 {
     let target = match write_target(token, path) {
         Ok(target) => target,
         Err(code) => return code,
@@ -273,6 +278,9 @@ fn delete_key_at(token: &Token, path: &[String]) -> u32 {
         return INVALID_PARAMETER;
     };
     with(|r| {
+        if !tree && r.root.find(&target).is_some_and(|k| !k.subkeys.is_empty()) {
+            return ACCESS_DENIED;
+        }
         let removed = r.root.find_mut(parent).is_some_and(|parent| {
             let before = parent.subkeys.len();
             parent.subkeys.retain(|k| !same_name(&k.name, last));
@@ -459,7 +467,10 @@ pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str
                 }
             }
         }
-        "RegDeleteKey" | "RegDeleteKeyEx" => {
+        // RegDeleteTree(key, subkey) of a named subkey: it and everything
+        // under it.
+        "RegDeleteKey" | "RegDeleteKeyEx" | "RegDeleteTree" if name != "RegDeleteTree" || (w(1) != 0 && !read_name(memory, w(1), wide).is_empty()) => {
+            let tree = name == "RegDeleteTree";
             let path = if name == "RegDeleteKeyEx" {
                 // RegDeleteKeyEx(key, subkey, view, reserved).
                 let mut path = base.clone();
@@ -468,21 +479,18 @@ pub(super) fn call_whole(memory: &mut dyn GuestMemory, token: &Token, name: &str
             } else {
                 sub_path(memory, w(1))
             };
-            let status = delete_key_at(token, &path);
+            let status = delete_key_at(token, &path, tree);
             // A 32-bit program's key from before the 32-bit view was its
             // own is in the 64-bit view.
             match wow64_fallback(&path) {
-                Some(native) if status == NOT_FOUND && x86 => delete_key_at(token, &native),
+                Some(native) if status == NOT_FOUND && x86 => delete_key_at(token, &native, tree),
                 _ => status,
             }
         }
-        // RegDeleteTree(key, subkey): the subkey with everything under it;
-        // without a subkey, everything under the key and its values (the
-        // key stays). Firefox's uninstaller's default browser agent.
+        // RegDeleteTree without a subkey: everything under the key and its
+        // values (the key stays). Firefox's uninstaller's default browser
+        // agent.
         "RegDeleteTree" => {
-            if w(1) != 0 && !read_name(memory, w(1), wide).is_empty() {
-                return call_whole(memory, token, "RegDeleteKey", wide, (args, whole));
-            }
             let status = clear_key_at(token, &base);
             match wow64_fallback(&base) {
                 Some(native) if status == NOT_FOUND && x86 => clear_key_at(token, &native),

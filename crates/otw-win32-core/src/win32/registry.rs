@@ -68,6 +68,8 @@ mod api_tests;
 #[cfg(test)]
 mod views_tests;
 #[cfg(test)]
+mod subkeys_tests;
+#[cfg(test)]
 mod transactions_tests;
 #[cfg(test)]
 mod high_tests;
