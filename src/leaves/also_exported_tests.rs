@@ -257,6 +257,27 @@ fn windows_storages_shell_functions_are_shell32s() {
     }
 }
 
+/// SHELL32's string searches are SHLWAPI's; the error object OLE32 and
+/// combase export is OLEAUT32's; combase's stub buffer methods RPCRT4's.
+#[test]
+fn shell32s_searches_and_ole32s_error_object_are_their_owners() {
+    for (ctx, mut m) in both() {
+        let bits = m.1 * 8;
+        wide(&mut m, OTHER, "Needle in a haystack");
+        wide(&mut m, TEXT, "HAY");
+        assert_eq!(call(&ctx, &mut m, "SHELL32.dll", "StrStrIW", &[OTHER, TEXT]), OTHER + 24, "{bits}-bit");
+        assert_eq!(call(&ctx, &mut m, "SHELL32.dll", "StrStrW", &[OTHER, TEXT]), 0, "{bits}-bit");
+        for dll in ["OLEAUT32.dll", "ole32.dll", "combase.dll"] {
+            let _ = m.write_bytes_at(OUT, &[0; 8]);
+            assert_eq!(call(&ctx, &mut m, dll, "CreateErrorInfo", &[OUT]) as u32, 0, "{dll} ({bits}-bit)");
+            assert_ne!(m.read_bytes_at(OUT, m.1 as usize).unwrap(), vec![0; m.1 as usize], "{dll}'s object ({bits}-bit)");
+        }
+        assert_eq!(host("combase.dll", "CStdStubBuffer_AddRef"), "RPCRT4.dll");
+        assert_eq!(host("combase.dll", "CoCreateInstance"), "OLE32.dll");
+        assert_eq!(count(&ctx, &m, "combase.dll", "CStdStubBuffer_AddRef"), count(&ctx, &m, "rpcrt4.dll", "CStdStubBuffer_AddRef"), "{bits}-bit");
+    }
+}
+
 /// KERNELBASE's functions of USER32 and SHLWAPI are theirs.
 #[test]
 fn kernelbases_functions_of_user32_and_shlwapi_are_theirs() {

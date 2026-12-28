@@ -110,6 +110,17 @@ const ALSO: &[(&str, &str, &[&str])] = &[
         "SHILCreateFromPath", "SHRestricted", "SHSimpleIDListFromPath", "ShellExecuteA", "Shell_GetCachedImageIndex",
         "Shell_GetImageLists", "Shell_MergeMenus",
     ]),
+    // SHLWAPI's string searches SHELL32 exports too; the proxy stub
+    // buffer's methods and the error object combase and OLE32 hold.
+    ("shell32.dll", "SHLWAPI.dll", &["StrStrIA", "StrStrIW", "StrStrW"]),
+    ("combase.dll", "RPCRT4.dll", &[
+        "CStdStubBuffer_AddRef", "CStdStubBuffer_Connect", "CStdStubBuffer_CountRefs",
+        "CStdStubBuffer_DebugServerQueryInterface", "CStdStubBuffer_DebugServerRelease", "CStdStubBuffer_Disconnect",
+        "CStdStubBuffer_Invoke", "CStdStubBuffer_IsIIDSupported", "CStdStubBuffer_QueryInterface",
+        "NdrCStdStubBuffer_Release",
+    ]),
+    ("combase.dll", "OLEAUT32.dll", &["CreateErrorInfo"]),
+    ("ole32.dll", "OLEAUT32.dll", &["CreateErrorInfo"]),
 ];
 
 fn is_set(dll: &str) -> bool {
