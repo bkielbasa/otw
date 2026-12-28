@@ -1,0 +1,417 @@
+# What Windows' NTDLL.DLL answers for the C runtime functions it exports
+# and MSVCP60.DLL for its C functions (#2489):
+# scripts/windows-oracle/ntcrt2489.c, measured on GitHub Actions run
+# 52404746292 (windows-2025 and windows-2022, which agree on every line
+# here).
+#
+# WHERE CALL => ANSWER, WHERE of xn, nn, xp, np: a 64-bit (x) or 32-bit (n)
+# program, ntdll.dll (n) or msvcp60.dll (p). Fields that are as the probe
+# set them up are left out; `errno` is NTDLL's own, `msvcrt` that of
+# MSVCRT.DLL. "1252:" and "932:" are after MSVCRT.DLL's setlocale. Buffers
+# are in hex, the probe's fill ('x') cut from their end.
+#
+# class NAME count= hash=: the characters (0 to FF of a narrow function, 0
+# to FFFF of a wide one) NTDLL answers other than 0 for: how many, and an
+# FNV hash of each one and its answer; the same in both widths and in the
+# locales "C" and ".1252".
+#
+# x87 CALL=ST0 or EDX:EAX: a 32-bit program's compiler helpers in NTDLL.
+xn,nn labs(-5) => ret=5
+xn,nn labs(0x80000000) => ret=-2147483648
+xn,nn _ltoa(-255, buf, 10) => ret=buf+0 buf=2d32353500
+xn,nn _ltoa(-255, buf, 16) => ret=buf+0 buf=666666666666303100
+xn,nn _ltoa(0, buf, 2) => ret=buf+0 buf=3000
+xn,nn _ultoa(-1, buf, 10) => ret=buf+0 buf=3432393439363732393500
+xn,nn _ultoa(35, buf, 36) => ret=buf+0 buf=7a00
+xn,nn _ltow(-255, wbuf, 10) => ret=wbuf+0 wbuf=002d,0032,0035,0035,0000
+xn,nn _ultow(-1, wbuf, 10) => ret=wbuf+0 wbuf=0034,0032,0039,0034,0039,0036,0037,0032,0039,0035,0000
+xn,nn _i64tow(Q(-1234567890123), wbuf, 10) => ret=wbuf+0 wbuf=002d,0031,0032,0033,0034,0035,0036,0037,0038,0039,0030,0031,0032,0033,0000
+xn,nn _i64tow(Q(-1), wbuf, 16) => ret=wbuf+0 wbuf=0066,0066,0066,0066,0066,0066,0066,0066,0066,0066,0066,0066,0066,0066,0066,0066,0000
+xn,nn _ui64tow(Q(-1), wbuf, 10) => ret=wbuf+0 wbuf=0031,0038,0034,0034,0036,0037,0034,0034,0030,0037,0033,0037,0030,0039,0035,0035,0031,0036,0031,0035,0000
+xn,nn _i64toa_s(Q(-1234567890123), buf, Z(32), 10) => ret=0 buf=2d3132333435363738393031323300
+xn,nn _i64toa_s(Q(-5), buf, Z(2), 10) => ret=34 buf=00
+xn,nn _i64toa_s(Q(12345), buf, Z(3), 10) => ret=34 buf=003433
+xn,nn _i64toa_s(Q(5), buf, Z(8), 1) => ret=22 buf=00
+xn,nn _i64toa_s(Q(5), buf, Z(8), 37) => ret=22 buf=00
+xn,nn _i64toa_s(Q(5), buf, Z(0), 10) => ret=22
+xn,nn _i64toa_s(Q(5), NULL, Z(8), 10) => ret=22
+xn,nn _ui64toa_s(Q(-1), buf, Z(32), 10) => ret=0 buf=313834343637343430373337303935353136313500
+xn,nn _ui64toa_s(Q(-1), buf, Z(20), 10) => ret=34 buf=0031363135353930373337303434373634343831
+xn,nn _ui64toa_s(Q(5), NULL, Z(8), 10) => ret=22
+xn,nn _ultoa_s(-1, buf, Z(32), 10) => ret=0 buf=3432393439363732393500
+xn,nn _ultoa_s(-1, buf, Z(10), 10) => ret=34 buf=00393237363934393234
+xn,nn _ultoa_s(5, buf, Z(8), 1) => ret=22 buf=00
+xn,nn _ultoa_s(5, NULL, Z(8), 10) => ret=22
+xn,nn _ltoa_s(-5, buf, Z(2), 10) => ret=34 buf=00
+xn,nn _itow_s(-5, wbuf, Z(2), 10) => ret=34 wbuf=0000
+xn,nn _wtoi64(L" -5000000000x") => ret=-5000000000
+xn,nn _wtoi64(L"99999999999999999999") => ret=9223372036854775807 errno=34
+xn,nn _wtoi64(L"-99999999999999999999") => ret=-9223372036854775808 errno=34
+xn,nn _wtoi64(L"") => ret=0
+xn,nn _wtoi64(L"+7") => ret=7
+xn,nn _wtoi64(L"\t\n 12") => ret=12
+xn,nn _wtoi64(L"0x10") => ret=0
+xn,nn _wtoi64(NULL) => ret=0
+xn,nn _memccpy(buf, "abcd", 99, Z(4)) => ret=buf+3 buf=616263
+xn,nn _memccpy(buf, "abcd", 122, Z(3)) => ret=NULL buf=616263
+xn,nn _memccpy(buf, "abcd", 97, Z(0)) => ret=NULL
+xn,nn memmove_s(buf, Z(8), "abcd", Z(4)) => ret=0 buf=61626364
+xn,nn memmove_s(NULL, Z(0), NULL, Z(0)) => ret=0
+xn,nn memmove_s(buf, Z(4), NULL, Z(0)) => ret=0
+xn,nn memmove_s(buf, Z(2), "abcd", Z(4)) => ret=34
+xn,nn memmove_s(buf, Z(4), NULL, Z(2)) => ret=22
+xn,nn memmove_s(NULL, Z(4), "ab", Z(2)) => ret=22
+xn,nn _strlwr_s(up, Z(5)) => ret=0 up=6162633100
+xn,nn _strlwr_s(up, Z(4)) => ret=22 up=0062433100
+xn,nn _strlwr_s(up, Z(0)) => ret=22 up=0062433100
+xn,nn _strlwr_s(NULL, Z(4)) => ret=22
+xn,nn _strupr_s(up, Z(8)) => ret=0 up=4142433100
+xn,nn _strupr_s(up, Z(4)) => ret=22 up=0062433100
+xn,nn _strupr_s(NULL, Z(4)) => ret=22
+xn,nn _wcslwr_s(wup, Z(8)) => ret=0 wup=0061,0062,0063,0031,0000
+xn,nn _wcslwr_s(wup, Z(4)) => ret=22 wup=0000,0062,0043,0031,0000
+xn,nn _wcslwr_s(NULL, Z(4)) => ret=22
+xn,nn _strset_s(up, Z(5), 122) => ret=0 up=7a7a7a7a00
+xn,nn _strset_s(up, Z(4), 122) => ret=22 up=007a7a3100
+xn,nn _strset_s(up, Z(0), 122) => ret=22
+xn,nn _strset_s(NULL, Z(4), 122) => ret=22
+xn,nn _strnset_s(up, Z(8), 122, Z(2)) => ret=0 up=7a7a433100
+xn,nn _strnset_s(up, Z(8), 122, Z(9)) => ret=0 up=7a7a7a7a00
+xn,nn _strnset_s(up, Z(4), 122, Z(9)) => ret=22 up=007a7a3100
+xn,nn _strnset_s(up, Z(4), 122, Z(2)) => ret=22 up=007a433100
+xn,nn _strnset_s(NULL, Z(0), 122, Z(0)) => ret=0
+xn,nn _strnset_s(NULL, Z(4), 122, Z(1)) => ret=22
+xn,nn _wcsset_s(wup, Z(8), 122) => ret=0 wup=007a,007a,007a,007a,0000
+xn,nn _wcsset_s(wup, Z(4), 122) => ret=22 wup=0000,007a,007a,0031,0000
+xn,nn _wcsset_s(NULL, Z(4), 122) => ret=22
+xn,nn _wcsnset_s(wup, Z(8), 122, Z(2)) => ret=0 wup=007a,007a,0043,0031,0000
+xn,nn _wcsnset_s(wup, Z(4), 122, Z(2)) => ret=22 wup=0000,007a,0043,0031,0000
+xn,nn _wcsnset_s(NULL, Z(0), 122, Z(0)) => ret=0
+xn,nn _wcsnset_s(NULL, Z(4), 122, Z(1)) => ret=22
+xn,nn _splitpath("c:\\dir\\sub\\file.tar.gz", buf, up, str, ja) => ret=void buf=633a00 str=66696c652e74617200 up=5c6469725c7375625c00 ja=2e677a00
+xn,nn _splitpath("d:x/y.z\\", buf, up, str, ja) => ret=void buf=643a00 str=00626300 up=782f792e7a5c00 ja=00
+xn,nn _splitpath(".git", buf, up, str, ja) => ret=void buf=00 str=00626300 up=0062433100 ja=2e67697400
+xn,nn _splitpath("c:\\dir\\file.ext", NULL, NULL, str, NULL) => ret=void str=66696c6500
+xn,nn _splitpath("\\\\srv\\share\\a.b", buf, up, str, ja) => ret=void buf=00 str=61006300 up=5c5c7372765c73686172655c00 ja=2e6200
+xn,nn _splitpath(NULL, buf, up, str, ja) => ret=void buf=00 str=00626300 up=0062433100 ja=00
+xn,nn _wmakepath_s(wbuf, Z(30), L"c", L"dir", L"name", L"ext") => ret=0 wbuf=0063,003a,0064,0069,0072,005c,006e,0061,006d,0065,002e,0065,0078,0074,0000
+xn,nn _wmakepath_s(wbuf, Z(30), NULL, NULL, NULL, NULL) => ret=0 wbuf=0000
+xn,nn _wmakepath_s(wbuf, Z(14), L"c", L"dir", L"name", L"ext") => ret=34 wbuf=0000,003a,0064,0069,0072,005c,006e,0061,006d,0065,002e,0065
+xn,nn _wmakepath_s(wbuf, Z(30), L"c", L"dir/", L"name", L".") => ret=0 wbuf=0063,003a,0064,0069,0072,002f,006e,0061,006d,0065,002e,0000
+xn,nn _wmakepath_s(NULL, Z(8), L"c", NULL, NULL, NULL) => ret=22
+xn,nn _wmakepath_s(wbuf, Z(0), L"c", NULL, NULL, NULL) => ret=22
+xn,nn bsearch_s(k5, arr, Z(5), Z(4), cbs, ip) => ret=arr+8 ip=1
+xn,nn bsearch_s(k4, arr, Z(5), Z(4), cbs, ip) => ret=NULL ip=1
+xn,nn bsearch_s(k5, NULL, Z(0), Z(4), cbs, NULL) => ret=NULL
+xn,nn bsearch_s(k5, NULL, Z(5), Z(4), cbs, NULL) => ret=NULL
+xn,nn bsearch_s(k5, arr, Z(5), Z(0), cbs, NULL) => ret=NULL
+xn,nn bsearch_s(k5, arr, Z(5), Z(4), NULL, NULL) => ret=NULL
+xn,nn qsort_s(un, Z(5), Z(4), cbs, ip) => ret=void ip=1 un=1,3,5,7,9
+xn,nn qsort_s(un, Z(5), Z(4), cbs, NULL) => ret=void un=1,3,5,7,9
+xn,nn qsort_s(un, Z(1), Z(4), cbs, ip) => ret=void
+xn,nn qsort_s(NULL, Z(5), Z(4), cbs, NULL) => ret=void
+xn,nn qsort_s(un, Z(5), Z(0), cbs, NULL) => ret=void
+xn,nn qsort_s(un, Z(5), Z(4), NULL, NULL) => ret=void
+xn,nn _lfind(k5, arr, np, 4, cb) => ret=arr+8
+xn,nn _lfind(k4, arr, np, 4, cb) => ret=NULL
+xn,nn _lfind(k5, arr, np, 0, cb) => ret=NULL
+xn,nn _lfind(k5, NULL, np, 4, cb) => ret=NULL
+xn,nn _lfind(k5, arr, np, 4, NULL) => ret=NULL
+xn,nn _lfind(k5, arr, NULL, 4, cb) => ret=NULL
+xn,nn sprintf_s(buf, Z(8), "%d-%s", 42, "ab") => ret=5 buf=34322d6162007800
+xn,nn sprintf_s(buf, Z(6), "%d-%s", 42, "ab") => ret=5 buf=34322d616200
+xn,nn sprintf_s(buf, Z(5), "%d-%s", 42, "ab") => ret=-1 buf=00322d6100
+xn,nn sprintf_s(buf, Z(3), "%d-%s", 42, "ab") => ret=-1 buf=003200
+xn,nn sprintf_s(NULL, Z(3), "a") => ret=-1
+xn,nn sprintf_s(buf, Z(0), "a") => ret=-1
+xn,nn sprintf_s(buf, Z(8), NULL) => ret=-1
+xn,nn sprintf_s(buf, Z(40), "%I64d|%5x|%-4u|%c", Q(-5000000000), 255, 7, 65) => ret=24 buf=2d353030303030303030307c20202066667c372020207c4100787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(40), "%lld|%hd|%#o|%+d", Q(5000000000), 70000, 8, 3) => ret=22 buf=353030303030303030307c343436347c3031307c2b33007878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(40), "%ls|%S|%.2s", L"ab", L"cd", "efg") => ret=8 buf=61627c63647c65660078787878787878787878787878787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(40), "%s|%d", NULL, 5) => ret=8 buf=286e756c6c297c350078787878787878787878787878787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(40), "%.0f|%.1f", 2.5, 0.25) => ret=-1 buf=00787878787878787878787878787878787878787878787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(40), "%5%|%y|%d", 5) => ret=-1 buf=00787878787878787878787878787878787878787878787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(40), "%*d|%.*s", 5, 42, 2, "abcd") => ret=8 buf=20202034327c61620078787878787878787878787878787878787878787878787878787878787800
+xn sprintf_s(buf, Z(40), "%p", 0x1234) => ret=16 buf=30303030303030303030303031323334007878787878787878787878787878787878787878787800
+nn sprintf_s(buf, Z(40), "%p", 0x1234) => ret=8 buf=30303030313233340078787878787878787878787878787878787878787878787878787878787800
+xn,nn vsprintf_s(buf, Z(8), "%d", va_n) => ret=2 buf=3432007878787800
+xn,nn vsprintf_s(buf, Z(2), "%d", va_n) => ret=-1 buf=0000
+xn,nn vsprintf_s(NULL, Z(2), "%d", va_n) => ret=-1
+xn,nn swprintf_s(wbuf, Z(8), L"%d-%s", 42, L"ab") => ret=5 wbuf=0034,0032,002d,0061,0062,0000,0078,0000
+xn,nn swprintf_s(wbuf, Z(3), L"%d-%s", 42, L"ab") => ret=-1 wbuf=0000,0032,0000
+xn,nn swprintf_s(NULL, Z(3), L"a") => ret=-1
+xn,nn swprintf_s(wbuf, Z(3), NULL) => ret=-1
+xn,nn vswprintf_s(wbuf, Z(8), L"%d", va_n) => ret=2 wbuf=0034,0032,0000,0078,0078,0078,0078,0000
+xn,nn vswprintf_s(wbuf, Z(2), L"%d", va_n) => ret=-1 wbuf=0000,0000
+xn,nn _snprintf_s(buf, Z(8), Z(3), "%s", "abcdef") => ret=-1 buf=61626300
+xn,nn _snprintf_s(buf, Z(3), Z(9), "%s", "abcdef") => ret=-1 buf=006200
+xn,nn _snprintf_s(buf, Z(3), Z(-1), "%s", "abcdef") => ret=-1 buf=616200
+xn,nn _snprintf_s(buf, Z(8), Z(6), "%s", "abcdef") => ret=6 buf=61626364656600
+xn,nn _snprintf_s(buf, Z(8), Z(7), "%s", "abcdef") => ret=6 buf=6162636465660000
+xn,nn _snprintf_s(buf, Z(8), Z(0), "%s", "abcdef") => ret=-1 buf=00
+xn,nn _snprintf_s(NULL, Z(0), Z(0), "%s", "a") => ret=0
+xn,nn _snprintf_s(NULL, Z(3), Z(1), "%s", "a") => ret=-1
+xn,nn _snprintf_s(buf, Z(0), Z(1), "%s", "a") => ret=-1
+xn,nn _snprintf_s(buf, Z(8), Z(4), NULL) => ret=-1
+xn,nn _vsnprintf_s(buf, Z(8), Z(1), "%d", va_n) => ret=-1 buf=3400
+xn,nn _vsnprintf_s(buf, Z(8), Z(5), "%d", va_n) => ret=2 buf=343200787800
+xn,nn _vsnprintf_s(buf, Z(2), Z(5), "%d", va_n) => ret=-1 buf=0000
+xn,nn _snwprintf_s(wbuf, Z(8), Z(3), L"%s", L"abcdef") => ret=-1 wbuf=0061,0062,0063,0000
+xn,nn _snwprintf_s(wbuf, Z(3), Z(-1), L"%s", L"abcdef") => ret=-1 wbuf=0061,0062,0000
+xn,nn _snwprintf_s(wbuf, Z(3), Z(9), L"%s", L"abcdef") => ret=-1 wbuf=0000,0062,0000
+xn,nn _snwprintf_s(wbuf, Z(8), Z(6), L"%s", L"abcdef") => ret=6 wbuf=0061,0062,0063,0064,0065,0066,0000
+xn,nn _vsnwprintf_s(wbuf, Z(8), Z(5), L"%d", va_n) => ret=2 wbuf=0034,0032,0000,0078,0078,0000
+xn,nn _vsnwprintf_s(wbuf, Z(8), Z(1), L"%d", va_n) => ret=-1 wbuf=0034,0000
+xn,nn _vsnwprintf_s(wbuf, Z(2), Z(5), L"%d", va_n) => ret=-1 wbuf=0000,0000
+xn,nn sscanf_s("ab 12", "%s %d", buf, 8, ip) => ret=2 buf=616200 ip=12
+xn,nn sscanf_s("abcdef 12", "%s %d", buf, 4, ip) => ret=0 buf=006263
+xn,nn sscanf_s("abc 12", "%s %d", buf, 3, ip) => ret=0 buf=0062
+xn,nn sscanf_s("0x1F", "%x", ip) => ret=1 ip=31
+xn,nn sscanf_s("2.5", "%lf", dp) => ret=0
+xn,nn sscanf_s("xy", "%c", buf, 1) => ret=1
+xn,nn sscanf_s("ab-c", "%[a-z]-%d", buf, 8, ip) => ret=1 buf=616200
+xn,nn sscanf_s("", "%d", ip) => ret=-1
+xn,nn sscanf_s("z", "%d", ip) => ret=0
+xn,nn sscanf_s("1", NULL, ip) => ret=-1
+xn,nn swscanf_s(L"ab 12", L"%s %d", wbuf, 8, ip) => ret=2 wbuf=0061,0062,0000 ip=12
+xn,nn swscanf_s(L"abcdef 12", L"%s %d", wbuf, 4, ip) => ret=0 wbuf=0000,0062,0063
+xn,nn swscanf_s(L"", L"%d", ip) => ret=0
+xn,nn _snscanf_s("1234", Z(2), "%d", ip) => ret=1 ip=12
+xn,nn _snscanf_s("ab 12", Z(9), "%s %d", buf, 8, ip) => ret=2 buf=616200 ip=12
+xn,nn _snscanf_s("1234", Z(0), "%d", ip) => ret=-1
+xn,nn _snwscanf_s(L"1234", Z(2), L"%d", ip) => ret=1 ip=12
+xn,nn _snwscanf_s(L"1234", Z(0), L"%d", ip) => ret=0
+xn,nn _snprintf(buf, Z(3), "%s", "abcdef") => ret=-1 buf=616263
+xn,nn _snprintf(buf, Z(3), "%s", "abc") => ret=3 buf=616263
+xn,nn _snwprintf(wbuf, Z(3), L"%s", L"abcdef") => ret=-1 wbuf=0061,0062,0063
+xn,nn _snprintf(NULL, Z(0), "%s", "abc") => ret=3
+xn,nn sprintf(buf, "%f|%g", 1.5, 0.0001) => ret=3 buf=667c6700
+xn,nn _vscprintf("%d-", va_n) => ret=3
+xn,nn _vscwprintf(L"%d-", va_n) => ret=3
+xn,nn _vscprintf(NULL, va_n) => ret=-1
+xn,nn _vswprintf(wbuf, L"%d-", va_n) => ret=3 wbuf=0034,0032,002d,0000
+xn,nn sscanf("ab 12", "%s %d", buf, ip) => ret=2 buf=616200 ip=12
+xn,nn sprintf(buf, "%5%|%y|%d", 5) => ret=5 buf=257c797c3500
+xn,nn sprintf(buf, "%-5.2f|%Lg|%E|%a|%d", 0.5, 0.5, 0.5, 0.5, 7) => ret=9 buf=667c677c457c617c3000
+xn,nn sprintf(buf, NULL) => ret=-1
+xn,nn sprintf(buf, "ab%n", ip) => ret=3 buf=61626e00
+xn,nn sprintf(buf, "ab%") => ret=2 buf=616200
+xn,nn sprintf_s(buf, Z(20), "ab%n", ip) => ret=-1 buf=0062787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "ab%") => ret=-1 buf=0062787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "ab%%") => ret=3 buf=6162250078787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "ab%d%y", 5) => ret=-1 buf=0062357878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%zu|%td", Z(5), Z(6)) => ret=3 buf=357c360078787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%jd", Q(5)) => ret=1 buf=3500787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%hhd", 300) => ret=3 buf=3330300078787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%I32d|%Id", 5, Z(6)) => ret=3 buf=357c360078787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%C|%hc|%lc", 0x41, 0x42, 0x43) => ret=5 buf=417c427c43007878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%ws|%hs", L"ab", "cd") => ret=5 buf=61627c6364007878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%S", L"\xe9\x20ac") => ret=2 buf=e980007878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%S", L"\x3042") => ret=1 buf=3f00787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%C", 0x20ac) => ret=1 buf=8000787878787878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%Z|%d", &counted, 5) => ret=5 buf=78797a7c35007878787878787878787878787800
+xn,nn sprintf_s(buf, Z(20), "%wZ|%d", &wcounted, 5) => ret=4 buf=75767c3500787878787878787878787878787800
+xn,nn sprintf(buf, "%Z|%wZ", &counted, &wcounted) => ret=6 buf=78797a7c757600
+xn,nn sprintf(buf, "%S", L"\xe9\x20ac") => ret=2 buf=e98000
+xn,nn swprintf(wbuf, L"%hs", "\xe9\x80") => ret=2 wbuf=00e9,20ac,0000
+xn,nn swprintf(wbuf, L"%Z|%wZ", &counted, &wcounted) => ret=6 wbuf=0078,0079,007a,007c,0075,0076,0000
+xn,nn swprintf(wbuf, L"%f", 1.5) => ret=1 wbuf=0066,0000
+xn,nn _snprintf(buf, Z(3), NULL) => ret=-1
+xn,nn _snprintf(NULL, Z(3), "ab") => ret=-1
+xn,nn _snprintf(buf, Z(0), "ab") => ret=-1
+xn,nn _snwprintf(wbuf, Z(9), L"%d", 5) => ret=1 wbuf=0035,0000
+xn,nn _vsnprintf(buf, Z(2), "%d", va_n) => ret=2 buf=3432
+xn,nn _vsnwprintf(wbuf, Z(1), L"%d", va_n) => ret=-1 wbuf=0034
+xn,nn _snprintf_s(buf, Z(8), Z(-1), "%s", "abc") => ret=3 buf=6162630078787800
+xn,nn _snprintf_s(buf, Z(8), Z(9), "%s", "abc") => ret=3 buf=6162630078787800
+xn,nn _snprintf_s(buf, Z(8), Z(3), "a%y") => ret=-1 buf=00787800
+xn,nn _snprintf_s(buf, Z(8), Z(-1), "abc%y") => ret=-1 buf=0062637878787800
+xn,nn _snprintf_s(buf, Z(8), Z(0), "") => ret=0 buf=00
+xn,nn _snwprintf_s(wbuf, Z(8), Z(-1), L"%s", L"abc") => ret=3 wbuf=0061,0062,0063,0000,0078,0078,0078,0000
+xn,nn sscanf("2.5 7", "%f %d", dp, ip) => ret=0
+xn,nn sscanf("", "%f", dp) => ret=-1
+xn,nn sscanf("7 2.5", "%d %lf", ip, dp) => ret=1 ip=7
+xn,nn sscanf("ab7", "ab%d%n", ip, np) => ret=1 ip=7 np=3
+xn,nn sscanf_s("5 6", "%*d %d", ip) => ret=1 ip=6
+xn,nn swscanf_s(L"7 2.5", L"%d %g", ip, dp) => ret=1 ip=7
+xn,nn atoi("99999999999") => ret=1215752191
+xn,nn atoi(NULL) => ret=0
+xn,nn atol("-99999999999") => ret=-1215752191
+xn,nn _atoi64("99999999999999999999") => ret=9223372036854775807 errno=34
+xn,nn _atoi64(NULL) => ret=0
+xn,nn _wtoi(L"99999999999") => ret=1215752191
+xn,nn _wtoi(NULL) => ret=0
+xn,nn _wtol(L"99999999999") => ret=1215752191
+xn,nn strtol("99999999999", NULL, 10) => ret=2147483647 errno=34
+xn,nn strtol("12", NULL, 1) => ret=0
+xn,nn strtol(NULL, NULL, 10) => ret=0
+xn,nn strtoul("99999999999", NULL, 10) => ret=-1 errno=34
+xn,nn wcstol(L"99999999999", NULL, 10) => ret=2147483647 errno=34
+xn,nn wcstoul(L"99999999999", NULL, 10) => ret=-1 errno=34
+xn,nn _wcstoi64(L"99999999999999999999", NULL, 10) => ret=9223372036854775807 errno=34
+xn,nn _wcstoui64(L"99999999999999999999", NULL, 10) => ret=-1 errno=34
+xn,nn strcpy_s(buf, Z(2), "abc") => ret=34 buf=0062
+xn,nn strcpy_s(NULL, Z(2), "abc") => ret=22
+xn,nn strcat_s(str, Z(4), "d") => ret=34 str=00626364
+xn,nn strncpy_s(buf, Z(3), "abcd", Z(-1)) => ret=80 buf=616200
+xn,nn wcscpy_s(wbuf, Z(2), L"abc") => ret=34 wbuf=0000,0062
+xn,nn memcpy_s(buf, Z(2), "abcd", Z(4)) => ret=34 buf=0000
+xn,nn _makepath_s(buf, Z(2), NULL, NULL, "abcdef", NULL) => ret=34 buf=00
+xn,nn _splitpath_s("c:\\dir\\file.ext", NULL, Z(0), NULL, Z(0), buf, Z(2), NULL, Z(0)) => ret=34 buf=00
+xn,nn strtok_s(NULL, ",", NULL) => ret=NULL
+xn,nn bsearch(k5, arr, Z(5), Z(0), cb) => ret=NULL
+xn,nn qsort(un, Z(5), Z(4), NULL) => ret=void
+xn,nn mbstowcs(wbuf, "a\xe9\x80", Z(9)) => ret=3 wbuf=0061,00e9,20ac,0000
+xn,nn mbstowcs(NULL, "a\xe9\x80", Z(0)) => ret=3
+xn,nn wcstombs(buf, L"a\xe9\x20ac", Z(9)) => ret=3 buf=61e98000
+xn,nn wcstombs(buf, L"a\x3042", Z(9)) => ret=2 buf=613f00
+xn,nn wcstombs(NULL, L"a\xe9", Z(0)) => ret=2
+xn,nn _strlwr_s(high(0xc9), Z(8)) => ret=0 up=61c9633100
+xn,nn _strupr_s(high(0xe9), Z(8)) => ret=0 up=41e9433100
+xn,nn _strupr(high(0xe9)) => ret=up+0 up=41e9433100
+xn,nn _strlwr(high(0xc9)) => ret=up+0 up=61c9633100
+xn,nn _wcslwr(whigh(0xc9)) => ret=wup+0 wup=0061,00c9,0063,0031,0000
+xn,nn _wcslwr_s(whigh(0xc9), Z(8)) => ret=0 wup=0061,00c9,0063,0031,0000
+xn,nn _wcsupr(whigh(0xe9)) => ret=wup+0 wup=0041,00e9,0043,0031,0000
+xn,nn _wcsupr_s(whigh(0xe9), Z(8)) => ret=0 wup=0041,00e9,0043,0031,0000
+xn,nn _wcsnicmp(L"\xc9", L"\xe9", Z(1)) => ret=-32
+xn _memicmp("\xc9", "\xe9", Z(1)) => ret=-32
+nn _memicmp("\xc9", "\xe9", Z(1)) => ret=-1
+xn,nn _stricmp("ABC", "abd") => ret=-1
+xn,nn _wcsicmp(L"ABC", L"abd") => ret=-1
+xn,nn _memicmp("ABC", "abd", Z(3)) => ret=-1
+xn,nn iswctype(0x3042, 0x103) => ret=0
+xn,nn atan(0.5) => ret=0.46364760900080609
+xn,nn atan2(1.0, -2.0) => ret=2.677945044588987
+xn,nn atan2(-0.0, -1.0) => ret=-3.1415926535897931
+xn,nn ceil(1.25) => ret=2
+xn,nn ceil(-0.5) => ret=-0
+xn,nn floor(-0.5) => ret=-1
+xn,nn fabs(-2.5) => ret=2.5
+xn,nn cos(100.0) => ret=0.86231887228768389
+xn,nn sin(100.0) => ret=-0.50636564110975879
+xn,nn tan(1.0) => ret=1.5574077246549023
+xn,nn log(10.0) => ret=2.3025850929940459
+xn,nn log(0.0) => ret=-inf errno=34
+xn,nn log(-1.0) => ret=-nan(ind) errno=33
+xn,nn pow(2.0, 10.0) => ret=1024
+xn,nn pow(-8.0, 0.5) => ret=-nan(ind) errno=33
+xn,nn pow(0.0, -1.0) => ret=inf errno=34
+xn,nn pow(10.0, 400.0) => ret=inf errno=34
+xn,nn pow(10.0, -400.0) => ret=0
+xn,nn sqrt(2.0) => ret=1.4142135623730951
+xn,nn sqrt(-1.0) => ret=-nan(ind) errno=33
+xp,np btowc(65) => ret=65
+xp,np btowc(233) => ret=233
+xp,np btowc(-1) => ret=65535
+xp,np 1252:btowc(128) => ret=8364
+xp,np 932:btowc(130) => ret=65535
+xp,np wctob(65) => ret=65
+xp,np wctob(233) => ret=-23
+xp,np wctob(0x20ac) => ret=-1 msvcrt=42
+xp,np 1252:wctob(0x20ac) => ret=-128
+xp,np 932:wctob(0x3042) => ret=-1
+xp,np mbrlen("ab", Z(2), zp) => ret=1
+xp,np mbrlen("", Z(1), zp) => ret=0
+xp,np mbrlen(NULL, Z(0), zp) => ret=0
+xp,np 932:mbrlen("\x82\xa0", Z(2), zp) => ret=2
+xp,np 932:mbrlen("\x82\xa0", Z(1), zp) => ret=-2 zp=130
+xp,np mbrtowc(wbuf, "ab", Z(2), zp) => ret=1 wbuf=0061
+xp,np mbrtowc(wbuf, "ab", Z(0), zp) => ret=0 wbuf=0000
+xp,np mbrtowc(wbuf, "\xe9", Z(1), zp) => ret=1 wbuf=00e9
+xp,np 1252:mbrtowc(wbuf, "\x80", Z(1), zp) => ret=1 wbuf=20ac
+xp,np 932:mbrtowc(wbuf, "\x82\xa0", Z(2), zp) => ret=2 wbuf=3042
+xp,np 932:mbrtowc(wbuf, "\x82\xa0", Z(1), zp) => ret=-2 wbuf=0000 zp=130
+xp,np 932:mbrtowc(wbuf, "\x82", Z(2), zp) => ret=-1 msvcrt=42 wbuf=0000
+xp,np wcrtomb(buf, 65, zp) => ret=1 buf=41
+xp,np wcrtomb(buf, 233, zp) => ret=1 buf=e9
+xp,np wcrtomb(buf, 0x20ac, zp) => ret=-1 msvcrt=42
+xp,np 1252:wcrtomb(buf, 0x20ac, zp) => ret=1 buf=80
+xp,np 932:wcrtomb(buf, 0x3042, zp) => ret=2 buf=82a0
+xp,np wcrtomb(NULL, 65, zp) => ret=1
+xp,np towctrans(65, 1) => ret=65
+xp,np towctrans(65, 2) => ret=97
+xp,np towctrans(98, 1) => ret=66
+xp,np towctrans(98, 0) => ret=98
+xp,np towctrans(98, 3) => ret=98
+xp,np towctrans(0xe9, 1) => ret=233
+xp,np 1252:towctrans(0xe9, 1) => ret=201
+xp,np 1252:towctrans(0xc9, 2) => ret=233
+xp,np wctrans("") => ret=0
+xp,np wctrans("tolower") => ret=2
+xp,np wctrans("toupper") => ret=1
+xp,np wctrans("other") => ret=0
+xp,np wctype("") => ret=0
+xp,np wctype("alnum") => ret=263
+xp,np wctype("alpha") => ret=259
+xp,np wctype("cntrl") => ret=32
+xp,np wctype("digit") => ret=4
+xp,np wctype("graph") => ret=279
+xp,np wctype("lower") => ret=2
+xp,np wctype("print") => ret=343
+xp,np wctype("punct") => ret=16
+xp,np wctype("space") => ret=8
+xp,np wctype("upper") => ret=1
+xp,np wctype("xdigit") => ret=128
+xp,np wctype("blank") => ret=0
+xp,np wctype("other") => ret=0
+class isalnum count=62 hash=8425a588
+class isalpha count=52 hash=f24d47d9
+class iscntrl count=33 hash=74ec63ea
+class isdigit count=10 hash=5ced3f4c
+class isgraph count=94 hash=5df4943e
+class islower count=26 hash=1bdbcabe
+class isprint count=95 hash=e76eabf6
+class ispunct count=32 hash=0ef6623b
+class isspace count=6 hash=fe951bec
+class isupper count=26 hash=8f3b475a
+class isxdigit count=22 hash=603fb26c
+class __isascii count=128 hash=e4edae45
+class __iscsym count=63 hash=00fc67ac
+class __iscsymf count=53 hash=82d8d515
+class __toascii count=254 hash=e1eccaf5
+class tolower count=255 hash=cef3c5bd
+class toupper count=255 hash=706e5f4d
+class iswalnum count=127 hash=b9cfe7bc
+class iswalpha count=114 hash=6d3ff849
+class iswascii count=128 hash=e4edae45
+class iswdigit count=13 hash=eaec3658
+class iswgraph count=189 hash=ff7a109a
+class iswlower count=58 hash=28468286
+class iswprint count=192 hash=268ff89b
+class iswspace count=7 hash=00c276c4
+class iswxdigit count=22 hash=603fb26c
+class towlower count=65535 hash=da0604bd
+class towupper count=65535 hash=75189ef7
+class iswctype-1 count=56 hash=340252c2
+class iswctype-2 count=58 hash=db4ff952
+class iswctype-4 count=13 hash=8048b24b
+class iswctype-8 count=7 hash=0a629adb
+class iswctype-10 count=65 hash=565eba40
+class iswctype-20 count=65 hash=3651971d
+class iswctype-40 count=3 hash=a9f7eab7
+class iswctype-80 count=22 hash=2d8d19a8
+class iswctype-100 count=114 hash=6e6ee0d5
+x87 _CIcos(0.5)=0.87758256189037276
+x87 _CIcos(-4)=-0.65364362086361194
+x87 _CIlog(0.5)=-0.69314718055994529
+x87 _CIlog(-4)=-nan(ind)
+x87 _CIsin(0.5)=0.47942553860420301
+x87 _CIsin(-4)=0.7568024953079282
+x87 _CIsqrt(0.5)=0.70710678118654757
+x87 _CIsqrt(-4)=-nan(ind)
+x87 _CIpow(7.5,2)=56.25
+x87 _CIpow(-1,3)=-1
+x87 _CIpow(-1,0.5)=-nan(ind)
+x87 _ftol2_sse(1.5)=00000000:00000001
+x87 _ftol2_sse(-1.5)=ffffffff:ffffffff
+x87 _ftol2_sse(4294967296.5)=00000001:00000000
+x87 _ftol2_sse(-4294967297.5)=fffffffe:ffffffff
+x87 _ftol2_sse(1e+30)=80000000:00000000
+x87 _ftol2_sse(3000000000)=00000000:b2d05e00
+x87 _libm_sse2_cos_precise(0.5)=0.87758256189037276
+x87 _libm_sse2_cos_precise(100)=0.86231887228768389
+x87 _libm_sse2_sin_precise(0.5)=0.47942553860420301
+x87 _libm_sse2_sin_precise(100)=-0.50636564110975879
+x87 _libm_sse2_sqrt_precise(2)=1.4142135623730951
+x87 _libm_sse2_sqrt_precise(-4)=-nan(ind)
