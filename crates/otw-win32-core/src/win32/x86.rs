@@ -48,6 +48,8 @@ fn joined(name: &str) -> &'static [usize] {
         // The view's offset in the section (a ULONG64).
         "MapViewOfFileNuma2" | "MapViewOfFile2" => &[2],
         "MapViewOfFile3" | "MapViewOfFile3FromApp" => &[3],
+        // The same and a section's size (#2260).
+        _ if !crate::win32::nt6::from_app::joined(name).is_empty() => crate::win32::nt6::from_app::joined(name),
         // NTDLL's 64-bit values (#2255).
         _ if !crate::win32::ntdll_more::joined(name).is_empty() => crate::win32::ntdll_more::joined(name),
         // DBGHELP's addresses (DWORD64), #1613.

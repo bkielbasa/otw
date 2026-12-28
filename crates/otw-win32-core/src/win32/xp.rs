@@ -409,7 +409,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // MapViewOfFile(mapping, access, offset high, offset low,
             // bytes[, address])
             let wanted = if name == "MapViewOfFileEx" { w(5) } else { 0 };
-            let Some((file, size)) = ctx.shared.borrow().file_mappings.get(&args[0]).copied() else {
+            let mapping = ctx.shared.borrow().file_mappings.get(&args[0]).copied();
+            let Some((file, size)) = mapping else {
+                ctx.shared.borrow_mut().last_error = 6; // ERROR_INVALID_HANDLE
                 return ok(0);
             };
             // A view the handle has not the rights for, or the mapping's

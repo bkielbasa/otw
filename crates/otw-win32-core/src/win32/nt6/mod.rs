@@ -25,6 +25,7 @@ use crate::{
 pub(crate) mod alloc2;
 pub mod fiber;
 pub mod kernelbase;
+pub mod from_app;
 pub mod absent;
 pub mod apartment;
 #[cfg(test)]
@@ -166,6 +167,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     process::arg_count(name)
         .or_else(|| fiber::arg_count(name))
         .or_else(|| kernelbase::arg_count(name))
+        .or_else(|| from_app::arg_count(name))
         .or_else(|| absent::arg_count(name))
         .or_else(|| volume::arg_count(name))
         .or_else(|| working_set::arg_count(name))
@@ -243,6 +245,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let value = process::call(ctx, memory, name, &a)
         .or_else(|| fiber::call(ctx, memory, name, &a))
         .or_else(|| kernelbase::call(ctx, memory, name, &a))
+        .or_else(|| from_app::call(ctx, memory, name, &a))
         .or_else(|| absent::call(ctx, memory, name, &a))
         .or_else(|| volume::call(ctx, memory, name, &a))
         .or_else(|| working_set::call(ctx, memory, name, &a))

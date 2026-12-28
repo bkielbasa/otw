@@ -328,7 +328,8 @@ const KERNELBASE_ONLY: &[&str] =
         // (`dl2128.c`, #2128.)
         "QueryOptionalDelayLoadedAPI",
         // (`fib2152.c va2 exports: fromapp 1 kernel32-fromapp 0`, #2152.)
-        "VirtualAlloc2FromApp"];
+        "VirtualAlloc2FromApp",
+        "OpenFileMappingFromApp", "VirtualAllocFromApp", "VirtualProtectFromApp", "CreateFileMapping2"];
 
 /// Whether GetProcAddress finds `name` in the subsystem's DLL `dll`
 /// (as `system_module_name` names it): not KERNELBASE's own functions in
