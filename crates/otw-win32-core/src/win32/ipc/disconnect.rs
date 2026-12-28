@@ -83,6 +83,7 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
             disconnected: true,
             shown: p.shown.clone(),
             pids: p.pids,
+            event: [Default::default(), p.event[1]],
             ..Pipe::default()
         });
         p.connected = false;

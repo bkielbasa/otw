@@ -379,6 +379,7 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
             }
         };
         if ctx.shared.borrow_mut().ipc.writing.remove(&(thread, handle)).is_some() {
+            file_event::waited(ctx, handle); // (#2490)
             turn::release(ctx, memory);
         }
         return match failed {
@@ -428,9 +429,16 @@ pub fn cancel_blocking(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32
     let end = handle.and_then(|h| pipe_end(ctx, h));
     // (CancelSynchronousIo leaves a write still behind another, out of
     // the pipe: it waits for its turn, in no I/O yet, `k-write-write-csi`.)
-    let which = |s: &Stalled| s.blocking && s.pid == me && thread.is_none_or(|t| t == s.thread && s.queued.is_none());
     let any = kobj::with(|k| {
+        // (Nor one through a handle opened with FILE_FLAG_OVERLAPPED:
+        // `cancel`'s `overlapped`, #2490.)
+        let in_io: Vec<u32> = match thread {
+            Some(thread) => k.pipes.values().flat_map(|p| p.stalled.iter().flatten()).filter(|s| s.pid == me && s.thread == thread && k.is_synchronous(me, s.handle)).map(|s| s.handle).collect(),
+            None => Vec::new(),
+        };
+        let which = |s: &Stalled| s.blocking && s.pid == me && thread.is_none_or(|t| t == s.thread && s.queued.is_none() && in_io.contains(&s.handle));
         k.pipes.iter_mut().fold(false, |any, (&id, p)| {
+            let which = &which;
             let at = |to: usize| move |s: &Stalled| which(s) && handle.is_none_or(|h| h == s.handle || end == Some((id, 1 - to)));
             p.cancel_writes(0, at(0)) | p.cancel_writes(1, at(1)) | any
         })

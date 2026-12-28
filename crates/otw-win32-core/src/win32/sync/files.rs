@@ -23,9 +23,17 @@ pub struct FileObjects {
     /// Each object's event: set or not (one whose I/O changed it, or one
     /// a wait looked at).
     signalled: HashMap<u32, bool>,
+    /// The pipe ends' handles that waits looked at, and their process:
+    /// their event is the end's own, in `kobj` (`ipc::file_event`, #2490).
+    pipes: HashMap<u32, u32>,
 }
 
 impl FileObjects {
+    /// The process whose pipe end `handle` a wait looked at is, if one.
+    pub(super) fn pipe_of(&self, handle: u32) -> Option<u32> {
+        self.pipes.get(&handle).copied()
+    }
+
     /// Whether `handle`'s object is signalled; `None`: no such handle.
     pub(super) fn signalled_of(&self, handle: u32) -> Option<bool> {
         let object = self.handles.get(&handle)?;
@@ -72,7 +80,20 @@ pub fn forget_file_object(ctx: &ApiContext, object: u32) {
 /// object and is not known here yet is noted with its object (whose event
 /// is, until its I/O says otherwise, as the leaf says).
 pub(super) fn note_waited(ctx: &ApiContext, handles: &[u32]) {
+    use crate::win32::kobj;
     for &handle in handles {
+        // (A pipe end's, looked up at each wait: the value may have been
+        // another object's. The process's own events are below these.)
+        if (kobj::FIRST_HANDLE..kobj::END_HANDLE).contains(&handle) {
+            let pid = ctx.shared.borrow().pid;
+            let pipe = kobj::with(|k| k.pipe_signaled(pid, handle)).is_some();
+            let pipes = &mut ctx.shared.borrow_mut().sync.files.pipes;
+            if pipe {
+                pipes.insert(handle, pid);
+            } else {
+                pipes.remove(&handle);
+            }
+        }
         let unknown = {
             let shared = ctx.shared.borrow();
             shared.stand_ins.contains_key(&handle) && !shared.sync.files.handles.contains_key(&handle)

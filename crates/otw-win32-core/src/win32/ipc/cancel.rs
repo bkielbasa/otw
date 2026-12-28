@@ -28,6 +28,10 @@ struct Blocked {
     /// The end its handle is to (CancelIoEx through another handle to
     /// it, #1604).
     object: Option<u64>,
+    /// Opened with FILE_FLAG_OVERLAPPED: CancelSynchronousIo does not
+    /// find the call, whose thread waits for its own event outside the
+    /// I/O (`pipe2490.c wait`: `bs.r.5=io y0=0,1168 j0=stuck`, #2490).
+    overlapped: bool,
     cancelled: bool,
     /// How many times the call has looked and waited on (a test tells a
     /// call that waits for good from one woken but not yet run).
@@ -70,7 +74,7 @@ pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
     // (It holds its end meanwhile: another thread's call of it waits, #1578.)
     turn::hold(ctx, memory, handle, false);
     let (pid, thread) = me(ctx, memory);
-    let object = kobj::with(|k| k.object_id(pid, handle));
+    let (object, overlapped) = kobj::with(|k| (k.object_id(pid, handle), k.pipe_signaled(pid, handle).is_some() && !k.is_synchronous(pid, handle)));
     // (Queued when CancelIoEx was given its end: cancelled as it waits.)
     let cancelled = {
         let mut d = doomed();
@@ -94,6 +98,7 @@ pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
             thread,
             handle,
             object,
+            overlapped,
             cancelled,
             #[cfg(test)]
             looks: 1,
@@ -110,8 +115,10 @@ pub(super) fn cancelled(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     if !b[at].cancelled {
         return false;
     }
+    let handle = b[at].handle;
     drop(b);
     sync::asleep::read_over(ctx, thread);
+    file_event::waited(ctx, handle);
     // (Its end goes first, its note after: at no moment is the end held
     // by a call that no longer shows as cancelled, which a test looking
     // between the two took for one still waiting.)
@@ -123,9 +130,22 @@ pub(super) fn cancelled(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
 /// The calling thread's blocking call is over.
 pub(super) fn unblock(ctx: &ApiContext, memory: &dyn GuestMemory) {
     let (pid, thread) = me(ctx, memory);
-    blocked().retain(|x| x.pid != pid || x.thread != thread);
+    let noted = {
+        let mut b = blocked();
+        let at = b.iter().position(|x| x.pid == pid && x.thread == thread);
+        at.map(|at| b.remove(at).handle)
+    };
+    if let Some(handle) = noted {
+        file_event::waited(ctx, handle);
+    }
     sync::asleep::read_over(ctx, thread);
     turn::release(ctx, memory);
+}
+
+/// Whether thread `thread` of `pid` is in a blocking call noted here,
+/// cancelled or not.
+pub(super) fn is_noted(pid: u32, thread: u32) -> bool {
+    blocked().iter().any(|x| x.pid == pid && x.thread == thread)
 }
 
 /// CancelIoEx(handle, NULL): the calls of this process queued for the
@@ -146,14 +166,15 @@ pub fn doom_queued(ctx: &ApiContext, handle: u32) {
 /// Cancel this process's blocking pipe reads and connects, on `handle`
 /// (CancelIoEx with no OVERLAPPED: through any handle to its end, the
 /// queued calls `doom_queued` first, #1604) or of `thread`
-/// (CancelSynchronousIo: not a call queued, which is in no I/O yet).
+/// (CancelSynchronousIo: not a call queued, which is in no I/O yet, nor
+/// one of a handle opened with FILE_FLAG_OVERLAPPED).
 /// Whether any was under way.
 pub fn cancel(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) -> bool {
     let me = pid(ctx);
     let object = handle.and_then(|h| kobj::with(|k| k.object_id(me, h)));
     let woken: Vec<u32> = blocked()
         .iter_mut()
-        .filter(|x| !x.cancelled && x.pid == me && handle.is_none_or(|h| h == x.handle || (object.is_some() && x.object == object)) && thread.is_none_or(|t| t == x.thread))
+        .filter(|x| !x.cancelled && x.pid == me && handle.is_none_or(|h| h == x.handle || (object.is_some() && x.object == object)) && thread.is_none_or(|t| t == x.thread && !x.overlapped))
         .map(|x| {
             x.cancelled = true;
             x.thread

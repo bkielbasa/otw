@@ -22,6 +22,8 @@ use crate::kernel::memory::SharedMemory;
 
 pub mod directory;
 pub mod exported;
+mod pipe;
+pub use pipe::{FileEvent, Pipe, Reader, Stalled};
 
 /// Handles to shared objects start here (a process's own handles stay
 /// far below).
@@ -134,99 +136,6 @@ impl std::fmt::Debug for Object {
             Object::Volume { device, data } => write!(f, "Volume({device:?}, data {data})"),
         }
     }
-}
-
-#[derive(Debug, Default)]
-pub struct Pipe {
-    pub name: String,
-    /// Bytes waiting to be read by each side.
-    pub inbound: [VecDeque<u8>; 2],
-    /// Handles open to each side.
-    pub handles: [u32; 2],
-    /// A client has opened it.
-    pub connected: bool,
-    /// Ends that were opened and have since been closed for good.
-    pub closed: [bool; 2],
-    /// When the oldest bytes waiting for each side were written.
-    pub written: [Option<std::time::Instant>; 2],
-    /// The completion port each side is tied to: (process, port handle).
-    pub ports: [Option<(u32, u32)>; 2],
-    /// PIPE_TYPE_MESSAGE: what is written goes as messages (#1518).
-    pub message: bool,
-    /// A message pipe's messages waiting for each side, what is left of
-    /// each (they add up to `inbound`'s; `ipc::message`).
-    pub messages: [VecDeque<usize>; 2],
-    /// Each side's handle state: PIPE_NOWAIT (1), PIPE_READMODE_MESSAGE (2).
-    pub mode: [u32; 2],
-    /// The server's out and in buffer sizes (the client's reads and the
-    /// server's: a PIPE_NOWAIT write that does not fit writes nothing).
-    pub sizes: [u32; 2],
-    /// The instances its name may have (GetNamedPipeInfo).
-    pub max_instances: u32,
-    /// Writes into each side larger than the room its buffer had: in the
-    /// pipe, their writers wait (`ipc::quota`, #1542).
-    pub stalled: [VecDeque<Stalled>; 2],
-    /// The processes whose waiting write a read just ended: the reader
-    /// wakes them (`wake_writers`) once it lets go of the objects.
-    pub wake: Vec<u32>,
-    /// DisconnectNamedPipe: this server end until its next ConnectNamedPipe, or what its client's handles were moved to (`ipc::disconnect`, #1571).
-    pub disconnected: bool,
-    /// CreateNamedPipe's default timeout, 0 for 50 ms (WaitNamedPipe's NMPWAIT_USE_DEFAULT_WAIT, #1577).
-    pub timeout: u32,
-    /// Its name as CreateNamedPipe was given it, from the backslash after
-    /// `\\.\pipe` (`\crashpad_1_AB`; `name` is lower-case), which
-    /// GetFileInformationByHandleEx's FileNameInfo gives (#1869); empty for
-    /// an anonymous pipe.
-    pub shown: String,
-    /// The processes of its ends: the server's (its maker's) and its
-    /// client's (0 until one opens it), which GetNamedPipeClientProcessId
-    /// and GetNamedPipeServerProcessId give (#1853).
-    pub pids: [u32; 2],
-    /// The reads waiting for each side, and how many of its bytes in
-    /// `inbound` writes handed to them as they came (`ipc::handed`,
-    /// #1905): a disconnect leaves those to their readers.
-    pub readers: [Vec<Reader>; 2],
-    pub handed: [usize; 2],
-    /// Its client as the server may impersonate it (#2210).
-    pub client: crate::win32::ipc::impersonate::Client,
-}
-
-/// A read waiting on a pipe end (`ipc::handed`): its process, its thread
-/// (or OVERLAPPED), the bytes it asked for, whether a write handed it its
-/// data yet.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Reader {
-    pub pid: u32,
-    pub key: u32,
-    pub len: u32,
-    pub served: bool,
-    /// Ended by an empty message: it reads 0 bytes (#2210).
-    pub empty: bool,
-}
-
-/// A write that did not fit in its reader's buffer (`ipc::quota`): its
-/// bytes are in the pipe; it is done once no more of them are unread
-/// than the buffer holds.
-#[derive(Debug, Clone, Default)]
-pub struct Stalled {
-    pub id: u64,
-    /// The process, thread and handle that made it; whether it blocks its
-    /// thread (no OVERLAPPED).
-    pub pid: u32,
-    pub thread: u32,
-    pub handle: u32,
-    pub blocking: bool,
-    /// Its length.
-    pub len: usize,
-    /// The bytes waiting for the side up to its end (its own unread ones
-    /// and all written before), once it is in the pipe.
-    pub ahead: usize,
-    /// Its bytes while it waits behind another such write to go in.
-    pub queued: Option<Vec<u8>>,
-    /// Cancelled before it was done: its unread bytes were taken back.
-    pub cancelled: bool,
-    /// Its writer was woken for its end (`Pipe::wake`).
-    pub woken: bool,
 }
 
 /// How long pipe data waited to be read, for the profiler: reads, the
@@ -666,6 +575,7 @@ impl Kernel {
         if let Object::PipeEnd { pipe, side } = &object {
             if let Some(p) = self.pipes.get_mut(pipe) {
                 p.handles[*side] += 1;
+                p.event[*side] = FileEvent::default(); // (A new file object, #2490.)
             }
         }
         self.objects.insert(id, object);
@@ -877,6 +787,7 @@ impl Kernel {
         if let Some(&id) = self.handles.get(&(pid, handle)) {
             self.synchronous.insert(id);
         }
+        self.set_pipe_event(pid, handle, true); // (Set as it is opened, #2490.)
     }
 
     /// Whether `pid`'s `handle` was opened without overlapped I/O, through

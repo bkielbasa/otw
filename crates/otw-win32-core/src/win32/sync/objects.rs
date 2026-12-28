@@ -557,12 +557,16 @@ pub(super) fn adopt(ctx: &ApiContext, handle: u32) {
 }
 
 /// Whether `handle` is signalled for thread `thread`. Handles that are not
-/// synchronisation objects (files, pipes) count as signalled; a wait has
+/// synchronisation objects (files) count as signalled, a pipe's as its
+/// end's event says (`ipc::file_event`, #2490); a wait has
 /// refused the values that are no handle and the kinds Windows refuses
 /// (`refuse`, #1373), and keeps those never signalled in `Wait::never`.
 pub(super) fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
     if let Some(&pid) = sync.shared.get(&handle) {
         return crate::win32::kobj::with(|k| k.sync_signaled(pid, handle, thread)).unwrap_or(true);
+    }
+    if let Some(pid) = sync.files.pipe_of(handle) {
+        return crate::win32::kobj::with(|k| k.pipe_signaled(pid, handle)).unwrap_or(true);
     }
     local_signaled(sync, handle, thread)
 }
@@ -716,7 +720,7 @@ pub(super) fn try_wait(sync: &mut SyncState, wait: &Wait, thread: u32) -> Option
     // Consoles' input is looked at first (not under the kernel objects'
     // lock).
     let inputs: Vec<(u32, bool)> = wait.inputs.iter().map(|&(h, console)| (h, crate::win32::console::input_waiting(console))).collect();
-    if wait.handles.iter().any(|h| sync.shared.contains_key(h)) {
+    if wait.handles.iter().any(|h| sync.shared.contains_key(h) || sync.files.pipe_of(*h).is_some()) {
         // Objects shared with other processes are looked at and taken
         // under one lock: another process cannot take one in between.
         crate::win32::kobj::with(|k| take_if_set(sync, Some(k), wait, &inputs, thread))
@@ -737,6 +741,7 @@ fn take_if_set(sync: &mut SyncState, mut kernel: Option<&mut crate::win32::kobj:
         }
         match (sync.shared.get(&handle), kernel) {
             (Some(&pid), Some(kernel)) => kernel.sync_signaled(pid, handle, thread).unwrap_or(true),
+            (None, Some(kernel)) if sync.files.pipe_of(handle).is_some() => sync.files.pipe_of(handle).and_then(|pid| kernel.pipe_signaled(pid, handle)).unwrap_or(true),
             _ => local_signaled(sync, handle, thread),
         }
     };

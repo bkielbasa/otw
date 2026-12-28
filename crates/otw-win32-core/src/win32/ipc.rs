@@ -387,62 +387,6 @@ pub(crate) fn socket_error(status: u64) -> Option<u32> {
     }
 }
 
-/// An overlapped operation starts: as on Windows, its event is unset
-/// first. Qt's pipe reader reads at once what is there (the event set),
-/// then starts a read that waits; left set, the event woke the reader's
-/// thread-pool wait at once, GetOverlappedResult said ERROR_IO_INCOMPLETE,
-/// and Qt took the pipe for broken: NotepadNext's single-instance server
-/// hung up on the second copy after its first frame (#35).
-fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64) {
-    if overlapped == 0 {
-        return;
-    }
-    let (internal, _, event_at) = overlapped_fields(memory, overlapped);
-    // Its status is STATUS_PENDING from the start: a call that fails at
-    // once (a broken pipe, ERROR_PIPE_CONNECTED) leaves it so
-    // (`eof1191.c share1258`, #1258).
-    let _ = memory.write_ptr_at(internal, STATUS_PENDING);
-    let event = memory.read_ptr_at(event_at).unwrap_or(0) as u32 & !1;
-    if event != 0 {
-        sync::reset_event(&mut ctx.shared.borrow_mut().sync, event);
-    }
-}
-
-/// Finish an overlapped operation: its status and byte count, its event,
-/// and a packet for the handle's completion port.
-fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u64, status: u64, bytes: u32, at_once: bool) {
-    if overlapped == 0 {
-        return;
-    }
-    let (internal, high, event_at) = overlapped_fields(memory, overlapped);
-    let _ = memory.write_ptr_at(internal, status);
-    let _ = memory.write_ptr_at(high, bytes as u64);
-    let event = memory.read_ptr_at(event_at).unwrap_or(0) as u32;
-    if event & !1 != 0 {
-        sync::signal(ctx, event & !1);
-    }
-    // An event handle with its low bit set asks for no packet.
-    if event & 1 != 0 {
-        return;
-    }
-    // The open end's port, whichever handle did it (a duplicate, one a
-    // child inherited: `eof1191.c share1258`, #1258); with
-    // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS none for a read or a write done
-    // in the call.
-    let me = pid(ctx);
-    let Some(((owner, port, key), skip)) = kobj::with(|k| k.binding(me, handle)) else {
-        return;
-    };
-    if at_once && status == STATUS_SUCCESS && skip {
-        return;
-    }
-    if owner == me {
-        post(ctx, memory, port, bytes, key, overlapped);
-    } else {
-        kobj::with(|k| k.post_packet(owner, (port, bytes, key, overlapped)));
-    }
-}
-
 /// Finish the overlapped operations whose data or peer has come. Returns
 /// whether any finished.
 pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
@@ -942,6 +886,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         return Some(outcome);
     }
     let outcome = call_in_turn(ctx, memory, name, a);
+    file_event::end(ctx, memory, name, a, &outcome); // (#2490)
     // (A CancelIoEx's mark on a call that was queued goes with it; a
     // handle closed while it waited for its turn through it, once it is
     // over, #1604.)
@@ -971,6 +916,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         failed.into_iter().for_each(|code| set_error(ctx, code));
         return Some(ApiOutcome::wide(0, count));
     }
+    file_event::begin(ctx, memory, name, first); // (#2490)
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
@@ -1576,6 +1522,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             }
             if p(1) & 1 != 0 {
                 kobj::with(|k| k.skip_on_success(me, p(0)));
+            }
+            if p(1) & 2 != 0 {
+                file_event::skip_set(ctx, p(0)); // (#2490)
             }
             ok(1)
         }
@@ -2786,6 +2735,8 @@ pub fn export_all(ctx: &ApiContext) {
 mod cancel;
 mod create;
 mod disconnect;
+pub mod file_event;
+use file_event::{complete, start};
 mod handed;
 pub mod impersonate;
 pub use disconnect::flush_error;

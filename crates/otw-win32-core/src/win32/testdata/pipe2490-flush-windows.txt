@@ -1,0 +1,82 @@
+# What scripts/windows-oracle/pipe2490.c printed on Windows Server 2025 (x64
+# build), GitHub Actions run 52322630554 (2026-12-28); Server 2022 and the
+# x86 build printed the same, line for line. OTW's own measurement, a
+# selection (scripts/windows-oracle/notes/pipe2490.md, which lists the
+# steps): FlushFileBuffers and NtFlushBuffersFile of a pipe end. Replayed by
+# ipc/flush_tests.rs.
+flush byte/o/o/64 O=1 bs.f=1,0,0 Ns=0,0,0
+flush msg/y/y/64 O=1 bc.f=1,0,0 Nc=0,0,0
+flush byte/o/o/64 O=1 ts.5.a=1,0,5 bs.f=io mc=1,0,5,0 rc.2.a=1,0,2 k0=io rc.3.a=1,0,3 j0=1,0,0 mc=1,0,0,0
+flush msg/o/o/64 O=1 tc.5.a=1,0,5 bc.f=io ms=1,0,5,5 rs.2.a=0,234,0 k0=io rs.3.a=1,0,3 j0=1,0,0 ms=1,0,0,0
+flush byte/y/y/64 O=1 ts.5.a=1,0,5 bs.f=io mc=1,0,5,0 rc.2.a=1,0,2 k0=io rc.3.a=1,0,3 j0=1,0,0 mc=1,0,0,0
+flush msg/y/y/64 O=1 tc.5.a=1,0,5 bc.f=io ms=1,0,5,5 rs.2.a=0,234,2 k0=io rs.3.a=1,0,3 j0=1,0,0 ms=1,0,0,0
+flush msg/o/o/64 O=1 ts.5.a=1,0,5 Nc=0,0,0
+flush byte/y/y/64 O=1 tc.5.a=1,0,5 Ns=0,0,0
+flush byte/o/o/64 O=1 ts.5.a=1,0,5 ts.3.a=1,0,3 bs.f=io rc.5.a=1,0,5 k0=io rc.3.a=1,0,3 j0=1,0,0
+flush msg/y/y/64 O=1 tc.5.a=1,0,5 tc.3.a=1,0,3 bc.f=io rs.5.a=1,0,5 k0=io rs.3.a=1,0,3 j0=1,0,0
+flush msg/o/o/64 O=1 tc.5.a=1,0,5 bs.f=1,0,0 Ns=0,0,0
+flush byte/y/y/64 O=1 ts.5.a=1,0,5 bc.f=1,0,0 Nc=0,0,0
+flush byte/o/o/64 O=1 ts.5.a=1,0,5 bs.f=io Cc=1 j0=0,109,0 bs.f=1,0,0
+flush msg/y/y/64 O=1 tc.5.a=1,0,5 bc.f=io Cs=1 j0=0,109,0 bc.f=1,0,0
+flush msg/o/o/64 O=1 ts.5.a=1,0,5 Cc=1 bs.f=1,0,0 Ns=0,0,0
+flush byte/y/y/64 O=1 tc.5.a=1,0,5 Cs=1 bc.f=1,0,0 Nc=0,0,0
+flush byte/o/o/64 O=1 Cc=1 bs.f=1,0,0 Ns=0,0,0
+flush msg/y/y/64 O=1 Cs=1 bc.f=1,0,0 Nc=0,0,0
+flush byte/o/o/64 O=1 D=1,0 bs.f=1,0,0 bc.f=0,233,0 Ns=0,0,0 Nc=c00000b0,0,0
+flush msg/y/y/64 O=1 D=1,0 bs.f=1,0,0 bc.f=0,233,0 Ns=0,0,0 Nc=c00000b0,55,55
+flush byte/o/o/64 O=1 Cc=1 D=1,0 bs.f=1,0,0
+flush msg/y/y/64 D=1,0 bs.f=1,0,0 Ns=0,0,0
+flush byte/o/o/64 bs.f=1,0,0 Ns=0,0,0
+flush byte/o/o/64 O=1 tc.5.a=1,0,5 bc.f=io D=1,0 j0=0,233,0
+flush msg/y/y/64 O=1 tc.5.a=1,0,5 bc.f=io D=1,0 j0=0,233,0
+flush byte/o/o/64 O=1 ts.5.a=1,0,5 bs.f=io y0=1,0 j0=0,995,0 mc=1,0,5,0 bs.f=io y1=1,0 j1=0,995,0
+flush msg/y/y/64 O=1 tc.5.a=1,0,5 bc.f=io y0=1,0 j0=0,995,0 ms=1,0,5,5 bc.f=io y1=1,0 j1=0,995,0
+flush msg/o/o/64 O=1 tc.5.a=1,0,5 bc.f=io Zc=1,0 j0=0,995,0 ms=1,0,5,5
+flush byte/y/y/64 O=1 ts.5.a=1,0,5 bs.f=io Zs=1,0 j0=0,995,0 mc=1,0,5,0
+flush byte/o/o/64 O=1 Hs.1=1,0 ts.5.a=1,0,5 bs.f=io rc.9.a=1,0,5 j0=1,0,0
+flush msg/y/y/64 O=1 Hc.1=1,0 tc.5.a=1,0,5 bc.f=io rs.9.a=1,0,5 j0=1,0,0
+flush byte/o/o/64 O=1 ts.0.a=1,0,0 bs.f=1,0,0 mc=1,0,0,0
+flush msg/y/y/64 O=1 tc.0.a=1,0,0 bc.f=io ms=1,0,0,0
+flush byte/o/o/64 O=1 ts.5.a=1,0,5 bs.n=io rc.2.a=1,0,2 k0=io rc.3.a=1,0,3 j0=0,0,0
+flush msg/y/y/64 O=1 tc.5.a=1,0,5 bc.n=io rs.2.a=0,234,2 k0=io rs.3.a=1,0,3 j0=0,0,0
+flush msg/o/o/64 O=1 ts.5.a=1,0,5 bs.n=io y0=1,0 j0=c0000120,c0000120,0
+flush byte/y/y/64 O=1 tc.5.a=1,0,5 bc.n=io y0=1,0 j0=c0000120,c0000120,0
+flush byte/o/o/64 O=1 ts.5.a=1,0,5 bs.n=io Zs=1,0 j0=c0000120,c0000120,0
+flush msg/o/o/64 O=1 ts.5.a=1,0,5 bs.n=io Cc=1 j0=c000014b,c000014b,0
+flush byte/y/y/64 O=1 tc.5.a=1,0,5 bc.n=io Cs=1 j0=c000014b,c000014b,0
+flush msg/y/y/64 O=1 tc.5.a=1,0,5 bc.n=io D=1,0 j0=c00000b0,c00000b0,0
+flush msg/o/o/64 O=1 Cc=1 bs.n=0,0,0
+flush byte/o/o/64 Or=1 bc.f=0,5,0 Nc=c0000022,55,55
+flush msg/y/y/64 Or=1 bc.f=0,5,0 Nc=c0000022,55,55
+flush byte/o/o/64 Ow=1 bc.f=1,0,0 Nc=0,0,0 ts.5.a=1,0,5 bs.f=io y1=1,0 j1=0,995,0
+flush msg/y/y/64 Ow=1 tc.5.a=1,0,5 bc.f=io rs.5.a=1,0,5 j0=1,0,0
+flush byte/o/o/64 xs.e=0,997 bs.f=1,0,0 Ns=0,0,0
+flush byte/o/o/64 O=1 tc.5.e=1,0,5 bc.f=io tc.3.e=1,0,3 rs.5.e=1,0,5 k0=1,0,0 rs.3.e=1,0,3 j0=1,0,0
+flush byte/o/o/64 O=1 rc.9.e=0,997,0 ts.5.e=1,0,5 bs.f=1,0,0
+flush msg/o/o/64 O=1 rc.9.e=0,997,0 bc.f=1,0,0 Nc=0,0,0
+flush msg/o/o/64 O=1 ts.5.e=1,0,5 bs.f=io D=1,0 j0=0,233,0
+flush byte/o/o/64 O=1 ts.5.e=1,0,5 bs.n=io D=1,0 j0=c00000b0,c00000b0,0
+flush msg/o/o/64 O=1 tc.5.e=1,0,5 bc.f=io bc.f=io tc.3.e=1,0,3 rs.5.e=1,0,5 k0=1,0,0 k1=1,0,0 rs.3.e=1,0,3
+flush msg/o/o/64 O=1 ts.5.e=1,0,5 bs.f=io ts.3.e=1,0,3 bs.f=io rc.5.e=1,0,5 k0=1,0,0 k1=io rc.3.e=1,0,3 j1=1,0,0
+flush byte/o/o/64 O=1 tc.5.e=1,0,5 bc.f=io zc=1,0 k0=io rs.5.e=1,0,5 j0=1,0,0
+flush byte/o/o/64 O=1 Hc.0=1,0 ts.0.e=1,0,0 bs.f=1,0,0 rc.9.e=0,997,0 j0=1,0,0
+flush msg/o/o/64 O=1 Hs.0=1,0 tc.0.e=1,0,0 bc.f=io rs.9.e=1,0,0 j0=1,0,0
+flush msg/o/o/64 O=1 Hc.0=1,0 ts.0.e=1,0,0 ts.3.e=1,0,3 bs.f=io rc.3.e=1,0,3 j0=1,0,0
+flush byte/o/o/64 O=1 rs.9.e=0,997,0 tc.0.e=1,0,0 bc.f=1,0,0
+flush msg/o/o/64 O=1 rs.9.e=0,997,0 tc.0.e=1,0,0 bc.f=1,0,0
+flush msg/o/o/64 O=1 ts.0.a=1,0,0 bs.f=io rc.9.a=1,0,0 j0=1,0,0
+flush msg/y/y/64 O=1 tc.3.a=1,0,3 tc.0.a=1,0,0 bc.f=io rs.3.a=1,0,3 k0=io rs.9.a=1,0,0 j0=1,0,0
+flush byte/o/o/4 O=1 ts.9.e=0,997,0 bs.f=io rc.5.e=1,0,5 k0=io g0=1,0,9 rc.4.e=1,0,4 j0=1,0,0 g0=1,0,9
+flush msg/o/o/4 O=1 tc.9.e=0,997,0 bc.f=io rs.5.e=0,234,0 k0=io g0=1,0,9 rs.4.e=1,0,4 j0=1,0,0 g0=1,0,9
+flush msg/o/o/4 O=1 ts.9.e=0,997,0 bs.f=io Y0=1,0 j0=1,0,0 mc=1,0,0,0
+flush anon/y/y/64 bc.f=1,0,0 Nc=0,0,0 tc.5.s=1,0,5 bc.f=io rs.2.s=1,0,2 k1=io rs.3.s=1,0,3 j1=1,0,0 bs.f=0,5,0 Ns=c0000022,55,55
+flush anon/y/y/64 tc.5.s=1,0,5 bc.f=io Cs=1 j0=0,109,0 bc.f=1,0,0 Nc=0,0,0
+flush byte/y/y/64 Nn=c0000008,55,55 Nf=c0000022,55,55 Nv=c0000024,55,55
+wait byte/o/o/64 O=1 Ns=0,0,0 ws=258
+wait msg/o/o/64 O=1 bc.f=1,0,0 wc=258
+wait msg/o/o/64 O=1 ts.5.e=1,0,5 ws=258 bs.f=io ws=258 rc.5.e=1,0,5 j0=1,0,0 ws=258
+wait byte/o/o/64 O=1 tc.5.n=1,0,5 wc=0 bc.n=io wc=258 rs.5.e=1,0,5 j0=0,0,0 wc=258
+wait msg/y/y/64 O=1 tc.5.s=1,0,5 bc.f=io wc=258 rs.5.s=1,0,5 j0=1,0,0 wc=0
+wait msg/y/y/64 O=1 ts.5.s=1,0,5 bs.f=io ws=258 y0=1,0 j0=0,995,0 ws=0
+wait byte/y/y/64 O=1 bc.f=1,0,0 wc=0
+wait msg/y/y/64 O=1 tc.5.s=1,0,5 bc.n=io wc=258 rs.5.s=1,0,5 j0=0,0,0 wc=0

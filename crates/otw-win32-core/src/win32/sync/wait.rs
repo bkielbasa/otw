@@ -126,7 +126,8 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
 /// process's own, where it was looked at every 50 ms, #2251).
 fn waits_on_unknown(ctx: &ApiContext, wait: &Wait) -> bool {
     let shared = ctx.shared.borrow();
-    wait.handles.iter().any(|h| !shared.sync.objects.contains_key(h) && !shared.sync.shared.contains_key(h))
+    // (A pipe end's event wakes them as it is set, #2490.)
+    wait.handles.iter().any(|h| !shared.sync.objects.contains_key(h) && !shared.sync.shared.contains_key(h) && shared.sync.files.pipe_of(*h).is_none())
 }
 
 /// The first due time (in ticks) of the waitable timers a wait is on
@@ -183,6 +184,7 @@ fn set_from_outside(ctx: &ApiContext, wait: &Wait) -> bool {
         let shared = ctx.shared.borrow();
         let outside = wait.handles.iter().any(|h| {
             shared.sync.shared.contains_key(h)
+                || shared.sync.files.pipe_of(*h).is_some()
                 || shared.nt.ports.contains_key(h)
                 || matches!(shared.sync.objects.get(h), Some(Object::RemoteThread { .. } | Object::Timer { due: Some(_), .. }))
         });
@@ -428,7 +430,12 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // (And a console's input: what is typed is such a change.)
         let shared_objects = crate::win32::ipc::has_pending(ctx)
             || !wait.inputs.is_empty()
-            || wait.handles.iter().any(|h| matches!(ctx.shared.borrow().sync.objects.get(h), Some(crate::win32::sync::Object::Process { .. })));
+            || wait.handles.iter().any(|h| {
+                let shared = ctx.shared.borrow();
+                // (A pipe end's: what ends an operation begun on it
+                // meanwhile is such a change, #2490.)
+                shared.sync.files.pipe_of(*h).is_some() || matches!(shared.sync.objects.get(h), Some(crate::win32::sync::Object::Process { .. }))
+            });
         if shared_objects {
             keys.push(KEY_SHARED);
         }

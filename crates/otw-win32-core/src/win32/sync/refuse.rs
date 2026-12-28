@@ -19,9 +19,9 @@
 //! - WaitForMultipleObjects of 0 or more than 64 handles, and a wait for
 //!   all with a handle twice (or two handles to one object):
 //!   ERROR_INVALID_PARAMETER. MsgWaitForMultipleObjects takes 0 to 63.
-//! - A file, a pipe's ends and an ended thread are signalled; a console's
-//!   input (with nothing typed) and output, an empty job and an empty
-//!   completion port are not.
+//! - A file and an ended thread are signalled; a console's input (with
+//!   nothing typed) and output, an empty job and an empty completion port
+//!   are not. A pipe's end is as its I/O left it (`ipc::file_event`).
 //!
 //! OTW numbers its objects in many tables; a value none of them has and
 //! that is no stand-in OTW handed out (`no_handle::known`, #1383: 0x1234,

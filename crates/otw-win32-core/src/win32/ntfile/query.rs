@@ -710,6 +710,11 @@ pub(crate) fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     };
     let facts = facts(ctx, handle, kind);
     match answer(class, kind, &facts, ptr) {
+        // (What it leaves a wait on a pipe's end, #2490.)
+        Ok(_) if matches!(kind, Kind::Pipe { .. }) => crate::win32::ipc::file_event::asked(ctx, handle),
+        _ => {}
+    }
+    match answer(class, kind, &facts, ptr) {
         Ok(answer) => match deliver(memory, buffer, length, &answer) {
             Some((status, information)) => {
                 write_io_status_at(memory, status_at, status, information);
