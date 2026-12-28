@@ -32,6 +32,7 @@ use crate::win32::security::handles;
 use crate::win32::security::token::{Token, SECURITY_IMPERSONATION};
 
 const ERROR_INVALID_FUNCTION: u32 = 1;
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_CANNOT_IMPERSONATE: u32 = 1368;
 const FSCTL_PIPE_IMPERSONATE: u32 = 0x11_001C;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
@@ -83,8 +84,9 @@ pub(super) fn call(ctx: &ApiContext, name: &str, a: &[u64]) -> Option<ApiOutcome
     Some(ApiOutcome::wide(done, count))
 }
 
-fn impersonate(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
-    let Some((pipe, side)) = pipe_end(ctx, handle) else { return Err(not_pipe::error_of(ctx, handle, not_pipe::Ask::Control)) };
+/// The client the server end `side` of `pipe` may act as: its token and
+/// level.
+fn client_of(ctx: &ApiContext, (pipe, side): (u64, usize)) -> Result<(Token, u32), u32> {
     if side != 0 {
         return Err(ERROR_INVALID_FUNCTION);
     }
@@ -92,7 +94,33 @@ fn impersonate(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
     let Some(client) = client else { return Err(ERROR_CANNOT_IMPERSONATE) };
     // (CreatePipe notes no client: both ends are the maker's.)
     let level = if client.token.is_some() { client.level } else { SECURITY_IMPERSONATION };
-    let mut token = client.token.map_or_else(|| ctx.shared.borrow().token.clone(), |token| *token);
+    Ok((client.token.map_or_else(|| ctx.shared.borrow().token.clone(), |token| *token), level))
+}
+
+/// The client's user name, which GetNamedPipeHandleState gives the server
+/// (`pipe2495.c err`, #2495: refused as ImpersonateNamedPipeClient is, by
+/// the client's end too), into the `room` characters at `at`. (Too few:
+/// not measured, GetUserName's error.) Not asked for (`at` 0): Ok.
+pub(super) fn user_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, end: (u64, usize), (at, room): (u64, u32), wide: bool) -> Result<(), u32> {
+    if at == 0 {
+        return Ok(());
+    }
+    let name = client_of(ctx, end)?.0.user.name;
+    let bytes: Vec<u8> = if wide {
+        name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    } else {
+        crate::win32::unicode::string_to_cp(&name).into_iter().chain([0]).collect()
+    };
+    if bytes.len() > room as usize * if wide { 2 } else { 1 } {
+        return Err(ERROR_INSUFFICIENT_BUFFER);
+    }
+    let _ = memory.write_bytes_at(at, &bytes);
+    Ok(())
+}
+
+fn impersonate(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
+    let Some(end) = pipe_end(ctx, handle) else { return Err(not_pipe::error_of(ctx, handle, not_pipe::Ask::Control)) };
+    let (mut token, level) = client_of(ctx, end)?;
     token.limits.impersonation = Some(level);
     let (pid, thread) = {
         let shared = ctx.shared.borrow();

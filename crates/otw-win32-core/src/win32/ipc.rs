@@ -1049,9 +1049,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "ConnectNamedPipe" => {
             // (No pipe: `not_pipe`'s error, #1851.)
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Control), 0) };
-            if side == 0 {
-                disconnect::listen(pipe); // (#1571)
+            if side != 0 {
+                return fail(not_pipe::ERROR_INVALID_FUNCTION, 0); // (#2495)
             }
+            disconnect::listen(pipe); // (#1571)
             // (The OVERLAPPED whole, #1961.)
             start(ctx, memory, arg(1));
             // (A blocking one made again after it came off the CPU is done
@@ -1117,17 +1118,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Set), 0) };
             if arg(1) != 0 {
                 let mode = memory.read_u32_at(arg(1)).unwrap_or(0);
-                let set = kobj::with(|k| {
-                    let p = k.pipes.get_mut(&pipe)?;
-                    let valid = mode & !(message::PIPE_NOWAIT | message::PIPE_READMODE_MESSAGE) == 0
-                        && (p.message || mode & message::PIPE_READMODE_MESSAGE == 0);
-                    if valid {
-                        p.mode[side] = mode;
-                    }
-                    Some(valid)
-                });
-                if set == Some(false) {
-                    return fail(ERROR_INVALID_PARAMETER, 0);
+                if let Err(code) = disconnect::set_mode(pipe, side, mode) {
+                    return fail(code, 0);
                 }
             }
             if arg(2) != 0 || arg(3) != 0 {
@@ -1143,7 +1135,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // SetNamedPipeHandleState's, its outputs untouched (round
             // n1838).
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
-            if let Some(code) = disconnect::query_error(pipe, side) {
+            // (Asked only when either is, #2495.)
+            if let Some(code) = disconnect::query_error(pipe, side).filter(|_| arg(1) != 0 || arg(2) != 0) {
                 return fail(code, 0);
             }
             let (state, instances) = kobj::with(|k| {
@@ -1163,7 +1156,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if arg(3) != 0 || arg(4) != 0 {
                 return fail(ERROR_INVALID_PARAMETER, 0);
             }
-            ok(1)
+            let user = impersonate::user_name(ctx, memory, (pipe, side), (arg(5), p(6)), name.ends_with('W'));
+            user.map_or_else(|code| fail(code, 0), |()| ok(1))
         }
         // (name, timeout): whether a server listens on it now. Firefox's
         // background tasks ask with the ANSI name.

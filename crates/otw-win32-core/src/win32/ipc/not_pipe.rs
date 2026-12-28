@@ -25,7 +25,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-const ERROR_INVALID_FUNCTION: u32 = 1;
+pub(super) const ERROR_INVALID_FUNCTION: u32 = 1;
 
 /// What a pipe call asks of its handle (the table's columns).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

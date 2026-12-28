@@ -223,6 +223,7 @@ fn replay(kept: &str, x64: bool) -> usize {
 const DATA_LINES: &str = include_str!("../testdata/pipe2495-data-windows.txt");
 const PORT_LINES: &str = include_str!("../testdata/pipe2495-port-windows.txt");
 const ACCESS_LINES: &str = include_str!("../testdata/pipe2495-acc-windows.txt");
+const ERROR_LINES: &str = include_str!("../testdata/pipe2495-err-windows.txt");
 
 #[test]
 fn a_64_bit_programs_reads_have_the_bytes_they_have_on_windows() {
@@ -256,6 +257,41 @@ fn a_64_bit_programs_pipe_handles_may_do_what_they_may_on_windows() {
 #[test]
 fn a_32_bit_programs_pipe_handles_may_do_what_they_may_on_windows() {
     assert_eq!(replay(ACCESS_LINES, false), 19);
+}
+
+/// Error codes, last errors and counts.
+#[test]
+fn a_64_bit_programs_pipe_calls_fail_as_on_windows() {
+    assert_eq!(replay(ERROR_LINES, true), 13);
+}
+
+#[test]
+fn a_32_bit_programs_pipe_calls_fail_as_on_windows() {
+    assert_eq!(replay(ERROR_LINES, false), 13);
+}
+
+/// Once something of the client was read, GetNamedPipeHandleState gives
+/// its user name, after it closed too.
+#[test]
+fn a_server_is_told_its_clients_user_name_once_it_read_something() {
+    for x64 in [true, false] {
+        let mut line = Line::new("byte/y/y/64x64/3", x64);
+        assert_eq!(line.step("V.c0000000", ""), "1");
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("Js.16", ""), "0,1368,77,77,77,77,0");
+        assert_eq!(line.step("Rs.5.s", ""), "1,57005,5,a5");
+        assert_eq!(line.step("Cc", ""), "1");
+        assert!(line.step("Js.16", "").starts_with("1,"));
+        let name = line.run.p.ctx.shared.borrow().token.user.name.clone();
+        let mut told = name.clone().into_bytes();
+        told.push(0);
+        assert_eq!(line.run.p.m.read_bytes(PEEK as u32, told.len()).unwrap(), told);
+        let server = line.run.ends[0];
+        assert_eq!(line.raw("GetNamedPipeHandleStateW", &[server, 0, 0, 0, 0, PEEK, 256]).0, 1);
+        let told: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        assert_eq!(line.run.p.m.read_bytes(PEEK as u32, told.len()).unwrap(), told);
+        line.run.finish();
+    }
 }
 
 /// A thread that ended (TerminateThread) in its blocking read reads no

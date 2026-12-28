@@ -156,6 +156,27 @@ pub(super) fn query_error(pipe: u64, side: usize) -> Option<u32> {
     dead.then_some(ERROR_PIPE_NOT_CONNECTED)
 }
 
+/// SetNamedPipeHandleState's `mode` for end `side` of `pipe`, or its
+/// error: a mode the pipe cannot have, a disconnected client's end, and
+/// PIPE_NOWAIT while a read of the end waits (`pipe2495.c err`, #2495).
+pub(super) fn set_mode(pipe: u64, side: usize, mode: u32) -> Result<(), u32> {
+    let dead = query_error(pipe, side);
+    kobj::with(|k| {
+        let Some(p) = k.pipes.get_mut(&pipe) else { return Ok(()) };
+        if mode & !(message::PIPE_NOWAIT | message::PIPE_READMODE_MESSAGE) != 0 || (!p.message && mode & message::PIPE_READMODE_MESSAGE != 0) {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        if let Some(code) = dead {
+            return Err(code);
+        }
+        if mode & message::PIPE_NOWAIT != 0 && p.readers[side].iter().any(|r| r.got.is_none()) {
+            return Err(ERROR_PIPE_BUSY);
+        }
+        p.mode[side] = mode;
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 #[path = "disconnect_tests.rs"]
 mod tests;
