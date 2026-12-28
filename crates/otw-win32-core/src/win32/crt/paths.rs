@@ -246,7 +246,7 @@ pub fn short_alias_of(names: &[String], alias: &str) -> Option<String> {
 /// when it is there (any case names an entry, and its 8.3 name), else as
 /// given.
 #[cfg(feature = "std")]
-fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+pub(super) fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
     let mut path = root.to_path_buf();
     let mut names = Vec::new();
     for component in components {
@@ -269,7 +269,7 @@ fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
 /// on every file call, and one of the folders was IndexedDB's, with a file
 /// per record (Firefox's first run, #93).
 #[cfg(not(feature = "std"))]
-fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+pub(super) fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
     std::fs::spelled(root, components)
 }
 

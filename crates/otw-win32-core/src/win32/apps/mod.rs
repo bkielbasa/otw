@@ -70,11 +70,12 @@ pub const NOTEPAD_PRINT: &str = "C:\\WINDOWS\\NOTEPAD.EXE /p \"%1\"";
 pub fn install(root: &std::path::Path) {
     for program in PROGRAMS {
         let leaf = program.files[0].rsplit('/').next().unwrap_or(program.files[0]);
-        let files: Vec<std::path::PathBuf> = program.files.iter().map(|file| root.join("WINDOWS").join(file)).collect();
+        let in_windows = |file: &str| crate::win32::crt::drive_file(root, &format!("WINDOWS/{file}"));
+        let files: Vec<std::path::PathBuf> = program.files.iter().map(|file| in_windows(file)).collect();
         // Another program of that name (Windows 95's, in `C:\WINDOWS`) is
         // the drive's: OTW's is not put in front of it anywhere.
-        let windows = [leaf.to_ascii_uppercase(), leaf.to_ascii_lowercase()].map(|leaf| root.join("WINDOWS").join(leaf));
-        if files.iter().chain(&windows).any(|path| path.exists() && !is_own(path, program.function)) {
+        let windows = in_windows(leaf);
+        if files.iter().chain([&windows]).any(|path| path.exists() && !is_own(path, program.function)) {
             continue;
         }
         for path in files {
@@ -87,8 +88,8 @@ pub fn install(root: &std::path::Path) {
         }
         // The 32-bit kind a 32-bit program under WOW64 starts by its
         // System32 path (`spawn::builtin_program_for` has the others').
-        let wow64 = root.join("WINDOWS/SysWOW64");
-        let path = wow64.join(leaf.to_ascii_lowercase());
+        let wow64 = in_windows("SysWOW64");
+        let path = in_windows(&format!("SysWOW64/{}", leaf.to_ascii_lowercase()));
         if !path.exists() {
             let _ = std::fs::create_dir_all(&wow64);
             let _ = std::fs::write(&path, crate::win32::spawn::as_wow64_program(crate::win32::spawn::stub_program_x86_for(program.function, 2)));
@@ -112,7 +113,7 @@ fn add_shortcuts(root: &std::path::Path) {
             continue;
         }
         let leaf = program.files[0].rsplit('/').next().unwrap_or(program.files[0]).to_ascii_uppercase();
-        let Some(file) = std::iter::once(leaf.as_str()).chain(program.files.iter().copied()).find(|file| root.join("WINDOWS").join(file).exists()) else {
+        let Some(file) = std::iter::once(leaf.as_str()).chain(program.files.iter().copied()).find(|file| crate::win32::crt::drive_file(root, &format!("WINDOWS/{file}")).exists()) else {
             continue;
         };
         let _ = std::fs::create_dir_all(&folder);

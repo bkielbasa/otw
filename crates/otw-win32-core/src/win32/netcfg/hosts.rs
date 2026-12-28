@@ -87,7 +87,7 @@ pub fn forget() {
 /// Make the file, with only comments and localhost, where there is none.
 pub fn ensure_file() {
     let root = crate::win32::crt::drive_root();
-    let folder = root.join("WINDOWS").join("System32").join("drivers").join("etc");
+    let folder = crate::win32::crt::drive_file(&root, "WINDOWS/System32/drivers/etc");
     if host_path().is_some_and(|p| std::fs::metadata(p).is_ok()) {
         return;
     }

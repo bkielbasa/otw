@@ -170,7 +170,7 @@ pub fn prepare_drive() {
         "Program Files",
         "Program Files (x86)",
     ] {
-        let _ = std::fs::create_dir_all(root.join(folder));
+        let _ = std::fs::create_dir_all(super::drive_file(&root, folder));
     }
     // Windows programs that programs run: OTW carries them out itself
     // (see CreateProcess); installers check that the files exist.
@@ -187,21 +187,21 @@ pub fn prepare_drive() {
         ("WINDOWS/SYSTEM/netsh.exe", "netsh"),
         ("WINDOWS/SYSTEM/services.exe", "the service control manager"),
     ] {
-        let path = root.join(file);
+        let path = super::drive_file(&root, file);
         if !path.exists() {
             let _ = std::fs::write(path, format!("MZ OTW: {what} runs built in\r\n"));
         }
     }
-    let msiexec = root.join("WINDOWS/SYSTEM/msiexec.exe");
+    let msiexec = super::drive_file(&root, "WINDOWS/SYSTEM/msiexec.exe");
     if !msiexec.exists() {
         let _ = std::fs::write(msiexec, b"MZ OTW: msiexec runs built in\r\n");
     }
     // Their 32-bit kinds, which a 32-bit program under WOW64 starts by
     // their System32 path through its file system redirector, as on
     // 64-bit Windows (#511: `spawn::builtin_program_for`).
-    let wow64 = root.join("WINDOWS/SysWOW64");
+    let wow64 = super::drive_file(&root, "WINDOWS/SysWOW64");
     for file in WOW64_BUILTINS {
-        let path = wow64.join(file);
+        let path = super::drive_file(&wow64, file);
         if !path.exists() {
             let _ = std::fs::create_dir_all(&wow64);
             let _ = std::fs::write(path, b"MZ OTW: the 32-bit kind runs built in\r\n");

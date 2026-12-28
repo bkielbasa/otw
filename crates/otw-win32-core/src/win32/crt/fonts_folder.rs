@@ -42,7 +42,7 @@ pub(super) fn make_fonts_folder(root: &std::path::Path, guest: &[u8]) {
     if !shows_fonts() || !in_or_is_fonts_folder(guest) {
         return;
     }
-    let windows = spelled(root, "WINDOWS");
+    let windows = super::windows_folder(root);
     let folder = spelled(&windows, "FONTS");
     if !folder.exists() {
         let _ = std::fs::create_dir_all(&folder);

@@ -657,7 +657,7 @@ fn index_path() -> Option<PathBuf> {
     if crate::unit_tests() {
         return None;
     }
-    Some(crate::win32::crt::drive_root().join("WINDOWS").join("OTWFONTS.IDX"))
+    Some(crate::win32::crt::windows_folder(&crate::win32::crt::drive_root()).join("OTWFONTS.IDX"))
 }
 
 /// OTW's own set of fonts: on bare metal drive C:'s C:\WINDOWS\FONTS, on a

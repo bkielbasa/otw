@@ -28,12 +28,15 @@ mod files;
 mod fonts_folder;
 #[cfg(test)]
 mod fonts_folder_tests;
+mod windows_folder;
+#[cfg(test)]
+mod windows_folder_tests;
 #[cfg(test)]
 mod program_drive_tests;
 pub use self::fonts_folder::add_shown_fonts;
 use self::fonts_folder::make_fonts_folder;
 
-pub use self::{dos_devices::*, drives::*, shown::*, paths::*, files::*};
+pub use self::{dos_devices::*, drives::*, shown::*, paths::*, files::*, windows_folder::*};
 
 // ── C runtime ────────────────────────────────────────────────────────────
 

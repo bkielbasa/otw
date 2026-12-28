@@ -408,7 +408,7 @@ fn hidden_from_95(path: &[String]) -> bool {
 }
 
 fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
-    let file = crt::drive_root().join("WINDOWS").join("REGISTRY.REG");
+    let file = crt::windows_folder(&crt::drive_root()).join("REGISTRY.REG");
     let mut registries = REGISTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let registry = take_registry(&mut registries, file, Registry::load);
     registry.sync_shared();
@@ -621,7 +621,7 @@ fn canonical(path: &str) -> Vec<String> {
 
 /// Write pending changes to drive C:.
 pub fn flush() {
-    let file = crt::drive_root().join("WINDOWS").join("REGISTRY.REG");
+    let file = crt::windows_folder(&crt::drive_root()).join("REGISTRY.REG");
     let mut registries = REGISTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(registry) = registries.kept.iter_mut().find(|r| r.file == file) {
         registry.save();
