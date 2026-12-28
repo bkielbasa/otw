@@ -44,6 +44,7 @@ pub mod firewall;
 pub mod fold;
 mod form;
 mod geometry;
+pub mod get_started;
 pub mod glyphs;
 pub mod icon_art;
 pub mod icons;
@@ -818,6 +819,8 @@ pub struct Shell {
     dock: dock::State,
     /// The Menu button's Menu, when open (#1797).
     grid: Option<menu_grid::state::Panel>,
+    /// Get started (#2439): its window, and what it installs.
+    get_started: get_started::State,
 }
 
 /// The shell's windows that can be resized.
@@ -1092,6 +1095,7 @@ impl Shell {
             switcher: switcher::State::default(),
             dock: dock::State::default(),
             grid: None,
+            get_started: get_started::State::default(),
             running: Vec::new(),
             quit: false,
             settings: None,
@@ -1240,6 +1244,7 @@ impl Shell {
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
         self.viewer.focus = false;
+        self.get_started.focus = false;
     }
 
     /// The Settings window is the one in use: in front, with the keyboard.
@@ -1248,6 +1253,7 @@ impl Shell {
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
         self.viewer.focus = false;
+        self.get_started.focus = false;
         self.focus = Focus::Settings;
         self.settings_over_explorer = true;
     }
@@ -1256,7 +1262,7 @@ impl Shell {
     /// a program's window (or from the shell's other window, which keeps
     /// what that one took).
     fn note_over_program(&mut self) {
-        let program_in_use = self.focus == Focus::Program && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && !self.dialog_up();
+        let program_in_use = self.focus == Focus::Program && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && !self.get_started_focused() && !self.dialog_up();
         self.over_program = match self.focus {
             Focus::Explorer | Focus::Settings => self.over_program,
             _ => program_in_use,
@@ -1318,6 +1324,7 @@ impl Shell {
         self.taskmgr_focus = false;
         self.screenshots.markup_focus = false;
         self.viewer.focus = false;
+        self.get_started.focus = false;
         self.focus = Focus::Explorer;
         self.settings_over_explorer = false;
     }
@@ -1417,7 +1424,7 @@ impl Shell {
     /// Whether something of the shell's is in use under those screens
     /// (`has_focus` without them).
     fn in_use_under_screens(&self) -> bool {
-        self.focus != Focus::Program || self.dialog_up() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused()
+        self.focus != Focus::Program || self.dialog_up() || self.taskmgr_focus || self.markup_focused() || self.viewer_focused() || self.get_started_focused()
     }
 
     /// Whether the shell has the keyboard only for a dialog over the
@@ -1434,7 +1441,7 @@ impl Shell {
     /// (#2093). Else it stayed inactive with no window of its own taking
     /// the keys, and Ctrl+T or Alt+F4 reached nothing.
     pub fn dialog_over_program(&self) -> bool {
-        let plain = self.elevation.is_none() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused();
+        let plain = self.elevation.is_none() && !self.taskmgr_focus && !self.markup_focused() && !self.viewer_focused() && !self.get_started_focused();
         let window_over = self.over_program && matches!(self.focus, Focus::Explorer | Focus::Settings);
         let over = plain && ((self.dialog_up() && self.focus == Focus::Program) || window_over);
         over || (self.screen_over_session() && !self.in_use_under_screens())
@@ -1453,7 +1460,7 @@ impl Shell {
     pub fn wants_keyboard(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog_up() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.clip_open() || self.overflow_open()
             // The screenshot overlay, coming or up; the markup window.
-            || self.capture_has_keyboard() || self.markup_focused() || self.viewer_focused()
+            || self.capture_has_keyboard() || self.markup_focused() || self.viewer_focused() || self.get_started_focused()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()

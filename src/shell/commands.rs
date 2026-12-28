@@ -539,6 +539,7 @@ impl Shell {
             Command::SetWallpaper(path) => self.set_wallpaper_picture(&path),
             Command::RunAsAdmin(path) => self.run_as_admin(path),
             Command::TaskManager => self.open_task_manager(),
+            Command::GetStarted => self.open_get_started(),
             Command::OpenWith(path, prog_id) => self.open_with(path, &prog_id),
             Command::ChooseDefault(ext) => self.choose_default(&ext),
             Command::Lock => self.lock(),

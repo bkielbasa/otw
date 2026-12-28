@@ -274,6 +274,9 @@ impl Shell {
             self.menu_outcome(outcome);
             return true;
         }
+        if self.get_started_focused() {
+            return self.get_started_key(key, mods);
+        }
         if self.viewer_focused() {
             return self.viewer_key(key, mods);
         }

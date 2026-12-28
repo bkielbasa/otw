@@ -421,6 +421,7 @@ impl Shell {
         changed |= self.tick_bluetooth_notices(crate::shell::now());
         changed |= self.tick_net(crate::shell::now());
         changed |= self.tick_updates();
+        changed |= self.tick_get_started();
         changed |= self.offer_install();
         changed |= self.tick_tasks();
         changed |= self.tick_startup();

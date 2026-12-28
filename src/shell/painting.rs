@@ -95,6 +95,7 @@ impl Shell {
                     self.paint_viewer(&mut p);
                     self.paint_markup(&mut p);
                 }
+                self.paint_get_started(&mut p);
                 self.paint_dock(&mut p, tasks);
                 self.paint_tray(&mut p);
                 self.paint_panel(&mut p);

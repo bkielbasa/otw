@@ -820,9 +820,9 @@ impl Shell {
                 }
                 Section::Install => self.install_click(x, y),
                 Section::About => {
-                    // Its scroll bar (#1843).
-                    if let Some(page) = window.about.as_mut() {
-                        page.click(x, y);
+                    // Its scroll bar (#1843); its Get started row (#2439).
+                    if window.about.as_mut().is_some_and(|page| !page.click(x, y) && page.row_at(x, y).is_some_and(|row| page.rows[row].0 == super::get_started::window::TITLE)) {
+                        self.open_get_started();
                     }
                 }
             },
@@ -1097,6 +1097,7 @@ impl Shell {
             let kind = if user.user.admin { "administrator" } else { "standard user" };
             rows.push(("Logged on".into(), format!("{} ({kind})", user.user.name)));
         }
+        rows.extend(self.app_center_installed().then(|| (super::get_started::window::TITLE.into(), "Install the usual programs: press here".into())));
         let window = self.settings.as_mut().expect("open");
         window.about = Some(about::Page::new(window.content_rect(), rows));
     }

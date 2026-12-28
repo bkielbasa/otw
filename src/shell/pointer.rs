@@ -274,6 +274,10 @@ impl Shell {
         if let Some(outcome) = self.overflow_down(x, y, button) {
             return outcome;
         }
+        // Get started (#2439), over the shell's other windows on top.
+        if let Some(outcome) = self.get_started_down(x, y, button) {
+            return outcome;
+        }
         // The picture viewer (#616), the markup window (#615) and Task
         // Manager are on top of the other windows (the one used last in
         // front).
@@ -527,6 +531,9 @@ impl Shell {
         if let Some(window) = &mut self.taskmgr {
             window.drag = None;
         }
+        if let Some(window) = &mut self.get_started.window {
+            window.drag = None;
+        }
         if let Some((index, pressed)) = self.tray_press.take() {
             if pressed == button {
                 return PointerOutcome::Tray(index, TrayEvent::Up(button));
@@ -639,7 +646,7 @@ impl Shell {
             return Some(Shape::Arrow);
         }
         let border = |target| self.resize_hit(target, x, y).and_then(Shape::for_hit_test).unwrap_or(Shape::Arrow);
-        if y >= self.screen.1 - taskbar_height() || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
+        if y >= self.screen.1 - taskbar_height() || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y)) || self.get_started.window.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
             return Some(Shape::Arrow);
         }
         match self.shell_window_at(x, y, program_hit) {
@@ -733,6 +740,9 @@ impl Shell {
             return true;
         }
         if self.taskmgr.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
+            return true;
+        }
+        if self.get_started.window.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
             return true;
         }
         if let Some((grab_x, grab_y)) = self.drag {

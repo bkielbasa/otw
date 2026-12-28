@@ -64,6 +64,8 @@ pub enum Command {
     SetWallpaper(VolPath),
     /// Task Manager.
     TaskManager,
+    /// The Get started window (#2439).
+    GetStarted,
     /// Open a document with the program of a class (Open with).
     OpenWith(VolPath, String),
     /// Settings' Default apps, on a kind of file (`.txt`).

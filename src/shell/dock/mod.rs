@@ -635,6 +635,7 @@ impl Shell {
             pins::TASK_MANAGER => Command::TaskManager,
             pins::RUN => Command::Run,
             pins::HELP => Command::About,
+            pins::GET_STARTED => Command::GetStarted,
             _ if pin.launch.is_empty() => return,
             _ => Command::Open(volume::from_guest(&pin.launch)),
         };

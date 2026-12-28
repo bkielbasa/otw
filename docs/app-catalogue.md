@@ -98,6 +98,27 @@ but winget offers only the MSI that needs the .NET 8 Desktop Runtime);
 IrfanView (seen running, #653, but its manifest's installers are on a
 third-party download site).
 
+### Get started's picks
+
+The shell's Get started window (#2439, shown once after a user's first
+sign-in; later from the Menu's All programs and Settings > About) offers
+one program for each of six kinds. Which id fills which kind is the table
+`src/shell/get_started/picks.rs`; a kind whose ids the catalogue does not
+list has no row, so a pick shows only once its program is published here:
+
+| Kind | Id |
+|---|---|
+| Web browser | `Mozilla.Firefox` |
+| Mail | `Mozilla.Thunderbird` (not in the catalogue yet) |
+| Office | `TheDocumentFoundation.LibreOffice` |
+| Media player | `VideoLAN.VLC` |
+| Archiver | `7zip.7zip` |
+| Text editor | `Notepad++.Notepad++` |
+
+The window asks and installs through the App Center, started out of sight
+as `app-center-gui --starter` (`apps/app-center/src/starter.rs`): the same
+signature and SHA-256 checks, elevation and record as `app-center install`.
+
 ## Refreshing
 
 ```sh

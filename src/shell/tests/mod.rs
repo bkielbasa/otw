@@ -313,6 +313,8 @@ mod desktop;
 mod dialog_move;
 mod dialog_under;
 mod drag_and_drop;
+#[path = "../get_started/shell_tests.rs"]
+mod get_started_page;
 mod install_otw;
 mod logon_startup;
 mod menu_grid;

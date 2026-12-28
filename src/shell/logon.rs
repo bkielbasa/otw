@@ -151,6 +151,8 @@ impl Shell {
         self.focus = Focus::Desktop;
         self.desktop_selected = None;
         self.refresh();
+        // Their first sign-in: Get started shows, once (#2439).
+        self.get_started_logged_on();
     }
 
     pub(super) fn login_request(&mut self, request: login::Request) -> bool {
@@ -247,6 +249,7 @@ impl Shell {
         self.close_task_manager();
         self.close_markup();
         self.close_viewer();
+        self.get_started_logged_off();
         // (Their programs end with the session: nothing is handed on.)
         self.hand_on = false;
         self.closing.clear();

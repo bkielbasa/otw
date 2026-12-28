@@ -33,6 +33,8 @@ pub const TERMINAL: &str = "shell:terminal";
 pub const TASK_MANAGER: &str = "shell:taskmgr";
 pub const RUN: &str = "shell:run";
 pub const HELP: &str = "shell:help";
+/// The Get started window (#2439): listed where the App Center is.
+pub const GET_STARTED: &str = "shell:getstarted";
 
 /// The App Center's program, pinned by default where it is installed.
 pub const APP_CENTER: &str = "C:\\Program Files\\App Center\\app-center-gui.exe";
@@ -45,6 +47,7 @@ pub const BUILTINS: &[(&str, &str, Art)] = &[
     (TASK_MANAGER, "Task Manager", Art::TaskManager),
     (RUN, "Run...", Art::Run),
     (HELP, "Help", Art::Help),
+    (GET_STARTED, "Get started", Art::AppCenter),
 ];
 
 /// A pinned program.
@@ -96,6 +99,7 @@ pub fn art_of(key: &str) -> Option<Art> {
         TASK_MANAGER => Art::TaskManager,
         RUN => Art::Run,
         HELP => Art::Help,
+        GET_STARTED => Art::AppCenter,
         key if key.eq_ignore_ascii_case(APP_CENTER) => Art::AppCenter,
         _ => return None,
     })

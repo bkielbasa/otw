@@ -145,6 +145,9 @@ impl Shell {
             pins::TASK_MANAGER => Command::TaskManager,
             pins::RUN => Command::Run,
             pins::HELP => Command::About,
+            // (Only where the App Center, which installs for it, is.)
+            pins::GET_STARTED if !self.app_center_installed() => return None,
+            pins::GET_STARTED => Command::GetStarted,
             _ => {
                 let path = volume::from_guest(&pin.launch);
                 let mut entry = self.grid_file_entry(&path, Some(&pin.name).filter(|n| !n.is_empty()).map(String::as_str));
