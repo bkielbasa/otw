@@ -599,6 +599,8 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             return;
         }
     }
+    // The menu loop of the window active until now ends first (#2286).
+    crate::win32::menu::end_for_activation(ctx, memory, top);
     // A window on show takes the foreground too, as far as Windows' rules
     // let its process. One nobody can see never does (#135: WiX Burn's
     // "WixBurnMessageWindow" is a WS_VISIBLE popup of size 0 x 0, made by

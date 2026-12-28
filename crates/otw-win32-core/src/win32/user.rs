@@ -198,6 +198,8 @@ mod keyboard_tests;
 #[cfg(test)]
 mod altkeys2233_tests;
 #[cfg(test)]
+mod altmenu2286_tests;
+#[cfg(test)]
 mod keyboard2077_tests;
 #[cfg(test)]
 mod keyboard2088_tests;

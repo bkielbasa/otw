@@ -34,7 +34,10 @@ What it settled for the menu loop (#2286):
   and opens nothing. Down, Up, Space and Enter open the window menu, its
   first item selected; the place is not told again. Left and Right send
   WM_NEXTMENU and change nothing. Esc closes the window menu, a second one
-  the loop.
+  the loop. (Restore is told enabled here, 0x2080, and disabled, 0x2083, in
+  `ncmouse1600.c`'s round r1664. Most likely the probe itself: it asks
+  GetSystemMenu in WM_INITMENU, which makes the window a menu of its own.
+  The tests do not compare those two bits.)
 * A letter: WM_MENUCHAR inside the loop (MF_SYSMENU, the menu that holds
   the window menu; with a bar 0 and the bar; with the window menu open
   MF_SYSMENU | MF_POPUP and it). With nothing open the loop ends unless
