@@ -112,7 +112,13 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             expand_arguments(ctx, p(0) == 2);
             ok(0)
         }
-        "_callnewh" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func" => ok(0),
+        "_callnewh" | "_seh_filter_dll" => ok(0),
+        // LC_CTYPE's and LC_COLLATE's code page (#2390).
+        "___lc_codepage_func" => ok(crtdata::page(crt_ctype(ctx, memory)).into()),
+        "___lc_collate_cp_func" => {
+            let thread = memory.current_thread();
+            ok(state(ctx, |s| crtdata::collation_page(s.locales.of(thread))).into())
+        }
         // The mode and the handler before (#2327).
         "_set_new_mode" => ok(cxx_classes::new_mode(ctx, memory, Some(arg(0)))),
         "_set_new_handler" => ok(cxx_classes::set_new_handler(ctx, memory, arg(0))),
@@ -899,21 +905,10 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => locale::create(p(0), &String::from_utf8_lossy(&cstr(memory, arg(1)))),
             };
             let Some(ctype) = ctype else { return ok(0) };
-            let block = alloc(ctx, 64);
-            let _ = memory.write_bytes(block, &[0u8; 64]);
-            state(ctx, |s| s.created.insert(block, ctype));
-            ok(block as u64)
+            ok(localedata::make(ctx, memory, ctype, name == "_get_current_locale").into())
         }
         "_free_locale" => {
-            // (NULL: nothing. A locale is a block of OTW's heap: a pointer
-            // above 4 GiB is none, and frees none at its low half, #2247.)
-            if let Some(block) = heap_block(arg(0)) {
-                if state(ctx, |s| s.created.contains_key(&block)) {
-                    locinfo::freed(ctx, memory, block);
-                }
-                state(ctx, |s| s.created.remove(&block));
-                release(ctx, block);
-            }
+            localedata::free(ctx, memory, arg(0));
             ok(0)
         }
         "___mb_cur_max_l_func" => ok(u64::from(ctype_of(ctx, memory, arg(0)).max_bytes())),

@@ -75,7 +75,51 @@ impl Program {
     fn report(&mut self) -> String {
         let mode = self.call(UCRT, "_configthreadlocale", &[0]);
         let now = self.call(UCRT, "setlocale", &[0, 0]);
-        format!("mode {mode} setlocale \"{}\" mb_cur_max {}", self.text(now), self.call(UCRT, "___mb_cur_max_func", &[]))
+        let now = self.text(now);
+        let (longest, page) = (self.call(UCRT, "___mb_cur_max_func", &[]), self.call(UCRT, "___lc_codepage_func", &[]));
+        let types = self.call(UCRT, "__pctype_func", &[]);
+        let types = self.table(types);
+        // (The probe's own words, but that the object agrees.)
+        let object = self.call(UCRT, "_get_current_locale", &[]);
+        let wanted = format!("locinfo set mbcinfo set mb_cur_max {longest} codepage {page} pctype __pctype_func's");
+        assert_eq!(self.object(object), wanted);
+        self.call(UCRT, "_free_locale", &[object]);
+        format!(
+            "mode {mode} setlocale \"{now}\" mb_cur_max {longest} codepage {page} 'A' {:x} 0xC0 {:x} isalpha(0xC0) {:x}",
+            types[1 + 0x41],
+            types[1 + 0xC0],
+            self.call(UCRT, "isalpha", &[0xC0])
+        )
+    }
+
+    /// The type table, the longest character and the code page of a
+    /// UCRT's locale, read as corecrt.h's inline functions do.
+    fn public(&mut self, locale: u64) -> (u64, u32, u32) {
+        let build = if self.m.ptr_size() == 8 { "x64 [header] " } else { "x86 [header] " };
+        let header = WINDOWS.lines().find_map(|line| line.strip_prefix(build)).unwrap();
+        let offset = |field: &str| -> u64 {
+            let rest = header.split(&format!("{field} at ")).nth(1).unwrap();
+            rest.split([',', ';']).next().unwrap().parse().unwrap()
+        };
+        let info = self.pointer(locale + offset("locinfo"));
+        let types = self.pointer(info + offset("_locale_pctype"));
+        let longest = self.m.read_u32((info + offset("_locale_mb_cur_max")) as u32).unwrap();
+        (types, longest, self.m.read_u32((info + offset("_locale_lc_codepage")) as u32).unwrap())
+    }
+
+    /// What the probe prints of a UCRT's locale.
+    fn object(&mut self, locale: u64) -> String {
+        let set = |at: u64| if at == 0 { "NULL" } else { "set" };
+        let size = u64::from(self.m.ptr_size());
+        let (info, multibyte) = (self.pointer(locale), self.pointer(locale + size));
+        assert_ne!(info, 0);
+        let (types, longest, page) = self.public(locale);
+        let whose = if types == self.call(UCRT, "__pctype_func", &[]) { "__pctype_func's" } else { "another" };
+        format!("locinfo {} mbcinfo {} mb_cur_max {longest} codepage {page} pctype {whose}", set(info), set(multibyte))
+    }
+
+    fn pointer(&mut self, at: u64) -> u64 {
+        self.m.read_ptr(at as u32).unwrap()
     }
 }
 
@@ -232,7 +276,7 @@ fn each_thread_goes_by_the_locale_windows_gives_it() {
             } else {
                 p.report()
             };
-            assert!(answer.starts_with(&got), "{}-bit {line}\n got {got}", p.m.ptr_size() * 8);
+            assert_eq!(got, answer, "{}-bit {line}", p.m.ptr_size() * 8);
             steps += 1;
         }
         assert_eq!(steps, 40);
@@ -247,6 +291,218 @@ fn a_threads_own_locale_goes_with_it() {
         p.choose(UCRT, 0, ".932");
         super::thread_exited(&p.ctx, 7);
         // Another thread with the same number.
-        assert_eq!(p.report(), "mode 2 setlocale \"C\" mb_cur_max 1");
+        assert_eq!(p.report(), answer("[start] main"));
+    }
+}
+
+const MSVCRT: &str = "msvcrt.dll";
+
+impl Program {
+    /// `_create_locale(category, name)`.
+    fn create(&mut self, dll: &str, category: u64, name: &str) -> u64 {
+        self.m.write_bytes(TEXT as u32, &[name.as_bytes(), &[0]].concat()).unwrap();
+        self.call(dll, "_create_locale", &[category, TEXT])
+    }
+
+    /// The code page functions as the probe prints them.
+    fn pages(&mut self) -> String {
+        format!(
+            "___mb_cur_max_func {} ___lc_codepage_func {} ___lc_collate_cp_func {}",
+            self.call(UCRT, "___mb_cur_max_func", &[]),
+            self.call(UCRT, "___lc_codepage_func", &[]),
+            self.call(UCRT, "___lc_collate_cp_func", &[])
+        )
+    }
+}
+
+#[test]
+fn a_ucrt_locale_has_what_the_public_headers_read() {
+    for mut p in programs() {
+        for (name, table) in [("C", "C"), ("en-US", ".1252"), ("pl-PL", ".1250"), ("ja-JP", ".932"), (".UTF8", ".UTF8")] {
+            p.choose(UCRT, 0, "C");
+            let made = p.create(UCRT, 0, name);
+            assert_eq!(p.object(made), answer(&format!("[{name}] _create_locale")));
+            let types = p.public(made).0;
+            assert_eq!(p.table(types), windows_table(table), "{name}");
+            let again = p.create(UCRT, 0, name);
+            assert_ne!(p.pointer(again), p.pointer(made), "another locinfo");
+            assert_eq!(p.public(again).0 == types, name == "C", "the same pctype for C alone");
+            p.call(UCRT, "_free_locale", &[again]);
+            assert_eq!(p.table(types), windows_table(table), "{name}: another one freed");
+
+            let given = p.choose(UCRT, 0, name);
+            assert_eq!(format!("\"{given}\" {}", p.pages()), answer(&format!("[{name}] setlocale")));
+            let (current, same) = (p.call(UCRT, "_get_current_locale", &[]), p.call(UCRT, "_get_current_locale", &[]));
+            assert_eq!(p.object(current), answer(&format!("[{name}] _get_current_locale")));
+            assert_ne!(current, same);
+            assert_eq!(p.pointer(current), p.pointer(same));
+        }
+        p.choose(UCRT, 0, "C");
+        for category in [1, 2] {
+            let made = p.create(UCRT, category, "pl-PL");
+            assert_eq!(p.object(made), answer(&format!("[pl-PL] _create_locale category {category}")));
+        }
+        for (category, line) in [(2, "[LC_CTYPE pl-PL] "), (1, "[LC_COLLATE pl-PL] ")] {
+            p.choose(UCRT, 0, "C");
+            p.choose(UCRT, category, "pl-PL");
+            let windows = WINDOWS.lines().find_map(|l| l.strip_prefix(line)).unwrap();
+            assert_eq!(p.pages(), windows);
+        }
+    }
+}
+
+/// The probe's `held` section: an object keeps its locale.
+#[test]
+fn a_held_locale_keeps_its_values() {
+    for mut p in programs() {
+        let c = p.call(UCRT, "_get_current_locale", &[]);
+        p.choose(UCRT, 0, "en-US");
+        assert_eq!(p.object(c), answer("[en-US] the object of C"));
+        let us = p.call(UCRT, "_get_current_locale", &[]);
+        assert_eq!(p.object(us), answer("[en-US] the object of en-US"));
+        p.choose(UCRT, 0, "pl-PL");
+        assert_eq!(p.object(us), answer("[pl-PL] the object of en-US"));
+        p.call(UCRT, "_free_locale", &[us]);
+        let pl = p.call(UCRT, "_get_current_locale", &[]);
+        p.choose(UCRT, 4, "C");
+        assert_eq!(p.object(pl), answer("[pl-PL, numeric C] the object of pl-PL"));
+        let made = p.create(UCRT, 0, "ja-JP");
+        p.choose(UCRT, 0, "C");
+        let types = p.public(pl).0;
+        assert_eq!(p.table(types), windows_table(".1250"));
+        assert_eq!(p.object(pl), answer("[C] the object of pl-PL"));
+        assert_eq!(p.object(made), answer("[C] the object of ja-JP"));
+        p.call(UCRT, "_free_locale", &[c]);
+        let other = p.call(UCRT, "_get_current_locale", &[]);
+        assert_eq!(p.object(other), answer("[C] another object of C after _free_locale"));
+        p.call(UCRT, "_free_locale", &[0]);
+    }
+}
+
+/// A freed locale's blocks go back to the heap, and it is no locale any
+/// more: nothing is read or counted through what the program wrote there.
+#[test]
+fn a_freed_locale_is_not_looked_at_again() {
+    for mut p in programs() {
+        for dll in [UCRT, MSVCRT] {
+            let name = if dll == UCRT { "ja-JP" } else { "Japanese_Japan.932" };
+            let used = |p: &Program| p.ctx.shared.borrow().heap.blocks().len();
+            // (What is made once for the process.)
+            let first = p.create(dll, 0, name);
+            p.call(dll, "_free_locale", &[first]);
+            let before = used(&p);
+            let made = p.create(dll, 0, name);
+            assert_ne!(made, 0);
+            // The program wrote over the object's pointers.
+            const DECOY: u32 = 0x3000;
+            p.m.write_u32(DECOY, 9).unwrap();
+            p.m.write_ptr(made as u32, DECOY.into()).unwrap();
+            p.call(dll, "_free_locale", &[made]);
+            assert_eq!(used(&p), before, "{dll}: every block of it is free");
+            p.call(dll, "_free_locale", &[made]);
+            assert_eq!(p.m.read_u32(DECOY), Some(9), "{dll}");
+            assert_eq!(p.call(UCRT, "_isleadbyte_l", &[0x81, made]), 0, "{dll}: the current locale's");
+        }
+    }
+}
+
+/// MSVCRT's current locale after setlocale of a named one: one `locinfo`
+/// that every object counts in, its table `__pctype_func()`'s.
+#[test]
+fn msvcrts_current_locale_is_shared_in_a_named_locale_too() {
+    for mut p in programs() {
+        let size = u64::from(p.m.ptr_size());
+        for (name, line) in [("C", "C"), ("English_United States.1252", "en-US"), ("Polish_Poland.1250", "pl-PL")] {
+            p.choose(MSVCRT, 0, name);
+            let key = |what: &str| answer(&format!("msvcrt.dll [{line}] {what}"));
+            let locale = p.call(MSVCRT, "_get_current_locale", &[]);
+            let info = p.pointer(locale) as u32;
+            let read = |p: &mut Program, at: u32| p.m.read_u32(at).unwrap();
+            let rest = info + 72 + 24 * size as u32;
+            let whole = format!(
+                "refcount {} codepage {} collate {} clike {} mb_cur_max {}",
+                read(&mut p, info),
+                read(&mut p, info + 4),
+                read(&mut p, info + 8),
+                read(&mut p, rest),
+                read(&mut p, rest + 4)
+            );
+            assert_eq!(whole, key("current"));
+            let types = p.pointer(u64::from(rest) + 8 + 6 * size);
+            assert_eq!(types, p.call(MSVCRT, "__pctype_func", &[]));
+            // Category 5's name.
+            let text = p.pointer(u64::from(info) + 72 + 5 * 4 * size);
+            assert!(key("current category 5").contains(&format!("\"{}\"", p.text(text))));
+            let again = p.call(MSVCRT, "_get_current_locale", &[]);
+            assert_eq!(p.pointer(again) as u32, info);
+            assert_eq!(format!("the same locinfo, refcount {}", read(&mut p, info)), key("current again"));
+            p.call(MSVCRT, "_free_locale", &[again]);
+            assert_eq!(format!("refcount {}", read(&mut p, info)), key("after _free_locale"));
+            // Held over another setlocale.
+            p.choose(MSVCRT, 0, "C");
+            assert_eq!(read(&mut p, info + 4).to_string(), key("current").split(' ').nth(3).unwrap());
+            p.call(MSVCRT, "_free_locale", &[locale]);
+        }
+    }
+}
+
+/// `_Gettnames` follows LC_TIME: the numbers after the names, English's
+/// formats, and the same texts in UTF-16.
+#[test]
+fn gettnames_follows_setlocale() {
+    for mut p in programs() {
+        let size = u64::from(p.m.ptr_size());
+        for (name, line) in [("C", "C"), ("English_United States.1252", "en-US"), ("Polish_Poland.1250", "pl-PL")] {
+            p.choose(MSVCRT, 0, name);
+            let key = |what: &str| answer(&format!("msvcrt.dll [{line}] {what}"));
+            let block = p.call(MSVCRT, "_Gettnames", &[]);
+            let after = (block + 43 * size) as u32;
+            let numbers: Vec<String> = (0..3).map(|k| format!("{:x}", p.m.read_u32(after + 4 * k).unwrap())).collect();
+            assert_eq!(numbers.join(" "), key("numbers"));
+            // (Polish's own names: #2604.)
+            if line == "pl-PL" {
+                continue;
+            }
+            let wide = (u64::from(after) + 12).next_multiple_of(size);
+            for index in [40, 41, 42] {
+                let at = p.pointer(block + index * size);
+                // (Where it lies: the 64-bit build's was kept.)
+                let place = if size == 8 { at - block } else { at - block + 704 - 356 };
+                assert_eq!(format!("\"{}\" at {place}", p.text(at)), key(&format!("name {index}")));
+            }
+            for index in [7, 40] {
+                let at = p.pointer(wide + index * size);
+                let units = super::wstr(&mut p.m, at);
+                assert_eq!(format!("\"{}\"", String::from_utf16_lossy(&units)), key(&format!("wide {index}")));
+            }
+        }
+    }
+}
+
+/// The case maps above ASCII: a letter whose other case the code page has
+/// not is its best fit, or '?', and a lead byte a space.
+#[test]
+fn the_case_maps_have_windows_entries_above_ascii() {
+    let changes = |line: &str| -> Vec<(usize, u8)> {
+        let pair = |text: &str| -> Option<(usize, u8)> {
+            let (from, to) = text.split_once('>')?;
+            Some((usize::from_str_radix(from, 16).ok()?, u8::from_str_radix(to, 16).ok()?))
+        };
+        line.split_whitespace().map(|text| pair(text).unwrap()).collect()
+    };
+    let above = |map: &[u8]| -> Vec<(usize, u8)> { (0x80..256).filter(|&b| usize::from(map[b]) != b).map(|b| (b, map[b])).collect() };
+    let (lower, upper) = super::locinfo::case_maps(437);
+    assert_eq!(above(&lower), changes(answer("[.437] tolower changes from 80")));
+    assert_eq!(above(&upper), changes(answer("[.437] toupper changes from 80")));
+    let (lower, upper) = super::locinfo::case_maps(932);
+    for (map, name) in [(lower, "lower"), (upper, "upper")] {
+        let windows = values(answer(&format!("msvcrt.dll [ja-JP] current {name} map from 128")));
+        let windows: Vec<(usize, u8)> = (0x80..256).filter(|&b| windows[b + 1] != 0).map(|b| (b, windows[b + 1] as u8)).collect();
+        assert_eq!(above(&map), windows, "{name}");
+    }
+    // (The functions leave a lead byte alone.)
+    for mut p in programs() {
+        let japanese = p.create(UCRT, 0, "ja-JP");
+        assert_eq!(p.call(UCRT, "_tolower_l", &[0x81, japanese]), 0x81);
     }
 }
