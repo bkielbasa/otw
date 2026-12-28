@@ -54,6 +54,8 @@ mod frame_tests;
 #[cfg(test)]
 mod capture_tests;
 #[cfg(test)]
+mod drag2272_tests;
+#[cfg(test)]
 mod movesize_tests;
 #[cfg(test)]
 mod drawstate_tests;

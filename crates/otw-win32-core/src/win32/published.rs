@@ -60,6 +60,12 @@ pub struct Shown {
     /// the drop, wherever the pointer is (over another program, the
     /// shell), and shows the pointer it sets (the drag cursors).
     drag: AtomicBool,
+    /// One of its threads is in the move/size loop of a window held by the
+    /// button (#2272): Windows' loop has the mouse captured, so while the
+    /// button is down every move is its, wherever the pointer is (it runs
+    /// ahead of the window dragged, onto another program's), and the
+    /// release. The desktop asks nothing else of a report then.
+    moving: AtomicBool,
     /// Its keyboard layout (an HKL; 0: the system's, `kbdlayout::current`):
     /// what keys type for it, and what `GetKeyboardLayout` answers (#505).
     /// The desktop sets it as it asks the program to switch (so keys typed
@@ -124,6 +130,11 @@ impl Shown {
         self.drag.load(Ordering::Acquire)
     }
 
+    /// See `moving`.
+    pub fn moves_window(&self) -> bool {
+        self.moving.load(Ordering::Acquire)
+    }
+
     /// The pointer's shape the program asks for.
     pub fn cursor(&self) -> Shape {
         if self.cursor_count.load(Ordering::Acquire) < 0 {
@@ -151,6 +162,15 @@ impl Shown {
 #[derive(Debug)]
 pub struct Published(Arc<Shown>);
 
+/// See [`Published::moving_window`].
+pub struct MovingWindow(Arc<Shown>);
+
+impl Drop for MovingWindow {
+    fn drop(&mut self) {
+        self.0.moving.store(false, Ordering::Release);
+    }
+}
+
 impl Default for Published {
     fn default() -> Self {
         Self(Arc::new(Shown {
@@ -162,6 +182,7 @@ impl Default for Published {
             tray: AtomicU64::new(0),
             menu: AtomicBool::new(false),
             drag: AtomicBool::new(false),
+            moving: AtomicBool::new(false),
             layout: AtomicU32::new(0),
             cursor_image: Mutex::new(None),
             drag_image: Mutex::new(None),
@@ -180,6 +201,8 @@ impl Clone for Published {
             tray: AtomicU64::new(self.0.tray.load(Ordering::Acquire)),
             menu: AtomicBool::new(self.0.menu.load(Ordering::Acquire)),
             drag: AtomicBool::new(self.0.drag.load(Ordering::Acquire)),
+            // (Its loop's end is told to the state it began in.)
+            moving: AtomicBool::new(false),
             layout: AtomicU32::new(self.0.layout.load(Ordering::Acquire)),
             cursor_image: Mutex::new(self.0.cursor_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
             drag_image: Mutex::new(self.0.drag_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
@@ -234,8 +257,16 @@ impl Published {
         self.0.drag.store(on, Ordering::Release);
     }
 
+    /// The move/size loop of a window held by the button starts; it ends
+    /// when what this gives is dropped.
+    pub fn moving_window(&self) -> MovingWindow {
+        self.0.moving.store(true, Ordering::Release);
+        MovingWindow(self.0.clone())
+    }
+
     /// Only a layer over a window changed (a GL frame, another process's
-    /// frame for a child window): the windows' surfaces did not (#277).
+    /// frame for a child window), or where a window is: the windows'
+    /// surfaces did not (#277).
     pub fn mark_layer_changed(&self) {
         self.0.note_changed();
     }

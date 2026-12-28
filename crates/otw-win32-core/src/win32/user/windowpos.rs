@@ -613,7 +613,21 @@ fn redraw(ctx: &ApiContext, placements: &mut [Placement]) {
     if !windows.is_empty() {
         super::keptbits::placed_together(&mut shared, &windows);
     }
-    shared.gui.mark_dirty();
+    mark_placed(&shared.gui, placements);
+}
+
+/// The desktop draws the placed windows again. Top-level ones only moved
+/// (a caption dragged, each step) have the pixels they had: the desktop's
+/// copies of their surfaces, and of the program's others, stay good
+/// (#2272: each step of a drag had them all copied, with the program's
+/// lock held).
+fn mark_placed(gui: &crate::win32::GuiState, placements: &[Placement]) {
+    let only_moved = |p: &Placement| p.style & WS_CHILD == 0 && !p.sized && p.flags & (SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_HIDEWINDOW) == 0;
+    if placements.iter().all(only_moved) {
+        gui.mark_layer_dirty();
+    } else {
+        gui.mark_dirty();
+    }
 }
 
 /// Each placed window's parent erased where it was invalidated, once
@@ -707,7 +721,7 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
         if let (Some(window), Some(now)) = (shared.gui.window_mut(hwnd), now) {
             window.frame_placed = Some(now);
         }
-        shared.gui.mark_dirty();
+        mark_placed(&shared.gui, core::slice::from_ref(p));
     }
 }
 

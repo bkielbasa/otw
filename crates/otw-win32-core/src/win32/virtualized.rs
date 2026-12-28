@@ -200,6 +200,16 @@ pub fn push_input(gui: &mut GuiState, event: RawInput) {
     gui.push_input(event);
 }
 
+/// [`push_input`] of what the desktop routes: a move takes the place of
+/// one still waiting last in the queue, so that a program slower than the
+/// mouse goes to where the pointer is, not through where it was.
+pub fn push_routed(gui: &mut GuiState, event: RawInput) {
+    if let (RawInput::Move { .. }, Some(RawInput::Move { .. })) = (event, gui.input.back()) {
+        gui.input.pop_back();
+    }
+    push_input(gui, event);
+}
+
 /// The process's top-level window at physical point (x, y)
 /// (`user::top_level_at`).
 pub fn top_level_at(gui: &GuiState, x: i32, y: i32) -> Option<u32> {

@@ -1142,8 +1142,8 @@ impl GuiState {
     }
 
     /// Only a layer over a window changed (a GL frame, another process's
-    /// frame): the desktop draws again, its copies of the windows'
-    /// surfaces still good (#277).
+    /// frame), or a window's place: the desktop draws again, its copies of
+    /// the windows' surfaces still good (#277, #2272).
     pub fn mark_layer_dirty(&self) {
         self.shown.mark_layer_changed();
     }

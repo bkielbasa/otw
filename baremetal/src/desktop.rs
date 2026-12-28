@@ -29,8 +29,10 @@ mod ending;
 mod frames;
 mod frame_stats;
 mod damage;
+mod drags;
 mod hung;
 mod kept;
+mod moves;
 mod present;
 mod stacking;
 mod tray;
@@ -103,6 +105,8 @@ struct Input8042 {
     /// it only to another point (while input is held the pointer itself
     /// is behind, #832).
     reported_at: Option<(i32, i32)>,
+    /// A dragged window's moves read this step, not carried out yet.
+    waiting: moves::Waiting,
     /// Keys, mouse reports and held input this step carried out: what
     /// programs waiting for input are woken for (#2272).
     events: usize,
@@ -516,6 +520,7 @@ pub fn run(system: &System) -> ! {
             sticky: crate::keymap::Sticky::default(),
             reported_buttons: 0,
             reported_at: None,
+            waiting: moves::Waiting::new(),
             events: 0,
         },
         frame: Surface::new(width as i32, height as i32, 24),
@@ -965,6 +970,7 @@ impl Desktop {
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
             self.dirty |= self.handle(byte);
         }
+        self.dirty |= self.carry_moves();
         // (The hooks asked about what came at once.)
         self.dirty |= self.release_held();
         // Programs waiting for input (a window being moved) look now.
@@ -1817,7 +1823,7 @@ impl Desktop {
                 }
                 return;
             };
-            otw_vm::win32::virtualized::push_input(&mut shared.gui, event);
+            otw_vm::win32::virtualized::push_routed(&mut shared.gui, event);
             shared.pid
         };
         otw_vm::win32::kobj::wake(pid, otw_vm::win32::kobj::KEY_MESSAGES);
@@ -1861,8 +1867,11 @@ impl Desktop {
         let kept = &self.kept;
         let mut running = RUNNING.lock().unwrap();
         let list = &mut running.0;
+        // (With a button held a move loop has the mouse: the release over
+        // another program's window is its too, #2272.)
+        let mover = if self.input.buttons != 0 { list.iter().position(|r| r.shown.moves_window()) } else { None };
         let target = at
-            .and_then(|(x, y)| stacking::program_at(list, kept, x, y))
+            .and_then(|(x, y)| mover.or_else(|| stacking::program_at(list, kept, x, y)))
             // Keys: the foreground program's, else the front program that
             // shows a window (one started later without any, such as
             // Firefox's content processes or WiX Burn's elevated engine,
@@ -1913,14 +1922,11 @@ impl Desktop {
         if matches!(event, RawInput::Wheel { .. } | RawInput::Button { .. }) && otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] {event:?} to pid {} (program {} of {}), {} queued", shared.pid, index + 1, list.len(), shared.gui.input.len());
         }
-        if let (RawInput::Move { .. }, Some(RawInput::Move { .. })) = (event, shared.gui.input.back()) {
-            shared.gui.input.pop_back();
-        }
         // The profiler's reports are easier to follow with Enter marked.
         if crate::profile::on() && matches!(event, RawInput::Key { vk: 0x0D, down: true, .. }) {
             log!("OTW kernel: [profile] Enter pressed");
         }
-        otw_vm::win32::virtualized::push_input(&mut shared.gui, event);
+        otw_vm::win32::virtualized::push_routed(&mut shared.gui, event);
         // Its threads waiting for messages sleep until woken (#176).
         let pid = shared.pid;
         drop(shared);
@@ -1961,8 +1967,11 @@ impl Desktop {
                 false
             }
             Input::Key(code) => {
+                // (The moves before it first: Esc puts a dragged window
+                // back, Enter leaves it where it is.)
+                let moved = self.carry_moves();
                 self.input.events += 1;
-                self.key(code)
+                moved | self.key(code)
             }
         }
     }
@@ -1992,7 +2001,7 @@ impl Desktop {
         self.input.events += 1;
         let (flags, width, height) = (flags & 7, self.width, self.height);
         let clamp = move |x: i32, y: i32| (x.clamp(0, width - 1), y.clamp(0, height - 1));
-        let pointer = self.input.pointer;
+        let pointer = self.input.waiting.pointer(self.input.pointer);
         // The buttons this report changed, on the buttons as they are.
         let changed_buttons = flags ^ core::mem::replace(&mut self.input.reported_buttons, flags);
         otw_vm::win32::rawinput::mouse_report(to, (width, height), changed_buttons, flags, wheel, pan); // The kernel's raw input hook (#1612).
@@ -2003,9 +2012,14 @@ impl Desktop {
                 Ok((x, y)) => (x, y),
                 Err((dx, dy)) => (pointer.0 + dx, pointer.1 + dy),
             };
+            let only_moved = changed_buttons == 0 && wheel == 0 && pan == 0;
+            let held = only_moved && self.window_held();
+            if self.input.waiting.join((x, y), (width, height), held, only_moved) {
+                return false;
+            }
             return self.pointer_now(x, y, buttons, wheel, pan);
         }
-        let mut changed = false;
+        let mut changed = self.carry_moves();
         let (at, moved, by) = match to {
             Ok((x, y)) => {
                 let at = clamp(x, y);
@@ -2086,6 +2100,14 @@ impl Desktop {
                 }
                 self.input.buttons = flags & 7;
                 return moved;
+            }
+        }
+        // A program's window dragged or sized: the move is its loop's
+        // (`drags`), and nothing of the shell's changes with it.
+        if moved && held != 0 && (flags & 7, wheel, pan) == (held, 0, 0) && !self.shell_owns_screen() {
+            if let Some(id) = drags::move_program() {
+                self.to_program_id(id, RawInput::Move { x, y });
+                return false;
             }
         }
         // A move needs a frame only if the shell changed (dragging,

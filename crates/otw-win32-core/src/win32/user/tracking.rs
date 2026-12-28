@@ -404,6 +404,8 @@ pub(crate) fn move_size_loop(
     if (maximized && hit != HTCAPTION) || child || !interactive(ctx, memory) {
         return;
     }
+    // (The desktop gives the loop the mouse until it ends, #2272.)
+    let _moving = ctx.shared.borrow().gui.shown.moving_window();
     // (A press on the caption: Windows looks for a drag before it moves
     // the window, #940; the window hears it lost the mouse when that wait
     // ends, a SendMessage from another thread answered meanwhile: #1696,
