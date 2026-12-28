@@ -138,12 +138,7 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
         }
         // (Found at a look the slow fallback brought, not a wake or its
         // deadline: its wait lacks a wake, #2251.)
-        idle::found(|| {
-            let shared = ctx.shared.borrow();
-            let wait = shared.sync.waits.get(&thread);
-            let objects: Vec<_> = wait.iter().flat_map(|wait| &wait.handles).map(|handle| (handle, shared.sync.objects.get(handle), shared.sync.shared.contains_key(handle))).collect();
-            format!("thread {thread} off the CPU, waiting for {wait:?}, its objects (shared with other processes?) {objects:?}")
-        });
+        idle::found_off_cpu(ctx, thread);
         // Each thread keeps its own last error.
         let last_error = {
             let mut shared = ctx.shared.borrow_mut();

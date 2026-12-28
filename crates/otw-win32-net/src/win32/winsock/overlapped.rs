@@ -318,6 +318,7 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
         }
     }
     ctx.shared.borrow_mut().ext.get_mut::<Receives>().0.push_back(receive);
+    crate::win32::sync::idle::watch_sockets(ctx);
     set_last_error(ctx, WSA_IO_PENDING);
     ApiOutcome::new(SOCKET_ERROR, count)
 }

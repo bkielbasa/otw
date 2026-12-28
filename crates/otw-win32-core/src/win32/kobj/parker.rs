@@ -5,10 +5,21 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub struct Parker {
+    /// The wakes sent to its thread, counted as each is made (one kept
+    /// for a lock's release is made after); the count as its last look at
+    /// its process's state began (`errand`).
+    pub(super) sent: AtomicU64,
+    pub(super) seen: AtomicU64,
+    /// The wakes it was given for its whole process and has not looked
+    /// for yet, a bit each; and whether it looks for the process
+    /// (`errand`).
+    pub(super) errands: AtomicU32,
+    pub(super) watches: AtomicBool,
     pub(super) woken: Mutex<bool>,
     pub(super) wake: std::sync::Condvar,
     /// The process's lock its thread takes back when it wakes, while it
@@ -46,6 +57,7 @@ impl crate::kernel::lock::after::Wake for Parker {
 /// Woken while its waker still held the lock, the sleeper only went to
 /// sleep again, for the lock (#2318: `kernel::lock::after`).
 pub(super) fn unpark(parker: Arc<Parker>) {
+    parker.sent.fetch_add(1, Ordering::SeqCst);
     match parker.needs() {
         Some(lock) => lock.wake(parker),
         None => parker.unpark(),

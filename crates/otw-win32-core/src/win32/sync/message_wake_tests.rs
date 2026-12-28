@@ -20,6 +20,10 @@ use crate::win32::{GuestMessage, GuestTimer, GuestWindow, GuiState, RawInput, Se
 #[path = "process_wake_tests.rs"]
 mod another_process;
 
+/// Objects whose signal reached no waiter (#2323).
+#[path = "lost_wake_tests.rs"]
+mod lost_wakes;
+
 /// Only what a wake mask asks for (#2497).
 #[path = "mask_wake_tests.rs"]
 mod wake_masks;
@@ -44,6 +48,8 @@ struct Queues {
     /// What happens in its sleeps, one after another.
     in_sleep: std::collections::VecDeque<Box<dyn FnOnce(&ApiContext)>>,
     asked: core::cell::Cell<u32>,
+    /// The waiting thread's id: `WAITER`, unless a test gives another.
+    thread: u32,
     stop: bool,
     /// How often it asked since a sleep of its ended.
     after: core::cell::Cell<u32>,
@@ -64,6 +70,7 @@ impl Queues {
             at,
             in_sleep: Default::default(),
             asked: core::cell::Cell::new(0),
+            thread: WAITER,
             stop,
             after: core::cell::Cell::new(0),
             before: crate::win32::kobj::parks_of_this_thread(),
@@ -92,7 +99,7 @@ impl GuestMemory for Queues {
         8
     }
     fn current_thread(&self) -> u32 {
-        WAITER
+        self.thread
     }
     fn is_worker(&self) -> bool {
         true

@@ -20,6 +20,18 @@
 //! missing somewhere. A look that came from it and found a thread ready
 //! is counted (`fallback_finds`) and, with `OTW_TRACE_FALLBACK=1`, said
 //! in the log with what the thread waited for: that wait lacks a wake.
+//! Not every such find does (#2323), and those that do not are counted
+//! apart (`HARMLESS_FINDS`; `[fallback] harmless` in the log):
+//!
+//! - the wake came just as the sleep ran out: its maker still held the
+//!   process's lock, or made it before this thread had that lock back
+//!   (`kobj::errand::woken_since_sleep`);
+//! - the wait ended at a timer it knew the due time of, a little past the
+//!   slow look's limit (`timer_harmless`);
+//! - a single wake of an address was given to another waiter, and this
+//!   one, looking first, took it;
+//! - WaitOnAddress's value is another one, and no wake of the address was
+//!   made that this waiter would have: Windows' thread sleeps on.
 //!
 //! The headless runner's counted rounds (`user::counts_rounds`: an input
 //! script, `OTW_IDLE_EXIT`) stay 10 ms long.
@@ -40,8 +52,12 @@ const ROUND_MS: u64 = 10;
 /// a deadline, found a thread ready; and how many such looks there were.
 pub static FALLBACK_FINDS: AtomicU64 = AtomicU64::new(0);
 pub static FALLBACK_LOOKS: AtomicU64 = AtomicU64::new(0);
+/// How often such a look found a thread ready that lacked no wake.
+pub static HARMLESS_FINDS: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
+    /// This host thread's own count of those.
+    static OWN_HARMLESS: core::cell::Cell<u32> = core::cell::Cell::new(0);
     /// Whether this host thread's last sleep ended at the fallback limit.
     static FELL_BACK: core::cell::Cell<bool> = core::cell::Cell::new(false);
     /// This host thread's own counts: fallback finds, fallback looks
@@ -82,6 +98,12 @@ pub fn fallback_finds() -> u64 {
 #[cfg(test)]
 pub(crate) fn fallbacks_of_this_thread() -> (u32, u32) {
     OWN.with(|own| own.get())
+}
+
+/// This host thread's fallback finds so far that lacked no wake.
+#[cfg(test)]
+pub(crate) fn harmless_finds_of_this_thread() -> u32 {
+    OWN_HARMLESS.with(|own| own.get())
 }
 
 /// This host thread slept: `woken` by a wake, or until its limit, which
@@ -134,13 +156,133 @@ pub(super) fn begin() {
 /// A look found something to go on with (`what` says it): counted, and
 /// said in the log, when the look came from the fallback.
 pub fn found(what: impl FnOnce() -> String) {
+    found_unless(|| None, what);
+}
+
+/// [`found`], unless `harmless` says why the wait lacks no wake.
+fn found_unless(harmless: impl FnOnce() -> Option<&'static str>, what: impl FnOnce() -> String) {
     if !FELL_BACK.with(|f| f.replace(false)) {
+        return;
+    }
+    let harmless = if kobj::errand::woken_since_sleep() { Some("its wake came as the sleep ran out") } else { harmless() };
+    if let Some(why) = harmless {
+        HARMLESS_FINDS.fetch_add(1, Ordering::Relaxed);
+        OWN_HARMLESS.with(|own| own.set(own.get() + 1));
+        if std::env::var_os("OTW_TRACE_FALLBACK").is_some() {
+            eprintln!("[fallback] harmless ({why}): {}", what());
+        }
         return;
     }
     FALLBACK_FINDS.fetch_add(1, Ordering::Relaxed);
     OWN.with(|own| own.set((own.get().0 + 1, own.get().1)));
     if std::env::var_os("OTW_TRACE_FALLBACK").is_some() {
         eprintln!("[fallback] no wake for: {}", what());
+    }
+}
+
+/// Why a wait on an address that this look found over lacks no wake, if
+/// it does not (looked at before the wait takes its wake-up).
+pub(super) fn address_harmless(sync: &SyncState, pid: u32, wait: &Wait) -> Option<&'static str> {
+    if wait.wake_key == 0 || !FELL_BACK.with(|f| f.get()) {
+        return None;
+    }
+    let wakes = sync.wakes.get(&wait.wake_key).copied().unwrap_or_default();
+    if wakes.all != wait.wake_count {
+        // (Every waiter is sent that wake.)
+        return None;
+    }
+    if wakes.single > 0 {
+        return kobj::errand::another_woken(pid, kobj::KEY_WAKE | wait.wake_key).then_some("a single wake another waiter was woken for");
+    }
+    // (A wake of an address with a waiter counted is noted here, under
+    // the process's lock: `lockless::wake_by_address`. There is none.)
+    (wait.address != 0).then_some("the value is another, and no wake of the address was left for it")
+}
+
+/// Why a wait that this look found over at its `index`th object lacks no
+/// wake, if it does not: that is a timer, which comes due with no wake,
+/// and the due time known as the sleep began (`known`) has come by `now`.
+/// It was a little past the slow look's limit, so it did not shorten the
+/// sleep.
+pub(super) fn timer_harmless(ctx: &ApiContext, wait: &Wait, index: u32, known: Option<u64>, now: u64) -> Option<&'static str> {
+    let handle = *wait.handles.get(index as usize)?;
+    if wait.all || known.is_none_or(|due| due > now) || object_kind(ctx, handle) != Some(ObjectKind::Timer) {
+        return None;
+    }
+    Some("its timer came due just after")
+}
+
+/// [`found`] for `thread`'s own wait (`how` it ended).
+pub(super) fn found_own(ctx: &ApiContext, thread: u32, wait: &Wait, harmless: Option<&'static str>, how: &str) {
+    found_unless(|| harmless, || format!("thread {thread}'s own wait, {how}: {}", described(ctx, wait)));
+}
+
+/// [`found`] for `thread`, off the CPU, that the running one runs.
+pub(super) fn found_off_cpu(ctx: &ApiContext, thread: u32) {
+    if !FELL_BACK.with(|f| f.get()) {
+        return;
+    }
+    let wait = ctx.shared.borrow().sync.waits.get(&thread).cloned();
+    let harmless = || {
+        let shared = ctx.shared.borrow();
+        wait.as_ref().and_then(|wait| address_harmless(&shared.sync, shared.pid, wait))
+    };
+    found_unless(harmless, || match &wait {
+        Some(wait) => format!("thread {thread} off the CPU, waiting for {}", described(ctx, wait)),
+        None => format!("thread {thread} off the CPU, in no wait"),
+    });
+}
+
+/// A wait for the log, its objects as they are now with it.
+fn described(ctx: &ApiContext, wait: &Wait) -> String {
+    let shared = ctx.shared.borrow();
+    let objects: Vec<_> = wait.handles.iter().map(|handle| (handle, shared.sync.objects.get(handle), shared.sync.shared.contains_key(handle))).collect();
+    format!("{wait:?}, its objects (shared with other processes?) {objects:?}")
+}
+
+/// `ctx`'s process began something that socket activity ends (a socket
+/// selected, a receive under way), or its thread that watched for it left
+/// its wait: another that sleeps watches from now
+/// (`kobj::watch`, #2323). A thread asleep since before did not register
+/// for socket activity, and while the one that began it ran the program's
+/// code nothing told the waiter of its event.
+pub fn watch_sockets(ctx: &ApiContext) {
+    if crate::win32::dlls::registry::socket_waits(ctx) {
+        kobj::watch(ctx.shared.borrow().pid, kobj::KEY_SOCKET);
+    }
+}
+
+/// A thread in a wait, until this goes: then what it was woken for on
+/// its process's behalf and did not do is another's (`kobj::errand`).
+/// Made before the wait's interest is registered, to go after it.
+pub(super) struct Waiting<'a> {
+    ctx: &'a ApiContext,
+    /// The threads have CPUs of their own (taking turns, nobody else
+    /// sleeps).
+    parallel: bool,
+    errands: Option<kobj::errand::Errands>,
+}
+
+pub(super) fn waiting<'a>(ctx: &'a ApiContext, memory: &dyn GuestMemory) -> Waiting<'a> {
+    let pid = ctx.shared.borrow().pid;
+    Waiting { ctx, parallel: memory.others_running(), errands: Some(kobj::errand::errands(pid)) }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        drop(self.errands.take());
+        if self.parallel && self.ctx.shared.try_borrow().is_ok() {
+            watch_sockets(self.ctx);
+        }
+    }
+}
+
+/// A sleep where the thread stands was ended by socket activity it is to
+/// look at for its process (the call it is in may be over, and not look).
+pub(super) fn do_errands(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    if kobj::errand::has_errand() {
+        kobj::errand::look_begins();
+        crate::win32::dlls::registry::poll(ctx, memory);
     }
 }
 
@@ -164,16 +306,15 @@ pub(super) fn others_ready(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bo
 
 /// The keys a sleeping thread registers besides its own wait's.
 pub struct Extra {
-    keys: [u64; 3],
-    len: usize,
+    keys: &'static [u64],
     /// The thread that runs the others sleeps for their messages too:
     /// counted so until this goes (`guistate::MessageWake`, #2319).
     _asleep: Option<crate::win32::guistate::Asleep>,
 }
 
 impl Extra {
-    pub fn keys(&self) -> &[u64] {
-        &self.keys[..self.len]
+    pub fn keys(&self) -> &'static [u64] {
+        self.keys
     }
 }
 
@@ -183,18 +324,19 @@ impl Extra {
 /// has waits it ends (one thread of the process looks for all).
 /// Registered (`kobj::interest`) before the look that the sleep follows.
 pub fn extra(ctx: &ApiContext, memory: &dyn GuestMemory) -> Extra {
-    let mut extra = Extra { keys: [0; 3], len: 0, _asleep: None };
-    if runs_others(memory) {
-        extra.keys[..2].copy_from_slice(&[kobj::KEY_ANY, kobj::KEY_SHARED]);
-        extra.len = 2;
+    static KEYS: [u64; 3] = [kobj::KEY_ANY, kobj::KEY_SHARED, kobj::KEY_SOCKET];
+    let sockets = crate::win32::dlls::registry::socket_waits(ctx);
+    let keys = match (runs_others(memory), sockets) {
+        (true, true) => &KEYS[..],
+        (true, false) => &KEYS[..2],
+        (false, true) => &KEYS[2..],
+        (false, false) => &[],
+    };
+    let asleep = runs_others(memory).then(|| {
         let shared = ctx.shared.borrow();
-        extra._asleep = Some(shared.gui.sleepers.sleeping(shared.pid));
-    }
-    if crate::win32::dlls::registry::socket_waits(ctx) {
-        extra.keys[extra.len] = kobj::KEY_SOCKET;
-        extra.len += 1;
-    }
-    extra
+        shared.gui.sleepers.sleeping(shared.pid)
+    });
+    Extra { keys, _asleep: asleep }
 }
 
 /// The tick at which the first of the threads off the CPU goes on by time
@@ -270,6 +412,7 @@ pub(super) fn limit(ctx: &ApiContext, memory: &dyn GuestMemory, now: u64, ms: u6
 /// threads that could go on (`run_ready_threads`) and found none.
 pub fn wait_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, keys: &[u64], changes: Option<u64>, sockets: Option<u64>, limit_ms: Option<u64>) {
     let (pid, thread) = (ctx.shared.borrow().pid, memory.current_thread());
+    let _waiting = waiting(ctx, &*memory);
     let extra = extra(ctx, memory);
     let mut list = [0u64; 12];
     let mut len = 0;
@@ -287,6 +430,7 @@ pub fn wait_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, keys: &[u64
     }
     let _interest = kobj::interest(pid, &list[..len]);
     let _changes = changes.map(|_| kobj::interest(0, &[kobj::KEY_CHANGE]));
+    kobj::errand::look_begins();
     // (The leaves' work for the threads off the CPU: a selected socket's
     // event set, a receive under way ended. What came before the interest
     // above is seen here; what comes after wakes.)
@@ -312,8 +456,12 @@ pub fn wait_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, keys: &[u64
     });
     slept(woken, fallback);
     trace(if sockets.is_some() { "a socket call in place" } else { "a call in place" }, ms, fallback, woken);
+    do_errands(ctx, memory);
 }
 
 #[cfg(test)]
 #[path = "idle_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "harmless_tests.rs"]
+mod harmless_tests;

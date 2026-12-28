@@ -499,6 +499,11 @@ pub fn thread_ended(id: u32) {
     if THREADS_GIVEN.load(std::sync::atomic::Ordering::Relaxed) {
         with(|k| k.thread_ended(id));
     }
+    // (And the waits on a handle OpenThread gave, or one inherited, which
+    // its process keeps itself: nothing else tells them, #2323.)
+    for (pid, handle) in exported::to_thread(id) {
+        wake(pid, KEY_HANDLE | u64::from(handle));
+    }
 }
 
 /// Process `pid` ended with `code`: see [`Kernel::end`].
@@ -1140,6 +1145,7 @@ impl Kernel {
         for id in handles_to_it {
             self.wake_waiters(id);
         }
+        self.woken.extend(exported::to_threads_of(pid).into_iter().map(|(holder, handle)| (holder, KEY_HANDLE | u64::from(handle))));
         if terminated {
             // Its threads may be running program code on a CPU: the kernel
             // looks again (`TERMINATIONS`).
@@ -2037,68 +2043,6 @@ fn changed() {
     wake(0, KEY_CHANGE);
 }
 
-/// Data was written for `side` of `pipe`: wake only the process that
-/// reads it. When the end is tied to a completion port, the threads
-/// waiting on that port: one of them takes the data in and finds its
-/// packet at once (rather than another thread taking it in and then
-/// waking the port's). Else one of its threads waiting on shared objects.
-pub fn notify_pipe(pipe: u64, side: usize) {
-    changed();
-    let (readers, port) = with(|k| {
-        let port = k.pipes.get(&pipe).and_then(|p| p.ports[side]);
-        let mut readers: Vec<u32> = k
-            .handles
-            .iter()
-            .filter(|(_, id)| matches!(k.objects.get(*id), Some(Object::PipeEnd { pipe: p, side: s }) if *p == pipe && *s == side))
-            .map(|(&(pid, _), _)| pid)
-            .collect();
-        readers.sort_unstable();
-        readers.dedup();
-        (readers, port)
-    });
-    if let Some((pid, port)) = port.filter(|(pid, _)| readers.contains(pid)) {
-        let parkers: Vec<Arc<Parker>> = registry().get(&(pid, KEY_HANDLE | port as u64)).cloned().unwrap_or_default();
-        if !parkers.is_empty() {
-            count(1, parkers.len() as u64);
-            for parker in parkers {
-                parker::unpark(parker);
-            }
-            return;
-        }
-    }
-    if readers.is_empty() {
-        wake_shared();
-        return;
-    }
-    let parkers: Vec<Arc<Parker>> = {
-        let registry = registry();
-        readers.iter().filter_map(|&pid| registry.get(&(pid, KEY_SHARED)).and_then(|p| p.first().cloned())).collect()
-    };
-    count(1, parkers.len() as u64);
-    for parker in parkers {
-        parker::unpark(parker);
-    }
-}
-
-/// Wake the processes whose write waiting for room a read just ended
-/// (`Pipe::wake`, #1542), as `notify_pipe` wakes a pipe's readers: the
-/// change count moves (a wait for a change ends) and one waiting thread of
-/// each looks again.
-pub fn wake_writers(pids: &[u32]) {
-    if pids.is_empty() {
-        return;
-    }
-    changed();
-    let parkers: Vec<Arc<Parker>> = {
-        let registry = registry();
-        pids.iter().filter_map(|&pid| registry.get(&(pid, KEY_SHARED)).and_then(|p| p.first().cloned())).collect()
-    };
-    count(1, parkers.len() as u64);
-    for parker in parkers {
-        parker::unpark(parker);
-    }
-}
-
 /// The change count now.
 pub fn generation() -> u64 {
     *changes().0.lock().unwrap_or_else(|p| p.into_inner())
@@ -2149,8 +2093,11 @@ pub const KEY_SOCKET_WAIT: u64 = KEY_SOCKET | 1;
 /// for one (`sync::wait_in_place`).
 pub const KEY_CHANGE: u64 = 11 << 56;
 
+pub(crate) mod errand;
 mod net;
 mod parker;
+use errand::wake_shared;
+pub use errand::{notify_pipe, wake_writers, watch};
 pub use net::{socket_activity, socket_generation};
 pub use parker::{wake_one, Parker};
 
@@ -2322,17 +2269,6 @@ pub fn wake_one_of_process(pid: u32) {
         }
     });
     count(2, n as u64);
-}
-
-/// Have each process waiting on shared objects look at them: one of its
-/// waiting threads (which takes in pipe data and notes ended processes for
-/// the whole process, waking the threads that wait for them by key).
-/// Waking all of them woke a hundred threads of Firefox at each message.
-fn wake_shared() {
-    let n = unpark_picked(|registry, unpark| {
-        registry.iter().filter(|((_, key), _)| *key == KEY_SHARED).filter_map(|(_, parkers)| parkers.first()).for_each(unpark)
-    });
-    count(1, n as u64);
 }
 
 #[cfg(test)]

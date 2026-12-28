@@ -659,10 +659,15 @@ pub fn set_timer(ctx: &ApiContext, handle: u32, delay: u64, period: u64) -> bool
         Some(Object::Timer { due, period: every, .. }) => {
             *due = Some(now + delay);
             *every = period;
-            true
         }
-        _ => false,
+        _ => return false,
     }
+    // Its waiters sleep until the due time they saw, or with none for
+    // good: they look at the new one (#2323; a shared timer's in
+    // `Kernel::set_timer`).
+    drop(shared);
+    wake_handle(ctx, handle);
+    true
 }
 
 /// CancelWaitableTimer (NtCancelTimer): a timer that has not fired yet

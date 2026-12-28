@@ -428,6 +428,7 @@ fn select(ctx: &ApiContext, socket: u32, asked: u32, notify: Option<Notify>, eve
         ok(shared.ext.get_mut::<WinSockState>(), 0, count);
     }
     check_now(ctx, socket);
+    crate::win32::sync::idle::watch_sockets(ctx);
     ApiOutcome::new(0, count)
 }
 

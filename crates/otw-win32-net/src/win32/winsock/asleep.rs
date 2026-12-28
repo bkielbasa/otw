@@ -54,3 +54,6 @@ pub(super) fn tell() {
 #[cfg(test)]
 #[path = "asleep_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "watch_tests.rs"]
+mod watch_tests;

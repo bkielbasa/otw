@@ -15,7 +15,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{count, unpark_picked, KEY_SOCKET, KEY_SOCKET_WAIT};
+use super::{count, errand::give, unpark_picked, KEY_SOCKET, KEY_SOCKET_WAIT};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How many times something happened to a socket.
@@ -37,13 +37,9 @@ pub fn socket_generation() -> u64 {
 pub fn socket_activity() {
     GENERATION.fetch_add(1, Ordering::SeqCst);
     let n = unpark_picked(|registry, unpark| {
-        for ((_, key), parkers) in registry.iter() {
-            match *key {
-                KEY_SOCKET => {
-                    if let Some(parker) = parkers.first() {
-                        unpark(parker);
-                    }
-                }
+        for (&(pid, key), parkers) in registry.iter() {
+            match key {
+                KEY_SOCKET => give(registry, pid, key, &mut *unpark),
                 KEY_SOCKET_WAIT => parkers.iter().for_each(&mut *unpark),
                 _ => {}
             }

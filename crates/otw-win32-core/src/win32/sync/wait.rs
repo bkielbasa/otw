@@ -53,6 +53,7 @@ pub(super) fn message_park_ms(gui: &crate::win32::GuiState, wait: &Wait, thread:
 /// up (#440).
 pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, filter: crate::win32::user::MessageFilter) {
     let pid = ctx.shared.borrow().pid;
+    let _waiting = idle::waiting(ctx, &*memory);
     // (Interest first: what comes after this last look wakes the park.
     // Its own messages and end, and what wakes the threads it runs and
     // the sockets its process watches, #2251.)
@@ -64,6 +65,7 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     let _asleep = sleepers.sleeping(pid);
     let extra = idle::extra(ctx, &*memory);
     let _extra = crate::win32::kobj::interest(pid, extra.keys());
+    crate::win32::kobj::errand::look_begins();
     if !extra.keys().is_empty() {
         // (What the leaves did meanwhile: a selected socket's message.)
         crate::win32::dlls::registry::poll(ctx, &mut *memory);
@@ -116,6 +118,7 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     if !woken && fallback && messages_waiting_for(ctx, thread, filter) {
         idle::found(|| format!("thread {thread}'s messages (GetMessage)"));
     }
+    idle::do_errands(ctx, memory);
 }
 
 /// Whether a wait is on a handle whose changes may not wake it: one the
@@ -281,7 +284,10 @@ pub(super) fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait:
     if !wait.handles.is_empty() {
         ctx.shared.borrow_mut().sync.active.insert(thread, wait.handles.clone());
     }
-    let outcome = wait_holding(ctx, memory, wait, timeout);
+    let outcome = {
+        let _waiting = idle::waiting(ctx, &*memory);
+        wait_holding(ctx, memory, wait, timeout)
+    };
     // (Moved by SetThreadContext meanwhile, it goes on there as the call
     // returns, #1570.)
     if !matches!(outcome, Outcome::Suspended) {
@@ -456,13 +462,19 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     };
     let pid = ctx.shared.borrow().pid;
     idle::begin();
+    // (The interest its last sleep had, held until the next look's is
+    // there: a wake in between is known to have come, #2323.)
+    let mut slept_with = None;
+    // (The due time of its timers as its last sleep began.)
+    let mut timer_known = None;
     loop {
         let doing = std::doing("wait: interest");
-        let _interest = crate::win32::kobj::interest(pid, keys);
+        let interest = crate::win32::kobj::interest(pid, keys);
         // ... and what wakes it for the threads it runs, and for the
         // sockets the network leaf watches (#2251, #2254).
         let extra = idle::extra(ctx, &*memory);
-        let _extra = crate::win32::kobj::interest(pid, extra.keys());
+        let interest = (interest, crate::win32::kobj::interest(pid, extra.keys()));
+        drop(slept_with.take());
         // (Asleep for messages from here, if it waits for them: what is
         // queued after its look wakes, #2319.)
         let _asleep = wait.messages.then(|| ctx.shared.borrow().gui.sleepers.sleeping(pid));
@@ -490,6 +502,22 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 continue;
             }
             if run_ready_threads(ctx, memory) {
+                continue;
+            }
+            // (Suspended, it looks at nothing for the others: a wake one
+            // thread gets for the process is another's, and it sleeps on
+            // its own key alone, #2323. Those it runs it looks at.)
+            let own = [crate::win32::kobj::KEY_THREAD | u64::from(thread)];
+            let _own = crate::win32::kobj::interest(pid, &own);
+            let _all = if idle::runs_others(&*memory) {
+                Some(interest)
+            } else {
+                drop(interest);
+                crate::win32::kobj::errand::hand_on(pid);
+                idle::watch_sockets(ctx);
+                None
+            };
+            if !crate::kernel::suspend::asked(thread) || memory.stopping() {
                 continue;
             }
             // (Suspended, its process still shares what another asks of
@@ -535,6 +563,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 );
             }
         }
+        // (What it was woken for on its process's behalf, it does now.)
+        crate::win32::kobj::errand::look_begins();
         let generation = crate::win32::kobj::generation();
         let doing = std::doing("wait: processes");
         refresh_processes(ctx);
@@ -569,7 +599,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         // (A wait that ends at a look the slow fallback brought, not a
         // wake, lacks a wake: counted, #2251.)
-        let found = |wait: &Wait, how: &str| idle::found(|| format!("thread {thread}'s own wait, {how}: {wait:?}"));
+        let found = |wait: &Wait, how: &str| idle::found_own(ctx, thread, wait, None, how);
         if wait.alertable && apc_pending(ctx, thread) {
             found(&wait, "a completion routine");
             return Outcome::Alerted;
@@ -583,8 +613,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.now = shared.ticks();
             if let Some((index, abandoned)) = try_wait(&mut shared.sync, &wait, thread) {
+                let now = shared.sync.now;
                 drop(shared);
-                found(&wait, "an object");
+                idle::found_own(ctx, thread, &wait, idle::timer_harmless(ctx, &wait, index, timer_known, now), "an object");
                 return if abandoned { Outcome::Abandoned(index) } else { Outcome::Signaled(index) };
             }
         }
@@ -596,12 +627,13 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             found(&wait, "its SRW lock");
             return Outcome::Signaled(0);
         }
+        let harmless = idle::address_harmless(&ctx.shared.borrow().sync, pid, &wait);
         if woken(&mut ctx.shared.borrow_mut().sync, &wait) {
-            found(&wait, "a wake-up of its address");
+            idle::found_own(ctx, thread, &wait, harmless, "a wake-up of its address");
             return Outcome::Signaled(0);
         }
         if address_changed(memory, &wait) {
-            found(&wait, "its address's value");
+            idle::found_own(ctx, thread, &wait, harmless, "its address's value");
             return Outcome::Signaled(0);
         }
         if wait.messages && !memory.has_host() && ctx.shared.borrow().x64 {
@@ -755,7 +787,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 let left = message_park_ms(&ctx.shared.borrow().gui, &wait, thread, now);
                 shorten((left < message_limit()).then_some(left));
             }
-            shorten(next_timer(ctx, &wait).map(|due| due.saturating_sub(now)));
+            timer_known = next_timer(ctx, &wait);
+            shorten(timer_known.map(|due| due.saturating_sub(now)));
             if wait.alertable {
                 shorten(ctx.shared.borrow().sync.apcs.next_due(thread).map(|due| due.saturating_sub(now)));
                 // Completion routines of I/O under way are looked at
@@ -799,6 +832,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             idle::trace(if wait.messages { "a wait with messages" } else if wait.handles.is_empty() { "a sleep or lock" } else { "a wait for objects" }, remaining, by_fallback, woken);
             super::asleep::woke(ctx, thread);
             drop(doing);
+            slept_with = Some(interest);
         }
     }
 }

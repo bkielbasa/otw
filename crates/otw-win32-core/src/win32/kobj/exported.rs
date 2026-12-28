@@ -124,6 +124,26 @@ pub fn holders_of(pid: u32, right: u32) -> Vec<u32> {
     holders
 }
 
+/// The published handles to a thread (its id, its process's) that `is`
+/// says, of the processes other than the thread's own: (process, handle).
+fn to_threads(is: impl Fn(u32, u32) -> bool) -> Vec<(u32, u32)> {
+    let to = |(&(holder, handle), entry): (&(u32, u32), &Entry)| match entry.object {
+        Exported::Thread { id, pid } if holder != pid && is(id, pid) => Some((holder, handle)),
+        _ => None,
+    };
+    directory().entries.iter().filter_map(to).collect()
+}
+
+/// Other processes' handles to thread `id` (whose waits end with it, #2323).
+pub fn to_thread(id: u32) -> Vec<(u32, u32)> {
+    to_threads(|thread, _| thread == id)
+}
+
+/// Other processes' handles to the threads of process `pid`.
+pub fn to_threads_of(pid: u32) -> Vec<(u32, u32)> {
+    to_threads(|_, owner| owner == pid)
+}
+
 /// Process `pid` closed its `handle`.
 pub fn withdraw(pid: u32, handle: u32) {
     let removed = directory().entries.remove(&(pid, handle));

@@ -485,6 +485,7 @@ fn poll_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, a: &[u
         crate::win32::sync::set_file_signalled(ctx, device, false);
     }
     ctx.shared.borrow_mut().ext.get_mut::<Afd>().polls.push(poll);
+    crate::win32::sync::idle::watch_sockets(ctx);
     STATUS_PENDING
 }
 
