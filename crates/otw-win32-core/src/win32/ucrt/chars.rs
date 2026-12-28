@@ -80,8 +80,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "iswblank" => u64::from(matches!(c & 0xFFFF, 0x20 | 9 | 0x3000)),
         "_isctype" => u64::from(isctype(c, arg(1) as u32)),
         // (The letters of the locale's code page, #2256.)
-        "_tolower_l" => u64::from(chartypes::cased(ctx, c, arg(1), true)),
-        "_toupper_l" => u64::from(chartypes::cased(ctx, c, arg(1), false)),
+        "_tolower_l" => u64::from(chartypes::cased(ctx, memory, c, arg(1), true)),
+        "_toupper_l" => u64::from(chartypes::cased(ctx, memory, c, arg(1), false)),
         "_memicmp_l" => {
             let length = arg(2) as usize;
             if length == 0 {

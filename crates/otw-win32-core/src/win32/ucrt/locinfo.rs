@@ -297,7 +297,10 @@ fn locinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, names: &[String; 5], 
 pub(crate) fn msvcrt_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, made: Option<(u32, String)>) {
     let Some(object) = heap_block(object).filter(|&object| object != 0) else { return };
     let locales = match &made {
-        None => state(ctx, |s| s.locales.clone()),
+        None => {
+            let thread = memory.current_thread();
+            state(ctx, |s| s.locales.of(thread).clone())
+        }
         Some((category, name)) => {
             let mut locales = locale::Locales::default();
             if locales.set(*category, Some(name)).is_none() {

@@ -83,7 +83,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let (bytes, failed) = if stream_mode(ctx, file) != textmode::Mode::Text {
                 (text.iter().flat_map(|u| u.to_le_bytes()).collect(), false)
             } else {
-                match crt_ctype(ctx).narrow(&text) {
+                match crt_ctype(ctx, memory).narrow(&text) {
                     Ok(bytes) => (bytes, false),
                     Err(before) => (before, true),
                 }
@@ -128,7 +128,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
             // In the C locale (#785): a line with bytes that are no
             // character in it is NULL and EILSEQ.
-            let Ok(units) = crt_ctype(ctx).widen(&line) else {
+            let Ok(units) = crt_ctype(ctx, memory).widen(&line) else {
                 set_errno(ctx, memory, EILSEQ);
                 return ok(0);
             };

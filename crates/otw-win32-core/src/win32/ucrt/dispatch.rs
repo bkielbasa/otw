@@ -122,7 +122,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // `_seh_filter_dll` filters only C++ exceptions, which raise no
         // signal: it always searches on.
         "_seh_filter_exe" => ok(runtime::exception_filter(ctx, memory, p(0), arg(1)).unwrap_or(0) as u32 as u64),
-        "___mb_cur_max_func" => ok(u64::from(crt_ctype(ctx).max_bytes())),
+        "___mb_cur_max_func" => ok(u64::from(crt_ctype(ctx, memory).max_bytes())),
         "__p___argc" => {
             let (_, argc) = argv(ctx, memory, false);
             let block = static_block(ctx, memory, "argc_slot", 4);
@@ -629,7 +629,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // locale's LC_CTYPE (the current one's: #782; one given:
             // #796). A character it cannot say among those it gets to:
             // -1 and EILSEQ, with what `narrowed` wrote until then.
-            let ctype = if name == "wcstombs" { crt_ctype(ctx) } else { ctype_of(ctx, arg(3)) };
+            let ctype = if name == "wcstombs" { crt_ctype(ctx, memory) } else { ctype_of(ctx, memory, arg(3)) };
             let most = if arg(0) == 0 { usize::MAX } else { arg(2) as usize };
             let made = ctype.narrowed(&wstr(memory, arg(1)), most);
             if arg(0) != 0 {
@@ -649,7 +649,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // mbsrtowcs(dest, &source, count, state)
             // In the C locale (#785); what is no character: -1, EILSEQ.
             let source = memory.read_ptr_at(arg(1)).unwrap_or(0);
-            let Ok(text) = crt_ctype(ctx).widen(&cstr(memory, source)) else {
+            let Ok(text) = crt_ctype(ctx, memory).widen(&cstr(memory, source)) else {
                 set_errno(ctx, memory, EILSEQ);
                 return signed(-1);
             };
@@ -677,7 +677,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "isalnum" | "isalpha" | "isdigit" | "islower" | "isupper" | "isprint" | "isspace" | "isxdigit" => {
             let mut flags = ctype(p(0));
             // (A letter has _ALPHA too but in the "C" locale, #2388.)
-            if flags & (UPPER | LOWER) != 0 && named_ctype(ctx) {
+            if flags & (UPPER | LOWER) != 0 && named_ctype(ctx, memory) {
                 flags |= ALPHA;
             }
             let set = match name {
@@ -899,7 +899,8 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "setlocale" | "_wsetlocale" => {
             let wide = name == "_wsetlocale";
             let asked = (arg(1) != 0).then(|| if wide { String::from_utf16_lossy(&wstr(memory, arg(1))) } else { String::from_utf8_lossy(&cstr(memory, arg(1))).into_owned() });
-            let named = state(ctx, |s| s.locales.set(p(0), asked.as_deref()));
+            let thread = memory.current_thread();
+            let named = state(ctx, |s| s.locales.of_mut(thread).set(p(0), asked.as_deref()));
             // (The variables MSVCRT exports that follow it, #2256.)
             crtdata::locale_variables(ctx, memory);
             match named {
@@ -913,7 +914,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // category or a name setlocale would not take, and for no name.
         "_create_locale" | "_wcreate_locale" | "_get_current_locale" => {
             let ctype = match name {
-                "_get_current_locale" => Some(crt_ctype(ctx)),
+                "_get_current_locale" => Some(crt_ctype(ctx, memory)),
                 _ if arg(1) == 0 => None,
                 "_wcreate_locale" => locale::create(p(0), &String::from_utf16_lossy(&wstr(memory, arg(1)))),
                 _ => locale::create(p(0), &String::from_utf8_lossy(&cstr(memory, arg(1)))),
@@ -936,7 +937,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(0)
         }
-        "___mb_cur_max_l_func" => ok(u64::from(ctype_of(ctx, arg(0)).max_bytes())),
+        "___mb_cur_max_l_func" => ok(u64::from(ctype_of(ctx, memory, arg(0)).max_bytes())),
         "___lc_locale_name_func" => ok(static_block(ctx, memory, "lc_names", size * 6) as u64),
         "localeconv" => {
             if let Some(va) = state(ctx, |s| s.statics.get("lconv").copied()) {
@@ -1590,7 +1591,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // A character of a narrow stream in the C locale (#785): a
             // UTF-8 one's bytes all read; what is no character is WEOF
             // and EILSEQ.
-            let ctype = crt_ctype(ctx);
+            let ctype = crt_ctype(ctx, memory);
             let mut bytes = stream_read(ctx, memory, arg(0), 1);
             let Some(&first) = bytes.first() else { return ok(0xFFFF) };
             let more = match (ctype, first) {
@@ -1676,7 +1677,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let bytes = if name == "fputwc" && mode != textmode::Mode::Text {
                 (p(0) as u16).to_le_bytes().to_vec()
             } else if name == "fputwc" {
-                match crt_ctype(ctx).narrow(&[p(0) as u16]) {
+                match crt_ctype(ctx, memory).narrow(&[p(0) as u16]) {
                     Ok(bytes) => bytes,
                     Err(_) => {
                         set_errno(ctx, memory, EILSEQ);
@@ -1809,7 +1810,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             //   `%hs`, was read in), a character with no byte or best
             //   fit left out, and errno EILSEQ.
             let msvcrt = arg(0) & MSVCRT_STREAM != 0;
-            let ctype = ctype_of(ctx, arg(3));
+            let ctype = ctype_of(ctx, memory, arg(3));
             let mut lost = false;
             let (text, failed) = match format_noting(memory, &fmt, arg(4), wide, arg(0) & 4 != 0, ctype, &mut lost) {
                 Ok(text) => (text, false),
@@ -1825,7 +1826,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else if mode != textmode::Mode::Text {
                 text.iter().flat_map(|unit| unit.to_le_bytes()).collect()
             } else if msvcrt {
-                let (bytes, left_out) = crt_ctype(ctx).stream_bytes(&text, None);
+                let (bytes, left_out) = crt_ctype(ctx, memory).stream_bytes(&text, None);
                 lost |= left_out;
                 bytes
             } else {

@@ -49,7 +49,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     }
     let text = wstr(memory, from);
     let most = if arg(0) == 0 { usize::MAX } else { usize::try_from(arg(2)).unwrap_or(usize::MAX) };
-    let ctype = crt_ctype(ctx);
+    let ctype = crt_ctype(ctx, memory);
     let (mut bytes, mut at) = (Vec::new(), 0);
     while at < text.len() {
         let units = if (0xD800..0xDC00).contains(&text[at]) { 2 } else { 1 };

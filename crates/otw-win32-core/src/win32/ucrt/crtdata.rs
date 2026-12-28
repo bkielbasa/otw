@@ -192,7 +192,13 @@ pub(super) fn page(ctype: locale::Ctype) -> u32 {
 
 /// What `_pctype` holds in the locale setlocale chose.
 pub(super) fn types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
-    let page = page(crt_ctype(ctx));
+    let page = page(crt_ctype(ctx, memory));
+    types_in(ctx, memory, page)
+}
+
+/// Entry 0 of the character-type table of code page `page` (0: "C"'s).
+/// It stays where it is: a program may hold it over a setlocale.
+pub(super) fn types_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> u64 {
     if page == 0 {
         return locinfo::plain_types(ctx, memory);
     }
@@ -207,10 +213,10 @@ pub(super) fn types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
 }
 
 /// Write the variables that follow setlocale, those the program has
-/// asked for.
+/// asked for: the process's locale, whatever a thread has of its own.
 pub(crate) fn locale_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let at = |name: &str| state(ctx, |s| s.statics.get(&key(name)).copied());
-    let (names, ctype) = state(ctx, |s| (s.locales.names().clone(), s.locales.ctype()));
+    let (names, ctype) = state(ctx, |s| (s.locales.shared().names().clone(), s.locales.shared().ctype()));
     if let Some(at) = at("__lc_codepage") {
         let _ = memory.write_u32(at, page(ctype));
     }
@@ -223,7 +229,7 @@ pub(crate) fn locale_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         }
     }
     if let Some(at) = at("_pctype") {
-        let table = types(ctx, memory);
+        let table = types_in(ctx, memory, page(ctype));
         let _ = memory.write_ptr(at, table);
     }
     // (The loader's, or the one GetProcAddress gave.)

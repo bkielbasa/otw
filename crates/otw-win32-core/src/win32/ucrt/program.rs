@@ -27,10 +27,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let value = match name {
-        // The locale is the whole program's (_DISABLE_PER_THREAD_LOCALE,
-        // 2), which is what it was before: "_configthreadlocale(-1) =>
-        // ret=2", "(0) => ret=2" (crt2480).
-        "_configthreadlocale" => 2,
+        // Whether setlocale changes this thread's locale alone (#2390,
+        // `threadlocale`; the modes there are, `invalid_rules` saw to).
+        "_configthreadlocale" => {
+            let thread = memory.current_thread();
+            u64::from(state(ctx, |s| s.locales.configure(thread, arg(0) as i32)))
+        }
         "_set_error_mode" => {
             let block = static_block(ctx, memory, "error mode", 4);
             let before = u64::from(memory.read_u32(block).unwrap_or(0));

@@ -97,7 +97,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             return signed(-1);
         }
         let fmt = read_format(memory, arg(2), false);
-        let ctype = ctype_of(ctx, arg(3));
+        let ctype = ctype_of(ctx, memory, arg(3));
         let mut lost = false;
         let (text, failed) = match format_from(memory, &fmt, arg(4), false, arg(0) & 4 != 0, ctype, &mut lost, true) {
             Ok(text) => (text, false),
@@ -126,7 +126,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     // (A wide character the locale cannot convert: -1, and the
     // buffer with what came before it, #782.)
     // (In the locale given, the current one for NULL: #796.)
-    let ctype = ctype_of(ctx, arg(fmt_at + 1));
+    let ctype = ctype_of(ctx, memory, arg(fmt_at + 1));
     let mut lost = false;
     let (text, failed) = match format_from(memory, &fmt, arg(va_at), wide, options & 4 != 0, ctype, &mut lost, positional) {
         Ok(text) => (output_for(&text, wide), false),
