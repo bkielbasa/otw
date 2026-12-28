@@ -18,6 +18,11 @@
 //!   stays as it is; the bytes needed count the terminator; too little
 //!   room is STATUS_BUFFER_TOO_SMALL with the destination's Length as it
 //!   was.
+//! - RtlQueryEnvironmentVariable and RtlExpandEnvironmentStrings take
+//!   pointers and counts of characters instead (`ntdll2255 obj`): the
+//!   first gives the value's length, or with too little room the length
+//!   with the terminator and an empty string; the second always the
+//!   length with the terminator.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -38,6 +43,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RtlCreateEnvironment" => 2,
         "RtlQueryEnvironmentVariable_U" | "RtlSetEnvironmentVariable" => 3,
         "RtlExpandEnvironmentStrings_U" => 4,
+        "RtlQueryEnvironmentVariable" | "RtlExpandEnvironmentStrings" => 6,
         _ => return None,
     })
 }
@@ -101,7 +107,13 @@ fn process_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<Vari
     variables
 }
 
-fn variables_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u64) -> Vec<Variable> {
+/// `count` characters at `va`.
+fn characters(memory: &mut dyn GuestMemory, va: u64, count: u64) -> Vec<u16> {
+    let bytes = memory.read_bytes_at(va, 2 * count.min(0x10_0000) as usize).unwrap_or_default();
+    bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+pub(super) fn variables_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u64) -> Vec<Variable> {
     if block == 0 { process_variables(ctx, memory) } else { read_block(memory, block) }
 }
 
@@ -230,6 +242,38 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 free(ctx, old);
             }
             let _ = memory.write_ptr_at(arg(0), u64::from(made));
+            status(STATUS_SUCCESS)
+        }
+        // (block, name, its characters, buffer, its characters, &length)
+        "RtlQueryEnvironmentVariable" => {
+            let variables = variables_of(ctx, memory, arg(0));
+            let wanted = characters(memory, arg(1), arg(2));
+            let answer = |memory: &mut dyn GuestMemory, text: &[u16], length: usize, result: u32| {
+                let _ = memory.write_bytes_at(arg(3), &wide_bytes(text));
+                let _ = memory.write_ptr_at(arg(5), length as u64);
+                status(result)
+            };
+            let Some(value) = lookup(&variables, &wanted).filter(|_| !wanted.is_empty()) else {
+                return answer(memory, &[], 0, STATUS_VARIABLE_NOT_FOUND);
+            };
+            let whole = [value, &[0]].concat();
+            if whole.len() as u64 > arg(4) {
+                return answer(memory, if arg(4) == 0 { &[] } else { &[0] }, whole.len(), STATUS_BUFFER_TOO_SMALL);
+            }
+            answer(memory, &whole, value.len(), STATUS_SUCCESS)
+        }
+        // (block, source, its characters, buffer, its characters, &needed)
+        "RtlExpandEnvironmentStrings" => {
+            let variables = variables_of(ctx, memory, arg(0));
+            let pieces = expand(&variables, &characters(memory, arg(1), arg(2)));
+            let text = [pieces.concat(), vec![0]].concat();
+            if arg(5) != 0 {
+                let _ = memory.write_ptr_at(arg(5), text.len() as u64);
+            }
+            if text.len() as u64 > arg(4) {
+                return status(STATUS_BUFFER_TOO_SMALL);
+            }
+            let _ = memory.write_bytes_at(arg(3), &wide_bytes(&text));
             status(STATUS_SUCCESS)
         }
         "RtlExpandEnvironmentStrings_U" => {

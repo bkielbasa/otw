@@ -16,6 +16,9 @@ use crate::win32::{ApiContext, GuestMemory};
 const X64: &str = include_str!("../testdata/conf2255-windows-x64.txt");
 const X86: &str = include_str!("../testdata/conf2255-windows-x86.txt");
 
+/// Windows' answers to the second probe, `ntdll2255.c`: both widths'.
+pub const ROUND2: &str = include_str!("../testdata/ntdll2255-windows.txt");
+
 /// A 32-bit and a 64-bit process, each with Windows' answers to it.
 pub fn both() -> [(ApiContext, Sparse, &'static str); 2] {
     let (ctx32, m32) = crate::win32::nt6::testing::x86();

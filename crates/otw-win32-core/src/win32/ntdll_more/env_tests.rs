@@ -6,7 +6,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::super::testing::{answer, both, counted, header, hex, status, unicode, wides, words, Sparse};
+use super::super::testing::{answer, both, counted, header, hex, status, unicode, wides, words, Sparse, ROUND2};
 use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const BLOCK: u64 = 0x1_0000;
@@ -101,5 +101,37 @@ fn names_between_percent_signs_are_expanded_when_they_are_variables() {
             assert_eq!(shown, answer(windows, &format!("env RtlExpandEnvironmentStrings_U {index} room {room}")), "{source} room {room}");
         }
         assert_eq!(words(windows, "env RtlCreateEnvironment copy")[0], "00000000");
+    }
+}
+
+#[test]
+fn characters_are_counted_where_there_is_no_counted_string() {
+    // `ntdll2255 obj`: a buffer of 0x23, its first units printed.
+    let units = |m: &mut Sparse, count: usize| m.read_bytes_at(OUT, 2 * count).unwrap().chunks_exact(2).map(|c| format!("{:02X}{:02X}", c[1], c[0])).collect::<String>();
+    for (ctx, mut m, _) in both() {
+        m.write_bytes_at(BLOCK, &"ONE=first\0TWO=2nd\0\0".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>()).unwrap();
+        let mut query = |name: &str, room: u64| {
+            m.write_bytes_at(OUT, &[0x23; 64]).unwrap();
+            super::super::testing::text(&mut m, NAME, name, true);
+            let got = status(&ctx, &mut m, "RtlQueryEnvironmentVariable", &[BLOCK, NAME, 3, OUT, room, NEEDED]);
+            (format!("{got:08X} {}", m.read_u32_at(NEEDED).unwrap()), units(&mut m, 5))
+        };
+        let key = "obj RtlQueryEnvironmentVariable";
+        let (got, shown) = query("two", 32);
+        assert_eq!(format!("{got} {shown}"), answer(ROUND2, key));
+        for room in 0..4 {
+            let (got, shown) = query("two", room);
+            assert_eq!(format!("{got} {shown}"), answer(ROUND2, &format!("{key} room{room}")));
+        }
+        assert_eq!(query("six", 32).0, answer(ROUND2, &format!("{key} none")));
+
+        super::super::testing::text(&mut m, NAME, "<%one%>%no%", true);
+        let mut expand = |room: u64| {
+            m.write_bytes_at(OUT, &[0x23; 64]).unwrap();
+            let got = status(&ctx, &mut m, "RtlExpandEnvironmentStrings", &[BLOCK, NAME, 11, OUT, room, NEEDED]);
+            (got, format!("{got:08X} {} {}", m.read_u32_at(NEEDED).unwrap(), units(&mut m, 13)))
+        };
+        assert_eq!(expand(32).1, answer(ROUND2, "obj RtlExpandEnvironmentStrings"));
+        assert_eq!((expand(12).0, expand(11).0), (0, 0xC000_0023));
     }
 }
