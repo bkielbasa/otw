@@ -390,6 +390,10 @@ pub(crate) fn module_path(ctx: &ApiContext, module: u32) -> Vec<u8> {
     if let Some(path) = crate::win32::module::module_path(ctx, module) {
         return path;
     }
+    // A DLL OTW provides, by its handle: in the system directory (#2545).
+    if let Some(name) = process_module_name(ctx, module).filter(|_| !ctx.modules.borrow().iter().any(|m| m.image_base == module)) {
+        return format!("{}\\{name}", crate::win32::system_directory(ctx)).into_bytes();
+    }
     let name = if module == 0 || module == ctx.image_base {
         ctx.modules
             .borrow().first()

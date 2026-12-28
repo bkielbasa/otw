@@ -116,6 +116,18 @@ fn info_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32) -> Option<I
     }
 }
 
+/// The DLL OTW provides with the handle `handle`: not among the modules a
+/// process tells of, but every program has it (#2545). The handle and the
+/// system folder are this process's, so only for a process of its width.
+fn system_dll(ctx: &ApiContext, info: &Info, handle: u64) -> Option<Module> {
+    if handle >> 32 != 0 || info.pid == IDLE_PID || info.pid == SYSTEM_PID || info.x64 != ctx.shared.borrow().x64 {
+        return None;
+    }
+    let name = crate::win32::kernel32::process_module_name(ctx, handle as u32)?;
+    let path = String::from_utf8_lossy(&crate::win32::kernel32::module_path(ctx, handle as u32)).into_owned();
+    Some(Module { name: name.into(), path, base: handle, size: 0 })
+}
+
 /// The System Idle Process or System.
 pub fn system_process(pid: u32) -> Info {
     let mut system = crate::win32::security::Token::legacy();
@@ -419,7 +431,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             // (A program mapped twice by either of its bases, #1470.)
             let named = |m: &&super::Module| m.base == a[1] || (m.base >> 32 != 0 && m.base as u32 == a[1] as u32);
             let module = if a[1] == 0 { info.modules.first() } else { info.modules.iter().find(named) };
-            let Some(module) = module.cloned() else {
+            let Some(module) = module.cloned().or_else(|| system_dll(ctx, &info, a[1])) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
             let text = if name.contains("BaseName") { module.name } else { module.path };

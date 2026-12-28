@@ -236,19 +236,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(base) = module(ctx, memory, arg(0)) else { return status(STATUS_DLL_NOT_FOUND) };
             const ROOM: usize = 0x8000;
             let scratch = u64::from(alloc(ctx, 2 * ROOM));
-            // (A system DLL is in the system directory; GetModuleFileName
-            // knows the program's own modules only.)
-            let system = crate::win32::kernel32::process_module_name(ctx, base).filter(|_| module_at(ctx, base).is_none());
-            match system {
-                Some(_) => win32(ctx, memory, K32, "GetSystemDirectoryW", &[scratch, ROOM as u64]),
-                None => win32(ctx, memory, K32, "GetModuleFileNameW", &[base.into(), scratch, ROOM as u64]),
-            };
-            let mut path = crate::win32::unicode::read_wstr_at(memory, scratch);
+            win32(ctx, memory, K32, "GetModuleFileNameW", &[base.into(), scratch, ROOM as u64]);
+            let mut path = wide_bytes(&crate::win32::unicode::read_wstr_at(memory, scratch));
             free(ctx, scratch as u32);
-            if let Some(name) = system {
-                path.extend(format!("\\{name}").encode_utf16());
-            }
-            let mut path = wide_bytes(&path);
             let (_, maximum, buffer) = counted(memory, arg(1));
             // (As much of it as there is room for, too.)
             let short = path.len() > usize::from(maximum);

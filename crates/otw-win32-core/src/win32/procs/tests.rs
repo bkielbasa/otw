@@ -338,6 +338,34 @@ fn another_users_modules_and_memory_are_closed_to_a_standard_user() {
     ended(ctx.shared.borrow().pid);
 }
 
+/// A DLL OTW provides, which another process's list does not hold, by its
+/// handle: for a process of the caller's width, whose handles and system
+/// folder are the caller's (#2545).
+#[test]
+fn a_system_dll_of_another_process_of_the_same_width_is_named() {
+    for x64 in [false, true] {
+        let (ctx, mut memory) = process(x64, "C:\\SPY.EXE", "Spy");
+        let mut target = other("TARGET.EXE", user("ann", 1001, false, false), 0);
+        target.x64 = x64;
+        put(target.clone());
+        let handle = crate::win32::sync::open_process(&ctx, target.pid) as u64;
+        let kernel32 = u64::from(if x64 { crate::kernel::memory::KERNEL32_HANDLE64 } else { 0xBFF7_0000 });
+        // (A 32-bit program that needs no NT: no WOW64 folder.)
+        let path = "C:\\WINDOWS\\SYSTEM\\KERNEL32.dll";
+        assert_eq!(call(&ctx, &mut memory, "K32GetModuleFileNameExW", &[handle, kernel32, BUFFER as u64, 260]), path.len() as u64, "x64 {x64}");
+        assert_eq!(read_wide(&mut memory, BUFFER), path);
+        assert_eq!(call(&ctx, &mut memory, "GetModuleBaseNameW", &[handle, kernel32, BUFFER as u64, 260]), 12);
+        assert_eq!(read_wide(&mut memory, BUFFER), "KERNEL32.dll");
+        // Of the other width: the handle is none of its modules'.
+        target.x64 = !x64;
+        put(target.clone());
+        assert_eq!(call(&ctx, &mut memory, "K32GetModuleFileNameExW", &[handle, kernel32, BUFFER as u64, 260]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 6);
+        ended(target.pid);
+        ended(ctx.shared.borrow().pid);
+    }
+}
+
 #[test]
 fn psapi_names_and_memory_of_another_process() {
     let (ctx, mut memory) = process(true, "C:\\SPY.EXE", "Spy");

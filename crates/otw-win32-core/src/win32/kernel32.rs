@@ -2114,6 +2114,8 @@ mod times_tests;
 #[cfg(test)]
 mod modules_tests;
 #[cfg(test)]
+mod system_path_tests;
+#[cfg(test)]
 mod heap_tests;
 #[cfg(test)]
 mod calls_tests;
