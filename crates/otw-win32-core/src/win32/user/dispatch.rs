@@ -51,7 +51,7 @@ pub(super) fn dispatch_call(
         "DefWindowProcA" | "DefMDIChildProcA" | "DefDlgProcA" | "OTW_ButtonProc"
         | "OTW_EditProc" | "OTW_StaticProc" | "OTW_ListBoxProc" | "OTW_ComboBoxProc"
         | "OTW_ScrollBarProc" | "OTW_MDIClientProc" | "OTW_MenuProc" | "OTW_ColorPanelProc"
-        | "OTW_RichEditProc" | "OTW_ConsoleProc" | "OTW_OleClipboardProc" => {
+        | "OTW_RichEditProc" | "OTW_ConsoleProc" | "OTW_OleClipboardProc" | "OTW_AppProc" => {
             ok(builtin_proc(ctx, memory, name, args))
         }
         "DefFrameProcA" => ok(super::mdi::frame_proc(ctx, memory, args[0], args[1], args[2], args[3], args[4])),

@@ -108,6 +108,8 @@ pub mod notifyicon;
 pub mod toasts;
 pub mod jobs;
 pub mod cfb;
+// OTW's own programs: Notepad, Calculator (#2412).
+pub mod apps;
 pub mod clipboard;
 pub mod dragdrop;
 pub mod cmd;
@@ -309,6 +311,8 @@ pub fn command_line_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<
 pub const BUILTIN_PROCS: &[&str] = &[
     "DefWindowProcA",
     "OTW_ConsoleProc",
+    // OTW's own programs' windows (`apps`, #2412).
+    "OTW_AppProc",
     "DefDlgProcA",
     "OTW_ButtonProc",
     "OTW_EditProc",
@@ -769,6 +773,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         return Some(count);
     }
     if let Some(count) = services::api::arg_count(name) {
+        return Some(count);
+    }
+    if let Some(count) = apps::arg_count(name) {
         return Some(count);
     }
     if let Some(count) = netcfg::doh::netsh::arg_count(name) {
@@ -1236,6 +1243,9 @@ pub(crate) fn dispatch_program(
         }
         if services::api::arg_count(text).is_some() {
             return services::api::dispatch(ctx, memory, text, args);
+        }
+        if apps::arg_count(text).is_some() {
+            return apps::dispatch(ctx, memory, text, args);
         }
         if netcfg::doh::netsh::arg_count(text).is_some() {
             return netcfg::doh::netsh::dispatch(ctx, memory, text, args);

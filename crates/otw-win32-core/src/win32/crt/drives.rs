@@ -205,6 +205,8 @@ pub fn prepare_drive() {
             let _ = std::fs::write(path, b"MZ OTW: the 32-bit kind runs built in\r\n");
         }
     }
+    // OTW's own programs: Notepad (#2412).
+    crate::win32::apps::install(&root);
 }
 
 /// The built-in programs that have a 32-bit kind in SysWOW64 (#511).
