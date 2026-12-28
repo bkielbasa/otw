@@ -573,6 +573,8 @@ mod high_tests;
 #[cfg(test)]
 mod launch_tests;
 #[cfg(test)]
+mod launch_search_tests;
+#[cfg(test)]
 mod terminate_tests;
 #[cfg(test)]
 mod cpu_tests;

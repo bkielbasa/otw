@@ -19,7 +19,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
-use super::launch::program_candidates;
+use super::launch::name_candidates;
 use crate::win32::ApiContext;
 
 /// What ends a word of the command line that may name the program.
@@ -41,7 +41,7 @@ pub(super) fn for_child(ctx: &ApiContext, application: &[u8], command_line: Vec<
         // The first words the program's path comes from are the ones it
         // was found by: `first_program` takes the first place there is.
         let name = &command_line[..end];
-        if program_candidates(ctx, name, b"").iter().any(|candidate| candidate == path) {
+        if name_candidates(ctx, name).iter().any(|candidate| candidate == path) {
             if !name.iter().copied().any(is_blank) {
                 return command_line;
             }

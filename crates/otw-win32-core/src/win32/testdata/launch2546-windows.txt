@@ -1,0 +1,85 @@
+# Where CreateProcess found the program it was given: measured by OTW's own
+# scripts/windows-oracle/launch2546.c, run 52386080478 (2026-12-28), Windows
+# Server 2025 and 2022, x64 and x86 alike. The copy that ran was deleted and
+# the call made again until it failed.
+#
+# label | files | PATH | also set | lpApplicationName | lpCommandLine | ran, in order | last error
+#
+# @ is C:\o2546; the caller is @\prog\parent.exe, its current folder @\cur.
+# own:N is N in prog, cur, p1 and p2 of @, in that order. all:N adds N in the
+# system folder (sys\, SysWOW64 for x86), C:\Windows\System (system\), C:\Windows
+# (windir\) and the other kind's system folder (other\, never looked in).
+# searched:N is prog, cur, sys, system, windir, p1, p2. text: is a file that is
+# no program, folder: a folder. PATH - is [@\p1;@\p2]. "quoted" before what ran: the
+# child's command line had the program's name put in quotes.
+order | all:x2546.exe | - | - | NULL | [x2546.exe 1] | searched:x2546.exe | 2
+order-noext | all:x2546.exe | - | - | NULL | [x2546 1] | searched:x2546.exe | 2
+order-quoted | all:x2546.exe | - | - | NULL | ["x2546.exe" 1] | searched:x2546.exe | 2
+order-quoted-noext | all:x2546.exe | - | - | NULL | ["x2546" 1] | searched:x2546.exe | 2
+order-safe | all:x2546.exe | - | safe | NULL | [x2546.exe 1] | searched:x2546.exe | 2
+order-dlldir | own:x2546.exe, dll\x2546.exe | - | dlldir | NULL | [x2546.exe 1] | own:x2546.exe | 2
+order-dir | own:x2546.exe, dir\x2546.exe | - | dir | NULL | [x2546.exe 1] | own:x2546.exe | 2
+nodefault | all:x2546.exe | - | nodefault | NULL | [x2546.exe 1] | prog\x2546.exe, sys\x2546.exe, system\x2546.exe, windir\x2546.exe, p1\x2546.exe, p2\x2546.exe | 2
+bare-file | own:x2546 | - | - | NULL | [x2546 1] | - | 2
+bare-and-exe | own:x2546, own:x2546.exe | - | - | NULL | [x2546 1] | own:x2546.exe | 2
+dot-name | own:x.y, own:x.y.exe | - | - | NULL | [x.y 1] | own:x.y | 2
+dot-end | own:x2546, own:x2546.exe | - | - | NULL | [x2546. 1] | own:x2546 | 2
+com | own:x2546.com | - | - | NULL | [x2546 1] | - | 2
+full-noext | cur\x2546, cur\x2546.exe | - | - | NULL | [@\cur\x2546 1] | cur\x2546, cur\x2546.exe | 2
+full-noext-quoted | cur\x2546, cur\x2546.exe | - | - | NULL | ["@\cur\x2546" 1] | cur\x2546, cur\x2546.exe | 2
+full-dot-name | cur\x.y.exe | - | - | NULL | [@\cur\x.y 1] | cur\x.y.exe | 2
+full-dot-folder | d.ot\x2546.exe | - | - | NULL | [@\d.ot\x2546 1] | d.ot\x2546.exe | 2
+sub | own:sub\x2546.exe | - | - | NULL | [sub\x2546.exe 1] | own:sub\x2546.exe | 2
+sub-noext | own:sub\x2546.exe | - | - | NULL | [sub\x2546 1] | own:sub\x2546.exe | 2
+sub-slash | own:sub\x2546.exe | - | - | NULL | [sub/x2546.exe 1] | own:sub\x2546.exe | 2
+sub-dot-folder | own:s.b\x2546.exe | - | - | NULL | [s.b\x2546 1] | own:s.b\x2546.exe | 2
+dot-slash | own:x2546.exe | - | - | NULL | [.\x2546.exe 1] | cur\x2546.exe | 2
+dotdot | own:x2546.exe | - | - | NULL | [..\p2\x2546.exe 1] | p2\x2546.exe | 2
+rooted | own:x2546.exe | - | - | NULL | [\o2546\p2\x2546.exe 1] | p2\x2546.exe | 2
+drive-relative | own:x2546.exe | - | - | NULL | [C:x2546.exe 1] | cur\x2546.exe | 2
+nodefault-sub | own:sub\x2546.exe | - | nodefault | NULL | [sub\x2546.exe 1] | own:sub\x2546.exe | 2
+nodefault-dot | own:x2546.exe | - | nodefault | NULL | [.\x2546.exe 1] | cur\x2546.exe | 2
+app | all:x2546.exe | - | - | [x2546.exe] | [one two] | cur\x2546.exe | 2
+app-noline | all:x2546.exe | - | - | [x2546.exe] | NULL | cur\x2546.exe | 2
+app-noext | own:x2546.exe | - | - | [x2546] | [one two] | - | 2
+app-bare | own:x2546, own:x2546.exe | - | - | [x2546] | [one two] | cur\x2546 | 2
+app-sub | own:sub\x2546.exe | - | - | [sub\x2546.exe] | [one two] | cur\sub\x2546.exe | 2
+app-full | own:x2546.exe | - | - | [@\p1\x2546.exe] | [one two] | p1\x2546.exe | 2
+app-full-noext | p1\x2546.exe | - | - | [@\p1\x2546] | [one two] | - | 2
+app-quoted | p1\x2546.exe | - | - | ["@\p1\x2546.exe"] | [one two] | - | 123
+app-blank | cur\x 1.exe, cur\x.exe | - | - | [x 1.exe] | [one two] | cur\x 1.exe | 2
+app-empty | own:x2546.exe | - | - | [] | [x2546.exe 1] | - | 3
+app-nodefault | all:x2546.exe | - | nodefault | [x2546.exe] | [one two] | cur\x2546.exe | 2
+path-empty-parts | own:x2546.exe | [;;@\p1;;@\p2;] | - | NULL | [x2546.exe 1] | own:x2546.exe | 2
+path-empty-parts-nodefault | own:x2546.exe | [;;@\p1;;@\p2;] | nodefault | NULL | [x2546.exe 1] | own:x2546.exe | 2
+path-empty-middle | own:x2546.exe | [@\p1;;@\p2] | nodefault | NULL | [x2546.exe 1] | prog\x2546.exe, p1\x2546.exe, cur\x2546.exe, p2\x2546.exe | 2
+path-empty-last | own:x2546.exe | [@\p1;@\p2;] | nodefault | NULL | [x2546.exe 1] | prog\x2546.exe, p1\x2546.exe, p2\x2546.exe | 2
+path-semicolon | own:x2546.exe | [;] | nodefault | NULL | [x2546.exe 1] | prog\x2546.exe, cur\x2546.exe | 2
+path-empty | own:x2546.exe | [] | nodefault | NULL | [x2546.exe 1] | prog\x2546.exe | 2
+path-quoted | own:x2546.exe | ["@\p1";@\p2] | - | NULL | [x2546.exe 1] | prog\x2546.exe, cur\x2546.exe, p2\x2546.exe | 2
+path-quoted-semicolon | p;3\x2546.exe, p2\x2546.exe | ["@\p;3";@\p2] | - | NULL | [x2546.exe 1] | p2\x2546.exe | 2
+path-blank | p 4\x2546.exe, p2\x2546.exe | [@\p 4;@\p2] | - | NULL | [x2546.exe 1] | p 4\x2546.exe, p2\x2546.exe | 2
+path-blanks-around | p1\x2546.exe, p2\x2546.exe | [ @\p1 ; @\p2] | - | NULL | [x2546.exe 1] | - | 2
+path-slashes | own:x2546.exe | [@\p1\;C:/o2546/p2/] | - | NULL | [x2546.exe 1] | own:x2546.exe | 2
+path-relative | cur\rel\x2546.exe, own:x2546.exe | [rel;..\p2;.] | nodefault | NULL | [x2546.exe 1] | prog\x2546.exe, cur\rel\x2546.exe, p2\x2546.exe, cur\x2546.exe | 2
+path-variable | p1\x2546.exe, p2\x2546.exe | [%OTWP%;@\p2] | - | NULL | [x2546.exe 1] | p2\x2546.exe | 2
+path-missing | p2\x2546.exe | [@\nosuch;Z:\nosuch;@\p2] | - | NULL | [x2546.exe 1] | p2\x2546.exe | 2
+path-unset | all:x2546.exe | unset | - | NULL | [x2546.exe 1] | prog\x2546.exe, cur\x2546.exe, sys\x2546.exe, system\x2546.exe, windir\x2546.exe | 2
+path-given | own:x2546.exe | [@\p1] | given | NULL | [x2546.exe 1] | prog\x2546.exe, cur\x2546.exe, p1\x2546.exe | 2
+blank-names | own:x.exe, own:x y.exe | - | - | NULL | [x y.exe 1] | own:x.exe, quoted own:x y.exe | 2
+blank-names-noext | own:x.exe, own:x y.exe | - | - | NULL | [x y 1] | own:x.exe, quoted own:x y.exe | 2
+blank-quoted | own:x.exe, own:x y.exe | - | - | NULL | ["x y" 1] | own:x y.exe | 2
+program-rule | cur\pro.exe, cur\pro gram\x2546.exe | - | - | NULL | [@\cur\pro gram\x2546.exe 1] | cur\pro.exe, quoted cur\pro gram\x2546.exe | 2
+program-rule-bare | cur\pro, cur\pro gram\x2546.exe | - | - | NULL | [@\cur\pro gram\x2546.exe 1] | cur\pro, quoted cur\pro gram\x2546.exe | 2
+program-rule-quoted | cur\pro.exe, cur\pro gram\x2546.exe | - | - | NULL | ["@\cur\pro gram\x2546.exe" 1] | cur\pro gram\x2546.exe | 2
+blank-first | own:x2546.exe | - | - | NULL | [ x2546.exe 1] | - | 87
+quote-open | own:x2546.exe | - | - | NULL | ["x2546.exe] | own:x2546.exe | 2
+quote-inside | own:x2546.exe | - | - | NULL | [x2546".exe" 1] | - | 2
+folder-first | folder:prog\x2546.exe, cur\x2546.exe, p1\x2546.exe | - | - | NULL | [x2546.exe 1] | - | 5
+text-first | text:prog\x2546.exe, cur\x2546.exe | - | - | NULL | [x2546.exe 1] | - | 216
+text-on-path | text:p1\x2546.exe, p2\x2546.exe | - | - | NULL | [x2546.exe 1] | - | 216
+none | - | - | - | NULL | [x2546.exe 1] | - | 2
+none-full | - | - | - | NULL | [@\cur\x2546.exe 1] | - | 2
+none-folder | - | - | - | NULL | [@\nosuch\x2546.exe 1] | - | 2
+none-app | - | - | - | [x2546.exe] | NULL | - | 2
+none-app-folder | - | - | - | [@\nosuch\x2546.exe] | NULL | - | 3

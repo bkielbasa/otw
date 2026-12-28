@@ -299,7 +299,7 @@ pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: 
         }
         return shell_start(ctx, memory, b"open", b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", &arguments, directory, show, link);
     }
-    let path = program_path(ctx, &file, b"").ok_or(2u32)?;
+    let path = first_program(shell_candidates(ctx, &file)).ok_or(2u32)?;
     let token = ctx.shared.borrow().token.clone();
     let runas = elevation::verb_elevates(&String::from_utf8_lossy(verb));
     let program = elevation_program(&path);
@@ -393,10 +393,9 @@ pub(crate) fn start_error_code(message: &str) -> u32 {
     }
 }
 
-/// The program a `CreateProcess` call names: its application name, or the
-/// start of its command line (quoted, or the shortest run of words that
-/// names a file), found as Windows searches: the current directory, the
-/// program's directory, `C:\WINDOWS\SYSTEM`, `C:\WINDOWS`.
+/// The program a `CreateProcess` call names: the first of
+/// [`program_candidates`] there is.
+#[cfg(all(test, feature = "std"))]
 pub(super) fn program_path(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Option<Vec<u8>> {
     first_program(program_candidates(ctx, application, command_line))
 }
@@ -409,12 +408,20 @@ pub(super) fn first_program(candidates: Vec<Vec<u8>>) -> Option<Vec<u8>> {
 }
 
 /// The places, in the order Windows looks, where the program a
-/// `CreateProcess` call names may be (see [`program_path`]).
+/// `CreateProcess` call names may be (`launch2546.c`, #2546): its
+/// application name, against the current folder alone and as it is spelled;
+/// else the start of its command line (quoted, or each run of words from
+/// the shortest), each name looked for in all of [`SearchFolders`] before
+/// the next. A full path is one place, `.exe` added to a name without an
+/// extension, whichever of the two it is given as.
 pub(super) fn program_candidates(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Vec<Vec<u8>> {
-    let mut names: Vec<Vec<u8>> = Vec::new();
     if !application.is_empty() {
-        names.push(application.to_vec());
-    } else if command_line.first() == Some(&b'"') {
+        let name = without_quotes(application);
+        let place = if is_full(&name) { with_exe(name) } else { name };
+        return as_the_caller_sees(ctx, vec![crate::win32::crt::absolute(ctx, &place)]);
+    }
+    let mut names: Vec<Vec<u8>> = Vec::new();
+    if command_line.first() == Some(&b'"') {
         let end = command_line[1..].iter().position(|&b| b == b'"').map(|i| i + 1).unwrap_or(command_line.len());
         names.push(command_line[1..end].to_vec());
     } else {
@@ -425,37 +432,125 @@ pub(super) fn program_candidates(ctx: &ApiContext, application: &[u8], command_l
         }
         names.push(command_line.to_vec());
     }
-    let (program_dir, current_dir) = {
-        let shared = ctx.shared.borrow();
-        let program = &shared.program_path;
-        let dir = program.iter().rposition(|&b| b == b'\\').map(|end| program[..end].to_vec()).unwrap_or_default();
-        (dir, shared.current_dir.clone())
-    };
-    let mut all = Vec::new();
-    for name in names {
-        let name: Vec<u8> = name.iter().copied().filter(|&b| b != b'"').collect();
-        let file = name.rsplit(|&b| b == b'\\' || b == b'/').next().unwrap_or(&name);
-        let mut name = name.clone();
-        if !file.contains(&b'.') {
-            name.extend_from_slice(b".exe");
-        }
-        let qualified = name.contains(&b':') || name.first() == Some(&b'\\');
-        let mut candidates = vec![crate::win32::crt::absolute(ctx, &name)];
-        if !qualified {
-            // The caller's system folder (System32, its SysWOW64, for a
-            // 32-bit program under WOW64), then SYSTEM.
-            let mut dirs = vec![current_dir.clone(), program_dir.clone()];
-            let system = crate::win32::system_directory(ctx);
-            if system != "C:\\WINDOWS\\SYSTEM" {
-                dirs.push(system.as_bytes().to_vec());
-            }
-            dirs.extend([b"C:\\WINDOWS\\SYSTEM".to_vec(), b"C:\\WINDOWS".to_vec()]);
-            for dir in dirs.iter().filter(|dir| !dir.is_empty()) {
-                candidates.push([dir.as_slice(), b"\\", &name].concat());
-            }
-        }
-        all.extend(candidates);
+    let folders = SearchFolders::of(ctx);
+    as_the_caller_sees(ctx, names.iter().flat_map(|name| folders.places(ctx, name)).collect())
+}
+
+/// The places where `name`, words from the start of a command line, may
+/// be ([`program_candidates`] for one of its names).
+pub(super) fn name_candidates(ctx: &ApiContext, name: &[u8]) -> Vec<Vec<u8>> {
+    as_the_caller_sees(ctx, SearchFolders::of(ctx).places(ctx, name))
+}
+
+/// The places where [`shell_start`] looks for the program it is given:
+/// ShellExecute's search is not CreateProcess's (#2400).
+pub(super) fn shell_candidates(ctx: &ApiContext, name: &[u8]) -> Vec<Vec<u8>> {
+    let name = with_exe(without_quotes(name));
+    let mut places = vec![crate::win32::crt::absolute(ctx, &name)];
+    if !is_full(&name) {
+        let folders = [vec![program_folder(ctx)], system_folders(ctx)].concat();
+        places.extend(folders.iter().filter(|folder| !folder.is_empty()).map(|folder| [folder.as_slice(), b"\\", &name].concat()));
     }
+    as_the_caller_sees(ctx, places)
+}
+
+fn is_separator(byte: u8) -> bool {
+    byte == b'\\' || byte == b'/'
+}
+
+fn without_quotes(name: &[u8]) -> Vec<u8> {
+    name.iter().copied().filter(|&b| b != b'"').collect()
+}
+
+/// Whether `name` has a drive or starts at the root.
+fn is_full(name: &[u8]) -> bool {
+    name.contains(&b':') || name.first().copied().is_some_and(is_separator)
+}
+
+/// `name` with `.exe` added when its file has no extension (a dot in a
+/// folder's name is none).
+fn with_exe(mut name: Vec<u8>) -> Vec<u8> {
+    let file = name.rsplit(|&b| is_separator(b)).next().unwrap_or(&name);
+    if !file.contains(&b'.') {
+        name.extend_from_slice(b".exe");
+    }
+    name
+}
+
+/// The folder of the calling process's program.
+fn program_folder(ctx: &ApiContext) -> Vec<u8> {
+    let shared = ctx.shared.borrow();
+    let program = &shared.program_path;
+    program.iter().rposition(|&b| b == b'\\').map(|end| program[..end].to_vec()).unwrap_or_default()
+}
+
+/// The caller's system folder (System32, its SysWOW64, for a 32-bit
+/// program under WOW64), then SYSTEM and WINDOWS.
+fn system_folders(ctx: &ApiContext) -> Vec<Vec<u8>> {
+    let system = Some(crate::win32::system_directory(ctx)).filter(|&system| system != "C:\\WINDOWS\\SYSTEM");
+    system.into_iter().chain(["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS"]).map(|folder| folder.as_bytes().to_vec()).collect()
+}
+
+/// Where a program named without a full path in a command line is looked
+/// for, in Windows' order: the caller's program's folder, the current
+/// folder, the system folders, WINDOWS, the folders of the caller's own
+/// `PATH` (not of the environment the child is given). SetDllDirectory,
+/// SetSearchPathMode and the child's folder change nothing (`launch2546.c`).
+struct SearchFolders {
+    program: Vec<u8>,
+    current: Vec<u8>,
+    /// `NoDefaultCurrentDirectoryInExePath` is set: the current folder is
+    /// left out for a name without a backslash.
+    no_current: bool,
+    /// The system folders and `PATH`'s.
+    rest: Vec<Vec<u8>>,
+}
+
+impl SearchFolders {
+    fn of(ctx: &ApiContext) -> Self {
+        let mut rest = system_folders(ctx);
+        let path = crate::win32::env::get(ctx, "PATH").unwrap_or_default();
+        // A relative part is one of the current folder's and an empty one is
+        // that folder, also with NoDefaultCurrentDirectoryInExePath (after
+        // the last `;` there is no part); quotes are taken as they are
+        // written, so a part with one names nothing.
+        for part in path.split_terminator(';').filter(|part| !part.contains('"')) {
+            let part = if part.is_empty() { "." } else { part };
+            let folder = crate::win32::crt::absolute(ctx, part.as_bytes());
+            if !rest.iter().any(|known| known.eq_ignore_ascii_case(&folder)) {
+                rest.push(folder);
+            }
+        }
+        // (`env::get` borrows the shared state itself.)
+        let no_current = crate::win32::env::get(ctx, "NoDefaultCurrentDirectoryInExePath").is_some();
+        let current = ctx.shared.borrow().current_dir.clone();
+        Self { program: program_folder(ctx), current, no_current, rest }
+    }
+
+    /// The places where `name` may be, in order.
+    fn places(&self, ctx: &ApiContext, name: &[u8]) -> Vec<Vec<u8>> {
+        let bare = without_quotes(name);
+        let from_here = [b".\\".as_slice(), b"./", b"..\\", b"../"].iter().any(|start| bare.starts_with(start));
+        if is_full(&bare) || from_here {
+            return vec![crate::win32::crt::absolute(ctx, &with_exe(bare))];
+        }
+        // No file has a quote in its name: `x "y"` is `x` alone.
+        if name.contains(&b'"') {
+            return Vec::new();
+        }
+        let mut file = with_exe(bare);
+        // `x.` is the file `x`: the dot only keeps `.exe` away.
+        while file.last() == Some(&b'.') {
+            file.pop();
+        }
+        let current = (!self.no_current || file.contains(&b'\\')).then_some(&self.current);
+        let folders = [&self.program].into_iter().chain(current).chain(&self.rest);
+        folders.filter(|folder| !folder.is_empty()).map(|folder| [folder.as_slice(), b"\\", &file].concat()).collect()
+    }
+}
+
+/// `places` as the calling process sees them.
+fn as_the_caller_sees(ctx: &ApiContext, places: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     // As the caller's file system redirector shows them (a 32-bit
     // program's System32 is SysWOW64, #37); then the same program in the
     // other system folder: OTW's built-in programs' files are in SYSTEM,
@@ -470,7 +565,8 @@ pub(super) fn program_candidates(ctx: &ApiContext, application: &[u8], command_l
     // path2117.c).
     let paths = crate::win32::crt::Paths::of(ctx);
     let x86 = !ctx.shared.borrow().x64;
-    all.into_iter()
+    places
+        .into_iter()
         .flat_map(|candidate| {
             let candidate = paths.absolute(&crate::win32::crt::full_path_name(b"C:\\", &candidate));
             let other = if x86 { crate::win32::crt::other_system_folder(&candidate) } else { None };
