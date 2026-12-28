@@ -122,6 +122,10 @@ pub(crate) fn first_time(ctx: &ApiContext, what: &str) -> bool {
 // What MSVCRT's locale objects point at, and its `_Gettnames` (#2329).
 mod locinfo;
 pub(crate) use locinfo::{msvcrt_gettnames, msvcrt_object};
+// Whose locale setlocale chooses, and what the locales hold (#2390, #2593).
+mod threadlocale;
+#[cfg(test)]
+mod loc2390_tests;
 // The runtime's own environment (#2329).
 mod environ;
 #[cfg(test)]
@@ -472,8 +476,8 @@ pub struct State {
     /// The streams `_popen` made and the process handle of each (`process`).
     popen: HashMap<u32, u32>,
     /// setlocale's locales (`locale`): LC_CTYPE converts wide text to
-    /// narrow (#782).
-    pub(crate) locales: locale::Locales,
+    /// narrow (#782). A thread may have its own (`threadlocale`, #2390).
+    locales: threadlocale::Chosen,
     /// The locales `_create_locale` and `_get_current_locale` made and
     /// `_free_locale` has not freed, by their address: how each converts
     /// (#796).
@@ -749,6 +753,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32) {
         s.thread_signals.retain(|&(owner, _), _| owner != thread);
         s.fp_words.remove(&thread);
         s.invalid.thread_exited(thread);
+        s.locales.thread_exited(thread);
     });
     let gone = ctx.shared.borrow().heap.set_errno_of(thread, None);
     if let Some(va) = gone {
@@ -766,20 +771,22 @@ pub(crate) const EILSEQ: u32 = 42;
 /// narrow stream is converted as MSVCRT converts it (#915).
 pub(crate) const MSVCRT_STREAM: u64 = 1 << 62;
 
-pub(crate) fn crt_ctype(ctx: &ApiContext) -> locale::Ctype {
-    state(ctx, |s| s.locales.ctype())
+pub(crate) fn crt_ctype(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale::Ctype {
+    let thread = memory.current_thread();
+    state(ctx, |s| s.locales.of(thread).ctype())
 }
 
 /// Whether setlocale chose another character type than "C"'s.
-pub(crate) fn named_ctype(ctx: &ApiContext) -> bool {
-    crtdata::page(crt_ctype(ctx)) != 0
+pub(crate) fn named_ctype(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    crtdata::page(crt_ctype(ctx, memory)) != 0
 }
 
 /// How a `_locale_t` given to an `_l` function converts (#796): NULL is
 /// the current locale. (A locale is a block of OTW's heap: a pointer
 /// above 4 GiB is none of them, whatever is at its low half, #2247.)
-pub(crate) fn ctype_of(ctx: &ApiContext, locale: u64) -> locale::Ctype {
-    state(ctx, |s| heap_block(locale).and_then(|block| s.created.get(&block).copied()).unwrap_or_else(|| s.locales.ctype()))
+pub(crate) fn ctype_of(ctx: &ApiContext, memory: &dyn GuestMemory, locale: u64) -> locale::Ctype {
+    let thread = memory.current_thread();
+    state(ctx, |s| heap_block(locale).and_then(|block| s.created.get(&block).copied()).unwrap_or_else(|| s.locales.of(thread).ctype()))
 }
 
 pub(crate) fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {

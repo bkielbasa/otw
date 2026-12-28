@@ -364,7 +364,7 @@ pub fn dispatch(
         return None;
     }
     let t = tables(ctx, memory);
-    let named = || crate::win32::ucrt::named_ctype(ctx);
+    let named = || crate::win32::ucrt::named_ctype(ctx, memory);
     match name {
         "malloc" => cdecl(ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0)),
         "calloc" => {

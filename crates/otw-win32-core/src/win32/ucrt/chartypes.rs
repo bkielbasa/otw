@@ -45,24 +45,24 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// The code page the locale at `at` converts in: 0 for "C".
-fn page_of(ctx: &ApiContext, at: u64) -> u32 {
-    crtdata::page(ctype_of(ctx, at))
+fn page_of(ctx: &ApiContext, memory: &dyn GuestMemory, at: u64) -> u32 {
+    crtdata::page(ctype_of(ctx, memory, at))
 }
 
 /// The entry of character `c` (0 to 255, else none) in the table of
 /// character types of the locale at `at`.
-fn types(ctx: &ApiContext, c: u32, at: u64) -> u16 {
+fn types(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, at: u64) -> u16 {
     let Ok(byte) = u8::try_from(c) else { return 0 };
-    match page_of(ctx, at) {
+    match page_of(ctx, memory, at) {
         0 => chars::isctype(c, 0xFFFF) as u16,
         page => locinfo::type_of(page, byte),
     }
 }
 
 /// `_tolower_l(c, locale)` and `_toupper_l`.
-pub(super) fn cased(ctx: &ApiContext, c: u32, at: u64, lower: bool) -> u32 {
+pub(super) fn cased(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, at: u64, lower: bool) -> u32 {
     let Ok(byte) = u8::try_from(c) else { return c };
-    let (small, large) = locinfo::case_maps(page_of(ctx, at));
+    let (small, large) = locinfo::case_maps(page_of(ctx, memory, at));
     u32::from(if lower { small } else { large }[usize::from(byte)])
 }
 
@@ -94,11 +94,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             0 => u64::from(wide == u16::from(b'_')),
             bits => bits.into(),
         },
-        "isleadbyte" => u64::from(types(ctx, c, 0) & LEAD),
-        "_isleadbyte_l" => u64::from(types(ctx, c, arg(1)) & LEAD),
-        "_isctype_l" => u64::from(types(ctx, c, arg(2)) & arg(1) as u16),
+        "isleadbyte" => u64::from(types(ctx, memory, c, 0) & LEAD),
+        "_isleadbyte_l" => u64::from(types(ctx, memory, c, arg(1)) & LEAD),
+        "_isctype_l" => u64::from(types(ctx, memory, c, arg(2)) & arg(1) as u16),
         "wctob" => {
-            let made = crt_ctype(ctx).narrowed(&[wide], usize::MAX);
+            let made = crt_ctype(ctx, memory).narrowed(&[wide], usize::MAX);
             match made.bytes[..] {
                 _ if wide == WEOF => u64::from(u32::MAX),
                 // (The byte as a signed `char`: 233 is -23; #2489.)
@@ -121,7 +121,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "towctrans" if wide >= 0x80 && invalid::is_msvcrt(ctx, memory) && crt_ctype(ctx) == locale::Ctype::C => wide.into(),
         "towctrans" => u64::from(if arg(1) as u16 == 1 { upper_unit(wide) } else { lower_unit(wide) }),
         _ if name.trim_start_matches('_').starts_with("isw") => u64::from(classes(wide) & class(name)),
-        _ => u64::from(types(ctx, c, arg(1)) & class(name)),
+        _ => u64::from(types(ctx, memory, c, arg(1)) & class(name)),
     };
     Some(ApiOutcome::wide(value, count))
 }

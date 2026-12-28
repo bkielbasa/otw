@@ -50,7 +50,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 /// and the answer EILSEQ in "C" (and a code page's, not measured) but 0
 /// in ".UTF-8" (a lone surrogate). No count pointer is no matter.
 fn wcrtomb_s(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u64, out: u64, size: u64, unit: u16) -> u64 {
-    let ctype = crt_ctype(ctx);
+    let ctype = crt_ctype(ctx, memory);
     let (given, status) = match bytes_of(&ctype, unit) {
         Ok(bytes) => {
             if out != 0 {
@@ -153,7 +153,7 @@ fn mbrtowc(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, source: u64
         put_unit(memory, out, 0);
         return 0;
     }
-    let ctype = crt_ctype(ctx);
+    let ctype = crt_ctype(ctx, memory);
     let held = pending(ctx, memory, state);
     let wanted = (ctype.max_bytes() as usize).saturating_sub(held.len()).max(1).min(most.min(4) as usize);
     // (A buffer may end before `n` says: the bytes that can be read.)
@@ -197,7 +197,7 @@ fn wcrtomb(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, unit: u16) 
     if out == 0 {
         return 1;
     }
-    match bytes_of(&crt_ctype(ctx), unit) {
+    match bytes_of(&crt_ctype(ctx, memory), unit) {
         Ok(bytes) => {
             let _ = memory.write_bytes_at(out, &bytes);
             bytes.len() as u64

@@ -232,8 +232,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     // The locale the conversions go by: setlocale's, or the one given.
     let (name, ctype) = match in_a_locale(name) {
-        Some((base, locale)) => (base, ctype_of(ctx, arg(locale))),
-        None => (name, crt_ctype(ctx)),
+        Some((base, locale)) => (base, ctype_of(ctx, memory, arg(locale))),
+        None => (name, crt_ctype(ctx, memory)),
     };
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
@@ -768,7 +768,7 @@ pub(crate) fn msvcrt_length(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         "_wcstombs_s_l" => (true, arg(1), arg(3), arg(5)),
         _ => return None,
     };
-    if destination != 0 || source == 0 || ctype_of(ctx, locale) != locale::Ctype::C {
+    if destination != 0 || source == 0 || ctype_of(ctx, memory, locale) != locale::Ctype::C {
         return None;
     }
     let length = wstr(memory, source).len() as u64;
