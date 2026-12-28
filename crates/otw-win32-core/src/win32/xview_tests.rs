@@ -584,3 +584,7 @@ mod extended;
 // LoadLibraryEx as a data file (#2420), with this file's processes.
 #[path = "datafile2420_tests.rs"]
 mod datafile;
+// The other extended parameters, NtUnmapViewOfSectionEx and the system
+// DLLs' files per machine (#2421).
+#[path = "xviewex2421_tests.rs"]
+mod leftovers2421;

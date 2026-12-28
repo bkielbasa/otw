@@ -1126,6 +1126,8 @@ GUARDED = {
     "MapViewOfFile3", "MapViewOfFile3FromApp", "MapViewOfFileNuma2", "MapViewOfFile2",
     # A view's base, offset, size and extended parameters (#2406).
     "NtMapViewOfSectionEx", "ZwMapViewOfSectionEx",
+    # The address of the view to unmap (#2421).
+    "NtUnmapViewOfSectionEx", "ZwUnmapViewOfSectionEx",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

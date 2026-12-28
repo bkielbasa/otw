@@ -21,13 +21,25 @@
 //!   lowest and highest address: all three fields 0 ask nothing; the
 //!   lowest is on 64 KiB, the highest a page's last byte, above the
 //!   lowest and no higher than the process's user space (0x7FFFFFFF is
-//!   refused in a 32-bit process); an alignment (0x8000, 0x30000 and
-//!   0x200000 were tried) is refused, and so are requirements together
-//!   with a base address or with a NUMA node.
+//!   refused in a 32-bit process); any alignment, 64 KiB too, is
+//!   refused, and so are requirements together with a base address or
+//!   with a NUMA node.
 //!
-//! Not measured: an alignment of 64 KiB itself, and the other parameter
-//! types alone (a NUMA node, a partition, attribute flags, an image's
-//! machine); they are taken and ask nothing of where the view goes.
+//! The other parameter types (#2421, `scripts/windows-oracle/datafile2420.c`,
+//! `testdata/xviewex2421-windows.txt`):
+//!
+//! - a NUMA node: node 0 asks nothing; any other (the measured machine
+//!   has one node, as OTW) is refused;
+//! - a partition handle and a user physical handle are refused, whatever
+//!   the value;
+//! - attribute flags: 0 asks nothing, any flag is refused;
+//!   MapViewOfFile3 refuses the parameter itself;
+//! - an image machine: 0 asks nothing; any other is refused for a
+//!   section that is no image, and for an image it is the image's own
+//!   machine or STATUS_NOT_SUPPORTED; MapViewOfFile3 refuses the
+//!   parameter itself;
+//! - a type whose reserved bits (above the low byte) are set is refused.
+//!
 //! OTW's views are below 4 GiB, so a range above it has no room.
 
 #[allow(unused_imports)]
@@ -42,38 +54,53 @@ const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const MEM_TOP_DOWN: u32 = 0x10_0000;
 const MEM_FREE: u32 = 0x1_0000;
+const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
 const GRANULARITY: u64 = 0x1_0000;
-/// MemExtendedParameterAddressRequirements, and the last type there is
-/// (MemExtendedParameterImageMachine).
+/// MemExtendedParameterAddressRequirements, …NumaNode, …AttributeFlags
+/// and the last type there is, …ImageMachine.
 const ADDRESS_REQUIREMENTS: u64 = 1;
-const LAST_TYPE: u64 = 6;
+const NUMA_NODE: u64 = 2;
+const ATTRIBUTE_FLAGS: u64 = 5;
+const IMAGE_MACHINE: u64 = 6;
+const LAST_TYPE: u64 = IMAGE_MACHINE;
 
 /// Where the allocation type and the `count` extended parameters at
 /// `parameters` let a view go, `base` the address asked for: None
 /// anywhere (or at `base`), else the lowest and highest address. Err for
 /// what Windows refuses.
-pub fn asked(ctx: &ApiContext, memory: &mut dyn GuestMemory, allocation_type: u32, parameters: u64, count: u32, base: u64) -> Result<Option<Requirements>, ()> {
+pub fn asked(ctx: &ApiContext, memory: &mut dyn GuestMemory, allocation_type: u32, parameters: u64, count: u32, base: u64, win32: bool) -> Result<(Option<Requirements>, u64), ()> {
     if allocation_type & !MEM_TOP_DOWN != 0 || (parameters == 0) != (count == 0) || count > 64 {
         return Err(());
     }
     let top = user_top(ctx, memory);
-    let (mut found, mut seen) = (None, 0u32);
+    let (mut found, mut seen, mut machine) = (None, 0u32, 0u64);
     for index in 0..u64::from(count) {
-        let kind = memory.read_u64_at(parameters + index * 16).ok_or(())? & 0xFF;
+        // (The type is the low byte; the rest is reserved, and 0.)
+        let kind = memory.read_u64_at(parameters + index * 16).ok_or(())?;
         let value = memory.read_u64_at(parameters + index * 16 + 8).ok_or(())?;
         if kind == 0 || kind > LAST_TYPE || seen & (1 << kind) != 0 {
             return Err(());
         }
         seen |= 1 << kind;
-        if kind != ADDRESS_REQUIREMENTS {
-            continue;
+        match kind {
+            ADDRESS_REQUIREMENTS => {}
+            // The one node there is.
+            NUMA_NODE if value == 0 => continue,
+            ATTRIBUTE_FLAGS if value == 0 && !win32 => continue,
+            IMAGE_MACHINE if !win32 => {
+                machine = value;
+                continue;
+            }
+            // A partition, a user physical handle, any attribute flag,
+            // and for MapViewOfFile3 attribute flags and a machine at all.
+            _ => return Err(()),
         }
         // MEM_ADDRESS_REQUIREMENTS: two pointers and a SIZE_T.
         let width = u64::from(memory.ptr_size());
         let pointer = if width == 8 { value } else { u64::from(value as u32) };
         let mut field = |index: u64| memory.read_ptr_at(pointer + index * width).ok_or(());
         let (lowest, highest, alignment) = (field(0)?, field(1)?, field(2)?);
-        if alignment != 0 && alignment != GRANULARITY {
+        if alignment != 0 {
             return Err(());
         }
         if lowest % GRANULARITY != 0 || lowest > top {
@@ -89,7 +116,19 @@ pub fn asked(ctx: &ApiContext, memory: &mut dyn GuestMemory, allocation_type: u3
     if found.is_some() && (base != 0 || seen.count_ones() > 1) {
         return Err(());
     }
-    Ok(found)
+    Ok((found, machine))
+}
+
+/// What a view of `section` asked with MemExtendedParameterImageMachine
+/// `machine` (not 0) is refused with, if it is: a section that is no
+/// image has no machine to ask for, and an image is mapped as its own
+/// machine's only.
+fn machine_refused(ctx: &ApiContext, section: u32, machine: u64) -> Option<u32> {
+    match crate::win32::image_base::machine(ctx, section) {
+        None => Some(STATUS_INVALID_PARAMETER),
+        Some(own) if u64::from(own) != machine => Some(STATUS_NOT_SUPPORTED),
+        Some(_) => None,
+    }
 }
 
 /// A process's address space as a view is looked a place for in it: a
@@ -196,8 +235,12 @@ pub fn nt_map(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: boo
     }
     let wanted = memory.read_ptr_at(base_at).unwrap_or(0);
     let within = if ex {
-        match asked(ctx, memory, arg(5) as u32, arg(7), arg(8) as u32, wanted) {
-            Ok(within) => within,
+        match asked(ctx, memory, arg(5) as u32, arg(7), arg(8) as u32, wanted, false) {
+            Ok((within, 0)) => within,
+            Ok((within, machine)) => match machine_refused(ctx, section, machine) {
+                Some(status) => return status,
+                None => within,
+            },
             Err(()) => return STATUS_INVALID_PARAMETER,
         }
     } else {
@@ -227,7 +270,7 @@ pub fn nt_map(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: boo
 /// address, or the last error.
 pub fn map3(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Result<u64, u32> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
-    let within = asked(ctx, memory, arg(5) as u32, arg(7), arg(8) as u32, arg(2));
+    let within = asked(ctx, memory, arg(5) as u32, arg(7), arg(8) as u32, arg(2), true).map(|(within, _)| within);
     crate::win32::xview::map_win32(ctx, memory, arg(0) as u32, arg(1) as u32, true, arg(6) as u32, arg(3), arg(4), arg(2), within.map_err(|()| ERROR_INVALID_PARAMETER))
 }
 

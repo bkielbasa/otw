@@ -45,6 +45,8 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "NtReadFile",
     // A view with an allocation type and extended parameters (#2406).
     "NtMapViewOfSectionEx", "ZwMapViewOfSectionEx",
+    // A view unmapped with flags (#2421).
+    "NtUnmapViewOfSectionEx", "ZwUnmapViewOfSectionEx",
 ];
 
 /// The size of each export's stub in NTDLL's image.

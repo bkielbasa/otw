@@ -45,8 +45,9 @@ const SECTION_ALIGNMENT: u32 = 0x1000;
 /// resources' follow it.
 const TEXT_RVA: u32 = 0x1000;
 /// Which layout of the file this is, kept after the mark: a file of an
-/// earlier one (0: no exports, #2349) is written again.
-const LAYOUT: u32 = 2;
+/// earlier one (0: no exports, #2349; 2: the 64-bit DLL's ordinals in
+/// the PE32 file too, #2421) is written again.
+const LAYOUT: u32 = 3;
 const LAYOUT_AT: usize = 0x50;
 
 /// Whether `bytes` are a file [`image`] made.
@@ -241,13 +242,15 @@ pub fn provide(ctx: &ApiContext, guest: &[u8]) {
 }
 
 /// Whether the file `host` is there and needs no writing: any file but
-/// OTW's own of an earlier layout.
-fn kept(host: &std::path::Path) -> bool {
+/// OTW's own of an earlier layout or of another machine than `machine`
+/// (a drive both an x86-64 and an ARM64 process use: each finds the
+/// file of its own kind, #2421).
+fn kept(host: &std::path::Path, machine: u16) -> bool {
     use std::io::Read;
-    let mut head = [0u8; LAYOUT_AT + 4];
+    let mut head = [0u8; PE_AT + 6];
     let Ok(mut file) = std::fs::File::open(host) else { return false };
     let read = file.read(&mut head).unwrap_or(0);
-    !(is_own(&head[..read]) && head[LAYOUT_AT..] != LAYOUT.to_le_bytes())
+    !(is_own(&head[..read]) && (head[LAYOUT_AT..LAYOUT_AT + 4] != LAYOUT.to_le_bytes() || head[PE_AT + 4..] != machine.to_le_bytes()))
 }
 
 /// Write OTW's file of the DLL `name` at the guest path `path` (in
@@ -265,14 +268,14 @@ fn write(ctx: &ApiContext, path: &[u8], wow64: bool, name: &str) {
         (machine, shared.nt.services.clone())
     };
     crate::win32::slow::io(ctx, || {
-        if kept(&host) {
+        if kept(&host, machine) {
             return;
         }
         if let Some(folder) = host.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
         let name = name.to_ascii_lowercase();
-        let _ = std::fs::write(&host, image(&name, machine, &version, &system_exports::of(&name), &services));
+        let _ = std::fs::write(&host, image(&name, machine, &version, &system_exports::of_machine(&name, machine), &services));
     });
 }
 

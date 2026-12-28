@@ -22,7 +22,7 @@ pub(crate) fn windows(label: &str) -> &'static str {
 }
 
 fn file_of(dll: &str, machine: u16) -> Vec<u8> {
-    crate::win32::system_files::image(dll, machine, &[0; 0x5C], &of(dll), &[])
+    crate::win32::system_files::image(dll, machine, &[0; 0x5C], &of_machine(dll, machine), &[])
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {
@@ -159,7 +159,7 @@ fn a_program_walking_the_file_finds_each_export_as_in_windows_files() {
     for (dll, machine) in [("kernel32.dll", IMAGE_FILE_MACHINE_AMD64), ("ntdll.dll", IMAGE_FILE_MACHINE_AMD64), ("version.dll", IMAGE_FILE_MACHINE_I386), ("user32.dll", IMAGE_FILE_MACHINE_ARM64), ("ws2_32.dll", IMAGE_FILE_MACHINE_I386)] {
         let bytes = file_of(dll, machine);
         let (line, found) = walked(&bytes);
-        let exports = of(dll);
+        let exports = of_machine(dll, machine);
         // What does not depend on how many functions a DLL has is what
         // Windows' file has: no flags, the names sorted, the directory in
         // a read-only data section named .rdata.
@@ -209,6 +209,28 @@ fn a_program_walking_the_file_finds_each_export_as_in_windows_files() {
 }
 
 #[test]
+fn the_pe32_file_has_the_32_bit_dlls_ordinals_and_functions() {
+    // (scripts/api-inventory/exports/x64 and x86, #2421.)
+    let ordinal = |exports: &[Export], name: &str| exports.iter().find(|e| e.name == Some(name)).map(|e| e.ordinal);
+    let (wide, narrow) = (of("ntdll.dll"), of_machine("ntdll.dll", IMAGE_FILE_MACHINE_I386));
+    assert_eq!((ordinal(&wide, "NtUnmapViewOfSection"), ordinal(&narrow, "NtUnmapViewOfSection")), (Some(673), Some(684)));
+    assert_eq!(of_machine("ntdll.dll", IMAGE_FILE_MACHINE_AMD64), wide);
+    assert_eq!(of_machine("ntdll.dll", IMAGE_FILE_MACHINE_ARM64), wide);
+    // A function only the 32-bit DLL has, and the ordinals no two share.
+    let (wide, narrow) = (of("kernel32.dll"), of_machine("kernel32.dll", IMAGE_FILE_MACHINE_I386));
+    assert_eq!((ordinal(&wide, "InterlockedIncrement"), ordinal(&narrow, "InterlockedIncrement")), (None, Some(926)));
+    for dll in dlls() {
+        let exports = of_machine(dll, IMAGE_FILE_MACHINE_I386);
+        let mut ordinals: Vec<u16> = exports.iter().map(|e| e.ordinal).collect();
+        assert!(ordinals.windows(2).all(|pair| pair[0] < pair[1]), "{dll}: sorted, each once");
+        ordinals.dedup();
+        assert_eq!(ordinals.len(), exports.len(), "{dll}");
+    }
+    // By ordinal alone, the same in both.
+    assert!(of_machine("ws2_32.dll", IMAGE_FILE_MACHINE_I386).contains(&Export { ordinal: 1, name: Some("accept"), forward: None }));
+}
+
+#[test]
 fn a_system_services_code_is_the_stub_a_program_reads_its_number_from() {
     // x86-64: mov r10, rcx; mov eax, n; syscall; ret.
     assert_eq!(stub(IMAGE_FILE_MACHINE_AMD64, Some((0x2A, 0, 0)), 7)[..11], [0x4C, 0x8B, 0xD1, 0xB8, 0x2A, 0, 0, 0, 0x0F, 0x05, 0xC3]);
@@ -222,7 +244,7 @@ fn a_system_services_code_is_the_stub_a_program_reads_its_number_from() {
     // no system call.
     let services = ["NtAllocateVirtualMemory", "NtClose", "NtCreateFile"];
     for machine in [IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_I386] {
-        let bytes = crate::win32::system_files::image("ntdll.dll", machine, &[0; 0x5C], &of("ntdll.dll"), &services);
+        let bytes = crate::win32::system_files::image("ntdll.dll", machine, &[0; 0x5C], &of_machine("ntdll.dll", machine), &services);
         let (_, found) = walked(&bytes);
         let code = |name: &str| found.iter().find(|(known, _)| known == name).and_then(|(_, what)| what.clone().ok()).unwrap_or_else(|| panic!("{name}"));
         let number = |code: &[u8]| if machine == IMAGE_FILE_MACHINE_AMD64 { u32_at(code, 4) } else { u32_at(code, 1) };

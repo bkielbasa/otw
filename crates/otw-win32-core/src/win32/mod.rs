@@ -56,6 +56,7 @@ pub mod remote;
 // Views in another process and the system DLLs as files (#2349).
 pub mod xview;
 pub mod xview_ex;
+pub mod xview_unmap;
 pub mod system_files;
 pub mod system_exports;
 // LoadLibraryEx as a data file (#2420).

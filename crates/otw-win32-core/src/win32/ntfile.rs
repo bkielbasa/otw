@@ -59,6 +59,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtMapViewOfSection" => 10,
         "NtMapViewOfSectionEx" | "ZwMapViewOfSectionEx" => 9,
         "NtUnmapViewOfSection" => 2,
+        "NtUnmapViewOfSectionEx" | "ZwUnmapViewOfSectionEx" => 3,
         // KERNELBASE's (Windows 10 1703 and later): a view in any process.
         "MapViewOfFileNuma2" => 8,
         "MapViewOfFile2" => 7,
@@ -263,7 +264,6 @@ pub(crate) fn write_io_status(memory: &mut dyn GuestMemory, at: u64, status: u32
 }
 
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
-const STATUS_NOT_MAPPED_VIEW: u32 = 0xC000_0019;
 
 /// The process a view is mapped in or unmapped from: None for the
 /// caller's own (the current-process pseudo handle, or a handle to
@@ -714,19 +714,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // browser process it starts so, #208).
         // (`xview_ex::nt_map`; NtMapViewOfSectionEx's own arguments, #2406.)
         "NtMapViewOfSection" | "NtMapViewOfSectionEx" | "ZwMapViewOfSectionEx" => done(crate::win32::xview_ex::nt_map(ctx, memory, a, name.ends_with("Ex"))),
-        "NtUnmapViewOfSection" => {
-            // (The process handle needs PROCESS_VM_OPERATION here too:
-            // `xmap2406.c`, #2406.)
-            let target = match crate::win32::xview::target(ctx, p(0), true) {
-                Ok(target) => target,
-                Err(status) => return done(status),
-            };
-            let unmapped = match target {
-                None => unmap_here(ctx, memory, p(1)),
-                Some(pid) => crate::win32::remote::unmap_view(ctx, memory, pid, arg(1)),
-            };
-            done(if unmapped { 0 } else { STATUS_NOT_MAPPED_VIEW })
-        }
+        // (`xview_unmap::nt_unmap`; NtUnmapViewOfSectionEx's flags, #2421.)
+        "NtUnmapViewOfSection" | "NtUnmapViewOfSectionEx" | "ZwUnmapViewOfSectionEx" => done(crate::win32::xview_unmap::nt_unmap(ctx, memory, a, name.ends_with("Ex"))),
         // (section, process, offset, base, size, allocation type,
         // protection[, preferred node]): NtMapViewOfSection's, with the
         // address of the view or NULL and the last error.

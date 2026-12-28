@@ -53,6 +53,19 @@ fn image(ctx: &ApiContext, section: u32) -> Option<(String, u64, bool)> {
     Some((key, pe.preferred_base, pe.dll_characteristics() & DYNAMIC_BASE != 0))
 }
 
+/// The machine of the executable this process's image mapping `section`
+/// is of (IMAGE_FILE_MACHINE_*); None for a handle that is no image's.
+pub fn machine(ctx: &ApiContext, section: u32) -> Option<u16> {
+    let file = {
+        let shared = ctx.shared.borrow();
+        if !shared.image_mappings.contains(&section) {
+            return None;
+        }
+        shared.file_mappings.get(&section).map(|&(file, _)| file)?
+    };
+    crate::win32::xp::image_headers(ctx, file).map(|pe| pe.machine)
+}
+
 /// The base of this process's image mapping `section`: where a view of
 /// it is at its base. None for a relocatable image no view was mapped of
 /// yet (any address will be its base), and for a handle that is no

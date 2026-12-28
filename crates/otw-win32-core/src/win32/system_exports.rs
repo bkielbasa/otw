@@ -69,24 +69,41 @@ pub fn dlls() -> impl Iterator<Item = &'static str> {
     LIST.split("\n[").skip(1).filter_map(|part| part.split(']').next())
 }
 
-/// (Ordinal, name) of each function OTW implements of `dll`.
-fn listed(dll: &str) -> Vec<(u16, Option<&'static str>)> {
+/// (Ordinal, name) of each function OTW implements of `dll`, as the
+/// 64-bit DLL has them or (`pe32`) the 32-bit one: a line is `ordinal
+/// name`, with the 32-bit DLL's ordinal after it where that is another
+/// (`-` there or for the first word: that DLL has not the function).
+fn listed(dll: &str, pe32: bool) -> Vec<(u16, Option<&'static str>)> {
     let Some(lines) = section(dll) else { return Vec::new() };
-    lines
+    let mut found: Vec<(u16, Option<&'static str>)> = lines
         .lines()
         .filter_map(|line| {
             let mut words = line.split(' ');
-            let ordinal = words.next()?.parse().ok()?;
-            Some((ordinal, words.next()))
+            let (wide, name, narrow) = (words.next()?, words.next(), words.next());
+            let ordinal = if pe32 { narrow.unwrap_or(wide) } else { wide };
+            Some((ordinal.parse().ok()?, name))
         })
-        .collect()
+        .collect();
+    // (The 32-bit ordinals are in the 64-bit ones' order.)
+    found.sort_by_key(|(ordinal, _)| *ordinal);
+    found
 }
 
-/// What OTW's file of `dll` exports: nothing for a DLL Windows has not,
-/// or one OTW has no function of.
+/// What OTW's 64-bit file of `dll` exports: nothing for a DLL Windows
+/// has not, or one OTW has no function of.
 pub fn of(dll: &str) -> Vec<Export> {
-    let ntdll = listed("ntdll.dll");
-    listed(dll)
+    of_width(dll, false)
+}
+
+/// What OTW's file of `dll` for `machine` exports: the 32-bit DLL's
+/// functions under its ordinals for x86 (#2421), else as [`of`].
+pub fn of_machine(dll: &str, machine: u16) -> Vec<Export> {
+    of_width(dll, machine == crate::kernel::pe::IMAGE_FILE_MACHINE_I386)
+}
+
+fn of_width(dll: &str, pe32: bool) -> Vec<Export> {
+    let ntdll = listed("ntdll.dll", pe32);
+    listed(dll, pe32)
         .into_iter()
         .map(|(ordinal, name)| {
             let forward = name.and_then(|name| {

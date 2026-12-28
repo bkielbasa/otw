@@ -31,6 +31,7 @@ use crate::win32::{kobj, ApiContext, GuestMemory};
 
 /// The view is mapped, not where the image was linked for.
 pub const STATUS_IMAGE_NOT_AT_BASE: u32 = 0x4000_0003;
+const STATUS_IMAGE_MACHINE_TYPE_MISMATCH: u32 = 0x4000_000E;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
 const STATUS_INVALID_VIEW_SIZE: u32 = 0xC000_001F;
 const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
@@ -96,6 +97,16 @@ pub fn win32_error(status: u32) -> u32 {
 /// (SEC_IMAGE) that is not at its base (`image_base`: where it was
 /// linked for, or where the system first placed it), else success.
 pub fn mapped_status(ctx: &ApiContext, section: u32, view: u64) -> u32 {
+    // An image of the other width (`datafile2420.c`, #2421): a 32-bit
+    // one in a 64-bit process is mapped and
+    // STATUS_IMAGE_MACHINE_TYPE_MISMATCH said; a 64-bit one in a 32-bit
+    // process is never at its base.
+    let wide = ctx.shared.borrow().x64;
+    match crate::win32::image_base::machine(ctx, section) {
+        Some(crate::kernel::pe::IMAGE_FILE_MACHINE_I386) if wide => return STATUS_IMAGE_MACHINE_TYPE_MISMATCH,
+        Some(machine) if !wide && machine != crate::kernel::pe::IMAGE_FILE_MACHINE_I386 => return STATUS_IMAGE_NOT_AT_BASE,
+        _ => {}
+    }
     match crate::win32::image_base::of(ctx, section) {
         Some(base) if base != view => STATUS_IMAGE_NOT_AT_BASE,
         _ => 0,

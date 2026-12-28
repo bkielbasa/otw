@@ -20,7 +20,7 @@ fn version_block() -> Vec<u8> {
 fn the_file_is_a_pe_of_its_folders_kind_with_exports_and_a_version() {
     let version = version_block();
     for (machine, x64) in [(0x8664, true), (0x014C, false), (0xAA64, true)] {
-        let bytes = image("version.dll", machine, &version, &system_exports::of("version.dll"), &[]);
+        let bytes = image("version.dll", machine, &version, &system_exports::of_machine("version.dll", machine), &[]);
         assert!(is_own(&bytes));
         assert_eq!(bytes.len() % 0x200, 0, "whole file sections");
         let pe = PeImage::parse(bytes.clone()).expect("a PE");
