@@ -1,0 +1,10 @@
+# The lines of crt2480-windows.txt that an x86 program gets otherwise:
+# scripts/windows-oracle/crt2480.c, GitHub Actions run 52314241128
+# (windows-2025 and windows-2022 agree), the x86 build's answers.
+_mbsicmp("a_", "aB") => ret=-3; msvcrt: ret=-1
+_mbsicmp("ab", "abc") => ret=-99; msvcrt: ret=-1
+_mbsnbcmp("ab", "abc", Z(9)) => ret=-1; msvcrt: ret=-99
+_mbsnicmp("a_", "aB", Z(2)) => ret=-1
+_mbsnicmp("ab", "abc", Z(9)) => ret=-1
+_mbsicoll("a_", "aB") => ret=-3; msvcrt: ret=-1
+_mbsicoll("ab", "abc") => ret=-99; msvcrt: ret=-1

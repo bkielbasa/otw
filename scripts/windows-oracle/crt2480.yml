@@ -1,0 +1,64 @@
+# What ucrtbase.dll and msvcrt.dll answer for the C runtime functions
+# #2480 added and the calls #2479 left open (crt2480.c). Built x64 and
+# x86, run on Server 2025 and 2022.
+name: crt2480
+on:
+  push:
+    branches: [ci-2480]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: no error reporting windows
+        shell: pwsh
+        run: |
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v DontShowUI /t REG_DWORD /d 1 /f
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting" /v Disabled /t REG_DWORD /d 1 /f
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT crt2480.c /Febin/crt2480-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT crt2480.c /Febin/crt2480-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          $jobs = @()
+          foreach ($w in 'x86','x64') {
+            $exe = (Resolve-Path "bin\crt2480-$w.exe").Path
+            foreach ($s in @('ucrtbase.dll','h'), @('msvcrt.dll','n')) {
+              $name = "crt2480-$w-$($s[0].Split('.')[0])-$($s[1])"
+              $jobs += Start-Process -FilePath $exe -ArgumentList 'all', $s[0], $s[1] -NoNewWindow -PassThru `
+                -RedirectStandardOutput "out\$name.txt" -RedirectStandardError "out\$name.err"
+            }
+          }
+          $jobs | Wait-Process -Timeout 1800 -ErrorAction SilentlyContinue
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crt2480-${{ matrix.os }}
+          path: scripts/windows-oracle/out

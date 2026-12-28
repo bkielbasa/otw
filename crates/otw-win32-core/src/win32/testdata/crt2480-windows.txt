@@ -1,0 +1,691 @@
+# What Windows' C runtimes answer for the functions #2480 added and the
+# calls #2479 is about: scripts/windows-oracle/crt2480.c, measured on
+# GitHub Actions run 52314241128 (windows-2025 and windows-2022, which
+# agree on every line here), the x64 build's answers; the lines a 32-bit
+# program gets otherwise are in crt2480-windows-x86.txt.
+#
+# CALL => the UCRT's answer with an invalid-parameter handler set[; msvcrt:
+# MSVCRT.DLL's, where it is not that answer with nothing called]. Fields
+# that are as the probe set them up are left out: errno=0, invalid=0 (how
+# often the handler ran), eih (errno inside the handler) when it is the
+# errno after the call, and the scratch buffers. Buffers are in hex, the
+# probe's fill ('x') cut from their end.
+_mbscpy_s(buf, Z(8), "abc") => ret=0 buf=61626300
+_mbscpy_s(buf, Z(4), "abc") => ret=0 buf=61626300
+_mbscpy_s(buf, Z(3), "abc") => ret=34 errno=34 invalid=1 buf=006263
+_mbscpy_s(buf, Z(4), NULL) => ret=22 errno=22 invalid=1 buf=00
+_mbscpy_s(buf, Z(0), "a") => ret=22 errno=22 invalid=1
+_mbscat_s(str, Z(8), "de") => ret=0 str=616263646500
+_mbscat_s(str, Z(6), "de") => ret=0 str=616263646500
+_mbscat_s(str, Z(8), NULL) => ret=22 errno=22 invalid=1 str=00626300
+_mbscat_s(str, Z(0), "de") => ret=22 errno=22 invalid=1
+_mbscat_s(str, Z(3), "de") => ret=22 errno=22 invalid=1 str=00626300
+_mbsnbcat_s(str, Z(8), "defg", Z(2)) => ret=0 str=616263646500
+_mbsnbcat_s(str, Z(8), "defg", Z(9)) => ret=0 str=6162636465666700
+_mbsnbcat_s(str, Z(5), "defg", Z(3)) => ret=34 errno=34 invalid=1 str=0062636465
+_mbsnbcat_s(str, Z(5), "defg", Z(-1)) => ret=80 str=6162636400
+_mbsnbcat_s(str, Z(8), "defg", Z(0)) => ret=0
+_mbsnbcat_s(str, Z(8), NULL, Z(1)) => ret=22 errno=22 invalid=1 str=00626300
+_mbsnbcat_s(str, Z(8), NULL, Z(0)) => ret=0
+_mbsnbcat_s(str, Z(0), "d", Z(1)) => ret=22 errno=22 invalid=1
+_mbsnbcat_s(str, Z(3), "d", Z(1)) => ret=22 errno=22 invalid=1 str=00626300
+_mbsnbcpy_s(buf, Z(8), "abcdef", Z(3)) => ret=0 buf=61626300
+_mbsnbcpy_s(buf, Z(4), "abcdef", Z(3)) => ret=0 buf=61626300
+_mbsnbcpy_s(buf, Z(4), "abcdef", Z(4)) => ret=34 errno=34 invalid=1 buf=00626364
+_mbsnbcpy_s(buf, Z(4), "abcdef", Z(-1)) => ret=80 buf=61626300
+_mbslwr_s(up, Z(8)) => ret=0 up=6162633100
+_mbslwr_s(up, Z(5)) => ret=0 up=6162633100
+_mbslwr_s(up, Z(4)) => ret=22 errno=22 invalid=1 up=0062433100
+_mbslwr_s(up, Z(0)) => ret=22 errno=22 invalid=1
+_mbsupr_s(str, Z(8)) => ret=0 str=41424300
+_mbsupr_s(str, Z(4)) => ret=0 str=41424300
+_mbsupr_s(str, Z(3)) => ret=22 errno=22 invalid=1 str=00626300
+_mbsupr_s(NULL, Z(4)) => ret=22 errno=22 invalid=1
+_strlwr(up) => ret=up up=6162633100
+_strupr(str) => ret=str str=41424300
+_strlwr_s(up, Z(8)) => ret=0 up=6162633100
+_strlwr_s(up, Z(5)) => ret=0 up=6162633100
+_strlwr_s(up, Z(4)) => ret=22 errno=22 invalid=1 up=0062433100
+_strlwr_s(up, Z(0)) => ret=22 errno=22 invalid=1 up=0062433100
+_strupr_s(str, Z(8)) => ret=0 str=41424300
+_strupr_s(str, Z(4)) => ret=0 str=41424300
+_strupr_s(str, Z(3)) => ret=22 errno=22 invalid=1 str=00626300
+_wcsupr(wstr) => ret=wstr wstr=0041,0042,0043,0000
+_wcslwr(wup) => ret=wup wup=0061,0062,0063,0031,0000
+_wcslwr_s(wup, Z(8)) => ret=0 wup=0061,0062,0063,0031,0000
+_wcslwr_s(wup, Z(5)) => ret=0 wup=0061,0062,0063,0031,0000
+_wcslwr_s(wup, Z(4)) => ret=22 errno=22 invalid=1 wup=0000,0062,0043,0031,0000
+_wcslwr_s(wup, Z(0)) => ret=22 errno=22 invalid=1 wup=0000,0062,0043,0031,0000
+_wcsupr_s(wstr, Z(8)) => ret=0 wstr=0041,0042,0043,0000
+_wcsupr_s(wstr, Z(4)) => ret=0 wstr=0041,0042,0043,0000
+_mbsicmp("abc", "ABC") => ret=0
+_mbsicmp("abc", "abd") => ret=-1
+_mbsicmp("b", "A") => ret=1
+_mbsicmp("a_", "aB") => ret=-3
+_mbsicmp("ab", "abc") => ret=-99
+_mbsicmp("abc", NULL) => ret=2147483647 errno=22 invalid=1
+_mbsnbcmp("abc", "abd", Z(2)) => ret=0
+_mbsnbcmp("abc", "abd", Z(3)) => ret=-1
+_mbsnbcmp("abd", "abc", Z(3)) => ret=1
+_mbsnbcmp("abc", "abd", Z(0)) => ret=0
+_mbsnbcmp("ab", "abc", Z(9)) => ret=-1
+_mbsnbcmp(NULL, "a", Z(0)) => ret=0
+_mbsnicmp("ABC", "abd", Z(2)) => ret=0
+_mbsnicmp("ABC", "abd", Z(3)) => ret=-1
+_mbsnicmp("abd", "ABC", Z(3)) => ret=1
+_mbsnicmp("a_", "aB", Z(2)) => ret=-3
+_mbsnicmp("ab", "abc", Z(9)) => ret=-99
+_mbsnicmp(NULL, "a", Z(0)) => ret=0
+_mbsnicmp("abc", NULL, Z(1)) => ret=2147483647 errno=22 invalid=1
+_mbsicoll("abc", "ABC") => ret=0
+_mbsicoll("abc", "abd") => ret=-1
+_mbsicoll("b", "A") => ret=1
+_mbsicoll("a_", "aB") => ret=-3
+_mbsicoll("ab", "abc") => ret=-99
+_mbsicoll("abc", NULL) => ret=2147483647 errno=22 invalid=1
+memmove_s(buf, Z(8), "abcd", Z(4)) => ret=0 buf=61626364
+memmove_s(buf, Z(4), "abcd", Z(4)) => ret=0 buf=61626364
+memmove_s(buf, Z(4), "abcd", Z(0)) => ret=0
+memmove_s(buf, Z(0), "abcd", Z(2)) => ret=34 errno=34 invalid=1
+memmove_s(NULL, Z(0), NULL, Z(0)) => ret=0
+memmove_s(buf, Z(4), NULL, Z(0)) => ret=0
+memmove_s(str1, Z(8), str, Z(3)) => ret=0 str=61616263
+wmemmove_s(wbuf, Z(4), L"abcd", Z(4)) => ret=0 wbuf=0061,0062,0063,0064; msvcrt: absent
+wmemmove_s(wbuf, Z(4), L"abcd", Z(0)) => ret=0; msvcrt: absent
+wmemmove_s(NULL, Z(4), L"a", Z(1)) => ret=22 errno=22 invalid=1; msvcrt: absent
+wmemmove_s(wbuf, Z(4), NULL, Z(1)) => ret=22 errno=22 invalid=1; msvcrt: absent
+wmemmove_s(NULL, Z(0), NULL, Z(0)) => ret=0; msvcrt: absent
+_itoa(-255, buf, 10) => ret=buf buf=2d32353500
+_itoa(-255, buf, 16) => ret=buf buf=666666666666303100
+_itoa(255, buf, 2) => ret=buf buf=313131313131313100
+_itoa(35, buf, 36) => ret=buf buf=7a00
+_itoa(0, buf, 10) => ret=buf buf=3000
+_itow(-255, wbuf, 10) => ret=wbuf wbuf=002d,0032,0035,0035,0000
+_itow(-255, wbuf, 16) => ret=wbuf wbuf=0066,0066,0066,0066,0066,0066,0030,0031,0000
+_itow(35, wbuf, 36) => ret=wbuf wbuf=007a,0000
+_itoa_s(12345, buf, Z(6), 10) => ret=0 buf=313233343500
+_itoa_s(12345, buf, Z(5), 10) => ret=34 errno=34 invalid=1 buf=0034333231
+_itoa_s(-5, buf, Z(3), 10) => ret=0 buf=2d3500
+_itoa_s(-255, buf, Z(16), 16) => ret=0 buf=666666666666303100
+_itoa_s(5, buf, Z(1), 99) => ret=34 errno=34 invalid=1 buf=00
+_itoa_s(-12345, buf, Z(4), 10) => ret=34 errno=34 invalid=1 buf=00353433
+_ltoa_s(-5, buf, Z(2), 10) => ret=34 errno=34 invalid=1 buf=00
+_itow_s(-5, wbuf, Z(2), 10) => ret=34 errno=34 invalid=1 wbuf=0000
+_itow_s(12345, wbuf, Z(6), 10) => ret=0 wbuf=0031,0032,0033,0034,0035,0000
+_ultow_s(5, wbuf, Z(1), 10) => ret=34 errno=34 invalid=1 wbuf=0000
+_ultoa_s(0xEE6B2800, buf, Z(16), 10) => ret=0 buf=3430303030303030303000
+_ultoa_s(255, buf, Z(3), 16) => ret=0 buf=666600
+_ultoa_s(255, buf, Z(2), 16) => ret=34 errno=34 invalid=1 buf=0066
+_ultoa_s(5, NULL, Z(8), 10) => ret=22 errno=22 invalid=1
+_ultoa_s(5, buf, Z(0), 10) => ret=22 errno=22 invalid=1
+_ultoa_s(5, buf, Z(8), 1) => ret=22 errno=22 invalid=1 buf=00
+_i64toa_s(Q(-1234567890123), buf, Z(32), 10) => ret=0 buf=2d3132333435363738393031323300
+_i64toa_s(Q(-1), buf, Z(32), 16) => ret=0 buf=6666666666666666666666666666666600
+_i64toa_s(Q(-5), buf, Z(2), 10) => ret=34 errno=34 invalid=1 buf=00
+_i64toa_s(Q(5), buf, Z(8), 1) => ret=22 errno=22 invalid=1 buf=00
+_i64toa_s(Q(5), buf, Z(0), 10) => ret=22 errno=22 invalid=1
+_ui64toa_s(Q(-1), buf, Z(32), 10) => ret=0 buf=313834343637343430373337303935353136313500
+_ui64toa_s(Q(255), buf, Z(3), 16) => ret=0 buf=666600
+_ui64toa_s(Q(255), buf, Z(2), 16) => ret=34 errno=34 invalid=1 buf=0066
+_ui64toa_s(Q(5), NULL, Z(8), 10) => ret=22 errno=22 invalid=1
+_wtol(L" -12x") => ret=-12
+_wtol(L"99999999999") => ret=2147483647 errno=34; msvcrt: ret=1215752191
+_wtol(L"-99999999999") => ret=-2147483648 errno=34; msvcrt: ret=-1215752191
+_wtol(L"") => ret=0
+_wtol(L"+7") => ret=7
+_wtoi64(L"-9223372036854775808") => ret=-9223372036854775808
+_wtoi64(L"99999999999999999999") => ret=9223372036854775807 errno=34
+_wtoi64(L" +42abc") => ret=42
+_wtoi64(L"x") => ret=0
+_wtof(L"1.5e2x") => ret=150
+_wtof(L"abc") => ret=0
+_wtof(L" -0.25") => ret=-0.25
+_wtof(L"1e999") => ret=inf
+_wtof(L"") => ret=0
+_atodbl(buf, "1.5") => ret=0 buf=000000000000f83f
+_atodbl(buf, "1e999") => ret=3 buf=000000000000f07f
+_atodbl(buf, "1e-999") => ret=4 buf=0000000000000000
+_atodbl(buf, "x") => ret=0 buf=0000000000000000
+_ecvt_s(buf, Z(16), -123.456, 5, ip, ip2) => ret=0 buf=31323334360000 ip=3 ip2=1
+_ecvt_s(buf, Z(16), 0.0, 3, ip, ip2) => ret=0 buf=3030300000 ip=0 ip2=0
+_ecvt_s(buf, Z(4), 1.5, 3, ip, ip2) => ret=34 errno=34 invalid=1 eih=0 buf=007800
+_ecvt_s(buf, Z(3), 1.5, 3, ip, ip2) => ret=34 errno=34 invalid=1 eih=0 buf=0000
+_ecvt_s(buf, Z(1), 1.5, 3, ip, ip2) => ret=34 errno=34 invalid=1 eih=0 buf=00
+_ecvt_s(buf, Z(8), 1.5, 0, ip, ip2) => ret=0 buf=0000 ip=1 ip2=0
+_ecvt_s(buf, Z(8), 1.5, -1, ip, ip2) => ret=0 buf=0000 ip=1 ip2=0
+_ecvt_s(buf, Z(0), 1.5, 3, ip, ip2) => ret=22 errno=22 invalid=1 eih=0
+_ecvt_s(buf, Z(16), 1.5, 3, ip, NULL) => ret=22 errno=22 invalid=1 eih=0 buf=00
+_ecvt_s(buf, Z(32), 1.0e20, 5, ip, ip2) => ret=0 buf=31303030300000 ip=21 ip2=0
+_ecvt_s(buf, Z(16), 0.00123, 2, ip, ip2) => ret=0 buf=31320000 ip=-2 ip2=0
+_ecvt_s(buf, Z(16), 99.999, 3, ip, ip2) => ret=0 buf=3130300000 ip=3 ip2=0
+_fcvt_s(buf, Z(16), 1.5, 3, ip, ip2) => ret=0 buf=313530300000 ip=1 ip2=0
+_fcvt_s(buf, Z(16), -0.00123, 4, ip, ip2) => ret=0 buf=31320000 ip=-2 ip2=1
+_fcvt_s(buf, Z(16), 0.0, 2, ip, ip2) => ret=0 buf=30300000 ip=0 ip2=0
+_fcvt_s(buf, Z(5), 1.5, 3, ip, ip2) => ret=34 errno=34 invalid=1 eih=0 buf=00
+_fcvt_s(buf, Z(4), 1.5, 3, ip, ip2) => ret=34 errno=34 invalid=1 eih=0 buf=00
+_fcvt_s(buf, Z(16), 123.456, 0, ip, ip2) => ret=0 buf=3132330000 ip=3 ip2=0
+_fcvt_s(buf, Z(16), 0.5, 0, ip, ip2) => ret=0 buf=3100 ip=1 ip2=0
+_fcvt_s(buf, Z(16), 1.5, 3, NULL, ip2) => ret=22 errno=22 invalid=1 eih=0 buf=00
+_fcvt_s(buf, Z(16), 1.5, 3, ip, NULL) => ret=22 errno=22 invalid=1 eih=0 buf=00
+_fcvt_s(buf, Z(0), 1.5, 3, ip, ip2) => ret=22 errno=22 invalid=1 eih=0
+_fcvt_s(buf, Z(16), 123.456, -1, ip, ip2) => ret=0 buf=31320000 ip=3 ip2=0
+_gcvt(1.5, 3, buf) => ret=buf buf=312e350000
+_gcvt(100.0, 5, buf) => ret=buf buf=3130302e003000
+_gcvt(1.0e10, 5, buf) => ret=buf buf=312e652b3031300030313000
+_gcvt(0.000012345, 3, buf) => ret=buf buf=312e3233652d30303500
+_gcvt(-123.456, 4, buf) => ret=buf buf=2d3132332e3500
+_gcvt(0.0, 3, buf) => ret=buf buf=302e00303000
+_gcvt(123456.0, 3, buf) => ret=buf buf=312e3233652b30303500
+_gcvt(123456.0, 6, buf) => ret=buf buf=3132333435360000
+_gcvt(0.1, 20, buf) => ret=buf buf=302e313030303030303030303030303030303035353500; msvcrt: ret=buf buf=302e313030303030303030303030303030303100303000
+_gcvt(1.5, 0, buf) => ret=buf buf=652b30303000
+_gcvt(0.0001, 5, buf) => ret=buf buf=312e652d3030340030303400
+_gcvt(0.001, 5, buf) => ret=buf buf=312e652d3030330030303300
+_gcvt(1.0e100, 3, buf) => ret=buf buf=312e652b313030003000
+_gcvt(-1.0e-100, 3, buf) => ret=buf buf=2d312e652d313030003000
+_gcvt(999.96, 4, buf) => ret=buf buf=313030302e0000
+_gcvt(12.0, 2, buf) => ret=buf buf=31320000
+_gcvt_s(buf, Z(16), 1.5, 3) => ret=0 buf=312e350000
+_gcvt_s(buf, Z(4), 1.5, 3) => ret=34 errno=34 invalid=1 eih=0 buf=00
+_gcvt_s(buf, Z(3), 1.5, 3) => ret=34 errno=34 invalid=1 eih=0 buf=00
+_gcvt_s(buf, Z(16), 1.0e10, 5) => ret=0 buf=312e652b3031300030313000
+_gcvt_s(buf, Z(0), 1.5, 3) => ret=22 errno=22 invalid=1 eih=0
+_gcvt_s(buf, Z(8), 1.5, 7) => ret=34 errno=34 invalid=1 eih=0 buf=00
+_gcvt_s(buf, Z(8), 1.5, 8) => ret=34 errno=34 invalid=1 eih=0 buf=00
+_gcvt_s(buf, Z(16), -1.0e-5, 3) => ret=0 buf=2d312e652d303035003500
+_gcvt_s(buf, Z(16), 100.0, 5) => ret=0 buf=3130302e003000
+_gcvt_s(buf, Z(16), 1.5, 0) => ret=0 buf=652b30303000
+_gcvt_s(buf, Z(16), 1.5, -1) => ret=34 errno=34 invalid=1 eih=0 buf=00
+wctomb_s(ip, buf, Z(0), 65) => ret=34 errno=34 invalid=1 eih=0 ip=-1
+wctomb_s(ip, buf, Z(1), 65) => ret=0 buf=41 ip=1
+wctomb_s(ip, NULL, Z(0), 65) => ret=0 ip=1
+wctomb_s(NULL, buf, Z(4), 65) => ret=0 buf=41
+wctomb_s(NULL, buf, Z(0), 65) => ret=34 errno=34 invalid=1 eih=0
+wctomb_s(ip, buf, Z(4), 0x100) => ret=42 errno=42 buf=00000000 ip=-1
+_wctomb_s_l(ip, buf, Z(0), 65, NULL) => ret=34 errno=34 invalid=1 eih=0 ip=-1
+_wctomb_s_l(ip, buf, Z(1), 65, NULL) => ret=0 buf=41 ip=1
+_wctomb_s_l(ip, buf, Z(0), 65, locc) => ret=34 errno=34 invalid=1 eih=0 ip=-1
+_wctomb_s_l(ip, buf, Z(0), 65, loc932) => ret=0 ip=1
+_wctomb_s_l(ip, buf, Z(1), 65, loc932) => ret=0 buf=41 ip=1
+_wctomb_s_l(ip, buf, Z(0), 0x4e2d, loc932) => ret=0 ip=2
+_wctomb_s_l(ip, buf, Z(1), 0x4e2d, loc932) => ret=34 errno=34 invalid=1 eih=0 buf=00 ip=-1
+_wctomb_s_l(ip, buf, Z(2), 0x4e2d, loc932) => ret=0 buf=9286 ip=2
+_wctomb_s_l(ip, NULL, Z(0), 0x4e2d, loc932) => ret=0 ip=2
+wcrtomb_s(zp, buf, Z(0), 65, NULL) => ret=0 buf=41 zp=1
+wcrtomb_s(zp, buf, Z(1), 65, NULL) => ret=0 buf=41 zp=1
+wcrtomb_s(zp, NULL, Z(0), 65, NULL) => ret=0 zp=1
+wcrtomb_s(NULL, buf, Z(4), 65, NULL) => ret=0 buf=41
+__stdio_common_vsprintf(Q(0), buf, Z(4), "abcdef", NULL, NULL) => ret=-2 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(1), buf, Z(4), "abcdef", NULL, NULL) => ret=-1 buf=61626364; msvcrt: absent
+__stdio_common_vsprintf(Q(2), buf, Z(4), "abcdef", NULL, NULL) => ret=6 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(3), buf, Z(4), "abcdef", NULL, NULL) => ret=-1 buf=61626364; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(4), "abcd", NULL, NULL) => ret=-2 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(1), buf, Z(4), "abcd", NULL, NULL) => ret=4 buf=61626364; msvcrt: absent
+__stdio_common_vsprintf(Q(2), buf, Z(4), "abcd", NULL, NULL) => ret=4 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(4), "abc", NULL, NULL) => ret=3 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(1), buf, Z(4), "abc", NULL, NULL) => ret=3 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(0), NULL, Z(0), "abcdef", NULL, NULL) => ret=6; msvcrt: absent
+__stdio_common_vsprintf(Q(2), NULL, Z(0), "abcdef", NULL, NULL) => ret=6; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(0), "abcdef", NULL, NULL) => ret=-1; msvcrt: absent
+__stdio_common_vsprintf(Q(2), buf, Z(0), "abcdef", NULL, NULL) => ret=6; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(8), "%d-%d", NULL, va_n) => ret=4 buf=34322d3700; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(8), "a%n", NULL, va_ip) => ret=-1 errno=22 invalid=1 eih=0 buf=6100; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(8), "a%nb", NULL, va_ip) => ret=-1 errno=22 invalid=1 eih=0 buf=6100; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), buf, Z(8), "a%n", NULL, va_ip) => ret=-1 errno=22 invalid=1 eih=0 buf=0000; msvcrt: absent
+__stdio_common_vsprintf_p(Q(0), buf, Z(8), "a%1$n", NULL, va_ip) => ret=-1 errno=22 invalid=1 eih=0 buf=6100; msvcrt: absent
+__stdio_common_vswprintf(Q(0), wbuf, Z(8), L"a%n", NULL, va_ip) => ret=-1 errno=22 invalid=1 eih=0 wbuf=0061,0000; msvcrt: absent
+__stdio_common_vswprintf(Q(0), wbuf, Z(4), L"abcdef", NULL, NULL) => ret=-2 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vswprintf(Q(1), wbuf, Z(4), L"abcdef", NULL, NULL) => ret=-1 wbuf=0061,0062,0063,0064; msvcrt: absent
+__stdio_common_vswprintf(Q(2), wbuf, Z(4), L"abcdef", NULL, NULL) => ret=6 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vswprintf(Q(0), wbuf, Z(4), L"abcd", NULL, NULL) => ret=-2 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vswprintf(Q(1), wbuf, Z(4), L"abcd", NULL, NULL) => ret=4 wbuf=0061,0062,0063,0064; msvcrt: absent
+__stdio_common_vswprintf(Q(2), wbuf, Z(4), L"abcd", NULL, NULL) => ret=4 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vswprintf(Q(0), wbuf, Z(4), L"abc", NULL, NULL) => ret=3 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), buf, Z(4), "abc", NULL, NULL) => ret=3 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), buf, Z(4), "abcd", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 buf=00626300; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), buf, Z(4), "abcdef", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 buf=00626300; msvcrt: absent
+__stdio_common_vswprintf_s(Q(0), wbuf, Z(4), L"abc", NULL, NULL) => ret=3 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vswprintf_s(Q(0), wbuf, Z(4), L"abcd", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 wbuf=0000,0062,0063,0000; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(6), "abcdef", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 buf=00626300; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(4), "abcdef", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 buf=00626300; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(3), "abcdef", NULL, NULL) => ret=-1 buf=61626300; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(-1), "abcdef", NULL, NULL) => ret=-1 buf=61626300; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(8), Z(2), "abcdef", NULL, NULL) => ret=-1 buf=616200; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(8), Z(6), "abcdef", NULL, NULL) => ret=6 buf=61626364656600; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(3), "abc", NULL, NULL) => ret=3 buf=61626300; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(0), "abc", NULL, NULL) => ret=-1 buf=00; msvcrt: absent
+__stdio_common_vsnwprintf_s(Q(0), wbuf, Z(4), Z(6), L"abcdef", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 wbuf=0000,0062,0063,0000; msvcrt: absent
+__stdio_common_vsnwprintf_s(Q(0), wbuf, Z(4), Z(-1), L"abcdef", NULL, NULL) => ret=-1 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vsnwprintf_s(Q(0), wbuf, Z(4), Z(3), L"abcdef", NULL, NULL) => ret=-1 wbuf=0061,0062,0063,0000; msvcrt: absent
+__stdio_common_vsprintf_p(Q(0), buf, Z(4), "abcdef", NULL, NULL) => ret=-2 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf_p(Q(0), buf, Z(8), "%2$d-%1$d", NULL, va_n) => ret=4 buf=372d343200; msvcrt: absent
+__stdio_common_vfprintf_p(Q(0), fs, "%2$d-%1$d", NULL, va_n) => ret=4 file=372d3432; msvcrt: absent
+__stdio_common_vfprintf_p(Q(0), fs, "%d-%d", NULL, va_n) => ret=4 file=34322d37; msvcrt: absent
+__stdio_common_vfprintf_p(Q(0), NULL, "x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0 file=; msvcrt: absent
+__stdio_common_vfprintf_p(Q(0), fs, NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0 file=; msvcrt: absent
+fopen("inv2424.tmp", "rb") => ret=ptr
+fopen("inv2424.tmp", "rt") => ret=ptr
+fopen("inv2424.tmp", "rc") => ret=ptr
+fopen("inv2424.tmp", "rn") => ret=ptr
+fopen("inv2424.tmp", "rN") => ret=ptr
+fopen("inv2424.tmp", "rS") => ret=ptr
+fopen("inv2424.tmp", "rR") => ret=ptr
+fopen("inv2424.tmp", "rT") => ret=ptr
+fopen("inv2424.tmp", "rD") => ret=NULL errno=13 dos=32
+fopen("inv2424.tmp", "rx") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "re") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "rm") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "rB") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "r ") => ret=ptr
+fopen("inv2424.tmp", " r") => ret=ptr
+fopen("inv2424.tmp", "r b") => ret=ptr
+fopen("inv2424.tmp", "rb+") => ret=ptr
+fopen("inv2424.tmp", "r+b") => ret=ptr
+fopen("inv2424.tmp", "rbt") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "rbb") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "r++") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr errno=22 dos=131
+fopen("inv2424.tmp", "rcn") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "rcc") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "rSR") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "rSS") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "rTD") => ret=NULL errno=13 dos=32
+fopen("inv2424.tmp", "rTT") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "rNN") => ret=ptr
+fopen("inv2424.tmp", "rw") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "ra") => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr
+fopen("inv2424.tmp", "rr") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "r,ccs=UTF-8") => ret=ptr
+fopen("inv2424.tmp", "r, ccs=UTF-8") => ret=ptr
+fopen("inv2424.tmp", "r,ccs=UNICODE") => ret=ptr
+fopen("inv2424.tmp", "r,ccs=UTF-16LE") => ret=ptr
+fopen("inv2424.tmp", "rb,ccs=UTF-8") => ret=ptr
+fopen("inv2424.tmp", "r,ccs=UTF-8b") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "r,") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "r,x") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "r1") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "r-") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "R") => ret=NULL errno=22 invalid=1
+fopen("crt2480w.tmp", "wx") => ret=ptr; msvcrt: ret=NULL errno=22
+fopen("inv2424.tmp", "wx") => ret=NULL errno=17 dos=80; msvcrt: ret=NULL errno=22
+fopen("crt2480w.tmp", "wz") => ret=NULL errno=22 invalid=1
+fopen("crt2480w.tmp", "az") => ret=NULL errno=22 invalid=1
+fopen("crt2480w.tmp", "wbx") => ret=ptr; msvcrt: ret=NULL errno=22
+fopen("crt2480w.tmp", "wD") => ret=ptr
+_wfopen(L"inv2424.tmp", L"rz") => ret=NULL errno=22 invalid=1
+_wfopen(L"inv2424.tmp", L"rb") => ret=ptr
+fopen_s(pp, "inv2424.tmp", "rz") => ret=22 errno=22 invalid=1 pp=NULL
+freopen("inv2424.tmp", "rz", fs) => ret=NULL errno=22 invalid=1
+freopen("inv2424.tmp", "rb", fs) => ret=fs
+_fsopen("inv2424.tmp", "rz", 0x40) => ret=NULL errno=22 invalid=1
+_fsopen("inv2424.tmp", "rb", 0x40) => ret=ptr
+_fdopen(fd, "wz") => ret=NULL errno=22 invalid=1
+_fdopen(fd, "wb") => ret=ptr
+_wfdopen(fd, L"w") => ret=ptr
+_wfdopen(fd, L"wb") => ret=ptr
+_wfdopen(fd, L"z") => ret=NULL errno=22 invalid=1
+_wfdopen(fd, L"wz") => ret=NULL errno=22 invalid=1
+_wfdopen(fd, NULL) => ret=NULL errno=22 invalid=1
+_wfdopen(9999, L"w") => ret=NULL errno=9 invalid=1
+freopen_s(pp, "crt2480r.tmp", "r", fs) => ret=0 pp=fs
+freopen_s(pp, "crt2480-none.tmp", "r", fs) => ret=2 errno=2 dos=2 pp=NULL
+freopen_s(pp, NULL, "r", fs) => ret=9 errno=9 pp=NULL; msvcrt: ret=22 errno=22 pp=NULL
+freopen_s(pp, "crt2480r.tmp", NULL, fs) => ret=22 errno=22 invalid=1 pp=NULL
+tmpfile_s(pp) => ret=0 pp=set
+tmpnam_s(big, Z(260)) => ret=0 dos=2 biglen=43; msvcrt: ret=0 dos=2 biglen=6
+tmpnam_s(buf, Z(0)) => ret=34 errno=34 dos=2
+_wtmpnam_s(wbig, Z(260)) => ret=0 dos=2 biglen=43; msvcrt: ret=0 dos=2 biglen=6
+_wtmpnam_s(wbuf, Z(2)) => ret=34 errno=34 dos=2 wbuf=0000
+_fclose_nolock(fs) => ret=0; msvcrt: absent
+_fread_nolock(buf, Z(1), Z(4), fr) => ret=4 buf=30313233; msvcrt: absent
+_fread_nolock(buf, Z(3), Z(2), fr) => ret=2 buf=303132333435; msvcrt: absent
+_fread_nolock(buf, Z(1), Z(0), fr) => ret=0; msvcrt: absent
+_fread_nolock(buf, Z(0), Z(4), fr) => ret=0; msvcrt: absent
+_fread_nolock(buf, Z(1), Z(40), fr) => ret=23 buf=303132333435363738396162636465660a6c696e65320a; msvcrt: absent
+_fread_nolock(NULL, Z(1), Z(0), fr) => ret=0; msvcrt: absent
+_fread_nolock(buf, Z(1), Z(4), NULL) => ret=0 errno=22 invalid=1; msvcrt: absent
+_fwrite_nolock("abcd", Z(1), Z(4), fs) => ret=4 file=61626364; msvcrt: absent
+_fwrite_nolock("abcdef", Z(3), Z(2), fs) => ret=2 file=616263646566; msvcrt: absent
+_fwrite_nolock("abcd", Z(0), Z(4), fs) => ret=0 file=; msvcrt: absent
+_fwrite_nolock("abcd", Z(1), Z(4), NULL) => ret=0 errno=22 invalid=1 eih=0 file=; msvcrt: absent
+_fwrite_nolock(NULL, Z(1), Z(0), fs) => ret=0 file=; msvcrt: absent
+fread_s(buf, Z(8), Z(1), Z(4), fr) => ret=4 buf=30313233; msvcrt: absent
+fread_s(buf, Z(4), Z(1), Z(4), fr) => ret=4 buf=30313233; msvcrt: absent
+fread_s(buf, Z(2), Z(1), Z(4), fr) => ret=0 errno=34 invalid=1 buf=0000; msvcrt: absent
+fread_s(buf, Z(8), Z(3), Z(2), fr) => ret=2 buf=303132333435; msvcrt: absent
+fread_s(buf, Z(8), Z(0), Z(4), fr) => ret=0; msvcrt: absent
+fread_s(buf, Z(8), Z(1), Z(0), fr) => ret=0; msvcrt: absent
+fread_s(buf, Z(4), Z(1), Z(40), fr) => ret=0 errno=34 invalid=1 buf=00000000; msvcrt: absent
+fread_s(buf, Z(40), Z(1), Z(40), fr) => ret=23 buf=303132333435363738396162636465660a6c696e65320a; msvcrt: absent
+fread_s(buf, Z(0), Z(1), Z(4), fr) => ret=0 errno=34 invalid=1; msvcrt: absent
+fread_s(NULL, Z(0), Z(1), Z(0), fr) => ret=0; msvcrt: absent
+clearerr_s(fs) => ret=0
+_putw(0x64636261, fs) => ret=1684234849 file=61626364
+_putw(-1, fs) => ret=-1 file=ffffffff
+gets_s(buf, Z(32)) => ret=buf buf=3031323334353637383961626364656600; msvcrt: absent
+gets_s(buf, Z(17)) => ret=buf buf=3031323334353637383961626364656600; msvcrt: absent
+gets_s(buf, Z(16)) => ret=NULL errno=34 invalid=1 buf=00313233343536373839616263646566; msvcrt: absent
+gets_s(buf, Z(8)) => ret=NULL errno=34 invalid=1 buf=0031323334353637; msvcrt: absent
+gets_s(buf, Z(1)) => ret=NULL errno=34 invalid=1 buf=00; msvcrt: absent
+_access_s("inv2424.tmp", 0) => ret=0
+_access_s("inv2424.tmp", 2) => ret=0
+_access_s("inv2424.tmp", 4) => ret=0
+_access_s("inv2424.tmp", 6) => ret=0
+_access_s("inv2424.tmp", 1) => ret=22 errno=22 invalid=1; msvcrt: ret=0
+_access_s("inv2424.tmp", 3) => ret=22 errno=22 invalid=1; msvcrt: ret=0
+_access_s("inv2424.tmp", 5) => ret=22 errno=22 invalid=1; msvcrt: ret=0
+_access_s("inv2424.tmp", 7) => ret=22 errno=22 invalid=1; msvcrt: ret=0
+_access_s("inv2424.tmp", 8) => ret=22 errno=22 invalid=1; msvcrt: ret=0
+_access_s("crt2480-none.tmp", 0) => ret=2 errno=2 dos=2
+_access_s("crt2480ro.tmp", 0) => ret=0
+_access_s("crt2480ro.tmp", 2) => ret=13 errno=13 dos=5
+_access_s("crt2480ro.tmp", 4) => ret=0
+_access_s("crt2480ro.tmp", 6) => ret=13 errno=13 dos=5
+_access_s("", 0) => ret=2 errno=2 dos=3
+_waccess_s(L"inv2424.tmp", 0) => ret=0
+_waccess_s(L"crt2480-none.tmp", 0) => ret=2 errno=2 dos=2
+_waccess_s(L"crt2480ro.tmp", 2) => ret=13 errno=13 dos=5
+_waccess_s(L"inv2424.tmp", 99) => ret=22 errno=22 invalid=1
+_access("inv2424.tmp", 1) => ret=-1 errno=22 invalid=1; msvcrt: ret=0
+_access("inv2424.tmp", 3) => ret=-1 errno=22 invalid=1; msvcrt: ret=0
+_access("inv2424.tmp", 5) => ret=-1 errno=22 invalid=1; msvcrt: ret=0
+_access("inv2424.tmp", 7) => ret=-1 errno=22 invalid=1; msvcrt: ret=0
+_access("inv2424.tmp", 8) => ret=-1 errno=22 invalid=1; msvcrt: ret=0
+_access("crt2480ro.tmp", 2) => ret=-1 errno=13 dos=5
+_waccess(L"inv2424.tmp", 1) => ret=-1 errno=22 invalid=1; msvcrt: ret=0
+_chdrive(3) => ret=0
+_chdrive(26) => ret=-1 errno=2 dos=3
+_chdrive(27) => ret=-1 errno=13 dos=15 invalid=1
+_chdrive(-1) => ret=-1 errno=13 dos=15 invalid=1
+_getdcwd(26, buf, 60) => ret=NULL errno=13 dos=15 invalid=1
+_getdcwd(27, buf, 60) => ret=NULL errno=13 dos=15 invalid=2
+_getdcwd(-1, buf, 60) => ret=NULL errno=13 dos=15 invalid=2
+_getdcwd(3, big, 260) => ret=big biglen=3
+_wgetdcwd(26, wbuf, 30) => ret=NULL errno=13 dos=15 invalid=1
+_wgetdcwd(3, wbig, 260) => ret=wbig biglen=3
+_wmakepath_s(wbuf, Z(30), L"c", L"dir", L"name", L"ext") => ret=0 wbuf=0063,003a,0064,0069,0072,005c,006e,0061,006d,0065,002e,0065,0078,0074,0000
+_wmakepath_s(wbuf, Z(30), NULL, NULL, NULL, NULL) => ret=0 wbuf=0000
+_wmakepath_s(wbuf, Z(15), L"c", L"dir", L"name", L"ext") => ret=0 wbuf=0063,003a,0064,0069,0072,005c,006e,0061,006d,0065,002e,0065,0078,0074,0000
+_wmakepath_s(wbuf, Z(14), L"c", L"dir", L"name", L"ext") => ret=34 errno=34 invalid=1 wbuf=0000,003a,0064,0069,0072,005c,006e,0061,006d,0065,002e,0065,0078,0074; msvcrt: ret=34 errno=34 wbuf=0000,003a,0064,0069,0072,005c,006e,0061,006d,0065,002e,0065
+_wmakepath_s(wbuf, Z(30), L"c:", L"dir\\", L"name", L".ext") => ret=0 wbuf=0063,003a,0064,0069,0072,005c,006e,0061,006d,0065,002e,0065,0078,0074,0000
+_wmakepath_s(NULL, Z(0), L"c", NULL, NULL, NULL) => ret=22 errno=22 invalid=1
+_makepath_s(buf, Z(14), "c", "dir", "name", "ext") => ret=34 errno=34 invalid=1 buf=003a6469725c6e616d652e657874; msvcrt: ret=34 errno=34 buf=003a6469725c6e616d652e65
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x40, 0x180) => ret=13 errno=13 dos=5 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x40, 0x1B6) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x40, 0x1FF) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x40, 0x200) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x40, 0x40) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x40, 0) => ret=13 errno=13 dos=5 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x10, 0x180) => ret=13 errno=13 dos=5 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x20, 0x180) => ret=13 errno=13 dos=5 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x30, 0x180) => ret=13 errno=13 dos=5 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x50, 0x180) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x80, 0x180) => ret=13 errno=13 dos=5 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0, 0x180) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "crt2480n.tmp", 0x0102, 0x41, 0x180) => ret=22 errno=22 invalid=1 ip=-1
+_umask_s(0x180, ip) => ret=0 ip=0
+_umask_s(0x1B6, ip) => ret=22 errno=22 invalid=1 ip=0
+_umask_s(0x200, ip) => ret=22 errno=22 invalid=1 ip=0
+_umask_s(0x40, ip) => ret=22 errno=22 invalid=1 ip=0
+_umask(0x1B6) => ret=0
+_lseek(fd, -5, 0) => ret=-1 errno=22 dos=131
+_lseek(fd, -5, 1) => ret=-1 errno=22 dos=131
+_lseek(fd, -5, 2) => ret=-1 errno=22 dos=131
+_lseek(fd, 5, 0) => ret=5
+_isatty(40) => ret=0; msvcrt: ret=0 errno=9
+_close(40) => ret=-1 errno=9 invalid=1 eih=0
+_close(100) => ret=-1 errno=9 invalid=1 eih=0
+_read(40, buf, 1) => ret=-1 errno=9 invalid=1
+_lseek(40, 0, 0) => ret=-1 errno=9 invalid=1 eih=0
+_get_osfhandle(40) => ret=-1 errno=9 invalid=1
+_fstat64(40, big) => ret=-1 errno=9 invalid=1
+_searchenv("crt2480-none.exe", "PATH", buf) => ret=void errno=2 dos=2 buf=00 biglen=-1
+_searchenv("crt2480-none.exe", "CRT2480NOVAR", buf) => ret=void errno=2 dos=2 buf=00 biglen=-1
+_searchenv("crt2480r.tmp", "CRT2480NOVAR", big) => ret=void biglen=54
+_searchenv_s("crt2480-none.exe", "CRT2480NOVAR", buf, Z(60)) => ret=2 errno=2 dos=2 buf=00 biglen=-1
+_searchenv_s("crt2480r.tmp", "CRT2480NOVAR", buf, Z(2)) => ret=34 errno=34 buf=00 biglen=-1
+_searchenv_s("crt2480r.tmp", "CRT2480NOVAR", big, Z(260)) => ret=0 biglen=54
+_searchenv_s("crt2480-none.exe", "CRT2480NOVAR", buf, Z(2)) => ret=2 errno=2 dos=2 buf=00 biglen=-1
+_wsearchenv(L"crt2480-none.exe", L"CRT2480NOVAR", wbuf) => ret=void errno=2 dos=2 wbuf=0000
+_wsearchenv(L"cmd.exe", NULL, wbuf) => exit=c0000409; msvcrt: ret=void errno=2 dos=2 wbuf=0000
+_wctime64(t0) => ret=ptr wtext=0054,0068,0075,0020,004a,0061,006e,0020,0020,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0031,0039,0037,0030,000a; msvcrt: ret=ptr wtext=0054,0068,0075,0020,004a,0061,006e,0020,0030,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0031,0039,0037,0030,000a
+_wctime64(tneg) => ret=NULL errno=22
+_wctime64(tbig) => ret=NULL errno=22
+_ctime64(t0) => ret=ptr text=546875204a616e2020312030303a30303a303020313937300a; msvcrt: ret=ptr text=546875204a616e2030312030303a30303a303020313937300a
+_ctime64(TV(946684800)) => ret=ptr text=536174204a616e2020312030303a30303a303020323030300a; msvcrt: ret=ptr text=536174204a616e2030312030303a30303a303020323030300a
+_ctime64_s(buf, Z(26), t0) => ret=0 buf=546875204a616e2020312030303a30303a303020313937300a00; msvcrt: ret=0 buf=546875204a616e2030312030303a30303a303020313937300a00
+_ctime64_s(buf, Z(25), t0) => ret=22 errno=22 invalid=1 buf=00
+_ctime64_s(buf, Z(30), tbig) => ret=22 errno=22 buf=00
+_ctime32_s(buf, Z(26), t0) => ret=0 buf=546875204a616e2020312030303a30303a303020313937300a00; msvcrt: ret=0 buf=546875204a616e2030312030303a30303a303020313937300a00
+_ctime32_s(buf, Z(25), t0) => ret=22 errno=22 invalid=1 buf=00
+_ctime32_s(buf, Z(30), NULL) => ret=22 errno=22 invalid=1 buf=00
+_ctime32_s(buf, Z(0), t0) => ret=22 errno=22 invalid=1
+_wctime64_s(wbuf, Z(26), t0) => ret=0 wbuf=0054,0068,0075,0020,004a,0061,006e,0020,0020,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0031,0039,0037,0030,000a,0000; msvcrt: ret=0 wbuf=0054,0068,0075,0020,004a,0061,006e,0020,0030,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0031,0039,0037,0030,000a,0000
+_wctime64_s(wbuf, Z(25), t0) => ret=22 errno=22 invalid=1 wbuf=0000
+_wctime64_s(wbuf, Z(30), NULL) => ret=22 errno=22 invalid=1 wbuf=0000
+_wctime64_s(wbuf, Z(30), tneg) => ret=22 errno=22 wbuf=0000
+_wctime64_s(wbuf, Z(0), t0) => ret=22 errno=22 invalid=1
+asctime(tmv) => ret=ptr text=536174204a616e2020312030303a30303a303020323030300a; msvcrt: ret=ptr text=536174204a616e2030312030303a30303a303020323030300a
+asctime(TM(59, 59, 23, 31, 11, 8099, 6, 365)) => ret=ptr text=536174204465632033312032333a35393a353920393939390a
+asctime(TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 1, -1, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 1, 0, 100, -1, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 0, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 32, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 31, 1, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 24, 1, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, -1, 1, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 60, 0, 1, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, -1, 0, 1, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(60, 0, 0, 1, 0, 100, 6, 0)) => ret=ptr text=536174204a616e2020312030303a30303a363020323030300a; msvcrt: ret=NULL errno=22
+asctime(TM(61, 0, 0, 1, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(-1, 0, 0, 1, 0, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 1, 0, -1, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 1, 0, 0, 6, 0)) => ret=ptr text=536174204a616e2020312030303a30303a303020313930300a; msvcrt: ret=ptr text=536174204a616e2030312030303a30303a303020313930300a
+asctime(TM(0, 0, 0, 1, 0, -1900, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 1, 0, -1901, 6, 0)) => ret=NULL errno=22 invalid=1
+asctime(TM(0, 0, 0, 1, 0, 8100, 6, 0)) => ret=ptr text=536174204a616e2020312030303a30303a3030203a3030300a; msvcrt: ret=ptr text=536174204a616e2030312030303a30303a3030203a3030300a
+asctime(TM(0, 0, 0, 1, 0, 100, 6, 366)) => ret=ptr text=536174204a616e2020312030303a30303a303020323030300a; msvcrt: ret=ptr text=536174204a616e2030312030303a30303a303020323030300a
+asctime(TM(0, 0, 0, 1, 0, 100, 6, -1)) => ret=ptr text=536174204a616e2020312030303a30303a303020323030300a; msvcrt: ret=ptr text=536174204a616e2030312030303a30303a303020323030300a
+asctime(TM(5, 4, 3, 9, 1, 101, 2, 39)) => ret=ptr text=547565204665622020392030333a30343a303520323030310a; msvcrt: ret=ptr text=547565204665622030392030333a30343a303520323030310a
+asctime_s(buf, Z(26), tmv) => ret=0 buf=536174204a616e2020312030303a30303a303020323030300a00; msvcrt: ret=0 buf=536174204a616e2030312030303a30303a303020323030300a00
+asctime_s(buf, Z(25), tmv) => ret=22 errno=22 invalid=1 buf=00
+asctime_s(buf, Z(30), TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=22 errno=22 invalid=1 buf=00
+asctime_s(buf, Z(30), TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=22 errno=22 invalid=1 buf=00
+asctime_s(buf, Z(30), TM(0, 0, 0, 1, 0, -1, 6, 0)) => ret=22 errno=22 invalid=1 buf=00
+_wasctime(tmv) => ret=ptr wtext=0053,0061,0074,0020,004a,0061,006e,0020,0020,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0032,0030,0030,0030,000a; msvcrt: ret=ptr wtext=0053,0061,0074,0020,004a,0061,006e,0020,0030,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0032,0030,0030,0030,000a
+_wasctime(TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=NULL errno=22 invalid=1
+_wasctime_s(wbuf, Z(26), tmv) => ret=0 wbuf=0053,0061,0074,0020,004a,0061,006e,0020,0020,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0032,0030,0030,0030,000a,0000; msvcrt: ret=0 wbuf=0053,0061,0074,0020,004a,0061,006e,0020,0030,0031,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0032,0030,0030,0030,000a,0000
+_wasctime_s(wbuf, Z(25), tmv) => ret=22 errno=22 invalid=1 wbuf=0000
+_wasctime_s(wbuf, Z(30), NULL) => ret=22 errno=22 invalid=1 wbuf=0000
+_wasctime_s(wbuf, Z(30), TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=22 errno=22 invalid=1 wbuf=0000
+_wasctime_s(wbuf, Z(0), tmv) => ret=22 errno=22 invalid=1
+strftime(buf, Z(40), "%a", tmv) => ret=3 buf=53617400
+strftime(buf, Z(40), "%A", tmv) => ret=8 buf=536174757264617900
+strftime(buf, Z(40), "%b", tmv) => ret=3 buf=4a616e00
+strftime(buf, Z(40), "%B", tmv) => ret=7 buf=4a616e7561727900
+strftime(buf, Z(40), "%c", tmv) => ret=24 buf=536174204a616e2020312030303a30303a3030203230303000; msvcrt: ret=17 buf=30312f30312f30302030303a30303a303000
+strftime(buf, Z(40), "%C", tmv) => ret=2 buf=323000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%d", tmv) => ret=2 buf=303100
+strftime(buf, Z(40), "%D", tmv) => ret=8 buf=30312f30312f303000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%e", tmv) => ret=2 buf=203100; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%E", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%f", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%F", tmv) => ret=10 buf=323030302d30312d303100; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%g", tmv) => ret=2 buf=393900; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%G", tmv) => ret=4 buf=3139393900; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%h", tmv) => ret=3 buf=4a616e00; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%H", tmv) => ret=2 buf=303000
+strftime(buf, Z(40), "%i", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%I", tmv) => ret=2 buf=313200
+strftime(buf, Z(40), "%j", tmv) => ret=3 buf=30303100
+strftime(buf, Z(40), "%J", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%k", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%K", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%l", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%L", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%m", tmv) => ret=2 buf=303100
+strftime(buf, Z(40), "%M", tmv) => ret=2 buf=303000
+strftime(buf, Z(40), "%n", tmv) => ret=1 buf=0a00; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%N", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%o", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%O", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%p", tmv) => ret=2 buf=414d00
+strftime(buf, Z(40), "%P", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%q", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%r", tmv) => ret=11 buf=31323a30303a303020414d00; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%R", tmv) => ret=5 buf=30303a303000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%s", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%S", tmv) => ret=2 buf=303000
+strftime(buf, Z(40), "%t", tmv) => ret=1 buf=0900; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%T", tmv) => ret=8 buf=30303a30303a303000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%u", tmv) => ret=1 buf=3600; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%U", tmv) => ret=2 buf=303000
+strftime(buf, Z(40), "%v", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%V", tmv) => ret=2 buf=353200; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%w", tmv) => ret=1 buf=3600
+strftime(buf, Z(40), "%W", tmv) => ret=2 buf=303000
+strftime(buf, Z(40), "%x", tmv) => ret=8 buf=30312f30312f303000
+strftime(buf, Z(40), "%X", tmv) => ret=8 buf=30303a30303a303000
+strftime(buf, Z(40), "%y", tmv) => ret=2 buf=303000
+strftime(buf, Z(40), "%Y", tmv) => ret=4 buf=3230303000
+strftime(buf, Z(40), "%%", tmv) => ret=1 buf=2500
+strftime(buf, Z(40), "%", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "a%", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%#", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%#c", tmv) => ret=35 buf=53617475726461792c204a616e756172792030312c20323030302030303a30303a303000
+strftime(buf, Z(40), "%#x", tmv) => ret=26 buf=53617475726461792c204a616e756172792030312c203230303000
+strftime(buf, Z(40), "%#d", tmv) => ret=1 buf=3100
+strftime(buf, Z(40), "%#Q", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%##d", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%Ey", tmv) => ret=2 buf=303000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%EY", tmv) => ret=4 buf=3230303000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%Ec", tmv) => ret=24 buf=536174204a616e2020312030303a30303a3030203230303000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%Ed", tmv) => ret=2 buf=303100; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%Od", tmv) => ret=2 buf=303100; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%OY", tmv) => ret=4 buf=3230303000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%1", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%-d", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "%_d", tmv) => ret=0 errno=22 invalid=1 buf=00
+strftime(buf, Z(40), "ab%Qcd", tmv) => ret=0 errno=22 invalid=1 buf=00; msvcrt: ret=0 errno=22 buf=0062
+strftime(buf, Z(40), "%A", TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%A", TM(0, 0, 0, 1, 0, 100, -1, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%A", TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=8 buf=536174757264617900
+strftime(buf, Z(40), "%a", TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%B", TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%B", TM(0, 0, 0, 1, -1, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%B", TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=7 buf=4a616e7561727900
+strftime(buf, Z(40), "%b", TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%m", TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%d", TM(0, 0, 0, 0, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%d", TM(0, 0, 0, 32, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%e", TM(0, 0, 0, 32, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%H", TM(0, 0, 24, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%H", TM(0, 0, -1, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%I", TM(0, 0, 24, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%p", TM(0, 0, 24, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%M", TM(0, 60, 0, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%S", TM(60, 0, 0, 1, 0, 100, 6, 0)) => ret=2 buf=363000; msvcrt: ret=0 errno=22 buf=00
+strftime(buf, Z(40), "%S", TM(61, 0, 0, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%S", TM(-1, 0, 0, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%j", TM(0, 0, 0, 1, 0, 100, 6, 366)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%j", TM(0, 0, 0, 1, 0, 100, 6, -1)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%Y", TM(0, 0, 0, 1, 0, -1901, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%Y", TM(0, 0, 0, 1, 0, -1900, 6, 0)) => ret=4 buf=3030303000
+strftime(buf, Z(40), "%Y", TM(0, 0, 0, 1, 0, 8100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%Y", TM(0, 0, 0, 1, 0, 8099, 6, 0)) => ret=4 buf=3939393900
+strftime(buf, Z(40), "%y", TM(0, 0, 0, 1, 0, -1, 6, 0)) => ret=2 buf=393900; msvcrt: ret=2 buf=302f00
+strftime(buf, Z(40), "%w", TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%U", TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%U", TM(0, 0, 0, 1, 0, 100, 6, 366)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%c", TM(0, 0, 0, 1, 12, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%x", TM(0, 0, 0, 32, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00; msvcrt: ret=0 errno=22 buf=00312f
+strftime(buf, Z(40), "%X", TM(0, 0, 24, 1, 0, 100, 6, 0)) => ret=0 errno=22 invalid=2 buf=00
+strftime(buf, Z(40), "%Y", TM(0, 0, 24, 1, 12, 100, 7, 0)) => ret=4 buf=3230303000
+strftime(buf, Z(40), "abc", TM(0, 0, 24, 1, 12, 100, 7, 0)) => ret=3 buf=61626300
+strftime(buf, Z(40), "%A %d %B %Y %H:%M:%S", TM(5, 4, 3, 9, 1, 101, 2, 39)) => ret=33 buf=5475657364617920303920466562727561727920323030312030333a30343a303500
+wcsftime(wbuf, Z(30), L"%A", tmv) => ret=8 wbuf=0053,0061,0074,0075,0072,0064,0061,0079,0000
+wcsftime(wbuf, Z(30), L"%A", TM(0, 0, 0, 1, 0, 100, 7, 0)) => ret=0 errno=22 invalid=2 wbuf=0000
+wcsftime(wbuf, Z(30), L"%k", tmv) => ret=0 errno=22 invalid=1 wbuf=0000
+wcsftime(wbuf, Z(30), L"%", tmv) => ret=0 errno=22 invalid=1 wbuf=0000
+_gmtime64(TV(0x793582aff)) => ret=ptr; msvcrt: ret=NULL errno=22
+_gmtime64(TV(0x793582b00)) => ret=ptr; msvcrt: ret=NULL errno=22
+_gmtime64(TV(0x7935de67f)) => ret=NULL errno=22
+_gmtime64(TV(0x7935de680)) => ret=NULL errno=22
+_gmtime64(TV(-43200)) => ret=ptr
+_gmtime64(TV(-43201)) => ret=NULL errno=22
+_localtime64(TV(0x793582aff)) => ret=ptr; msvcrt: ret=NULL errno=22
+_localtime64(TV(0x793582b00)) => ret=NULL errno=22
+_localtime64(TV(0x7935de67f)) => ret=NULL errno=22
+_localtime64(TV(0x7935de680)) => ret=NULL errno=22
+_localtime64(t0) => ret=ptr
+_localtime64(TV(-43200)) => ret=NULL errno=22
+_gmtime64_s(buf, TV(0x7935de67f)) => ret=22 errno=22 buf=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+_gmtime64_s(buf, TV(0x7935de680)) => ret=22 errno=22 buf=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+_gmtime64_s(buf, TV(-43201)) => ret=22 errno=22 buf=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+_localtime64_s(buf, tbig) => ret=22 errno=22 buf=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+_localtime64_s(buf, t0) => ret=0 buf=000000000000000000000000010000000000000046000000040000000000000000000000
+_get_tzname(zp, buf, Z(30), 2) => ret=22 errno=22 invalid=1 buf=00; msvcrt: absent
+_get_tzname(zp, buf, Z(30), -1) => ret=22 errno=22 invalid=1 buf=00; msvcrt: absent
+_get_tzname(zp, buf, Z(0), 0) => ret=22 errno=22 invalid=1; msvcrt: absent
+_ftime64_s(big) => ret=0
+bsearch_s(k5, arr, Z(5), Z(4), cbs, ip) => ret=arr+2 ip=1
+bsearch_s(k4, arr, Z(5), Z(4), cbs, ip) => ret=NULL ip=1
+bsearch_s(k5, arr, Z(5), Z(4), cbs, NULL) => ret=arr+2
+bsearch_s(k5, arr, Z(0), Z(4), cbs, NULL) => ret=NULL
+bsearch_s(k5, NULL, Z(0), Z(4), cbs, NULL) => ret=NULL
+bsearch_s(k5, arr, Z(5), Z(0), cbs, NULL) => ret=NULL errno=22 invalid=1
+bsearch_s(k5, arr, Z(5), Z(4), NULL, NULL) => ret=NULL errno=22 invalid=1
+bsearch_s(NULL, arr, Z(0), Z(4), cbs, NULL) => ret=NULL
+qsort_s(un, Z(5), Z(4), cbs, ip) => ret=void ip=1 un=1,3,5,7,9
+qsort_s(un, Z(5), Z(4), cbs, NULL) => ret=void un=1,3,5,7,9
+qsort_s(un, Z(1), Z(4), cbs, ip) => ret=void
+qsort_s(un, Z(0), Z(4), cbs, ip) => ret=void
+qsort_s(NULL, Z(0), Z(4), cbs, NULL) => ret=void
+qsort_s(un, Z(5), Z(0), cbs, NULL) => ret=void errno=22 invalid=1
+qsort_s(un, Z(0), Z(4), NULL, NULL) => ret=void errno=22 invalid=1
+_lfind(k5, arr, np, 4, cb) => ret=arr+2
+_lfind(k4, arr, np, 4, cb) => ret=NULL
+_lfind(k5, arr, np, 0, cb) => ret=NULL errno=22 invalid=1
+_lsearch(k5, arr, np, 4, cb) => ret=arr+2
+_lsearch(k4, arr, np, 4, cb) => ret=arr+5 arr=1,3,5,7,9,4 np=6
+_lsearch(NULL, arr, np, 4, cb) => ret=NULL errno=22 invalid=1
+_lsearch(k4, arr, NULL, 4, cb) => ret=NULL errno=22 invalid=1
+_lsearch(k4, arr, np, 4, NULL) => ret=NULL errno=22 invalid=1
+_lsearch(k4, arr, np, 0, cb) => ret=NULL errno=22 invalid=1
+_aligned_msize(am, Z(16), Z(0)) => ret=100; msvcrt: absent
+_aligned_msize(am, Z(32), Z(0)) => ret=84; msvcrt: absent
+_aligned_msize(am64, Z(64), Z(0)) => ret=100; msvcrt: absent
+_expand(mem, Z(100)) => ret=mem msize=100
+_expand(mem, Z(100000)) => ret=NULL errno=12 msize=100
+_expand(mem, Z(-1)) => ret=NULL errno=12 msize=100
+_expand(mem, Z(-64)) => ret=NULL errno=12 msize=100
+_heapwalk(hi) => ret=-2
+error_modes() => ret=0 extra=0,0,1,1,2,0
+_set_error_mode(3) => ret=0
+_set_error_mode(4) => ret=-1 errno=22 invalid=1
+_set_error_mode(-1) => ret=-1 errno=22 invalid=1
+malloc(Z(-32)) => ret=NULL errno=12
+malloc(Z(-33)) => ret=NULL errno=12
+calloc(Z(-1), Z(0)) => ret=ptr
+realloc(mem, Z(-1)) => ret=NULL errno=12
+_recalloc(mem, Z(-1), Z(2)) => ret=NULL errno=12; msvcrt: absent
+_setmbcp(12345678) => ret=-1 errno=22
+_setmbcp(932) => ret=0
+_setmbcp(1) => ret=-1 errno=22
+_register_onexit_function(NULL, cb) => ret=-1; msvcrt: absent
+_configthreadlocale(-1) => ret=2; msvcrt: absent
+_configthreadlocale(0) => ret=2; msvcrt: absent
+raise(0) => ret=-1 errno=22 invalid=1
+raise(1) => ret=-1 errno=22 invalid=1
+raise(3) => ret=-1 errno=22 invalid=1
+raise(5) => ret=-1 errno=22 invalid=1
+raise(7) => ret=-1 errno=22 invalid=1
+raise(9) => ret=-1 errno=22 invalid=1
+raise(10) => ret=-1 errno=22 invalid=1
+raise(12) => ret=-1 errno=22 invalid=1
+raise(14) => ret=-1 errno=22 invalid=1
+raise(16) => ret=-1 errno=22 invalid=1
+raise(20) => ret=-1 errno=22 invalid=1
+raise(23) => ret=-1 errno=22 invalid=1
+raise(-1) => ret=-1 errno=22 invalid=1
