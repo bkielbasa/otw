@@ -482,19 +482,19 @@ fn process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
 /// (`bind1246.c pipe2-closed-pending`, #1246; `pipe2382.c ov`), its packet posted.
 fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u64>, closed: bool) -> bool {
     // (One the other end has done already ends as it was, #2495.)
-    if ctx.shared.borrow().ipc.pending.iter().any(|p| p.handle == handle) {
-        poll(ctx, memory);
+    if ctx.shared.borrow().ipc.pending.is_empty() {
+        return false;
     }
-    let cancelled: Vec<Pending> = {
-        let mut shared = ctx.shared.borrow_mut();
-        let (gone, keep) = std::mem::take(&mut shared.ipc.pending)
-            .into_iter()
-            // (A write waiting for room goes on when its handle is closed,
-            // `pipe1518.c q-ovw-*`, #1542.)
-            .partition(|p| p.handle == handle && overlapped.is_none_or(|o| o == p.overlapped) && !(closed && matches!(p.op, Op::Write { .. })));
-        shared.ipc.pending = keep;
-        gone
-    };
+    poll(ctx, memory);
+    // (Another handle of its end's from now on, `ended`, #2495.)
+    if closed && ended::passed_on(ctx, handle) {
+        return false;
+    }
+    let pending = std::mem::take(&mut ctx.shared.borrow_mut().ipc.pending);
+    let gone = |p: &Pending| overlapped.is_none_or(|o| o == p.overlapped) && ended::same(ctx, p.handle, handle) && !(closed && ended::outlives(ctx, &p.op, handle));
+    let (cancelled, mut keep): (Vec<Pending>, Vec<Pending>) = pending.into_iter().partition(gone);
+    keep.append(&mut ctx.shared.borrow_mut().ipc.pending);
+    ctx.shared.borrow_mut().ipc.pending = keep;
     for op in &cancelled {
         // (What of a write is unread goes, `q-ovc-*`.)
         if let Op::Write { pipe, to, id, .. } = op.op {
@@ -613,12 +613,8 @@ fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option
     let key = (memory.current_thread(), handle);
     let again = overlapped == 0 && ctx.shared.borrow().ipc.transacting.contains(&key);
     if !again {
-        let state = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message && p.mode[side] & message::PIPE_READMODE_MESSAGE != 0, p.waiting(side))));
-        match state {
-            None => return Some(Read::Failed(ERROR_BAD_PIPE)),
-            Some((false, _)) => return Some(Read::Failed(ERROR_BAD_PIPE)),
-            Some((true, true)) => return Some(Read::Failed(ERROR_PIPE_BUSY)),
-            Some((true, false)) => {}
+        if let Some(code) = kobj::with(|k| ended::no_transaction(k.pipes.get(&pipe), side)) {
+            return Some(ended::refused(ctx, memory, handle, overlapped, code));
         }
         start(ctx, memory, overlapped);
         // (Its reply is its own as soon as it is written, `handed`.)
@@ -1320,7 +1316,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         // 0 bytes), its handle closed; its folder deleted.
                         crate::win32::dirwatch::STATUS_NOTIFY_ENUM_DIR | crate::win32::dirwatch::STATUS_NOTIFY_CLEANUP => ok(1),
                         crate::win32::dirwatch::STATUS_DELETE_PENDING => fail(5, 0),
-                        _ if pipe => fail(ERROR_BROKEN_PIPE, 0),
+                        _ if pipe => fail(ended::error_of(status), 0),
                         _ => fail(ERROR_GEN_FAILURE, 0),
                     };
                 }
@@ -1545,7 +1541,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     return fail(ERROR_MORE_DATA, 0);
                 }
                 if status != STATUS_SUCCESS && status != STATUS_PENDING && status & 0xC000_0000 == 0xC000_0000 {
-                    return fail(ERROR_BROKEN_PIPE, 0);
+                    return fail(ended::error_of(status), 0);
                 }
             }
             Some(ApiOutcome::wide(outcome.value as u64, count))
@@ -2723,6 +2719,7 @@ mod alertable;
 mod cancel;
 mod create;
 mod disconnect;
+mod ended;
 pub mod file_event;
 use file_event::{complete, start};
 pub mod flush;

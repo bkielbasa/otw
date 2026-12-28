@@ -1,0 +1,26 @@
+# What scripts/windows-oracle/pipe2495.c printed on Windows Server 2025 (x64
+# build), GitHub Actions run 52407399264 (2026-12-28); Server 2022 and the
+# x86 build printed the same, line for line. OTW's own measurement, a
+# selection (scripts/windows-oracle/notes/pipe2495.md, which lists the
+# steps): completion packets, duplicates of the handle, and transactions
+# that cannot be. Replayed by ipc/pipe2495_tests.rs.
+port msg/o/o/64x64/3 Qs=1 Is.n=0,997 Cs=1 K=0,109,0,s,0 K=0,258
+port byte/o/o/64x64/3 Qs=1 Is.n=0,997 Cs=1 K=0,109,0,s,0 K=0,258
+port msg/o/o/64x64/3 Qs=1 Is.n=0,997 D=1,0 K=0,233,0,s,0 K=0,258
+port msg/o/o/64x64/3 V.c0000000=1 Qc=1 Rc.5.n=0,997,0 Cs=1 K=0,109,0,c,0 K=0,258
+port msg/o/o/64x64/3 V.c0000000=1 Qs=1 Rs.5.n=0,997,0 D=1,0 K=0,233,0,s,0 K=0,258
+port byte/o/o/64x64/3 V.c0000000=1 Qs=1 Rs.5.n=0,997,0 D=1,0 K=0,233,0,s,0 K=0,258
+port msg/o/o/64x64/3 V.c0000000=1 Qs=1 Ts.99.n=0,997,0 Cc=1 K=0,109,0,s,0 K=0,258
+port byte/o/o/64x64/3 V.c0000000=1 Qs=1 U=1 Rs.5.n=0,997,0 zd=1,0 K=0,995,0,s,0 K=0,258
+port msg/o/o/64x64/3 Qs=1 U=1 Is.n=0,997 Cd=1 K=0,258 i0=103,0 V.c0000000=1 K=1,57005,0,s,0 i0=0,0
+port byte/o/o/64x64/3 Qs=1 U=1 Is.n=0,997 Cs=1 K=0,258 i0=103,0 V.c0000000=1 K=1,57005,0,s,0 i0=0,0
+port msg/o/o/64x64/3 V.c0000000=1 Qs=1 U=1 Rs.5.n=0,997,0 Cd=1 K=0,258 i0=103,0 Cs=1 K=0,109,0,s,0 K=0,258
+port byte/o/o/64x64/3 V.c0000000=1 Qs=1 U=1 Rd.5.n=0,997,0 Rs.5.n=0,997,0 Cd=1 Cs=1 K=0,109,0,s,0 K=0,109,0,s,1 K=0,258
+port byte/o/o/64x64/3 V.c0000000=1 Qs=1 Ts.99.n=0,997,0 Cs=1 K=0,995,0,s,0 i0=c0000120,0 Rc.200.e=0,109,0 K=0,258 i0=c0000120,0
+port msg/o/o/64x64/3 V.c0000000=1 Qs=1 U=1 Ts.99.n=0,997,0 Cs=1 K=0,258 i0=103,0 Rc.200.e=1,57005,99,a99 K=1,57005,99,s,0 i0=0,63
+port msg/o/o/64x64/3 V.c0000000=1 Qs=1 U=1 Rs.5.n=0,997,0 Cs=1 K=0,258 i0=103,0 Tc.5.e=1,57005,5 K=1,57005,5,s,0 i0=0,5 Cd=1 K=0,258
+port byte/o/o/64x64/3 V.c0000000=1 Qs=1 U=1 Rd.5.n=0,997,0 Cd=1 K=0,258 i0=103,0 Tc.5.e=1,57005,5 K=1,57005,5,s,0 i0=0,5 Cs=1 K=0,258
+port byte/o/o/64x64/3 V.c0000000=1 Qs=1 Ts.5.n=1,57005,5 Ts.5.n=1,57005,5 Ts.5.n=1,57005,5 Cs=1 K=1,57005,5,s,0 K=1,57005,5,s,1 K=1,57005,5,s,2 K=0,258
+rw msg/o/o/50x60/3 V.c0000000=1 Xs.20.20.e=0,997 Ts.70.e=0,997,0 Y1=1,0 Tc.10.e=1,57005,10 Cc=1 Ls.200=0,109 i0=0,a i1=c0000120,0 i2=0,a
+rw msg/o/o/0x0/3 V.c0000000=1 Rs.0.e=0,997,0 Xc.20.10.e=0,997 Tc.0.e=1,57005,0 Ts.20.e=0,997,0 Ts.10.e=0,997,0 Xs.30.40.e=0,997 Tc.0.e=1,57005,0 Cc=1 Ls.200=1,57005,20,20,0,a20 i0=80000005,0 i1=80000005,a i2=0,0 i3=c000014b,0 i4=c000014b,0 i5=c00000ae,0 i6=0,0
+nowait msg/o/o/50x60/3 V.c0000000=1 Ss.3=1,57005 Cs=1 Tc.70.e=0,232,0 Tc.10.e=0,232,0 Tc.40.e=0,232,0 Xc.10.10.e=0,997 Lc.200=0,109 i0=103,0 i1=103,0 i2=103,0 i3=c00000ad,0

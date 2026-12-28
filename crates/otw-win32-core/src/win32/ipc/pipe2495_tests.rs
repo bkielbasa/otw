@@ -221,6 +221,7 @@ fn replay(kept: &str, x64: bool) -> usize {
 }
 
 const DATA_LINES: &str = include_str!("../testdata/pipe2495-data-windows.txt");
+const PORT_LINES: &str = include_str!("../testdata/pipe2495-port-windows.txt");
 
 #[test]
 fn a_64_bit_programs_reads_have_the_bytes_they_have_on_windows() {
@@ -230,6 +231,18 @@ fn a_64_bit_programs_reads_have_the_bytes_they_have_on_windows() {
 #[test]
 fn a_32_bit_programs_reads_have_the_bytes_they_have_on_windows() {
     assert_eq!(replay(DATA_LINES, false), 51);
+}
+
+/// The packet of an operation that ended, whichever handle it was started
+/// with, and a transaction that cannot be.
+#[test]
+fn a_64_bit_programs_operations_end_as_on_windows() {
+    assert_eq!(replay(PORT_LINES, true), 20);
+}
+
+#[test]
+fn a_32_bit_programs_operations_end_as_on_windows() {
+    assert_eq!(replay(PORT_LINES, false), 20);
 }
 
 /// A thread that ended (TerminateThread) in its blocking read reads no
