@@ -51,6 +51,8 @@ pub mod vmem;
 pub mod nt;
 mod ntdll_crt;
 mod ntdll_more;
+/// NTDLL's Zw names, its Nt functions' second ones (#2255).
+mod zwnames;
 pub mod ucrt;
 pub mod theme;
 pub mod access;
@@ -878,6 +880,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
 pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
     // (A function Windows exports from `dll` too is its owner's, #2486.)
     let dll = name.as_str().and_then(|text| also_exported::owner(dll, text)).unwrap_or(dll);
+    let name = zwnames::nt_import(name).unwrap_or(name);
     arg_count(dll, name).is_some()
         || name.as_str().is_some_and(|text| {
             nt::arg_count(text).is_some()

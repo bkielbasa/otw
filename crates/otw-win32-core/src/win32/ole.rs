@@ -249,6 +249,10 @@ pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
             return ImportName::named(named);
         }
     }
+    // NTDLL's Zw names are its Nt functions (#2255).
+    if let Some(nt) = crate::win32::zwnames::nt_import(name) {
+        return nt;
+    }
     match name {
         ImportName::Ordinal(ordinal) if dll.eq_ignore_ascii_case("oleaut32.dll") => {
             match oleaut32_ordinal_name(*ordinal) {

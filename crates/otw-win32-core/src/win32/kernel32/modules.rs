@@ -261,6 +261,8 @@ pub fn dynamic_thunk(ctx: &ApiContext, dll: &str, name: &str) -> Option<u32> {
     } else {
         crate::win32::arg_count(dll, &import)?;
     }
+    // (NTDLL's Zw names have their Nt functions' addresses, #2255.)
+    let name = crate::win32::zwnames::nt_import(&import).and_then(|nt| nt.as_str()).unwrap_or(name);
     import_thunk(ctx, dll, name)
 }
 
