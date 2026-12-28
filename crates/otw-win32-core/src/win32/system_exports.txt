@@ -5309,6 +5309,7 @@
 1382 RtlQueryDepthSList 1375
 1386 RtlQueryEnvironmentVariable_U 1379
 1402 RtlQueryPerformanceCounter 1395
+1403 RtlQueryPerformanceFrequency 1396
 1408 RtlQueryProcessDebugInformation 1401
 1425 RtlQueryUnbiasedInterruptTime 1417
 1431 RtlQueueWorkItem 1423
@@ -5341,6 +5342,8 @@
 1577 RtlSubAuthoritySid 1562
 1589 RtlTimeFieldsToTime 1573
 1593 RtlTimeToTimeFields 1577
+1606 RtlTryAcquireSRWLockExclusive 1590
+1607 RtlTryAcquireSRWLockShared 1591
 1609 RtlTryEnterCriticalSection 1593
 1617 RtlUnicodeStringToAnsiString 1600
 1619 RtlUnicodeStringToInteger 1602
