@@ -159,6 +159,12 @@ pub fn deactivation_waits_for(gui: &GuiState, thread: u32) -> bool {
     gui.pending_deactivate && owned_by(gui, gui.active_hwnd, thread)
 }
 
+/// Whether either of them waits for `thread`: its menu bar's loop gives
+/// way to it (`menu::foreground_leaves`, #2286).
+pub fn activation_change_waits_for(gui: &GuiState, thread: u32) -> bool {
+    activation_waits_for(gui, thread) || deactivation_waits_for(gui, thread)
+}
+
 /// Whether the screen's new size waits for `thread` (a top-level window
 /// of its own not told yet, `display_changed`): Windows sends
 /// WM_DISPLAYCHANGE, and a sent message ends a

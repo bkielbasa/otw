@@ -1574,6 +1574,8 @@ pub(super) fn dispatch_call(
             }
             ok(u32::from(dragged))
         }
+        // (A menu bar's loop keeps the mouse: both answer 0, #2286.)
+        "SetCapture" | "ReleaseCapture" if crate::win32::menu::keeps_capture(&ctx.shared.borrow().gui, memory.current_thread()) => ok(0),
         "SetCapture" => {
             if std::env::var_os("OTW_TRACE_INPUT").is_some() {
                 eprintln!("[input] SetCapture {:#x} (was {:#x})", args[0], ctx.shared.borrow().gui.capture);
