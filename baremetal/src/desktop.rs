@@ -28,6 +28,7 @@ pub mod bridge;
 mod ending;
 mod frames;
 mod frame_stats;
+mod holds;
 mod damage;
 mod drags;
 mod hung;
@@ -406,6 +407,8 @@ pub struct Desktop {
     /// A button press went to a program: until every button is up, the
     /// pointer is that program's (resizing its window, dragging).
     program_pressed: bool,
+    /// Which press has the mouse (#2510).
+    press: holds::Press,
     /// The program (the desktop's id) the pointer was last over: it hears
     /// when the pointer leaves it for the shell or another program
     /// (WM_MOUSELEAVE, #699).
@@ -545,6 +548,7 @@ pub fn run(system: &System) -> ! {
         mode_generation: otw_vm::win32::adapter::generation(),
         foreground_generation: 0,
         program_pressed: false,
+        press: Default::default(),
         pointer_program: core::cell::Cell::new(None),
         last_step: 0,
         hooks_asked: core::cell::Cell::new(false),
@@ -1862,7 +1866,8 @@ impl Desktop {
     }
 
     /// Input for a program: the one whose window is under the pointer (a
-    /// pointer event), else the front one; it becomes the front one. A
+    /// pointer event no program has the mouse for, `pointer_held`; a press
+    /// gives it the mouse), else the front one; it becomes the front one. A
     /// program whose lock is busy is found by its windows as the last
     /// frame showed them, and gets its input once it gives the lock up
     /// (#563).
@@ -1874,11 +1879,8 @@ impl Desktop {
         let kept = &self.kept;
         let mut running = RUNNING.lock().unwrap();
         let list = &mut running.0;
-        // (With a button held a move loop has the mouse: the release over
-        // another program's window is its too, #2272.)
-        let mover = if self.input.buttons != 0 { list.iter().position(|r| r.shown.moves_window()) } else { None };
         let target = at
-            .and_then(|(x, y)| mover.or_else(|| stacking::program_at(list, kept, x, y)))
+            .and_then(|(x, y)| stacking::program_at(list, kept, x, y))
             // Keys: the foreground program's, else the front program that
             // shows a window (one started later without any, such as
             // Firefox's content processes or WiX Burn's elevated engine,
@@ -1912,6 +1914,7 @@ impl Desktop {
         if let (RawInput::Button { down: true, x, y, .. }, Some(r)) = (event, list.get(index)) {
             let hwnd = look_state(r, Look::Input).and_then(|shared| top_level_at(&shared.gui, x, y)).unwrap_or(0);
             otw_vm::win32::foreground::set_by_user(r.pid, hwnd);
+            self.press.begin(self.input.buttons, r.id, hwnd);
         }
         let id = list[index].id;
         if matches!(event, RawInput::Button { down: true, .. }) {
@@ -2082,40 +2085,20 @@ impl Desktop {
     /// down (bit 0 left, 1 right, 2 middle), the wheel turned `wheel`
     /// notches (away from the user) and `pan` to the right.
     fn pointer_now(&mut self, x: i32, y: i32, flags: u8, wheel: i32, pan: i32) -> bool {
-        let (width, height) = (self.width, self.height);
+        let (width, height, flags) = (self.width, self.height, flags & 7);
         let input = &mut self.input;
         let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
         let moved = (x, y) != input.pointer;
         input.pointer = (x, y);
         let held = input.buttons;
-        otw_vm::win32::keystate::held::buttons(flags & 7); // (whoever gets them, #2088)
+        otw_vm::win32::keystate::held::buttons(flags); // (whoever gets them, #2088)
         // (Ctrl and Shift held while the shell drags files decide what a
         // drop does, #517.)
         self.shell.set_modifiers(self.input.keyboard.mods);
-        // A program's DoDragDrop has the mouse (as Windows' drag loop has
-        // it captured): every move and button is its, wherever the
-        // pointer is, until the drop (#516).
-        if !self.shell_owns_screen() {
-            if let Some(id) = drag_program() {
-                if moved {
-                    self.to_program_id(id, RawInput::Move { x, y });
-                }
-                for (bit, number) in [(1u8, 0u8), (2, 1), (4, 2)] {
-                    if (flags ^ held) & bit != 0 {
-                        self.to_program_id(id, RawInput::Button { x, y, button: number, down: flags & bit != 0 });
-                    }
-                }
-                self.input.buttons = flags & 7;
-                return moved;
-            }
-        }
-        // A program's window dragged or sized: the move is its loop's
-        // (`drags`), and nothing of the shell's changes with it.
-        if moved && held != 0 && (flags & 7, wheel, pan) == (held, 0, 0) && !self.shell_owns_screen() {
-            if let Some(id) = drags::move_program() {
-                self.to_program_id(id, RawInput::Move { x, y });
-                return false;
-            }
+        // A program has the mouse (a drag, a button held on it, `drags`):
+        // nothing of the shell's changes with it.
+        if let Some(changed) = self.pointer_held(moved, flags, wheel, pan) {
+            return changed;
         }
         // A move needs a frame only if the shell changed (dragging,
         // hovering); otherwise only the pointer is drawn again.
@@ -2147,6 +2130,8 @@ impl Desktop {
             if now == before {
                 continue;
             }
+            // (One report, two presses: the first has the mouse, `holds`.)
+            self.input.buttons = held & !(bit - 1) | flags & (bit - 1);
             // A program's menu is open (TrackPopupMenu, its menu bar): the
             // click is its, wherever it is, as Windows' menu loop has the
             // mouse captured; one outside the menu closes it (a
@@ -2214,30 +2199,11 @@ impl Desktop {
         }
         // The middle button is the programs' (the shell has no use for it).
         if (flags ^ held) & 4 != 0 && self.has_programs() && !self.shell_owns_screen() && (self.program_pressed || self.over_program(x, y)) {
+            self.input.buttons = held & 4 | flags & 3;
             self.to_program(RawInput::Button { x, y, button: 2, down: flags & 4 != 0 });
         }
-        // The wheel: the program under the pointer's, else the shell's
-        // (its lists scroll).
-        for (notches, horizontal) in [(wheel, false), (pan, true)] {
-            if notches == 0 {
-                continue;
-            }
-            // (Alt+Tab's switcher, over the programs' windows too: on to
-            // the next window.)
-            if self.shell.switcher_drawn() {
-                changed |= !horizontal && self.shell.wheel(x, y, notches);
-            } else if !self.shell_owns_screen() && self.over_program(x, y) && !self.shell.top_window_at(x, y) {
-                // (The shell's windows on top of the programs', the
-                // picture viewer and the markup window, take it there.)
-                self.to_program(RawInput::Wheel { x, y, delta: notches * WHEEL_DELTA, horizontal });
-            } else if !horizontal {
-                changed |= self.shell.wheel(x, y, notches);
-            }
-        }
-        self.input.buttons = flags & 7;
-        if flags & 7 == 0 {
-            self.program_pressed = false;
-        }
+        changed |= self.wheel_turned(x, y, wheel, pan);
+        self.buttons_now(flags);
         self.tasks = tasks;
         changed
     }
