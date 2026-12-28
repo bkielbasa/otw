@@ -45,6 +45,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "HeapLock" | "HeapUnlock" => 1,
         "HeapWalk" => 2,
+        "HeapSummary" => 3,
         _ => return None,
     })
 }
@@ -54,6 +55,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     Some(match name {
         "HeapLock" | "HeapUnlock" => 1,
+        "HeapSummary" => {
+            if summary(ctx, memory, arg(2)).is_none() {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            1
+        }
         _ => {
             if arg(0) == 0 || arg(1) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
@@ -73,6 +80,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
     })
+}
+
+/// HeapSummary's HEAP_SUMMARY at `out`: its size, and the bytes the heap's
+/// blocks in use, its regions, its reservations and the most it may
+/// reserve take. None for a structure of another size (on Windows too
+/// ERROR_INVALID_PARAMETER: `kern2260.c`, section `misc`, #2260) or none
+/// (Windows faults).
+fn summary(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64) -> Option<()> {
+    let word = u64::from(memory.ptr_size());
+    if out == 0 || memory.read_u32_at(out)? != 5 * word as u32 {
+        return None;
+    }
+    let blocks = ctx.shared.borrow().heap.entries();
+    let allocated: u64 = blocks.iter().filter_map(|&(_, _, asked)| asked.map(u64::from)).sum();
+    let committed: u64 = blocks.iter().map(|&(_, length, _)| u64::from(length)).sum();
+    // (Nothing is reserved without being there, and nothing says what the
+    // most is but what there is.)
+    for (index, value) in [allocated.min(committed), committed, committed, committed].into_iter().enumerate() {
+        let at = out + word * (index as u64 + 1);
+        if word == 8 { memory.write_u64_at(at, value)? } else { memory.write_u32_at(at, value as u32)? }
+    }
+    Some(())
 }
 
 /// A PROCESS_HEAP_ENTRY: where it is, its size and overhead, its region,

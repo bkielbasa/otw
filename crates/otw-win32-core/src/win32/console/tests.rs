@@ -74,6 +74,30 @@ fn standard_output_writes_on_the_screen() {
     assert_eq!(memory.read_u32(OUT), Some(7), "processed, wrapping, terminal sequences");
 }
 
+/// `kern2260.c`'s `con` lines (#2260).
+#[test]
+fn the_input_wait_handle_is_signalled_while_input_waits() {
+    let windows = include_str!("../testdata/kern2260-windows.txt");
+    let kept = |line: String| assert!(windows.lines().any(|kept| kept == line), "{line}");
+    let (ctx, mut memory, console) = process();
+    let asked = |memory: &mut Sparse| {
+        ctx.shared.borrow_mut().last_error = 0xBEEF;
+        let handle = call(&ctx, memory, "GetConsoleInputWaitHandle", &[]);
+        (handle, format!("{} error {}", u32::from(handle != 0 && handle != u32::MAX), ctx.shared.borrow().last_error))
+    };
+    let (one, said) = asked(&mut memory);
+    let two = asked(&mut memory).0;
+    let kind = call(&ctx, &mut memory, "GetFileType", &[one]);
+    let wait = |memory: &mut Sparse| call(&ctx, memory, "WaitForSingleObject", &[one, 0]);
+    let empty = wait(&mut memory);
+    type_text(console, "a");
+    let (written, again) = (wait(&mut memory), wait(&mut memory));
+    assert_eq!(call(&ctx, &mut memory, "FlushConsoleInputBuffer", &[STD_INPUT]), 1);
+    kept(format!("con {said} same {} type {kind} empty {empty:X} written {written:X} again {again:X} flushed {:X}", u32::from(one == two), wait(&mut memory)));
+    assert_eq!(call(&ctx, &mut memory, "FreeConsole", &[]), 1);
+    kept(format!("con none {}", asked(&mut memory).1));
+}
+
 #[test]
 fn a_process_without_a_console_has_none() {
     let ctx = ApiContext::default();

@@ -1400,7 +1400,7 @@ fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome>
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "AllocConsole" | "FreeConsole" | "GetConsoleWindow" | "GetConsoleCP" | "GetConsoleOutputCP" | "OTW_ConHost" | "OTW_Cmd" => 0,
+        "AllocConsole" | "FreeConsole" | "GetConsoleWindow" | "GetConsoleInputWaitHandle" | "GetConsoleCP" | "GetConsoleOutputCP" | "OTW_ConHost" | "OTW_Cmd" => 0,
         "AttachConsole" | "SetConsoleCP" | "SetConsoleOutputCP" | "FlushConsoleInputBuffer" | "SetConsoleActiveScreenBuffer"
         | "SetConsoleTitleA" | "SetConsoleTitleW" | "GetLargestConsoleWindowSize" | "GetConsoleDisplayMode"
         | "GetConsoleSelectionInfo" | "GetNumberOfConsoleMouseButtons" | "VerifyConsoleIoHandle" | "ClosePseudoConsole"
@@ -1593,6 +1593,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 None => fail(ERROR_INVALID_HANDLE),
             }
         }
+        // The console's input, signalled while input waits; also without a
+        // console a handle, and the same one each time (`kern2260.c`,
+        // section `misc`, #2260).
+        "GetConsoleInputWaitHandle" => ok(u64::from(STD_HANDLES[0])),
         "GetConsoleWindow" => ok(with(|s| s.console_of(me).and_then(|c| s.consoles.get(&c)).map(|c| c.window).unwrap_or(0)) as u64),
         "GetConsoleProcessList" => {
             let pids = with(|s| s.console_of(me).map(|c| s.processes_of(c))).unwrap_or_default();

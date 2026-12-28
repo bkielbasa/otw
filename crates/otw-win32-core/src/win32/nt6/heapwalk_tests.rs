@@ -71,6 +71,35 @@ fn a_walk_gives_each_region_then_its_blocks_in_address_order() {
     assert_eq!(next(BLOCKS, (0x1004, 4)), Err(87));
 }
 
+/// HeapSummary against `kern2260.c`'s `heap` lines (#2260).
+#[test]
+fn heap_summary_tells_what_the_blocks_take() {
+    let windows = include_str!("../testdata/kern2260-windows.txt");
+    let kept = |line: String| assert!(windows.lines().any(|kept| kept == line), "{line}");
+    for (ctx, mut m) in [x64(), x86()] {
+        let out = 0x2000u64;
+        let word = m.ptr_size();
+        let summary = |m: &mut Sparse, heap: u64, flags: u64, size: u32| {
+            m.write_u32(out as u32, size).unwrap();
+            ctx.shared.borrow_mut().last_error = 0xBEEF;
+            let r = call(&ctx, m, "HeapSummary", &[heap, flags, out]);
+            let numbers: Vec<u64> = (1..5).map(|i| m.read_ptr(out as u32 + i * word).unwrap()).collect();
+            (format!("{r} error {}", last_error(&ctx)), numbers)
+        };
+        let (_, before) = summary(&mut m, 0x10_0000, 0, 5 * word);
+        ctx.shared.borrow().heap.alloc(0x1100).unwrap();
+        let (said, after) = summary(&mut m, 0x10_0000, 1, 5 * word);
+        kept(format!("heap flags 1: {said}"));
+        assert_eq!(after[0] - before[0], 0x1100, "allocated");
+        assert!(after[0] <= after[1] && after[1] <= after[2] && after[2] <= after[3], "{after:x?}");
+        kept(format!("heap null: {}", summary(&mut m, 0, 0, 5 * word).0));
+        // The size below and above the structure's own.
+        kept(format!("heap cb -40: {}", summary(&mut m, 0x10_0000, 0, 0).0));
+        kept(format!("heap cb 8: {}", summary(&mut m, 0x10_0000, 0, 5 * word + 8).0));
+        assert_eq!(call(&ctx, &mut m, "HeapSummary", &[0x10_0000, 0, 0]), 0);
+    }
+}
+
 fn walk(ctx: &ApiContext, m: &mut Sparse, entry: u64) -> (u64, u32, u64, u16) {
     ctx.shared.borrow_mut().last_error = 0;
     let r = call(ctx, m, "HeapWalk", &[0x10_0000, entry]);
