@@ -301,7 +301,12 @@ fn parse_float_text(text: &[u16]) -> (f64, usize) {
 
 /// Scan `input` by `fmt`, storing through pointers from `va`. Returns
 /// (fields assigned, units consumed), or None at end of input before any.
-pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool) -> (i32, usize) {
+///
+/// `sized` (`scanf_s`): each buffer's size in characters follows it, and
+/// text that does not fit ends the scan: what fitted is left behind an
+/// emptied first character, and the last answer is true (ENOMEM,
+/// testdata/crt2256-windows.txt).
+pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool, sized: bool) -> (i32, usize, bool) {
     // (The list and each place it points at whole: a 64-bit program's
     // may be above 4 GiB, #2247.)
     let slot = memory.ptr_size();
@@ -374,7 +379,7 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
         }
         if k >= input.len() && conversion != b'n' {
             if !any_input {
-                return (-1, k);
+                return (-1, k, false);
             }
             break;
         }
@@ -458,9 +463,19 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
                 any_input = true;
                 if !suppress {
                     let target = args.next(memory, slot);
-                    // The secure forms pass a buffer size after each buffer.
                     let is_wide = long || (wide && !matches!(size, 1 | 2));
-                    write_units(memory, target, &output_for(taken, is_wide), is_wide, conversion != b'c');
+                    let text = output_for(taken, is_wide);
+                    if sized {
+                        let room = args.next(memory, 4) as u32 as usize;
+                        if text.len() + usize::from(conversion != b'c') > room {
+                            if room > 0 {
+                                write_units(memory, target, &text[..room - 1], is_wide, false);
+                                write_units(memory, target, &[0], is_wide, false);
+                            }
+                            return (assigned, k, true);
+                        }
+                    }
+                    write_units(memory, target, &text, is_wide, conversion != b'c');
                     assigned += 1;
                 }
             }
@@ -473,7 +488,7 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
             _ => break,
         }
     }
-    (assigned, k)
+    (assigned, k, false)
 }
 
 /// iscntrl, isgraph and ispunct in the "C" locale.

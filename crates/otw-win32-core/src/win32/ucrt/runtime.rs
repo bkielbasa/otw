@@ -647,6 +647,8 @@ pub(crate) enum LocaleForm {
     Count,
     /// (stream, format, locale, ...)
     Stream,
+    /// One of the rest, with a locale or none (#2256).
+    Own(msvcrtio::Form),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -661,6 +663,7 @@ impl LocalePrintf {
     /// The arguments up to and including the locale.
     pub(crate) fn fixed(self) -> usize {
         match self.form {
+            LocaleForm::Own(form) => form.fixed(),
             LocaleForm::Count => 2,
             LocaleForm::Buffer | LocaleForm::Stream => 3,
             LocaleForm::Counted | LocaleForm::Secure => 4,
@@ -670,15 +673,16 @@ impl LocalePrintf {
 }
 
 /// MSVCRT.DLL's `_l` printf functions (the UCRT has none: its headers
-/// pass the locale to `__stdio_common_v*printf`).
+/// pass the locale to `__stdio_common_v*printf`), and the rest of its
+/// printf and scanf functions (`msvcrtio`).
 pub(crate) fn locale_printf(name: &str) -> Option<LocalePrintf> {
     use LocaleForm::*;
     let f = |wide, form, variadic| Some(LocalePrintf { wide, form, variadic });
     match name {
         "_sprintf_l" => f(false, Buffer, true),
         "_vsprintf_l" => f(false, Buffer, false),
-        "_snprintf_l" | "_snprintf_c_l" => f(false, Counted, true),
-        "_vsnprintf_l" | "_vsnprintf_c_l" => f(false, Counted, false),
+        "_snprintf_l" => f(false, Counted, true),
+        "_vsnprintf_l" => f(false, Counted, false),
         "_sprintf_s_l" => f(false, Secure, true),
         "_vsprintf_s_l" => f(false, Secure, false),
         "_snprintf_s_l" => f(false, SecureMost, true),
@@ -689,8 +693,8 @@ pub(crate) fn locale_printf(name: &str) -> Option<LocalePrintf> {
         "_vfprintf_l" => f(false, Stream, false),
         // (MSVCRT's `_vswprintf_l` takes no count.)
         "_vswprintf_l" => f(true, Buffer, false),
-        "_snwprintf_l" | "_swprintf_c_l" => f(true, Counted, true),
-        "_vsnwprintf_l" | "_vswprintf_c_l" => f(true, Counted, false),
+        "_snwprintf_l" => f(true, Counted, true),
+        "_vsnwprintf_l" => f(true, Counted, false),
         "_swprintf_s_l" => f(true, Secure, true),
         "_vswprintf_s_l" => f(true, Secure, false),
         "_snwprintf_s_l" => f(true, SecureMost, true),
@@ -699,7 +703,7 @@ pub(crate) fn locale_printf(name: &str) -> Option<LocalePrintf> {
         "_vscwprintf_l" => f(true, Count, false),
         "_fwprintf_l" => f(true, Stream, true),
         "_vfwprintf_l" => f(true, Stream, false),
-        _ => None,
+        _ => msvcrtio::form(name),
     }
 }
 
@@ -718,6 +722,7 @@ pub(crate) fn locale_printf_call(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     let locale = |at: usize| if f.wide { arg(at) } else { 0 };
     let w = |narrow: &'static str, wide: &'static str| if f.wide { wide } else { narrow };
     let (function, args): (&str, Vec<u64>) = match f.form {
+        LocaleForm::Own(form) => return Some(msvcrtio::msvcrt_call(ctx, memory, form, fixed, list)),
         LocaleForm::Buffer => (
             w("__stdio_common_vsprintf", "__stdio_common_vswprintf"),
             vec![options | LEGACY_TERMINATION, arg(0), i32::MAX as u64, arg(1), locale(2), list],

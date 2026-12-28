@@ -1835,7 +1835,11 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 input.truncate(arg(2) as usize);
             }
             let fmt = read_format(memory, arg(3), wide);
-            let (assigned, _) = scan(memory, &input, &fmt, arg(5), wide);
+            // (_CRT_INTERNAL_SCANF_SECURECRT is 1.)
+            let (assigned, _, full) = scan(memory, &input, &fmt, arg(5), wide, arg(0) & 1 != 0);
+            if full {
+                set_errno(ctx, memory, ENOMEM);
+            }
             signed(assigned as i64)
         }
         "__stdio_common_vfscanf" | "__stdio_common_vfwscanf" => {
@@ -1845,7 +1849,10 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let rest = stream_read(ctx, memory, arg(1), 1 << 20);
             let input: Vec<u16> = rest.iter().map(|&b| b as u16).collect();
             let fmt = read_format(memory, arg(2), wide);
-            let (assigned, used) = scan(memory, &input, &fmt, arg(4), wide);
+            let (assigned, used, full) = scan(memory, &input, &fmt, arg(4), wide, arg(0) & 1 != 0);
+            if full {
+                set_errno(ctx, memory, ENOMEM);
+            }
             let unused = (rest.len() - used.min(rest.len())) as i64;
             if let Some(Fd::File(handle)) = fd_of(ctx, stream_state.fd) {
                 crt::seek_file(ctx, handle, -unused, 1);

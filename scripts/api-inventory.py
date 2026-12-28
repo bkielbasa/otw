@@ -338,6 +338,10 @@ FAMILIES = [
     ('ucrt/process.rs', 'form', 'ucrtbase msvcrt', re.compile(r'_w?(?:exec|spawn)[lv]p?e?')),
     ('ucrt/stat.rs', 'kind', 'ucrtbase msvcrt', re.compile(
         r'(?:_w?find(?:first|next)|_[wf]?stat)(?:32|64|32i64|64i32)|_[wf]?utime(?:32|64)')),
+    # MSVCRT's printf and scanf functions with a form, a locale or both.
+    ('ucrt/msvcrtio.rs', 'form', 'msvcrt', re.compile(
+        r'_v?(?:[fs]?w?printf|sn?printf|snwprintf|sc?w?printf|cw?printf)_[spc](?:_l)?|_v?[fc]?w?printf_l|_v?cw?printf'
+        r'|v?(?:f?w?|sw?)printf_s|(?:[fs]?w?)scanf_s|_(?:[fs]?w?|snw?)scanf(?:_s)?_l|_snw?scanf(?:_s)?')),
     # The 32-bit runtimes' maths helpers for SSE2 code.
     ('ucrt/x86.rs', 'sse2_helper', 'ucrtbase msvcrt', re.compile(
         r'_libm_sse2_(?:acos|asin|atan|cos|exp|log|log10|pow|sin|sqrt|tan)_precise')),

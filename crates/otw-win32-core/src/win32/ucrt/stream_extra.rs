@@ -142,6 +142,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 let file = answer(ctx, memory, "fopen", &[name, u64::from(mode)]);
                 let _ = memory.write_ptr_at(arg(0), file);
                 if file != 0 {
+                    // (`_rmtmp` deletes them.)
+                    let path = cstr(memory, name);
+                    state(ctx, |s| s.temporary.push((file, path)));
                     0
                 } else {
                     let block = errno_block(ctx, memory);

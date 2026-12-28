@@ -195,6 +195,12 @@ mod textfill;
 mod timemore;
 #[cfg(test)]
 mod crt2256_tests;
+// MSVCRT's printf and scanf functions by their parts, and more of the
+// streams' (#2256, #2257).
+pub(crate) mod msvcrtio;
+mod stream_forms;
+#[cfg(test)]
+mod msvcrtio_tests;
 
 /// [`arg_count`] of what programs import that OTW still lacked (#2256,
 /// #2257).
@@ -209,6 +215,8 @@ fn imported_arg_count(name: &str) -> Option<usize> {
         .or_else(|| textfill::arg_count(name))
         .or_else(|| timemore::arg_count(name))
         .or_else(|| locale_forms::arg_count(name))
+        .or_else(|| msvcrtio::arg_count(name))
+        .or_else(|| stream_forms::arg_count(name))
 }
 
 /// [`call`] of the same.
@@ -223,6 +231,8 @@ fn imported_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: 
         .or_else(|| textfill::call(ctx, memory, name, a))
         .or_else(|| timemore::call(ctx, memory, name, a))
         .or_else(|| locale_forms::call(ctx, memory, name, a))
+        .or_else(|| msvcrtio::call(ctx, memory, name, a))
+        .or_else(|| stream_forms::call(ctx, memory, name, a))
 }
 
 /// [`arg_count`] of the functions #2480 added.
@@ -353,6 +363,7 @@ fn trace_printf() -> bool {
 const EINVAL: u32 = 22;
 const ERANGE: u32 = 34;
 const ENOENT: u32 = 2;
+const ENOMEM: u32 = 12;
 const EACCES: u32 = 13;
 const EBADF: u32 = 9;
 const STRUNCATE: u32 = 80;
@@ -456,6 +467,8 @@ pub struct State {
     /// many names `tmpnam` and `_tempnam` gave.
     fp_words: HashMap<u32, fpenv::Words>,
     temp_names: u32,
+    /// The streams `tmpfile` made and their files, for `_rmtmp` (#2256).
+    temporary: Vec<(u64, Vec<u8>)>,
 }
 
 /// The maths functions and how many arguments each takes: their

@@ -61,7 +61,9 @@ fn stream_of(name: &str, a: &[u64]) -> Option<Of> {
         | "__stdio_common_vfprintf_s" | "__stdio_common_vfwprintf" | "__stdio_common_vfwprintf_s" | "__stdio_common_vfscanf"
         | "__stdio_common_vfwscanf" => file(1),
         "fgets" | "fgetws" | "freopen" | "_wfreopen" => file(2),
-        "fread" | "fwrite" | "freopen_s" => file(3),
+        "fread" | "fwrite" | "freopen_s" | "_wfreopen_s" => file(3),
+        "__stdio_common_vfprintf_p" | "__stdio_common_vfwprintf_p" => file(1),
+        "gets" | "_getws" | "_getws_s" => Some(Of::Standard(0)),
         "fread_s" => file(4),
         "getchar" | "_fgetchar" | "getwchar" | "_fgetwchar" | "gets_s" => Some(Of::Standard(0)),
         "putchar" | "_fputchar" | "putwchar" | "_fputwchar" | "puts" | "_putws" => Some(Of::Standard(1)),

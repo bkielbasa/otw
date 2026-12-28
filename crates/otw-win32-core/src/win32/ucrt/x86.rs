@@ -125,7 +125,10 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         "_ecvt_s" | "_fcvt_s" => ("iidiii", Int),
         "_gcvt" => ("dii", Int),
         "_gcvt_s" => ("iidi", Int),
-        "__stdio_common_vfprintf_p" => ("qiiii", Int),
+        "__stdio_common_vfprintf_p" | "__stdio_common_vfwprintf_p" => ("qiiii", Int),
+        "__conio_common_vcprintf" | "__conio_common_vcprintf_s" | "__conio_common_vcprintf_p" | "__conio_common_vcwprintf"
+        | "__conio_common_vcwprintf_s" | "__conio_common_vcwprintf_p" => ("qiii", Int),
+        "_fseeki64_nolock" => ("iqi", Int),
         "llabs" => ("q", Int),
         "lldiv" | "imaxdiv" => ("iqq", Int),
         // The options (`_CRT_INTERNAL_*`, an unsigned __int64) first.

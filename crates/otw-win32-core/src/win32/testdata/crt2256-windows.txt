@@ -280,6 +280,59 @@ xu,nu _strftime_l(buf, Z(8), "%Y", NULL, locc) => ret=0 errno=22 invalid=1 buf=0
 xu,nu _timespec64_get(buf, 0) => ret=0
 xu,nu _timespec64_get(big, 1) => ret=1
 xu,nu _timespec32_get(big, 1) => ret=1
+xm,nm sprintf_s(buf, Z(3), "%d-%s", 42, "ab") => ret=-1 errno=34 buf=003200
+xm,nm sprintf_s(NULL, Z(3), "a") => ret=-1 errno=22
+xm,nm sprintf_s(buf, Z(0), "a") => ret=-1 errno=22
+xm,nm sprintf_s(buf, Z(8), NULL) => ret=-1 errno=22
+xm,nm vsprintf_s(buf, Z(2), "%d", va_n) => ret=-1 errno=34 buf=0000
+xm,nm swprintf_s(wbuf, Z(3), L"%d-%s", 42, L"ab") => ret=-1 errno=34 wbuf=0000,0032,0000
+xm,nm _snprintf_s(buf, Z(8), Z(3), "%s", "abcdef") => ret=-1 errno=34 buf=61626300
+xm,nm _snprintf_s(buf, Z(3), Z(9), "%s", "abcdef") => ret=-1 errno=34 buf=006200
+xm,nm _snprintf_s(buf, Z(3), Z(-1), "%s", "abcdef") => ret=-1 errno=34 buf=616200
+xm,nm _snprintf_s(buf, Z(8), Z(6), "%s", "abcdef") => ret=6 buf=61626364656600
+xm,nm _snprintf_s(NULL, Z(0), Z(0), "%s", "a") => ret=0
+xm,nm _vsnprintf_s(buf, Z(8), Z(1), "%d", va_n) => ret=-1 errno=34 buf=3400
+xm,nm _snwprintf_s(wbuf, Z(8), Z(3), L"%s", L"abcdef") => ret=-1 wbuf=0061,0062,0063,0000
+xm,nm _snwprintf_s(wbuf, Z(3), Z(-1), L"%s", L"abcdef") => ret=-1 wbuf=0061,0062,0000
+xm,nm _snprintf_c(buf, Z(8), "%s", "abc") => ret=3 buf=61626300
+xm,nm _snprintf_c(buf, Z(3), "%s", "abc") => ret=-1 errno=34 buf=006263
+xm,nm _snprintf_c(buf, Z(2), "%s", "abc") => ret=-1 errno=34 buf=0062
+xm,nm _vsnprintf_c(buf, Z(8), "%d", va_n) => ret=2 buf=343200
+xm,nm _swprintf_c(wbuf, Z(8), L"%s", L"abc") => ret=3 wbuf=0061,0062,0063,0000
+xm,nm _swprintf_c(wbuf, Z(3), L"%s", L"abc") => ret=-1 errno=34 wbuf=0000,0062,0063
+xm,nm _vsprintf_p(buf, Z(8), "%2$d-%1$d", va_n) => ret=4 buf=372d343200
+xm,nm _printf_l("", locc) => ret=0
+xm,nm printf_s("") => ret=0
+xm,nm printf_s(NULL) => ret=-1 errno=22
+xm,nm fprintf_s(fs, "%d-%s", 42, "ab") => ret=5 file=34322d6162
+xm,nm fwprintf_s(fs, L"%d-%s", 42, L"ab") => ret=5 file=34322d6162
+xm,nm vfprintf_s(fs, "%d", va_n) => ret=2 file=3432
+xm,nm _fprintf_p(fs, "%2$d-%1$d", 1, 2) => ret=3 file=322d31
+xm,nm _cprintf("") => ret=0
+xm,nm sscanf_s("ab 12", "%s %d", buf, 8, ip) => ret=2 buf=616200 ip=12
+xm,nm sscanf_s("abcdef 12", "%s %d", buf, 4, ip) => ret=0 errno=12 buf=006263
+xm,nm sscanf_s("abc 12", "%s %d", buf, 4, ip) => ret=2 buf=61626300 ip=12
+xm,nm sscanf_s("abc 12", "%s %d", buf, 3, ip) => ret=0 errno=12 buf=0062
+xm,nm sscanf_s("xy", "%2c", buf, 1) => ret=0 errno=12 buf=00
+xm,nm sscanf_s("12", "%d", ip) => ret=1 ip=12
+xm,nm sscanf_s("ab12", "%[a-z]%d", buf, 8, ip) => ret=2 buf=616200 ip=12
+xm,nm swscanf_s(L"ab 12", L"%s %d", wbuf, 8, ip) => ret=2 wbuf=0061,0062,0000 ip=12
+xm,nm swscanf_s(L"abcdef 12", L"%s %d", wbuf, 4, ip) => ret=0 errno=12 wbuf=0000,0062,0063
+xm,nm _snscanf("1234", Z(2), "%d", ip) => ret=1 ip=12
+xm,nm _snscanf_s("ab 1234", Z(4), "%s %d", buf, 8, ip) => ret=2 buf=616200 ip=1
+xm,nm _snwscanf(L"1234", Z(2), L"%d", ip) => ret=1 ip=12
+xm,nm _sscanf_l("12", "%d", locc, ip) => ret=1 ip=12
+xm,nm _sscanf_s_l("ab 12", "%s %d", locc, buf, 8, ip) => ret=2 buf=616200 ip=12
+xm,nm _swscanf_l(L"12", L"%d", locc, ip) => ret=1 ip=12
+xm,nm _wfreopen_s(pp, NULL, L"r", fs) => ret=22 errno=22 pp=NULL
+xu,nu _wfreopen_s(pp, NULL, L"r", fs) => ret=9 errno=9 pp=NULL
+xu,nu _fseek_nolock(fs, 0, 0) => ret=0
+xu,nu _ftell_nolock(fs) => ret=0
+xu,nu _ftelli64_nolock(fs) => ret=0
+xu,nu _fseeki64_nolock(fs, Q(0), 0) => ret=0
+xu _fputwc_nolock(65, fs) => ret=65
+xu,nu _fgetwc_nolock(fs) => ret=65535
+xu,nu _ungetwc_nolock(65, fs) => ret=65
 #
 # class DLL NAME OF count= hash=: how many characters (0 to 255 for the
 # narrow and the _ismbb functions, else 0 to 65535) NAME answers other
