@@ -22,9 +22,15 @@ programs (Firefox) check it before they believe they are the default.
 `otw-win32-core`'s `win32::assoc_defaults` is the one place that answers:
 
 1. the user's choice (above), when its class still has a program;
-2. the class of the extension or the scheme, `HKCU\Software\Classes` over
-   `HKLM\SOFTWARE\Classes`;
+2. for a kind of file, the class of its extension, `HKCU\Software\Classes`
+   over `HKLM\SOFTWARE\Classes`, else a class its `OpenWithProgids` names;
+   for a kind of link that has a class, the class the one registered
+   application names for it, else its own (with its `URL Protocol`);
 3. nothing: the Open with picker asks.
+
+A class that only `OpenWithProgids` names does not take a kind that opens
+without a class: one `WIN.INI` pairs with a program (`.txt` with Notepad),
+or a picture, which the shell's viewer shows.
 
 The candidates the picker and Settings offer for a kind come from
 `RegisteredApplications` (each application's `Capabilities\FileAssociations`
@@ -34,7 +40,8 @@ the link but no class gets a class in the user's classes when it is
 chosen), and, for a file, `Applications\x.exe` and the programs installed.
 
 `ShellExecute`, the Run box and a double click on a file open through
-`win32::assoc`, which `assoc_defaults::current` follows.
+`win32::assoc`, which asks `assoc_defaults::opening_class` (#2461), as
+`assoc_defaults::current` does.
 
 ## The Open with picker
 
@@ -43,6 +50,10 @@ chosen), and, for a file, `Applications\x.exe` and the programs installed.
 - when a file or link is opened that nothing opens (a double click, the Run
   box, a program's `ShellExecute`, a notification's link);
 - by "Open with", "Choose another program..." on a file in a folder window;
+- by `OpenWith.exe FILE` (#2463), the command `AssocQueryString` names for
+  a kind nothing opens: OTW's own program in `System32` and `SysWOW64`
+  (`win32::openwith`), which waits while the picker is up and exits with 0
+  when a program was chosen, else 1;
 - by `rundll32 shell32.dll,OpenAs_RunDLL FILE` and `SHOpenWithDialog`;
 - by "Choose another program..." in Settings' Default apps.
 
