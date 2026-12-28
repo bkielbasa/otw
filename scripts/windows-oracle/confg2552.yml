@@ -1,0 +1,39 @@
+name: confg2552
+on:
+  push:
+    branches: [ci-2552]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: The foreground of a program started from a console (#2552)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT confg2552.c user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /Feconfg2552w.exe confg2552.c user32.lib /link /subsystem:windows /entry:mainCRTStartup
+          if ($LASTEXITCODE) { exit 1 }
+          # The console host itself shows consoles, not Windows Terminal.
+          reg add "HKCU\Console\%%Startup" /v DelegationConsole /t REG_SZ /d "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}" /f
+          reg add "HKCU\Console\%%Startup" /v DelegationTerminal /t REG_SZ /d "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}" /f
+          cmd /c "confg2552.exe > out\confg2552.txt 2>&1"
+          Write-Host "confg2552.exe exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: confg2552-${{ matrix.os }}
+          path: scripts/windows-oracle/out
