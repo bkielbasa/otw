@@ -38,6 +38,9 @@ struct Region {
 pub struct State {
     regions: BTreeMap<u32, Region>,
     high: BTreeMap<u64, HighRegion>,
+    /// The high reservations that are copy-on-write views of files
+    /// (#2525, `high_views`).
+    high_views: std::collections::BTreeSet<u64>,
     /// Bytes of high reservations mirrored at their low halves past their
     /// windows (`commit_high`, at most EXTRA_ALIAS_LIMIT).
     extra_alias: u64,
@@ -76,6 +79,8 @@ pub mod images;
 pub mod mapped_name;
 
 pub mod spans;
+
+pub mod high_views;
 
 mod high_pieces;
 pub use high_pieces::decommit_high;
@@ -830,6 +835,10 @@ pub fn query_high(ctx: &ApiContext, address: u64) -> Option<[u64; 7]> {
     let base = find_high(&shared.vmem, address)?;
     let region = &shared.vmem.high[&base];
     let page = address & !(PAGE as u64 - 1);
+    if shared.vmem.high_views.contains(&base) {
+        // (A view: committed whole, #2525.)
+        return Some([page, base, u64::from(region.protect), base + region.size - page, MEM_COMMIT as u64, u64::from(region.protect), views::MEM_MAPPED as u64]);
+    }
     let (size, state, protect) = match region.run_at(base, page) {
         // (Adjacent pieces form one committed run, up to where one was
         // decommitted.)

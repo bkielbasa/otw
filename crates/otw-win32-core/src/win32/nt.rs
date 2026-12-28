@@ -56,6 +56,9 @@ mod create_file2_tests;
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]
+mod high_view_tests;
+
+#[cfg(test)]
 mod va_tests;
 #[cfg(test)]
 mod alloc_high_tests;
@@ -2398,7 +2401,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // Decommitting leaves the pages mapped (no code may run there
             // any more); releasing unmaps them.
             // MEM_RELEASE takes the whole reservation, with no size (#1995).
-            if p(2) & 0x8000 != 0 && arg(1) != 0 {
+            // (A view is neither decommitted nor released, #2525.)
+            if p(2) & 0x8000 != 0 && arg(1) != 0 || vmem::high_views::refuses_free(ctx, arg(0), p(2)) {
                 set_error(ctx, 87);
                 return ok(0);
             }

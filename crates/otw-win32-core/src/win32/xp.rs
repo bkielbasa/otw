@@ -412,12 +412,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some((file, size)) = ctx.shared.borrow().file_mappings.get(&args[0]).copied() else {
                 return ok(0);
             };
-            // A 64-bit program's address above 4 GiB: the views are placed
-            // below it, never at its low half (#2028).
-            let Ok(wanted) = u32::try_from(wanted) else {
-                ctx.shared.borrow_mut().last_error = crate::win32::mapped_file::ERROR_INVALID_ADDRESS;
-                return ok(0);
-            };
             // A view the handle has not the rights for, or the mapping's
             // protection does not allow (#1368: `sync::access`).
             let protect = {
@@ -433,11 +427,23 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // The offset and the address on the 64 KiB allocation
             // granularity, else ERROR_MAPPED_ALIGNMENT (`view1409.c`).
             let granularity = crate::win32::vmem::ALLOCATION_GRANULARITY;
-            if offset % granularity != 0 || wanted % granularity != 0 {
+            if offset % granularity != 0 || wanted % u64::from(granularity) != 0 {
                 ctx.shared.borrow_mut().last_error = ERROR_MAPPED_ALIGNMENT;
                 return ok(0);
             }
             let length = if args[4] != 0 { args[4] } else { size.saturating_sub(offset) };
+            // A 64-bit program's address above 4 GiB: a copy-on-write view
+            // is there (#2525), another refused, never put at its low half
+            // (#2028).
+            let Ok(wanted) = u32::try_from(wanted) else {
+                return match crate::win32::vmem::high_views::map(ctx, memory, args[0], protect, u64::from(offset), length, wanted) {
+                    Ok(view) => Some(ApiOutcome::wide(view, count)),
+                    Err(code) => {
+                        ctx.shared.borrow_mut().last_error = code;
+                        ok(0)
+                    }
+                };
+            };
             // Every view, of a file, of the paging file or of an image, in
             // 32- and 64-bit programs alike, is an allocation of its own on
             // 64 KiB, its pages its own (#1409; the .NET runtime refuses an

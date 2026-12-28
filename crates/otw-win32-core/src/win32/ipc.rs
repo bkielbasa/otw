@@ -1836,6 +1836,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             ok(view as u64)
         }
         "UnmapViewOfFile" | "UnmapViewOfFileEx" => {
+            // (A copy-on-write view above 4 GiB, #2525.)
+            if crate::win32::vmem::high_views::unmap(ctx, memory, arg(0)) {
+                return ok(1);
+            }
             // Any address in the view unmaps it (`view1409.c`).
             let view = crate::win32::vmem::views::base_of(ctx, p(0)).unwrap_or(p(0));
             let removed = ctx.shared.borrow_mut().ipc.reserved_views.remove(&view);
