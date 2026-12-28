@@ -111,8 +111,9 @@ struct Queued {
 pub struct Apcs {
     timers: HashMap<TimerKey, TimerApc>,
     queued: VecDeque<Queued>,
-    /// Threads whose alertable wait ended for calls to make on its way out.
-    alerted: HashSet<u32>,
+    /// Threads whose alertable wait ended for calls to make on its way out,
+    /// and the last error the call sets after them, if it does.
+    alerted: HashMap<u32, Option<u32>>,
     /// The waits whose calls a thread is making, innermost last (a routine
     /// may wait alertably itself).
     delivering: HashMap<u32, Vec<Delivery>>,
@@ -132,6 +133,8 @@ struct Delivery {
     sp: u64,
     /// The registers its caller gets back.
     back: Back,
+    /// The last error the call sets once they are made (#2493).
+    error: Option<u32>,
 }
 
 /// How a wait returns to its caller.
@@ -330,8 +333,19 @@ pub fn run_due(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) -> b
 /// made on the way out of it ([`deliver`]) where the runner can say where
 /// the thread is, else from here.
 pub fn alerted(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
+    alert_ended(ctx, memory, thread, None);
+}
+
+/// `alerted`, for a call that sets the last error to `error` as its wait
+/// returned (GetOverlappedResultEx, #2493): after the calls, whatever they
+/// left there. (Made from here, they are made before the caller sets it.)
+pub fn alerted_with_error(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, error: u32) {
+    alert_ended(ctx, memory, thread, Some(error));
+}
+
+fn alert_ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, error: Option<u32>) {
     if ctx.builtin_proc(APC_RETURN) != 0 && own_code::start(memory).is_some() {
-        ctx.shared.borrow_mut().sync.apcs.alerted.insert(thread);
+        ctx.shared.borrow_mut().sync.apcs.alerted.insert(thread, error);
     } else {
         run_due(ctx, memory, thread);
     }
@@ -343,17 +357,26 @@ pub fn alerted(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
 pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, outcome: &ApiOutcome) {
     let thread = memory.current_thread();
     let alerted = ctx.shared.borrow_mut().sync.apcs.alerted.remove(&thread);
-    if !alerted {
+    let Some(error) = alerted else {
         return;
-    }
+    };
     let value = outcome.wide.unwrap_or(u64::from(outcome.value));
     let Some((sp, back)) = way_back(memory, value, outcome.arg_count) else {
         run_due(ctx, memory, thread);
+        set_error(ctx, memory, error);
         return;
     };
     let now = ctx.shared.borrow().ticks();
-    ctx.shared.borrow_mut().sync.apcs.delivering.entry(thread).or_default().push(Delivery { now, sp, back });
+    ctx.shared.borrow_mut().sync.apcs.delivering.entry(thread).or_default().push(Delivery { now, sp, back, error });
     next_call(ctx, memory, thread);
+}
+
+/// The running thread's last error becomes `error`, if there is one.
+fn set_error(ctx: &ApiContext, memory: &mut dyn GuestMemory, error: Option<u32>) {
+    if let Some(error) = error {
+        let x64 = memory.ptr_size() == 8;
+        ctx.set_thread_error(memory, x64, error);
+    }
 }
 
 /// `OTW_ApcReturn()`: a routine made on the way out of a wait returned.
@@ -422,6 +445,7 @@ fn next_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
         }
         delivery
     };
+    set_error(ctx, memory, delivery.as_ref().and_then(|d| d.error));
     match delivery.map(|d| d.back) {
         Some(Back::Full(full)) => memory.request_resume_full(full),
         Some(Back::Narrow(resume)) => memory.request_resume(resume),

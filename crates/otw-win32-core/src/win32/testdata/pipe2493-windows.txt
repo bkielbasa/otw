@@ -1,0 +1,63 @@
+# What scripts/windows-oracle/pipe2493.c printed on Windows Server 2025 (x64
+# build), GitHub Actions run 52359694899 (2026-12-28); Server 2022 and the
+# x86 build printed the same, line for line. OTW's own measurement, a
+# selection (scripts/windows-oracle/notes/pipe2493.md, which explains the
+# lines). Replayed by ipc/alertable_tests.rs.
+p x 0 a0 q1: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 1
+p x 0 a1 q0: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 0
+p x 0 a1 q1: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 1
+p x 0 a1 q3: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 3
+p x 0 a1 qf: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 1
+p x 0 a1 qb: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 1
+p x 50 a0 q0: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 0
+p x 50 a0 q1: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 1
+p x 50 a0 q3: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 3
+p x 50 a0 qa: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 0
+p x 50 a1 q0: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 0
+p x 50 a1 q1: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+p x 50 a1 q3: ret 0 gle 192 count dead ran 3 status 103 again 0 996 after 0
+p x 50 a1 qf: ret 0 gle 192 count dead ran 1 status 0 again 1 0 after 0
+p x 50 a1 qa: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 0
+p x 50 a1 qb: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+p x inf a0 q0: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+p x inf a0 q1: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+p x inf a0 qf: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+p x inf a1 q0: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+p x inf a1 q1: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+p x inf a1 q3: ret 0 gle 192 count dead ran 3 status 103 again 0 996 after 0
+p x inf a1 qf: ret 0 gle 192 count dead ran 1 status 0 again 1 0 after 0
+p x inf a1 qa: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+p x inf a1 qb: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+n x 50 a0 q1: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 1
+n x 50 a1 q1: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+n x inf a0 q1: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+n x inf a1 q0: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+n x inf a1 q1: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+d x 0 a1 q0: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+d x 0 a1 q1: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+d x 50 a0 q1: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+d x 50 a1 q0: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+d x 50 a1 q1: ret 0 gle 192 count dead ran 1 status 0 again 1 0 after 0
+d x 50 a1 qa: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+d x inf a0 q1: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+d x inf a1 q1: ret 0 gle 192 count dead ran 1 status 0 again 1 0 after 0
+d x inf a1 q3: ret 0 gle 192 count dead ran 3 status 0 again 1 0 after 0
+e x 0 a1 q1: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 1
+e x 50 a0 q1: ret 1 gle 997 count 0 ran 0 status 103 again 0 996 after 1
+e x 50 a1 q0: ret 1 gle 997 count 0 ran 0 status 103 again 0 996 after 0
+e x 50 a1 q1: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+e x 50 a1 qf: ret 0 gle 192 count dead ran 1 status 0 again 1 0 after 0
+e x inf a0 q1: ret 1 gle 997 count 0 ran 0 status 103 again 0 996 after 1
+e x inf a1 qa: ret 1 gle 997 count 0 ran 0 status 103 again 0 996 after 0
+e x inf a1 q1: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+p x inf a0 qw: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+p x 5000 a0 qw: ret 0 gle 258 count dead ran 0 status 103 again 0 996 after 1
+p x inf a1 qw: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+p x 5000 a1 qw: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+n x inf a1 qw: ret 0 gle 192 count dead ran 1 status 103 again 0 996 after 0
+p o 0 a0 q1: ret 0 gle 996 count dead ran 0 status 103 again 0 996 after 1
+p o inf a0 q0: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 0
+p o inf a0 q1: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+d o inf a0 q1: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1
+e o inf a0 q1: ret 1 gle 997 count 0 ran 0 status 103 again 0 996 after 1
+p o inf a0 qw: ret 1 gle 0 count 5 ran 0 status 0 again 1 0 after 1

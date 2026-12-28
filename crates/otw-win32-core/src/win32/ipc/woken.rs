@@ -85,13 +85,18 @@ fn parked() -> std::sync::MutexGuard<'static, Vec<Parked>> {
 /// for `ms` at most (u32::MAX: no limit). True when it came off (the call
 /// is made again when it next runs); false when it cannot.
 pub(super) fn off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, until: Until, ms: u32) -> bool {
+    off_cpu_as(ctx, memory, until, ms, false)
+}
+
+/// `off_cpu`; an `alertable` wait ends for the thread's APCs too (#2493).
+pub(super) fn off_cpu_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, until: Until, ms: u32, alertable: bool) -> bool {
     let (pid, thread) = (pid(ctx), memory.current_thread());
     {
         let mut p = parked();
         p.retain(|x| (x.pid, x.thread) != (pid, thread) && (!x.known || crate::win32::tid::alive(x.thread)));
         p.push(Parked { pid, thread, known: crate::win32::tid::alive(thread), until });
     }
-    if sync::off_cpu_for_pipe(ctx, memory, ms) {
+    if sync::off_cpu_for_pipe_as(ctx, memory, ms, alertable) {
         #[cfg(test)]
         OFF.with(|o| o.set(o.get() + 1));
         return true;
@@ -291,9 +296,14 @@ pub(super) fn result_wait(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str
 /// The operation at `overlapped` is over (or its event set): its timed
 /// wait is forgotten. Its count, read at `high`.
 pub(super) fn result_done(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64, high: u64) -> u32 {
+    result_over(ctx, memory, overlapped);
+    memory.read_ptr_at(high).unwrap_or(0) as u32
+}
+
+/// The calling thread's timed wait for `overlapped` is over: forgotten.
+pub(super) fn result_over(ctx: &ApiContext, memory: &dyn GuestMemory, overlapped: u64) {
     let key = (pid(ctx), memory.current_thread(), overlapped);
     result_waits().retain(|(k, _)| *k != key);
-    memory.read_ptr_at(high).unwrap_or(0) as u32
 }
 
 #[cfg(test)]
@@ -316,6 +326,22 @@ pub(super) fn offs() -> u32 {
 #[cfg(test)]
 pub(super) fn heres() -> u32 {
     HERE.with(|h| h.get())
+}
+
+/// The time of every GetOverlappedResultEx of this process is over (for a
+/// test, which waits for no clock).
+#[cfg(test)]
+pub(super) fn time_over(ctx: &ApiContext) {
+    let (pid, now) = (pid(ctx), std::time::Instant::now());
+    result_waits().iter_mut().filter(|(key, _)| key.0 == pid).for_each(|(_, end)| *end = now);
+}
+
+/// How many timed GetOverlappedResultEx waits this process has under way
+/// (a test's look).
+#[cfg(test)]
+pub(super) fn timed(ctx: &ApiContext) -> usize {
+    let pid = pid(ctx);
+    result_waits().iter().filter(|(key, _)| key.0 == pid).count()
 }
 
 /// Whether thread `thread` of `pid` is noted as waiting off the CPU (a

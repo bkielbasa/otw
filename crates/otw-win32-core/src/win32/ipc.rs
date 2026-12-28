@@ -1279,6 +1279,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let (internal, high, event_at) = overlapped_fields(memory, arg(1));
             loop {
                 let (since, sockets) = (kobj::generation(), kobj::socket_generation()); // (Before the look, #2231.)
+                if let Some(code) = alertable::ended(ctx, memory, name, a) {
+                    return fail(code, 0); // (Its thread's APCs, #2493.)
+                }
                 // (A socket's receive under way ends in its leaf's poll,
                 // #1517.)
                 let leaf = !pipe && crate::win32::dlls::registry::io_pending(ctx, p(0), arg(1));
@@ -1356,17 +1359,12 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     (_, true) => woken::Until::Leaf { handle: p(0), overlapped: arg(1), event },
                     _ => woken::Until::Watch { handle: p(0), overlapped: arg(1), event },
                 };
-                if woken::off_cpu(ctx, memory, until, left.min(woken::FALLBACK_MS)) {
+                if alertable::off_cpu(ctx, memory, name, a, until, left) {
                     return ok(0);
                 }
                 // (In place, until a change, or socket activity for a
                 // socket's: the look above polls.)
-                let went = if pipe {
-                    woken::wait_here(ctx, memory, woken::Until::Change { since }, left)
-                } else {
-                    woken::sleep_here(ctx, memory, &[kobj::KEY_HANDLE | u64::from(event)], since, leaf.then_some(sockets))
-                };
-                if !went {
+                if !alertable::wait_here(ctx, memory, name, a, pipe, event, (since, leaf.then_some(sockets)), left) {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
             }
@@ -2720,6 +2718,7 @@ pub fn export_all(ctx: &ApiContext) {
     }
 }
 
+mod alertable;
 mod cancel;
 mod create;
 mod disconnect;

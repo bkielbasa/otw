@@ -500,12 +500,18 @@ pub fn nap_off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> b
 /// its pipe call waits for came, or for `ms` (INFINITE: no time limit), if
 /// it can come off; the call is made again when it next runs.
 pub fn off_cpu_for_pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> bool {
+    off_cpu_for_pipe_as(ctx, memory, ms, false)
+}
+
+/// `off_cpu_for_pipe`; an `alertable` wait ends for the thread's APCs too
+/// (GetOverlappedResultEx's, #2493).
+pub fn off_cpu_for_pipe_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32, alertable: bool) -> bool {
     let thread = memory.current_thread();
     if !memory.suspend_thread() {
         return false;
     }
     let deadline = (ms != INFINITE).then(|| deadline_after(ms));
-    let wait = Wait { deadline, timeout: ms, ipc: true, ..Wait::default() };
+    let wait = Wait { deadline, timeout: ms, ipc: true, alertable, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
     true
 }

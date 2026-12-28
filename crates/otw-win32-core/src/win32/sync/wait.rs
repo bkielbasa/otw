@@ -864,7 +864,7 @@ pub fn forget_closed_timers(ctx: &ApiContext) {
 }
 
 /// Whether `thread` has completion routines to call now.
-fn apc_pending(ctx: &ApiContext, thread: u32) -> bool {
+pub(crate) fn apc_pending(ctx: &ApiContext, thread: u32) -> bool {
     forget_closed_timers(ctx);
     let shared = ctx.shared.borrow();
     shared.sync.apcs.pending(thread, shared.ticks())

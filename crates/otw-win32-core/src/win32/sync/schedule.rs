@@ -14,7 +14,7 @@ pub(super) fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32,
 
 /// [`ready`]; `run`: the thread is run if so (a pipe call's note of what
 /// it waits for goes), else it is only looked at (`idle::others_ready`).
-pub(super) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64, run: bool) -> bool {
+pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64, run: bool) -> bool {
     let wait = {
         // Suspended (SuspendThread, or created suspended): not run (#642).
         if crate::kernel::suspend::asked(thread) {
@@ -37,11 +37,12 @@ pub(super) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
     if wait.deadline.is_some_and(|deadline| now >= deadline) {
         return true;
     }
-    if wait.ipc {
-        return if run { crate::win32::ipc::wait_over(ctx, thread) } else { crate::win32::ipc::wait_would_end(ctx, thread) };
-    }
+    // (Before a pipe call's own end: GetOverlappedResultEx's, #2493.)
     if wait.alertable && ctx.shared.borrow().sync.apcs.pending(thread, now) {
         return true;
+    }
+    if wait.ipc {
+        return if run { crate::win32::ipc::wait_over(ctx, thread) } else { crate::win32::ipc::wait_would_end(ctx, thread) };
     }
     if wait.section != 0 {
         return section_free(memory, wait.section, thread);
