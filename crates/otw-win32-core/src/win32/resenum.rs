@@ -243,21 +243,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             (Ok(kind), Ok(resource)) => (kind, resource),
             (Err(error), _) | (_, Err(error)) => return fail(error),
         };
-        let found = match resfind::find(ctx, memory, module, &kind, &resource, lang) {
-            Ok(found) => Ok((found.va, found.size)),
-            // (A resource of another module of the program, as OTW's
-            // programs have found one before: no language asked for, and
-            // no module or the program's own. A module that is named has
-            // the resource or not, as on Windows.)
-            Err(error) if (a(0) == 0 || module == ctx.image_base) && resfind::is_default(lang) => {
-                crate::win32::user::find_resource_any(ctx, memory, a(0) as u32, &kind, &resource).ok_or(error)
-            }
-            Err(error) => Err(error),
-        };
-        return match found {
-            Ok((va, size)) => {
-                ctx.shared.borrow_mut().resource_sizes.insert(va, size);
-                Some(ApiOutcome::new(va, count))
+        // (In that module alone, the program's own for NULL: a resource
+        // another module has is not found, #2503.)
+        return match resfind::find(ctx, memory, module, &kind, &resource, lang) {
+            Ok(found) => {
+                ctx.shared.borrow_mut().resource_sizes.insert(found.va, found.size);
+                Some(ApiOutcome::new(found.va, count))
             }
             Err(error) => fail(error),
         };

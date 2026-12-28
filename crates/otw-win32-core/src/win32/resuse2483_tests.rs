@@ -20,6 +20,10 @@ use super::Proc;
 use crate::kernel::memory::GuestMemory;
 use crate::win32::gdi::dib_view_tests::Views;
 
+// The module a resource asked of no module is looked for in (#2503).
+#[path = "resnull2503_tests.rs"]
+mod own_module2503;
+
 const WINDOWS: &str = include_str!("testdata/resuse2483-windows.txt");
 
 /// Where the tests keep a call's wide text, its buffer, three words and

@@ -45,12 +45,6 @@ pub fn resource_directory(memory: &mut dyn GuestMemory, module: u32) -> Option<u
     crate::win32::datafile::address(memory, handle, rva)
 }
 
-/// Whether `module` is the handle of a file loaded as a data file: its
-/// resources are its own, none looked for in another module.
-fn data_file(module: u32) -> bool {
-    module & 3 != 0
-}
-
 /// The name of a resource directory entry at `string` (its length, then
 /// UTF-16), in upper case.
 fn directory_name(memory: &mut dyn GuestMemory, string: u32) -> Option<String> {
@@ -168,7 +162,7 @@ pub fn find_resource(
     None
 }
 
-/// Find a resource in `module`, or in any loaded module when `module` is 0.
+/// Where the resource [`find_resource_found`] finds is, and its size.
 pub fn find_resource_any(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -184,32 +178,18 @@ pub fn find_resource_any(
 /// #2483): of `module` in the language FindResource finds for the
 /// thread, through its `.mui` satellite (`resfind`; measured,
 /// `resuse2483.c`: each of them gives the variant FindResource finds),
-/// with the module it is in. One asked of no module or of the program's
-/// own that is not there is looked for in the program's other modules
-/// (which Windows does not do: OTW's programs have found theirs so);
-/// with none, the last error is what the module asked is missing.
+/// with the module it is in. No module (0) is the program's own. Only
+/// the module asked is looked in (#2503; `resnull2503.c`); a resource it
+/// has not is None, the last error what is missing.
 pub fn find_resource_found(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: &ResName, name: &ResName) -> Option<crate::win32::resfind::Found> {
-    let own = if module != 0 { crate::win32::resfind::find(ctx, memory, module, kind, name, 0) } else { Err(0) };
-    if let Ok(found) = own {
-        return Some(found);
-    }
-    // (As FindResource's own, `resenum`: with no module or the program's
-    // own. A module that is named has the resource or not.)
-    if module == 0 || module == ctx.image_base {
-        let candidates: Vec<u32> = std::iter::once(ctx.image_base).chain(ctx.modules.borrow().iter().map(|m| m.image_base)).collect();
-        for candidate in candidates {
-            if candidate == module {
-                continue;
-            }
-            if let Ok(found) = crate::win32::resfind::find(ctx, memory, candidate, kind, name, 0) {
-                return Some(found);
-            }
+    let module = if module != 0 { module } else { ctx.image_base };
+    match crate::win32::resfind::find(ctx, memory, module, kind, name, 0) {
+        Ok(found) => Some(found),
+        Err(error) => {
+            ctx.shared.borrow_mut().last_error = error;
+            None
         }
     }
-    if let Err(error @ 1..) = own {
-        ctx.shared.borrow_mut().last_error = error;
-    }
-    None
 }
 
 /// The image `id` (an RT_ICON or RT_CURSOR, `kind`) a group names: in
@@ -286,41 +266,21 @@ pub fn string_table_entry(bytes: &[u8], index: usize) -> Option<(usize, Vec<u16>
     None
 }
 
-/// The string table entry LoadString reads: in `instance` (the calling
-/// module's for NULL) in the language Windows finds and through its
-/// `.mui` satellite (`resfind`, #2450), else the first module with it;
-/// or what is missing, LoadString's last error.
-pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, id: u32, caller: u32) -> Result<(u32, Vec<u16>), u32> {
-    let module = if instance != 0 {
-        instance
-    } else {
-        ctx.modules
-            .borrow()
-            .iter()
-            .find(|m| caller >= m.image_base && caller < m.image_base.wrapping_add(m.size))
-            .map(|m| m.image_base)
-            .unwrap_or(ctx.image_base)
-    };
-    let own = crate::win32::resfind::string(ctx, memory, module, id);
-    // (Another module's string only for the program itself, asked for
-    // with no module or its own: a module that is named has its own
-    // strings or none, `resenum2450.c`, #2450.)
-    if own.as_ref().is_ok_and(|(_, units)| !units.is_empty()) || data_file(module) || (instance != 0 && instance != ctx.image_base) {
-        return own;
-    }
-    for candidate in ctx.modules.borrow().iter().map(|m| m.image_base).collect::<Vec<_>>() {
-        if let Some(found) = resource_string_entry(memory, candidate, id).filter(|(_, units)| !units.is_empty()) {
-            return Ok(found);
-        }
-    }
-    own
+/// The string table entry LoadString reads: in `instance` (the
+/// program's own for NULL, whichever module asks; `resnull2503.c`,
+/// #2503) in the language Windows finds and through its `.mui`
+/// satellite (`resfind`, #2450); or what is missing, LoadString's last
+/// error.
+pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, id: u32) -> Result<(u32, Vec<u16>), u32> {
+    let module = if instance != 0 { instance } else { ctx.image_base };
+    crate::win32::resfind::string(ctx, memory, module, id)
 }
 
 /// LoadStringW (#767): the entry's UTF-16 whole, cut to the buffer and
 /// NUL-terminated, its length in units returned; with a buffer length of
 /// 0, a pointer to the read-only text in the resource (not terminated)
 /// stored in the buffer and the entry's full length returned.
-pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], caller: u32) -> u32 {
+pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     // (The buffer whole and the module as the subsystem knows it: a
     // 64-bit program's buffer may be above 4 GiB, its module's high view
     // too, #2171.)
@@ -332,7 +292,7 @@ pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32
         ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
         return 0;
     }
-    let entry = load_string_entry(ctx, memory, instance, id, caller);
+    let entry = load_string_entry(ctx, memory, instance, id);
     // (A block that is not there: what FindResource says of it.)
     if let Err(error) = &entry {
         ctx.shared.borrow_mut().last_error = *error;

@@ -177,7 +177,7 @@ pub fn decode_dib(dib: &[u8]) -> Option<IconImage> {
     })
 }
 
-/// Load icon `name` from a module's resources (or any loaded module when
+/// Load icon `name` from a module's resources (the program's own when
 /// `module` is 0) at `size`.
 pub fn load(
     ctx: &ApiContext,

@@ -1977,7 +1977,7 @@ pub(super) fn dispatch_call(
         "LoadStringA" => {
             // (The module as the subsystem knows it, #2171.)
             let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
-            let entry = load_string_entry(ctx, memory, instance, args[1], caller);
+            let entry = load_string_entry(ctx, memory, instance, args[1]);
             // (A block that is not there: FindResource's last error;
             // a string that is, with a buffer length of 0: -1.
             // `resenum2450.c`, #2450.)
@@ -1992,7 +1992,7 @@ pub(super) fn dispatch_call(
             let _ = write_cstr_at(memory, arg(2), &text[..copied]);
             ok(copied as u32)
         }
-        "LoadStringW" => ok(load_string_w(ctx, memory, args, caller)),
+        "LoadStringW" => ok(load_string_w(ctx, memory, args)),
         // A resource's name whole (a 64-bit program's above 4 GiB whose
         // low half is under 0x10000 is no ID), a file's path whole, the
         // module as the subsystem knows it (#2171).

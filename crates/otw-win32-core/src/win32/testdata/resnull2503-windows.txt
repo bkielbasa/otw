@@ -1,0 +1,45 @@
+# Where a resource asked of no module or of the program's own is looked
+# for (#2503): 36 of the 162 lines the probe
+# scripts/windows-oracle/resnull2503.c printed on Windows Server 2025,
+# x64 (run 52362399456; x86 and Server 2022 are the same line for line).
+# "CODE INSTANCE CALL ID: MARKER err N": the calls of a DLL's code, with
+# hInstance NULL, the program's or the DLL's ("helper"). The program has
+# the resources 1 ("exe", 101), the DLL 1 ("dll", 201) and 2 ("dll2",
+# 202). err 48879 is the last error the probe set before the call. The
+# markers are the probe's own.
+dll NULL FindResource 1: exe err 48879
+dll NULL LoadStringW 1: exe err 48879
+dll NULL LoadStringW0 1: exe err 48879
+dll NULL LoadStringA 1: exe err 48879
+dll NULL LoadMenu 1: exe err 48879
+dll NULL LoadAccelerators 1: 101 err 48879
+dll NULL CreateDialogParam 1: exe err 0
+dll NULL DialogBoxParam 1: exe err 0
+dll NULL PropertySheet 1: page 1 sheet 1 exe
+dll NULL FindResource 2: - err 1814
+dll NULL LoadStringW 2: - err 1814
+dll NULL LoadStringW0 2: - err 1814
+dll NULL LoadStringA 2: - err 1814
+dll NULL LoadMenu 2: - err 1814
+dll NULL LoadAccelerators 2: - err 1814
+dll NULL CreateDialogParam 2: - err 1814
+dll NULL DialogBoxParam 2: - err 1814
+dll NULL PropertySheet 2: page 1 sheet 1 -
+dll program FindResource 2: - err 1814
+dll program LoadStringW 2: - err 1814
+dll program LoadStringW0 2: - err 1814
+dll program LoadStringA 2: - err 1814
+dll program LoadMenu 2: - err 1814
+dll program LoadAccelerators 2: - err 1814
+dll program CreateDialogParam 2: - err 1814
+dll program DialogBoxParam 2: - err 1814
+dll program PropertySheet 2: page 1 sheet 1 -
+dll helper FindResource 2: dll2 err 48879
+dll helper LoadStringW 2: dll2 err 48879
+dll helper LoadStringW0 2: dll2 err 48879
+dll helper LoadStringA 2: dll2 err 48879
+dll helper LoadMenu 2: dll2 err 48879
+dll helper LoadAccelerators 2: 202 err 48879
+dll helper CreateDialogParam 2: dll2 err 0
+dll helper DialogBoxParam 2: dll2 err 0
+dll helper PropertySheet 2: page 1 sheet 1 dll2
