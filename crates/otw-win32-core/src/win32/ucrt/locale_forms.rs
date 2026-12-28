@@ -82,7 +82,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             *outcome = ApiOutcome::wide(u64::from(bit != 0), count);
         }
         outcome
-    } else if let Some(refusal) = invalid::is_msvcrt(ctx).then(|| invalid_rules::refusal(ctx, memory, base, own)).flatten() {
+    } else if let Some(refusal) = invalid::is_msvcrt(ctx, memory).then(|| invalid_rules::refusal(ctx, memory, base, own)).flatten() {
         // (MSVCRT's forms refuse what the UCRT's functions do.)
         return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, own), count));
     } else {

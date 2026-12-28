@@ -45,7 +45,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
     let count = arg_count(name)?;
     // The arguments the UCRT refuses before it works (#2424; MSVCRT
     // answers them itself, quietly).
-    if !invalid::is_msvcrt(ctx) {
+    if !invalid::is_msvcrt(ctx, memory) {
         if let Some(refusal) = invalid_rules::refusal(ctx, memory, name, a) {
             return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, a), count));
         }
@@ -703,7 +703,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "__pctype_func" => {
             // (MSVCRT's follows setlocale, #2256.)
-            ok(if invalid::is_msvcrt(ctx) { crtdata::types(ctx, memory) } else { locinfo::plain_types(ctx, memory) })
+            ok(if invalid::is_msvcrt(ctx, memory) { crtdata::types(ctx, memory) } else { locinfo::plain_types(ctx, memory) })
         }
         // ── Numbers ──
         "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull"

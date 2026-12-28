@@ -40,6 +40,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use std::collections::HashSet;
+
 use super::*;
 
 /// The exit code of a program the runtime ended for an invalid parameter
@@ -56,35 +58,42 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// MSVCRT.DLL's functions run until this is dropped: they have no
-/// handler ([`msvcrt`]).
-pub(crate) struct Msvcrt<'a> {
+/// Whose call the thread is in, said until this is dropped, then what was
+/// said before it: MSVCRT.DLL's functions ([`msvcrt`]) have no handler.
+/// The mark is the calling thread's, and each call of the program's own
+/// ([`program_call`]) starts without it: one made from a callback of an
+/// MSVCRT function (`qsort`'s comparison) is not MSVCRT's (#2481).
+pub(crate) struct Mark<'a> {
     ctx: &'a ApiContext,
+    thread: u32,
     before: bool,
 }
 
-impl Drop for Msvcrt<'_> {
+impl Drop for Mark<'_> {
     fn drop(&mut self) {
-        let before = self.before;
-        state(self.ctx, |s| s.invalid.msvcrt = before);
+        set(self.ctx, self.thread, self.before);
     }
 }
 
-/// The calls made while the answer lives are MSVCRT.DLL's.
-pub(crate) fn msvcrt(ctx: &ApiContext) -> Msvcrt<'_> {
-    let before = state(ctx, |s| core::mem::replace(&mut s.invalid.msvcrt, true));
-    Msvcrt { ctx, before }
+/// Say whether `thread`'s call is MSVCRT's; what was said before.
+fn set(ctx: &ApiContext, thread: u32, msvcrt: bool) -> bool {
+    state(ctx, |s| if msvcrt { !s.invalid.msvcrt.insert(thread) } else { s.invalid.msvcrt.remove(&thread) })
 }
 
-/// Say whether it is; what was said before. (A thread that waits in a
-/// call lets others' calls be served meanwhile.)
-pub(super) fn set_msvcrt(ctx: &ApiContext, msvcrt: bool) -> bool {
-    state(ctx, |s| core::mem::replace(&mut s.invalid.msvcrt, msvcrt))
+/// `thread`'s calls made while the answer lives are MSVCRT.DLL's.
+pub(crate) fn msvcrt(ctx: &ApiContext, thread: u32) -> Mark<'_> {
+    Mark { ctx, thread, before: set(ctx, thread, true) }
+}
+
+/// The program's own call on `thread`, from whatever call of OTW's.
+pub(crate) fn program_call(ctx: &ApiContext, thread: u32) -> Mark<'_> {
+    Mark { ctx, thread, before: set(ctx, thread, false) }
 }
 
 /// Whether the call being served is MSVCRT.DLL's.
-pub(crate) fn is_msvcrt(ctx: &ApiContext) -> bool {
-    state(ctx, |s| s.invalid.msvcrt)
+pub(crate) fn is_msvcrt(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    let thread = memory.current_thread();
+    state(ctx, |s| s.invalid.msvcrt.contains(&thread))
 }
 
 /// The handlers and what became of the process.
@@ -100,8 +109,8 @@ pub(super) struct Invalid {
     ending: bool,
     /// That end has been said on the diagnostic output.
     reported: bool,
-    /// The call being served is MSVCRT.DLL's.
-    msvcrt: bool,
+    /// The threads whose call being served is MSVCRT.DLL's.
+    msvcrt: HashSet<u32>,
 }
 
 impl Invalid {
@@ -122,7 +131,7 @@ fn handler(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
 /// zeros), or the process marked to end. Not for MSVCRT.DLL, which has
 /// none.
 pub(crate) fn report(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    if is_msvcrt(ctx) {
+    if is_msvcrt(ctx, memory) {
         return;
     }
     match handler(ctx, memory) {
@@ -200,7 +209,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // `_invoke_watson` calls none.)
             if name == "_invalid_parameter_noinfo_noreturn" {
                 let handler = handler(ctx, memory);
-                if handler != 0 && !is_msvcrt(ctx) {
+                if handler != 0 && !is_msvcrt(ctx, memory) {
                     memory.call_guest_at(handler, &[0; 5]);
                 }
             }

@@ -118,7 +118,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return ok(invalid::refused(ctx, memory, EINVAL));
             }
             let _ = memory.write_ptr_at(arg(0), 0);
-            if arg(3) == 0 || arg(2) == 0 || (arg(1) == 0 && invalid::is_msvcrt(ctx)) {
+            if arg(3) == 0 || arg(2) == 0 || (arg(1) == 0 && invalid::is_msvcrt(ctx, memory)) {
                 return ok(invalid::refused(ctx, memory, EINVAL));
             }
             if arg(1) == 0 {

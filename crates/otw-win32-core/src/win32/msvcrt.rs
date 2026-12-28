@@ -214,7 +214,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
     let text = name.as_str()?;
     // (MSVCRT has no invalid-parameter handler, #2424.)
-    let _msvcrt = ucrt::invalid::msvcrt(ctx);
+    let _msvcrt = ucrt::invalid::msvcrt(ctx, memory.current_thread());
     vars::fill_imported(ctx, memory);
     let wide_args: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
     if ucrt::member_arg_count(text).is_some() {

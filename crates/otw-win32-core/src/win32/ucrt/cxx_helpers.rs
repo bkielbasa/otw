@@ -270,7 +270,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 // (MSVCRT with its second argument set ends the program
                 // when the destructor raises; otherwise the exception
                 // goes on to the caller.)
-                if destroy(memory, &thrown) && arg(1) as u32 != 0 && invalid::is_msvcrt(ctx) {
+                if destroy(memory, &thrown) && arg(1) as u32 != 0 && invalid::is_msvcrt(ctx, memory) {
                     return terminated(name, args);
                 }
             }
@@ -369,7 +369,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                         // goes on to the caller and the saved two are
                         // not put back.)
                         if destroy(memory, &thrown) {
-                            if invalid::is_msvcrt(ctx) {
+                            if invalid::is_msvcrt(ctx, memory) {
                                 return terminated(name, args);
                             }
                             return Some(ApiOutcome::wide(0, args));

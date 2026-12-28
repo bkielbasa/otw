@@ -80,7 +80,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let c = arg(0) as u32;
     let byte = u8::try_from(c).unwrap_or(0xFF);
     let wide = c as u16;
-    let classes = |unit: u16| if invalid::is_msvcrt(ctx) { crtdata::msvcrt_classes(unit) } else { wctype::classes(unit) };
+    let classes = |unit: u16| if invalid::is_msvcrt(ctx, memory) { crtdata::msvcrt_classes(unit) } else { wctype::classes(unit) };
     let value: u64 = match name {
         "__isascii" => u64::from(c < 0x80),
         "__toascii" => u64::from(c & 0x7F),

@@ -90,7 +90,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let signed = |value: i64| Some(ApiOutcome::wide(value as u64, count));
-    let msvcrt = invalid::is_msvcrt(ctx);
+    let msvcrt = invalid::is_msvcrt(ctx, memory);
     if name == "__stdio_common_vfprintf_p" {
         if arg(1) == 0 || arg(2) == 0 {
             invalid::parameter_first(ctx, memory, EINVAL);

@@ -170,7 +170,7 @@ fn case_map() -> Vec<u8> {
 
 /// `__pwctype_func()`: entry 0 of the wide table.
 pub(super) fn wide_types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
-    if invalid::is_msvcrt(ctx) {
+    if invalid::is_msvcrt(ctx, memory) {
         return address(ctx, memory, "_wctype").map_or(0, |at| u64::from(at) + 2);
     }
     let made = state(ctx, |s| s.statics.contains_key("pwctype"));

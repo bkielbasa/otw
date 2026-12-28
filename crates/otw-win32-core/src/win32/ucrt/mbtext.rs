@@ -208,7 +208,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if name.ends_with("coll") {
                 collated(ctx, memory, page, x, y, fold)
             } else {
-                let sign = !fold || (memory.ptr_size() == 4 && invalid::is_msvcrt(ctx));
+                let sign = !fold || (memory.ptr_size() == 4 && invalid::is_msvcrt(ctx, memory));
                 mbstrings::order(&mbstrings::characters(page, x, fold), &mbstrings::characters(page, y, fold), sign)
             }
         }

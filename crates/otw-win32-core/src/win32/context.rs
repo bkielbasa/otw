@@ -812,6 +812,8 @@ impl SystemCalls for ApiContext {
         if let Some(error) = teb32_last_error(self, memory, args.x64()).and_then(|at| memory.read_u32(at)) {
             self.shared.borrow_mut().last_error = error;
         }
+        // Whose C runtime call it is, until it says (#2481).
+        let _runtime = crate::win32::ucrt::invalid::program_call(self, memory.current_thread());
         // The program's call: its A functions' paths are in the code page
         // (a call back into it from OTW's own call too, #706).
         let _code_page = crt::PathText::code_page(self, memory.current_thread());

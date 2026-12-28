@@ -238,7 +238,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         None => return None,
     };
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
-    let msvcrt = invalid::is_msvcrt(ctx);
+    let msvcrt = invalid::is_msvcrt(ctx, memory);
     let wide = name.starts_with("_w") || name.contains("cs");
     let refuse = |memory: &mut dyn GuestMemory, answer: u64| {
         invalid::parameter(ctx, memory, EINVAL);

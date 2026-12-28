@@ -196,7 +196,7 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
 /// Call an MSVCRT function from 64-bit code.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     // (MSVCRT has no invalid-parameter handler, #2424.)
-    let _msvcrt = ucrt::invalid::msvcrt(ctx);
+    let _msvcrt = ucrt::invalid::msvcrt(ctx, memory.current_thread());
     crate::win32::msvcrt::fill_imported(ctx, memory);
     let outcome = dispatch(ctx, memory, name, a);
     // (`__pioinfo`, where the program reads it, #2329.)

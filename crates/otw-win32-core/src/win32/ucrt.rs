@@ -159,6 +159,8 @@ pub(crate) mod invalid;
 mod invalid_rules;
 #[cfg(test)]
 mod invalid2424_tests;
+#[cfg(test)]
+mod nested_runtime_tests;
 
 // The functions `inv2424.c` called that the UCRT lacked (#2480), and
 // the calls it refuses otherwise than OTW did (#2479).

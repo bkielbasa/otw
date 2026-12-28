@@ -191,7 +191,7 @@ fn each_character_is_of_windows_classes() {
             if dll == if msvcrt { "ucrtbase" } else { "msvcrt" } {
                 continue;
             }
-            let _runtime = msvcrt.then(|| super::invalid::msvcrt(&p.ctx));
+            let _runtime = msvcrt.then(|| super::invalid::msvcrt(&p.ctx, p.m.current_thread()));
             let here = if let Some(page) = of.strip_prefix("page") {
                 let page: u32 = page.parse().unwrap();
                 if let Some(class) = name.strip_prefix("_ismbc") {

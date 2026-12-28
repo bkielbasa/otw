@@ -94,11 +94,7 @@ fn enter(ctx: &ApiContext, memory: &mut dyn GuestMemory, lock: Lock) -> bool {
     if enter_section(ctx, memory, lock.section, false) == 1 || memory.read_u32_at(lock.section + u64::from(CS_OWNER)).is_none() {
         return true;
     }
-    // (Other threads' calls run meanwhile, through whichever runtime.)
-    let msvcrt = invalid::set_msvcrt(ctx, false);
-    let taken = enter_section(ctx, memory, lock.section, true) == 1;
-    invalid::set_msvcrt(ctx, msvcrt);
-    taken
+    enter_section(ctx, memory, lock.section, true) == 1
 }
 
 /// Give `lock` back.

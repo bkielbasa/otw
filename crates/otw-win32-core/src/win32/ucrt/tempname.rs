@@ -178,7 +178,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     return Some(ApiOutcome::wide(34, count));
                 }
                 return Some(ApiOutcome::wide(0, count));
-            } else if arg(1) == 0 && !invalid::is_msvcrt(ctx) {
+            } else if arg(1) == 0 && !invalid::is_msvcrt(ctx, memory) {
                 // (No variable's name and the file not in the current
                 // folder: the UCRT ends the program, a handler set or
                 // not; MSVCRT.DLL finds nothing. #2479.)
