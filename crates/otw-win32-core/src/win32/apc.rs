@@ -114,6 +114,8 @@ pub struct Apcs {
     /// Threads whose alertable wait ended for calls to make on its way out,
     /// and the last error the call sets after them, if it does.
     alerted: HashMap<u32, Option<u32>>,
+    /// Threads whose running call ends in a special call (`make_now`).
+    specials: HashMap<u32, Special>,
     /// The waits whose calls a thread is making, innermost last (a routine
     /// may wait alertably itself).
     delivering: HashMap<u32, Vec<Delivery>>,
@@ -135,6 +137,17 @@ struct Delivery {
     back: Back,
     /// The last error the call sets once they are made (#2493).
     error: Option<u32>,
+    /// A special call (`make_now`) still to make: only that one, the
+    /// thread's others wait for its next alertable wait.
+    special: Option<Special>,
+}
+
+/// A call made where the thread is, not on an alertable wait (#2260).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Special {
+    /// `routine(argument)`, to make.
+    Due { routine: u64, argument: u64 },
+    Made,
 }
 
 /// How a wait returns to its caller.
@@ -183,6 +196,7 @@ impl Apcs {
     pub fn forget_thread(&mut self, thread: u32) {
         self.queued.retain(|call| call.thread != thread);
         self.alerted.remove(&thread);
+        self.specials.remove(&thread);
         self.delivering.remove(&thread);
         self.alerts.remove(&thread);
     }
@@ -259,6 +273,16 @@ impl Apcs {
             apc.next += (missed + 1) * apc.period;
         }
         Some(due)
+    }
+
+    /// The next call of `thread`'s innermost delivery, taken: its special
+    /// one alone, or those due at `now`.
+    fn take_next(&mut self, thread: u32, now: u64) -> Option<Due> {
+        if let Some(special) = self.delivering.get_mut(&thread).and_then(|d| d.last_mut()).and_then(|d| d.special.as_mut()) {
+            let Special::Due { routine, argument } = std::mem::replace(special, Special::Made) else { return None };
+            return Some(Due { routine, argument, queued: true, native: None, fourth: None });
+        }
+        self.take_due(thread, now)
     }
 
     /// When `thread`'s next call is due (a queued call: at once).
@@ -351,11 +375,35 @@ fn alert_ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, erro
     }
 }
 
+/// A special call of the running thread to itself (QueueUserAPC2, #2260):
+/// `routine(argument)` on the way out of the call it is in, which then
+/// gives its result; else, where the runner cannot say where the thread
+/// is, from here.
+pub fn make_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, routine: u64, argument: u64) {
+    if ctx.builtin_proc(APC_RETURN) != 0 && own_code::start(memory).is_some() {
+        let thread = memory.current_thread();
+        ctx.shared.borrow_mut().sync.apcs.specials.insert(thread, Special::Due { routine, argument });
+    } else {
+        let _ = memory.call_guest_at(routine, &[argument]);
+    }
+}
+
 /// The running thread's call is done, with `outcome`: if it was an
 /// alertable wait that ended for calls, the thread goes on in the first of
-/// them, on the way out of the wait.
+/// them, on the way out of the wait; in its special call, if it made one.
 pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, outcome: &ApiOutcome) {
     let thread = memory.current_thread();
+    let special = ctx.shared.borrow_mut().sync.apcs.specials.remove(&thread);
+    if let Some(Special::Due { routine, argument }) = special {
+        let value = outcome.wide.unwrap_or(u64::from(outcome.value));
+        if let Some((sp, back)) = way_back(memory, value, outcome.arg_count) {
+            ctx.shared.borrow_mut().sync.apcs.delivering.entry(thread).or_default().push(Delivery { now: 0, sp, back, error: None, special });
+            next_call(ctx, memory, thread);
+        } else {
+            let _ = memory.call_guest_at(routine, &[argument]);
+        }
+        return;
+    }
     let alerted = ctx.shared.borrow_mut().sync.apcs.alerted.remove(&thread);
     let Some(error) = alerted else {
         return;
@@ -367,7 +415,7 @@ pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, outcome: &ApiOutc
         return;
     };
     let now = ctx.shared.borrow().ticks();
-    ctx.shared.borrow_mut().sync.apcs.delivering.entry(thread).or_default().push(Delivery { now, sp, back, error });
+    ctx.shared.borrow_mut().sync.apcs.delivering.entry(thread).or_default().push(Delivery { now, sp, back, error, special: None });
     next_call(ctx, memory, thread);
 }
 
@@ -419,7 +467,7 @@ fn next_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
     crate::win32::sync::forget_closed_timers(ctx);
     let back = u64::from(ctx.builtin_proc(APC_RETURN));
     loop {
-        let next = ctx.shared.borrow_mut().sync.apcs.take_due(thread, now);
+        let next = ctx.shared.borrow_mut().sync.apcs.take_next(thread, now);
         let Some(due) = next else { break };
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             eprintln!("[apc] thread {thread} goes on in {:#x}({:#x})", due.routine, due.argument);
