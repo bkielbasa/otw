@@ -1,0 +1,56 @@
+# The C runtimes' character-type tables and what _open_osfhandle takes
+# (#2388, #2389). Built x64 and x86, run on Server 2025 and 2022.
+name: crt2388
+on:
+  push:
+    branches: [ci-2388]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT crt2388.c /Febin/crt2388-x86.exe ws2_32.lib advapi32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll') {
+            foreach ($s in 'types','handles','numbers') {
+              cmd /c "bin\crt2388-x86.exe $s $d >> out\crt2388-x86.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\crt2388-x86.txt
+            }
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT crt2388.c /Febin/crt2388-x64.exe ws2_32.lib advapi32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'msvcrt.dll','ucrtbase.dll') {
+            foreach ($s in 'types','handles','numbers') {
+              cmd /c "bin\crt2388-x64.exe $s $d >> out\crt2388-x64.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\crt2388-x64.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crt2388-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -24,10 +24,10 @@ pub(super) fn ctype(c: u32) -> u16 {
     let Ok(b) = u8::try_from(c) else { return 0 };
     let mut flags = 0;
     if b.is_ascii_uppercase() {
-        flags |= UPPER | ALPHA;
+        flags |= UPPER;
     }
     if b.is_ascii_lowercase() {
-        flags |= LOWER | ALPHA;
+        flags |= LOWER;
     }
     if b.is_ascii_digit() {
         flags |= DIGIT;

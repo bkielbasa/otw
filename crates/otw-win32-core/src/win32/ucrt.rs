@@ -161,6 +161,8 @@ mod invalid_rules;
 mod invalid2424_tests;
 #[cfg(test)]
 mod nested_runtime_tests;
+#[cfg(test)]
+mod ctype2388_tests;
 
 // The functions `inv2424.c` called that the UCRT lacked (#2480), and
 // the calls it refuses otherwise than OTW did (#2479).
@@ -735,6 +737,11 @@ pub(crate) const MSVCRT_STREAM: u64 = 1 << 62;
 
 pub(crate) fn crt_ctype(ctx: &ApiContext) -> locale::Ctype {
     state(ctx, |s| s.locales.ctype())
+}
+
+/// Whether setlocale chose another character type than "C"'s.
+pub(crate) fn named_ctype(ctx: &ApiContext) -> bool {
+    crtdata::page(crt_ctype(ctx)) != 0
 }
 
 /// How a `_locale_t` given to an `_l` function converts (#796): NULL is

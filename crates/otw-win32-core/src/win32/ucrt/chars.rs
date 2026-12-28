@@ -27,7 +27,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::parse::{ctype, lower_unit, ALPHA};
+use super::parse::{ctype, lower_unit};
 use super::strings::counted_units;
 use super::*;
 
@@ -45,7 +45,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 pub(super) fn isctype(c: u32, mask: u32) -> u32 {
     // (Windows' table marks only the space _BLANK, not the tab.)
     let blank = if c == 9 { 0x40 } else { 0 };
-    u32::from(ctype(c) & !ALPHA & !blank) & mask
+    u32::from(ctype(c) & !blank) & mask
 }
 
 /// The counted comparisons: the first `count` units of two strings, each

@@ -675,10 +675,14 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "towupper" | "_towupper_l" => ok(upper_unit(p(0) as u16) as u64),
         "iscntrl" | "isgraph" | "ispunct" => ok(u64::from(ascii_class(name, p(0)))),
         "isalnum" | "isalpha" | "isdigit" | "islower" | "isupper" | "isprint" | "isspace" | "isxdigit" => {
-            let flags = ctype(p(0));
+            let mut flags = ctype(p(0));
+            // (A letter has _ALPHA too but in the "C" locale, #2388.)
+            if flags & (UPPER | LOWER) != 0 && named_ctype(ctx) {
+                flags |= ALPHA;
+            }
             let set = match name {
-                "isalnum" => ALPHA | DIGIT,
-                "isalpha" => ALPHA,
+                "isalnum" => ALPHA | UPPER | LOWER | DIGIT,
+                "isalpha" => ALPHA | UPPER | LOWER,
                 "isdigit" => DIGIT,
                 "islower" => LOWER,
                 "isupper" => UPPER,

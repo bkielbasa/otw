@@ -1,0 +1,50 @@
+# crt2388.c on Windows Server 2025 (run 52392330916), x86 build: the lines OTW's tests replay (#2388, #2389). The x64 build and Server 2022 printed the same. "from-to:value": what a function answers (a table holds) for -1 to 255, hex, where it is not 0.
+msvcrt.dll start __pctype_func: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
+msvcrt.dll start _ctype: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
+msvcrt.dll start isalpha: 65-90:1 97-122:2
+msvcrt.dll start isupper: 65-90:1
+msvcrt.dll start islower: 97-122:2
+msvcrt.dll start isdigit: 48-57:4
+msvcrt.dll start isxdigit: 48-57:80 65-70:80 97-102:80
+msvcrt.dll start isspace: 9-13:8 32-32:8
+msvcrt.dll start isalnum: 48-57:4 65-90:1 97-122:2
+msvcrt.dll start _isctype 103: 65-90:1 97-122:2
+msvcrt.dll start _isctype ffff: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
+ucrtbase.dll start __pctype_func: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
+ucrtbase.dll start isalpha: 65-90:1 97-122:2
+ucrtbase.dll start isupper: 65-90:1
+ucrtbase.dll start islower: 97-122:2
+ucrtbase.dll start isdigit: 48-57:4
+ucrtbase.dll start isxdigit: 48-57:80 65-70:80 97-102:80
+ucrtbase.dll start isspace: 9-13:8 32-32:8
+ucrtbase.dll start isalnum: 48-57:4 65-90:1 97-122:2
+ucrtbase.dll start _isctype 103: 65-90:1 97-122:2
+ucrtbase.dll start _isctype ffff: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
+msvcrt.dll 1252 isalpha: 65-90:101 97-122:102 131-131:102 138-138:101 140-140:101 142-142:101 154-154:102 156-156:102 158-158:102 159-159:101 170-170:102 181-181:102 186-186:102 192-214:101 216-222:101 223-246:102 248-255:102
+msvcrt.dll 1252 isalnum: 48-57:4 65-90:101 97-122:102 131-131:102 138-138:101 140-140:101 142-142:101 154-154:102 156-156:102 158-158:102 159-159:101 170-170:102 178-179:4 181-181:102 185-185:4 186-186:102 192-214:101 216-222:101 223-246:102 248-255:102
+# _open_osfhandle; ucrtbase.dll printed the same lines.
+msvcrt.dll file: GetFileType 1 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll folder: GetFileType 1 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll pipe read end: GetFileType 3 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll pipe write end: GetFileType 3 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll NUL: GetFileType 2 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll CONIN$: GetFileType 2 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll CONOUT$: GetFileType 2 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll standard output: GetFileType 1 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll socket: GetFileType 3 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll event: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll mutex: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll semaphore: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll file mapping: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll current thread pseudo handle: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll process: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll thread: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll registry key: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll HKEY_CURRENT_USER: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll closed handle: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll a number that is no handle: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll 0: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll INVALID_HANDLE_VALUE: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll -2: GetFileType 0 error 6; _open_osfhandle -1 errno 9 doserrno 6 last 6
+msvcrt.dll a handle the first time: GetFileType 1 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0
+msvcrt.dll the same handle again: GetFileType 1 error 0; _open_osfhandle fd errno 0 doserrno 0 last 0

@@ -53,6 +53,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use super::chars;
 
 /// The key (`statics`) of the "C" locale's `locinfo`, which every
 /// `_get_current_locale` of it shares, and of its `mbcinfo`.
@@ -170,7 +171,10 @@ pub(super) fn plain_types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64
     let made = state(ctx, |s| s.statics.contains_key("pctype"));
     let table = static_block(ctx, memory, "pctype", 258 * 2);
     if !made {
-        let bytes: Vec<u8> = [0].into_iter().chain((0..256).map(ctype)).flat_map(u16::to_le_bytes).collect();
+        // (Letters are upper or lower only: _ALPHA's 0x100 is a named
+        // locale's, #2388.)
+        let classes = (0..256).map(|c| chars::isctype(c, 0xFFFF) as u16);
+        let bytes: Vec<u8> = [0].into_iter().chain(classes).flat_map(u16::to_le_bytes).collect();
         let _ = memory.write_bytes(table, &bytes);
     }
     u64::from(table) + 2
