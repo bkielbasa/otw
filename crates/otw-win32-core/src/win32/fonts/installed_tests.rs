@@ -249,7 +249,7 @@ fn what_is_not_a_font_is_refused_before_anything_is_copied() {
 
 #[test]
 fn a_damaged_font_never_panics() {
-    let good = shipped("Tahoma.ttf");
+    let good = shipped("tahoma.ttf");
     let small = testing::font("Probe Sans", "Bold Italic", false, &[]);
     let pair = testing::collection(&[small.clone(), testing::font("Probe Sans", "Regular", false, &[])]);
     assert_eq!(installed::check(&pair).unwrap().value_name(), "Probe Sans Bold Italic & Probe Sans (TrueType)");
