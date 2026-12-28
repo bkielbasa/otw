@@ -18,6 +18,9 @@ use crate::{
     win32::{ApiContext, ApiOutcome, GuestMemory, Resume},
 };
 
+#[cfg(test)]
+mod except_handler4_tests;
+
 pub const CXX_EXCEPTION: u32 = 0xE06D_7363;
 const CXX_MAGIC_MIN: u32 = 0x1993_0520;
 const CXX_MAGIC_MAX: u32 = 0x1993_0522;
@@ -309,6 +312,11 @@ pub fn throw(
 /// (`_local_unwind2`).
 pub fn seh_local_unwind(memory: &mut dyn GuestMemory, frame: u32, stop: i32) {
     let scope_table = rd(memory, frame + 8);
+    local_unwind(memory, frame, scope_table, stop);
+}
+
+/// [`seh_local_unwind`] by the scopes at `scope_table`.
+fn local_unwind(memory: &mut dyn GuestMemory, frame: u32, scope_table: u32, stop: i32) {
     let ebp = frame + 16;
     let mut level = rdi(memory, frame + 12);
     for _ in 0..1024 {
@@ -338,12 +346,48 @@ pub fn except_handler3(
     frame: u32,
     context: u32,
 ) -> u32 {
+    let scope_table = rd(memory, frame + 8);
+    except_handler(ctx, memory, record, frame, context, scope_table)
+}
+
+/// `_except_handler4_common(cookie, check, record, frame, context,
+/// dispatcher)` (#2551), what a 32-bit program's own `_except_handler4`
+/// (code built with /GS) calls. The frame is `_except_handler3`'s with
+/// its scope table's address XORed with the security cookie; -2 is the
+/// level outside every `__try`. Before its scopes the table says where
+/// the frame keeps its two cookies (LLVM's EH4ScopeTable,
+/// lib/CodeGen/AsmPrinter/WinException.cpp): GSCookieOffset (-2: none),
+/// GSCookieXOROffset, EHCookieOffset, EHCookieXOROffset, from EBP, with
+/// `(ebp + XOROffset) ^ [ebp + Offset]` the security cookie. The
+/// program's `check` (`__fastcall`) is given each and does not return
+/// from another value.
+pub fn except_handler4_common(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
+    let &[cookie, check, record, frame, context, ..] = args else { return CONTINUE_SEARCH };
+    let table = rd(memory, frame.wrapping_add(8)) ^ rd(memory, cookie);
+    let ebp = frame.wrapping_add(16);
+    for place in [0, 8] {
+        let offset = rdi(memory, table.wrapping_add(place));
+        if place == 0 && offset == -2 {
+            continue;
+        }
+        let xor = rd(memory, table.wrapping_add(place + 4));
+        let value = rd(memory, ebp.wrapping_add_signed(offset)) ^ ebp.wrapping_add(xor);
+        memory.call_guest_ex(check, &[], None, Some(value));
+        if memory.resume_pending() || memory.stopping() {
+            return CONTINUE_SEARCH;
+        }
+    }
+    except_handler(ctx, memory, record, frame, context, table.wrapping_add(16))
+}
+
+/// A frame's `__try` blocks by the scopes at `scope_table` ({ the level
+/// outside, filter or 0, `__except` block or `__finally` }).
+fn except_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, frame: u32, context: u32, scope_table: u32) -> u32 {
     let flags = rd(memory, record + 4);
     if flags & (EH_UNWINDING | EH_EXIT_UNWIND) != 0 {
-        seh_local_unwind(memory, frame, -1);
+        local_unwind(memory, frame, scope_table, -1);
         return CONTINUE_SEARCH;
     }
-    let scope_table = rd(memory, frame + 8);
     let ebp = frame + 16;
     // GetExceptionInformation() reads EXCEPTION_POINTERS from [ebp-0x14].
     let pointers = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
@@ -379,7 +423,7 @@ pub fn except_handler3(
                 if memory.resume_pending() || memory.stopping() {
                     break;
                 }
-                seh_local_unwind(memory, frame, level);
+                local_unwind(memory, frame, scope_table, level);
                 wr(memory, frame + 12, prev as u32);
                 wr(memory, TIB_BASE, frame);
                 let esp = rd(memory, frame - 8);

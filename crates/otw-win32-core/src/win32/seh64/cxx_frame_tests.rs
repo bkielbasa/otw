@@ -12,8 +12,13 @@ use super::*;
 use super::test_support::*;
 use crate::win32::msvcrt64;
 
+// The same with `__CxxFrameHandler4` (#2551).
+mod handler4;
+
 /// The program's `jmp [__imp___CxxFrameHandler3]`: its functions' language handler.
 const FH3: u64 = BASE + 0x8000;
+/// And its `jmp [__imp___CxxFrameHandler4]`.
+const FH4: u64 = BASE + 0x8010;
 const THUNKS: u32 = 0x7F00_0000;
 /// The thrown objects.
 const OBJECT: u64 = 0x50_0000;
@@ -34,6 +39,9 @@ enum Act {
     /// (object, ThrowInfo, RVA), it calls `_CxxThrowException` from that
     /// address in it (0, 0: `throw;`). Returns where to go on (an RVA).
     Catch { name: &'static str, continuation: u32, throws: Option<(u64, u64, u32)> },
+    /// The same of code for `__CxxFrameHandler4`: noted with what
+    /// `__current_exception` is in it too, it returns `answer`.
+    Catch4 { name: &'static str, answer: u64, throws: Option<(u64, u64, u32)> },
 }
 
 /// A 64-bit program's stack as the CPU runner keeps it for calls into
@@ -97,6 +105,10 @@ impl GuestMemory for Program {
         let ctx = SHARED_TEST_CTX.with(|c| c.borrow().clone().unwrap());
         let result = if func == FH3 {
             msvcrt64::call(&ctx, self, "__CxxFrameHandler3", args).and_then(|o| o.wide).unwrap_or(1)
+        } else if func == FH4 {
+            let outcome = msvcrt64::call(&ctx, self, "__CxxFrameHandler4", args).unwrap();
+            self.exit = self.exit.or(outcome.exit_code);
+            outcome.wide.unwrap()
         } else if (u64::from(THUNKS)..u64::from(THUNKS) + 0x1000).contains(&func) {
             let name = ctx.shared.borrow().dynamic_imports[((func - u64::from(THUNKS)) / 4) as usize].1.clone();
             call(&ctx, self, &name, args).and_then(|o| o.wide).unwrap_or(0)
@@ -111,20 +123,28 @@ impl GuestMemory for Program {
                     self.log.push(format!("{name} {:#x} <- {:#x}", args[0], args[1]));
                     args[0]
                 }
-                Some(Act::Catch { name, continuation, throws }) => {
-                    self.log.push(format!("{name} frame={:#x}", args[1]));
+                Some(act @ (Act::Catch { name, throws, .. } | Act::Catch4 { name, throws, .. })) => {
+                    let answer = match act {
+                        Act::Catch { continuation, .. } => BASE + u64::from(continuation),
+                        Act::Catch4 { answer, .. } => answer,
+                        _ => unreachable!(),
+                    };
+                    let current = if let Act::Catch4 { .. } = act { handler4::current(&ctx, self) } else { String::new() };
+                    // (A destructor and a terminate handler have none.)
+                    let function = args.get(1).copied().unwrap_or(0);
+                    self.log.push(format!("{name} frame={function:#x}{current}"));
                     // Its prolog: `sub rsp, 0x28`, the function's frame (RDX)
                     // kept in its home slot, at its frame + 0x38.
                     let frame = entry - 0x28;
                     self.funclet_frames.push(frame as u64);
-                    self.write_u64(frame + 0x38, args[1]).unwrap();
+                    self.write_u64(frame + 0x38, function).unwrap();
                     if let Some((object, info, at)) = throws {
                         self.write_u64(frame - 8, BASE + u64::from(at)).unwrap();
                         self.regs.gpr[4] = (frame - 8) as u64;
                         let outcome = msvcrt64::call(&ctx, self, "_CxxThrowException", &[object, info]).unwrap();
                         self.exit = self.exit.or(outcome.exit_code);
                     }
-                    BASE + u64::from(continuation)
+                    answer
                 }
                 None => {
                     self.log.push(format!("call {func:#x}"));
@@ -511,6 +531,7 @@ fn msvcrts_cxx_names_are_its_x64_exports() {
         "__CxxFrameHandler",
         "__CxxFrameHandler2",
         "__CxxFrameHandler3",
+        "__CxxFrameHandler4",
         "__uncaught_exception",
         "__DestructExceptionObject",
         cxx_frame::IS_EXCEPTION_TYPEOF,
@@ -520,7 +541,4 @@ fn msvcrts_cxx_names_are_its_x64_exports() {
         assert!(names.contains(&name), "{name} is not x64 MSVCRT's");
         assert!(msvcrt64::arg_count(name).is_some(), "{name} is not served");
     }
-    // FH4's compressed tables are another format: not served.
-    assert!(names.contains(&"__CxxFrameHandler4"));
-    assert_eq!(msvcrt64::arg_count("__CxxFrameHandler4"), None);
 }

@@ -71,7 +71,8 @@ const ALSO: &[(&str, &str, &[&str])] = &[
     // functions follow the runtime's own code page, `_expand` and
     // `_mbsdup` its heap: not MSVCRT's.)
     ("ucrtbase.dll", "MSVCRT.dll", &[
-        "_CxxThrowException", "__CxxFrameHandler", "__CxxFrameHandler2", "__CxxFrameHandler3", "__uncaught_exception",
+        "_CxxThrowException", "__CxxFrameHandler", "__CxxFrameHandler2", "__CxxFrameHandler3", "__CxxFrameHandler4",
+        "__uncaught_exception", "__uncaught_exceptions", "_except_handler4_common",
     ]),
     // Uniscribe: USP10's before Windows 10, GDI32's too since.
     ("gdi32.dll", "USP10.dll", &[

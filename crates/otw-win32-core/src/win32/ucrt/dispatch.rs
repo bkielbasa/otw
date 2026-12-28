@@ -242,6 +242,17 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return ok(0);
                 }
             }
+            if name == "terminate" {
+                // `set_terminate`'s handler, which should not return
+                // (#2551).
+                let handler = cxx_classes::exchange(ctx, memory, "cxx terminate", None);
+                if handler != 0 {
+                    guest(memory, handler, &[]);
+                    if memory.resume_pending() || memory.stopping() {
+                        return ok(0);
+                    }
+                }
+            }
             if name == "_purecall" {
                 // `_set_purecall_handler`'s first (#2257).
                 let handler = cxx_classes::exchange(ctx, memory, sysmore::PURECALL, None);

@@ -31,6 +31,10 @@
 //! (its locals of the try already destroyed), and a rethrow (`throw;`,
 //! ThrowInfo 0) finds the object being handled.
 //!
+//! `__CxxFrameHandler4`, the handler of code Visual Studio 2019 and later
+//! compile (#2551), reads other tables ([`compressed`]) and shares the
+//! rest.
+//!
 //! x64 only: an ARM64 program's handler calls go on searching.
 
 #[allow(unused_imports)]
@@ -39,6 +43,9 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+
+// `__CxxFrameHandler4` (#2551).
+mod compressed;
 
 const CXX_EXCEPTION: u32 = 0xE06D_7363;
 const MAGIC: u32 = 0x1993_0520;
@@ -75,6 +82,7 @@ mod param {
     pub const ESTABLISHER: u64 = 1;
     pub const HANDLER: u64 = 2;
     pub const TARGET_STATE: u64 = 3;
+    pub const CONTEXT: u64 = 4;
     pub const RECORD: u64 = 6;
     pub const OBJECT: u64 = 7;
     pub const INFO: u64 = 8;
@@ -83,6 +91,10 @@ mod param {
     pub const TRY: u64 = 11;
     pub const ID: u64 = 12;
     pub const COUNT: u32 = 13;
+    /// `__CxxFrameHandler4`'s records have two more: the addresses the
+    /// catch block's answers 0 and 1 stand for (0: none).
+    pub const CONTINUATIONS: u64 = 13;
+    pub const COUNT_COMPRESSED: u32 = 15;
 }
 
 /// The C++ exceptions of a process's threads (`seh64::State::cxx`).
@@ -93,6 +105,9 @@ pub struct Cxx {
     /// Unwinds to a catch under way (thread, id): `__uncaught_exception`
     /// is true in them until the catch block begins.
     pub(super) unwinding: Vec<(u32, u64)>,
+    /// The destructors `__CxxFrameHandler4`'s unwinds are running, oldest
+    /// first (thread, the stack pointer they were called at).
+    pub(super) destructors: Vec<(u32, u64)>,
     next_id: u64,
     /// `OTW_CxxCallCatchBlock64`'s thunk.
     callback: Option<u32>,
@@ -108,6 +123,8 @@ pub(super) struct Active {
     /// Its FuncInfo, and the try block whose catch this is.
     func: u64,
     try_index: usize,
+    /// The catch funclet.
+    handler: u64,
     thrown: Thrown,
     /// The original record (a rethrow of a structured exception raises it again).
     record: u64,
@@ -126,10 +143,10 @@ struct Thrown {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "__uncaught_exception" => 0,
+        "__uncaught_exception" | "__uncaught_exceptions" => 0,
         "??1type_info@@UEAA@XZ" => 1,
         "_CxxThrowException" | IS_EXCEPTION_TYPEOF => 2,
-        "__CxxFrameHandler" | "__CxxFrameHandler2" | "__CxxFrameHandler3" => 4,
+        "__CxxFrameHandler" | "__CxxFrameHandler2" | "__CxxFrameHandler3" | "__CxxFrameHandler4" => 4,
         _ => return None,
     })
 }
@@ -141,9 +158,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     match name {
         "_CxxThrowException" => Some(throw(ctx, memory, arg(0), arg(1), count)),
         "__CxxFrameHandler" | "__CxxFrameHandler2" | "__CxxFrameHandler3" => ok(frame_handler(ctx, memory, arg(0), arg(1), arg(2), arg(3))),
+        "__CxxFrameHandler4" => Some(compressed::frame_handler(ctx, memory, arg(0), arg(1), arg(2), arg(3), count)),
         "__uncaught_exception" => {
             let thread = memory.current_thread();
             ok(u64::from(ctx.shared.borrow().seh.cxx.unwinding.iter().any(|&(t, _)| t == thread)))
+        }
+        // `std::uncaught_exceptions()`: how many, a destructor of one
+        // unwind having thrown another it catches itself (#2551).
+        "__uncaught_exceptions" => {
+            let thread = memory.current_thread();
+            ok(ctx.shared.borrow().seh.cxx.unwinding.iter().filter(|&&(t, _)| t == thread).count() as u64)
         }
         IS_EXCEPTION_TYPEOF => ok(u64::from(is_exception_typeof(memory, arg(0), arg(1)))),
         // The undecorated name type_info::name caches is never made here.
@@ -239,6 +263,9 @@ struct FuncInfo {
     ip_map: u64,
     ip_count: u32,
     ehs: bool,
+    /// Read from `__CxxFrameHandler4`'s tables: the maps above are not
+    /// used, and a catch block answers 0 or 1 ([`Handler::continuations`]).
+    compressed: bool,
 }
 
 struct TryBlock {
@@ -259,6 +286,9 @@ struct Handler {
     handler: u32,
     /// Where the funclet keeps the function's frame, from its own.
     frame: u32,
+    /// Where the function goes on after a funclet that answers 0 or 1
+    /// (0: the funclet answers the address).
+    continuations: [u64; 2],
 }
 
 fn func_info(memory: &mut dyn GuestMemory, base: u64, at: u64) -> Option<FuncInfo> {
@@ -282,6 +312,7 @@ fn func_info(memory: &mut dyn GuestMemory, base: u64, at: u64) -> Option<FuncInf
                 catch_obj: rd32(memory, h + 8) as i32,
                 handler: rd32(memory, h + 12),
                 frame: rd32(memory, h + 16),
+                continuations: [0, 0],
             });
         }
         tries.push(TryBlock {
@@ -299,6 +330,7 @@ fn func_info(memory: &mut dyn GuestMemory, base: u64, at: u64) -> Option<FuncInf
         ip_count: rd32(memory, at + 20).min(1 << 16),
         ip_map: rel(rd32(memory, at + 24)),
         ehs: magic >= MAGIC_LAST && rd32(memory, at + 36) & FI_EHS != 0,
+        compressed: false,
     })
 }
 
@@ -436,11 +468,17 @@ fn unwinding(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base:
     // An exception leaves a catch block: its object dies, unless that is
     // the object again (a rethrow), which the catch further out takes.
     let Some(region) = view.funclet else { return };
-    let thread = memory.current_thread();
     let leaving = if ours { p(memory, param::OBJECT) } else { 0 };
+    left_catch(ctx, memory, leaving, |a| a.establisher == view.establisher && a.func == f.at && a.try_index == region);
+}
+
+/// An exception leaves the thread's innermost catch block that is
+/// `which`: its object dies, unless that is `leaving` (a rethrow).
+fn left_catch(ctx: &ApiContext, memory: &mut dyn GuestMemory, leaving: u64, which: impl Fn(&Active) -> bool) {
+    let thread = memory.current_thread();
     let dying = {
         let mut shared = ctx.shared.borrow_mut();
-        let found = shared.seh.cxx.catches.iter_mut().rev().find(|a| a.thread == thread && a.establisher == view.establisher && a.func == f.at && a.try_index == region);
+        let found = shared.seh.cxx.catches.iter_mut().rev().find(|a| a.thread == thread && which(a));
         match found {
             Some(active) if !active.destroyed && (active.thrown.object == 0 || active.thrown.object != leaving) => {
                 active.destroyed = true;
@@ -454,8 +492,9 @@ fn unwinding(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base:
     }
 }
 
+/// Look for a catch of this frame's and go there; whether there is one.
 #[allow(clippy::too_many_arguments)]
-fn search(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: u64, view: &View, record: u64, frame: u64, context: u64, dc: u64) {
+fn search(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: u64, view: &View, record: u64, frame: u64, context: u64, dc: u64) -> bool {
     let thread = memory.current_thread();
     let mut code = rd32(memory, record);
     let mut original = record;
@@ -467,7 +506,7 @@ fn search(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: u6
                 if trace() {
                     eprintln!("[eh64] a rethrow with no C++ exception being handled");
                 }
-                return;
+                return false;
             };
             original = current.record;
             if current.thrown.info == 0 {
@@ -480,7 +519,7 @@ fn search(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: u6
         other => other,
     };
     if thrown.is_none() && (f.ehs || code == STATUS_BREAKPOINT) {
-        return;
+        return false;
     }
     let types = match &thrown {
         Some(thrown) => catchables(memory, thrown),
@@ -505,9 +544,10 @@ fn search(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: u6
         if let Some((h, conv)) = found {
             let catching = Catching { index, h, conv, thrown: thrown.unwrap_or_default(), record: original };
             catch_it(ctx, memory, f, base, view, &catching, frame, context, dc);
-            return;
+            return true;
         }
     }
+    false
 }
 
 fn ellipsis(memory: &mut dyn GuestMemory, h: &Handler) -> bool {
@@ -634,12 +674,12 @@ fn catch_it(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: 
         cxx.unwinding.push((thread, cxx.next_id));
         cxx.next_id
     };
-    let mut params = [0u64; param::COUNT as usize];
+    let mut params = [0u64; param::COUNT_COMPRESSED as usize];
     params[param::CALLBACK as usize] = u64::from(callback);
     params[param::ESTABLISHER as usize] = view.establisher;
     params[param::HANDLER as usize] = base + u64::from(c.h.handler);
     params[param::TARGET_STATE as usize] = f.tries[c.index].low as i64 as u64;
-    params[4] = context;
+    params[param::CONTEXT as usize] = context;
     params[5] = dc;
     params[param::RECORD as usize] = c.record;
     params[param::OBJECT as usize] = c.thrown.object;
@@ -648,8 +688,10 @@ fn catch_it(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: 
     params[param::FUNC as usize] = f.at;
     params[param::TRY as usize] = c.index as u64;
     params[param::ID as usize] = id;
+    params[param::CONTINUATIONS as usize..].copy_from_slice(&c.h.continuations);
+    let count = if f.compressed { param::COUNT_COMPRESSED } else { param::COUNT };
     let block = alloc(ctx, context64::RECORD_SIZE);
-    let _ = memory.write_bytes_at(block, &context64::record(STATUS_UNWIND_CONSOLIDATE, EH_NONCONTINUABLE, 0, &params));
+    let _ = memory.write_bytes_at(block, &context64::record(STATUS_UNWIND_CONSOLIDATE, EH_NONCONTINUABLE, 0, &params[..count as usize]));
     if trace() {
         eprintln!("[eh64] C++ catch at {:#x} (try {}, frame {:#x}, object {:#x})", params[2], c.index, view.establisher, c.thrown.object);
     }
@@ -666,9 +708,12 @@ pub(super) fn call_catch_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, r
     let p = |memory: &mut dyn GuestMemory, i: u64| rd64(memory, record + 0x20 + i * 8);
     let thread = memory.current_thread();
     let id = p(memory, param::ID);
+    let handler = p(memory, param::HANDLER);
+    let compressed = rd32(memory, record + 0x18) >= param::COUNT_COMPRESSED;
     let active = Active {
         thread,
         id,
+        handler,
         establisher: p(memory, param::ESTABLISHER),
         func: p(memory, param::FUNC),
         try_index: p(memory, param::TRY) as usize,
@@ -676,7 +721,6 @@ pub(super) fn call_catch_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, r
         record: p(memory, param::RECORD),
         destroyed: false,
     };
-    let handler = p(memory, param::HANDLER);
     {
         let mut shared = ctx.shared.borrow_mut();
         let cxx = &mut shared.seh.cxx;
@@ -687,7 +731,17 @@ pub(super) fn call_catch_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, r
     if trace() {
         eprintln!("[eh64] C++ catch block {handler:#x}, frame {:#x}", active.establisher);
     }
-    let continuation = memory.call_guest_at(handler, &[0, active.establisher]);
+    // What `std::current_exception` reads in the catch block.
+    let current = compressed.then(|| {
+        let context = p(memory, param::CONTEXT);
+        crate::win32::ucrt::exchange_current_exception(ctx, memory, active.record, context)
+    });
+    let mut continuation = memory.call_guest_at(handler, &[0, active.establisher]);
+    if let Some((record, context)) = current {
+        crate::win32::ucrt::exchange_current_exception(ctx, memory, record, context);
+        let continuations = [p(memory, param::CONTINUATIONS), p(memory, param::CONTINUATIONS + 1)];
+        continuation = continuation.map(|answer| continuations.get(answer as usize).copied().filter(|&at| at != 0).unwrap_or(answer));
+    }
     let done = {
         let mut shared = ctx.shared.borrow_mut();
         let catches = &mut shared.seh.cxx.catches;

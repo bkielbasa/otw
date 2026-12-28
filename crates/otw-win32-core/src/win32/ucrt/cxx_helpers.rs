@@ -72,6 +72,8 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__CxxQueryExceptionSize" => 0,
         "__CxxDetectRethrow" => 1,
+        // (`std::exception_ptr` copies the object with it, #2551.)
+        "__AdjustPointer" => 2,
         "__DestructExceptionObject" | "__CxxRegisterExceptionObject" | "__CxxUnregisterExceptionObject" => 2,
         "__CxxExceptionFilter" => 4,
         _ => return None,
@@ -177,11 +179,13 @@ fn matching(memory: &mut dyn GuestMemory, thrown: &Thrown, type_: u64, flags: u3
     None
 }
 
-/// The object's address as the CatchableType's class (a base's subobject).
-fn adjust(memory: &mut dyn GuestMemory, object: u64, catchable: u64) -> u64 {
-    let mdisp = rd32(memory, catchable + 8) as i32;
-    let pdisp = rd32(memory, catchable + 12) as i32;
-    let vdisp = rd32(memory, catchable + 16) as i32;
+/// `__AdjustPointer(object, displacement)`: the object's address as one
+/// of its base classes, by the PMD (mdisp, pdisp, vdisp) a CatchableType
+/// has at 8 (microsoft/STL calls it so, stl/src/excptptr.cpp).
+fn adjust(memory: &mut dyn GuestMemory, object: u64, displacement: u64) -> u64 {
+    let mdisp = rd32(memory, displacement) as i32;
+    let pdisp = rd32(memory, displacement + 4) as i32;
+    let vdisp = rd32(memory, displacement + 8) as i32;
     let mut at = object.wrapping_add(mdisp as i64 as u64);
     if pdisp >= 0 {
         let vbtable = pointer(memory, object.wrapping_add(pdisp as u64));
@@ -194,7 +198,7 @@ fn adjust(memory: &mut dyn GuestMemory, object: u64, catchable: u64) -> u64 {
 /// The catch's variable at `copy` filled from the object.
 fn fill(memory: &mut dyn GuestMemory, copy: u64, flags: u32, catchable: u64, thrown: &Thrown) {
     if flags & HT_REFERENCE != 0 {
-        let at = adjust(memory, thrown.object, catchable);
+        let at = adjust(memory, thrown.object, catchable + 8);
         let _ = memory.write_ptr_at(copy, at);
         return;
     }
@@ -207,13 +211,13 @@ fn fill(memory: &mut dyn GuestMemory, copy: u64, flags: u32, catchable: u64, thr
         if size == memory.ptr_size() as usize {
             let value = pointer(memory, copy);
             if value != 0 {
-                let at = adjust(memory, value, catchable);
+                let at = adjust(memory, value, catchable + 8);
                 let _ = memory.write_ptr_at(copy, at);
             }
         }
         return;
     }
-    let source = adjust(memory, thrown.object, catchable);
+    let source = adjust(memory, thrown.object, catchable + 8);
     let constructor = rd32(memory, catchable + 24);
     if constructor == 0 {
         let bytes = memory.read_bytes_at(source, size).unwrap_or_default();
@@ -233,6 +237,19 @@ fn word(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> u64 {
     u64::from(static_block(ctx, memory, &key, 8))
 }
 
+/// The thread's current exception and its context (`__current_exception`,
+/// what `std::current_exception` reads) set to these: the two before.
+/// The frame handlers do it round a catch block (#2551).
+pub(crate) fn exchange_current_exception(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, context: u64) -> (u64, u64) {
+    let mut exchange = |name: &str, new: u64| {
+        let at = word(ctx, memory, name);
+        let before = pointer(memory, at);
+        let _ = memory.write_ptr_at(at, new);
+        before
+    };
+    (exchange("__current_exception", record), exchange("__current_exception_context", context))
+}
+
 /// `__processing_throw` counted up or down.
 fn count(ctx: &ApiContext, memory: &mut dyn GuestMemory, by: i32) {
     let at = word(ctx, memory, "__processing_throw");
@@ -247,6 +264,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let none = if size == 8 { u64::MAX } else { 0xFFFF_FFFF };
     let value: u64 = match name {
         "__CxxQueryExceptionSize" => 4 * size,
+        "__AdjustPointer" => adjust(memory, arg(0), arg(1)),
         "__DestructExceptionObject" => {
             if let Some(thrown) = thrown(memory, arg(0)) {
                 // (MSVCRT with its second argument set ends the program

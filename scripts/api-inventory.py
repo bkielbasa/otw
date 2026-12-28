@@ -487,7 +487,8 @@ ALSO_ROW = re.compile(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&\[(.*?)\]\s*,?\s*\
 # owner's two dispatchers: {(DLL stem, name): 32 or 64}. Only that
 # width's file lists them (src/leaves/system_exports_tests.rs holds this).
 ALSO_ONE_WIDTH = {('ucrtbase', name): width for width, names in (
-    (64, '__CxxFrameHandler2 __CxxFrameHandler3 __uncaught_exception'),
+    (64, '__CxxFrameHandler2 __CxxFrameHandler3 __CxxFrameHandler4 __uncaught_exception __uncaught_exceptions'),
+    (32, '_except_handler4_common'),
 ) for name in names.split()}
 
 

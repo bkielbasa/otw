@@ -415,6 +415,23 @@ fn a_rethrow_stands_for_the_exception_being_handled() {
     }
 }
 
+/// `__AdjustPointer` (#2551), which `std::exception_ptr` finds the base
+/// class to copy with: mdisp alone, and through a virtual base table.
+#[test]
+fn an_object_is_found_as_its_base_class() {
+    for (wide, msvcrt) in [(true, false), (false, false), (true, true), (false, true)] {
+        let mut p = Program::new(wide, msvcrt);
+        assert_eq!(p.call("__AdjustPointer", &[OBJECT, C_BASE + 8]), OBJECT as u32 + 4);
+        // The object's vbtable pointer is at 16; the table's entry at 4
+        // says the base is 0x28 past that pointer.
+        let (object, vbtable, displacement) = (0x3100, 0x3200, 0x3300);
+        p.m.write_ptr_at(object + 16, vbtable).unwrap();
+        p.dwords(vbtable, &[0, 0x28]);
+        p.dwords(displacement, &[8, 16, 4]);
+        assert_eq!(p.call("__AdjustPointer", &[object, displacement]), object as u32 + 8 + 16 + 0x28, "wide {wide}, msvcrt {msvcrt}");
+    }
+}
+
 /// A 64-bit program's storage registered above the last is not linked to
 /// it (the probe's second run ended in Windows' unregistering for that).
 #[test]

@@ -84,6 +84,8 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     match name {
         "_filbuf" => Some(1),
         "_flsbuf" => Some(2),
+        // What `__except` of code built with /GS calls (#2551).
+        "_except_handler4_common" => Some(6),
         _ => (x87(name) || ucrt::intrinsics::is(name)).then(|| ucrt::x86::arg_count(name)).flatten(),
     }
 }
@@ -101,6 +103,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             ucrt::call(ctx, memory, "fputc", &[args[0].into(), file.into()])
         };
         return outcome.map(|o| ApiOutcome::cdecl(o.wide.unwrap_or(u64::from(o.value)) as u32));
+    }
+    if name == "_except_handler4_common" {
+        return Some(ApiOutcome::cdecl(crate::win32::cxx::except_handler4_common(ctx, memory, args)));
     }
     let Some((fixed, wide, stream, input)) = scan(name) else {
         return (x87(name) || ucrt::intrinsics::is(name)).then(|| ucrt::x86::call(ctx, memory, name, args)).flatten();
