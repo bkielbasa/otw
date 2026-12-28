@@ -144,8 +144,8 @@ fn replay(ctx: &ApiContext, memory: &mut Sparse, line: &str) {
             };
             assert_eq!((started, asked), (vec![], Some(Request::Folder { path, select: Vec::new() })), "{case}");
         } else if outcome == "picker" {
-            // The shell says that nothing opens it, in the picker's place.
-            let Some(Request::OpenUrl(what)) = asked else { panic!("{case}: {asked:?}") };
+            // The shell's Open with picker (#2441), for the file's path.
+            let (Some(Request::OpenWith { file: what, exec: true }), true) = (&asked, started.is_empty()) else { panic!("{case}: {started:?} {asked:?}") };
             assert!(what == "C:\\r35w\\a.r35none" || what == "C:\\r35w\\noext", "{case}: {what}");
         } else {
             let command = outcome.strip_prefix("browser ").map_or_else(|| plain(outcome), |file| format!("\"C:\\r35w\\r35ok.exe\" browser {}", plain(file)));
