@@ -1,0 +1,38 @@
+# What an ILC_COLORDDB image list keeps of a bitmap only part of which has
+# alpha (#2003). Built x64 plain (comctl32 5) and with a common controls 6
+# manifest, run on Server 2025 and 2022.
+name: ilddb2003
+on:
+  push:
+    branches: [ci-2003]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 ilddb2003.c comctl32.lib gdi32.lib user32.lib /Feilddb-v5.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /DIL_V6 ilddb2003.c comctl32.lib gdi32.lib user32.lib /Feilddb-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "ilddb-v5.exe > out\ilddb2003-v5.txt 2>&1"
+          cmd /c "ilddb-v6.exe > out\ilddb2003-v6.txt 2>&1"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ilddb2003-${{ matrix.os }}
+          path: scripts/windows-oracle/out

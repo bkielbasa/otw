@@ -41,6 +41,8 @@ mod imagelist_alpha_tests;
 #[cfg(test)]
 mod imagelist_partial_alpha_tests;
 #[cfg(test)]
+mod imagelist_ddb_tests;
+#[cfg(test)]
 mod item_text_high_tests;
 #[cfg(test)]
 pub(crate) mod bars_high_tests;
