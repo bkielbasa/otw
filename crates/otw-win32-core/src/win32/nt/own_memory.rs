@@ -14,11 +14,15 @@
 //!   When the first page is the one, WriteProcessMemory fails with
 //!   ERROR_NOACCESS and leaves the count alone (ERROR_PARTIAL_COPY and 0
 //!   for a guard page); the native form gives the count 0.
+//! - A read-only page is one it cannot write. An execute-read page
+//!   WriteProcessMemory writes, its protection the same afterwards, and
+//!   NtWriteVirtualMemory does not (#2350). (PAGE_EXECUTE was not measured:
+//!   taken as execute-read.)
+//! - A write that starts at a guard page takes the guard off: the next one
+//!   is done.
 //! - A source that cannot be read: ERROR_PARTIAL_COPY, count 0.
 //!
-//! Not done: a read-only page is written here (Windows refuses it with
-//! ERROR_NOACCESS, and WriteProcessMemory alone writes an execute-read
-//! page); a write to a guard page does not take the guard off.
+//! OTW's own writes go past the page protections: they are asked for here.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -30,6 +34,9 @@ use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 const MEM_COMMIT: u32 = 0x1000;
 const MEM_RESERVE: u32 = 0x2000;
 const PAGE_NOACCESS: u32 = 0x01;
+const PAGE_READONLY: u32 = 0x02;
+const PAGE_EXECUTE: u32 = 0x10;
+const PAGE_EXECUTE_READ: u32 = 0x20;
 const PAGE_GUARD: u32 = 0x100;
 const PAGE: u64 = 0x1000;
 /// The most one call copies here (2 GiB).
@@ -38,12 +45,39 @@ const ERROR_PARTIAL_COPY: u32 = 299;
 const ERROR_NOACCESS: u32 = 998;
 const STATUS_PARTIAL_COPY: u64 = 0x8000_000D;
 
+/// Whether a page of `protect` can be read.
+fn reads(protect: u32) -> bool {
+    protect & (PAGE_NOACCESS | PAGE_GUARD) == 0
+}
+
+/// Whether NtWriteVirtualMemory writes a page of `protect`.
+fn native_writes(protect: u32) -> bool {
+    reads(protect) && !matches!(protect & 0xFF, PAGE_READONLY | PAGE_EXECUTE | PAGE_EXECUTE_READ)
+}
+
+/// Whether WriteProcessMemory does: code too, which debuggers, installers
+/// and programs that hook functions write as it is.
+fn writes(protect: u32) -> bool {
+    reads(protect) && protect & 0xFF != PAGE_READONLY
+}
+
+/// The page at `at` is a guard page no more.
+fn take_guard_off(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64) {
+    let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(48) else { return };
+    if let Some(Region { protect, .. }) = region(ctx, memory, at, scratch) {
+        let error = ctx.shared.borrow().last_error;
+        super::call(ctx, memory, "VirtualProtect", &[at & !(PAGE - 1), PAGE, u64::from(protect & !PAGE_GUARD), u64::from(scratch)]);
+        ctx.shared.borrow_mut().last_error = error;
+    }
+    ctx.shared.borrow_mut().heap.free(scratch);
+}
+
 /// How many of the `size` bytes at `address` come before the first page
-/// Windows would not copy (a reserved one, a no-access one, a guard page),
-/// as VirtualQuery tells them, and whether that page is a guard page. A
+/// Windows would not copy (a reserved one, one `takes` says no to), as
+/// VirtualQuery tells them, and whether that page is a guard page. A
 /// page VirtualQuery knows nothing of counts as usable: the copy itself
 /// finds out.
-fn usable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> (u64, bool) {
+fn usable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64, takes: fn(u32) -> bool) -> (u64, bool) {
     let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(48) else { return (size, false) };
     let end = address.saturating_add(size);
     let mut at = address;
@@ -53,7 +87,7 @@ fn usable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u6
             at = end;
             break;
         };
-        if state == MEM_RESERVE || state == MEM_COMMIT && protect & (PAGE_NOACCESS | PAGE_GUARD) != 0 {
+        if state == MEM_RESERVE || state == MEM_COMMIT && !takes(protect) {
             guard = state == MEM_COMMIT && protect & PAGE_GUARD != 0;
             break;
         }
@@ -158,7 +192,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     // The source, whole or not at all.
     // (A size that runs past the address space, or one no range of a
     // process has, is not looked at a page at a time: it fails.)
-    let readable = size <= MOST && from.checked_add(size).is_some() && usable(ctx, memory, from, size).0 == size;
+    let readable = size <= MOST && from.checked_add(size).is_some() && usable(ctx, memory, from, size, reads).0 == size;
     let bytes = if readable { usize::try_from(size).ok().and_then(|size| memory.read_bytes_at(from, size)) } else { None };
     let Some(bytes) = bytes else {
         count(memory, 0);
@@ -176,7 +210,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         };
     }
-    let (room, guard) = usable(ctx, memory, to, size);
+    let (room, guard) = usable(ctx, memory, to, size, if native { native_writes } else { writes });
     let written = write_pages(memory, to, &bytes[..room as usize]);
     if written == size {
         count(memory, size);
@@ -185,6 +219,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if written == 0 && !native && !guard {
         // (The count stays as it was.)
         return failure(ERROR_NOACCESS);
+    }
+    if written == 0 && guard {
+        take_guard_off(ctx, memory, to);
     }
     count(memory, written);
     failure(ERROR_PARTIAL_COPY)

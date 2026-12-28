@@ -231,14 +231,29 @@ fn replay(wide: bool) {
     assert_eq!(format!("{:X}", p.protection(region + 2 * PAGE)), windows("guard after the reads"));
     p.read("starts guard", region + 2 * PAGE, 0x10, true);
     assert_eq!(format!("{:X}", p.protection(region + 2 * PAGE)), windows("guard after reads of it"));
-    // (The native write after it found the guard gone on Windows: not replayed.)
-    p.write("starts guard", region + 2 * PAGE, 0x10, false);
+    // (The first write takes the guard off, the native one after it is
+    // done, #2350.)
+    p.write("starts guard", region + 2 * PAGE, 0x10, true);
+    assert_eq!(format!("{:X}", p.protection(region + 2 * PAGE)), windows("guard after writes to it"));
 
-    // A read-only page is read.
+    // A read-only page is read, and not written.
     let readonly = p.alloc(0, 2 * PAGE, MEM_COMMIT | MEM_RESERVE, READWRITE);
     p.fill(readonly, 2 * PAGE);
     p.protect(readonly, 2 * PAGE, 0x02);
     p.read("readonly source", readonly, 0x10, true);
+    p.m.write_bytes_at(readonly, &[0xCC]).unwrap();
+    p.write("readonly", readonly, 0x10, true);
+    assert_eq!(p.m.read_bytes_at(readonly, 1).unwrap(), [0xCC], "nothing of it");
+    assert_eq!(p.protection(readonly), 0x02);
+
+    // An execute-read page is written by WriteProcessMemory alone, and
+    // stays one.
+    let code = p.alloc(0, 2 * PAGE, MEM_COMMIT | MEM_RESERVE, READWRITE);
+    p.m.write_bytes_at(code, &[0xCC]).unwrap();
+    p.protect(code, 2 * PAGE, 0x20);
+    p.write("execute-read", code, 0x10, true);
+    assert_eq!(format!("{:02X}", p.m.read_bytes_at(code, 1).unwrap()[0]), windows("execute-read first byte after"));
+    assert_eq!(p.protection(code), 0x20);
 }
 
 /// #2300: what a console read looks at before it waits.
