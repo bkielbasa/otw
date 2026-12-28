@@ -580,6 +580,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name:
     Some(ApiOutcome::new(value, count))
 }
 
+/// The probe's registry and kept lines, for the tests here and
+/// `appassoc`'s.
+#[cfg(test)]
+#[path = "assoc2440_fixture.rs"]
+pub(crate) mod fixture;
+
 #[cfg(test)]
 #[path = "assocapi_tests.rs"]
 mod tests;

@@ -7,7 +7,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::assoc2440_fixture as fixture;
+use super::fixture;
 use crate::win32::{nt6::testing::Sparse, registry};
 
 fn drive(tag: &str) -> std::path::PathBuf {

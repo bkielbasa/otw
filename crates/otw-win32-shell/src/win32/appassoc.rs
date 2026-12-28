@@ -329,7 +329,7 @@ mod tests {
     /// is not registered.
     #[test]
     fn the_registration_object_answers_as_windows_measured() {
-        use crate::win32::assoc2440_fixture as fixture;
+        use crate::win32::assocapi::fixture;
         let root = drive("measured");
         let ctx = ApiContext::default();
         let hkcu = ctx.shared.borrow().token.hkcu().join("\\");

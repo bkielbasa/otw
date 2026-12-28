@@ -43,8 +43,6 @@ pub mod win32 {
     pub mod webbrowser;
     pub mod appassoc;
     pub mod assocapi;
-    #[cfg(test)]
-    mod assoc2440_fixture;
     pub mod taskbar;
 
     // What the core's `win32` imports for its children (`super::...`).
