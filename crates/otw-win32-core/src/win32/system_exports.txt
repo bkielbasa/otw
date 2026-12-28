@@ -7832,7 +7832,9 @@
 457 _isnanf -
 464 _iswblank_l 501
 468 _iswctype_l 505
+478 _itoa 515
 479 _itoa_s 516
+480 _itow 517
 481 _itow_s 518
 485 _kbhit 522
 487 _ldclass 524
@@ -8878,6 +8880,7 @@
 2022 _wtof 2099
 2024 _wtoi 2101
 2025 _wtoi64 2102
+2028 _wtol 2105
 2032 _wunlink 2109
 2033 _wutime32 2110
 2034 _wutime64 2111
@@ -9257,8 +9260,6 @@
 2483 wmemcpy_s 2541
 2484 wmemmove_s 2542
 - __control87_2 77
-- _itoa 515
-- _itow 517
 - _libm_sse2_acos_precise 536
 - _libm_sse2_asin_precise 537
 - _libm_sse2_atan_precise 538
@@ -9283,7 +9284,6 @@
 - _o__libm_sse2_tan_precise 1120
 - _setjmp3 1861
 - _statusfp2 1885
-- _wtol 2105
 [uiautomationcore.dll]
 1 DllGetActivationFactory
 62 UiaClientsAreListening
