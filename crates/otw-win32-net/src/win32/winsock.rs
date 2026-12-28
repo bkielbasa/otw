@@ -139,6 +139,8 @@ struct SocketEntry {
     control: cmsg::Asked,
     /// A stream socket that connected without a bind (SO_BSP_STATE, #2265).
     never_bound: bool,
+    /// `listen` was called of a bound stream socket (#2265).
+    listens_tcp: bool,
 }
 
 /// How many peers a socket remembers.
@@ -556,6 +558,7 @@ impl WinSockState {
                 reports_off: false,
                 control: cmsg::Asked::default(),
                 never_bound: false,
+                listens_tcp: false,
             },
         );
     }
@@ -1117,6 +1120,9 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             let filter = firewall::inbound_filter(&shared.ext.get_mut::<WinSockState>().program, Transport::Tcp, local);
             if let GuestSocket::TcpListener { listener, .. } = &shared.ext.get_mut::<WinSockState>().sockets[&args[0]].kind {
                 guard_listener(listener, filter);
+            }
+            if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(args[0]) {
+                entry.listens_tcp = matches!(entry.kind, GuestSocket::TcpListener { .. });
             }
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
@@ -1890,6 +1896,7 @@ fn accept(
         return fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count);
     }
     let state = shared.ext.get_mut::<WinSockState>();
+    shared_listeners::gather(state); // (#2265)
     let accepted = match &mut state.sockets.get_mut(&args[0]).unwrap().kind {
         GuestSocket::TcpListener { listener, pending } => {
             if let Some(accepted) = pending.pop_front() {
@@ -2427,6 +2434,10 @@ impl crate::win32::dlls::Dll for Network {
 
     // Overlapped receives under way (#1517).
     fn poll(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        // (Before AcceptEx, the selections and the selects look, #2265.)
+        if let Some(state) = ctx.shared.borrow_mut().ext.find_mut::<WinSockState>() {
+            shared_listeners::gather(state);
+        }
         overlapped::poll(ctx, memory);
         stream_send::poll(ctx, memory); // (what sends took, #1620)
         events::poll(ctx); // (selected sockets, #1594)
@@ -2575,6 +2586,7 @@ mod address_wait; // (#1706)
 mod retry; // (#1736)
 mod cmsg; // (#1550)
 mod bsp_state; // (#2265)
+mod shared_listeners; // (#2265)
 use self::share::Host;
 pub(crate) mod ex;
 mod afd; // (#2289)

@@ -180,6 +180,11 @@ impl Drop for Claim {
 }
 
 impl Claim {
+    /// The sockets bound before it have a lower one.
+    pub(super) fn order(&self) -> u64 {
+        self.0
+    }
+
     /// Its socket is connected to `remote` (None: its connection went,
     /// the socket kept for another: DisconnectEx or TransmitFile with
     /// TF_REUSE_SOCKET).
