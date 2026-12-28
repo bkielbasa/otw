@@ -81,6 +81,7 @@ mod list_2396;
 mod list_2398;
 mod list_2407;
 mod list_2407_tile;
+mod list_filedlg_view;
 mod list_2410;
 mod list_2411;
 // ComboBoxEx32's item images (#2214).

@@ -248,6 +248,8 @@ pub const SHFILEOPSTRUCT: Layout = Layout::new(&[P, D, P, P, W, D, P, P]);
 pub const SHFILEOPSTRUCT32_ABORTED: u64 = 18;
 /// LVITEM: ..., cColumns, puColumns, piColFmt (a pointer, #2125), iGroup.
 pub const LVITEM: Layout = Layout::new(&[D, D, D, D, D, P, D, D, P, D, D, D, P, P, D]);
+/// LVTILEINFO: cbSize, iItem, cColumns, puColumns, piColFmt.
+pub const LVTILEINFO: Layout = Layout::new(&[D, D, D, P, P]);
 pub const LVCOLUMN: Layout = Layout::new(&[D, D, D, P, D, D, D, D, D, D, D]);
 /// NMLISTVIEW: its NMHDR a structure of its own (iItem after its 24
 /// bytes on 64-bit, #532), iItem, iSubItem, uNewState, uOldState,

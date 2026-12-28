@@ -40,7 +40,7 @@ const LVM_SETTILEINFO: u32 = 0x10A4;
 const LVM_GETTILEINFO: u32 = 0x10A5;
 
 /// LVM_SETITEMTEXT of a subitem.
-fn set_text(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, sub: u32, text: &str) {
+pub(super) fn set_text(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, sub: u32, text: &str) {
     let (at, buffer) = (0x5_1000, 0x5_2000);
     program.write_bytes(at, &[0; 96]).unwrap();
     program.write_bytes(buffer, &crate::win32::nt6::testing::wide(text)).unwrap();
@@ -103,7 +103,7 @@ fn tile_info(ctx: &ApiContext, program: &mut Program, list: u32) -> String {
 }
 
 /// An LVTILEINFO for item `item` with `count` columns at `array`.
-fn tile_item(program: &mut Program, ptr_size: u32, item: u32, count: u32, array: u32) -> u32 {
+pub(super) fn tile_item(program: &mut Program, ptr_size: u32, item: u32, count: u32, array: u32) -> u32 {
     let at = 0x5_4100;
     program.write_bytes(at, &[0; 40]).unwrap();
     for (offset, value) in [(0, if ptr_size == 8 { 32 } else { 20 }), (4, item), (8, count), (if ptr_size == 8 { 16 } else { 12 }, array)] {
@@ -112,7 +112,7 @@ fn tile_item(program: &mut Program, ptr_size: u32, item: u32, count: u32, array:
     at
 }
 
-fn words(program: &mut Program, at: u32, values: &[u32]) {
+pub(super) fn words(program: &mut Program, at: u32, values: &[u32]) {
     program.write_bytes(at, &values.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
 }
 

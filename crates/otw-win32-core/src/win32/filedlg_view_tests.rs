@@ -22,7 +22,9 @@ pub(super) type Sent = std::rc::Rc<std::cell::RefCell<Vec<(u32, u32, u32)>>>;
 pub(super) type Heard = std::rc::Rc<std::cell::RefCell<Vec<i32>>>;
 
 /// What the list view of the test answers: LVM_GETNEXTITEM by its
-/// `selected` item, LVM_SETVIEW as OTW's list (no tiles).
+/// `selected` item, LVM_SETVIEW as the list of the process's comctl32
+/// (version 6: 1; version 5, which has none: 0). The dialog with the real
+/// list is in the comctl crate's `comctl32::tests::list_filedlg_view`.
 #[derive(Clone, Default)]
 pub(super) struct List {
     /// The messages it was sent since the dialog came up: (message,
@@ -43,6 +45,7 @@ pub(super) fn dialog(ctx: &ApiContext, memory: &mut Memory, folder: &str) -> (u3
     let list = list_of(ctx, hwnd);
     assert_ne!(list, 0, "the dialog has a list view");
     ctx.shared.borrow_mut().gui.window_mut(list).unwrap().wndproc = HOOK;
+    let v6 = ctx.shared.borrow().uxtheme.themed;
     let (heard, state) = (Heard::default(), List::default());
     state.selected.set(-1);
     {
@@ -59,7 +62,7 @@ pub(super) fn dialog(ctx: &ApiContext, memory: &mut Memory, folder: &str) -> (u3
                 // (From -1: the selected item; after it: no other.)
                 LVM_GETNEXTITEM if wparam == u32::MAX => state.selected.get() as u32,
                 LVM_GETNEXTITEM => u32::MAX,
-                LVM_SETVIEW if wparam > 3 => u32::MAX,
+                LVM_SETVIEW => u32::from(v6),
                 _ => 0,
             }
         }));
@@ -139,13 +142,15 @@ fn details_has_windows_columns() {
 /// dialog comes up in the view chosen last.
 #[test]
 fn the_views_menu_is_windows_menu() {
-    for ptr in [4, 8] {
+    for (ptr, v6) in [(4, false), (8, false), (4, true), (8, true)] {
         let (ctx, drive) = context();
         ctx.shared.borrow_mut().x64 = ptr == 8;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
         folders(&drive);
         let mut memory = Memory::new(ptr);
         let (hwnd, _heard, list) = dialog(&ctx, &mut memory, "C:\\fd2361\\a");
-        let first = menu_after("  the menu: 10 items");
+        let style_bits = || ctx.shared.borrow().gui.window(list_of(&ctx, hwnd)).unwrap().style & LVS_TYPEMASK;
+        let first =menu_after("  the menu: 10 items");
         assert_eq!(first.len(), 10);
         assert_eq!(menu_items(&ctx, hwnd).len(), 10);
         assert_menu(&ctx, hwnd, &first, "at first");
@@ -165,16 +170,22 @@ fn the_views_menu_is_windows_menu() {
             assert_eq!(VIEWS.iter().find(|v| v.0 == shown_view).unwrap().2, view, "ptr {ptr}: {line}");
             assert_eq!((auto_arrange, align_to_grid), (style & LVS_AUTOARRANGE != 0, extended & LVS_EX_SNAPTOGRID != 0), "ptr {ptr}: {line}");
             assert_menu(&ctx, hwnd, &menu_after(after), line);
-            // What the list view is sent: the view (tiles, which it
-            // refuses, then icons), or the switch.
+            // What the list view is sent: the view, or the switch; and
+            // in version 5, which answers the view 0, the style's view
+            // bits (tiles: large icons) with a WM_STYLECHANGED.
             let sent: Vec<(u32, u32, u32)> = list.sent.borrow().iter().copied().filter(|m| matches!(m.0, LVM_SETVIEW | LVM_SETEXTENDEDLISTVIEWSTYLE)).collect();
             let expected = match id {
                 AUTO_ARRANGE => vec![],
                 ALIGN_TO_GRID => vec![(LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_SNAPTOGRID, LVS_EX_SNAPTOGRID)],
-                _ if view == 4 => vec![(LVM_SETVIEW, 4, 0), (LVM_SETVIEW, 0, 0)],
                 _ => vec![(LVM_SETVIEW, view, 0)],
             };
             assert_eq!(sent, expected, "ptr {ptr}: {line}");
+            let restyled = list.sent.borrow().iter().any(|m| (m.0, m.1) == (user::WM_STYLECHANGED, -16i32 as u32));
+            assert_eq!(restyled, id == AUTO_ARRANGE || !v6 && id != ALIGN_TO_GRID, "ptr {ptr}, version 6 {v6}: {line}");
+            if !v6 {
+                assert_eq!(style_bits(), if view == 4 { 0 } else { view }, "ptr {ptr}: {line}");
+            }
+            assert!(ctx.shared.borrow().gui.window(list_of(&ctx, hwnd)).unwrap().visible, "ptr {ptr}, version 6 {v6}: {line}");
         }
         let style = ctx.shared.borrow().gui.window(list_of(&ctx, hwnd)).unwrap().style;
         assert_eq!(style & LVS_AUTOARRANGE, 0, "Auto arrange off: no LVS_AUTOARRANGE");

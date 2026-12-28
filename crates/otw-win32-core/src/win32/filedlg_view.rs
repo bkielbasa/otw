@@ -31,9 +31,13 @@
 //!   Libraries have none; Desktop, This PC and Network a sentence about
 //!   the place (OTW's are its own).
 //!
-//! What OTW's list view does not have yet: tiles (LV_VIEW_TILE is
-//! refused, the dialog shows large icons then) and images larger than
-//! the system's 32 x 32 (the three icon views look the same).
+//! The list view of comctl32 version 5 has no LVM_SETVIEW (it answers 0,
+//! #2433) and no tiles: in a program without a version 6 manifest the
+//! dialog sets the view by the list's style, and Tiles are large icons
+//! (`apply`).
+//!
+//! What OTW's list view does not have yet: images larger than the
+//! system's 32 x 32 (the three icon views look the same).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -63,6 +67,8 @@ pub const ALIGN_TO_GRID: u32 = 30978;
 
 /// The columns of Details: name, width, LVCFMT_*.
 pub const COLUMNS: [(&str, u32, u32); 4] = [("Name", 272, 0), ("Date modified", 144, 0), ("Type", 120, 0), ("Size", 80, 1)];
+/// The column of `COLUMNS` a tile shows under the name.
+const TYPE_COLUMN: u32 = 2;
 
 const LV_VIEW_ICON: u32 = 0;
 const LV_VIEW_DETAILS: u32 = 1;
@@ -76,6 +82,9 @@ const LV_VIEW_TILE: u32 = 4;
 // items are kept by the list here), and LVS_SINGLESEL unless several
 // files may be chosen.
 const LIST_STYLE: u32 = 0x5601_0348;
+/// The style's view: LVS_ICON, LVS_REPORT, LVS_SMALLICON and LVS_LIST are
+/// the numbers of their LV_VIEW_*.
+const LVS_TYPEMASK: u32 = 0x3;
 const LVS_SINGLESEL: u32 = 0x4;
 const LVS_AUTOARRANGE: u32 = 0x100;
 const LVS_EX_SNAPTOGRID: u32 = 0x0008_0000;
@@ -91,6 +100,7 @@ const LVM_INSERTCOLUMNW: u32 = 0x1061;
 const LVM_SETITEMTEXTW: u32 = 0x1074;
 const LVM_EDITLABELW: u32 = 0x1076;
 const LVM_SETVIEW: u32 = 0x108E;
+const LVM_SETTILEINFO: u32 = 0x10A4;
 const LVIF_TEXT: u32 = 0x1;
 const LVIF_IMAGE: u32 = 0x2;
 const LVIF_PARAM: u32 = 0x4;
@@ -153,7 +163,7 @@ fn with_view<R>(ctx: &ApiContext, dialog: u32, f: impl FnOnce(&mut Shown) -> R) 
 }
 
 /// The dialog's list view (0: it has none, an old-style dialog).
-pub(super) fn list_of(ctx: &ApiContext, dialog: u32) -> u32 {
+pub fn list_of(ctx: &ApiContext, dialog: u32) -> u32 {
     ctx.shared.borrow().gui.ext.find::<AllViews>().and_then(|all| all.0.get(&dialog)).map_or(0, |view| view.list)
 }
 
@@ -262,7 +272,7 @@ pub(super) fn modified_shown(format: &crate::win32::clock::format::ClockFormat, 
 /// Make the dialog's folder view at `rect`: the list view, its image
 /// lists (the system's), its columns, in the view the program's last
 /// dialog was left in (Details at first).
-pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wide: bool, (x, y, width, height): (i32, i32, i32, i32), several: bool) {
+pub fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, wide: bool, (x, y, width, height): (i32, i32, i32, i32), several: bool) {
     let style = LIST_STYLE | if several { 0 } else { LVS_SINGLESEL };
     let list = user::create_window(ctx, memory, CreateParams { class: "SysListView32".into(), style, x, y, width, height, parent: dialog, menu: VIEW_ID, wide, ..CreateParams::default() });
     if list == 0 {
@@ -284,19 +294,53 @@ pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, 
     apply(ctx, memory, dialog);
 }
 
-/// Put the list view in the dialog's view: tiles, which the list does
-/// not have, are large icons.
+/// Put the list view in the dialog's view: by LVM_SETVIEW, which answers
+/// 1 in comctl32 version 6. Version 5 has no such message and answers 0
+/// (#2433): its view is its style's, and tiles, which it does not have,
+/// are large icons.
 fn apply(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let (list, command) = with_view(ctx, dialog, |v| (v.list, v.view));
     let view = VIEWS.iter().find(|v| v.0 == command).map_or(LV_VIEW_DETAILS, |v| v.2);
-    if list != 0 && user::send(ctx, memory, list, LVM_SETVIEW, view, 0) == u32::MAX {
-        user::send(ctx, memory, list, LVM_SETVIEW, LV_VIEW_ICON, 0);
+    if list != 0 && user::send(ctx, memory, list, LVM_SETVIEW, view, 0) == 0 {
+        restyle(ctx, memory, list, LVS_TYPEMASK, if view == LV_VIEW_TILE { LV_VIEW_ICON } else { view });
     }
+}
+
+/// The list's style with `bits` in place of what it has of `mask`, by
+/// SetWindowLong(GWL_STYLE): the list hears WM_STYLECHANGED. The style is
+/// the one GetWindowLong says, WS_VISIBLE in it (without it the list
+/// would leave the screen).
+fn restyle(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, mask: u32, bits: u32) {
+    const GWL_STYLE: u32 = -16i32 as u32;
+    let style = call(ctx, memory, "USER32.dll", "GetWindowLongW", &[list, GWL_STYLE]);
+    call(ctx, memory, "USER32.dll", "SetWindowLongW", &[list, GWL_STYLE, style & !mask | bits]);
+}
+
+/// What `item`'s tile shows under its name: its type, the subitem of that
+/// column (LVM_SETTILEINFO). A tile has room for one such line as the
+/// list is made, so no LVM_SETTILEVIEWINFO is needed. Version 5 answers 0
+/// and changes nothing.
+pub fn tile_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, item: u32) {
+    let layout = &crate::win32::x64::LVTILEINFO;
+    let size = layout.size(memory.ptr_size() == 8);
+    // The structure, then its puColumns' one column.
+    let block = user::scratch(ctx, size + 4);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0; size as usize]);
+    let _ = memory.write_u32(block + size, TYPE_COLUMN);
+    let info = Fields::new(memory, layout, block);
+    for (field, value) in [(0, size), (1, item), (2, 1), (3, block + size)] {
+        info.set(memory, field, value);
+    }
+    user::send(ctx, memory, list, LVM_SETTILEINFO, 0, block);
+    user::free_scratch(ctx, block);
 }
 
 /// Fill the view with the dialog's entries: each its name as the shell
 /// shows it, its image, and for Details when it was written, its type
-/// and (a file's) size.
+/// and (a file's) size; Tiles show the type under the name.
 pub(super) fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let list = list_of(ctx, dialog);
     let Some((entries, targets)) = with_state(ctx, dialog, |s| (s.entries.clone(), s.targets.clone())).filter(|_| list != 0) else {
@@ -313,11 +357,12 @@ pub(super) fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) 
         send_with(ctx, memory, list, LVM_INSERTITEMW, 0, &crate::win32::x64::LVITEM, &[(0, LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM), (1, item), (7, info.image), (8, item)], Some((5, &shown)));
         let modified = host.as_deref().map(|host| modified_text(ctx, host)).unwrap_or_default();
         let size = host.as_deref().filter(|_| !*is_dir).and_then(|host| std::fs::metadata(host).ok()).map(|m| size_text(m.len())).unwrap_or_default();
-        for (column, text) in [(1, &modified), (2, &info.kind), (3, &size)] {
+        for (column, text) in [(1, &modified), (TYPE_COLUMN, &info.kind), (3, &size)] {
             if !text.is_empty() {
                 send_with(ctx, memory, list, LVM_SETITEMTEXTW, item, &crate::win32::x64::LVITEM, &[(2, column)], Some((5, text)));
             }
         }
+        tile_line(ctx, memory, list, item);
     }
     with_view(ctx, dialog, |v| v.quiet = false);
 }
@@ -435,7 +480,7 @@ fn drop_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, toolba
 /// An item of the views' menu was chosen: the view is shown (and is the
 /// one the program's next dialog comes up in), or a switch is turned.
 /// False for a command that is none of the menu's, or greyed.
-pub(super) fn choose(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, command: u32) -> bool {
+pub fn choose(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, command: u32) -> bool {
     if !menu_items(ctx, dialog).iter().any(|item| item.id == command && !item.separator && !item.greyed) {
         return false;
     }
@@ -446,10 +491,7 @@ pub(super) fn choose(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32
                 v.auto_arrange = !v.auto_arrange;
                 v.auto_arrange
             });
-            let style = ctx.shared.borrow().gui.window(list).map_or(0, |w| w.style);
-            let style = if on { style | LVS_AUTOARRANGE } else { style & !LVS_AUTOARRANGE };
-            // GWL_STYLE.
-            call(ctx, memory, "USER32.dll", "SetWindowLongW", &[list, -16i32 as u32, style]);
+            restyle(ctx, memory, list, LVS_AUTOARRANGE, if on { LVS_AUTOARRANGE } else { 0 });
         }
         ALIGN_TO_GRID => {
             let on = with_view(ctx, dialog, |v| {
