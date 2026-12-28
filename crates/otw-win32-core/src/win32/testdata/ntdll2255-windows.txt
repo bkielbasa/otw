@@ -1,0 +1,223 @@
+# What Windows Server 2025 answered scripts/windows-oracle/ntdll2255.c (x64 build), GitHub Actions run
+# 52364384675 (2026-12-28), the lines OTW's tests replay; the x86 build the same, Server 2022 but for the RtlOem...
+# lines (notes/ntdll2255.md).
+# The RtlDecompressBuffer lines from `known` on are Server 2022's. OTW's own measurement: numbers and codes.
+str RtlUTF8ToUnicodeN ascii: 00000000 6 00610062006323232323 size 00000000 6
+str RtlUTF8ToUnicodeN two: 00000000 2 017B2323232323232323 size 00000000 2
+str RtlUTF8ToUnicodeN three: 00000000 2 20AC2323232323232323 size 00000000 2
+str RtlUTF8ToUnicodeN four: 00000000 4 D83DDE00232323232323 size 00000000 4
+str RtlUTF8ToUnicodeN ff: 00000107 6 0061FFFD006223232323 size 00000107 6
+str RtlUTF8ToUnicodeN cut: 00000107 4 0061FFFD232323232323 size 00000107 4
+str RtlUTF8ToUnicodeN cutmid: 00000107 6 FFFD0062006323232323 size 00000107 6
+str RtlUTF8ToUnicodeN surrogate: 00000107 4 FFFDFFFD232323232323 size 00000107 4
+str RtlUTF8ToUnicodeN overlong: 00000107 4 FFFDFFFD232323232323 size 00000107 4
+str RtlUTF8ToUnicodeN cutfour: 00000107 2 FFFD2323232323232323 size 00000107 2
+str RtlUTF8ToUnicodeN short: C0000023 4 00610062232323232323 size 00000000 6
+str RtlUTF8ToUnicodeN odd: C0000023 4 00610062232323232323 size 00000000 6
+str RtlUTF8ToUnicodeN pair: C0000023 2 D83D2323232323232323 size 00000000 4
+str RtlUTF8ToUnicodeN empty: 00000000 0 23232323232323232323 size 00000000 0
+str RtlUTF8ToUnicodeN shortbad: C0000023 4 FFFD0062232323232323 size 00000107 6
+str RtlUTF8ToUnicodeN nosource: C00000F2
+str RtlUTF8ToUnicodeN nothing: C000000D
+str RtlUnicodeToUTF8N all: 00000000 10 61C5BBE282ACF09F98802323 size 00000000 10
+str RtlUnicodeToUTF8N high: 00000107 5 61EFBFBD6223232323232323 size 00000107 5
+str RtlUnicodeToUTF8N low: 00000107 4 EFBFBD622323232323232323 size 00000107 4
+str RtlUnicodeToUTF8N end: 00000107 4 61EFBFBD2323232323232323 size 00000107 4
+str RtlUnicodeToUTF8N short: C0000023 3 61C5BB232323232323232323 size 00000000 10
+str RtlUnicodeToUTF8N shortpair: C0000023 6 61C5BBE282AC232323232323 size 00000000 10
+str RtlUnicodeToUTF8N odd: C00000F3 77 232323232323232323232323 size 00000000 1
+str RtlUnicodeToUTF8N empty: 00000000 0 232323232323232323232323 size 00000000 0
+str RtlUnicodeToUTF8N shorthigh: C0000023 1 612323232323232323232323 size 00000107 5
+str RtlUpcaseUnicodeToMultiByteN: 00000000 5 41C9804C3F23
+str RtlUnicodeToOemN: 00000000 5 61E9806C3F23
+str RtlUnicodeToOemN short: 80000005 2 61E923232323
+str RtlUpcaseUnicodeToOemN: 00000000 5 41903F4C3F23
+str RtlOemToUnicodeN: 00000000 8 006100E900DF25002323
+str RtlOemToUnicodeN short: 80000005 4 006100E9232323232323
+str RtlUnicodeStringToOemString text: 00000000 3 4 6162E900
+str RtlUnicodeStringToOemString empty: 00000000 0 1 00
+str RtlUnicodeStringToOemString unmapped: 00000000 2 3 613F00
+str RtlUnicodeStringToOemString room2: 80000005 1 2 2323232323
+str RtlUnicodeStringToOemString room3: 80000005 1 3 2323232323
+str RtlUnicodeStringToOemString room4: 00000000 3 4 6162E90023
+str RtlUpcaseUnicodeStringToOemString text: 00000000 3 4 41429000
+str RtlUpcaseUnicodeStringToOemString empty: 00000000 0 1 00
+str RtlUpcaseUnicodeStringToOemString unmapped: C0000162 2 0 none
+str RtlUpcaseUnicodeStringToOemString room2: 80000005 1 2 2323232323
+str RtlUpcaseUnicodeStringToOemString room3: 80000005 1 3 2323232323
+str RtlUpcaseUnicodeStringToOemString room4: 00000000 3 4 4142900023
+str RtlUpcaseUnicodeStringToAnsiString text: 00000000 3 4 4142C900
+str RtlUpcaseUnicodeStringToAnsiString empty: 00000000 0 1 00
+str RtlUpcaseUnicodeStringToAnsiString unmapped: 00000000 2 3 413F00
+str RtlUpcaseUnicodeStringToAnsiString room2: 80000005 1 2 2323232323
+str RtlUpcaseUnicodeStringToAnsiString room3: 80000005 1 3 2323232323
+str RtlUpcaseUnicodeStringToAnsiString room4: 00000000 3 4 4142C90023
+str RtlUnicodeStringToCountedOemString text: 00000000 3 3 6162E9
+str RtlUnicodeStringToCountedOemString empty: 00000000 0 0 none
+str RtlUnicodeStringToCountedOemString unmapped: C0000162 2 0 none
+str RtlUnicodeStringToCountedOemString room2: 80000005 1 2 2323232323
+str RtlUnicodeStringToCountedOemString room3: 00000000 3 3 6162E92323
+str RtlUnicodeStringToCountedOemString room4: 00000000 3 4 6162E92323
+str RtlUpcaseUnicodeStringToCountedOemString text: 00000000 3 3 414290
+str RtlUpcaseUnicodeStringToCountedOemString empty: 00000000 0 0 none
+str RtlUpcaseUnicodeStringToCountedOemString unmapped: C0000162 2 0 none
+str RtlUpcaseUnicodeStringToCountedOemString room2: 80000005 1 2 2323232323
+str RtlUpcaseUnicodeStringToCountedOemString room3: 00000000 3 3 4142902323
+str RtlUpcaseUnicodeStringToCountedOemString room4: 00000000 3 4 4142902323
+str RtlUnicodeStringToUTF8String text: 00000000 4 5 6162C3A900
+str RtlUnicodeStringToUTF8String empty: 00000000 0 1 00
+str RtlUnicodeStringToUTF8String unmapped: 00000000 3 4 61D09600
+str RtlUnicodeStringToUTF8String room2: C0000023 1 2 6123232323
+str RtlUnicodeStringToUTF8String room3: C0000023 1 3 6162232323
+str RtlUnicodeStringToUTF8String room4: C0000023 1 4 6162232323
+str RtlOemStringToUnicodeString text: 00000000 6 8 0061006200E90000
+str RtlOemStringToUnicodeString room6: 80000005 2 6 2323232323232323
+str RtlUTF8StringToUnicodeString text: 00000000 6 8 0061006200E90000
+str RtlUTF8StringToUnicodeString room6: 80000005 2 6 2323232323232323
+str sizes: 8 4 8 4
+str RtlCompareUnicodeStrings: 32/0 -32/-1 1/1 2/2 -1/-1 32/0
+str RtlHashUnicodeString 0: 00000000 EC0C8E92 folded 00000000 536CD652
+str RtlHashUnicodeString 1: 00000000 EC0C8E92 folded 00000000 536CD652
+str RtlHashUnicodeString 2: C000000D 00000000 folded C000000D 00000000
+str RtlDowncaseUnicodeChar: 0061 007A 00E9 0436 0130
+str RtlValidateUnicodeString: 00000000 C000000D 00000000 C000000D C000000D C000000D C000000D 00000000
+str RtlFindCharInUnicodeString 0: 00000000 0006 none C0000225 0000
+str RtlFindCharInUnicodeString 1: 00000000 000E none C0000225 0000
+str RtlFindCharInUnicodeString 2: 00000000 0002 none 00000000 0002
+str RtlFindCharInUnicodeString 3: 00000000 001C none 00000000 0004
+str RtlFindCharInUnicodeString 4: 00000000 0006 none C0000225 0000
+str RtlFindCharInUnicodeString 5: 00000000 000E none C0000225 0000
+str RtlFindCharInUnicodeString 6: 00000000 0002 none 00000000 0002
+str RtlFindCharInUnicodeString 7: 00000000 001C none 00000000 0004
+str RtlIsNameLegalDOS8Dot3 0: 1 spaces 0 8
+str RtlIsNameLegalDOS8Dot3 1: 1 spaces 0 8
+str RtlIsNameLegalDOS8Dot3 2: 0 spaces 9 0
+str RtlIsNameLegalDOS8Dot3 3: 1 spaces 1 7
+str RtlIsNameLegalDOS8Dot3 4: 0 spaces 9 5
+str RtlIsNameLegalDOS8Dot3 5: 0 spaces 9 2
+str RtlIsNameLegalDOS8Dot3 6: 0 spaces 9 2
+str RtlIsNameLegalDOS8Dot3 7: 1 spaces 0 0
+str RtlIsNameLegalDOS8Dot3 8: 1 spaces 0 1
+str RtlIsNameLegalDOS8Dot3 9: 1 spaces 0 2
+str RtlIsNameLegalDOS8Dot3 10: 0 spaces 9 3
+str RtlIsNameLegalDOS8Dot3 11: 0 spaces 9 9
+str RtlIsNameLegalDOS8Dot3 12: 0 spaces 9 3
+str RtlIsNameLegalDOS8Dot3 13: 0 spaces 9 5
+sec RtlAddAccessDeniedAce: 00000000 02004000010000000100140011000000010100000000000100000000
+sec RtlAddAuditAccessAce: 00000000 0240140022000000010100000000000100000000
+sec RtlAddAuditAccessAceEx full: C0000099 count 2
+sec RtlAddAuditAccessAceEx: 00000000 02C3140022000000010100000000000100000000
+sec RtlAddMandatoryAce: 00000000 1100140001000000010100000000001000200000
+sec RtlAddMandatoryAce type: C000000D
+sec RtlAddAce first: 00000000 count 1
+sec RtlAddAce front: 00000000 count 2 masks 22 11
+sec RtlAddAce end: 00000000 count 3 masks 22 11 01
+sec RtlAddAce full: C0000023 count 3
+sec RtlDeleteAce: 00000000 count 2 masks 22 01
+sec RtlAddAce badlength: C000000D count 2
+sec RtlAddAce past: 00000000 count 3 revision 4 masks 22 01 01
+sec RtlDeleteAce past: C000000D
+sec RtlQueryInformationAcl 0: C0000003 11111111 11111111 11111111
+sec RtlQueryInformationAcl 1: 00000000 2 11111111 11111111
+sec RtlQueryInformationAcl 2: 00000000 2 30 10
+sec RtlQueryInformationAcl 3: C0000023 11111111 11111111 11111111
+sec RtlValidSid: 1 0 0 0
+sec RtlMapGenericMask: 103 luid 5 6
+sec RtlGetSaclSecurityDescriptor none: 00000000 0 1 9
+sec RtlSetSaclSecurityDescriptor: 00000000 control 0030
+sec RtlGetSaclSecurityDescriptor: 00000000 1 1 1
+sec relative: 00000000 length 216 control 8036
+sec RtlValidRelativeSecurityDescriptor: 1 1 0 0 0
+sec RtlSetSaclSecurityDescriptor relative: C0000079
+sec RtlSelfRelativeToAbsoluteSD sizes: C0000023 1 72 100 12 12
+sec RtlSelfRelativeToAbsoluteSD: 00000000 control 0036 1 1 1 1
+sec RtlSelfRelativeToAbsoluteSD short: C0000023 12
+sec RtlSelfRelativeToAbsoluteSD absolute: C00000E7
+sec RtlCreateServiceSid size: C0000023 32
+sec RtlCreateServiceSid: 00000000 32 0106000000000005500000007AF03AB62A5B33BD726EF2425D3B76E1E2EA2D01
+sec RtlCreateServiceSid empty: 00000000 32 DA39A3EE5E6B4B0D
+sec RtlCreateVirtualAccountSid: 00000000 32 01060000000000055A0000007AF03AB62A5B33BD726EF2425D3B76E1E2EA2D01
+sec RtlAdjustPrivilege notify: 00000000 1 off 00000000 1 on 00000000 0
+sec RtlAdjustPrivilege thread: C000007C 9
+sec NtPrivilegeCheck primary: 00000000 1 attributes 80000000
+sec NtDuplicateToken: 00000000 type 2 level 1
+sec NtDuplicateToken noquality: 00000000 level 0
+sec NtDuplicateToken type: C000000D
+sec NtDuplicateToken handle: C0000008
+key RtlCheckRegistryKey none: C0000034
+key RtlCreateRegistryKey: 00000000 again 00000000 check 00000000
+key RtlCheckRegistryKey others: 00000000 00000000 00000000 C000000D
+key RtlWriteRegistryValue: 00000000 text 00000000 expand 00000000 multi 00000000 nokey 00000000
+key callback 0: 006E0075006D006200650072 type 4 length 4 data 07000000 context 7 entry 42
+key callback 1: 0074006500780074 type 1 length 12 data 680065006C006C006F000000 context 7 entry 42
+key callback 2: 0065007800700061006E0064 type 1 length 14 data 760061006C007500650021000000 context 7 entry 42
+key callback 3: 0065007800700061006E0064 type 2 length 22 data 25004F00540057003200320035003500250021000000 context 7 entry 42
+key callback 4: 006D0075006C00740069 type 1 length 4 data 61000000 context 7 entry 42
+key callback 5: 006D0075006C00740069 type 1 length 6 data 620063000000 context 7 entry 42
+key callback 6: 006D0075006C00740069 type 1 length 2 data 0000 context 7 entry 42
+key callback 8: null type 0 length 0 data null context 7 entry 42
+key callback 15: 006E006F00740068006500720065 type 4 length 4 data 07000000 context 0 entry 0
+key callback 16: 006E006F00740068006500720065 type 1 length 10 data 640066006C0074000000 context 0 entry 0
+key direct number: 00000000 9
+key direct text: 00000000 10 12 00680065006C006C006F0000
+key direct room: 00000000 10 64 00680065006C006C006F00002323
+key direct small: 00000000 0 6
+key direct missing: 00000000 9
+key direct required: C0000034
+key RtlDeleteRegistryValue: 00000000 again C0000034 nokey C0000034
+key NtDeleteValueKey: 00000000 again C0000034 handle C0000008
+key NtFlushKey: 00000000 C0000008
+key NtRenameKey: 00000000 old C0000034 new 00000000 path C000000D empty C000000D taken C0000121 handle C0000008
+key read only: delete C0000022 rename C0000022 flush 00000000
+num seconds 0: 0 77 0 77
+num seconds 1: 0 77 0 77
+num seconds 2: 1 0 0 77
+num seconds 3: 1 1 0 77
+num seconds 4: 1 4294869695 1 3979336895
+num seconds 5: 1 4294867296 1 3979334496
+num seconds 6: 1 315532799 0 77
+num seconds 7: 1 315532800 1 0
+num seconds 8: 0 77 1 4294867300
+num seconds 9: 0 77 0 77
+num time 0: 116444736000000000 119600064000000000
+num time 1: 116444736010000000 119600064010000000
+num time 2: 159394408950000000 162549736950000000
+num RtlCrc32: E3069283 E3069283 00000005
+num RtlCrc64: AE8B14860A799888 AE8B14860A799888 0000000000000005
+num bits: 00000030 00000006 test 1 0
+num RtlFindSetBits: 4 21 FFFFFFFF 4 8
+num RtlFindLastBackwardRunClear 39: 5 35
+num RtlFindLastBackwardRunClear 34: 27 6
+num RtlFindLastBackwardRunClear 32: 27 6
+num RtlFindLastBackwardRunClear 5: 4 0
+num RtlFindLastBackwardRunClear 2: 3 0
+num RtlGetCompressionWorkSpaceSize 0: C000000D 0 0
+num RtlGetCompressionWorkSpaceSize 1: C000000D 0 0
+num RtlGetCompressionWorkSpaceSize 2: 00000000 1 1000
+num RtlGetCompressionWorkSpaceSize 102: 00000000 1 1000
+num RtlGetCompressionWorkSpaceSize 202: C00000BB 0 0
+num RtlCompressBuffer abc: 00000000 8 05B008616263062000002323232323232323232323232323
+num RtlCompressBuffer noise: 00000000 14 0BB0007177657274797569006F7000002323232323232323
+num RtlCompressBuffer empty: 00000117 0 000023232323232323232323232323232323232323232323
+num RtlCompressBuffer one: 00000000 4 01B000780000232323232323232323232323232323232323
+num RtlDecompressBuffer small: C0000242 4096
+num RtlDecompressFragment 9000: 00000000 0 1
+num RtlCompressBuffer small: C0000023
+num RtlDecompressBuffer known: 00000000 12 6162636162636162636162632323
+num RtlDecompressBuffer stored: 00000000 3 6162632323232323232323232323
+num RtlDecompressBuffer end: 00000000 3 6162632323232323232323232323
+num RtlDecompressBuffer before: C0000242 0 2323232323232323232323232323
+num RtlDecompressBuffer nothing: C0000242 0 2323232323232323232323232323
+num RtlDecompressBuffer onebyte: C0000242 0 2323232323232323232323232323
+num RtlDecompressBuffer signature: 00000000 3 6162632323232323232323232323
+obj NtQueryIoCompletion: 00000000 2 4 length C0000004 class C0000003 type C0000024
+obj NtSetThreadExecutionState: 00000000 80000000 00000000 80000001 bad C000000D
+obj NtLockVirtualMemory: 00000000 1 4096 unlock 00000000 4096 again C000002A type C000000D
+obj NtQueryInformationJobObject: 00000000 8 3 1 length C0000004 class C0000003 handle C0000008
+obj RtlExpandEnvironmentStrings: 00000000 12 003C00660069007200730074003E0025006E006F002500002323
+obj RtlQueryEnvironmentVariable: 00000000 3 0032006E006400002323
+obj RtlQueryEnvironmentVariable room0: C0000023 4 23232323232323232323
+obj RtlQueryEnvironmentVariable room1: C0000023 4 00002323232323232323
+obj RtlQueryEnvironmentVariable room2: C0000023 4 00002323232323232323
+obj RtlQueryEnvironmentVariable room3: C0000023 4 00002323232323232323
+obj RtlQueryEnvironmentVariable none: C0000100 0

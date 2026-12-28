@@ -1,0 +1,52 @@
+# What the functions of NTDLL OTW still lacked after conf2255 answer
+# (#2255, round 2). Built x64 and x86, run on Server 2025 and 2022, each
+# section in its own process.
+name: ntdll2255
+on:
+  push:
+    branches: [ci-2255]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin out
+          cl /nologo /W3 /MT /Fobin\ /Febin\ntdll2255-x86.exe ntdll2255.c || exit /b 1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: cl /nologo /W3 /MT /Fobin\ /Febin\ntdll2255-x64.exe ntdll2255.c || exit /b 1
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 6
+        run: |
+          foreach ($arch in 'x86', 'x64') {
+            foreach ($s in 'str', 'sec', 'key', 'num', 'obj') {
+              cmd /c "bin\ntdll2255-$arch.exe $s >> out\ntdll2255-$arch.txt 2>&1"
+              "exit $s=$LASTEXITCODE" | Add-Content out\ntdll2255-$arch.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ntdll2255-${{ matrix.os }}
+          path: scripts/windows-oracle/out
