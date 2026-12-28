@@ -23,9 +23,15 @@ pinned tag, `wine-10.0`).
 
 ## The set
 
-All 50 files are TrueType (`glyf` outlines), as OTW's renderer needs; none
-is a variable font except Noto Emoji, of which OTW draws the default
-instance. 21.2 MiB in all.
+All 50 files are TrueType (`glyf` outlines); none is a variable font except
+Noto Emoji, of which OTW draws the default instance. 21.2 MiB in all.
+
+OTW also reads and draws OpenType fonts with CFF outlines (`.otf`, `.otc`;
+`win32::fonts::cff`, #2443): a font a program brings or installs, or one put
+in `C:\Windows\Fonts`. GDI and DirectWrite answer for such a face as Windows
+does (measured: `scripts/windows-oracle/notes/cff2443.md`); its stem hints
+are read and not applied, so small sizes are drawn from the unfitted
+outline, and of a CFF2 variable font the default instance is drawn.
 
 | Font | Version | Stands in for | Why | License |
 |---|---|---|---|---|
@@ -54,7 +60,9 @@ instance. 21.2 MiB in all.
   use area, not to Symbol's codes, so a program writing "a" in Symbol would
   not get alpha. Wine's Symbol does.
 * **Webdings** (Wine's): 7 glyphs of 224.
-* **Noto Sans CJK, Source Han Sans**: CFF outlines, which OTW does not draw.
+* **Noto Sans CJK, Source Han Sans**: CFF outlines, which OTW did not draw
+  when the set was chosen (it does since #2443, without their hints), and
+  16 MiB or more a file.
 * **Noto Color Emoji, Twemoji**: colour formats (CBDT, COLR, SVG).
 
 ## How a name finds a font
@@ -240,8 +248,8 @@ Downloads are kept in `~/.cache/otw/fonts` (`OTW_FONT_CACHE`), one folder
 per SHA-256, so a source is downloaded once; a file put into the cache by
 hand (under its URL's last part) is used when its sum is right. A failed
 download, a wrong sum or a missing archive member stops the build with the
-source's name. `OTW_IMAGE_EXTRA_FONT_DIRS` adds more `.ttf` files to an
-image.
+source's name. `OTW_IMAGE_EXTRA_FONT_DIRS` adds more `.ttf` and `.otf` files
+to an image.
 
 To update a font, change its `source` line's version and URL, run
 `scripts/fetch-fonts.py --print-sums`, put the new sum in the manifest, run

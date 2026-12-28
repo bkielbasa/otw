@@ -40,6 +40,8 @@ mod draw;
 mod target;
 pub mod d2d;
 #[cfg(test)]
+mod cff_tests;
+#[cfg(test)]
 mod core_tests;
 #[cfg(test)]
 mod wide32_tests;
@@ -899,7 +901,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             None => ok(E_INVALIDARG),
         },
         // ── Font faces ──
-        (Object::Face(face, _), "GetType") => ok(if is_collection_file(db, db.faces[face].file) { 2 } else { 1 }),
+        // (DWRITE_FONT_FACE_TYPE_CFF is 0: `cff_tests`, #2443.)
+        (Object::Face(face, _), "GetType") => ok(if is_collection_file(db, db.faces[face].file) { 2 } else { u64::from(!db.has_cff_outlines(face)) }),
         (Object::Face(face, _), "GetFiles") => {
             put32(memory, arg(1), 1);
             if arg(2) != 0 {
@@ -925,7 +928,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let coords = coords_of(ctx, this, &data);
             // The GDI-compatible form's advance widths are GDI's (its
             // heights and side bearings are still the design's).
-            let gdi = (method != "GetDesignGlyphMetrics").then(|| {
+            // (A CFF face's are the design's: `cff_tests`, #2443.)
+            let gdi = (method != "GetDesignGlyphMetrics" && !data.is_cff()).then(|| {
                 let (em, ppd) = (float_arg(memory, a, 1, 0), float_arg(memory, a, 2, 1));
                 (em * if ppd > 0.0 { ppd } else { 1.0 }, p(int_at(memory, 4, 2)) != 0, coords.iter().all(|&c| c == 0.0))
             });
@@ -995,7 +999,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // Right to left, the pen goes left: each glyph is drawn
                 // left of where the previous one began.
                 let x = if rtl { -(pen + advance) - dx } else { pen + dx };
-                figures.extend(outline_figures(&data.outline_at(glyph, &coords), |fx, fy| (x + fx * scale, -dy - fy * scale)));
+                let at = |fx: f32, fy: f32| (x + fx * scale, -dy - fy * scale);
+                // (A CFF glyph's own cubics, in the font's order: #2443.)
+                figures.extend(if data.is_cff() { crate::win32::ttfont::glyph_figures(&data, glyph, &coords, at) } else { outline_figures(&data.outline_at(glyph, &coords), at) });
                 pen += advance;
             }
             feed_sink(ctx, memory, sink, &figures);
@@ -1412,8 +1418,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let faces = db.faces.iter().filter(|f| f.file == file && f.instance.is_empty()).count() as u32;
             let collection = is_collection_file(db, file);
             put32(memory, arg(1), u32::from(faces > 0));
-            put32(memory, arg(2), if collection { 3 } else { 2 }); // TRUETYPE(_COLLECTION) file type
-            put32(memory, arg(3), if collection { 2 } else { 1 });
+            // A file with CFF outlines: DWRITE_FONT_FILE_TYPE_CFF (1) and
+            // DWRITE_FONT_FACE_TYPE_CFF (0), #2443.
+            let cff = db.faces.iter().position(|f| f.file == file).is_some_and(|face| db.has_cff_outlines(face));
+            put32(memory, arg(2), if collection { 3 } else if cff { 1 } else { 2 }); // TRUETYPE(_COLLECTION) file type
+            put32(memory, arg(3), if collection { 2 } else { u32::from(!cff) });
             put32(memory, arg(4), faces);
             ok(S_OK)
         }

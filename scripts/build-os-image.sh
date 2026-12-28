@@ -148,13 +148,15 @@ fi
 echo "==> fonts"
 mkdir -p "$EXTRA/WINDOWS/FONTS"
 cp -R "$ROOT/fonts/." "$EXTRA/WINDOWS/FONTS/"
-# OTW_IMAGE_EXTRA_FONT_DIRS (colon-separated): more .ttf files to add.
+# OTW_IMAGE_EXTRA_FONT_DIRS (colon-separated): more .ttf and .otf files to add.
 if [[ -n "${OTW_IMAGE_EXTRA_FONT_DIRS:-}" ]]; then
   IFS=: read -ra font_dirs <<<"$OTW_IMAGE_EXTRA_FONT_DIRS"
   for dir in ${font_dirs[@]+"${font_dirs[@]}"}; do
     if [[ -d "$dir" ]]; then
       cp "$dir"/*.ttf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
       cp "$dir"/*.TTF "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
+      cp "$dir"/*.otf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
+      cp "$dir"/*.OTF "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
     fi
   done
 fi
