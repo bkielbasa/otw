@@ -586,7 +586,7 @@ impl Page {
         match listed.faces.first() {
             Some(&face) => sample_line(p, &fonts::db().face_data(face), row.left + 10, row.top + 21, LINE_EM, row.width() - 20, self.sample_text(), theme::text()),
             None => {
-                p.utext(row.left + 10, row.top + 23, "No preview: OTW does not draw this font's outlines yet.", theme::text_dim(), false);
+                p.utext(row.left + 10, row.top + 23, "No preview: OTW cannot draw this font.", theme::text_dim(), false);
             }
         }
     }
@@ -617,7 +617,7 @@ impl Page {
             y += 16;
         }
         let Some(face) = shown.styles.iter().find_map(|(_, face)| face.as_ref()) else {
-            p.utext(left, y + 8, "OTW cannot preview this font: it does not draw its outlines yet.", theme::text(), false);
+            p.utext(left, y + 8, "No preview: OTW cannot draw this font.", theme::text(), false);
             return;
         };
         for (size, top) in self.sample_sizes() {

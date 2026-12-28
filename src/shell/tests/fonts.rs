@@ -231,7 +231,8 @@ fn add_fonts_installs_the_marked_files_and_remove_asks_first() {
 fn opening_a_font_file_shows_its_preview_with_install() {
     let mut f = fixture("fonts-preview");
     font_file(&f, "Stuff/ProbeSerif.ttf", "Probe Serif", "Regular", false);
-    font_file(&f, "Stuff/ProbeMono.otf", "Probe Mono", "Regular", true);
+    font_file(&f, "Stuff/ProbeSlab.otf", "Probe Slab", "Regular", true);
+    std::fs::write(disk(&f, "Stuff/ProbeMono.otf"), testing::font("Probe Mono", "Regular", true, &["CFF "])).unwrap();
     std::fs::write(disk(&f, "Stuff/broken.ttc"), b"ttcf\0\x01\0\0\0\0\0\x09").unwrap();
     // A double click in the folder window opens it.
     f.shell.open_path(parse_path("C:\\Stuff\\ProbeSerif.ttf"), 0);
@@ -253,7 +254,25 @@ fn opening_a_font_file_shows_its_preview_with_install() {
     assert_eq!(page(&f).shown.as_ref().unwrap().state, "Already installed");
     assert!(!part(&f, Id::ForMe).enabled && !part(&f, Id::ForEveryone).enabled);
 
-    // PostScript outlines: installed, said not to be previewed.
+    // PostScript outlines: previewed and installed as any other.
+    f.shell.open_path(parse_path("C:\\Stuff\\ProbeSlab.otf"), 0);
+    let shown = page(&f).shown.as_ref().unwrap();
+    assert!(shown.title == "Probe Slab" && shown.styles[0].1.as_ref().is_some_and(|face| face.is_cff()));
+    let empty = paint_page(&f);
+    press_part(&mut f, Id::Sample);
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "AAA");
+    let (size, top) = page(&f).sample_sizes()[2];
+    let left = page(&f).rect.left + 18 + 30;
+    let typed = paint_page(&f);
+    let changed = (top..top + size).any(|y| (left..left + 2 * size).any(|x| typed.get(x, y) != empty.get(x, y)));
+    assert!(changed, "the sample is drawn in the font's own glyphs");
+    press_part(&mut f, Id::ForEveryone);
+    assert_eq!(page(&f).message.as_deref(), Some("Installed Probe Slab (OpenType)."));
+    let slab = page(&f).families.iter().find(|x| x.family == "Probe Slab").expect("listed");
+    assert_eq!((slab.state, slab.faces.len()), (State::ForEveryone, 1));
+
+    // No outlines at all: installed, said not to be previewed.
     f.shell.open_path(parse_path("C:\\Stuff\\ProbeMono.otf"), 0);
     let shown = page(&f).shown.as_ref().unwrap();
     assert!(shown.title == "Probe Mono" && shown.styles[0].1.is_none());

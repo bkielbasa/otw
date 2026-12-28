@@ -143,8 +143,8 @@ impl Checked {
     /// "Carlito Regular", "Liberation Sans", "DejaVu Sans" whose style
     /// is Book), a collection's joined by " & " ("Gelasio Regular &
     /// Gelasio Bold"), then " (TrueType)". Not measured: " (OpenType)"
-    /// for PostScript outlines (no such font is OTW's to install on a
-    /// runner).
+    /// for PostScript outlines (OTW had no such font for a runner to
+    /// install then).
     pub fn value_name(&self) -> String {
         let names: Vec<&str> = self.faces.iter().map(|f| f.full.as_str()).collect();
         format!("{} ({})", names.join(" & "), if self.postscript { "OpenType" } else { "TrueType" })
@@ -369,9 +369,9 @@ pub fn program_broadcast(ctx: &crate::win32::ApiContext, message: u32) {
 pub struct Installed {
     pub value: String,
     pub path: String,
-    /// Whether OTW draws it (a font with PostScript outlines it cannot
-    /// draw is installed all the same, for programs that draw it
-    /// themselves).
+    /// Whether OTW draws it (one it cannot draw, such as a font of
+    /// bitmaps without outlines, is installed all the same, for programs
+    /// that draw it themselves).
     pub drawable: bool,
 }
 
@@ -609,9 +609,8 @@ pub mod testing {
 
     /// A font file of one face called `family` `style` ("Regular",
     /// "Bold", "Italic"): two glyphs, the missing one and a triangle for
-    /// "A", 1000 units an em. With `postscript`, an `OTTO` file with a
-    /// `CFF ` table of no use in place of the outlines; without the
-    /// tables of `omit`.
+    /// "A", 1000 units an em. With `postscript`, an `OTTO` file with the
+    /// same triangle in a `CFF ` table; without the tables of `omit`.
     pub fn font(family: &str, style: &str, postscript: bool, omit: &[&str]) -> Vec<u8> {
         let be = |values: &[u16]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
         let mac_style = u16::from(style.contains("Bold")) | u16::from(style.contains("Italic")) << 1;
@@ -643,7 +642,9 @@ pub mod testing {
         name.extend(text);
         let mut tables: Vec<(&str, Vec<u8>)> = vec![("cmap", cmap), ("head", head), ("hhea", hhea), ("hmtx", hmtx), ("maxp", maxp), ("name", name)];
         if postscript {
-            tables.insert(0, ("CFF ", vec![1, 0, 4, 1]));
+            use crate::win32::fonts::cff::build::{cff, charstring, Dict, Spec};
+            let glyphs = vec![charstring("endchar"), charstring("50 0 rmoveto 450 hlineto -225 700 rlineto endchar")];
+            tables.insert(0, ("CFF ", cff(&Spec { glyphs, fonts: vec![Dict { default_width: 600, ..Dict::default() }], ..Spec::default() })));
         } else {
             tables.insert(1, ("glyf", glyf));
             tables.insert(5, ("loca", loca));

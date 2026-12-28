@@ -253,7 +253,8 @@ fn a_damaged_font_never_panics() {
     let small = testing::font("Probe Sans", "Bold Italic", false, &[]);
     let pair = testing::collection(&[small.clone(), testing::font("Probe Sans", "Regular", false, &[])]);
     assert_eq!(installed::check(&pair).unwrap().value_name(), "Probe Sans Bold Italic & Probe Sans (TrueType)");
-    for font in [&small, &pair] {
+    let postscript = testing::font("Probe Serif", "Regular", true, &[]);
+    for font in [&small, &pair, &postscript] {
         for cut in 0..font.len() {
             let _ = installed::check(&font[..cut]);
         }
@@ -275,11 +276,38 @@ fn a_damaged_font_never_panics() {
 }
 
 #[test]
-fn a_font_with_postscript_outlines_is_installed_though_otw_does_not_draw_it() {
+fn a_font_with_postscript_outlines_is_installed_and_drawn() {
     let _drive = crt::TestDir::drive("fonts-otf");
     let user = alice();
-    let faces = db().faces.len();
+    let face = db().faces.len();
     let font = installed::install("Probe.otf", &testing::font("Probe Serif", "Regular", true, &[]), Scope::User, &user, false).unwrap();
+    assert_eq!((font.value.as_str(), font.drawable), ("Probe Serif (OpenType)", true));
+    assert!(host(&font.path).is_file() && value(&user_key(), &font.value).is_some());
+    assert_eq!(faces_of("Probe Serif"), [face], "in use at once");
+    let listed = installed::list(db(), Some(&user));
+    let probe = listed.iter().find(|f| f.family == "Probe Serif").expect("listed");
+    assert_eq!((probe.state, probe.faces.clone(), probe.files.clone()), (State::ForUser, vec![face], vec![font.path.clone()]));
+    // Its glyph is drawn from the installed file's `CFF ` table.
+    let data = db().face_data(face);
+    let glyph = data.glyph_index('A' as u32);
+    assert!(data.is_cff());
+    assert_eq!((glyph, data.bounds(glyph), data.horizontal(glyph).0), (1, (50, 0, 500, 700), 600));
+    assert!(render(&data, &[(glyph, 0.0, 0.0)], [0.02, 0.0, 0.0, 0.02]).coverage.iter().any(|&c| c == 255));
+    // After a restart too.
+    forget_changes();
+    assert!(faces_of("Probe Serif").is_empty());
+    assert!(installed::load(Some(&user), false));
+    assert_eq!(faces_of("Probe Serif").len(), 1);
+    assert_eq!(installed::remove(&font.path, &user), Ok(()));
+    assert!(!host(&font.path).exists() && faces_of("Probe Serif").is_empty() && installed::registered(Some(&user)).is_empty());
+}
+
+#[test]
+fn a_font_without_outlines_is_installed_though_otw_does_not_draw_it() {
+    let _drive = crt::TestDir::drive("fonts-no-outlines");
+    let user = alice();
+    let faces = db().faces.len();
+    let font = installed::install("Probe.otf", &testing::font("Probe Serif", "Regular", true, &["CFF "]), Scope::User, &user, false).unwrap();
     assert_eq!((font.value.as_str(), font.drawable), ("Probe Serif (OpenType)", false));
     assert!(host(&font.path).is_file() && value(&user_key(), &font.value).is_some());
     assert_eq!(db().faces.len(), faces, "no face of it is listed");

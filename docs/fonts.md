@@ -271,10 +271,10 @@ it. OTW writes ` (OpenType)` for PostScript outlines (not measured).
   `name`, `cmap` and `head` (its magic number, 16 to 16384 units per em),
   a family name, and a file name that is one (`.ttf`, `.ttc`, `.otf`, no
   path, no device name). What fails is a `Refusal` with a sentence for
-  the user. A font with PostScript outlines (`OTTO`) has only its table
-  directory and names checked; whether OTW draws it is the loader's
-  matter (`drawable`): it is installed and listed, with no preview,
-  until the loader reads it.
+  the user. The outlines are not checked. A font with PostScript outlines
+  (`OTTO`) is drawn and previewed as a TrueType one; a font the loader
+  finds nothing to draw in (`drawable`: one of bitmaps alone) is
+  installed and listed, with no preview.
 * **The same font again** (a face of the same full name, or family and
   style, already installed) is `Refusal::Exists`: the page asks, and
   `replace` takes the other's file and value out first. OTW's own fonts
