@@ -111,8 +111,6 @@ pub struct State {
     pub touch: HashMap<u32, u32>,
     /// Handles of power-setting and session notifications.
     pub notifications: HashSet<u32>,
-    /// Windows registered for session notifications.
-    pub sessions: HashSet<u32>,
     /// IP Helper change notifications: handle to (callback, context).
     pub ip_changes: HashMap<u32, (u64, u64)>,
     /// CoInitializeSecurity was called.

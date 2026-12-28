@@ -23,6 +23,7 @@ use std::rc::Rc;
 use crate::kernel::pe::ImportName;
 use crate::kernel::syscall::{Args, SystemCalls};
 use crate::win32::nt6::testing::Sparse;
+use super::session;
 use crate::win32::{kobj, ApiContext, GuestMemory, GuestWindow};
 
 const ORACLE: &str = include_str!("testdata/tell2438-windows.txt");
@@ -71,6 +72,7 @@ impl Program {
             R => "R",
             WM_SYSCOLORCHANGE => "SYSCOLORCHANGE",
             WM_TIMECHANGE => "TIMECHANGE",
+            session::WM_WTSSESSION_CHANGE => "WTSSESSION_CHANGE",
             _ => return Some(0),
         };
         let window = self.windows.iter().find(|w| w.1 == hwnd)?.0;
@@ -295,7 +297,8 @@ impl Drop for Two {
 
 /// The oracle's sections: each one's title and lines.
 fn sections() -> Vec<(&'static str, Vec<&'static str>)> {
-    let mut all: Vec<(&str, Vec<&str>)> = Vec::new();
+    // (What comes before the first section is the section "".)
+    let mut all: Vec<(&str, Vec<&str>)> = vec![("", Vec::new())];
     for line in ORACLE.lines().filter(|line| !line.starts_with("# ")) {
         match line.strip_prefix("## ") {
             Some(title) => all.push((title, Vec::new())),
@@ -425,6 +428,65 @@ fn a_clock_that_was_not_set_tells_nobody() {
     two.everyone_looks();
     assert_eq!(kobj::with(|k| k.inbox.get(&two.b.pid).map_or(0, |inbox| inbox.len())), before);
     assert!(two.board.borrow().is_empty());
+}
+
+/// The section `title`'s lines.
+fn section(title: &str) -> Vec<&'static str> {
+    sections().into_iter().find(|(name, _)| *name == title).unwrap().1
+}
+
+/// WTSRegisterSessionNotification's and WTSUnRegisterSessionNotification's
+/// answers, then the session locked: the registered windows are posted
+/// WM_WTSSESSION_CHANGE, the others nothing.
+#[test]
+fn windows_register_for_the_sessions_changes_and_are_told_when_it_locks() {
+    const WTS: &str = "WTSAPI32.dll";
+    for (a_x64, b_x64) in [(true, false), (false, true)] {
+        session::testing_reset();
+        let mut two = Two::new(a_x64, b_x64);
+        let mut replayed = 0;
+        for line in section("").into_iter().chain(section("WTSRegisterSessionNotification")) {
+            let (call, windows_answer) = (line.split_once([' ', ':']).unwrap(), answer(&line.replace(": ", " -> ")));
+            let got = if line.starts_with("B registers BV") {
+                let (first, hwnd) = (two.b.first, two.b.hwnd("BV"));
+                two.b.call_in(WTS, first, "WTSRegisterSessionNotification", &[hwnd, 0])
+            } else {
+                let rest = call.1;
+                let hwnd = match rest.split([' ', ',']).next().unwrap() {
+                    "a" => 0x12345,
+                    "no" => 0,
+                    "BH" => two.b.hwnd("BH"),
+                    name => two.a.hwnd(name),
+                };
+                let flags = if rest.contains("all sessions") { 1 } else if rest.contains("flags 2") { 2 } else { 0 };
+                let first = two.a.first;
+                match call.0 {
+                    "register" => two.a.call_in(WTS, first, "WTSRegisterSessionNotification", &[hwnd, flags]),
+                    "unregister" => two.a.call_in(WTS, first, "WTSUnRegisterSessionNotification", &[hwnd]),
+                    other => panic!("{other} in `{line}`"),
+                }
+            };
+            assert_eq!(got, windows_answer, "`{line}`");
+            replayed += 1;
+        }
+        assert_eq!(replayed, 15);
+        two.everyone_looks();
+        assert!(two.board.borrow().is_empty());
+        // The shell locks the computer. (The runner's session was 2.)
+        assert_eq!(session::changed(session::WTS_SESSION_LOCK), 3);
+        two.everyone_looks();
+        let expected: Vec<String> = section("the session locked").into_iter().filter(|line| line.contains(" got ")).map(|line| line.replace(" l=2 ", &format!(" l={} ", session::SESSION_ID))).collect();
+        assert_eq!(sorted(two.board.borrow().clone()), sorted(expected));
+        // And opens it again; a window that is gone and a process that
+        // ended are not told.
+        two.board.borrow_mut().clear();
+        let (am, a_pid) = (two.a.hwnd("AM"), two.a.pid);
+        session::window_destroyed(a_pid, am);
+        session::process_ended(two.b.pid);
+        assert_eq!(session::changed(session::WTS_SESSION_UNLOCK), 1);
+        two.everyone_looks();
+        assert_eq!(two.board.borrow().as_slice(), [format!("A AV got WTSSESSION_CHANGE w=8 l={} ismex=0", session::SESSION_ID)]);
+    }
 }
 
 /// A window that is not waited for is told when its thread next looks,

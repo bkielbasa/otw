@@ -1,4 +1,5 @@
-# Windows Server 2025, 64-bit: scripts/windows-oracle/tell2438.c, GitHub Actions run 52309194658 (2026-12-28), branch ci-2438; whole sections of its output, the others left out. Windows: A's AV; B's BV, BH (hidden), BO (BV owns it), BD (disabled), BT (its second thread's). ismex is InSendMessageEx as the window procedure saw it.
+# Windows Server 2025, 64-bit: scripts/windows-oracle/tell2438.c, GitHub Actions run 52309194658 (2026-12-28), branch ci-2438; whole sections of its output, the others left out (the output's first line is B's registration for the session's changes; of the lock's section the WM_SETTINGCHANGE lines of Windows' own colour scheme are left out; the session's id there was 2). Windows: A's AV; B's BV, BH (hidden), BO (BV owns it), BD (disabled), BT (its second thread's). ismex is InSendMessageEx as the window procedure saw it.
+B registers BV for the session's changes: 1 err 0
 ## SetSysColors: the colour it has
 B BT got SYSCOLORCHANGE w=0 l=0 ismex=2
 B BD got SYSCOLORCHANGE w=0 l=0 ismex=2
@@ -173,3 +174,23 @@ B BD got TIMECHANGE w=0 l=0 ismex=0
 B BO got TIMECHANGE w=0 l=0 ismex=0
 B BH got TIMECHANGE w=0 l=0 ismex=0
 B BV got TIMECHANGE w=0 l=0 ismex=0
+## WTSRegisterSessionNotification
+register AV, this session -> 1 err 0
+register AV again -> 1 err 0
+register AV, all sessions -> 1 err 0
+register AV, flags 2 -> 0 err 87
+register a window that is none -> 0 err 87
+register no window -> 0 err 87
+register BH, another process's -> 0 err 1408
+register AM -> 1 err 0
+unregister AV -> 1 err 0
+unregister AV -> 1 err 0
+unregister AV -> 1 err 0
+unregister AV -> 0 err 2
+unregister a window that is none -> 0 err 87
+register AV, this session -> 1 err 0
+## the session locked
+LockWorkStation -> 1 err 0
+B BV got WTSSESSION_CHANGE w=7 l=2 ismex=0
+A AM got WTSSESSION_CHANGE w=7 l=2 ismex=0
+A AV got WTSSESSION_CHANGE w=7 l=2 ismex=0

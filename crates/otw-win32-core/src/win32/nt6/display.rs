@@ -283,17 +283,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             1
         }
         // ([server,] window, flags): NOTIFY_FOR_THIS_SESSION 0,
-        // NOTIFY_FOR_ALL_SESSIONS 1. One session, never locked or switched.
+        // NOTIFY_FOR_ALL_SESSIONS 1. One session; the shell locks it and
+        // opens it again (`tell::session`, #2438).
         "WTSRegisterSessionNotification" | "WTSRegisterSessionNotificationEx" => {
             let (hwnd, flags) = if name.ends_with("Ex") { (p(1), p(2)) } else { (p(0), p(1)) };
-            if !is_window(ctx, memory, hwnd) {
-                return Some(fail(ctx, ERROR_INVALID_WINDOW_HANDLE));
+            match crate::win32::tell::session::register(ctx, hwnd, flags) {
+                Ok(()) => 1,
+                Err(code) => fail(ctx, code),
             }
-            if flags > 1 {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
-            }
-            ctx.shared.borrow_mut().nt6.sessions.insert(hwnd);
-            1
         }
         // (server, session, class, buffer*, bytes*): what one asks of the
         // one session, the console's, in a buffer WTSFreeMemory gives
@@ -345,10 +342,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "WTSUnRegisterSessionNotification" | "WTSUnRegisterSessionNotificationEx" => {
             let hwnd = if name.ends_with("Ex") { p(1) } else { p(0) };
-            if !ctx.shared.borrow_mut().nt6.sessions.remove(&hwnd) {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            match crate::win32::tell::session::unregister(ctx, hwnd) {
+                Ok(()) => 1,
+                Err(code) => fail(ctx, code),
             }
-            1
         }
         // ── GDI32 ──
         "GetGraphicsMode" => {

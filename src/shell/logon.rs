@@ -199,6 +199,8 @@ impl Shell {
                     }
                 } else if locked {
                     self.login = None;
+                    // The programs that asked are told (#2438).
+                    crate::win32::tell::session::changed(crate::win32::tell::session::WTS_SESSION_UNLOCK);
                 } else {
                     // The session keeps the password's NT hash for NTLM
                     // (#651), as Windows' LSA does.
@@ -218,7 +220,12 @@ impl Shell {
         let tile = login::Tile { name: user.user.name.clone(), admin: user.user.admin };
         self.commit_rename();
         self.menu = None;
+        // (Locked again while locked tells nobody again.)
+        let was_locked = self.login.as_ref().is_some_and(|l| l.mode == login::Mode::Locked);
         self.login = Some(login::Login::locked(tile));
+        if !was_locked {
+            crate::win32::tell::session::changed(crate::win32::tell::session::WTS_SESSION_LOCK);
+        }
     }
 
     /// The user asks to log off: the host asks their programs first (as

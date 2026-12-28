@@ -21,6 +21,7 @@
 //!   window in the BSMINFO, the windows after it not asked.
 //!
 //! - WM_TIMECHANGE: [`time_changed`].
+//! - WM_WTSSESSION_CHANGE: [`session`].
 //!
 //! The functions themselves are where they were (`smallapi`,
 //! `user::broadcast_system`, `clock::api`); here is what they share.
@@ -34,6 +35,10 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+
+/// Session notifications: the computer locked and opened again.
+#[path = "tell_session.rs"]
+pub mod session;
 
 use crate::win32::xmsg::{self, Kind, Message};
 use crate::win32::{ApiContext, GuestMemory};

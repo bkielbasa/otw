@@ -659,6 +659,7 @@ pub(super) fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     // Its hot keys go with it (#2438).
     crate::win32::hotkey::window_destroyed(shared.pid, hwnd);
+    crate::win32::tell::session::window_destroyed(shared.pid, hwnd);
     forget_messages(&mut shared.gui, hwnd);
     shared.gui.windows.retain(|w| w.hwnd != hwnd);
     shared.gdi.surfaces.remove(&hwnd);

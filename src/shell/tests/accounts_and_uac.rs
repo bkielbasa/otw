@@ -289,6 +289,41 @@ fn a_locked_computer_opens_only_for_its_user() {
     end_accounts();
 }
 
+/// A program that asked for the session's changes
+/// (WTSRegisterSessionNotification) is posted WM_WTSSESSION_CHANGE when
+/// the computer is locked and when its user opens it again (#2438).
+#[test]
+fn locking_and_opening_the_computer_tells_the_programs_that_asked() {
+    use crate::win32::tell::session;
+    use crate::win32::{kobj, ApiContext, GuestWindow};
+    let mut f = fixture("lock-tell");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    let ctx = ApiContext::default();
+    let pid = kobj::with(|k| k.new_pid(1, false));
+    let hwnd = kobj::window_slot(pid) << kobj::HWND_SLOT_SHIFT | 0x1000;
+    ctx.shared.borrow_mut().pid = pid;
+    ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd, ..Default::default() });
+    kobj::with(|k| k.add_window(hwnd, pid));
+    assert_eq!(session::register(&ctx, hwnd, 0), Ok(()));
+    let told = || kobj::with(|k| k.inbox.get(&pid).map(|inbox| inbox.iter().filter(|m| m.message == session::WM_WTSSESSION_CHANGE).map(|m| (m.hwnd, m.wparam, m.lparam)).collect::<Vec<_>>()).unwrap_or_default());
+    press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Alice");
+    click_item(&mut f.shell, "Lock");
+    assert_eq!(told(), [(hwnd, session::WTS_SESSION_LOCK, session::SESSION_ID)]);
+    // A wrong password opens nothing and tells nobody.
+    type_text(&mut f.shell, "nope");
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(told().len(), 1);
+    type_text(&mut f.shell, "secret");
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.login_shown());
+    assert_eq!(told(), [(hwnd, session::WTS_SESSION_LOCK, session::SESSION_ID), (hwnd, session::WTS_SESSION_UNLOCK, session::SESSION_ID)]);
+    session::process_ended(pid);
+    kobj::with(|k| k.end(pid, 0));
+    end_accounts();
+}
+
 #[test]
 fn explorer_keeps_other_users_files_closed() {
     let mut f = fixture("explorer-access");
