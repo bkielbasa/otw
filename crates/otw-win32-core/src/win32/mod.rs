@@ -54,6 +54,8 @@ pub mod ucrt;
 pub mod theme;
 pub mod access;
 pub mod remote;
+pub mod resenum;
+pub mod resfind;
 // Views in another process and the system DLLs as files (#2349).
 pub mod xview;
 pub mod xview_ex;
@@ -662,6 +664,10 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         return count;
     }
     if let Some(count) = name.as_str().and_then(sandbox::arg_count) {
+        return Some(count);
+    }
+    // FindResource and the EnumResource calls (#2450).
+    if let Some(count) = name.as_str().and_then(resenum::arg_count) {
         return Some(count);
     }
     if let Some(count) = name.as_str().and_then(console::arg_count) {

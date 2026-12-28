@@ -525,15 +525,20 @@ impl ApiContext {
                 return Some(outcome);
             }
         }
-        // The module calls of a file loaded as a data file (#2420), the
-        // last error a 64-bit thread's own.
-        if let Some(text) = name.as_str().filter(|text| crate::win32::datafile::answers(text)) {
+        // The module calls of a file loaded as a data file (#2420) and
+        // the resource lookups and enumerations (#2450), the last error
+        // a 64-bit thread's own.
+        if let Some(text) = name.as_str().filter(|text| crate::win32::datafile::answers(text) || crate::win32::resenum::answers(text)) {
             let teb = memory.current_tib() + native::TEB_LAST_ERROR;
             if args.x64() {
                 let own = memory.read_u32(teb).unwrap_or(0);
                 self.shared.borrow_mut().last_error = own;
             }
-            if let Some(outcome) = crate::win32::datafile::call(self, memory, text, args.all_wide()) {
+            let answer = match crate::win32::datafile::call(self, memory, text, args.all_wide()) {
+                None => crate::win32::resenum::call(self, memory, text, args.all_wide()),
+                answer => answer,
+            };
+            if let Some(outcome) = answer {
                 if args.x64() {
                     let error = self.shared.borrow().last_error;
                     let _ = memory.write_u32(teb, error);

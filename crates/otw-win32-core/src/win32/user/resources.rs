@@ -159,7 +159,17 @@ pub fn find_resource(
                 break;
             }
         }
-        let value = if level == 2 { found.or(first)? } else { found? };
+        let value = if level == 2 {
+            // The language Windows finds where none is asked for and the
+            // thread has no preference: the neutral one, US English,
+            // English, then the first (`resfind::choose`, #2450).
+            let languages: Vec<(u16, u32)> =
+                (0..named + ids).filter_map(|index| Some((memory.read_u32(directory + 16 + index * 8)? as u16, memory.read_u32(directory + 20 + index * 8)?))).collect();
+            let list: Vec<u16> = languages.iter().map(|&(lang, _)| lang).collect();
+            crate::win32::resfind::choose(&list, 0, &[0x409, 0x009]).map(|at| languages[at].1).or(found).or(first)?
+        } else {
+            found?
+        };
         if value & 0x8000_0000 != 0 {
             directory = root + (value & 0x7FFF_FFFF);
         } else {
@@ -231,7 +241,7 @@ pub fn resource_string_entry(memory: &mut dyn GuestMemory, module: u32, id: u32)
 /// Entry `index` (0-15) of an RT_STRING block: the byte offset of its text
 /// and the text. Each entry is its length in UTF-16 units, then that many
 /// units, no terminating NUL.
-pub(super) fn string_table_entry(bytes: &[u8], index: usize) -> Option<(usize, Vec<u16>)> {
+pub fn string_table_entry(bytes: &[u8], index: usize) -> Option<(usize, Vec<u16>)> {
     let mut offset = 0usize;
     for current in 0..=index {
         let units = u16::from_le_bytes([*bytes.get(offset)?, *bytes.get(offset + 1)?]) as usize;
@@ -249,8 +259,10 @@ pub(super) fn string_table_entry(bytes: &[u8], index: usize) -> Option<(usize, V
 }
 
 /// The string table entry LoadString reads: in `instance` (the calling
-/// module's for NULL), else the first module with it.
-pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, id: u32, caller: u32) -> Option<(u32, Vec<u16>)> {
+/// module's for NULL) in the language Windows finds and through its
+/// `.mui` satellite (`resfind`, #2450), else the first module with it;
+/// or what is missing, LoadString's last error.
+pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, id: u32, caller: u32) -> Result<(u32, Vec<u16>), u32> {
     let module = if instance != 0 {
         instance
     } else {
@@ -261,13 +273,16 @@ pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
             .map(|m| m.image_base)
             .unwrap_or(ctx.image_base)
     };
-    let own = resource_string_entry(memory, module, id);
-    if own.as_ref().is_some_and(|(_, units)| !units.is_empty()) || data_file(module) {
+    let own = crate::win32::resfind::string(ctx, memory, module, id);
+    // (Another module's string only for the program itself, asked for
+    // with no module or its own: a module that is named has its own
+    // strings or none, `resenum2450.c`, #2450.)
+    if own.as_ref().is_ok_and(|(_, units)| !units.is_empty()) || data_file(module) || (instance != 0 && instance != ctx.image_base) {
         return own;
     }
     for candidate in ctx.modules.borrow().iter().map(|m| m.image_base).collect::<Vec<_>>() {
         if let Some(found) = resource_string_entry(memory, candidate, id).filter(|(_, units)| !units.is_empty()) {
-            return Some(found);
+            return Ok(found);
         }
     }
     own
@@ -285,9 +300,16 @@ pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32
     let buffer = crate::win32::x64::whole_arg(ctx, args, 2);
     let instance = crate::win32::vmem::images::internal_address(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0));
     if buffer == 0 {
+        // (No buffer, whatever the length: `resenum2450.c`, #2450.)
+        ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
         return 0;
     }
     let entry = load_string_entry(ctx, memory, instance, id, caller);
+    // (A block that is not there: what FindResource says of it.)
+    if let Err(error) = &entry {
+        ctx.shared.borrow_mut().last_error = *error;
+    }
+    let entry = entry.ok();
     if capacity == 0 {
         // A pointer to the text: pointer-sized, where the program sees
         // its module.

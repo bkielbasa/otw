@@ -1,0 +1,224 @@
+# What scripts/windows-oracle/resenum2450.c printed on Windows Server 2025 (build 26100), GitHub Actions run 52303812144 (2026-12-28), the 64-bit build: a selection of its lines, as printed (#2450).
+# The 32-bit build printed every line the same; Server 2022 the same but for LoadStringA's buffer where the string is missing and the length 0. The lines of a file loaded with LOAD_LIBRARY_AS_DATAFILE, with LOAD_LIBRARY_AS_IMAGE_RESOURCE and with both ("datafile", "image", "datafile+image") are the "module" lines kept here, word for word.
+# "ret R err E calls N: ...": the call's result, the last error after it (57005 before every call) and what the callback was given, in order. A find is the language the found data starts with (the probe's own data), or the error. The arguments of one printed line were evaluated last to first.
+# The probe's files: "none" has no resources; "rich" has the types "#77" (a name), "APPLE", "ZEBRA", 6, 10, 11, 300 as its directory lists them below; a "set" has RCDATA 1 and string 1 in each of the languages named; "mui main" has "MUI", RCDATA 5 and type 301 itself and the strings, type 300 and "PICT" in en-US\ and pl-PL\ satellites; "german only" is the same file with a de-DE\ satellite only; "alone" with none; "no MUI resource" is "none" with a satellite beside it.
+none module types W: ret 0 err 1812 calls 0:
+none module names W of #10: ret 0 err 1812 calls 0:
+none module langs W of #10 #1: ret 0 err 1812 calls 0:
+none module: find err 1812; ex 0x409 err 1812; string 0 "" err 1812; string pointer 0 no pointer err 1812
+no module types W: ret 0 err 1812 calls 0:
+no module names W of #10: ret 0 err 1812 calls 0:
+no module langs W of #10 #1: ret 0 err 193 calls 0:
+no module: find err 1812; ex 0x409 err 1812; string 0 "" err 1812
+rich directory root: named 3 ids 4: "#77" "APPLE" "ZEBRA" #6 #10 #11 #300
+module types W: ret 1 err 57005 calls 7: "#77" "APPLE" "ZEBRA" #6 #10 #11 #300
+module types A: ret 1 err 57005 calls 7: "#77" "APPLE" "ZEBRA" #6 #10 #11 #300
+module types ExW flags 0x0 lang 0x0: ret 1 err 57005 calls 7: "#77" "APPLE" "ZEBRA" #6 #10 #11 #300
+module types ExW flags 0x0 lang 0x415: ret 1 err 57005 calls 7: "#77" "APPLE" "ZEBRA" #6 #10 #11 #300
+module types ExW flags 0x1 lang 0x0: ret 1 err 57005 calls 7: "#77" "APPLE" "ZEBRA" #6 #10 #11 #300
+module types ExW flags 0x2 lang 0x0: ret 0 err 15100 calls 0:
+module types ExW flags 0x4 lang 0x0: ret 0 err 87 calls 0:
+module names W of #10: ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names W of #300: ret 1 err 57005 calls 1: #7
+module names W of #6: ret 1 err 57005 calls 2: #1 #5
+module names W of #77: ret 0 err 1813 calls 0:
+module names W of #11: ret 1 err 57005 calls 1: #1
+module names W of #999: ret 0 err 1813 calls 0:
+module names W of "ZEBRA": ret 1 err 57005 calls 2: "\u017C\u00F3\u0142W" #1
+module names W of "zebra": ret 1 err 57005 calls 2: "\u017C\u00F3\u0142W" #1
+module names W of "Apple": ret 1 err 57005 calls 1: #3
+module names W of "NOPE": ret 0 err 1813 calls 0:
+module names W of "#77": ret 0 err 1813 calls 0:
+module names W of "#10": ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names W of "#0010": ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names W of "#10x": ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names W of "#": ret 0 err 87 calls 0:
+module names W of "#65546": ret 0 err 87 calls 0:
+module names W of "#-65526": ret 0 err 87 calls 0:
+module names W of "# 10": ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names W of "#+10": ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names W of "#0x0A": ret 0 err 1813 calls 0:
+module names W of "#4294967306": ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names A of #10: ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names A of "zebra": ret 1 err 57005 calls 2: "z\xF3lW" #1
+module names A of "#10": ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names ExW of #10 flags 0x0 lang 0x0: ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names ExW of #10 flags 0x0 lang 0x415: ret 1 err 57005 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module names ExW of #10 flags 0x2 lang 0x0: ret 0 err 15100 calls 0:
+module langs W of #10 #1: ret 1 err 0 calls 3: 0x407 0x409 0x415
+module langs W of #10 #2: ret 1 err 0 calls 1: 0x409
+module langs W of #10 #999: ret 0 err 1814 calls 0:
+module langs W of #10 "ALPHA": ret 1 err 0 calls 2: 0x0 0x809
+module langs W of #10 "alpha": ret 1 err 0 calls 2: 0x0 0x809
+module langs W of #10 "Beta": ret 1 err 0 calls 1: 0x409
+module langs W of #10 "NOPE": ret 0 err 1814 calls 0:
+module langs W of #10 "#1": ret 1 err 0 calls 3: 0x407 0x409 0x415
+module langs W of #10 "#01": ret 1 err 0 calls 3: 0x407 0x409 0x415
+module langs W of #10 "#1x": ret 1 err 0 calls 3: 0x407 0x409 0x415
+module langs W of #10 "#65537": ret 0 err 87 calls 0:
+module langs W of #10 "#88": ret 0 err 1814 calls 0:
+module langs W of #10 #88: ret 0 err 1814 calls 0:
+module langs W of #6 #1: ret 1 err 0 calls 2: 0x409 0x415
+module langs W of #6 #5: ret 1 err 0 calls 1: 0x415
+module langs W of #999 #1: ret 0 err 1813 calls 0:
+module langs W of "zebra" #1: ret 1 err 0 calls 1: 0x409
+module langs A of #10 #1: ret 1 err 0 calls 3: 0x407 0x409 0x415
+module langs A of #10 "alpha": ret 1 err 0 calls 2: 0x0 0x809
+module langs ExW of #10 #1 flags 0x0 lang 0x0: ret 1 err 0 calls 3: 0x407 0x409 0x415
+module langs ExW of #10 #1 flags 0x0 lang 0x415: ret 1 err 0 calls 3: 0x407 0x409 0x415
+module langs ExW of #10 #1 flags 0x2 lang 0x0: ret 0 err 15100 calls 0:
+module types W stopped at 2 only: ret 0 err 15106 calls 2: "#77" "APPLE"
+module types ExW stopped at 2 only: ret 0 err 15106 calls 2: "#77" "APPLE"
+module names W of #10 stopped at 2 only: ret 0 err 15106 calls 2: "#88" "ALPHA"
+module names W of #10 stopped at the last only: ret 0 err 15106 calls 5: "#88" "ALPHA" "BETA" #1 #2
+module langs W of #10 #1 stopped at 2 only: ret 0 err 15106 calls 2: 0x407 0x409
+module langs ExW of #10 #1 stopped at 2 only: ret 0 err 15106 calls 2: 0x407 0x409
+module types W stopped at 2 and sets 1234: ret 0 err 15106 calls 2: "#77" "APPLE"
+module types W without a callback: ret 0 err 998
+module names W without a callback: ret 0 err 998
+module langs W without a callback: ret 0 err 998
+module find plain: #10 #1 0x409; #10 "ALPHA" 0x0; #10 #2 0x409; #300 #7 0x415; #6 #1 found; #6 #5 found
+module find ex 0x0: #10 #1 0x409; #10 "ALPHA" 0x0; #10 #2 0x409; #300 #7 0x415; #6 #1 found; #6 #5 found
+module find ex 0x400: #10 #1 0x409; #10 "ALPHA" 0x0; #10 #2 0x409; #300 #7 0x415; #6 #1 found; #6 #5 found
+module find ex 0x409: #10 #1 0x409; #10 "ALPHA" 0x0; #10 #2 0x409; #300 #7 err 1815; #6 #1 found; #6 #5 err 1815
+module find ex 0x809: #10 #1 err 1815; #10 "ALPHA" 0x809; #10 #2 err 1815; #300 #7 err 1815; #6 #1 err 1815; #6 #5 err 1815
+module find ex 0x9: #10 #1 err 1815; #10 "ALPHA" 0x0; #10 #2 err 1815; #300 #7 err 1815; #6 #1 err 1815; #6 #5 err 1815
+module find ex 0x415: #10 #1 0x415; #10 "ALPHA" 0x0; #10 #2 err 1815; #300 #7 0x415; #6 #1 found; #6 #5 found
+module find ex 0x15: #10 #1 err 1815; #10 "ALPHA" 0x0; #10 #2 err 1815; #300 #7 err 1815; #6 #1 err 1815; #6 #5 err 1815
+module find ex 0x407: #10 #1 0x407; #10 "ALPHA" 0x0; #10 #2 err 1815; #300 #7 err 1815; #6 #1 err 1815; #6 #5 err 1815
+module find ex 0xFFFF: #10 #1 err 1815; #10 "ALPHA" 0x0; #10 #2 err 1815; #300 #7 err 1815; #6 #1 err 1815; #6 #5 err 1815
+module found: #10 #1 0x415 is 0x415 size 21 inside 1 locked-is-loaded 1 err 57005
+module found: #10 #2 plain is 0x409 size 23 inside 1 locked-is-loaded 1 err 57005
+module find type #10 name #1: plain 0x409; ex 0x409 0x409
+module find type #300 name #1: plain err 1814; ex 0x409 err 1814
+module find type #77 name #1: plain err 1813; ex 0x409 err 1813
+module find type #999 name #1: plain err 1813; ex 0x409 err 1813
+module find type "ZEBRA" name #1: plain 0x409; ex 0x409 0x409
+module find type "zebra" name #1: plain 0x409; ex 0x409 0x409
+module find type "Apple" name #1: plain err 1814; ex 0x409 err 1814
+module find type "NOPE" name #1: plain err 1813; ex 0x409 err 1813
+module find type "#77" name #1: plain err 1813; ex 0x409 err 1813
+module find type "#10" name #1: plain 0x409; ex 0x409 0x409
+module find type "#0010" name #1: plain 0x409; ex 0x409 0x409
+module find type "#10x" name #1: plain 0x409; ex 0x409 0x409
+module find type "#" name #1: plain err 87; ex 0x409 err 87
+module find type "#65546" name #1: plain err 87; ex 0x409 err 87
+module find type "#-65526" name #1: plain err 87; ex 0x409 err 87
+module find type "# 10" name #1: plain 0x409; ex 0x409 0x409
+module find type "#+10" name #1: plain 0x409; ex 0x409 0x409
+module find type "#0x0A" name #1: plain err 1813; ex 0x409 err 1813
+module find type "#4294967306" name #1: plain 0x409; ex 0x409 0x409
+module find #10 name #1: plain 0x409; ex 0x409 0x409; ex 0x809 err 1815
+module find #10 name #2: plain 0x409; ex 0x409 0x409; ex 0x809 err 1815
+module find #10 name #999: plain err 1814; ex 0x409 err 1814; ex 0x809 err 1814
+module find #10 name "ALPHA": plain 0x0; ex 0x409 0x0; ex 0x809 0x809
+module find #10 name "alpha": plain 0x0; ex 0x409 0x0; ex 0x809 0x809
+module find #10 name "Beta": plain 0x409; ex 0x409 0x409; ex 0x809 err 1815
+module find #10 name "NOPE": plain err 1814; ex 0x409 err 1814; ex 0x809 err 1814
+module find #10 name "#1": plain 0x409; ex 0x409 0x409; ex 0x809 err 1815
+module find #10 name "#01": plain 0x409; ex 0x409 0x409; ex 0x809 err 1815
+module find #10 name "#1x": plain 0x409; ex 0x409 0x409; ex 0x809 err 1815
+module find #10 name "#65537": plain err 87; ex 0x409 err 87; ex 0x809 err 87
+module find #10 name "#88": plain err 1814; ex 0x409 err 1814; ex 0x809 err 1814
+module find #10 name #88: plain err 1814; ex 0x409 err 1814; ex 0x809 err 1814
+module find "ZEBRA" name "\u017C\u00F3\u0142w": plain err 1814; upper err 1814; as stored err 1814
+module find A: #10 #1 plain 0x409 size 20 err 57005; ex 0x415 0x415 size 21 err 57005; ex 0x419 err 1815; "#10" "#1" 0x409 size 20 err 57005; "zebra" #1 0x409 size 28 err 57005; #10 "alpha" ex 0x809 0x809 size 26 err 57005; #10 #999 err 1814; #999 #1 err 1813
+module no resource: SizeofResource 0 err 87; LoadResource 0 err 87; LockResource 0 err 57005
+module string W: 1 6 "en-one" err 57005; 2 0 "" err 57005; 3 8 "en-three" err 57005; 4 0 "" err 57005; 65 7 "pl-only" err 57005; 100 0 "" err 1814
+module string W cut: 1 in 1 0 "" err 57005; 1 in 3 2 "en" err 57005; 1 in 7 6 "en-one" err 57005; 100 in 1 0 "" err 1814
+module string W pointer: 1 6 "en-one" inside 1 err 57005; 2 0 "" inside 1 err 57005; 3 8 "en-three" inside 1 err 57005; 4 0 "" inside 1 err 57005; 100 0 no pointer err 1814
+module string A: 1 6 "en-one" err 57005; 2 0 "" err 57005; 100 0 "" err 1814; 1 in 1 0 "" err 57005; 1 in 3 2 "en" err 57005; 1 in 0 -1 "?" err 57005; 100 in 0 0 "?" err 1814
+module string W 1 with no buffer and length 0: ret 0 err 87
+module string W 1 with no buffer and length 8: ret 0 err 87
+module string W 100 with no buffer and length 0: ret 0 err 87
+module message 0x100: lang 0x0 8 "msg-en.." err 57005; 0x409 8 "msg-en.." err 57005; 0x415 8 "msg-pl.." err 57005; 0x407 0 "" err 1815; 0x400 8 "msg-en.." err 57005
+module message 0x999: lang 0x0 0 "" err 317; 0x409 0 "" err 317
+swapped directory root: named 3 ids 4: "#77" "APPLE" "ZEBRA" #10 #6 #11 #300
+swapped module types W: ret 1 err 57005 calls 7: "#77" "APPLE" "ZEBRA" #10 #6 #11 #300
+state default: set 0x1 count 0 err 57005; thread UI 0x409; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state thread preferred de-DE pl-PL: set 0x1 count 2 err 57005; thread UI 0x407; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state thread preferred pl-PL: set 0x1 count 1 err 57005; thread UI 0x415; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state thread preferred pl: set 0x1 count 1 err 57005; thread UI 0x15; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+order default module of 0x409: plain 0x409; ex 0x0 0x409; ex 0x400 0x409; ex 0x800 0x409; ex 0x409 0x409; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 err 1815; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x409; ex 0xC00 0x409; ex 0x1400 0x409; ex 0xFFFF err 1815; string 0x409
+order default module of 0x415: plain 0x415; ex 0x0 0x415; ex 0x400 0x415; ex 0x800 0x415; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x415; ex 0xC00 0x415; ex 0x1400 0x415; ex 0xFFFF err 1815; string 0x415
+order default module of 0x407 0x415: plain 0x407; ex 0x0 0x407; ex 0x400 0x407; ex 0x800 0x407; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 0x407; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x407; ex 0xC00 0x407; ex 0x1400 0x407; ex 0xFFFF err 1815; string 0x407
+order default module of 0x0 0x415: plain 0x0; ex 0x0 0x0; ex 0x400 0x0; ex 0x800 0x0; ex 0x409 0x0; ex 0x809 0x0; ex 0x9 0x0; ex 0x415 0x415; ex 0x15 0x0; ex 0x407 0x0; ex 0x419 0x0; ex 0x7F 0x0; ex 0x1000 0x0; ex 0xC00 0x0; ex 0x1400 0x0; ex 0xFFFF 0x0; string 0x0
+order default module of 0x409 0x415: plain 0x409; ex 0x0 0x409; ex 0x400 0x409; ex 0x800 0x409; ex 0x409 0x409; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x409; ex 0xC00 0x409; ex 0x1400 0x409; ex 0xFFFF err 1815; string 0x409
+order default module of 0x809 0x415: plain 0x415; ex 0x0 0x415; ex 0x400 0x415; ex 0x800 0x415; ex 0x409 err 1815; ex 0x809 0x809; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x415; ex 0xC00 0x415; ex 0x1400 0x415; ex 0xFFFF err 1815; string 0x415
+order default module of 0x0 0x409 0x415: plain 0x0; ex 0x0 0x0; ex 0x400 0x409; ex 0x800 0x409; ex 0x409 0x409; ex 0x809 0x0; ex 0x9 0x0; ex 0x415 0x415; ex 0x15 0x0; ex 0x407 0x0; ex 0x419 0x0; ex 0x7F 0x0; ex 0x1000 0x409; ex 0xC00 0x409; ex 0x1400 0x409; ex 0xFFFF 0x0; string 0x0
+order default module of 0x9 0x415: plain 0x9; ex 0x0 0x9; ex 0x400 0x9; ex 0x800 0x9; ex 0x409 0x9; ex 0x809 0x9; ex 0x9 0x9; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x9; ex 0xC00 0x9; ex 0x1400 0x9; ex 0xFFFF err 1815; string 0x9
+order default module of 0x400 0x415: plain 0x400; ex 0x0 0x400; ex 0x400 0x400; ex 0x800 0x400; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x400; ex 0xC00 0x400; ex 0x1400 0x400; ex 0xFFFF err 1815; string 0x400
+order default module of 0x1009 0x809: plain 0x809; ex 0x0 0x809; ex 0x400 0x809; ex 0x800 0x809; ex 0x409 err 1815; ex 0x809 0x809; ex 0x9 err 1815; ex 0x415 err 1815; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x809; ex 0xC00 0x809; ex 0x1400 0x809; ex 0xFFFF err 1815; string 0x809
+order default module of 0x15 0x407: plain 0x15; ex 0x0 0x15; ex 0x400 0x15; ex 0x800 0x15; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x15; ex 0x15 0x15; ex 0x407 0x407; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x15; ex 0xC00 0x15; ex 0x1400 0x15; ex 0xFFFF err 1815; string 0x15
+order default module of 0x415 0x15 0x9 0x0: plain 0x0; ex 0x0 0x0; ex 0x400 0x9; ex 0x800 0x9; ex 0x409 0x9; ex 0x809 0x9; ex 0x9 0x9; ex 0x415 0x415; ex 0x15 0x15; ex 0x407 0x0; ex 0x419 0x0; ex 0x7F 0x0; ex 0x1000 0x9; ex 0xC00 0x9; ex 0x1400 0x9; ex 0xFFFF 0x0; string 0x0
+order default module of 0x800 0x407: plain 0x407; ex 0x0 0x407; ex 0x400 0x407; ex 0x800 0x800; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 err 1815; ex 0x15 err 1815; ex 0x407 0x407; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x407; ex 0xC00 0x407; ex 0x1400 0x407; ex 0xFFFF err 1815; string 0x407
+order default module of 0x407 0x7 0x415: plain 0x7; ex 0x0 0x7; ex 0x400 0x7; ex 0x800 0x7; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 0x407; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x7; ex 0xC00 0x7; ex 0x1400 0x7; ex 0xFFFF err 1815; string 0x7
+order default module of 0x1 0x407 0x409: plain 0x409; ex 0x0 0x409; ex 0x400 0x409; ex 0x800 0x409; ex 0x409 0x409; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 err 1815; ex 0x15 err 1815; ex 0x407 0x407; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x409; ex 0xC00 0x409; ex 0x1400 0x409; ex 0xFFFF err 1815; string 0x409
+order default module of 0x1 0x7 0x415: plain 0x1; ex 0x0 0x1; ex 0x400 0x1; ex 0x800 0x1; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 0x7; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x1; ex 0xC00 0x1; ex 0x1400 0x1; ex 0xFFFF err 1815; string 0x1
+order default module of 0x1 0x9: plain 0x9; ex 0x0 0x9; ex 0x400 0x9; ex 0x800 0x9; ex 0x409 0x9; ex 0x809 0x9; ex 0x9 0x9; ex 0x415 err 1815; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x9; ex 0xC00 0x9; ex 0x1400 0x9; ex 0xFFFF err 1815; string 0x9
+order thread preferred de-DE pl-PL module of 0x409 0x415: plain 0x415; ex 0x0 0x415; ex 0x400 0x415; ex 0x800 0x415; ex 0x409 0x409; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x415; ex 0xC00 0x415; ex 0x1400 0x415; ex 0xFFFF err 1815; string 0x415
+order thread preferred de-DE pl-PL module of 0x0 0x409 0x415: plain 0x0; ex 0x0 0x0; ex 0x400 0x415; ex 0x800 0x415; ex 0x409 0x409; ex 0x809 0x0; ex 0x9 0x0; ex 0x415 0x415; ex 0x15 0x0; ex 0x407 0x0; ex 0x419 0x0; ex 0x7F 0x0; ex 0x1000 0x415; ex 0xC00 0x415; ex 0x1400 0x415; ex 0xFFFF 0x0; string 0x0
+order thread preferred de-DE pl-PL module of 0x1 0x7 0x415: plain 0x7; ex 0x0 0x7; ex 0x400 0x7; ex 0x800 0x7; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 0x7; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x7; ex 0xC00 0x7; ex 0x1400 0x7; ex 0xFFFF err 1815; string 0x7
+order thread preferred de-DE pl-PL module of 0x1 0x15: plain 0x15; ex 0x0 0x15; ex 0x400 0x15; ex 0x800 0x15; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x15; ex 0x15 0x15; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x15; ex 0xC00 0x15; ex 0x1400 0x15; ex 0xFFFF err 1815; string 0x15
+order thread preferred pl-PL module of 0x1 0x407 0x409: plain 0x409; ex 0x0 0x409; ex 0x400 0x409; ex 0x800 0x409; ex 0x409 0x409; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 err 1815; ex 0x15 err 1815; ex 0x407 0x407; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x409; ex 0xC00 0x409; ex 0x1400 0x409; ex 0xFFFF err 1815; string 0x409
+order thread preferred pl-PL module of 0x1 0x7 0x415: plain 0x415; ex 0x0 0x415; ex 0x400 0x415; ex 0x800 0x415; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 0x7; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x415; ex 0xC00 0x415; ex 0x1400 0x415; ex 0xFFFF err 1815; string 0x415
+order thread preferred pl module of 0x1 0x7 0x415: plain 0x1; ex 0x0 0x1; ex 0x400 0x1; ex 0x800 0x1; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x415; ex 0x15 err 1815; ex 0x407 0x7; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x1; ex 0xC00 0x1; ex 0x1400 0x1; ex 0xFFFF err 1815; string 0x1
+order thread preferred pl module of 0x1 0x15: plain 0x15; ex 0x0 0x15; ex 0x400 0x15; ex 0x800 0x15; ex 0x409 err 1815; ex 0x809 err 1815; ex 0x9 err 1815; ex 0x415 0x15; ex 0x15 0x15; ex 0x407 err 1815; ex 0x419 err 1815; ex 0x7F err 1815; ex 0x1000 0x15; ex 0xC00 0x15; ex 0x1400 0x15; ex 0xFFFF err 1815; string 0x15
+mui files: en-US 1 pl-PL 1 de-DE of the second 1 en-US of the one with no MUI resource 1 alone 1
+mui main directory root: named 1 ids 2: "MUI" #10 #301
+mui satellite directory root: named 2 ids 2: "MUI" "PICT" #6 #300
+mui resource of main: size 208: 0xFECDFECD 0xD0 0x10000 0x0 0x21 0x0 0x2 0xD2A26F7A
+mui resource of satellite: size 184: 0xFECDFECD 0xB8 0x10000 0x0 0x22 0x0 0x0 0xD2A26F7A
+mui main module string: 1 6 "en-one" err 57005; 3 8 "en-three" err 57005; 65 6 "en-far" err 57005; 100 0 "" err 1814; pointer 1 6 "en-one" inside 0 err 57005
+mui main module string A: 1 6 "en-one" err 57005; 100 0 "" err 1814
+mui main module find plain: #6 #1 found size 60 inside 0 err 57005; #10 #5 found size 12 inside 1 err 57005; #300 #6 found size 13 inside 0 err 57005; #301 #7 found size 13 inside 1 err 57005; "PICT" #8 found size 15 inside 0 err 57005; "MUI" #1 found size 208 inside 1 err 57005; #6 #9 err 1814
+mui main module find ex 0x409: #6 #1 found size 60 inside 0 err 57005; #10 #5 found size 12 inside 1 err 57005; #300 #6 found size 13 inside 0 err 57005; #301 #7 found size 13 inside 1 err 57005; "PICT" #8 found size 15 inside 0 err 57005; "MUI" #1 found size 184 inside 0 err 57005; #6 #9 err 1814
+mui main module find ex 0x415: #6 #1 found size 62 inside 0 err 57005; #10 #5 err 1815; #300 #6 found size 13 inside 0 err 57005; #301 #7 err 1815; "PICT" #8 found size 15 inside 0 err 57005; "MUI" #1 found size 184 inside 0 err 57005; #6 #9 err 1814
+mui main module find ex 0x407: #6 #1 err 15105; #10 #5 err 1815; #300 #6 err 15105; #301 #7 err 1815; "PICT" #8 err 15105; "MUI" #1 err 1815; #6 #9 err 15100
+mui main module types W: ret 1 err 57005 calls 6: "MUI" "PICT" #6 #10 #300 #301
+mui main module types A: ret 1 err 57005 calls 6: "MUI" "PICT" #6 #10 #300 #301
+mui main module names W of #6: ret 1 err 57005 calls 2: #1 #5
+mui main module names W of #10: ret 1 err 57005 calls 1: #5
+mui main module names W of #300: ret 1 err 57005 calls 1: #6
+mui main module names W of #301: ret 1 err 57005 calls 1: #7
+mui main module names W of "PICT": ret 1 err 57005 calls 1: #8
+mui main module names W of "MUI": ret 1 err 57005 calls 1: #1
+mui main module langs W of #6 #1: ret 1 err 0 calls 2: 0x409 0x415
+mui main module langs W of #10 #5: ret 1 err 0 calls 1: 0x409
+mui main module langs W of "MUI" #1: ret 1 err 0 calls 2: 0x409 0x415
+mui main module types ExW flags 0x0 lang 0x0: ret 1 err 57005 calls 6: "MUI" "PICT" #6 #10 #300 #301
+mui main module types ExW flags 0x0 lang 0x407: ret 1 err 57005 calls 3: "MUI" #10 #301
+mui main module types ExW flags 0x1 lang 0x0: ret 1 err 57005 calls 3: "MUI" #10 #301
+mui main module types ExW flags 0x2 lang 0x0: ret 1 err 57005 calls 4: "MUI" "PICT" #6 #300
+mui main module types ExW flags 0x2 lang 0x407: ret 0 err 15100 calls 0:
+mui main module types ExW flags 0x4 lang 0x0: ret 0 err 87 calls 0:
+mui main module names ExW of #6 flags 0x0 lang 0x0: ret 1 err 57005 calls 2: #1 #5
+mui main module names ExW of #6 flags 0x0 lang 0x407: ret 0 err 1813 calls 0:
+mui main module names ExW of #6 flags 0x1 lang 0x0: ret 0 err 1813 calls 0:
+mui main module names ExW of #6 flags 0x2 lang 0x0: ret 1 err 57005 calls 2: #1 #5
+mui main module names ExW of #10 flags 0x2 lang 0x0: ret 0 err 1813 calls 0:
+mui main module names ExW of #6 flags 0x2 lang 0x407: ret 0 err 15100 calls 0:
+mui main module langs ExW of #6 #1 flags 0x0 lang 0x0: ret 1 err 0 calls 2: 0x409 0x415
+mui main module langs ExW of #6 #1 flags 0x0 lang 0x415: ret 1 err 0 calls 1: 0x415
+mui main module langs ExW of #6 #1 flags 0x0 lang 0x407: ret 0 err 1813 calls 0:
+mui main module langs ExW of #6 #1 flags 0x2 lang 0x0: ret 1 err 0 calls 2: 0x409 0x415
+mui main module langs ExW of #6 #1 flags 0x2 lang 0x407: ret 0 err 15100 calls 0:
+mui satellite itself module string: 1 6 "en-one" err 57005; 3 8 "en-three" err 57005; 65 6 "en-far" err 57005; 100 0 "" err 1814; pointer 1 6 "en-one" inside 1 err 57005
+mui satellite itself module find plain: #6 #1 found size 60 inside 1 err 57005; #10 #5 err 1813; #300 #6 found size 13 inside 1 err 57005; #301 #7 err 1813; "PICT" #8 found size 15 inside 1 err 57005; "MUI" #1 found size 184 inside 1 err 57005; #6 #9 err 1814
+mui satellite itself module types W: ret 1 err 57005 calls 4: "MUI" "PICT" #6 #300
+mui german only module string: 1 0 "" err 15105; 3 0 "" err 15105; 65 0 "" err 15105; 100 0 "" err 15105; pointer 1 0 no pointer err 15100
+mui german only module find plain: #6 #1 err 15105; #10 #5 found size 12 inside 1 err 57005; #300 #6 err 15105; #301 #7 found size 13 inside 1 err 57005; "PICT" #8 err 15105; "MUI" #1 found size 208 inside 1 err 57005; #6 #9 err 15105
+mui german only module find ex 0x407: #6 #1 found size 60 inside 0 err 57005; #10 #5 err 1815; #300 #6 found size 13 inside 0 err 57005; #301 #7 err 1815; "PICT" #8 found size 15 inside 0 err 57005; "MUI" #1 found size 184 inside 0 err 57005; #6 #9 err 1814
+mui german only module types W: ret 1 err 57005 calls 3: "MUI" #10 #301
+mui no MUI resource module string: 1 0 "" err 1812; 3 0 "" err 1812; 65 0 "" err 1812; 100 0 "" err 1812; pointer 1 0 no pointer err 1812
+mui alone module string: 1 0 "" err 15105; 3 0 "" err 15105; 65 0 "" err 15105; 100 0 "" err 15105; pointer 1 0 no pointer err 15100
+mui alone module find ex 0x407: #6 #1 err 15105; #10 #5 err 1815; #300 #6 err 15105; #301 #7 err 1815; "PICT" #8 err 15105; "MUI" #1 err 1815; #6 #9 err 15100
+mui in default, main module: string 1 6 "en-one" err 57005; find #6 #1 plain found size 60 inside 0 err 57005; ex 0x409 found size 60 inside 0 err 57005; ex 0x415 found size 62 inside 0 err 57005; ex 0x407 err 15100; ex 0x0 found size 60 inside 0 err 57005; ex 0x400 found size 60 inside 0 err 57005
+mui in default, german only module: string 1 0 "" err 15105; find #6 #1 plain err 15100; ex 0x407 found size 60 inside 0 err 57005
+mui in thread preferred pl-PL, main module: string 1 8 "pl-jeden" err 57005; find #6 #1 plain found size 62 inside 0 err 57005; ex 0x409 found size 60 inside 0 err 57005; ex 0x415 found size 62 inside 0 err 57005; ex 0x407 err 15100; ex 0x0 found size 62 inside 0 err 57005; ex 0x400 found size 62 inside 0 err 57005
+mui in thread preferred pl-PL, german only module: string 1 0 "" err 15105; find #6 #1 plain err 15100; ex 0x407 found size 60 inside 0 err 57005
+mui in thread preferred de-DE pl-PL, main module: string 1 8 "pl-jeden" err 57005; find #6 #1 plain found size 62 inside 0 err 57005; ex 0x409 found size 60 inside 0 err 57005; ex 0x415 found size 62 inside 0 err 57005; ex 0x407 err 15105; ex 0x0 found size 62 inside 0 err 57005; ex 0x400 found size 62 inside 0 err 57005
+mui in thread preferred de-DE pl-PL, german only module: string 1 7 "de-eins" err 57005; find #6 #1 plain found size 60 inside 0 err 57005; ex 0x407 found size 60 inside 0 err 57005
+mui in thread preferred pl, main module: string 1 6 "en-one" err 57005; find #6 #1 plain found size 60 inside 0 err 57005; ex 0x409 found size 60 inside 0 err 57005; ex 0x415 found size 62 inside 0 err 57005; ex 0x407 err 15100; ex 0x0 found size 60 inside 0 err 57005; ex 0x400 found size 60 inside 0 err 57005
+mui update of main: begin 1 err 0; update 1 err 0; end 1 err 0
+mui update of satellite: begin 1 err 0; update 0 err 50; end 1 err 0

@@ -1002,6 +1002,10 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(count) = by_name(name).and_then(crate::win32::sandbox::arg_count) {
         return Some(count);
     }
+    // FindResource and the EnumResource calls (#2450).
+    if let Some(count) = by_name(name).and_then(crate::win32::resenum::arg_count) {
+        return Some(count);
+    }
     if let Some(count) = by_name(name).and_then(crate::win32::ipc::arg_count) {
         return Some(count);
     }

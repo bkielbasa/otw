@@ -83,6 +83,15 @@ struct View {
 #[derive(Clone, Debug, Default)]
 pub struct Loaded {
     views: Vec<View>,
+    /// The path of each view's file, by its handle (where a `.mui`
+    /// satellite of it is looked for, #2450).
+    paths: Vec<(u32, Vec<u8>)>,
+}
+
+/// The path of the file the data file handle `handle` (with its bits or
+/// without) is a view of.
+pub fn path_of(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
+    ctx.shared.borrow().data_files.paths.iter().find(|(of, _)| of & !3 == handle & !3).map(|(_, path)| path.clone())
 }
 
 /// A KERNEL32 function, as OTW's own code calls one.
@@ -357,6 +366,7 @@ pub fn load(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, fla
         (Ok((view, size, opened)), _) => {
             let handle = view | if image { 2 } else { 1 };
             ctx.shared.borrow_mut().data_files.views.push(View { handle, size, file: opened });
+            ctx.shared.borrow_mut().data_files.paths.push((handle, path));
             ctx.shared.borrow_mut().last_error = 0;
             Ok(handle)
         }
@@ -396,7 +406,10 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> Opti
     let position = ctx.shared.borrow().data_files.views.iter().position(|view| view.handle == handle);
     let Some(position) = position else { return Some(Err(ERROR_BAD_EXE_FORMAT)) };
     let view = ctx.shared.borrow_mut().data_files.views.remove(position);
+    ctx.shared.borrow_mut().data_files.paths.retain(|(of, _)| *of != handle);
     let error = last_error(ctx);
+    // (Its satellites go with it.)
+    crate::win32::resfind::forget(ctx, memory, handle);
     kernel(ctx, memory, "UnmapViewOfFile", &[view.handle & !3]);
     if view.file != 0 {
         crate::win32::ntfile::close_handle(ctx, memory, view.file);

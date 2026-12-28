@@ -1970,11 +1970,16 @@ pub(super) fn dispatch_call(
         "LoadStringA" => {
             // (The module as the subsystem knows it, #2171.)
             let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
-            let text = load_string_entry(ctx, memory, instance, args[1], caller)
-                .map(|(_, units)| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units))
-                .unwrap_or_default();
+            let entry = load_string_entry(ctx, memory, instance, args[1], caller);
+            // (A block that is not there: FindResource's last error;
+            // a string that is, with a buffer length of 0: -1.
+            // `resenum2450.c`, #2450.)
+            if let Err(error) = &entry {
+                ctx.shared.borrow_mut().last_error = *error;
+            }
+            let text = entry.map(|(_, units)| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units)).unwrap_or_default();
             if arg(2) == 0 || args[3] == 0 {
-                return ok(0);
+                return ok(if arg(2) != 0 && !text.is_empty() { u32::MAX } else { 0 });
             }
             let copied = text.len().min(args[3] as usize - 1);
             let _ = write_cstr_at(memory, arg(2), &text[..copied]);

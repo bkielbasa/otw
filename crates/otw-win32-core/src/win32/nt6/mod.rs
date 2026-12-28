@@ -59,7 +59,7 @@ mod volume;
 pub mod working_set;
 mod sspi;
 mod minidump;
-mod mui;
+pub(crate) mod mui;
 mod calendar;
 mod cpinfo;
 mod windir;

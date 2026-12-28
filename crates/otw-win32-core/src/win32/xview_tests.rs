@@ -591,3 +591,7 @@ mod leftovers2421;
 // A 32-bit caller's 64-bit offset (#2452).
 #[path = "xview32_2452_tests.rs"]
 mod narrow2452;
+// FindResourceEx's language, the EnumResource calls, LoadString and a
+// `.mui` satellite (#2450).
+#[path = "resenum2450_tests.rs"]
+mod resources2450;

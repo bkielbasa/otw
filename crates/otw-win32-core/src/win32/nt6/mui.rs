@@ -272,6 +272,19 @@ fn lists(ctx: &ApiContext, thread: u32) -> (Vec<&'static str>, Vec<&'static str>
     state(ctx, |preferred| (preferred.threads.get(&thread).cloned().unwrap_or_default(), preferred.process.clone()))
 }
 
+/// The languages the resource loader goes by for `thread`, in order: its
+/// own, the process's and the user's, each followed by its neutral
+/// language (`resfind`, #2450).
+pub fn resource_languages(ctx: &ApiContext, thread: u32) -> Vec<&'static str> {
+    let (own, process) = lists(ctx, thread);
+    merged(&own, &process, true)
+}
+
+/// The languages OTW knows the LANGID of.
+pub fn known_languages() -> impl Iterator<Item = &'static str> {
+    IDS.iter().map(|&(_, name)| name)
+}
+
 /// GetThreadUILanguage: the first language of the thread's list.
 pub fn thread_ui_language(ctx: &ApiContext, thread: u32) -> u16 {
     let (own, process) = lists(ctx, thread);

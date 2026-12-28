@@ -27,11 +27,17 @@ pub(crate) struct Views {
     rights: BTreeMap<u64, crate::kernel::memory::PageAccess>,
     /// The running thread (`sync::xproc_access_tests` names its own).
     pub(crate) thread: u32,
+    /// The program's code, for a test that has some: what a call of the
+    /// function at an address with these arguments returns (it may read
+    /// the memory and keep notes in `seen`). Without one no code runs.
+    pub(crate) guest: Option<fn(&mut Views, u64, &[u64]) -> u64>,
+    /// A test's notes of the calls `guest` got.
+    pub(crate) seen: Vec<String>,
 }
 
 impl Views {
     pub(crate) fn new(ptr_size: u32) -> Views {
-        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, mapped: BTreeMap::new(), rights: BTreeMap::new(), thread: 1 }
+        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, mapped: BTreeMap::new(), rights: BTreeMap::new(), thread: 1, guest: None, seen: Vec::new() }
     }
 
     /// What the program may do with the page at `va`.
@@ -179,6 +185,10 @@ impl GuestMemory for Views {
         let regions = self.mapped.iter().map(|(&s, &e)| (u64::from(s), u64::from(e) - 1));
         let views = self.views.iter().map(|(&s, (_, _, length))| (u64::from(s), u64::from(s) + u64::from((*length).max(1)) - 1));
         regions.chain(views).collect()
+    }
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        let guest = self.guest?;
+        Some(guest(self, func, args))
     }
     fn current_thread(&self) -> u32 {
         self.thread
