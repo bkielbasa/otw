@@ -7147,6 +7147,7 @@
 1 _Cbuild 17
 2 _Cmulcc 18
 3 _Cmulcr 19
+5 _CxxThrowException 21
 7 _FCbuild 24
 8 _FCmulcc 25
 9 _FCmulcr 26
@@ -7163,6 +7164,9 @@
 27 _Wcsftime 43
 33 __CxxDetectRethrow 47
 34 __CxxExceptionFilter 48
+35 __CxxFrameHandler 49
+36 __CxxFrameHandler2 50
+37 __CxxFrameHandler3 51
 39 __CxxQueryExceptionSize 53
 40 __CxxRegisterExceptionObject 54
 41 __CxxUnregisterExceptionObject 55
@@ -7231,6 +7235,7 @@
 133 __tzname 167
 134 __unDName 168
 135 __unDNameEx 169
+136 __uncaught_exception 170
 142 _access 176
 144 _aligned_free 178
 145 _aligned_malloc 179
@@ -7400,7 +7405,9 @@
 457 _isnanf -
 464 _iswblank_l 501
 468 _iswctype_l 505
+478 _itoa 515
 479 _itoa_s 516
+480 _itow 517
 481 _itow_s 518
 485 _kbhit 522
 487 _ldclass 524
@@ -8352,6 +8359,7 @@
 2019 _wtempnam 2096
 2020 _wtmpnam 2097
 2024 _wtoi 2101
+2028 _wtol 2105
 2032 _wunlink 2109
 2033 _wutime32 2110
 2034 _wutime64 2111
