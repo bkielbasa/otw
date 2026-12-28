@@ -1,0 +1,720 @@
+# Printed on Windows Server 2025 (GitHub Actions, 96 DPI) by scripts/windows-oracle/font2466.c, run 52313811927 (2026-12-28): OTW's own measurement of comdlg32's Font dialog (#2466). The 64-bit build's lines; the 32-bit build printed the same but for the layout lines. Control and dialog lines are kept without their text= field, list items without their data= field (a pointer) but the colours' (a COLORREF). `arch` lines are this file's own.
+arch amd64
+layout: pointer=8 CHOOSEFONTW=104 CHOOSEFONTA=104 LOGFONTW=92 LOGFONTA=60
+layout: hwndOwner=8 hDC=16 lpLogFont=24 iPointSize=32 Flags=36 rgbColors=40 lCustData=48 lpfnHook=56 lpTemplateName=64 hInstance=72 lpszStyle=80 nFontType=88 nSizeMin=92 nSizeMax=96
+arch x86
+layout: pointer=4 CHOOSEFONTW=60 CHOOSEFONTA=60 LOGFONTW=92 LOGFONTA=60
+layout: hwndOwner=4 hDC=8 lpLogFont=12 iPointSize=16 Flags=20 rgbColors=24 lCustData=28 lpfnHook=32 lpTemplateName=36 hInstance=40 lpszStyle=44 nFontType=48 nSizeMin=52 nSizeMax=56
+case noflags: flags=00000000 ansi=0
+no hook: a dialog is up, faces=118 sizes=16
+returned 0 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000000 style=[]
+case hookonly: flags=00000008 ansi=0
+hook WM_INITDIALOG: wparam is control 470, lparam is the CHOOSEFONT=1
+screen: dpi=96 1024x768
+dialog: class=#32770 style=94c800c4 ex=00010101 size=447x358 unicode=1
+dialog: client=431x319 base=6x13 units100=150x163
+dialog font: h=-11 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[MS Shell Dlg]
+dialog: focus=3e9 defid=534b0001 owner=0
+control 440: class=Static style=50020000 ex=00000004 at=11,11 size=60x15 enabled=1
+control 470: class=ComboBox style=50010b51 ex=00000004 at=11,26 size=147x119 enabled=1
+control 470 combo: item=3,3,144,17 edit=1 list=1 height=19 field=14 dropped=147x119
+control 441: class=Static style=50020000 ex=00000004 at=165,11 size=66x15 enabled=1
+control 471: class=ComboBox style=50010a51 ex=00000004 at=165,26 size=111x124 enabled=1
+control 471 combo: item=3,3,108,17 edit=1 list=1 height=19 field=14 dropped=111x124
+control 442: class=Static style=50020000 ex=00000004 at=284,11 size=45x15 enabled=1
+control 472: class=ComboBox style=50010b51 ex=00000004 at=285,26 size=54x115 enabled=1
+control 472 combo: item=3,3,51,17 edit=1 list=1 height=13 field=14 dropped=54x115
+control 430: class=Button style=48020007 ex=00000004 at=11,158 size=147x117 enabled=0
+control 430 button: check=0
+control 410: class=Button style=48010003 ex=00000004 at=20,179 size=74x16 enabled=0
+control 410 button: check=0
+control 411: class=Button style=48010003 ex=00000004 at=20,200 size=77x16 enabled=0
+control 411 button: check=0
+control 443: class=Static style=48020000 ex=00000004 at=20,221 size=45x15 enabled=0
+control 473: class=ComboBox style=48010253 ex=00000004 at=20,237 size=123x20 enabled=0
+control 473 combo: item=3,3,103,17 edit=0 list=1 height=13 field=14 dropped=123x163
+control 431: class=Button style=50020007 ex=00000004 at=165,158 size=174x70 enabled=1
+control 431 button: check=0
+control 444: class=Static style=40020081 ex=00000004 at=177,180 size=150x37 enabled=1
+control 445: class=Static style=50000080 ex=00000004 at=11,280 size=329x33 enabled=1
+control 446: class=Static style=50020000 ex=00000004 at=165,239 size=45x15 enabled=1
+control 474: class=ComboBox style=50010253 ex=00000004 at=165,255 size=174x20 enabled=1
+control 474 combo: item=3,3,154,17 edit=0 list=1 height=13 field=14 dropped=174x49
+control 1: class=Button style=50030001 ex=00000004 at=347,26 size=68x23 enabled=1
+control 1 button: check=0
+control 2: class=Button style=50030000 ex=00000004 at=347,52 size=68x23 enabled=1
+control 2 button: check=0
+control 402: class=Button style=48030000 ex=00000004 at=347,78 size=68x23 enabled=0
+control 402 button: check=0
+control 40e: class=Button style=48030000 ex=00000004 at=347,104 size=68x23 enabled=0
+control 40e button: check=0
+init combo 470: count=118 cursel=-1 text=[]
+init combo 471: count=4 cursel=0 text=[Regular]
+init combo 472: count=16 cursel=2 text=[10]
+init combo 474: count=0 cursel=-1 text=[]
+init getlogfont: answer=1 written-to=91
+init: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=100 nFontType=0400 rgbColors=123456 flags=00080008 style=[]
+case structsize: flags=00000009 ansi=0
+returned 0 error=0001
+lf: h=-999 w=0 esc=0 ori=0 weight=123 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Sentinel]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000009 style=[]
+case nohook: flags=00000009 ansi=0
+returned 0 error=000b
+lf: h=-999 w=0 esc=0 ori=0 weight=123 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Sentinel]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000009 style=[]
+case template: flags=00000019 ansi=0
+returned 0 error=0006
+lf: h=-999 w=0 esc=0 ori=0 weight=123 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Sentinel]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000019 style=[]
+case templatehandle: flags=00000029 ansi=0
+returned 0 error=0008
+lf: h=-999 w=0 esc=0 ori=0 weight=123 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Sentinel]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000029 style=[]
+case maxlessmin: flags=00002009 ansi=0
+returned 0 error=2002
+lf: h=-999 w=0 esc=0 ori=0 weight=123 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Sentinel]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00002009 style=[]
+case maxlessmin-nolimit: flags=00000009 ansi=0
+init combo 472: count=16 cursel=2 text=[10]
+returned 0 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000009 style=[]
+case screen: flags=00000009 ansi=0
+hook saw 102: 0030 002c 0031 002c 0031 002c 0031 002c 0031 002c 0031 002c 0031 002c 0031 002c 0031 002c 0031 002c 0031*2 0110 0127 0128 031f 0018 0046 0047 007f*3 0086 007f*3 0006 0281 0282 0007 0008 0281 0111 0046 0085 007f*3 0014 0136 0047 007f*3 000f 0138 0133 0134*2 002b*5 0133*2 0138 0133 0134*2 002b*4 0133*2 0138 0133 0134*2 002b*7 0133*2 0138*3 0133*2 002b 0135*2 007f c0d6 007f*2 0113
+Arial combo 471: count=6 cursel=0 text=[Regular]
+Arial combo 471 item 0: [Regular]
+Arial combo 471 item 1: [Italic]
+Arial combo 471 item 2: [Bold]
+Arial combo 471 item 3: [Bold Italic]
+Arial combo 471 item 4: [Black]
+Arial combo 471 item 5: [Black Oblique]
+Arial combo 472: count=16 cursel=2 text=[10]
+Arial combo 472 item 0: [8]
+Arial combo 472 item 1: [9]
+Arial combo 472 item 2: [10]
+Arial combo 472 item 3: [11]
+Arial combo 472 item 4: [12]
+Arial combo 472 item 5: [14]
+Arial combo 472 item 6: [16]
+Arial combo 472 item 7: [18]
+Arial combo 472 item 8: [20]
+Arial combo 472 item 9: [22]
+Arial combo 472 item 10: [24]
+Arial combo 472 item 11: [26]
+Arial combo 472 item 12: [28]
+Arial combo 472 item 13: [36]
+Arial combo 472 item 14: [48]
+Arial combo 472 item 15: [72]
+Arial combo 474: count=9 cursel=0 text=[Western]
+Arial combo 474 item 0: [Western]
+Arial combo 474 item 1: [Hebrew]
+Arial combo 474 item 2: [Arabic]
+Arial combo 474 item 3: [Greek]
+Arial combo 474 item 4: [Turkish]
+Arial combo 474 item 5: [Baltic]
+Arial combo 474 item 6: [Central European]
+Arial combo 474 item 7: [Cyrillic]
+Arial combo 474 item 8: [Vietnamese]
+Arial: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+Courier New combo 471: count=4 cursel=0 text=[Regular]
+Courier New combo 471 item 0: [Regular]
+Courier New combo 471 item 1: [Italic]
+Courier New combo 471 item 2: [Bold]
+Courier New combo 471 item 3: [Bold Italic]
+Courier New combo 472: count=16 cursel=2 text=[10]
+Courier New combo 474: count=9 cursel=0 text=[Western]
+Courier New: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=49 face=[Courier New]
+MS Sans Serif combo 471: count=4 cursel=0 text=[Regular]
+MS Sans Serif combo 471 item 0: [Regular]
+MS Sans Serif combo 471 item 1: [Oblique]
+MS Sans Serif combo 471 item 2: [Bold]
+MS Sans Serif combo 471 item 3: [Bold Oblique]
+MS Sans Serif combo 472: count=10 cursel=1 text=[10]
+MS Sans Serif combo 472 item 0: [8]
+MS Sans Serif combo 472 item 1: [10]
+MS Sans Serif combo 472 item 2: [12]
+MS Sans Serif combo 472 item 3: [14]
+MS Sans Serif combo 472 item 4: [15]
+MS Sans Serif combo 472 item 5: [17]
+MS Sans Serif combo 472 item 6: [18]
+MS Sans Serif combo 472 item 7: [23]
+MS Sans Serif combo 472 item 8: [24]
+MS Sans Serif combo 472 item 9: [30]
+MS Sans Serif combo 474: count=1 cursel=0 text=[Western]
+MS Sans Serif: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=34 face=[MS Sans Serif]
+Courier combo 471: count=4 cursel=0 text=[Regular]
+Courier combo 471 item 0: [Regular]
+Courier combo 471 item 1: [Oblique]
+Courier combo 471 item 2: [Bold]
+Courier combo 471 item 3: [Bold Oblique]
+Courier combo 472: count=4 cursel=0 text=[10]
+Courier combo 472 item 0: [10]
+Courier combo 472 item 1: [12]
+Courier combo 472 item 2: [15]
+Courier combo 472 item 3: [19]
+Courier combo 474: count=1 cursel=0 text=[Western]
+Courier: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=49 face=[Courier]
+System combo 471: count=2 cursel=0 text=[Bold]
+System combo 471 item 0: [Bold]
+System combo 471 item 1: [Bold Oblique]
+System combo 472: count=1 cursel=0 text=[10]
+System combo 472 item 0: [10]
+System combo 474: count=1 cursel=0 text=[Western]
+System: h=-13 w=0 esc=0 ori=0 weight=700 it=0 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=34 face=[System]
+Symbol combo 471: count=4 cursel=0 text=[Regular]
+Symbol combo 471 item 0: [Regular]
+Symbol combo 471 item 1: [Oblique]
+Symbol combo 471 item 2: [Bold]
+Symbol combo 471 item 3: [Bold Oblique]
+Symbol combo 472: count=16 cursel=2 text=[10]
+Symbol combo 474: count=1 cursel=0 text=[Symbol]
+Symbol combo 474 item 0: [Symbol]
+Symbol: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=2 op=3 cp=2 q=1 pf=18 face=[Symbol]
+Terminal combo 471: count=4 cursel=0 text=[Regular]
+Terminal combo 471 item 0: [Regular]
+Terminal combo 471 item 1: [Bold]
+Terminal combo 471 item 2: [Oblique]
+Terminal combo 471 item 3: [Bold Oblique]
+Terminal combo 472: count=5 cursel=-1 text=[10]
+Terminal combo 472 item 0: [5]
+Terminal combo 472 item 1: [6]
+Terminal combo 472 item 2: [9]
+Terminal combo 472 item 3: [12]
+Terminal combo 472 item 4: [14]
+Terminal combo 474: count=1 cursel=0 text=[OEM/DOS]
+Terminal combo 474 item 0: [OEM/DOS]
+Terminal: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=255 op=1 cp=2 q=1 pf=49 face=[Terminal]
+Fixedsys combo 471: count=4 cursel=0 text=[Regular]
+Fixedsys combo 472: count=1 cursel=-1 text=[10]
+Fixedsys combo 472 item 0: [9]
+Fixedsys combo 474: count=1 cursel=0 text=[Western]
+Fixedsys: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=49 face=[Fixedsys]
+Tahoma combo 471: count=4 cursel=0 text=[Regular]
+Tahoma combo 471 item 0: [Regular]
+Tahoma combo 471 item 1: [Bold]
+Tahoma combo 471 item 2: [Oblique]
+Tahoma combo 471 item 3: [Bold Oblique]
+Tahoma combo 472: count=16 cursel=2 text=[10]
+Tahoma combo 474: count=10 cursel=0 text=[Western]
+Tahoma: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Tahoma]
+style: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+style: h=-13 w=0 esc=0 ori=0 weight=400 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+style: h=-13 w=0 esc=0 ori=0 weight=700 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+style: h=-13 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-11 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-12 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-15 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-19 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-21 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-24 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-27 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-29 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-32 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-35 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-37 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-48 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-64 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+size: h=-96 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+hook WM_COMMAND: id=472 code=1 from control=1
+before ok combo 470: count=118 cursel=26 text=[Arial]
+before ok combo 471: count=6 cursel=0 text=[Regular]
+before ok combo 472: count=16 cursel=2 text=[10]
+before ok combo 474: count=9 cursel=0 text=[Western]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=100 nFontType=6404 rgbColors=123456 flags=00000009 style=[]
+case cancel: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+returned 0 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Arial]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000049 style=[]
+case init: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+init: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6304 rgbColors=123456 flags=00000049 style=[]
+case init-cell: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=0 text=[Regular]
+init combo 472: count=16 cursel=-1 text=[15]
+init combo 474: count=9 cursel=0 text=[Western]
+init: h=-20 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-20 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=150 nFontType=6404 rgbColors=123456 flags=00000049 style=[]
+case init-unknown: flags=00000049 ansi=0
+init combo 470: count=118 cursel=-1 text=[]
+init combo 471: count=4 cursel=0 text=[Regular]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=0 cursel=-1 text=[]
+init getlogfont: answer=1 written-to=91
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=120 nFontType=0400 rgbColors=123456 flags=00080049 style=[]
+case init-zero: flags=00000049 ansi=0
+init combo 470: count=118 cursel=-1 text=[]
+init combo 471: count=4 cursel=0 text=[Regular]
+init combo 472: count=16 cursel=-1 text=[]
+init combo 474: count=0 cursel=-1 text=[]
+init getlogfont: answer=1 written-to=91
+init: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=100 nFontType=0400 rgbColors=123456 flags=00280049 style=[]
+case effects: flags=00000149 ansi=0
+control 430: class=Button style=50020007 ex=00000004 at=11,158 size=147x117 enabled=1
+control 430 button: check=0
+control 410: class=Button style=50010003 ex=00000004 at=20,179 size=74x16 enabled=1
+control 410 button: check=1
+control 411: class=Button style=50010003 ex=00000004 at=20,200 size=77x16 enabled=1
+control 411 button: check=1
+control 443: class=Static style=50020000 ex=00000004 at=20,221 size=45x15 enabled=1
+control 473: class=ComboBox style=50010253 ex=00000004 at=20,237 size=123x20 enabled=1
+control 473 combo: item=3,3,103,17 edit=0 list=1 height=13 field=14 dropped=123x163
+init combo 473: count=16 cursel=9 text=[Red]
+init combo 473 item 0: data=00000000 [Black]
+init combo 473 item 1: data=00000080 [Maroon]
+init combo 473 item 2: data=00008000 [Green]
+init combo 473 item 3: data=00008080 [Olive]
+init combo 473 item 4: data=00800000 [Navy]
+init combo 473 item 5: data=00800080 [Purple]
+init combo 473 item 6: data=00808000 [Teal]
+init combo 473 item 7: data=00808080 [Gray]
+init combo 473 item 8: data=00c0c0c0 [Silver]
+init combo 473 item 9: data=000000ff [Red]
+init combo 473 item 10: data=0000ff00 [Lime]
+init combo 473 item 11: data=0000ffff [Yellow]
+init combo 473 item 12: data=00ff0000 [Blue]
+init combo 473 item 13: data=00ff00ff [Fuchsia]
+init combo 473 item 14: data=00ffff00 [Aqua]
+init combo 473 item 15: data=00ffffff [White]
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=1 so=1 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+effects: chx1=0 chx2=1
+changed: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=1 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+effects: rgbColors while up=0000ff
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=1 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=008080 flags=00000149 style=[]
+case effects-odd: flags=00000149 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=0 text=[Regular]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+init combo 473: count=17 cursel=16 text=[Custom]
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=030201 flags=00000149 style=[]
+case limit: flags=00002049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=0 text=[Regular]
+init combo 472: count=4 cursel=2 text=[12]
+init combo 472 item 0: [10]
+init combo 472 item 1: [11]
+init combo 472 item 2: [12]
+init combo 472 item 3: [14]
+init combo 474: count=9 cursel=0 text=[Western]
+box: class=#32770 style=94c801c5 caption=[Font] dialog enabled=0
+after ok of 20: dialog up=1
+box: class=#32770 style=94c801c5 caption=[Font] dialog enabled=0
+after ok of 9: dialog up=1
+limit: 12 index=2
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=123456 flags=00002049 style=[]
+case limit-out: flags=00002049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=0 text=[Regular]
+init combo 472: count=4 cursel=-1 text=[30]
+init combo 474: count=9 cursel=0 text=[Western]
+init: h=-40 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+box: class=#32770 style=94c801c5 caption=[Font] dialog enabled=0
+after ok: dialog up=1
+returned 0 error=0000
+lf: h=-40 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Arial]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00002049 style=[]
+case fixed: flags=00004009 ansi=0
+list combo 470: count=22 cursel=-1 text=[]
+returned 0 error=0000
+case ttonly: flags=00040009 ansi=0
+list combo 470: count=108 cursel=-1 text=[]
+returned 0 error=0000
+case novert: flags=01000009 ansi=0
+list combo 470: count=92 cursel=-1 text=[]
+returned 0 error=0000
+case scalable: flags=00020009 ansi=0
+list combo 470: count=111 cursel=-1 text=[]
+returned 0 error=0000
+case noscriptsel: flags=00800049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=1 cursel=-1 text=[]
+init: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=1 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=1 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6304 rgbColors=123456 flags=00800049 style=[]
+case nosimulations: flags=00001049 ansi=0
+list combo 470: count=118 cursel=26 text=[Arial]
+list combo 471: count=5 cursel=3 text=[Bold Italic]
+list combo 471 item 0: [Regular]
+list combo 471 item 1: [Italic]
+list combo 471 item 2: [Bold]
+list combo 471 item 3: [Bold Italic]
+list combo 471 item 4: [Black]
+returned 0 error=0000
+case force: flags=00010049 ansi=0
+typed combo 470: count=118 cursel=26 text=[Nosuchface]
+typed combo 471: count=6 cursel=3 text=[Bold Italic]
+typed combo 472: count=16 cursel=4 text=[12]
+typed combo 474: count=9 cursel=0 text=[Western]
+typed getlogfont: answer=1 written-to=91
+typed: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+box: class=#32770 style=94c801c5 caption=[Font] dialog enabled=0
+after ok: dialog up=1
+returned 0 error=0000
+case noforce: flags=00000049 ansi=0
+typed combo 470: count=118 cursel=26 text=[Nosuchface]
+typed combo 471: count=6 cursel=3 text=[Bold Italic]
+typed combo 472: count=16 cursel=4 text=[12]
+typed combo 474: count=9 cursel=0 text=[Western]
+typed getlogfont: answer=1 written-to=91
+typed: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6304 rgbColors=123456 flags=00080049 style=[]
+case nofacesel: flags=00080049 ansi=0
+init combo 470: count=118 cursel=-1 text=[]
+init combo 471: count=4 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=0 cursel=-1 text=[]
+init getlogfont: answer=1 written-to=91
+init: h=-16 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=120 nFontType=0300 rgbColors=123456 flags=00080049 style=[]
+case nostylesel: flags=00100049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=-1 text=[]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+init getlogfont: answer=1 written-to=91
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=123456 flags=00100049 style=[]
+case nosizesel: flags=00200049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=-1 text=[]
+init combo 474: count=9 cursel=0 text=[Western]
+init getlogfont: answer=1 written-to=91
+init: h=-13 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=100 nFontType=6304 rgbColors=123456 flags=00200049 style=[]
+case noallsel: flags=00380049 ansi=0
+init combo 470: count=118 cursel=-1 text=[]
+init combo 471: count=4 cursel=-1 text=[]
+init combo 472: count=16 cursel=-1 text=[]
+init combo 474: count=0 cursel=-1 text=[]
+init getlogfont: answer=1 written-to=91
+init: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=100 nFontType=0400 rgbColors=123456 flags=00380049 style=[]
+case usestyle: flags=000000c9 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+init: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6204 rgbColors=123456 flags=000000c9 style=[Italic]
+case usestyle-odd: flags=000000c9 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=-1 text=[]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+init getlogfont: answer=1 written-to=91
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=123456 flags=001000c9 style=[]
+case usestyle-noinit: flags=00000089 ansi=0
+init combo 470: count=118 cursel=-1 text=[]
+init combo 471: count=4 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=2 text=[10]
+init combo 474: count=0 cursel=-1 text=[]
+init getlogfont: answer=1 written-to=91
+init: h=-13 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[]
+out: iPointSize=100 nFontType=0300 rgbColors=123456 flags=00080089 style=[Bold Italic]
+case apply: flags=00000249 ansi=0
+control 402: class=Button style=50030000 ex=00000004 at=347,78 size=68x23 enabled=1
+control 402 button: check=0
+hook WM_COMMAND: id=470 code=1 from control=1
+hook WM_COMMAND: id=402 code=0 from control=1
+in apply: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=49 face=[Courier New]
+after apply: dialog up=1
+lf after apply: h=-16 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Arial]
+apply: iPointSize=-7 nFontType=7777
+hook WM_COMMAND: id=2 code=0 from control=1
+hook WM_COMMAND: id=470 code=4 from control=1
+returned 0 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Arial]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000249 style=[]
+case help: flags=0000004d ansi=0
+dialog: focus=0 defid=534b0001 owner=1
+control 40e: class=Button style=50030000 ex=00000004 at=347,104 size=68x23 enabled=1
+control 40e button: check=0
+hook WM_COMMAND: id=40e code=0 from control=1
+owner: the help message, wparam is the dialog=1 lparam is the CHOOSEFONT=1
+after help: dialog up=1
+hook WM_COMMAND: id=2 code=0 from control=1
+returned 0 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Arial]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=0000004d style=[]
+case msgs: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+init: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+setlogfont: answer=0
+after setlogfont combo 470: count=118 cursel=26 text=[Arial]
+after setlogfont combo 471: count=6 cursel=0 text=[Regular]
+after setlogfont combo 472: count=16 cursel=4 text=[12]
+after setlogfont combo 474: count=9 cursel=0 text=[Western]
+after setlogfont: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+lpLogFont after setlogfont: h=-24 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Courier New]
+setlogfont unknown: answer=0
+after setlogfont unknown combo 470: count=118 cursel=26 text=[Arial]
+after setlogfont unknown combo 471: count=6 cursel=0 text=[Regular]
+after setlogfont unknown combo 472: count=16 cursel=4 text=[12]
+after setlogfont unknown: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+lpLogFont after setlogfont unknown: h=20 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Nosuchface]
+setlogfont times: answer=0
+after setlogfont times combo 470: count=118 cursel=26 text=[Arial]
+after setlogfont times combo 471: count=6 cursel=0 text=[Regular]
+after setlogfont times combo 472: count=16 cursel=4 text=[12]
+after setlogfont times combo 474: count=9 cursel=0 text=[Western]
+after setlogfont times: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+lpLogFont after setlogfont times: h=-32 w=0 esc=0 ori=0 weight=400 it=0 ul=1 so=0 cs=161 op=0 cp=0 q=0 pf=0 face=[Times New Roman]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=123456 flags=00000049 style=[]
+case setflags: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+setflags: answer=73 flags=0004030d
+after setflags combo 470: count=118 cursel=26 text=[Arial]
+after setflags combo 471: count=6 cursel=3 text=[Bold Italic]
+after setflags combo 472: count=16 cursel=4 text=[12]
+after setflags combo 474: count=9 cursel=0 text=[Western]
+after setflags combo 473: count=0 cursel=-1 text=[]
+after setflags: chx1 style=48010003 psh3 style=48030000 help style=48030000
+setflags fixed: answer=262925 flags=00004049
+after setflags fixed combo 470: count=118 cursel=26 text=[Arial]
+after setflags fixed: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+out: iPointSize=120 nFontType=e300 rgbColors=123456 flags=00004049 style=[]
+case keep: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=3 text=[Bold Italic]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=0 text=[Western]
+Courier New combo 470: count=118 cursel=39 text=[Courier New]
+Courier New combo 471: count=4 cursel=3 text=[Bold Italic]
+Courier New combo 472: count=16 cursel=4 text=[12]
+Courier New combo 474: count=9 cursel=0 text=[Western]
+Courier New: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=49 face=[Courier New]
+Tahoma combo 470: count=118 cursel=109 text=[Tahoma]
+Tahoma combo 471: count=4 cursel=3 text=[Bold Oblique]
+Tahoma combo 472: count=16 cursel=4 text=[12]
+Tahoma combo 474: count=10 cursel=0 text=[Western]
+Tahoma: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Tahoma]
+System combo 470: count=118 cursel=108 text=[System]
+System combo 471: count=2 cursel=1 text=[Bold Oblique]
+System combo 472: count=1 cursel=-1 text=[12]
+System combo 474: count=1 cursel=0 text=[Western]
+System: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=34 face=[System]
+Courier combo 470: count=118 cursel=38 text=[Courier]
+Courier combo 471: count=4 cursel=3 text=[Bold Oblique]
+Courier combo 472: count=4 cursel=1 text=[12]
+Courier combo 474: count=1 cursel=0 text=[Western]
+Courier: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=49 face=[Courier]
+Symbol combo 470: count=118 cursel=107 text=[Symbol]
+Symbol combo 471: count=4 cursel=3 text=[Bold Oblique]
+Symbol combo 472: count=16 cursel=4 text=[12]
+Symbol combo 474: count=1 cursel=0 text=[Symbol]
+Symbol: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=2 op=3 cp=2 q=1 pf=18 face=[Symbol]
+Arial combo 470: count=118 cursel=26 text=[Arial]
+Arial combo 471: count=6 cursel=3 text=[Bold Italic]
+Arial combo 472: count=16 cursel=4 text=[12]
+Arial combo 474: count=9 cursel=0 text=[Western]
+Arial: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+script 3 combo 474: count=9 cursel=3 text=[Greek]
+script 3: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=161 op=3 cp=2 q=1 pf=34 face=[Arial]
+then Times New Roman combo 470: count=118 cursel=111 text=[Times New Roman]
+then Times New Roman combo 471: count=4 cursel=3 text=[Bold Italic]
+then Times New Roman combo 472: count=16 cursel=4 text=[12]
+then Times New Roman combo 474: count=9 cursel=3 text=[Greek]
+then Times New Roman: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=161 op=3 cp=2 q=1 pf=18 face=[Times New Roman]
+then Symbol, Arial combo 470: count=118 cursel=26 text=[Arial]
+then Symbol, Arial combo 471: count=6 cursel=3 text=[Bold Italic]
+then Symbol, Arial combo 472: count=16 cursel=4 text=[12]
+then Symbol, Arial combo 474: count=9 cursel=0 text=[Western]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6304 rgbColors=123456 flags=00000049 style=[]
+case init-greek: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=0 text=[Regular]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=9 cursel=3 text=[Greek]
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=161 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=161 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=123456 flags=00000049 style=[]
+case init-h0: flags=00000049 ansi=0
+init combo 470: count=118 cursel=26 text=[Arial]
+init combo 471: count=6 cursel=0 text=[Regular]
+init combo 472: count=16 cursel=-1 text=[]
+init combo 474: count=9 cursel=0 text=[Western]
+init getlogfont: answer=1 written-to=91
+init: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=100 nFontType=6404 rgbColors=123456 flags=00200049 style=[]
+case init-light: flags=00000049 ansi=0
+init combo 470: count=118 cursel=109 text=[Tahoma]
+init combo 471: count=4 cursel=2 text=[Oblique]
+init combo 472: count=16 cursel=4 text=[12]
+init combo 474: count=10 cursel=0 text=[Western]
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Tahoma]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Tahoma]
+out: iPointSize=120 nFontType=e200 rgbColors=123456 flags=00000049 style=[]
+case swallow: flags=00000049 ansi=0
+hook WM_COMMAND: id=1 code=0 from control=1
+after swallowed ok: dialog up=1
+hook WM_COMMAND: id=2 code=0 from control=1
+hook WM_COMMAND: id=470 code=4 from control=1
+returned 0 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=1 ul=0 so=0 cs=0 op=0 cp=0 q=0 pf=0 face=[Arial]
+out: iPointSize=-7 nFontType=7777 rgbColors=123456 flags=00000049 style=[]
+case pick-regular: flags=00000009 ansi=0
+picked combo 471: count=6 cursel=0 text=[Regular]
+picked combo 472: count=16 cursel=4 text=[12]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=123456 flags=00000009 style=[]
+case pick-italic: flags=00000009 ansi=0
+picked combo 471: count=6 cursel=1 text=[Italic]
+picked combo 472: count=16 cursel=4 text=[12]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6204 rgbColors=123456 flags=00000009 style=[]
+case pick-bold: flags=00000009 ansi=0
+picked combo 471: count=6 cursel=2 text=[Bold]
+picked combo 472: count=16 cursel=4 text=[12]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6104 rgbColors=123456 flags=00000009 style=[]
+case pick-bolditalic: flags=00000009 ansi=0
+picked combo 471: count=6 cursel=3 text=[Bold Italic]
+picked combo 472: count=16 cursel=4 text=[12]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=700 it=255 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6304 rgbColors=123456 flags=00000009 style=[]
+case pick-couriernew: flags=00000009 ansi=0
+picked combo 471: count=4 cursel=0 text=[Regular]
+picked combo 472: count=16 cursel=2 text=[10]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=49 face=[Courier New]
+out: iPointSize=100 nFontType=6400 rgbColors=123456 flags=00000009 style=[]
+case pick-raster: flags=00000009 ansi=0
+picked combo 471: count=4 cursel=0 text=[Regular]
+picked combo 472: count=10 cursel=0 text=[8]
+returned 1 error=0000
+lf: h=-11 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=34 face=[MS Sans Serif]
+out: iPointSize=80 nFontType=6401 rgbColors=123456 flags=00000009 style=[]
+case pick-raster-bold: flags=00000009 ansi=0
+picked combo 471: count=4 cursel=2 text=[Bold]
+picked combo 472: count=10 cursel=1 text=[10]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=700 it=0 ul=0 so=0 cs=0 op=1 cp=2 q=1 pf=34 face=[MS Sans Serif]
+out: iPointSize=100 nFontType=e101 rgbColors=123456 flags=00000009 style=[]
+case pick-symbol: flags=00000009 ansi=0
+picked combo 471: count=4 cursel=0 text=[Regular]
+picked combo 474: count=1 cursel=0 text=[Symbol]
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=2 op=3 cp=2 q=1 pf=18 face=[Symbol]
+out: iPointSize=120 nFontType=6400 rgbColors=123456 flags=00000009 style=[]
+case pick-segoe: flags=00000009 ansi=0
+picked combo 471: count=12 cursel=2 text=[Semilight]
+returned 1 error=0000
+lf: h=-12 w=0 esc=0 ori=0 weight=350 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Segoe UI Semilight]
+out: iPointSize=90 nFontType=6404 rgbColors=123456 flags=00000009 style=[]
+case pick-typed13: flags=00000009 ansi=0
+picked combo 472: count=16 cursel=2 text=[13]
+picked: h=-17 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-17 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=130 nFontType=6404 rgbColors=123456 flags=00000009 style=[]
+case pick-typedfrac: flags=00000009 ansi=0
+picked combo 472: count=16 cursel=2 text=[10.5]
+picked getlogfont: answer=1 written-to=91
+picked: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+box: class=#32770 style=94c801c5 caption=[Font] dialog enabled=0
+after ok: dialog up=1
+returned 0 error=0000
+case pick-typednone: flags=00000009 ansi=0
+picked combo 472: count=16 cursel=2 text=[]
+picked getlogfont: answer=1 written-to=91
+picked: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=100 nFontType=6404 rgbColors=123456 flags=00200009 style=[]
+case pick-typedbig: flags=00000009 ansi=0
+picked combo 472: count=16 cursel=2 text=[2000]
+picked: h=-2667 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-2667 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=20000 nFontType=6404 rgbColors=123456 flags=00000009 style=[]
+case pick-typedzero: flags=00000009 ansi=0
+picked combo 472: count=16 cursel=2 text=[0]
+picked getlogfont: answer=1 written-to=91
+picked: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+returned 1 error=0000
+lf: h=-13 w=0 esc=0 ori=0 weight=400 it=0 ul=0 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=0 nFontType=6404 rgbColors=123456 flags=00200009 style=[]
+case ansi: flags=000001c9 ansi=1
+hook WM_INITDIALOG: wparam is control 470, lparam is the CHOOSEFONT=1
+init combo 473: count=16 cursel=9 text=[Red]
+init getlogfont: answer=1 written-to=33
+init: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=1 so=1 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+effects: chx1=0 chx2=1
+changed getlogfont: answer=1 written-to=33
+changed: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=1 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+effects: rgbColors while up=0000ff
+returned 1 error=0000
+lf: h=-16 w=0 esc=0 ori=0 weight=400 it=0 ul=1 so=0 cs=0 op=3 cp=2 q=1 pf=34 face=[Arial]
+out: iPointSize=120 nFontType=6404 rgbColors=008080 flags=001001c9 style=[]

@@ -1,0 +1,41 @@
+# comdlg32's Font dialog (ChooseFontW/A): its controls, flags, results, errors and messages (#2466).
+name: font2466
+on:
+  push:
+    branches: [ci-2466]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT font2466.c user32.lib gdi32.lib comdlg32.lib /Febin/font2466.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $exe = (Resolve-Path bin).Path + '\font2466.exe'
+          $log = (Resolve-Path out).Path + '\font2466.txt'
+          cmd /c "$exe layout >> $log 2>&1"
+          foreach ($case in (& $exe list)) {
+            cmd /c "$exe $case >> $log 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $log
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: font2466-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
