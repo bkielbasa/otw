@@ -75,13 +75,18 @@ impl Drop for Mark<'_> {
     }
 }
 
-/// Say whether `thread`'s call is MSVCRT's; what was said before.
+/// Say whether `thread`'s call is MSVCRT's; what was said before. (Not
+/// through `state`: every call of the program comes here, and the runtime's
+/// first look at its state, which takes the descriptors its parent gave,
+/// is not to be made by one that is none of the runtime's.)
 fn set(ctx: &ApiContext, thread: u32, msvcrt: bool) -> bool {
-    state(ctx, |s| if msvcrt { !s.invalid.msvcrt.insert(thread) } else { s.invalid.msvcrt.remove(&thread) })
+    let marks = &mut ctx.shared.borrow_mut().ucrt.invalid.msvcrt;
+    if msvcrt { !marks.insert(thread) } else { marks.remove(&thread) }
 }
 
 /// `thread`'s calls made while the answer lives are MSVCRT.DLL's.
 pub(crate) fn msvcrt(ctx: &ApiContext, thread: u32) -> Mark<'_> {
+    state(ctx, |_| ());
     Mark { ctx, thread, before: set(ctx, thread, true) }
 }
 
