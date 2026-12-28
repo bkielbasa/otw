@@ -608,7 +608,20 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
     // In a themed program the frame is the theme's (CP_BORDER; a drop-down
     // list's whole field the CP_READONLY face) and the button its
     // CP_DROPDOWNBUTTONRIGHT, pressed while the list is down, in the same
-    // places as the classic ones (#488).
+    // places as the classic ones (#488). An owner-drawn drop-down list
+    // and the ComboBox that holds a CBS_DROPDOWN ComboBoxEx32's Edit have
+    // the CP_BORDER too, a CBS_DROPDOWNLIST ComboBoxEx32's the
+    // CP_READONLY; a drop-down's border is the focused one while its Edit
+    // has the focus, an owner-drawn drop-down list's never (#2465:
+    // cbex2465.c, testdata/cbex2465-windows.txt; a ComboBoxEx32's
+    // ComboBox with the focus itself, its list down, is taken to be as
+    // with the Edit's).
+    let ex = super::combo_ex_inner::holder(ctx, hwnd);
+    let ex_edit = ex.map_or(0, |ex| edit_of(ctx, ex));
+    let bordered = kind != 3 || if ex.is_some() { ex_edit != 0 } else { owner_field };
+    let focus = ctx.shared.borrow().gui.focus_hwnd;
+    let edit_focused = focus != 0 && kind != 1 && (focus == window.control.combo_edit || focus == ex_edit);
+    let border_focused = edit_focused || focused && (kind != 3 || ex_edit != 0);
     let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     let dropped = window.control.dropped;
     let text_x = 4;
@@ -616,11 +629,11 @@ pub(super) fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
         let field = Rect::new(0, 0, cw, height);
         if themed {
             use crate::win32::uxtheme::{draw, look::Class};
-            let (border, readonly, button) = combo_theme_states(window.disabled, focused, dropped);
-            if kind == 3 {
-                draw::part(p, Class::ComboBox, 5, readonly, field);
-            } else {
+            let (border, readonly, button) = combo_theme_states(window.disabled, border_focused, dropped);
+            if bordered {
                 draw::part(p, Class::ComboBox, 4, border, field);
+            } else {
+                draw::part(p, Class::ComboBox, 5, readonly, field);
             }
             if kind != 1 {
                 draw::part(p, Class::ComboBox, 6, button, Rect::new(cw - 1 - user::SCROLL_SIZE, 1, cw - 1, height - 1));
@@ -1225,11 +1238,16 @@ pub(super) fn combo_proc(
         // typing (CBN_EDITUPDATE, CBN_EDITCHANGE, and the list follows).
         WM_COMMAND if lparam == edit && edit != 0 => {
             match wparam >> 16 {
+                // (Its themed border shows the focus: painted again.)
                 EN_SETFOCUS => {
                     part_send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
                     notify_parent(ctx, memory, hwnd, CBN_SETFOCUS);
+                    redraw(ctx, hwnd);
                 }
-                EN_KILLFOCUS => combo_lost_focus(ctx, memory, hwnd),
+                EN_KILLFOCUS => {
+                    combo_lost_focus(ctx, memory, hwnd);
+                    redraw(ctx, hwnd);
+                }
                 EN_UPDATE => notify_parent(ctx, memory, hwnd, CBN_EDITUPDATE),
                 EN_CHANGE => {
                     notify_parent(ctx, memory, hwnd, CBN_EDITCHANGE);

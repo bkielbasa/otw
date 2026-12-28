@@ -116,6 +116,8 @@ pub(super) fn edit_says(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
         EN_SETFOCUS => {
             send(ctx, memory, edit, 0x00B1, 0, 0);
             send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
+            // (The ComboBox's themed border shows the focus, #2465.)
+            redraw(ctx, inner);
             // (A typing begun has not changed the text yet.)
             if !super::combo_ex_images::flags(ctx, hwnd, |f| {
                 f.focus = true;

@@ -15,6 +15,12 @@
 //!   starts 4 right of the image. CBES_EX_NOEDITIMAGE draws no image and
 //!   keeps its room, CBES_EX_NOEDITIMAGEINDENT has neither, in rows too.
 //!   The text is in the font the DC has.
+//!   - The field of a CBS_DROPDOWN control, which holds the Edit, gets
+//!     its WM_DRAWITEM too, and only the image is drawn there, in both
+//!     versions: no text, no box, no focus rectangle, and nothing for
+//!     item -1 (#2465; round d, kept in otw-win32-comctl's
+//!     `testdata/cbex2465draw-windows.txt`). The rest is a
+//!     CBS_DROPDOWNLIST's field and every kind's rows:
 //!   - 5.82 paints the image and a box round the text only: from one
 //!     pixel left of the text to one right of it, from rcItem's top and 1
 //!     to its bottom, in COLOR_WINDOW (COLOR_HIGHLIGHT with ODS_SELECTED,
@@ -201,6 +207,13 @@ pub(super) fn draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32,
         }
         gfx::rgb_to_colorref(sys_color(text))
     };
+    // (A CBS_DROPDOWN control's field: its Edit is there for the text and
+    // the focus, #2465.)
+    if field && edit_of(ctx, ex) != 0 {
+        colours(8, 5);
+        draw_image(memory);
+        return 0;
+    }
     // (What is filled, and what the focus rectangle goes round.)
     let text_box = Rect::new(text_at.0 - 1, rect.top + 1, text_at.0 + width + 1, rect.bottom);
     let area = if v6 { Rect::new(rect.left + 1, rect.top, rect.right, rect.bottom) } else { text_box };

@@ -1,0 +1,44 @@
+# Printed by scripts/windows-oracle/cbex2423.c on Windows Server 2025 (GitHub Actions run 51942550719, 2026-12-26, x64, 96 DPI): OTW's own measurement. Round d (CBS_DROPDOWN | CBS_AUTOHSCROLL, the control with an Edit), the field's WM_DRAWITEM (itemState 1000 and up) sent to the control with a DC of its own on magenta: the message and what was painted, as in cbex2423draw-windows.txt. comctl32 5.82 and version 6 printed the same lines; the last drawing, in a taller field, is a pixel higher in version 6 (3,4). Left out: the rows of the list, the DC afterwards, the parent's CBEN_GETDISPINFO.
+    the field, no item selected:
+      WM_DRAWITEM itemID -1 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection -1:
+        answers 0: nothing painted
+      WM_DRAWITEM itemID -1 itemAction 1 itemState 1011 rcItem 3,3 223x16, the selection -1:
+        answers 0: nothing painted
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection -1:
+        answers 0: painted 3,3 16x16; 2 3,3 16x16 of 256
+    item 2 selected (CB_SETCURSEL to the combo):
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 16x16; 0 3,3 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1001 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 16x16; H 3,3 16x16 of 128; 0 3,3 16x16 of 128
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1011 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 16x16; H 3,3 16x16 of 128; 0 3,3 16x16 of 128
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1004 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 16x16; 0 3,3 16x16 of 256
+      WM_DRAWITEM itemID 0 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 16x16; 0 3,3 16x16 of 256
+      WM_DRAWITEM itemID 4 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 16x16; 3 3,3 16x16 of 256
+      WM_DRAWITEM itemID -1 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: nothing painted
+    CBES_EX_NOEDITIMAGE:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: nothing painted
+    CBES_EX_NOEDITIMAGEINDENT:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: nothing painted
+    no image list:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: nothing painted
+    the comboex disabled:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection 2:
+        answers 0: painted 3,3 16x16; 0 3,3 16x16 of 256
+    the control's font in the DC, no item selected:
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x16, the selection -1:
+        answers 0: painted 3,3 16x16; 2 3,3 16x16 of 256
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1011 rcItem 3,3 223x16, the selection -1:
+        answers 0: painted 3,3 16x16; H 3,3 16x16 of 128; 2 3,3 16x16 of 128
+      WM_DRAWITEM itemID 3 itemAction 1 itemState 1011 rcItem 3,3 40x16, the selection -1:
+        answers 0: painted 3,3 16x16; H 3,3 16x16 of 128; 0 3,3 16x16 of 128
+      WM_DRAWITEM itemID 2 itemAction 1 itemState 1000 rcItem 3,3 223x19, the selection -1:
+        answers 0: painted 3,5 16x16; 2 3,5 16x16 of 256

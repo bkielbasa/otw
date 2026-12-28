@@ -1,0 +1,56 @@
+# Printed by scripts/windows-oracle/cbex2465.c on Windows Server 2025 (GitHub Actions run 52302360963, 2026-12-28, x64, 96 DPI; "version 6": the copy built with a manifest): OTW's own measurement of what is on the screen of drop-downs 246 wide, by rows of pixels (RRGGBB*how many; E: pixels of the Edit).
+# States that printed the same rows are named together. Left out: the rows of the rounded corners (1, 20, 21) and of the button's arrow (9 to 17 where they differ), the states with images, the other rounds' disabled ones, the other rounds' 5.82 rows.
+comctl32 5.82
+round comboex CBS_DROPDOWN | CBS_AUTOHSCROLL: the Edit at 3,5 224x14
+  states: empty; empty, the focus; a text, the focus; a text; an item, no images; an item, no images, the focus
+    rows 0-0: a0a0a0*245 ffffff*1
+    rows 1-1: a0a0a0*1 696969*243 e3e3e3*1 ffffff*1
+    rows 2-2: a0a0a0*1 696969*1 ffffff*225 e3e3e3*16 696969*1 e3e3e3*1 ffffff*1
+    rows 3-3: a0a0a0*1 696969*1 ffffff*225 e3e3e3*1 ffffff*14 a0a0a0*1 696969*1 e3e3e3*1 ffffff*1
+    rows 4-4: a0a0a0*1 696969*1 ffffff*225 e3e3e3*1 ffffff*1 f0f0f0*13 a0a0a0*1 696969*1 e3e3e3*1 ffffff*1
+    rows 5-8: a0a0a0*1 696969*1 ffffff*1 E*224 e3e3e3*1 ffffff*1 f0f0f0*13 a0a0a0*1 696969*1 e3e3e3*1 ffffff*1
+    rows 18-18: a0a0a0*1 696969*1 ffffff*1 E*224 e3e3e3*1 a0a0a0*15 696969*1 e3e3e3*1 ffffff*1
+    rows 19-19: a0a0a0*1 696969*1 ffffff*225 696969*17 e3e3e3*1 ffffff*1
+  states: disabled
+    rows 2-2: a0a0a0*1 696969*1 f0f0f0*225 e3e3e3*16 696969*1 e3e3e3*1 ffffff*1
+    rows 3-3: a0a0a0*1 696969*1 f0f0f0*225 e3e3e3*1 ffffff*14 a0a0a0*1 696969*1 e3e3e3*1 ffffff*1
+    rows 4-4: a0a0a0*1 696969*1 f0f0f0*225 e3e3e3*1 ffffff*1 f0f0f0*13 a0a0a0*1 696969*1 e3e3e3*1 ffffff*1
+    rows 5-8: a0a0a0*1 696969*1 f0f0f0*1 E*224 e3e3e3*1 ffffff*1 f0f0f0*13 a0a0a0*1 696969*1 e3e3e3*1 ffffff*1
+    rows 18-18: a0a0a0*1 696969*1 f0f0f0*1 E*224 e3e3e3*1 a0a0a0*15 696969*1 e3e3e3*1 ffffff*1
+    rows 19-19: a0a0a0*1 696969*1 f0f0f0*225 696969*17 e3e3e3*1 ffffff*1
+version 6
+round comboex CBS_DROPDOWN | CBS_AUTOHSCROLL: the Edit at 4,5 222x13
+  states: empty; a text; an item, no images
+    rows 0-0: cecece*1 949494*1 8d8d8d*242 949494*1 cecece*1
+    rows 2-4: 8d8d8d*1 ffffff*244 8d8d8d*1
+    rows 5-8: 8d8d8d*1 ffffff*3 E*222 ffffff*19 8d8d8d*1
+    rows 18-19: 8d8d8d*1 ffffff*244 8d8d8d*1
+  states: empty, the focus; a text, the focus; an item, no images, the focus
+    rows 0-0: 9ec7e6*1 1281d6*1 0078d4*242 1281d6*1 9ec7e6*1
+    rows 2-4: 0078d4*1 ffffff*244 0078d4*1
+    rows 5-8: 0078d4*1 ffffff*3 E*222 ffffff*19 0078d4*1
+    rows 18-19: 0078d4*1 ffffff*244 0078d4*1
+  states: disabled
+    rows 0-0: e2e2e2*1 cbcbcb*1 c8c8c8*242 cbcbcb*1 e2e2e2*1
+    rows 2-4: c8c8c8*1 fefefe*244 c8c8c8*1
+    rows 5-8: c8c8c8*1 fefefe*3 E*222 fefefe*19 c8c8c8*1
+    rows 18-19: c8c8c8*1 fefefe*244 c8c8c8*1
+round comboex CBS_DROPDOWNLIST
+  states: empty; empty, the focus
+    rows 0-0: e6e6e6*1 d4d4d4*1 d2d2d2*242 d4d4d4*1 e6e6e6*1
+    rows 2-8: d2d2d2*1 fdfdfd*244 d2d2d2*1
+round combo CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS
+  states: empty; empty, the focus
+    rows 0-0: cecece*1 949494*1 8d8d8d*242 949494*1 cecece*1
+    rows 2-9: 8d8d8d*1 ffffff*244 8d8d8d*1
+round combo CBS_DROPDOWNLIST
+  states: empty; empty, the focus
+    rows 0-0: e6e6e6*1 d4d4d4*1 d2d2d2*242 d4d4d4*1 e6e6e6*1
+    rows 2-7: d2d2d2*1 fdfdfd*244 d2d2d2*1
+round combo CBS_DROPDOWN | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS
+  states: empty
+    rows 0-0: cecece*1 949494*1 8d8d8d*242 949494*1 cecece*1
+    rows 2-9: 8d8d8d*1 ffffff*244 8d8d8d*1
+  states: empty, the focus
+    rows 0-0: 9ec7e6*1 1281d6*1 0078d4*242 1281d6*1 9ec7e6*1
+    rows 2-9: 0078d4*1 ffffff*244 0078d4*1
