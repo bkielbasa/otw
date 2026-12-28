@@ -1058,13 +1058,33 @@ pub(super) fn send_to_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: 
 /// None while the thread is off the CPU (the call is made again, and goes
 /// on with the window it was waiting for).
 fn broadcast_waited(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], limit: Option<(u32, u32)>) -> Option<u64> {
+    broadcast_each(ctx, memory, wide, args, limit, true, None).map(|(result, _)| result)
+}
+
+/// BroadcastSystemMessage's message sent and waited for (#2438), as
+/// Windows answered `tell2438.c`: to the other processes' top-level
+/// windows, then (`own`) the caller's, one after another as SendMessage
+/// to HWND_BROADCAST goes. A query (`deny`: the answer that refuses)
+/// stops at the first window that refuses: that window. None while the
+/// thread is off the CPU (the call is made again).
+pub fn broadcast_system(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], own: bool, deny: Option<u32>) -> Option<Option<u32>> {
+    broadcast_each(ctx, memory, wide, args, None, own, deny).map(|(_, denied)| denied)
+}
+
+/// [`broadcast_waited`], for the caller's windows too or not (`own`),
+/// stopping at the first window that answers `deny`: what the last window
+/// answered, and the window that denied.
+#[allow(clippy::too_many_arguments)]
+fn broadcast_each(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32], limit: Option<(u32, u32)>, own: bool, deny: Option<u32>) -> Option<(u64, Option<u32>)> {
     let (message, wparam, lparam) = (args[1], args[2], args[3]);
     let me = memory.current_thread();
     let whole = crate::win32::x64::relayed_params(ctx, message, wparam, lparam);
     if !ctx.shared.borrow().gui.broadcasts.iter().any(|b| b.thread == me && b.message == message) {
-        let targets = broadcast_targets(ctx);
+        let mut targets = broadcast_targets(ctx);
+        targets.retain(|&(_, pid)| own || pid != 0);
         ctx.shared.borrow_mut().gui.broadcasts.push(crate::win32::Broadcast { thread: me, message, targets, result: 0 });
     }
+    let mut denied = None;
     loop {
         let next = ctx.shared.borrow().gui.broadcasts.iter().find(|b| b.thread == me && b.message == message).and_then(|b| b.targets.front().copied());
         let Some((hwnd, pid)) = next else { break };
@@ -1086,12 +1106,16 @@ fn broadcast_waited(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, 
         if let Some(broadcast) = shared.gui.broadcasts.iter_mut().find(|b| b.thread == me && b.message == message) {
             broadcast.targets.pop_front();
             broadcast.result = answer;
+            if deny == Some(answer as u32) {
+                broadcast.targets.clear();
+                denied = Some(hwnd);
+            }
         }
     }
     let mut shared = ctx.shared.borrow_mut();
     let broadcasts = &mut shared.gui.broadcasts;
     let index = broadcasts.iter().position(|b| b.thread == me && b.message == message)?;
-    Some(broadcasts.remove(index).result)
+    Some((broadcasts.remove(index).result, denied))
 }
 
 /// A broadcast's message to the window `one[0]` of process `pid`, waited

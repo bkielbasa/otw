@@ -26,7 +26,11 @@
 //!   out. Else 1. The runner's desktop refused the probe's sends
 //!   (ERROR_ACCESS_DENIED from a window of another program), so "1 when
 //!   nobody refuses" is what its WM_NULL and posted cases show.
-//!   OTW sends to the calling process's top-level windows only.
+//!   As Windows answered `tell2438.c` (testdata/tell2438-windows.txt,
+//!   #2438): the message goes to every top-level window of every
+//!   process, another process's first; BSF_POSTMESSAGE posts it,
+//!   BSF_SENDNOTIFYMESSAGE sends it without waiting, any other flags
+//!   send it and wait; a query is waited for whatever else is asked.
 //! - SetWindowsHook(kind, procedure): a hook of the calling thread's, as
 //!   SetWindowsHookEx with no module makes it; what comes back is the
 //!   handle of the hook of that kind the thread had before (NULL for the
@@ -52,13 +56,12 @@ const ERROR_HOOK_NOT_INSTALLED: u32 = 1431;
 const LBS_MULTICOLUMN: u32 = 0x0200;
 const LB_GETCOUNT: u32 = 0x018B;
 const LB_GETITEMHEIGHT: u32 = 0x01A1;
-const WS_CHILD: u32 = 0x4000_0000;
 /// Every BSF_ flag there is.
 const BSF_KNOWN: u32 = 0x7FF;
 const BSF_QUERY: u32 = 0x1;
 const BSF_IGNORECURRENTTASK: u32 = 0x2;
 const BSF_POSTMESSAGE: u32 = 0x10;
-/// Every BSM_ recipient there is, and the applications among them.
+const BSF_SENDNOTIFYMESSAGE: u32 = 0x100;/// Every BSM_ recipient there is, and the applications among them.
 const BSM_KNOWN: u32 = 0x1F;
 const BSM_APPLICATIONS: u32 = 0x8;
 const BSM_EVERYONE: u32 = 0xF;
@@ -203,27 +206,40 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if recipients_at != 0 {
                 let _ = memory.write_bytes_at(recipients_at, &named.to_le_bytes());
             }
-            if flags & BSF_IGNORECURRENTTASK != 0 {
-                return Some(1);
-            }
-            let windows: Vec<u32> = ctx.shared.borrow().gui.windows.iter().rev().filter(|w| w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
+            // Every other process's top-level windows first (tell2438.c,
+            // #2438: shown or not, owned or not, no message-only one),
+            // then the caller's unless BSF_IGNORECURRENTTASK.
+            let own = flags & BSF_IGNORECURRENTTASK == 0;
             let wide = name.ends_with('W');
-            let post = flags & BSF_POSTMESSAGE != 0 && flags & BSF_QUERY == 0;
-            let function = match (post, wide) {
+            let query = flags & BSF_QUERY != 0;
+            let one = [u64::from(crate::win32::xmsg::BROADCAST), u64::from(message), a[3], a[4]];
+            let narrow = [crate::win32::xmsg::BROADCAST, message, args[3], args[4]];
+            // Sent and waited for, a query whatever else is asked: one
+            // window after another, stopping at the one that denies.
+            if query || flags & (BSF_POSTMESSAGE | BSF_SENDNOTIFYMESSAGE) == 0 {
+                let deny = query.then_some(BROADCAST_QUERY_DENY);
+                // (None: the thread came off the CPU and calls again.)
+                let Some(denied) = crate::win32::x64::as_call(ctx, &one, || crate::win32::user::broadcast_system(ctx, memory, wide, &narrow, own, deny)) else { return Some(0) };
+                let Some(hwnd) = denied else { return Some(1) };
+                if info_at != 0 {
+                    let pointer = memory.ptr_size() as usize;
+                    let _ = memory.write_bytes_at(info_at + window_at, &u64::from(hwnd).to_le_bytes()[..pointer]);
+                }
+                return Some(0);
+            }
+            // Posted, or sent without waiting (BSF_SENDNOTIFYMESSAGE).
+            let mut windows: Vec<u32> = crate::win32::tell::others(ctx).into_iter().map(|(hwnd, _)| hwnd).collect();
+            if own {
+                windows.extend(crate::win32::user::broadcast_windows(&ctx.shared.borrow().gui, false));
+            }
+            let function = match (flags & BSF_POSTMESSAGE != 0, wide) {
                 (true, true) => "PostMessageW",
                 (true, false) => "PostMessageA",
-                (false, true) => "SendMessageW",
-                (false, false) => "SendMessageA",
+                (false, true) => "SendNotifyMessageW",
+                (false, false) => "SendNotifyMessageA",
             };
             for hwnd in windows {
-                let answer = api_whole(ctx, memory, U32, function, &[u64::from(hwnd), u64::from(message), a[3], a[4]]);
-                if !post && flags & BSF_QUERY != 0 && answer == BROADCAST_QUERY_DENY {
-                    if info_at != 0 {
-                        let pointer = memory.ptr_size() as usize;
-                        let _ = memory.write_bytes_at(info_at + window_at, &u64::from(hwnd).to_le_bytes()[..pointer]);
-                    }
-                    return Some(0);
-                }
+                api_whole(ctx, memory, U32, function, &[u64::from(hwnd), u64::from(message), a[3], a[4]]);
             }
             1
         }

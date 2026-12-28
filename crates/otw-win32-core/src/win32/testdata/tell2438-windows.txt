@@ -1,0 +1,135 @@
+# Windows Server 2025, 64-bit: scripts/windows-oracle/tell2438.c, GitHub Actions run 52309194658 (2026-12-28), branch ci-2438; whole sections of its output, the others left out. Windows: A's AV; B's BV, BH (hidden), BO (BV owns it), BD (disabled), BT (its second thread's). ismex is InSendMessageEx as the window procedure saw it.
+## SetSysColors: the colour it has
+B BT got SYSCOLORCHANGE w=0 l=0 ismex=2
+B BD got SYSCOLORCHANGE w=0 l=0 ismex=2
+A AV got SYSCOLORCHANGE w=0 l=0 ismex=0
+B BO got SYSCOLORCHANGE w=0 l=0 ismex=2
+SetSysColors(1) -> 1 err 0
+B BH got SYSCOLORCHANGE w=0 l=0 ismex=2
+B BV got SYSCOLORCHANGE w=0 l=0 ismex=2
+## SetSysColors: no colours
+B BD got SYSCOLORCHANGE w=0 l=0 ismex=2
+B BT got SYSCOLORCHANGE w=0 l=0 ismex=2
+A AV got SYSCOLORCHANGE w=0 l=0 ismex=0
+B BO got SYSCOLORCHANGE w=0 l=0 ismex=2
+SetSysColors(0) -> 1 err 0
+B BH got SYSCOLORCHANGE w=0 l=0 ismex=2
+B BV got SYSCOLORCHANGE w=0 l=0 ismex=2
+## SetSysColors: B's first thread asleep
+B BT got SYSCOLORCHANGE w=0 l=0 ismex=2
+A AV got SYSCOLORCHANGE w=0 l=0 ismex=0
+returned while B slept: 1
+B BD got SYSCOLORCHANGE w=0 l=0 ismex=2
+B BO got SYSCOLORCHANGE w=0 l=0 ismex=2
+B BH got SYSCOLORCHANGE w=0 l=0 ismex=2
+B BV got SYSCOLORCHANGE w=0 l=0 ismex=2
+## BroadcastSystemMessageEx: posted
+bsm flags=0010 recipients=8 msg=R w=14 -> 1 err 0, recipients 8, info window 0
+B BT got R w=14 l=1234 ismex=0
+B BD got R w=14 l=1234 ismex=0
+B BO got R w=14 l=1234 ismex=0
+B BH got R w=14 l=1234 ismex=0
+A AV got R w=14 l=1234 ismex=0
+B BV got R w=14 l=1234 ismex=0
+## BroadcastSystemMessageEx: sent
+B BT got R w=15 l=1234 ismex=1
+B BD got R w=15 l=1234 ismex=1
+B BO got R w=15 l=1234 ismex=1
+B BH got R w=15 l=1234 ismex=1
+B BV got R w=15 l=1234 ismex=1
+A AV got R w=15 l=1234 ismex=0
+bsm flags=0000 recipients=8 msg=R w=15 -> 0 err 5, recipients 8, info window 0
+## BroadcastSystemMessageEx: a query all allow
+B BT got R w=16 l=1234 ismex=1
+B BD got R w=16 l=1234 ismex=1
+B BO got R w=16 l=1234 ismex=1
+B BH got R w=16 l=1234 ismex=1
+B BV got R w=16 l=1234 ismex=1
+A AV got R w=16 l=1234 ismex=0
+bsm flags=0001 recipients=8 msg=R w=16 -> 0 err 5, recipients 8, info window other
+## BroadcastSystemMessageEx: sent, not the caller's windows
+B BT got R w=17 l=1234 ismex=1
+B BD got R w=17 l=1234 ismex=1
+B BO got R w=17 l=1234 ismex=1
+B BH got R w=17 l=1234 ismex=1
+B BV got R w=17 l=1234 ismex=1
+bsm flags=0002 recipients=8 msg=R w=17 -> 0 err 5, recipients 8, info window 0
+## BroadcastSystemMessageEx: posted, not the caller's windows
+bsm flags=0012 recipients=8 msg=R w=18 -> 1 err 0, recipients 8, info window 0
+B BT got R w=18 l=1234 ismex=0
+B BD got R w=18 l=1234 ismex=0
+B BO got R w=18 l=1234 ismex=0
+B BH got R w=18 l=1234 ismex=0
+B BV got R w=18 l=1234 ismex=0
+## BroadcastSystemMessageEx: BSF_SENDNOTIFYMESSAGE
+B BT got R w=19 l=1234 ismex=2
+B BD got R w=19 l=1234 ismex=2
+A AV got R w=19 l=1234 ismex=0
+B BO got R w=19 l=1234 ismex=2
+bsm flags=0100 recipients=8 msg=R w=19 -> 1 err 0, recipients 8, info window 0
+B BH got R w=19 l=1234 ismex=2
+B BV got R w=19 l=1234 ismex=2
+## BroadcastSystemMessageEx: a query BH denies
+B BT got R w=7 l=1234 ismex=1
+B BD got R w=7 l=1234 ismex=1
+B BO got R w=7 l=1234 ismex=1
+B BH got R w=7 l=1234 ismex=1
+bsm flags=0001 recipients=8 msg=R w=7 -> 0 err 0, recipients 8, info window BH
+## BroadcastSystemMessageEx: a query BH denies, posted
+B BT got R w=7 l=1234 ismex=1
+B BD got R w=7 l=1234 ismex=1
+B BO got R w=7 l=1234 ismex=1
+B BH got R w=7 l=1234 ismex=1
+bsm flags=0011 recipients=8 msg=R w=7 -> 0 err 0, recipients 8, info window BH
+## BroadcastSystemMessageEx: posted to all components
+bsm flags=0010 recipients=0 msg=R w=1e -> 1 err 0, recipients F, info window 0
+B BT got R w=1e l=1234 ismex=0
+B BD got R w=1e l=1234 ismex=0
+B BO got R w=1e l=1234 ismex=0
+B BH got R w=1e l=1234 ismex=0
+A AV got R w=1e l=1234 ismex=0
+B BV got R w=1e l=1234 ismex=0
+## BroadcastSystemMessageEx: BSF_NOHANG
+B BT got R w=20 l=1234 ismex=1
+B BD got R w=20 l=1234 ismex=1
+B BO got R w=20 l=1234 ismex=1
+B BH got R w=20 l=1234 ismex=1
+B BV got R w=20 l=1234 ismex=1
+A AV got R w=20 l=1234 ismex=0
+bsm flags=0008 recipients=8 msg=R w=20 -> 0 err 5, recipients 8, info window 0
+## BroadcastSystemMessageEx, B's first thread asleep: sent
+B BT got R w=28 l=1234 ismex=1
+B BD got R w=28 l=1234 ismex=1
+B BO got R w=28 l=1234 ismex=1
+B BH got R w=28 l=1234 ismex=1
+B BV got R w=28 l=1234 ismex=1
+A AV got R w=28 l=1234 ismex=0
+bsm flags=0000 recipients=8 msg=R w=28 -> 0 err 5, recipients 8, info window 0
+returned while B slept: 0
+## BroadcastSystemMessageEx, B's first thread asleep: posted
+bsm flags=0010 recipients=8 msg=R w=29 -> 1 err 0, recipients 8, info window 0
+returned while B slept: 1
+B BT got R w=29 l=1234 ismex=0
+A AV got R w=29 l=1234 ismex=0
+B BD got R w=29 l=1234 ismex=0
+B BO got R w=29 l=1234 ismex=0
+B BH got R w=29 l=1234 ismex=0
+B BV got R w=29 l=1234 ismex=0
+## BroadcastSystemMessageEx, B's first thread asleep: a query
+B BT got R w=2b l=1234 ismex=1
+B BD got R w=2b l=1234 ismex=1
+B BO got R w=2b l=1234 ismex=1
+B BH got R w=2b l=1234 ismex=1
+B BV got R w=2b l=1234 ismex=1
+A AV got R w=2b l=1234 ismex=0
+bsm flags=0001 recipients=8 msg=R w=2b -> 0 err 5, recipients 8, info window other
+returned while B slept: 0
+## BroadcastSystemMessageEx, B's first thread asleep: BSF_SENDNOTIFYMESSAGE
+B BT got R w=2d l=1234 ismex=2
+A AV got R w=2d l=1234 ismex=0
+bsm flags=0100 recipients=8 msg=R w=2d -> 1 err 0, recipients 8, info window 0
+returned while B slept: 1
+B BD got R w=2d l=1234 ismex=2
+B BO got R w=2d l=1234 ismex=2
+B BH got R w=2d l=1234 ismex=2
+B BV got R w=2d l=1234 ismex=2

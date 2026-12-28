@@ -1,0 +1,35 @@
+# Who is told, and how, when a process changes the system colours, broadcasts a message, sets the time or the zone, a volume comes or goes, the session is locked (#2438).
+name: tell2438
+on:
+  push:
+    branches: [ci-2438]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT tell2438.c user32.lib advapi32.lib wtsapi32.lib /Febin/tell2438-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\tell2438-x64.exe > out\tell2438-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\tell2438-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tell2438-${{ matrix.os }}
+          path: scripts/windows-oracle/out

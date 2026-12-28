@@ -27,7 +27,6 @@ use super::{api, set_error, whole_all};
 const U32: &str = "USER32.dll";
 const ERROR_INVALID_INDEX: u32 = 1413;
 const WM_SYSCOLORCHANGE: u32 = 0x0015;
-const WS_CHILD: u32 = 0x4000_0000;
 /// The most colours one call sets.
 const MOST: usize = 256;
 
@@ -59,7 +58,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 let rgb = if colour >> 24 == 0 { gfx::colorref_to_rgb(colour) } else { 0 };
                 session_small::set_colour(index, rgb);
             }
-            let windows: Vec<u32> = ctx.shared.borrow().gui.windows.iter().filter(|w| w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
+            // The colours are the session's: every other process's
+            // top-level windows are told too, not waited for (#2438).
+            crate::win32::tell::tell_others(ctx, memory, crate::win32::xmsg::Kind::Notify, WM_SYSCOLORCHANGE, 0, 0);
+            let windows = crate::win32::user::broadcast_windows(&ctx.shared.borrow().gui, false);
             for hwnd in windows {
                 api(ctx, memory, U32, "SendMessageW", &[hwnd, WM_SYSCOLORCHANGE, 0, 0]);
             }
