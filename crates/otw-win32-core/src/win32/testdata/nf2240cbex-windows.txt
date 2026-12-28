@@ -1,0 +1,81 @@
+# Measured by scripts/windows-oracle/nf2240.c, run 52392383086 (Windows Server 2025, x64, common controls 5.82; x86, Server 2022 and version 6 the same): part "cbex", whole.
+a ComboBoxEx32, the parent answers 1:
+  insert a callback item:
+    code -801
+  insert a text:
+    code -801
+  CB_GETLBTEXTLEN 0:
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    -> 4
+  CB_GETLBTEXT 0:
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    -> 4: 0061 20ac 0020 0074
+  CBEM_GETITEMA 0:
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 20 text buffer lParam 55
+    -> 1: 61 80 20 74
+  CBEM_GETITEMW 0:
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 20 text buffer lParam 55
+    -> 1: 0061 20ac 0020 0074
+  CB_SETCURSEL 1:
+    GETDISPINFOA mask 6 iItem 1 cchTextMax 260 text buffer lParam 0
+  the focus:
+    GETDISPINFOA mask 6 iItem 1 cchTextMax 260 text buffer lParam 0
+    code -804
+  a text typed:
+  Return:
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITA changed -1 selection -1 why 2 text 78 79 7a 80
+  the focus again:
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITA changed 0 selection -1 why 1 text 78 79 7a 80
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITA changed 0 selection -1 why 1 text 78 79 7a 80
+    code -804
+  the focus gone:
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITA changed 0 selection -1 why 1 text 78 79 7a 80
+    GETDISPINFOA mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITA changed 0 selection -1 why 1 text 78 79 7a 80
+  destroyed:
+    code -802
+    code -802
+a ComboBoxEx32, the parent answers 2:
+  insert a callback item:
+    code -801
+  insert a text:
+    code -801
+  CB_GETLBTEXTLEN 0:
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    -> 4
+  CB_GETLBTEXT 0:
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    -> 4: 0077 20ac 0020 0074
+  CBEM_GETITEMA 0:
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 20 text buffer lParam 55
+    -> 1: 77 80 20 74
+  CBEM_GETITEMW 0:
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 20 text buffer lParam 55
+    -> 1: 0077 20ac 0020 0074
+  CB_SETCURSEL 1:
+    GETDISPINFOW mask 6 iItem 1 cchTextMax 260 text buffer lParam 0
+  the focus:
+    GETDISPINFOW mask 6 iItem 1 cchTextMax 260 text buffer lParam 0
+    code -804
+  a text typed:
+  Return:
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITW changed -1 selection -1 why 2 text 0078 0079 007a 20ac
+  the focus again:
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITW changed 0 selection -1 why 1 text 0078 0079 007a 20ac
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITW changed 0 selection -1 why 1 text 0078 0079 007a 20ac
+    code -804
+  the focus gone:
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITW changed 0 selection -1 why 1 text 0078 0079 007a 20ac
+    GETDISPINFOW mask 1 iItem 0 cchTextMax 260 text buffer lParam 55
+    ENDEDITW changed 0 selection -1 why 1 text 0078 0079 007a 20ac
+  destroyed:
+    code -802
+    code -802

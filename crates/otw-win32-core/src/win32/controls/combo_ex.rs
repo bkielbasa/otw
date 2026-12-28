@@ -210,6 +210,8 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         _ => return,
     };
     let text = combo_text(ctx, hwnd);
+    // (The W form: the Edit's text whole.)
+    let units = ctx.shared.borrow().gui.window(edit_of(ctx, hwnd)).map(edit_units);
     let wide = sends_wide(ctx, hwnd);
     let x64 = memory.ptr_size() == 8;
     let header = crate::win32::x64::NMHDR.size(x64);
@@ -232,7 +234,9 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     text.truncate(chars as usize - 1);
     let at = block + header + 8;
     if wide {
-        crate::win32::unicode::write_wide(memory, at, &crate::win32::unicode::ansi_to_wide(&text), true);
+        let mut units = units.unwrap_or_else(|| crate::win32::unicode::ansi_to_wide(&text));
+        units.truncate(chars as usize - 1);
+        crate::win32::unicode::write_wide(memory, at, &units, true);
     } else {
         let _ = write_cstr(memory, at, &text);
     }
@@ -247,6 +251,10 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 /// a CBS_DROPDOWN one (CBEM_GETEDITCONTROL). Its items' images:
 /// `combo_ex_images` (#2214).
 pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2243).
+    if let Some(answer) = format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     super::combo_ex_inner::ensure(ctx, memory, hwnd, msg);
     let inner = super::combo_ex_inner::inner_of(ctx, hwnd);
     let edit = edit_of(ctx, hwnd);
@@ -408,10 +416,13 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 0
             }
         }
-        // CCM_SETUNICODEFORMAT, CCM_SETWINDOWTHEME: accepted.
-        0x2005 | 0x200B => 0,
-        // CCM_GETUNICODEFORMAT
-        0x2006 => 1,
+        // The parent says which notifications it wants (#2243).
+        WM_CREATE => {
+            ask_format(ctx, memory, hwnd);
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // CCM_SETWINDOWTHEME: accepted.
+        0x200B => 0,
         // Its Edit's keys (the Edit hands them over: `edit_proc`).
         // Return ends the typing: CBEN_ENDEDIT (CBENF_RETURN) tells the
         // parent the text (7-Zip goes to the path typed), and an item
@@ -571,3 +582,6 @@ pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
 #[cfg(test)]
 #[path = "combo_ex_messages_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "combo_ex_format_tests.rs"]
+mod format_tests;
