@@ -110,6 +110,7 @@ pub mod id {
     pub const LARGER: u32 = 404;
     pub const SMALLER: u32 = 405;
     pub const SIZE_RESET: u32 = 406;
+    pub const FONT: u32 = 407;
     pub const UTF8: u32 = 411;
     pub const UTF8_BOM: u32 = 412;
     pub const UTF16_LE: u32 = 413;
@@ -161,6 +162,7 @@ pub const MENUS: &[(&str, &[(u32, &str)])] = &[
         &[
             (id::WORD_WRAP, "&Word Wrap"),
             (0, ""),
+            (id::FONT, "&Font..."),
             (id::FONT_MONOSPACE, "&Monospace Font"),
             (id::FONT_PROPORTIONAL, "&Proportional Font"),
             (id::LARGER, "&Larger Text\tCtrl++"),
@@ -192,6 +194,9 @@ pub const STATUS_HEIGHT: i32 = 22;
 /// and the sizes Larger and Smaller stay within.
 const SIZE: i32 = 15;
 const SIZES: (i32, i32) = (8, 72);
+/// The Format menu's two faces; Font... chooses any.
+const MONOSPACE: &str = "Consolas";
+const PROPORTIONAL: &str = "Segoe UI";
 /// A file larger than this is not opened (the text is held whole).
 const LARGEST: u64 = 256 << 20;
 
@@ -208,7 +213,12 @@ struct State {
     /// The text as of the last change heard, to tell the next one from.
     snapshot: Vec<u16>,
     wrap: bool,
-    monospace: bool,
+    /// The text's font: its face, weight and whether it is italic (the
+    /// Font dialog's, or one of the two faces of the Format menu), and
+    /// its size.
+    face: String,
+    weight: u32,
+    italic: bool,
     size: i32,
     font: u32,
     query: Query,
@@ -318,8 +328,8 @@ fn make_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, wrap: b
 }
 
 fn set_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32) {
-    let Some((edit, monospace, size, old)) = with(ctx, frame, |s| (s.edit, s.monospace, s.size, s.font)) else { return };
-    let font = ui::font(ctx, memory, if monospace { "Consolas" } else { "Segoe UI" }, size, 400);
+    let Some((edit, face, weight, italic, size, old)) = with(ctx, frame, |s| (s.edit, s.face.clone(), s.weight, s.italic, s.size, s.font)) else { return };
+    let font = ui::font_styled(ctx, memory, &face, size, weight, italic);
     send(ctx, memory, edit, WM_SETFONT, font, 1);
     with(ctx, frame, |s| s.font = font);
     if old != 0 {
@@ -371,7 +381,9 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, arguments: &str) -> 
             history: History::new(),
             snapshot: Vec::new(),
             wrap: false,
-            monospace: true,
+            face: MONOSPACE.into(),
+            weight: 400,
+            italic: false,
             size: SIZE,
             font: 0,
             query: Query { wrap: true, ..Query::default() },
@@ -888,8 +900,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, hdc: u32) {
 
 /// A menu is about to show: its commands ticked and greyed as things are.
 fn sync_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32) {
-    let Some((menu, can_undo, can_redo, wrap, monospace, status, format, match_case, wrap_around)) =
-        with(ctx, frame, |s| (s.menu, s.history.can_undo(), s.history.can_redo(), s.wrap, s.monospace, s.status, s.format, s.query.match_case, s.query.wrap))
+    let Some((menu, can_undo, can_redo, wrap, face, status, format, match_case, wrap_around)) =
+        with(ctx, frame, |s| (s.menu, s.history.can_undo(), s.history.can_redo(), s.wrap, s.face.clone(), s.status, s.format, s.query.match_case, s.query.wrap))
     else {
         return;
     };
@@ -904,8 +916,8 @@ fn sync_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32) {
     item(id::MATCH_CASE, match_case, true);
     item(id::WRAP_AROUND, wrap_around, true);
     item(id::WORD_WRAP, wrap, true);
-    item(id::FONT_MONOSPACE, monospace, true);
-    item(id::FONT_PROPORTIONAL, !monospace, true);
+    item(id::FONT_MONOSPACE, face == MONOSPACE, true);
+    item(id::FONT_PROPORTIONAL, face == PROPORTIONAL, true);
     item(id::STATUS_BAR, status, true);
     for (id, encoding, bom) in [(id::UTF8, Encoding::Utf8, false), (id::UTF8_BOM, Encoding::Utf8, true), (id::UTF16_LE, Encoding::Utf16Le, true), (id::UTF16_BE, Encoding::Utf16Be, true), (id::ANSI, Encoding::Ansi, false)] {
         let same_mark = format.bom == bom || matches!(encoding, Encoding::Ansi | Encoding::Utf16Le | Encoding::Utf16Be);
@@ -1000,10 +1012,19 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, id: u
             let wrap = with(ctx, frame, |s| !s.wrap).unwrap_or(false);
             set_wrap(ctx, memory, frame, wrap);
         }
+        // Format > Font: the common Font dialog, come up with the font the
+        // text has; what it gives is the text's font from now on.
+        id::FONT => {
+            let Some(ask) = with(ctx, frame, |s| Ask::Font { face: s.face.clone(), height: s.size, weight: s.weight, italic: s.italic }) else { return };
+            if let Answer::Font(Some((face, height, weight, italic))) = ui::ask(ctx, memory, frame, ask) {
+                with(ctx, frame, |s| (s.face, s.size, s.weight, s.italic) = (face, height.clamp(SIZES.0, SIZES.1), weight, italic));
+                set_font(ctx, memory, frame);
+            }
+        }
         id::FONT_MONOSPACE | id::FONT_PROPORTIONAL | id::LARGER | id::SMALLER | id::SIZE_RESET => {
             with(ctx, frame, |s| match id {
-                id::FONT_MONOSPACE => s.monospace = true,
-                id::FONT_PROPORTIONAL => s.monospace = false,
+                id::FONT_MONOSPACE => (s.face, s.weight, s.italic) = (MONOSPACE.into(), 400, false),
+                id::FONT_PROPORTIONAL => (s.face, s.weight, s.italic) = (PROPORTIONAL.into(), 400, false),
                 id::LARGER => s.size = (s.size + (s.size / 8).max(1)).min(SIZES.1),
                 id::SMALLER => s.size = (s.size - (s.size / 8).max(1)).max(SIZES.0),
                 _ => s.size = SIZE,

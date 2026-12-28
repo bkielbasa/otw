@@ -82,7 +82,12 @@ pub fn draw_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, text:
 
 /// A font: `face` at `height` pixels (a character's), of `weight`.
 pub fn font(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: &str, height: i32, weight: u32) -> u32 {
-    call_with_text(ctx, memory, "GDI32.dll", "CreateFontW", &[(-height) as u32, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 0, 0, 0], 13, face)
+    font_styled(ctx, memory, face, height, weight, false)
+}
+
+/// [`font`], italic or not.
+pub fn font_styled(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: &str, height: i32, weight: u32, italic: bool) -> u32 {
+    call_with_text(ctx, memory, "GDI32.dll", "CreateFontW", &[(-height) as u32, 0, 0, 0, weight, u32::from(italic), 0, 0, 1, 0, 0, 0, 0, 0], 13, face)
 }
 
 /// A window's title.
@@ -290,6 +295,9 @@ pub enum Ask {
     Save { name: String, filter: Vec<(String, String)> },
     /// A [`form`].
     Form { caption: String, fields: Vec<(String, String)>, buttons: Vec<(u32, String)> },
+    /// The Font dialog (#2466), come up with this font: its face, a
+    /// character's height in pixels, its weight, italic or not.
+    Font { face: String, height: i32, weight: u32, italic: bool },
 }
 
 /// The user's answer.
@@ -300,6 +308,8 @@ pub enum Answer {
     File(Option<(String, u32)>),
     /// A form's button and its fields; None: cancelled.
     Form(Option<(u32, Vec<String>)>),
+    /// A font as [`Ask::Font`] names one; None: cancelled.
+    Font(Option<(String, i32, u32, bool)>),
 }
 
 #[cfg(test)]
@@ -328,6 +338,22 @@ const OFN_HIDEREADONLY: u32 = 0x4;
 const OFN_PATHMUSTEXIST: u32 = 0x800;
 const OFN_FILEMUSTEXIST: u32 = 0x1000;
 const OFN_EXPLORER: u32 = 0x8_0000;
+
+/// The Font dialog's request for [`Ask::Font`]: the screen fonts but the
+/// `@` ones, come up with the font given, a face that is listed
+/// (CF_SCREENFONTS, CF_INITTOLOGFONTSTRUCT, CF_FORCEFONTEXIST,
+/// CF_NOVERTFONTS).
+pub fn font_request(owner: u32, face: String, height: i32, weight: u32, italic: bool) -> crate::win32::fontdlg::Request {
+    let font = crate::win32::fontdlg::Font { height: -height, weight: weight as i32, italic: u8::from(italic), face, ..Default::default() };
+    crate::win32::fontdlg::Request { owner, wide: true, flags: 0x0101_0041, font: Some(font), ..Default::default() }
+}
+
+/// What the Font dialog chose as [`Answer::Font`] has it; None when it
+/// was cancelled or names no face.
+pub fn font_choice(choice: Option<crate::win32::fontdlg::Choice>) -> Option<(String, i32, u32, bool)> {
+    let font = choice?.font;
+    (!font.face.is_empty()).then(|| (font.face, font.height.abs(), font.weight.max(1) as u32, font.italic != 0))
+}
 
 /// Ask the user over `owner` and wait for the answer.
 pub fn ask(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, ask: Ask) -> Answer {
@@ -368,6 +394,7 @@ pub fn ask(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, ask: Ask)
             let buttons: Vec<(u32, &str)> = buttons.iter().map(|(id, text)| (*id, text.as_str())).collect();
             Answer::Form(form(ctx, memory, owner, &caption, &fields, &buttons))
         }
+        Ask::Font { face, height, weight, italic } => Answer::Font(font_choice(crate::win32::fontdlg::run(ctx, memory, &font_request(owner, face, height, weight, italic)))),
     }
 }
 

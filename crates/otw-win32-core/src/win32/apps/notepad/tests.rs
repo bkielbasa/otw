@@ -845,7 +845,7 @@ fn word_wrap_and_the_font_keep_the_text() {
     command(&ctx, &mut memory, frame, id::WORD_WRAP);
     assert_ne!(style(edit_of(&ctx, frame)) & 0x80, 0);
     // The font: larger, smaller, the usual size, the other face.
-    let size = |ctx: &ApiContext| with(ctx, frame, |s| (s.size, s.monospace, s.font)).unwrap();
+    let size = |ctx: &ApiContext| with(ctx, frame, |s| (s.size, s.face == MONOSPACE, s.font)).unwrap();
     let (usual, _, font) = size(&ctx);
     assert!(font != 0);
     assert!(press(&ctx, &mut memory, frame, 0xBB, true, false));
@@ -863,6 +863,45 @@ fn word_wrap_and_the_font_keep_the_text() {
     command(&ctx, &mut memory, frame, id::FONT_PROPORTIONAL);
     assert!(!size(&ctx).1);
     assert_eq!(ctx.shared.borrow().gui.window(edit_of(&ctx, frame)).map(|w| w.font), Some(size(&ctx).2), "the Edit control has the font");
+    // Format > Font (#2466): the Font dialog comes up with the text's
+    // font; what it gives is the Edit control's font, and neither of the
+    // menu's two faces is ticked. Cancelled, the font stays.
+    let edit_font = |ctx: &ApiContext| {
+        let shared = ctx.shared.borrow();
+        let handle = shared.gui.window(edit_of(ctx, frame)).map_or(0, |w| w.font);
+        match shared.gdi.objects.get(&handle) {
+            Some(crate::win32::gdi::GdiObject::Font(font)) => (String::from_utf8_lossy(&font.face).into_owned(), font.height, font.weight, font.italic),
+            other => panic!("the Edit control's font: {other:?}"),
+        }
+    };
+    assert_eq!(edit_font(&ctx), (PROPORTIONAL.to_string(), -usual, 400, false));
+    answers(vec![Answer::Font(Some(("Georgia".into(), 24, 700, true)))]);
+    command(&ctx, &mut memory, frame, id::FONT);
+    assert_eq!(asked(), [Ask::Font { face: PROPORTIONAL.into(), height: usual, weight: 400, italic: false }]);
+    assert_eq!(edit_font(&ctx), ("Georgia".to_string(), -24, 700, true));
+    answers(vec![Answer::Font(None)]);
+    command(&ctx, &mut memory, frame, id::FONT);
+    assert_eq!(asked(), [Ask::Font { face: "Georgia".into(), height: 24, weight: 700, italic: true }]);
+    assert_eq!(edit_font(&ctx), ("Georgia".to_string(), -24, 700, true));
+    // Larger Text keeps the face; a size beyond Notepad's range is held
+    // to it; the menu's Monospace Font is the plain face again.
+    command(&ctx, &mut memory, frame, id::LARGER);
+    assert_eq!(edit_font(&ctx), ("Georgia".to_string(), -27, 700, true));
+    answers(vec![Answer::Font(Some(("Arial".into(), 400, 400, false)))]);
+    command(&ctx, &mut memory, frame, id::FONT);
+    asked();
+    assert_eq!(edit_font(&ctx), ("Arial".to_string(), -72, 400, false));
+    command(&ctx, &mut memory, frame, id::FONT_MONOSPACE);
+    assert_eq!(edit_font(&ctx), (MONOSPACE.to_string(), -72, 400, false));
+    command(&ctx, &mut memory, frame, id::SIZE_RESET);
+    // What the dialog is asked and what it gives, as Notepad takes it.
+    let request = crate::win32::apps::ui::font_request(frame, "Georgia".into(), 24, 700, true);
+    assert_eq!((request.owner, request.flags, request.wide), (frame, 0x0101_0041, true));
+    assert_eq!(request.font.as_ref().map(|f| (f.face.as_str(), f.height, f.weight, f.italic)), Some(("Georgia", -24, 700, 1)));
+    let chosen = |face: &str| crate::win32::fontdlg::Choice { font: crate::win32::fontdlg::Font { face: face.into(), height: -21, weight: 700, italic: 255, ..Default::default() }, ..Default::default() };
+    assert_eq!(crate::win32::apps::ui::font_choice(Some(chosen("Tahoma"))), Some(("Tahoma".into(), 21, 700, true)));
+    assert_eq!(crate::win32::apps::ui::font_choice(Some(chosen(""))), None, "no face chosen");
+    assert_eq!(crate::win32::apps::ui::font_choice(None), None);
     // The status row can be hidden: the text takes its place.
     let height = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.height);
     let with_row = height(edit_of(&ctx, frame));
