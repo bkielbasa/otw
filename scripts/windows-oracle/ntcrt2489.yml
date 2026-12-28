@@ -1,0 +1,76 @@
+# What NTDLL answers for the C runtime functions it exports, and what
+# ucrtbase.dll, msvcp60.dll and msvcirt.dll share with another runtime
+# (ntcrt2489.c, #2489). Built x64 and x86, run on Server 2025 and 2022.
+name: ntcrt2489
+on:
+  push:
+    branches: [ci-2489]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT ntcrt2489.c /Febin/ntcrt2489-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT ntcrt2489.c /Febin/ntcrt2489-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($w in 'x86','x64') {
+            $exe = (Resolve-Path "bin\ntcrt2489-$w.exe").Path
+            foreach ($d in 'n','m','u','p') {
+              # A case may end the process: on from the next one.
+              $n = 0
+              foreach ($round in 0..99) {
+                $out = "out\$w-$d-calls-$('{0:d3}' -f $round).txt"
+                $p = Start-Process -FilePath $exe -ArgumentList 'calls', $d, $n -NoNewWindow -PassThru `
+                  -RedirectStandardOutput $out -RedirectStandardError "out\err.txt"
+                $handle = $p.Handle
+                if (-not $p.WaitForExit(60000)) { $p.Kill(); $p.WaitForExit() }
+                if (Select-String -Path $out -Pattern 'calls end' -Quiet) { break }
+                $at = [int](Get-Content next.txt)
+                Add-Content $out ("ended at {0} with {1:x8}" -f $at, $p.ExitCode)
+                $n = $at + 1
+              }
+            }
+            foreach ($d in 'n','m','u','p','i') {
+              foreach ($s in 'classes','x87','other') {
+                $out = "out\$w-$d-$s.txt"
+                $p = Start-Process -FilePath $exe -ArgumentList $s, $d -NoNewWindow -PassThru `
+                  -RedirectStandardOutput $out -RedirectStandardError "out\err.txt"
+                $handle = $p.Handle
+                if (-not $p.WaitForExit(60000)) { $p.Kill(); Add-Content $out 'timeout' }
+                else { Add-Content $out ("exit {0:x8}" -f $p.ExitCode) }
+              }
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ntcrt2489-${{ matrix.os }}
+          path: scripts/windows-oracle/out
