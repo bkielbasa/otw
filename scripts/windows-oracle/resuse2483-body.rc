@@ -2,10 +2,11 @@
 // defines the language (PRI, SUB) and its markers before including this:
 // MARK (the menu item's and the dialog control's id, the accelerator's
 // command), TEXT (the menu item's text, the dialog's caption, the string,
-// the RCDATA, the version's description), WIDE (the message), VER (the
-// file version), ICO, CUR and BMP (files resuse2483-build.ps1 writes: an
-// icon of the language's colour, a cursor of its hot spot, a bitmap of
-// its width).
+// the RCDATA, the version's description), VER (the file version), ICO,
+// CUR, BMP and MSG (files resuse2483-build.ps1 writes: an icon of the
+// language's colour, a cursor of its hot spot, a bitmap of its width, a
+// message table with the message 1, the language's marker and a line
+// break).
 LANGUAGE PRI, SUB
 
 1 MENU
@@ -40,13 +41,7 @@ BEGIN
 END
 
 #ifndef NOMSG
-// A message table with the one message 1: one block (ids 1 to 1, its
-// entries 16 bytes in), one entry of 16 bytes, Unicode.
-1 11
-BEGIN
-    1L, 1L, 1L, 16L,
-    16, 1, WIDE, 0, 0
-END
+1 MESSAGETABLE MSG
 #endif
 
 1 VERSIONINFO
@@ -71,7 +66,7 @@ END
 #undef MARK
 #undef VER
 #undef TEXT
-#undef WIDE
+#undef MSG
 #undef SFI
 #undef ICO
 #undef CUR

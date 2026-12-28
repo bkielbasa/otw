@@ -1,15 +1,18 @@
 # resuse2483's files, for one width:
 #   resuse2483-build.ps1 x86 X86
-# In bin\res2483\: an icon, a cursor and a bitmap per language (en, pl,
-# de, nn), written here: the icon 32 by 32 of one colour (en red, pl
-# green, de blue, nn white), the cursor with its hot spot at 1, 2, 3, 4,
-# the bitmap 1, 2, 3, 4 pixels wide.
+# In bin\res2483\: an icon, a cursor, a bitmap and a message table per
+# language (en, pl, de, nn), written here: the icon 32 by 32 of one
+# colour (en red, pl green, de blue, nn white), the cursor with its hot
+# spot at 1, 2, 3, 4, the bitmap 1, 2, 3, 4 pixels wide, the message 1
+# the language's two letters.
 # In bin\: seta2483-ARCH.dll, setb2483-ARCH.dll, setc2483-ARCH.dll
 # (resenum2450dll.c with resuse2483.rc's sets of languages), and
-# sata2483-ARCH.dll and satb2483-ARCH.dll, each the DLL with the
-# language-neutral half of the US English resources and with en-US\ and
-# pl-PL\NAME.dll.mui (split by resuse2483a.rcconfig and
-# resuse2483b.rcconfig). What the tools print is the caller's to keep; a
+# sata2483-ARCH.dll, satb2483-ARCH.dll and satc2483-ARCH.dll, each the
+# DLL with the language-neutral half of the US English resources and
+# with en-US\ and pl-PL\NAME.dll.mui (split by resuse2483a.rcconfig,
+# resuse2483b.rcconfig and resuse2483c.rcconfig; satc's main file is
+# sata's, so its version is in the main file and in the satellites). What
+# the tools print is the caller's to keep; a
 # step that fails leaves its file out and the probe says which files
 # there are.
 param([string]$arch, [string]$machine)
@@ -69,10 +72,28 @@ function Bitmap([string]$file, [int]$width) {
     Save $file $bytes
 }
 
+# A message table with the message 1, "$text" and a line break: one block
+# (ids 1 to 1, its entries 16 bytes in), one entry of 16 bytes, Unicode.
+function Message([string]$file, [string]$text) {
+    $bytes = New-Object byte[] 32
+    Put $bytes 0 1 4
+    Put $bytes 4 1 4
+    Put $bytes 8 1 4
+    Put $bytes 12 16 4
+    Put $bytes 16 16 2
+    Put $bytes 18 1 2
+    $bytes[20] = [byte][char]$text[0]
+    $bytes[22] = [byte][char]$text[1]
+    $bytes[24] = 13
+    $bytes[26] = 10
+    Save $file $bytes
+}
+
 $variant = 0
 foreach ($language in @(@('en', 0, 0, 255), @('pl', 0, 255, 0), @('de', 255, 0, 0), @('nn', 255, 255, 255))) {
     $variant++
     $short = $language[0]
+    Message "bin\res2483\$short.bin" $short
     Pointer "bin\res2483\$short.ico" 1 0 $language[1] $language[2] $language[3]
     Pointer "bin\res2483\$short.cur" 2 $variant $language[1] $language[2] $language[3]
     Bitmap "bin\res2483\$short.bmp" $variant
@@ -99,7 +120,7 @@ foreach ($set in @('A', 'B', 'C')) {
 }
 
 # The files with satellites.
-foreach ($pair in @('a', 'b')) {
+foreach ($pair in @('a', 'b', 'c')) {
     foreach ($language in @(@('en', 'ENGLISH'), @('pl', 'POLISH'))) {
         $short = $language[0]
         rc /nologo /d $language[1] /fm $parts\$pair-$short.mui.res /q resuse2483$pair.rcconfig /fo $parts\$pair-$short.ln.res resuse2483.rc
@@ -110,7 +131,10 @@ foreach ($pair in @('a', 'b')) {
         }
     }
     $name = "sat${pair}2483-$arch.dll"
-    cl /nologo /W3 /LD resenum2450dll.c $parts\$pair-en.ln.res /Fo$parts\ /Febin/$name /link /MANIFEST:NO
+    # (Pair c's main file is pair a's: the version in the main file and
+    # in the satellites.)
+    $main = if ($pair -eq 'c') { 'a' } else { $pair }
+    cl /nologo /W3 /LD resenum2450dll.c $parts\$main-en.ln.res /Fo$parts\ /Febin/$name /link /MANIFEST:NO
     "main ${pair}: $LASTEXITCODE"
     link /nologo /DLL /NOENTRY /MACHINE:$machine /OUT:bin\en-US\$name.mui $parts\$pair-en.mui.res
     "en-US satellite ${pair}: $LASTEXITCODE"

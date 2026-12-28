@@ -217,7 +217,8 @@ static void p_accel(HMODULE h, int id) {
         return;
     }
     memset(&entry, 0, sizeof entry);
-    printf(" accel=%d/0x%X", CopyAcceleratorTableW(table, &entry, 1), entry.cmd);
+    CopyAcceleratorTableW(table, &entry, 1);
+    printf(" accel=0x%X", entry.cmd);
 }
 
 static void p_bitmap(HMODULE h, int id, int image) {
@@ -370,7 +371,9 @@ static void p_version(const char *who, const wchar_t *file, DWORD flags) {
 
 // ── The files ────────────────────────────────────────────────────────
 
-static const wchar_t *const FILES[] = {L"seta", L"setb", L"setc", L"sata", L"satb"};
+// "alone" is sata with no satellite beside it, "plonly" sata with its
+// pl-PL satellite alone.
+static const wchar_t *const FILES[] = {L"seta", L"setb", L"setc", L"sata", L"satb", L"satc", L"alone", L"plonly"};
 static const wchar_t *const SATELLITES[] = {L"en-US", L"pl-PL"};
 
 // A copy of the file `name` and of its satellites in a folder `tag` of
@@ -378,16 +381,18 @@ static const wchar_t *const SATELLITES[] = {L"en-US", L"pl-PL"};
 static const wchar_t *fresh(const wchar_t *name, const wchar_t *tag) {
     static wchar_t to[MAX_PATH];
     wchar_t from[MAX_PATH], folder[MAX_PATH], sub[MAX_PATH];
+    int alone = !wcscmp(name, L"alone"), plonly = !wcscmp(name, L"plonly");
+    const wchar_t *source = alone || plonly ? L"sata" : name;
     unsigned i;
     swprintf(folder, MAX_PATH, L"%s\\%s", work, tag);
     CreateDirectoryW(folder, NULL);
-    swprintf(from, MAX_PATH, L"%s\\%s2483-%s.dll", here, name, ARCH);
+    swprintf(from, MAX_PATH, L"%s\\%s2483-%s.dll", here, source, ARCH);
     swprintf(to, MAX_PATH, L"%s\\%s2483-%s.dll", folder, name, ARCH);
     if (!CopyFileW(from, to, FALSE)) return NULL;
-    for (i = 0; i < COUNT(SATELLITES); i++) {
+    for (i = alone ? COUNT(SATELLITES) : plonly ? 1 : 0; i < COUNT(SATELLITES); i++) {
         swprintf(sub, MAX_PATH, L"%s\\%s", folder, SATELLITES[i]);
         CreateDirectoryW(sub, NULL);
-        swprintf(from, MAX_PATH, L"%s\\%s\\%s2483-%s.dll.mui", here, SATELLITES[i], name, ARCH);
+        swprintf(from, MAX_PATH, L"%s\\%s\\%s2483-%s.dll.mui", here, SATELLITES[i], source, ARCH);
         swprintf(sub, MAX_PATH, L"%s\\%s\\%s2483-%s.dll.mui", folder, SATELLITES[i], name, ARCH);
         CopyFileW(from, sub, FALSE);  // (None for a file without satellites.)
     }
@@ -425,7 +430,7 @@ static void types_of(const char *what, const wchar_t *file) {
 
 static void files_part(void) {
     unsigned i, j;
-    for (i = 0; i < COUNT(FILES); i++) {
+    for (i = 0; i < 6; i++) {
         wchar_t file[MAX_PATH];
         char what[64];
         swprintf(file, MAX_PATH, L"%s\\%s2483-%s.dll", here, FILES[i], ARCH);
