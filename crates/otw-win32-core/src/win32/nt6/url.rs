@@ -17,10 +17,10 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::file_url;
 use crate::win32::{unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
-const S_FALSE: u64 = 1;
 const E_POINTER: u64 = 0x8000_4003;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const E_FAIL: u64 = 0x8000_4005;
@@ -34,13 +34,16 @@ pub const URL_FILE_USE_PATHURL: u32 = 0x0001_0000;
 pub const URL_UNESCAPE_INPLACE: u32 = 0x0010_0000;
 pub const URL_DONT_UNESCAPE_EXTRA_INFO: u32 = 0x0200_0000;
 pub const URL_ESCAPE_SEGMENT_ONLY: u32 = 0x0000_2000;
+pub const URL_ESCAPE_AS_UTF8: u32 = 0x0004_0000;
+/// (The same bit, UrlUnescape's.)
+pub const URL_UNESCAPE_AS_UTF8: u32 = URL_ESCAPE_AS_UTF8;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PathIsURLW" | "PathRemoveBackslashW" => 1,
         "StrCmpW" | "StrCmpIW" | "StrChrW" | "StrChrIW" | "StrCmpLogicalW" => 2,
         "StrCmpNW" | "StrCmpNIW" | "StrRChrW" => 3,
-        "UrlCanonicalizeW" | "UrlUnescapeW" | "UrlEscapeW" | "PathCreateFromUrlW" | "UrlCreateFromPathW" => 4,
+        "UrlCanonicalizeW" | "UrlUnescapeW" | "UrlEscapeW" => 4,
         "UrlGetPartW" | "UrlCombineW" => 5,
         _ => return None,
     })
@@ -144,7 +147,7 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
         }
         "UrlUnescapeW" => {
             let url = text(memory, w(0));
-            let plain = unescape(&url, p(3) & URL_DONT_UNESCAPE_EXTRA_INFO != 0);
+            let plain = unescape(&url, p(3));
             if p(3) & URL_UNESCAPE_INPLACE != 0 {
                 let units: Vec<u16> = plain.encode_utf16().collect();
                 unicode::write_wide_at(memory, w(0), &units, true);
@@ -173,34 +176,17 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
                 }
             }
         }
-        // (url, out, &length, reserved): a file URL's path.
-        "PathCreateFromUrlW" => {
-            let url = text(memory, w(0));
-            match path_from_url(&url) {
-                Some(path) => deliver(memory, w(1), w(2), &path),
-                None => E_INVALIDARG,
-            }
-        }
-        // (path, out, &length, reserved): S_FALSE for something already a URL.
-        "UrlCreateFromPathW" => {
-            let path = text(memory, w(0));
-            if scheme(&path).is_some() {
-                let result = deliver(memory, w(1), w(2), &path);
-                return Some(if result == S_OK { S_FALSE } else { result });
-            }
-            deliver(memory, w(1), w(2), &canonicalize(&path, 0))
-        }
         _ => return None,
     })
 }
 
 /// A URL's scheme (`file` of `file:///C:/x`): letters, digits, `+`, `-`
-/// and `.` before a colon, at least two (one letter is a drive).
+/// and `.` before a colon, in any order, at least two (one letter is a
+/// drive).
 pub fn scheme(url: &str) -> Option<&str> {
     let colon = url.find(':')?;
     let scheme = &url[..colon];
     (scheme.len() >= 2
-        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
     .then_some(scheme)
 }
@@ -217,9 +203,10 @@ fn unsafe_char(c: char) -> bool {
 }
 
 /// `UrlEscape`: unsafe characters (only spaces with
-/// `URL_ESCAPE_SPACES_ONLY`; `%` too with `URL_ESCAPE_PERCENT`) as `%XX`
-/// of their UTF-8 bytes. The query and fragment are left as they are; a
-/// file URL's backslashes too.
+/// `URL_ESCAPE_SPACES_ONLY`; `%` too with `URL_ESCAPE_PERCENT`) as `%XX`:
+/// one for a character up to U+00FF, none for the rest, which stay as they
+/// are; their UTF-8 bytes with `URL_ESCAPE_AS_UTF8` (measured, #2435). The
+/// query and fragment are left as they are; a file URL's backslashes too.
 pub fn escape(url: &str, flags: u32) -> String {
     let file = scheme(url).is_some_and(|s| s.eq_ignore_ascii_case("file"));
     let mut out = String::with_capacity(url.len());
@@ -234,7 +221,12 @@ pub fn escape(url: &str, flags: u32) -> String {
             } else {
                 (unsafe_char(c) && !(file && c == '\\')) || (c == '%' && flags & URL_ESCAPE_PERCENT != 0) || (flags & URL_ESCAPE_SEGMENT_ONLY != 0 && c == '/')
             };
-        if escape {
+        if escape && flags & URL_ESCAPE_AS_UTF8 == 0 {
+            match u32::from(c) {
+                code @ ..=0xFF => out.push_str(&format!("%{code:02X}")),
+                _ => out.push(c),
+            }
+        } else if escape {
             let mut bytes = [0u8; 4];
             for byte in c.encode_utf8(&mut bytes).bytes() {
                 out.push_str(&format!("%{byte:02X}"));
@@ -246,9 +238,12 @@ pub fn escape(url: &str, flags: u32) -> String {
     out
 }
 
-/// `UrlUnescape`: `%XX` sequences as the bytes they stand for (UTF-8);
-/// with `keep_extra`, not in the query and fragment.
-pub fn unescape(url: &str, keep_extra: bool) -> String {
+/// `UrlUnescape`: each `%XX` as the character it is the number of (`%E9` is
+/// é, `%C3%A9` two characters), or, with `URL_UNESCAPE_AS_UTF8`, as bytes
+/// of UTF-8 (measured, #2435); with `URL_DONT_UNESCAPE_EXTRA_INFO`, not in
+/// the query and fragment.
+pub fn unescape(url: &str, flags: u32) -> String {
+    let keep_extra = flags & URL_DONT_UNESCAPE_EXTRA_INFO != 0;
     let bytes = url.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -260,7 +255,12 @@ pub fn unescape(url: &str, keep_extra: bool) -> String {
         }
         if b == b'%' && !(keep_extra && extra) && at + 2 < bytes.len() && bytes[at + 1].is_ascii_hexdigit() && bytes[at + 2].is_ascii_hexdigit() {
             let hex = core::str::from_utf8(&bytes[at + 1..at + 3]).unwrap_or("00");
-            out.push(u8::from_str_radix(hex, 16).unwrap_or(0));
+            let value = u8::from_str_radix(hex, 16).unwrap_or(0);
+            if flags & URL_UNESCAPE_AS_UTF8 != 0 {
+                out.push(value);
+            } else {
+                out.extend_from_slice(char::from(value).encode_utf8(&mut [0; 4]).as_bytes());
+            }
             at += 3;
         } else {
             out.push(b);
@@ -321,18 +321,20 @@ fn path_start(url: &str) -> usize {
     }
 }
 
-/// `UrlCanonicalize`.
+/// `UrlCanonicalize`. A path comes out escaped; a URL's characters are
+/// escaped only when a flag says so (measured, #2435).
 pub fn canonicalize(url: &str, flags: u32) -> String {
     let url = url.trim();
+    let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
     let mut canonical = if is_dos_path(url) {
         // A path: a file URL of it.
         if flags & URL_FILE_USE_PATHURL != 0 {
             format!("file://{url}")
-        } else if let Some(unc) = url.strip_prefix("\\\\") {
-            format!("file://{}", unc.replace('\\', "/"))
         } else {
-            format!("file:///{}", url.replace('\\', "/"))
+            String::from_utf16_lossy(&file_url::url_from_path(&units(url), true))
         }
+    } else if let Some(path) = file_url::path_from_url(&units(url)).filter(|_| flags & URL_FILE_USE_PATHURL != 0) {
+        format!("file://{}", String::from_utf16_lossy(&path))
     } else if let Some(scheme) = scheme(url) {
         let rest = &url[scheme.len()..];
         let mut text = format!("{}{rest}", scheme.to_ascii_lowercase());
@@ -356,13 +358,14 @@ pub fn canonicalize(url: &str, flags: u32) -> String {
     if flags & URL_DONT_SIMPLIFY == 0 && scheme(&canonical).is_some() && !canonical.contains('\\') {
         canonical = simplify(&canonical, path_start(&canonical));
     }
+    // (UTF-8 and `%` escaped are UrlEscape's alone.)
+    let flags = flags & !(URL_UNESCAPE_AS_UTF8 | URL_ESCAPE_PERCENT);
     if flags & URL_UNESCAPE != 0 {
-        unescape(&canonical, flags & URL_DONT_UNESCAPE_EXTRA_INFO != 0)
-    } else if flags & (URL_ESCAPE_SPACES_ONLY | URL_ESCAPE_UNSAFE | URL_ESCAPE_PERCENT) != 0 {
+        unescape(&canonical, flags)
+    } else if flags & (URL_ESCAPE_SPACES_ONLY | URL_ESCAPE_UNSAFE) != 0 {
         escape(&canonical, flags)
     } else {
-        // Spaces and unsafe characters are escaped by default.
-        escape(&canonical, 0)
+        canonical
     }
 }
 
@@ -416,31 +419,6 @@ pub fn get_part(url: &str, part: u32) -> Option<String> {
         5 => port.map(str::to_owned),
         _ => None,
     }
-}
-
-/// `PathCreateFromUrl`: a file URL's path (`file:///C:/a%20b` is
-/// `C:\a b`, `file://server/share` is `\\server\share`).
-pub fn path_from_url(url: &str) -> Option<String> {
-    let scheme = scheme(url)?;
-    if !scheme.eq_ignore_ascii_case("file") {
-        return None;
-    }
-    let rest = unescape(&url[scheme.len() + 1..], false);
-    let rest = rest.replace('/', "\\");
-    let trimmed = rest.trim_start_matches('\\');
-    let b = trimmed.as_bytes();
-    if b.len() >= 2 && b[0].is_ascii_alphabetic() && matches!(b[1], b':' | b'|') {
-        let mut path = trimmed.to_owned();
-        path.replace_range(1..2, ":");
-        return Some(path);
-    }
-    if let Some(unc) = rest.strip_prefix("\\\\") {
-        if unc.to_ascii_lowercase().starts_with("localhost\\") {
-            return Some(unc["localhost\\".len()..].to_owned());
-        }
-        return Some(format!("\\\\{unc}"));
-    }
-    Some(rest)
 }
 
 #[cfg(test)]
@@ -514,13 +492,16 @@ mod tests {
         assert_eq!(combine("file:///C:/apps/", "D:\\x.dll", 0), "file:///D:/x.dll");
     }
 
+    /// A .NET program in a folder of any name finds its files: clr.dll's
+    /// loader makes the URL and turns it back into the path.
     #[test]
-    fn file_urls_turn_back_into_paths() {
-        assert_eq!(path_from_url("file:///C:/Program%20Files/App/a.dll").as_deref(), Some("C:\\Program Files\\App\\a.dll"));
-        assert_eq!(path_from_url("file://C:\\apps\\a.dll").as_deref(), Some("C:\\apps\\a.dll"));
-        assert_eq!(path_from_url("file:///C|/apps/a.dll").as_deref(), Some("C:\\apps\\a.dll"));
-        assert_eq!(path_from_url("file://server/share/a.dll").as_deref(), Some("\\\\server\\share\\a.dll"));
-        assert_eq!(path_from_url("http://h/a"), None);
+    fn a_path_made_a_url_comes_back() {
+        for path in ["C:\\Program Files\\App\\a.dll", "C:\\caf\u{E9} \u{17B}\u{F3}\u{142}w\\100%41 & [x].dll", "\\\\server\\share\\\u{E9} \u{1F600}.dll"] {
+            for flags in [0, URL_FILE_USE_PATHURL, URL_ESCAPE_UNSAFE] {
+                let url: Vec<u16> = canonicalize(&canonicalize(path, 0), flags).encode_utf16().collect();
+                assert_eq!(String::from_utf16(&file_url::path_from_url(&url).unwrap()).unwrap(), if flags == URL_FILE_USE_PATHURL { path.replace("%41", "A") } else { path.to_string() }, "{flags:#x}");
+            }
+        }
     }
 
     /// A 32-bit caller reaches the same code (#444: the 32-bit clr.dll
@@ -571,9 +552,9 @@ mod tests {
     fn escapes_and_strings() {
         assert_eq!(escape("file:///C:/a b/c%d", 0), "file:///C:/a%20b/c%d");
         assert_eq!(escape("file:///C:/a b/c%d", URL_ESCAPE_PERCENT), "file:///C:/a%20b/c%25d");
-        assert_eq!(unescape("a%20b%2fc?x=%20", true), "a b/c?x=%20");
-        assert_eq!(unescape("a%20b%2fc?x=%20", false), "a b/c?x= ");
-        assert_eq!(unescape("100%", false), "100%");
+        assert_eq!(unescape("a%20b%2fc?x=%20", URL_DONT_UNESCAPE_EXTRA_INFO), "a b/c?x=%20");
+        assert_eq!(unescape("a%20b%2fc?x=%20", 0), "a b/c?x= ");
+        assert_eq!(unescape("100%", 0), "100%");
         assert!(scheme("C:\\x").is_none());
         assert_eq!(scheme("file:///C:/x"), Some("file"));
     }

@@ -36,19 +36,8 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
     })
 }
 
-/// The scheme of a URL (`file` of `file:///C:/x`): letters, digits, `+`,
-/// `-` and `.` before a colon, at least two of them (one letter and a
-/// colon is a drive).
-fn scheme(url: &str) -> Option<&str> {
-    let colon = url.find(':')?;
-    let scheme = &url[..colon];
-    (scheme.len() >= 2
-        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-    .then_some(scheme)
-}
-
-/// `UrlIs`: whether `url` is of the kind `URLIS_*` asks about.
+/// `UrlIs`: whether `url` is of the kind `URLIS_*` asks about (measured,
+/// testdata/fileurl2435-windows.txt, #2435).
 pub fn url_is(url: &str, kind: u32) -> bool {
     const URLIS_URL: u32 = 0;
     const URLIS_OPAQUE: u32 = 1;
@@ -57,18 +46,34 @@ pub fn url_is(url: &str, kind: u32) -> bool {
     const URLIS_APPLIABLE: u32 = 4;
     const URLIS_DIRECTORY: u32 = 5;
     const URLIS_HASQUERY: u32 = 6;
-    let scheme = scheme(url).map(str::to_ascii_lowercase);
+    let Some(scheme) = super::url::scheme(url) else { return false };
+    let rest = &url[scheme.len() + 1..];
+    let scheme = scheme.to_ascii_lowercase();
+    let scheme = scheme.as_str();
+    // Schemes whose rest is no hierarchy of paths.
+    let opaque = matches!(scheme, "mailto" | "javascript" | "vbscript" | "about" | "shell" | "knownfolder");
     match kind {
-        URLIS_URL => scheme.is_some(),
-        // Schemes whose rest is no hierarchy of paths.
-        URLIS_OPAQUE => scheme.is_some_and(|s| matches!(s.as_str(), "mailto" | "news" | "javascript" | "vbscript" | "about" | "shell")),
-        URLIS_NOHISTORY => scheme.is_some_and(|s| matches!(s.as_str(), "about" | "javascript" | "vbscript" | "mailto" | "shell")),
-        URLIS_FILEURL => scheme.as_deref() == Some("file"),
-        URLIS_APPLIABLE => scheme.is_some(),
-        URLIS_DIRECTORY => scheme.is_some() && url.ends_with('/'),
-        URLIS_HASQUERY => scheme.is_some() && url.contains('?'),
+        URLIS_URL => true,
+        URLIS_OPAQUE => opaque,
+        URLIS_NOHISTORY => matches!(scheme, "about" | "javascript" | "vbscript" | "res" | "mk"),
+        URLIS_FILEURL => scheme == "file",
+        // (No text it was asked of, `www.example.com` neither.)
+        URLIS_APPLIABLE => false,
+        URLIS_DIRECTORY if scheme == "file" => super::file_url::names_folder(&url.encode_utf16().collect::<Vec<u16>>()),
+        URLIS_DIRECTORY => names_folder(scheme, if opaque { rest } else { &rest[..rest.find(['?', '#']).unwrap_or(rest.len())] }),
+        // (An empty one is none.)
+        URLIS_HASQUERY => !opaque && rest.split_once('?').is_some_and(|(_, query)| !query.is_empty() && !query.starts_with('#')),
         _ => false,
     }
+}
+
+/// Whether `rest`, a URL's after its scheme and without query and
+/// fragment, names a folder: nothing, a server alone, or a path from the
+/// root that ends in a slash.
+fn names_folder(scheme: &str, rest: &str) -> bool {
+    let slash = ['/', '\\'];
+    let path = if scheme == "mk" { rest.strip_prefix('@') } else { rest.strip_prefix("//") };
+    rest.is_empty() || path.is_some_and(|path| !path.contains(slash)) || ((scheme == "mk" || rest.starts_with(slash)) && rest.ends_with(slash))
 }
 
 #[cfg(test)]

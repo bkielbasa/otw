@@ -1,0 +1,450 @@
+# Measured by OTW's own probe scripts/windows-oracle/fileurl2435.c (#2435), GitHub Actions run 51948826371, Windows Server 2025 and 2022, 32-bit and 64-bit builds (all four the same but for folder windows' titles). A selection, condensed; \uXXXX is one UTF-16 unit.
+# url "URL" -> PathCreateFromUrlW's path (S_OK), or "invalid" (E_INVALIDARG) | the URLIS_ kinds 0 to 7 UrlIsW is true for, as bits (hex). The A functions: the same in code page 1252. PathIsURL is kind 0's answer on every line.
+# path "PATH" -> UrlCreateFromPathW's URL (S_OK), or "as given" (S_FALSE). The A function: the same where 1252 has the path's characters.
+# run VERB "FILE" [in "LPDIRECTORY"] -> hInstApp and the last error of ShellExecuteA and W and of ShellExecuteExA and W with SEE_MASK_FLAG_NO_UI, or 42 and the command line started, the folder window's title, "picker" (OpenWith.exe) or "browser" and the file in its command line. ShellExecuteExW without the flag: the same with a box titled with the file as given, and 1223 as the last error, where the others fail.
+# The current folder is C:\r35w, in it: a.r35ok, sp ace+b.r35ok, c%41.r35ok, cA.r35ok, d#e.r35ok, \u00E9.r35ok, \u017C.r35ok, a.r35none, a.r35gone, g.html, g h.html, noext, r35ok.exe, semi;x=1&y.r35ok and the folders r35dir (in.r35ok in it) and r35 dir. .r35ok: open "%1", edit and print; .r35gone: open with a program that is not there; .r35none: no class.
+== slashes, drives, servers
+url "file:///C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file://localhost/C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file://LOCALHOST/C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:/C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file://C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:////C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file://///C:/r35w/a.r35ok" -> "\\C:\r35w\a.r35ok" | 09
+url "file://////C:/a" -> "\\C:\a" | 09
+url "file:///////C:/a" -> "C:\a" | 09
+url "file:////////C:/a" -> "C:\a" | 09
+url "FILE:///C:/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:///C|/r35w/a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:////C|/a" -> "C:\a" | 09
+url "file:///C%3A/r35w/a.r35ok" -> "\C:\r35w\a.r35ok" | 09
+url "file://C:\r35w\a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:\\\C:\r35w\a.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:\/C:/a" -> "C:\a" | 09
+url "file:\C:/a" -> "C:\a" | 09
+url "file:///C:\a/b\c" -> "C:\a\b\c" | 09
+url "file:///C:/r35w%2Fa.r35ok" -> "C:\r35w/a.r35ok" | 09
+url "file:///C:/r35w%5Ca.r35ok" -> "C:\r35w\a.r35ok" | 09
+url "file:///C:/r35w/r35dir/../a.r35ok" -> "C:\r35w\r35dir\..\a.r35ok" | 09
+url "file:///C:/r35w//a.r35ok" -> "C:\r35w\\a.r35ok" | 09
+url "file:///C:/r35w/" -> "C:\r35w\" | 29
+url "file:///C:/" -> "C:\" | 29
+url "file:///C:" -> "C:" | 09
+url "file://C:" -> "C:" | 09
+url "file:///C|" -> "C:" | 09
+url "file:///C|a" -> "C:a" | 09
+url "file:///C:a.txt" -> "C:a.txt" | 09
+url "file:///c:/Lower" -> "c:\Lower" | 09
+url "file:///C" -> "\C" | 09
+url "file:///1:/a" -> "\1:\a" | 09
+url "file://1:/a" -> "\\1:\a" | 09
+url "file:///\u00E9:/a" -> "\u00E9:\a" | 09
+url "file:///CD:/a" -> "\CD:\a" | 09
+url "file:" -> "" | 29
+url "file:/" -> "" | 29
+url "file://" -> "" | 29
+url "file:///" -> "" | 29
+url "file:////" -> "" | 29
+url "file://////" -> "" | 29
+url "file:a.r35ok" -> "a.r35ok" | 09
+url "file:./a.r35ok" -> ".\a.r35ok" | 09
+url "file:..\a" -> "..\a" | 09
+url "file:a/" -> "a\" | 29
+url "file:/a/b" -> "\a\b" | 09
+url "file:///a/b" -> "\a\b" | 09
+url "file://server/share/a%20b" -> "\\server\share\a b" | 09
+url "file://server" -> "\\server" | 29
+url "file://server/" -> "\\server" | 29
+url "file:////server" -> "\\server" | 29
+url "file:////server/" -> "\\server" | 29
+url "file:////server/share/a" -> "\\server\share\a" | 09
+url "file://///server/share/a" -> "\\server\share\a" | 09
+url "file://////server/a" -> "\\server\a" | 09
+url "file:///////server/a" -> "\server\a" | 09
+url "file:////////server/a" -> "\server\a" | 09
+url "file:///server/" -> "\server\" | 29
+url "file:/server/share/a" -> "\server\share\a" | 09
+url "file:\\server\share\a" -> "\\server\share\a" | 09
+url "file://server//a" -> "\\server\\a" | 09
+url "file://server/C:/a" -> "\\serverC:\a" | 09
+url "file://server/C|/a" -> "\\serverC|\a" | 09
+url "file://serv%65r/a" -> "\\server\a" | 09
+url "file://user@server/a" -> "\\user@server\a" | 09
+url "file://server:80/a" -> "\\server:80\a" | 09
+url "file://./a" -> "\\.\a" | 09
+url "file://%3F/C:/a" -> "\\?C:\a" | 09
+url "file://localhost" -> "" | 29
+url "file://localhost/" -> "" | 29
+url "file://localhost/c$/a" -> "\c$\a" | 09
+url "file://localhost//a" -> "\a" | 09
+url "file://localhost//server/a" -> "\server\a" | 09
+url "file://localhost//C:/a" -> "C:\a" | 09
+url "file://localhost/C|/a" -> "C:\a" | 09
+url "file://localhostx/a" -> "\\localhostx\a" | 09
+url "file://localhost:80/a" -> "\\localhost:80\a" | 09
+url "file://%6Cocalhost/C:/a" -> "\\localhostC:\a" | 09
+url "file:localhost/a" -> "localhost\a" | 09
+url "file:///localhost/C:/a" -> "\localhost\C:\a" | 09
+url "file:////localhost/C:/a" -> "C:\a" | 09
+url "file://///localhost/C:/a" -> "C:\a" | 09
+url "file:///////localhost/a" -> "\localhost\a" | 09
+== escapes
+url "file:///C:/r35w/sp%20ace%2Bb.r35ok" -> "C:\r35w\sp ace+b.r35ok" | 09
+url "file:///C:/r35w/sp ace+b.r35ok" -> "C:\r35w\sp ace+b.r35ok" | 09
+url "file:///C:/r35w/c%2541.r35ok" -> "C:\r35w\c%41.r35ok" | 09
+url "file:///C:/%25%32%30" -> "C:\%20" | 09
+url "file:///C:/r35w/a.r35ok%" -> "C:\r35w\a.r35ok%" | 09
+url "file:///C:/r35w/a.r35ok%2" -> "C:\r35w\a.r35ok%2" | 09
+url "file:///C:/r35w/a.r35ok%zz" -> "C:\r35w\a.r35ok%zz" | 09
+url "file:///C:/r35w/a.r35ok%00b" -> invalid | 09
+url "file:///C:/a?%00" -> "C:\a" | 49
+url "file:///C:/g.html#%00" -> "C:\g.html" | 09
+url "file:///C:/r35w/%C3%A9.r35ok" -> "C:\r35w\\u00C3\u00A9.r35ok" | 09
+url "file:///C:/r35w/\u00E9.r35ok" -> "C:\r35w\\u00E9.r35ok" | 09
+url "file:///C:/r35w/%E9.r35ok" -> "C:\r35w\\u00E9.r35ok" | 09
+url "file:///C:/r35w/%C5%BC.r35ok" -> "C:\r35w\\u00C5\u00BC.r35ok" | 09
+url "file:///C:/r35w/\u017C.r35ok" -> "C:\r35w\\u017C.r35ok" | 09
+url "file:///C:/a%80b" -> "C:\a\u0080b" | 09
+url "file:///C:/a%0Ab" -> "C:\a\u000Ab" | 09
+== queries and fragments
+url "file:///C:/r35w/a.r35ok?q=1" -> "C:\r35w\a.r35ok" | 49
+url "file:///C:/r35w/a.r35ok#part" -> "C:\r35w\a.r35ok#part" | 09
+url "file:///C:/r35w/a.r35ok?q=1#part" -> "C:\r35w\a.r35ok" | 49
+url "file:///C:/r35w/a.r35ok#part?q" -> "C:\r35w\a.r35ok#part" | 49
+url "file:///C:/r35w/a.r35ok?" -> "C:\r35w\a.r35ok" | 09
+url "file:///C:/r35w/a.r35ok#" -> "C:\r35w\a.r35ok#" | 09
+url "file:///C:/r35w/a.r35ok%3Fq=1" -> "C:\r35w\a.r35ok?q=1" | 09
+url "file:///C:/r35w/sp%20ace%2Bb.r35ok#a%20b" -> "C:\r35w\sp ace+b.r35ok#a b" | 09
+url "file:///C:/r35w/g.html#part" -> "C:\r35w\g.html" | 09
+url "file:///C:/r35w/g.html?q=1#pa%20rt" -> "C:\r35w\g.html" | 49
+url "file:///C:/g.htm#p" -> "C:\g.htm" | 09
+url "file:///C:/g.HTML#p" -> "C:\g.HTML" | 09
+url "file:///C:/g.xml#p" -> "C:\g.xml" | 09
+url "file:///C:/g.pdf#p" -> "C:\g.pdf" | 09
+url "file:///C:/g.hta#p" -> "C:\g.hta" | 09
+url "file:///C:/g.xhtml#p" -> "C:\g.xhtml#p" | 09
+url "file:///C:/g.shtml#p" -> "C:\g.shtml#p" | 09
+url "file:///C:/g.mht#p" -> "C:\g.mht#p" | 09
+url "file:///C:/g.svg#p" -> "C:\g.svg#p" | 09
+url "file:///C:/g.txt#p" -> "C:\g.txt#p" | 09
+url "file:///C:/g.chm#p" -> "C:\g.chm#p" | 09
+url "file:///C:/g.html#p?q" -> "C:\g.html" | 49
+url "file:///C:/g.html#p/r" -> "C:\g.html" | 09
+url "file:///C:/x#y/g.html#p" -> "C:\x#y/g.html" | 09
+url "file:///C:/x#g.html" -> "C:\x#g.html" | 09
+url "file:///C:/x#g.html#p" -> "C:\x#g.html" | 09
+url "file:///C:/g%2Ehtml#p" -> "C:\g.html#p" | 09
+url "file:///C:/g.html/#p" -> "C:\g.html\#p" | 09
+url "file:///C:/.html#p" -> "C:\.html" | 09
+url "file:///C:/x#y\z" -> "C:\x#y/z" | 09
+url "file:///C:/a#x/" -> "C:\a#x/" | 29
+url "file://a#b/c" -> "\\a#b/c" | 09
+url "file://g.htm#p" -> "\\g.htm" | 29
+url "file://server?x" -> "\\server" | 69
+url "file://server#x" -> "\\server#x" | 29
+url "file://localhost?x" -> "" | 69
+url "file://localhost#x" -> "\\localhost#x" | 29
+url "file:?x" -> "" | 69
+url "file:#x" -> "#x" | 09
+url "file:///#x" -> "\#x" | 09
+url "file://#x" -> "\\#x" | 29
+url "file:///C:#x" -> "C:#x" | 09
+url "file:///?/C:/a" -> "" | 69
+== other URLs, and none
+url "C:/r35w/g.html#part" -> invalid | 00
+url "" -> invalid | 00
+url "\\server\a" -> invalid | 00
+url "www.example.com" -> invalid | 00
+url "//h/a" -> invalid | 00
+url " file:///C:/a" -> invalid | 00
+url "file:///C:/a " -> "C:\a " | 09
+url "URL:file:///C:/a" -> invalid | 01
+url "url:" -> invalid | 21
+url "fi le:///C:/a" -> invalid | 00
+url "x:y" -> invalid | 00
+url "xy:z" -> invalid | 01
+url "a.b:c" -> invalid | 01
+url "1a:b" -> invalid | 01
+url "+a:b" -> invalid | 01
+url "a_b:c" -> invalid | 00
+url ":a" -> invalid | 00
+url "http" -> invalid | 00
+url "http:" -> invalid | 21
+url "http:a/" -> invalid | 01
+url "http:/" -> invalid | 21
+url "http://h/a.txt" -> invalid | 01
+url "http://h" -> invalid | 21
+url "http://h\" -> invalid | 21
+url "http://h#x" -> invalid | 21
+url "http://h/a/#x" -> invalid | 21
+url "http://h/a#b?q" -> invalid | 41
+url "http://h/a?#x" -> invalid | 01
+url "http://h/a#x/" -> invalid | 01
+url "http://h?q" -> invalid | 61
+url "mailto:" -> invalid | 23
+url "mailto:a/" -> invalid | 03
+url "mailto:a?b" -> invalid | 03
+url "MAILTO:x" -> invalid | 03
+url "shell:startup" -> invalid | 03
+url "knownfolder:x" -> invalid | 03
+url "about:blank" -> invalid | 07
+url "about:" -> invalid | 27
+url "javascript:a?b" -> invalid | 07
+url "vbscript:x" -> invalid | 07
+url "news:x" -> invalid | 01
+url "res://x/y" -> invalid | 05
+url "res://x/y/" -> invalid | 25
+url "res://x/y?z" -> invalid | 45
+url "mk:@x" -> invalid | 25
+url "mk:@x/a" -> invalid | 05
+url "mk:@x/a/" -> invalid | 25
+url "mk:x" -> invalid | 05
+url "ldap://x" -> invalid | 21
+url "r35none:" -> invalid | 21
+url "r35none:?x" -> invalid | 61
+url "r35none:a/?x" -> invalid | 41
+== paths
+path "C:\r35w\a.r35ok" -> "file:///C:/r35w/a.r35ok"
+path "C:\sp ace+b.txt" -> "file:///C:/sp%20ace+b.txt"
+path "C:\c%41.txt" -> "file:///C:/c%2541.txt"
+path "C:\d#e?f.txt" -> "file:///C:/d%23e%3Ff.txt"
+path "C:\a;b=c&d@e$f,g!h'i(j)k~l_m-n.txt" -> "file:///C:/a;b=c%26d@e$f,g!h'i(j)k~l_m-n.txt"
+path "C:\q[r]s{t}u^v`w.txt" -> "file:///C:/q%5Br%5Ds%7Bt%7Du%5Ev%60w.txt"
+path "C:\a"b<c>d|e*f.txt" -> "file:///C:/a%22b%3Cc%3Ed%7Ce*f.txt"
+path "C:\\u00E9\u017C.txt" -> "file:///C:/%E9\u017C.txt"
+path "C:\\uD83D\uDE00.txt" -> "file:///C:/\uD83D\uDE00.txt"
+path "C:\\u00FF\u0080" -> "file:///C:/%FF%80"
+path "C:/a/b.txt" -> "file:///C:/a/b.txt"
+path "C:\a\" -> "file:///C:/a/"
+path "C:\" -> "file:///C:/"
+path "C:" -> "file:///C:"
+path "C:a.txt" -> "file:///C:a.txt"
+path "x:y" -> "file:///x:y"
+path "1:\a" -> "file:1:/a"
+path "\u00E9:\a" -> "file:///%E9:/a"
+path "C|\a.txt" -> "file:///C%7C/a.txt"
+path "C:\a\\b.txt" -> "file:///C:/a//b.txt"
+path "C:\a\..\b.txt" -> "file:///C:/a/../b.txt"
+path "C:\." -> "file:///C:/./"
+path "C:\.." -> "file:///C:/../"
+path "C:\a\.\" -> "file:///C:/a/./"
+path "C:." -> "file:///C:."
+path "a\.." -> "file:a/../"
+path "." -> "file:./"
+path "..\a" -> "file:../a"
+path "a b\c.txt" -> "file:a%20b/c.txt"
+path "\a.txt" -> "file:///a.txt"
+path "/a.txt" -> "file:///a.txt"
+path "" -> "file:"
+path "\" -> "file:///"
+path "\\" -> "file:///"
+path "\." -> "file:///./"
+path "\\server\share\a b.txt" -> "file://server/share/a%20b.txt"
+path "\\server" -> "file://server/"
+path "\\server\" -> "file://server/"
+path "\\server\\share" -> "file://server//share"
+path "\\\server\a" -> "file:///server/a"
+path "\\\\server\a" -> "file://server/a"
+path "\\\\\server\a" -> "file://server/a"
+path "\\s\." -> "file://s/./"
+path "\\." -> "file://./"
+path "\\s\C:\a" -> "file://s/C:/a"
+path "\\C:\a" -> "file:///C:/a"
+path "\\C:" -> "file:///C:"
+path "\C:\a" -> "file:///C:/a"
+path "\\\C:\a" -> "file:///C:/a"
+path "\\?\C:\a.txt" -> "file://%3F/C:/a.txt"
+path "\\localhost" -> "file:///"
+path "\\localhost\" -> "file:///"
+path "\\localhost\c$\a" -> "file:///c$/a"
+path "\\LocalHost\C:\a" -> "file:///C:/a"
+path "\\localhostx\a" -> "file://localhostx/a"
+path "  C:\a  b  " -> "file:///C:/a%20%20b"
+path "\u0009C:\a\u0009" -> "file:///C:/a"
+path "\u0001a\u0001" -> "file:a"
+path "a\u000D\u000A\u0009b" -> "file:ab"
+path " file:///C:/a" -> "file:file:///C:/a"
+path "ab c:d" -> "file:ab%20c:d"
+path "file:///C:/a b" -> as given
+path "http://h/a b" -> as given
+path "xy:z" -> as given
+path "C:\g.html#a b\c" -> "file:///C:/g.html#a b\c"
+path "g.htm#p" -> "file:g.htm#p"
+path "C:\g.html\#p" -> "file:///C:/g.html/%23p"
+path "C:\a#b.html" -> "file:///C:/a%23b.html"
+path "C:\x#g.html#p" -> "file:///C:/x%23g.html#p"
+path "C:\g.txt#p" -> "file:///C:/g.txt%23p"
+path "C:\a?b#c?d#e f" -> "file:///C:/a%3Fb#c?d#e f"
+path "C:\a?b c/d\e" -> "file:///C:/a%3Fb%20c/d/e"
+path "C:\a#b?c#d" -> "file:///C:/a%23b%3Fc%23d"
+path "C:\g.html#a?b" -> "file:///C:/g.html#a?b"
+path "\\s\h?x#y" -> "file://s/h%3Fx#y"
+== the characters 1 to 17F between "C:\a" and "b": UrlCreateFromPathW escapes these, drops 9, A and D, and gives / for 5C
+escaped 1-8 B-C E-20 22-23 25-26 3C 3E-3F 5B 5D-5E 60 7B-7D 7F-FF
+== others (flags; UrlEscape and UrlUnescape take 40000 for UTF-8)
+UrlCanonicalizeW 0 "C:\\u00E9 \u017C\u20AC%.txt" -> "file:///C:/%E9%20\u017C\u20AC%25.txt"
+UrlCanonicalizeW 20000000 "C:\\u00E9 \u017C\u20AC%.txt" -> "file:///C:/%E9%20\u017C\u20AC%25.txt"
+UrlCanonicalizeW 4000000 "C:\\u00E9 \u017C\u20AC%.txt" -> "file:///C:/%E9%20\u017C\u20AC%25.txt"
+UrlCanonicalizeW 10000000 "C:\\u00E9 \u017C\u20AC%.txt" -> "file:///C:/\u00E9 \u017C\u20AC%.txt"
+UrlCanonicalizeW 10000 "C:\\u00E9 \u017C\u20AC%.txt" -> "file://C:\\u00E9 \u017C\u20AC%.txt"
+UrlCanonicalizeW 1000 "C:\\u00E9 \u017C\u20AC%.txt" -> "file:///C:/%E9%20\u017C\u20AC%25.txt"
+UrlCanonicalizeW 40000 "C:\\u00E9 \u017C\u20AC%.txt" -> "file:///C:/%E9%20\u017C\u20AC%25.txt"
+UrlCanonicalizeW 0 "C:\a#b?c%41&[d].txt" -> "file:///C:/a%23b?c%2541%26%5Bd%5D.txt"
+UrlCanonicalizeW 0 "C:\g.html#p" -> "file:///C:/g.html#p"
+UrlCanonicalizeW 0 "file:///C:/\u00E9 \u017C\u20AC%.txt" -> "file:///C:/\u00E9 \u017C\u20AC%.txt"
+UrlCanonicalizeW 20000000 "file:///C:/\u00E9 \u017C\u20AC%.txt" -> "file:///C:/%E9%20\u017C\u20AC%.txt"
+UrlCanonicalizeW 4000000 "file:///C:/\u00E9 \u017C\u20AC%.txt" -> "file:///C:/\u00E9%20\u017C\u20AC%.txt"
+UrlCanonicalizeW 10000 "file:///C:/\u00E9 \u017C\u20AC%.txt" -> "file://C:\\u00E9 \u017C\u20AC%.txt"
+UrlCanonicalizeW 1000 "file:///C:/\u00E9 \u017C\u20AC%.txt" -> "file:///C:/\u00E9 \u017C\u20AC%.txt"
+UrlCanonicalizeW 40000 "http://h/\u00E9 \u017C\u20AC%.txt" -> "http://h/\u00E9 \u017C\u20AC%.txt"
+UrlCanonicalizeW 0 "http://h/%C3%A9%E9%20%C5%BC" -> "http://h/%C3%A9%E9%20%C5%BC"
+UrlCanonicalizeW 10000000 "http://h/%C3%A9%E9%20%C5%BC" -> "http://h/\u00C3\u00A9\u00E9 \u00C5\u00BC"
+UrlCanonicalizeW 10000 "file:///C:/%C3%A9%E9%20%C5%BC" -> "file://C:\\u00C3\u00A9\u00E9 \u00C5\u00BC"
+UrlEscapeW 0 "C:\\u00E9 \u017C\u20AC%.txt" -> "C:%5C%E9%20\u017C\u20AC%.txt"
+UrlEscapeW 4000000 "C:\\u00E9 \u017C\u20AC%.txt" -> "C:\\u00E9%20\u017C\u20AC%.txt"
+UrlEscapeW 1000 "http://h/\u00E9 \u017C\u20AC%.txt" -> "http://h/%E9%20\u017C\u20AC%25.txt"
+UrlEscapeW 40000 "http://h/\u00E9 \u017C\u20AC%.txt" -> "http://h/%C3%A9%20%C5%BC%E2%82%AC%.txt"
+UrlEscapeW 0 "file:///C:/\u00E9 \u017C\u20AC%.txt" -> "file:///C:/%E9%20\u017C\u20AC%.txt"
+UrlEscapeW 1000 "http://h/%C3%A9%E9%20%C5%BC" -> "http://h/%25C3%25A9%25E9%2520%25C5%25BC"
+UrlUnescapeW 0 "file:///C:/%C3%A9%E9%20%C5%BC" -> "file:///C:/\u00C3\u00A9\u00E9 \u00C5\u00BC"
+UrlUnescapeW 40000 "file:///C:/%C3%A9%E9%20%C5%BC" -> "file:///C:/\u00E9\uFFFD \u017C"
+== the buffer: ROOM and what is there after the call (HRESULT, *length)
+room 7 url "file:///C:/abc" -> 00000000 6
+room 6 url "file:///C:/abc" -> 80004003 7
+room 0 url "file:///C:/abc" -> 80070057 0
+room 6 url "http://h/" -> 80070057 6
+room 15 path "C:\abc" -> 00000000 14
+room 14 path "C:\abc" -> 80004003 15
+room 0 path "C:\abc" -> 80070057 0
+room 10 path "http://h/" -> 00000001 9
+room 9 path "http://h/" -> 80004003 10
+room 3 path "abc" -> 80004003 9
+== ShellExecute
+run "open" "file:///C:/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file://localhost/C:/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:C:/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:/C:/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file://C:/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file://///C:/r35w/a.r35ok" -> 2 2
+run "open" "FILE:///C:/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C|/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C%3A/r35w/a.r35ok" -> 2 2
+run "open" "file://C:\r35w\a.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C:/r35w%2Fa.r35ok" -> 2 2
+run "open" "file:///C:/r35w%5Ca.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C:/r35w/r35dir/../a.r35ok" -> 2 2
+run "open" "file:///C:/r35w/./a.r35ok" -> 2 2
+run "open" "file:///C:/r35w//a.r35ok" -> 2 2
+run "open" "file:///C:/r35w/r35dir/in.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\r35dir\in.r35ok"
+run "open" "file:///C:/r35w/sp%20ace%2Bb.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\sp ace+b.r35ok"
+run "open" "file:///C:/r35w/sp ace+b.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\sp ace+b.r35ok"
+run "open" "file:///C:/r35w/sp+ace%2Bb.r35ok" -> 2 2
+run "open" "file:///C:/r35w/c%2541.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\c%41.r35ok"
+run "open" "file:///C:/r35w/c%41.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\cA.r35ok"
+run "open" "file:///C:/r35w/a.r35ok%" -> 2 2
+run "open" "file:///C:/r35w/a.r35ok%00b" -> 2 2
+run "open" "file:///C:/r35w/%C3%A9.r35ok" -> 2 2
+run "open" "file:///C:/r35w/\u00E9.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\\u00E9.r35ok"
+run "open" "file:///C:/r35w/%E9.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\\u00E9.r35ok"
+run "open" "file:///C:/r35w/%C5%BC.r35ok" -> 2 2
+run "open" "file:///C:/r35w/\u017C.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\\u017C.r35ok"
+run "open" "file:///C:/r35w/a.r35ok?q=1" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C:/r35w/a.r35ok#part" -> 2 2
+run "open" "file:///C:/r35w/a.r35ok?q=1#part" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C:/r35w/d#e.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\d#e.r35ok"
+run "open" "file:///C:/r35w/d%23e.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\d#e.r35ok"
+run "open" "file:///C:/r35w/a.r35ok%3Fq=1" -> 2 2
+run "open" "file:///C:/r35w/semi;x=1&y.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\semi;x=1&y.r35ok"
+run "open" "file:///C:/r35w/g.html" -> 42 browser "C:\r35w\g.html"
+run "open" "file:///C:/r35w/g.html#part" -> 42 browser "C:\r35w\g.html"
+run "open" "file:///C:/r35w/g.html?q=1#pa%20rt" -> 42 browser "C:\r35w\g.html"
+run "open" "file:///C:/r35w/g%20h.html#part" -> 42 browser "C:\r35w\g h.html"
+run "open" "C:\r35w\g.html#part" -> 2 2
+run "open" "C:\r35w\g.html?q=1" -> 2 2
+run "open" "file:a.r35ok" -> 2 2
+run "open" "file:./a.r35ok" -> 2 2
+run "open" "file:///r35w/a.r35ok" -> 2 2
+run "open" "file:///C:a.r35ok" -> 2 2
+run "open" "file:///c:/R35W/A.R35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "C:\R35W\A.R35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\R35W\A.R35ok"
+run "open" "file:///C:/r35w/a.r35ok/" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C:/r35w/a.r35ok." -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C:/r35w/a.r35ok%20" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" "file:///C:/r35w/*.r35ok" -> 2 2
+run "open" "file:///C:/r35w" -> 42 folder "r35w"
+run "open" "file:///C:/r35w/" -> 42 folder "r35w"
+run "open" "file:///C:/r35w/r35dir" -> 42 folder "r35dir"
+run "open" "file:///C:/r35w/r35%20dir/" -> 42 folder "r35 dir"
+run "open" "file:///C:/r35w/r35dir#x" -> 2 2
+run "open" "file:///C:/r35w/r35dir/?x" -> 42 folder "r35dir"
+run "open" "file:///C:/r35w/r35dir//" -> 2 2
+run "open" "file:///C:/r35w/r35dir/.." -> 2 2
+run "open" "file:///C:/" -> 42 folder "Windows (C:)"
+run "open" "file:///C:" -> 42 folder "Windows (C:)"
+run "open" "file:C:" -> 42 folder "Windows (C:)"
+run "open" "file:///C://" -> 2 2
+run "open" "file:///C://r35w" -> 2 2
+run "open" "file:///r35w" -> 2 2
+run "open" "file:r35dir" -> 2 2
+run "open" "file:" -> 42 folder "This PC"
+run "open" "file:///" -> 42 folder "This PC"
+run "open" "file://localhost" -> 42 folder "This PC"
+run "open" "file://localhost/" -> 42 folder "This PC"
+run "open" "file:?x" -> 42 folder "This PC"
+run "open" "file:#x" -> 2 2
+run "open" "file:///C:/r35w/a.r35none" -> 42 picker
+run "open" "file:///C:/r35w/noext" -> 42 picker
+run "open" "file:///C:/r35w/a.r35gone" -> 31 1155
+run "open" "file:///C:/r35w/r35ok.exe" -> 42 "C:\r35w\r35ok.exe"
+run "open" "file:///C:/r35w/r35ok.exe?x#y" -> 42 "C:\r35w\r35ok.exe"
+run "open" "file:///C:/r35w/r35ok" -> 2 2
+run "open" "file:///C:/r35w/missing.r35ok" -> 2 2
+run "open" "file:///C:/r35w/missing/x.r35ok" -> 2 2
+run "open" "file:///C:/r35w/missing/" -> 2 2
+run "open" "file:///Q:/x.r35ok" -> 2 2
+run "open" "file:///Q:/" -> 2 2
+run "open" "file://r35srv.invalid/share/x.r35ok" -> 2 2
+run "open" "file://///r35srv.invalid/share/x.r35ok" -> 2 2
+run "open" "file://r35srv.invalid/" -> 2 2
+== other verbs
+run NULL "file:///C:/r35w/sp%20ace%2Bb.r35ok" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\sp ace+b.r35ok"
+run NULL "file:///C:/r35w/a.r35none" -> 42 picker
+run NULL "file:///C:/r35w/a.r35gone" -> 5 2147746293
+run NULL "file:///C:/r35w/g.html#part" -> 42 browser "C:\r35w\g.html"
+run NULL "file:///C:/r35w/r35dir" -> 42 folder "r35dir"
+run NULL "file:///C:/r35w/r35ok.exe" -> 42 "C:\r35w\r35ok.exe"
+run NULL "file:///C:/r35w/missing.r35ok" -> 2 2
+run "edit" "file:///C:/r35w/a.r35ok" -> 42 "C:\r35w\r35ok.exe" edit C:\r35w\a.r35ok
+run "edit" "file:///C:/r35w/a.r35ok#part" -> 2 2
+run "edit" "file:///C:/r35w/a.r35none" -> 31 1155
+run "edit" "file:///C:/r35w/a.r35gone" -> 31 1155
+run "edit" "file:///C:/r35w/g.html#part" -> 31 1155
+run "edit" "file:///C:/r35w/r35dir" -> 31 1155
+run "edit" "file:///C:/r35w/r35ok.exe" -> 31 1155
+run "edit" "file:///C:/r35w/missing.r35ok" -> 2 2
+run "edit" "file:" -> 31 1155
+run "print" "file:///C:/r35w/sp%20ace%2Bb.r35ok" -> 42 "C:\r35w\r35ok.exe" print "C:\r35w\sp ace+b.r35ok"
+run "r35verb" "file:///C:/r35w/a.r35ok" -> 31 1155
+run "r35verb" "file:///C:/r35w/a.r35none" -> 31 1155
+run "r35verb" "file:///C:/r35w/r35dir" -> 31 1155
+run "r35verb" "file:///C:/r35w/missing.r35ok" -> 2 2
+run "r35verb" "file:///C:/" -> 31 1155
+run "explore" "file:///C:/r35w/a.r35ok" -> 31 1155
+run "explore" "file:///C:/r35w/r35dir" -> 42 folder "r35dir"
+run "explore" "file:///" -> 42 folder "This PC"
+run "runas" "file:///C:/r35w/a.r35ok" -> 31 1155
+run "runas" "file:///C:/r35w/r35ok.exe" -> 42 "C:\r35w\r35ok.exe"
+== spaces, quotes, folders
+run "open" " file:///C:/r35w/a.r35ok" -> 2 2
+run "open" "file:///C:/r35w/a.r35ok " -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+run "open" ""file:///C:/r35w/sp%20ace%2Bb.r35ok"" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\sp ace+b.r35ok"
+run "open" "file:in.r35ok" in "C:\r35w\r35dir" -> 2 2
+run "open" "file:///C:/r35w/a.r35ok" in "C:\r35w\missing" -> 42 "C:\r35w\r35ok.exe" open "C:\r35w\a.r35ok"
+== a name of quotes (the box is titled with the calling program's name)
+run NULL """" -> 42 folder "This PC"
+run "explore" """" -> 42 folder "This PC"
+run "r35verb" """" -> 31 1155
+run "open" """" in "C:\r35w\r35dir" -> 42 folder "This PC"
+run "open" """ -> 42 folder "This PC"
+run "open" """ " -> 2 2

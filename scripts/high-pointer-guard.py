@@ -213,6 +213,8 @@ GUARDED = {
     "StrChrW", "StrChrIW", "StrRChrW", "PathRemoveBackslashW", "UrlCanonicalizeW",
     "UrlEscapeW", "UrlUnescapeW", "UrlCombineW", "UrlGetPartW", "PathCreateFromUrlW",
     "UrlCreateFromPathW",
+    # nt6::file_url (#2435).
+    "PathCreateFromUrlA", "UrlCreateFromPathA",
     # KERNEL32: named objects, their names and SECURITY_ATTRIBUTES (#2019).
     "CreateEventW", "CreateEventA", "CreateEventExW", "CreateEventExA", "OpenEventW", "OpenEventA",
     "CreateMutexW", "CreateMutexA", "CreateMutexExW", "CreateMutexExA", "OpenMutexW", "OpenMutexA",

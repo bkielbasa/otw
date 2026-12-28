@@ -15,6 +15,9 @@
 //! - ShellExecute itself shows no box for a failure. ShellExecuteEx without
 //!   SEE_MASK_FLAG_NO_UI does, titled with the file, and GetLastError is
 //!   ERROR_CANCELLED then, hInstApp as it is without one.
+//! - A `file:` URL is the file it names, for every verb (`fileurl2435.c`,
+//!   testdata/fileurl2435-windows.txt, #2435): what opens it gets its path,
+//!   not the URL, without the query and an HTML page's fragment.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -23,7 +26,8 @@ use crate::platform::prelude::*;
 
 use crate::win32::assoc::{self, Opens};
 use crate::win32::explorer::{self, Request};
-use crate::win32::{crt, sync, ApiContext, GuestMemory};
+use crate::win32::nt6::file_url::path_from_url;
+use crate::win32::{crt, fileattr, sync, ApiContext, GuestMemory};
 
 /// hInstApp of a call that did what it was asked.
 const OPENED: u32 = 42;
@@ -132,9 +136,19 @@ fn opens(verb: &str) -> bool {
 /// Open what `call` names: the process started (0: none).
 fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call) -> Result<u32, Failure> {
     let verb = String::from_utf8_lossy(&call.verb).to_ascii_lowercase();
-    let file = assoc::spelled(&String::from_utf8_lossy(call.file.as_deref().unwrap_or_default())).ok_or(NOT_THERE)?;
-    if file.is_empty() {
+    let given = String::from_utf8_lossy(call.file.as_deref().unwrap_or_default());
+    if given.is_empty() {
         return open_folder_of(ctx, call);
+    }
+    if given.chars().all(|c| c == '"') {
+        return open_this_pc(&verb);
+    }
+    let file = assoc::spelled(&given).filter(|file| !file.is_empty()).ok_or(NOT_THERE)?;
+    // A `file:` URL: the file, folder or program it names (#2435).
+    let by_url = assoc::url_scheme(&file).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file"));
+    let file = if by_url { named_by_url(ctx, &file)? } else { file };
+    if file.is_empty() {
+        return open_this_pc(&verb);
     }
     // A shortcut: its target, with its arguments, folder, show command
     // (#1820, #1829) and path (#1845).
@@ -194,10 +208,56 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call) -> Result<u
         return Ok(0);
     }
     match by {
-        Opens::With(_) => start(&verb, &program, &arguments).map_err(|failure| if failure == NOT_THERE { PROGRAM_GONE } else { failure }),
+        // (Windows: with a verb the class of what a URL names counts as none.)
+        Opens::With(_) => start(&verb, &program, &arguments).map_err(|failure| match failure {
+            NOT_THERE if by_url && !verb.is_empty() => NO_ASSOCIATION,
+            NOT_THERE => PROGRAM_GONE,
+            failure => failure,
+        }),
         Opens::Unknown if opens(&verb) => ask_for_a_program(&path),
         _ => Err(NO_ASSOCIATION),
     }
+}
+
+/// The full path a `file:` URL names, as the drive spells it; empty for a
+/// URL without a path (`file:///`: This PC). The shell takes the path name
+/// by name (measured, #2435): one that is not in full, or has `.`, `..`, an
+/// empty name or a `/` left in it (from a `%2F`) is not there, whatever
+/// the file system would make of it. So is one on a missing drive.
+fn named_by_url(ctx: &ApiContext, url: &str) -> Result<String, Failure> {
+    let path = path_from_url(&url.encode_utf16().collect::<Vec<u16>>()).ok_or(NOT_THERE)?;
+    let path = String::from_utf16_lossy(&path);
+    // (One separator at the end does not count, after a file's name too.)
+    let path = path.strip_suffix('\\').unwrap_or(&path);
+    if path.is_empty() {
+        return Ok(String::new());
+    }
+    let drive = path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
+    if drive && path.len() == 2 {
+        let root = format!("{}\\", path.to_ascii_uppercase());
+        return if drive_there(root.as_bytes()) { Ok(root) } else { Err(NOT_THERE) };
+    }
+    let names = if drive { path[2..].strip_prefix('\\') } else { path.strip_prefix("\\\\") }.ok_or(NOT_THERE)?;
+    if path.contains('/') || names.split('\\').any(|name| matches!(name, "" | "." | "..")) {
+        return Err(NOT_THERE);
+    }
+    // (Nor do the dots and spaces the file system drops.)
+    let path = path.trim_end_matches(['.', ' ']);
+    if !drive_there(path.as_bytes()) || is_there(ctx, path.as_bytes()).is_none() {
+        return Err(NOT_THERE);
+    }
+    let real = fileattr::convert_guest(ctx, path.as_bytes(), fileattr::Form::Long).unwrap_or_else(|_| path.to_string());
+    Ok(if drive { format!("{}{}", real[..1].to_ascii_uppercase(), &real[1..]) } else { real })
+}
+
+/// This PC, which a name of just quotes and a `file:` URL without a path
+/// open: OTW's folder window shows the drives in the root of drive C:.
+fn open_this_pc(verb: &str) -> Result<u32, Failure> {
+    if !explorer::opens_folder(verb.as_bytes()) {
+        return Err(NO_ASSOCIATION);
+    }
+    explorer::ask(Request::Folder { path: "C:\\".to_string(), select: Vec::new() });
+    Ok(0)
 }
 
 /// With no file: the folder lpDirectory names (the root of its drive when
@@ -344,3 +404,6 @@ pub fn find_executable_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, (fil
 #[cfg(test)]
 #[path = "shellexec_run2413_tests.rs"]
 mod run2413_tests;
+#[cfg(test)]
+#[path = "shellexec_file_url_tests.rs"]
+mod file_url_tests;

@@ -165,8 +165,8 @@ fn replay_shell_execute(ctx: &ApiContext, memory: &mut Sparse, line: &str) {
             match name(outcome.strip_prefix("folder ").unwrap()).unwrap().as_str() {
                 "Documents" => assert_eq!(Some(path), crate::win32::unicode::special_folder(ctx, 5), "{case}"),
                 "the drive of C:\\WORK" => assert_eq!(path, "C:\\", "{case}"),
-                // (OTW's folder window has none: the current folder.)
-                "This PC" => assert_eq!(path, "C:\\WORK", "{case}"),
+                // (OTW's folder window shows the drives with C:'s root.)
+                "This PC" => assert_eq!(path, "C:\\", "{case}"),
                 folder => assert_eq!(path, folder, "{case}"),
             }
         }

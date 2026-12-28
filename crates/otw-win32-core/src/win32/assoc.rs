@@ -654,8 +654,6 @@ pub fn url_opens(scheme: &str, verb: &str, hkcu: &str) -> Opens {
     let class = chosen.unwrap_or_else(|| scheme.to_ascii_lowercase());
     match exact_command(&class, verb, hkcu).filter(|_| is_protocol) {
         Some(command) => Opens::With(command),
-        // (`file:` URLs are the shell's own: no program is asked for.)
-        None if scheme.eq_ignore_ascii_case("file") => Opens::NoVerb,
         None if verb.is_empty() || !class_exists(hkcu, &class) => Opens::Unknown,
         None => Opens::NoVerb,
     }
