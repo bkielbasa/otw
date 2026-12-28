@@ -1,0 +1,171 @@
+# scripts/windows-oracle/ws2265.c, run 52399332483 (2026-12-28), Windows Server 2025, 64-bit; "x86 " before the 32-bit line where it differs. Server 2022 printed the same lines.
+no-accept ret=0 wsa=10093
+no-senddisconnect ret=-1 wsa=10093
+no-recvdisconnect ret=-1 wsa=10093
+no-connectbyname ret=0 wsa=10093
+no-servbyname ret=0 wsa=10093
+no-servbyport ret=0 wsa=10093
+no-namespaces ret=-1 wsa=10093
+no-configchange ret=-1 wsa=10093
+acc-accept socket=1 wsa=0 calls=1 length=16 family=2
+acc-accept-client recv=2 wsa=0 bytes=hi
+acc-nocondition ret=1 wsa=0
+acc-reject socket=0 wsa=10061 calls=1 length=16 family=5555
+acc-reject-client recv=-1 wsa=10054 bytes=-
+acc-after-reject socket=1 wsa=0 calls=1 length=16 family=2
+acc-after-reject-second recv=1 wsa=0 bytes=b
+acc-defer socket=0 wsa=11002 calls=1 length=16 family=5555
+acc-defer-again socket=0 wsa=11002 calls=1 length=16 family=5555
+acc-after-defer ret=1 wsa=0
+acc-after-defer-first recv=1 wsa=0 bytes=a
+acc-after-defer-next socket=1 wsa=0 calls=1 length=16 family=2
+acc-after-defer-second recv=1 wsa=0 bytes=b
+acc-none socket=0 wsa=10035 calls=0 length=16 family=5555
+acc-answer3 socket=0 wsa=10022 calls=1 length=16 family=5555
+acc-answer3-next socket=0 wsa=10035 calls=0 length=16 family=5555
+acc-answer3-next-client recv=-1 wsa=10060 bytes=-
+acc-answer7 socket=0 wsa=10022 calls=1 length=16 family=5555
+acc-answer7-next socket=0 wsa=10035 calls=0 length=16 family=5555
+acc-answer-1 socket=0 wsa=10022 calls=1 length=16 family=5555
+acc-answer-1-next socket=0 wsa=10035 calls=0 length=16 family=5555
+acc-short ret=0 wsa=10014
+acc-short-next ret=1 wsa=0
+acc-nolength ret=1 wsa=0
+acc-noname ret=1 wsa=0
+acc-event-one signaled=1 events=8
+acc-event-defer socket=0 wsa=11002 calls=1 length=16 family=5555
+acc-event-after-defer signaled=0 events=0
+acc-event-reject socket=0 wsa=10061 calls=1 length=16 family=5555
+acc-event-after-reject signaled=1 events=8
+acc-event-accept socket=1 wsa=0 calls=1 length=16 family=2
+acc-event-after-accept signaled=0 events=0
+acc-nosocket ret=0 wsa=10038
+acc-fresh ret=0 wsa=10022
+acc-bound ret=0 wsa=10022
+acc-udp ret=0 wsa=10045
+sd-plain ret=0 wsa=0
+sd-plain-peer recv=0 wsa=0 bytes=-
+sd-plain-send ret=-1 wsa=10058
+sd-plain-own recv=4 wsa=0 bytes=back
+sd-plain-again ret=0 wsa=0
+sd-data ret=0 wsa=0
+sd-data-peer recv=0 wsa=0 bytes=-
+rd-plain ret=0 wsa=0
+rd-plain-own recv=-1 wsa=10058 bytes=-
+rd-plain-send ret=2 wsa=0
+rd-plain-peer recv=2 wsa=0 bytes=on
+rd-plain-again ret=0 wsa=0
+rd-plain-own-late recv=-1 wsa=10053 bytes=-
+rd-waiting ret=0 wsa=0
+rd-waiting-own recv=-1 wsa=10053 bytes=-
+sd-fresh ret=-1 wsa=10057
+rd-fresh ret=-1 wsa=10057
+sd-listener ret=-1 wsa=10057
+rd-listener ret=-1 wsa=10057
+sd-nosocket ret=-1 wsa=10038
+rd-nosocket ret=-1 wsa=10038
+sd-udp-fresh ret=0 wsa=0
+rd-udp-fresh ret=0 wsa=0
+sd-udp ret=0 wsa=0
+sd-udp-send ret=-1 wsa=10058
+rd-udp ret=0 wsa=0
+bsp-fresh ret=0 wsa=0 length=256 local=null/0 remote=null/0 type=1 protocol=6
+bsp-bound ret=0 wsa=0 length=256 local=40/16/2/loopback/other remote=null/0 type=1 protocol=6
+x86 bsp-bound ret=0 wsa=0 length=256 local=24/16/2/loopback/other remote=null/0 type=1 protocol=6
+bsp-listener ret=0 wsa=0 length=256 local=40/16/2/loopback/listener remote=null/0 type=1 protocol=6
+x86 bsp-listener ret=0 wsa=0 length=256 local=24/16/2/loopback/listener remote=null/0 type=1 protocol=6
+bsp-connected ret=0 wsa=0 length=256 local=40/16/2/any/other remote=56/16/2/loopback/listener type=1 protocol=6
+x86 bsp-connected ret=0 wsa=0 length=256 local=24/16/2/any/other remote=40/16/2/loopback/listener type=1 protocol=6
+bsp-accepted ret=0 wsa=0 length=256 local=40/16/2/loopback/listener remote=56/16/2/loopback/other type=1 protocol=6
+x86 bsp-accepted ret=0 wsa=0 length=256 local=24/16/2/loopback/listener remote=40/16/2/loopback/other type=1 protocol=6
+bsp-room0 ret=-1 wsa=10014 length=0 touched=0
+bsp-room4 ret=-1 wsa=10014 length=4 touched=0
+bsp-room99 ret=-1 wsa=10014 length=39 touched=0
+x86 bsp-room99 ret=-1 wsa=10014 length=23 touched=0
+bsp-room100 ret=-1 wsa=10014 length=40 touched=0
+x86 bsp-room100 ret=-1 wsa=10014 length=24 touched=0
+bsp-room116 ret=-1 wsa=10014 length=56 touched=0
+x86 bsp-room116 ret=-1 wsa=10014 length=40 touched=0
+bsp-room131 ret=-1 wsa=10014 length=71 touched=0
+x86 bsp-room131 ret=-1 wsa=10014 length=55 touched=0
+bsp-room132 ret=0 wsa=0 length=72 local=40/16/2/any/other remote=56/16/2/loopback/listener type=1 protocol=6
+x86 bsp-room132 ret=0 wsa=0 length=56 local=24/16/2/any/other remote=40/16/2/loopback/listener type=1 protocol=6
+bsp-udp-fresh ret=0 wsa=0 length=256 local=null/0 remote=null/0 type=2 protocol=17
+bsp-udp-bound ret=0 wsa=0 length=256 local=40/16/2/loopback/other remote=null/0 type=2 protocol=17
+x86 bsp-udp-bound ret=0 wsa=0 length=256 local=24/16/2/loopback/other remote=null/0 type=2 protocol=17
+bsp-udp-connected ret=0 wsa=0 length=256 local=40/16/2/loopback/other remote=56/16/2/loopback/listener type=2 protocol=17
+x86 bsp-udp-connected ret=0 wsa=0 length=256 local=24/16/2/loopback/other remote=40/16/2/loopback/listener type=2 protocol=17
+share-two-first-listens-first made=8 first=8 second=0
+share-after-close-0 made=8 second=8
+share-third-0 made=8 second=8 third=0
+share-two-second-listens-first made=8 first=8 second=0
+share-after-close-1 made=8 second=8
+share-third-1 made=8 second=8 third=0
+share-first-bound-only made=8 second=8
+share-bound-only made=0
+cbn-localhost ok=1 wsa=0 local=16/2/other remote=16/2/listener connected=0
+cbn-localhost-names0 sockname=0/loopback/other local=loopback/0 peername=-1/10057 update=0
+cbn-localhost-names1 sockname=0/loopback/other local=loopback/0 peername=0/0
+cbn-localhost-peer recv=1 wsa=0 bytes=x
+cbn-again ok=0 wsa=10056 local=128/5555/other remote=128/5555/other connected=1
+cbn-address ok=1 wsa=0 local=16/2/other remote=16/2/listener connected=0
+cbn-room16 ok=1 wsa=0 local=16/2/other remote=16/2/listener connected=0
+cbn-room8 ok=0 wsa=10014 local=8/5555/other remote=8/5555/other connected=0
+cbn-nonames ret=1 wsa=0
+cbn-nonode ok=0 wsa=10022 local=128/5555/other remote=128/5555/other connected=0
+cbn-noservice ok=0 wsa=10022 local=128/5555/other remote=128/5555/other connected=0
+cbn-badservice ok=0 wsa=10109 local=128/5555/other remote=128/5555/other connected=0
+cbn-badnode ok=0 wsa=11001 local=128/5555/other remote=128/5555/other connected=0
+cbn-reserved ok=0 wsa=10022 local=128/5555/other remote=128/5555/other connected=0
+cbn-nonblocking ok=1 wsa=0 local=16/2/other remote=16/2/listener connected=0
+cbn-udp ok=0 wsa=10022 local=128/5555/other remote=128/5555/other connected=0
+cbn-nosocket ok=0 wsa=10038 local=128/5555/other remote=128/5555/other connected=0
+cbn-refused ok=0 wsa=10061 local=128/5555/other remote=128/5555/other connected=0
+ns-a-query ret=-1 wsa=10014 needed=set
+ns-a-short ret=-1 wsa=10014 same=1
+ns-a-12 active=1 version=0 chars=5 first=- guid=409d05229e7ecf11ae5a00aa00a7112b
+ns-a-nolength ret=-1 wsa=10014
+ns-w-query ret=-1 wsa=10014 needed=set
+ns-w-short ret=-1 wsa=10014 same=1
+ns-w-12 active=1 version=0 chars=5 first=- guid=409d05229e7ecf11ae5a00aa00a7112b
+ns-w-nolength ret=-1 wsa=10014
+srv-name-http task=set wsa=0 wparam=task length=78 error=0 name=56/http proto=61/tcp port=80 aliases=32/65/www
+x86 srv-name-http task=set wsa=0 wparam=task length=50 error=0 name=28/http proto=33/tcp port=80 aliases=16/37/www
+srv-name-noproto task=set wsa=77 wparam=task length=78 error=0 name=56/http proto=61/tcp port=80 aliases=32/65/www
+x86 srv-name-noproto task=set wsa=77 wparam=task length=50 error=0 name=28/http proto=33/tcp port=80 aliases=16/37/www
+srv-name-upper task=set wsa=77 wparam=task length=78 error=0 name=56/http proto=61/tcp port=80 aliases=32/65/www
+x86 srv-name-upper task=set wsa=77 wparam=task length=50 error=0 name=28/http proto=33/tcp port=80 aliases=16/37/www
+srv-name-udp task=set wsa=77 wparam=task length=0 error=11004
+srv-name-unknown task=set wsa=77 wparam=task length=0 error=11004
+srv-name-small task=set wsa=77 wparam=task length=78 error=10055
+x86 srv-name-small task=set wsa=77 wparam=task length=50 error=10055
+srv-name-zero task=set wsa=77 wparam=task length=78 error=10055
+x86 srv-name-zero task=set wsa=77 wparam=task length=50 error=10055
+srv-name-domain task=set wsa=77 wparam=task length=51 error=0 name=40/domain proto=47/udp port=53 aliases=32
+x86 srv-name-domain task=set wsa=77 wparam=task length=31 error=0 name=20/domain proto=27/udp port=53 aliases=16
+srv-name-smtp task=set wsa=77 wparam=task length=62 error=0 name=48/smtp proto=53/tcp port=25 aliases=32/57/mail
+x86 srv-name-smtp task=set wsa=77 wparam=task length=38 error=0 name=24/smtp proto=29/tcp port=25 aliases=16/33/mail
+srv-name-telnet task=set wsa=77 wparam=task length=51 error=0 name=40/telnet proto=47/tcp port=23 aliases=32
+x86 srv-name-telnet task=set wsa=77 wparam=task length=31 error=0 name=20/telnet proto=27/tcp port=23 aliases=16
+srv-port-80 task=set wsa=77 wparam=task length=78 error=0 name=56/http proto=61/tcp port=80 aliases=32/65/www
+x86 srv-port-80 task=set wsa=77 wparam=task length=50 error=0 name=28/http proto=33/tcp port=80 aliases=16/37/www
+srv-port-noproto task=set wsa=77 wparam=task length=78 error=0 name=56/http proto=61/tcp port=80 aliases=32/65/www
+x86 srv-port-noproto task=set wsa=77 wparam=task length=50 error=0 name=28/http proto=33/tcp port=80 aliases=16/37/www
+srv-port-unknown task=set wsa=77 wparam=task length=0 error=11004
+srv-port-small task=set wsa=77 wparam=task length=78 error=10055
+x86 srv-port-small task=set wsa=77 wparam=task length=50 error=10055
+srv-port-25 task=set wsa=77 wparam=task length=62 error=0 name=48/smtp proto=53/tcp port=25 aliases=32/57/mail
+x86 srv-port-25 task=set wsa=77 wparam=task length=38 error=0 name=24/smtp proto=29/tcp port=25 aliases=16/33/mail
+srv-name-nowindow ret=1 wsa=77
+srv-name-badwindow ret=1 wsa=77
+srv-tasks different=1
+pcc-null ret=-1 wsa=10014
+pcc-bad ret=-1 wsa=6
+pcc-first ret=0 wsa=0 handle=set info=1 type=3
+pcc-second ret=-1 wsa=997
+pcc-second internal=103 event=0 wait=258
+pcc-cancel ret=1 gle=0 internal=c0000120 event=1
+pcc-third ret=-1 wsa=997
+pcc-close ret=1 internal=c000014b info=0 event=1
+pcc-first-overlapped ret=0 wsa=0
+pcc-first-overlapped handle=set internal=0 event=1
