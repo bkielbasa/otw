@@ -16,6 +16,8 @@ pub(super) fn build<'a>(
     let iat = &process.iat;
 
     let parallel = parallel_threads();
+    // Another process may share memory with this one (#2418).
+    crate::cpu::host_atomics();
     let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN)
         .map_err(|error| RunError::Unicorn("creating the ARM64 CPU", error))?;
     uc.reg_write(Reg::CPACR_EL1, CPACR_FPEN_ALL)

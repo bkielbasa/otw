@@ -16,6 +16,8 @@ pub(super) fn build<'a>(
     let iat = &process.iat;
 
     let x64 = image.is64;
+    // Another process may share memory with this one (#2418).
+    host_atomics();
     let mut uc = Unicorn::new(Arch::X86, if x64 { Mode::MODE_64 } else { Mode::MODE_32 })
         .map_err(|error| RunError::Unicorn("creating the CPU", error))?;
     hide_sse42(&mut uc, x64).map_err(|error| RunError::Unicorn("hooking CPUID", error))?;

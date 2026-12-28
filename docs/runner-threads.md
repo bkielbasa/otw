@@ -18,6 +18,13 @@ kernel's.
   lock (`BigLock`) keeps the subsystem to one thread at a time. Nothing
   below applies to it.
 
+Either way a process is not alone: each process has a host thread of its
+own, and a section two of them map is the same host memory. So every
+engine translates locked instructions (`lock cmpxchg`, `lock xadd`,
+`xchg`) as host atomics, also when its own threads take turns
+(`cpu::atomics::host_atomics`, #2418): as a plain load and store, two
+processes' compare-and-swaps on a word of shared memory both succeeded.
+
 ## A host stack per guest thread ("strands", #489)
 
 Both runners do this the same way: x86/x64 guests (`cpu.rs`) and ARM64

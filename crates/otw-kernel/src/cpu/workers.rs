@@ -40,9 +40,11 @@ pub(super) fn parallel_threads() -> bool {
     })
 }
 
-/// Tests: locked instructions translated as host atomics while the guard
-/// lives (`otw_set_parallel_cpus` is one flag for the whole process, read
-/// whenever a block is looked up: tests that set it take turns).
+/// Tests: locked instructions translated as host atomics from here on
+/// (`otw_set_parallel_cpus` is one flag for the whole process, read
+/// whenever a block is looked up; it is never unset, as the runner
+/// leaves it set for every process, `host_atomics`). Tests that hold
+/// this take turns.
 #[cfg(test)]
 pub(crate) struct ParallelCpus(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
 
@@ -57,17 +59,6 @@ impl ParallelCpus {
         // SAFETY: a flag Unicorn reads when it translates a block.
         unsafe { otw_set_parallel_cpus(1) };
         Self(turn)
-    }
-}
-
-#[cfg(test)]
-impl Drop for ParallelCpus {
-    fn drop(&mut self) {
-        unsafe extern "C" {
-            fn otw_set_parallel_cpus(parallel: i32);
-        }
-        // SAFETY: as in `hold`.
-        unsafe { otw_set_parallel_cpus(0) };
     }
 }
 

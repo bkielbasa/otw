@@ -38,6 +38,9 @@ use super::{
 // The sibling modules the units name as `super::...`.
 use super::{contain, cpu_arm64, eh, iat, layout, levels, lock, recent, pe, sized, space, strand, suspend, syscall, terminate};
 
+mod atomics;
+#[cfg(test)]
+mod atomics_tests;
 mod build;
 mod debug_trap;
 mod diagnostics;
@@ -83,6 +86,7 @@ mod fp_tests;
 pub use self::{process::*};
 pub(crate) use self::{guest_calls::*, host_stack::*, state::*};
 use self::{build::*, diagnostics::*, emulate::*, fault::*, hooks::*, registers::*, thread_setup::*, win95::*, workers::*};
+pub(crate) use self::atomics::host_atomics;
 #[cfg(test)]
 pub(crate) use self::workers::ParallelCpus;
 
