@@ -60,6 +60,8 @@ struct Program {
     /// Each window's name and handle.
     windows: Vec<(&'static str, u32)>,
     board: Board,
+    /// The thread came off the CPU in the call it is making.
+    off_cpu: bool,
 }
 
 impl Program {
@@ -98,8 +100,10 @@ impl GuestMemory for Program {
     fn current_thread(&self) -> u32 {
         self.thread
     }
-    /// A thread that waits comes off the CPU: its call is made again.
+    /// A thread that waits, or whose time slice is up, comes off the CPU:
+    /// its call is made again.
     fn suspend_thread(&mut self) -> bool {
+        self.off_cpu = true;
         true
     }
     fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
@@ -120,6 +124,10 @@ struct Process {
     x64: bool,
     first: u32,
     second: u32,
+    /// Each call it makes finds the thread's time slice used up.
+    slices_end: bool,
+    /// The calls made again because a time slice was up.
+    remade: u32,
 }
 
 /// What a window is: a top-level one, a child of the window before it, a
@@ -147,8 +155,8 @@ impl Process {
             // An administrator's, elevated: it may set the clock.
             shared.token = crate::win32::security::Token::legacy();
         }
-        let program = Program { ctx, memory: Sparse::new(if x64 { 8 } else { 4 }), thread: first, process, windows: Vec::new(), board };
-        Process { program, pid, x64, first, second }
+        let program = Program { ctx, memory: Sparse::new(if x64 { 8 } else { 4 }), thread: first, process, windows: Vec::new(), board, off_cpu: false };
+        Process { program, pid, x64, first, second, slices_end: false, remade: 0 }
     }
 
     fn window(&mut self, name: &'static str, is: Is, thread: u32) {
@@ -182,8 +190,32 @@ impl Process {
         self.call_in(U32, thread, name, args)
     }
 
-    /// [`Process::call`] of a function of `dll`.
+    /// [`Process::call`] of a function of `dll`. What a call answers as
+    /// its thread comes off the CPU is no answer: the kernel makes the
+    /// call again when the thread next runs, and so does this, unless the
+    /// thread waits for another's window ([`Two::calls`] lets that one
+    /// look first). A 64-bit program's thread comes off at any call once
+    /// its time slice is up (`sync::preempt`): a PeekMessage's 0 taken for
+    /// "no message", or a DispatchMessage that never ran, lost what a
+    /// window was told whenever the host was busy (#2513).
     fn call_in(&mut self, dll: &str, thread: u32, name: &str, args: &[u32]) -> (u32, u32) {
+        // (A call made again after a wait is not taken off before it.)
+        if self.slices_end && !self.waits() {
+            crate::win32::sync::use_up_slice(&self.program.ctx);
+        }
+        loop {
+            self.program.off_cpu = false;
+            let answer = self.call_once(dll, thread, name, args);
+            if !self.program.off_cpu || self.waits() {
+                return answer;
+            }
+            self.remade += 1;
+            assert!(self.remade < 10_000, "{name} never gets the CPU");
+        }
+    }
+
+    /// The call made once: its value and the last error after it.
+    fn call_once(&mut self, dll: &str, thread: u32, name: &str, args: &[u32]) -> (u32, u32) {
         self.program.thread = thread;
         let ctx = self.program.ctx.clone();
         ctx.shared.borrow_mut().last_error = 0;
@@ -330,7 +362,12 @@ fn sorted(mut lines: Vec<String>) -> Vec<String> {
 
 /// The sections of the oracle that begin with `kind`, replayed; how many.
 fn replay(a_x64: bool, b_x64: bool, kind: &str) -> usize {
-    let mut two = Two::new(a_x64, b_x64);
+    replay_on(&mut Two::new(a_x64, b_x64), kind)
+}
+
+/// [`replay`] on two processes there are.
+fn replay_on(two: &mut Two, kind: &str) -> usize {
+    let (a_x64, b_x64) = (two.a.x64, two.b.x64);
     let what = format!("A {}-bit, B {}-bit", if a_x64 { 64 } else { 32 }, if b_x64 { 64 } else { 32 });
     let mut replayed = 0;
     for (title, lines) in sections().into_iter().filter(|(title, _)| title.starts_with(kind)) {
@@ -412,6 +449,19 @@ fn setting_the_clock_or_the_zone_posts_wm_timechange_to_every_top_level_window()
     for (a_x64, b_x64) in [(true, false), (false, true)] {
         // (SetSysColors' three sections and the five of the time.)
         assert_eq!(replay(a_x64, b_x64, "Set"), 3 + 5);
+    }
+}
+
+/// The same with every thread's time slice up at every call it makes: the
+/// calls are made again, and every window is told what it was (#2513).
+#[test]
+fn windows_are_told_the_same_when_every_call_finds_its_time_slice_used_up() {
+    let _drive = crate::win32::crt::TestDir::drive("tell2513");
+    for (kind, sections) in [("Set", 3 + 5), ("BroadcastSystemMessageEx", 14)] {
+        let mut two = Two::new(true, true);
+        (two.a.slices_end, two.b.slices_end) = (true, true);
+        assert_eq!(replay_on(&mut two, kind), sections);
+        assert!(two.a.remade > 0 && two.b.remade > 0, "{kind}: no thread came off the CPU");
     }
 }
 

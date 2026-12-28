@@ -477,3 +477,10 @@ pub(super) fn time_slice() -> std::time::Duration {
         std::time::Duration::from_millis(ms)
     })
 }
+
+/// The running thread's time slice is up: its next API call takes it off
+/// the CPU ([`preempt`]), however quick the host is.
+#[cfg(test)]
+pub(crate) fn use_up_slice(ctx: &ApiContext) {
+    ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+}
