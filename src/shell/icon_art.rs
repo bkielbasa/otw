@@ -159,6 +159,7 @@ pub enum Badge {
 pub enum Page {
     Account,
     Personalise,
+    Fonts,
     Taskbar,
     Users,
     Display,
@@ -178,9 +179,10 @@ pub enum Page {
 }
 
 /// Every page of Settings.
-pub const PAGES: [Page; 18] = [
+pub const PAGES: [Page; 19] = [
     Page::Account,
     Page::Personalise,
+    Page::Fonts,
     Page::Taskbar,
     Page::Users,
     Page::Display,

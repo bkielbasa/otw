@@ -816,6 +816,10 @@ impl Shell {
             page.wheel(lines);
             return true;
         }
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Fonts && w.rect.contains(x, y)).and_then(|w| w.fonts.as_mut()) {
+            page.wheel(lines);
+            return true;
+        }
         if let Some(window) = self.taskmgr.as_mut().filter(|w| w.rect.contains(x, y)) {
             window.wheel(lines);
             return true;

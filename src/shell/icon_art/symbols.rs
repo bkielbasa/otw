@@ -144,6 +144,7 @@ pub(super) enum Mark {
     Wall,
     About,
     Install,
+    Letter,
 }
 
 pub(super) fn mark(mark: Mark) -> Vec<Layer> {
@@ -200,6 +201,8 @@ pub(super) fn mark(mark: Mark) -> Vec<Layer> {
         }
         Mark::About => vec![ink(circle(16.0, 7.5, 2.75)), ink(Shape::Line { x0: 16.0, y0: 14.0, x1: 16.0, y1: 26.0, w: SYMBOL + 1.0 })],
         // An arrow down into a disk.
+        // A capital T with its foot: type.
+        Mark::Letter => vec![ink(rect(6.0, 5.0, 26.0, 10.0, 1.0)), ink(rect(13.5, 5.0, 18.5, 27.0, 1.0)), ink(rect(10.0, 24.0, 22.0, 27.0, 1.0))],
         Mark::Install => {
             let mut out = outline(4.5, 20.0, 27.5, 28.5, 3.0);
             out.push(ink(stroke(16.0, 3.5, 16.0, 11.0)));

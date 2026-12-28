@@ -23,6 +23,7 @@ fn of(page: Page) -> (Rgb, Vec<Layer>) {
     match page {
         Page::Account => (0x4C8DFF, symbols::mark(Mark::Person)),
         Page::Personalise => (0x8A5CF5, symbols::mark(Mark::Palette)),
+        Page::Fonts => (0xC2478F, symbols::mark(Mark::Letter)),
         Page::Taskbar => (0x5B6B8C, symbols::mark(Mark::Taskbar)),
         Page::Users => (0x1E9E94, symbols::mark(Mark::People)),
         Page::Display => (0x2F6AD0, symbol(Art::Display)),

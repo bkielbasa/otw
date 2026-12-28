@@ -45,6 +45,8 @@ pub enum Section {
     Account,
     /// The desktop's background.
     Personalise,
+    /// The fonts: looked at, installed and removed (#2445).
+    Fonts,
     /// Which programs' notification-area icons show on the taskbar.
     Taskbar,
     /// The computer's accounts (an administrator's).
@@ -95,6 +97,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
         "about" => Section::About,
         "clipboard" => Section::Clipboard,
         "launcher" => Section::Launcher,
+        "fonts" => Section::Fonts,
         "keyboard" | "regionlanguage" | "typing" | "keyboard-advanced" => Section::Keyboard,
         "taskbar" | "notifyicons" => Section::Taskbar,
         "windowsupdate" | "windowsupdate-action" => Section::Updates,
@@ -109,13 +112,14 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::Launcher, Section::DateTime, Section::Keyboard, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::Install, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Fonts, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::Clipboard, Section::Launcher, Section::DateTime, Section::Keyboard, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::Install, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
             Self::Account => "Your account",
             Self::Personalise => "Personalisation",
+            Self::Fonts => "Fonts",
             Self::Taskbar => "Taskbar",
             Self::Users => "User accounts",
             Self::Display => "Display",
@@ -140,6 +144,7 @@ impl Section {
         match self {
             Self::Account => "Who you are, and your password.",
             Self::Personalise => "The desktop's background.",
+            Self::Fonts => "The fonts programs write with: look at them, add your own, remove them.",
             Self::Taskbar => "Which programs' icons show in the notification area.",
             Self::Users => "Add and remove users, change their passwords and account types.",
             Self::Display => "The screen's resolution.",
@@ -165,6 +170,7 @@ impl Section {
         Art::Page(match self {
             Self::Account => Page::Account,
             Self::Personalise => Page::Personalise,
+            Self::Fonts => Page::Fonts,
             Self::Taskbar => Page::Taskbar,
             Self::Users => Page::Users,
             Self::Display => Page::Display,
@@ -225,6 +231,8 @@ pub struct Window {
     pub updates: Option<updates::Page>,
     /// The Personalisation page, made when shown.
     pub personalise: Option<personalise::Page>,
+    /// The Fonts page, made when shown (#2445).
+    pub fonts: Option<super::fonts_page::Page>,
     /// The Date and time page, made when shown.
     pub datetime: Option<datetime::Page>,
     /// The Network page, made when shown.
@@ -259,7 +267,7 @@ impl Window {
         let (w, h) = (s.px(WIDTH).min(screen.0), s.px(HEIGHT).min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
-        let mut window = Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None, install: None, scale: s };
+        let mut window = Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, fonts: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None, clipboard: None, launcher: None, keyboard: None, install: None, scale: s };
         window.layout();
         window
     }
@@ -374,6 +382,7 @@ impl Window {
             Section::Network => self.network.as_ref()?.text_box(),
             Section::Apps => self.apps.as_ref()?.text_box(),
             Section::Launcher => self.launcher.as_ref()?.text_box(),
+            Section::Fonts => self.fonts.as_ref()?.text_box(),
             Section::Updates => self.updates.as_ref()?.text_box(),
             Section::Install => self.install.as_ref()?.text_box(),
             _ => None,
@@ -392,6 +401,7 @@ impl Window {
             Section::Network => self.network.as_mut()?.text_box_mut(),
             Section::Apps => self.apps.as_mut()?.text_box_mut(),
             Section::Launcher => self.launcher.as_mut()?.text_box_mut(),
+            Section::Fonts => self.fonts.as_mut()?.text_box_mut(),
             Section::Updates => self.updates.as_mut()?.text_box_mut(),
             Section::Install => self.install.as_mut()?.text_box_mut(),
             _ => None,
@@ -402,7 +412,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::Install | Section::About | Section::Taskbar => false,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Fonts | Section::Updates | Section::Install | Section::About | Section::Taskbar => false,
         }
     }
 
@@ -430,6 +440,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.personalise {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.fonts {
             page.rect = content;
         }
         if let Some(page) = &mut self.datetime {
@@ -558,6 +571,7 @@ impl Window {
             Section::Taskbar if self.taskbar.is_some() => self.taskbar.as_ref().expect("made").paint(p),
             Section::Clipboard if self.clipboard.is_some() => self.clipboard.as_ref().expect("made").paint(p),
             Section::Launcher if self.launcher.is_some() => self.launcher.as_ref().expect("made").paint(p),
+            Section::Fonts if self.fonts.is_some() => self.fonts.as_ref().expect("made").paint(p),
             Section::Keyboard if self.keyboard.is_some() => self.keyboard.as_ref().expect("made").paint(p),
             Section::Install if self.install.is_some() => self.install.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
@@ -668,6 +682,9 @@ impl Shell {
         if section == Section::Launcher {
             return self.show_launcher_page();
         }
+        if section == Section::Fonts {
+            return self.show_fonts();
+        }
         if section == Section::Install {
             return self.show_install();
         }
@@ -686,7 +703,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::Install | Section::About | Section::Taskbar => return,
+            Section::Display | Section::Sound | Section::Notifications | Section::Clipboard | Section::Launcher | Section::Keyboard | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Fonts | Section::Updates | Section::Install | Section::About | Section::Taskbar => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -811,6 +828,11 @@ impl Shell {
                 Section::Launcher => {
                     if let Some(outcome) = window.launcher.as_mut().map(|page| page.click(x, y)) {
                         self.launcher_page_outcome(outcome);
+                    }
+                }
+                Section::Fonts => {
+                    if let Some(outcome) = window.fonts.as_mut().map(|page| page.click(x, y)) {
+                        self.fonts_outcome(outcome);
                     }
                 }
                 Section::Keyboard => {
@@ -1047,6 +1069,20 @@ impl Shell {
                         _ => {}
                     },
                     Some(outcome) => self.launcher_page_outcome(outcome),
+                }
+            }
+            Section::Fonts => {
+                let outcome = window.fonts.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(super::fonts_page::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.fonts_outcome(outcome),
                 }
             }
             Section::Keyboard => {

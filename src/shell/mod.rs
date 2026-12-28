@@ -42,6 +42,7 @@ pub mod edit;
 pub mod elevate;
 pub mod firewall;
 pub mod fold;
+pub mod fonts_page;
 mod form;
 mod geometry;
 pub mod get_started;
@@ -1159,6 +1160,7 @@ impl Shell {
         shell.load_look();
         shell.load_access();
         shell.load_night();
+        shell.load_fonts();
         shell.load_wallpaper();
         shell.restore_volume();
         shell.load_layouts();

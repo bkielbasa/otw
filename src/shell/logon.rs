@@ -146,6 +146,8 @@ impl Shell {
         self.load_look();
         self.load_access();
         self.load_night();
+        // Their own fonts, beside everyone's (#2445).
+        self.load_fonts();
         self.load_wallpaper();
         self.login = None;
         self.focus = Focus::Desktop;

@@ -255,6 +255,7 @@ struct Page {
 const PAGES: &[Page] = &[
     Page { title: "Your account", section: Section::Account, keywords: &["password", "change password", "user name", "sign-in options", "profile"] },
     Page { title: "Personalisation", section: Section::Personalise, keywords: &["background", "wallpaper", "desktop background", "theme", "colours", "colors", "dark mode", "personalization"] },
+    Page { title: "Fonts", section: Section::Fonts, keywords: &["font", "install font", "add font", "remove font", "typeface", "truetype"] },
     Page { title: "User accounts", section: Section::Users, keywords: &["add user", "users", "accounts", "family", "administrator"] },
     Page { title: "Display", section: Section::Display, keywords: &["resolution", "screen resolution", "monitor", "screen", "scale"] },
     Page { title: "Launcher", section: Section::Launcher, keywords: &["launcher settings", "alt space", "launcher shortcut", "search engine", "raycast", "spotlight", "hotkey"] },

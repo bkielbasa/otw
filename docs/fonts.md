@@ -252,6 +252,64 @@ the chain into `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontLink\
 SystemLink` (Segoe UI = `DEJAVUSANS.TTF,DejaVu Sans`,
 `DROIDSANSFALLBACKFULL.TTF,Droid Sans Fallback`, ...).
 
+## Fonts a user or a program installs
+
+`win32/fonts/installed.rs` (#2445) is the model; what Windows writes was
+measured (`scripts/windows-oracle/notes/fontinst2445.md`):
+
+| | file | registry value |
+| --- | --- | --- |
+| for the user | `%LOCALAPPDATA%\Microsoft\Windows\Fonts\name.ttf` | `HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts`, `Full Name (TrueType)` = the full path |
+| for everyone | `C:\WINDOWS\Fonts\name.ttf` | the same key under HKLM, = the bare file name |
+
+The value is named after each face's full name (name 4), a collection's
+joined by " & "; a file whose name another font's file has gets `_0` after
+it. OTW writes ` (OpenType)` for PostScript outlines (not measured).
+
+* **Checked before anything is copied** (`check`): at most 64 MB, an sfnt
+  or a collection whose table directories lie inside the file, with
+  `name`, `cmap` and `head` (its magic number, 16 to 16384 units per em),
+  a family name, and a file name that is one (`.ttf`, `.ttc`, `.otf`, no
+  path, no device name). What fails is a `Refusal` with a sentence for
+  the user. A font with PostScript outlines (`OTTO`) has only its table
+  directory and names checked; whether OTW draws it is the loader's
+  matter (`drawable`): it is installed and listed, with no preview,
+  until the loader reads it.
+* **The same font again** (a face of the same full name, or family and
+  style, already installed) is `Refusal::Exists`: the page asks, and
+  `replace` takes the other's file and value out first. OTW's own fonts
+  (`scripts/fonts.manifest`) are never replaced or removed.
+* **In use at once**: `fonts::change` builds a new database with the same
+  files, faces and families at the same numbers, the new ones after them
+  and a removed font's faces left nameless, and puts it in `fonts::db()`'s
+  place (`fonts/live.rs`); `fonts::generation()` makes everything that
+  cached a measure start anew. An installed font with a Windows name OTW
+  stood in for (Arial) takes the name; removed, the stand-in has it back.
+  GDI's enumeration lists the installed families after Windows' own
+  (`ttfont::more_families`), DirectWrite's system collection and GDI+'s
+  have them as any family of the database. Every top-level window gets
+  `WM_FONTCHANGE`.
+* **Read at the start and at a log-on** (`load`, from `Shell::new` and
+  the log-on): both keys' values, and the font files in `C:\WINDOWS\Fonts`
+  without a value (a program that only copied one there).
+* **A program that installs a font itself** (the file into
+  `C:\WINDOWS\Fonts`, a value under HKLM, then `WM_FONTCHANGE` to
+  `HWND_BROADCAST`): its broadcast (SendMessage, SendMessageTimeout,
+  SendNotifyMessage, PostMessage) reads the keys and the folder again
+  (`program_broadcast`). `AddFontResource` alone stays the calling
+  process's, as before, and writes nothing (as measured).
+
+Settings has a **Fonts** page (`src/shell/fonts_page.rs`): the families
+with a line in the font itself and "Built in", "Installed for me" or
+"Installed for everyone", a search box, a family's details (styles, files,
+version and copyright from the name table, a sample the user types, at 12
+to 48 pixels), "Add fonts..." (a chooser in the page: a folder's font
+files, several marked), and Remove, asked first. "Install for everyone"
+is for an elevated or legacy token. A font file opened in the folder
+window with no program registered for it shows in the page's preview
+(name, version, the sample, Install, or "Already installed");
+`ms-settings:fonts` opens the page.
+
 ## Building
 
     scripts/fetch-fonts.py                 # re-create fonts/ (commit it)
@@ -297,6 +355,15 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   `crates/otw-win32-dwrite/src/win32/usp10/gdi_tests.rs` makes the checks
   of MIXTEXT.EXE (a program run by hand, deleted in #1048):
   every measure of such lines agrees, in a bitmap and a TrueType font.
+* `crates/otw-win32-core/src/win32/fonts/installed_tests.rs`: installing,
+  removing, replacing, what is refused, a damaged file never panicking,
+  the registry at a restart and per user, a program's own install, the
+  broadcast, and Windows' value names replayed from
+  `fonts/testdata/fontinst2445-windows.txt`;
+  `an_installed_font_is_enumerated_without_a_restart` (GDI) and
+  `an_installed_font_is_in_the_system_collection_without_a_restart`
+  (DirectWrite); `src/shell/tests/fonts.rs`: the Fonts page and the
+  preview.
 * `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
   `crates/otw-win32-dwrite/src/win32/dwrite.rs`: the font each character comes from, in GDI and in
   DirectWrite's MapCharacters; `src/win32/registry.rs`: SystemLink.

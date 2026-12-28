@@ -416,6 +416,8 @@ impl Shell {
             "COM" | "PIF" => self.message(&name, &format!("{name} is an MS-DOS program; this VM runs 32-bit Windows programs.")),
             // A picture nothing else opens: the shell's viewer (#616).
             _ if self.viewer_opens(&path) => self.open_picture(path),
+            // A font file nothing else opens: its preview (#2445).
+            _ if self.font_preview_opens(&path) => self.preview_font(path),
             // The user's associations (the registry, WIN.INI).
             _ if self.association(&path).is_some() => {
                 let (program, arguments) = self.association(&path).expect("there");

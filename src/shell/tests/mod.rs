@@ -319,6 +319,7 @@ mod install_otw;
 mod logon_startup;
 mod menu_grid;
 mod notice_banners;
+mod fonts;
 mod picture_viewer;
 mod power_and_windows;
 mod run_dialog;
