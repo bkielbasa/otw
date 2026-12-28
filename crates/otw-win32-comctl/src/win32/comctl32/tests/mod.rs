@@ -80,6 +80,7 @@ mod list_2395;
 mod list_2396;
 mod list_2398;
 mod list_2407;
+mod list_2407_tile;
 mod list_2410;
 mod list_2411;
 // ComboBoxEx32's item images (#2214).
@@ -740,6 +741,20 @@ fn faced(ctx: &ApiContext, list: u32) -> u32 {
 
 fn send(ctx: &ApiContext, program: &mut Program, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     user::send(ctx, program, hwnd, msg, wparam, lparam)
+}
+
+/// A list's view made `view` as a program makes it: version 6's by
+/// LVM_SETVIEW; version 5's, which has no such message (#2433), by its
+/// window style's view bits and the WM_STYLECHANGED that follows.
+fn set_list_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, view: u32) {
+    if ctx.shared.borrow().uxtheme.themed {
+        assert_eq!(listview_proc(ctx, memory, list, 0x108E, view, 0), 1, "LVM_SETVIEW");
+        return;
+    }
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(list) {
+        window.style = window.style & !3 | view;
+    }
+    listview_proc(ctx, memory, list, 0x007D, -16i32 as u32, 0);
 }
 
 fn at(x: i32, y: i32) -> u32 {

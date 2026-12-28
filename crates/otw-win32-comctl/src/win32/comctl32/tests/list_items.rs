@@ -66,7 +66,9 @@ fn a_list_keeps_its_image_lists_view_and_item_images() {
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1005, 0, item), 1);
     assert_eq!(lvi(&mut memory, item, 7), 2, "LVM_GETITEM: the second item's image");
     assert_eq!(header_height(&ctx, hwnd), 0, "no header in small icon view");
-    assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108F, 0, 0), LVS_SMALLICON);
+    // (Version 5 has no LVM_GETVIEW and no LVM_SETVIEW: 0, #2433.)
+    assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108F, 0, 0), 0);
+    assert_eq!(view_of(&ctx, hwnd), LVS_SMALLICON);
     // A click in the second item's cell (right of the first) is on it.
     let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), user::text_width(b"Two").max(user::text_width(b"One")), ROW_HEIGHT, (None, None), None);
     let second = icon_cell(1, client_size(&ctx, hwnd).0 / cell.0, false, cell);
@@ -74,7 +76,9 @@ fn a_list_keeps_its_image_lists_view_and_item_images() {
     assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, second.left + 3, second.top + 3), Some(1));
     assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, 3, 3), Some(0));
     assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, 5, 150), None);
-    assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_REPORT, 0), 1, "LVM_SETVIEW");
+    assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_REPORT, 0), 0, "LVM_SETVIEW");
+    assert_eq!(header_height(&ctx, hwnd), 0);
+    set_list_view(&ctx, &mut memory, hwnd, LVS_REPORT);
     assert_eq!(header_height(&ctx, hwnd), HEADER_HEIGHT);
 }
 
@@ -407,7 +411,7 @@ fn fitted_columns_and_an_items_label_have_the_room_windows_gives_them() {
     let kerned = crate::win32::gdi::font_draw_text_width(&ctx, handle, &units("AVATAR To office")).unwrap();
     assert_eq!(kerned, 128, "DT_CALCRECT's, as on Windows");
     for (view, room) in [(LVS_LIST, 12), (LVS_SMALLICON, 4)] {
-        listview_proc(&ctx, &mut memory, icons, 0x108E, view, 0);
+        set_list_view(&ctx, &mut memory, icons, view);
         let label = item_rect(&ctx, &mut memory, icons, 0, None, LVIR_LABEL).unwrap();
         assert_eq!(label.width(), 150 + room, "view {view}");
         // (A small icon's label goes past its cell of 96: #976.)
@@ -575,7 +579,7 @@ fn an_icon_view_in_a_truetype_font_measures_its_labels() {
     let images = 0x00A1_0002;
     ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(images, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
     listview_proc(&ctx, &mut memory, hwnd, 0x1003, 1, images);
-    listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_SMALLICON, 0);
+    set_list_view(&ctx, &mut memory, hwnd, LVS_SMALLICON);
     let cell = 16 + font.ansi_width(b"Mmm") + 12;
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1033, 1, 0) as i32 & 0xFFFF, cell);
     let row = font.text_metrics().height.max(16) + 1;

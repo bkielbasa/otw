@@ -1,0 +1,155 @@
+# scripts/windows-oracle/lv2407.c, sections "late", "keys" and "scroll", comctl32 6.16 (ctl2222v6.rc's manifest): Windows Server 2025 x64, GitHub Actions run 51943553046 (2026-12-26). Some of its lines; Server 2022 and x86 printed the same.
+late:
+  create late 500 x 300 images 0 and 0, 12 items
+  LVM_SETVIEW 4 -> 1
+    tile info -> 1 flags 0 size 228 34 lines 1 margin 0 0 0 0
+    client 496 296 spacing 43 43 small 144 16 view 2 0 458 208 origin 0 -1 per page 12 top 0 v - h -
+    item 1 at 230,1 bounds 230 2 454 34 icon 230 2 236 34 label 236 2 454 34 select 230 2 454 34
+    item 11 at 230,171 bounds 230 172 454 204 icon 230 172 236 204 label 236 172 454 204 select 230 172 454 204
+    places: 2,1 230,1 2,35 230,35 2,69 230,69 2,103 230,103 2,137 230,137 2,171 230,171
+  image lists of 48 and 16
+    tile info -> 1 flags 0 size 276 52 lines 1 margin 0 0 0 0
+    client 479 296 spacing 91 91 small 144 16 view 2 0 278 628 origin 0 -1 per page 12 top 0 v 0..627 page 296 pos 0 h -
+    item 1 at 2,53 bounds 2 54 274 104 icon 2 54 56 104 label 56 54 274 104 select 2 54 274 104
+    item 11 at 2,573 bounds 2 574 274 624 icon 2 574 56 624 label 56 574 274 624 select 2 574 274 624
+    places: 2,1 2,53 2,105 2,157 2,209 2,261 2,313 2,365 2,417 2,469 2,521 2,573
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 0 size 276 52 lines 1 margin 0 0 0 0
+    client 479 296 spacing 91 91 small 144 16 view 0 0 276 628 origin 2 -1 per page 12 top 0 v 0..627 page 296 pos 0 h -
+    item 1 at 2,53 bounds 0 54 272 104 icon 0 54 54 104 label 54 54 272 104 select 0 54 272 104
+    item 11 at 2,573 bounds 0 574 272 624 icon 0 574 54 624 label 54 574 272 624 select 0 574 272 624
+    places: 2,1 2,53 2,105 2,157 2,209 2,261 2,313 2,365 2,417 2,469 2,521 2,573
+keys:
+  create keys 580 x 200 images 32 and 16, 30 items, tiles 0 wide of 1 lines
+    tile info -> 1 flags 0 size 260 36 lines 1 margin 0 0 0 0
+    client 559 196 spacing 75 75 small 176 33 view 2 -1 522 543 origin 0 0 per page 30 top 0 v 0..543 page 196 pos 1 h -
+    places: 2,1 262,1 2,37 262,37 2,73 262,73 2,109 262,109 2,145 262,145 2,181 262,181 2,217 262,217 2,253 262,253 2,289 262,289 2,325 262,325 2,361 262,361 2,397 262,397 2,433 262,433 2,469 262,469 2,505 262,505
+    from 0: 0@0,0 29@0,343 0@0,1 10@0,19 0@0,1 0@0,1 1@0,1 2@0,1
+    from 1: 0@0,1 29@0,343 0@0,1 11@0,19 0@0,1 1@0,1 1@0,1 3@0,1
+    from 2: 0@0,1 29@0,343 0@0,1 12@0,55 2@0,1 0@0,1 3@0,1 4@0,1
+    from 5: 0@0,1 29@0,343 0@0,1 15@0,91 4@0,1 3@0,1 5@0,1 7@0,1
+    from 9: 0@0,1 29@0,343 0@0,1 19@0,163 8@0,1 7@0,1 9@0,1 11@0,19
+    from 14: 0@0,1 29@0,343 4@0,73 24@0,271 14@0,91 12@0,91 15@0,91 16@0,127
+    from 20: 0@0,1 29@0,343 10@0,181 29@0,343 20@0,199 18@0,199 21@0,199 22@0,235
+    from 26: 0@0,1 29@0,343 16@0,289 29@0,343 26@0,307 24@0,307 27@0,307 28@0,343
+    from 28: 0@0,1 29@0,343 18@0,325 29@0,343 28@0,343 26@0,343 29@0,343 28@0,343
+    from 29: 0@0,1 29@0,343 19@0,325 29@0,343 28@0,343 27@0,343 29@0,343 29@0,343
+    chain prior: 19@0,325 9@0,145 0@0,1 0@0,1 0@0,1 0@0,1
+    chain next: 10@0,19 20@0,199 29@0,343 29@0,343 29@0,343 29@0,343
+  create keys-150 580 x 200 images 32 and 16, 30 items, tiles 150 wide of 2 lines
+    tile info -> 1 flags 1 size 150 49 lines 2 margin 0 0 0 0
+    client 559 196 spacing 75 75 small 176 33 view 2 -1 452 493 origin 0 0 per page 30 top 0 v 0..493 page 196 pos 1 h -
+    places: 2,1 152,1 302,1 2,50 152,50 302,50 2,99 152,99 302,99 2,148 152,148 302,148 2,197 152,197 302,197 2,246 152,246 302,246 2,295 152,295 302,295 2,344 152,344 302,344 2,393 152,393 302,393 2,442 152,442 302,442
+    from 0: 0@0,0 29@0,293 0@0,1 12@0,48 0@0,1 0@0,1 1@0,1 3@0,1
+    from 1: 0@0,1 29@0,293 0@0,1 13@0,48 0@0,1 1@0,1 2@0,1 4@0,1
+    from 2: 0@0,1 29@0,293 0@0,1 14@0,48 1@0,1 2@0,1 2@0,1 5@0,1
+    from 5: 0@0,1 29@0,293 0@0,1 17@0,97 4@0,1 2@0,1 5@0,1 8@0,1
+    from 9: 0@0,1 29@0,293 0@0,1 21@0,195 9@0,1 6@0,1 10@0,1 12@0,48
+    from 14: 0@0,1 29@0,293 2@0,1 26@0,244 13@0,48 11@0,48 14@0,48 17@0,97
+    from 20: 0@0,1 29@0,293 8@0,99 29@0,293 19@0,146 17@0,146 20@0,146 23@0,195
+    from 26: 0@0,1 29@0,293 14@0,197 29@0,293 25@0,244 23@0,244 26@0,244 29@0,293
+    from 28: 0@0,1 29@0,293 16@0,246 29@0,293 27@0,293 25@0,293 29@0,293 28@0,293
+    from 29: 0@0,1 29@0,293 17@0,246 29@0,293 28@0,293 26@0,293 29@0,293 29@0,293
+    chain prior: 17@0,246 5@0,50 0@0,1 0@0,1 0@0,1 0@0,1
+    chain next: 12@0,48 24@0,244 29@0,293 29@0,293 29@0,293 29@0,293
+  create keys-few 580 x 300 images 32 and 16, 5 items, tiles 150 wide of 2 lines
+    tile info -> 1 flags 1 size 150 49 lines 2 margin 0 0 0 0
+    client 576 296 spacing 75 75 small 176 33 view 2 0 452 102 origin 0 -1 per page 5 top 0 v - h -
+    places: 2,1 152,1 302,1 2,50 152,50
+    from 0: 0@0,-1 4@0,-1 0@0,-1 4@0,-1 0@0,-1 0@0,-1 1@0,-1 3@0,-1
+    from 1: 0@0,-1 4@0,-1 0@0,-1 4@0,-1 0@0,-1 1@0,-1 2@0,-1 4@0,-1
+    from 2: 0@0,-1 4@0,-1 0@0,-1 4@0,-1 1@0,-1 2@0,-1 2@0,-1 2@0,-1
+    chain prior: 0@0,-1 0@0,-1 0@0,-1 0@0,-1 0@0,-1 0@0,-1
+    chain next: 4@0,-1 4@0,-1 4@0,-1 4@0,-1 4@0,-1 4@0,-1
+scroll:
+  create scroll 580 x 200 images 32 and 16, 30 items, tiles 0 wide of 1 lines
+    tile info -> 1 flags 0 size 260 36 lines 1 margin 0 0 0 0
+    client 559 196 spacing 75 75 small 176 33 view 2 -1 522 543 origin 0 0 per page 30 top 0 v 0..543 page 196 pos 1 h -
+  WM_VSCROLL SB_LINEDOWN 0
+    -> 0 focus -1 top 0 origin 0 37 v 0..543 page 196 pos 38 h -
+  WM_VSCROLL SB_LINEDOWN 0
+    -> 0 focus -1 top 0 origin 0 74 v 0..543 page 196 pos 75 h -
+  WM_VSCROLL SB_LINEUP 0
+    -> 0 focus -1 top 0 origin 0 37 v 0..543 page 196 pos 38 h -
+  WM_VSCROLL SB_LINEUP 0
+    -> 0 focus -1 top 0 origin 0 0 v 0..543 page 196 pos 1 h -
+  WM_VSCROLL SB_LINEUP 0
+    -> 0 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  WM_VSCROLL SB_PAGEDOWN 0
+    -> 0 focus -1 top 0 origin 0 195 v 0..543 page 196 pos 196 h -
+  WM_VSCROLL SB_PAGEUP 0
+    -> 0 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  WM_VSCROLL SB_BOTTOM 0
+    -> 0 focus -1 top 0 origin 0 347 v 0..543 page 196 pos 348 h -
+  WM_VSCROLL SB_LINEDOWN 0
+    -> 0 focus -1 top 0 origin 0 347 v 0..543 page 196 pos 348 h -
+  WM_VSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  WM_HSCROLL SB_LINEDOWN 0
+    -> 0 focus -1 top 0 origin 37 -1 v 0..543 page 196 pos 0 h -
+  WM_HSCROLL SB_PAGEDOWN 0
+    -> 0 focus -1 top 0 origin 37 -1 v 0..543 page 196 pos 0 h -
+  WM_HSCROLL SB_BOTTOM 0
+    -> 0 focus -1 top 0 origin 100 -1 v 0..543 page 196 pos 0 h -
+  WM_HSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  WM_MOUSEWHEEL -120
+    -> 1 focus -1 top 0 origin 0 110 v 0..543 page 196 pos 111 h -
+  WM_MOUSEWHEEL -120
+    -> 1 focus -1 top 0 origin 0 221 v 0..543 page 196 pos 222 h -
+  WM_MOUSEWHEEL 120
+    -> 1 focus -1 top 0 origin 0 110 v 0..543 page 196 pos 111 h -
+  WM_MOUSEWHEEL 120
+    -> 1 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  WM_MOUSEWHEEL -360
+    -> 1 focus -1 top 0 origin 0 332 v 0..543 page 196 pos 333 h -
+  WM_MOUSEWHEEL 1200
+    -> 1 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  WM_MOUSEHWHEEL 120
+    -> 1 focus -1 top 0 origin 0 110 v 0..543 page 196 pos 111 h -
+  WM_MOUSEHWHEEL -120
+    -> 1 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  WM_VSCROLL SB_TOP 0
+    -> 0 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  LVM_SCROLL 0 40
+    -> 1 focus -1 top 0 origin 0 39 v 0..543 page 196 pos 40 h -
+  LVM_SCROLL 0 -40
+    -> 1 focus -1 top 0 origin 0 -1 v 0..543 page 196 pos 0 h -
+  LVM_SCROLL 30 0
+    -> 1 focus -1 top 0 origin 2 -1 v 0..543 page 196 pos 0 h -
+  LVM_SCROLL 0 5000
+    -> 1 focus -1 top 0 origin 2 347 v 0..543 page 196 pos 348 h -
+  LVM_SCROLL 0 -5000
+    -> 1 focus -1 top 0 origin 2 -1 v 0..543 page 196 pos 0 h -
+  LVM_SCROLL 5000 0
+    -> 1 focus -1 top 0 origin 2 -1 v 0..543 page 196 pos 0 h -
+  LVM_SCROLL -5000 0
+    -> 1 focus -1 top 0 origin 2 -1 v 0..543 page 196 pos 0 h -
+  LVM_ENSUREVISIBLE 20
+    -> 1 focus -1 top 0 origin 2 199 v 0..543 page 196 pos 200 h -
+  LVM_ENSUREVISIBLE 20
+    -> 1 focus -1 top 0 origin 2 199 v 0..543 page 196 pos 200 h -
+  LVM_ENSUREVISIBLE 29
+    -> 1 focus -1 top 0 origin 2 343 v 0..543 page 196 pos 344 h -
+  LVM_ENSUREVISIBLE 0
+    -> 1 focus -1 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  LVM_ENSUREVISIBLE 13
+    -> 1 focus -1 top 0 origin 2 55 v 0..543 page 196 pos 56 h -
+  LVM_ENSUREVISIBLE 0
+    -> 1 focus -1 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  key 40
+    -> 0 focus 2 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  key 40
+    -> 0 focus 4 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  key 40
+    -> 0 focus 6 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  key 40
+    -> 0 focus 8 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  key 35
+    -> 0 focus 29 top 0 origin 2 343 v 0..543 page 196 pos 344 h -
+  key 36
+    -> 0 focus 0 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  LVM_DELETEITEM 29
+    -> 1 focus 0 top 0 origin 2 1 v 0..543 page 196 pos 2 h -
+  LVM_DELETEITEM 0
+    -> 1 focus 0 top 0 origin 2 1 v 0..543 page 196 pos 2 h -

@@ -219,11 +219,11 @@ fn the_header_and_the_columns_stay_one() {
 fn a_header_only_shows_in_report_view() {
     let (ctx, mut program, list) = program_list(4, LVS_ICON);
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x101F, 0, 0), 0);
-    listview_proc(&ctx, &mut program, list, 0x108E, LVS_REPORT, 0);
+    set_list_view(&ctx, &mut program, list, LVS_REPORT);
     let header = header_of(&ctx, list);
-    assert_ne!(header, 0, "LVM_SETVIEW to report view makes it");
+    assert_ne!(header, 0, "the report view makes it");
     assert!(ctx.shared.borrow().gui.window(header).unwrap().visible);
-    listview_proc(&ctx, &mut program, list, 0x108E, LVS_LIST, 0);
+    set_list_view(&ctx, &mut program, list, LVS_LIST);
     assert!(!ctx.shared.borrow().gui.window(header).unwrap().visible, "hidden in list view");
     let (ctx, mut program, list) = program_list(4, LVS_REPORT | LVS_NOCOLUMNHEADER);
     let header = listview_proc(&ctx, &mut program, list, 0x101F, 0, 0);

@@ -50,7 +50,7 @@ fn made(ptr_size: u32, size: (i32, i32)) -> (ApiContext, Program, u32) {
 }
 
 /// The probe's `geometry` line.
-fn geometry(ctx: &ApiContext, program: &mut Program, list: u32) -> String {
+pub(super) fn geometry(ctx: &ApiContext, program: &mut Program, list: u32) -> String {
     let (width, height) = client_size(ctx, list);
     let large = listview_proc(ctx, program, list, 0x1033, 0, 0);
     let small = listview_proc(ctx, program, list, 0x1033, 1, 0);
@@ -82,7 +82,7 @@ fn geometry(ctx: &ApiContext, program: &mut Program, list: u32) -> String {
 }
 
 /// The probe's `item_line`.
-fn item_line(ctx: &ApiContext, program: &mut Program, list: u32, index: u32) -> String {
+pub(super) fn item_line(ctx: &ApiContext, program: &mut Program, list: u32, index: u32) -> String {
     let (_, (x, y)) = lv_position(ctx, program, list, index);
     let mut line = format!("item {index} at {x},{y}");
     for (part, tag) in [(0, "bounds"), (1, "icon"), (2, "label"), (3, "select")] {

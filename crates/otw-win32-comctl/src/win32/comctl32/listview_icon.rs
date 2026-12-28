@@ -359,6 +359,9 @@ pub(super) struct IconLayout {
     /// (`note_images`), which its icon rectangles are as high as with
     /// none (#1208); 0 otherwise.
     kept_state: i32,
+    /// The tiles of a list in the tile view (#2407), laid out as large
+    /// icons in cells of the tile's size (`listview_tile`).
+    pub(super) tile: Option<TileLayout>,
 }
 
 /// Version 6's small icons (#1066): an item's bounds' height and the
@@ -478,6 +481,7 @@ pub(super) fn small_answer(ctx: &ApiContext, hwnd: u32, view: u32) -> (i32, i32)
         return small(&font);
     }
     match view {
+        LVS_ICON if tile_on(ctx, hwnd) => tile_small_answer(ctx, hwnd, &font),
         LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons.unwrap_or((list.column_base.unwrap_or(LIST_COLUMN), font.text_height() + 1))),
         LVS_LIST => IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]).cell,
         LVS_REPORT => {
@@ -533,6 +537,20 @@ impl IconLayout {
     /// (bounds 96 0 192 16 for the second of 30). Large and small icons
     /// are each at a place of their own (`place_icons`).
     pub(super) fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
+        // (A list in tiles is laid out as large icons in its tiles,
+        // #2407.)
+        let tile = if view == LVS_ICON { TileLayout::of(ctx, hwnd, font) } else { None };
+        Self::laid(ctx, hwnd, view, font, widths, tile)
+    }
+
+    /// The large icons' layout whatever the list shows: their spacing
+    /// is the same in tiles ("spacing 75 75" with tiles of 260 x 36).
+    pub(super) fn of_large(ctx: &ApiContext, hwnd: u32, font: &ListFont) -> Self {
+        Self::laid(ctx, hwnd, LVS_ICON, font, &[], None)
+    }
+
+    fn laid(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32], tile: Option<(TileLayout, Option<(i32, i32)>)>) -> Self {
+        let tiled = tile.is_some();
         let (lists, scrolled, scrolled_across, spacing, column, places, stated, box_images, flush) = with_list(ctx, hwnd, |list| {
             let places = if matches!(view, LVS_ICON | LVS_SMALLICON) { list.items.kept.iter().map(|item| item.place).collect() } else { Vec::new() };
             let stated = list.items.kept.iter().map(|item| item.state & LVIS_STATEIMAGEMASK != 0).collect();
@@ -540,7 +558,7 @@ impl IconLayout {
         });
         let themed = ctx.shared.borrow().uxtheme.themed;
         let state = if view == LVS_ICON { None } else { list_image(ctx, lists[2], -1).0 };
-        let large_state = if view == LVS_ICON { list_image(ctx, lists[2], -1).0 } else { None };
+        let large_state = if view == LVS_ICON && !tiled { list_image(ctx, lists[2], -1).0 } else { None };
         let (state_list, check_boxes) = (lists[2], lists[2] != 0 && lists[2] == box_images);
         let list = lists[if view == LVS_ICON { 0 } else { 1 }];
         // (Version 6's small icons are the images and `LIST_COLUMN`
@@ -561,7 +579,7 @@ impl IconLayout {
             LVS_ICON => cells::kept_large_images(list_image(ctx, list, -1).0, rooms[0]),
             _ => small_room(ctx, hwnd),
         };
-        let kept_state = if view == LVS_ICON && themed { rooms[2].1 } else { 0 };
+        let kept_state = if view == LVS_ICON && themed && !tiled { rooms[2].1 } else { 0 };
         // (The rows are as high as the state images too, #1205.)
         let tall = if view == LVS_ICON { None } else { row_images(ctx, hwnd) };
         let v6 = (view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed).then(|| {
@@ -591,6 +609,14 @@ impl IconLayout {
         if let (LVS_ICON, true, Some((state_width, _))) = (view, themed, large_state) {
             cell.0 += state_width + 3;
         }
+        // (Tiles: cells of the tile's size, the large images.)
+        let (tile, image, cell) = match tile {
+            Some((tile, images)) => {
+                let size = (tile.size.0.max(1), tile.size.1.max(1));
+                (Some(tile), images, size)
+            }
+            None => (None, image, cell),
+        };
         let top = header_height(ctx, hwnd);
         let (width, height) = client_size(ctx, hwnd);
         let style = list_style(ctx, hwnd);
@@ -602,7 +628,7 @@ impl IconLayout {
             let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::bar_width(ctx, hwnd) } else { 0 };
             let size = (width, height - top - reserved);
             let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
-            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, explorer: themed && explorer_themed(ctx, hwnd), stated, flush, kept_state };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, explorer: themed && explorer_themed(ctx, hwnd), stated, flush, kept_state, tile: None };
         }
         let down = style & LVS_ALIGNLEFT != 0;
         let room = columns_room(ctx, hwnd, room_without_bars(ctx, hwnd));
@@ -610,13 +636,13 @@ impl IconLayout {
         // bring, as those added are, #1332: `arranged_beside_bar`.)
         let room = arranged_beside_bar(ctx, hwnd, view, room, cell, down, places.len());
         let per_line = slots_per_line(room, cell, down);
-        let (boxes, unfolded) = if view == LVS_ICON {
+        let (boxes, unfolded) = if view == LVS_ICON && !tiled {
             let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
             (label_boxes(ctx, hwnd, font), with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED)).filter(|_| focused))
         } else {
             (Vec::new(), None)
         };
-        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, explorer: false, stated, flush, kept_state }
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, explorer: false, stated, flush, kept_state, tile }
     }
 
     /// A large icon's point in its cell `at`: its image's corner, in the
@@ -624,6 +650,9 @@ impl IconLayout {
     /// 21,2 for a cell of 43 at 0,0); a small icon's is the cell's
     /// corner.
     pub(super) fn point_in(&self, at: crate::win32::gfx::Rect) -> (i32, i32) {
+        if self.tile.is_some() {
+            return TileLayout::point_in(at);
+        }
         match self.view {
             LVS_ICON => (at.left + (self.spacing().0 - self.image.map_or(0, |i| i.0)) / 2, at.top + 2),
             _ => (at.left, at.top),
@@ -668,6 +697,9 @@ impl IconLayout {
             return icon_cell(index, self.per_line, self.down, self.cell);
         }
         let (x, y) = self.point(index);
+        if let Some(tile) = &self.tile {
+            return tile.cell_at((x, y));
+        }
         if self.view == LVS_ICON {
             return crate::win32::gfx::Rect::sized(x - (self.spacing().0 - self.image.map_or(0, |i| i.0)) / 2, y - 2, self.cell.0, self.cell.1);
         }
@@ -684,6 +716,8 @@ impl IconLayout {
     /// no image list), a small icon's row.
     pub(super) fn row_apart(&self) -> i32 {
         match self.view {
+            // (Tiles: a tile's height, not measured apart.)
+            LVS_ICON if self.tile.is_some() => self.cell.1,
             LVS_ICON => self.image.map_or(0, |image| image.1),
             _ => self.cell.1,
         }
@@ -731,7 +765,10 @@ impl IconLayout {
     /// Item `index`'s parts, its label `text_width` wide, with its point
     /// at `point` (the items' coordinates).
     pub(super) fn item_at(&self, index: usize, point: (i32, i32), text_width: i32) -> ItemRects {
-        let at = if self.view == LVS_LIST { icon_cell(index, self.per_line, self.down, self.cell) } else { crate::win32::gfx::Rect::sized(point.0, point.1, self.cell.0, self.cell.1) };
+        if let Some(tile) = &self.tile {
+            return tile.item_at(index, point, self.image);
+        }
+        let at =if self.view == LVS_LIST { icon_cell(index, self.per_line, self.down, self.cell) } else { crate::win32::gfx::Rect::sized(point.0, point.1, self.cell.0, self.cell.1) };
         let rects = icon_item_rects(self.view, at, point, self.image, self.spacing().0, self.label(index, text_width), self.row);
         let rects = self.with_state(index, at, rects);
         let Some((explorer, height)) = self.v6 else { return rects };
@@ -953,6 +990,10 @@ impl IconLayout {
     pub(super) fn hit_item(&self, index: usize, text_width: i32) -> ItemRects {
         use crate::win32::gfx::Rect;
         let rects = self.item(index, text_width);
+        // (A tile: its icon rectangle and its lines of text, #2407.)
+        if self.tile.is_some() {
+            return rects;
+        }
         // (Version 6's large icons with a state list, #1245, lv1245: the
         // image 8 either side of it, as when without, down to the label;
         // the label as far right of its rectangle as half the
@@ -1055,9 +1096,15 @@ impl IconLayout {
         let mut view: Option<(i32, i32, i32, i32)> = None;
         for (index, &width) in widths.iter().enumerate() {
             // (Its labels where the client sees them now, #1353.)
-            let rects = if self.view == LVS_ICON && self.themed { v6_label_seen(self.content_item(index, width), -seen) } else { self.content_item(index, width) };
+            let rects = if self.view == LVS_ICON && self.themed && self.tile.is_none() { v6_label_seen(self.content_item(index, width), -seen) } else { self.content_item(index, width) };
             let b = rects.bounds;
-            let r = if self.view == LVS_ICON {
+            let r = if self.tile.is_some() {
+                // (Tiles, #2407: from 2 above the places to 4 past the
+                // bounds, "view 2 -1 262 435" of twelve tiles of 260 x
+                // 36 in a column from 2,1, the last's bounds 2 397 258
+                // 431.)
+                (b.left, self.point(index).1 - 2, b.right + 4, b.bottom + 4)
+            } else if self.view == LVS_ICON {
                 let (icon, label) = (rects.icon, rects.label);
                 (icon.left.min(label.left - 2), b.top, icon.right.max(label.right + 2), b.bottom + 2)
             } else {
@@ -1085,7 +1132,7 @@ impl IconLayout {
     pub(super) fn item(&self, index: usize, text_width: i32) -> ItemRects {
         let rects = self.content_item(index, text_width);
         let (dx, dy) = (-self.origin.0, self.top - self.origin.1);
-        let rects = if self.view == LVS_ICON && self.themed { v6_label_seen(rects, dx) } else { rects };
+        let rects = if self.view == LVS_ICON && self.themed && self.tile.is_none() { v6_label_seen(rects, dx) } else { rects };
         ItemRects {
             bounds: rects.bounds.offset(dx, dy),
             icon: rects.icon.offset(dx, dy),
@@ -1103,6 +1150,9 @@ impl IconLayout {
     /// rectangle 2 2 22 21, "Vsmall S16 X16" at 21 of 2 2 37 21; lv1219,
     /// run 50844082241).
     pub(super) fn image_at(&self, rects: &ItemRects) -> (i32, i32) {
+        if self.tile.is_some() {
+            return TileLayout::image_at(rects, self.image);
+        }
         let iw = self.image.map_or(0, |i| i.0);
         // (Version 6's large icons with a state list: after the state
         // image and 3, at the icon rectangle's top and 2, however tall the
@@ -1123,6 +1173,20 @@ impl IconLayout {
             }
             (left, rects.icon.top + (rects.icon.height() - self.image.map_or(0, |i| i.1)).max(0) / 2)
         }
+    }
+
+    /// A tile's highlight, the rectangle of its lines of text and the
+    /// lines as they are drawn (`TileLayout`); None outside tiles.
+    pub(super) fn tile_highlight(&self, index: usize, rects: &ItemRects) -> Option<crate::win32::gfx::Rect> {
+        self.tile.as_ref().map(|tile| tile.highlight(index, rects, self.image))
+    }
+
+    pub(super) fn tile_block(&self, index: usize, rects: &ItemRects) -> Option<crate::win32::gfx::Rect> {
+        self.tile.as_ref().map(|tile| tile.block_rect(index, rects))
+    }
+
+    pub(super) fn tile_texts(&self, index: usize, rects: &ItemRects, colour: u32, grey: u32) -> Option<Vec<ListText>> {
+        self.tile.as_ref().map(|tile| tile.texts(index, rects, colour, grey))
     }
 
     /// Whether the state list is the check boxes' own (drawn as check

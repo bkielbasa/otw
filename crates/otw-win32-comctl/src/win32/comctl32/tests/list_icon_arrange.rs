@@ -274,7 +274,7 @@ fn small_icons_are_measured_when_the_view_leaves_large_icons() {
     let widest = (0..12).map(|index| ListFont::of(&ctx, list).line_width(&units(&format!("item {index}")))).max().unwrap();
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 1, 0), pair(112, 17), "before");
     assert_eq!(lv_position(&ctx, &mut program, list, 1).1, (21, 77));
-    listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
+    set_list_view(&ctx, &mut program, list, LVS_SMALLICON);
     let column = 16 + widest + 12;
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 1, 0), pair(column, 17), "measured");
     let per_row = client_size(&ctx, list).0 / column;
@@ -282,7 +282,7 @@ fn small_icons_are_measured_when_the_view_leaves_large_icons() {
     assert_eq!([0, 1].map(|index| lv_position(&ctx, &mut program, list, index).1), [(0, 0), second], "from the first cell");
     assert_eq!(lv_rect(&ctx, &mut program, list, 0, 0), (0, 0, 16 + widest.min(ListFont::of(&ctx, list).line_width(&units("item 0"))) + 4, 17));
     // Back to large icons: from the first cell again.
-    listview_proc(&ctx, &mut program, list, 0x108E, LVS_ICON, 0);
+    set_list_view(&ctx, &mut program, list, LVS_ICON);
     assert_eq!(lv_position(&ctx, &mut program, list, 1).1, (21, 77));
     // Report view and back: the places stay; no small images: the
     // widest label and 12.
@@ -292,8 +292,8 @@ fn small_icons_are_measured_when_the_view_leaves_large_icons() {
     }
     set_position(&ctx, &mut program, list, 2, (150, 45));
     let before: Vec<(i32, i32)> = (0..30).map(|index| lv_position(&ctx, &mut program, list, index).1).collect();
-    listview_proc(&ctx, &mut program, list, 0x108E, LVS_REPORT, 0);
-    listview_proc(&ctx, &mut program, list, 0x108E, LVS_ICON, 0);
+    set_list_view(&ctx, &mut program, list, LVS_REPORT);
+    set_list_view(&ctx, &mut program, list, LVS_ICON);
     let widest = (0..30).map(|index| ListFont::of(&ctx, list).line_width(&units(&format!("item {index}")))).max().unwrap();
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 1, 0), pair(widest + 12, 16));
     assert_eq!((0..30).map(|index| lv_position(&ctx, &mut program, list, index).1).collect::<Vec<_>>(), before);

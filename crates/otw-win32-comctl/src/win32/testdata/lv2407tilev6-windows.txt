@@ -1,0 +1,213 @@
+# scripts/windows-oracle/lv2407.c, section "tile" (its list "tile-32"), comctl32 6.16 (ctl2222v6.rc's manifest): Windows Server 2025 x64, GitHub Actions run 51943553046 (2026-12-26). Some of its lines; x86 printed the same, Server 2022 the same but for its pictures (its lines of text measure a pixel narrower).
+tile:
+  create tile-32 320 x 200 images 32 and 16, 12 items
+  LVM_SETVIEW 4 -> 1
+    tile info -> 1 flags 0 size 260 36 lines 1 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 2 -1 262 435 origin 0 0 per page 12 top 0 v 0..435 page 196 pos 1 h -
+    item 0 at 2,1 bounds 2 1 258 35 icon 2 1 40 35 label 40 1 258 35 select 2 1 258 35
+    item 1 at 2,37 bounds 2 37 258 71 icon 2 37 40 71 label 40 37 258 71 select 2 37 258 71
+    item 2 at 2,73 bounds 2 73 258 107 icon 2 73 40 107 label 40 73 258 107 select 2 73 258 107
+    item 3 at 2,109 bounds 2 109 258 143 icon 2 109 40 143 label 40 109 258 143 select 2 109 258 143
+    item 11 at 2,397 bounds 2 397 258 431 icon 2 397 40 431 label 40 397 258 431 select 2 397 258 431
+    places: 2,1 2,37 2,73 2,109 2,145 2,181 2,217 2,253 2,289 2,325 2,361 2,397
+  LVM_SETTILEINFO item 0 columns 2 -> 1; LVM_GETTILEINFO -> 1 columns 2: 1 2 99; LVM_GETITEM LVIF_COLUMNS -> 1 columns 2: 1 2 99
+  every item two columns (item 3: one)
+    tile info -> 1 flags 0 size 260 36 lines 1 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 2 -1 262 435 origin 0 0 per page 12 top 0 v 0..435 page 196 pos 1 h -
+    item 1 at 2,37 bounds 2 37 258 71 icon 2 37 40 71 label 40 37 258 71 select 2 37 258 71
+    item 11 at 2,397 bounds 2 397 258 431 icon 2 397 40 431 label 40 397 258 431 select 2 397 258 431
+    places: 2,1 2,37 2,73 2,109 2,145 2,181 2,217 2,253 2,289 2,325 2,361 2,397
+  tiles one line: mask 2 flags 0 size 0 0 lines 1 margin 0 -> 1
+    tile info -> 1 flags 0 size 260 36 lines 1 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 2 -1 262 435 origin 0 0 per page 12 top 0 v 0..435 page 196 pos 1 h -
+    item 1 at 2,37 bounds 2 37 258 71 icon 2 37 40 71 label 40 37 258 71 select 2 37 258 71
+    item 11 at 2,397 bounds 2 397 258 431 icon 2 397 40 431 label 40 397 258 431 select 2 397 258 431
+    places: 2,1 2,37 2,73 2,109 2,145 2,181 2,217 2,253 2,289 2,325 2,361 2,397
+  picture one line 299 x 196
+    drawn item 0 in 0 0 260 37: r 4 2 36 34; T 42 9 69 15; x 40 6 74 33;
+      ink y 6-18 x 40-71 Tx; ink y 21-33 x 40-74 x;
+    drawn item 1 in 0 35 260 73: g 4 38 36 70; T 42 42 61 51; x 40 42 73 69;
+      ink y 42-51 x 40-63 Tx; ink y 57-69 x 40-73 x;
+    drawn item 2 in 0 71 260 109: b 4 74 36 106; T 42 78 171 90; x 40 78 172 105;
+      ink y 78-90 x 40-172 Tx; ink y 93-105 x 40-74 x;
+  picture one line item 1 selected and focused
+    drawn item 1 in 0 35 260 73: g 4 38 36 70; H 4 38 74 70; x 40 39 74 69;
+      ink y 38-70 x 4-74 Hx;
+  picture one line item 1 selected
+    drawn item 1 in 0 35 260 73: g 4 38 36 70; H 4 38 74 70; x 40 42 73 69;
+      ink y 38-70 x 4-74 Hx;
+  picture one line item 1 focused
+    drawn item 1 in 0 35 260 73: g 4 38 36 70; T 40 39 74 69; x 40 42 73 69;
+      ink y 39-69 x 40-74 Tx;
+  tiles two lines: mask 2 flags 0 size 0 0 lines 2 margin 0 -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 2 -1 262 448 origin 0 0 per page 12 top 0 v 0..448 page 196 pos 1 h -
+    item 1 at 2,37 bounds 2 37 258 84 icon 2 37 40 84 label 40 37 258 84 select 2 37 258 84
+    item 11 at 2,397 bounds 2 397 258 444 icon 2 397 40 444 label 40 397 258 444 select 2 397 258 444
+    places: 2,1 2,37 2,73 2,109 2,145 2,181 2,217 2,253 2,289 2,325 2,361 2,397
+    hits item 0 (flags/item) x -1..261 y -2..51:
+      y -2-0: -1-261 1/-1
+      y 1-47: -1-1 1/-1 2-39 2/0 40-73 4/0 74-261 1/-1
+      y 48-51: -1-1 1/-1 2-39 2/1 40-73 4/1 74-261 1/-1
+    hits item 1 (flags/item) x -1..261 y 34..87:
+      y 34-47: -1-1 1/-1 2-39 2/0 40-73 4/0 74-261 1/-1
+      y 48-72: -1-1 1/-1 2-39 2/1 40-73 4/1 74-261 1/-1
+      y 73-83: -1-1 1/-1 2-39 2/1 40-73 4/1 74-171 4/2 172-261 1/-1
+      y 84-87: -1-1 1/-1 2-39 2/2 40-171 4/2 172-261 1/-1
+    hits item 3 (flags/item) x -1..261 y 106..159:
+      y 106-119: -1-1 1/-1 2-39 2/2 40-171 4/2 172-261 1/-1
+      y 120-155: -1-1 1/-1 2-39 2/3 40-73 4/3 74-261 1/-1
+      y 156-159: -1-1 1/-1 2-39 2/4 40-73 4/4 74-261 1/-1
+    hits item 11 (flags/item) x -1..261 y 394..447:
+      y 394-447: -1-261 1/-1
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 260 591 origin 2 0 per page 12 top 0 v 0..591 page 196 pos 1 h -
+    item 1 at 2,50 bounds 0 50 256 97 icon 0 50 38 97 label 38 50 256 97 select 0 50 256 97
+    item 11 at 2,540 bounds 0 540 256 587 icon 0 540 38 587 label 38 540 256 587 select 0 540 256 587
+    places: 2,1 2,50 2,99 2,148 2,197 2,246 2,295 2,344 2,393 2,442 2,491 2,540
+  picture two lines arranged 299 x 196
+    drawn item 0 in 0 0 258 50: r 2 8 34 40; T 40 15 67 21; x 38 12 72 39;
+      ink y 12-24 x 38-69 Tx; ink y 27-39 x 38-72 x;
+    drawn item 1 in 0 48 258 99: g 2 57 34 89; T 40 61 59 70; x 38 61 71 88;
+      ink y 61-70 x 38-61 Tx; ink y 76-88 x 38-71 x;
+    drawn item 2 in 0 97 258 148: b 2 106 34 138; T 40 110 169 122; x 38 110 170 137;
+      ink y 110-122 x 38-170 Tx; ink y 125-137 x 38-72 x;
+  picture two lines arranged item 1 selected and focused
+    drawn item 1 in 0 48 258 99: g 2 57 34 89; H 2 57 72 89; x 38 58 72 88;
+      ink y 57-89 x 2-72 Hx;
+  picture two lines arranged item 1 selected
+    drawn item 1 in 0 48 258 99: g 2 57 34 89; H 2 57 72 89; x 38 61 71 88;
+      ink y 57-89 x 2-72 Hx;
+  picture two lines arranged item 1 focused
+    drawn item 1 in 0 48 258 99: g 2 57 34 89; T 38 58 72 88; x 38 61 71 88;
+      ink y 58-88 x 38-72 Tx;
+    hits item 0 (flags/item) x -3..259 y -2..51:
+      y -2-0: -3-259 1/-1
+      y 1-47: -3--1 1/-1 0-37 2/0 38-71 4/0 72-259 1/-1
+      y 48-49: -3-259 1/-1
+      y 50-51: -3--1 1/-1 0-37 2/1 38-71 4/1 72-259 1/-1
+    hits item 1 (flags/item) x -3..259 y 47..100:
+      y 47-47: -3--1 1/-1 0-37 2/0 38-71 4/0 72-259 1/-1
+      y 48-49: -3-259 1/-1
+      y 50-96: -3--1 1/-1 0-37 2/1 38-71 4/1 72-259 1/-1
+      y 97-98: -3-259 1/-1
+      y 99-100: -3--1 1/-1 0-37 2/2 38-169 4/2 170-259 1/-1
+    hits item 2 (flags/item) x -3..259 y 96..149:
+      y 96-96: -3--1 1/-1 0-37 2/1 38-71 4/1 72-259 1/-1
+      y 97-98: -3-259 1/-1
+      y 99-145: -3--1 1/-1 0-37 2/2 38-169 4/2 170-259 1/-1
+      y 146-147: -3-259 1/-1
+      y 148-149: -3--1 1/-1 0-37 2/3 38-71 4/3 72-259 1/-1
+    hits item 3 (flags/item) x -3..259 y 145..198:
+      y 145-145: -3--1 1/-1 0-37 2/2 38-169 4/2 170-259 1/-1
+      y 146-147: -3-259 1/-1
+      y 148-194: -3--1 1/-1 0-37 2/3 38-71 4/3 72-259 1/-1
+      y 195-198: -3-259 1/-1
+  tiles three lines: mask 2 flags 0 size 0 0 lines 3 margin 0 -> 1
+    tile info -> 1 flags 0 size 260 64 lines 3 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 260 606 origin 2 0 per page 12 top 0 v 0..606 page 196 pos 1 h -
+    item 1 at 2,50 bounds 0 50 256 112 icon 0 50 38 112 label 38 50 256 112 select 0 50 256 112
+  tiles no lines: mask 2 flags 0 size 0 0 lines 0 margin 0 -> 1
+    tile info -> 1 flags 0 size 260 36 lines 0 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 260 578 origin 2 0 per page 12 top 0 v 0..578 page 196 pos 1 h -
+    item 1 at 2,50 bounds 0 50 256 84 icon 0 50 38 84 label 38 50 256 84 select 0 50 256 84
+  tiles two lines again: mask 2 flags 0 size 0 0 lines 2 margin 0 -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 260 591 origin 2 0 per page 12 top 0 v 0..591 page 196 pos 1 h -
+    item 1 at 2,50 bounds 0 50 256 97 icon 0 50 38 97 label 38 50 256 97 select 0 50 256 97
+  tiles fixed width 150: mask 1 flags 1 size 150 0 lines 0 margin 0 -> 1
+    tile info -> 1 flags 1 size 150 49 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 150 591 origin 2 0 per page 12 top 0 v 0..591 page 196 pos 1 h -
+    item 1 at 2,50 bounds 0 50 146 97 icon 0 50 38 97 label 38 50 146 97 select 0 50 146 97
+  tiles fixed height 70: mask 1 flags 2 size 0 70 lines 0 margin 0 -> 1
+    tile info -> 1 flags 2 size 260 70 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 260 612 origin 2 0 per page 12 top 0 v 0..612 page 196 pos 1 h -
+    item 1 at 2,50 bounds 0 50 256 118 icon 0 50 38 118 label 38 50 256 118 select 0 50 256 118
+  tiles fixed size 180 x 40: mask 1 flags 3 size 180 40 lines 0 margin 0 -> 1
+    tile info -> 1 flags 3 size 180 40 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 180 582 origin 2 0 per page 12 top 0 v 0..582 page 196 pos 1 h -
+    item 1 at 2,50 bounds 0 50 176 88 icon 0 50 38 88 label 38 50 176 88 select 0 50 176 88
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 3 size 180 40 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 180 483 origin 2 0 per page 12 top 0 v 0..483 page 196 pos 1 h -
+    item 1 at 2,41 bounds 0 41 176 79 icon 0 41 38 79 label 38 41 176 79 select 0 41 176 79
+    item 11 at 2,441 bounds 0 441 176 479 icon 0 441 38 479 label 38 441 176 479 select 0 441 176 479
+    places: 2,1 2,41 2,81 2,121 2,161 2,201 2,241 2,281 2,321 2,361 2,401 2,441
+    hits item 1 (flags/item) x -3..179 y 38..82:
+      y 38-38: -3--1 1/-1 0-37 2/0 38-71 4/0 72-179 1/-1
+      y 39-40: -3-179 1/-1
+      y 41-78: -3--1 1/-1 0-37 2/1 38-71 4/1 72-179 1/-1
+      y 79-80: -3-179 1/-1
+      y 81-82: -3--1 1/-1 0-37 2/2 38-169 4/2 170-179 1/-1
+  tiles fixed size 60 x 20: mask 1 flags 3 size 60 20 lines 0 margin 0 -> 1
+    tile info -> 1 flags 3 size 60 20 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 60 463 origin 2 0 per page 12 top 0 v 0..463 page 196 pos 1 h -
+    item 1 at 2,41 bounds 0 41 56 59 icon 0 41 38 59 label 38 41 56 59 select 0 41 56 59
+  tiles flags without the mask: mask 0 flags 3 size 90 90 lines 0 margin 0 -> 1
+    tile info -> 1 flags 3 size 60 20 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 60 463 origin 2 0 per page 12 top 0 v 0..463 page 196 pos 1 h -
+    item 1 at 2,41 bounds 0 41 56 59 icon 0 41 38 59 label 38 41 56 59 select 0 41 56 59
+  tiles auto size: mask 1 flags 0 size 0 0 lines 0 margin 0 -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 260 492 origin 2 0 per page 12 top 0 v 0..492 page 196 pos 1 h -
+    item 1 at 2,41 bounds 0 41 256 88 icon 0 41 38 88 label 38 41 256 88 select 0 41 256 88
+  tiles label margin 4 3 2 1: mask 4 flags 0 size 0 0 lines 0 margin 1 -> 1
+    tile info -> 1 flags 0 size 266 53 lines 2 margin 4 3 2 1
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 266 496 origin 2 0 per page 12 top 0 v 0..496 page 196 pos 1 h -
+    item 1 at 2,41 bounds 0 41 262 92 icon 0 41 38 92 label 38 41 262 92 select 0 41 262 92
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 0 size 266 53 lines 2 margin 4 3 2 1
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 266 639 origin 2 0 per page 12 top 0 v 0..639 page 196 pos 1 h -
+    item 1 at 2,54 bounds 0 54 262 105 icon 0 54 38 105 label 38 54 262 105 select 0 54 262 105
+    item 11 at 2,584 bounds 0 584 262 635 icon 0 584 38 635 label 38 584 262 635 select 0 584 262 635
+    places: 2,1 2,54 2,107 2,160 2,213 2,266 2,319 2,372 2,425 2,478 2,531 2,584
+  picture label margin 299 x 196
+    drawn item 0 in 0 0 264 54: r 2 10 34 42; T 44 20 58 26; x 42 17 70 44;
+      ink y 17-29 x 42-69 Tx; ink y 32-44 x 42-70 x;
+    drawn item 1 in 0 52 264 107: g 2 63 34 95; T 44 70 63 79; x 42 70 70 97;
+      ink y 70-79 x 42-65 Tx; ink y 85-97 x 42-70 x;
+    drawn item 2 in 0 105 264 160: b 2 116 34 148; T 44 123 155 135; x 42 123 166 150;
+      ink y 123-135 x 42-166 Tx; ink y 138-150 x 42-76 x;
+  picture label margin item 1 selected and focused
+    drawn item 1 in 0 52 264 107: g 2 63 34 95; T 38 67 42 97; H 2 63 70 97; x 42 67 70 97;
+      ink y 63-97 x 2-70 THx;
+  picture label margin item 1 selected
+    drawn item 1 in 0 52 264 107: g 2 63 34 95; H 2 63 70 97; x 42 70 70 97;
+      ink y 63-97 x 2-70 Hx;
+  picture label margin item 1 focused
+    drawn item 1 in 0 52 264 107: g 2 63 34 95; T 38 67 70 97; x 42 70 70 97;
+      ink y 67-97 x 38-70 Tx;
+    hits item 1 (flags/item) x -3..265 y 51..108:
+      y 51-51: -3--1 1/-1 0-37 2/0 38-71 4/0 72-265 1/-1
+      y 52-53: -3-265 1/-1
+      y 54-104: -3--1 1/-1 0-37 2/1 38-71 4/1 72-265 1/-1
+      y 105-106: -3-265 1/-1
+      y 107-108: -3--1 1/-1 0-37 2/2 38-169 4/2 170-265 1/-1
+  item 1 a long name
+    tile info -> 1 flags 0 size 266 53 lines 2 margin 4 3 2 1
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 266 639 origin 2 0 per page 12 top 0 v 0..639 page 196 pos 1 h -
+    item 1 at 2,54 bounds 0 54 262 105 icon 0 54 38 105 label 38 54 262 105 select 0 54 262 105
+  item 1 a long type
+    tile info -> 1 flags 0 size 266 53 lines 2 margin 4 3 2 1
+    client 299 196 spacing 75 75 small 176 33 view 0 -1 266 639 origin 2 0 per page 12 top 0 v 0..639 page 196 pos 1 h -
+    item 1 at 2,54 bounds 0 54 262 105 icon 0 54 38 105 label 38 54 262 105 select 0 54 262 105
+  picture long texts item 1 selected and focused
+    drawn item 1 in 0 52 264 107: g 2 63 34 95; T 38 58 200 103; H 2 58 260 103; x 42 58 260 103;
+      ink y 58-103 x 2-260 THx;
+  picture long texts item 1 selected
+    drawn item 1 in 0 52 264 107: g 2 63 34 95; H 2 58 260 103; x 42 61 260 103;
+      ink y 58-103 x 2-260 Hx;
+  picture long texts item 1 focused
+    drawn item 1 in 0 52 264 107: g 2 63 34 95; T 38 58 260 103; x 42 61 260 103;
+      ink y 58-103 x 38-260 Tx;
+    hits item 1 (flags/item) x -3..265 y 51..108:
+      y 51-51: -3--1 1/-1 0-37 2/0 38-71 4/0 72-265 1/-1
+      y 52-53: -3-265 1/-1
+      y 54-104: -3--1 1/-1 0-37 2/1 38-261 4/1 262-265 1/-1
+      y 105-106: -3-265 1/-1
+      y 107-108: -3--1 1/-1 0-37 2/2 38-169 4/2 170-265 1/-1
+  LVM_SETTILEVIEWINFO cbSize 0 -> 0
+  LVM_SETTILEINFO item 0 columns 0 -> 1; LVM_GETTILEINFO -> 1 columns 0: 99 99 99; LVM_GETITEM LVIF_COLUMNS -> 1 columns 0: 99 99 99
+  LVM_SETTILEINFO item 0 columns 3 -> 1; LVM_GETTILEINFO -> 1 columns 3: 1 2 1; LVM_GETITEM LVIF_COLUMNS -> 1 columns 3: 1 2 1
+  LVM_SETTILEINFO item 12 columns 2 -> 0; LVM_GETTILEINFO -> 1 columns 8: 99 99 99; LVM_GETITEM LVIF_COLUMNS -> 0 columns 8: 99 99 99

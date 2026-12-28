@@ -1,0 +1,18 @@
+# scripts/windows-oracle/lv2407.c, section "views", comctl32 5.82 (no manifest): Windows Server 2025 x64, GitHub Actions run 51943553046 (2026-12-26). Some of its lines; Server 2022 and x86 printed the same.
+views:
+  create views style 0: LVM_GETVIEW 0
+    LVM_SETVIEW 4 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 0 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 1 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 2 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 3 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 4 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 5 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 7 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW -1 -> 0: LVM_GETVIEW 0 style 0; item 1 88 0 136 55
+    LVM_SETVIEW 4, the style LVS_LIST: LVM_GETVIEW 0 style 3; item 1 0 17 160 34
+    LVM_SETVIEW 4 again: LVM_GETVIEW 0 style 3; item 1 0 17 160 34
+    in tiles, the style LVS_REPORT: LVM_GETVIEW 0 style 1; item 1 0 36 240 53
+    LVM_SETTILEVIEWINFO two lines -> 0
+    tile info -> 0 flags 99 size -9 -9 lines -9 margin -9 -9 -9 -9
+  LVM_SETTILEINFO item 0 columns 2 -> 0; LVM_GETTILEINFO -> 0 columns 8: 99 99 99; LVM_GETITEM LVIF_COLUMNS -> 1 columns 8: 99 99 99

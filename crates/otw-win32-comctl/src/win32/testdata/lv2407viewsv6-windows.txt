@@ -1,0 +1,34 @@
+# scripts/windows-oracle/lv2407.c, section "views", comctl32 6.16 (ctl2222v6.rc's manifest): Windows Server 2025 x64, GitHub Actions run 51943553046 (2026-12-26). Some of its lines; Server 2022 and x86 printed the same.
+views:
+  create views style 0: LVM_GETVIEW 0
+    LVM_SETVIEW 4 -> 1: LVM_GETVIEW 4 style 0; item 1 2 37 258 71
+    LVM_SETVIEW 0 -> 1: LVM_GETVIEW 0 style 0; item 1 75 0 149 54
+    LVM_SETVIEW 1 -> 1: LVM_GETVIEW 1 style 0; item 1 0 43 240 62
+    LVM_SETVIEW 2 -> 1: LVM_GETVIEW 2 style 0; item 1 112 38 155 57
+    LVM_SETVIEW 3 -> 1: LVM_GETVIEW 3 style 0; item 1 0 17 160 34
+    LVM_SETVIEW 4 -> 1: LVM_GETVIEW 4 style 0; item 1 2 37 258 71
+    LVM_SETVIEW 5 -> -1: LVM_GETVIEW 4 style 0; item 1 2 37 258 71
+    LVM_SETVIEW 7 -> -1: LVM_GETVIEW 4 style 0; item 1 2 37 258 71
+    LVM_SETVIEW -1 -> -1: LVM_GETVIEW 4 style 0; item 1 2 37 258 71
+    LVM_SETVIEW 4, the style LVS_LIST: LVM_GETVIEW 3 style 3; item 1 0 17 160 34
+    LVM_SETVIEW 4 again: LVM_GETVIEW 4 style 3; item 1 2 37 258 71
+    in tiles, the style LVS_REPORT: LVM_GETVIEW 1 style 1; item 1 0 43 240 62
+    LVM_SETTILEVIEWINFO two lines -> 1
+    tile info -> 1 flags 0 size 244 49 lines 2 margin 0 0 0 0
+  LVM_SETTILEINFO item 0 columns 2 -> 1; LVM_GETTILEINFO -> 1 columns 2: 1 2 99; LVM_GETITEM LVIF_COLUMNS -> 1 columns 2: 1 2 99
+  create views style 1: LVM_GETVIEW 1
+    LVM_SETVIEW 4 -> 1: LVM_GETVIEW 4 style 1; item 1 2 37 258 71
+    LVM_SETVIEW 0 -> 1: LVM_GETVIEW 0 style 1; item 1 75 0 149 54
+    LVM_SETVIEW 1 -> 1: LVM_GETVIEW 1 style 1; item 1 0 43 240 62
+    LVM_SETVIEW 2 -> 1: LVM_GETVIEW 2 style 1; item 1 112 38 155 57
+    LVM_SETVIEW 3 -> 1: LVM_GETVIEW 3 style 1; item 1 0 17 160 34
+    LVM_SETVIEW 4 -> 1: LVM_GETVIEW 4 style 1; item 1 2 37 258 71
+    LVM_SETVIEW 5 -> -1: LVM_GETVIEW 4 style 1; item 1 2 37 258 71
+    LVM_SETVIEW 7 -> -1: LVM_GETVIEW 4 style 1; item 1 2 37 258 71
+    LVM_SETVIEW -1 -> -1: LVM_GETVIEW 4 style 1; item 1 2 37 258 71
+    LVM_SETVIEW 4, the style LVS_LIST: LVM_GETVIEW 3 style 3; item 1 0 17 160 34
+    LVM_SETVIEW 4 again: LVM_GETVIEW 4 style 3; item 1 2 37 258 71
+    in tiles, the style LVS_REPORT: LVM_GETVIEW 1 style 1; item 1 0 43 240 62
+    LVM_SETTILEVIEWINFO two lines -> 1
+    tile info -> 1 flags 0 size 244 49 lines 2 margin 0 0 0 0
+  LVM_SETTILEINFO item 0 columns 2 -> 1; LVM_GETTILEINFO -> 1 columns 2: 1 2 99; LVM_GETITEM LVIF_COLUMNS -> 1 columns 2: 1 2 99

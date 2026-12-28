@@ -1,0 +1,92 @@
+# scripts/windows-oracle/lv2407.c, section "grid", comctl32 6.16 (ctl2222v6.rc's manifest): Windows Server 2025 x64, GitHub Actions run 51943553046 (2026-12-26). Some of its lines (of each report the tile info, the geometry, item 1, the last item and the places); Server 2022 and x86 printed the same.
+grid:
+  create grid 580 x 300 style 0, tiles 0 wide, 14 items
+  LVM_SETVIEW 4 -> 1
+    tile info -> 1 flags 0 size 260 36 lines 1 margin 0 0 0 0
+    client 576 296 spacing 75 75 small 176 33 view 2 0 522 256 origin 0 -1 per page 14 top 0 v - h -
+    item 1 at 262,1 bounds 262 2 518 36 icon 262 2 300 36 label 300 2 518 36 select 262 2 518 36
+    item 13 at 262,217 bounds 262 218 518 252 icon 262 218 300 252 label 300 218 518 252 select 262 218 518 252
+    places: 2,1 262,1 2,37 262,37 2,73 262,73 2,109 262,109 2,145 262,145 2,181 262,181 2,217 262,217
+  tiles two lines: mask 2 flags 0 size 0 0 lines 2 margin 0 -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 576 296 spacing 75 75 small 176 33 view 2 0 522 269 origin 0 -1 per page 14 top 0 v - h -
+    item 1 at 262,1 bounds 262 2 518 49 icon 262 2 300 49 label 300 2 518 49 select 262 2 518 49
+    item 13 at 262,217 bounds 262 218 518 265 icon 262 218 300 265 label 300 218 518 265 select 262 218 518 265
+    places: 2,1 262,1 2,37 262,37 2,73 262,73 2,109 262,109 2,145 262,145 2,181 262,181 2,217 262,217
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 559 296 spacing 75 75 small 176 33 view 0 0 520 347 origin 2 -1 per page 14 top 0 v 0..346 page 296 pos 0 h -
+    item 1 at 2,50 bounds 0 51 256 98 icon 0 51 38 98 label 38 51 256 98 select 0 51 256 98
+    item 13 at 262,295 bounds 260 296 516 343 icon 260 296 298 343 label 298 296 516 343 select 260 296 516 343
+    places: 2,1 2,50 262,1 262,50 2,99 262,99 2,148 2,197 262,148 262,197 2,246 262,246 2,295 262,295
+  resize 430 x 300
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 409 279 spacing 75 75 small 176 33 view 0 0 520 347 origin 2 -1 per page 14 top 0 v 0..346 page 279 pos 0 h 0..519 page 409 pos 0
+    item 1 at 2,50 bounds 0 51 256 98 icon 0 51 38 98 label 38 51 256 98 select 0 51 256 98
+    item 13 at 262,295 bounds 260 296 516 343 icon 260 296 298 343 label 298 296 516 343 select 260 296 516 343
+    places: 2,1 2,50 262,1 262,50 2,99 262,99 2,148 2,197 262,148 262,197 2,246 262,246 2,295 262,295
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 409 296 spacing 75 75 small 176 33 view 0 0 260 690 origin 2 -1 per page 14 top 0 v 0..689 page 296 pos 0 h -
+    item 1 at 2,99 bounds 0 100 256 147 icon 0 100 38 147 label 38 100 256 147 select 0 100 256 147
+    item 13 at 2,638 bounds 0 639 256 686 icon 0 639 38 686 label 38 639 256 686 select 0 639 256 686
+    places: 2,1 2,99 2,50 2,148 2,197 2,246 2,295 2,393 2,344 2,442 2,491 2,540 2,589 2,638
+  item 14 added
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 409 296 spacing 75 75 small 176 33 view 0 0 260 739 origin 2 -1 per page 15 top 0 v 0..738 page 296 pos 0 h -
+    item 1 at 2,99 bounds 0 100 256 147 icon 0 100 38 147 label 38 100 256 147 select 0 100 256 147
+    item 14 at 2,687 bounds 0 688 256 735 icon 0 688 38 735 label 38 688 256 735 select 0 688 256 735
+    places: 2,1 2,99 2,50 2,148 2,197 2,246 2,295 2,393 2,344 2,442 2,491 2,540 2,589 2,638 2,687
+  LVM_DELETEITEM 1 -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 409 296 spacing 75 75 small 176 33 view 0 0 260 739 origin 2 -1 per page 14 top 0 v 0..738 page 296 pos 0 h -
+    item 1 at 2,50 bounds 0 51 256 98 icon 0 51 38 98 label 38 51 256 98 select 0 51 256 98
+    item 13 at 2,687 bounds 0 688 256 735 icon 0 688 38 735 label 38 688 256 735 select 0 688 256 735
+    places: 2,1 2,50 2,148 2,197 2,246 2,295 2,393 2,344 2,442 2,491 2,540 2,589 2,638 2,687
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 409 296 spacing 75 75 small 176 33 view 0 0 260 690 origin 2 -1 per page 14 top 0 v 0..689 page 296 pos 0 h -
+    item 1 at 2,50 bounds 0 51 256 98 icon 0 51 38 98 label 38 51 256 98 select 0 51 256 98
+    item 13 at 2,638 bounds 0 639 256 686 icon 0 639 38 686 label 38 639 256 686 select 0 639 256 686
+    places: 2,1 2,50 2,99 2,148 2,197 2,246 2,344 2,295 2,393 2,442 2,491 2,540 2,589 2,638
+  LVM_SETVIEW 0 -> 1
+    places: 21,2 96,2 171,2 246,2 321,2 21,77 96,77 171,77 246,77 321,77 21,152 96,152 171,152 246,152
+  LVM_SETVIEW 4 -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 409 296 spacing 75 75 small 176 33 view 2 -1 262 689 origin 0 0 per page 14 top 0 v 0..689 page 296 pos 1 h -
+    item 1 at 2,50 bounds 2 50 258 97 icon 2 50 40 97 label 40 50 258 97 select 2 50 258 97
+    item 13 at 2,638 bounds 2 638 258 685 icon 2 638 40 685 label 40 638 258 685 select 2 638 258 685
+    places: 2,1 2,50 2,99 2,148 2,197 2,246 2,295 2,344 2,393 2,442 2,491 2,540 2,589 2,638
+  LVM_SETVIEW 1 -> 1
+  LVM_SETVIEW 4 -> 1
+    tile info -> 1 flags 0 size 260 49 lines 2 margin 0 0 0 0
+    client 409 296 spacing 75 75 small 176 33 view 2 -1 262 689 origin 0 0 per page 14 top 0 v 0..689 page 296 pos 1 h -
+    item 1 at 2,50 bounds 2 50 258 97 icon 2 50 40 97 label 40 50 258 97 select 2 50 258 97
+    item 13 at 2,638 bounds 2 638 258 685 icon 2 638 40 685 label 40 638 258 685 select 2 638 258 685
+    places: 2,1 2,50 2,99 2,148 2,197 2,246 2,295 2,344 2,393 2,442 2,491 2,540 2,589 2,638
+  create grid-150-auto 580 x 300 style 256, tiles 150 wide, 14 items
+  LVM_SETTILEVIEWINFO before the view -> 1
+  LVM_SETVIEW 4 -> 1
+    tile info -> 1 flags 1 size 150 36 lines 1 margin 0 0 0 0
+    client 576 296 spacing 75 75 small 176 33 view 2 0 452 184 origin 0 -1 per page 14 top 0 v - h -
+    item 1 at 152,1 bounds 152 2 298 36 icon 152 2 190 36 label 190 2 298 36 select 152 2 298 36
+    item 13 at 152,145 bounds 152 146 298 180 icon 152 146 190 180 label 190 146 298 180 select 152 146 298 180
+    places: 2,1 152,1 302,1 2,37 152,37 302,37 2,73 152,73 302,73 2,109 152,109 302,109 2,145 152,145
+  tiles two lines: mask 2 flags 0 size 0 0 lines 2 margin 0 -> 1
+    tile info -> 1 flags 1 size 150 49 lines 2 margin 0 0 0 0
+    client 576 296 spacing 75 75 small 176 33 view 2 0 452 197 origin 0 -1 per page 14 top 0 v - h -
+    item 1 at 152,1 bounds 152 2 298 49 icon 152 2 190 49 label 190 2 298 49 select 152 2 298 49
+    item 13 at 152,145 bounds 152 146 298 193 icon 152 146 190 193 label 190 146 298 193 select 152 146 298 193
+    places: 2,1 152,1 302,1 2,37 152,37 302,37 2,73 152,73 302,73 2,109 152,109 302,109 2,145 152,145
+  LVM_ARRANGE LVA_DEFAULT -> 1
+    tile info -> 1 flags 1 size 150 49 lines 2 margin 0 0 0 0
+    client 576 296 spacing 75 75 small 176 33 view 0 0 450 249 origin 2 -1 per page 14 top 0 v - h -
+    item 1 at 302,1 bounds 300 2 446 49 icon 300 2 338 49 label 338 2 446 49 select 300 2 446 49
+    item 13 at 2,197 bounds 0 198 146 245 icon 0 198 38 245 label 38 198 146 245 select 0 198 146 245
+    places: 2,1 302,1 152,50 152,1 2,50 302,50 2,99 152,99 302,99 2,148 302,148 152,197 152,148 2,197
+  resize 430 x 300
+    tile info -> 1 flags 1 size 150 49 lines 2 margin 0 0 0 0
+    client 409 296 spacing 75 75 small 176 33 view 0 0 300 347 origin 2 -1 per page 14 top 0 v 0..346 page 296 pos 0 h -
+    item 1 at 2,50 bounds 0 51 146 98 icon 0 51 38 98 label 38 51 146 98 select 0 51 146 98
+    item 13 at 2,295 bounds 0 296 146 343 icon 0 296 38 343 label 38 296 146 343 select 0 296 146 343
+    places: 2,1 2,50 2,99 152,1 152,50 152,99 2,148 152,148 2,197 152,197 152,246 152,295 2,246 2,295

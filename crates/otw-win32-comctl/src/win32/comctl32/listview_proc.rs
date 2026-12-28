@@ -35,6 +35,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             with_list(ctx, hwnd, |list| list.list_view = None);
         }
         widths_after(ctx, hwnd, msg, result);
+        forget_blocks(ctx, hwnd, msg);
         sync_list_scroll(ctx, memory, hwnd);
         if let Some(before) = before {
             tell_scrolled(ctx, memory, hwnd, (msg, wparam, result), before);
@@ -281,6 +282,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 if relabelled {
                     resort_label(ctx, hwnd, index);
                 }
+                set_item_columns(ctx, memory, hwnd, at, index);
                 invalidate_control(ctx, hwnd);
             } else {
                 let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { return 0 };
@@ -340,6 +342,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     let state = given.map_or(item.state, |(state, state_mask)| merged(item.state, state, state_mask));
                     set_lvi_at(memory, at, 3, state & wanted);
                 }
+                get_item_columns(ctx, memory, hwnd, at, index);
             }
             1
         }
@@ -636,6 +639,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 arrange_icons(ctx, hwnd);
             }
             with_list(ctx, hwnd, |list| list.arranged_now = true);
+            tiles_arranged(ctx, hwnd);
             invalidate_control(ctx, hwnd);
             1
         }
@@ -652,7 +656,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 return icon_spacing_answer(ctx, hwnd, LVS_SMALLICON, cell);
             }
             let font = ListFont::of(ctx, hwnd);
-            let cell = IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).spacing();
+            let cell = IconLayout::of_large(ctx, hwnd, &font).spacing();
             icon_spacing_answer(ctx, hwnd, LVS_ICON, cell)
         }
         // LVM_SETICONSPACING(0, MAKELONG(cx, cy)): the large icons'
@@ -666,7 +670,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // rectangles narrow to the spacing).
         0x1035 => {
             let font = ListFont::of(ctx, hwnd);
-            let was = icon_spacing_answer(ctx, hwnd, LVS_ICON, IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).spacing());
+            let was = icon_spacing_answer(ctx, hwnd, LVS_ICON, IconLayout::of_large(ctx, hwnd, &font).spacing());
             settle_icons(ctx, hwnd);
             // The lParam -1 asks for the images' spacing again: in a
             // 32-bit program 0xFFFFFFFF, in a 64-bit one -1 whole in
@@ -977,6 +981,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // version 5, in version 6 only in the large icon view (#1084).
         0x1003 => {
             note_view(ctx, hwnd);
+            images_given(ctx, hwnd, wparam);
             // (Small images given and a state list given or taken away
             // place version 6's small icons again past where they are,
             // #1214.)
@@ -1045,27 +1050,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             old.unwrap_or(0)
         }
         0x1002 => with_list(ctx, hwnd, |list| list.images.get(wparam as usize).copied().unwrap_or(0)),
-        // LVM_SETVIEW (LV_VIEW_ICON..LV_VIEW_LIST; tiles are not drawn),
-        // LVM_GETVIEW.
-        0x108E => {
-            if wparam > LVS_LIST {
-                return u32::MAX;
-            }
-            with_list(ctx, hwnd, |list| {
-                if list.view != Some(wparam) {
-                    list.scrolled = 0;
-                    list.scrolled_across = 0;
-                }
-                list.view = Some(wparam);
-            });
-            if wparam == LVS_REPORT {
-                ensure_header(ctx, memory, hwnd);
-            }
-            layout_header(ctx, memory, hwnd);
-            invalidate_control(ctx, hwnd);
-            1
-        }
-        0x108F => view_of(ctx, hwnd),
+        // LVM_SETVIEW (LV_VIEW_ICON..LV_VIEW_TILE), LVM_GETVIEW: version
+        // 6's alone (`listview_tile`, #2407, #2433).
+        0x108E => set_view(ctx, memory, hwnd, wparam),
+        0x108F => get_view(ctx, hwnd),
+        // LVM_SETTILEVIEWINFO, LVM_GETTILEVIEWINFO, LVM_SETTILEINFO,
+        // LVM_GETTILEINFO (#2407).
+        0x10A2 if ctx.shared.borrow().uxtheme.themed => set_tile_view_info(ctx, memory, hwnd, at),
+        0x10A3 => get_tile_view_info(ctx, memory, hwnd, at),
+        0x10A4 => set_tile_info(ctx, memory, hwnd, at),
+        0x10A5 => get_tile_info(ctx, memory, hwnd, at),
         // LVM_SETBKCOLOR, LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR: kept,
         // drawn in (#609); LVM_GETBKCOLOR and the others: the colour,
         // else the system's (the text's and its background's
@@ -1132,7 +1126,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_GETCOLUMNDROPDOWNRECT(column, RECT*): its drop-down part's
         // rectangle, as the header gives it (HDM_GETITEMDROPDOWNRECT);
-        // FALSE without one (#627).
+        // FALSE without one (#627). (0x10A2 is LVM_SETTILEVIEWINFO in
+        // Windows' headers, and version 6's is that, above; version 5
+        // answers it 0, lv2407.c "views", as this does for a column
+        // with no drop-down part.)
         0x10A2 => {
             let header = header_of(ctx, hwnd);
             if header == 0 || at == 0 {
@@ -1881,6 +1878,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // WM_SIZE, WM_STYLECHANGED: the header follows.
         0x0005 | 0x007D => {
+            style_changed(ctx, memory, hwnd, msg, wparam, at);
             let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
             with_list(ctx, hwnd, |list| list.resized |= msg == 0x0005 && list.made_size != window);
             layout_header(ctx, memory, hwnd);

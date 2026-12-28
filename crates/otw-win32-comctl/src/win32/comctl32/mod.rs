@@ -28,6 +28,8 @@ mod listview_layout;
 mod listview_report;
 mod listview_list;
 mod listview_icon;
+// The tile view (#2407).
+mod listview_tile;
 mod listview_arrange;
 mod listview_cells;
 mod listview_paint;
@@ -53,6 +55,7 @@ pub(crate) use self::listview_layout::*;
 use self::listview_report::*;
 use self::listview_list::*;
 use self::listview_icon::*;
+use self::listview_tile::*;
 use self::listview_arrange::*;
 pub(crate) use self::listview_paint::*;
 pub use self::listview_header::*;

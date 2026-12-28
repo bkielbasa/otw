@@ -124,7 +124,7 @@ fn ctrl_and_shift_clicks_select_several_items() {
     assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, 1, 0, None), RC, Seen(NM_CLICK as i32, -1, 0, None)]);
 
     // The icon views alike.
-    listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
+    set_list_view(&ctx, &mut program, list, LVS_SMALLICON);
     for (index, keys) in [(0, 0), (2, MK_CONTROL)] {
         let rect = item_rects(&ctx, &mut program, list, index).unwrap().text;
         send(&ctx, &mut program, list, 0x0201, 1 | keys, at(rect.left + 2, rect.top + 2));
@@ -433,7 +433,7 @@ fn a_drag_on_no_item_selects_with_a_marquee() {
             assert_eq!((click_subitem(Some(Some(1)), true), click_subitem(Some(None), true), click_subitem(None, true)), (1, 0, 0));
 
             // The small icons: the cells the frame overlaps.
-            listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
+            set_list_view(&ctx, &mut program, list, LVS_SMALLICON);
             let (c1, c2) = (rect(&mut program, 1), rect(&mut program, 2));
             // (A list made in report view measures its column as it
             // comes to small icons, #1205: the widest label and 12,

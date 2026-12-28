@@ -95,11 +95,20 @@ pub(super) struct ListItem {
     /// cell), in the items' coordinates; None until it takes a place
     /// (`place_icons`), and again in the other of the two views.
     pub(super) place: Option<(i32, i32)>,
+    /// The subitems it shows under its label in tiles, in their order
+    /// (LVM_SETTILEINFO, #2407).
+    pub(super) columns: Vec<u32>,
+    /// The tile view's lines, and its label margin's left and right
+    /// together, when its lines of text were last measured
+    /// (`listview_tile`); None until they are, and again when its text
+    /// or its columns are set.
+    pub(super) tile_lines: Option<(i32, i32)>,
 }
 
 impl ListItem {
     /// Set subitem `sub`'s text, or make the parent give it (None).
     pub(super) fn set_text(&mut self, sub: usize, value: Option<Vec<u16>>) {
+        self.tile_lines = None;
         if self.texts.len() <= sub {
             self.texts.resize(sub + 1, Vec::new());
         }
@@ -350,6 +359,8 @@ impl Rows {
 /// view or as icons (large, small, a list), with its image lists.
 #[derive(Clone, Debug, Default)]
 pub struct ListView {
+    /// Its tiles (LV_VIEW_TILE, #2407).
+    pub(super) tile: super::listview_tile::TileState,
     /// The columns' titles (UTF-16) and widths.
     pub(super) columns: Vec<(Vec<u16>, i32)>,
     pub(super) items: Rows,

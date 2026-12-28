@@ -221,7 +221,7 @@ fn version_5s_list_view_answers_the_icons_bounds_it_had() {
         let (width, height) = client_size(&ctx, list);
         assert_eq!(view_rect(&ctx, &mut program, list), (0, 0, width, height), "{ptr_size}: small icons");
         let last = lv_rect(&ctx, &mut program, list, 4, LVIR_BOUNDS);
-        listview_proc(&ctx, &mut program, list, 0x108E, LVS_LIST, 0);
+        set_list_view(&ctx, &mut program, list, LVS_LIST);
         let (left, top, right, bottom) = view_rect(&ctx, &mut program, list);
         assert_eq!((left, top, bottom), (0, 0, last.3 + 2), "{ptr_size}: the list view after them");
         assert!(right > 0 && right < width, "{ptr_size}: {right}");
@@ -402,7 +402,7 @@ fn version_5_carries_the_icons_places_to_the_other_icon_view_scaled() {
         };
         let at = |program: &mut Program| (0..5).map(|i| lv_position(&ctx, program, list, i).1).collect::<Vec<_>>();
         let (first, cell) = (at(&mut program), spacing(&mut program, 1));
-        listview_proc(&ctx, &mut program, list, 0x108E, LVS_ICON, 0);
+        set_list_view(&ctx, &mut program, list, LVS_ICON);
         let (wide, high) = spacing(&mut program, 0);
         let lead = ((wide - 32) / 2, 2);
         let scaled: Vec<(i32, i32)> = first.iter().map(|&(x, y)| (mul_div(x, wide, cell.0) + lead.0, mul_div(y, high, cell.1) + lead.1)).collect();
@@ -410,7 +410,7 @@ fn version_5_carries_the_icons_places_to_the_other_icon_view_scaled() {
         set_position(&ctx, &mut program, list, 1, (150, 100));
         let moved = at(&mut program);
         assert_eq!(moved[1], (150, 100));
-        listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
+        set_list_view(&ctx, &mut program, list, LVS_SMALLICON);
         let cell = spacing(&mut program, 1);
         let scaled: Vec<(i32, i32)> = moved.iter().map(|&(x, y)| (mul_div(x - lead.0, cell.0, wide), mul_div(y - lead.1, cell.1, high))).collect();
         assert_eq!(at(&mut program), scaled, "{ptr_size}: small icons again, cells of {cell:?}");

@@ -468,7 +468,8 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             // unticked at 1 and ticked at 2; a program's list's image.)
             let state_at = layout.state_image_at(rects, *state);
             let state_image = state_at.filter(|_| layout.check_box_left(0).is_none()).and_then(|(.., index)| list_image(ctx, layout.state_list, index).1);
-            let highlight = highlight_rect(rects, view, item_font.width(label));
+            // (A tile's: its image and its lines of text, #2407.)
+            let highlight = layout.tile_highlight(*index, rects).unwrap_or_else(|| highlight_rect(rects, view, item_font.width(label)));
             // (Version 6's Explorer theme draws a selected item's
             // selection over its bounds first, the images over it, #1284.)
             // (A drop target as a selected item; the overlay image, a cut
@@ -519,7 +520,12 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             if let Some(colour) = text.filter(|_| !highlighted) {
                 texts.iter_mut().for_each(|t| t.color = colour);
             }
+            // (A tile's lines beside its image: the label, then its
+            // subitems in the grey text colour, #2407.)
+            let lit_text = if highlighted { sys_color(14) } else { text.unwrap_or(sys_color(8)) };
+            let texts = layout.tile_texts(*index, rects, lit_text, if highlighted { sys_color(14) } else { sys_color(17) }).unwrap_or(texts);
             draw_texts(ctx, memory, hwnd, hdc, &item_font, &texts);
+            let highlight = layout.tile_block(*index, rects).unwrap_or(highlight);
             // The focused item's dotted rectangle round its label, while
             // the list has the focus and UISF_HIDEFOCUS is not set
             // (#1273).

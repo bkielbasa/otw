@@ -40,13 +40,19 @@ use super::*;
 /// Vreport Vicon" 83 x 33).
 pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     let view = view_of(ctx, hwnd);
-    let Some(was) = with_list(ctx, hwnd, |list| list.shown_view.replace(view)) else {
+    // (Tiles are another view than the large icons they are laid out
+    // as, #2407: into them and out of them the items take new places,
+    // "LVM_SETVIEW 0" from tiles 21,2 96,2 ... and back 2,1 152,1 ...)
+    let laid = laid_view(ctx, hwnd);
+    let Some(was) = with_list(ctx, hwnd, |list| list.shown_view.replace(laid)) else {
         with_list(ctx, hwnd, |list| list.small_placed = view == LVS_SMALLICON);
         return;
     };
-    if was == view {
+    if was == laid {
         return;
     }
+    let tiles = (was == LV_VIEW_TILE) != (laid == LV_VIEW_TILE);
+    let was = if was == LV_VIEW_TILE { LVS_ICON } else { was };
     let v6 = ctx.shared.borrow().uxtheme.themed;
     let widest = |ctx: &ApiContext| icon_widths(ctx, hwnd, &ListFont::of(ctx, hwnd)).into_iter().max().unwrap_or(0) + LIST_LABEL_PADDING;
     // (The column of the view left, as many to a row as the client area
@@ -77,7 +83,7 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
         }
         measure_icon_spacing(ctx, hwnd, true, true);
         match view {
-            LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons = Some((before, 0))),
+            LVS_ICON if was != LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons = Some((before, 0))),
             LVS_REPORT if was == LVS_ICON => {
                 let labels = widest(ctx);
                 with_list(ctx, hwnd, |list| list.report_width = Some(list.image_rooms[0].0 + state(list) + labels));
@@ -132,7 +138,7 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     }
     if let Some(from) = carried {
         carry_places(ctx, hwnd, view, from);
-    } else if matches!((was, view), (LVS_ICON, LVS_SMALLICON) | (LVS_SMALLICON, LVS_ICON)) {
+    } else if tiles || matches!((was, view), (LVS_ICON, LVS_SMALLICON) | (LVS_SMALLICON, LVS_ICON)) {
         with_list(ctx, hwnd, |list| {
             list.free_slot = 0;
             list.items.kept.iter_mut().for_each(|item| item.place = None);
@@ -259,7 +265,9 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
     }
     // (Version 6 lays items no program put anywhere out again in other
     // cells without LVS_AUTOARRANGE too, #1308: `arrange_icons`.)
-    let relaid = ctx.shared.borrow().uxtheme.themed && with_list(ctx, hwnd, |list| !list.moved && list.arranged_cell.is_some());
+    // (Not tiles, which stay where they are when their size changes,
+    // #2407: `set_tile_view_info`.)
+    let relaid = ctx.shared.borrow().uxtheme.themed && !tile_on(ctx, hwnd) && with_list(ctx, hwnd, |list| !list.moved && list.arranged_cell.is_some());
     let all_placed = with_list(ctx, hwnd, |list| list.items.kept.iter().all(|item| item.place.is_some()));
     if all_placed && !relaid {
         return;
@@ -507,7 +515,10 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     let (dx, dy) = (-layout.origin.0, layout.top - layout.origin.1);
     let auto = list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0;
-    let by_index = layout.themed && with_list(ctx, hwnd, |list| !list.moved && list.arranged_cell.is_some_and(|cell| cell != layout.cell));
+    // (Tiles go by their places, #2407: "LVM_ARRANGE LVA_DEFAULT" after
+    // "tiles two lines", items at 2,1 262,1 2,37 262,37 to 2,1 2,50
+    // 262,1 262,50.)
+    let by_index = layout.themed && layout.tile.is_none() && with_list(ctx, hwnd, |list| !list.moved && list.arranged_cell.is_some_and(|cell| cell != layout.cell));
     // (Version 6's small icons each from the cell it was last placed
     // again in, #1214: past where the others still were.)
     let small = layout.small_v6() && auto;
