@@ -19,6 +19,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
+pub mod calc;
 pub mod notepad;
 pub mod ui;
 
@@ -43,7 +44,10 @@ pub struct Program {
     pub files: &'static [&'static str],
 }
 
-pub const PROGRAMS: &[Program] = &[Program { name: "Notepad", function: "OTW_Notepad", files: &["NOTEPAD.EXE", "SYSTEM/notepad.exe", "system32/notepad.exe"] }];
+pub const PROGRAMS: &[Program] = &[
+    Program { name: "Notepad", function: "OTW_Notepad", files: &["NOTEPAD.EXE", "SYSTEM/notepad.exe", "system32/notepad.exe"] },
+    Program { name: "Calculator", function: "OTW_Calc", files: &["SYSTEM/calc.exe", "system32/calc.exe"] },
+];
 
 /// The file types Notepad opens when nothing else is registered for
 /// them: the extension, its class, and the class's name.
@@ -65,8 +69,15 @@ pub const NOTEPAD_PRINT: &str = "C:\\WINDOWS\\NOTEPAD.EXE /p \"%1\"";
 /// no class. What the drive or the registry already has stays.
 pub fn install(root: &std::path::Path) {
     for program in PROGRAMS {
-        let file = program.files.iter().map(|file| root.join("WINDOWS").join(file));
-        for path in file {
+        let leaf = program.files[0].rsplit('/').next().unwrap_or(program.files[0]);
+        let files: Vec<std::path::PathBuf> = program.files.iter().map(|file| root.join("WINDOWS").join(file)).collect();
+        // Another program of that name (Windows 95's, in `C:\WINDOWS`) is
+        // the drive's: OTW's is not put in front of it anywhere.
+        let windows = [leaf.to_ascii_uppercase(), leaf.to_ascii_lowercase()].map(|leaf| root.join("WINDOWS").join(leaf));
+        if files.iter().chain(&windows).any(|path| path.exists() && !is_own(path, program.function)) {
+            continue;
+        }
+        for path in files {
             if !path.exists() {
                 if let Some(folder) = path.parent() {
                     let _ = std::fs::create_dir_all(folder);
@@ -77,7 +88,6 @@ pub fn install(root: &std::path::Path) {
         // The 32-bit kind a 32-bit program under WOW64 starts by its
         // System32 path (`spawn::builtin_program_for` has the others').
         let wow64 = root.join("WINDOWS/SysWOW64");
-        let leaf = program.files[0].rsplit('/').next().unwrap_or(program.files[0]);
         let path = wow64.join(leaf.to_ascii_lowercase());
         if !path.exists() {
             let _ = std::fs::create_dir_all(&wow64);
@@ -85,6 +95,13 @@ pub fn install(root: &std::path::Path) {
         }
     }
     register_text_types();
+}
+
+/// Whether a program file is OTW's own for `function`: small, and
+/// importing it.
+fn is_own(path: &std::path::Path, function: &str) -> bool {
+    let small = std::fs::metadata(path).is_ok_and(|data| data.len() < 16 << 10);
+    small && std::fs::read(path).is_ok_and(|bytes| bytes.windows(function.len()).any(|window| window == function.as_bytes()))
 }
 
 /// A key's default value, when it has one that says something.
@@ -122,6 +139,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, _arg
     let count = arg_count(name)?;
     let code = match name {
         "OTW_Notepad" => notepad::run(ctx, memory),
+        "OTW_Calc" => calc::run(ctx, memory),
         _ => return None,
     };
     Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
@@ -132,6 +150,9 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
     let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
     if class.eq_ignore_ascii_case(notepad::CLASS) {
         return notepad::window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+    }
+    if class.eq_ignore_ascii_case(calc::CLASS) {
+        return calc::window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     }
     crate::win32::user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
 }

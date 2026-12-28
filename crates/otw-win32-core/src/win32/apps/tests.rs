@@ -50,6 +50,9 @@ fn the_programs_are_program_files_where_windows_has_them() {
         ("WINDOWS/SYSTEM/notepad.exe", "OTW_Notepad"),
         ("WINDOWS/system32/notepad.exe", "OTW_Notepad"),
         ("WINDOWS/SysWOW64/notepad.exe", "OTW_Notepad"),
+        ("WINDOWS/SYSTEM/calc.exe", "OTW_Calc"),
+        ("WINDOWS/system32/calc.exe", "OTW_Calc"),
+        ("WINDOWS/SysWOW64/calc.exe", "OTW_Calc"),
     ] {
         let bytes = std::fs::read(drive.join(file)).unwrap_or_else(|_| panic!("{file} is there"));
         assert_eq!(entry_of(bytes.clone()), function, "{file}");
@@ -72,6 +75,11 @@ fn a_program_of_that_name_already_on_the_drive_stays() {
     install(&drive.join(""));
     install(&drive.join(""));
     assert_eq!(std::fs::read(drive.join("WINDOWS/NOTEPAD.EXE")).unwrap(), b"MZ another Notepad");
+    // Nor is OTW's put where a name finds it before the drive's own.
+    for file in ["WINDOWS/SYSTEM/notepad.exe", "WINDOWS/system32/notepad.exe", "WINDOWS/SysWOW64/notepad.exe"] {
+        assert!(!drive.join(file).exists(), "{file}");
+    }
+    assert!(drive.join("WINDOWS/SYSTEM/calc.exe").exists(), "the drive has no calculator: OTW's");
     assert_eq!(assoc::default_handler(".md", HKCU).map(|h| h.prog_id), None, "its class has no program: nothing opens it");
     assert_eq!(assoc::default_handler(".txt", HKCU).unwrap().program(), "C:\\EDIT.EXE");
     // (.ini's class was not there: Notepad's.)
@@ -100,7 +108,7 @@ fn every_name_people_use_finds_the_program() {
     let is_file = |guest: &str| crate::win32::crt::host_path(guest.as_bytes()).is_some_and(|host| host.is_file());
     // Run and ShellExecute's folders, in their order.
     let dirs: Vec<String> = assoc::search_order("C:\\", &["C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS\\SYSTEM"], "C:\\WINDOWS;C:\\WINDOWS\\COMMAND");
-    for (name, leaf) in [("notepad", "notepad.exe"), ("notepad.exe", "notepad.exe"), ("NOTEPAD.EXE", "notepad.exe"), ("Notepad", "notepad.exe")] {
+    for (name, leaf) in [("notepad", "notepad.exe"), ("notepad.exe", "notepad.exe"), ("NOTEPAD.EXE", "notepad.exe"), ("Notepad", "notepad.exe"), ("calc", "calc.exe"), ("calc.exe", "calc.exe"), ("CALC", "calc.exe")] {
         let found = assoc::find_program(name, &dirs, Some(HKCU), &is_file).unwrap_or_else(|| panic!("{name} is found"));
         assert!(found.program.to_ascii_lowercase().ends_with(leaf), "{name}: {}", found.program);
         assert!(is_file(&found.program), "{name}: {}", found.program);
@@ -110,7 +118,7 @@ fn every_name_people_use_finds_the_program() {
     for (x64, needs_nt) in [(true, true), (false, true), (false, false)] {
         ctx.shared.borrow_mut().x64 = x64;
         ctx.shared.borrow_mut().needs_nt = needs_nt;
-        for path in ["C:\\Windows\\System32\\notepad.exe", "C:\\Windows\\notepad.exe", "c:\\windows\\system32\\NOTEPAD.EXE"] {
+        for path in ["C:\\Windows\\System32\\notepad.exe", "C:\\Windows\\notepad.exe", "c:\\windows\\system32\\NOTEPAD.EXE", "C:\\Windows\\System32\\calc.exe"] {
             let host = crate::win32::crt::host_path_in(&ctx, path.as_bytes()).unwrap_or_else(|| panic!("{path} resolves"));
             assert!(host.is_file(), "{path} for a {} program", if x64 { "64-bit" } else { "32-bit" });
         }
