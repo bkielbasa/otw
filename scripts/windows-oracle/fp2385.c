@@ -1716,6 +1716,48 @@ static void cxx(int part)
     }
 }
 
+/* A destructor that raises inside __CxxUnregisterExceptionObject (#2427):
+ * its own process. */
+static void unregister_raising(void)
+{
+    Register reg = (Register)need("__CxxRegisterExceptionObject");
+    Unregister unreg = (Unregister)need("__CxxUnregisterExceptionObject");
+    Current current = (Current)get("__current_exception");
+    Current current_context = (Current)get("__current_exception_context");
+    Processing processing = (Processing)get("__processing_throw");
+    static EXCEPTION_RECORD a, b;
+    static CONTEXT ac, bc;
+    EXCEPTION_POINTERS pa = { &a, &ac };
+    uintptr_t storage[16];
+    char text[32], text2[32];
+    unsigned fault = 0;
+    int r = -1;
+    if (!reg || !unreg)
+        return;
+    make_tables();
+    fill_record(&a, 0xE06D7363, 0x19930520, object, &t_obj);
+    memset(storage, 0x5A, sizeof storage);
+    __try {
+        r = reg(&pa, storage);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+    }
+    printf("%s %s __CxxRegisterExceptionObject(A, storage): %d", sec, dll, r);
+    SEEN();
+    destructor_raises = 1;
+    destroyed = 0;
+    fault = 0;
+    fflush(stdout);
+    __try {
+        unreg(storage, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+    }
+    printf("%s %s __CxxUnregisterExceptionObject(storage, 0) whose destructor raises 0xE0000001:", sec, dll);
+    SEEN();
+    fflush(stdout);
+}
+
 /* ── exports ── */
 
 static void exports(void)
@@ -1770,6 +1812,7 @@ int main(int argc, char **argv)
     else if (!strcmp(sec, "destruct")) destruct();
     else if (!strcmp(sec, "destructraising0")) destruct_raising(0);
     else if (!strcmp(sec, "destructraising1")) destruct_raising(1);
+    else if (!strcmp(sec, "unregisterraising")) unregister_raising();
     else if (!strcmp(sec, "cxx")) cxx(0);
     else if (!strcmp(sec, "cxxnested")) cxx(1);
     else if (!strcmp(sec, "cxxfilter")) cxx(100 + (argc > 3 ? atoi(argv[3]) : 0));

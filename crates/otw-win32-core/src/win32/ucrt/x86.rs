@@ -249,6 +249,14 @@ impl GuestMemory for Fp<'_> {
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.memory.call_guest_at(func, args)
     }
+    // (Whether that code raised an exception that goes past the call,
+    // #2427.)
+    fn resume_pending(&self) -> bool {
+        self.memory.resume_pending()
+    }
+    fn stopping(&self) -> bool {
+        self.memory.stopping()
+    }
 }
 
 /// Call a Universal C Runtime function from 32-bit code: `slots` are the

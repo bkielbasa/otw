@@ -134,6 +134,9 @@ mod fp2385_cpu_tests;
 mod cxx_helpers;
 #[cfg(test)]
 mod cxx2386_tests;
+// A thrown object's destructor that raises (#2427).
+#[cfg(test)]
+mod cxx2427_tests;
 // C99's complex numbers (#2399).
 mod complex;
 #[cfg(test)]

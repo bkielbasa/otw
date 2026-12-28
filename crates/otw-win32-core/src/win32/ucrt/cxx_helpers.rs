@@ -17,6 +17,14 @@
 //!   destructor for such a record, with the object as `this` (ECX in a
 //!   32-bit program), also when the object is NULL; nothing for another
 //!   record, NULL, or a ThrowInfo that is NULL or has no destructor.
+//! - A destructor that raises (#2427, testdata/cxx2427-windows.txt): the
+//!   exception goes on to the caller of `__DestructExceptionObject` and
+//!   of `__CxxUnregisterExceptionObject(storage, 0)` (which then leaves
+//!   the current exception as it was), in the UCRT and VCRUNTIME140 of
+//!   both widths and in MSVCRT's `__DestructExceptionObject(record, 0)`.
+//!   MSVCRT ends the program with 3 (`terminate()`) for
+//!   `__DestructExceptionObject(record, 1)` in both widths and for a
+//!   32-bit one's `__CxxUnregisterExceptionObject`.
 //! - `__CxxQueryExceptionSize()` is four pointers: the storage
 //!   `__CxxRegisterExceptionObject(pointers, storage)` fills with the
 //!   object, the storage registered before it (in a 64-bit program only
@@ -115,14 +123,25 @@ fn member(memory: &mut dyn GuestMemory, function: u64, this: u64, args: &[u64]) 
 }
 
 /// The thrown object dies: its ThrowInfo's destructor, if it has one.
-fn destroy(memory: &mut dyn GuestMemory, thrown: &Thrown) {
+/// Whether the destructor raised an exception that is on its way past
+/// this call.
+fn destroy(memory: &mut dyn GuestMemory, thrown: &Thrown) -> bool {
     if thrown.info == 0 {
-        return;
+        return false;
     }
     let destructor = rd32(memory, thrown.info + 4);
-    if destructor != 0 {
-        member(memory, thrown.base + u64::from(destructor), thrown.object, &[]);
+    if destructor == 0 {
+        return false;
     }
+    member(memory, thrown.base + u64::from(destructor), thrown.object, &[]);
+    memory.resume_pending() || memory.stopping()
+}
+
+/// MSVCRT's `terminate()` for a destructor that raised (#2427): the
+/// program ends with 3.
+fn terminated(name: &str, args: usize) -> Option<ApiOutcome> {
+    eprintln!("[msvcrt] {name}: the exception's destructor raised: terminate(), the program ends (3)");
+    Some(ApiOutcome { exit_code: Some(3), ..ApiOutcome::wide(0, args) })
 }
 
 /// A TypeDescriptor's decorated name (after its two pointers).
@@ -230,7 +249,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "__CxxQueryExceptionSize" => 4 * size,
         "__DestructExceptionObject" => {
             if let Some(thrown) = thrown(memory, arg(0)) {
-                destroy(memory, &thrown);
+                // (MSVCRT with its second argument set ends the program
+                // when the destructor raises; otherwise the exception
+                // goes on to the caller.)
+                if destroy(memory, &thrown) && arg(1) as u32 != 0 && invalid::is_msvcrt(ctx) {
+                    return terminated(name, args);
+                }
             }
             0
         }
@@ -322,7 +346,16 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 } else {
                     let record = pointer(memory, current);
                     if let Some(thrown) = thrown(memory, record) {
-                        destroy(memory, &thrown);
+                        // (A destructor that raises: a 32-bit MSVCRT
+                        // ends the program; in the others the exception
+                        // goes on to the caller and the saved two are
+                        // not put back.)
+                        if destroy(memory, &thrown) {
+                            if invalid::is_msvcrt(ctx) {
+                                return terminated(name, args);
+                            }
+                            return Some(ApiOutcome::wide(0, args));
+                        }
                     }
                 }
                 if pointer(memory, last) == storage {

@@ -1,0 +1,42 @@
+# Windows Server 2025, scripts/windows-oracle/fp2385.c, sections destructraising0, destructraising1 and unregisterraising, GitHub Actions run 52294352853 (workflow inv2424.yml): a thrown object's destructor that raises 0xE0000001 (#2427).
+# WIDTH, then the probe's line. "fault" is the exception the caller's __try saw; "exit SECTION DLL=CODE" the section's process.
+# (Server 2022 printed the same lines.)
+x86 destructraising0 msvcrt.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 0): destructor calls=1 this=the object fault=e0000001
+x86 exit destructraising0 msvcrt.dll=0
+x86 exit destructraising1 msvcrt.dll=3
+x86 unregisterraising msvcrt.dll __CxxRegisterExceptionObject(A, storage): 1 destructor calls=0 fault=0
+x86 exit unregisterraising msvcrt.dll=3
+x86 destructraising0 ucrtbase.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 0): destructor calls=1 this=the object fault=e0000001
+x86 exit destructraising0 ucrtbase.dll=0
+x86 destructraising1 ucrtbase.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 1): destructor calls=1 this=the object fault=e0000001
+x86 exit destructraising1 ucrtbase.dll=0
+x86 unregisterraising ucrtbase.dll __CxxRegisterExceptionObject(A, storage): 1 current=record A context=0 processing=0 destructor calls=0 fault=0
+x86 unregisterraising ucrtbase.dll __CxxUnregisterExceptionObject(storage, 0) whose destructor raises 0xE0000001: current=record A context=0 processing=0 destructor calls=1 fault=e0000001
+x86 exit unregisterraising ucrtbase.dll=0
+x86 destructraising0 vcruntime140.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 0): destructor calls=1 this=the object fault=e0000001
+x86 exit destructraising0 vcruntime140.dll=0
+x86 destructraising1 vcruntime140.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 1): destructor calls=1 this=the object fault=e0000001
+x86 exit destructraising1 vcruntime140.dll=0
+x86 unregisterraising vcruntime140.dll __CxxRegisterExceptionObject(A, storage): 1 current=record A context=0 processing=0 destructor calls=0 fault=0
+x86 unregisterraising vcruntime140.dll __CxxUnregisterExceptionObject(storage, 0) whose destructor raises 0xE0000001: current=record A context=0 processing=0 destructor calls=1 fault=e0000001
+x86 exit unregisterraising vcruntime140.dll=0
+x64 destructraising0 msvcrt.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 0): destructor calls=1 this=the object fault=e0000001
+x64 exit destructraising0 msvcrt.dll=0
+x64 exit destructraising1 msvcrt.dll=3
+x64 unregisterraising msvcrt.dll __CxxRegisterExceptionObject: absent
+x64 unregisterraising msvcrt.dll __CxxUnregisterExceptionObject: absent
+x64 exit unregisterraising msvcrt.dll=0
+x64 destructraising0 ucrtbase.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 0): destructor calls=1 this=the object fault=e0000001
+x64 exit destructraising0 ucrtbase.dll=0
+x64 destructraising1 ucrtbase.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 1): destructor calls=1 this=the object fault=e0000001
+x64 exit destructraising1 ucrtbase.dll=0
+x64 unregisterraising ucrtbase.dll __CxxRegisterExceptionObject(A, storage): 1 current=record A context=0 processing=0 destructor calls=0 fault=0
+x64 unregisterraising ucrtbase.dll __CxxUnregisterExceptionObject(storage, 0) whose destructor raises 0xE0000001: current=record A context=0 processing=0 destructor calls=1 fault=e0000001
+x64 exit unregisterraising ucrtbase.dll=0
+x64 destructraising0 vcruntime140.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 0): destructor calls=1 this=the object fault=e0000001
+x64 exit destructraising0 vcruntime140.dll=0
+x64 destructraising1 vcruntime140.dll __DestructExceptionObject(a C++ exception whose destructor raises 0xE0000001, 1): destructor calls=1 this=the object fault=e0000001
+x64 exit destructraising1 vcruntime140.dll=0
+x64 unregisterraising vcruntime140.dll __CxxRegisterExceptionObject(A, storage): 1 current=record A context=0 processing=0 destructor calls=0 fault=0
+x64 unregisterraising vcruntime140.dll __CxxUnregisterExceptionObject(storage, 0) whose destructor raises 0xE0000001: current=record A context=0 processing=0 destructor calls=1 fault=e0000001
+x64 exit unregisterraising vcruntime140.dll=0
