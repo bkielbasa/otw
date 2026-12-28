@@ -3830,6 +3830,8 @@
 1218 PathCombineW 1224
 1219 PathCommonPrefixA 1225
 1220 PathCommonPrefixW 1226
+1221 PathCreateFromUrlA 1227
+1222 PathCreateFromUrlAlloc 1228
 1223 PathCreateFromUrlW 1229
 1225 PathFileExistsW 1231
 1227 PathFindExtensionW 1233
@@ -4152,13 +4154,19 @@
 1847 UnregisterTraceGuids 1853
 1848 UnregisterWaitEx 1854
 1856 UpdateProcThreadAttribute 1862
+1859 UrlCanonicalizeA 1865
 1860 UrlCanonicalizeW 1866
+1861 UrlCombineA 1867
 1862 UrlCombineW 1868
+1865 UrlCreateFromPathA 1871
 1866 UrlCreateFromPathW 1872
+1867 UrlEscapeA 1873
 1868 UrlEscapeW 1874
+1872 UrlGetPartA 1878
 1873 UrlGetPartW 1879
 1876 UrlIsA 1882
 1881 UrlIsW 1887
+1882 UrlUnescapeA 1888
 1883 UrlUnescapeW 1889
 1884 VerFindFileA 1890
 1886 VerLanguageNameA 1892
@@ -6644,7 +6652,6 @@
 346 SHUnicodeToUnicode
 437 IsOS
 569 DelayLoadFailureHook
-591 AssocQueryStringW 586
 592 ChrCmpIA 587
 593 ChrCmpIW 588
 594 ColorAdjustLuma 589
@@ -6663,6 +6670,8 @@
 659 PathCommonPrefixA 654
 660 PathCommonPrefixW 655
 663 PathCompactPathExW 658
+665 PathCreateFromUrlA 660
+666 PathCreateFromUrlAlloc 661
 667 PathCreateFromUrlW 662
 669 PathFileExistsW 664
 671 PathFindExtensionW 666
@@ -6772,13 +6781,19 @@
 899 StrToIntW 894
 900 StrTrimA 895
 901 StrTrimW 896
+904 UrlCanonicalizeA 899
 905 UrlCanonicalizeW 900
+906 UrlCombineA 901
 907 UrlCombineW 902
+910 UrlCreateFromPathA 905
 911 UrlCreateFromPathW 906
+912 UrlEscapeA 907
 913 UrlEscapeW 908
+916 UrlGetPartA 911
 917 UrlGetPartW 912
 920 UrlIsA 915
 925 UrlIsW 920
+926 UrlUnescapeA 921
 927 UrlUnescapeW 922
 928 wnsprintfA 923
 929 wnsprintfW 924
@@ -7038,7 +7053,6 @@
 378 _initterm_e 416
 379 _invalid_parameter_noinfo 417
 380 _invalid_parameter_noinfo_noreturn 418
-381 _invoke_watson 419
 385 _isatty 423
 386 _isblank_l 424
 388 _isctype 426
