@@ -393,7 +393,8 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             file_handle::after(ctx, memory, name, args, Some(&outcome));
             Some(outcome)
         }
-        "WSACleanup" => {
+        // (The last WSAStartup's, #2265.)
+        "WSACleanup" if ctx.shared.borrow().ext.find::<WinSockState>().is_none_or(|state| state.startups <= 1) => {
             let handles: Vec<u32> = ctx.shared.borrow().ext.find::<Sockets>().map(|s| s.sockets.keys().copied().collect()).unwrap_or_default();
             for handle in handles {
                 let _ = close_socket(ctx, memory, handle);

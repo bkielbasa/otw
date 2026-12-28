@@ -489,6 +489,9 @@ enum GuestSocket {
 /// `Debug`, so only the guest-observable counters are reported.
 pub struct WinSockState {
     started: bool,
+    /// The WSAStartups without their WSACleanup yet: the last one's ends
+    /// the sockets, as Microsoft documents (#2265).
+    startups: u32,
     version: u16,
     last_error: u32,
     sockets: HashMap<u32, SocketEntry>,
@@ -519,6 +522,7 @@ impl Default for WinSockState {
     fn default() -> Self {
         Self {
             started: false,
+            startups: 0,
             version: 0,
             last_error: 0,
             sockets: HashMap::new(),
@@ -1049,6 +1053,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
                     (0x0101, 0x0101)
                 };
                 shared.ext.get_mut::<WinSockState>().started = true;
+                shared.ext.get_mut::<WinSockState>().startups += 1;
                 shared.ext.get_mut::<WinSockState>().version = version;
                 let _ = write_wsadata(memory, whole_arg_in(&shared, args, 1), version, high);
                 ok(shared.ext.get_mut::<WinSockState>(), 0, count)
@@ -1057,8 +1062,13 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         "WSACleanup" => {
             if !shared.ext.get_mut::<WinSockState>().started {
                 fail(shared.ext.get_mut::<WinSockState>(), WSANOTINITIALISED, count)
+            } else if shared.ext.get_mut::<WinSockState>().startups > 1 {
+                // (Another part of the program still uses its sockets.)
+                shared.ext.get_mut::<WinSockState>().startups -= 1;
+                ok(shared.ext.get_mut::<WinSockState>(), 0, count)
             } else {
                 shared.ext.get_mut::<WinSockState>().started = false;
+                shared.ext.get_mut::<WinSockState>().startups = 0;
                 shared.ext.get_mut::<WinSockState>().sockets.clear();
                 ok(shared.ext.get_mut::<WinSockState>(), 0, count)
             }
@@ -2672,6 +2682,8 @@ mod lockless_tests; // (#2372)
 mod ws2265_tests;
 #[cfg(test)]
 mod name_spaces_tests; // (#2265)
+#[cfg(test)]
+mod startup_tests; // (#2265)
 
 #[cfg(test)]
 mod tests;
